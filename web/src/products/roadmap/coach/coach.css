@@ -206,6 +206,10 @@
   background: var(--surface-card);
   color: var(--text-primary);
 }
+/* A rule has no width of its own: its bubble takes the column's. */
+.st-coach-bubble:has(> hr) {
+  width: 100%;
+}
 .st-coach-bubble--names strong {
   font-weight: 700;
   color: var(--color-brand);

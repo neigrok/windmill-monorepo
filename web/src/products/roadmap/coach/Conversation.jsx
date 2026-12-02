@@ -10,7 +10,7 @@ import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
 import { track } from '../../../telemetry/beacon.js';
 import { CoachThread } from '../domain/conversation.js';
 import { t } from '../i18n/index.js';
-import { Markdown } from '../markdown/Markdown.jsx';
+import { MarkdownBlock, useMarkdownBlocks } from '../markdown/Markdown.jsx';
 import { detectPlatform } from '../shortcuts/shortcutMap.js';
 import { StepFacts } from '../step/StepFacts.js';
 import { readLine } from './WhatCoachRead.jsx';
@@ -153,11 +153,12 @@ function PersonMessage({ message, pictures }) {
   );
 }
 
-// Coach's answer: its words as they arrive, the receipt of each direct write, how its turn ended where it did not
-// complete, the line of what Coach read, and the proposals it made, in their slot.
+// Coach's answer: its words as they arrive, each block of them a bubble (board 07.1), the receipt of each direct write,
+// how its turn ended where it did not complete, the line of what Coach read, and the proposals it made, in their slot.
 function CoachMessage({ message, snapshot, shown, coach, title, titleOf, owner, step, proposals, onRead }) {
   const mine = snapshot.turn?.coach.equals(message.id) === true;
   const text = snapshot.live?.message.equals(message.id) ? snapshot.live.text : message.text;
+  const blocks = useMarkdownBlocks(text);
   const running = message.state === 'running';
   // While its turn runs a message records no receipt yet: the page that runs it holds each write as it lands.
   const receipts = message.receipts ?? snapshot.writes.filter((write) => write.message.equals(message.id)).map((write) => write.facts.json);
@@ -166,7 +167,7 @@ function CoachMessage({ message, snapshot, shown, coach, title, titleOf, owner, 
   const read = readLine(message.calls, { title, owner, photo: questionHoldsPicture(shown.conversation, message) });
   return (
     <li className="st-coach-message st-coach-message--coach">
-      {text && <Markdown source={text} step={step} className="st-coach-bubble st-coach-bubble--coach" />}
+      {blocks.map((block, index) => <MarkdownBlock key={index} block={block} step={step} className="st-coach-bubble st-coach-bubble--coach" />)}
       {receipts.map((receipt, index) => {
         const undone = fateOf(index) === 'undone';
         return (

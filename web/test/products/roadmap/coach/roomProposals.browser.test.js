@@ -51,7 +51,7 @@ test('a turn that proposes leaves its card under the answer; docked, Review turn
   assert.deepEqual({ said: await cardSays(page), order: await page.locator('.st-coach-log > li').last().evaluate((message) => [...message.children].map((child) => child.className.split(' ')[0])) }, {
     said: { head: ['Learn to sail', '3 suggested changes'], lines: ['Add Sail with an instructor', 'Sail solo follows the new step', 'Rewrite Rig the boat’s description'],
       more: null, buttons: ['Reject', 'Review'], outcome: null, thumbnail: 1 },
-    order: ['md', 'st-coach-line', 'st-coach-proposal'],
+    order: ['st-coach-bubble', 'st-coach-line', 'st-coach-proposal'],
   });
 
   await page.getByRole('button', { name: 'Review', exact: true }).click();

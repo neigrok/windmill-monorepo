@@ -1,7 +1,9 @@
 // A text in the roadmap's Markdown (step page, P.10), drawn from the tree `parseMarkdown` reads: each block and inline type
 // it allows has its element below, and nothing else is ever drawn, nor any HTML. A web link opens apart under `SAFE_URL`; a
 // link to `?step=<id>` asks `step` (`{ canOpen(id), open(id) }`) and is words where no adapter is given, the room does not
-// hold the step or its id does not decode. The host sets the size and the line height through `className`.
+// hold the step or its id does not decode. The host sets the size and the line height through `className`: `Markdown`
+// draws the text in one root, and a host that frames each block apart, as Coach's bubbles do, reads the text with
+// `useMarkdownBlocks` and draws each block as a `MarkdownBlock`.
 
 import React, { useEffect, useMemo } from 'react';
 import { parseMarkdown } from './markdown.js';
@@ -12,21 +14,30 @@ import './md.css';
 const STEP_LINK = '?step=';
 
 export function Markdown({ source, className = '', step = null }) {
-  const { blocks, failure } = useMemo(() => read(source), [source]);
-  useEffect(() => {
-    if (failure) reportRoadmapFailure('roadmap-markdown-parse', failure);
-  }, [failure]);
+  const blocks = useMarkdownBlocks(source);
   return <div className={className ? `md ${className}` : 'md'}>{blocksOf(blocks, step)}</div>;
 }
 
-// The text as blocks, or, where reading it threw, its lines as written in one paragraph.
-function read(source) {
-  try {
-    return { blocks: parseMarkdown(source), failure: null };
-  } catch (failure) {
-    const lines = String(source ?? '').split('\n').flatMap((line, index) => (index === 0 ? [] : [{ type: 'break' }]).concat({ type: 'text', text: line }));
-    return { blocks: [{ type: 'paragraph', inlines: lines }], failure };
-  }
+// One block in a root of its own, framed by the host's `className`.
+export function MarkdownBlock({ block, className = '', step = null }) {
+  return <div className={className ? `${className} md` : 'md'}>{BLOCKS[block.type]?.(block, step) ?? null}</div>;
+}
+
+// The text's blocks, read once for each text. Where reading throws, its lines as written in one paragraph, and the failure
+// reported without them.
+export function useMarkdownBlocks(source) {
+  const { blocks, failure } = useMemo(() => {
+    try {
+      return { blocks: parseMarkdown(source), failure: null };
+    } catch (thrown) {
+      const lines = String(source ?? '').split('\n').flatMap((line, index) => (index === 0 ? [] : [{ type: 'break' }]).concat({ type: 'text', text: line }));
+      return { blocks: [{ type: 'paragraph', inlines: lines }], failure: thrown };
+    }
+  }, [source]);
+  useEffect(() => {
+    if (failure) reportRoadmapFailure('roadmap-markdown-parse', failure);
+  }, [failure]);
+  return blocks;
 }
 
 const BLOCKS = {

@@ -6,7 +6,8 @@ import { register } from 'node:module';
 register('../../../jsxLoader.mjs', import.meta.url);
 const React = (await import('react')).default;
 const { renderToStaticMarkup } = await import('react-dom/server');
-const { Markdown } = await import('../../../../src/products/roadmap/markdown/Markdown.jsx');
+const { Markdown, MarkdownBlock } = await import('../../../../src/products/roadmap/markdown/Markdown.jsx');
+const { parseMarkdown } = await import('../../../../src/products/roadmap/markdown/markdown.js');
 
 const drawn = (source, props = {}) => renderToStaticMarkup(React.createElement(Markdown, { source, ...props }));
 
@@ -35,6 +36,17 @@ test('every element of the subset draws as its own tag, under the root `md` with
     '</div>',
   ].join(''));
   assert.equal(drawn(''), '<div class="md"></div>');
+});
+
+test('a block drawn apart is its own root, the host\'s frame before `md`, with the same elements and links as the whole text', () => {
+  const step = { canOpen: (id) => id === 'wind', open() {} };
+  const blocks = parseMarkdown('## Read the wind\n\n- Watch [the water](?step=wind)\n- Check [the flag](https://example.org/flag)');
+  assert.deepEqual(blocks.map((block) => renderToStaticMarkup(React.createElement(MarkdownBlock, { block, step, className: 'st-coach-bubble' }))), [
+    '<div class="st-coach-bubble md"><h3>Read the wind</h3></div>',
+    '<div class="st-coach-bubble md"><ul><li>Watch <button type="button" class="md-step-link">the water</button></li>'
+      + '<li>Check <a href="https://example.org/flag" target="_blank" rel="noopener noreferrer">the flag</a></li></ul></div>',
+  ]);
+  assert.equal(renderToStaticMarkup(React.createElement(MarkdownBlock, { block: { type: 'rule' } })), '<div class="md"><hr/></div>');
 });
 
 test('a link to a step is a button where the room holds the step and words where it does not, its id does not decode or no adapter is given; a web link opens apart only under the room\'s rule; what is left open stays as written', () => {

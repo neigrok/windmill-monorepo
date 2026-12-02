@@ -247,6 +247,27 @@ test('an owner asks what to do next and reads the answer as it streams, with Sto
   });
 });
 
+test('an answer in Markdown is a bubble a block, as board 07.1 draws it: its heading a heading, its list a list, its quote, code and rule each framed apart, the rule across the column, and its step link a button', async (t) => {
+  const page = await room.ownersRoom(t);
+  await page.locator('[data-room-action="coach"]').click();
+  await play(page, { text: '## Read the wind first\n\nYou can start **now**.\n\n1. Watch the water\n2. Check the flag\n\n> Gusts arrive first.\n\n```\nF3\n```\n\n---\n\nThen [Leave the dock](?step=dock).' });
+  await ask(page, 'where do I start');
+  await settled(page);
+  const answer = page.locator('.st-coach-message--coach').last();
+  assert.deepEqual({
+    bubbles: await answer.evaluate((message) => [...message.children].filter((child) => child.classList.contains('st-coach-bubble'))
+      .map((bubble) => [bubble.className, [...bubble.children].map((child) => child.tagName.toLowerCase())])),
+    stepLink: await answer.locator('button.md-step-link').allInnerTexts(),
+    rule: await answer.locator('hr').evaluate((rule) => Math.abs(rule.getBoundingClientRect().width - (rule.closest('.st-coach-message').getBoundingClientRect().width - 32 - 24)) < 1),
+    failures: page.failures,
+  }, {
+    bubbles: [['h3'], ['p'], ['ol'], ['blockquote'], ['pre'], ['hr'], ['p']].map((tags) => ['st-coach-bubble st-coach-bubble--coach md', tags]),
+    stepLink: ['Leave the dock'],
+    rule: true,
+    failures: [],
+  });
+});
+
 test('"mark Tie a bowline done" marks it: the conversation shows the receipt, the room\'s band offers Undo over the Board, Undo takes it back and the receipt reads Undone, and nothing is left to press twice', async (t) => {
   const page = await room.ownersRoom(t);
   await page.locator('[data-room-action="coach"]').click();
