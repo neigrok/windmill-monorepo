@@ -186,6 +186,7 @@ test('Chromium: a focused or selected card the query hides leaves focus whole; T
       assert.equal(await focused(page), 'Tie a bowline');
       await page.locator('.st-board-find-input').focus();
       await page.evaluate(() => setKinds(['gold']));
+      await page.waitForFunction(() => document.querySelectorAll('.st-board-card[aria-current="true"]').length === 0, null, { timeout: 5000 });
       assert.deepEqual([await page.locator('.st-board-card[aria-current="true"]').count(), await page.locator('.st-board-card[tabindex="0"]').count()], [0, 1]);
       await page.keyboard.press('Tab');
       assert.equal(await focused(page), 'Sail solo');
@@ -193,7 +194,7 @@ test('Chromium: a focused or selected card the query hides leaves focus whole; T
       assert.equal(await focused(page), 'Sail solo');
 
       await page.evaluate(() => setKinds([]));
-      await page.getByRole('button', { name: 'Clear filters' }).waitFor({ state: 'detached' });
+      await page.waitForFunction(() => ![...document.querySelectorAll('button')].some((button) => button.textContent === 'Clear filters'), null, { timeout: 5000 });
       await page.getByRole('button', { name: 'After the Board' }).focus();
       await page.keyboard.press('Shift+Tab');
       assert.deepEqual([await focused(page), await page.locator('.st-board-card[aria-current="true"] .st-board-card-title').textContent()], ['Sail solo', 'Read the wind']);

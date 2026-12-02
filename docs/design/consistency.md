@@ -57,7 +57,7 @@ matching the container does not establish that its inherited text is current.
   - *iOS and Android.* Both apps draw their own corners until their radius pass (dogfood node
     `radius-scale-native`).
 - **The roadmap Board and step page against the Instrument boards.** The web differs from I.01, I.02 and I.13 (Roadmap
-  file `1755:5287`) in five places:
+  file `1755:5287`) in six places:
   - Locked's outline is `--neutral-500`: the drawn border/subtle measures 1.28:1 by day and fails 3:1.
   - Up next's count is `--text-link`: the drawn brand colour measures 3.6:1 by day.
   - A card's description keeps two lines, as I.01's NOTE and the owner's R4 say; the Step card part draws one.
@@ -65,8 +65,10 @@ matching the container does not establish that its inherited text is current.
   - The step page keeps today's control sizes (toolbar 64, Open in Graph 44, Add 46) and colours (status tint,
     Complete's brand fill, 9px kind dot): the owner ruled type and radii only for it. I.13 draws smaller controls in
     text-primary.
-  For the designer: redraw Locked's outline and Up next's count at the contrast the web holds. Two more, drawn and built
-  alike, for the designer to judge:
+  - The columns and the tablet rail draw no frame (the owner, 2026-12-02); I.01 and I.02 draw a 1px border/subtle
+    hairline.
+  For the designer: redraw Locked's outline and Up next's count at the contrast the web holds, and the columns without a
+  frame. Two more, drawn and built alike, for the designer to judge:
   - Filled Up next and Done cards part from the canvas only by their hairline: its edge measures 1.28:1 by day and
     1.24:1 by night, and the fill about 1.1:1 against the canvas. I.01 draws them so.
   - The focus ring and an arriving card's glow are both terracotta edges, and side by side on the Board they read alike
