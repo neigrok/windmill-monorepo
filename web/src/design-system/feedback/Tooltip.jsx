@@ -1,7 +1,10 @@
 import React from 'react';
 import { keyMark } from '../core/keyMark.js';
 
-// `keys`, a shortcut as `aria-keyshortcuts` writes it, is named after the words as the Menu marks it on a row.
+// `keys`, a shortcut as `aria-keyshortcuts` writes it, is named after the words as the Menu marks it on a row. It shows
+// under a hovering pointer and on a keyboard's focus (`:focus-visible`), and hides as either leaves; Escape hides it, and
+// that Escape goes no further. `disabled` keeps it aside, as while what its control opened stands; `open` takes it over,
+// Escape included.
 export function Tooltip({ children, label, keys = null, side = 'top', disabled = false, open, align = 'center' }) {
   const [show, setShow] = React.useState(false);
   const visible = open ?? show;
@@ -15,6 +18,13 @@ export function Tooltip({ children, label, keys = null, side = 'top', disabled =
       style={{ position: 'relative', display: 'inline-flex' }}
       onMouseEnter={() => setShow(true)}
       onMouseLeave={() => setShow(false)}
+      onFocus={(event) => { if (event.target.matches(':focus-visible')) setShow(true); }}
+      onBlur={() => setShow(false)}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || open !== undefined || !show || disabled) return;
+        event.stopPropagation();
+        setShow(false);
+      }}
     >
       {children}
       {visible && !disabled && (

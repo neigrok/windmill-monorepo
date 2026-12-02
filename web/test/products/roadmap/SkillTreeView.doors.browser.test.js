@@ -165,6 +165,30 @@ hostTest('Chromium: Share\'s popover closes as the window narrows past 760 and i
   } finally { await page.close(); }
 });
 
+hostTest('Chromium: a head icon reached by Tab names itself and its key in its tooltip until Escape or Tab moves on, and a press shows none', async () => {
+  const { page, errors } = await openHost({ width: 1440, surface: 'board', shell: true });
+  try {
+    await page.evaluate(() => document.fonts.ready);
+    const ask = headControl(page, ROADMAP_VERBS.askAI);
+    const tip = ask.locator('..').locator(':scope > span');
+    for (let press = 0; press < 30 && !await ask.evaluate((button) => button === document.activeElement); press += 1) await page.keyboard.press('Tab');
+    const tabbed = await tip.textContent();
+    await page.keyboard.press('Escape');
+    const escaped = { tip: await tip.count(), focused: await ask.evaluate((button) => button === document.activeElement) };
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await tip.waitFor();
+    await page.keyboard.press('Tab');
+    const left = await tip.count();
+    await ask.click();
+    await page.getByRole('dialog', { name: ROADMAP_VERBS.askAI, exact: true }).waitFor();
+    await page.mouse.move(700, 880);
+    const pressed = await tip.count();
+    assert.deepEqual({ tabbed, escaped, left, pressed }, { tabbed: `${ROADMAP_VERBS.askAI}⌘K`, escaped: { tip: 0, focused: true }, left: 0, pressed: 0 });
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
 hostTest('Chromium: the host 744 Ask AI overlay follows the measured row and Board filter strip', async () => {
   const { page, errors } = await openHost({ width: 744, surface: 'board', shell: true });
   try {
