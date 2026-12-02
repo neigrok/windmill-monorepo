@@ -278,15 +278,20 @@ jobs:
         working-directory: apps/ios/SyncTestingSurface
         run: swift test --explicit-target-dependency-import-check error
 
-      # The App's test lanes build Debug; this is the one Release compile before a TestFlight archive. A cold build on a runner
-      # takes 7 to 12 minutes; one that stalls fails at the limit rather than at the job's.
-      - name: Check the App tools and build Release
+      - name: Check the App tools
+        working-directory: apps/ios/App
+        run: python3 -m unittest discover -s Tools/tests -v
+
+      # The one Release compile before a TestFlight archive, on main: a pull request's unit lane holds the App's Debug build to
+      # the same warning gate, and a String Catalog that drifts is caught here after merge. A cold build on a runner takes 7
+      # to 12 minutes; one that stalls fails at the limit rather than at the job's.
+      - name: Build Release
+        if: github.event_name != 'pull_request'
         working-directory: apps/ios/App
         timeout-minutes: 25
         env:
           IOS_SENTRY_DSN: https://nonproduction@example.invalid/1
         run: |
-          python3 -m unittest discover -s Tools/tests -v
           python3 Tools/generate_project.py
           python3 Tools/report_build.py --label "Release build" --cache "${{ steps.build-cache.outputs.cache-matched-key }}" -- \
             xcodebuild build -project Windmill.xcodeproj -scheme Windmill -configuration Release \
@@ -295,11 +300,13 @@ jobs:
 
       # The same gate over the Release build, the App's sources and WindmillKit's as the App compiles them.
       - name: Check the App kept no warning
+        if: github.event_name != 'pull_request'
         working-directory: apps/ios/App
         run: python3 Tools/warning_gate.py "$RUNNER_TEMP/app-release"
 
       # The String Catalogs hold what the Release build's sources extract; a catalog that differs fails here.
       - name: Check the String Catalogs
+        if: github.event_name != 'pull_request'
         working-directory: apps/ios/App
         run: python3 Tools/string_catalogs.py --check --derived-data "$RUNNER_TEMP/app-release"
 

@@ -243,6 +243,14 @@ jobs:
             xcodebuild build-for-testing -project Windmill.xcodeproj -scheme Windmill -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/ios-app-build" -clonedSourcePackagesDirPath "$RUNNER_TEMP/source-packages/App" ARCHS=arm64
 
+      # The warning gate main's Release build passes, over this Debug build and the same sources: the App's, its Live
+      # Activity's and WindmillKit's, not the tests'.
+      - name: Check the App kept no warning
+        if: inputs.run == 'pull-request' && matrix.unit
+        run: |
+          python3 Tools/warning_gate.py --sources Sources --sources WorkoutActivityShared --sources WorkoutActivityWidget \
+            --sources ../../WindmillKit "$RUNNER_TEMP/ios-app-build"
+
       - name: Fetch the App's tests
         if: inputs.run != 'pull-request'
         uses: actions/download-artifact@v4

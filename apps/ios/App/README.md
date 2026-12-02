@@ -1370,7 +1370,7 @@ form takes the key's placeholders; a substitution counts one of the key's `%lld`
 `other` forms, each showing its number. An explicit key's value is its English and answers to no key. It fails when
 `xcstringstool` skips a file it could not read, and holds each `InfoPlist.xcstrings` to the built bundle's Info.plist.
 With `--derived-data <path>` it reads an existing Release simulator build instead of building; `--check` changes
-nothing and fails when a catalog differs, which [CI](../../../.github/workflows/ios.yml) runs on its Release build.
+nothing and fails when a catalog differs, which [CI](../../../.github/workflows/ios.yml) runs on main's Release build.
 
 `python3 Tools/check_copy_literals.py` fails on a literal a person could read that is no key of its bundle's catalog,
 matched with each interpolation as a placeholder, in `Sources/`, `WorkoutActivityShared/` and `WorkoutActivityWidget/`;
