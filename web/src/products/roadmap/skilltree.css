@@ -663,7 +663,7 @@
   color: var(--text-primary);
   background: var(--surface-card);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   box-shadow: var(--shadow-lg);
   pointer-events: auto;
   animation: wm-fade-in-up var(--duration-base) var(--ease-soft);
@@ -681,7 +681,7 @@
   color: var(--color-bark);
   background: transparent;
   border: 1.5px solid var(--border-default);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   white-space: nowrap;
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
@@ -2134,7 +2134,7 @@ button.st-graph-step-title {
   width: 100%;
   height: 56px;
   border: 0;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-pill);
   background: var(--color-brand);
   color: var(--text-on-accent);
   box-shadow: var(--shadow-sm);
