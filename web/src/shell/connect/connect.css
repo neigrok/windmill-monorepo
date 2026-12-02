@@ -1,7 +1,7 @@
 /* The AI-tool parts both account pages draw (Copy.jsx, KeyCreate.jsx): the Copy pill, the code block it copies from, and
    the key's form and its one showing; then the Connect page itself (ConnectPage.jsx) in the Instrument look: one centred
-   column of framed groups with inset hairlines. Every value is a token, but the library's Small (13/18) and the room
-   title (32/40, 28/36 under 744), which the type scale does not name. */
+   column of framed groups with inset hairlines. Every colour and corner is a token, and every type size but the library's
+   Small (13/18) and the room title (32/40, 28/36 under 744), which the type scale does not name. */
 
 .wm-copy {
   flex: none;
@@ -79,6 +79,8 @@
 /* The form and the shown key sit flush with the text around them; a settings group insets them as it does its rows. On
    Connect what a key reaches leads them. */
 .wm-key-create { display: flex; flex-direction: column; }
+.wm-key-create > .wm-key-form,
+.wm-key-create > .wm-key-shown { padding-bottom: 0; }
 .wm-key-form,
 .wm-key-shown {
   display: flex;
@@ -148,6 +150,7 @@
   border-radius: var(--radius-frame);
 }
 .wm-cn-group > * { position: relative; }
+.wm-cn-client { scroll-margin-top: 24px; }
 .wm-cn-group > :not(:last-child)::after,
 .wm-cn-group .is-open > .wm-cn-row::after {
   content: '';
@@ -167,8 +170,6 @@
   border-bottom-right-radius: calc(var(--radius-frame) - 1px);
 }
 
-.wm-cn-note { display: flex; align-items: center; gap: 14px; padding: 14px 16px; }
-
 /* A row: mark, name and facts, then its action. A client's whole row opens its steps through its disclosure, whose ::after
    covers the row beneath the action. */
 .wm-cn-row {
@@ -186,6 +187,7 @@
 }
 .wm-cn-row:has(> .wm-cn-toggle:hover),
 .wm-cn-row.is-pressable:hover { background: var(--surface-hover); }
+.wm-cn-row.is-note { padding: 14px 16px; }
 .wm-cn-row.is-pressable {
   min-height: 60px;
   padding: 14px 16px;
@@ -232,6 +234,7 @@
 .wm-cn-action { position: relative; z-index: 1; flex: none; display: flex; }
 /* The library's small button stands 35px; every action on the page stands 36. */
 .wm-cn-action > a,
+.wm-cn-action > button,
 .wm-cn-install > a { min-height: 36px; }
 .wm-cn-toggle {
   flex: none;

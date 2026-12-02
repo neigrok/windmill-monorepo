@@ -121,6 +121,36 @@ matching the container does not establish that its inherited text is current.
   - The confirm's Cancel takes the focus as it opens and shows its focus ring, which S.04c and S.05b/c do not draw.
   For the designer: draw the narrow head with one verb, the outcome line, the reminder row's privacy line, a key's reach
   and the close's two lines above.
+- **Connect against the Instrument boards.** The web (`web/src/shell/connect/`) differs from C.01–C.08 (Shell file,
+  section `458:686`) in these places:
+  - A row's Copy reads *Copy URL* or *Copy command* from 744px; the boards' Regular client row draws an 86px pill with the
+    glyph alone and no text layer.
+  - The lede says *you approve the changes in the tool*, where the boards say *each change*: a client can be told to
+    allow a tool's calls for good.
+  - The steps are the vendors' guides as read on 2026-12-03 (`clients.js` names each guide). Claude's third and fourth
+    steps read *Name it Windmill, paste the URL and choose Continue twice.* and *Choose Sign in now and Register
+    automatically, then Add.* (*Allow in the browser* in its detail), where C.02 draws *Choose Connect, then Allow*: the
+    guide's flow for individual plans has no Connect, and Windmill registers clients itself and publishes no client
+    metadata document. Claude Code's line says *select windmill and sign in from its menu*, where C.04 draws *choose
+    Authenticate*, a label the guide does not use. VS Code's install line says *Review it in VS Code and choose Install,
+    then Allow in the browser.*, as its install link opens the server for review, and its hand-added file is
+    `~/.copilot/mcp-config.json` with `mcpServers`, `type`, `url` and `tools`, where C.03 draws `.vscode/mcp.json` with
+    `servers`, the Local harness's file, which VS Code removes in February 2027. Cursor's hand-added file has a line
+    under it, *Then turn Windmill on under Customize, and Allow in the browser.* Codex, which no board opens, opens to its
+    command, *codex mcp login*, and its `config.toml` by hand.
+  - Each vendor client's steps end in a link to its guide (*Claude setup guide*); no board draws one.
+  - For clients without sign-in leads with the key's reach Settings says, then *Use one only when your tool can’t sign
+    in.*; signed out the form keeps its name field, so a key created after sign-in keeps the name typed, where C.07 draws
+    Create key alone; *Manage keys in Settings* stands under the shown key, where C.05 draws it beside Done; and a
+    hairline stays between the open key area and Trouble connecting, which C.05 and C.07 leave out.
+  - A connected row's facts read the time as Settings writes it (*used 2h ago*), where the boards draw *2 h ago*.
+  - On a phone Back stays at the head of the page, its Esc hidden on a touch screen, where C.08 starts at the title.
+  - The page keeps the name Cursor while cursor.com/docs redirects to docs.grok.com, which calls the product Grok Build;
+    the app's own name is unchecked.
+  - Connect marks Claude and ChatGPT with the one chat glyph, as the boards do; Settings' connected tools
+    (`settings/ConnectedTools.jsx`) mark ChatGPT with a different one.
+  For the designer: draw the row's worded Copy, the steps as the guides give them, the guide link, the key area's lines
+  and Back on a phone. For the build: one mark per client on both pages.
 
 ### Sync engine
 

@@ -41,13 +41,15 @@ export function ConnectPage() {
       </header>
 
       {status !== 'loading' && !signedIn && (
-        <div className="wm-cn-group wm-cn-note" role="note">
-          <span className="wm-cn-mark" aria-hidden="true"><LogIn size={16} /></span>
-          <span className="wm-cn-text">
-            <span className="wm-cn-name">{t('shell.connect.signInFirst')}</span>
-            <span className="wm-cn-facts">{t('shell.connect.signInWhy')}</span>
-          </span>
-          <Button variant="secondary" size="sm" onClick={() => openSignInDoor()}>{t('shell.auth.signIn')}</Button>
+        <div className="wm-cn-group" role="note">
+          <div className="wm-cn-row is-note">
+            <span className="wm-cn-mark" aria-hidden="true"><LogIn size={16} /></span>
+            <span className="wm-cn-text">
+              <span className="wm-cn-name">{t('shell.connect.signInFirst')}</span>
+              <span className="wm-cn-facts">{t('shell.connect.signInWhy')}</span>
+            </span>
+            <span className="wm-cn-action"><Button variant="secondary" size="sm" onClick={() => openSignInDoor()}>{t('shell.auth.signIn')}</Button></span>
+          </div>
         </div>
       )}
 
