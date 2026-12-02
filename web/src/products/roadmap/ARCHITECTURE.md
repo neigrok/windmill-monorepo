@@ -292,10 +292,13 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
   its first words, is one change, and so is a gesture composed over several scopes; an old roadmap no server holds yet is
   one change, and each of its marks and workspace items another. Escape
   cancels either: a cancelled sign-in signs the account out and leaves the work on the browser, unsent. Each step is
-  told (`roadmap_signin`, `roadmap_signout`). `claimLocalTrees` claims nothing here. A sign-in's Discard takes, once the
-  sign-in completes with the work it counted gone, the legend, the ledgers and the last place of each roadmap that work
-  wrote and the anon replica no longer holds, and the old stores of each roadmap the carry-over carried into that work,
-  while they hold what they held as the question was asked (`forgetDiscarded`); Add and a cancel take none.
+  told (`roadmap_signin`, `roadmap_signout`). `claimLocalTrees` claims nothing here. A sign-in's Discard is noted in
+  `CarryNotes` as the person answers, before the sign-in starts, by roadmap ids and digests alone; once the sign-in
+  completes bound to that account it takes the legend, the ledgers and the last place of each roadmap that work wrote and
+  no replica holds any more, and the old stores of each roadmap the carry-over carried into that work whose ledger the
+  account's replica does not hold, while they hold what they held as the question was asked (`finishSignInDiscard`): the
+  page does it once the sign-in is answered (`forgetDiscarded`), and the next load's carry-over where the tab closed
+  first. Add and a cancel let the note go and take none.
 - **Sign-out.** Roadmap's `forgetDevice` runs the same module's sweep after the engine's sign-out, Keep or Discard, an
   account replacement or a closure, and again at the next start where one was cut short: it takes every `landing:*`
   device row from each replica the device holds (Keep leaves the account's dormant replica with its device rows), the

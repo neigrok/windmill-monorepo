@@ -136,8 +136,13 @@ export class CarryOver {
     return this.locks.request(CARRY_LOCK, () => this.carry(engine));
   }
 
+  // A run first finishes a sign-in's Discard its notes hold, which a tab that closed before the sign-in completed left
+  // undone (accountChange.js `finishSignInDiscard`), so nothing that Discard took is carried again.
   async carry(engine) {
     const binding = engine.activeBinding();
+    if (this.notes.discarded !== null) {
+      await (await import('../sync/accountChange.js')).finishSignInDiscard(engine, { stores: this.stores, notes: this.notes, track: this.track, report: this.report });
+    }
     const { roadmaps, unread } = await this.stores.read();
     for (const { store, error } of this.notes.unreported(unread)) this.report('roadmap-carry-read', error, { store, ...failureTags(error) });
     const tally = { roadmap: 0, moved: 0, change: 0, mark: 0, item: 0, kept: 0, conversation: 0, gone: 0 };

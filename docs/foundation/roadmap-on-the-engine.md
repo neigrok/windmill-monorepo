@@ -259,7 +259,10 @@ Every gesture is an action on the domain kit, the same in each language.
   roadmaps, its conversations that still stand and, on the web, the changes to another's roadmaps, and
   its Discard asks again in the same count (Roadmap Coach 10.4 on the web, Roadmap · iOS 10.7 on the
   iPhone). Either way its Discard takes all of the work, and the old stores (§8.2) of each roadmap the
-  carry-over carried into it, while their entries hold what they held as the question was asked.
+  carry-over carried into it, while their entries hold what they held as the question was asked. The
+  browser notes those roadmaps by id as the person answers, before the sign-in starts, so a tab that
+  closes before the sign-in completes has the next load take them; an Add or a cancel lets the note
+  go.
   Conversations and proposals are records of that work, so one answer takes them with the roadmaps
   they name, which keep their ids. A roadmap or a conversation made
   and deleted signed out stays deleted either way and goes uncounted, and work that changes no roadmap
