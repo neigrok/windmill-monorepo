@@ -5,13 +5,13 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
-import { beacon } from '../../products/roadmap/browserFixture.js';
 
 // The signed-in settings page in Chromium, as the shell draws it: the real Shell, whose room contains its layout and paint, the
-// real page and its own sections, every `/v1` request answered by the test. The account (`auth`), the sign-in door and the
-// telemetry are stand-ins; the products' sections are one block as tall as theirs, so the page scrolls as production's does.
-// `WM_SETTINGS_SHOTS` names a folder for screenshots of the confirms at 1440, 390 and 320 and of the toast at 1440, light and
-// dark.
+// real page and its own sections at their own address, every `/v1` request answered by the test. The account (`auth`), the
+// sign-in door and the telemetry are stand-ins: events gather in `window.events` and Sentry reports, whole, in
+// `window.issues`. The products' sections are one block as tall as theirs, so the page scrolls as production's does.
+// `WM_SETTINGS_SHOTS` names a folder for screenshots of the confirms at 1440, 390 and 320, of the toast at 1440, light and
+// dark, and of a session's row the server would not revoke.
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const repo = fileURLToPath(new URL('../../../../', import.meta.url));
 const shellProducts = fileURLToPath(new URL('../../../src/shell/products.js', import.meta.url));
@@ -35,6 +35,13 @@ const auth = {
 };
 export function useAuth() { return auth; }
 export default function AuthProvider({ children }) { return children; }
+`;
+const telemetry = `
+export const SESSION_KEY_STORAGE = 'windmill:beacon:key';
+export const DEV_OPT_IN_STORAGE = 'windmill:beacon:dev';
+export function track(name, props) { (window.events ??= []).push({ name, props }); }
+export function reportError(error) { (window.reportedErrors ??= []).push(String(error)); }
+export function routeFamily({ pathname }) { return pathname; }
 `;
 const products = `
 import React from 'react';
@@ -65,11 +72,13 @@ const ready = (async () => {
           return 'export const useSignInDoor = () => () => (window.doors ??= []).push("door"); export const useSignInDoorHost = () => () => {};';
         }
         if (id === '\0settings-page-products') return products;
-        if (id === '\0settings-page-events') return beacon;
-        if (id === '\0settings-page-issues') return 'export function captureError(kind, operation) { (window.issues ??= []).push(operation); }';
+        if (id === '\0settings-page-events') return telemetry;
+        if (id === '\0settings-page-issues') {
+          return 'export function captureError(kind, message, stack, route, tags = {}) { (window.issues ??= []).push({ kind, message, stack, route, tags }); }';
+        }
       },
       configureServer(vite) {
-        vite.middlewares.use('/settings-page', (_request, response) => {
+        vite.middlewares.use('/app/settings', (_request, response) => {
           response.setHeader('Content-Type', 'text/html');
           response.end('<!doctype html><title>Settings test</title><meta name="viewport" content="width=device-width"><div id="root"></div><script type="module" src="/settings-page-entry.js"></script>');
         });
@@ -150,7 +159,7 @@ async function settings(t, server, { width = 1440, height = 900, colorScheme = '
   page.on('pageerror', (error) => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
   await page.route('**/v1/**', server.handle);
-  await page.goto(`${origin}/settings-page`);
+  await page.goto(`${origin}/app/settings`);
   await page.waitForFunction(() => window.entryReady === true);
   await page.evaluate((answer) => { window.signOutAnswer = answer; window.mount(); }, signOutAnswer);
   await page.getByText('Firefox on Windows', { exact: true }).waitFor();
@@ -322,16 +331,16 @@ test('a mint or a revoke the server fails tells its failure', async (t) => {
   ] });
 });
 
-test('a mint whose session has lapsed tells api_key_mint as lapsed before Settings reloads', async (t) => {
+test('a mint whose session has lapsed tells api_key_mint as lapsed, and reports nothing, before Settings reloads', async (t) => {
   const server = account({ lapsed: ['mint'] });
   const page = await settings(t, server);
   await page.getByRole('button', { name: '+ Create a key' }).click();
-  await page.evaluate(() => addEventListener('pagehide', () => sessionStorage.setItem('told', JSON.stringify(window.events ?? []))));
+  await page.evaluate(() => addEventListener('pagehide', () => sessionStorage.setItem('told', JSON.stringify({ events: window.events ?? [], issues: window.issues ?? [] }))));
   const reloaded = page.waitForEvent('load');
   await page.getByRole('button', { name: 'Generate key' }).click();
   await reloaded;
-  assert.deepEqual({ writes: server.state.writes, events: await page.evaluate(() => JSON.parse(sessionStorage.getItem('told'))) },
-    { writes: ['mint'], events: [{ name: 'api_key_mint', props: { outcome: 'lapsed', door: 'settings' } }] });
+  assert.deepEqual({ writes: server.state.writes, told: await page.evaluate(() => JSON.parse(sessionStorage.getItem('told'))) },
+    { writes: ['mint'], told: { events: [{ name: 'api_key_mint', props: { outcome: 'lapsed', door: 'settings' } }], issues: [] } });
 });
 
 test('disconnecting a tool tells connected_tool_disconnect as disconnected or failed, never which tool', async (t) => {
@@ -405,6 +414,48 @@ test('a session the server would not revoke keeps its row and says so on it, unt
     { name: 'session_revoke', props: { session: 'other', outcome: 'failed' } },
     { name: 'session_revoke', props: { session: 'other', outcome: 'revoked' } },
   ] });
+});
+
+// Each account write the page makes, once, as a person would; `told` is how many events the page has told once it is done.
+async function writeEach(page) {
+  await page.getByPlaceholder('Your name').fill('Sam Gold');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.waitForFunction(() => (window.events ?? []).length === 1);
+  await page.getByRole('button', { name: '+ Create a key' }).click();
+  await page.getByLabel('Name this key').fill('Laptop');
+  await page.getByRole('button', { name: 'Generate key' }).click();
+  await page.waitForFunction(() => (window.events ?? []).length === 2);
+  for (const [name, act, told] of [['Codex on my laptop', 'Revoke', 3], ['Claude', 'Disconnect', 4]]) {
+    const row = rowOf(page, name);
+    await row.getByRole('button', { name: act }).click();
+    await row.getByRole('button', { name: act }).click();
+    await page.waitForFunction((count) => (window.events ?? []).length === count, told);
+  }
+  await page.getByRole('button', { name: 'Revoke Safari on iOS' }).click();
+  await page.waitForFunction(() => (window.events ?? []).length === 5);
+  await page.getByRole('button', { name: 'Sign out everywhere' }).click();
+  await page.waitForFunction(() => (window.events ?? []).length === 6);
+}
+
+test('each write the server fails reports once to Sentry, under its own static operation and with nothing a person wrote', async (t) => {
+  const server = account({ fails: ['profile', 'mint', 'revoke', 'disconnect', 'session', 'everywhere'] });
+  const page = await settings(t, server);
+  await writeEach(page);
+  const report = (operation) => ({ kind: 'account', message: operation, stack: '', route: '/app/settings', tags: { status: '500' } });
+  assert.deepEqual({ writes: server.state.writes, issues: await page.evaluate(() => window.issues ?? []) }, {
+    writes: ['profile', 'mint', 'revoke', 'disconnect', 'session', 'everywhere'],
+    issues: ['account-profile-save', 'account-key-mint', 'account-key-revoke', 'account-tool-disconnect', 'account-session-revoke',
+      'account-sign-out-everywhere'].map(report),
+  });
+});
+
+// A key minted on a lapsed session reloads Settings, so the lapsed mint's own test holds that it reports nothing.
+test('a refusal the person can act on reports nothing to Sentry: a name not taken, a session that has lapsed', async (t) => {
+  const server = account({ refuses: ['profile'], lapsed: ['revoke', 'disconnect', 'session', 'everywhere'] });
+  const page = await settings(t, server);
+  await writeEach(page);
+  assert.deepEqual({ outcomes: (await events(page)).map((event) => event.props.outcome), issues: await page.evaluate(() => window.issues ?? []) },
+    { outcomes: ['refused', 'minted', 'failed', 'failed', 'failed', 'failed'], issues: [] });
 });
 
 test('one toast at a time: a disconnect inside a revoke\'s hold replaces its toast and stands its own whole hold', async (t) => {

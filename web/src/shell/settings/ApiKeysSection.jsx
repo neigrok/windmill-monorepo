@@ -6,6 +6,7 @@ import { track } from '../../telemetry/beacon.js';
 import { listMcpKeys, revokeMcpKey } from '../auth/McpKeyClient.js';
 import { McpKeyPanel } from '../connect/McpKeyPanel.jsx';
 import { RowConfirm, Section, styles, useSettingsToast } from './Section.jsx';
+import { reportWriteFailure } from './reportWriteFailure.js';
 import { mcpKeyMeta } from './format.js';
 import { t } from '../i18n/settings/index.js';
 
@@ -35,8 +36,9 @@ export function ApiKeysSection() {
       track('api_key_revoke', { outcome: 'revoked' });
       setKeys((rows) => rows.filter((row) => row.id !== key.id));
       say(key.name ? t('shell.apiKeys.revokedNamed', { name: key.name }) : t('shell.apiKeys.revoked'));
-    } catch {
+    } catch (error) {
       track('api_key_revoke', { outcome: 'failed' });
+      reportWriteFailure('account-key-revoke', error);
       say(key.name ? t('shell.apiKeys.revokeFailedNamed', { name: key.name }) : t('shell.apiKeys.revokeFailed'));
     }
   };

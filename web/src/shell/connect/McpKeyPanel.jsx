@@ -5,6 +5,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Button, Input } from '../../design-system';
 import { track } from '../../telemetry/beacon.js';
 import { createMcpKey } from '../auth/McpKeyClient.js';
+import { reportWriteFailure } from '../settings/reportWriteFailure.js';
 import { t } from '../i18n/settings/index.js';
 
 const MCP_URL = 'https://windmill.works/mcp';
@@ -37,6 +38,7 @@ export function McpKeyPanel({ door, signedIn, onRequireSignIn, onMinted, compact
         return;
       }
       track('api_key_mint', { outcome: 'failed', door });
+      reportWriteFailure('account-key-mint', e);
       setError(t('shell.mcpKey.generateFailed'));
     } finally {
       setBusy(false);

@@ -7,6 +7,7 @@ import { Button } from '../../design-system';
 import { track } from '../../telemetry/beacon.js';
 import { Section, styles, QuietX } from './Section.jsx';
 import { formatUserAgent, relativeTime } from './format.js';
+import { reportWriteFailure } from './reportWriteFailure.js';
 import { t } from '../i18n/settings/index.js';
 
 export function SessionsSection() {
@@ -40,6 +41,7 @@ export function SessionsSection() {
       // A session already gone is as revoked as one this ended; any other failure keeps its row, which says so.
       if (error?.code !== 'not_found') {
         track('session_revoke', { session: 'other', outcome: 'failed' });
+        reportWriteFailure('account-session-revoke', error);
         setUnrevoked((ids) => [...ids, session.id]);
         return;
       }
@@ -53,8 +55,9 @@ export function SessionsSection() {
       await signOutEverywhere();
       track('sign_out_everywhere', { outcome: 'signed_out' });
       setSessions((rows) => rows.filter((row) => row.current));
-    } catch {
+    } catch (error) {
       track('sign_out_everywhere', { outcome: 'failed' });
+      reportWriteFailure('account-sign-out-everywhere', error);
     }
   };
 

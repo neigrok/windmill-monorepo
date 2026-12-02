@@ -7,6 +7,7 @@ import { track } from '../../telemetry/beacon.js';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import { listSignInMethods, updateProfile } from '../auth/AccountClient.js';
 import { Section, styles } from './Section.jsx';
+import { reportWriteFailure } from './reportWriteFailure.js';
 import { t } from '../i18n/settings/index.js';
 
 // A door this build has no words for is left unsaid.
@@ -46,6 +47,7 @@ export function ProfileSection() {
     } catch (err) {
       const refused = err?.code === 'invalid';
       track('profile_save', { outcome: refused ? 'refused' : 'failed' });
+      reportWriteFailure('account-profile-save', err);
       setPhase('error');
       setError(refused ? t('shell.profile.nameRefused') : t('shell.profile.saveFailed'));
     }

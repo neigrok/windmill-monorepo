@@ -7,8 +7,8 @@ import { parse } from 'acorn';
 import { transformWithEsbuild } from 'vite';
 
 // The settings and connect pages tell their events in OBSERVABILITY.md's Plan and AI allowance and Account settings and
-// Connect tables: every event either page tells has a row, every row still has a teller, and every prop a call writes out
-// is one its row allows.
+// Connect tables, and report their writes' failures in its technical failures table: every event either page tells and every
+// operation it reports has a row, every row still has a caller, and every prop a call writes out is one its row allows.
 const web = fileURLToPath(new URL('../../../', import.meta.url));
 const doc = readFileSync(join(web, 'OBSERVABILITY.md'), 'utf8');
 const tables = doc.slice(doc.indexOf('## Plan and AI allowance'));
@@ -44,13 +44,14 @@ function literalValues(value) {
   return branches.every(Boolean) ? branches.flat() : null;
 }
 
-// Every `track(name, props)` the pages make: its name, and the props it writes out where they are an object literal.
-async function trackCalls() {
+// Every call to `callee` the pages make: its first argument's literal, and the props it writes out where they are an
+// object literal.
+async function callsOf(callee) {
   const calls = [];
   for (const path of sources) {
     const { code } = await transformWithEsbuild(readFileSync(join(web, path), 'utf8'), path, { loader: 'jsx' });
     walk(parse(code, { ecmaVersion: 'latest', sourceType: 'module' }), (node) => {
-      if (node.type !== 'CallExpression' || node.callee.name !== 'track') return;
+      if (node.type !== 'CallExpression' || node.callee.name !== callee) return;
       const [name, props] = node.arguments;
       calls.push({ path, name: name.value, props: props?.type === 'ObjectExpression' ? props.properties : null });
     });
@@ -59,14 +60,14 @@ async function trackCalls() {
 }
 
 test('every event the settings and connect pages tell has its row, and every row in their tables still has a teller', async () => {
-  const told = [...new Set((await trackCalls()).map((call) => call.name))].sort();
+  const told = [...new Set((await callsOf('track')).map((call) => call.name))].sort();
   assert.deepEqual(told, [...documentedRows().keys()].sort());
 });
 
 test('every prop a settings or connect call writes out is one its row allows, and none its row needs is missing', async () => {
   const rows = documentedRows();
   const problems = [];
-  for (const { path, name, props } of await trackCalls()) {
+  for (const { path, name, props } of await callsOf('track')) {
     const row = rows.get(name);
     if (!props || !row) continue;
     const keys = props.map((property) => property.key.name);
@@ -79,4 +80,13 @@ test('every prop a settings or connect call writes out is one its row allows, an
     for (const [key, { optional }] of Object.entries(row)) if (!optional && !keys.includes(key)) problems.push(`${path}: ${name} misses ${key}`);
   }
   assert.deepEqual(problems, []);
+});
+
+test('every write failure the settings and connect pages report has its row in the failures table, and every row still reports', async () => {
+  const reported = [...new Set((await callsOf('reportWriteFailure')).map((call) => call.name))].sort();
+  const documented = [...doc.matchAll(/^\| `(account-[a-z-]+)` \|/gm)].map((match) => match[1]).sort();
+  assert.deepEqual({ reported, documented }, {
+    reported: ['account-key-mint', 'account-key-revoke', 'account-profile-save', 'account-session-revoke', 'account-sign-out-everywhere', 'account-tool-disconnect'],
+    documented: reported,
+  });
 });

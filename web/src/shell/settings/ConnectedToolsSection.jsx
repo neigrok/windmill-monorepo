@@ -6,6 +6,7 @@ import { track } from '../../telemetry/beacon.js';
 import { listGrants, revokeGrant } from '../auth/OAuthClient.js';
 import { summarizeScope } from '../auth/scopes.js';
 import { RowConfirm, Section, styles, useSettingsToast } from './Section.jsx';
+import { reportWriteFailure } from './reportWriteFailure.js';
 import { relativeTime, shortDate } from './format.js';
 import { t } from '../i18n/settings/index.js';
 
@@ -33,8 +34,9 @@ export function ConnectedToolsSection() {
       track('connected_tool_disconnect', { outcome: 'disconnected' });
       setGrants((rows) => rows.filter((row) => row.clientId !== grant.clientId));
       say(t('shell.connectedTools.disconnected', { name: grant.name }));
-    } catch {
+    } catch (error) {
       track('connected_tool_disconnect', { outcome: 'failed' });
+      reportWriteFailure('account-tool-disconnect', error);
       say(t('shell.connectedTools.disconnectFailed', { name: grant.name }));
     }
   };

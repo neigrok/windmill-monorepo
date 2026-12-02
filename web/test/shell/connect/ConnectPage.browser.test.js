@@ -4,13 +4,20 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
-import { beacon } from '../../products/roadmap/browserFixture.js';
 
-// The connect page's API key in Chromium, inside the real Shell: what generating one tells. The account (`window.auth`), the
-// sign-in door and the telemetry are stand-ins, and the test answers the one `/v1` write the page makes.
+// The connect page's API key in Chromium, inside the real Shell at its own address: what generating one tells and reports.
+// The account (`window.auth`), the sign-in door and the telemetry are stand-ins: events gather in `window.events` and Sentry
+// reports, whole, in `window.issues`. The test answers the one `/v1` write the page makes.
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const repo = fileURLToPath(new URL('../../../../', import.meta.url));
 const shellProducts = fileURLToPath(new URL('../../../src/shell/products.js', import.meta.url));
+const telemetry = `
+export const SESSION_KEY_STORAGE = 'windmill:beacon:key';
+export const DEV_OPT_IN_STORAGE = 'windmill:beacon:dev';
+export function track(name, props) { (window.events ??= []).push({ name, props }); }
+export function reportError(error) { (window.reportedErrors ??= []).push(String(error)); }
+export function routeFamily({ pathname }) { return pathname; }
+`;
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
@@ -33,6 +40,7 @@ const ready = (async () => {
         if (id.endsWith('/auth/SignInDoor.jsx')) return '\0connect-page-door';
         if (importer && resolve(dirname(importer), id) === shellProducts) return '\0connect-page-products';
         if (id.endsWith('/telemetry/beacon.js')) return '\0connect-page-events';
+        if (id.endsWith('/telemetry/sentry.js')) return '\0connect-page-issues';
       },
       load(id) {
         if (id === '\0connect-page-entry') return entry;
@@ -43,10 +51,13 @@ const ready = (async () => {
         if (id === '\0connect-page-products') {
           return 'export const PRODUCTS = []; export function joinLabels(labels) { return labels.join(" and "); } export function activeProduct() { return null; } export function homeHash() { return "#/"; }';
         }
-        if (id === '\0connect-page-events') return beacon;
+        if (id === '\0connect-page-events') return telemetry;
+        if (id === '\0connect-page-issues') {
+          return 'export function captureError(kind, message, stack, route, tags = {}) { (window.issues ??= []).push({ kind, message, stack, route, tags }); }';
+        }
       },
       configureServer(vite) {
-        vite.middlewares.use('/connect-page', (_request, response) => {
+        vite.middlewares.use('/app/connect', (_request, response) => {
           response.setHeader('Content-Type', 'text/html');
           response.end('<!doctype html><title>Connect test</title><meta name="viewport" content="width=device-width"><div id="root"></div><script type="module" src="/connect-page-entry.js"></script>');
         });
@@ -82,7 +93,7 @@ async function connect(t, { signedIn = true, status = 201 } = {}) {
     return route.fulfill({ status, contentType: 'application/json',
       body: JSON.stringify(status === 201 ? { id: 'key-new', name: 'Laptop', token: 'wm_test_token', createdMs: Date.now() } : { error: 'Request failed' }) });
   });
-  await page.goto(`${origin}/connect-page`);
+  await page.goto(`${origin}/app/connect`);
   await page.waitForFunction(() => window.entryReady === true);
   await page.evaluate((signedIn) => {
     window.auth = signedIn
@@ -95,8 +106,9 @@ async function connect(t, { signedIn = true, status = 201 } = {}) {
 }
 
 const events = (page) => page.evaluate(() => window.events ?? []);
+const issues = (page) => page.evaluate(() => window.issues ?? []);
 
-test('a key generated on the connect page tells api_key_mint from connect, as minted or failed, and never its name', async (t) => {
+test('a key generated on the connect page tells api_key_mint from connect, as minted or failed, never its name, and reports a failure once', async (t) => {
   const minted = await connect(t);
   await minted.page.getByLabel('Name this key').fill('Laptop');
   await minted.page.getByRole('button', { name: 'Generate key' }).click();
@@ -106,13 +118,15 @@ test('a key generated on the connect page tells api_key_mint from connect, as mi
   await failed.page.getByRole('button', { name: 'Generate key' }).click();
   await failed.page.getByText('Couldn\'t generate a key just now — try again.', { exact: true }).waitFor();
 
-  assert.deepEqual({ mints: [minted.mints, failed.mints], events: [await events(minted.page), await events(failed.page)] }, {
+  assert.deepEqual({ mints: [minted.mints, failed.mints], events: [await events(minted.page), await events(failed.page)],
+    issues: [await issues(minted.page), await issues(failed.page)] }, {
     mints: [['Laptop'], [null]],
     events: [[{ name: 'api_key_mint', props: { outcome: 'minted', door: 'connect' } }], [{ name: 'api_key_mint', props: { outcome: 'failed', door: 'connect' } }]],
+    issues: [[], [{ kind: 'account', message: 'account-key-mint', stack: '', route: '/app/connect', tags: { status: '500' } }]],
   });
 });
 
-test('a lapsed session on the connect page tells api_key_mint as lapsed and opens the sign-in door; signed out it only opens the door', async (t) => {
+test('a lapsed session on the connect page tells api_key_mint as lapsed, reports nothing and opens the sign-in door; signed out it only opens the door', async (t) => {
   const lapsed = await connect(t, { status: 401 });
   await lapsed.page.getByRole('button', { name: 'Generate key' }).click();
   await lapsed.page.waitForFunction(() => (window.doors ?? []).length === 1);
@@ -121,8 +135,10 @@ test('a lapsed session on the connect page tells api_key_mint as lapsed and open
   await signedOut.page.getByRole('button', { name: 'Generate key' }).click();
   await signedOut.page.waitForFunction(() => (window.doors ?? []).length === 1);
 
-  assert.deepEqual({ mints: [lapsed.mints, signedOut.mints], events: [await events(lapsed.page), await events(signedOut.page)] }, {
+  assert.deepEqual({ mints: [lapsed.mints, signedOut.mints], events: [await events(lapsed.page), await events(signedOut.page)],
+    issues: [await issues(lapsed.page), await issues(signedOut.page)] }, {
     mints: [[null], []],
     events: [[{ name: 'api_key_mint', props: { outcome: 'lapsed', door: 'connect' } }], []],
+    issues: [[], []],
   });
 });
