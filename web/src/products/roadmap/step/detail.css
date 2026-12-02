@@ -153,6 +153,7 @@
   overflow-wrap: break-word;
 }
 .st-step-title {
+  position: relative;
   margin: 0;
   overflow-wrap: anywhere;
   font: 500 32px/40px var(--font-text);
@@ -173,9 +174,11 @@
   text-align: left;
   cursor: text;
 }
+/* The pencil takes no room in the title's lines: it stands outside the column, as the text's does. */
 .st-step-title-trigger svg {
-  margin-left: 8px;
-  vertical-align: middle;
+  position: absolute;
+  top: 12px;
+  left: calc(100% + 16px);
   color: var(--text-secondary);
   opacity: 0;
   transition: opacity var(--duration-fast) var(--ease-standard);
@@ -872,6 +875,12 @@ button.st-step-count:hover {
 }
 .is-phone .st-step-pencil {
   top: -4px;
+  right: 0;
+  left: auto;
+  background: var(--surface-canvas);
+}
+.is-phone .st-step-title-trigger svg {
+  top: 10px;
   right: 0;
   left: auto;
   background: var(--surface-canvas);
