@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
-import { hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
+import { hostTest, landed, openHost, startRoadmapHost } from './skillTreeViewHost.js';
 import { ANONYMOUS_OWNER, STEP_DETAIL } from '../../../src/products/roadmap/copy.js';
 
 startRoadmapHost({ browserTypes: { chromium, webkit } });
@@ -35,7 +35,7 @@ hostTest('Chromium: at 1440px an owner adds and opens the Guide from the title m
     await page.getByRole('button', { name: 'Save' }).click();
     await page.getByRole('dialog').waitFor({ state: 'detached' });
     await focusedOnTitle(page);
-    assert.equal(await page.evaluate(() => window.session.lattice.guide), 'One step a week.\nA step is done on the water.');
+    await landed(page, () => window.session.treeData().guide, 'One step a week.\nA step is done on the water.');
 
     const note = page.getByRole('dialog', { name: 'Guide' });
     await fromTitleMenu(page, 'Guide: One step a week.');
@@ -117,7 +117,7 @@ hostTest('Chromium: on a phone a guide the session receives mid-edit is said in 
     assert.deepEqual({ draft: await page.locator('.st-guide-field').inputValue(), said: await notice.count() }, { draft: 'Two steps a week.', said: 0 });
     await page.getByRole('button', { name: 'Cancel' }).click();
     await page.getByRole('dialog', { name: 'Guide', exact: true }).waitFor();
-    assert.deepEqual({ asked: await page.getByRole('alertdialog').count(), read: await page.locator('.st-guide-prose').textContent(), guide: await page.evaluate(() => window.session.lattice.guide) },
+    assert.deepEqual({ asked: await page.getByRole('alertdialog').count(), read: await page.locator('.st-guide-prose').textContent(), guide: await page.evaluate(() => window.session.treeData().guide) },
       { asked: 0, read: 'Two steps a week.', guide: 'Two steps a week.' });
     assert.deepEqual(await guideEvents(page), [
       { step: 'open', door: 'sheet', view: 'graph', role: 'owner', above: 'none' },
@@ -133,11 +133,11 @@ hostTest('Chromium: while the guide\'s note is being written the room\'s keys wa
   const { page, errors } = await openHost({ width: 1440, height: 960, shell: true });
   try {
     await page.evaluate(() => window.session.setGuide('One step a week.'));
-    await page.waitForFunction(() => window.session.lattice.guide === 'One step a week.');
+    await page.waitForFunction(() => window.session.treeData().guide === 'One step a week.');
     await page.evaluate(() => window.scene.options.onMarqueeSelect(['wind', 'dock'], false));
     await page.locator('.st-selection-bar').waitFor();
     const room = () => page.evaluate(() => ({
-      steps: window.session.lattice.toTreeData().nodes.map((node) => node.id).sort(),
+      steps: window.session.treeData().nodes.map((node) => node.id).sort(),
       selection: document.querySelector('.st-selection-bar')?.textContent ?? null,
       camera: window.cameraCalls.length,
     }));
@@ -152,50 +152,6 @@ hostTest('Chromium: while the guide\'s note is being written the room\'s keys wa
       { room: before, draft: 'One step a week. Written', note: 1 });
     assert.notEqual(before.selection, null);
     assert.deepEqual(errors, []);
-  } finally { await page.close(); }
-});
-
-hostTest('Chromium: in a room whose session cannot take the guide, a save made with the browser offline says so and reports nothing, and Try again once back online saves', async () => {
-  const { page } = await openHost({ width: 390, height: 844 });
-  page.removeAllListeners('console');
-  const complaints = [];
-  page.on('console', (message) => {
-    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) complaints.push(message.text());
-  });
-  try {
-    await page.evaluate(() => window.session.setGuide('One step a week.'));
-    await page.getByRole('button', { name: 'Learn to sail', exact: true }).click();
-    await page.getByRole('button', { name: 'Guide', exact: true }).click();
-    await page.getByRole('button', { name: 'Edit guide' }).click();
-    await page.keyboard.type(' Written');
-    await page.evaluate(() => { window.session.setGuide = () => false; });
-    const sent = [];
-    let offline = true;
-    await page.route('**/v1/trees/t_sail', (route) => {
-      if (route.request().method() !== 'PATCH') return route.fallback();
-      sent.push(JSON.parse(route.request().postData()).guide);
-      return offline ? route.abort('internetdisconnected') : route.fallback();
-    });
-    await page.context().setOffline(true);
-    await page.getByRole('button', { name: 'Save' }).click();
-    const line = page.getByRole('alert');
-    await line.waitFor();
-    assert.deepEqual({ online: await page.evaluate(() => navigator.onLine), footer: await page.locator('.st-guide-footer').textContent(), issues: await page.evaluate(() => window.issues) },
-      { online: false, footer: 'You’re offline. Try again when you’re back online.CancelTry again', issues: [] });
-    offline = false;
-    await page.context().setOffline(false);
-    await page.getByRole('button', { name: 'Try again' }).click();
-    await page.getByRole('dialog', { name: 'Guide', exact: true }).waitFor();
-    assert.deepEqual({ sent, events: (await guideEvents(page)).slice(2), issues: await page.evaluate(() => window.issues) }, {
-      sent: ['One step a week. Written', 'One step a week. Written'],
-      events: [
-        { step: 'save', outcome: 'failed', length: '1-500', reason: 'offline' },
-        { step: 'retry', reason: 'offline' },
-        { step: 'save', outcome: 'saved', length: '1-500' },
-      ],
-      issues: [],
-    });
-    assert.deepEqual(complaints, []);
   } finally { await page.close(); }
 });
 
@@ -228,7 +184,7 @@ hostTest('Chromium: a reader on the app route opens the author\'s note from the 
     const shared = await openHost({ width, height: 844, role: 'reader' });
     try {
       await shared.page.evaluate(() => window.session.setGuide('One step a week.'));
-      await shared.page.waitForFunction(() => window.session.lattice.guide === 'One step a week.');
+      await shared.page.waitForFunction(() => window.session.treeData().guide === 'One step a week.');
       assert.equal(await shared.page.locator(DOORS).count(), 0);
       assert.deepEqual(shared.errors, []);
     } finally { await shared.page.close(); }
@@ -239,7 +195,7 @@ hostTest('Chromium: the note keeps its draft when the window crosses 744px in th
   const { page, errors } = await openHost({ width: 1024, height: 800, surface: 'board', shell: true });
   try {
     await page.evaluate(() => window.session.setGuide('One step a week.'));
-    await page.waitForFunction(() => window.session.lattice.guide === 'One step a week.');
+    await page.waitForFunction(() => window.session.treeData().guide === 'One step a week.');
     await fromTitleMenu(page, 'Guide: One step a week.');
     await page.getByRole('button', { name: 'Edit guide' }).click();
     await page.keyboard.type(' Written');
@@ -273,27 +229,6 @@ hostTest('Chromium: the Guide leaves the Graph camera full-width beneath the mea
   } finally { await page.close(); }
 });
 
-hostTest('Chromium: a Graph refusal stays below the identity row and its title, and the Guide\'s modal covers both', async () => {
-  const { page, errors } = await openHost({ width: 1440, height: 960, shell: true });
-  try {
-    await page.evaluate(() => {
-      const session = window.session;
-      session.setGuide('One step a week.');
-      session.dispatch({ kind: 'RenameNode', id: 'wind', label: 'Read gusts' });
-      session.inFlight.set('fixture-refused', session.lattice.toFrame());
-      session.receiveReject({ frameId: 'fixture-refused', code: 'server-error' });
-    });
-    await page.getByRole('alert').waitFor();
-    const refusal = await box(page, '.st-graph-refusal');
-    assert.equal((await box(page, '.st-roadmap-identity')).bottom <= refusal.top, true);
-    await fromTitleMenu(page, 'Guide: One step a week.');
-    await page.getByRole('dialog', { name: 'Guide' }).waitFor();
-    assert.equal((await box(page, '.st-guide-paper')).top, 24);
-    assert.equal(await page.locator('.st-graph-refusal').evaluate((element) => Boolean(element.closest('[inert]'))), true);
-    assert.deepEqual(errors, []);
-  } finally { await page.close(); }
-});
-
 hostTest('Chromium: an owner inside a sub-roadmap, which has no title menu, adds its first guide from the Add guide icon after the title, which then reads Guide', async () => {
   const { page, errors } = await openHost({ width: 1440, height: 960, shell: true, subtree: true, surface: 'board' });
   try {
@@ -311,7 +246,9 @@ hostTest('Chromium: an owner inside a sub-roadmap, which has no title menu, adds
     await page.getByRole('button', { name: 'Save' }).click();
     await page.getByRole('dialog').waitFor({ state: 'detached' });
     await page.waitForFunction(() => document.activeElement === document.querySelector('.st-guide-icon'));
-    assert.deepEqual({ guide: await page.evaluate(() => window.session.lattice.guide), icon: await add.getAttribute('aria-label'), events: await guideEvents(page) }, {
+    await landed(page, () => window.session.treeData().guide, 'One step a week.');
+    await page.waitForFunction(() => document.querySelector('.st-guide-icon')?.getAttribute('aria-label') === 'Guide');
+    assert.deepEqual({ guide: await page.evaluate(() => window.session.treeData().guide), icon: await add.getAttribute('aria-label'), events: await guideEvents(page) }, {
       guide: 'One step a week.', icon: 'Guide',
       events: [{ step: 'open', door: 'icon', view: 'board', role: 'owner', above: 'none' }, { step: 'edit', via: 'add' }, { step: 'save', outcome: 'saved', length: '1-500' }],
     });

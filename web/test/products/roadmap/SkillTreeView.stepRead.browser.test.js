@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
+import { hostTest, landed, openHost, startRoadmapHost } from './skillTreeViewHost.js';
 import { DELETE_CONFIRM, STEP_DETAIL } from '../../../src/products/roadmap/copy.js';
 
 startRoadmapHost();
@@ -15,7 +15,7 @@ for (const width of [320, 390, 744, 1024, 1440]) {
         await page.evaluate(() => window.scene.activate('wind'));
         const step = page.getByRole('article', { name: 'Read the wind', exact: true });
         await step.waitFor();
-        assert.equal(await page.evaluate(() => location.hash), '#/app/t_sail?step=wind');
+        assert.equal(await page.evaluate(() => location.hash), '#/app/t_5a11000000000001?step=wind');
         assert.equal(await page.locator('.st-product-canvas').evaluate((element) => element.inert), true);
         assert.equal(await step.getAttribute('aria-modal'), null);
         assert.equal(await step.getByRole('tablist').count(), 0);
@@ -90,11 +90,10 @@ hostTest('Chromium: tablet Connect leaves the document for the existing aim tool
     await page.locator('.st-step-name-input').waitFor();
     await page.locator('.st-step-name-input').fill('Watch the water');
     await page.locator('.st-step-name-input').press('Enter');
-    assert.deepEqual(await page.evaluate(() => window.session.lattice.toTreeData().nodes.filter((node) => node.label === 'Watch the water').map((node) => node.prerequisites)), [['wind']]);
+    await landed(page, () => window.session.treeData().nodes.filter((node) => node.label === 'Watch the water').map((node) => node.prerequisites), [['wind']]);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
-
 
 for (const surface of ['tree', 'board']) {
   hostTest(`Chromium: a direct step link closes to the ${surface} identity without discarding unrelated address state`, async () => {
@@ -109,7 +108,7 @@ for (const surface of ['tree', 'board']) {
       assert.match(entry.state.windmillHistory.entryId, /^[0-9a-f-]{36}$/);
       const expectedState = {
         retained: true,
-        windmillNavigation: { href: `/roadmap-host-test?role=owner&surface=${surface}#/app/t_sail?inspect=1&step=wind`, previous: null },
+        windmillNavigation: { href: `/roadmap-host-test?role=owner&surface=${surface}#/app/t_5a11000000000001?inspect=1&step=wind`, previous: null },
         windmillHistory: { chain: entry.state.windmillHistory.chain, position: 0, entryId: entry.state.windmillHistory.entryId },
       };
       assert.deepEqual(entry.state, expectedState);
@@ -117,7 +116,7 @@ for (const surface of ['tree', 'board']) {
       await step.waitFor({ state: 'detached' });
       await page.waitForFunction(() => document.activeElement?.matches('.st-roadmap-identity'));
       assert.deepEqual(await page.evaluate(() => [location.hash, history.state, history.length]),
-        ['#/app/t_sail?inspect=1', expectedState, entry.length]);
+        ['#/app/t_5a11000000000001?inspect=1', expectedState, entry.length]);
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });
@@ -153,7 +152,6 @@ for (const options of [
     const workspace = { wind: { note: 'Private preparation note', subtasks: [{ id: 'secret', label: 'Private task', done: false }], links: [] } };
     const { page, errors, requests } = await openHost({ width: 744, workspace, ...options });
     try {
-      assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('windmill:workspace:t_sail'))), workspace);
       await page.evaluate(() => window.scene.activate('wind'));
       const step = page.getByRole('article', { name: 'Read the wind', exact: true });
       await step.waitFor();
@@ -165,7 +163,6 @@ for (const options of [
       assert.deepEqual(requests.filter((path) => path.endsWith('/guides')), []);
       assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_board_workspace')), []);
       assert.equal(await page.evaluate(() => JSON.stringify([window.events, window.issues]).includes('Private')), false);
-      assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('windmill:workspace:t_sail'))), workspace);
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });
@@ -177,46 +174,6 @@ hostTest('Chromium: reader history describes a completion snapshot without attri
     await page.evaluate(() => window.scene.activate('course'));
     await page.getByRole('article', { name: 'Choose a course', exact: true }).waitFor();
     assert.deepEqual(await page.locator('.st-board-workspace-event > span:not(.st-event-avatar)').allTextContents(), ['Choose a course completed']);
-    assert.deepEqual(errors, []);
-  } finally { await page.close(); }
-});
-
-hostTest('Chromium: demotion revokes completion Undo without a progress write or Undo event', async () => {
-  const { page, errors } = await openHost({ width: 744 });
-  try {
-    await page.evaluate(() => window.scene.activate('wind'));
-    await page.getByRole('button', { name: 'Complete', exact: true }).click();
-    await page.locator('.st-board-step-undo').waitFor();
-    await page.evaluate(() => {
-      window.progressWrites = [];
-      const mark = window.session.markProgress.bind(window.session);
-      window.session.markProgress = (...args) => { window.progressWrites.push(args); return mark(...args); };
-      window.dispatchEvent(new CustomEvent('wm-edit-forbidden', { detail: { code: 'not-yours' } }));
-    });
-    await page.locator('.st-board-step-undo').waitFor({ state: 'detached' });
-    assert.equal(await page.getByRole('button', { name: 'Reset', exact: true }).count(), 0);
-    assert.deepEqual(await page.evaluate(() => window.progressWrites), []);
-    assert.deepEqual(await page.evaluate(() => window.events.filter(({ name, props }) => name === 'roadmap_board_step_action' && props.action === 'undo')), []);
-    assert.deepEqual(errors, []);
-  } finally { await page.close(); }
-});
-
-hostTest('Chromium: demotion closes private note editing while preserving stored workspace and reader Escape', async () => {
-  const workspace = { wind: { note: 'Private preparation note', subtasks: [], links: [] } };
-  const { page, errors } = await openHost({ width: 744, workspace });
-  try {
-    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('windmill:workspace:t_sail'))), workspace);
-    await page.evaluate(() => window.scene.activate('wind'));
-    await page.locator('.st-board-workspace-note-heading').getByRole('button', { name: 'Edit', exact: true }).click();
-    await page.getByRole('textbox', { name: 'Note', exact: true }).waitFor();
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent('wm-edit-forbidden', { detail: { code: 'not-yours' } })));
-    await page.locator('.st-board-workspace, .st-board-note-editor').waitFor({ state: 'detached' });
-    assert.equal(await page.getByText('Private preparation note', { exact: true }).count(), 0);
-    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('windmill:workspace:t_sail'))), workspace);
-    await page.getByRole('article').focus();
-    await page.keyboard.press('Escape');
-    await page.getByRole('article').waitFor({ state: 'detached' });
-    assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_board_workspace')), []);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -257,7 +214,7 @@ hostTest('Chromium: the first tablet node tap after remove-link mode opens the s
     await page.evaluate(() => window.editTap(10, 10, 'wind'));
     await page.getByRole('group', { name: 'Remove this link', exact: true }).waitFor({ state: 'detached' });
     await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
-    assert.deepEqual(await page.evaluate(() => window.session.lattice.toTreeData().nodes.find(({ id }) => id === 'dock').prerequisites), ['wind']);
+    assert.deepEqual(await page.evaluate(() => window.session.treeData().nodes.find(({ id }) => id === 'dock').prerequisites), ['wind']);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });

@@ -20,8 +20,8 @@ for (const [population, options] of [['an owner', {}], ['a reader', { role: 'rea
 }
 
 for (const [plant, flags, summary] of [
-  ['a planted roadmap', { 'windmill:born': 't_sail' }, 'Roadmap planted · 3 steps · 1 already done'],
-  ['a planted quest', { 'windmill:born': 't_sail', 'windmill:planted-quest': '1' }, 'Quest planted · 3 steps · 1 already done'],
+  ['a planted roadmap', { 'windmill:born': 't_5a11000000000001' }, 'Roadmap planted · 3 steps · 1 already done'],
+  ['a planted quest', { 'windmill:born': 't_5a11000000000001', 'windmill:planted-quest': '1' }, 'Quest planted · 3 steps · 1 already done'],
 ]) {
   hostTest(`Motion canon §7 #3: ${plant} fits the whole tree, arrives on the Graph and says so`, async () => {
     const { page, errors } = await openHost({});
@@ -91,9 +91,7 @@ for (const width of everyWidth) {
     const { page, errors } = await openHost({ width, shell: true });
     try {
       await page.evaluate(async () => {
-        window.session.receiveReject({ code: 'sign-in-required' });
-        await Promise.resolve();
-        window.setFixtureAuth('ghost');
+        window.setFixtureAuth('ghost', { lapsed: true });
       });
       const line = width < 744 ? page.getByRole('button', { name: LAPSED_SESSION, exact: true }) : page.getByRole('status').filter({ hasText: LAPSED_SESSION });
       await line.waitFor();

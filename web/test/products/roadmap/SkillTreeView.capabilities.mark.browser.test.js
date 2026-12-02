@@ -1,7 +1,7 @@
 // §2.5 of the wave-8 architecture: marking steps and selecting several have their Board homes.
 
 import assert from 'node:assert/strict';
-import { hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
+import { hostTest, landed, openHost, startRoadmapHost } from './skillTreeViewHost.js';
 import { LABELS, STEP_DETAIL, completedToast, deletedStepsToast } from '../../../src/products/roadmap/copy.js';
 
 startRoadmapHost();
@@ -22,13 +22,6 @@ async function openColumn(page, width, column) {
     return;
   }
   await page.getByRole('tab', { name: new RegExp(`^${column},`) }).click();
-}
-
-function savedStep(page, id) {
-  return page.evaluate((id) => {
-    const { label, description, color, prerequisites } = window.session.lattice.toTreeData().nodes.find((node) => node.id === id);
-    return { label, description, color, prerequisites: [...prerequisites].sort() };
-  }, id);
 }
 
 async function touchDrag(page, from, to, { holdMs = 0 } = {}) {
@@ -55,9 +48,9 @@ for (const width of phones) {
       const from = await cardCenter(page, 'wind');
       await touchDrag(page, from, { x: from.x + 110, y: from.y });
       await page.locator('.st-board-swipe.is-open').waitFor();
-      assert.equal(await page.evaluate(() => window.session.progress.overlay().completed.has('wind')), false);
+      assert.equal(await page.evaluate(() => window.session.roadmap().marks.completed.has('wind')), false);
       await page.getByRole('button', { name: `${STEP_DETAIL.complete} Read the wind`, exact: true }).click();
-      await page.waitForFunction(() => window.session.progress.overlay().completed.has('wind'));
+      await page.waitForFunction(() => window.session.roadmap().marks.completed.has('wind'));
       await page.locator('.st-board-toast-message').filter({ hasText: completedToast({ step: 'Read the wind', unlocked: ['Leave the dock'] }) }).waitFor();
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
@@ -70,7 +63,7 @@ for (const width of [744, 1440]) {
     try {
       await page.locator('[data-column="upNext"] .st-board-card[data-step-id="wind"]').focus();
       await page.keyboard.press('c');
-      await page.waitForFunction(() => window.session.progress.overlay().completed.has('wind'));
+      await page.waitForFunction(() => window.session.roadmap().marks.completed.has('wind'));
       await page.locator('.st-board-toast-message').filter({ hasText: completedToast({ step: 'Read the wind', unlocked: ['Leave the dock'] }) }).waitFor();
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
@@ -84,7 +77,7 @@ for (const width of everyWidth) {
       await openColumn(page, width, 'Done');
       await openStep(page, 'course');
       await page.locator('.st-board-step-layer').getByRole('button', { name: STEP_DETAIL.reset, exact: true }).click();
-      await page.waitForFunction(() => !window.session.progress.overlay().completed.has('course'));
+      await page.waitForFunction(() => !window.session.roadmap().marks.completed.has('course'));
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });
@@ -112,8 +105,7 @@ for (const width of phones) {
       await page.getByRole('button', { name: LABELS.recolor, exact: true }).click();
       await page.getByRole('radio', { name: 'Olive', exact: true }).click();
       await page.getByRole('tablist').waitFor();
-      assert.deepEqual([(await savedStep(page, 'knots')).color, (await savedStep(page, 'charts')).color, (await savedStep(page, 'wind')).color],
-        ['olive', 'olive', 'terracotta']);
+      await landed(page, (ids) => ids.map((id) => window.session.treeData().nodes.find((node) => node.id === id).color), ['olive', 'olive', 'terracotta'], ['knots', 'charts', 'wind']);
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });

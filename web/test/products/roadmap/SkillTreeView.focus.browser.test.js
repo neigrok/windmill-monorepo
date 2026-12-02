@@ -43,7 +43,7 @@ hostTest('Chromium: the head\'s Share, Ask AI and ⋯ return focus; Export downl
     await focused('More actions');
     const download = page.waitForEvent('download');
     await chooseInHead(page, 'Export');
-    assert.equal((await download).suggestedFilename(), 'learn-to-sail-sail.md');
+    assert.equal((await download).suggestedFilename(), 'learn-to-sail-5a110000.md');
     await focused('More actions');
     assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_export')), [{ name: 'roadmap_export', props: { outcome: 'done', door: 'more' } }]);
     await chooseInHead(page, 'Roadmap settings');
@@ -55,7 +55,7 @@ hostTest('Chromium: the head\'s Share, Ask AI and ⋯ return focus; Export downl
   } finally { await page.close(); }
 });
 
-for (const [label, expected] of [['Spanish basics', '#/app/t_other'], ['New roadmap', '#/app/new'], ['Planted in public', '#/browse']]) {
+for (const [label, expected] of [['Spanish basics', '#/app/t_0e5f000000000001'], ['New roadmap', '#/app/new'], ['Planted in public', '#/browse']]) {
   hostTest(`Chromium: real phone sheet navigates via ${label}`, async () => {
     const { page, errors } = await openHost({ width: 390 });
     try {
@@ -277,7 +277,7 @@ for (const width of [390, 744, 1440]) for (const dismissal of [null, 'Escape', '
       let finish;
       let started;
       const requestStarted = new Promise((resolve) => { started = resolve; });
-      await page.route('**/v1/trees/t_sail/tend', async (route) => {
+      await page.route('**/v1/trees/t_5a11000000000001/tend', async (route) => {
         if (failed) {
           await new Promise((resolve) => { finish = resolve; started(); });
           await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'failed' }) });

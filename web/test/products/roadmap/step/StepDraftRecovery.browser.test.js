@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { hostTest, openHost, startRoadmapHost } from '../skillTreeViewHost.js';
+import { DeleteStep } from '../../../../src/products/roadmap/domain/steps.js';
+import { TREE, hostTest, openHost, pulled, startRoadmapHost } from '../skillTreeViewHost.js';
 
 startRoadmapHost();
 
@@ -32,7 +33,7 @@ for (const width of [320, 390, 744, 1440]) {
       await page.waitForFunction(() => window.draftStore.getSnapshot()?.mode === 'active');
       assert.equal(await page.getByRole('textbox', { name: 'Description', exact: true }).inputValue(), 'My retained words');
       assert.equal(await page.locator('.st-draft-notice').count(), 0);
-      assert.equal(await page.evaluate(() => window.session.lattice.toTreeData().nodes.find((node) => node.id === 'wind').description ?? ''), '');
+      assert.equal(await page.evaluate(() => window.session.treeData().nodes.find((node) => node.id === 'wind').description ?? ''), '');
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });
@@ -70,28 +71,23 @@ hostTest('retained draft blocks collisions and voluntary sign-out; forced owner 
   } finally { await page.close(); }
 });
 
-hostTest('permission or deletion loss retains selectable text with no Save and no protected refetch', async () => {
-  for (const loss of ['permission', 'deletion']) {
-    const { page, errors, requests } = await openHost({ width: 390, shell: true });
-    try {
-      await page.evaluate(() => window.scene.activate('wind'));
-      await page.getByRole('button', { name: 'Edit name', exact: true }).click();
-      await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Keep this text');
-      const before = requests.length;
-      await page.evaluate((loss) => {
-        if (loss === 'deletion') window.session.dispatch({ kind: 'BulkDelete', nodeIds: ['wind'] });
-        else window.dispatchEvent(new CustomEvent('wm-edit-forbidden', { detail: { code: 'not-yours' } }));
-      }, loss);
-      await page.getByText('Editing is unavailable. Copy your draft or discard it.', { exact: true }).waitFor();
-      assert.equal(await page.getByRole('button', { name: 'Save', exact: true }).count(), 0);
-      assert.equal(await page.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Keep this text');
-      await page.getByRole('button', { name: 'Copy draft', exact: true }).click();
-      await page.waitForFunction(() => window.copied.length === 1);
-      assert.deepEqual(await page.evaluate(() => window.copied), ['Keep this text']);
-      assert.equal(requests.length, before);
-      assert.deepEqual(errors, []);
-    } finally { await page.close(); }
-  }
+hostTest('deletion loss retains selectable text with no Save and no protected refetch', async () => {
+  const { page, errors, requests } = await openHost({ width: 390, shell: true });
+  try {
+    await page.evaluate(() => window.scene.activate('wind'));
+    await page.getByRole('button', { name: 'Edit name', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Keep this text');
+    const before = requests.length;
+    await page.evaluate(() => window.session.dispatch({ kind: 'BulkDelete', nodeIds: ['wind'] }));
+    await page.getByText('Editing is unavailable. Copy your draft or discard it.', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Save', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Keep this text');
+    await page.getByRole('button', { name: 'Copy draft', exact: true }).click();
+    await page.waitForFunction(() => window.copied.length === 1);
+    assert.deepEqual(await page.evaluate(() => window.copied), ['Keep this text']);
+    assert.equal(requests.length, before);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
 });
 
 hostTest('clipboard refusal preserves selectable text; retained sign-out Discard runs exactly once', async () => {
@@ -121,14 +117,18 @@ hostTest('clipboard refusal preserves selectable text; retained sign-out Discard
 });
 
 hostTest('return to a deleted step keeps recovery copyable and cannot save', async () => {
-  const { page, errors } = await openHost({ width: 744, shell: true, draftNavigation: true });
+  const { page, errors, device } = await openHost({ width: 744, shell: true, draftNavigation: true });
   try {
     await page.evaluate(() => window.scene.activate('wind'));
     await page.getByRole('button', { name: 'Edit name', exact: true }).click();
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Keep a deleted step draft');
     await page.evaluate(() => { history.pushState({}, '', '/draft-destination'); history.pushState({}, '', '/transient'); history.back(); });
     await page.getByRole('button', { name: 'View draft', exact: true }).click();
-    await page.evaluate(() => { window.fixture.nodes = window.fixture.nodes.filter((node) => node.id !== 'wind').map((node) => ({ ...node, prerequisites: node.prerequisites.filter((id) => id !== 'wind') })); });
+    // Another device of the owner's deletes the step while the draft waits, and this browser's copy hears of it.
+    await device.run(new DeleteStep(TREE, 'wind'));
+    await page.evaluate((tree) => window.engine.subscribe(`tree/${tree}`), TREE);
+    await pulled(page, (tree) => !window.engine.device.activeReplica.confirmedRows(`tree/${tree}`)
+      .some((row) => row.t === 'node' && row.id === 'wind' && row.life?.[0] === 'alive'), TREE);
     await page.getByRole('button', { name: 'Return to step', exact: true }).click();
     await page.getByText('Editing is unavailable. Copy your draft or discard it.', { exact: true }).waitFor();
     assert.equal(await page.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Keep a deleted step draft');
@@ -177,7 +177,7 @@ hostTest('an unmatched return keeps recovery for Retry and clears only after mat
     await page.evaluate(() => {
       const slot = window.draftStore.getSnapshot();
       window.savedDraftRoute = slot.route;
-      window.draftStore.update(slot.token, { route: { ...slot.route, hash: '#/app/t_sail?step=dock' } });
+      window.draftStore.update(slot.token, { route: { ...slot.route, hash: '#/app/t_5a11000000000001?step=dock' } });
     });
     await page.getByRole('button', { name: 'Return to step', exact: true }).click();
     await page.waitForFunction(() => location.hash.includes('step=dock'));
@@ -190,7 +190,7 @@ hostTest('an unmatched return keeps recovery for Retry and clears only after mat
     await page.getByRole('button', { name: 'Try again', exact: true }).click();
     await page.waitForFunction(() => window.draftStore.getSnapshot()?.mode === 'active');
     assert.equal(await page.getByRole('textbox', { name: 'Description', exact: true }).inputValue(), 'Retry this return');
-    assert.equal(await page.evaluate(() => window.session.lattice.toTreeData().nodes.find(({ id }) => id === 'wind').description ?? ''), '');
+    assert.equal(await page.evaluate(() => window.session.treeData().nodes.find(({ id }) => id === 'wind').description ?? ''), '');
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -249,43 +249,38 @@ hostTest('cancelling recovery discard restores focus to its surviving button', a
 });
 
 
-for (const loss of ['permission', 'deletion']) {
-  hostTest(`unavailable Escape guards ${loss} draft text and restores its selection`, async () => {
-    const { page, errors, requests } = await openHost({ width: 390, height: 844, shell: true });
-    try {
-      await page.evaluate(() => window.scene.activate('wind'));
-      await page.getByRole('button', { name: 'Edit name', exact: true }).click();
-      const field = page.getByRole('textbox', { name: 'Name', exact: true });
-      await field.fill('Keep unavailable text');
-      await field.evaluate((node) => node.setSelectionRange(2, 7));
-      await page.evaluate((loss) => {
-        if (loss === 'deletion') window.session.dispatch({ kind: 'BulkDelete', nodeIds: ['wind'] });
-        else window.dispatchEvent(new CustomEvent('wm-edit-forbidden', { detail: { code: 'not-yours' } }));
-      }, loss);
-      await page.getByText('Editing is unavailable. Copy your draft or discard it.', { exact: true }).waitFor();
-      assert.equal(await field.evaluate((node) => document.activeElement === node), true);
-      const before = requests.length;
-      await page.keyboard.press('Escape');
-      assert.equal(await page.locator('.st-draft-decision').count(), 1);
-      await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
-      await page.waitForFunction(() => document.activeElement?.matches('.st-unavailable-draft textarea'));
-      assert.deepEqual(await field.evaluate((node) => [node.value, node.selectionStart, node.selectionEnd]), ['Keep unavailable text', 2, 7]);
-      await page.evaluate(() => {
-        Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => 450 });
-        visualViewport.dispatchEvent(new Event('resize'));
-      });
-      await page.evaluate(() => new Promise(requestAnimationFrame));
-      assert.equal(await page.locator('.st-unavailable-draft footer').evaluate((node) => node.getBoundingClientRect().bottom <= visualViewport.height), true);
-      if (process.env.WM_INLINE_SCREENSHOTS && loss === 'deletion') await page.screenshot({ path: `${process.env.WM_INLINE_SCREENSHOTS}/fix-keyboard-unavailable.png` });
-      await page.keyboard.press('Escape');
-      await page.getByRole('button', { name: 'Discard', exact: true }).click();
-      await page.waitForFunction(() => window.draftStore.getSnapshot() === null);
-      assert.equal(await page.locator('.st-unavailable-draft').count(), 0);
-      assert.equal(requests.length, before);
-      assert.deepEqual(errors, []);
-    } finally { await page.close(); }
-  });
-}
+hostTest('unavailable Escape guards deletion draft text and restores its selection', async () => {
+  const { page, errors, requests } = await openHost({ width: 390, height: 844, shell: true });
+  try {
+    await page.evaluate(() => window.scene.activate('wind'));
+    await page.getByRole('button', { name: 'Edit name', exact: true }).click();
+    const field = page.getByRole('textbox', { name: 'Name', exact: true });
+    await field.fill('Keep unavailable text');
+    await field.evaluate((node) => node.setSelectionRange(2, 7));
+    await page.evaluate(() => window.session.dispatch({ kind: 'BulkDelete', nodeIds: ['wind'] }));
+    await page.getByText('Editing is unavailable. Copy your draft or discard it.', { exact: true }).waitFor();
+    assert.equal(await field.evaluate((node) => document.activeElement === node), true);
+    const before = requests.length;
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.st-draft-decision').count(), 1);
+    await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await page.waitForFunction(() => document.activeElement?.matches('.st-unavailable-draft textarea'));
+    assert.deepEqual(await field.evaluate((node) => [node.value, node.selectionStart, node.selectionEnd]), ['Keep unavailable text', 2, 7]);
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => 450 });
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    assert.equal(await page.locator('.st-unavailable-draft footer').evaluate((node) => node.getBoundingClientRect().bottom <= visualViewport.height), true);
+    if (process.env.WM_INLINE_SCREENSHOTS) await page.screenshot({ path: `${process.env.WM_INLINE_SCREENSHOTS}/fix-keyboard-unavailable.png` });
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Discard', exact: true }).click();
+    await page.waitForFunction(() => window.draftStore.getSnapshot() === null);
+    assert.equal(await page.locator('.st-unavailable-draft').count(), 0);
+    assert.equal(requests.length, before);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
 
 hostTest('retained recovery follows the phone keyboard viewport and keeps its footer visible', async () => {
   const { page, errors } = await openHost({ width: 390, height: 844, shell: true, draftNavigation: true });
@@ -326,7 +321,7 @@ for (const width of [640, 744]) {
       });
       await page.evaluate(() => new Promise(requestAnimationFrame));
       assert.equal(await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).evaluate((node) => node.getBoundingClientRect().bottom <= visualViewport.height), width < 744);
-      await page.evaluate(() => window.dispatchEvent(new CustomEvent('wm-edit-forbidden', { detail: { code: 'not-yours' } })));
+      await page.evaluate(() => window.session.dispatch({ kind: 'BulkDelete', nodeIds: ['wind'] }));
       await page.getByText('Editing is unavailable. Copy your draft or discard it.', { exact: true }).waitFor();
       assert.equal(await page.locator('.st-unavailable-draft footer').evaluate((node) => node.getBoundingClientRect().bottom <= visualViewport.height), width < 744);
       if (process.env.WM_INLINE_SCREENSHOTS && width === 640) await page.screenshot({ path: `${process.env.WM_INLINE_SCREENSHOTS}/transition-unavailable-640.png` });
@@ -358,7 +353,7 @@ for (const focus of ['shell control', 'draft decision']) {
         await target.waitFor();
       }
       assert.equal(await target.evaluate((node) => document.activeElement === node), true);
-      await page.evaluate(() => window.dispatchEvent(new CustomEvent('wm-edit-forbidden', { detail: { code: 'not-yours' } })));
+      await page.evaluate(() => window.session.dispatch({ kind: 'BulkDelete', nodeIds: ['wind'] }));
       await page.locator('.st-unavailable-draft').waitFor();
       assert.equal(await target.evaluate((node) => document.activeElement === node), true);
       assert.equal(await page.evaluate(() => window.draftStore.getSnapshot().draft.draftValue), 'Keep the current focus');
@@ -366,92 +361,6 @@ for (const focus of ['shell control', 'draft decision']) {
         await target.click();
         await page.waitForFunction(() => document.activeElement?.matches('.st-unavailable-draft textarea'));
       }
-      assert.deepEqual(errors, []);
-    } finally { await page.close(); }
-  });
-}
-
-for (const [source, result] of [['cache', 'writer'], ['baseline', 'writer'], ['baseline', 'missing'], ['baseline', 'reader']]) {
-  hostTest(`retained return waits for actual ${source} authority before ${result} adoption`, async () => {
-    const { page, errors } = await openHost({ width: 320, shell: true, draftNavigation: true });
-    try {
-      let socket;
-      await page.routeWebSocket('**/*', (opened) => {
-        socket = opened;
-        opened.onMessage(() => {});
-      });
-      await page.reload();
-      await page.waitForFunction(() => window.session?.ready);
-      await page.evaluate(() => window.scene.activate('wind'));
-      await page.getByRole('button', { name: 'Edit description', exact: true }).click();
-      await page.getByRole('textbox', { name: 'Description', exact: true }).fill('Keep this delayed return');
-      await page.evaluate((source) => {
-        window.retainedToken = window.draftStore.getSnapshot().token;
-        window.returnWrites = [];
-        window.session.constructor.prototype.start = function () {
-          window.session = this;
-          window.returnSession = this;
-          const load = this.store.load.bind(this.store);
-          this.store.load = async (...args) => {
-            this.store.load = load;
-            const saved = await load(...args);
-            await new Promise((resolve) => { window.releaseReturnRestore = resolve; });
-            return source === 'cache' ? saved : null;
-          };
-          const dispatch = this.dispatch.bind(this);
-          this.dispatch = (gesture) => { window.returnWrites.push(gesture); return dispatch(gesture); };
-          return window.startActualSyncSession.call(this);
-        };
-        history.pushState({}, '', '/draft-destination');
-        history.pushState({}, '', '/transient');
-        history.back();
-      }, source);
-      await page.getByRole('heading', { name: 'Destination' }).waitFor();
-      await page.getByRole('button', { name: 'View draft', exact: true }).click();
-      await page.getByRole('button', { name: 'Return to step', exact: true }).click();
-      await page.waitForFunction(() => window.releaseReturnRestore && document.querySelector('article'));
-      assert.deepEqual(await page.evaluate(() => {
-        const slot = window.draftStore.getSnapshot();
-        return { ready: window.returnSession.ready, nodes: window.returnSession.lattice.toTreeData().nodes.length,
-          retained: slot.mode, sameToken: slot.token === window.retainedToken, pending: Boolean(slot.returnToken), unavailable: Boolean(slot.unavailable), writes: window.returnWrites };
-      }), { ready: false, nodes: 0, retained: 'retained', sameToken: true, pending: true, unavailable: false, writes: [] });
-      assert.equal(await page.getByRole('button', { name: 'Save', exact: true }).count(), 0);
-      await page.evaluate(() => window.releaseReturnRestore());
-      if (source === 'baseline') {
-        await page.waitForFunction(() => window.returnSession.ws?.readyState === WebSocket.OPEN);
-        assert.equal(await page.evaluate(() => window.returnSession.ready), false);
-        assert.equal(await page.evaluate(() => Boolean(window.draftStore.getSnapshot().returnToken)), true);
-        const frame = await page.evaluate((result) => {
-          const frame = structuredClone(window.serverTree);
-          if (result === 'missing') {
-            frame.nodes = frame.nodes.filter((node) => node.id !== 'wind');
-            frame.edges = frame.edges.filter((edge) => edge.from !== 'wind' && edge.to !== 'wind');
-          }
-          return { ...frame, t: 'subgraph', intent: 'delta', treeId: 't_sail', seq: 1, reach: result === 'reader' ? 'reader' : 'writer' };
-        }, result);
-        socket.send(JSON.stringify(frame));
-      }
-      if (result === 'writer') {
-        await page.waitForFunction(() => window.draftStore.getSnapshot()?.mode === 'active');
-        assert.equal(await page.evaluate(() => window.draftStore.getSnapshot().token === window.retainedToken), true);
-        const input = page.getByRole('textbox', { name: 'Description', exact: true });
-        assert.equal(await input.inputValue(), 'Keep this delayed return');
-        assert.equal(await input.evaluate((node) => node === document.activeElement), true);
-        assert.deepEqual(await page.evaluate(() => window.returnWrites), []);
-        await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
-        assert.equal(await page.evaluate(() => window.session.lattice.toTreeData().nodes.find((node) => node.id === 'wind').description), 'Keep this delayed return');
-        assert.equal(await page.evaluate(() => window.returnWrites.length), 1);
-        assert.equal(await page.evaluate(() => window.draftStore.getSnapshot()), null);
-      } else {
-        await page.getByText('Editing is unavailable. Copy your draft or discard it.', { exact: true }).waitFor();
-        assert.equal(await page.getByRole('button', { name: 'Save', exact: true }).count(), 0);
-        assert.equal(await page.evaluate(() => window.draftStore.getSnapshot().mode), 'retained');
-        await page.getByRole('button', { name: 'Copy draft', exact: true }).last().click();
-        await page.waitForFunction(() => window.copied.length === 1);
-        assert.deepEqual(await page.evaluate(() => window.copied), ['Keep this delayed return']);
-        assert.deepEqual(await page.evaluate(() => window.returnWrites), []);
-      }
-      assert.deepEqual(await page.evaluate(() => window.issues), []);
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });

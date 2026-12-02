@@ -45,7 +45,7 @@ for (const options of [{ address: '#/t/', role: 'reader' }, { address: '?view', 
     const { page, errors } = await openHost({ noWebgl2: true, ...options });
     try {
       await page.locator('.st-roadmap-identity[data-view="board"]').waitFor();
-      assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('windmill:view:last')).t_sail), options.surface ?? 'tree');
+      assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('windmill:view:last')).t_5a11000000000001), options.surface ?? 'tree');
       await page.keyboard.press('g');
       await page.getByRole('radio', { name: VIEW_SWITCH.graph, exact: true }).press('Enter');
       assert.equal(await page.locator('.st-roadmap-identity').getAttribute('data-view'), 'board');
@@ -168,7 +168,7 @@ hostTest('Chromium: phone Graph reason uses the toast slot without replacing a h
     const before = await toast.innerHTML();
     await graph.tap({ force: true });
     assert.equal(await toast.innerHTML(), before);
-    assert.equal(await page.evaluate(() => window.session.lattice.toTreeData().nodes.some(({ id }) => id === 'dock')), true);
+    assert.equal(await page.evaluate(() => window.session.treeData().nodes.some(({ id }) => id === 'dock')), true);
     assert.deepEqual(await page.evaluate(() => window.events.filter(({ name, props }) => name === 'roadmap_board_delete' && props.via === 'replaced')), []);
     await page.locator('.st-board-toast-undo').click();
     await page.clock.runFor(800);
@@ -195,7 +195,7 @@ hostTest('Chromium: a scene-less owner can complete, Undo, create and edit', asy
     await page.locator('.st-board-card-title').filter({ hasText: 'Practice knots' }).waitFor();
     await page.locator('.st-board-toast-undo').click();
     await page.locator('.st-board-card-title').filter({ hasText: 'Practice knots' }).waitFor({ state: 'detached' });
-    assert.equal(await page.evaluate(() => window.session.lattice.toTreeData().nodes.some(({ label }) => label === 'Practice knots')), false);
+    assert.equal(await page.evaluate(() => window.session.treeData().nodes.some(({ label }) => label === 'Practice knots')), false);
     await page.locator('.st-board-card[data-step-id="wind"]').click();
     await page.getByRole('button', { name: 'Edit name', exact: true }).click();
     await page.getByRole('textbox', { name: COMPOSER.name, exact: true }).fill('Read gusts');
@@ -205,7 +205,6 @@ hostTest('Chromium: a scene-less owner can complete, Undo, create and edit', asy
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
-
 
 hostTest('Chromium: other constructor errors keep the existing render-boundary path', async () => {
   const { page, errors } = await openHost({ sceneFailure: true });
@@ -243,16 +242,17 @@ hostTest('Chromium: scene-less committed deletion updates the Board projection',
     await page.keyboard.press('Delete');
     await page.clock.runFor(800);
     await page.locator('.st-board-toast-message').filter({ hasText: deletedToast({ step: 'Leave the dock' }) }).waitFor();
-    assert.equal(await page.evaluate(() => window.session.lattice.toTreeData().nodes.some(({ id }) => id === 'dock')), true);
+    assert.equal(await page.evaluate(() => window.session.treeData().nodes.some(({ id }) => id === 'dock')), true);
     await page.clock.runFor(11000);
-    await page.waitForFunction(() => !window.session.lattice.toTreeData().nodes.some(({ id }) => id === 'dock'));
-    assert.equal(await page.locator('.st-board-card[data-step-id="dock"]').count(), 0);
+    await page.waitForFunction(() => !window.session.treeData().nodes.some(({ id }) => id === 'dock'));
+    // The card leaves once the deletion has landed, over the Board's leaving beat.
+    await page.clock.runFor(1000);
+    await page.locator('.st-board-card[data-step-id="dock"]').waitFor({ state: 'detached' });
     assert.equal(await page.locator('.st-roadmap-progress').getAttribute('aria-label'), progressLabel({ done: 1, total: 2 }));
     assert.deepEqual(await page.evaluate(() => window.issues), []);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
-
 
 hostTest('Chromium: Escape clears focused Find while dismissing the hovered Graph reason', async () => {
   const { page, errors } = await openHost({ width: 1440, noWebgl2: true });

@@ -1,7 +1,7 @@
 // §2.5 of the wave-8 architecture: what the phone's lane and Graph sheet carried has its home in the bar, the step page and the coach.
 
 import assert from 'node:assert/strict';
-import { hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
+import { hostTest, landed, openHost, startRoadmapHost } from './skillTreeViewHost.js';
 import { FORK_OFFER, OPEN_STEP, STEP_DETAIL } from '../../../src/products/roadmap/copy.js';
 import { DEMO_COPY } from '../../../src/products/roadmap/copy.js';
 
@@ -47,7 +47,7 @@ for (const width of phones) {
       await page.getByRole('checkbox', { name: /^Choose a course/ }).click();
       await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
       await page.getByRole('article', { name: 'Leave the dock', exact: true }).waitFor();
-      assert.deepEqual(await page.evaluate(() => window.session.lattice.toTreeData().nodes.find(({ id }) => id === 'dock').prerequisites), ['course']);
+      await landed(page, () => window.session.treeData().nodes.find(({ id }) => id === 'dock').prerequisites, ['course']);
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });

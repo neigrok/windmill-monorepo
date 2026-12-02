@@ -1,7 +1,7 @@
 // §2.5 of the wave-8 architecture: deleting a step and scoping to a branch have their Board homes.
 
 import assert from 'node:assert/strict';
-import { hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
+import { hostTest, landed, openHost, startRoadmapHost } from './skillTreeViewHost.js';
 import { DELETE_CONFIRM, LABELS, STEP_DETAIL, branchChip, deletedToast } from '../../../src/products/roadmap/copy.js';
 
 startRoadmapHost();
@@ -41,13 +41,13 @@ for (const width of everyWidth) {
         await page.locator('.st-board-toast-message').filter({ hasText: deletedToast({ step: 'Leave the dock' }) }).waitFor();
       };
       await deleteDock();
-      assert.equal(await page.evaluate(() => window.session.lattice.toTreeData().nodes.some(({ id }) => id === 'dock')), true);
+      assert.equal(await page.evaluate(() => window.session.treeData().nodes.some(({ id }) => id === 'dock')), true);
       await page.locator('.st-board-toast-undo').click();
       await page.clock.runFor(800);
       await page.locator('.st-board-card[data-step-id="dock"]').waitFor({ state: 'attached' });
       await deleteDock();
       await page.clock.runFor(9500);
-      await page.waitForFunction(() => !window.session.lattice.toTreeData().nodes.some(({ id }) => id === 'dock'));
+      await page.waitForFunction(() => !window.session.treeData().nodes.some(({ id }) => id === 'dock'));
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });
@@ -90,7 +90,7 @@ for (const width of everyWidth) {
 hostTest('§2.5 Delete: the desktop Graph keeps the sole root at every door and offers Delete for everything else', async () => {
   const { page, errors } = await openHost({ width: 1440 });
   try {
-    const steps = () => page.evaluate(() => window.session.lattice.toTreeData().nodes.map(({ id }) => id).sort());
+    const steps = () => page.evaluate(() => window.session.treeData().nodes.map(({ id }) => id).sort());
     const deletes = () => page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_board_delete' || name === 'roadmap_board_bulk'));
     const nextFrame = () => page.evaluate(() => new Promise(requestAnimationFrame));
     const pressDelete = async () => {
@@ -114,7 +114,7 @@ hostTest('§2.5 Delete: the desktop Graph keeps the sole root at every door and 
 
     await page.evaluate(() => window.scene.options.onMarqueeSelect(['wind', 'dock'], false));
     await page.locator('.st-selection-delete').getByRole('button', { name: 'Delete', exact: true }).click();
-    await page.waitForFunction(() => window.session.lattice.toTreeData().nodes.length === 1);
+    await page.waitForFunction(() => window.session.treeData().nodes.length === 1);
     assert.deepEqual([await steps(), await deletes()], [['course'], [{ name: 'roadmap_board_bulk', props: { step: 'delete', count: '2-5', view: 'graph' } }]]);
 
     await page.evaluate(() => window.scene.select('course'));
@@ -128,6 +128,7 @@ hostTest('§2.5 Delete: under a hold the Graph refuses the last root standing, a
   const { page, errors } = await openHost({ width: 1440 });
   try {
     await page.evaluate(() => window.session.dispatch({ kind: 'CreateNode', id: 'solo', label: 'Sail solo', icon: 'sparkles', color: 'gold' }));
+    await landed(page, () => window.session.treeData().nodes.some((node) => node.id === 'solo'), true);
     await page.evaluate(() => { window.location.hash = `${window.location.hash.split('?')[0]}?step=solo`; });
     const layer = page.locator('.st-board-step-layer');
     await layer.getByRole('button', { name: 'More', exact: true }).click();
@@ -142,7 +143,7 @@ hostTest('§2.5 Delete: under a hold the Graph refuses the last root standing, a
     await page.keyboard.press('Delete');
     await page.evaluate(() => new Promise(requestAnimationFrame));
     assert.equal(await toast.locator('.st-board-toast-message').textContent(), deletedToast({ step: 'Sail solo' }));
-    assert.deepEqual(await page.evaluate(() => window.session.lattice.toTreeData().nodes.map(({ id }) => id).sort()), ['course', 'dock', 'solo', 'wind']);
+    assert.deepEqual(await page.evaluate(() => window.session.treeData().nodes.map(({ id }) => id).sort()), ['course', 'dock', 'solo', 'wind']);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -158,7 +159,7 @@ hostTest('§2.5 Delete: a signed-in reader at the app address gets a reader\'s d
     await page.evaluate(() => document.activeElement?.blur());
     await page.keyboard.press('Delete');
     await page.evaluate(() => new Promise(requestAnimationFrame));
-    assert.deepEqual(await page.evaluate(() => window.session.lattice.toTreeData().nodes.map(({ id }) => id).sort()), ['course', 'dock', 'wind']);
+    assert.deepEqual(await page.evaluate(() => window.session.treeData().nodes.map(({ id }) => id).sort()), ['course', 'dock', 'wind']);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -181,7 +182,7 @@ hostTest('§2.5 Delete: the desktop Graph delete gesture removes a step the road
     await page.evaluate(() => window.scene.select('dock'));
     await page.locator('canvas[data-graph-focus]').focus();
     await page.keyboard.press('Delete');
-    await page.waitForFunction(() => window.session.lattice.toTreeData().nodes.length === 2);
+    await page.waitForFunction(() => window.session.treeData().nodes.length === 2);
     assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_board_delete')),
       [{ name: 'roadmap_board_delete', props: { step: 'sent', via: 'direct', view: 'graph' } }]);
     assert.deepEqual(errors, []);
@@ -192,6 +193,7 @@ hostTest('§2.5 Delete: under a hold the tablet\'s bulk bar holding the last roo
   const { page, errors } = await openHost({ width: 744 });
   try {
     await page.evaluate(() => window.session.dispatch({ kind: 'CreateNode', id: 'solo', label: 'Sail solo', icon: 'sparkles', color: 'gold' }));
+    await landed(page, () => window.session.treeData().nodes.some((node) => node.id === 'solo'), true);
     await page.evaluate(() => { window.location.hash = `${window.location.hash.split('?')[0]}?step=solo`; });
     await page.locator('.st-board-step-layer').getByRole('button', { name: 'More', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Delete step' }).click();

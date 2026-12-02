@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { headControl, hostTest, openHost, origin, startRoadmapHost } from './skillTreeViewHost.js';
+import { headControl, hostTest, landed, openHost, origin, startRoadmapHost } from './skillTreeViewHost.js';
 import { LINK_COPIED, STEP_DETAIL } from '../../../src/products/roadmap/copy.js';
 
 startRoadmapHost();
@@ -21,9 +21,9 @@ hostTest('Chromium: Focus ⌄ lists the up-next steps and a pick only selects an
     await page.keyboard.press('Enter');
     await page.getByRole('article', { name: 'Read the wind' }).waitFor();
     await page.getByRole('button', { name: 'Complete', exact: true }).click();
-    assert.equal(await page.evaluate(() => window.session.progress.overlay().completed.has('wind')), true);
+    await landed(page, () => window.session.roadmap().marks.completed.has('wind'), true);
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
-    assert.equal(await page.evaluate(() => window.session.progress.overlay().completed.has('wind')), false);
+    await landed(page, () => window.session.roadmap().marks.completed.has('wind'), false);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -37,7 +37,7 @@ hostTest('Chromium: Graph create reveals the step and Undo removes only that cre
     await page.getByRole('button', { name: 'Create step', exact: true }).click();
     await page.locator('.st-graph-toast').waitFor();
     assert.equal(await page.locator('.st-roadmap-progress').getAttribute('aria-label'), '1 of 4 steps done');
-    const created = await page.evaluate(() => window.session.lattice.toTreeData().nodes.find(({ label }) => label === 'Practice knots').id);
+    const created = await page.evaluate(() => window.session.treeData().nodes.find(({ label }) => label === 'Practice knots').id);
     await page.waitForFunction((id) => window.revealFrames.at(-1)?.id === id, created);
     assert.deepEqual(await page.evaluate(() => {
       const frame = window.revealFrames.at(-1);
@@ -49,7 +49,7 @@ hostTest('Chromium: Graph create reveals the step and Undo removes only that cre
     assert.equal(await page.evaluate(() => window.revealed.at(-1)), created);
     await page.locator('.st-board-toast-undo').click();
     await page.waitForFunction(() => document.querySelector('.st-roadmap-progress')?.getAttribute('aria-label') === '1 of 3 steps done');
-    assert.deepEqual(await page.evaluate(() => window.session.lattice.toTreeData().nodes.map(({ id }) => id).sort()), ['course', 'dock', 'wind']);
+    assert.deepEqual(await page.evaluate(() => window.session.treeData().nodes.map(({ id }) => id).sort()), ['course', 'dock', 'wind']);
     await page.waitForFunction(() => document.activeElement?.textContent === 'New step');
     assert.equal(await create.evaluate((element) => document.activeElement === element), true);
     assert.deepEqual(errors, []);
@@ -61,7 +61,7 @@ hostTest('Chromium: completion in the shared document stays quiet and reader Sha
   try {
     await owner.page.evaluate(() => window.scene.activate('dock'));
     await owner.page.getByRole('button', { name: 'Complete', exact: true }).click();
-    assert.equal(await owner.page.evaluate(() => window.session.progress.overlay().completed.has('dock')), true);
+    await landed(owner.page, () => window.session.roadmap().marks.completed.has('dock'), true);
     assert.deepEqual(await owner.page.evaluate(() => window.ceremonies), []);
     assert.deepEqual(owner.errors, []);
   } finally { await owner.page.close(); }
@@ -70,7 +70,7 @@ hostTest('Chromium: completion in the shared document stays quiet and reader Sha
     await headControl(reader.page, 'Share roadmap').click();
     await reader.page.locator('.st-graph-toast').waitFor();
     assert.equal(await reader.page.locator('.st-board-toast-message').textContent(), 'Link copied');
-    assert.deepEqual(await reader.page.evaluate(() => window.copied), [`${origin}/t/t_sail`]);
+    assert.deepEqual(await reader.page.evaluate(() => window.copied), [`${origin}/t/t_5a11000000000001`]);
     await headControl(reader.page, 'Fork').click();
     await reader.page.getByRole('heading', { name: 'Make it yours' }).waitFor();
     await reader.page.keyboard.press('Escape');
@@ -250,7 +250,7 @@ hostTest('Chromium: the legend and the minimap start off; L, M and Display turn 
     await page.keyboard.press('Escape');
     await page.locator('.st-minimap').waitFor({ state: 'detached' });
     assert.deepEqual(await page.evaluate(() => [localStorage.getItem('windmill:view:legend'), localStorage.getItem('windmill:view:minimap')]),
-      ['{"t_sail":false}', '{"t_sail":false}']);
+      ['{"t_5a11000000000001":false}', '{"t_5a11000000000001":false}']);
     assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_graph_display').map(({ props }) => props)), [
       { step: 'legend', shown: true, door: 'key' },
       { step: 'minimap', shown: true, door: 'key' },
@@ -275,7 +275,7 @@ hostTest('Chromium: Manage kinds in a new step\'s kind picker turns the legend o
     assert.deepEqual([
       await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_graph_display').map(({ props }) => props)),
       await page.evaluate(() => localStorage.getItem('windmill:view:legend')),
-    ], [[{ step: 'legend', shown: true, door: 'picker' }], '{"t_sail":true}']);
+    ], [[{ step: 'legend', shown: true, door: 'picker' }], '{"t_5a11000000000001":true}']);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });

@@ -205,12 +205,12 @@ export function selectCases({ browserType }) {
     const { page, errors } = await openHost({ width: 390, surface: 'board', large: true, allDone: true });
     try {
       await page.getByRole('tab', { name: new RegExp(`^${COLUMN_TITLES.done},`) }).click();
-      const snapshot = await page.evaluate(() => ({ tree: window.session.lattice.toTreeData(),
-        completed: [...window.session.progress.overlay().completed], completedAt: window.session.progress.overlay().completedAt }));
+      const snapshot = await page.evaluate(() => ({ tree: window.session.treeData(),
+        completed: [...window.session.roadmap().marks.completed], completedAt: window.session.roadmap().marks.completedAt }));
       const board = new Board(new SkillTree(snapshot.tree), { completed: new Set(snapshot.completed), completedAt: snapshot.completedAt });
       const target = board.done.cards.slice(DONE_RECENT_LIMIT).find(({ id }) => id !== 'course').id;
       assert.equal(await page.locator(cardSelector(target)).count(), 0);
-      await page.evaluate((id) => { location.hash = '#/app/t_sail?step=' + encodeURIComponent(id); }, target);
+      await page.evaluate((id) => { location.hash = '#/app/t_5a11000000000001?step=' + encodeURIComponent(id); }, target);
       await page.locator('.st-step-document').waitFor();
       await selectFromMenu(page);
       await selectedFocus(page, target);
@@ -232,7 +232,7 @@ export function selectCases({ browserType }) {
       const { page, errors } = await openHost(options);
       try {
         if (options.demo) await page.getByRole('radio', { name: VIEW_SWITCH.board, exact: true }).click();
-        await page.evaluate((id) => { location.hash = '#/app/t_sail?step=' + id; }, options.single ? 'course' : 'wind');
+        await page.evaluate((id) => { location.hash = '#/app/t_5a11000000000001?step=' + id; }, options.single ? 'course' : 'wind');
         await page.locator('.st-board-step-layer').waitFor();
         await page.locator('.st-board-step-layer').getByRole('button', { name: STEP_DETAIL.more, exact: true }).click();
         assert.equal(await page.getByRole('menuitem', { name: STEP_DETAIL.select, exact: true }).count(), 0);

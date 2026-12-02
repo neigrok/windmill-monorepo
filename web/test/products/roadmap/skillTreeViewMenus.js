@@ -82,7 +82,7 @@ export function menuCases({ browserType, width }) {
 
         const download = page.waitForEvent('download');
         await pick('export', ROADMAP_VERBS.export);
-        assert.equal((await download).suggestedFilename(), 'learn-to-sail-sail.md');
+        assert.equal((await download).suggestedFilename(), 'learn-to-sail-5a110000.md');
         await backOnMore();
         assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_export')), [
           { name: 'roadmap_export', props: { outcome: 'done', door: 'more' } },

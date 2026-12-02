@@ -30,7 +30,7 @@ for (const width of [390, 744, 1440]) {
       const step = page.locator('.st-board-step-layer article');
       await step.waitFor();
       assert.equal(await page.getByRole('article', { name: 'Read the wind', exact: true }).count(), 1);
-      assert.equal(await page.evaluate(() => location.hash), '#/app/t_sail?step=wind');
+      assert.equal(await page.evaluate(() => location.hash), '#/app/t_5a11000000000001?step=wind');
       assert.equal(await step.getAttribute('aria-modal'), null);
       await step.getByRole('button', { name: STEP_DETAIL.close, exact: true }).click();
       await step.waitFor({ state: 'detached' });
@@ -60,7 +60,7 @@ hostTest('Chromium: actual tablet edge tap followed by one node tap exits remova
     await page.getByRole('group', { name: 'Remove this link', exact: true }).waitFor();
     await canvas.tap({ position: await nodePosition(page, 'wind') });
     await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
-    assert.deepEqual(await page.evaluate(() => window.session.lattice.toTreeData().nodes.find(({ id }) => id === 'dock').prerequisites), ['wind']);
+    assert.deepEqual(await page.evaluate(() => window.session.treeData().nodes.find(({ id }) => id === 'dock').prerequisites), ['wind']);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -94,7 +94,7 @@ for (const [browserName, input] of [['chromium', 'touch'], ['chromium', 'keyboar
       if (input === 'touch') await relationship.tap();
       else await relationship.press('Enter');
       await page.getByRole('article', { name: 'Leave the dock', exact: true }).waitFor();
-      assert.equal(await page.evaluate(() => location.hash), '#/app/t_sail?step=dock');
+      assert.equal(await page.evaluate(() => location.hash), '#/app/t_5a11000000000001?step=dock');
       await page.getByRole('button', { name: 'Back to Read the wind', exact: true }).click();
       await step.waitFor();
       assert.deepEqual(errors, []);
