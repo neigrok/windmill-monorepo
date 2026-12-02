@@ -1,10 +1,10 @@
 // The LLM grants this account has handed out; revoking one never signs a device out.
 
 import React, { useEffect, useState } from 'react';
-import { Avatar, Button, Toast } from '../../design-system';
+import { Avatar, Button } from '../../design-system';
 import { listGrants, revokeGrant } from '../auth/OAuthClient.js';
 import { summarizeScope } from '../auth/scopes.js';
-import { Section, styles } from './Section.jsx';
+import { RowConfirm, Section, SettingsToast, styles } from './Section.jsx';
 import { relativeTime, shortDate } from './format.js';
 import { t } from '../i18n/settings/index.js';
 
@@ -24,12 +24,6 @@ export function ConnectedToolsSection() {
   }, [attempt]);
 
   const retry = () => { setGrants(null); setFailed(false); setAttempt((n) => n + 1); };
-
-  useEffect(() => {
-    if (!toast) return undefined;
-    const timer = setTimeout(() => setToast(null), 2600);
-    return () => clearTimeout(timer);
-  }, [toast]);
 
   const disconnect = async (grant) => {
     setConfirming(null);
@@ -55,7 +49,7 @@ export function ConnectedToolsSection() {
       )}
 
       {grants?.map((grant) => (
-        <div key={grant.clientId} style={styles.row}>
+        <div key={grant.clientId} style={styles.confirmableRow}>
           <Avatar name={grant.name} size={30} />
           <div style={styles.rowMain}>
             <div style={styles.primaryText}>{grant.name}</div>
@@ -67,11 +61,8 @@ export function ConnectedToolsSection() {
             </div>
           </div>
           {confirming === grant.clientId ? (
-            <div style={confirm}>
-              <span style={confirmCopy}>{t('shell.connectedTools.disconnectWarning', { name: grant.name })}</span>
-              <Button variant="secondary" size="sm" onClick={() => disconnect(grant)}>{t('shell.connectedTools.disconnect')}</Button>
-              <Button variant="ghost" size="sm" onClick={() => setConfirming(null)}>{t('shell.common.cancel')}</Button>
-            </div>
+            <RowConfirm warning={t('shell.connectedTools.disconnectWarning', { name: grant.name })} act={t('shell.connectedTools.disconnect')}
+              onConfirm={() => disconnect(grant)} onCancel={() => setConfirming(null)} />
           ) : (
             <Button variant="ghost" size="sm" onClick={() => setConfirming(grant.clientId)}>{t('shell.connectedTools.disconnect')}</Button>
           )}
@@ -80,20 +71,12 @@ export function ConnectedToolsSection() {
 
       <a href="#/connect" style={styles.dashedRow}>{t('shell.connectedTools.connectAnother')}</a>
 
-      {toast && (
-        <div style={toastDock}>
-          <Toast tone="info" onClose={() => setToast(null)}>{toast}</Toast>
-        </div>
-      )}
+      <SettingsToast message={toast} onDone={() => setToast(null)} />
     </Section>
   );
 }
 
 export default ConnectedToolsSection;
-
-const confirm = { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' };
-const confirmCopy = { fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' };
-const toastDock = { position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', zIndex: 120 };
 
 const retryButton = {
   background: 'none', border: 'none', padding: 0, font: 'inherit',
