@@ -30,7 +30,8 @@
 }
 
 .wm-head-action:hover,
-.wm-head-action[aria-expanded='true'] {
+.wm-head-action[aria-expanded='true'],
+.wm-head-action[aria-pressed='true'] {
   background: var(--surface-hover);
   color: var(--text-primary);
 }
@@ -40,8 +41,15 @@
   box-shadow: var(--focus-ring);
 }
 
-/* The head's own ⋯ drops its overflow verbs 6px under it, flush with its right edge. */
-.wm-head-actions-wide .wm-menu-list {
+/* The one labelled verb, carried by a box that names its action for focusRoomAction; its words never wrap, so the head
+   gives it the width it draws at. */
+.wm-head-labelled {
+  display: inline-flex;
+  white-space: nowrap;
+}
+
+/* The head's ⋯, wide or narrow, drops its rows 6px under it, flush with its right edge. */
+.wm-head-actions .wm-menu-list {
   top: calc(100% + 6px);
   right: 0;
 }

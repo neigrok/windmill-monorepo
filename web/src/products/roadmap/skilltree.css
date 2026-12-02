@@ -2284,6 +2284,25 @@ button.st-graph-step-title {
   z-index: 2;
 }
 
+/* The phone's Activity sheet: its rows scroll under its heading. */
+.st-board-sheet.st-activity-sheet {
+  height: 611px;
+  overflow: hidden;
+}
+
+.st-activity-sheet > .st-board-sheet-heading {
+  flex-shrink: 0;
+}
+
+.st-activity-sheet-rows {
+  flex: 1;
+  margin: 0 -16px;
+  padding: 0 16px;
+  min-height: 0;
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+
 .st-roadmap-activity-header {
   display: flex;
   align-items: center;

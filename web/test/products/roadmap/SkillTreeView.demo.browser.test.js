@@ -332,7 +332,7 @@ for (const account of [null, 'u_reader']) {
     const engine = await visitDemo('engine', { account });
     const today = await visitDemo('today', { account });
     assert.deepEqual({ opened: engine.opened, played: engine.played, board: engine.board }, {
-      opened: { view: 'tree', row: 'Learn to sail\nWindmill sample\n6/17\n/\nFork', progress: '6 of 17 steps done' },
+      opened: { view: 'tree', row: 'Learn to sail\nWindmill sample\n6/17\nBoard\nGraph', progress: '6 of 17 steps done' },
       played: { coach: `${DEMO_COPY.coachSentence}\n\n×\n${DEMO_COPY.coachButton}`, seat: ['38px', '300px'], said: DEMO_COPY.unlockToast, progress: '7 of 17 steps done' },
       board: [
         'locked: Capsize & recover, Man-overboard drill, Docking under sail, First solo lap, Day cruise with crew, First night sail, Skipper a weekend trip',
@@ -356,7 +356,7 @@ test('a demo whose first open waits on a slow server still plays: its coach wait
   try {
     const engine = await visitDemo('engine');
     assert.deepEqual({ opened: engine.opened, played: engine.played, failures: engine.failures }, {
-      opened: { view: 'tree', row: 'Learn to sail\nWindmill sample\n6/17\n/\nFork', progress: '6 of 17 steps done' },
+      opened: { view: 'tree', row: 'Learn to sail\nWindmill sample\n6/17\nBoard\nGraph', progress: '6 of 17 steps done' },
       played: { coach: `${DEMO_COPY.coachSentence}\n\n×\n${DEMO_COPY.coachButton}`, seat: ['38px', '300px'], said: DEMO_COPY.unlockToast, progress: '7 of 17 steps done' },
       failures: [],
     });

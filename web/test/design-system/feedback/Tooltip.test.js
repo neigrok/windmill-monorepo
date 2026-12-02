@@ -49,3 +49,43 @@ test('Tooltip keeps its hover behavior by default and controlled opening ignores
   view.tree.props.onMouseLeave();
   assert.deepEqual(bubbles(), ['More detail']);
 });
+
+test('Tooltip names a shortcut after its words, drawn as the Menu marks one on a row', () => {
+  const child = React.createElement('button', { type: 'button' }, 'Ask AI');
+  const bubble = (keys) => /<span role="tooltip"[^>]*>(.*)<\/span><\/span>$/.exec(renderToStaticMarkup(React.createElement(Tooltip, {
+    label: 'Ask AI', keys, open: true, side: 'bottom' }, child)))[1];
+  assert.deepEqual(['Meta+K', '/', null].map(bubble), [
+    'Ask AI<kbd aria-hidden="true" style="margin-left:8px;font:inherit;opacity:0.7">⌘K</kbd>',
+    'Ask AI<kbd aria-hidden="true" style="margin-left:8px;font:inherit;opacity:0.7">/</kbd>',
+    'Ask AI',
+  ]);
+});
+
+test('Tooltip shows on a keyboard focus, not a pointer\'s, and hides on blur and on an Escape that it then keeps from the page', (t) => {
+  const props = { label: 'Share roadmap', children: React.createElement('button', null, 'Share') };
+  const view = renderHook(t, () => Tooltip(props));
+  const bubbles = () => elementsOf(view.tree).filter((element) => element.props.style?.position === 'absolute').map(textOf);
+  const focus = (visible) => view.tree.props.onFocus({ target: { matches: (selector) => selector === ':focus-visible' && visible } });
+  const escape = () => {
+    const pressed = { key: 'Escape', stopped: false, stopPropagation() { this.stopped = true; } };
+    view.tree.props.onKeyDown(pressed);
+    return pressed.stopped;
+  };
+  focus(false);
+  assert.deepEqual(bubbles(), [], 'a pointer\'s focus shows nothing');
+  focus(true);
+  assert.deepEqual(bubbles(), ['Share roadmap']);
+  view.tree.props.onBlur();
+  assert.deepEqual(bubbles(), []);
+  focus(true);
+  assert.deepEqual([escape(), bubbles()], [true, []], 'Escape hides it and goes no further');
+  assert.deepEqual([escape(), bubbles()], [false, []], 'with nothing shown, Escape goes on to the page');
+  props.disabled = true;
+  view.redraw();
+  focus(true);
+  assert.deepEqual(bubbles(), [], 'a tooltip set aside stays hidden');
+  props.disabled = false;
+  props.open = true;
+  view.redraw();
+  assert.deepEqual([escape(), bubbles()], [false, ['Share roadmap']], 'a tooltip its caller opens is the caller\'s to close');
+});

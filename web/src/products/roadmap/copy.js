@@ -35,11 +35,9 @@ export const LABELS = {
 export const VIEW_SWITCH = { group: t('roadmap.viewSwitch.group'), board: t('roadmap.viewSwitch.board'), graph: t('roadmap.viewSwitch.graph') };
 export const ROADMAP_VERBS = {
   askAI: t('roadmap.verb.askAI'),
-  share: t('roadmap.verb.share'),
   shareRoadmap: t('roadmap.verb.shareRoadmap'),
-  more: t('roadmap.common.more'),
   export: t('roadmap.verb.export'),
-  settings: t('roadmap.verb.settings'),
+  roadmapSettings: t('roadmap.verb.roadmapSettings'),
   keyboardShortcuts: t('roadmap.verb.keyboardShortcuts'),
   fork: t('roadmap.verb.fork'),
   activity: t('roadmap.verb.activity'),
@@ -82,9 +80,11 @@ export const SYNC_STATUS = { saving: t('roadmap.sync.saving'), saved: t('roadmap
 export const SYNC_OFFLINE_SHORT = t('roadmap.sync.offlineShort');
 export const REFUSED_SYNC = { body: t('roadmap.refusedSync.body'), retry: t('roadmap.common.retry'), discard: t('roadmap.refusedSync.discard') };
 export const ANONYMOUS_OWNER = t('roadmap.sync.anonymousOwner');
+export const ANONYMOUS_OWNER_SHORT = t('roadmap.sync.anonymousOwnerShort');
 // The tag of a tree that lives only on this device, wherever trees are listed.
 export const ON_DEVICE = t('roadmap.common.onDevice');
 export const LAPSED_SESSION = t('roadmap.sync.lapsedSession');
+export const LAPSED_SESSION_SHORT = t('roadmap.sync.lapsedSessionShort');
 export const DEVICE_REFUSED = { title: t('roadmap.deviceRefused.title'), body: t('roadmap.deviceRefused.body') };
 export const FORK_OFFER = t('roadmap.fork.offer');
 export const DELETE_CONFIRM = { cancel: t('roadmap.common.cancel'), delete: t('roadmap.common.delete') };

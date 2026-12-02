@@ -152,7 +152,8 @@ export const roadmapRoutes = {
     // The module the boot preloads this room from (scripts/appBoot.js), checked by test/shell-boundaries.
     module: 'src/products/roadmap/index.js',
     scope: { theme: null, brand: 'roadmap' },
-    sharedShell: true,
+    // Share links and the demo land here signed out, and the Shell is their Sign in.
+    signInSeat: true,
     status: 'open',
     landingHref: '/roadmap',
     HomeCard,

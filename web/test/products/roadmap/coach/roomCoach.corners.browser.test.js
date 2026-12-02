@@ -28,7 +28,7 @@ const focus = (page) => page.evaluate(() => {
 
 test('a turn that writes twice stands as one band that counts its changes, and its Undo takes back every one, each receipt then reading Undone', async (t) => {
   const page = await room.ownersRoom(t);
-  await page.locator('[data-roadmap-coach]').click();
+  await page.locator('[data-room-action="coach"]').click();
   await play(page, { calls: [mark('bowline'), mark('wind')] }, { text: 'Both marked.' });
   await ask(page, 'mark two steps done');
   await answered(page, 'Both marked.');
@@ -51,7 +51,7 @@ test('a turn that writes twice stands as one band that counts its changes, and i
 
 test('one band counts a turn\'s writes of every kind, a mark, a rename and a new step, and its Undo takes all three back', async (t) => {
   const page = await room.ownersRoom(t);
-  await page.locator('[data-roadmap-coach]').click();
+  await page.locator('[data-room-action="coach"]').click();
   await play(page, { calls: [mark('bowline'), { name: 'update_node', input: { treeId: TREE, nodeId: 'wind', label: 'Read the breeze' } },
     { name: 'create_node', input: { treeId: TREE, label: 'Reef the main', prerequisites: ['dock'] } }] }, { text: 'All three done.' });
   await ask(page, 'three changes');
@@ -74,7 +74,7 @@ test('one band counts a turn\'s writes of every kind, a mark, a rename and a new
 
 test('Coach\'s band waits for a band that holds a delete: the delete keeps its Undo while a write lands, and Coach\'s band stands with its own once that one has left', async (t) => {
   const page = await room.ownersRoom(t);
-  await page.locator('[data-roadmap-coach]').click();
+  await page.locator('[data-room-action="coach"]').click();
   await play(page, { calls: [mark('bowline')], pause: true }, { text: 'Marked.' });
   await ask(page, 'mark Tie a bowline done');
   await page.waitForFunction(() => typeof window.aiResume === 'function');
@@ -145,15 +145,13 @@ test('focus goes into History and into What Coach Read as each takes the convers
   assert.deepEqual(seen, { docked: each, sheet: each });
 });
 
-test('the log is busy while a turn runs and still once it ends; the Coach button says whether Coach is open; one control chooses a photo; a notice appears inside a status that stood before it', async (t) => {
+test('the log is busy while a turn runs and still once it ends; one control chooses a photo; a notice appears inside a status that stood before it', async (t) => {
   const page = await room.ownersRoom(t);
-  const button = page.locator('[data-roadmap-coach]');
-  const closed = await button.getAttribute('aria-expanded');
-  await button.click();
+  await page.locator('[data-room-action="coach"]').click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
   await panel.waitFor();
   const logged = panel.getByRole('log');
-  const fresh = { expanded: await button.getAttribute('aria-expanded'), busy: await logged.getAttribute('aria-busy'), photo: await panel.getByRole('button', { name: /photo/i }).evaluateAll((all) => all.map((each) => each.getAttribute('aria-label'))),
+  const fresh = { busy: await logged.getAttribute('aria-busy'), photo: await panel.getByRole('button', { name: /photo/i }).evaluateAll((all) => all.map((each) => each.getAttribute('aria-label'))),
     picker: await panel.locator('input[type="file"]').evaluate((input) => ({ hidden: input.hidden, label: input.getAttribute('aria-label') })),
     status: await panel.getByRole('status').evaluateAll((all) => all.map((each) => each.innerText)) };
   await play(page, { chunks: ['First part. ', 'Second part.'], pause: true });
@@ -167,15 +165,15 @@ test('the log is busy while a turn runs and still once it ends; the Coach button
   await page.evaluate(() => window.pageCoach().publish({ refusal: { state: 'did-not-answer' } }));
   await panel.locator('.st-coach-notice').waitFor();
   const noticed = await panel.getByRole('status').evaluateAll((all) => all.map((each) => each.innerText.replace(/\n+/g, ' | ')));
-  assert.deepEqual({ closed, fresh, running, ended, noticed, failures: page.failures }, {
-    closed: 'false', fresh: { expanded: 'true', busy: 'false', photo: ['Add photo'], picker: { hidden: true, label: null }, status: [''] },
+  assert.deepEqual({ fresh, running, ended, noticed, failures: page.failures }, {
+    fresh: { busy: 'false', photo: ['Add photo'], picker: { hidden: true, label: null }, status: [''] },
     running: 'true', ended: 'false', noticed: ['Coach didn’t answer. Try again in a moment. | Try again'], failures: [],
   });
 });
 
 test('the Enter that commits an input method\'s composition asks nothing, in the shape WebKit gives it, and the next Enter asks', async (t) => {
   const page = await room.ownersRoom(t);
-  await page.locator('[data-roadmap-coach]').click();
+  await page.locator('[data-room-action="coach"]').click();
   const field = page.locator('.st-coach-input');
   await field.fill('日本語');
   await field.evaluate((input) => {
@@ -252,8 +250,8 @@ test('the frame and the address keep step as the window changes: a sheet narrowe
   const left = { ...await at(page), frames: await page.locator('.st-coach').count() };
 
   const phone = await room.ownersRoom(t, PHONE);
-  await phone.locator('.st-roadmap-title-button').click();
-  await phone.getByRole('dialog').getByRole('button', { name: 'Coach', exact: true }).click();
+  await phone.locator('[data-room-actions-more]:visible').click();
+  await phone.getByRole('menuitem', { name: 'Coach', exact: true }).click();
   await phone.locator('.st-coach--page').waitFor();
   await play(phone, { text: 'Start with [Read the wind](?step=wind).' });
   await ask(phone, 'next');
@@ -278,8 +276,8 @@ test('the frame and the address keep step as the window changes: a sheet narrowe
 test('on a phone the browser\'s Forward onto the page tells it opened; a step opened from the page labels its Back for Coach, which returns to the page; and closing a step opened from a page about a step leaves that page\'s step as it was', async (t) => {
   const page = await room.ownersRoom(t, PHONE);
   const coachPage = page.locator('.st-coach--page');
-  await page.locator('.st-roadmap-title-button').click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Coach', exact: true }).click();
+  await page.locator('[data-room-actions-more]:visible').click();
+  await page.getByRole('menuitem', { name: 'Coach', exact: true }).click();
   await coachPage.waitFor();
   await page.goBack();
   await coachPage.waitFor({ state: 'detached' });
@@ -313,7 +311,7 @@ test('on a phone the browser\'s Forward onto the page tells it opened; a step op
   assert.deepEqual({ back, returned, closed, events: await told(page, 'roadmap_coach_opened'), failures: [page.failures, about.failures] }, {
     back: { label: 'Back to Coach', words: 'Coach' }, returned: `#/app/${TREE}/coach`,
     closed: { hash: `#/app/${TREE}/coach?step=wind`, scope: 'About Read the wind' },
-    events: ['roadmap_coach_opened {"entry":"sheet","frame":"page"}', 'roadmap_coach_opened {"entry":"traverse","frame":"page"}', 'roadmap_coach_opened {"entry":"traverse","frame":"page"}'],
+    events: ['roadmap_coach_opened {"entry":"more","frame":"page"}', 'roadmap_coach_opened {"entry":"traverse","frame":"page"}', 'roadmap_coach_opened {"entry":"traverse","frame":"page"}'],
     failures: [[], []],
   });
 });
@@ -340,7 +338,7 @@ test('a link to a Coach page about a step the room does not hold asks about the 
   const docked = { ...await at(desk), events: await told(desk, 'roadmap_coach_opened') };
 
   const off = await room.open(wide, { account: 'u_owner', address: `#/app/${TREE}/coach`, coach: false });
-  const without = { board: (await boardColumns(off)).length, coach: await off.locator('.st-coach, [data-roadmap-coach]').count() };
+  const without = { board: (await boardColumns(off)).length, coach: await off.locator('.st-coach, [data-room-action="coach"]').count() };
 
   assert.deepEqual({ fresh, asked, docked, without, failures: [page.failures, desk.failures, off.failures] }, {
     fresh: { scope: 'Learn to sail', questions: ['What should I do next?', 'Is my plan realistic?', 'What am I missing?'] },
@@ -352,7 +350,7 @@ test('a link to a Coach page about a step the room does not hold asks about the 
 
 test('History says a filter left nothing, refuses in every tab the delete of a conversation still answering, says a delete the store failed, and tells each of them, its opening and What Coach Read\'s', async (t) => {
   const page = await room.ownersRoom(t);
-  await page.locator('[data-roadmap-coach]').click();
+  await page.locator('[data-room-action="coach"]').click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
   await panel.waitFor();
   await play(page, { text: 'This one.' });
@@ -372,7 +370,7 @@ test('History says a filter left nothing, refuses in every tab the delete of a c
   await ask(page, 'held in the first tab');
   await answered(page, 'Half an answer');
   const other = await room.open(page.context(), { account: 'u_owner' });
-  await other.locator('[data-roadmap-coach]').click();
+  await other.locator('[data-room-action="coach"]').click();
   const there = other.getByRole('complementary', { name: 'Coach', exact: true });
   await there.getByRole('button', { name: 'History', exact: true }).click();
   const answering = there.locator('.st-coach-row', { hasText: 'held in the first tab' });
@@ -454,7 +452,7 @@ test('a reader\'s Coach about a step offers no question that asks for a change, 
   });
 });
 
-test('a press of the room\'s Coach button before the room has read its roadmap, on a fresh load, opens Coach once it has, told once', async (t) => {
+test('the head offers no ✦ before the room has read its roadmap, and ⌘K pressed then, on a fresh load, opens Coach once it has, told once', async (t) => {
   const owners = await room.ownersRoom(t);
   await owners.waitForFunction(() => !window.engine.device.activeReplica.outbox.some((entry) => entry.state !== 'acked'), null, { timeout: 20000 });
   // A browser that holds nothing of the account's: its first pull is slow, so the room's row stands before its roadmap.
@@ -468,13 +466,13 @@ test('a press of the room\'s Coach button before the room has read its roadmap, 
     await route.continue();
   });
   await page.goto(`${room.origin}/room?account=u_owner&theme=dark#/app/${TREE}`);
-  await page.locator('[data-roadmap-coach]').waitFor();
-  const pressed = await page.evaluate(() => document.querySelectorAll('.st-board-card').length);
-  await page.locator('[data-roadmap-coach]').click();
+  await page.locator('.st-roadmap-identity').waitFor();
+  const pressed = await page.evaluate(() => ({ cards: document.querySelectorAll('.st-board-card').length, doors: document.querySelectorAll('.wm-head [data-room-action]').length }));
+  await page.keyboard.press('Meta+k');
   await page.getByRole('complementary', { name: 'Coach', exact: true }).waitFor();
-  assert.deepEqual({ pressed, cards: await page.locator('.st-board-card').count(), expanded: await page.locator('[data-roadmap-coach]').getAttribute('aria-expanded'),
+  assert.deepEqual({ pressed, cards: await page.locator('.st-board-card').count(), door: await page.locator('[data-room-action="coach"]').count(),
     events: await told(page, 'roadmap_coach_opened'), failures: page.failures }, {
-    pressed: 0, cards: 8, expanded: 'true', events: ['roadmap_coach_opened {"entry":"row","frame":"docked"}'], failures: [],
+    pressed: { cards: 0, doors: 0 }, cards: 8, door: 1, events: ['roadmap_coach_opened {"entry":"key","frame":"docked"}'], failures: [],
   });
 });
 
@@ -483,7 +481,7 @@ test('while this page\'s Coach marks a step, the room says nothing of that mark 
   const context = await room.browser.newContext(DESK);
   t.after(() => context.close());
   const second = await room.open(context, { account: 'u_owner' });
-  await page.locator('[data-roadmap-coach]').click();
+  await page.locator('[data-room-action="coach"]').click();
   await play(page, { calls: [mark('wind')] }, { chunks: ['Marked. ', 'And more words.'], pause: true });
   await ask(page, 'Mark the wind step done');
   await page.waitForFunction(() => window.pageCoach().getSnapshot().calling === 'set_progress' && typeof window.aiResume === 'function');

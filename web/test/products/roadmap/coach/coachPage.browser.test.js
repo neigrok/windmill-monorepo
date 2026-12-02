@@ -8,12 +8,12 @@ import { PHONE, TREE, log, play, startCoachRoom, told } from './coachRoomHost.js
 const room = await startCoachRoom();
 after(() => room.stop());
 
-test('below 744 Coach is a page pushed at the room\'s address plus /coach, from the roadmap sheet and from a step\'s menu; the room stays mounted beneath, a step an answer names opens in place, and Back returns to where each was opened', async (t) => {
+test('below 744 Coach is a page pushed at the room\'s address plus /coach, from the head\'s ⋯ and from a step\'s menu; the room stays mounted beneath, a step an answer names opens in place, and Back returns to where each was opened', async (t) => {
   const page = await room.ownersRoom(t, PHONE);
   const at = () => page.evaluate(() => ({ hash: location.hash, state: history.state }));
   const roomEntry = await at();
-  await page.locator('.st-roadmap-title-button').click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Coach', exact: true }).click();
+  await page.locator('[data-room-actions-more]:visible').click();
+  await page.getByRole('menuitem', { name: 'Coach', exact: true }).click();
   const coachPage = page.locator('.st-coach--page');
   await coachPage.waitFor();
   const pushed = await at();
@@ -31,7 +31,7 @@ test('below 744 Coach is a page pushed at the room\'s address plus /coach, from 
   const returned = { hash: (await at()).hash, kept: await log(page) };
   await coachPage.getByRole('button', { name: 'Back', exact: true }).click();
   await coachPage.waitFor({ state: 'detached' });
-  await page.waitForFunction(() => document.activeElement.matches('.st-roadmap-title-button'));
+  await page.waitForFunction(() => document.activeElement.matches('[data-room-actions-more]'));
   const closed = await at();
 
   await page.locator('.st-board-card-title', { hasText: 'Read the wind' }).click();
@@ -52,7 +52,7 @@ test('below 744 Coach is a page pushed at the room\'s address plus /coach, from 
     closed: roomEntry,
     aboutStep: { hash: `#/app/${TREE}/coach?step=wind`, scope: 'About Read the wind', steps: 0 },
     backOnStep: `#/app/${TREE}?step=wind`,
-    events: ['roadmap_coach_opened {"entry":"sheet","frame":"page"}', 'roadmap_coach_opened {"entry":"traverse","frame":"page"}', 'roadmap_coach_opened {"entry":"step","frame":"page"}'],
+    events: ['roadmap_coach_opened {"entry":"more","frame":"page"}', 'roadmap_coach_opened {"entry":"traverse","frame":"page"}', 'roadmap_coach_opened {"entry":"step","frame":"page"}'],
     failures: [],
   });
   assert.notEqual(pushed.state.windmillHistory.entryId, roomEntry.state.windmillHistory.entryId);

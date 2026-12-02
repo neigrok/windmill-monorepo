@@ -57,9 +57,9 @@ for (const width of [320, 390, 744, 1440]) {
 }
 
 hostTest('Chromium: discarding a Graph create dismisses its invalidated Undo toast', async () => {
-  const { page, errors } = await openHost();
+  const { page, errors } = await openHost({ shell: true });
   try {
-    await page.locator('.st-roadmap-identity').getByRole('button', { name: 'New step', exact: true }).click();
+    await page.getByRole('banner').getByRole('button', { name: 'New step', exact: true }).click();
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Practice knots');
     await page.getByRole('button', { name: 'Create step', exact: true }).click();
     await page.locator('.st-graph-toast').waitFor();

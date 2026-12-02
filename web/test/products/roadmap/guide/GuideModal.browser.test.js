@@ -1,20 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
-import { GUIDE, events, hostGuideSurfaces, open, origin, settled, stepInert } from './guideSurfacesHost.js';
+import { GUIDE, events, guideRow, hostGuideSurfaces, open, origin, settled, stepInert } from './guideSurfacesHost.js';
 
 hostGuideSurfaces({ cache: 'guide-modal-window-test' });
 
 for (const engine of [chromium, webkit]) {
   for (const [width, band] of [[744, 'tablet'], [1440, 'desktop']]) {
     for (const role of ['owner', 'reader']) {
-      test(`${engine.name()}: ${role} reads the ${width}px Guide in a modal and returns to its entry`, async () => {
+      test(`${engine.name()}: ${role} reads the ${width}px Guide in a modal and returns to its door`, async () => {
         const page = await open({ guide: GUIDE, band, role }, { engine, width, height: 960, reducedMotion: 'reduce' });
         try {
           await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
           const title = role === 'owner' ? 'Guide' : 'Author’s note';
-          const entry = page.getByRole('button', { name: `${title}: One step a week.` });
-          await entry.click();
+          await (role === 'owner' ? await guideRow(page) : page.getByRole('button', { name: 'Guide', exact: true })).click();
           const note = page.getByRole('dialog', { name: title, exact: true });
           await note.waitFor();
           await settled(page);
@@ -28,7 +27,7 @@ for (const engine of [chromium, webkit]) {
           }
           await page.keyboard.press('Escape');
           await note.waitFor({ state: 'detached' });
-          await page.waitForFunction(() => document.activeElement.matches('.st-guide-entry'));
+          await page.waitForFunction((door) => document.activeElement.matches(door), role === 'owner' ? '.st-roadmap-switcher [aria-haspopup="menu"]' : '.st-guide-icon');
           assert.equal(await stepInert(page), false);
         } finally { await page.close(); }
       });
@@ -38,7 +37,7 @@ for (const engine of [chromium, webkit]) {
   test(`${engine.name()}: disappearing Close and Edit controls hand focus to their counterparts across 744px`, async () => {
     const editing = await open({ guide: GUIDE, band: 'desktop' }, { engine, width: 1024, height: 800, reducedMotion: 'reduce' });
     try {
-      await editing.getByRole('button', { name: 'Guide: One step a week.' }).click();
+      await (await guideRow(editing)).click();
       await editing.getByRole('button', { name: 'Edit guide' }).click();
       await editing.getByRole('button', { name: 'Close', exact: true }).focus();
       await editing.setViewportSize({ width: 390, height: 844 });
@@ -62,7 +61,7 @@ for (const engine of [chromium, webkit]) {
     for (const door of ['close', 'cancel', 'escape', 'backdrop']) {
       const page = await open({ guide: GUIDE }, { engine, reducedMotion: 'reduce' });
       try {
-        await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+        await (await guideRow(page)).click();
         await page.getByRole('button', { name: 'Edit guide' }).click();
         if (door === 'close') await page.getByRole('button', { name: 'Close', exact: true }).click();
         if (door === 'cancel') await page.getByRole('button', { name: 'Cancel' }).click();
@@ -70,7 +69,7 @@ for (const engine of [chromium, webkit]) {
         if (door === 'backdrop') await page.mouse.click(10, 10);
         await page.getByRole('dialog', { name: 'Guide', exact: true }).waitFor();
         assert.deepEqual(await events(page), [
-          { step: 'open', door: 'row', view: 'graph', role: 'owner', above: 'none' },
+          { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' },
           { step: 'edit', via: 'pencil' },
           { step: 'cancel' },
         ], door);
@@ -82,7 +81,7 @@ for (const engine of [chromium, webkit]) {
     for (const height of [280, 400, 600]) {
       const page = await open({ guide: GUIDE, band: 'tablet' }, { engine, width: 744, height, reducedMotion: 'reduce' });
       try {
-        await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+        await (await guideRow(page)).click();
         await page.getByRole('button', { name: 'Edit guide' }).click();
         const draft = 'A long line of guide text.\n'.repeat(180);
         await page.locator('.st-guide-field').fill(draft);
@@ -114,7 +113,7 @@ for (const engine of [chromium, webkit]) {
         const headers = { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true', 'access-control-allow-methods': 'PATCH', 'access-control-allow-headers': 'content-type' };
         return route.fulfill({ status: route.request().method() === 'PATCH' ? 503 : 204, headers });
       });
-      await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+      await (await guideRow(page)).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
       const draft = 'A long line of guide text.\n'.repeat(180);
       await page.locator('.st-guide-field').fill(draft);
@@ -140,7 +139,7 @@ for (const engine of [chromium, webkit]) {
 test('a short tablet window keeps the draft and footer actions separate and reachable', async () => {
   const page = await open({ guide: GUIDE, band: 'tablet' }, { width: 744, height: 280, reducedMotion: 'reduce' });
   try {
-    await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+    await (await guideRow(page)).click();
     await page.getByRole('button', { name: 'Edit guide' }).click();
     const field = page.locator('.st-guide-field');
     await field.fill(`${GUIDE} Written`);

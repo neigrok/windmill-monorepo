@@ -2,32 +2,20 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { navigate, requestNavigation } from '../../../shell/navigation.js';
 import { track } from '../../../telemetry/beacon.js';
 import { Board } from '../board/Board.js';
-import { LINK_COPIED } from '../copy.js';
 import { t } from '../i18n/index.js';
 import { deleteTree, listAllTrees, renameTree } from '../persistence/TreeRegistry.js';
-import { BoundaryFailure, reportRoadmapFailure } from '../reportFailure.js';
-import { buildRoadmapExport, downloadExport } from '../settings/exportArchive.js';
-import { treeShareUrl } from '../share/ShareDialog.jsx';
+import { BoundaryFailure } from '../reportFailure.js';
 import { deleteDeviceTree, deleteLocalTree, readDeviceTrees, renameLocalTree } from '../sync/localTrees.js';
 import { withDeviceOpeners } from '../identity/deleteCost.js';
 
-// What the identity row reads and does: Find's handoff, the Next chip, the switcher, the phone's sheet and its verbs.
-// `listTrees` reads the account's roadmaps where the room keeps its own list (the replica's); without it the switcher
-// and the sheet read the server's and the device's.
-export function useRowVerbs({ treeId, tree, boardTree, shownStats, who, view, boardQuery, setBoardQuery, progress, activity, graphUnavailable = false, address, graphStepReturnRef, anchors: { identityRef }, room: { sessionRef, replicaRef, projectionRef }, revealOnGraph, setSelectedId, setShareOpen, showToast, listTrees = null }) {
-  const { owner, phone, breakpoint } = who;
-  const { boardActive, canvasView, switchView } = view;
+// What the identity row reads and does: Find's handoff, the Next chip, the switcher and the phone's sheet. `listTrees`
+// reads the account's roadmaps where the room keeps its own list (the replica's); without it the switcher and the sheet
+// read the server's and the device's. The room's verbs are the head's (`useHeadVerbs.js`).
+export function useRowVerbs({ treeId, tree, boardTree, shownStats, view, boardQuery, setBoardQuery, progress, revealOnGraph, room: { sessionRef, replicaRef }, listTrees = null }) {
+  const { boardActive, switchView } = view;
   const { completed, completedAt } = progress;
-  const { feedVisible, activityGroups, openActivity, closeActivity } = activity;
-  const activityEnabled = owner && !phone && !(graphUnavailable && breakpoint === 'desktop');
   const boardQueryRef = useRef(boardQuery);
   boardQueryRef.current = boardQuery;
-  const shareRequestRef = useRef(0);
-  const currentTreeIdRef = useRef(treeId);
-  currentTreeIdRef.current = treeId;
-  const graphViewRef = useRef(canvasView);
-  graphViewRef.current = canvasView;
-  useEffect(() => () => { shareRequestRef.current += 1; }, [treeId, canvasView]);
 
   const pageTitle = tree?.title?.trim();
   useEffect(() => {
@@ -56,84 +44,16 @@ export function useRowVerbs({ treeId, tree, boardTree, shownStats, who, view, bo
     ? { count: graphNext.count, cards: graphNext.cards, onOpen: revealOnGraph } : null,
   [graphNext, revealOnGraph]);
 
-  const shareFromRow = useCallback(async () => {
-    if (owner) {
-      setShareOpen(true);
-      return;
-    }
-    const url = treeShareUrl(treeId);
-    if (!url) return;
-    const graph = graphViewRef.current;
-    const request = ++shareRequestRef.current;
-    try {
-      await navigator.clipboard.writeText(url);
-      track('link_copy', {});
-      if (request !== shareRequestRef.current || treeId !== currentTreeIdRef.current || graph !== graphViewRef.current) return;
-      showToast(LINK_COPIED, { surface: graph ? 'graph' : 'board', act: 'link', holdMs: 6000 });
-      if (graph) track('roadmap_graph_toast', { act: 'link', step: 'shown' });
-    } catch {
-      track('roadmap_graph_toast', { act: 'link', outcome: 'failed' });
-    }
-  }, [owner, treeId, showToast, setShareOpen]);
-
-  const exportFromRow = useCallback(() => {
-    const door = phone ? 'sheet' : 'more';
-    try {
-      const projection = projectionRef.current;
-      if (!projection || !boardTree) {
-        track('roadmap_export', { outcome: 'failed', door });
-        return;
-      }
-      downloadExport(buildRoadmapExport({ ...projection, nodes: boardTree.nodes }, { completed }));
-      track('roadmap_export', { outcome: 'done', door });
-    } catch (error) {
-      reportRoadmapFailure('roadmap-export', error);
-      track('roadmap_export', { outcome: 'failed', door });
-    }
-  }, [phone, completed, boardTree]);
-
-  const closeRowActivity = useCallback(() => {
-    closeActivity();
-    requestAnimationFrame(() => identityRef.current?.querySelector('[data-roadmap-more]')?.focus({ preventScroll: true }));
-  }, [closeActivity]);
-  const openRowActivity = useCallback((door) => {
-    if (!activityEnabled) return;
-    if (feedVisible) {
-      if (door === 'key') track('roadmap_verb', { verb: 'activity', door: 'key', view: boardActive ? 'board' : 'graph', band: breakpoint });
-      closeRowActivity();
-      return;
-    }
-    return requestNavigation({ key: 'view:activity', run: (tx) => {
-      if (door === 'key') track('roadmap_verb', { verb: 'activity', door: 'key', view: boardActive ? 'board' : 'graph', band: breakpoint });
-      if (breakpoint === 'desktop' && boardActive) switchView('tree', { keepFocus: true, transaction: tx });
-      setSelectedId(null);
-      openActivity();
-    } });
-  }, [activityEnabled, feedVisible, closeRowActivity, breakpoint, boardActive, switchView, setSelectedId, openActivity]);
-  const openActivityStep = useCallback((id, transaction) => {
-    const run = (tx) => {
-      closeActivity();
-      if (canvasView) graphStepReturnRef.current = true;
-      address.open(id, 'activity', tx);
-    };
-    if (transaction) return run(transaction);
-    return requestNavigation({ key: `step:open:${id}`, run });
-  }, [closeActivity, canvasView, address.open]);
-
   const currentRoadmap = useMemo(() => ({
     id: treeId, title: tree?.title, done: shownStats?.done, total: shownStats?.total, dominantKind: shownStats?.dominantKind,
     upNext: identityBoard?.upNext.count, locked: identityBoard?.locked.count,
   }), [treeId, tree?.title, shownStats?.done, shownStats?.total, shownStats?.dominantKind, identityBoard]);
-  const sheetActivity = useMemo(() => owner && phone
-    ? { groups: activityGroups, nodesById: tree?.nodesById ?? new Map(), onOpenStep: openActivityStep }
-    : null, [owner, phone, activityGroups, tree, openActivityStep]);
   const identitySheet = useMemo(() => ({
     listTrees: listTrees ?? listAllTrees, current: currentRoadmap,
     onPickTree: (id, transaction) => transaction ? transaction.navigate(`#/app/${id}`) : navigate(`#/app/${id}`),
     onNewRoadmap: newRoadmap,
     onBrowse: (transaction) => transaction ? transaction.navigate('#/browse') : navigate('#/browse'),
-    activity: sheetActivity,
-  }), [currentRoadmap, sheetActivity, listTrees]);
+  }), [currentRoadmap, listTrees]);
 
   const switcher = {
     current: currentRoadmap,
@@ -166,11 +86,7 @@ export function useRowVerbs({ treeId, tree, boardTree, shownStats, who, view, bo
     },
   };
 
-  return {
-    switcher, activityEnabled, identityFind, graphNext, identityNext, shareFromRow, exportFromRow, currentRoadmap, identitySheet,
-    closeRowActivity, openRowActivity, openActivityStep,
-    openRowSettings: (transaction) => transaction?.navigate ? transaction.navigate('/app/settings') : navigate('/app/settings'),
-  };
+  return { switcher, identityFind, graphNext, identityNext, identitySheet };
 }
 
 // The switcher's list, each row of a tree that lives only here with what deleting it takes, as the device counts it. A

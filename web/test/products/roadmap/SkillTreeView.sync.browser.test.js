@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict';
 import { hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
-import { SYNC_STATUS, ANONYMOUS_OWNER, LAPSED_SESSION } from '../../../src/products/roadmap/copy.js';
+import { SYNC_STATUS, ANONYMOUS_OWNER, ANONYMOUS_OWNER_SHORT, LAPSED_SESSION } from '../../../src/products/roadmap/copy.js';
 
 startRoadmapHost();
 
-hostTest('Chromium: the device-only Graph keeps its Shell honesty line and sign-in reachable at 744px', async () => {
+hostTest('Chromium: the device-only Graph keeps its Shell honesty line, in its short form, and sign-in reachable at 744px', async () => {
   const { page, errors } = await openHost({ width: 744, role: 'ghost', shell: true });
   try {
-    const line = page.locator('.wm-room-status-full');
+    const line = page.locator('.wm-room-status-compact');
     await page.getByRole('status').filter({ hasText: ANONYMOUS_OWNER }).waitFor();
-    assert.equal(await line.textContent(), ANONYMOUS_OWNER);
+    assert.equal(await line.textContent(), ANONYMOUS_OWNER_SHORT);
     assert.equal(await page.locator('.st-roadmap-device-nudge').count(), 0);
     await page.waitForFunction(() => {
-      const notice = document.querySelector('.wm-room-status-full')?.getBoundingClientRect();
+      const notice = document.querySelector('.wm-room-status-compact')?.getBoundingClientRect();
       const camera = document.querySelector('.st-graph-chrome [aria-label="Camera"]')?.getBoundingClientRect();
       return notice && camera && (camera.top >= notice.bottom || camera.bottom <= notice.top || camera.left >= notice.right || camera.right <= notice.left);
     });
@@ -90,7 +90,7 @@ for (const width of [320, 390, 744, 1440]) {
         const visible = (selector) => getComputedStyle(slot.querySelector(selector)).display !== 'none';
         return { full: visible('.wm-room-status-full'), compact: visible('.wm-room-status-compact'), tap: visible('.wm-room-status-narrow') };
       });
-      assert.deepEqual(shown, { full: width >= 744, compact: width >= 360 && width < 744, tap: width < 360 });
+      assert.deepEqual(shown, { full: width >= 1280, compact: width >= 360 && width < 1280, tap: width < 360 });
       await page.evaluate(() => { window.session.online = true; window.session.emitStatus(); });
       await page.waitForFunction(() => window.roomStatus() === null && document.querySelector('[role="status"]')?.textContent === '');
       assert.equal(await page.getByRole('status').textContent(), '');

@@ -1,4 +1,4 @@
-import { SYNC_STATUS, SYNC_OFFLINE_SHORT, ANONYMOUS_OWNER } from '../../../src/products/roadmap/copy.js';
+import { SYNC_STATUS, SYNC_OFFLINE_SHORT, ANONYMOUS_OWNER, ANONYMOUS_OWNER_SHORT } from '../../../src/products/roadmap/copy.js';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +8,7 @@ import { beacon, withBrowserErrors } from '../../products/roadmap/browserFixture
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const offline = { line: SYNC_STATUS.offline, short: SYNC_OFFLINE_SHORT, icon: 'offline', narrow: 'icon' };
+const deviceLine = { line: ANONYMOUS_OWNER, short: ANONYMOUS_OWNER_SHORT };
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
@@ -15,14 +16,16 @@ import { Shell } from '/src/shell/chrome/Shell.jsx';
 import { registerRoomStatus } from '/src/shell/roomStatus.js';
 import { registerRoomActions } from '/src/shell/roomActions.jsx';
 import { PRODUCTS } from '/src/shell/products.js';
-import { Activity, Download, Keyboard, Plus, Share2, Sparkles } from 'lucide-react';
+import { Activity, Download, GitFork, Keyboard, Plus, Share2, Sparkles } from 'lucide-react';
+import { focusRoomAction } from '/src/shell/roomActions.jsx';
 import '/src/styles/global.css';
 window.publish = (status) => {
   window.statusLease ??= registerRoomStatus();
   window.statusLease.publish(status);
   return () => { window.statusLease.release(); window.statusLease = null; };
 };
-const icons = { Activity, Download, Keyboard, Plus, Share2, Sparkles };
+const icons = { Activity, Download, GitFork, Keyboard, Plus, Share2, Sparkles };
+window.focusRoomAction = focusRoomAction;
 window.chosen = [];
 window.publishActions = (actions) => {
   window.actionsLease ??= registerRoomActions();
@@ -118,8 +121,8 @@ for (const width of [1440, 744, 390, 320]) {
       await page.locator('.wm-room-status').waitFor();
       assert.equal(await page.getByRole('status').getAttribute('aria-label'), null);
       assert.equal(await page.getByRole('status').textContent(), offline.line);
-      assert.equal(await page.locator('.wm-room-status-full').isVisible(), width >= 744);
-      assert.equal(await page.locator('.wm-room-status-compact').isVisible(), width >= 360 && width < 744);
+      assert.equal(await page.locator('.wm-room-status-full').isVisible(), width >= 1280);
+      assert.equal(await page.locator('.wm-room-status-compact').isVisible(), width >= 360 && width < 1280);
       assert.equal(await page.locator('.wm-room-status-tap').isVisible(), width < 360);
       const seat = await page.locator('.wm-head-seat').boundingBox();
       assert.equal(seat.x >= 0 && seat.x + seat.width <= width, true);
@@ -129,58 +132,176 @@ for (const width of [1440, 744, 390, 320]) {
       for (const line of [SYNC_STATUS.saving, SYNC_STATUS.saved]) {
         await page.evaluate((line) => window.publish({ line, narrow: 'announce' }), line);
         await page.waitForFunction((line) => document.querySelector('[role="status"]')?.textContent === line, line);
-        assert.equal(await page.locator('.wm-room-status-compact').isVisible(), width >= 360 && width < 744);
-        assert.equal(await page.locator('.wm-room-status-full').isVisible(), width >= 744);
+        assert.equal(await page.locator('.wm-room-status-compact').isVisible(), width >= 360 && width < 1280);
+        assert.equal(await page.locator('.wm-room-status-full').isVisible(), width >= 1280);
         assert.equal(await page.locator('.wm-room-status-announcement').evaluate((element) => getComputedStyle(element).clipPath), 'inset(50%)');
       }
     });
   });
 }
 
-for (const width of [390, 320]) {
-  test(`a Shared Shell room with no status draws no mark, the links from the edge and Sign in at the far end at ${width}`, async (t) => {
-    await visit(t, width, async (page) => {
-      assert.deepEqual(await page.evaluate(() => {
-        const nav = document.querySelector('.wm-switch').getBoundingClientRect();
-        const home = document.querySelector('.wm-switch-btn').getBoundingClientRect();
-        const signIn = document.querySelector('.wm-head-sign-in').getBoundingClientRect();
-        return {
-          mark: getComputedStyle(document.querySelector('.wm-head-mark')).display,
-          navLeft: nav.left,
-          linkPadding: getComputedStyle(document.querySelector('.wm-switch-btn')).paddingInlineStart,
-          homeHeight: home.height,
-          activeFill: getComputedStyle(document.querySelector('.wm-switch-btn[aria-current="page"]')).backgroundColor,
-          signInRight: signIn.right,
-          clear: nav.right <= signIn.left,
-          overflow: document.documentElement.scrollWidth > innerWidth,
-          slots: document.querySelectorAll('.wm-room-status').length,
-          liveRegions: document.querySelectorAll('[role="status"]').length,
-        };
-      }), { mark: 'none', navLeft: 16, linkPadding: '6px', homeHeight: 30, activeFill: 'rgba(0, 0, 0, 0)', signInRight: width - 16, clear: true, overflow: false, slots: 0, liveRegions: 0 });
-    }, '?ghost&shared');
+// Where each part of the head stands, and whether they stand apart in order, inside the page.
+async function headParts(page) {
+  return page.evaluate(() => {
+    const box = (selector) => {
+      const element = document.querySelector(`.wm-head ${selector}`);
+      if (!element || getComputedStyle(element).display === 'none') return null;
+      const { left, right, top, bottom } = element.getBoundingClientRect();
+      return { left, right, top, bottom };
+    };
+    // A part that draws nothing here, as a phone's idle status, has no box to keep apart.
+    const parts = [box('.wm-head-mark'), box('.wm-switch'), box('.wm-room-status'), box('.wm-head-actions'), box('.wm-head-seat')]
+      .filter((part) => part && part.right > part.left);
+    return {
+      mark: box('.wm-head-mark') !== null,
+      parts: parts.length,
+      apart: parts.every((part, index) => index === 0 || parts[index - 1].right <= part.left),
+      inside: parts.every((part) => part.left >= 0 && part.right <= innerWidth),
+      overflow: document.documentElement.scrollWidth > innerWidth,
+      seatRight: box('.wm-head-seat').right,
+      padding: parseFloat(getComputedStyle(document.querySelector('.wm-head')).paddingRight),
+    };
   });
 }
 
+const visitorLease = [
+  { id: 'share', label: 'Share roadmap', icon: 'Share2' },
+  { id: 'fork', label: 'Fork', icon: 'GitFork', labelled: true },
+];
+
 for (const width of [390, 320]) {
-  test(`a Shared Shell room's status keeps its links clear and its seat inside the page at ${width}`, async (t) => {
+  test(`a signed-out roadmap room gives the Sign in pill the mark's room and keeps its tabs, its ⋯ and the pill apart at ${width}`, async (t) => {
     await visit(t, width, async (page) => {
-      await page.evaluate((status) => window.publish(status), offline);
-      await page.locator('.wm-room-status').waitFor();
-      assert.deepEqual(await page.evaluate(() => {
-        const nav = document.querySelector('.wm-switch').getBoundingClientRect();
-        const slot = document.querySelector('.wm-room-status').getBoundingClientRect();
-        const seat = document.querySelector('.wm-head-seat').getBoundingClientRect();
-        return { navLeft: nav.left, clear: nav.right <= slot.left, seatRight: seat.right, overflow: document.documentElement.scrollWidth > innerWidth };
-      }), { navLeft: 16, clear: true, seatRight: width - 16, overflow: false });
-    }, '?shared');
+      await page.evaluate((lease) => window.publishActions(lease), visitorLease);
+      await page.getByRole('button', { name: 'More actions', exact: true }).waitFor();
+      const head = await headParts(page);
+      assert.deepEqual({ ...head, seatRight: head.seatRight - (width - head.padding) }, {
+        mark: false, parts: 3, apart: true, inside: true, overflow: false, seatRight: 0, padding: width > 480 ? 16 : 12,
+      });
+      assert.deepEqual(await page.locator('.wm-head-sign-in').evaluate((pill) => {
+        const style = getComputedStyle(pill);
+        return { height: pill.getBoundingClientRect().height, radius: style.borderTopLeftRadius, border: style.borderTopWidth, text: pill.textContent };
+      }), { height: 32, radius: '999px', border: '1px', text: 'Sign in' });
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+      assert.equal(await page.evaluate(() => window.signInOpened), true);
+    }, '?ghost&room=roadmap');
   });
 }
 
-test('from 744 a Shared Shell room hides the mark like every room', async (t) => {
-  await visit(t, 744, async (page) => {
-    assert.equal(await page.locator('.wm-head-mark').evaluate((element) => getComputedStyle(element).display), 'none');
-  }, '?ghost&shared');
+// Each room's phone head as its people meet it, idle: what it leases, the status it holds and whether its seat is signed in.
+const gymLease = [
+  { id: 'share', label: 'Share log', icon: 'Share2' },
+  { id: 'add', label: 'Add past workout', icon: 'Plus', labelled: true },
+];
+// The mark stands where nothing takes its room: a status that draws (Offline), the Sign in pill, or under 360 the room's ⋯.
+const PHONE_HEADS = [
+  ['a signed-in roadmap owner', '?room=roadmap', null, 'owner', (width) => width >= 360],
+  ['a signed-in roadmap owner, offline', '?room=roadmap', offline, 'owner', () => false],
+  ['a signed-out roadmap owner of a device roadmap', '?ghost&room=roadmap', { narrow: 'device' }, 'owner', () => false],
+  ['a signed-in reader', '?room=roadmap', null, 'visitor', (width) => width >= 360],
+  ['a signed-out reader', '?ghost&room=roadmap', null, 'visitor', () => false],
+  ['gym, signed in', '?room=gym', undefined, 'gym', (width) => width >= 360],
+  ['gym, signed out', '?ghost&room=gym', undefined, 'gym', (width) => width >= 360],
+  ['home', '?room=home', undefined, null, () => true],
+];
+
+for (const width of [320, 360, 375, 390]) {
+  for (const [who, query, status, lease, marked] of PHONE_HEADS) {
+    // Offline's slot leaves the four tabs whole from 390; narrower they scroll with the current one in view (below).
+    if (status === offline && width < 390) continue;
+    test(`at ${width} the head shows ${who} all four room tabs whole, beside its other parts, ${marked(width) ? 'after' : 'without'} the mark`, async (t) => {
+      await visit(t, width, async (page) => {
+        if (lease) await page.evaluate((actions) => window.publishActions(actions), { owner: ownerLease, visitor: visitorLease, gym: gymLease }[lease]);
+        if (status !== undefined) await page.evaluate((held) => window.publish(held), status);
+        if (lease) await page.getByRole('button', { name: 'More actions', exact: true }).waitFor();
+        const head = await headParts(page);
+        assert.deepEqual({ mark: head.mark, apart: head.apart, inside: head.inside, overflow: head.overflow, tabs: await page.locator('.wm-switch').evaluate((nav) => {
+          const box = nav.getBoundingClientRect();
+          return {
+            scrolls: nav.scrollWidth > nav.clientWidth,
+            whole: [...nav.querySelectorAll('.wm-switch-btn')].map((tab) => {
+              const own = tab.getBoundingClientRect();
+              return own.left >= box.left && own.right <= box.right;
+            }),
+          };
+        }) }, { mark: marked(width), apart: true, inside: true, overflow: false, tabs: { scrolls: false, whole: [true, true, true, true] } });
+      }, query);
+    });
+  }
+}
+
+test('the current room\'s tab stands in view as a window narrows from wide to 320 while its tabs must scroll', async (t) => {
+  await visit(t, 1440, async (page) => {
+    await page.evaluate((actions) => window.publishActions(actions), visitorLease);
+    await page.evaluate((held) => window.publish(held), offline);
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.wm-head-actions-narrow')).display !== 'none');
+    await page.waitForTimeout(100);
+    assert.deepEqual(await page.locator('.wm-switch').evaluate((nav) => {
+      const box = nav.getBoundingClientRect();
+      const current = nav.querySelector('[aria-current="page"]').getBoundingClientRect();
+      // A scroll position is whole pixels, so the tab may stand a fraction of one past the edge it was scrolled to.
+      return { scrolls: nav.scrollWidth > nav.clientWidth, current: Math.round(current.left) >= Math.round(box.left) && Math.round(current.right) <= Math.round(box.right) };
+    }), { scrolls: true, current: true });
+  }, '?ghost&room=gym');
 });
+
+const ownerLease = [
+  { id: 'share', label: 'Share roadmap', icon: 'Share2' },
+  { id: 'ask', label: 'Ask AI', icon: 'Sparkles' },
+  { id: 'new-step', label: 'New step', icon: 'Plus', labelled: true },
+  { id: 'activity', label: 'Activity', icon: 'Activity', overflow: true, keys: 'A' },
+];
+
+for (const width of [390, 360, 320]) {
+  for (const [who, query, status] of [['signed-out', '?ghost&room=roadmap', { narrow: 'device' }], ['signed-in', '?room=roadmap', offline]]) {
+    test(`a ${who} roadmap owner's phone head keeps its tabs, its status slot, its ⋯ and its seat apart at ${width}`, async (t) => {
+      await visit(t, width, async (page) => {
+        await page.evaluate((lease) => window.publishActions(lease), ownerLease);
+        await page.evaluate((status) => window.publish(status), status);
+        await page.locator('.wm-room-status').waitFor({ state: 'attached' });
+        const head = await headParts(page);
+        // The device's line is said below a phone's head, so its status draws nothing there; offline draws its slot.
+        assert.deepEqual({ ...head, seatRight: head.seatRight - (width - head.padding) }, {
+          mark: false, parts: status === offline ? 4 : 3, apart: true, inside: true, overflow: false, seatRight: 0, padding: 12,
+        });
+        assert.equal(await page.locator('.wm-switch-btn[aria-current="page"]').evaluate((tab) => {
+          const nav = tab.parentElement.getBoundingClientRect();
+          const box = tab.getBoundingClientRect();
+          return box.left >= nav.left && box.right <= nav.right;
+        }), true, 'the current room\'s tab stands in view');
+      }, query);
+    });
+  }
+}
+
+for (const width of [760, 1024]) {
+  for (const query of ['?room=roadmap', '?room=roadmap&ghost']) {
+    test(`at ${width} a room's every verb, its ⋯ and the seat stand apart beside the tabs, inside the page ${query}`, async (t) => {
+      await visit(t, width, async (page) => {
+        await page.evaluate((lease) => window.publishActions(lease), ownerLease);
+        await page.getByRole('button', { name: 'More actions', exact: true }).waitFor();
+        const head = await headParts(page);
+        assert.deepEqual({ ...head, seatRight: head.seatRight - (width - head.padding) }, {
+          mark: true, parts: 4, apart: true, inside: true, overflow: false, seatRight: 0, padding: 16,
+        });
+        assert.equal(await page.locator('.wm-head-labelled').evaluate((box) => box.getBoundingClientRect().height), 35, 'New step keeps its words on one line');
+      }, query);
+    });
+  }
+}
+
+for (const room of ['home', 'roadmap', 'journal', 'gym']) {
+  test(`from 744 ${room} shows its mark at the left edge and its tabs at the head's centre`, async (t) => {
+    await visit(t, 744, async (page) => {
+      assert.deepEqual(await page.evaluate(() => {
+        const mark = document.querySelector('.wm-head-mark').getBoundingClientRect();
+        const nav = document.querySelector('.wm-switch').getBoundingClientRect();
+        return { markLeft: mark.left, markWidth: mark.width, centre: Math.round(nav.left + nav.width / 2) };
+      }), { markLeft: 16, markWidth: 32, centre: 372 });
+    }, `?room=${room}&ghost`);
+  });
+}
 
 test('the icon tooltip closes after four seconds, a second tap, and an outside tap', async (t) => {
   await visit(t, 320, async (page) => {
@@ -261,9 +382,10 @@ for (const width of [1440, 390]) {
         { words: 'Export', keys: null, mark: null },
         { words: 'Keyboard shortcuts', keys: null, mark: null },
       ]);
+      assert.deepEqual({ width: opener.width, height: opener.height }, { width: 32, height: 32 }, 'the ⋯ is the same 32px pill at every width');
       const list = await menu.boundingBox();
       assert.equal(list.x >= 0 && list.x + list.width <= width && list.y > opener.y, true, 'the list drops from the ⋯, inside the page');
-      if (width >= 760) assert.deepEqual({ gap: list.y - (opener.y + opener.height), right: list.x + list.width - (opener.x + opener.width) }, { gap: 6, right: 0 });
+      assert.deepEqual({ gap: list.y - (opener.y + opener.height), right: list.x + list.width - (opener.x + opener.width) }, { gap: 6, right: 0 });
 
       await menu.getByRole('menuitem', { name: 'Activity', exact: true }).click();
       await menu.waitFor({ state: 'detached' });
@@ -271,7 +393,7 @@ for (const width of [1440, 390]) {
       assert.deepEqual(await focused(), { name: 'More actions', popup: 'menu' }, 'a row that leaves focus nowhere hands it back to the ⋯');
       await page.keyboard.press('Enter');
       await menu.waitFor();
-      await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(() => document.activeElement.getAttribute('role')), 'menuitem', 'opened from the keyboard, it starts on its first row');
       await page.keyboard.press('Enter');
       await menu.waitFor({ state: 'detached' });
       assert.deepEqual(await focused(), { name: 'More actions', popup: 'menu' }, 'and so does a row run from the keyboard');
@@ -279,6 +401,13 @@ for (const width of [1440, 390]) {
       const first = width >= 760 ? 'activity' : 'new-step';
       assert.deepEqual(await page.evaluate(() => window.chosen), width >= 760
         ? [['activity', null], [first, null], ['share', 'Share roadmap']] : [['activity', null], [first, null]]);
+
+      const focusedBy = (id) => page.evaluate((id) => ({ took: window.focusRoomAction(id),
+        name: document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent }), id);
+      assert.deepEqual(await focusedBy('share'), { took: true, name: width >= 760 ? 'Share roadmap' : 'More actions' },
+        'focus goes back to the action\'s own control where the head shows it, else to the ⋯ that holds it');
+      assert.deepEqual(await focusedBy('new-step'), { took: true, name: width >= 760 ? 'New step' : 'More actions' });
+      assert.deepEqual(await focusedBy('activity'), { took: true, name: 'More actions' });
     }, '?room=gym');
   });
 }
@@ -304,9 +433,8 @@ test('the live region stays mounted across status changes and equal publication 
 
 test('the longest device line and account seat fit together at 744', async (t) => {
   await visit(t, 744, async (page) => {
-    const line = ANONYMOUS_OWNER;
-    await page.evaluate((line) => window.publish({ line }), line);
-    await page.waitForFunction((line) => document.querySelector('[role="status"]')?.textContent === line, line);
+    await page.evaluate((status) => window.publish(status), deviceLine);
+    await page.waitForFunction((line) => document.querySelector('[role="status"]')?.textContent === line, ANONYMOUS_OWNER);
     const nav = await page.locator('.wm-switch').boundingBox();
     const slot = await page.locator('.wm-room-status').boundingBox();
     const seat = await page.locator('.wm-head-seat').boundingBox();
@@ -320,7 +448,7 @@ test('the longest device line and account seat fit together at 744', async (t) =
 
 
 for (const width of [390, 320]) {
-  test(`registered idle, saving, saved and offline states keep the same phone chrome at ${width}`, async (t) => {
+  test(`registered idle, saving and saved keep the same phone chrome after the mark, drawing no slot, and offline draws its slot in the mark's room at ${width}`, async (t) => {
     await visit(t, width, async (page) => {
       await page.evaluate(() => window.publish(null));
       await page.getByRole('status').waitFor({ state: 'attached' });
@@ -335,20 +463,24 @@ for (const width of [390, 320]) {
         };
       });
       const idle = await geometry();
-      assert.equal(idle.mark, 'none');
-      assert.equal(idle.slot.width, width < 360 ? 44 : 72);
+      assert.equal(idle.mark, 'flex');
+      assert.equal(idle.slot.width, 0);
       await page.evaluate(() => { window.originalRegion = document.querySelector('[role="status"]'); });
       for (const status of [{ line: SYNC_STATUS.saving, narrow: 'announce' }, { line: SYNC_STATUS.saved, narrow: 'announce' }, null, offline, null]) {
         await page.evaluate((status) => window.publish(status), status);
         await page.waitForFunction((line) => document.querySelector('[role="status"]')?.textContent === line, status?.line ?? '');
-        assert.deepEqual(await geometry(), idle);
+        const now = await geometry();
+        if (status === offline) {
+          assert.deepEqual({ mark: now.mark, slot: now.slot.width, apart: now.nav.x + now.nav.width <= now.slot.x && now.slot.x + now.slot.width <= now.seat.x },
+            { mark: 'none', slot: width < 360 ? 44 : 72, apart: true });
+        } else assert.deepEqual(now, idle);
         assert.equal(await page.evaluate(() => window.originalRegion === document.querySelector('[role="status"]')), true);
       }
     });
   });
 }
 
-for (const status of [offline, { line: ANONYMOUS_OWNER }]) {
+for (const status of [offline, deviceLine]) {
   test(`first publication ${status.line} adds text to an already committed live region`, async (t) => {
     await visit(t, 744, async (page) => {
       await page.evaluate((status) => {
@@ -381,7 +513,7 @@ for (const width of [744, 1440]) {
         await page.evaluate(() => window.publish(null));
         await page.locator('.wm-room-status').waitFor({ state: 'attached' });
         const navigation = await page.locator('.wm-switch').boundingBox();
-        for (const status of [{ line: SYNC_STATUS.saving }, { line: SYNC_STATUS.saved }, offline, { line: ANONYMOUS_OWNER }, null]) {
+        for (const status of [{ line: SYNC_STATUS.saving }, { line: SYNC_STATUS.saved }, offline, deviceLine, null]) {
           await page.evaluate((status) => window.publish(status), status);
           await page.waitForFunction((line) => document.querySelector('.wm-room-status-full')?.textContent === line, status?.line ?? '');
           assert.deepEqual(await page.locator('.wm-switch').boundingBox(), navigation);
@@ -389,7 +521,7 @@ for (const width of [744, 1440]) {
             const nav = document.querySelector('.wm-switch').getBoundingClientRect();
             const slot = document.querySelector('.wm-room-status').getBoundingClientRect();
             const seat = document.querySelector('.wm-head-seat').getBoundingClientRect();
-            const line = document.querySelector('.wm-room-status-full').getBoundingClientRect();
+            const line = document.querySelector(innerWidth < 1280 ? '.wm-room-status-compact' : '.wm-room-status-full').getBoundingClientRect();
             return { navClear: nav.right <= slot.left, seatClear: slot.right <= seat.left,
               lineFits: line.width <= slot.width, seatFits: seat.right <= innerWidth };
           }), { navClear: true, seatClear: true, lineFits: true, seatFits: true });
@@ -401,6 +533,8 @@ for (const width of [744, 1440]) {
 
 const linkBoxesByBand = new Map();
 
+// The wide head as drawn (Roadmap I.01): the mark at the left edge, the room tabs as 30px pills at the head's centre, and at
+// its end the status, 16px before a seat that ends 16px from the page's edge. Below 1280 the status says its short form.
 async function assertWideGeometry(page, { width, room, ghost, status, engine }) {
   const { actual, expected } = await page.evaluate(({ width, room, ghost, status }) => {
     const shell = document.querySelector('.wm-shell');
@@ -414,66 +548,60 @@ async function assertWideGeometry(page, { width, room, ghost, status, engine }) 
     probe.style.whiteSpace = 'nowrap';
     probe.style.visibility = 'hidden';
     shell.append(probe);
-    const color = (token) => {
-      probe.style.color = `var(${token})`;
-      return getComputedStyle(probe).color;
+    const color = (token, property = 'color') => {
+      probe.style[property] = `var(${token})`;
+      const value = getComputedStyle(probe)[property];
+      probe.style[property] = '';
+      return value;
     };
     const primary = color('--text-primary');
     const secondary = color('--text-secondary');
-    const expectedLinks = [];
-    let left = 16;
-    const links = [...nav.querySelectorAll('a')].map((link) => {
-      const style = getComputedStyle(link);
-      const box = link.getBoundingClientRect();
-      probe.style.fontFamily = style.fontFamily;
-      probe.style.fontSize = '12px';
+    const card = color('--surface-card', 'backgroundColor');
+    // Layout rounds to a sixty-fourth of a pixel: a measure within half a pixel of the drawn one is the drawn one.
+    const near = (measured, drawn) => (Math.abs(measured - drawn) <= 0.5 ? drawn : measured);
+    const drawnLinks = [...nav.querySelectorAll('a')].map((link) => {
+      probe.style.fontFamily = getComputedStyle(link).fontFamily;
+      probe.style.fontSize = '13px';
       probe.style.fontWeight = '500';
       probe.style.lineHeight = '18px';
       probe.textContent = link.textContent;
-      const width = Math.max(44, probe.getBoundingClientRect().width + 8);
+      return { link, width: probe.getBoundingClientRect().width + 26 };
+    });
+    const navWidth = drawnLinks.reduce((sum, { width }) => sum + width, 0) + 2 * (drawnLinks.length - 1);
+    let left = width / 2 - navWidth / 2;
+    const expectedLinks = [];
+    const links = drawnLinks.map(({ link, width: drawn }) => {
+      const style = getComputedStyle(link);
+      const box = link.getBoundingClientRect();
       const current = link.textContent.toLowerCase() === room;
       expectedLinks.push({
-        left, width, height: 44,
-        fontSize: '12px', lineHeight: '18px', fontWeight: current ? '500' : '400',
-        color: current ? primary : secondary, background: 'rgba(0, 0, 0, 0)',
+        left, width: drawn, height: 30,
+        fontSize: '13px', lineHeight: '18px', fontWeight: current ? '500' : '400',
+        color: current ? primary : secondary, background: current ? card : 'rgba(0, 0, 0, 0)',
         current: current ? 'page' : null, label: link.textContent,
       });
-      left += width + 16;
-      return {
-        left: box.left, width: box.width, height: box.height,
+      const measured = {
+        left: near(box.left, left), width: near(box.width, drawn), height: box.height,
         fontSize: style.fontSize, lineHeight: style.lineHeight, fontWeight: style.fontWeight,
         color: style.color, background: style.backgroundColor,
         current: link.getAttribute('aria-current'), label: link.dataset.label,
       };
+      left += drawn + 2;
+      return measured;
     });
     const seatBox = control.getBoundingClientRect();
-    let expectedStatus = null;
-    let actualStatus = null;
-    if (slot) {
-      const style = getComputedStyle(slot);
-      const box = slot.getBoundingClientRect();
-      probe.style.fontFamily = style.fontFamily;
-      probe.style.fontSize = '12px';
-      probe.style.fontWeight = '400';
-      probe.style.lineHeight = style.lineHeight;
-      probe.textContent = status.line;
-      expectedStatus = {
-        width: probe.getBoundingClientRect().width,
-        right: seatBox.left - 16,
-        fontSize: '12px', fontWeight: '400', color: secondary,
-      };
-      actualStatus = {
-        width: box.width, right: box.right,
-        fontSize: style.fontSize, fontWeight: style.fontWeight, color: style.color,
-      };
-    }
+    const mark = document.querySelector('.wm-head-mark').getBoundingClientRect();
     probe.remove();
+    const short = width < 1280;
     const signIn = ghost && (room === 'roadmap' || status !== null);
     const actual = {
       links,
       headHeight: head.getBoundingClientRect().height,
-      mark: getComputedStyle(document.querySelector('.wm-head-mark')).display,
-      status: actualStatus,
+      mark: { left: mark.left, width: mark.width, height: mark.height },
+      status: slot ? {
+        form: getComputedStyle(slot.querySelector(short ? '.wm-room-status-compact' : '.wm-room-status-full')).display !== 'none' ? (short ? 'short' : 'full') : 'hidden',
+        right: slot.getBoundingClientRect().right,
+      } : null,
       seat: {
         right: seatBox.right, height: seatBox.height,
         avatarWidth: signIn ? null : seatBox.width,
@@ -483,16 +611,18 @@ async function assertWideGeometry(page, { width, room, ghost, status, engine }) 
         signIn: control.classList.contains('wm-head-sign-in'),
       },
       order: [...head.children].map((element) => element.classList[0]),
+      end: [...head.querySelector('.wm-head-end').children].map((element) => element.classList[0]),
       clear: nav.getBoundingClientRect().right <= (slot?.getBoundingClientRect().left ?? seatBox.left),
       overflow: document.documentElement.scrollWidth > innerWidth,
     };
     const expected = {
       links: expectedLinks,
       headHeight: 52,
-      mark: 'none',
-      status: expectedStatus,
-      seat: { right: width - 16, height: 44, avatarWidth: signIn ? null : 44, count: 1, tabIndex: 0, visible: 'visible', signIn },
-      order: ['wm-head-mark', 'wm-switch', ...(status ? ['wm-room-status'] : []), 'wm-head-seat'],
+      mark: { left: 16, width: 32, height: 44 },
+      status: status ? { form: short ? 'short' : 'full', right: seatBox.left - 16 } : null,
+      seat: { right: width - 16, height: signIn ? 32 : 44, avatarWidth: signIn ? null : 44, count: 1, tabIndex: 0, visible: 'visible', signIn },
+      order: ['wm-head-mark', 'wm-switch', 'wm-head-end'],
+      end: [...(status ? ['wm-room-status'] : []), 'wm-head-seat'],
       clear: true,
       overflow: false,
     };
@@ -512,7 +642,7 @@ for (const [engine, widths] of [[chromium, [744, 1024, 1440]], [webkit, [1024]]]
         test(`${engine.name()} keeps every link fixed in ${room}, ${ghost ? 'ghost' : 'signed in'}, at ${width}`, async (t) => {
           await visit(t, width, async (page) => {
             await assertWideGeometry(page, { width, room, ghost, status: null, engine });
-            for (const status of [{ line: SYNC_STATUS.saving }, { line: SYNC_STATUS.saved }, offline, { line: ANONYMOUS_OWNER }]) {
+            for (const status of [{ line: SYNC_STATUS.saving }, { line: SYNC_STATUS.saved }, offline, deviceLine]) {
               await page.evaluate((status) => window.publish(status), status);
               await page.waitForFunction((line) => document.querySelector('[role="status"]')?.textContent === line, status.line);
               await page.evaluate(() => document.fonts.ready);

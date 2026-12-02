@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
+import { headControl, hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
 
 startRoadmapHost();
 
@@ -51,9 +51,9 @@ hostTest('Chromium: the shared Graph document names complete and reset, and mult
 });
 
 hostTest('Chromium: ⌘K names its door, and an Ask AI question reports its send and its answer without its words', async () => {
-  const { page, errors } = await openHost({ width: 1440 });
+  const { page, errors } = await openHost({ width: 1440, shell: true });
   try {
-    await page.getByRole('button', { name: 'Ask AI', exact: true }).waitFor();
+    await headControl(page, 'Ask AI').waitFor();
     await page.keyboard.press('Meta+k');
     const field = page.locator('.st-tend-overlay input');
     await field.waitFor();

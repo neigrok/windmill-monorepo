@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { hostTest, openHost, origin, startRoadmapHost } from './skillTreeViewHost.js';
-import { ASK_AI_PLACEHOLDER, DEMO_BYLINE, FORK_OFFER, LINK_COPIED, ROADMAP_SHEET, ROADMAP_VERBS } from '../../../src/products/roadmap/copy.js';
+import { chooseInHead, headControl, headMore, hostTest, openHost, origin, startRoadmapHost } from './skillTreeViewHost.js';
+import { ASK_AI_PLACEHOLDER, DEMO_BYLINE, FORK_OFFER, LINK_COPIED, ROADMAP_VERBS } from '../../../src/products/roadmap/copy.js';
 
 startRoadmapHost();
 
@@ -31,30 +31,31 @@ hostTest('Chromium: the demo with no saved choice lands on the Graph through its
 });
 
 for (const width of [1440, 744, 390]) {
-  hostTest(`Chromium: demo identity at ${width}px keeps ${width >= 744 ? 'Share and Fork in the Board row' : 'its phone Board offer without a roadmap sheet'}`, async () => {
-    const { page, errors } = await openHost({ width, role: 'reader', demo: true });
+  hostTest(`Chromium: the demo at ${width}px keeps Share and Fork in the head${width < 744 ? ', its phone Board offer and no roadmap sheet' : ''}`, async () => {
+    const { page, errors } = await openHost({ width, role: 'reader', demo: true, shell: true });
+    const press = (name) => (width >= 760 ? headControl(page, name).click() : chooseInHead(page, name));
     try {
       const row = page.locator('.st-roadmap-identity[data-role="demo"]');
       await row.waitFor();
       assert.equal(await row.getByText(width < 744 ? DEMO_BYLINE.phone : DEMO_BYLINE.wide, { exact: true }).count(), 1);
       assert.equal(await page.locator('.st-demo-board-identity').count(), 0);
-      if (width >= 744) {
-        await row.getByRole('button', { name: ROADMAP_VERBS.share, exact: true }).click();
-        await page.locator('.st-board-toast-message').filter({ hasText: LINK_COPIED }).waitFor();
-        assert.deepEqual(await page.evaluate(() => window.copied), [`${origin}/t/t_sail`]);
-        await row.getByRole('button', { name: 'Board', exact: true }).click();
-        assert.equal(await row.getAttribute('data-view'), 'board');
-        await row.getByRole('button', { name: ROADMAP_VERBS.share, exact: true }).click();
-        await page.waitForFunction(() => window.copied.length === 2);
-        assert.deepEqual(await page.evaluate(() => window.copied), [`${origin}/t/t_sail`, `${origin}/t/t_sail`]);
-        assert.equal(await page.locator('.st-board-toast-message').textContent(), LINK_COPIED);
-        await row.getByRole('button', { name: ROADMAP_VERBS.fork, exact: true }).click();
-      } else {
-        assert.equal(await row.getByRole('button', { name: ROADMAP_VERBS.share, exact: true }).count(), 0);
+      assert.equal(await row.getByRole('button', { name: ROADMAP_VERBS.shareRoadmap, exact: true }).count(), 0, 'the row holds no verb of the head\'s');
+      if (width < 744) {
         assert.equal(await row.locator('.st-roadmap-title-button').count(), 0);
         await row.getByRole('button', { name: 'Board', exact: true }).click();
-        await page.getByRole('button', { name: FORK_OFFER, exact: true }).click();
+        await page.getByRole('button', { name: FORK_OFFER, exact: true }).waitFor();
+        await row.getByRole('button', { name: 'Graph', exact: true }).click();
       }
+      await press(ROADMAP_VERBS.shareRoadmap);
+      await page.locator('.st-board-toast-message').filter({ hasText: LINK_COPIED }).waitFor();
+      assert.deepEqual(await page.evaluate(() => window.copied), [`${origin}/t/t_sail`]);
+      await row.getByRole('button', { name: 'Board', exact: true }).click();
+      assert.equal(await row.getAttribute('data-view'), 'board');
+      await press(ROADMAP_VERBS.shareRoadmap);
+      await page.waitForFunction(() => window.copied.length === 2);
+      assert.deepEqual(await page.evaluate(() => window.copied), [`${origin}/t/t_sail`, `${origin}/t/t_sail`]);
+      assert.equal(await page.locator('.st-board-toast-message').textContent(), LINK_COPIED);
+      await press(ROADMAP_VERBS.fork);
       await page.getByRole('heading', { name: 'Make it yours', exact: true }).waitFor();
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => document.activeElement !== document.body);
@@ -65,17 +66,14 @@ for (const width of [1440, 744, 390]) {
 
 for (const width of [320, 390]) {
   for (const close of ['Escape', 'scrim', 'submit']) {
-    hostTest(`Chromium: host phone Ask AI at ${width}px follows the keyboard and ${close} returns to the sheet title`, async () => {
-      const { page, errors } = await openHost({ width, surface: 'board' });
+    hostTest(`Chromium: host phone Ask AI at ${width}px follows the keyboard and ${close} returns to the head's ⋯`, async () => {
+      const { page, errors } = await openHost({ width, surface: 'board', shell: true });
       try {
         await page.evaluate(() => {
           const viewport = Object.assign(new EventTarget(), { width: innerWidth, height: 500, offsetTop: 0, offsetLeft: 0 });
           Object.defineProperty(window, 'visualViewport', { value: viewport, configurable: true });
         });
-        const title = page.locator('.st-roadmap-title-button');
-        await title.click();
-        await page.getByRole('dialog', { name: ROADMAP_SHEET.title, exact: true })
-          .getByRole('button', { name: ROADMAP_VERBS.askAI, exact: true }).click();
+        await chooseInHead(page, ROADMAP_VERBS.askAI);
         const dialog = page.getByRole('dialog', { name: ROADMAP_VERBS.askAI, exact: true });
         const input = dialog.getByRole('textbox');
         await input.waitFor();
@@ -93,20 +91,153 @@ for (const width of [320, 390]) {
           await input.press('Enter');
         }
         await dialog.waitFor({ state: 'detached' });
-        await page.waitForFunction(() => document.activeElement?.matches('.st-roadmap-title-button'));
-        assert.equal(await title.evaluate((element) => element === document.activeElement), true);
+        await page.waitForFunction(() => document.activeElement?.matches('[data-room-actions-more]'));
         assert.deepEqual(errors, []);
       } finally { await page.close(); }
     });
   }
 }
 
+hostTest('Chromium: the head says Share opens a dialog, and Share and ✦ say whether theirs stands open and are pressed while it does, as the ⋯ is while Activity is open', async () => {
+  const { page, errors } = await openHost({ width: 1440, surface: 'tree', shell: true });
+  try {
+    await page.evaluate(() => document.fonts.ready);
+    // A control's state as a screen reader hears it, and whether it wears the pressed fill once the pointer is away.
+    const said = (control) => control.evaluate((button) => {
+      const probe = document.createElement('i');
+      probe.style.color = 'var(--surface-hover)';
+      document.body.append(probe);
+      const hover = getComputedStyle(probe).color;
+      probe.remove();
+      return { popup: button.getAttribute('aria-haspopup'), expanded: button.getAttribute('aria-expanded'), pressed: button.getAttribute('aria-pressed'),
+        filled: getComputedStyle(button).backgroundColor === hover };
+    });
+    const away = async () => {
+      await page.mouse.move(700, 880);
+      await page.waitForTimeout(250);
+    };
+    const share = headControl(page, ROADMAP_VERBS.shareRoadmap);
+    const ask = headControl(page, ROADMAP_VERBS.askAI);
+    const shut = { share: await said(share), ask: await said(ask), more: await said(headMore(page)) };
+    await share.click();
+    const sharing = page.getByRole('dialog', { name: ROADMAP_VERBS.shareRoadmap, exact: true });
+    await sharing.waitFor();
+    await away();
+    const shareOpen = await said(share);
+    await page.keyboard.press('Escape');
+    await sharing.waitFor({ state: 'detached' });
+    await ask.click();
+    const asking = page.getByRole('dialog', { name: ROADMAP_VERBS.askAI, exact: true });
+    await asking.waitFor();
+    await away();
+    const askOpen = await said(ask);
+    await page.keyboard.press('Escape');
+    await asking.waitFor({ state: 'detached' });
+    await chooseInHead(page, ROADMAP_VERBS.activity);
+    await page.locator('.st-activity').first().waitFor();
+    await away();
+    const activityOpen = await said(headMore(page));
+    assert.deepEqual({ shut, shareOpen, askOpen, activityOpen }, {
+      shut: {
+        share: { popup: 'dialog', expanded: 'false', pressed: null, filled: false },
+        ask: { popup: null, expanded: 'false', pressed: null, filled: false },
+        more: { popup: 'menu', expanded: 'false', pressed: 'false', filled: false },
+      },
+      shareOpen: { popup: 'dialog', expanded: 'true', pressed: null, filled: true },
+      askOpen: { popup: null, expanded: 'true', pressed: null, filled: true },
+      activityOpen: { popup: 'menu', expanded: 'false', pressed: 'true', filled: true },
+    });
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+hostTest('Chromium: Share\'s popover closes as the window narrows past 760 and its icon folds into the ⋯, and focus goes to the ⋯', async () => {
+  const { page, errors } = await openHost({ width: 1440, surface: 'board', shell: true });
+  try {
+    await headControl(page, ROADMAP_VERBS.shareRoadmap).click();
+    const sharing = page.getByRole('dialog', { name: ROADMAP_VERBS.shareRoadmap, exact: true });
+    await sharing.waitFor();
+    await page.setViewportSize({ width: 700, height: 1000 });
+    await sharing.waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement?.matches('[data-room-actions-more]') && document.activeElement.getClientRects().length > 0);
+    assert.equal(await headMore(page).getAttribute('aria-pressed'), 'false');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+hostTest('Chromium: a head icon reached by Tab names itself and its key in its tooltip until Escape or Tab moves on, and a press shows none', async () => {
+  const { page, errors } = await openHost({ width: 1440, surface: 'board', shell: true });
+  try {
+    await page.evaluate(() => document.fonts.ready);
+    const ask = headControl(page, ROADMAP_VERBS.askAI);
+    const tip = ask.locator('..').locator(':scope > span');
+    for (let press = 0; press < 30 && !await ask.evaluate((button) => button === document.activeElement); press += 1) await page.keyboard.press('Tab');
+    const tabbed = await tip.textContent();
+    await page.keyboard.press('Escape');
+    const escaped = { tip: await tip.count(), focused: await ask.evaluate((button) => button === document.activeElement) };
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await tip.waitFor();
+    await page.keyboard.press('Tab');
+    const left = await tip.count();
+    await ask.click();
+    await page.getByRole('dialog', { name: ROADMAP_VERBS.askAI, exact: true }).waitFor();
+    await page.mouse.move(700, 880);
+    const pressed = await tip.count();
+    assert.deepEqual({ tabbed, escaped, left, pressed }, { tabbed: `${ROADMAP_VERBS.askAI}⌘K`, escaped: { tip: 0, focused: true }, left: 0, pressed: 0 });
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+for (const width of [1440, 390]) {
+  hostTest(`Chromium: opening the head's ⋯ at ${width} tells roadmap_verb more from the head, once, and closing it tells nothing`, async () => {
+    const { page, errors } = await openHost({ width, surface: 'board', shell: true, height: width < 744 ? 844 : 900 });
+    try {
+      await headMore(page).click();
+      await page.getByRole('menu').waitFor();
+      await headMore(page).click();
+      await page.getByRole('menu').waitFor({ state: 'detached' });
+      assert.deepEqual(await page.evaluate(() => window.events.filter(({ name, props }) => name === 'roadmap_verb' && props.verb === 'more').map(({ props }) => props)),
+        [{ verb: 'more', door: 'head', view: 'board', band: width < 744 ? 'phone' : 'desktop' }]);
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+}
+
+hostTest('Chromium: Share pressed from the keyboard sets its tooltip aside while its popover stands, and Escape back or Tab away and back shows it again', async () => {
+  const { page, errors } = await openHost({ width: 1440, surface: 'board', shell: true });
+  try {
+    await page.evaluate(() => document.fonts.ready);
+    const share = headControl(page, ROADMAP_VERBS.shareRoadmap);
+    const tip = share.locator('..').locator(':scope > span');
+    for (let press = 0; press < 30 && !await share.evaluate((button) => button === document.activeElement); press += 1) await page.keyboard.press('Tab');
+    await tip.waitFor();
+    await page.keyboard.press('Enter');
+    const sharing = page.getByRole('dialog', { name: ROADMAP_VERBS.shareRoadmap, exact: true });
+    await sharing.waitFor();
+    const open = await tip.count();
+    await page.keyboard.press('Escape');
+    await sharing.waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Share roadmap');
+    await tip.waitFor();
+    await page.keyboard.press('Enter');
+    await sharing.waitFor();
+    await page.keyboard.press('Escape');
+    await sharing.waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Share roadmap');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await tip.waitFor();
+    assert.deepEqual({ open, back: await tip.textContent() }, { open: 0, back: ROADMAP_VERBS.shareRoadmap });
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
 hostTest('Chromium: the host 744 Ask AI overlay follows the measured row and Board filter strip', async () => {
   const { page, errors } = await openHost({ width: 744, surface: 'board', shell: true });
   try {
     await page.evaluate(() => document.fonts.ready);
-    await page.getByRole('button', { name: ROADMAP_VERBS.more, exact: true }).click();
-    await page.getByRole('menuitem', { name: ROADMAP_VERBS.askAI }).click();
+    await chooseInHead(page, ROADMAP_VERBS.askAI);
     const dialog = page.getByRole('dialog', { name: ROADMAP_VERBS.askAI, exact: true });
     await dialog.waitFor();
     assert.equal(await dialog.getByRole('textbox').getAttribute('placeholder'), ASK_AI_PLACEHOLDER.wide);
@@ -118,7 +249,7 @@ hostTest('Chromium: the host 744 Ask AI overlay follows the measured row and Boa
     }), true);
     await page.locator('.st-tend-overlay').click({ position: { x: 4, y: 4 } });
     await dialog.waitFor({ state: 'detached' });
-    await page.waitForFunction(() => document.activeElement?.matches('button.st-roadmap-icon[aria-haspopup="menu"]'));
+    await page.waitForFunction(() => document.activeElement?.matches('[data-room-actions-more]'));
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });

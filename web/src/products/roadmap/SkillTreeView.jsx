@@ -5,9 +5,10 @@ import './skilltree.css';
 import { useAuth } from '../../shell/auth/AuthProvider.jsx';
 import { useSignInDoor } from '../../shell/auth/SignInDoor.jsx';
 import { readNavigation, requestNavigation, updateNavigationState } from '../../shell/navigation.js';
+import { focusRoomAction } from '../../shell/roomActions.jsx';
 import { Button, ErrorBoundary } from '../../design-system';
 import { track } from '../../telemetry/beacon.js';
-import { ActivityPanel } from './activity/ActivityRows.jsx';
+import { ActivityPanel, ActivitySheet } from './activity/ActivityRows.jsx';
 import { ActorAvatar, EventSentence } from './activity/grammar.jsx';
 import { useActivity } from './activity/useActivity.js';
 import { BoardQuery } from './board/Board.js';
@@ -55,6 +56,7 @@ import { useRoomLoad } from './room/useRoomLoad.js';
 import { useRoomProgress } from './room/useRoomProgress.js';
 import { useRoomScene } from './room/useRoomScene.js';
 import { useRoomView } from './room/useRoomView.js';
+import { useHeadVerbs } from './room/useHeadVerbs.js';
 import { useRowVerbs } from './room/useRowVerbs.js';
 import { useStepPage } from './room/useStepPage.js';
 import { TreeDoor, readTreeVisit, useTreeVisit } from './room/useTreeVisit.js';
@@ -127,10 +129,19 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   // What the history entry said of a tree visit as the room opened: a return to it is a step reached by going back.
   const [arrival] = useState(readTreeVisit);
   const stepAddress = useStepAddress(arrival.through === null ? 'link' : 'back', roomHashOf);
-  const [shareOpen, setShareOpen] = useState(false);
+  // Share hangs from the head's control that chose it, and stands as a dialog for every other door.
+  const [share, setShare] = useState(null);
   const [forkOpen, setForkOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const openShare = useCallback(() => setShareOpen(true), []);
+  const openShare = useCallback((anchor = null) => setShare({ anchor }), []);
+  // Closing Share leaves focus where it went, or, where it went nowhere, on the head's control for Share: its icon, or the
+  // ⋯ that holds it once a narrowing head has folded the icon away.
+  const closeShare = useCallback(() => {
+    setShare(null);
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) focusRoomAction('share');
+    });
+  }, []);
   const openFork = useCallback(() => setForkOpen(true), []);
   // Where the tree sits, once the load has read it: the hooks that come before the load read it here. A subtree is shared
   // as its root is, so it offers no share of its own.
@@ -240,10 +251,13 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   useEffect(() => { setBoardComposer(null); setBoardOverall(null); setBoardReveal(null); setBoardSelect(null); }, [treeId, load.reloadKey]);
   const { syncSnapshot, deviceLine, refusal } = useRoomSyncNotices({ treeId, syncSession, owner, status, lapsed: sessionLapsed || lapsed, phone, openSignInDoor, setBoardQuiet });
   const guide = useRoomGuide({ treeId, tree, who, holder, deviceLine, sessionRef, replica, held: load.guides });
-  const guideView = boardActive ? 'board' : 'graph';
+  // The guide's door: an owner's title menu from 744px and roadmap sheet on a phone; a visitor's icon by the title from 744px
+  // and row below the head on a phone.
+  const switcherShown = owner && !phone && !boardAwaitsRoadmap && !inSubtree;
+  const guideDoor = switcherShown ? 'menu' : phone && owner ? 'sheet' : 'icon';
   const guideEntry = guide && !boardAwaitsRoadmap ? (
     <ErrorBoundary fallback={null} onCrash={(error) => reportRoadmapFailure('roadmap-guide', error)}>
-      <GuideEntry guide={guide} band={breakpoint} view={guideView} door={phone && owner ? 'sheet' : 'row'} />
+      <GuideEntry guide={guide} band={breakpoint} view={boardActive ? 'board' : 'graph'} door={guideDoor} />
     </ErrorBoundary>
   ) : null;
   const revealOnGraph = useCallback((id) => {
@@ -339,9 +353,9 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
     handles: room, rootRef, held: boardHeld, emit, showToast, openStep: (id) => stepAddress.open(id, 'link'), listTrees: load.listTrees, signIn: openSignInDoor } : null);
   // A proposal's card, its Preview over the Board or the Graph and its review: while Preview stands the room takes no edit.
   const proposals = useRoomProposals(coach, { scene, engine: structure.layoutRef.current?.engine ?? null, leaveStep: () => { if (shownDetailId !== null) stepPage.close(); } });
-  const newStepFromBoard = useCallback((door = 'verbs') => {
+  const newStepFromBoard = useCallback((door = 'verbs', opener = document.activeElement) => {
     if (!owner || proposals.previewing) return;
-    setBoardComposer({ door, view: boardActive ? 'board' : 'tree', opener: document.activeElement });
+    setBoardComposer({ door, view: boardActive ? 'board' : 'tree', opener });
     track('roadmap_board_create', { step: 'open', door, view: boardActive ? 'board' : 'graph' });
   }, [boardActive, owner, proposals.previewing]);
   const shownComposer = owner && boardComposer?.view === (canvasView ? 'tree' : 'board') ? boardComposer : null;
@@ -378,10 +392,14 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
     track('roadmap_verb', { verb: 'fork', door: 'pill', view: 'graph', band: 'phone' });
     setForkOpen(true);
   };
-  const verbs = useRowVerbs({
-    treeId, tree, boardTree, shownStats, who, view, boardQuery, setBoardQuery, progress, activity, graphUnavailable, address: stepAddress,
-    graphStepReturnRef: stepPage.graphStepReturnRef, anchors, room, revealOnGraph, setSelectedId, setShareOpen, showToast,
-    listTrees: load.listTrees,
+  const verbs = useRowVerbs({ treeId, tree, boardTree, shownStats, view, boardQuery, setBoardQuery, progress, revealOnGraph, room, listTrees: load.listTrees });
+  const headVerbs = useHeadVerbs({
+    treeId, standing: !loading && Boolean(tree), who, view, shareable: Boolean(tree) && !inSubtree, forkable: !owner && forkPresent,
+    canAddStep: owner && boardFacts.loaded, coach, canTend: canTend && owner, graphUnavailable,
+    openShare, openFork, openTend: () => setTendOpen(true), openShortcuts: () => setShortcutsOpen(true),
+    newStep: (anchor) => newStepFromBoard('verbs', anchor ?? document.activeElement),
+    activity, address: stepAddress, graphStepReturnRef: stepPage.graphStepReturnRef, setSelectedId,
+    projectionRef, boardTree, completed, showToast, shareOpen: share !== null, tendOpen,
   });
   const legendWithCounts = useMemo(() => withCounts(legend, tree?.nodes ?? []), [legend, tree]);
   const legendVisible = useMemo(() => inUseCount(legend, tree?.nodes ?? []) >= 2, [legend, tree]) || legendKit.legendForceOpen;
@@ -429,7 +447,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   const keyboardCovered = useCallback(() => stepCovering || composerOpen || document.querySelector('[aria-modal="true"]') !== null, [stepCovering, composerOpen]);
   useRoadmapKeys({
     coach, previewing: proposals.previewing, canTend, tendOpen, setTendOpen, desktopEditor, boardActive, band: breakpoint, undo, redo, focusCamera, showAllSteps,
-    activityEnabled: verbs.activityEnabled, openActivity: verbs.openRowActivity,
+    activityEnabled: headVerbs.activityEnabled && !phone, openActivity: headVerbs.openActivity,
     covered: keyboardCovered,
     activateStep: (event) => {
       if (!canvasView || event.target !== canvasRef.current || selectedIds.size !== 1 || selectedEdges.size !== 0 || selection.multiMode || tablet.aim || tablet.removing || sceneRef.current?.selectedEdge) return false;
@@ -453,7 +471,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
       if (highlightedKindIdRef.current) clearHighlightedKind();
       else if (selectedIdsRef.current.size > 0 || selectedEdgesRef.current.size > 0) setSelectedId(null);
       else if (sceneRef.current?.selectedEdge) sceneRef.current.selectEdge(null);
-      else if (feedSummonedRef.current) verbs.closeRowActivity();
+      else if (feedSummonedRef.current) headVerbs.closeActivity();
     },
     deleteSelection: () => {
       const edge = sceneRef.current?.selectedEdge;
@@ -483,7 +501,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   }, [recovery]);
 
   const activityPanel = activityOpen && breakpoint === 'tablet' ? (
-    <ActivityPanel top={geometry.activityPanelTop} groups={activity.activityGroups} nodesById={nodesById} onClose={verbs.closeRowActivity} onOpenStep={verbs.openActivityStep} />
+    <ActivityPanel top={geometry.activityPanelTop} groups={activity.activityGroups} nodesById={nodesById} onClose={headVerbs.closeActivity} onOpenStep={headVerbs.openActivityStep} />
   ) : null;
   return (
     <TreeDoor.Provider value={treeVisit.open}>
@@ -517,28 +535,18 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
             title={boardAwaitsRoadmap ? undefined : tree?.title}
             loading={boardAwaitsRoadmap && !loadError}
             back={treeVisit.from === null ? null : { title: treeVisit.from.title, onBack: treeVisit.back }}
-            switcher={owner && !phone && !boardAwaitsRoadmap && !inSubtree ? <TreeSwitcher {...verbs.switcher} /> : null}
+            switcher={switcherShown ? <TreeSwitcher {...verbs.switcher} guide={guideEntry} /> : null}
             recovery={recovery?.place && <RecoveryTreeSwitcher key={`${account?.id ?? 'device'}:${treeId}`} place={recovery.place} listHeld={load.heldTrees?.list ?? null}
               onPickTree={verbs.identitySheet.onPickTree} onNew={verbs.identitySheet.onNewRoadmap} onBrowse={verbs.identitySheet.onBrowse} />}
             progress={boardAwaitsRoadmap || !shownStats ? null : { done: shownStats.done, total: shownStats.total }}
             onSwitchView={onSwitchView}
-            guide={!phone ? guideEntry : null}
-            sheetGuide={phone && owner ? guideEntry : null}
+            guide={guideDoor === 'icon' && !phone ? guideEntry : null}
+            sheetGuide={guideDoor === 'sheet' ? guideEntry : null}
             guideOpen={Boolean(guide?.opened)}
             graphUnavailable={graphUnavailable}
             onGraphUnavailable={explainGraphUnavailable}
             find={!phone && boardFacts.loaded && !boardFacts.empty ? verbs.identityFind : null}
             next={canvasView && owner && !phone && verbs.graphNext?.count > 0 ? verbs.identityNext : null}
-            onAskAI={canTend && owner ? () => setTendOpen(true) : null}
-            onCoach={coach?.summon} coachOpen={coach?.open}
-            onShare={!boardAwaitsRoadmap && tree && !inSubtree ? verbs.shareFromRow : null}
-            onNewStep={owner && boardFacts.loaded ? () => newStepFromBoard('verbs') : null}
-            onExport={owner && boardFacts.loaded ? verbs.exportFromRow : null}
-            onSettings={owner ? verbs.openRowSettings : null}
-            onShortcuts={owner ? () => setShortcutsOpen(true) : null}
-            onActivity={verbs.activityEnabled ? verbs.openRowActivity : null}
-            activityOpen={activityOpen}
-            onFork={!owner && forkPresent ? openFork : null}
             sheet={phone && owner && boardFacts.loaded && !inSubtree ? verbs.identitySheet : null}
             onBottom={setTopbarBottom}
           />
@@ -671,6 +679,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
       )}
 
       {canvasView && activityPanel}
+      {activityOpen && phone && <ActivitySheet groups={activity.activityGroups} nodesById={nodesById} onClose={headVerbs.closeActivity} onOpenStep={headVerbs.openActivityStep} />}
 
       <GraphDocks
         namingStep={namingStep}
@@ -704,7 +713,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
           />
         ) : null}
         activity={activity}
-        onCloseActivity={verbs.closeRowActivity}
+        onCloseActivity={headVerbs.closeActivity}
         workspaceByNode={workspaceByNode}
         workspaceActions={workspaceActions}
         onJump={revealOnGraph}
@@ -789,8 +798,9 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
       <ShareDialog
         key={treeId}
         treeId={treeId}
-        open={shareOpen}
-        onClose={() => setShareOpen(false)}
+        open={share !== null}
+        anchor={share?.anchor ?? null}
+        onClose={closeShare}
         visibility={treeVisibility}
         mine={treeMine}
         title={tree?.title ?? ''}

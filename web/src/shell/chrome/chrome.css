@@ -12,19 +12,25 @@
   transition: background var(--duration-base) var(--ease-standard);
 }
 
-/* ---- The head ---- */
+/* ---- The head: the mark, the room tabs centred while the end leaves them room, then the end ---- */
 
 .wm-head {
   flex: none;
   height: calc(52px + env(safe-area-inset-top, 0px));
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  gap: 16px;
+  column-gap: 4px;
   padding: env(safe-area-inset-top, 0px) 16px 0;
 }
 
 .wm-head-mark {
-  display: none;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 44px;
 }
 .wm-head-mark:focus-visible {
   outline: none;
@@ -32,25 +38,22 @@
   box-shadow: var(--focus-ring);
 }
 
-/* ---- The room switcher ---- */
+/* ---- The room tabs ---- */
 
 .wm-switch {
   display: flex;
-  flex: none;
   align-items: center;
-  gap: 16px;
-  margin-right: auto;
+  gap: 2px;
 }
 
 .wm-switch-btn {
-  height: 44px;
-  min-width: 44px;
-  padding: 0 4px;
+  height: 30px;
+  padding: 0 13px;
   display: inline-grid;
   place-items: center;
   border-radius: var(--radius-pill);
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 18px;
   font-weight: 400;
   white-space: nowrap;
@@ -58,7 +61,7 @@
 }
 
 .wm-switch-btn[aria-current='page'] {
-  background: transparent;
+  background: var(--surface-card);
   color: var(--text-primary);
   font-weight: 500;
 }
@@ -68,7 +71,7 @@
   grid-area: 1 / 1;
 }
 
-/* The room's name at the current room's weight, unseen, holds each link at the width it takes when current. */
+/* The room's name at the current room's weight, unseen, holds each tab at the width it takes when current. */
 .wm-switch-btn::after {
   content: attr(data-label);
   visibility: hidden;
@@ -84,13 +87,19 @@ a.wm-switch-btn:hover {
   box-shadow: var(--focus-ring);
 }
 
-/* ---- The account seat ---- */
+/* ---- The head's end: the room's status, its verbs and the account seat ---- */
+
+.wm-head-end {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 
 .wm-head-seat {
   display: flex;
   flex: none;
   align-items: center;
-  justify-self: end;
 }
 
 .wm-head-seat .wm-account-seat {
@@ -105,6 +114,7 @@ a.wm-switch-btn:hover {
 .wm-room-status {
   position: relative;
   flex: none;
+  margin-right: 8px;
   color: var(--text-secondary);
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
@@ -112,23 +122,32 @@ a.wm-switch-btn:hover {
   white-space: nowrap;
 }
 
+/* A status with nothing to say holds its place for what it will announce, and takes no room. */
+.wm-room-status--empty {
+  margin-right: 0;
+}
+
+/* Signed out, the seat is a ghost pill. */
 .wm-head-sign-in {
-  min-height: 44px;
+  height: 32px;
   padding: 0 12px;
-  border: 0;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-primary);
-  font-family: var(--font-text);
-  font-size: 14px;
-  font-weight: 500;
+  font: 500 13px/18px var(--font-text);
   white-space: nowrap;
   cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard);
+}
+
+.wm-head-sign-in:hover {
+  background: var(--surface-hover);
 }
 
 .wm-head-sign-in:focus-visible {
-  outline: 2px solid var(--color-brand);
-  outline-offset: 2px;
-  border-radius: var(--radius-mark);
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .wm-room-status-announcement {
@@ -148,82 +167,77 @@ a.wm-switch-btn:hover {
   display: none;
 }
 
+/* Below 1280 a status says its short form, so the tabs keep the centre through its changes and the room's verbs fit. */
+@media (744px <= width < 1280px) {
+  .wm-room-status-full {
+    display: none;
+  }
+
+  .wm-room-status-compact {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+}
+
 @media (width < 744px) {
+  /* A phone's head is one row: the mark, the tabs between it and the end, then the end; a part that draws nothing here
+     stands out of the row, so it takes no room and leaves no gap. */
   .wm-head {
-    display: grid;
-    grid-template-columns: 32px minmax(0, 1fr) 32px;
+    display: flex;
     gap: 4px;
   }
 
   .wm-head-mark {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 44px;
+    flex: none;
   }
 
+  .wm-head-end {
+    flex: none;
+    gap: 4px;
+  }
+
+  /* Where the tabs do not fit beside the head's ends they scroll, never under them; the padding keeps the focus ring. */
   .wm-switch {
-    justify-self: center;
-    gap: 2px;
-    margin-right: 0;
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-inline: auto;
+    padding: 3px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .wm-switch::-webkit-scrollbar {
+    display: none;
   }
 
   .wm-switch-btn {
-    display: inline-flex;
-    align-items: center;
-    min-width: auto;
-    height: 30px;
-    padding-inline: 13px;
-    font-size: 13px;
-    line-height: normal;
+    flex: none;
   }
 
   .wm-switch-btn::after {
     content: none;
   }
 
-  .wm-switch-btn[aria-current='page'] {
-    background: var(--surface-card);
-  }
-
   .wm-head-seat .wm-account-seat {
     --wm-account-seat-target-size: auto;
   }
 
-  .wm-head.wm-head--shared {
-    grid-template-columns: minmax(0, 1fr) auto;
-    padding-inline: 16px;
-  }
-
-  .wm-head.wm-head--status {
-    grid-template-columns: minmax(0, 1fr) auto auto;
-  }
-
-  .wm-head.wm-head--actions {
-    grid-template-columns: 32px minmax(0, 1fr) auto 32px;
-  }
-
-  .wm-head.wm-head--status.wm-head--actions {
-    grid-template-columns: minmax(0, 1fr) auto auto auto;
-  }
-
-  .wm-head--shared .wm-switch-btn[aria-current='page'] {
-    background: transparent;
-  }
-
-  .wm-head--shared .wm-head-mark,
-  .wm-head--status .wm-head-mark {
+  /* A status that draws here (Offline), or the Sign in pill, takes the mark's room, and the tabs start where it stood; an
+     idle status, the device's line and Saving or Saved draw nothing here and leave the mark be. */
+  .wm-head:has(.wm-room-status:not(.wm-room-status--empty, .wm-room-status--device, .wm-room-status--announce)) .wm-head-mark,
+  .wm-head--sign-in .wm-head-mark {
     display: none;
   }
 
-  .wm-head--shared .wm-switch,
-  .wm-head--status .wm-switch {
-    justify-self: start;
+  .wm-head:has(.wm-room-status:not(.wm-room-status--empty, .wm-room-status--device, .wm-room-status--announce)) .wm-switch,
+  .wm-head--sign-in .wm-switch {
+    margin-inline: 0 auto;
   }
 
-  .wm-head--shared .wm-switch-btn,
-  .wm-head--status .wm-switch-btn {
+  .wm-head--status .wm-switch-btn,
+  .wm-head--sign-in .wm-switch-btn,
+  .wm-head--actions .wm-switch-btn {
     padding-inline: 6px;
     font-size: 12px;
   }
@@ -233,16 +247,20 @@ a.wm-switch-btn:hover {
     align-items: center;
     width: 72px;
     height: 44px;
-    margin-right: 8px;
+    margin-right: 0;
+  }
+
+  /* Idle, a device's line (said below the head) and Saving or Saved (announced) draw nothing in a phone's head. */
+  .wm-room-status.wm-room-status--empty,
+  .wm-room-status.wm-room-status--device,
+  .wm-room-status.wm-room-status--announce {
+    position: absolute;
+    width: 0;
+    overflow: hidden;
   }
 
   .wm-room-status-full {
     display: none;
-  }
-
-  .wm-room-status.wm-room-status--device {
-    width: 0;
-    margin-right: 0;
   }
 
   .wm-room-status-compact {
@@ -257,13 +275,30 @@ a.wm-switch-btn:hover {
     width: 44px;
   }
 
-  /* Inter's names leave the status slot clear at 320 only with the rooms' sides trimmed. */
-  .wm-head--status .wm-switch-btn {
+  /* At 320 the tabs keep all four names whole beside the head's end only with the mark given way and their sides
+     trimmed. */
+  .wm-head--actions .wm-head-mark {
+    display: none;
+  }
+
+  .wm-head--actions .wm-switch {
+    margin-inline: 0 auto;
+  }
+
+  .wm-head--status .wm-switch-btn,
+  .wm-head--sign-in .wm-switch-btn,
+  .wm-head--actions .wm-switch-btn {
     padding-inline: 4px;
   }
 
-  .wm-head--shared .wm-room-status {
-    margin-right: 5px;
+  .wm-head--sign-in .wm-switch {
+    gap: 1px;
+    padding-inline: 2px;
+  }
+
+  .wm-head-sign-in {
+    padding: 0 8px;
+    font-size: 12px;
   }
 
   .wm-room-status-compact {

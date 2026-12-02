@@ -1,8 +1,8 @@
 // §2.5 of the wave-8 architecture: every way to edit a step has its Board home.
 
 import assert from 'node:assert/strict';
-import { hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
-import { COMPOSER, LABELS, PICKER, STEP_DETAIL } from '../../../src/products/roadmap/copy.js';
+import { chooseInHead, hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
+import { COMPOSER, LABELS, PICKER } from '../../../src/products/roadmap/copy.js';
 
 startRoadmapHost();
 
@@ -75,9 +75,11 @@ for (const width of everyWidth) {
   });
 
   hostTest(`§2.5 Add a step under this one (G8-L1): New step and choose the prerequisite at ${width}px for owner`, async () => {
-    const { page, errors } = await openHost({ width, surface: 'board' });
+    const { page, errors } = await openHost({ width, surface: 'board', shell: true });
     try {
-      await page.getByRole('button', { name: LABELS.newStep, exact: true }).first().click();
+      // The phone's band and the wide head carry New step; between 744 and 760 it is a row of the head's ⋯.
+      if (width >= 744 && width < 760) await chooseInHead(page, LABELS.newStep);
+      else await page.getByRole('button', { name: LABELS.newStep, exact: true }).first().click();
       await page.getByRole('textbox', { name: COMPOSER.name, exact: true }).fill('Reef the sail');
       await page.locator('.st-board-draft-needs').click();
       await page.getByRole('checkbox', { name: /^Read the wind/ }).click();

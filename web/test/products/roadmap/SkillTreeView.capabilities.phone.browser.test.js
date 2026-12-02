@@ -1,7 +1,7 @@
-// §2.5 of the wave-8 architecture: the phone's switching, Ask AI and Share have their homes in the roadmap sheet.
+// §2.5 of the wave-8 architecture: the phone's switching has its home in the roadmap sheet, and Ask AI and Share in the head's ⋯.
 
 import assert from 'node:assert/strict';
-import { hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
+import { chooseInHead, headMore, hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
 import { ASK_AI_PLACEHOLDER, ROADMAP_SHEET, ROADMAP_VERBS, roadmapMatches, roadmapsHeading } from '../../../src/products/roadmap/copy.js';
 
 startRoadmapHost();
@@ -46,10 +46,10 @@ for (const width of phones) {
     } finally { await page.close(); }
   });
 
-  hostTest(`§2.5 Ask AI on phones: the sheet's docked bar at ${width}px for owner`, async () => {
-    const { page, errors } = await openHost({ width });
+  hostTest(`§2.5 Ask AI on phones: the head's docked bar at ${width}px for owner`, async () => {
+    const { page, errors } = await openHost({ width, shell: true });
     try {
-      await (await openSheet(page)).getByRole('button', { name: ROADMAP_VERBS.askAI, exact: true }).click();
+      await chooseInHead(page, ROADMAP_VERBS.askAI);
       const bar = page.getByRole('dialog', { name: ROADMAP_VERBS.askAI, exact: true });
       await bar.waitFor();
       assert.equal(await bar.getByRole('textbox').getAttribute('placeholder'), ASK_AI_PLACEHOLDER.phone);
@@ -58,20 +58,20 @@ for (const width of phones) {
     } finally { await page.close(); }
   });
 
-  hostTest(`§2.5 Ask AI · Share on phones: a reader has neither at ${width}px`, async () => {
-    const { page, errors } = await openHost({ width, role: 'reader' });
+  hostTest(`§2.5 Ask AI · Share on phones: a reader's ⋯ holds Share and Fork, and no Ask AI, at ${width}px`, async () => {
+    const { page, errors } = await openHost({ width, role: 'reader', shell: true });
     try {
       assert.equal(await page.locator('.st-roadmap-title-button').count(), 0);
-      assert.equal(await page.getByRole('button', { name: ROADMAP_VERBS.askAI, exact: true }).count(), 0);
-      assert.equal(await page.getByRole('button', { name: ROADMAP_VERBS.share, exact: true }).count(), 0);
+      await headMore(page).click();
+      assert.deepEqual(await page.getByRole('menu').getByRole('menuitem').allTextContents(), [ROADMAP_VERBS.fork, ROADMAP_VERBS.shareRoadmap]);
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });
 
-  hostTest(`§2.5 Share on phones: the sheet's Share at ${width}px for owner`, async () => {
-    const { page, errors } = await openHost({ width, surface: 'board' });
+  hostTest(`§2.5 Share on phones: the head's Share at ${width}px for owner`, async () => {
+    const { page, errors } = await openHost({ width, surface: 'board', shell: true });
     try {
-      await (await openSheet(page)).getByRole('button', { name: ROADMAP_VERBS.share, exact: true }).click();
+      await chooseInHead(page, ROADMAP_VERBS.shareRoadmap);
       await page.getByRole('dialog').filter({ hasText: ROADMAP_VERBS.shareRoadmap }).waitFor();
       assert.deepEqual(errors, []);
     } finally { await page.close(); }

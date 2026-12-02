@@ -335,6 +335,8 @@ hostTest('an active draft blocks a stale Save while authority is unready and sti
       window.session.emitStatus();
     });
     const save = page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true });
+    await page.waitForFunction(() => [...document.querySelectorAll('button')]
+      .find((node) => node.textContent === 'Save' && node.getClientRects().length)?.disabled === true, null, { timeout: 5000 });
     assert.equal(await save.isDisabled(), true);
     assert.deepEqual(await page.evaluate(() => window.writeAttempts), []);
     assert.equal(await page.evaluate(() => Boolean(window.draftStore.getSnapshot().unavailable)), false);

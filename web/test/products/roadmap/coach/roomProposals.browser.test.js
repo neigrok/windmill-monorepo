@@ -36,7 +36,7 @@ const bar = (page) => page.locator('.st-coach-review-bar');
 const sheet = (page) => page.locator('dialog.wm-sheet');
 
 // Coach opened from the room's own door and asked once: it proposes, then answers.
-async function proposed(page, proposal = THREE, { door = '[data-roadmap-coach]', answer = 'Add a supervised sail first.' } = {}) {
+async function proposed(page, proposal = THREE, { door = '[data-room-action="coach"]', answer = 'Add a supervised sail first.' } = {}) {
   if (await page.locator('.st-coach-input').count() === 0) await page.locator(door).click();
   await play(page, { calls: [{ name: 'propose_roadmap_change', input: proposal }] }, { text: answer });
   await ask(page, 'Is my plan realistic?');
@@ -282,7 +282,7 @@ test('two tabs pressing Apply write once: one applies, the other finds it decide
   await proposed(page);
   // The other tab reaches the conversation through History, which tags it with its roadmap and its pending changes.
   const second = await room.open(page.context(), { account: 'u_owner' });
-  await second.locator('[data-roadmap-coach]').click();
+  await second.locator('[data-room-action="coach"]').click();
   await second.getByRole('button', { name: 'History', exact: true }).click();
   const tagged = await second.locator('.st-coach-row-detail').innerText();
   await second.locator('.st-coach-row-open').click();
@@ -358,7 +358,7 @@ test('a card about another roadmap brings that roadmap up first, Coach open on i
 
   // From the room of Learn to sail the conversation is reached through History; its card names the other roadmap.
   const sailing = await room.open(page.context(), { account: 'u_owner' });
-  await sailing.locator('[data-roadmap-coach]').click();
+  await sailing.locator('[data-room-action="coach"]').click();
   await sailing.getByRole('button', { name: 'History', exact: true }).click();
   await sailing.locator('.st-coach-row-open', { hasText: 'Learn to row' }).click();
   await card(sailing).waitFor();
@@ -386,7 +386,7 @@ test('a card about another roadmap brings that roadmap up first, Coach open on i
 
 test('while a turn runs, the field\'s step line names what Coach is doing by the ability in flight, in fixed words', async (t) => {
   const page = await room.ownersRoom(t);
-  await page.locator('[data-roadmap-coach]').click();
+  await page.locator('[data-room-action="coach"]').click();
   await play(page, { calls: [{ name: 'find_nodes', input: { treeId: TREE, query: 'sail' } }] }, { calls: [{ name: 'propose_roadmap_change', input: THREE }], pause: true }, { text: 'Here is a plan.' });
   await ask(page, 'Is my plan realistic?');
   // The second round waits to be answered: the first round's call is the one the turn last began.
@@ -583,7 +583,7 @@ test('a proposal rejected on another device while Preview stands ends the drawin
   await page.getByRole('button', { name: 'Review', exact: true }).click();
   await bar(page).waitFor();
   await page.locator('.st-board-card.is-proposed-added').waitFor();
-  await second.locator('[data-roadmap-coach]').click();
+  await second.locator('[data-room-action="coach"]').click();
   await second.getByRole('button', { name: 'History', exact: true }).click();
   await second.locator('.st-coach-row-open').first().click();
   await card(second).getByRole('button', { name: 'Reject', exact: true }).click();

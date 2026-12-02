@@ -1,8 +1,7 @@
-// Board ⇄ Graph uses the same icon targets on every band. The canvas view is 'tree'.
+// Board ⇄ Graph: from 744px each view's glyph and its name, on a phone the glyphs alone. The canvas view is 'tree'.
 
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { CircleAlert } from 'lucide-react';
-import { Tooltip } from '../../../design-system';
 import { GRAPH_UNAVAILABLE, VIEW_SWITCH } from '../copy.js';
 import { roomWidth } from '../room/useViewMode.js';
 
@@ -33,14 +32,14 @@ const OPTIONS = [
   { view: 'tree', label: VIEW_SWITCH.graph },
 ];
 
-export function ViewSwitch({ view, onSwitch, phone = false, tooltip = true, graphUnavailable = false, onGraphUnavailable }) {
+export function ViewSwitch({ view, onSwitch, phone = false, graphUnavailable = false, onGraphUnavailable }) {
   return (
     <div className={`st-board-switch ${phone ? 'st-board-switch--phone' : 'st-board-switch--wide'}`} role="group" aria-label={VIEW_SWITCH.group}>
       {OPTIONS.map((option) => {
         if (option.view === 'tree' && graphUnavailable) {
           return <UnavailableGraph key={option.view} phone={phone} onPress={onGraphUnavailable} />;
         }
-        const button = (
+        return (
           <button
             key={option.view}
             type="button"
@@ -50,9 +49,9 @@ export function ViewSwitch({ view, onSwitch, phone = false, tooltip = true, grap
             onClick={() => { if (view !== option.view) onSwitch(option.view); }}
           >
             {GLYPHS[option.view]}
+            {!phone && <span aria-hidden>{option.label}</span>}
           </button>
         );
-        return phone || !tooltip ? button : <Tooltip key={option.view} label={option.label} side="bottom">{button}</Tooltip>;
       })}
     </div>
   );
@@ -106,6 +105,7 @@ function UnavailableGraph({ phone, onPress }) {
         onMouseEnter={() => setOpen(true)} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
         onClick={() => { setOpen(true); onPress?.(); }}>
         {GLYPHS.tree}
+        {!phone && <span aria-hidden>{VIEW_SWITCH.graph}</span>}
       </button>
       <span ref={reason} id={reasonId} role={phone ? undefined : 'tooltip'} className={phone ? undefined : 'st-graph-unavailable-reason'}
         hidden={phone || !shown} style={phone ? undefined : position}>

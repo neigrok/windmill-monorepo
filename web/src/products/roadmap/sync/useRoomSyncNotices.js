@@ -3,7 +3,7 @@ import { syncSession as platformSync } from '../../../platform/sync/session.js';
 import { registerRoomStatus } from '../../../shell/roomStatus.js';
 import { track } from '../../../telemetry/beacon.js';
 import { countBucket } from '../../../telemetry/countBucket.js';
-import { ANONYMOUS_OWNER, LAPSED_SESSION, SYNC_OFFLINE_SHORT, SYNC_STATUS } from '../copy.js';
+import { ANONYMOUS_OWNER, ANONYMOUS_OWNER_SHORT, LAPSED_SESSION, LAPSED_SESSION_SHORT, SYNC_OFFLINE_SHORT, SYNC_STATUS } from '../copy.js';
 import { refusalEventCode } from './refusals.js';
 import { deriveSyncStatus, OFFLINE_GRACE_MS, SAVING_DELAY_MS, SAVED_HOLD_MS } from './status.js';
 
@@ -67,6 +67,7 @@ export function useRoomSyncNotices({ treeId, syncSession, owner, status, lapsed,
   const deviceEligible = status === 'ghost' && owner && syncSession?.treeId === treeId;
   const deviceKind = deviceEligible ? (lapsed ? 'lapsed' : 'anonymous') : null;
   const deviceText = deviceKind === 'lapsed' ? LAPSED_SESSION : ANONYMOUS_OWNER;
+  const deviceShort = deviceKind === 'lapsed' ? LAPSED_SESSION_SHORT : ANONYMOUS_OWNER_SHORT;
   const signInFromDevice = useCallback(() => {
     if (!deviceKind) return;
     track('roadmap_device_line', { step: 'sign_in', line: deviceKind, place: 'row' });
@@ -153,7 +154,7 @@ export function useRoomSyncNotices({ treeId, syncSession, owner, status, lapsed,
     const lease = roomStatusLease.current;
     if (!lease) return;
     if (deviceLine) {
-      lease.publish(phone ? { narrow: 'device' } : { line: deviceLine.text });
+      lease.publish(phone ? { narrow: 'device' } : { line: deviceLine.text, short: deviceShort });
       return;
     }
     if (!syncEligible || !syncState) {
@@ -164,7 +165,7 @@ export function useRoomSyncNotices({ treeId, syncSession, owner, status, lapsed,
       ? OFFLINE_STATUS
       : { line: SYNC_STATUS[syncState], narrow: 'announce' };
     lease.publish(roomStatus);
-  }, [treeId, roomStatusEnabled, deviceLine, phone, syncEligible, syncState]);
+  }, [treeId, roomStatusEnabled, deviceLine, deviceShort, phone, syncEligible, syncState]);
 
   return { syncSnapshot, deviceLine, refusal };
 }

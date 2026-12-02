@@ -91,7 +91,7 @@ for (const engine of ['Chromium', 'WebKit']) {
       await page.locator('#fixture [aria-haspopup="menu"]').tap();
       await page.getByRole('button', { name: 'Delete Another roadmap' }).tap();
       await page.getByRole('button', { name: 'Delete', exact: true }).tap();
-      const nextAction = page.getByRole('menuitem', { name: 'New tree', exact: true });
+      const nextAction = page.getByRole('menuitem', { name: 'New roadmap', exact: true });
       await nextAction.focus();
       await page.evaluate(() => window.finishDelete());
       await page.getByRole('button', { name: 'Delete Another roadmap' }).waitFor({ state: 'detached' });

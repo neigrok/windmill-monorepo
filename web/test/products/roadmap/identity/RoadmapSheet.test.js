@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { beacon, withBrowserErrors } from '../browserFixture.js';
 
-import { ACTIVITY, LABELS, ROADMAP_SHEET, ROADMAP_VERBS, STEP_DETAIL, roadmapMatches, roadmapsHeading } from '../../../../src/products/roadmap/copy.js';
+import { LABELS, ROADMAP_SHEET, ROADMAP_VERBS, roadmapMatches, roadmapsHeading } from '../../../../src/products/roadmap/copy.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
@@ -29,23 +29,12 @@ window.mount = (options = {}) => {
     { id: 'spanish', title: 'Spanish basics', done: 12, total: 40, dominantKind: 'sky' },
   ]);
   const record = (name) => { (window.actions ??= []).push({ name, closed: !document.querySelector('[role="dialog"]'), focused: document.activeElement.id }); };
-  const sheet = { current, listTrees, onPickTree: (id) => record(id), onNewRoadmap: () => record('new'), onBrowse: () => record('browse'),
-    activity: options.activity ? {
-      groups: options.emptyActivity ? [] : [{ label: 'Today', events: [
-        { id: 'completed', actor: 'You', verb: 'completed', nodeId: 'wind', label: 'Read the wind', kind: 'sky', at: 0 },
-        { id: 'removed', actor: 'You', verb: 'removed', nodeId: 'removed', label: 'An old step', kind: 'sky', at: 0 },
-      ] }],
-      nodesById: new Map([['wind', { id: 'wind', label: 'Read the wind', color: 'sky' }]]),
-      onOpenStep: (id) => record(id),
-    } : null };
+  const sheet = { current, listTrees, onPickTree: (id) => record(id), onNewRoadmap: () => record('new'), onBrowse: () => record('browse') };
   function Room() {
     const [open, setOpen] = useState(false);
     return React.createElement(React.Fragment, null,
       React.createElement('button', { id: 'title', onClick: () => setOpen(true) }, current.title),
-      open && React.createElement(RoadmapSheet, { sheet, view: 'tree', band: 'phone',
-        onAskAI: options.noAsk ? null : () => record('askAI'), onShare: () => record('share'),
-        onExport: () => record('export'), onSettings: () => record('settings'),
-        onActivity: options.callbackOnly ? () => record('unexpected-activity') : null,
+      open && React.createElement(RoadmapSheet, { sheet, band: 'phone',
         onClose: () => { flushSync(() => setOpen(false)); document.getElementById('title').focus(); } }));
   }
   root.render(React.createElement(Room));
@@ -100,7 +89,7 @@ async function open(options = {}, width = 390, theme = 'light') {
 
 for (const width of [320, 390]) {
   for (const theme of ['light', 'dark']) {
-    test(`Chromium: roadmap sheet ${width} ${theme} shows current first, compact counts and drawn tiles`, async () => {
+    test(`Chromium: roadmap sheet ${width} ${theme} shows current first and compact counts, and no verb the head's ⋯ holds`, async () => {
       const page = await open({}, width, theme);
       try {
         await withBrowserErrors(page, async () => {
@@ -115,7 +104,11 @@ for (const width of [320, 390]) {
             { title: 'Coastal navigation handbook', count: '3.2k/5k', current: null, checked: false },
             { title: 'Spanish basics', count: '12/40', current: null, checked: false },
           ]);
-          assert.deepEqual(await page.locator('.st-roadmap-sheet-verbs button').allTextContents(), ['Ask AI', 'Share', 'Export', 'Settings']);
+          for (const verb of [ROADMAP_VERBS.askAI, ROADMAP_VERBS.shareRoadmap, ROADMAP_VERBS.export, ROADMAP_VERBS.roadmapSettings, ROADMAP_VERBS.activity]) {
+            assert.equal(await page.getByRole('dialog').getByRole('button', { name: verb }).count(), 0, `${verb} is the head's`);
+          }
+          assert.deepEqual(await page.getByRole('dialog').getByRole('button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label') ?? button.textContent)),
+            ['Close', 'Learn to sail3/8', 'Coastal navigation handbook3.2k/5k', 'Spanish basics12/40', ROADMAP_SHEET.newRoadmap, ROADMAP_SHEET.plantedInPublic]);
           assert.equal(await page.locator('.st-roadmap-sheet-progress, [type="search"]').count(), 0);
           assert.equal(await page.getByRole('dialog').evaluate((element) => element.scrollWidth <= element.clientWidth), true);
         });
@@ -153,36 +146,30 @@ test('Chromium: sheet traps Tab and Escape, scrim and close return focus to the 
   } finally { await page.close(); }
 });
 
-test('Chromium: a failed list keeps current, null tiles disappear, and large progress stays exact', async () => {
-  const page = await open({ fail: true, noAsk: true,
+test('Chromium: a failed list keeps current, and large progress stays exact', async () => {
+  const page = await open({ fail: true,
     current: { id: 'coast', title: 'Coastal navigation handbook', done: 3200, upNext: 30, locked: 1770, total: 5000, dominantKind: 'olive' } }, 320);
   try {
     await withBrowserErrors(page, async () => {
       assert.deepEqual(await page.locator('.st-roadmap-sheet-tree-name').allTextContents(), ['Coastal navigation handbook']);
-      assert.deepEqual(await page.locator('.st-roadmap-sheet-verbs button').allTextContents(), ['Share', 'Export', 'Settings']);
       assert.equal(await page.locator('.st-roadmap-sheet-progress').textContent(), '3,200 done · 30 up next · 1,770 locked');
-      const widths = await page.locator('.st-roadmap-sheet-verbs button').evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().width));
-      assert.equal(Math.max(...widths) - Math.min(...widths) < 1, true);
     });
   } finally { await page.close(); }
 });
 
-test('Chromium: every tile and navigation act runs after dismissal with bounded events', async () => {
+test('Chromium: every navigation act runs after dismissal with bounded events', async () => {
   const page = await open();
   try {
     await withBrowserErrors(page, async () => {
-      for (const label of ['Ask AI', 'Share', 'Export', 'Settings', 'New roadmap', 'Planted in public']) {
+      for (const label of ['New roadmap', 'Planted in public']) {
         await page.getByRole('dialog').getByRole('button', { name: label, exact: true }).click();
         await page.getByRole('dialog').waitFor({ state: 'detached' });
         await page.locator('#title').click();
       }
       await page.locator('.st-roadmap-sheet-tree').filter({ hasText: 'Spanish basics' }).click();
       await page.getByRole('dialog').waitFor({ state: 'detached' });
-      assert.deepEqual(await page.evaluate(() => window.actions), ['askAI', 'share', 'export', 'settings', 'new', 'browse', 'spanish'].map((name) => ({ name, closed: true, focused: 'title' })));
-      assert.deepEqual(await page.evaluate(() => window.events), [
-        ...['askAI', 'share', 'export', 'settings'].map((verb) => ({ name: 'roadmap_verb', props: { verb, door: 'sheet', view: 'graph', band: 'phone' } })),
-        ...['new', 'browse', 'switch'].map((step) => ({ name: 'roadmap_sheet', props: { step } })),
-      ]);
+      assert.deepEqual(await page.evaluate(() => window.actions), ['new', 'browse', 'spanish'].map((name) => ({ name, closed: true, focused: 'title' })));
+      assert.deepEqual(await page.evaluate(() => window.events), ['new', 'browse', 'switch'].map((step) => ({ name: 'roadmap_sheet', props: { step } })));
     });
   } finally { await page.close(); }
 });
@@ -249,7 +236,7 @@ const searchableRows = [
 
 for (const width of [320, 390]) {
   test(`Chromium: sheet ${width} searches only above eight roadmaps and pins 44px controls`, async () => {
-    const page = await open({ rows: searchableRows.slice(0, 7), activity: true }, width);
+    const page = await open({ rows: searchableRows.slice(0, 7)}, width);
     try {
       await withBrowserErrors(page, async () => {
         await page.locator('.st-roadmap-sheet-tree').nth(7).waitFor();
@@ -257,7 +244,7 @@ for (const width of [320, 390]) {
         assert.equal(await page.locator('.st-roadmap-sheet-label').textContent(), ROADMAP_SHEET.yourRoadmaps);
         assert.equal(await page.getByRole('button', { name: ROADMAP_SHEET.newRoadmap, exact: true }).textContent(), ROADMAP_SHEET.newRoadmap);
         await page.getByRole('button', { name: LABELS.close, exact: true }).click();
-        await page.evaluate((rows) => window.mount({ rows, activity: true }), searchableRows);
+        await page.evaluate((rows) => window.mount({ rows }), searchableRows);
         await page.locator('#title').click();
         await page.getByRole('searchbox', { name: ROADMAP_SHEET.findRoadmap }).waitFor();
         assert.equal(await page.locator('.st-roadmap-sheet-label').textContent(), roadmapsHeading({ count: 9 }));
@@ -272,7 +259,7 @@ for (const width of [320, 390]) {
 }
 
 test('Chromium: roadmap search hides context, marks title matches, and clears before Escape dismisses', async () => {
-  const page = await open({ rows: searchableRows, activity: true });
+  const page = await open({ rows: searchableRows });
   try {
     await withBrowserErrors(page, async () => {
       const field = page.getByRole('searchbox', { name: ROADMAP_SHEET.findRoadmap });
@@ -281,8 +268,7 @@ test('Chromium: roadmap search hides context, marks title matches, and clears be
       assert.deepEqual(await page.locator('.st-roadmap-sheet-tree').evaluateAll((rows) => rows.map((row) => ({
         name: row.getAttribute('aria-label'), match: row.querySelector('mark').textContent,
       }))), [{ name: 'Coastal navigation handbook', match: 'Co' }, { name: 'Learn to code', match: 'co' }]);
-      assert.equal(await page.locator('.st-roadmap-sheet-name, .st-roadmap-sheet-verbs').count(), 0);
-      assert.equal(await page.getByRole('button', { name: ROADMAP_VERBS.activity, exact: true }).count(), 0);
+      assert.equal(await page.locator('.st-roadmap-sheet-name').count(), 0);
       assert.equal(await page.getByRole('button', { name: ROADMAP_SHEET.plantedInPublic, exact: true }).count(), 1);
       await field.fill('sail');
       assert.deepEqual(await page.locator('.st-roadmap-sheet-tree').evaluateAll((rows) => rows.map((row) => ({
@@ -316,7 +302,7 @@ test('Chromium: roadmap search hides context, marks title matches, and clears be
 });
 
 test('Chromium: the pinned new button dismisses before acting with bounded events', async () => {
-  const page = await open({ rows: searchableRows, activity: true });
+  const page = await open({ rows: searchableRows });
   try {
     await withBrowserErrors(page, async () => {
       await page.getByRole('searchbox', { name: ROADMAP_SHEET.findRoadmap }).fill('co');
@@ -341,114 +327,6 @@ test('Chromium: the search footer stays above the keyboard using the composer vi
         bottom: bar.getBoundingClientRect().bottom,
         dialogTop: bar.closest('[role="dialog"]').getBoundingClientRect().top,
       })), { height: 68, bottom: 592, dialogTop: 60 });
-    });
-  } finally { await page.close(); }
-});
-
-for (const width of [320, 390]) {
-  for (const theme of ['light', 'dark']) {
-    test(`Chromium: Activity ${width} ${theme} pushes at the approved height and backs before closing`, async () => {
-      const page = await open({ activity: true }, width, theme);
-      try {
-        await withBrowserErrors(page, async () => {
-          const entry = page.getByRole('button', { name: ROADMAP_VERBS.activity, exact: true });
-          await entry.click();
-          const activity = page.getByRole('dialog', { name: ACTIVITY.heading, exact: true });
-          await activity.waitFor();
-          assert.deepEqual(await activity.evaluate((dialog) => ({
-            height: dialog.getBoundingClientRect().height,
-            top: dialog.getBoundingClientRect().top,
-            fits: dialog.scrollWidth <= dialog.clientWidth,
-          })), { height: 611, top: 233, fits: true });
-          assert.equal(await page.getByRole('button', { name: STEP_DETAIL.back, exact: true }).evaluate((button) => document.activeElement === button), true);
-          assert.equal(await page.locator('.st-roadmap-sheet-activity').getAttribute('tabindex'), '-1');
-          assert.equal(await activity.getByRole('button').filter({ hasText: 'Read the wind' }).count(), 1);
-          assert.equal(await activity.getByRole('button').filter({ hasText: 'An old step' }).count(), 0);
-          assert.equal(await activity.getByText('An old step', { exact: true }).count(), 1);
-          await page.keyboard.press('Escape');
-          await page.getByRole('dialog', { name: ROADMAP_SHEET.title, exact: true }).waitFor();
-          assert.equal(await entry.evaluate((button) => document.activeElement === button), true);
-          await entry.click();
-          await page.getByRole('button', { name: STEP_DETAIL.back, exact: true }).click();
-          assert.equal(await entry.evaluate((button) => document.activeElement === button), true);
-          await page.keyboard.press('Escape');
-          await page.getByRole('dialog').waitFor({ state: 'detached' });
-          assert.equal(await page.locator('#title').evaluate((button) => document.activeElement === button), true);
-          assert.deepEqual(await page.evaluate(() => window.actions ?? []), []);
-          assert.deepEqual(await page.evaluate(() => window.events), [
-            { name: 'roadmap_verb', props: { verb: 'activity', door: 'sheet', view: 'graph', band: 'phone' } },
-            { name: 'roadmap_verb', props: { verb: 'activity', door: 'sheet', view: 'graph', band: 'phone' } },
-            { name: 'roadmap_sheet', props: { step: 'close', via: 'escape' } },
-          ]);
-        });
-      } finally { await page.close(); }
-    });
-
-    test(`Chromium: empty Activity ${width} ${theme} keeps its height, even from the search sheet`, async () => {
-      const page = await open({ rows: searchableRows, activity: true, emptyActivity: true }, width, theme);
-      try {
-        await withBrowserErrors(page, async () => {
-          await page.getByRole('searchbox', { name: ROADMAP_SHEET.findRoadmap }).waitFor();
-          await page.getByRole('button', { name: ROADMAP_VERBS.activity, exact: true }).click();
-          const activity = page.getByRole('dialog', { name: ACTIVITY.heading, exact: true });
-          assert.equal(await activity.getByText(ACTIVITY.empty, { exact: true }).count(), 1);
-          assert.deepEqual(await activity.evaluate((dialog) => [dialog.getBoundingClientRect().top, dialog.getBoundingClientRect().height]), [233, 611]);
-          assert.equal(await page.getByRole('searchbox').count(), 0);
-          await page.getByRole('button', { name: LABELS.close, exact: true }).click();
-          await page.getByRole('dialog').waitFor({ state: 'detached' });
-          assert.equal(await page.locator('#title').evaluate((button) => document.activeElement === button), true);
-        });
-      } finally { await page.close(); }
-    });
-  }
-}
-
-test('Chromium: an Activity row dismisses the sheet before the pinned step callback', async () => {
-  const page = await open({ activity: true });
-  try {
-    await withBrowserErrors(page, async () => {
-      await page.getByRole('button', { name: ROADMAP_VERBS.activity, exact: true }).click();
-      await page.getByRole('dialog', { name: ACTIVITY.heading, exact: true }).getByRole('button').filter({ hasText: 'Read the wind' }).click();
-      await page.getByRole('dialog').waitFor({ state: 'detached' });
-      assert.deepEqual(await page.evaluate(() => window.actions), [{ name: 'wind', closed: true, focused: 'title' }]);
-      assert.deepEqual(await page.evaluate(() => window.events), [
-        { name: 'roadmap_verb', props: { verb: 'activity', door: 'sheet', view: 'graph', band: 'phone' } },
-      ]);
-    });
-  } finally { await page.close(); }
-});
-
-test('Chromium: a callback without sheet.activity exposes no phone Activity door or event', async () => {
-  const page = await open({ callbackOnly: true });
-  try {
-    await withBrowserErrors(page, async () => {
-      assert.equal(await page.getByRole('button', { name: ROADMAP_VERBS.activity, exact: true }).count(), 0);
-      assert.deepEqual(await page.evaluate(() => ({ actions: window.actions ?? [], events: window.events ?? [] })), { actions: [], events: [] });
-    });
-  } finally { await page.close(); }
-});
-
-test('Chromium: an Activity edge swipe backs and consumes its release without swallowing keyboard activation', async () => {
-  const page = await open({ activity: true });
-  try {
-    await withBrowserErrors(page, async () => {
-      const entry = page.getByRole('button', { name: ROADMAP_VERBS.activity, exact: true });
-      await entry.click();
-      await page.locator('.st-roadmap-sheet-activity').evaluate((body) => {
-        const y = body.getBoundingClientRect().top + 100;
-        body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: 8, clientY: y }));
-        body.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: 100, clientY: y }));
-      });
-      await page.getByRole('dialog', { name: ROADMAP_SHEET.title, exact: true }).waitFor();
-      await entry.evaluate((button) => button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })));
-      assert.equal(await page.getByRole('dialog', { name: ROADMAP_SHEET.title, exact: true }).count(), 1);
-      assert.equal(await entry.evaluate((button) => document.activeElement === button), true);
-      await page.keyboard.press('Enter');
-      await page.getByRole('dialog', { name: ACTIVITY.heading, exact: true }).waitFor();
-      assert.deepEqual(await page.evaluate(() => window.events), [
-        { name: 'roadmap_verb', props: { verb: 'activity', door: 'sheet', view: 'graph', band: 'phone' } },
-        { name: 'roadmap_verb', props: { verb: 'activity', door: 'sheet', view: 'graph', band: 'phone' } },
-      ]);
     });
   } finally { await page.close(); }
 });

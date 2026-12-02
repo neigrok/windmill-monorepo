@@ -19,6 +19,14 @@ test('ViewSwitch — a two-option group named View, the active view pressed, on 
   assert.deepEqual(options({ view: 'tree' }), ['st-board-switch st-board-switch--wide · View', 'Board false', 'Graph true']);
 });
 
+test('ViewSwitch — from 744px each view names itself beside its glyph, and a phone shows the glyphs alone', () => {
+  const words = (props) => [...renderToStaticMarkup(React.createElement(ViewSwitch, { view: 'board', onSwitch: () => {}, ...props }))
+    .matchAll(/<\/svg>(.*?)<\/button>/g)].map(([, after]) => after);
+  assert.deepEqual(words({}), ['<span aria-hidden="true">Board</span>', '<span aria-hidden="true">Graph</span>']);
+  assert.deepEqual(words({ graphUnavailable: true }), ['<span aria-hidden="true">Board</span>', '<span aria-hidden="true">Graph</span>']);
+  assert.deepEqual(words({ phone: true }), ['', '']);
+});
+
 test('ViewSwitch — choosing the other view switches; choosing the active one does nothing', () => {
   const chosen = [];
   const group = ViewSwitch({ view: 'board', phone: true, onSwitch: (view) => chosen.push(view) });
@@ -56,7 +64,8 @@ test('ViewSwitch — unavailable Graph has a stable description on phone and wid
     const description = phone
       ? `<span id="${reasonId}" hidden=""><span>${GRAPH_UNAVAILABLE}</span></span>`
       : `<span id="${reasonId}" role="tooltip" class="st-graph-unavailable-reason" hidden="" style="left:16px;top:0">${alert}<span>${GRAPH_UNAVAILABLE}</span></span>`;
-    assert.equal(html, `<div class="st-board-switch st-board-switch--${phone ? 'phone' : 'wide'}" role="group" aria-label="${VIEW_SWITCH.group}">${board}<span class="st-graph-unavailable"><button type="button" class="st-board-switch-option" aria-label="${VIEW_SWITCH.graph}" aria-pressed="false" aria-disabled="true" aria-describedby="${reasonId}">${glyph}</button>${description}</span></div>`);
+    const words = phone ? '' : `<span aria-hidden="true">${VIEW_SWITCH.graph}</span>`;
+    assert.equal(html, `<div class="st-board-switch st-board-switch--${phone ? 'phone' : 'wide'}" role="group" aria-label="${VIEW_SWITCH.group}">${board}<span class="st-graph-unavailable"><button type="button" class="st-board-switch-option" aria-label="${VIEW_SWITCH.graph}" aria-pressed="false" aria-disabled="true" aria-describedby="${reasonId}">${glyph}${words}</button>${description}</span></div>`);
     const offered = ViewSwitch(props).props.children[1];
     offered.props.onPress();
     assert.deepEqual(presses, ['press']);

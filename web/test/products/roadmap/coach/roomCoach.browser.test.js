@@ -17,7 +17,7 @@ const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
 const coachEvents = async (page) => (await told(page, 'roadmap_coach')).filter((event) => !/^roadmap_coach_(turn|ability)\b/.test(event));
 const focused = (page) => page.evaluate(() => {
   const element = document.activeElement;
-  return element.hasAttribute('data-roadmap-coach') ? 'the Coach button' : element.hasAttribute('data-roadmap-more') ? 'More' : element.getAttribute('aria-label') ?? element.className;
+  return element.matches('[data-room-action="coach"]') ? 'the Coach button' : element.hasAttribute('data-room-actions-more') ? 'More' : element.getAttribute('aria-label') ?? element.className;
 });
 const answered = (page, words) => page.locator('.st-coach-bubble--coach', { hasText: words }).waitFor();
 
@@ -28,26 +28,26 @@ test('with the switch off nothing of Coach is in the room: no door, no key, and 
   await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
   await page.getByRole('button', { name: 'More', exact: true }).last().click();
   assert.deepEqual({
-    doors: await page.locator('[data-roadmap-coach], .st-coach').count(),
+    doors: await page.locator('[data-room-action="coach"], .st-coach').count(),
     rail: await page.locator('aside.st-step-coach').count(),
     menu: await page.getByRole('menuitem').allInnerTexts(),
     events: await coachEvents(page), failures: page.failures,
   }, { doors: 0, rail: 1, menu: ['Copy link', 'Open in Graph', 'Delete step'], events: [], failures: [] });
 });
 
-test('in a 1440 window the row\'s Coach button, ⌘K and a step\'s menu each open the panel docked beside the room, which lays out in the 1024 left; Esc and Close close it and focus returns to what opened it', async (t) => {
+test('in a 1440 window the head\'s ✦, ⌘K and a step\'s menu each open the panel docked beside the room, which lays out in the 1024 left; Esc and Close close it and focus returns to what opened it', async (t) => {
   const page = await room.ownersRoom(t);
   const width = () => page.locator('.wm-room').evaluate((element) => element.getBoundingClientRect().width);
   const before = { room: await width(), folded: await page.locator('.st-roadmap-identity--folded').count(), askAI: await page.getByRole('button', { name: 'Ask AI' }).count() };
 
-  await page.locator('[data-roadmap-coach]').click();
+  await page.locator('[data-room-action="coach"]').click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
   await panel.waitFor();
   const docked = { room: await width(), panel: (await panel.boundingBox()).width, folded: await page.locator('.st-roadmap-identity--folded').count(), focus: await focused(page),
     scope: await panel.locator('.st-coach-scope').innerText(), tooltips: await page.locator('.st-roadmap-identity').getByText('Coach', { exact: true }).count() };
   await page.keyboard.press('Escape');
   await panel.waitFor({ state: 'detached' });
-  await page.waitForFunction(() => document.activeElement.hasAttribute('data-roadmap-coach'));
+  await page.waitForFunction(() => document.activeElement.matches('[data-room-action="coach"]'));
   const afterEsc = { room: await width(), focus: await focused(page) };
 
   await page.locator('.st-board-card[data-step-id="wind"]').focus();
@@ -77,15 +77,14 @@ test('in a 1440 window the row\'s Coach button, ⌘K and a step\'s menu each ope
     afterEsc: { room: 1440, focus: 'the Coach button' },
     aboutStep: { scope: 'About Read the wind', placeholder: 'Ask about this step', greeting: ['Read the wind is up next. Leave the dock waits on it.'],
       questions: ['How do I start?', 'Split this step', 'What does it unlock?'], rail: 0, step: 1 },
-    events: ['roadmap_coach_opened {"entry":"row","frame":"docked"}', 'roadmap_coach_opened {"entry":"key","frame":"docked"}', 'roadmap_coach_opened {"entry":"step","frame":"docked"}'],
+    events: ['roadmap_coach_opened {"entry":"head","frame":"docked"}', 'roadmap_coach_opened {"entry":"key","frame":"docked"}', 'roadmap_coach_opened {"entry":"step","frame":"docked"}'],
     failures: [],
   });
 });
 
-test('from 744 to 1159 Coach is a bottom sheet over the room, opened from the tablet\'s More too, with the room beneath inert; the frame follows the window', async (t) => {
+test('from 744 to 1159 Coach is a bottom sheet over the room, opened from the head\'s ✦, with the room beneath inert; the frame follows the window', async (t) => {
   const page = await room.ownersRoom(t, { ...DESK, viewport: { width: 800, height: 900 } });
-  await page.locator('[data-roadmap-more]').click();
-  await page.getByRole('menuitem', { name: 'Coach', exact: true }).click();
+  await page.locator('[data-room-action="coach"]').click();
   const sheet = page.getByRole('dialog', { name: 'Coach', exact: true });
   await sheet.waitFor();
   const tablet = { room: await page.locator('.wm-room').evaluate((element) => element.getBoundingClientRect().width),
@@ -99,15 +98,15 @@ test('from 744 to 1159 Coach is a bottom sheet over the room, opened from the ta
   await sheet.waitFor();
   await page.keyboard.press('Escape');
   await sheet.waitFor({ state: 'detached' });
-  await page.waitForFunction(() => document.activeElement.hasAttribute('data-roadmap-more'));
+  await page.waitForFunction(() => document.activeElement.matches('[data-room-action="coach"]'));
   assert.deepEqual({ tablet, wide, docked, beneath: await page.locator('.st-product-canvas').evaluate((element) => element.inert),
     events: await coachEvents(page), failures: page.failures }, {
     tablet: { room: 800, beneath: true, hint: '⌘K opens Coach · Enter asks · Shift-Enter for a new line' }, wide: 1, docked: { beneath: false, sheets: 0 }, beneath: false,
-    events: ['roadmap_coach_opened {"entry":"more","frame":"sheet"}'], failures: [],
+    events: ['roadmap_coach_opened {"entry":"head","frame":"sheet"}'], failures: [],
   });
 });
 
-test('Coach docks in a window of 1160 or wider and the room lays out for the width it keeps: 864 and its tablet layout at 1280, 744 and tablet at 1160, 1024 and the folded desktop at 1440, 1280 and the full desktop at 1696; at 1159 Coach is the bottom sheet over the whole room, and closed the room has its window back and focus is on the row\'s Coach button', async (t) => {
+test('Coach docks in a window of 1160 or wider and the room lays out for the width it keeps: 864 and its tablet layout at 1280, 744 and tablet at 1160, 1024 and the folded desktop at 1440, 1280 and the full desktop at 1696; at 1159 Coach is the bottom sheet over the whole room, and closed the room has its window back and focus is on the head\'s ✦', async (t) => {
   const page = await room.ownersRoom(t, { ...DESK, viewport: { width: 1280, height: 900 } });
   // What the room measures and wears: its script's band on the row and the Board's columns, and its style sheets' on the minimap.
   const laidOut = async (width) => {
@@ -127,7 +126,7 @@ test('Coach docks in a window of 1160 or wider and the room lays out for the wid
     });
   };
   const alone = await laidOut();
-  await page.locator('[data-roadmap-coach]').click();
+  await page.locator('[data-room-action="coach"]').click();
   await page.getByRole('complementary', { name: 'Coach', exact: true }).waitFor();
   const board = { 1280: await laidOut(), 1160: await laidOut(1160), 1159: await laidOut(1159), 1696: await laidOut(1696), 1440: await laidOut(1440) };
   // Under the Graph the Board keeps the columns it last drew, so the Graph is read by the row and the minimap alone.
@@ -139,7 +138,7 @@ test('Coach docks in a window of 1160 or wider and the room lays out for the wid
   await page.locator('.st-coach-input').focus();
   await page.keyboard.press('Escape');
   await page.getByRole('complementary', { name: 'Coach', exact: true }).waitFor({ state: 'detached' });
-  await page.waitForFunction(() => document.activeElement.hasAttribute('data-roadmap-coach'));
+  await page.waitForFunction(() => document.activeElement.matches('[data-room-action="coach"]'));
   assert.deepEqual({ alone, board, graph, boardAgain, closed: await laidOut(), events: await coachEvents(page), failures: page.failures }, {
     alone: { room: 1280, band: 'desktop', folded: false, columns: 3, rails: 0, minimap: null, coach: null },
     board: {
@@ -155,7 +154,7 @@ test('Coach docks in a window of 1160 or wider and the room lays out for the wid
     },
     boardAgain: { room: 864, band: 'tablet', folded: true, columns: 2, rails: 1, minimap: null, coach: 'docked' },
     closed: { room: 1280, band: 'desktop', folded: false, columns: 3, rails: 0, minimap: null, coach: null },
-    events: ['roadmap_coach_opened {"entry":"row","frame":"docked"}'], failures: [],
+    events: ['roadmap_coach_opened {"entry":"head","frame":"docked"}'], failures: [],
   });
 });
 
@@ -168,11 +167,17 @@ test('a room that lays out as a tablet beside Coach docked in a 1280 window keep
     steps: window.scene.nodesById.size,
     touch: typeof window.editTap === 'function',
   }));
-  await page.locator('[data-roadmap-coach]').click();
+  await page.locator('[data-room-action="coach"]').click();
   await page.getByRole('complementary', { name: 'Coach', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Graph', exact: true }).click();
   await page.locator('.st-canvas').focus();
-  await page.evaluate(() => window.scene.select('solo'));
+  // Delete acts on what the room has selected, so it is pressed once the room has taken the pick and told the scene; a
+  // press in the same moment as the pick finds nothing selected.
+  await page.evaluate(() => {
+    window.scene.setSelection = (id) => { window.sceneSelection = id; };
+    window.scene.select('solo');
+  });
+  await page.waitForFunction(() => window.sceneSelection === 'solo');
   await page.keyboard.press('Delete');
   await page.waitForFunction(() => !window.scene.nodesById.has('solo'));
   const deleted = await editor();
@@ -180,6 +185,7 @@ test('a room that lays out as a tablet beside Coach docked in a 1280 window keep
   await page.waitForFunction(() => window.scene.nodesById.has('solo'));
   const undone = await editor();
   await page.keyboard.press('ControlOrMeta+a');
+  await page.locator('.st-selection-count').waitFor();
   const everyStep = await editor();
 
   await page.locator('.st-coach-input').focus();
@@ -201,7 +207,7 @@ test('a room that lays out as a tablet beside Coach docked in a 1280 window keep
 
 test('an owner asks what to do next and reads the answer as it streams, with Stop while it runs, the line of what Coach read under it, and its step link opening the step in place beside the conversation', async (t) => {
   const page = await room.ownersRoom(t);
-  await page.locator('[data-roadmap-coach]').click();
+  await page.locator('[data-room-action="coach"]').click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
   await play(page, { chunks: ['Start with [Read the wind](?step=wind). ', 'It unlocks **Leave the dock**.'], pause: true });
   await ask(page, 'what should I do next');
@@ -234,13 +240,13 @@ test('an owner asks what to do next and reads the answer as it streams, with Sto
     inPlace: { hash: `#/app/${TREE}?step=wind`, panel: 1, kept: 2 },
     whatCoachRead: { title: 'What Coach read', rows: ['Learn to sail\n8 steps · 3 done'], foot: 'A step read twice counts once.' },
     stopping: 'Stopping…', stopped: 'Stopped. | Read Learn to sail · 8 steps · your progress',
-    events: ['roadmap_coach_opened {"entry":"row","frame":"docked"}', 'roadmap_coach_read_opened', 'roadmap_coach_stopped'], failures: [],
+    events: ['roadmap_coach_opened {"entry":"head","frame":"docked"}', 'roadmap_coach_read_opened', 'roadmap_coach_stopped'], failures: [],
   });
 });
 
 test('"mark Tie a bowline done" marks it: the conversation shows the receipt, the room\'s band offers Undo over the Board, Undo takes it back and the receipt reads Undone, and nothing is left to press twice', async (t) => {
   const page = await room.ownersRoom(t);
-  await page.locator('[data-roadmap-coach]').click();
+  await page.locator('[data-room-action="coach"]').click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
   await play(page, { calls: [{ name: 'set_progress', input: { treeId: TREE, nodeId: 'bowline', status: 'complete' } }] }, { text: 'Marked.' });
   await ask(page, 'mark Tie a bowline done');
@@ -263,25 +269,46 @@ test('"mark Tie a bowline done" marks it: the conversation shows the receipt, th
   });
 });
 
-test('a reader\'s Coach reads "Read-only", asks about this roadmap, is offered the reads alone, and a change it is asked for leaves no receipt and no band', async (t) => {
+test('a reader\'s head carries Coach\'s ✦ before Share and Fork, named and keyed as the owner\'s; its Coach reads "Read-only", asks about this roadmap, is offered the reads alone, a change it is asked for leaves no receipt and no band, and Esc gives focus back to the ✦; with the switch off the head has no ✦', async (t) => {
   const owners = await room.ownersRoom(t);
   await owners.close();
   const context = await room.browser.newContext(DESK);
   t.after(() => context.close());
+  const doors = (page) => page.locator('.wm-head').evaluate((head) => [...head.querySelectorAll('[data-room-action]')].map((control) => control.dataset.roomAction));
   const page = await room.open(context, { account: 'u_reader', address: `#/t/${TREE}` });
-  await page.locator('[data-roadmap-coach]').click();
+  await page.locator('.st-roadmap-progress').waitFor();
+  const summon = page.locator('.wm-head [data-room-action="coach"]');
+  await summon.waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  await summon.hover();
+  const tooltip = summon.locator('..').locator(':scope > span');
+  await tooltip.waitFor();
+  const head = { doors: await doors(page), tooltip: await tooltip.textContent(),
+    name: await summon.getAttribute('aria-label'), keys: await summon.getAttribute('aria-keyshortcuts'), expanded: await summon.getAttribute('aria-expanded') };
+  await summon.click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
   await panel.waitFor();
-  const fresh = { scope: await panel.locator('.st-coach-scope').innerText(), placeholder: await panel.locator('.st-coach-input').getAttribute('placeholder'), greeting: await log(page) };
+  const fresh = { expanded: await summon.getAttribute('aria-expanded'), scope: await panel.locator('.st-coach-scope').innerText(), placeholder: await panel.locator('.st-coach-input').getAttribute('placeholder'), greeting: await log(page) };
   await play(page, { calls: [{ name: 'set_progress', input: { treeId: TREE, nodeId: 'bowline', status: 'complete' } }] }, { text: 'I can’t change Learn to sail: it isn’t yours.' });
   await ask(page, 'Mark Tie a bowline done');
   await answered(page, 'I can’t change Learn to sail');
   await settled(page);
-  assert.deepEqual({ fresh, log: await log(page), offered: await page.evaluate(() => window.aiAsked[0].tools), receipts: await panel.locator('.st-coach-receipt').count(),
-    bands: await page.locator('.st-board-toast').count(), marks: room.serverRows('overlay').filter((row) => row.id === 'bowline').length, failures: page.failures }, {
-    fresh: { scope: 'Learn to sail · Read-only', placeholder: 'Ask about this roadmap', greeting: ['Hi, I’m Coach. I know Learn to sail — every step.'] },
-    log: ['Mark Tie a bowline done', 'I can’t change Learn to sail: it isn’t yours. | Read Learn to sail · 8 steps'],
-    offered: ['get_tree', 'get_nodes', 'find_nodes', 'get_progress', 'get_diagnostics'], receipts: 0, bands: 0, marks: 0, failures: [],
+  const asked = { log: await log(page), offered: await page.evaluate(() => window.aiAsked[0].tools), receipts: await panel.locator('.st-coach-receipt').count(),
+    bands: await page.locator('.st-board-toast').count(), marks: room.serverRows('overlay').filter((row) => row.id === 'bowline').length };
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement.matches('.wm-head [data-room-action="coach"]'));
+  const closed = await summon.getAttribute('aria-expanded');
+  const off = await room.open(context, { account: 'u_reader', address: `#/t/${TREE}`, coach: false });
+  await off.locator('.wm-head [data-room-action="share"]').waitFor();
+  assert.deepEqual({ head, fresh, asked, closed, opened: await told(page, 'roadmap_coach_opened'), off: await doors(off), failures: [page.failures, off.failures] }, {
+    head: { doors: ['coach', 'share', 'fork'], tooltip: 'Coach⌘K', name: 'Coach', keys: 'Meta+K', expanded: 'false' },
+    fresh: { expanded: 'true', scope: 'Learn to sail · Read-only', placeholder: 'Ask about this roadmap', greeting: ['Hi, I’m Coach. I know Learn to sail — every step.'] },
+    asked: { log: ['Mark Tie a bowline done', 'I can’t change Learn to sail: it isn’t yours. | Read Learn to sail · 8 steps'],
+      offered: ['get_tree', 'get_nodes', 'find_nodes', 'get_progress', 'get_diagnostics'], receipts: 0, bands: 0, marks: 0 },
+    closed: 'false',
+    opened: ['roadmap_coach_opened {"entry":"head","frame":"docked"}'],
+    off: ['share', 'fork'], failures: [[], []],
   });
 });
 
@@ -291,7 +318,7 @@ test('a signed-out browser asks on its installation credential, minting nothing 
   t.after(() => context.close());
   await context.addInitScript(() => localStorage.setItem('windmill:ai-installation', 'A'.repeat(43)));
   const page = await room.open(context, { seed: true });
-  await page.locator('[data-roadmap-coach]').click();
+  await page.locator('[data-room-action="coach"]').click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
   await panel.waitFor();
   const seat = await page.evaluate(async () => ({ seat: window.aiClient.transport.seat(), credential: await window.aiClient.transport.installation({ issue: false }) }));
@@ -317,7 +344,7 @@ test('a signed-out browser\'s band Undo takes back the step Coach added and its 
   t.after(() => context.close());
   await context.addInitScript(() => localStorage.setItem('windmill:ai-installation', 'A'.repeat(43)));
   const page = await room.open(context, { seed: true });
-  await page.locator('[data-roadmap-coach]').click();
+  await page.locator('[data-room-action="coach"]').click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
   await panel.waitFor();
   await play(page, { calls: [{ name: 'create_node', input: { treeId: TREE, label: 'Read a tide table', prerequisites: ['wind'] } }] }, { text: 'Added.' });
@@ -342,7 +369,7 @@ test('a signed-out browser\'s band Undo takes back the step Coach added and its 
 
 test('a fresh chat greets and offers three questions; a question asked with no connection stays in the field under the offline notice; and each access state and each fault says its sentence, the field open under it for the question that asks again', async (t) => {
   const page = await room.ownersRoom(t);
-  await page.locator('[data-roadmap-coach]').click();
+  await page.locator('[data-room-action="coach"]').click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
   await panel.waitFor();
   const fresh = { greeting: await log(page), questions: await panel.locator('.st-coach-suggestion').allInnerTexts() };
@@ -403,7 +430,7 @@ test('a fresh chat greets and offers three questions; a question asked with no c
 
 test('History lists every conversation tagged with its roadmap, About its step or All roadmaps, the current roadmap\'s first; it filters by roadmap from its title, opens one, and deletes one with Undo in the band', async (t) => {
   const page = await room.ownersRoom(t);
-  await page.locator('[data-roadmap-coach]').click();
+  await page.locator('[data-room-action="coach"]').click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
   await play(page, { text: 'Read the wind.' }, { text: 'Watch the telltales first.' }, { text: 'This one.' });
   await ask(page, 'What’s next?');
@@ -453,7 +480,7 @@ test('History lists every conversation tagged with its roadmap, About its step o
 
 test('one picture is attached to a question, removed, refused where it is no picture, and sent with the question; each is told with no word of it', async (t) => {
   const page = await room.ownersRoom(t);
-  await page.locator('[data-roadmap-coach]').click();
+  await page.locator('[data-room-action="coach"]').click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
   await panel.waitFor();
   const picker = panel.locator('.st-coach-file');
