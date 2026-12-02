@@ -1,4 +1,5 @@
-/* The Board from 744px: the columns side by side in one scroller under sticky headings, and the tablet's rail. Measures from ✅ 01.01 and 05.01–05.04. */
+/* The Board from 744px: the columns side by side in one scroller under sticky headings, and the tablet's rail. Measures from I.01
+   (the Instrument look) and the rail's 05.01–05.04. */
 
 .st-board--columns {
   overflow: hidden;
@@ -12,7 +13,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scroll-padding: calc(44px + var(--space-2)) 0 var(--space-2); /* a revealed card clears the sticky heading */
+  scroll-padding: calc(46px + var(--space-1)) 0 var(--space-1); /* a revealed card clears the sticky heading */
   display: flex;
   flex-wrap: wrap;
   align-items: stretch;
@@ -20,27 +21,26 @@
   padding-bottom: var(--space-6);
 }
 
-/* ---- A full column: Up next carries the tinted ground. ---- */
+/* ---- A full column (I.01): a hairline frame with no fill; its cards sit 4px inside it. ---- */
 .st-board-columns-column {
-  --st-board-column-ground: var(--surface-canvas);
   flex: 1 1 0;
   min-width: 0;
   overflow: clip; /* its frame's corners round off the heading, and clipping, unlike scrolling, keeps the heading sticky */
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: 0 var(--space-2) var(--space-2);
-  border-radius: var(--radius-lg);
-  background: var(--st-board-column-ground);
-}
-.st-board-columns-column--upNext {
-  --st-board-column-ground: var(--color-brand-soft);
+  padding: 0 4px 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-frame);
 }
 .st-board-columns-column > * {
   flex-shrink: 0;
 }
+.st-board-columns-column > .st-board-show-all {
+  margin-top: var(--space-2);
+}
 
-/* ---- Heading: sticky, with its count; a divider shows once the Board scrolls under it. ---- */
+/* ---- Heading: sticky across the frame's width, the name at Label 14/20 and the count at 13/18; Up next is told by its dot
+   and count alone. A hairline shows once the Board scrolls under it. ---- */
 .st-board-columns-heading {
   position: sticky;
   top: 0;
@@ -49,11 +49,12 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  height: 44px;
-  margin: 0;
-  padding: 0 var(--space-2);
-  /* The ground over the canvas, so cards scrolling under it never show through a translucent tint. */
-  background: linear-gradient(var(--st-board-column-ground), var(--st-board-column-ground)), var(--surface-canvas);
+  height: 46px;
+  box-sizing: border-box;
+  margin: 0 -4px;
+  padding: 2px 16px 0;
+  background: var(--surface-canvas); /* cards scrolling under it never show through */
+  font-family: var(--font-text);
 }
 .st-board-columns-heading.is-scrolled::after {
   content: '';
@@ -62,58 +63,50 @@
   right: 0;
   bottom: 0;
   height: 1px;
-  background: var(--border-default);
+  background: var(--border-subtle);
 }
 .st-board-columns-title {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--font-text);
-  font-weight: 700;
-  font-size: 20px;
-  line-height: 25px;
-  color: var(--text-secondary);
-}
-.st-board-columns-count {
-  flex-shrink: 0;
-  padding: 2px var(--space-2);
-  border-radius: var(--radius-full);
-  background: var(--surface-sunken);
-  font-family: var(--font-text);
-  font-weight: 800;
+  font-weight: 500;
   font-size: 14px;
   line-height: 20px;
   color: var(--text-secondary);
 }
+.st-board-columns-count {
+  flex-shrink: 0;
+  font-weight: 500;
+  font-size: 13px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary);
+}
 .st-board-columns-accent {
   flex-shrink: 0;
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-full);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
   background: var(--color-brand);
 }
 .st-board-columns-heading--upNext .st-board-columns-title {
-  font-size: 24px;
-  line-height: 32px;
   color: var(--text-primary);
 }
 .st-board-columns-heading--upNext .st-board-columns-count {
-  background: var(--color-brand);
-  color: var(--text-on-accent);
+  color: var(--text-link); /* the brand as text: 5.19:1 on the day canvas, where the brand itself is 3.60 */
 }
 
-/* ---- Tablet rail: drawn 136px wide at 744 and 168px at 900, its frame the Board's length, its face (heading, deck, Show) always in view. ---- */
+/* ---- Tablet rail: drawn 136px wide at 744 and 168px at 900, its frame the Board's length, its face (heading, deck, Show) always
+   in view. A hairline frame as the columns, with the deck's cards in the card's look. ---- */
 .st-board-columns-rail {
-  --st-board-column-ground: var(--surface-sunken);
   flex: 0 0 clamp(136px, calc((100% - 2 * var(--space-4)) * 0.205), 168px);
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  padding: 0 var(--space-2) var(--space-2);
-  border-radius: var(--radius-lg);
-  background: var(--st-board-column-ground);
+  padding: 0 4px 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-frame);
 }
 .st-board-columns-rail-face {
   position: sticky;
@@ -121,21 +114,18 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  background: var(--surface-canvas);
 }
-/* The rail's heading stacks: the title keeps the 44px row the full columns' titles stand in, the count chip sits under it
-   on the card surface, one step off the sunken rail. */
+/* The rail's heading stacks: the name on the full columns' line, the count under it. */
 .st-board-columns-rail .st-board-columns-heading {
   flex-direction: column;
   align-items: flex-start;
   gap: 0;
   height: auto;
+  padding: 14px 12px 0;
 }
 .st-board-columns-rail .st-board-columns-title {
   max-width: 100%;
-  line-height: 44px;
-}
-.st-board-columns-rail .st-board-columns-count {
-  background: var(--surface-card);
 }
 .st-board-columns-deck {
   display: flex;
@@ -160,27 +150,29 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 10px;
   height: 48px;
   box-sizing: border-box;
-  padding: 0 10px;
+  padding: 0 12px;
   overflow: hidden;
-  border: 1px solid var(--border-default);
-  border-radius: 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-surface);
   background: var(--surface-card);
 }
+/* Locked's deck is outlined like its cards, on the canvas so the layers behind stay hidden. */
 .st-board-columns-rail--locked .st-board-columns-deck-card {
-  background: var(--surface-sunken);
+  border-color: var(--st-board-outline);
+  background: var(--surface-canvas);
 }
 .st-board-columns-deck-layer--behind-0 .st-board-columns-deck-card {
   height: 52px;
 }
-.st-board-columns-deck-rail {
+.st-board-columns-deck-dot {
   flex-shrink: 0;
-  width: 4px;
-  height: 28px;
-  border-radius: 2px;
-  background: var(--st-board-rail);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--st-board-kind);
 }
 .st-board-columns-deck-title {
   flex: 1;
@@ -191,10 +183,10 @@
   overflow: hidden;
   overflow-wrap: anywhere;
   font-family: var(--font-text);
-  font-weight: 600;
-  font-size: 13.5px;
-  line-height: 19px;
-  color: var(--text-primary);
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-secondary);
 }
 .st-board-columns-show {
   flex-shrink: 0;
@@ -206,10 +198,10 @@
   height: 44px;
   padding: 0;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
-  background: var(--surface-card);
+  border-radius: var(--radius-pill);
+  background: transparent;
   font-family: var(--font-text);
-  font-weight: 700;
+  font-weight: 500;
   font-size: 14px;
   line-height: 20px;
   color: var(--text-primary);

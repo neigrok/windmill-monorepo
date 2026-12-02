@@ -36,7 +36,7 @@ function learnToSail({ extraDone = 0 } = {}) {
 // One line per landmark the reader meets, in document order.
 function outline(props) {
   const html = renderToStaticMarkup(React.createElement(BoardColumns, { selectedId: null, onSelect: () => {}, doneExpanded: false, onExpandDone: () => {}, ...props }));
-  const landmarks = /<section class="st-board-columns-(column|rail) st-board-columns-\w+--(\w+)"|<h2 [^>]*aria-label="([^"]+)"|st-board-card-title">([^<]+)|st-board-columns-deck-layer--behind-(\d)"><span class="st-board-columns-deck-card" style="--st-board-rail:var\(--kind-(\w+)\)">|st-board-columns-deck-title">([^<]+)|st-board-show-all">([^<]+)|st-board-spoken">([^<]+)<\/span><\/button>/g;
+  const landmarks = /<section class="st-board-columns-(column|rail) st-board-columns-\w+--(\w+)"|<h2 [^>]*aria-label="([^"]+)"|st-board-card-title">([^<]+)|st-board-columns-deck-layer--behind-(\d)"><span class="st-board-columns-deck-card" style="--st-board-kind:var\(--kind-(\w+)\)">|st-board-columns-deck-title">([^<]+)|st-board-show-all">([^<]+)|st-board-spoken">([^<]+)<\/span><\/button>/g;
   return [...html.matchAll(landmarks)].map(([, shape, column, heading, card, behind, kind, front, showAll, show]) => {
     if (shape) return `${shape} ${column}`;
     if (heading) return `  heading ${heading}`;
@@ -477,7 +477,7 @@ test('Chromium: on a tablet the arrow keys cross into the rail’s Show and back
   }
 });
 
-test('Chromium: at 744 the rail stacks its heading, so Locked stands whole over its compact count on the card surface', async () => {
+test('Chromium: at 744 the rail stacks its heading, so Locked stands whole over its compact count', async () => {
   await ready;
   const nodes = coastalNodes();
   const page = await openBoardPage({ viewport: { width: 744, height: 960 }, band: 'tablet', nodes, completed: nodes.slice(0, 3200).map((node) => node.id) });
@@ -491,19 +491,14 @@ test('Chromium: at 744 the rail stacks its heading, so Locked stands whole over 
         const countBox = count.getBoundingClientRect();
         const show = rail.querySelector('.st-board-columns-show').getBoundingClientRect();
         const fill = (element) => getComputedStyle(element).backgroundColor;
-        const probe = document.createElement('i');
-        probe.style.backgroundColor = 'var(--surface-card)';
-        rail.append(probe);
-        const card = fill(probe);
-        probe.remove();
         return {
           rail: Math.round(rail.getBoundingClientRect().width),
           title: `${title.textContent} · ${title.scrollWidth <= title.clientWidth ? 'whole' : 'clipped'} · ${Math.round(titleBox.height)}px row`,
-          count: `${count.textContent} · ${countBox.top >= titleBox.bottom - 0.5 ? 'under the title' : 'beside it'} · ${fill(count) === card ? 'card fill' : 'other fill'}`,
-          show: `${Math.round(show.height)}px · ${Math.round(show.width) === Math.round(rail.clientWidth - 16) ? 'full width' : 'narrower'}`,
+          count: `${count.textContent} · ${countBox.top >= titleBox.bottom - 0.5 ? 'under the title' : 'beside it'} · ${fill(count) === 'rgba(0, 0, 0, 0)' ? 'no fill' : 'filled'}`,
+          show: `${Math.round(show.height)}px · ${Math.round(show.width) === Math.round(rail.clientWidth - 8) ? 'full width' : 'narrower'}`,
         };
       });
-      assert.deepEqual(heading, { rail: 136, title: 'Locked · whole · 44px row', count: '1.8k · under the title · card fill', show: '44px · full width' });
+      assert.deepEqual(heading, { rail: 136, title: 'Locked · whole · 20px row', count: '1.8k · under the title · no fill', show: '44px · full width' });
     });
   } finally {
     await page.close();
@@ -636,7 +631,7 @@ test('Chromium: 5,000 steps render a window per column; End and Home rove past u
     await withBrowserErrors(page, async () => {
       const rendered = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-column]')]
         .map((column) => [column.dataset.column, column.querySelectorAll('.st-board-card').length])));
-      assert.deepEqual(await rendered(), { locked: 17, upNext: 19, done: 12 });
+      assert.deepEqual(await rendered(), { locked: 18, upNext: 20, done: 12 });
 
       await page.getByRole('button', { name: 'Show all 3,200' }).click();
       assert.equal(await focused(page), 'Done 3187');

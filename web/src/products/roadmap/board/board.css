@@ -1,4 +1,4 @@
-/* The Board layer. Kind hues arrive as --st-board-rail set inline from theme.js, never hardcoded. */
+/* The Board layer. Kind hues arrive as --st-board-kind set inline from theme.js, never hardcoded. */
 
 .st-view-layer--board {
   opacity: 0;
@@ -23,6 +23,8 @@
 }
 
 .st-board {
+  /* Locked's outline is the one edge an unfilled card has, so it holds 3:1 on the canvas: 3.52 by day, 4.72 by night. */
+  --st-board-outline: var(--neutral-500);
   height: 100%;
   overflow-y: auto;
   box-sizing: border-box;
@@ -65,7 +67,7 @@
   height: 44px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   background: none;
   color: var(--text-secondary);
   cursor: pointer;
@@ -81,7 +83,7 @@
 }
 .st-board-switch--wide {
   padding: 2px;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   background: var(--surface-sunken);
 }
 .st-board-switch--wide .st-board-switch-option[aria-pressed="true"] {
@@ -105,11 +107,15 @@
   margin-inline: calc(-1 * var(--space-4));
 }
 
-/* ---- A column's run: the cards in view, with a spacer standing in for each stretch not rendered. ---- */
+/* ---- A column's run: the cards in view, with a spacer standing in for each stretch not rendered; 4px apart in a column, 6px on
+   the phone (I.01, I.02). ---- */
 .st-board-cards {
   display: flex;
   flex-direction: column;
-  gap: inherit;
+  gap: 4px;
+}
+.st-board--phone .st-board-cards {
+  gap: 6px;
 }
 .st-board-cards > * {
   flex-shrink: 0;
@@ -120,51 +126,59 @@
   margin: 0;
   font-family: var(--font-text);
   font-weight: 400;
-  font-size: 14px;
+  font-size: 13px;
   line-height: 20px;
   color: var(--text-secondary);
   overflow-wrap: break-word;
 }
 
-/* ---- Show all: the row ending a folded Done, drawn as 🧩 Board / Show all row. ---- */
+/* ---- Show all: the quiet pill ending a folded Done (I.01), 44px high where a thumb presses it. ---- */
 .st-board-show-all {
   flex-shrink: 0;
+  align-self: center;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
-  width: 100%;
-  height: 48px;
-  padding: 0 var(--space-4);
+  height: 32px;
+  padding: 0 12px;
   border: 0;
-  border-radius: var(--radius-md);
-  background: var(--surface-sunken);
+  border-radius: var(--radius-pill);
+  background: transparent;
   font-family: var(--font-text);
-  font-weight: 800;
-  font-size: 14px;
-  line-height: 20px;
+  font-weight: 500;
+  font-size: 13px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  color: var(--text-primary);
+  color: var(--text-secondary);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-.st-board-show-all svg {
-  flex-shrink: 0;
+.st-board--phone .st-board-show-all {
+  height: 44px;
+  padding: 0 16px;
+}
+@media (hover: hover) {
+  .st-board-show-all:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
 }
 .st-board-show-all:focus-visible {
   outline: 2px solid var(--color-brand);
   outline-offset: 2px;
 }
 
-/* ---- Step card: rest, hover, focus-visible, pressed, selected; Locked sits at the dimmed tier. ---- */
+/* ---- Step card (🧩 Instrument · Step card): the kind dot, the title, one quiet meta line and the excerpt. Up next and Done are
+   filled surfaces; Locked is an outline on the canvas. Rest, hover, focus-visible, pressed and selected. ---- */
 .st-board-card {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
-  padding: 12px 16px 12px 12px;
-  border: 1px solid var(--border-default);
-  border-radius: 20px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-surface);
   background: var(--surface-card);
   color: var(--text-secondary);
   text-align: left;
@@ -173,15 +187,11 @@
   -webkit-tap-highlight-color: transparent;
 }
 .st-board-card--locked {
-  border-color: var(--border-subtle);
-  background: var(--surface-sunken);
-}
-.st-board-card--done {
-  border-color: var(--border-subtle);
+  border-color: var(--st-board-outline);
+  background: transparent;
 }
 @media (hover: hover) {
   .st-board-card:hover {
-    border-color: var(--border-default);
     background: var(--surface-hover);
   }
 }
@@ -190,7 +200,6 @@
   outline-offset: 2px;
 }
 .st-board-card:active {
-  border-color: var(--border-strong);
   background: var(--surface-sunken);
 }
 .st-board-card--locked:active {
@@ -209,15 +218,10 @@
 }
 @media (hover: hover) {
   .st-board-card.is-proposed:hover {
-    border-color: var(--border-default);
     background: var(--surface-card);
   }
-  .st-board-card--locked.is-proposed:hover,
-  .st-board-card--done.is-proposed:hover {
-    border-color: var(--border-subtle);
-  }
   .st-board-card--locked.is-proposed:hover {
-    background: var(--surface-sunken);
+    background: transparent;
   }
 }
 .st-board-card.is-proposed-added,
@@ -237,10 +241,10 @@
   align-items: center;
   gap: 6px;
   font-family: var(--font-text);
-  font-weight: 700;
-  font-size: 12px;
+  font-weight: 500;
+  font-size: 13px;
   line-height: 18px;
-  color: var(--color-brand);
+  color: var(--text-link);
 }
 .st-board-card.is-proposed-removed .st-board-card-proposed {
   color: var(--text-secondary);
@@ -248,8 +252,8 @@
 .st-board-card-proposed-dot {
   display: none;
   flex-shrink: 0;
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--color-brand);
 }
@@ -257,23 +261,21 @@
   display: block;
 }
 
-.st-board-card-rail {
+/* The kind dot, centred on the title's first line. */
+.st-board-card-dot {
   flex-shrink: 0;
-  align-self: stretch;
-  width: 4px;
-  margin: 4px 0;
-  border-radius: 2px;
-  background: var(--st-board-rail);
-}
-.st-board-card--locked .st-board-card-rail {
-  opacity: 0.35;
+  width: 6px;
+  height: 6px;
+  margin-top: 7px;
+  border-radius: 50%;
+  background: var(--st-board-kind);
 }
 .st-board-card-content {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   overflow-wrap: anywhere;
 }
 .st-board-card-title,
@@ -286,20 +288,21 @@
 }
 .st-board-card-title {
   font-family: var(--font-text);
-  font-weight: 700;
-  font-size: 16px;
-  line-height: 24px;
-  color: var(--text-primary);
-}
-.st-board-card--locked .st-board-card-title {
-  font-weight: 600;
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 20px;
   color: var(--text-secondary);
+}
+.st-board-card--upNext .st-board-card-title {
+  color: var(--text-primary);
 }
 .st-board-card-reason {
   font-family: var(--font-text);
-  font-weight: 700;
-  font-size: 12px;
+  font-weight: 400;
+  font-size: 13px;
   line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary);
 }
 .st-board-card-excerpt {
   font-family: var(--font-text);
@@ -319,13 +322,15 @@
   max-width: 100%;
   height: 26px;
   box-sizing: border-box;
+  margin-block: 2px;
   padding: 0 6px 0 7px;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   font-family: var(--font-text);
-  font-weight: 700;
+  font-weight: 500;
   font-size: 12px;
   line-height: 16px;
+  font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }
 .st-board-tree-pill--missing {
@@ -432,13 +437,13 @@
   justify-content: center;
   gap: var(--space-1);
   border: 0;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface); /* the card's own corners: the reveal is its underside */
   background: var(--color-brand);
   color: var(--text-on-accent);
   font-family: var(--font-text);
-  font-weight: var(--font-weight-extrabold);
+  font-weight: var(--font-weight-medium);
   font-size: var(--text-xs);
-  line-height: normal;
+  line-height: 16px;
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
@@ -464,7 +469,7 @@
   padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
   border: 1px solid var(--border-subtle);
   border-left: 3px solid var(--color-success);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   background: var(--surface-card);
   color: var(--text-primary);
   box-shadow: var(--shadow-lg);
@@ -502,7 +507,7 @@ button.st-board-toast-message {
   width: 72px;
   min-height: 44px;
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--color-brand);
   font-family: var(--font-text);
@@ -519,7 +524,7 @@ button.st-board-toast-message {
   padding-left: var(--space-4);
   border-left-width: 1px;
   border-left-color: var(--border-subtle);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-surface);
   box-shadow: var(--shadow-md);
 }
 .st-board-phone-notices .st-board-toast {

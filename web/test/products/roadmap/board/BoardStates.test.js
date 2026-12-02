@@ -46,7 +46,7 @@ test('boardFrame — a failure, then a roadmap still loading, then one with no s
 });
 
 test('BoardStates — from 744px the skeleton holds the three columns with their titles, no counts and no spinner', () => {
-  const card = '<span class="st-board-skeleton-card st-board-skeleton-card--plain" aria-hidden="true"><span class="st-board-skeleton-rail"></span>'
+  const card = '<span class="st-board-skeleton-card st-board-skeleton-card--plain" aria-hidden="true"><span class="st-board-skeleton-dot"></span>'
     + '<span class="st-board-skeleton-lines"><span class="st-board-skeleton-line"></span><span class="st-board-skeleton-line"></span></span></span>';
   assert.equal(frame({ loading: true }), [
     '<div class="st-board-skeleton-filter" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>',
@@ -62,7 +62,7 @@ test('BoardStates — from 744px the skeleton holds the three columns with their
 });
 
 test('BoardStates — the phone skeleton holds Up next over the band, whose tabs show no counts and take no press', () => {
-  const card = (size) => `<span class="st-board-skeleton-card st-board-skeleton-card--${size}" aria-hidden="true"><span class="st-board-skeleton-rail"></span>`
+  const card = (size) => `<span class="st-board-skeleton-card st-board-skeleton-card--${size}" aria-hidden="true"><span class="st-board-skeleton-dot"></span>`
     + `<span class="st-board-skeleton-lines"><span class="st-board-skeleton-line"></span><span class="st-board-skeleton-line"></span>${size === 'reason' ? '<span class="st-board-skeleton-line"></span>' : ''}</span></span>`;
   const tab = (title, selected) => `<span class="st-board-phone-segment" aria-selected="${selected}"><span class="st-board-phone-segment-surface"><span class="st-board-phone-segment-label">${title}</span></span></span>`;
   assert.equal(frame({ loading: true, breakpoint: 'phone' }), [

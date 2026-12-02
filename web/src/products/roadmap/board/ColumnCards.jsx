@@ -1,5 +1,5 @@
 // A column's run of step cards: only the cards in the Board scroller's view render, each measured as it paints, with a spacer
-// standing in for every stretch skipped. A folded Done ends with the Show all row. Steps that arrive while the Board is
+// standing in for every stretch skipped. A folded Done ends with Show all. Steps that arrive while the Board is
 // mounted wake once. A step the room has a landing line for (§6) carries it under its card, and says when the line is in view.
 
 import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -14,27 +14,19 @@ import { TreeDoor } from '../room/useTreeVisit.js';
 export const WAKE_MS = 2400; // the Arrived edge settles over two 1200ms pulses
 const OVERSCAN = 10;
 const FIRST_PAINT = { first: 0, last: 15 };
-const FIRST_RUN = { gap: 8, width: 360 };
+const FIRST_RUN = { gap: 4, width: 360 };
 const NOTHING_ARRIVED = new Set();
 
-// A card's frame (padding and border above and below its text), the width its sides take (padding, border, the kind rail
-// and its gap), a tree pill's height, and each clamped line's height with an Inter glyph's average advance at its size and weight.
-const CARD = { frame: 26, sides: 46, gap: 4, pill: 26 };
+// A card's frame (padding and border above and below its text), the width its sides take (padding, border, the kind dot
+// and its gap), a tree pill's height with its margins, and each clamped line's height with an Inter glyph's average advance
+// at its size and weight.
+const CARD = { frame: 26, sides: 46, gap: 2, pill: 30 };
 const LINES = {
-  title: { height: 24, advance: 7.6 },
-  reason: { height: 18, advance: 5.7 },
+  title: { height: 20, advance: 6.5 },
+  reason: { height: 18, advance: 6.1 },
   excerpt: { height: 20, advance: 6.0 },
-  landed: { height: 20, advance: 6.4 },
+  landed: { height: 20, advance: 6.0 },
 };
-
-// Lucide's chevron-down on the 24 grid: 2px strokes, so 1.5px at 18 and 1.67px at 20, as the Board icons draw it.
-export function Chevron({ size }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M6 9l6 6 6-6" />
-    </svg>
-  );
-}
 
 // An unmeasured card's height in a run `width` wide: each of its texts wraps to one or two lines by its length.
 export function estimatedHeight(card, width) {
@@ -210,7 +202,7 @@ export function useRegroup(board, { quiet = 0, phone = false, root } = {}) {
           { opacity: 1, height: `${box.height}px` },
           {
             opacity: 0, height: '0px', minHeight: '0px', paddingTop: '0px', paddingBottom: '0px',
-            borderTopWidth: '0px', borderBottomWidth: '0px', marginBottom: '-8px',
+            borderTopWidth: '0px', borderBottomWidth: '0px', marginBottom: `-${getComputedStyle(element.closest('.st-board-cards')).rowGap}`,
           },
         ];
         return element.animate(frames, {
@@ -504,7 +496,6 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
       {folded && (
         <button type="button" tabIndex={stopId === SHOW_ALL ? 0 : -1} className="st-board-show-all" onClick={expand}>
           {showAllDone({ total })}
-          <Chevron size={18} />
         </button>
       )}
     </>
