@@ -372,13 +372,13 @@ export class ReplicaReading {
     });
   };
 
-  // The roadmap as the replica holds it now, observing every scope it is read through: the account's list and, for a
-  // roadmap in it or a reading of no roadmap, every roadmap of the account; for any other, the roadmap and each roadmap
-  // above it. Unchanged records answer the reading they answered before.
+  // The roadmap as the replica holds it now, observing every scope it is read through: the account's list, every roadmap
+  // of the account and, for a roadmap not in it, that roadmap and each roadmap above it, so the person's own roadmaps are
+  // listed whatever room is open. Unchanged records answer the reading they answered before.
   roadmap() {
     const list = this.observe(RoadmapScopes.account);
     const listed = new Map(list.drawn.filter((record) => record.t === Roadmap.type).map((record) => [String(record.id), record]));
-    const ids = this.treeId === null || listed.has(this.treeId) ? [...listed.keys()] : this.lineage();
+    const ids = this.treeId === null || listed.has(this.treeId) ? [...listed.keys()] : [...new Set([...this.lineage(), ...listed.keys()])];
     const rows = this.engine.readDeviceRows('roadmap');
     const held = ids.map((id) => this.holding(id, listed.get(id) ?? null, Object.hasOwn(rows, RoadmapScopes.made(id))));
     const listRead = list.firstPullComplete && list.loaded;
