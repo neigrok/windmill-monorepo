@@ -2,6 +2,7 @@
 import { compareText } from '../../../platform/domain-kit/entities.js';
 import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
+import { HUES } from './roadmapRules.js';
 
 /** @typedef {{id:string, present?:boolean, born?:string|null, rc?:number|null, ru?:number|null, label?:string, icon?:string, color?:string, ord?:string, status?:string, description?:string, links?:{url:string,label:string}[], branch?:string|null, branchStamp?:string|null}} StepInput */
 /** @typedef {{id:string, present?:boolean, born?:string|null, hue:string, label?:string, description?:string, ord?:string}} KindInput */
@@ -156,6 +157,22 @@ export class RoadmapTree {
     if (this.nodesById.size !== this.nodes.length || new Set(this.kinds.map((kind) => kind.id)).size !== this.kinds.length) {
       throw new TypeError('Duplicate normalized roadmap identity');
     }
+  }
+
+  // The hue most of its present steps wear, as the server's list names a roadmap (`dominantKind`): the one hue worn most,
+  // or, where hues tie, the hue of the present step of the smallest id, which the server's list reads with no links; a
+  // colour no hue names is worn as terracotta. Null with no present step.
+  /** @returns {string | null} */
+  get wornHue() {
+    const present = this.nodes.filter((node) => node.present);
+    if (present.length === 0) return null;
+    const hueOf = (/** @type {Step} */ step) => (HUES.includes(step.color) ? step.color : 'terracotta');
+    const worn = new Map(HUES.map((hue) => [hue, 0]));
+    for (const step of present) worn.set(hueOf(step), (worn.get(hueOf(step)) ?? 0) + 1);
+    const most = Math.max(...worn.values());
+    const leaders = HUES.filter((hue) => worn.get(hue) === most);
+    if (leaders.length === 1) return leaders[0] ?? null;
+    return hueOf(present.reduce((first, step) => (compareText(step.id, first.id) < 0 ? step : first)));
   }
 
   // The tree as the plain data it is constructed from, every field spelled.

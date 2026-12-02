@@ -206,8 +206,9 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
   question standing), the engine stands as it is, so a device's own copy opens without the network. It opens from what
   the device holds, asking nothing of the network first, once the scopes' stored rows are `loaded`, but only from a
   whole copy: the server's, the first pull of the roadmap's tree scope and, for the person's own, of their overlay of
-  it having ended (`firstPullComplete`), or one the device made, of which the server has sent nothing (the domain's
-  `readRoadmap`; signed out, or made offline). Until then the room shows its loading skeleton, so its first view, its
+  it having ended (`firstPullComplete`), or one the device made: it holds the `made:<tree>` row its create wrote, which
+  every account change lets go (`forgetReplicaRoom`) (`HeldRoadmap.made`), or the server has sent nothing of it (the domain's `readRoadmap`; signed out, or made offline),
+  so a roadmap made here stays read while its scopes boot in any order. Until then the room shows its loading skeleton, so its first view, its
   counts and its Board are decided on the whole roadmap, never on the rows a pull under way has brought. The person's
   own roadmap also waits, while the server answers, for every roadmap its counts read through
   (`ReplicaRoadmap.countsRead`: each its steps open, and theirs); one still unread when the server goes quiet or out
@@ -340,8 +341,10 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
   throws a `BirthFailure` with a bounded reason, `unkept`, `unopened` or `refused`, which the door's
   `roadmap_board_create` carries; only `unopened` and `marks` report. A browser whose copy could not open is told before
   anyone types, signed in or not, as the room with the switch off tells a browser that will not keep a plan. `#/app` with no roadmap named goes to
-  the newest of the person's list as the replica keeps it (`ReplicaReading.readList`), or to the quests; where the copy
-  cannot open it cannot say which, so it stays, and the reading tells why (`roadmap_load`).
+  the newest of the person's list as the replica keeps it (`ReplicaReading.followRoadmaps`), or to the quests, once the
+  device can say what each roadmap is. Where the copy does not open within `FIRST_COPY_MS` the reading tells why
+  (`roadmap_load`) and the door waits, going once the copy opens, however late; where the copy cannot open at all it
+  cannot say which, so it stays.
 - **The person's roadmaps outside the room.** The home card and the landing offer the newest of the person's roadmaps
   back through `useYourRoadmaps` (`resume.js`), which reads the copy's list (`ReplicaReading.followRoadmaps`, a reading
   of no roadmap) once the device can say what each roadmap is, and again as it changes: the account's signed in and the
@@ -351,8 +354,10 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
   card and the landing keep what they held, so the cache stands and nothing overwrites it, and the landing's chrome
   waits on the copy as it waits on the server's list with the switch off, signed out too, until the copy lists the roadmaps, does not open within
   `FIRST_COPY_MS`, or cannot open at all; a copy that opens after its bound is listed then. The demo's coach reads the
-  copy's list to know whether a person signed in owns a roadmap. Its rows carry no `dominantKind`, so each surface draws
-  a roadmap in its default hue (Open work).
+  copy's list to know whether a person signed in owns a roadmap. Each row carries the hue most of its roadmap's steps
+  wear as `dominantKind` (the domain's `listing`, as `GET /v1/trees` names it), none while the device has not read it.
+  The rows run newest first by the server's last receipt of each roadmap or, of one the server has received nothing of,
+  as every one signed out, by the newest stamp the browser holds of it (`stampedAt`).
 - **Writes.** `ReplicaReading` is the room's write door: the kit's `ActionRunner` over the engine, and
   `room/ReplicaSession.js` over it, which on the person's own roadmap stands in `sessionRef` where roadmap's own session
   stands and takes the slice of its calls the room's write paths make. The owner's screens and events are those of the room with the
@@ -848,7 +853,8 @@ not found and following its mark, to detach or delete by hand. Nothing on the se
 and its branch leave every list at once, and no request is made. The deletion answers itself as a `HeldDeletion`
 (`identity/HeldDeletion.js`). A row that is not the open roadmap goes as with the switch off. The open roadmap's lands the person on
 their roadmaps (`#/app/roadmaps`, `identity/YourRoadmaps.jsx`, flow 51), the deletion in that history entry: the page
-lists the person's roots as the replica keeps them, one row each leading into it (a chevron from 744px), and while the
+lists the person's roots as the replica keeps them (`ReplicaReading.followRoadmaps`, once the device can say what each
+is, however late its copy opens; the title alone until then), one row each leading into it (a chevron from 744px), and while the
 hold stands says *Roadmap deleted* with Undo in the room's toast, for what is left of the hold, with no countdown, its
 280 ms fade and a polite word that moves no focus. Undo is the engine's `cancelHeld` (`undeleteRoadmap`), true only
 while every entry of the deletion is still held; it returns the person to the roadmap, whose room says *Deletion undone*
@@ -1688,8 +1694,3 @@ row, which hands no control, it is a dialog.
   latency budget beyond the tuck ceiling.
 - The unlinked-node reconnect tag, activity burst coalescing and narrow activity-dock collapse are not built.
   Design gaps belong in the [consistency ledger](../../../../docs/design/consistency.md).
-- Where the room reads the device's copy, the person's list (the domain's `list`, `ReplicaRoadmap.list`) carries no
-  `dominantKind`, the most-worn hue `GET /v1/trees` sends with the switch off, so the home card's and the landing's dot, the switcher's
-  ring and the sheet's hue draw every roadmap in the default hue. A roadmap the server has received nothing of, as every
-  one is signed out, is ordered by the newest stamp the browser holds of it (`stampedAt`), so the home card and the
-  landing offer back the newest.

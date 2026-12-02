@@ -50,6 +50,8 @@ extension ID where E == RoadmapEntry {
   public var tree: ScopeRef { .tree(description) }
   // The person's own overlay of the roadmap: their marks, and the owner's pointers and workspace.
   public var overlay: ScopeRef { .overlay(description) }
+  // The key of the device's row saying it made the roadmap, which its create writes and `RoadmapTree` reads.
+  public var made: String { "made:\(description)" }
 }
 
 // A roadmap's own words and a root's visibility, the singleton of its tree scope. Its place, its reach, whether its guide
@@ -117,21 +119,22 @@ extension RoadmapTree {
   // marks and pointers, nil where the reader takes none (a roadmap someone else owns). `listed` is its entry in the
   // person's own list, nil where it is not theirs: it says whether the roadmap is present and where it sits, and without
   // it the meta says where. `read` says the device holds the server's whole copy: the first pull of every scope it is read
-  // through has ended. Before that it is read only where the device holds records of it and the server has sent none of
-  // them, nor of its overlay (none carries the server's `ru`): a roadmap the device made, which the server does not hold
-  // yet. A pull under way leaves it unread, whatever it has brought.
+  // through has ended. Before that it is read only where the device holds records of it and the device made it: it notes
+  // the roadmaps it made (`made`, its `made:<tree>` row), or the server has sent none of the records it holds, nor of its
+  // overlay (none carries the server's `ru`). A roadmap the device made reads as read while each of its scopes boots,
+  // whatever order they boot in; of any other, a pull under way leaves it unread, whatever it has brought.
   // A subtree's date and a pointer's order are the stamps of the registers that hold them. §5 Dates: the server has
   // received a mark once no queued entry still changes its record (`isPending`), and its time is the record's `ru`; a mark
   // an entry still changes is the device's, timed by its register's stamp. A roadmap was last changed when the server
   // last received a record of it: the newest `ru` among its entry, its tree scope's records and its overlay's; and it was
   // last stamped at the time of the newest engine stamp among them as the device holds them, which orders a roadmap no
   // server has received.
-  public init(id: ID<RoadmapEntry>, listed: Record?, tree: [Record], overlay: [Record]?, read: Bool = true) throws(DecodeError) {
-    try self.init(id: id, listed: listed, scope: TreeScope(tree), overlay: overlay, read: read)
+  public init(id: ID<RoadmapEntry>, listed: Record?, tree: [Record], overlay: [Record]?, read: Bool = true, made: Bool = false) throws(DecodeError) {
+    try self.init(id: id, listed: listed, scope: TreeScope(tree), overlay: overlay, read: read, made: made)
   }
 
-  // The roadmap over a tree scope read before, as `init(id:listed:tree:overlay:read:)` reads it from that scope's records.
-  public init(id: ID<RoadmapEntry>, listed: Record?, scope: TreeScope, overlay: [Record]?, read: Bool = true) throws(DecodeError) {
+  // The roadmap over a tree scope read before, as `init(id:listed:tree:overlay:read:made:)` reads it from that scope's records.
+  public init(id: ID<RoadmapEntry>, listed: Record?, scope: TreeScope, overlay: [Record]?, read: Bool = true, made: Bool = false) throws(DecodeError) {
     let overlaid = overlay ?? []
     var marks: [Mark] = []
     var pointers: [Pointer] = []
@@ -153,7 +156,7 @@ extension RoadmapTree {
     if let listed { place = try RoadmapEntry(Fields(listed)).parent } else { place = scope.meta?.parent }
     let received = ([listed?.ru, scope.received] + overlaid.map(\.ru)).compactMap { $0 }.max()
     let stamped = [TreeScope.newestStamp(of: [listed].compactMap { $0 } + overlaid), scope.stamped].compactMap { $0 }.max()
-    let madeHere = !scope.isEmpty && scope.unreceived && overlaid.allSatisfy { $0.ru == nil }
+    let madeHere = !scope.isEmpty && (made || scope.unreceived && overlaid.allSatisfy { $0.ru == nil })
     let metadata = scope.meta.map { (meta: RoadmapMeta) -> Metadata in
       Metadata(title: meta.title, guide: meta.guide, guideInherited: meta.guideInherited, root: (meta.root ?? id).description, depth: meta.depth,
                visibility: meta.visibility, reach: meta.reach, forkedFrom: meta.forkedFrom?.description)
@@ -264,7 +267,8 @@ extension RoadmapTree {
 
 // §5 Create a roadmap: its entry, then its tree scope with the title, its kinds and the first steps, in chunks when the
 // steps are many. Its kinds are the genesis kinds, or a legend of its own in its order, each checked as a kind made is
-// and none wearing a hue a kind before it wears. The engine drops the tree's intents when the entry is refused. Its Undo
+// and none wearing a hue a kind before it wears. The device notes that it made the roadmap in its `made:<tree>` row, which
+// `RoadmapTree` reads. The engine drops the tree's intents when the entry is refused. Its Undo
 // is `roadmap.undoCreateRoadmap`, while the entry, the tree and the owner's overlay of it are as it left them; each tree
 // segment is journaled as that Undo's evidence, so its receipts prove the tree unchanged.
 public struct CreateRoadmap: ActAction {
@@ -312,6 +316,7 @@ public struct CreateRoadmap: ActAction {
     let imported = try StepsImport(steps, into: RoadmapTree(id: tree.description, meta: nil), under: nil, in: tree.tree, at: moment, ids: ids)
     var entry = Plan()
     entry.create(try Valid(RoadmapEntry(id: tree), at: moment))
+    entry.device(tree.made, [:])
     entry.undoBy(.command(Roadmap.Commands.undoCreateRoadmap, input: ["tree": tree.json], unchangedCreatedRecords: [.of(tree)],
                           unchangedCreatedScopes: [tree.tree]))
     var segments = [ScopedPlan(RoadmapEntry.scope, entry)]
@@ -330,15 +335,15 @@ public struct CreateRoadmap: ActAction {
 }
 
 // §5 Delete a roadmap: held nine seconds, and permanent once the hold ends (R-7). A subtree goes with the step that owns
-// it, so only a root's entry is deleted here. The device's notes (§6) of the roadmap and of every subtree under it go at
-// once, and an Undo within the hold does not bring them back. Roadmap Coach §9: the conversations about the roadmap and
+// it, so only a root's entry is deleted here. The device's rows of the roadmap and of every subtree under it, its notes
+// (§6) and that it made them, go at once, and an Undo within the hold does not bring them back. Roadmap Coach §9: the conversations about the roadmap and
 // about every subtree under it, and the proposals about them, go in the same hold; the server's rule takes their messages
 // and write fates. The photos those conversations kept on this device go at once, as the notes do.
 public struct DeleteRoadmap: ActAction {
   public struct Loaded {
     let roadmap: RoadmapEntry?
-    // The roadmaps the device holds a note of: itself and each subtree under it.
-    let noted: [ID<RoadmapEntry>]
+    // The device's rows of the roadmap and of each subtree under it, tree by tree: its note, then that it made it.
+    let rows: [String]
     let conversations: [ID<CoachThread>]
     let messages: [CoachMessage]
     let proposals: [ID<CoachProposal>]
@@ -368,7 +373,8 @@ public struct DeleteRoadmap: ActAction {
       let proposals = try account.repository(CoachProposal.self).records(in: .drawn).filter(\.isVisible)
         .compactMap { try? CoachProposal(Fields($0)) }.filter { $0.treeId.map(trees.contains) ?? false }.map(\.id).sorted()
       let messages = try conversations.flatMap { try account.repository(CoachMessage.self).children(of: $0, via: "threadId", in: .stored) }
-      return Loaded(roadmap: try entries.find(tree, in: .drawn), noted: try under.filter { try account.device(LandingNote.key(of: $0)) != nil },
+      let rows = try under.flatMap { [LandingNote.key(of: $0), $0.made] }.filter { try account.device($0) != nil }
+      return Loaded(roadmap: try entries.find(tree, in: .drawn), rows: rows,
                     conversations: conversations, messages: messages, proposals: proposals)
     }
   }
@@ -382,7 +388,7 @@ public struct DeleteRoadmap: ActAction {
     plan.remove(tree)
     for conversation in loaded.conversations { plan.remove(conversation) }
     for proposal in loaded.proposals { plan.remove(proposal) }
-    for noted in loaded.noted { plan.note(LandingNote(), of: noted) }
+    for row in loaded.rows { plan.device(row, nil) }
     plan.forgetPictures(of: loaded.messages)
     return .write(plan, in: RoadmapEntry.scope, ())
   }
@@ -525,8 +531,9 @@ struct CreateSubtreeCommand: ServerCommand {
 }
 
 // §4 `roadmap.createSubtree`, predicted so a subtree is made with no connection: the subtree's entry, its meta and genesis
-// kinds, and the step's `branch`. A step this device holds as deleted, or knows only by its spent id, is revived first, and
-// noted (§6); of the latter the device knows no subtree, so the server answers any it owns.
+// kinds, and the step's `branch`; the device notes that it made the subtree, as it notes a roadmap. A step this device
+// holds as deleted, or knows only by its spent id, is revived first, and noted (§6); of the latter the device knows no
+// subtree, so the server answers any it owns.
 public struct CreateSubtree: ActAction {
   public struct Result: Sendable {
     public let subtree: ID<RoadmapEntry>
@@ -585,6 +592,7 @@ public struct CreateSubtree: ActAction {
     connection.undoBy(.command(Roadmap.Commands.undoCreateSubtree, input: ["tree": tree.json, "step": step.json, "subtree": subtree.json],
                                ownedFields: [.field(step, "branch", in: tree.tree)], unchangedCreatedRecords: [.of(subtree)],
                                unchangedCreatedScopes: [subtree.tree]))
+    connection.device(subtree.made, [:])
     let connected = ScopedPlan(RoadmapEntry.scope, connection)
     let result = Result(subtree: subtree, creation: (root, held.isAbsent))
     guard held.isAbsent else { return .write(ActPlan([connected]), result) }

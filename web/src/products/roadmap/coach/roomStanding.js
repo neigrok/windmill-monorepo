@@ -22,7 +22,7 @@ export function roomStanding(reading, { held = [], heldIn = null, marks = null }
   const copies = [...roadmap.held.values()].map((each) => {
     if (each.id !== (heldIn ?? roadmap.treeId) || hidden.size === 0) return each.copy(roadmap.registry);
     const drawn = each.records.filter((record) => record.t !== RoadmapStep.type || !hidden.has(String(record.id)));
-    return new HeldRoadmap({ id: each.id, record: each.record, tree: drawn, stored: each.stored, overlay: each.overlay, queued: each.queued, read: each.read })
+    return new HeldRoadmap({ id: each.id, record: each.record, tree: drawn, stored: each.stored, overlay: each.overlay, queued: each.queued, read: each.read, made: each.made })
       .copy(roadmap.registry);
   });
   const ownerMarks = marks === null || roadmap.mine ? new Map()

@@ -16,7 +16,7 @@
 // old stores gone once carried; with it off, the old stores untouched. With the switch on, also readers and signed-out
 // births (§5): a stranger, signed out and signed in, opening a public roadmap and its subtree by link, the card of the
 // step that owns it showing how far the subtree is, each followed on the live socket as the room opens it (a signed-in
-// reader's own overlay with it), and dropped as the signed-in one leaves; a private roadmap no stranger can read; a
+// reader's own overlay with it), and dropped as each leaves; a private roadmap no stranger can read; a
 // browser that keeps nothing, which is not supported, shown the room's load error; and a roadmap made at the birth door
 // signed out, held in the browser's anon replica and joining at sign-in an account that holds none. The home card, the
 // landing and the room's switcher list the person's roadmaps: with the switch on from the device's copy, the account's
@@ -1205,8 +1205,8 @@ async function readersAndBirths(browser, { session, stranger, climber }, account
       'leaving drops both');
   };
 
-  await check('§5, §7: a stranger signed out opens a public roadmap by its link, sees how far the subtree its step owns is, and goes into it, each followed as it opens', async () => {
-    await readsAndLeaves(await Device.signedOut(browser), false, false);
+  await check('§5, §7: a stranger signed out opens a public roadmap by its link, sees how far the subtree its step owns is, and goes into it, each followed as it opens, and leaving drops them', async () => {
+    await readsAndLeaves(await Device.signedOut(browser), false, true);
   });
 
   await check('§5, §7, E-3: a stranger signed in reads it the same way, the subtree’s progress on its step’s card, their own overlay followed with each roadmap, and leaving drops them all', async () => {

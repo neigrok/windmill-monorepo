@@ -42,6 +42,8 @@ export const RoadmapScopes = Object.freeze({
   overlay: (tree) => `self/overlay/${tree}`,
   /** @param {string} tree */
   landing: (tree) => `landing:${tree}`,
+  /** @param {string} tree */
+  made: (tree) => `made:${tree}`,
 });
 
 /** @param {string} path @param {number} max @param {{ min?: number, trim?: boolean }} [rule] */

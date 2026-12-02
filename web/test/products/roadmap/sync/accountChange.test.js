@@ -221,21 +221,21 @@ test('a sign-out question that counts nothing, or another product’s change, ke
 });
 
 for (const choice of ['keep', 'discard']) {
-  test(`signing out with ${choice === 'keep' ? 'Keep' : 'Discard'} leaves no landing note and no told notice on the device`, async (t) => {
+  test(`signing out with ${choice === 'keep' ? 'Keep' : 'Discard'} leaves no landing note, no row saying the device made a roadmap and no told notice on the device`, async (t) => {
     const { forgetReplicaRoom } = await import('../../../../src/products/roadmap/sync/accountChange.js');
     const { engine } = await device(t, { holdsRoadmaps: false });
     await engine.signIn('A');
-    await engine.write(null, (device) => { device.activeReplica.deviceRows('roadmap')['landing:t_0000000000000001'] = note; });
+    await engine.write(null, (device) => Object.assign(device.activeReplica.deviceRows('roadmap'), { 'landing:t_0000000000000001': note, 'made:t_0000000000000001': {} }));
     globalThis.window.localStorage.setItem('windmill:roadmap:kept-told', JSON.stringify(['notice:g1/0']));
     await engine.finishSignOut({ choice });
-    await engine.write(null, (device) => { device.activeReplica.deviceRows('roadmap')['landing:t_0000000000000002'] = note; });
+    await engine.write(null, (device) => Object.assign(device.activeReplica.deviceRows('roadmap'), { 'landing:t_0000000000000002': note, 'made:t_0000000000000002': {} }));
     const rowsOf = async () => (await engine.store.read()).device.replicas.map((replica) => [replica.meta.state, replica.device.roadmap ?? {}]);
     const before = await rowsOf();
     await forgetReplicaRoom({ engine });
     assert.deepEqual({ before, after: await rowsOf(), told: globalThis.window.localStorage.getItem('windmill:roadmap:kept-told') }, {
       before: choice === 'keep'
-        ? [['anon', { 'landing:t_0000000000000002': note }], ['dormant', { 'landing:t_0000000000000001': note }]]
-        : [['anon', { 'landing:t_0000000000000002': note }]],
+        ? [['anon', { 'landing:t_0000000000000002': note, 'made:t_0000000000000002': {} }], ['dormant', { 'landing:t_0000000000000001': note, 'made:t_0000000000000001': {} }]]
+        : [['anon', { 'landing:t_0000000000000002': note, 'made:t_0000000000000002': {} }]],
       after: choice === 'keep' ? [['anon', {}], ['dormant', {}]] : [['anon', {}]],
       told: null,
     });

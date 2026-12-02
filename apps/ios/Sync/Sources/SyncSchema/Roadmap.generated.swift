@@ -321,6 +321,7 @@ public enum Roadmap {
               "type": "object",
             ],
           ],
+          "made": ["keyPattern": "^made:t_[0-9a-f]{16}$", "value": ["type": "json"]],
           "picture": ["keyPattern": "^picture:[A-Za-z0-9_-]{8,64}$", "localOnly": true, "value": ["type": "json"]],
           "runningTurn": ["keyPattern": "^runningTurn:[A-Za-z0-9_-]{8,64}$", "value": ["type": "json"]],
         ],

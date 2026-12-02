@@ -154,8 +154,8 @@ extension RecordKey {
 }
 
 extension RoadmapTree {
-  // `{operation: "roadmap", id, listed, tree, overlay: {drawn, queued} | null, read}`: one roadmap's records as a replica holds them.
-  static func records(replica input: JSON) throws -> (id: ID<RoadmapEntry>, listed: Record?, tree: [Record], overlay: [Record]?, read: Bool) {
+  // `{operation: "roadmap", id, listed, tree, overlay: {drawn, queued} | null, read, made?}`: one roadmap's records as a replica holds them.
+  static func records(replica input: JSON) throws -> (id: ID<RoadmapEntry>, listed: Record?, tree: [Record], overlay: [Record]?, read: Bool, made: Bool) {
     let overlay: JSON? = try input.member("overlay").nullable { $0 }
     let queued = try (overlay?["queued"]?.asArray() ?? []).map(RecordKey.init(view:))
     let overlaid = try overlay.map { (overlay: JSON) throws -> [Record] in
@@ -164,12 +164,13 @@ extension RoadmapTree {
       }
     }
     return (ID(RecordID(try input.member("id").asString())), try input.member("listed").nullable { try Record(view: $0) },
-            try input.member("tree").asArray().map { try Record(view: $0) }, overlaid, try input.member("read").asBool())
+            try input.member("tree").asArray().map { try Record(view: $0) }, overlaid, try input.member("read").asBool(),
+            try input["made"]?.asBool() ?? false)
   }
 
   init(replica input: JSON) throws {
     let held = try Self.records(replica: input)
-    try self.init(id: held.id, listed: held.listed, tree: held.tree, overlay: held.overlay, read: held.read)
+    try self.init(id: held.id, listed: held.listed, tree: held.tree, overlay: held.overlay, read: held.read, made: held.made)
   }
 
   var form: JSON {
@@ -268,7 +269,7 @@ extension ActivityRead {
 }
 
 extension ListedRoadmap {
-  var form: JSON { ["id": .string(id), "title": .of(title), "counts": counts?.form ?? .null, "updatedAt": .of(updatedAt)] }
+  var form: JSON { ["id": .string(id), "title": .of(title), "counts": counts?.form ?? .null, "updatedAt": .of(updatedAt), "hue": .of(hue)] }
 }
 
 extension LegendRead {

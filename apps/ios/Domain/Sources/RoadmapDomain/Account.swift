@@ -82,12 +82,14 @@ public struct Guide: Sendable {
   public let distance: Int
 }
 
-// One of the person's own roadmaps as their list shows it.
+// One of the person's own roadmaps as their list shows it, and the hue most of its steps wear, nil while the phone has not
+// read it.
 public struct ListedRoadmap: Sendable {
   public let id: String
   public let title: String?
   public let counts: Counts?
   public let updatedAt: Instant?
+  public let hue: String?
 }
 
 // The shortest way from a roadmap down to one it leads to: how many openings away, and the next roadmap on the way.
@@ -420,6 +422,7 @@ public struct RoadmapAccount: Sendable {
   // A roadmap that stands, whoever owns it, as a list shows it: what a reader's cover names a roadmap someone else shared by.
   public func listing(_ id: String) -> ListedRoadmap? {
     guard let tree = byId[id], locations[id]?.standing == .standing else { return nil }
-    return ListedRoadmap(id: tree.id, title: locations[id]?.title, counts: counts(id), updatedAt: tree.updatedAt)
+    return ListedRoadmap(id: tree.id, title: locations[id]?.title, counts: counts(id), updatedAt: tree.updatedAt,
+                         hue: tree.read == .loaded ? tree.wornHue : nil)
   }
 }

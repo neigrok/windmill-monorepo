@@ -20,9 +20,10 @@ const TIMELESS = new Moment(new Instant(0), new FixedZone(0));
 // What the replica holds of one roadmap: its record in the person's list (null for one someone else owns), its tree
 // scope's records as drawn and as stored, which keeps a step whose delete the person can still undo, and its owner's
 // overlay with the records of it a queued entry still changes (`queued`); `read` says the device holds the server's whole
-// copy of it: the first pull of its tree scope, and of the owner's overlay for one of the person's own, has ended.
+// copy of it: the first pull of its tree scope, and of the owner's overlay for one of the person's own, has ended; `made`
+// that the device made it (its `made:<tree>` row).
 export class HeldRoadmap {
-  constructor({ id, record = null, tree = [], stored = tree, overlay = [], queued = [], read = true }) {
+  constructor({ id, record = null, tree = [], stored = tree, overlay = [], queued = [], read = true, made = false }) {
     this.id = id;
     this.record = record;
     this.records = tree;
@@ -30,6 +31,7 @@ export class HeldRoadmap {
     this.overlay = overlay;
     this.queued = queued;
     this.read = read;
+    this.made = made;
     Object.freeze(this);
   }
 
@@ -43,7 +45,7 @@ export class HeldRoadmap {
   // own: the room shows a reader its owner's marks, which the server reads.
   copy(registry) {
     const reader = (scope, drawn, stored = drawn) => new Reader(Views.ofRecords(registry, { drawn, stored }), scope, TIMELESS);
-    return { id: this.id, listed: this.record, tree: reader(RoadmapScopes.tree(this.id), this.records, this.stored), read: this.read,
+    return { id: this.id, listed: this.record, tree: reader(RoadmapScopes.tree(this.id), this.records, this.stored), read: this.read, made: this.made,
       overlay: this.record ? reader(RoadmapScopes.overlay(this.id), this.overlay) : null, queued: this.queued };
   }
 
@@ -186,10 +188,10 @@ export class ReplicaRoadmap {
     return { guides: this.account.guides(this.treeId).map((guide) => ({ treeId: guide.tree, title: guide.title, text: guide.text })) };
   }
 
-  // The person's roadmaps as the switcher lists them, in the domain's order. `place` says where they live: `account` for
-  // a replica bound to an account, else this device.
+  // The person's roadmaps as the switcher lists them, in the domain's order, each in the hue most of its steps wear.
+  // `place` says where they live: `account` for a replica bound to an account, else this device.
   list(place) {
-    return this.account.list().map(({ id, title, counts, updatedAt }) => ({ id, title: title ?? '', done: counts?.done, total: counts?.total,
-      updatedAt, ...(place === 'account' ? { origin: 'server' } : { origin: 'device', claimed: false }) }));
+    return this.account.list().map(({ id, title, counts, updatedAt, hue }) => ({ id, title: title ?? '', done: counts?.done, total: counts?.total,
+      updatedAt, ...(hue === null ? {} : { dominantKind: hue }), ...(place === 'account' ? { origin: 'server' } : { origin: 'device', claimed: false }) }));
   }
 }

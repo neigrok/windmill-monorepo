@@ -343,7 +343,7 @@ export function runRead(input) {
   if (input.operation === 'roadmap') {
     const reader = (/** @type {string} */ scope, /** @type {any[]} */ drawn) => new Reader(
       Views.ofRecords(roadmapRegistry, { drawn, stored: drawn }), scope, new Moment(new Instant(0), new FixedZone(0)));
-    return readRoadmap(input.id, { listed: input.listed, tree: reader(RoadmapScopes.tree(input.id), input.tree), read: input.read,
+    return readRoadmap(input.id, { listed: input.listed, tree: reader(RoadmapScopes.tree(input.id), input.tree), read: input.read, made: input.made ?? false,
       overlay: input.overlay && reader(RoadmapScopes.overlay(input.id), input.overlay.drawn), queued: input.overlay?.queued ?? [] }).json;
   }
   if (input.trees !== undefined) {

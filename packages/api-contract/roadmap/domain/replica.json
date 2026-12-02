@@ -966,6 +966,137 @@
     }
   },
   {
+    "name": "A roadmap the device made reads as read while its scopes boot, in whatever order: its tree scope has brought the server's rows and its overlay's first pull has not ended, which on a device that did not make it, or that has changed account since, reads as unread",
+    "input": {
+      "operation": "roadmap",
+      "id": "t_00000000000000f6",
+      "read": false,
+      "listed": {
+        "t": "tree",
+        "id": "t_00000000000000f6",
+        "life": [
+          "alive",
+          "100:0:r_a"
+        ],
+        "born": "100:0:r_a"
+      },
+      "overlay": {
+        "drawn": [],
+        "queued": []
+      },
+      "tree": [
+        {
+          "t": "meta",
+          "id": "meta",
+          "f": {
+            "title": [
+              "Learn to sail",
+              "100:0:r_a"
+            ],
+            "depth": [
+              0,
+              "100:0:srv"
+            ]
+          },
+          "seq": 1,
+          "rc": 1000,
+          "ru": 1000
+        },
+        {
+          "t": "node",
+          "id": "wind",
+          "life": [
+            "alive",
+            "101:0:r_a"
+          ],
+          "born": "101:0:r_a",
+          "f": {
+            "label": [
+              "Read the wind",
+              "101:0:r_a"
+            ],
+            "ord": [
+              "a0",
+              "101:0:r_a"
+            ]
+          },
+          "seq": 2,
+          "rc": 1100,
+          "ru": 1100
+        }
+      ],
+      "made": true
+    },
+    "expect": {
+      "id": "t_00000000000000f6",
+      "present": true,
+      "read": "loaded",
+      "own": true,
+      "updatedAt": 1100,
+      "stampedAt": 101,
+      "parent": null,
+      "meta": {
+        "title": "Learn to sail",
+        "guide": "",
+        "guideInherited": false,
+        "root": "t_00000000000000f6",
+        "depth": 0,
+        "visibility": "private",
+        "reach": "private",
+        "forkedFrom": null
+      },
+      "nodes": [
+        {
+          "id": "wind",
+          "present": true,
+          "born": "101:0:r_a",
+          "rc": 1100,
+          "ru": 1100,
+          "label": "Read the wind",
+          "icon": "",
+          "color": "terracotta",
+          "ord": "a0",
+          "status": "none",
+          "description": "",
+          "links": [],
+          "branch": null,
+          "branchStamp": null
+        }
+      ],
+      "edges": [],
+      "kinds": [],
+      "marks": [],
+      "pointers": []
+    }
+  },
+  {
+    "name": "A roadmap the device made and holds no record of reads as unread: its note that it made it brings nothing it does not hold",
+    "input": {
+      "operation": "roadmap",
+      "id": "t_00000000000000e5",
+      "read": false,
+      "listed": null,
+      "overlay": null,
+      "tree": [],
+      "made": true
+    },
+    "expect": {
+      "id": "t_00000000000000e5",
+      "present": true,
+      "read": "unread",
+      "own": false,
+      "updatedAt": null,
+      "stampedAt": null,
+      "parent": null,
+      "meta": null,
+      "nodes": [],
+      "edges": [],
+      "kinds": [],
+      "marks": [],
+      "pointers": []
+    }
+  },
+  {
     "name": "One tree’s openings: a subtree takes precedence, pointers open roots, and an unknown target is not dangling",
     "input": {
       "operation": "openings",
@@ -1868,7 +1999,8 @@
           "done": 0,
           "total": 1
         },
-        "updatedAt": 70
+        "updatedAt": 70,
+        "hue": "terracotta"
       },
       {
         "id": "B",
@@ -1877,7 +2009,8 @@
           "done": 0,
           "total": 1
         },
-        "updatedAt": 70
+        "updatedAt": 70,
+        "hue": "terracotta"
       },
       {
         "id": "R",
@@ -1886,13 +2019,15 @@
           "done": 0,
           "total": 2
         },
-        "updatedAt": 50
+        "updatedAt": 50,
+        "hue": "terracotta"
       },
       {
         "id": "Z",
         "title": null,
         "counts": null,
-        "updatedAt": 10
+        "updatedAt": 10,
+        "hue": null
       },
       {
         "id": "U",
@@ -1901,7 +2036,8 @@
           "done": 0,
           "total": 1
         },
-        "updatedAt": null
+        "updatedAt": null,
+        "hue": "terracotta"
       }
     ]
   },
@@ -1968,7 +2104,8 @@
           "done": 0,
           "total": 1
         },
-        "updatedAt": null
+        "updatedAt": null,
+        "hue": "terracotta"
       },
       {
         "id": "A",
@@ -1977,7 +2114,8 @@
           "done": 0,
           "total": 1
         },
-        "updatedAt": null
+        "updatedAt": null,
+        "hue": "terracotta"
       }
     ]
   },
@@ -2044,7 +2182,8 @@
           "done": 0,
           "total": 1
         },
-        "updatedAt": null
+        "updatedAt": null,
+        "hue": "terracotta"
       },
       {
         "id": "A",
@@ -2053,7 +2192,8 @@
           "done": 0,
           "total": 1
         },
-        "updatedAt": 5000
+        "updatedAt": 5000,
+        "hue": "terracotta"
       }
     ]
   },
@@ -2120,7 +2260,8 @@
           "done": 0,
           "total": 1
         },
-        "updatedAt": 9000
+        "updatedAt": 9000,
+        "hue": "terracotta"
       },
       {
         "id": "A",
@@ -2129,7 +2270,8 @@
           "done": 0,
           "total": 1
         },
-        "updatedAt": null
+        "updatedAt": null,
+        "hue": "terracotta"
       }
     ]
   },
@@ -2220,7 +2362,8 @@
           "done": 0,
           "total": 1
         },
-        "updatedAt": null
+        "updatedAt": null,
+        "hue": "terracotta"
       },
       {
         "id": "B",
@@ -2229,7 +2372,8 @@
           "done": 0,
           "total": 1
         },
-        "updatedAt": 7000
+        "updatedAt": 7000,
+        "hue": "terracotta"
       },
       {
         "id": "C",
@@ -2238,7 +2382,8 @@
           "done": 0,
           "total": 1
         },
-        "updatedAt": null
+        "updatedAt": null,
+        "hue": "terracotta"
       }
     ]
   },
@@ -2298,7 +2443,8 @@
         "done": 1,
         "total": 2
       },
-      "updatedAt": 40
+      "updatedAt": 40,
+      "hue": "terracotta"
     }
   },
   {
@@ -2329,6 +2475,192 @@
       ]
     },
     "expect": null
+  },
+  {
+    "name": "A list shows a roadmap in the hue most of its present steps wear, as the server's list names it; a deleted step wears none",
+    "input": {
+      "operation": "listing",
+      "tree": "T",
+      "trees": [
+        {
+          "id": "T",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": 40,
+          "parent": null,
+          "meta": {
+            "title": "Hues",
+            "root": "T",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "a",
+              "present": true,
+              "color": "sky",
+              "ord": "a0"
+            },
+            {
+              "id": "b",
+              "present": true,
+              "color": "gold",
+              "ord": "a1"
+            },
+            {
+              "id": "c",
+              "present": true,
+              "color": "gold",
+              "ord": "a2"
+            },
+            {
+              "id": "d",
+              "present": false,
+              "color": "plum",
+              "ord": "a3"
+            },
+            {
+              "id": "e",
+              "present": false,
+              "color": "plum",
+              "ord": "a4"
+            },
+            {
+              "id": "f",
+              "present": false,
+              "color": "plum",
+              "ord": "a5"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        }
+      ]
+    },
+    "expect": {
+      "id": "T",
+      "title": "Hues",
+      "counts": {
+        "done": 0,
+        "total": 3
+      },
+      "updatedAt": 40,
+      "hue": "gold"
+    }
+  },
+  {
+    "name": "Hues that tie go to the hue of the present step of the smallest id, whatever its links and its place, as the server's list reads a roadmap's steps with no links",
+    "input": {
+      "operation": "listing",
+      "tree": "T",
+      "trees": [
+        {
+          "id": "T",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": 40,
+          "parent": null,
+          "meta": {
+            "title": "Hues",
+            "root": "T",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "c",
+              "present": true,
+              "color": "olive",
+              "ord": "a0"
+            },
+            {
+              "id": "b",
+              "present": true,
+              "color": "plum",
+              "ord": "a1"
+            },
+            {
+              "id": "d",
+              "present": true,
+              "color": "olive",
+              "ord": "a2"
+            },
+            {
+              "id": "e",
+              "present": true,
+              "color": "plum",
+              "ord": "a3"
+            }
+          ],
+          "edges": [
+            {
+              "from": "c",
+              "to": "b",
+              "present": true
+            }
+          ],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        }
+      ]
+    },
+    "expect": {
+      "id": "T",
+      "title": "Hues",
+      "counts": {
+        "done": 0,
+        "total": 4
+      },
+      "updatedAt": 40,
+      "hue": "plum"
+    }
+  },
+  {
+    "name": "A roadmap with no present step shows in no hue",
+    "input": {
+      "operation": "listing",
+      "tree": "T",
+      "trees": [
+        {
+          "id": "T",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": 40,
+          "parent": null,
+          "meta": {
+            "title": "Hues",
+            "root": "T",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "a",
+              "present": false,
+              "color": "gold",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        }
+      ]
+    },
+    "expect": {
+      "id": "T",
+      "title": "Hues",
+      "counts": {
+        "done": 0,
+        "total": 0
+      },
+      "updatedAt": 40,
+      "hue": null
+    }
   },
   {
     "name": "One tree’s openings with what a read elsewhere tells of the subtrees the device holds no copy of: each counts as it is told, complete once it has steps and every one is done, one with no steps not complete; a subtree the device has read counts from its copy whatever it is told, and one it is told nothing of stays unknown",
