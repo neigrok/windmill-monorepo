@@ -1,7 +1,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import { createServer } from 'vite';
 import { withBrowserErrors } from './browserFixture.js';
 
@@ -37,7 +37,7 @@ createRoot(document.getElementById('root')).render(React.createElement(Host));
 window.entryReady = true;
 `;
 
-let server, browser, origin, ready;
+let server, browser, safari, origin, ready;
 function start() {
   ready ??= (async () => {
     server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-room-menu-test`,
@@ -55,18 +55,20 @@ function start() {
     await server.listen(0);
     origin = `http://127.0.0.1:${server.httpServer.address().port}`;
     browser = await chromium.launch({ headless: true });
+    safari = await webkit.launch({ headless: true });
   })();
   return ready;
 }
 after(async () => {
   await ready?.catch(() => {});
   await browser?.close();
+  await safari?.close();
   await server?.close();
 });
 
-async function openPage() {
+async function openPage(engine = 'chromium') {
   await start();
-  const page = await browser.newPage({ viewport: { width: 800, height: 900 } });
+  const page = await (engine === 'webkit' ? safari : browser).newPage({ viewport: { width: 800, height: 900 } });
   await page.goto(`${origin}/room-menu-test`);
   await page.waitForFunction(() => window.entryReady);
   await page.getByRole('button', { name: 'Display' }).waitFor();
@@ -92,6 +94,19 @@ test('Chromium: the room\'s menu reads as named groups of radios, checkboxes and
       ]);
       assert.deepEqual(await menu.getByRole('group').evaluateAll((groups) => groups.map((group) => document.getElementById(group.getAttribute('aria-labelledby'))?.textContent ?? null)),
         ['Sort', 'Filter by kind', null]);
+      assert.equal(await menu.ariaSnapshot(), [
+        '- menu "Display":',
+        '  - group "Sort":',
+        '    - menuitemradio "Roadmap order Closest to start" [checked]',
+        '    - menuitemradio "Created · newest"',
+        '  - separator',
+        '  - group "Filter by kind":',
+        '    - menuitemcheckbox "Build"',
+        '    - menuitemcheckbox "Legend"',
+        '  - separator',
+        '  - group:',
+        '    - menuitem "Reset"',
+      ].join('\n'), 'each heading names its group once');
       assert.deepEqual([await menu.getByRole('separator').count(), await menu.getByRole('menuitemcheckbox', { name: 'Legend' }).getAttribute('aria-keyshortcuts'),
         await opener(page).getAttribute('aria-expanded'), await focused(page), await page.evaluate(() => window.opened)], [2, 'L', 'true', 'Display', 1]);
     });
@@ -131,6 +146,21 @@ test('Chromium: from the keyboard the room\'s menu opens on its first row or its
     });
   } finally { await page.close(); }
 });
+
+for (const engine of ['chromium', 'webkit']) {
+  test(`${engine}: a pointer's opening leaves focus on the opener, so ArrowDown enters the open menu`, async () => {
+    const page = await openPage(engine);
+    try {
+      await withBrowserErrors(page, async () => {
+        await opener(page).click();
+        await popover(page).waitFor();
+        assert.equal(await focused(page), 'Display');
+        await page.keyboard.press('ArrowDown');
+        assert.equal(await focused(page), 'Roadmap orderClosest to start');
+      });
+    } finally { await page.close(); }
+  });
+}
 
 test('Chromium: a press outside closes the room\'s menu where it lands; its rows walk with the arrows inside a sheet as well', async () => {
   const page = await openPage();
