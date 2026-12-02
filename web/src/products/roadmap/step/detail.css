@@ -821,7 +821,9 @@ button.st-step-count:hover {
   background: var(--surface-card);
 }
 
-.st-step-announcement {
+/* Words for assistive technology only: the page's announcements, the meta line's subtask count, the relations' heading. */
+.st-step-announcement,
+.st-step-hidden {
   position: absolute;
   width: 1px;
   height: 1px;

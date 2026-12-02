@@ -665,8 +665,9 @@ function StepCount({ facts, workspace, requiresId, requiresOpen, onOpenRequires 
   if (facts.column !== 'upNext' || subtasks.length === 0) return null;
   const left = subtasks.filter((item) => !item.done).length;
   if (left === 0) return <>{dot}<span className="st-step-count"><SquareCheck size={16} aria-hidden />{STEP_DETAIL.subtaskOffer.body}</span></>;
-  return <>{dot}<span className="st-step-count" aria-label={t('roadmap.step.subtasksLeft', { count: left, shown: formatCount(left) })}>
+  return <>{dot}<span className="st-step-count">
     <SquareCheck size={16} aria-hidden /><span aria-hidden>{t('roadmap.step.toGo', { count: left, shown: formatCount(left) })}</span>
+    <span className="st-step-hidden">{t('roadmap.step.subtasksLeft', { count: left, shown: formatCount(left) })}</span>
   </span></>;
 }
 

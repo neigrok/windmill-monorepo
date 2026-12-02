@@ -2,7 +2,7 @@
 // beneath the line, in the line's order, several at once; and Ask Coach at its end while Coach is on. An item with nothing
 // to show is absent; an owner's Requires stays, because it holds Edit requirements.
 
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { ChevronDown, ChevronRight, CircleCheck, Circle, Lock, Sparkle } from 'lucide-react';
 import { Button } from '../../../design-system';
 import { readNavigation } from '../../../shell/navigation.js';
@@ -21,6 +21,7 @@ export const STATE_GLYPHS = { done: CircleCheck, upNext: Circle, locked: Lock };
 // meta line's "to go" names too. `requirements` is the owner's Edit requirements: its trigger, and the picker while it
 // stands. `onShowOnBoard` is the owner's Branch on a step that is not locked.
 export function StepRelations({ facts, history, open, regionId, onToggle, onOpenStep, requirements = null, onShowOnBoard = null, onAskCoach = null, now = Date.now() }) {
+  const headingId = useId();
   const nodeId = facts.id;
   const log = new ActivityLog(history);
   const events = log.forNode(nodeId).length;
@@ -65,7 +66,9 @@ export function StepRelations({ facts, history, open, regionId, onToggle, onOpen
     history: () => <History log={log} nodeId={nodeId} now={now} />,
   };
   return (
-    <section className="st-step-relations" aria-label={t('roadmap.step.related')}>
+    <section className="st-step-relations" aria-labelledby={headingId}>
+      {/* The relations stand in the outline beside Only you, never under it: their own h3, which the eye reads as the line. */}
+      <h3 id={headingId} className="st-step-hidden">{t('roadmap.step.related')}</h3>
       <div className="st-step-relation-line">
         <div className="st-step-relation-items">
           {shown.map((name) => (

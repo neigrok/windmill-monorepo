@@ -33,7 +33,7 @@ for (const width of [1000, 1440, 1920]) {
         column: [(width - 576) / 2, 576],
         corner: 16,
         bar: ['Back to Learn to sail', 'Open in Graph', 'More', 'Close'],
-        headings: ['Read the wind', 'Only you'],
+        headings: ['Read the wind', 'Only you', 'Related'],
         relations: ['Requires1', 'Opens1', 'Branch'],
       });
       assert.deepEqual([
@@ -198,7 +198,7 @@ test('Chromium: a reader reads the text, its links and relations with no way to 
       column: [432, 576],
       corner: 16,
       bar: ['Back to Learn to sail', 'Open in Graph', 'Copy link', 'Close'],
-      headings: ['Read the wind'],
+      headings: ['Read the wind', 'Related'],
       relations: ['Requires1', 'Opens1'],
     });
     assert.deepEqual(await page.evaluate(() => [

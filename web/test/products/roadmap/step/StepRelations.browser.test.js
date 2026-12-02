@@ -10,8 +10,10 @@ after(host.close);
 const HOUR = 3600e3;
 const line = (page) => page.locator('.st-step-relation-item').evaluateAll((items) => items.map((item) => `${item.textContent}${item.getAttribute('aria-expanded') === 'true' ? ' ▴' : ''}`));
 const regions = (page) => page.locator('.st-step-relation').evaluateAll((shown) => shown.map((region) => region.innerText.split('\n').filter(Boolean)));
+// The page's outline: each heading's level and words, in order.
+const outline = (page) => page.locator('.st-board-step-layer').evaluate((layer) => [...layer.querySelectorAll('h2, h3, h4, h5')].map((heading) => `${heading.tagName} ${heading.textContent}`));
 
-test('Chromium: each item of the relation line opens in place beneath it, in the line’s order and several at once; an empty one is absent and a reader has no Branch', async () => {
+test('Chromium: each item of the relation line opens in place beneath it, in the line’s order and several at once, under the relations\' own heading; an empty one is absent and a reader has no Branch', async () => {
   await start();
   const errors = [];
   const page = await openRoom({ viewport: { width: 1440, height: 960 }, start: '#/app/sail?step=wind' }, errors);
@@ -30,11 +32,13 @@ test('Chromium: each item of the relation line opens in place beneath it, in the
     assert.equal(await opens.getAttribute('aria-controls'), await page.getByRole('region', { name: 'Opens' }).getAttribute('id'));
     await opens.click();
     assert.deepEqual(await line(page), ['Requires1 ▴', 'Opens1', 'Branch ▴']);
+    assert.deepEqual(await outline(page), ['H2 Read the wind', 'H3 Only you', 'H3 Related', 'H4 Requires', 'H4 Branch']);
     assert.deepEqual((await events(page)).slice(1), ['branch', 'requires', 'opens'].map((relation) => `roadmap_board_step_action {"surface":"document","action":"relation","relation":"${relation}","door":"line"}`));
 
     await reader.getByRole('article', { name: 'Tie a bowline' }).waitFor();
     await reader.getByRole('button', { name: /^Opens/ }).click();
     assert.deepEqual([await line(reader), await regions(reader)], [['Requires1', 'Opens1 ▴'], [['Opens', 'Sail solo', 'Locked · 4 to go']]]);
+    assert.deepEqual(await outline(reader), ['H2 Tie a bowline', 'H3 Related', 'H4 Opens']);
     assert.deepEqual(errors, []);
   } finally {
     await page.context().close();

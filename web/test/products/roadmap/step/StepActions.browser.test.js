@@ -6,8 +6,13 @@ const host = createStepDetailHost('actions');
 after(host.close);
 
 // The meta line as it reads, the step's one verb wherever it stands, and what holds focus.
+// What the meta line shows: words for assistive technology alone are left out.
 const meta = (page) => page.evaluate(() => ({
-  line: [...document.querySelector('.st-step-meta').children].map((part) => part.textContent).filter((text) => text !== '·').join(' · '),
+  line: [...document.querySelector('.st-step-meta').children].map((part) => {
+    const shown = part.cloneNode(true);
+    shown.querySelectorAll('.st-step-hidden').forEach((hidden) => hidden.remove());
+    return shown.textContent;
+  }).filter((text) => text !== '·').join(' · '),
   verbs: [...document.querySelectorAll('.st-step-verb')].map((verb) => verb.textContent),
   focus: document.activeElement.matches('.st-board-step-status') ? `state ${document.activeElement.textContent}`
     : document.activeElement.matches('article') ? 'article' : document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent,
@@ -121,7 +126,8 @@ test('Chromium: with every subtask checked the meta line says so, and Complete i
   const workspaces = { wind: { subtasks: [{ id: 's1', label: 'Watch the telltales', done: true }, { id: 's2', label: 'Try a small turn', done: false }], note: '', links: [] } };
   const page = await host.openRoom({ viewport: { width: 1440, height: 960 }, workspaces, start: '#/app/sail?step=wind' }, errors);
   try {
-    assert.deepEqual([(await meta(page)).line, await page.locator('.st-step-count').getAttribute('aria-label')], ['Up next · Sky · 1 to go', '1 subtask to go']);
+    assert.deepEqual([(await meta(page)).line, await page.locator('.st-step-count').evaluate((count) => [count.querySelector('.st-step-hidden').textContent,
+      [...count.children].filter((part) => part.getAttribute('aria-hidden') !== 'true').length])], ['Up next · Sky · 1 to go', ['1 subtask to go', 1]]);
     await page.getByText('Try a small turn').click();
     await page.locator('.st-step-count', { hasText: 'All subtasks done' }).waitFor();
     assert.deepEqual([(await meta(page)).line, await calls(page)], ['Up next · Sky · All subtasks done', []]);
