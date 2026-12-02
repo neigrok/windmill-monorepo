@@ -20,10 +20,10 @@ STATUS_BAR = ("--time", "9:41", "--dataNetwork", "wifi", "--wifiMode", "active",
 DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
 RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-0"
 # A first boot takes 2 to 6 minutes on a runner, and a fresh runner's first simctl call, the cache key's or a create or
-# delete, starts CoreSimulator and the runtime, which can take minutes. A device that fails or outlasts a limit is deleted and a fresh one made once more, under
-# a new name when the failed one could not be deleted. An attempt lasts at most its create and delete, its boot and the
-# boot's wait, and the writes and reads that share one limit; unpacking a settled device has a limit of its own, and the
-# workflow's step limit holds every attempt.
+# delete, starts CoreSimulator and the runtime, which can take minutes. A device that fails or outlasts a limit is
+# deleted and a fresh one made once more, under a new name when the failed one could not be deleted. An attempt lasts at
+# most its create and delete, its boot and the boot's wait, and the writes and reads that share one limit; unpacking a
+# settled device has a limit of its own, and the workflow's step limit holds every attempt.
 DEVICE_SECONDS = 5 * 60
 SIMCTL_SECONDS = 2 * 60
 BOOT_SECONDS = 7 * 60
@@ -31,12 +31,12 @@ SETTINGS_SECONDS = 4 * 60
 UNPACK_SECONDS = 2 * 60
 ATTEMPTS = 2
 ATTEMPT_SECONDS = 2 * DEVICE_SECONDS + SIMCTL_SECONDS + BOOT_SECONDS + SETTINGS_SECONDS
-# A first boot keeps a runner's cores busy for some 20 minutes with work no test needs: widget snapshots, Spotlight and
-# Screen Time extraction, Siri and Shortcuts setup. Main keeps a device that finished that work, and a copy of it boots as
-# any second boot does, its posters drawn again and quiet within minutes. A device has settled once its own processes,
-# each a child of its launchd_sim, used under a fifth of a core in each of three straight minutes; one still busy after 40
-# minutes is kept as it is. The archive leaves out the models mobileassetd downloads, some 1.2 GB that a copy fetches
-# again in its first minutes, and the unified log.
+# A first boot keeps a runner's cores busy for some 20 minutes with work no test needs: poster and widget snapshots,
+# Spotlight and Screen Time extraction, Siri and Shortcuts setup. Main keeps a device that finished that work; a copy of
+# it skips the work a device does once, though every boot draws its posters and widgets again. A device has settled once
+# its own processes, each a child of its launchd_sim, used under a fifth of a core in each of three straight minutes;
+# one still busy after 40 minutes is kept as it is. The archive leaves out the models mobileassetd downloads, some
+# 1.2 GB that a copy fetches again in its first minutes, and the unified log.
 SAMPLE_SECONDS = 5
 QUIET_CPU_SECONDS = 12
 QUIET_MINUTES = 3
@@ -114,8 +114,8 @@ def deleted(device):
         return False
 
 
-# The settled device is unpacked into a device set of its own and cloned into the default one, which a running
-# CoreSimulator would not rescan for a folder put there.
+# The settled device is unpacked into a device set of its own in the temporary folder, which CoreSimulator can read, and
+# cloned into the default set, which a running CoreSimulator does not rescan for a folder put there.
 def unpacked(name, settled, devices):
     shelf = Path(tempfile.mkdtemp(prefix="settled-simulator-"))
     try:
@@ -131,10 +131,8 @@ def create(name, devices, settled=None):
     for attempt in range(1, ATTEMPTS + 1):
         device = None
         try:
-            if attempt == 1 and settled and settled.exists():
-                device = unpacked(named, settled, devices)
-            else:
-                device = simctl("create", named, DEVICE_TYPE, RUNTIME, timeout=DEVICE_SECONDS)
+            device = (unpacked(named, settled, devices) if attempt == 1 and settled and settled.exists()
+                      else simctl("create", named, DEVICE_TYPE, RUNTIME, timeout=DEVICE_SECONDS))
             prepare(device, devices)
             return device
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:

@@ -211,14 +211,14 @@ runtime carries only the iPhone Duo; the image's iOS 27.2 runtime carries one to
 UDID: it seeds English/US preferences, Live Activity consent and completed Apple Intelligence notification state before
 boot, waits for boot completion, then sets and checks accessibility automation, UTC, a fixed status bar and the software
 keyboard, with autocorrection and predictions off. A first boot then keeps a runner's cores busy for some 20 minutes with
-widget snapshots, Spotlight and Screen Time extraction and Siri and Shortcuts setup, so on main the `simulator` job keeps
+poster and widget snapshots, Spotlight and Screen Time extraction and Siri and Shortcuts setup, so on main the `simulator` job keeps
 a device that finished that work: `prepare_simulator.py keep` makes one, waits until its own processes used under a fifth
 of a core in each of three straight minutes, at most 40, and archives it, some 250 MB without the models mobileassetd
 downloads and the unified log, in the Actions cache under `prepare_simulator.py key`: the Xcode build, the runtime build
 and a hash of the tool. Main then deletes the family's older entries. A lane restores that archive, and `create
 --settled` unpacks it into a device set of its own and clones it into the default set under the lane's name; the copy
-boots as a second boot does, drawing its posters again but repeating none of the first boot's other work. A lane that
-misses the cache makes a fresh device. A device that fails to be made, aborts its boot or outlasts seven minutes of it is
+skips the work a device does once, though every boot draws its posters and widgets again. A lane that misses the cache
+makes a fresh device. A device that fails to be made, aborts its boot or outlasts seven minutes of it is
 deleted and a fresh one made once more, a fresh device in place of a copy and under a new name when the failed one cannot
 be deleted; unpacking may take two minutes, a create or delete five on a fresh runner and any other simctl call two, and
 every attempt fits the step's 48 minutes. The lane turns off Spotlight indexing on the runner and logs the runner's load every 15
