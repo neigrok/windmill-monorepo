@@ -256,12 +256,8 @@ const { Roadmap, RoadmapMeta, SetVisibility } = await import('../../../../src/pr
 const { CarryOver } = await import('../../../../src/products/roadmap/carry/CarryOver.js');
 const { OldStores } = await import('../../../../src/products/roadmap/carry/OldStores.js');
 const { Complete } = await import('../../../../src/products/roadmap/domain/progress.js');
-const { DEFAULT_KINDS } = await import('../../../../src/products/roadmap/model/Legend.js');
-const { addSubtask, emptyWorkspace } = await import('../../../../src/products/roadmap/model/NodeWorkspace.js');
 const { LocalTreeRegistry } = await import('../../../../src/products/roadmap/persistence/LocalTreeRegistry.js');
-const { WorkspaceStore } = await import('../../../../src/products/roadmap/persistence/WorkspaceStore.js');
-const { bearImportedTree } = await import('../../../../src/products/roadmap/sync/localTrees.js');
-const { SyncSession } = await import('../../../../src/products/roadmap/sync/SyncSession.js');
+const { plantOldStores } = await import('../carry/oldStoresFixture.js');
 const { SyncStore } = await import('../../../../src/products/roadmap/sync/SyncStore.js');
 
 class Server {
@@ -354,30 +350,19 @@ const titleOf = (engine, tree) => runnerOf(engine).read(RoadmapScopes.tree(tree)
 
 // The old bundle's room on a roadmap of `owner`'s the server keeps, its graft as the old server sent it, then changes
 // made offline and never sent: a rename, a new step, a deleted step, a mark and a subtask (6 changes as the room counts).
+const EDITED_OFFLINE = { t_00000000000000a1: ['Learn to row', 'A', 'row-a1-of-A'], t_00000000000000a2: ['Learn to dive', 'A', 'dive-a2-of-A'],
+  t_00000000000000b1: ['Learn to knit', 'B', 'knit-b1-of-B'] };
 async function editedOffline(tree, title, owner) {
+  const [plantedTitle, plantedOwner, fixture] = EDITED_OFFLINE[tree];
+  assert.deepEqual([title, owner], [plantedTitle, plantedOwner], 'a roadmap the fixtures hold');
   globalThis.window.wmDeviceConfirmation = { owner };
-  const at = '1700000000000:0:server';
-  const room = new SyncSession({ treeId: tree, title });
-  await room.start();
-  room.receiveState({ t: 'subgraph', intent: 'graft', seq: 4, reach: 'writer', title: { v: title, at },
-    nodes: ['grip', 'stroke', 'turn'].map((id, index) => ({ id, createdAt: at, label: id, labelAt: at, order: `a${index}`, orderAt: at })),
-    edges: [{ from: 'grip', to: 'stroke', addedAt: at }],
-    kinds: DEFAULT_KINDS.map((kind, rank) => ({ id: kind.id, createdAt: at, hue: kind.hue, hueAt: at, label: kind.label, labelAt: at, description: kind.description,
-      descriptionAt: at, rank, rankAt: at })) });
-  room.receiveProgressGraft({ marks: [] });
-  room.dispatch({ kind: 'RenameNode', id: 'grip', label: 'Grip the oars lightly' });
-  room.dispatch({ kind: 'CreateNode', id: 'mile', label: 'Row a mile', prerequisites: ['stroke'] });
-  room.dispatch({ kind: 'DeleteNode', id: 'turn' });
-  room.markProgress(['stroke'], 'complete');
-  await room.persistNow();
-  room.close();
-  new WorkspaceStore().save(tree, { grip: addSubtask(emptyWorkspace(), 'Loosen the wrists') });
+  await plantOldStores(fixture);
 }
 
-// A roadmap the old bundle planted with nobody signed in.
-async function plantedSignedOut(title = 'Learn to sail') {
+// A one-step roadmap the old bundle planted with nobody signed in.
+function plantedSignedOut(title = 'Learn to sail') {
   globalThis.window.wmDeviceConfirmation = { owner: null };
-  return bearImportedTree({ title, kinds: DEFAULT_KINDS, nodes: [{ id: 'wind', label: 'Read the wind', color: 'olive', prerequisites: [] }] });
+  return plantOldStores(`${title.toLowerCase().replaceAll(' ', '-')}-one-step`);
 }
 
 // The old sync database's roadmaps.
@@ -449,11 +434,7 @@ test('at sign-out the question names the account’s roadmaps waiting in the old
     items: ['Learn to swim · 1 change', 'Learn to row · 6 changes', 'Learn to dive · 6 changes'],
     note: 'Keep them for your next sign-in. Discard removes them from this browser.',
   });
-  const dive = new SyncSession({ treeId: 't_00000000000000a2', title: 'Learn to dive' });
-  await dive.start();
-  dive.dispatch({ kind: 'RenameNode', id: 'stroke', label: 'Kick slowly' });
-  await dive.persistNow();
-  dive.close();
+  await plantOldStores('dive-a2-renamed-by-an-old-tab', { only: 'records' });
   words.onStep('discard');
   assert.equal((await engine.finishSignOut({ choice: 'discard', counted: question.counted })).complete, true);
   await accountChange.forgetReplicaRoom({ engine, previous: 'A', track: (name, props) => told.push([name, props]) });
@@ -599,11 +580,7 @@ test('a sign-in’s Discard takes the old stores of each roadmap the carry-over 
   engine.transport.account = 'A';
   const due = roadmapDue(await engine.signIn('A'));
   const words = await accountChange.signInWords(engine, due, (name, props) => told.push([name, props]), { report: (operation, error, tags) => reported.push({ operation, tags }) });
-  const room = new SyncSession({ treeId: swim, title: 'Learn to swim' });
-  await room.start();
-  room.dispatch({ kind: 'RenameNode', id: 'wind', label: 'Float on your back' });
-  await room.persistNow();
-  room.close();
+  await plantOldStores('learn-to-swim-one-step-renamed-by-an-old-tab', { only: 'records' });
   const forgotten = words.onStep('discard');
   assert.equal((await engine.signIn('A', { decisions: { roadmap: 'discard' }, counted: { roadmap: due.counted } })).complete, true);
   await forgotten;
