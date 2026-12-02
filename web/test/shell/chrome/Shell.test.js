@@ -14,6 +14,7 @@ function browser() {
     removeEventListener: (type) => listeners.delete(type),
   };
   globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
   return (type, event) => listeners.get(type)?.(event);
 }
 
