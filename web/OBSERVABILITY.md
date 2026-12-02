@@ -440,7 +440,7 @@ goes through `countBucket`: `0/1/2-5/6-20/21+`.
 | Search on the Graph hands off to the Board | `roadmap_graph_find` | `step: handoff` |
 | Change the kinds: a kind or All under Display's Filter by kind, or a kind's removable chip, beside Display from 744px and over the phone's panes | `roadmap_board_filter` | `count: 0/1/2/3/4/5/6` |
 | Change the order: a row under Display's Sort, or the phone's chip for an order other than Roadmap order | `roadmap_board_sort` | `sort: roadmap/newest/oldest` |
-| Open the Board's Display ⌄, Sort and Filter by kind in one menu: the row's from 744px, or the phone dock's sheet. The iPhone's one menu tells the same | `roadmap_board_menu` | `menu: sortFilter` |
+| Open the Board's Display ⌄, Sort and Filter by kind in one menu: the row's from 744px, by Display ⌄ or by the +N chip the kinds that find no room on the row fold into, or the phone dock's sheet. The iPhone's one menu tells the same | `roadmap_board_menu` | `menu: sortFilter` |
 | Open the Graph's Display ⌄ from 744px | `roadmap_graph_display` | `step: open`, `band: tablet/desktop` |
 | Turn the Graph's legend or minimap on or off: Display's switch (`menu`), L or M (`key`), the legend's Hide legend (`card`), or Manage kinds in the kind picker, which turns the legend on (`picker`) | `roadmap_graph_display` | `step: legend/minimap`, `shown: true/false`, `door: menu/key/card/picker` |
 | Branch scope's title or × | `roadmap_board_branch` | `action: anchor/clear` |
