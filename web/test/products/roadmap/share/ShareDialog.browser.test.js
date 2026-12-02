@@ -29,6 +29,7 @@ function Room({ visibility: first, mine, menu }) {
       onStanceChange: setVisibility,
       writeVisibility: async (_id, next) => {
         window.writes.push(next);
+        if (window.hold) await new Promise((resolve, reject) => { window.release = (refused) => (refused ? reject(new Error('Private refusal text')) : resolve()); });
         if (window.refuse) throw new Error('Private refusal text');
       } }));
 }
@@ -200,6 +201,31 @@ test('Chromium: Escape, the × and a press on the ground close the popover and h
     }
     assert.deepEqual(closed, ['Escape', 'close', 'ground']);
     assert.deepEqual(await page.evaluate(() => [window.selects, window.writes, document.querySelectorAll('[aria-modal="true"]').length]), [3, [], 0]);
+  });
+});
+
+test('Chromium: while a visibility write is on its way the popover holds against Escape, the ×, the ground and the Share icon, and says its refusal when it comes', async (t) => {
+  await visit(t, { visibility: 'public', mine: true }, async (page) => {
+    await page.evaluate(() => { window.hold = true; });
+    await share(page).click();
+    await popover(page).getByRole('button', { name: 'Make private' }).click();
+    await page.waitForFunction(() => typeof window.release === 'function');
+    await page.keyboard.press('Escape');
+    await popover(page).getByRole('button', { name: 'Close' }).click({ force: true });
+    await page.locator('#ground').click();
+    await share(page).click();
+    const held = { open: await popover(page).count(), selects: await page.evaluate(() => window.selects),
+      close: await popover(page).getByRole('button', { name: 'Close' }).getAttribute('aria-disabled') };
+    await page.evaluate(() => window.release(true));
+    const alert = popover(page).getByRole('alert');
+    await alert.waitFor();
+    assert.deepEqual({ held, alert: await alert.textContent(), writes: await page.evaluate(() => window.writes), events: await events(page),
+      close: await popover(page).getByRole('button', { name: 'Close' }).getAttribute('aria-disabled') }, {
+      held: { open: 1, selects: 1, close: 'true' }, alert: 'Private refusal text. Try again.', writes: ['private'],
+      events: [{ name: 'roadmap_verb', props: { verb: 'share', step: 'private', outcome: 'failed' } }], close: null,
+    });
+    await page.keyboard.press('Escape');
+    await popover(page).waitFor({ state: 'detached' });
   });
 });
 

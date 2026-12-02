@@ -123,7 +123,7 @@ export function ShareDialog({ open, onClose, anchor = null, treeId, visibility, 
     if (!open) return null;
     // A busy act stays where focus is and says it waits; only a visitor's private roadmap leaves nothing to press.
     return (
-      <SharePopover anchor={anchor} onClose={onClose} widened={Boolean(shareUrl) && reachable}>
+      <SharePopover anchor={anchor} onClose={busy ? null : onClose} widened={Boolean(shareUrl) && reachable}>
         {!shareUrl ? <p className="st-share-said">{t('roadmap.share.noLink')}</p> : <>
           <p className="st-share-said">{said}</p>
           {reachable && (
@@ -186,11 +186,13 @@ export function ShareDialog({ open, onClose, anchor = null, treeId, visibility, 
 // room in the page's own layer. It holds the keyboard as a dialog does: focus starts on its first button, Tab goes round
 // it, and the room's keys wait while it stands (`aria-modal`). Escape, its × and a press outside it close it, and focus
 // goes back to the anchor unless that press took it somewhere; a press on the anchor itself closes it and opens nothing.
+// With no `onClose`, while a write is on its way, it holds: Escape, the × and a press outside or on the anchor do nothing.
 function SharePopover({ anchor, onClose, widened, children }) {
   const box = useRef(null);
   const titleId = useId();
   const close = useRef(onClose);
   close.current = onClose;
+  const held = onClose === null;
 
   useLayoutEffect(() => {
     const place = () => {
@@ -211,26 +213,38 @@ function SharePopover({ anchor, onClose, widened, children }) {
 
   useLayoutEffect(() => {
     box.current.querySelector('button')?.focus();
+    const outside = (event) => !box.current?.contains(event.target) && !anchor.contains(event.target);
+    // While it holds, a press outside lands nowhere, so focus and the room stay as they were.
+    const swallow = (event) => {
+      if (close.current || !outside(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
     const press = (event) => {
-      if (box.current?.contains(event.target) || anchor.contains(event.target)) return;
-      close.current();
+      if (!outside(event)) return;
+      if (close.current) close.current();
+      else swallow(event);
     };
     const key = (event) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       event.preventDefault();
       event.stopPropagation();
-      close.current();
+      close.current?.();
     };
     const again = (event) => {
       event.preventDefault();
       event.stopPropagation();
-      close.current();
+      close.current?.();
     };
     document.addEventListener('pointerdown', press, true);
+    document.addEventListener('mousedown', swallow, true);
+    document.addEventListener('click', swallow, true);
     document.addEventListener('keydown', key, true);
     anchor.addEventListener('click', again);
     return () => {
       document.removeEventListener('pointerdown', press, true);
+      document.removeEventListener('mousedown', swallow, true);
+      document.removeEventListener('click', swallow, true);
       document.removeEventListener('keydown', key, true);
       anchor.removeEventListener('click', again);
       requestAnimationFrame(() => {
@@ -250,7 +264,7 @@ function SharePopover({ anchor, onClose, widened, children }) {
       className={`st-share-popover${widened ? ' st-share-popover--link' : ''}`} onKeyDown={(event) => wrapTab(event, box.current)}>
       <div className="st-share-head">
         <h2 id={titleId} className="st-share-title">{t('roadmap.share.title')}</h2>
-        <button type="button" className="st-share-close" aria-label={t('roadmap.common.close')} onClick={() => close.current()}>
+        <button type="button" className="st-share-close" aria-label={t('roadmap.common.close')} aria-disabled={held || undefined} onClick={() => close.current?.()}>
           <X size={16} aria-hidden />
         </button>
       </div>
