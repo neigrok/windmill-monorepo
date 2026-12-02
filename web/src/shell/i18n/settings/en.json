@@ -119,6 +119,7 @@
   "shell.sessions.loadFailed": "Couldn't load your sessions just now. {retry}",
   "shell.sessions.loading": "Loading your sessions…",
   "shell.sessions.revoke": "Revoke {device}",
+  "shell.sessions.revokeFailed": "Couldn't sign this device out just now.",
   "shell.sessions.signOutEverywhere": "Sign out everywhere",
   "shell.sessions.thisDevice": "THIS DEVICE",
   "shell.sessions.title": "Sessions & devices",

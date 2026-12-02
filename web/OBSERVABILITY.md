@@ -819,5 +819,5 @@ a row below or in Plan and AI allowance's table.
 | An API key generated in Settings' API keys or Connect's: `lapsed` where the session had ended, after which Settings reloads and Connect opens the sign-in door. Pressed signed out, Connect opens the door and tells nothing | `api_key_mint` | `outcome: minted/lapsed/failed`, `door: settings/connect` |
 | An API key's Revoke confirmed | `api_key_revoke` | `outcome: revoked/failed` |
 | A connected tool's Disconnect confirmed | `connected_tool_disconnect` | `outcome: disconnected/failed` |
-| A session's ×: another device's is `revoked` (a session already gone among them) or `failed`; this device's runs the sign-out, `signed_out`, or `kept` where the sign-out was cancelled or failed | `session_revoke` | `session: other/this_device`, `outcome: revoked/failed/signed_out/kept` |
+| A session's ×: another device's is `revoked` (a session already gone among them) or `failed`, which keeps its row and says so on it; this device's runs the sign-out, `signed_out`, or `kept` where the sign-out was cancelled or failed | `session_revoke` | `session: other/this_device`, `outcome: revoked/failed/signed_out/kept` |
 | Sign out everywhere, which ends every session but this one | `sign_out_everywhere` | `outcome: signed_out/failed` |

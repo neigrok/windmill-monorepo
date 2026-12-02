@@ -386,6 +386,27 @@ test('ending sessions tells session_revoke for another device and this one, and 
     ] });
 });
 
+test('a session the server would not revoke keeps its row and says so on it, until a try that lands takes it', async (t) => {
+  const fails = ['session'];
+  const server = account({ fails });
+  const page = await settings(t, server);
+  const row = rowOf(page, 'Firefox on Windows');
+  await page.getByRole('button', { name: 'Revoke Firefox on Windows' }).click();
+  await row.getByText('Couldn\'t sign this device out just now.', { exact: true }).waitFor();
+  if (shots) {
+    mkdirSync(shots, { recursive: true });
+    await row.screenshot({ path: `${shots}/session-revoke-failed-1440.png` });
+  }
+  assert.deepEqual((await row.innerText()).split('\n'), ['Firefox on Windows', '3d ago', 'Couldn\'t sign this device out just now.', '×']);
+  fails.pop();
+  await page.getByRole('button', { name: 'Revoke Firefox on Windows' }).click();
+  await page.getByText('Firefox on Windows', { exact: true }).waitFor({ state: 'detached' });
+  assert.deepEqual({ writes: server.state.writes, events: await events(page) }, { writes: ['session', 'session'], events: [
+    { name: 'session_revoke', props: { session: 'other', outcome: 'failed' } },
+    { name: 'session_revoke', props: { session: 'other', outcome: 'revoked' } },
+  ] });
+});
+
 test('one toast at a time: a disconnect inside a revoke\'s hold replaces its toast and stands its own whole hold', async (t) => {
   const page = await settings(t, account());
   await page.evaluate(() => {
