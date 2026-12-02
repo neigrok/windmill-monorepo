@@ -102,7 +102,7 @@ export function SessionRows() {
     </>;
 
   return <>
-    <Row as="button" expanded={open} onClick={toggle} label={t('shell.sessions.title')}
+    <Row expanded={open} onClick={toggle} label={t('shell.sessions.title')}
       control={<Value chevron={open ? 'up' : 'down'}>{summary}</Value>} />
 
     {open && sessions === null && (

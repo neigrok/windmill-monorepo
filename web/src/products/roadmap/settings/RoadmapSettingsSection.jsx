@@ -121,7 +121,7 @@ function AiRequestsRow({ tending }) {
     setOpen(!open);
   };
   return <>
-    <Row as="button" expanded={open} onClick={toggle} label={t('roadmap.tending.requests')}
+    <Row expanded={open} onClick={toggle} label={t('roadmap.tending.requests')}
       description={t('roadmap.tending.line', { mode: allowance ? 'allowance' : 'limit' })}
       control={<Value chevron={open ? 'up' : 'down'}>
         {!allowance && Number.isFinite(limit) ? t('roadmap.tending.countOf', { used: count, limit }) : t('roadmap.tending.count', { count })}

@@ -97,7 +97,7 @@ export function GymSettingsSection({ id, title }) {
           control={<Switch labelledBy={`${ids}-sound`} checked={shown.restSound}
             onChange={(restSound) => change('restSound', restSound, () => api.saveRestSetting({ restSound }))} />} />
 
-        {signedIn && <Row as="a" href={NOTES} label={NOTES_TITLE} description={t('gym.settings.notesLine')} control={<Value chevron="right">{t('gym.settings.open')}</Value>} />}
+        {signedIn && <Row href={NOTES} label={NOTES_TITLE} description={t('gym.settings.notesLine')} control={<Value chevron="right">{t('gym.settings.open')}</Value>} />}
       </Group>
     </Section>
   );

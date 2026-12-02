@@ -49,17 +49,16 @@ export function GroupLabel({ label, count = null }) {
 
 // A row whose label names what it sets, with one line of purpose (`description`), an outcome line (`note`) and its
 // `control` on the right. `mark` is a Lucide glyph in a tile, only where it identifies a thing: a device, a tool, a key.
-// `as` draws the whole row as a link or a button: `href` a destination, `onClick` with `expanded` a disclosure that opens
-// rows under it. `labelId` names the label for a control the row labels.
-export function Row({ label, labelId, description = null, note = null, control = null, mark: Mark = null, as = 'div', ...press }) {
-  const Frame = as;
-  const pressable = as !== 'div';
+// With `href` the whole row is a link; with `onClick` and `expanded` it is a disclosure that opens rows under it.
+// `labelId` names the label for a control the row labels.
+export function Row({ label, labelId, description = null, note = null, control = null, mark: Mark = null, href = null, onClick = null, expanded }) {
+  const Frame = href ? 'a' : onClick ? 'button' : 'div';
   // A pressed row holds phrasing content alone; a still one may hold a list in its description.
-  const Block = pressable ? 'span' : 'div';
+  const Block = Frame === 'div' ? 'div' : 'span';
   return (
-    <Frame className={pressable ? 'wm-settings-row is-pressable' : 'wm-settings-row'}
-      {...(as === 'button' ? { type: 'button', 'aria-expanded': press.expanded, onClick: press.onClick } : {})}
-      {...(as === 'a' ? { href: press.href } : {})}>
+    <Frame className={Frame === 'div' ? 'wm-settings-row' : 'wm-settings-row is-pressable'}
+      {...(Frame === 'button' ? { type: 'button', 'aria-expanded': expanded, onClick } : {})}
+      {...(Frame === 'a' ? { href } : {})}>
       {Mark && <span className="wm-settings-mark" aria-hidden="true"><Mark size={16} /></span>}
       <Block className="wm-settings-row-text">
         <span className="wm-settings-label" id={labelId}>{label}</span>
