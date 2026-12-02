@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import itertools
@@ -30,7 +31,7 @@ class PrepareSimulatorTests(unittest.TestCase):
             return command[0]
         return command[4] if command[2] == "--set" else command[2]
 
-    def answering(self, answers, failures=()):
+    def answering(self, answers, failures=(), processes=None):
         calls = []
         failing = list(failures)
         def run(command, **options):
@@ -42,6 +43,10 @@ class PrepareSimulatorTests(unittest.TestCase):
             if command[:2] == ["tar", "-xf"]:
                 (Path(command[-1]) / "SETTLED").mkdir()
                 (Path(command[-1]) / "SETTLED/device.plist").write_bytes(b"")
+            if command[:2] == ["tar", "--zstd"]:
+                Path(command[3]).write_bytes(b"settled" * 2**18)
+            if verb == "ps":
+                return subprocess.CompletedProcess(command, 0, stdout=processes(), stderr="")
             stdout = answers.get(tuple(command[-2:]), "SIM" if verb in ("create", "clone") else "")
             return subprocess.CompletedProcess(command, 0, stdout=stdout + "\n", stderr="")
         return calls, patch.object(prepare_simulator.subprocess, "run", side_effect=run)
@@ -178,41 +183,28 @@ class PrepareSimulatorTests(unittest.TestCase):
         self.assertEqual(calls[0], self.simctl + ["create", "Windmill CI unit", prepare_simulator.DEVICE_TYPE, prepare_simulator.RUNTIME])
         self.assertPrepared(calls[1:])
 
-    def sampled(self, minutes):
+    @contextmanager
+    def keeping(self, minutes, clock):
         samples = iter(range(1 + 12 * len(minutes)))
-        def clock(seconds):
+        def cpu(seconds):
             return f"{int(seconds // 60)}:{seconds % 60:05.2f}"
-        def ps(_):
+        def ps():
             sample = next(samples)
             used = sum(minutes[:sample // 12]) + (sample % 12) * (minutes[sample // 12] / 12 if sample // 12 < len(minutes) else 0)
             return "\n".join([
                 f"  90     1   0:01.00 launchd_sim {self.devices}/SIM/data/var/run/launchd_bootstrap.plist",
-                f"  91    90   {clock(used)} /Library/Developer/CoreSimulator/Volumes/iOS/SpringBoard",
+                f"  91    90   {cpu(used)} /Library/Developer/CoreSimulator/Volumes/iOS/SpringBoard",
                 f"  80     1   0:01.00 launchd_sim {self.devices}/OTHER/data/var/run/launchd_bootstrap.plist",
-                f"  81    80   {clock(sample * 60.0)} /Library/Developer/CoreSimulator/Volumes/iOS/PosterBoard",
-                f"  70     1   {clock(sample * 60.0)} /usr/libexec/mds",
+                f"  81    80   {cpu(sample * 60.0)} /Library/Developer/CoreSimulator/Volumes/iOS/PosterBoard",
+                f"  70     1   {cpu(sample * 60.0)} /usr/libexec/mds",
             ])
-        return ps
-
-    def keeping(self, minutes, clock):
-        calls, run = self.answering(self.kept)
-        ps = self.sampled(minutes)
-        def answer(command, **options):
-            if command[0] == "ps":
-                calls.append(command)
-                return subprocess.CompletedProcess(command, 0, stdout=ps(command), stderr="")
-            if command[:2] == ["tar", "--zstd"]:
-                Path(command[3]).write_bytes(b"settled" * 2**18)
-            return run.kwargs["side_effect"](command, **options)
-        patches = [patch.object(prepare_simulator.subprocess, "run", side_effect=answer),
-                   patch.object(prepare_simulator.time, "sleep"),
-                   patch.object(prepare_simulator.time, "monotonic", side_effect=clock),
-                   patch("builtins.print")]
-        return calls, patches
+        calls, run = self.answering(self.kept, processes=ps)
+        with run, patch.object(prepare_simulator.time, "sleep"), \
+                patch.object(prepare_simulator.time, "monotonic", side_effect=clock), patch("builtins.print") as printed:
+            yield calls, printed
 
     def test_a_device_is_archived_once_its_own_processes_stayed_quiet_for_three_straight_minutes(self):
-        calls, patches = self.keeping([300, 60, 6, 6, 30, 6, 6, 6], clock=lambda: 0)
-        with patches[0], patches[1], patches[2], patches[3] as printed:
+        with self.keeping([300, 60, 6, 6, 30, 6, 6, 6], clock=lambda: 0) as (calls, printed):
             prepare_simulator.keep("Windmill CI settled", self.devices, self.devices / "kept/settled.tar.zst")
         self.assertEqual([call.args[0] for call in printed.call_args_list], [
             "Prepared SIM: {'TZ': 'UTC', 'AppleLocale': 'en_US', 'ApplicationAccessibilityEnabled': '1', 'AutomationEnabled': '1'}",
@@ -231,8 +223,7 @@ class PrepareSimulatorTests(unittest.TestCase):
 
     def test_a_device_still_busy_at_its_limit_is_kept_as_it_is(self):
         clock = itertools.count(0, 600)
-        calls, patches = self.keeping([300] * 5, clock=lambda: next(clock))
-        with patches[0], patches[1], patches[2], patches[3] as printed:
+        with self.keeping([300] * 5, clock=lambda: next(clock)) as (calls, printed):
             prepare_simulator.keep("Windmill CI settled", self.devices, self.devices / "settled.tar.zst")
         self.assertEqual([call.args[0] for call in printed.call_args_list][-2:], [
             "SIM is still busy after 40 minutes and is kept as it is.", f"Kept SIM in {self.devices / 'settled.tar.zst'}: 1 MB",
