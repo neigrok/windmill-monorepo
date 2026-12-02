@@ -288,7 +288,7 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
   const refocus = useRef(false);
   const [measured, setMeasured] = useState(0);
   const [run, setRun] = useState(FIRST_RUN);
-  const [range, setRange] = useState(FIRST_PAINT);
+  const [view, setView] = useState(null); // the view the window was last laid out for, none until the run is first seen
   const { cards, folded, total } = shown;
 
   // The landing line under a step's card, every one of its lines as one note; null where it has none.
@@ -302,6 +302,9 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
     }), run.gap),
     [cards, measured, run, landed.lines],
   );
+  // The window is the cards in the view it was last laid out for, in the run as it now stands, so a settle never needs an
+  // effect to move it.
+  const range = useMemo(() => (view === null ? FIRST_PAINT : stack.rangeIn(view.top, view.bottom)), [stack, view]);
   const items = useMemo(() => {
     const pins = new Set([stopId, pendingId, selectedId, ...pinned].filter((id) => typeof id === 'string'));
     return stack.window(range, OVERSCAN, cards.flatMap((card, index) => (pins.has(card.id) ? [index] : [])));
@@ -311,13 +314,19 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
   // Where the scroller's view begins, in px from the run's top edge.
   const viewTop = () => scrollerRef.current.getBoundingClientRect().top - listRef.current.getBoundingClientRect().top;
 
-  // The window follows the view; a view that moved since the anchor was marked (a programmatic scroll whose event is still to
-  // come) marks it first, so the cards the window brings in settle around the card that is in view now.
+  // The window follows the view, laying out again only when the view would bring other cards into it; a view that moved since
+  // the anchor was marked (a programmatic scroll whose event is still to come) marks it first, so the cards the window brings
+  // in settle around the card that is in view now.
   const follow = () => {
     if (anchor.current === null || Math.abs(scrollerRef.current.scrollTop - anchor.current.scrollTop) >= 1) markAnchor();
     const top = viewTop();
-    const next = latest.current.rangeIn(top, top + scrollerRef.current.clientHeight);
-    setRange((current) => (current.first === next.first && current.last === next.last ? current : next));
+    const next = { top, bottom: top + scrollerRef.current.clientHeight };
+    setView((current) => {
+      if (current === null) return next;
+      const shown = latest.current.rangeIn(current.top, current.bottom);
+      const coming = latest.current.rangeIn(next.top, next.bottom);
+      return shown.first === coming.first && shown.last === coming.last ? current : next;
+    });
   };
 
   // The run stands `px` off its place: the room a settle above the view takes or gives back, so the cards in view hold
@@ -408,9 +417,8 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
       if (changed) {
         keepAnchor();
         setMeasured((count) => count + 1);
-      } else {
-        follow();
       }
+      follow();
     });
     observer.current.observe(scroller);
     const scrolled = () => {
@@ -436,7 +444,6 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
     observed.current = rendered;
   }, [items]);
 
-  useEffect(follow, [stack]);
   useEffect(() => setSwiped(null), [swipe]);
 
   // A landing line counts as shown once half of it is in view on a Board that stands uncovered.
