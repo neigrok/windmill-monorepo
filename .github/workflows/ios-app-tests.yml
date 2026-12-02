@@ -1,7 +1,7 @@
 name: iOS App tests
 
 # The App's unit and UI tests and SyncProbe's own, one lane per simulator; App/Tools/ci_lanes.py says what each run's lanes
-# test. A pull request's lanes each build the App's tests over main's build of the day; on main and nightly one job builds
+# test. A pull request's lanes each build the App's tests over main's last build; on main and nightly one job builds
 # them and every lane runs those products. iOS CI calls it for pull requests and main; iOS nightly calls it with the nightly classes, which skip unless
 # the runner sees WM_NIGHTLY_UI=1.
 
@@ -76,8 +76,8 @@ jobs:
           key: ios-source-packages-${{ hashFiles('apps/ios/App/project.yml', 'apps/ios/SyncProbe/project.yml', 'apps/ios/*/Package.resolved') }}
           restore-keys: ios-source-packages-
 
-      # Main's first build of the day keeps its derived data. Every file's time comes from its content, so a build over it
-      # compiles only what changed since; a miss builds everything.
+      # Every file's time comes from its content, so a build over a restored one compiles only what changed since; a miss
+      # builds everything.
       - name: Stamp the checkout by content
         run: python3 Tools/stamp_checkout.py "$GITHUB_WORKSPACE"
 

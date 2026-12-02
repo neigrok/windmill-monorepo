@@ -1,8 +1,8 @@
 name: iOS CI
 
 # Tests the Swift packages under apps/ios — the sync engine (Sync), the domain kit (Domain), Coach (Agent and WindmillKit) and the engine's
-# public-surface test (SyncTestingSurface) — and builds the dev-only SyncProbe app and the product app in Release for
-# the simulator. Beside it the App's tests and SyncProbe's run in lanes (ios-app-tests.yml): a pull request runs the unit
+# public-surface test (SyncTestingSurface) — and builds the dev-only SyncProbe app and, on main, the product app in
+# Release for the simulator. Beside it the App's tests and SyncProbe's run in lanes (ios-app-tests.yml): a pull request runs the unit
 # tests and the UI smoke methods, main runs the unit tests and every UI class; ships nothing. The corpus runners read
 # packages/api-contract/{sync,domain-kit,catalog,gym,journal,agent,ai}, roadmap's domain, layout and plan and its Coach's catalog, abilities and limits, roadmap-addresses.json and roadmap-link-urls.json by walking up from #filePath, and the
 # SyncSchema target is generated from the registries there, so the whole repository is checked out and a
