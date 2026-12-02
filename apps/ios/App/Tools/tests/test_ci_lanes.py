@@ -80,6 +80,20 @@ class CILaneChecks(unittest.TestCase):
         with self.assertRaises(SystemExit):
             ci_lanes.lanes("push")
 
+    def test_a_pull_request_skips_the_packages_job_when_it_changes_only_the_app_s_own_files(self):
+        probe = (Path(__file__).parents[3] / "SyncProbe/project.yml").read_text()
+        def needs(*changed, expected=None):
+            return ci_lanes.needs_packages(list(changed), len(changed) if expected is None else expected, probe)
+        self.assertFalse(needs("apps/ios/App/Sources/Gym/WorkoutView.swift", "apps/ios/App/UITests/ShellFlowTests.swift",
+                               "apps/ios/App/Resources/Localizable.xcstrings", "apps/ios/App/README.md"))
+        for read in ["apps/ios/App/project.yml", "apps/ios/App/Tools/warning_gate.py",
+                     "apps/ios/App/Sources/Journal/Talk/MicrophoneCapture.swift", "apps/ios/Sync/Sources/SyncCore/Clock.swift",
+                     "packages/api-contract/sync/probe.registry.json", ".github/workflows/ios.yml"]:
+            with self.subTest(read=read):
+                self.assertTrue(needs("apps/ios/App/Sources/Gym/WorkoutView.swift", read))
+        self.assertTrue(needs("apps/ios/App/Sources/Gym/WorkoutView.swift", expected=3000))
+        self.assertTrue(needs(expected=4))
+
 
 if __name__ == "__main__":
     unittest.main()

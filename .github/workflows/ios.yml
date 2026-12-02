@@ -1,8 +1,8 @@
 name: iOS CI
 
 # Tests the Swift packages under apps/ios — the sync engine (Sync), the domain kit (Domain), Coach (Agent and WindmillKit) and the engine's
-# public-surface test (SyncTestingSurface) — and builds the dev-only SyncProbe app and the product app in Release for
-# the simulator. Beside it the App's tests and SyncProbe's run in lanes (ios-app-tests.yml): a pull request runs the unit
+# public-surface test (SyncTestingSurface) — and builds the dev-only SyncProbe app and, on main, the product app in
+# Release for the simulator; a pull request that changes only the App's own files skips them. Beside it the App's tests and SyncProbe's run in lanes (ios-app-tests.yml): a pull request runs the unit
 # tests and the UI smoke methods, main runs the unit tests and every UI class; ships nothing. The corpus runners read
 # packages/api-contract/{sync,domain-kit,catalog,gym,journal,agent,ai}, roadmap's domain, layout and plan and its Coach's catalog, abilities and limits, roadmap-addresses.json and roadmap-link-urls.json by walking up from #filePath, and the
 # SyncSchema target is generated from the registries there, so the whole repository is checked out and a
@@ -76,7 +76,45 @@ defaults:
     working-directory: apps/ios/Sync
 
 jobs:
+  # A pull request that changes only the App's own files needs nothing the packages job checks; App/Tools/ci_lanes.py says
+  # which App files that job reads. Every other run runs it.
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    defaults:
+      run:
+        working-directory: .
+    outputs:
+      packages: ${{ steps.scope.outputs.packages }}
+    steps:
+      - uses: actions/checkout@v5
+        if: github.event_name == 'pull_request'
+        with:
+          sparse-checkout: |
+            apps/ios/App/Tools
+            apps/ios/SyncProbe
+
+      - name: Decide whether the packages job runs
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+        run: |
+          if [ -z "$PULL_REQUEST" ]; then echo "packages=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          packages=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PULL_REQUEST/files" -q '.[].filename' |
+            python3 apps/ios/App/Tools/ci_lanes.py packages --changed-files "$CHANGED_FILES")
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+          if [ "$packages" = false ]; then
+            echo "::notice title=Packages job skipped::This pull request changes only the App's own files."
+          fi
+
   packages-and-builds:
+    needs: scope
+    if: needs.scope.outputs.packages == 'true'
     runs-on: xcode-27
     timeout-minutes: 65
     permissions:
@@ -84,11 +122,6 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@v5
-
-      # A string owed a translation fails here in seconds, before the toolchain and the builds.
-      - name: Check every string is translated
-        working-directory: apps/ios/App
-        run: python3 Tools/string_catalogs.py --translations
 
       # One package checkout per app, laid out as apps/ios lays out the apps: the probe build, the domain kit's layering
       # test and the Release build resolve each app's packages once.

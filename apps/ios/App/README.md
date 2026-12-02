@@ -1407,8 +1407,8 @@ whose `CFBundleLocalizations` must name English and the languages the tool's `LA
 `--derived-data <path>` it reads an existing Release simulator build instead of building; `--check` changes nothing and
 fails when a catalog differs, or when a string of any of the four catalogs, not marked off for translators, lacks a
 translation as above in any language, which [CI](../../../.github/workflows/ios.yml) runs on main's Release build.
-`--translations` builds nothing and fails on that last finding alone; CI runs it first on every pull request and push,
-so a string owed a translation fails in seconds. A new string ships in all eight languages or not at all.
+`--translations` builds nothing and fails on that last finding alone; CI runs it before any lane on every pull request,
+push and nightly run, so a string owed a translation fails in seconds. A new string ships in all eight languages or not at all.
 
 `python3 Tools/check_copy_literals.py` fails on a literal a person could read that is no key of its bundle's catalog,
 matched with each interpolation as a placeholder, in `Sources/`, `WorkoutActivityShared/` and `WorkoutActivityWidget/`;
