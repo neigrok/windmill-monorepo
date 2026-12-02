@@ -49,7 +49,7 @@ hostTest('Chromium: the head\'s Share, Ask AI and ⋯ return focus; Export downl
     await chooseInHead(page, 'Roadmap settings');
     await page.waitForFunction(() => location.pathname === '/app/settings' && location.hash === '#roadmap');
     assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_verb')), [
-      ['share', 'head'], ['askAI', 'head'], ['shortcuts', 'more'], ['export', 'more'], ['settings', 'more'],
+      ['share', 'head'], ['askAI', 'head'], ['more', 'head'], ['shortcuts', 'more'], ['more', 'head'], ['export', 'more'], ['more', 'head'], ['settings', 'more'],
     ].map(([verb, door]) => ({ name: 'roadmap_verb', props: { verb, door, view: 'graph', band: 'desktop' } })));
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
