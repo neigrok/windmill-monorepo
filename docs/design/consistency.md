@@ -1471,7 +1471,7 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   [25.25](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=591-19626): Delete keeps its half-width place, dimmed and
   `aria-disabled`, with *A roadmap keeps one starting step* under the count and associated through `aria-describedby`.
   Activating the unavailable button nudges the reason without attempting deletion. Desktop and tablet Graph selection bars still
-  omit Delete; their corresponding explanations in 15.23–15.24 await owner approval. The shared step document also omits
+  omit Delete; their corresponding explanations in 15.23–15.24 await owner approval. The step page's ⋯ also omits
   *Delete step* for a sole root.
 - **Board · Bark roles.** Bulk Delete and approved dark [25.25](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=591-19715)
   use Figma's `room/color-bark`, matching editing chrome's `--color-bark`: `#9C6B44` light and `#C07C43` dark.
@@ -1493,7 +1493,7 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   connectivity statement. Readers, the demo and rooms without an Offline publication retain it.
 - **Board and Graph · superseded step layouts.** List vocabulary, old phone sheets and tabbed
   Overview/Workspace/History drawings are marked Superseded development target. The [flow index](../index.md#approved-shared-step-editor)
-  points to the delivered shared read document from 18/19/27/40, including completion, workspace, history,
+  points to the step page of the step page boards (1801:11072), which carries completion, the private layer, history,
   relationships, deletion and subtree behavior. Approved 46/47 supplies shared-field editing, dirty-navigation protection,
   conflict decisions and retained draft recovery. New step keeps its separate composer; creation alignment and functional
   Coach remain unfinished.

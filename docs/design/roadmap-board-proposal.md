@@ -1,7 +1,7 @@
 # Roadmap Board proposal
 
 The Board and Graph are the only views. This document records their current behavior; the
-[flow index](../index.md#approved-shared-step-editor) identifies the delivered shared step document
+[flow index](../index.md#approved-shared-step-editor) identifies the step page
 and remaining approved targets. The [alignment subtree](https://windmill.works/#/app/t_63c2c557d482dece)
 tracks delivery. The [review](roadmap-board-review.md) holds the Board rulings and retained review references.
 
@@ -28,14 +28,14 @@ shape and distance. Both read one roadmap and one model.
 - Nothing is dragged. No assignees, deadlines or new status field.
 - **Steps left.** A Locked step's distance is the count of unfinished steps in its transitive
   prerequisite closure. The card says *Needs Read the wind · 1 to go*; with several missing direct
-  prerequisites, *Needs Sail a triangle +1 · 4 to go*. The shared step document uses the same number.
+  prerequisites, *Needs Sail a triangle +1 · 4 to go*. The step page's meta line uses the same number.
   No other count of the same distance appears.
 - **Unlocks.** An Up next card names the step that completing it moves to Up next:
   *Unlocks Leave the dock*. A card that would move nothing has no reason line.
 - **Reset** changes only that step. Its unfinished dependents regroup; completed descendants stay
   Done, as `model/progress.js` keeps them.
-- **Subtasks never complete a step.** When the last subtask is checked, the shared document offers
-  *All subtasks done · Complete step*, one tap, never automatic.
+- **Subtasks never complete a step.** When the last subtask is checked, the step page's meta line says
+  *All subtasks done* beside its one Complete, one tap, never automatic.
 - **Roadmap order** is the default for Locked and Up next: fewest steps to go first, then most
   unlocks. Done lists the most recently completed first.
 - **Kind names travel with colour.** Controls use the legend label (Build, Learn, Milestone); a hue
@@ -86,27 +86,19 @@ switched-to state.
   shown; *3 / 8* reads *3 of 8 steps done*; a heading reads *Up next, 2 steps*.
 - The view glyphs are one pair on every band: lucide kanban for Board, the branching tree for Graph (I.01).
 
-## Shared step document
+## Step page
 
-- Card or Graph node activation opens one URL-addressable nonmodal document on every band. The Shell
-  stays operable. Workspace and History are inline; actions stay pinned below the scrollable content.
-- Shared content includes description, state, links, Requires, Opens and attached trees.
-  Owners also have *View branch* for Up next and Done steps.
-- Editable steps retain the nested editor through the heading pencil. Up next offers **Complete**;
-  Done offers **Reset**. Locked steps retain their prerequisite explanation and editing action.
-- **Complete and Reset stay in place.** The status row flips with an inline **Undo** that lasts the
-  hold window; a secondary line names the outcome. Completion and reset use the document's pinned outcome. Reset is always
-  secondary and quiet.
-- The `…` menu exposes *Copy link*, *Open in Graph*, selection and deletion only where their current
-  link, view and edit permissions allow them. A sole root cannot be deleted.
+- Card or Graph node activation opens one URL-addressable nonmodal step page on every band, drawn from the step page
+  boards ([1801:11072](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1801-11072)); the Shell stays
+  operable. `web/src/products/roadmap/ARCHITECTURE.md` (Step detail) records how it behaves.
+- **Complete and Reset stay in place.** The meta line turns, focus stays on the state, and the room's toast names the
+  outcome with **Undo** for six seconds.
 - **Delete step:** a confirm with the cost line from `copy.js`
   (*Removes this step · 1 branch resplices*), then a delete held for nine seconds with Undo, as
-  `guidelines/system-architecture.md` §3 requires on the web, then the regrouped Board.
+  `guidelines/system-architecture.md` §3 requires on the web, then the regrouped Board. A sole root cannot be deleted.
 - A step pushed from a step names the previous screen in its back label.
-- A shared step link lands on the Board with the shared document open. A reader sees shared content
-  and History without private Workspace or owner controls.
-- Workspace: subtasks, the note and personal links. The note editor commits with **Save**; *Done*
-  is a state word.
+- A shared step link lands on the Board with the step page open. A reader sees the shared content and History without
+  the private layer or owner controls.
 
 ## Acting from the Board
 
@@ -165,8 +157,8 @@ step and how many steps are up next.
   **Save**; Cancel.
 - Kind offers six choices inline: the legend kinds by name and the unnamed hues by hue name (Build,
   Learn, Milestone, Brick, Sky, Plum). A choice changes only the draft.
-- Ordinary Graph activation opens the shared document; its heading pencil opens the nested editor.
-  Graph naming and tool panels remain for their dedicated gestures; they do not replace the shared read view.
+- Ordinary Graph activation opens the step page, whose fields edit in place.
+  Graph naming and tool panels remain for their dedicated gestures; they do not replace the step page.
 - The prerequisite picker shows each candidate's state, groups steps that cannot be prerequisites
   (*Comes after this step*), keeps the selection across queries in a chip strip, and enables Apply
   only when the draft changes. It writes nothing; the form's commit does. Below 1440px it opens as a
@@ -192,7 +184,7 @@ This must be true for a roadmap at its cap of 10,000 steps:
   moves no card in view, in any column.
 - Counts come from the model, never from rendered rows. Search and kind filters run on the model
   before the window.
-- The Board keeps its scroll offset across Board ⇄ Graph, the shared document and regroup ceremonies.
+- The Board keeps its scroll offset across Board ⇄ Graph, the step page and regroup ceremonies.
 - Budget: 10,000 steps open the Board in under 1s on a mid laptop; scrolling holds 60fps.
 
 ## Strings
@@ -204,8 +196,8 @@ One string per event.
 | Complete from Board, unlocks one | *Read the wind done · Leave the dock up next* · **Undo** |
 | Complete from Board, unlocks n>1 | *Read the wind done · 2 up next* · **Undo** |
 | Complete from Board, unlocks none | *Read the wind done* · **Undo** |
-| Complete in the shared document (secondary line) | *Leave the dock is up next* / *2 steps up next* / omitted |
-| Reset in the shared document (secondary line) | *2 steps locked again* / omitted. No toast. |
+| Complete on the step page | *Leave the dock is up next* / *2 steps up next* / *Read the wind done* · **Undo** |
+| Reset on the step page | *2 steps locked again* / *Read the wind reset* · **Undo** |
 | Reset preview before tapping | *Reset returns 2 steps to Locked* |
 | Create | *Reefing basics added · Locked* · **Undo**; when a filter clears: *Reefing basics added · filter cleared* · **Undo** |
 | Delete (held) | *Rig the boat deleted* · **Undo**; the confirm's cost line carries the resplice count |

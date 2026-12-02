@@ -1209,12 +1209,12 @@ card, while shown, keeps its highlight and the desktop editor's rename, describe
 legend turns it off. It takes the bottom-left corner, over the minimap's seat while that is shown, and each is a viewport
 block only while it stands.
 
-The phone reader's Fork pill remains on the Graph. Explicit node activation opens the shared document directly;
+The phone reader's Fork pill remains on the Graph. Explicit node activation opens the step page directly;
 there is no intermediate selected-step bar. From 744px Fork opens the centred dialog; phones open the sheet.
 
 Graph toasts keep their intrinsic width and clear the camera, minimap, active naming or tool panel and legend.
-Phone toasts clear any refusal card. Room toasts remain outside the hidden product canvas so the shared document's
-Copy link and attachment outcomes remain visible above its pinned actions. Created nodes reveal only after their
+Phone toasts clear any refusal card. Room toasts remain outside the hidden product canvas so the step page's outcomes,
+Copy link's and an attachment's included, stand above its reach band. Created nodes reveal only after their
 model reaches the scene. The demo coach chip mounts once the room holds its roadmap, so its arrival settle counts from
 the roadmap's arrival and it stands beside its step however long the open took; it hides with the origin while a
 document is open.

@@ -2,7 +2,7 @@
 
 The [Board behavior](roadmap-board-proposal.md) and [flow index](../index.md#approved-shared-step-editor)
 describe the current product and remaining targets. This file retains the owner-approved Board rulings
-and review references; named page/modal/tabbed specimens are superseded by the shared step document.
+and review references; named page/modal/tabbed specimens are superseded by the step page.
 
 Pages: [✅ Board · Web Mobile](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=183-900)
 and [✅ Board · Web](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=183-901). Both
