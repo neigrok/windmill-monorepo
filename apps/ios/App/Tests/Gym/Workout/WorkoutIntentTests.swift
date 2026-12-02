@@ -192,7 +192,7 @@ import SyncStore
     await controller.reconcile()
     #expect(board.read() == .openWorkout(staleAt: nextStaleAt))
     #expect(app.gym.restoreWorkout())
-    await workout.finish()
+    workout.finish()
     app.refresh(); await controller.reconcile()
     #expect(app.gym.openSession == nil && board.read() == .startWorkout)
     #expect(outsideEvents(recorder) == ["gym_activity_set_logged moved_on=false surface=control"])
