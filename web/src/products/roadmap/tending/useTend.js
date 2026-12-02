@@ -54,7 +54,7 @@ async function pollToRest(runId, aliveRef) {
 }
 
 // Ask AI in the room: who may use it, whether it is open, and the toast each answer leaves behind.
-export function useRoomTend({ treeId, treeMine, status, shared, demo, demotion, room: { sessionRef, sceneRef }, showToast }) {
+export function useRoomTend({ treeId, treeMine, status, shared, demo, room: { sessionRef, sceneRef }, showToast }) {
   const [tendingEnabled, setTendingEnabled] = useState(false);
   const [tendOpen, updateTendOpen] = useState(false);
   const [tendDraft, setTendDraft] = useState('');
@@ -78,7 +78,7 @@ export function useRoomTend({ treeId, treeMine, status, shared, demo, demotion, 
     return () => { alive = false; };
   }, [treeMine, status, demo, treeId]);
 
-  const canTend = tendingEnabled && treeMine && !shared && !demo && !demotion;
+  const canTend = tendingEnabled && treeMine && !shared && !demo;
 
   // The run wrote on the server, so no local receipt names it; `created` is exactly what it planted.
   const undoTend = useCallback((planted) => {

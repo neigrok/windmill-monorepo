@@ -29,14 +29,10 @@ export class RoomProgress {
     this.collaborators.onChange(next);
   }
 
-  // A demo, a shared view or a demotion marks nothing that belongs to the reader.
+  // A demo or a shared view marks nothing that belongs to the reader.
   get ownMarks() {
-    const { demo, shared, demotion, seedRef } = this.collaborators;
-    return !demo && !shared && !demotion && Boolean(seedRef.current?.mine);
-  }
-
-  get progressBlocked() {
-    return Boolean(this.collaborators.sessionRef.current?.rebaselining?.has('progress'));
+    const { demo, shared, seedRef } = this.collaborators;
+    return !demo && !shared && Boolean(seedRef.current?.mine);
   }
 
   // What stands complete under these marks: the marks themselves until the roadmap has loaded.
@@ -69,7 +65,7 @@ export class RoomProgress {
   // A step that opens a tree takes no mark: no door offers one, and a call that reaches here for one changes and sends nothing.
   // A mark the session refuses (the device's copy decides first) changes nothing either.
   mark(ids, target, wire = ids, at = Date.now()) {
-    if (this.progressBlocked || (!this.collaborators.demo && !this.ownMarks)) return false;
+    if (!this.collaborators.demo && !this.ownMarks) return false;
     const tree = this.collaborators.treeRef.current;
     if (ids.some((id) => !takesMark(tree, id))) return false;
     const next = advanceProgress(this.snapshot, ids, target, at);
@@ -160,7 +156,8 @@ export class RoomProgress {
     return this.mark([id], 'none', id);
   }
 
-  // The mark goes back with no ceremony or activity, but the lattice dates every mark: an Undo of Reset completes at the Undo's time.
+  // The mark goes back with no ceremony or activity, but each mark is dated as it is made: an Undo of Reset completes
+  // at the Undo's time.
   restore(id, snapshot) {
     return this.mark([id], snapshot.completed.has(id) ? 'complete' : 'none', id);
   }
