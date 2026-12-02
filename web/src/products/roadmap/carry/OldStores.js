@@ -337,6 +337,9 @@ export class OldStores {
   }
 }
 
+// The browser lock the carry-over runs under, and a sign-in's Discard is finished under, one tab at a time.
+export const CARRY_LOCK = 'windmill-roadmap-carry';
+
 const NOTES = 'windmill:roadmap:carry-notes';
 
 // How many digests each list of the notes keeps, the newest last.
@@ -344,15 +347,16 @@ const NOTED = 100;
 
 const digest = (value) => hashText(jcs(value)).slice(0, 16);
 
-const noNotes = () => ({ reported: [], waiting: null, recordless: [], counted: null });
+const noNotes = () => ({ reported: [], waiting: null, recordless: [], counted: null, discarded: null });
 
 let pageNotes = noNotes();
 
 // What the carry-over remembers in this browser from one load to the next, in `localStorage` and never sent: digests of
 // the unread entries it reported, so each is reported once; a digest of the roadmaps a run left waiting, so a run that
 // leaves the same ones says nothing; digests of the index rows it found with no record, each forgotten as empty only once
-// a later load finds it so too; and the old roadmaps a sign-out question counted (`counted`), which its Discard takes. A
-// browser that refuses storage remembers for the page alone.
+// a later load finds it so too; the old roadmaps a sign-out question counted (`counted`), which its Discard takes; and a
+// sign-in's Discard as the person answered it (`discarded`), which the page or the next load finishes. A browser that
+// refuses storage remembers for the page alone.
 export class CarryNotes {
   constructor(storage = localStorageOrNothing()) {
     this.storage = storage;
@@ -403,4 +407,11 @@ export class CarryNotes {
   get counted() { return this.notes.counted; }
 
   set counted(counted) { this.save({ ...this.notes, counted }); }
+
+  // A sign-in's Discard, noted as the person answers it: `{ account, roadmaps, trees }`, the account signing in, the old
+  // roadmaps the carry-over carried into the work it counted, each id with its fingerprint (a digest, never what it
+  // holds), and the roadmaps that work wrote, by id; or null.
+  get discarded() { return this.notes.discarded; }
+
+  set discarded(discarded) { this.save({ ...this.notes, discarded }); }
 }

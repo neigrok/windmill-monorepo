@@ -9,10 +9,11 @@ struct CorpusTests {
 
   // `rules.json` and `values.json` run in RoadmapRulesTests, each family's actions in its own tests (a turn's in
   // ConversationTests and TurnRecordsTests, a proposal's decisions in ApplyTests), the scenes of `undo.json` in UndoTests, and
-  // a proposal's review in ProposalReviewTests.
+  // a proposal's review in ProposalReviewTests. `carry-actions.json` is named and never run: only a browser that ran
+  // roadmap's old bundle carries anything over.
   @Test func everyFileIsClaimed() throws {
     let actions = ["apply", "conversation", "kinds", "landing", "progress", "roadmaps", "steps", "turn-records", "workspace"].map { "\($0)-actions" }
-    let claimed = (Self.reads + actions + ["proposal-review", "rules", "undo", "values"]).map { "roadmap/domain/\($0).json" }
+    let claimed = (Self.reads + actions + ["carry-actions", "proposal-review", "rules", "undo", "values"]).map { "roadmap/domain/\($0).json" }
     #expect(try Contract.files(under: "roadmap/domain") == claimed.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) })
   }
 
