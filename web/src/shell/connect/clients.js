@@ -34,7 +34,7 @@ export const CLIENTS = [
     ],
   },
   // developers.openai.com/apps-sdk/deploy/connect-chatgpt (the same text at /plugins/deploy/connect-chatgpt), read
-  // 2026-12-03: ChatGPT Plugins, Add custom MCP server, Create as a plugin, then @ in a new chat. Developer mode is gone.
+  // 2026-12-03: ChatGPT Plugins, Add custom MCP server, Create as a plugin, then @ in a new chat.
   {
     id: 'chatgpt', name: 'ChatGPT', mark: MessageCircle, kind: t('shell.connect.kind.chat'),
     grant: /^(?!.*codex).*(chatgpt|openai)/i,
