@@ -23,6 +23,20 @@
   flex-direction: column;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-padding: 52px 0 0; /* what the page scrolls into view stands clear of the sticky bar */
+}
+.st-step-page.is-phone:has(.st-step-reach-band) .st-step-page-scroll {
+  scroll-padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px)); /* and of the reach band */
+}
+/* While the room's toast stands, it stands clear of the toast too: its seat (see .st-graph-toast below) and 54px. */
+.st-root:has(> .st-graph-toast .st-board-toast) .st-step-page-scroll {
+  scroll-padding-bottom: 86px;
+}
+.st-root:has(> .st-graph-toast .st-board-toast) .st-step-page.is-phone .st-step-page-scroll {
+  scroll-padding-bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+}
+.st-root:has(> .st-graph-toast .st-board-toast) .st-step-page.is-phone:has(.st-step-reach-band) .st-step-page-scroll {
+  scroll-padding-bottom: calc(160px + env(safe-area-inset-bottom, 0px));
 }
 
 /* ---- The step bar: Back at the left, the window's corner at the right; its hairline only once the page scrolls. ---- */
@@ -688,12 +702,6 @@ button.st-step-count:hover {
   opacity: 0.5;
   cursor: progress;
 }
-.st-step-button--danger,
-.st-step-button--danger:hover {
-  border-color: transparent;
-  background: var(--color-danger);
-  color: var(--text-on-accent);
-}
 .st-step-confirm-overlay {
   position: fixed;
   z-index: 5;
@@ -713,44 +721,35 @@ button.st-step-count:hover {
 .st-step-confirm--phone .st-step-confirm-buttons {
   gap: 12px;
 }
-.st-step-confirm--phone .st-step-button {
-  min-height: 54px;
-  font-size: 18px;
-  line-height: 24px;
-}
-.st-step-confirm--phone .st-step-button:first-child {
-  flex: 1 1 auto;
-}
-.st-step-confirm--phone .st-step-button--danger {
+.st-step-confirm--phone .st-step-confirm-buttons > :last-child {
   flex: none;
-  padding: 0 32px;
 }
 
-/* ---- A failed copy's recovery card, under the bar's corner; across the column's gutters on a phone. Its anchor takes no
-   room in the bar: it is there so that a question asked before the card comes covers it too. ---- */
+/* ---- A failed copy's recovery card, under the bar's corner and in the page's flow, so nothing it stands over is out of
+   reach; across the column's gutters on a phone. Its anchor takes no room: it is there so that a question asked before
+   the card comes covers it too. ---- */
 .st-step-copy-anchor {
   display: contents;
 }
 .st-step-copy-recovery {
-  position: absolute;
-  z-index: 4;
-  top: calc(100% + 4px);
-  right: 16px;
   display: flex;
+  flex: none;
   flex-direction: column;
+  align-self: flex-end;
   gap: 8px;
   box-sizing: border-box;
   width: 360px;
   max-width: calc(100% - 32px);
-  max-height: calc(100dvh - 116px); /* the Shell's head, the bar and a margin: a short window scrolls the card */
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  margin: 4px 16px 0;
   padding: 16px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-surface);
   background: var(--surface-card);
   color: var(--text-primary);
   box-shadow: var(--shadow-lg);
+}
+.st-step-copy-recovery > * {
+  flex-shrink: 0;
 }
 .st-step-copy-recovery header {
   display: flex;
@@ -786,15 +785,12 @@ button.st-step-count:hover {
   outline: 2px solid var(--color-brand);
   outline-offset: -2px;
 }
-.st-step-copy-recovery > * {
-  flex-shrink: 0;
-}
 .st-step-copy-actions {
   display: flex;
   gap: 8px;
 }
 .is-phone .st-step-copy-recovery {
-  left: 16px;
+  align-self: stretch;
   width: auto;
   max-width: none;
 }
@@ -941,7 +937,7 @@ button.st-step-count:hover {
 .st-root:has(.st-step-page.is-phone) > .st-graph-toast {
   --graph-toast-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
 }
-.st-root:has(.st-step-reach-band) > .st-graph-toast {
+.st-root:has(.st-step-page.is-phone .st-step-reach-band) > .st-graph-toast {
   --graph-toast-bottom: calc(98px + env(safe-area-inset-bottom, 0px));
 }
 

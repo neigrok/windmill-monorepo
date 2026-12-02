@@ -3,7 +3,7 @@
 // to show is absent; an owner's Requires stays, because it holds Edit requirements.
 
 import React, { useState } from 'react';
-import { ChevronDown, ChevronRight, CircleCheck, Circle, Lock, Pencil, Sparkle } from 'lucide-react';
+import { ChevronDown, ChevronRight, CircleCheck, Circle, Lock, Sparkle } from 'lucide-react';
 import { Button } from '../../../design-system';
 import { readNavigation } from '../../../shell/navigation.js';
 import { ActivityLog } from '../activity/ActivityLog.js';

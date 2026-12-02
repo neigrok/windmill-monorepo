@@ -67,7 +67,7 @@ window.openRoom = ({ nodes, completed, editable = true, workspaces = {}, kinds =
     const [quiet, setQuiet] = useState(0);
     const [breakpoint, setBreakpoint] = useState(() => bandOf(window.innerWidth));
     const address = useStepAddress();
-    const { toast, showToast, toastShown, runToastAction } = useRoadmapToast();
+    const { toast, showToast, toastShown, runToastAction, dismissToastIf } = useRoadmapToast();
     useEffect(() => {
       const follow = () => setBreakpoint(bandOf(window.innerWidth));
       window.addEventListener('resize', follow);
@@ -120,6 +120,7 @@ window.openRoom = ({ nodes, completed, editable = true, workspaces = {}, kinds =
         onViewBranch: (id) => { call('branch ' + id); address.close(); setQuery((current) => current.inBranch(id)); },
         onDelete: (id) => { call('delete ' + id); address.close(); setSteps((current) => without(current, id)); },
         onNotify: (message, options) => { call('notify ' + message); showToast(message, options); },
+        onWithdraw: dismissToastIf,
         onAskCoach: coach ? (id) => call('coach ' + id) : undefined,
       }),
       React.createElement('div', { className: 'st-graph-toast' },

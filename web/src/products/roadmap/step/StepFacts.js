@@ -43,7 +43,6 @@ export class StepFacts {
   }
 
   get id() { return this.step.id; }
-  get prerequisitesDone() { return this.prerequisites.filter((prerequisite) => prerequisite.column === 'done').length; }
 }
 
 // Subtasks never complete a step: once every one is checked, Complete on an unfinished step a hand may mark is the one

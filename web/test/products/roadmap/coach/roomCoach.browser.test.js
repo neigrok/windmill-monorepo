@@ -21,7 +21,7 @@ const focused = (page) => page.evaluate(() => {
 });
 const answered = (page, words) => page.locator('.st-coach-bubble--coach', { hasText: words }).waitFor();
 
-test('with the switch off nothing of Coach is in the room: no door, no key, and the step document keeps its empty rail', async (t) => {
+test('with the switch off nothing of Coach is in the room: no door, no key, and the step page draws no slot for it', async (t) => {
   const page = await room.ownersRoom(t, DESK, { coach: false });
   await page.keyboard.press('Meta+k');
   await page.locator('.st-board-card-title', { hasText: 'Read the wind' }).click();
@@ -29,13 +29,13 @@ test('with the switch off nothing of Coach is in the room: no door, no key, and 
   await page.getByRole('button', { name: 'More', exact: true }).last().click();
   assert.deepEqual({
     doors: await page.locator('[data-room-action="coach"], .st-coach').count(),
-    rail: await page.locator('aside.st-step-coach').count(),
+    rail: await page.locator('aside.st-step-coach, .st-step-ask-coach, .st-step-band-coach').count(),
     menu: await page.getByRole('menuitem').allInnerTexts(),
     events: await coachEvents(page), failures: page.failures,
-  }, { doors: 0, rail: 1, menu: ['Copy link', 'Open in Graph', 'Delete step'], events: [], failures: [] });
+  }, { doors: 0, rail: 0, menu: ['Copy link', 'Attach a tree', 'Delete step'], events: [], failures: [] });
 });
 
-test('in a 1440 window the head\'s ✦, ⌘K and a step\'s menu each open the panel docked beside the room, which lays out in the 1024 left; Esc and Close close it and focus returns to what opened it', async (t) => {
+test('in a 1440 window the head\'s ✦, ⌘K and a step page\'s Ask Coach each open the panel docked beside the room, which lays out in the 1024 left; Esc and Close Coach close it and focus returns to what opened it', async (t) => {
   const page = await room.ownersRoom(t);
   const width = () => page.locator('.wm-room').evaluate((element) => element.getBoundingClientRect().width);
   const before = { room: await width(), folded: await page.locator('.st-roadmap-identity--folded').count(), askAI: await page.getByRole('button', { name: 'Ask AI' }).count() };
@@ -53,30 +53,30 @@ test('in a 1440 window the head\'s ✦, ⌘K and a step\'s menu each open the pa
   await page.locator('.st-board-card[data-step-id="wind"]').focus();
   await page.keyboard.press('Meta+k');
   await panel.waitFor();
-  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  assert.equal(await panel.getByRole('button', { name: 'Close', exact: true }).count(), 0);
+  await panel.getByRole('button', { name: 'Close Coach', exact: true }).click();
   await panel.waitFor({ state: 'detached' });
   await page.waitForFunction(() => document.activeElement.dataset.stepId === 'wind');
 
   await page.locator('.st-board-card-title', { hasText: 'Read the wind' }).click();
   await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
-  const stepMenu = page.locator('.st-board-step-menu > button');
-  await stepMenu.click();
-  await page.getByRole('menuitem', { name: 'Ask Coach', exact: true }).click();
+  await page.locator('.st-step-ask-coach').click();
   await panel.waitFor();
   const aboutStep = { scope: await panel.locator('.st-coach-scope').innerText(), placeholder: await panel.locator('.st-coach-input').getAttribute('placeholder'),
     greeting: await log(page), questions: await panel.locator('.st-coach-suggestion').allInnerTexts(),
-    rail: await page.locator('aside.st-step-coach').count(), step: await page.getByRole('article', { name: 'Read the wind', exact: true }).count() };
+    rail: await page.locator('aside.st-step-coach').count(), step: await page.getByRole('article', { name: 'Read the wind', exact: true }).count(),
+    centred: await page.locator('.st-step-title').evaluate((title) => Math.round(title.getBoundingClientRect().left)) };
   await page.keyboard.press('Control+k');
   await page.keyboard.press('Escape');
   await panel.waitFor({ state: 'detached' });
-  await page.waitForFunction(() => document.activeElement.matches('.st-board-step-menu > button'));
+  await page.waitForFunction(() => document.activeElement.matches('.st-step-ask-coach'));
 
   assert.deepEqual({ before, docked, afterEsc, aboutStep, events: await coachEvents(page), failures: page.failures }, {
     before: { room: 1440, folded: 0, askAI: 0 },
     docked: { room: 1024, panel: 416, folded: 1, focus: 'Ask about your roadmap', scope: 'Learn to sail', tooltips: 0 },
     afterEsc: { room: 1440, focus: 'the Coach button' },
     aboutStep: { scope: 'About Read the wind', placeholder: 'Ask about this step', greeting: ['Read the wind is up next. Leave the dock waits on it.'],
-      questions: ['How do I start?', 'Split this step', 'What does it unlock?'], rail: 0, step: 1 },
+      questions: ['How do I start?', 'Split this step', 'What does it unlock?'], rail: 0, step: 1, centred: (1024 - 576) / 2 },
     events: ['roadmap_coach_opened {"entry":"head","frame":"docked"}', 'roadmap_coach_opened {"entry":"key","frame":"docked"}', 'roadmap_coach_opened {"entry":"step","frame":"docked"}'],
     failures: [],
   });
@@ -440,8 +440,7 @@ test('History lists every conversation tagged with its roadmap, About its step o
   await answered(page, 'Read the wind.');
   await settled(page);
   await page.locator('.st-board-card-title', { hasText: 'Read the wind' }).click();
-  await page.locator('.st-board-step-menu > button').click();
-  await page.getByRole('menuitem', { name: 'Ask Coach', exact: true }).click();
+  await page.locator('.st-step-ask-coach').click();
   await panel.getByRole('button', { name: 'How do I start?' }).click();
   await answered(page, 'Watch the telltales first.');
   await settled(page);

@@ -32,7 +32,7 @@ for (const width of [390, 744, 1440]) {
       assert.equal(await page.getByRole('article', { name: 'Read the wind', exact: true }).count(), 1);
       assert.equal(await page.evaluate(() => location.hash), '#/app/t_sail?step=wind');
       assert.equal(await step.getAttribute('aria-modal'), null);
-      await step.getByRole('button', { name: STEP_DETAIL.close, exact: true }).click();
+      await page.getByRole('button', { name: STEP_DETAIL.close, exact: true }).click();
       await step.waitFor({ state: 'detached' });
       await page.waitForFunction(() => document.activeElement?.matches('canvas[data-graph-focus]'));
       await page.keyboard.press('Enter');
@@ -90,7 +90,8 @@ for (const [browserName, input] of [['chromium', 'touch'], ['chromium', 'keyboar
       await page.locator('canvas[data-graph-focus]').tap({ position: await nodePosition(page, 'wind') });
       const step = page.getByRole('article', { name: 'Read the wind', exact: true });
       assert.equal(await step.count(), 1);
-      const relationship = step.locator('.st-board-step-row').filter({ hasText: 'Leave the dock' });
+      await step.getByRole('button', { name: /^Opens/ }).click();
+      const relationship = step.getByRole('link', { name: /^Leave the dock,/ });
       if (input === 'touch') await relationship.tap();
       else await relationship.press('Enter');
       await page.getByRole('article', { name: 'Leave the dock', exact: true }).waitFor();

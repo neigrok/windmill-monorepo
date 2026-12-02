@@ -892,6 +892,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
               tablet.enterAim(id);
             } }) : undefined}
             onNotify={showToast}
+            onWithdraw={dismissToastIf}
             onAskCoach={coach ? (id, opener) => coach.summon('step', { stepId: id, opener }) : undefined}
           />
         </ErrorBoundary>

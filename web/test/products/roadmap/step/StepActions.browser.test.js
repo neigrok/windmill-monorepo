@@ -23,12 +23,12 @@ for (const engine of ['Chromium', 'WebKit']) {
       page.setDefaultTimeout(10000);
       try {
         await page.evaluate(() => document.fonts.ready);
-        assert.deepEqual(await meta(page), { line: 'Up next · sky', verbs: ['Complete'], focus: 'article' });
+        assert.deepEqual(await meta(page), { line: 'Up next · Sky', verbs: ['Complete'], focus: 'article' });
         await page.getByRole('button', { name: 'Complete', exact: true }).focus();
         await page.keyboard.press('Enter');
         await toast(page).waitFor();
         assert.deepEqual([await meta(page), await toast(page).innerText()], [
-          { line: 'Done · sky', verbs: ['Reset'], focus: 'state Done' },
+          { line: 'Done · Sky', verbs: ['Reset'], focus: 'state Done' },
           'Leave the dock is up next\nUndo',
         ]);
 
@@ -77,7 +77,7 @@ test('Chromium: Reset says what it relocked in the toast, and its Undo marks the
     assert.equal(await toast(page).innerText(), '2 steps locked again\nUndo');
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await waitForColumn('done', ['Name the boat parts', 'Rig the boat', 'Choose a sailing course']);
-    assert.deepEqual([(await meta(page)).line, await calls(page)], ['Done · sky', ['reset parts', 'notify 2 steps locked again', 'restore parts']]);
+    assert.deepEqual([(await meta(page)).line, await calls(page)], ['Done · Sky', ['reset parts', 'notify 2 steps locked again', 'restore parts']]);
     assert.equal(await page.locator('.st-board-card.is-arrived').count(), 0);
     assert.deepEqual(errors, []);
   } finally { await page.context().close(); }
@@ -110,7 +110,7 @@ test('Chromium: the Undo lasts six seconds; the step stays Done with Reset after
     assert.equal(await toast(page).count(), 1);
     await page.clock.runFor(600);
     await toast(page).waitFor({ state: 'detached' });
-    assert.deepEqual(await meta(page), { line: 'Done · sky', verbs: ['Reset'], focus: 'state Done' });
+    assert.deepEqual(await meta(page), { line: 'Done · Sky', verbs: ['Reset'], focus: 'state Done' });
     assert.deepEqual(errors, []);
   } finally { await page.context().close(); }
 });
@@ -121,10 +121,10 @@ test('Chromium: with every subtask checked the meta line says so, and Complete i
   const workspaces = { wind: { subtasks: [{ id: 's1', label: 'Watch the telltales', done: true }, { id: 's2', label: 'Try a small turn', done: false }], note: '', links: [] } };
   const page = await host.openRoom({ viewport: { width: 1440, height: 960 }, workspaces, start: '#/app/sail?step=wind' }, errors);
   try {
-    assert.deepEqual([(await meta(page)).line, await page.locator('.st-step-count').getAttribute('aria-label')], ['Up next · sky · 1 to go', '1 subtask to go']);
+    assert.deepEqual([(await meta(page)).line, await page.locator('.st-step-count').getAttribute('aria-label')], ['Up next · Sky · 1 to go', '1 subtask to go']);
     await page.getByText('Try a small turn').click();
     await page.locator('.st-step-count', { hasText: 'All subtasks done' }).waitFor();
-    assert.deepEqual([(await meta(page)).line, await calls(page)], ['Up next · sky · All subtasks done', []]);
+    assert.deepEqual([(await meta(page)).line, await calls(page)], ['Up next · Sky · All subtasks done', []]);
     await page.getByRole('button', { name: 'Complete', exact: true }).click();
     await page.locator('.st-board-step-status--done').waitFor();
     assert.deepEqual([await calls(page), (await events(page)).at(-1)],
@@ -140,7 +140,7 @@ test('Chromium: a locked step has no verb; its "to go" opens Requires below, whe
   try {
     await page.getByRole('article', { name: 'Leave the dock' }).waitFor();
     const toGo = page.getByRole('button', { name: '1 step to go', exact: true });
-    assert.deepEqual([await meta(page), await toGo.getAttribute('aria-expanded')], [{ line: 'Locked · terracotta · 1 to go', verbs: [], focus: 'article' }, 'false']);
+    assert.deepEqual([await meta(page), await toGo.getAttribute('aria-expanded')], [{ line: 'Locked · Terracotta · 1 to go', verbs: [], focus: 'article' }, 'false']);
     await toGo.click();
     const requires = page.getByRole('region', { name: 'Requires' });
     await requires.waitFor();
@@ -188,11 +188,11 @@ for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 
       return { line, verbs, ink: await page.locator('.st-step-verb--ink').count() };
     };
     try {
-      assert.deepEqual(await open('wind', 'Read the wind'), { line: 'Up next · sky · 3 of 8 done', verbs: ['Open tree'], ink: 1 });
+      assert.deepEqual(await open('wind', 'Read the wind'), { line: 'Up next · Sky · 3 of 8 done', verbs: ['Open tree'], ink: 1 });
       await page.getByRole('button', { name: 'Open tree', exact: true }).click();
-      assert.deepEqual(await open('rig', 'Rig the boat'), { line: 'Done · terracotta · 4 of 4 done', verbs: ['Open tree'], ink: 0 });
-      assert.deepEqual(await open('bowline', 'Tie a bowline'), { line: 'Up next · olive · Nothing at the other end', verbs: [], ink: 0 });
-      assert.deepEqual(await open('dock', 'Leave the dock'), { line: 'Locked · terracotta · 1 to go', verbs: [], ink: 0 });
+      assert.deepEqual(await open('rig', 'Rig the boat'), { line: 'Done · Terracotta · 4 of 4 done', verbs: ['Open tree'], ink: 0 });
+      assert.deepEqual(await open('bowline', 'Tie a bowline'), { line: 'Up next · Olive · Nothing at the other end', verbs: [], ink: 0 });
+      assert.deepEqual(await open('dock', 'Leave the dock'), { line: 'Locked · Terracotta · 1 to go', verbs: [], ink: 0 });
       assert.deepEqual(await calls(page), ['tree wind step']);
       assert.deepEqual(errors, []);
     } finally { await page.context().close(); }
@@ -208,11 +208,11 @@ test('Chromium: a step that owns a subtree gives its owner and a reader Open sub
     const page = await host.openRoom({ viewport: { width: 1440, height: 960 }, nodes, editable, start: '#/app/sail?step=wind' }, errors);
     try {
       await page.getByRole('article', { name: 'Read the wind' }).waitFor();
-      assert.deepEqual(await meta(page), { line: 'Up next · sky · No steps yet', verbs: ['Open subtree'], focus: 'article' });
+      assert.deepEqual(await meta(page), { line: 'Up next · Sky · No steps yet', verbs: ['Open subtree'], focus: 'article' });
       await page.getByRole('button', { name: 'Open subtree', exact: true }).click();
       await page.evaluate(() => { location.hash = '#/app/sail?step=rig'; });
       await page.getByRole('article', { name: 'Rig the boat' }).waitFor();
-      assert.deepEqual((await meta(page)).line, 'Up next · terracotta · 1 of 2 done');
+      assert.deepEqual((await meta(page)).line, 'Up next · Terracotta · 1 of 2 done');
       if (editable) {
         await page.getByRole('button', { name: 'More', exact: true }).click();
         assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['Copy link', 'Delete step']);

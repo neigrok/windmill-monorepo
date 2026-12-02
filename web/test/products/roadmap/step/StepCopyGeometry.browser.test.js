@@ -64,7 +64,7 @@ for (const engine of ['Chromium', 'WebKit']) {
   }
 
   for (const viewport of [{ width: 568, height: 320 }, { width: 844, height: 390 }]) {
-    test(`${engine}: copy recovery scrolls within itself in a short landscape window at ${viewport.width}x${viewport.height}`, async () => {
+    test(`${engine}: copy recovery stands in the page's flow in a short landscape window at ${viewport.width}x${viewport.height}, the page scrolling to each control`, async () => {
       await start();
       const errors = [];
       const page = await openRoom({ engine, viewport }, errors);
@@ -79,20 +79,10 @@ for (const engine of ['Chromium', 'WebKit']) {
         await recovery.getByRole('button', { name: 'Show link' }).click();
         const field = recovery.getByRole('textbox', { name: 'Step link', exact: true });
         assert.equal(await field.evaluate((node) => node === document.activeElement), true);
-        assert.equal(await recovery.evaluate((node) => {
-          const box = node.getBoundingClientRect();
-          return box.top >= document.querySelector('.st-step-bar').getBoundingClientRect().bottom && box.bottom <= innerHeight;
-        }), true);
+        assert.equal(await recovery.evaluate((node) => node.getBoundingClientRect().top >= document.querySelector('.st-step-bar').getBoundingClientRect().bottom - node.closest('.st-step-page-scroll').scrollTop), true);
         await recovery.getByRole('button', { name: 'Select link' }).click();
         assert.deepEqual(await field.evaluate((node) => [node === document.activeElement, node.selectionStart, node.selectionEnd, node.value]), [true, 0, 39, 'https://windmill.test/t/sail#?step=wind']);
         if (process.env.WM_COPY_SCREENSHOTS) await page.screenshot({ path: `${process.env.WM_COPY_SCREENSHOTS}/${engine}-${viewport.width}x${viewport.height}-selected.png` });
-        await recovery.hover();
-        await page.mouse.wheel(0, -1000);
-        await page.waitForFunction(() => {
-          const node = document.querySelector('.st-step-copy-recovery button[aria-label="Close"]');
-          const box = node.getBoundingClientRect();
-          return box.top >= 0 && node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
-        }, null, { timeout: 3000 });
         await recovery.getByRole('button', { name: 'Close', exact: true }).click();
         await recovery.waitFor({ state: 'detached' });
         await page.locator('.st-board-toast').getByRole('button', { name: 'Undo', exact: true }).click();

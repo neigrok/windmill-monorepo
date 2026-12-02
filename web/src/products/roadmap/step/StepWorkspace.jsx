@@ -11,14 +11,14 @@ import { SAFE_URL } from '../domain/roadmapRules.js';
 import { t } from '../i18n/index.js';
 import { DetailFocusContext } from './composerFocus.js';
 import { SourceField } from './SourceField.jsx';
-import { WORKSPACE, WORKSPACE_EMPTY, NOTE_EDITOR } from '../copy.js';
+import { WORKSPACE, WORKSPACE_EMPTY, LINK_EDITOR } from '../copy.js';
 import './workspace.css';
 
 const workspaceEvent = (action) => track('roadmap_board_workspace', { action });
 
-// `onEditing(open)` says while the note's source is open; `onEditNote` that it opened; `onChecked(item)` that a subtask
-// was checked, with the item as it stood.
-export function StepWorkspace({ nodeId, workspace, actions, editable, onEditing, onEditNote, onChecked }) {
+// `writable()` answers whether the owner may still write as a write is made; `onEditing(open)` says while the note's
+// source is open; `onEditNote` that it opened; `onChecked(item)` that a subtask was checked, with the item as it stood.
+export function StepWorkspace({ nodeId, workspace, actions, writable, onEditing, onEditNote, onChecked }) {
   const subtasks = workspace?.subtasks ?? [];
   const note = workspace?.note ?? '';
   const links = (workspace?.links ?? []).filter((link) => SAFE_URL.test(link.url));
@@ -38,7 +38,8 @@ export function StepWorkspace({ nodeId, workspace, actions, editable, onEditing,
 
   // A note left open as the page leaves keeps what was written, as a press away from it would.
   const pending = useRef(null);
-  pending.current = noteDraft !== null && noteDraft !== noteOpened.current && editable ? () => {
+  pending.current = noteDraft !== null && noteDraft !== noteOpened.current ? () => {
+    if (!writable()) return;
     actions.onSetNote(nodeId, noteDraft);
     workspaceEvent('noteSave');
   } : null;
@@ -211,13 +212,13 @@ function LinkEditor({ onApply, onCancel }) {
         onCancel();
       }}
     >
-      <label htmlFor={urlId}>{NOTE_EDITOR.url}</label>
-      <input id={urlId} type="url" value={url} placeholder={NOTE_EDITOR.urlPlaceholder} onChange={(event) => setUrl(event.target.value)} />
-      <label htmlFor={textId}>{NOTE_EDITOR.text}</label>
+      <label htmlFor={urlId}>{LINK_EDITOR.url}</label>
+      <input id={urlId} type="url" value={url} placeholder={LINK_EDITOR.urlPlaceholder} onChange={(event) => setUrl(event.target.value)} />
+      <label htmlFor={textId}>{LINK_EDITOR.text}</label>
       <input id={textId} value={label} onChange={(event) => setLabel(event.target.value)} />
       <div className="st-step-link-editor-actions">
-        <Button variant="secondary" size="sm" onClick={onCancel}>{NOTE_EDITOR.cancel}</Button>
-        <Button type="submit" size="sm" disabled={!valid}>{NOTE_EDITOR.apply}</Button>
+        <Button variant="secondary" size="sm" onClick={onCancel}>{LINK_EDITOR.cancel}</Button>
+        <Button type="submit" size="sm" disabled={!valid}>{LINK_EDITOR.apply}</Button>
       </div>
     </form>
   );

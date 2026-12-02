@@ -36,8 +36,7 @@ test('below 744 Coach is a page pushed at the room\'s address plus /coach, from 
 
   await page.locator('.st-board-card-title', { hasText: 'Read the wind' }).click();
   await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
-  await page.locator('.st-board-step-menu > button').click();
-  await page.getByRole('menuitem', { name: 'Ask Coach', exact: true }).click();
+  await page.locator('.st-step-band-coach').click();
   await coachPage.waitFor();
   const aboutStep = { hash: (await at()).hash, scope: await coachPage.locator('.st-coach-scope').innerText(), steps: await page.getByRole('article', { name: 'Read the wind', exact: true }).count() };
   await coachPage.getByRole('button', { name: 'Back', exact: true }).click();

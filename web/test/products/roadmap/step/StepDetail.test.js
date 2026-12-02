@@ -40,7 +40,7 @@ for (const width of [1000, 1440, 1920]) {
         await page.locator('.st-step-prose').textContent(),
         await page.locator('.st-step-text .st-step-link').allTextContents(),
         await page.locator('.st-step-meta').innerText(),
-      ], ['Learn to spot shifts in wind direction.', ['Sailing basics'], 'Up next\n·\nsky']);
+      ], ['Learn to spot shifts in wind direction.', ['Sailing basics'], 'Up next\n·\nSky']);
       await page.getByRole('button', { name: 'More', exact: true }).click();
       assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['Copy link', 'Delete step']);
       await page.keyboard.press('Escape');
@@ -204,7 +204,7 @@ test('Chromium: a reader reads the text, its links and relations with no way to 
     assert.deepEqual(await page.evaluate(() => [
       document.querySelectorAll('.st-board-step-layer .st-step-pencil, .st-step-title-trigger, .st-step-add, .st-step-verb, .st-step-private, button.st-step-meta-kind').length,
       document.querySelector('.st-step-meta').innerText,
-    ]), [0, 'Up next\n·\nsky']);
+    ]), [0, 'Up next\n·\nSky']);
     await page.locator('.st-step-prose').click();
     assert.equal(await page.locator('.st-source-field').count(), 0);
     await page.getByRole('button', { name: 'Copy link', exact: true }).click();

@@ -189,7 +189,7 @@ hostTest('Chromium: the demo coach leaves Escape to the document above it', asyn
   } finally { await page.close(); }
 });
 
-hostTest('Chromium: a room toast over the phone step page stands above its pinned actions', async () => {
+hostTest('Chromium: a room toast over the phone step page stands above its reach band', async () => {
   const { page, errors } = await openHost({ width: 390, surface: 'board' });
   try {
     await page.locator('.st-board-phone-pane.is-shown .st-board-card[data-step-id="wind"]').click();
@@ -201,7 +201,7 @@ hostTest('Chromium: a room toast over the phone step page stands above its pinne
     assert.equal(await toast.locator('.st-board-toast-message').textContent(), LINK_COPIED);
     assert.deepEqual(await page.evaluate(() => {
       const box = document.querySelector('.st-graph-toast .st-board-toast').getBoundingClientRect();
-      return [...document.querySelectorAll('.st-step-pinned-actions')].map((tabs) => box.bottom <= tabs.getBoundingClientRect().top);
+      return [...document.querySelectorAll('.st-step-reach-band')].map((band) => box.bottom <= band.getBoundingClientRect().top);
     }), [true]);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }

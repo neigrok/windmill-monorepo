@@ -129,11 +129,11 @@ export const WORKSPACE = {
   removeLink: t('roadmap.workspace.removeLink'),
   removeSubtask: t('roadmap.workspace.removeSubtask'),
 };
-export const NOTE_EDITOR = {
+export const LINK_EDITOR = {
   cancel: t('roadmap.common.cancel'),
-  text: t('roadmap.noteEditor.text'),
-  url: t('roadmap.noteEditor.url'),
-  urlPlaceholder: t('roadmap.noteEditor.urlPlaceholder'),
+  text: t('roadmap.linkEditor.text'),
+  url: t('roadmap.linkEditor.url'),
+  urlPlaceholder: t('roadmap.linkEditor.urlPlaceholder'),
   apply: t('roadmap.common.apply'),
 };
 export const BULK = {
@@ -532,10 +532,6 @@ export const TREE_TOAST = {
   detachedMarkBack: t('roadmap.tree.toast.detachedMarkBack'),
   failed: t('roadmap.tree.toast.failed'),
 };
-
-export function prerequisitesTally({ done, total }) {
-  return `${formatCount(done)} / ${formatCount(total)}`;
-}
 
 export function subtaskTally({ done, total }) {
   return t('roadmap.step.subtaskTally', { done, total });

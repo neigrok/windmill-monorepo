@@ -4,9 +4,11 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, Crosshair, Ellipsis, Link, Network, Pencil, Plus, Sparkle, SquareCheck, Trash2, Unlink, X } from 'lucide-react';
 import './detail.css';
+import { Button } from '../../../design-system';
 import { track } from '../../../telemetry/beacon.js';
 import { reportRoadmapFailure } from '../reportFailure.js';
 import { hueOf } from '../theme.js';
+import { hueName } from '../model/Legend.js';
 import { SAFE_URL } from '../domain/roadmapRules.js';
 import { readEffects } from '../model/domainReads.js';
 import { handleMenuKey } from '../board/BoardControls.jsx';
@@ -30,8 +32,9 @@ import { InlineField } from './InlineStepEditor.jsx';
 const DOUBLE_PRESS_MS = 500;
 
 // Only the owner receives the private layer and write actions; readers share the text, its relations and its history.
-// `onAskCoach(id, opener)` is the room's Coach asked about this step, where Coach is on. `cameFrom` names the page a visit
-// began on, which its first Back returns to in the roadmap's place.
+// `onNotify(message, options)` speaks in the room's toast and `onWithdraw(leaves)` takes back the toast `leaves(toast)`
+// names. The page's toasts stand over a refusal, which the page shows at its top, away from the toast's seat. `onAskCoach(id, opener)` is the room's Coach asked about this step, where Coach is on. `cameFrom` names the page a
+// visit began on, which its first Back returns to in the roadmap's place.
 export function StepDetail({
   tree,
   completed,
@@ -63,6 +66,7 @@ export function StepDetail({
   onDeletePrompt,
   inlineEditor = null,
   onNotify,
+  onWithdraw = null,
   treeActs = null,
   kindLabel = null,
   onAddStep,
@@ -261,38 +265,51 @@ export function StepDetail({
   const act = (action, extra = {}) => track('roadmap_board_step_action', { surface, action, ...extra });
 
   // Complete and Reset change the step in place and keep focus on its state; the room's toast says what moved and holds
-  // its Undo for six seconds.
-  const offerUndo = (line, before) => {
-    const stepId = id;
-    onNotify(line, { act: 'complete', focusTarget: layerRef.current?.querySelector('.st-board-step-status'), action: { label: LABELS.undo, run: () => {
-      if (!authority.current.editable || authority.current.progressBlocked) return;
+  // its Undo for six seconds. An Undo pressed while progress waits on its baseline writes nothing and is offered again;
+  // the toast leaves once the mark it speaks of is gone by any other way.
+  const offered = useRef(null);
+  const offerUndo = (line, before, marked) => {
+    const offer = { id, marked };
+    offered.current = offer;
+    onNotify(line, { act: 'complete', overRefusal: true, offer, focusTarget: layerRef.current?.querySelector('.st-board-step-status'), action: { label: LABELS.undo, run: () => {
+      if (!authority.current.editable) return;
+      if (authority.current.progressBlocked) {
+        offerUndo(line, before, marked);
+        return;
+      }
       try {
-        if (onRestore(stepId, before) === false) return;
+        if (onRestore(offer.id, before) === false) return;
         act('undo');
       } catch (error) {
         reportRoadmapFailure('roadmap-step-restore', error);
       }
     } } });
   };
+  useEffect(() => {
+    const offer = offered.current;
+    if (!offer || offer.id !== id || offer.marked === facts.marked) return;
+    offered.current = null;
+    onWithdraw?.((toast) => toast.offer === offer);
+  }, [facts.marked, id]);
   const complete = () => {
     if (!authority.current.editable || progressBlocked || currentStep.current !== id) return;
     const before = { completed, completedAt };
     const fromSubtasks = offersCompletion(workspace ?? { subtasks: [] }, facts);
     if (onComplete(id) === false) return;
     act(fromSubtasks ? 'completeFromSubtasks' : 'complete');
-    offerUndo(completedOutcome({ unlocked: facts.opens.map(titleOf) }) ?? completedToast({ step: titleOf(facts.step) }), before);
+    offerUndo(completedOutcome({ unlocked: facts.opens.map(titleOf) }) ?? completedToast({ step: titleOf(facts.step) }), before, true);
   };
   const reset = () => {
     if (!authority.current.editable || progressBlocked || currentStep.current !== id) return;
     const before = { completed, completedAt };
     if (onReset(id) === false) return;
     act('reset');
-    offerUndo(resetOutcome({ relocked: facts.relocks }) ?? t('roadmap.step.resetToast', { step: titleOf(facts.step) }), before);
+    offerUndo(resetOutcome({ relocked: facts.relocks }) ?? t('roadmap.step.resetToast', { step: titleOf(facts.step) }), before, false);
   };
   // A phone's check of a subtask is said in the toast with its Undo, which unchecks it again.
   const checked = (item) => {
     if (!phone || item.done) return;
-    onNotify(checkedToast({ item: item.label }), { act: 'complete', action: { label: LABELS.undo, run: () => {
+    onNotify(checkedToast({ item: item.label }), { act: 'complete', overRefusal: true, action: { label: LABELS.undo, run: () => {
       workspaceActions.onToggleSubtask(id, item.id);
       track('roadmap_board_workspace', { action: 'undo' });
     } } });
@@ -333,7 +350,7 @@ export function StepDetail({
     if (copiedLink) {
       if (copyCard.current?.contains(document.activeElement)) restoreCopyFocus();
       setCopyRecovery(null);
-      onNotify(LINK_COPIED);
+      onNotify(LINK_COPIED, { overRefusal: true });
       return;
     }
     if (copyRecovery) return;
@@ -470,6 +487,7 @@ export function StepDetail({
   const start = (field) => (event) => inlineEditor.start(facts.step, field, event.currentTarget);
   const previous = trail.length > 1 ? tree.nodesById.get(trail[trail.length - 2]) : null;
   const backLabel = previous ? titleOf(previous) : cameFrom ?? roadmapTitle;
+  const kindWord = kindLabel || hueName(facts.step.color);
   const description = facts.step.description?.trim() ?? '';
   const links = (facts.step.links ?? []).filter((link) => SAFE_URL.test(link.url));
   const editing = editable && inlineEditor;
@@ -500,7 +518,8 @@ export function StepDetail({
                 onClick={(event) => { if (!copyBusy) copyLink(event.currentTarget); }}><Link size={16} aria-hidden /></button>}
               <button type="button" className="st-step-icon" aria-label={STEP_DETAIL.close} onClick={onClose}><X size={16} aria-hidden /></button>
             </div>
-            <div className="st-step-copy-anchor">
+          </nav>
+          <div className="st-step-copy-anchor">
             <span className="st-step-announcement" role="status" aria-live="polite" aria-atomic="true">{copyRecovery ? t('roadmap.step.copyFailed') : ''}</span>
             {copyRecovery && <section ref={copyCard} className="st-step-copy-recovery" aria-labelledby={copyTitleId}
               onKeyDown={(event) => {
@@ -535,8 +554,7 @@ export function StepDetail({
                 }}>{copyRecovery.revealed ? t('roadmap.step.selectLink') : t('roadmap.step.showLink')}</button>
               </div>
             </section>}
-            </div>
-          </nav>
+          </div>
           <article className={`st-step-article${activeField ? ' has-inline-editor' : ''}`} data-step-document-id={id} aria-labelledby={titleId} tabIndex={-1}>
             {refusalShown && <div ref={refusalRef} className="st-step-refusal" onClickCapture={() => { refusalFocus.current = document.activeElement; }}>
               <RefusedSync band={phone ? 'phone' : breakpoint} {...notice} onDiscard={discard} disabled={Boolean(discardNotice)} />
@@ -557,11 +575,11 @@ export function StepDetail({
                   <span className="st-step-meta-kind-anchor">
                     {editing ? (
                       <button ref={kindRef} type="button" className="st-step-meta-kind" data-step-field="color" aria-haspopup="menu" aria-expanded={activeField === 'color'}
-                        aria-label={t('roadmap.step.kindLabel', { kind: kindLabel || facts.step.color })}
+                        aria-label={t('roadmap.step.kindLabel', { kind: kindWord })}
                         onClick={(event) => (activeField === 'color' ? fieldEditor.host.cancel() : start('color')(event))}>
-                        <i className="st-step-meta-kind-dot" style={{ background: hueOf(facts.step.color).base }} aria-hidden />{kindLabel || facts.step.color}
+                        <i className="st-step-meta-kind-dot" style={{ background: hueOf(facts.step.color).base }} aria-hidden />{kindWord}
                       </button>
-                    ) : <span className="st-step-meta-kind"><i className="st-step-meta-kind-dot" style={{ background: hueOf(facts.step.color).base }} aria-hidden />{kindLabel || facts.step.color}</span>}
+                    ) : <span className="st-step-meta-kind"><i className="st-step-meta-kind-dot" style={{ background: hueOf(facts.step.color).base }} aria-hidden />{kindWord}</span>}
                     {activeField === 'color' && <InlineField editor={fieldEditor} field="color" anchor={kindRef} />}
                   </span>
                   <StepCount facts={facts} workspace={editable ? workspace : null} requiresId={regionId('requires')} requiresOpen={relations.has('requires')}
@@ -589,7 +607,7 @@ export function StepDetail({
               ))}</ul>}
             </div>
 
-            {editable && <StepWorkspace key={id} nodeId={id} workspace={workspace} actions={workspaceActions} editable={editable}
+            {editable && <StepWorkspace key={id} nodeId={id} workspace={workspace} actions={workspaceActions} writable={() => authority.current.editable}
               onEditing={setNoteEditing} onEditNote={() => act('editNote')} onChecked={checked} />}
 
             <StepRelations facts={facts} history={history} open={relations} regionId={regionId} onToggle={toggleRelation} onOpenStep={onOpenStep}
@@ -823,8 +841,8 @@ function DeleteConfirmation({ confirm, phone = false }) {
         <h3 id={title}>{confirm.title}</h3>
         <p id={description}>{confirm.cost}</p>
         <div className="st-step-confirm-buttons">
-          <button type="button" className="st-step-button" onClick={confirm.cancel}>{DELETE_CONFIRM.cancel}</button>
-          <button type="button" className="st-step-button st-step-button--danger" onClick={confirm.remove}>{DELETE_CONFIRM.delete}</button>
+          <Button variant="secondary" size={phone ? 'lg' : 'sm'} full={phone} onClick={confirm.cancel}>{DELETE_CONFIRM.cancel}</Button>
+          <Button variant="danger" size={phone ? 'lg' : 'sm'} onClick={confirm.remove}>{DELETE_CONFIRM.delete}</Button>
         </div>
       </div>
     </div>

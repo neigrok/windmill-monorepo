@@ -128,7 +128,7 @@ hostTest('Chromium: a structure rebaseline preserves the open Graph document com
     await page.evaluate(() => window.scene.activate('wind'));
     await page.getByRole('button', { name: 'Complete', exact: true }).click();
     await page.clock.runFor(300);
-    await page.locator('.st-board-step-undo').waitFor();
+    await page.locator('.st-board-toast-undo').waitFor();
     await page.evaluate(() => {
       const session = window.session;
       session.dispatch({ kind: 'RenameNode', id: 'wind', label: 'Read gusts' });
@@ -140,7 +140,7 @@ hostTest('Chromium: a structure rebaseline preserves the open Graph document com
     await page.waitForFunction(() => !window.session.discardPending && window.session.rebaselining?.has('structure'));
     await page.evaluate(() => window.session.receiveState({ ...window.serverTree, seq: 2 }));
     await page.waitForFunction(() => window.session.ready);
-    await page.locator('.st-board-step-undo').click();
+    await page.locator('.st-board-toast-undo').click();
     await page.waitForFunction(() => !window.session.progress.overlay().completed.has('wind'));
     assert.equal(await page.evaluate(() => window.session.progress.overlay().completed.has('wind')), false);
     assert.deepEqual(errors, []);

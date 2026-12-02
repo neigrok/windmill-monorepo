@@ -117,6 +117,7 @@ for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 
           text: dialog.textContent,
           place: innerWidth < 744 ? [box.left, Math.round(innerWidth - box.right), Math.round(innerHeight - box.bottom)] : [Math.round(box.width), Math.round(box.top - more.bottom), Math.round(more.right - box.right)],
           cancelWidest: cancel.width > remove.width,
+          heights: [cancel.height, remove.height].map(Math.round),
           inert: [...document.querySelectorAll('.st-step-back, article, [aria-label="Close"]')].every((element) => element.closest('[inert]')),
           focus: document.activeElement.textContent,
         };
@@ -125,6 +126,7 @@ for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 
         text: 'Delete Read the wind?Removes this step · 1 branch resplicesCancelDelete',
         place: viewport.width < 744 ? [0, 0, 0] : [320, 4, 0],
         cancelWidest: viewport.width < 744 ? true : shape.cancelWidest,
+        heights: viewport.width < 744 ? [51, 51] : [35, 35],
         inert: true,
         focus: 'Cancel',
       });

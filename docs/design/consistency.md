@@ -61,15 +61,12 @@ matching the container does not establish that its inherited text is current.
     the designer: redraw those boards on the roles.
   - *iOS and Android.* Both apps draw their own corners until their radius pass (dogfood node
     `radius-scale-native`).
-- **The roadmap Board and step page against the Instrument boards.** The web differs from I.01, I.02 and I.13 (Roadmap
-  file `1755:5287`) in six places:
+- **The roadmap Board against the Instrument boards.** The web differs from I.01 and I.02 (Roadmap file `1755:5287`) in
+  four places:
   - Locked's outline is `--neutral-500`: the drawn border/subtle measures 1.28:1 by day and fails 3:1.
   - Up next's count is `--text-link`: the drawn brand colour measures 3.6:1 by day.
   - A card's description keeps two lines, as I.01's NOTE and the owner's R4 say; the Step card part draws one.
   - The phone's column head (dot, 16/24 name, count) is still the earlier one.
-  - The step page keeps today's control sizes (toolbar 64, Open in Graph 44, Add 46) and colours (status tint,
-    Complete's brand fill, 9px kind dot): the owner ruled type and radii only for it. I.13 draws smaller controls in
-    text-primary.
   - The columns and the tablet rail draw no frame (the owner, 2026-12-02); I.01 and I.02 draw a 1px border/subtle
     hairline.
   For the designer: redraw Locked's outline and Up next's count at the contrast the web holds, and the columns without a
@@ -78,6 +75,22 @@ matching the container does not establish that its inherited text is current.
     1.24:1 by night, and the fill about 1.1:1 against the canvas. I.01 draws them so.
   - The focus ring and an arriving card's glow are both terracotta edges, and side by side on the Board they read alike
     (seen at 1440 in the review of PR #499).
+- **The roadmap step page against its boards.** The web follows the step page boards (Roadmap file
+  [1801:11072](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1801-11072), P.01–P.10) and differs in
+  these places:
+  - Back is a `<button>`, not P.01's `<a>`: it steps back through the visit (a related step, Coach, the card it came
+    from), which an address opened in a new tab would not.
+  - An owner's step that requires nothing still shows *Requires*, with no count, as the way to Edit requirements. P.01
+    and P.03 say an empty item is absent.
+  - A reader's locked step keeps *2 to go*, which opens Requires, and a step that opens a tree keeps its progress. P.04
+    says a reader's meta line has no count; both are public, unlike the subtasks P.04 names.
+  - History rows carry the actor's avatar, as the Activity panel's rows do; P.03 draws an icon per verb.
+  - A subtask's label is not renamed in place. P.02 says it edits like the note; P.01 makes the row a `<label>` whose
+    press checks it, so one press cannot do both.
+  Within the library: P.01 draws a done subtask's label in secondary ink without a strike, and the Checklist row's
+  description asks for a strike; the web follows the drawing.
+  For the designer: settle the subtask rename and the strike, and draw or rule out the owner's empty Requires, the
+  reader's counts and the History row's avatar.
 - **Menus against the roadmap Instrument boards.** The design-system `Menu` (`web/src/design-system/core/Menu.jsx`,
   `.wm-menu-*` in `styles/global.css`) draws its list on `--surface-hover` with a hovered row on `--surface-card`, rows
   at least 40px tall, a 5px padding and a list that hugs its words. The Roadmap file's Instrument boards (I.05, I.06 in
@@ -1226,15 +1239,17 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   `🧩 28 · Parts` frame (Step card · tree, Tree pill, Step / Tree row, Back chip, loop and chevron-left icons). The
   Figma Skill Node has no form variant though `scene/NodeBatch.js` has, so the tree node is a composed frame. Move
   the parts into Components.
-- **Section 28 · attached trees in the shared step document.** The Tree section follows Requires and Opens,
-  with the tree's completion rule and Open tree in the pinned actions. The shared document follows approved
-  [19/22/27/40](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1157-3166).
+- **Section 28 · attached trees on the step page.** Section 28 draws a Tree section after Requires and Opens, with the
+  tree's completion rule. The step page follows the later approved step page boards
+  ([1801:11072](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1801-11072), P.09): the meta line says how
+  far the tree is, Open tree or Open subtree is the step's verb, Attach a tree, Change tree and Detach tree stand in ⋯,
+  and no line says what completes the step or what Detach does. Section 28's step frames need redrawing to match.
   Board swipe reveals Open and stops there; 28.10's full swipe that opens the tree is not built.
 - **Section 28 · states with no board.** A tree whose facts the load did not read (the device's copy of a server tree,
   a `503` on the pointers, a pointer set while the roadmap is open until it is read again, a device read that failed)
   shows the tree's mark on the node and Open tree, and no pill, row or words; its step stands by its prerequisites and is never done. A step whose pointer leads nowhere and whose own mark
-  already completed it shows *Done* with the *Tree not found* row and no words where Complete sat. A locked step whose
-  tree loops back or has no steps keeps the loop's or the empty tree's line. The tablet band and C on a card whose tree
+  already completed it shows *Done* with *Nothing at the other end* in its meta line and no verb. A locked step whose
+  tree loops back or has no steps says, like any locked step, how many steps it still owes. The tablet band and C on a card whose tree
   loops back (*Won’t complete by itself*) or is not found (*Can’t complete yet*) follow the desktop boards. Under guides
   from above, the wide entry follows [39 · Inherited Guide](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1143-75474):
   a known parent count or unknown marker, on the detail line of the title menu's guide row (I.12). Owner phones follow
@@ -1306,7 +1321,7 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   steps yet*. Attach waits while the chosen row is the tree the step opens already, as in the signed-in picker; 28.60
   and 28.67 draw it ready. 28.60's row carries Ask AI, which a device with nobody signed in does not offer and 28.43
   does not draw. The boards behind (28.43, 28.45) do not draw the guide's Add guide entry, which stands there as on
-  any owner's tree, and draw a Coach field on phones. The shared step read shell has an empty Coach placeholder; its functional flow is deferred.
+  any owner's tree, and draw a Coach field on phones.
 - **Section 28 · signed out on the trees of this device, states with no board.** A device with no other tree: *You
   have no other trees yet.* with the closing line. A pasted address of a tree not on this device, a server tree's
   included: *No roadmap you can read is at that address.*, with no blocked row and no Fork tree. A device that cannot
@@ -1332,12 +1347,11 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   that open it in 2 of your other trees*); a tree deleted in the open menu leaves the other rows' lines, as its steps
   went with it. The line's graph glyph is the Board / Icon component scaled to 14 px on the boards, a 1.17 px stroke;
   web draws it as every tree glyph, at 1.67 px.
-- **Section 29 · editor and Coach scope.** The shared step document includes field-scoped editing from
-  [46](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1322-81073) and retained draft recovery from
-  [47](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1348-81444). Coach remains a right-side placeholder.
-  A step that owns a subtree shows its progress
-  (*No steps yet*, *0 of 1 done*, *1 of 1 done*) beside Open subtree in the pinned actions, for owners and readers
-  (29.16, 29.52); it has no Tree section. 29.10's *Remove step…* corresponds to Delete step in the document's menu.
+- **Section 29 · editor scope.** The step page includes field-scoped editing in place from the step page boards
+  (1801:11072, P.02) and retained draft recovery from
+  [47](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1348-81444). A step that owns a subtree shows its
+  progress (*No steps yet*, *0 of 1 done*, *1 of 1 done*) in its meta line with Open subtree as its verb, for owners
+  and readers (29.16, 29.52). 29.10's *Remove step…* corresponds to Delete step in the page's ⋯.
 - **Section 29 · words the web keeps.** The boards say *New node*, *No nodes yet* with *Add first node*, *Mark
   unfinished*, *Remove step…*, *Keep step* and *Remove branch*; the web keeps *New step*, *Your first step* with New
   step, *Reset* and *Delete* where it has those surfaces, and takes the subtree's own words from the boards: *Open

@@ -453,7 +453,7 @@ async function markAndNote(context, { replica, landed = null }) {
   await step.getByText('Check the forecast', { exact: true }).waitFor();
   // The pointer leaves the step's buttons, so no hover preview stands in what is read.
   await page.mouse.move(0, 0);
-  await page.locator('.st-board-step-preview').waitFor({ state: 'detached' });
+  await page.locator('.st-step-tooltip').waitFor({ state: 'detached' });
   const read = { columns: await boardColumns(page), step: await step.innerText(),
     ...await page.evaluate(() => ({ events: window.events.map(({ name, props }) => `${name} ${JSON.stringify(props)}`), issues: window.issues })), failures };
   if (landed) await reachesServer(landed);
@@ -712,7 +712,7 @@ test('with the switch on the owner is told once, under the card and on the step�
   }
 });
 
-test('with the switch on the step document’s Tree section lists the person’s roadmaps from the device’s copy and attaches one, with its Undo', async () => {
+test('with the switch on the step page’s Attach a tree lists the person’s roadmaps from the device’s copy and attaches one, with its Undo', async () => {
   state = ServerState.empty({ epoch: 'ep-room', accounts: { u_owner: { name: 'Owner' }, u_reader: { name: 'Reader' } } });
   const context = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   try {
@@ -725,16 +725,17 @@ test('with the switch on the step document’s Tree section lists the person’s
     await page.goto(`${origin}/room?account=u_owner&replica=on&knot=1#/app/${TREE}`);
     await page.locator('.st-board-card-title', { hasText: 'Leave the dock' }).click();
     const step = page.getByRole('article', { name: 'Leave the dock', exact: true });
-    await step.getByRole('button', { name: 'Attach a tree' }).click();
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Attach a tree' }).click();
     const picker = page.getByRole('dialog', { name: 'Attach a tree' });
     await picker.getByRole('radio', { name: /Learn to knot/ }).click();
     const choices = await picker.getByRole('radio').allInnerTexts();
     await picker.getByRole('button', { name: 'Attach', exact: true }).click();
     const toast = page.locator('.st-board-toast');
     await toast.getByText('Tree attached', { exact: true }).waitFor();
-    await step.getByText('Learn to knot').first().waitFor();
+    await step.getByRole('button', { name: 'Open tree', exact: true }).waitFor();
     await toast.getByRole('button', { name: 'Undo', exact: true }).click();
-    await step.getByText('Learn to knot').first().waitFor({ state: 'detached' });
+    await step.getByRole('button', { name: 'Open tree', exact: true }).waitFor({ state: 'detached' });
     const told = await page.evaluate(() => ({ events: window.events.filter(({ name }) => name === 'roadmap_tree_attach').map(({ props }) => JSON.stringify(props)), issues: window.issues }));
     assert.deepEqual({ choices, ...told, failures }, {
       choices: ['Learn to knot\n0 of 1 done'],

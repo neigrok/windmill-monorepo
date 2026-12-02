@@ -37,13 +37,13 @@ for (const width of everyWidth) {
       await openStep(page, 'wind');
       await page.getByRole('button', { name: 'Edit name', exact: true }).click();
       await page.getByRole('textbox', { name: COMPOSER.name, exact: true }).fill('Read gusts');
-      await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
-      await page.getByRole('button', { name: 'Edit description', exact: true }).click();
+      await page.getByRole('textbox', { name: COMPOSER.name, exact: true }).press('Enter');
+      await page.getByRole('button', { name: /^(Edit description|Add a description)$/ }).click();
       await page.getByRole('textbox', { name: 'Description', exact: true }).fill('Watch the water.');
-      await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
-      await page.getByRole('button', { name: 'Edit kind', exact: true }).click();
-      await page.getByRole('radio', { name: 'Sky', exact: true }).click();
-      await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
+      await page.getByRole('button', { name: 'Done', exact: true }).click();
+      await page.getByRole('button', { name: /^Kind: / }).click();
+      await page.getByRole('menuitemradio', { name: 'Sky', exact: true }).click();
+      await page.getByRole('menu').waitFor({ state: 'detached' });
       await page.getByRole('article', { name: 'Read gusts', exact: true }).waitFor();
       assert.deepEqual(await savedStep(page, 'wind'), { label: 'Read gusts', description: 'Watch the water.', color: 'sky', prerequisites: ['course'] });
       assert.equal(await page.locator('.st-ticker').count(), 0);
@@ -65,9 +65,10 @@ for (const width of everyWidth) {
     try {
       await openColumn(page, width, 'Locked');
       await openStep(page, 'dock');
-      await page.getByRole('button', { name: 'Edit prerequisites', exact: true }).click();
+      await page.getByRole('button', { name: /^Requires/ }).click();
+      await page.getByRole('button', { name: 'Edit requirements', exact: true }).click();
       await page.getByRole('checkbox', { name: /^Choose a course/ }).click();
-      await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
       await page.getByRole('article', { name: 'Leave the dock', exact: true }).waitFor();
       assert.deepEqual((await savedStep(page, 'dock')).prerequisites, ['course', 'wind']);
       assert.deepEqual(errors, []);
@@ -99,7 +100,7 @@ hostTest('Graph activation edits through the shared document', async () => {
     await page.evaluate(() => window.scene.activate('wind'));
     await page.getByRole('button', { name: 'Edit name', exact: true }).click();
     await page.getByRole('textbox', { name: COMPOSER.name, exact: true }).fill('Read gusts');
-    await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
+    await page.getByRole('textbox', { name: COMPOSER.name, exact: true }).press('Enter');
     await page.getByRole('article', { name: 'Read gusts' }).waitFor();
     assert.equal(await page.locator('.st-detail-panel--open').count(), 0);
     assert.deepEqual(await savedStep(page, 'wind'), { label: 'Read gusts', description: undefined, color: 'terracotta', prerequisites: ['course'] });
