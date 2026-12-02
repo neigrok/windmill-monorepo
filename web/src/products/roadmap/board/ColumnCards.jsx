@@ -3,6 +3,7 @@
 // mounted wake once. A step the room has a landing line for (§6) carries it under its card, and says when the line is in view.
 
 import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { regroup, DONE_RECENT_LIMIT } from './Board.js';
 import { StepCard } from './StepCard.jsx';
 import { SHOW_ALL } from './traversal.js';
@@ -296,8 +297,9 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
     [cards, measured, run, landed.lines],
   );
   // The window is the cards within reach of the view it was last laid out for, in the run as it now stands, so a settle never
-  // needs an effect to move it. It reaches a view's height past each side, never less than REACH: a fast notch of the wheel
-  // moves the view that far in one frame, before the window is laid out again.
+  // needs an effect to move it. It reaches a view's height past each side, never less than REACH: the browser scrolls on a
+  // thread of its own while the page is busy, and a fast notch of the wheel moves the view that far before the page lays the
+  // window out again.
   const range = useMemo(() => {
     if (view === null) return FIRST_PAINT;
     const reach = Math.max(REACH, view.bottom - view.top);
@@ -429,12 +431,14 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
       follow();
     });
     observer.current.observe(scroller);
-    const scrolled = () => {
+    // A scroll is laid out before the frame that shows it paints: laid out a task later, as React would, a busy machine can
+    // draw a second notch of the wheel over a window still laid out for the first, past its reach in every column.
+    const scrolled = () => flushSync(() => {
       setSwiped(null);
       easeBack();
       markAnchor();
       follow();
-    };
+    });
     scroller.addEventListener('scroll', scrolled, { passive: true });
     return () => {
       observer.current.disconnect();

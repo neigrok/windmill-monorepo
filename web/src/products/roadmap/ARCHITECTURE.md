@@ -941,7 +941,8 @@ fold, or out of the rail) and scrolls its card into view.
 Each column renders only the cards within a view's height of the scroller's view on either side, never less than
 600px, so a fast notch of the wheel lands among cards already drawn (`ColumnCards.jsx`), estimating
 an unmeasured card's height from its text and the column's width, measuring each card as it renders and
-standing a spacer in for every stretch it skips. As cards above the view settle, it keeps the first card in view
+standing a spacer in for every stretch it skips. It lays a scroll out before the frame that shows it paints, so that frame
+shows cards however far the scroll moved. As cards above the view settle, it keeps the first card in view
 (the first clear of the sticky heading, where the scroller's scroll padding ends) still by standing its own run off by as much, counted net of any scroll the browser has not yet announced (WebKit
 renders a settle before its scroll event), never by moving the scroll the columns share, in place of the
 browser's scroll anchoring, which the Board turns off and WebKit lacks; as the view rises toward the run's top
