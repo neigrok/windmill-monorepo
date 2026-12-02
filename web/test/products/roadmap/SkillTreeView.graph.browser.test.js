@@ -284,3 +284,28 @@ hostTest('Chromium: a roadmap that kept the legend and the minimap on opens with
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
+
+for (const width of [1440, 390]) {
+  hostTest(`Chromium: a reader at ${width}px has Focus ⌄ and its up-next steps, and from 744px Display on the Graph and the Board`, async () => {
+    const { page, errors } = await openHost({ width, role: 'reader', legend: true });
+    try {
+      await page.getByRole('button', { name: 'Up next steps', exact: true }).click();
+      const list = width < 744 ? page.getByRole('dialog', { name: '1 up next' }) : page.getByRole('menu', { name: 'Up next steps' });
+      assert.deepEqual(await list.getByRole('menuitem').allTextContents(), ['Read the windUnlocks Leave the dock']);
+      await page.keyboard.press('Escape');
+      if (width >= 744) {
+        await page.getByRole('button', { name: 'Display', exact: true }).click();
+        assert.deepEqual(await page.getByRole('menu', { name: 'Display' }).locator('.st-room-menu-heading').allTextContents(), ['Highlight', 'Show']);
+        await page.keyboard.press('Escape');
+        await page.getByRole('radio', { name: 'Board', exact: true }).click();
+        await page.getByRole('button', { name: 'Display', exact: true }).click();
+        assert.deepEqual(await page.getByRole('menu', { name: 'Display' }).locator('.st-room-menu-heading').allTextContents(), ['Sort', 'Filter by kind']);
+      } else {
+        await page.getByRole('radio', { name: 'Board', exact: true }).click();
+        await page.getByRole('button', { name: 'Display', exact: true }).click();
+        assert.deepEqual(await page.getByRole('dialog', { name: 'Display' }).locator('.st-room-menu-heading').allTextContents(), ['Sort', 'Filter by kind']);
+      }
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+}
