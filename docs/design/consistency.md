@@ -1164,6 +1164,10 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   its symbol and its line (*Add Sail with an instructor*), the facts under it (*Kind · Build*, *Requires · Sail a
   triangle*, *Removes · Link from Sail a triangle*) and its footer, the first three rows, then *and 1 more*, which
   unfolds the rest in place. To draw: the card in those words, three rows, with the unfolded state.
+- **Roadmap Coach on the web · an answer's step links (07.1).** 07.1 draws a link to a step in the brand ink at 700. An
+  answer is drawn by the roadmap's one Markdown renderer, whose heaviest weight is 500 (the step page's P.10 sets bold at
+  500), so a step link is built in the brand ink with no underline at 500, and a web link in an answer is P.10's, underlined
+  in the link ink. To draw: 07.1's step link at 500.
 - **Roadmap Coach on the web · the review bar's exit (07.2).** The board draws the bar as its count, Reject and Apply.
   The 07 NOTE names an exit and a proposal out of date leaves the bar no other button, so it is built with a leading ×
   named *Exit preview*; Esc and the card's pressed Reviewing end Preview too. To draw: the bar with its exit, and the bar

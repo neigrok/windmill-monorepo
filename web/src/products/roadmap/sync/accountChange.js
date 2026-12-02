@@ -18,7 +18,7 @@ import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
 import { syncSession } from '../../../platform/sync/session.js';
 import { track as beacon } from '../../../telemetry/beacon.js';
 import { countBucket } from '../../../telemetry/countBucket.js';
-import { CarryNotes, OldStores } from '../carry/OldStores.js';
+import { CARRY_LOCK, CarryNotes, OldStores } from '../carry/OldStores.js';
 import { carryLedgerOf, listedAs } from '../domain/carry.js';
 import { CoachThread } from '../domain/conversation.js';
 import { Roadmap, RoadmapMeta } from '../domain/roadmaps.js';
@@ -145,20 +145,26 @@ export function adoptionAnswer(engine, due) {
 // conversations it is Add to your account? (10.4) instead, which counts what its Discard takes in one sentence: the
 // browser's own roadmaps, the conversations, and the changes to another's roadmaps. Its Discard takes, with that work, what
 // the browser kept beside the roadmaps it made, and the old stores the carry-over carried into it, as they stand while the
-// question is asked (`forgetDiscarded`).
-export async function signInWords(engine, due, track = beacon, { stores = new OldStores(), report = reportRoadmapFailure } = {}) {
+// question is asked: noted as the person answers (`CarryNotes.discarded`), before the sign-in starts, and taken once it
+// completes (`forgetDiscarded`), or at the next load where the tab closed first (`finishSignInDiscard`). Add and a
+// cancel let the note go.
+export async function signInWords(engine, due, track = beacon, { stores = new OldStores(), notes = new CarryNotes(), locks = globalThis.navigator?.locks,
+  report = reportRoadmapFailure } = {}) {
   const roadmaps = ChangedRoadmap.of(engine, due.counted).filter((roadmap) => !roadmap.deleted);
   const count = roadmaps.filter((roadmap) => roadmap.listed).length;
   const conversations = conversationsOf(engine, due.counted);
   const asked = countBucket(count);
   const talked = countBucket(conversations);
-  const carried = await carriedInto(engine, due.counted, stores);
+  const discarded = { account: engine.device.meta.pendingSignIn?.account ?? null, roadmaps: await carriedInto(engine, due.counted, stores),
+    trees: [...new Set(entriesOf(engine, due.counted).flatMap(roadmapsWrittenBy))] };
   return {
     ...(conversations > 0 ? countedWords(roadmaps, count, conversations) : namedWords(roadmaps, count)),
     onStep: (step) => {
       if (SIGN_IN_STEPS.has(step)) track('roadmap_signin', { step, roadmaps: asked, conversations: talked });
-      if (step === 'discard') return forgetDiscarded(engine, due.counted, { carried, stores, track, report });
-      return undefined;
+      if (step === 'add' || step === 'cancel') notes.discarded = null;
+      if (step !== 'discard') return undefined;
+      notes.discarded = discarded;
+      return forgetDiscarded(engine, { stores, notes, locks, track, report });
     },
   };
 }
@@ -201,15 +207,10 @@ async function carriedInto(engine, counted, stores) {
     .filter((roadmap) => written.has(carryLedgerOf(read, roadmap.id).to)).map((roadmap) => [roadmap.id, roadmap.fingerprint])));
 }
 
-// Once the sign-in the person answered with Discard completes and the work it counted (`counted`, its entries' local ids)
-// is gone from the browser, what the browser kept beside each roadmap that work wrote and the anon replica no longer holds
-// goes too: its legend, its ledgers, the last place on it. So do the old stores the carry-over carried into that work
-// (`carried`), each only while its entries hold what the question saw, so what an old tab wrote since stays: the engine's
-// Discard took the ledger that placed them, and a later anon replica would carry them again. A sign-in cancelled, or
-// completed with Add after all, takes none of it.
-export async function forgetDiscarded(engine, counted, { carried = {}, stores = new OldStores(), forget = forgetTreeResidue, track = beacon,
-  report = reportRoadmapFailure } = {}) {
-  const written = new Set(entriesOf(engine, counted).flatMap(roadmapsWrittenBy));
+// Once the sign-in the person answered with Discard is answered, what its note names goes (`finishSignInDiscard`), under
+// the carry-over's lock, so a carry-over finishing it too waits its turn and the take is told once.
+export async function forgetDiscarded(engine, { stores = new OldStores(), notes = new CarryNotes(), locks = globalThis.navigator?.locks,
+  forget = forgetTreeResidue, track = beacon, report = reportRoadmapFailure } = {}) {
   await new Promise((settled) => {
     const answered = () => {
       const { state, pendingSignIn } = engine.getSnapshot();
@@ -220,10 +221,33 @@ export async function forgetDiscarded(engine, counted, { carried = {}, stores = 
     const stop = engine.observeEngine(answered);
     answered();
   });
-  if (engine.getSnapshot().state !== 'bound' || entriesOf(engine, counted).length > 0) return;
-  const held = anonReplicaTrees(engine);
-  forget((tree) => written.has(tree) && !held.has(tree));
-  await discardOld(stores, (roadmap) => carried[roadmap.id] === roadmap.fingerprint, { track, report });
+  const finish = () => finishSignInDiscard(engine, { stores, notes, forget, track, report });
+  await (locks ? locks.request(CARRY_LOCK, finish) : finish());
+}
+
+// §5 A sign-in's Discard its note names (`CarryNotes.discarded`: the account, the old roadmaps carried into the work it
+// counted with their fingerprints, and the roadmaps that work wrote), finished by the page once the sign-in is answered
+// and again by the next load's carry-over, so a tab that closes first loses none of it. While that sign-in is still
+// asked it waits. Once the active replica is bound to the note's account, the work is gone: what the browser kept beside
+// each roadmap the work wrote that no replica holds any more goes (its legend, its ledgers, the last place on it), and so
+// do the old stores the note names whose ledger the replica does not hold, each only while its entries hold what the
+// question saw, so what an old tab wrote since stays. An Add moved the work's ledgers into the account's replica with
+// it, so it takes none of them; a cancel, or another account, takes nothing. The note goes once finished, and stays for
+// the next load where an old store failed to delete.
+export async function finishSignInDiscard(engine, { stores = new OldStores(), notes = new CarryNotes(), forget = forgetTreeResidue, track = beacon,
+  report = reportRoadmapFailure } = {}) {
+  const noted = notes.discarded;
+  if (noted === null || engine.getSnapshot().pendingSignIn) return;
+  const { state, account } = engine.device.activeReplica.meta;
+  if (state !== 'bound' || account !== noted.account) {
+    notes.discarded = null;
+    return;
+  }
+  const runner = runnerOf(engine);
+  const held = new Set([...anonReplicaTrees(engine), ...runner.read(RoadmapScopes.account, (read) => read.repository(Roadmap).all('drawn').map((roadmap) => String(roadmap.id.record)))]);
+  forget((tree) => noted.trees.includes(tree) && !held.has(tree));
+  const placed = runner.read(RoadmapScopes.account, (read) => new Set(Object.keys(noted.roadmaps).filter((old) => carryLedgerOf(read, old).to !== null)));
+  if (await discardOld(stores, (roadmap) => !placed.has(roadmap.id) && noted.roadmaps[roadmap.id] === roadmap.fingerprint, { track, report })) notes.discarded = null;
 }
 
 // Keep unsent changes? (50.02, 50.04), where every entry the sign-out question counts is roadmap's: how many changes, and

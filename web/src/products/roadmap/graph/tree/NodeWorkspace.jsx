@@ -4,6 +4,7 @@ import { track } from '../../../../telemetry/beacon.js';
 import { Checklist } from './Checklist.jsx';
 import { WORKSPACE } from '../../copy.js';
 import { SAFE_URL } from '../../domain/roadmapRules.js';
+import { Markdown } from '../../markdown/Markdown.jsx';
 import { t } from '../../i18n/index.js';
 
 export function LinkRow({ url, title, domain, onDelete }) {
@@ -87,7 +88,8 @@ function renderInline(text, key, sourceStart = null) {
   return nodes;
 }
 
-// Note dialect: **bold**, *italic*, [text](url), "- " lists. A link's href is kept to the addresses SAFE_URL allows.
+// The step page's note editor (step/StepWorkspace.jsx) reads its note in this dialect: **bold**, *italic*, [text](url) and
+// "- " lists, with a source map for its contentEditable. A link's href is kept to the addresses SAFE_URL allows.
 export function renderMarkdown(md, { sourceMap = false } = {}) {
   const blocks = [];
   let list = null;
@@ -243,8 +245,12 @@ export function NodeWorkspace({ nodeId, workspace, hue, onAddSubtask, onToggleSu
               }}
             />
           ) : (
-            <div className="st-note-body" onClick={() => { setNoteDraft(note); setNoteEditing(true); }}>
-              {renderMarkdown(note)}
+            <div className="st-note-body" onClick={(event) => {
+              if (event.target.closest('a, button')) return;
+              setNoteDraft(note);
+              setNoteEditing(true);
+            }}>
+              <Markdown source={note} />
             </div>
           )}
         </div>

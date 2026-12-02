@@ -1374,7 +1374,6 @@
   font-size: var(--text-sm);
   line-height: 1.5;
   color: var(--text-secondary);
-  white-space: pre-line;
   overflow-wrap: break-word;
 }
 .st-annotation-body--clamped {
@@ -1398,7 +1397,7 @@
   color: var(--text-secondary);
 }
 
-/* ---- Note: rendered markdown at rest, a bordered box while editing ---- */
+/* ---- Note: its Markdown at rest (markdown/md.css), a bordered box while editing ---- */
 .st-note-body {
   padding: 4px 6px;
   margin: 0 -6px;
@@ -1411,31 +1410,6 @@
 }
 .st-note-body:hover {
   background: var(--surface-hover);
-}
-.st-note-body p {
-  margin: 0 0 6px;
-}
-.st-note-body p:last-child {
-  margin-bottom: 0;
-}
-.st-note-body ul {
-  margin: 0 0 6px;
-  padding-left: 18px;
-}
-.st-note-body li {
-  margin: 1px 0;
-}
-.st-note-body a {
-  color: var(--color-brand-hover);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.st-note-body strong {
-  font-weight: 800;
-  color: var(--text-primary);
-}
-.st-note-body em {
-  font-style: italic;
 }
 .st-note-edit {
   width: 100%;

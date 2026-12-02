@@ -13,6 +13,7 @@ point for the component showcase.
 | `SkillTreeView.jsx` | The room's composition: it wires the hooks in `room/` and mounts every surface below |
 | `i18n/`, `copy.js`, `resume.js`, `reportFailure.js` | The catalogs every visible string reads from; the words and count sentences several surfaces read; the newest roadmap as the home card and the landing offer it back, and the person's roadmaps it is read from; the static-name Sentry report |
 | `OpeningMarks.jsx` | The marks of a step that opens a tree, its subtree or the tree its pointer names: one glyph and one bar for the Board, the step, the Graph's chrome and a node's centre |
+| `markdown/` | The roadmap's Markdown (the step page's P.10): `markdown.js` reads a description, a note or a Coach answer into a tree of allowlisted blocks and inlines, into plain words (`markdownText`) and into its source cut at its marks (`sourceSegments`, for an editor that inks them lighter), and holds the rule a link's address opens by (`opensApart`); `Markdown.jsx` draws the tree with React elements only, in one root (`Markdown`) or a block in a frame of the host's (`MarkdownBlock`, read through `useMarkdownBlocks`), a web link opening apart where its address passes `opensApart` and parses, a `?step=` link through the host's `step` adapter, and reads the plain words for the Board card's excerpt and the Graph's About (`useMarkdownText`); a reading that throws shows the text as written and reports `roadmap-markdown-parse`. `md.css` gives the structure in em, the host its size. The rules and the cases every surface reproduces are `packages/api-contract/roadmap/markdown/` |
 | `room/` | What the room holds: the load and its two readings of a roadmap (roadmap's own sync with the switch off, and the device's copy with it on, with a roadmap's birth there) and where the tree sits, the view, progress, the scene, the open step, the tree a step opens and the way back, the row's reads and the verbs it publishes in the Shell's head, the band, who holds the roadmap and the lines that tell its owner a change of theirs landed |
 | `model/` | Graph validation, trunk selection, unlock rules, what a step's tree has come to and where a tree sits among the trees, the rule the device judges its own trees by, and what attaching one sets aside, legend, workspace and spatial queries, and the domain's read of what a delete or a Reset would do (`effects.js`). Independent of React and WebGL |
 | `identity/` | The row above both views: title, roadmap sheet and switcher, progress, view switch, Find and the slot Display stands in |
@@ -30,7 +31,7 @@ point for the component showcase.
 | `paste/`, `quests/`, `demo/` | Import grammar and composition, the starter quests' shelf, read from the shared roster (`packages/api-contract/roadmap/quests/`), and the playable demo |
 | `share/`, `browse/` | Publishing, Fork, portraits and the public gallery |
 | `kept/` | The one list of what cannot land (§6, flow 49), where the room reads the device's copy: roadmap's notices in every scope read by the domain, but the refusals the carry-over settles (`CarriedRefusals`), and the records the carry-over set aside, each a kept change in the list's words, offered from the shell's account menu and shown as a dialog or as pages; `RoadmapSession.jsx` mounts it beside every room |
-| `carry/` | The carry-over (§8.2), where the room reads the device's copy: what the old bundle's stores hold (`OldStores.js`, the stores read through their own classes, what each roadmap's entries come to as the domain's acts, and `CarryNotes`, what the carry-over remembers in this browser from load to load), and the run (`CarryOver.js`) that moves each roadmap only into the replica it started on and that the roadmap belongs to, under a browser lock with its ledger, and deletes each entry once carried and, for a roadmap it created, once the server took it. A roadmap whose creation the server refused is placed again once that refusal has settled, in an act that also writes again what the device lost of the Coach records its notice holds about it (`domain/carry.js`'s `CarriedConversations` and `CarryConversations`), and the notice goes once they all are; `RoadmapSession.jsx` starts it on every load, again as another replica becomes active or the active one is bound to another account, and again as the connection returns to a run that left a roadmap waiting. An account's sign-out Discard takes the old roadmaps its question named (`sync/accountChange.js`) |
+| `carry/` | The carry-over (§8.2), where the room reads the device's copy: what the old bundle's stores hold (`OldStores.js`, the stores read through their own classes, what each roadmap's entries come to as the domain's acts, and `CarryNotes`, what the carry-over remembers in this browser from load to load), and the run (`CarryOver.js`) that moves each roadmap only into the replica it started on and that the roadmap belongs to, under a browser lock with its ledger, and deletes each entry once carried and, for a roadmap it created, once the server took it. A roadmap whose creation the server refused is placed again in the account that added it once that refusal has settled, as changes where the account's list holds its id and under a fresh id otherwise, in an act that also writes, over its old stores, the roadmap's own records its notice holds, the edits made to it signed out among them (`domain/carry.js`'s `RefusedRoadmap` and `CarryRefusedRoadmap`), and what the device lost of the Coach records the notice holds about it (`CarriedConversations` and `CarryConversations`, over the notice's fold `NoticeRecords`), and the notice goes once they all are; `RoadmapSession.jsx` starts it on every load, again as another replica becomes active or the active one is bound to another account, and again as the connection returns to a run that left a roadmap waiting. An account's sign-out Discard takes the old roadmaps its question named (`sync/accountChange.js`) |
 | `tending/`, `reminders/`, `settings/` | Ask AI, reminder preferences and account data export |
 | `marketing/` | Product landing, metadata and self-playing scenes |
 
@@ -292,10 +293,13 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
   its first words, is one change, and so is a gesture composed over several scopes; an old roadmap no server holds yet is
   one change, and each of its marks and workspace items another. Escape
   cancels either: a cancelled sign-in signs the account out and leaves the work on the browser, unsent. Each step is
-  told (`roadmap_signin`, `roadmap_signout`). `claimLocalTrees` claims nothing here. A sign-in's Discard takes, once the
-  sign-in completes with the work it counted gone, the legend, the ledgers and the last place of each roadmap that work
-  wrote and the anon replica no longer holds, and the old stores of each roadmap the carry-over carried into that work,
-  while they hold what they held as the question was asked (`forgetDiscarded`); Add and a cancel take none.
+  told (`roadmap_signin`, `roadmap_signout`). `claimLocalTrees` claims nothing here. A sign-in's Discard is noted in
+  `CarryNotes` as the person answers, before the sign-in starts, by roadmap ids and digests alone; once the sign-in
+  completes bound to that account it takes the legend, the ledgers and the last place of each roadmap that work wrote and
+  no replica holds any more, and the old stores of each roadmap the carry-over carried into that work whose ledger the
+  account's replica does not hold, while they hold what they held as the question was asked (`finishSignInDiscard`): the
+  page does it once the sign-in is answered (`forgetDiscarded`), and the next load's carry-over where the tab closed
+  first, each under the carry-over's lock, so the take is told once. Add and a cancel let the note go and take none.
 - **Sign-out.** Roadmap's `forgetDevice` runs the same module's sweep after the engine's sign-out, Keep or Discard, an
   account replacement or a closure, and again at the next start where one was cut short: it takes every `landing:*`
   device row from each replica the device holds (Keep leaves the account's dormant replica with its device rows), the
@@ -1304,9 +1308,10 @@ sheet or leaves the page and opens in the room; beside the docked panel it opens
 
 **The conversation** (`coach/Conversation.jsx`) is `<ol role="log" aria-live="polite">`, busy while its turn runs on
 the page, so an answer is announced once it has ended: the person's messages; each
-answer rendered from Markdown, a paragraph or a list a bubble (`coach/Answer.jsx`), a link to `?step=<id>` a button
-where the room holds the step, words where it does not or its id does not decode, and any other address a link under
-`SAFE_URL`; each receipt from `receiptLine`, *Undone*
+answer in the roadmap's Markdown, each block of it a bubble and a rule a hairline between them (`MarkdownBlock` in
+`markdown/Markdown.jsx`), a heading drawn as one, a link to `?step=<id>` a button in the brand ink where the room holds the
+step, words where it does not or its id does not decode, and any other address a link where `opensApart` allows it; each
+receipt from `receiptLine`, *Undone*
 by its fate; how a turn ended where it did not complete; the line of what Coach read, which opens What Coach Read
 (`coach/WhatCoachRead.jsx`), both made from the calls the message records; and
 `proposals({ proposals, titleOf })`, the slot a message's proposals stand in after its answer, which

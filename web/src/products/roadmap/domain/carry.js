@@ -2,6 +2,7 @@
 
 import { ActDecision, ActPlan, ScopedPlan } from '../../../platform/domain-kit/acts.js';
 import { Id, compareText } from '../../../platform/domain-kit/entities.js';
+import { Placement } from '../../../platform/domain-kit/reading.js';
 import { Plan } from '../../../platform/domain-kit/plans.js';
 import { Valid } from '../../../platform/domain-kit/validation.js';
 import { Path, Violation } from '../../../platform/domain-kit/values.js';
@@ -11,11 +12,11 @@ import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jc
 import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
 import { CoachMessage, CoachProposal, CoachThread, CoachWriteFate } from './conversation.js';
 import { RoadmapKind, RoadmapKindValue } from './kinds.js';
-import { StepMark, StepMarkValue } from './progress.js';
+import { StepMark, StepMarkValue, StepPointer } from './progress.js';
 import { HUES, HeldRecord, RoadmapRefusals, RoadmapScopes, RoadmapSpecs, gone, writeIn } from './roadmapRules.js';
 import { Roadmap, RoadmapMeta, RoadmapMetaValue, RoadmapValue } from './roadmaps.js';
-import { ImportUnit, RoadmapLinkValue, RoadmapStep, RoadmapStepValue, importChunks } from './steps.js';
-import { StepNote, StepNoteValue } from './workspace.js';
+import { ImportUnit, RoadmapLink, RoadmapLinkValue, RoadmapStep, RoadmapStepValue, importChunks } from './steps.js';
+import { StepLink, StepNote, StepNoteValue, Subtask } from './workspace.js';
 
 /** @typedef {import('../../../platform/domain-kit/acts.js').ActReader} ActReader */
 /** @typedef {import('../../../platform/domain-kit/values.js').Json} Json */
@@ -173,8 +174,9 @@ export class CarriedRoadmap {
 }
 
 // §8.2 A roadmap made signed out, or one carried under a new id, becomes a creation that keeps its ids: the `tree`
-// record, then its tree scope with its words, its kinds, and its steps and links in chunks as an import's. A roadmap the
-// account already holds, or knows as spent, is not made again. The carry-over keeps no Undo of it.
+// record, then its tree scope with its words, its kinds, and its steps and links in chunks as an import's. The device
+// notes that it made the roadmap in its `made:<tree>` row, as `CreateRoadmap` does, so it reads as read while its scopes
+// boot. A roadmap the account already holds, or knows as spent, is not made again. The carry-over keeps no Undo of it.
 export class CarryRoadmap {
   /**
    * @param {string} tree the id the roadmap takes
@@ -203,6 +205,7 @@ export class CarryRoadmap {
     const { meta, kinds, units } = this.carried;
     const account = new Plan();
     account.create(new Valid(new RoadmapValue(this.id), moment));
+    account.device(RoadmapScopes.made(String(this.id.record)), {});
     const opening = new Plan();
     opening.create(meta, { fields: meta.value.guide === '' ? ['title'] : ['title', 'guide'] });
     for (const kind of kinds) opening.create(kind);
@@ -460,14 +463,68 @@ export function carriedKept(rows) {
     .flatMap(([key, row]) => CarryLedger.of(row).kept.map((each) => ({ old: key.slice('carry:'.length), ...each })));
 }
 
-/** @typedef {import('../../../platform/domain-kit/entities.js').EntityType<any, string>} CoachType */
+/** @typedef {import('../../../platform/domain-kit/entities.js').EntityType<any, any>} NoticedType */
 /** @typedef {[Json, string]} Register */
 /** @typedef {import('../../../platform/domain-kit/refusals.js').NoticeContent} NoticeContent */
+/** @typedef {import('../../../platform/domain-kit/refusals.js').NoticeDelta} NoticeDelta */
 /**
- * A Coach record as a notice holds it: its newest life and the newest register of each field it wrote, and whether it
- * made the record.
- * @typedef {{ type: CoachType, id: string, made: boolean, life: [string, string] | null, registers: Record<string, Register> }} CarriedCoachRecord
+ * A record as a refusal's notice holds it: its newest life, the newest register of each field it wrote and the last text
+ * of each text field, whether it made the record, and the scope it was written in, null where the notice does not say.
+ * @typedef {{ type: NoticedType, id: string, record: import('../../../platform/domain-kit/entities.js').RecordID, scope: string | null,
+ *   made: boolean, life: [string, string] | null, registers: Record<string, Register>, texts: Record<string, string> }} NoticedRecord
  */
+
+// §8.2 What a refusal's notice holds, record by record, of the types asked for, read from its deltas and its predictions
+// alike, the refused entry's first and then each dependent depth first. The engine keeps a folded dependent's scope only
+// where it or its source carries predictions, so a record's scope is the notice's for the refused entry itself, a
+// prediction's or a scoped dependent's, and null otherwise. A record the notice made is nowhere else, but for one in
+// `landed`, made by an entry the refusal made an orphan and the server then took. `commands` are the commands it holds.
+export class NoticeRecords {
+  /** @param {readonly NoticedRecord[]} records @param {readonly { name: string, args: Record<string, Json> }[]} commands */
+  constructor(records, commands) {
+    this.records = Object.freeze([...records]);
+    this.commands = Object.freeze([...commands]);
+    Object.freeze(this);
+  }
+
+  /**
+   * @param {import('../../../platform/domain-kit/refusals.js').Notice} notice
+   * @param {readonly NoticedType[]} types
+   * @param {readonly Subject[]} [landed]
+   */
+  static of(notice, types, landed = []) {
+    const took = new Set(landed.map(({ t, id }) => jcs([t, id])));
+    /** @type {Map<string, NoticedRecord>} */
+    const found = new Map();
+    /** @type {{ name: string, args: Record<string, Json> }[]} */
+    const commands = [];
+    const newest = (/** @type {string | undefined} */ a, /** @type {string} */ b) => a === undefined || Stamp.compare(b, a) >= 0;
+    /** @param {NoticeDelta} delta @param {string | null} scope */
+    const take = (delta, scope) => {
+      const type = types.find((each) => each.type === delta.t);
+      if (type === undefined) return;
+      const key = jcs([delta.t, delta.id]);
+      const held = found.get(key) ?? { type, id: String(delta.id), record: delta.id, scope, made: false, life: null, registers: {}, texts: {} };
+      const registers = { ...held.registers };
+      for (const [name, register] of Object.entries(delta.f ?? {})) if (newest(registers[name]?.[1], register[1])) registers[name] = register;
+      const texts = { ...held.texts };
+      for (const [name, text] of Object.entries(delta.x ?? {})) texts[name] = typeof text === 'string' ? text : text.text;
+      const life = delta.life !== undefined && newest(held.life?.[1], delta.life[1]) ? delta.life : held.life;
+      const making = delta.life?.[0] === 'alive' && delta.born === delta.life[1] && !took.has(key);
+      found.set(key, { ...held, scope: held.scope ?? scope, made: held.made || making, life, registers, texts });
+    };
+    /** @param {NoticeContent & { scope?: string, predictions?: { scope: string, d: NoticeDelta[] }[] }} content @param {string | null} scope */
+    const walk = (content, scope) => {
+      const here = content.scope ?? scope;
+      for (const delta of content.d ?? []) take(delta, here);
+      for (const prediction of content.predictions ?? []) for (const delta of prediction.d ?? []) take(delta, prediction.scope ?? null);
+      if (content.cmd) commands.push(content.cmd);
+      for (const dependent of content.dependents ?? []) walk(dependent, null);
+    };
+    walk(notice.content, notice.scope);
+    return new NoticeRecords([...found.values()], commands);
+  }
+}
 
 // Coach's record types, in the order a write makes them: a conversation before its messages, a message before the
 // proposal and the write fates that name it.
@@ -475,11 +532,9 @@ const COACH_TYPES = Object.freeze([CoachThread, CoachMessage, CoachProposal, Coa
 
 // The Coach records (roadmap-coach.md §9) a refused creation's notice holds about the roadmap `tree` it would have
 // created: each conversation and proposal that names it, each message of those conversations or carrying one of those
-// proposals, and the write fates of those messages, read from the notice's deltas and predictions alike. `others` are the
-// Coach records it holds about anything else. A record the notice made is nowhere else, but for one in `landed`, made by
-// an entry the refusal made an orphan and the server then took, which the device reads from the server as it stands.
+// proposals, and the write fates of those messages. `others` are the Coach records it holds about anything else.
 export class CarriedConversations {
-  /** @param {readonly CarriedCoachRecord[]} records @param {readonly CarriedCoachRecord[]} others */
+  /** @param {readonly NoticedRecord[]} records @param {readonly NoticedRecord[]} others */
   constructor(records, others) {
     this.records = Object.freeze([...records]);
     this.others = Object.freeze([...others]);
@@ -496,42 +551,139 @@ export class CarriedConversations {
    * @param {readonly Subject[]} [landed]
    */
   static of(notice, tree, landed = []) {
-    const took = new Set(landed.map(({ t, id }) => jcs([t, id])));
-    /** @type {Map<string, CarriedCoachRecord>} */
-    const found = new Map();
-    const newest = (/** @type {string | undefined} */ a, /** @type {string} */ b) => a === undefined || Stamp.compare(b, a) >= 0;
-    /** @param {import('../../../platform/domain-kit/refusals.js').NoticeDelta} delta */
-    const take = (delta) => {
-      const type = COACH_TYPES.find((each) => each.type === delta.t);
-      if (type === undefined) return;
-      const key = jcs([delta.t, delta.id]);
-      const held = found.get(key) ?? { type, id: String(delta.id), made: false, life: null, registers: {} };
-      const registers = { ...held.registers };
-      for (const [name, register] of Object.entries(delta.f ?? {})) if (newest(registers[name]?.[1], register[1])) registers[name] = register;
-      const life = delta.life !== undefined && newest(held.life?.[1], delta.life[1]) ? delta.life : held.life;
-      const making = delta.life?.[0] === 'alive' && delta.born === delta.life[1] && !took.has(key);
-      found.set(key, { type, id: held.id, made: held.made || making, life, registers });
-    };
-    /** @param {NoticeContent & { predictions?: { scope: string, d: import('../../../platform/domain-kit/refusals.js').NoticeDelta[] }[] }} content */
-    const walk = (content) => {
-      for (const delta of content.d ?? []) take(delta);
-      for (const prediction of content.predictions ?? []) for (const delta of prediction.d ?? []) take(delta);
-      for (const dependent of content.dependents ?? []) walk(dependent);
-    };
-    walk(notice.content);
-    const all = [...found.values()];
-    const value = (/** @type {CarriedCoachRecord} */ record, /** @type {string} */ name) => record.registers[name]?.[0];
-    const about = (/** @type {CoachType} */ type) => new Set(all.filter((record) => record.type === type && value(record, 'treeId') === tree).map((record) => record.id));
+    const all = [...NoticeRecords.of(notice, COACH_TYPES, landed).records];
+    const value = (/** @type {NoticedRecord} */ record, /** @type {string} */ name) => record.registers[name]?.[0];
+    const about = (/** @type {NoticedType} */ type) => new Set(all.filter((record) => record.type === type && value(record, 'treeId') === tree).map((record) => record.id));
     const threads = about(CoachThread);
     const proposals = about(CoachProposal);
     const messages = new Set(all.filter((record) => record.type === CoachMessage
       && (threads.has(String(value(record, 'threadId'))) || proposals.has(String(value(record, 'proposalId'))))).map((record) => record.id));
-    /** @type {Map<CoachType, Set<string>>} */
-    const carriedOf = new Map(/** @type {[CoachType, Set<string>][]} */ ([[CoachThread, threads], [CoachProposal, proposals], [CoachMessage, messages]]));
-    const ours = (/** @type {CarriedCoachRecord} */ record) => carriedOf.get(record.type)?.has(record.id) ?? messages.has(String(value(record, 'messageId')));
-    const rank = (/** @type {CoachType} */ type) => COACH_TYPES.indexOf(type);
+    /** @type {Map<NoticedType, Set<string>>} */
+    const carriedOf = new Map(/** @type {[NoticedType, Set<string>][]} */ ([[CoachThread, threads], [CoachProposal, proposals], [CoachMessage, messages]]));
+    const ours = (/** @type {NoticedRecord} */ record) => carriedOf.get(record.type)?.has(record.id) ?? messages.has(String(value(record, 'messageId')));
+    const rank = (/** @type {NoticedType} */ type) => COACH_TYPES.indexOf(type);
     const ordered = all.sort((a, b) => rank(a.type) - rank(b.type) || compareText(a.id, b.id));
     return new CarriedConversations(ordered.filter(ours), ordered.filter((record) => !ours(record)));
+  }
+}
+
+// A roadmap's own record types: those of its tree scope, and those of its owner's overlay.
+const TREE_TYPES = Object.freeze([RoadmapMeta, RoadmapKind, RoadmapStep, RoadmapLink]);
+const OVERLAY_TYPES = Object.freeze([StepMark, StepPointer, StepNote, Subtask, StepLink]);
+
+// §8.2 The roadmap's own records a refused creation's notice holds about the roadmap `old` it would have created: the
+// carry-over's own creation of it, and every edit made to it signed out since. The notice says a record's scope only
+// now and then (`NoticeRecords`), so a record of a tree-scope type whose scope it does not say is the roadmap's, and one
+// of an overlay type is where its step is one the roadmap holds (`steps`, the old stores', or one the notice made): a
+// pointer in another roadmap that opens this one is not. Where the notice holds a subtree made under the roadmap, a
+// record whose scope it does not say may be the subtree's, so none of them is the roadmap's, and `unscoped` says the
+// notice keeps them.
+export class RefusedRoadmap {
+  /** @param {readonly NoticedRecord[]} tree @param {readonly NoticedRecord[]} overlay @param {boolean} unscoped */
+  constructor(tree, overlay, unscoped) {
+    this.tree = Object.freeze([...tree]);
+    this.overlay = Object.freeze([...overlay]);
+    this.unscoped = unscoped;
+    Object.freeze(this);
+  }
+
+  /**
+   * @param {import('../../../platform/domain-kit/refusals.js').Notice} notice
+   * @param {string} old
+   * @param {readonly string[]} steps
+   * @param {readonly Subject[]} [landed]
+   */
+  static of(notice, old, steps, landed = []) {
+    const { records, commands } = NoticeRecords.of(notice, [...TREE_TYPES, ...OVERLAY_TYPES], landed);
+    const subtree = commands.some((command) => command.name === 'roadmap.createSubtree' && command.args.tree === old);
+    const told = (/** @type {NoticedRecord} */ record, /** @type {string} */ scope) => record.scope === scope || (record.scope === null && !subtree);
+    const tree = records.filter((record) => TREE_TYPES.includes(record.type) && told(record, RoadmapScopes.tree(old)));
+    const held = new Set([...steps, ...tree.filter((record) => record.type === RoadmapStep && record.made).map((record) => record.id)]);
+    const stepOf = (/** @type {NoticedRecord} */ record) => String(record.registers.step?.[0] ?? record.id);
+    const overlay = records.filter((record) => OVERLAY_TYPES.includes(record.type) && told(record, RoadmapScopes.overlay(old)) && (record.scope !== null || held.has(stepOf(record))));
+    return new RefusedRoadmap(tree, overlay, subtree && records.some((record) => record.scope === null));
+  }
+}
+
+// §8.2 A refused creation's own records, what `RefusedRoadmap` holds, written where the carry-over placed the roadmap
+// again, `to`, after the old stores' parts of the same act. A register is written where the notice wrote it later than
+// the server's register of the record at `to`: at a fresh id the server holds none, so the notice's value stands over
+// what the old stores wrote, even where a tab still on the old bundle wrote that field after the carry (the two writes
+// share no clock, and the notice is the later work but for that case); at an id the account holds, a later write from
+// another device stands. A record the device holds in no way, which the notice made and left alive, is made again, an
+// ordered workspace item below those the overlay holds, and one the device holds keeps its place; one the device holds dead or spent stays so; one the notice ends
+// later than the server's life is removed, held removals in a segment of their own. A note's text is the notice's where
+// the server holds no note, or where it goes on from the note the device holds, and goes after that note otherwise, as
+// `CarryStepNote` writes one. A pointer opens the roadmap `opened` names for what it opened. It answers how many records
+// it wrote.
+export class CarryRefusedRoadmap {
+  /** @param {RefusedRoadmap} refused @param {string} to @param {(tree: string) => string} opened */
+  constructor(refused, to, opened) {
+    this.refused = refused;
+    this.to = to;
+    this.opened = opened;
+    this.refusals = RoadmapRefusals;
+    Object.freeze(this);
+  }
+
+  /** @param {ActReader} read */
+  load(read) {
+    const holding = (/** @type {import('../../../platform/domain-kit/reading.js').Reader} */ scope) => (/** @type {NoticedRecord} */ record) => {
+      const id = new Id(record.record, record.type);
+      const repository = scope.repository(record.type);
+      const held = repository.record(record.record, 'stored') !== undefined || repository.spentBorn(id) !== null;
+      return { record, id, value: repository.find(id, 'drawn'), held, confirmed: scope.confirmed(record.type, id) };
+    };
+    const tree = read.inScope(RoadmapScopes.tree(this.to), (scope) => this.refused.tree.map(holding(scope)));
+    return read.inScope(RoadmapScopes.overlay(this.to), (scope) => ({ tree, overlay: this.refused.overlay.map(holding(scope)), moment: scope.moment,
+      bottom: new Map([Subtask, StepLink].map((type) => [type.type, scope.repository(/** @type {NoticedType} */ (type)).anchor(Placement.bottom)])) }));
+  }
+
+  /** @param {ReturnType<CarryRefusedRoadmap['load']>} loaded */
+  decide({ tree, overlay, moment, bottom }) {
+    let written = 0;
+    const segments = [[RoadmapScopes.tree(this.to), tree], [RoadmapScopes.overlay(this.to), overlay]].flatMap(([scope, held]) => {
+      const plan = new Plan();
+      const removals = new Plan();
+      const below = new Map(bottom);
+      const made = [];
+      for (const { record, id, value, held: holding, confirmed } of /** @type {ReturnType<CarryRefusedRoadmap['load']>['tree']} */ (held)) {
+        const later = (/** @type {string} */ stamp, /** @type {string | undefined} */ server) => Stamp.compare(stamp, server ?? Stamp.UNSET) > 0;
+        const values = Object.fromEntries(Object.entries(record.registers).map(([name, [each]]) => [name, each]));
+        const aimed = (/** @type {Record<string, Json>} */ fields) => (record.type === StepPointer && typeof fields.opens === 'string' ? { ...fields, opens: this.opened(fields.opens) } : fields);
+        if (record.type === StepNote) {
+          const text = record.texts.text;
+          const now = value?.text ?? '';
+          if (text === undefined || holding && value === null) continue;
+          const next = confirmed === null || now === '' || text.startsWith(now) ? text : now.endsWith(`\n\n${text}`) ? now : `${now}\n\n${text}`;
+          if (next === now) continue;
+          plan.create(new Valid(new StepNoteValue(/** @type {Id<StepNoteValue>} */ (id), next), moment), { fields: ['text'], ...(value === null ? {} : { from: value }) });
+        } else if (value === null) {
+          // A link is a pair with a life and nothing else, never born: one the notice holds alive is one it made.
+          if (holding || !(record.made || record.type === RoadmapLink) || record.life?.[0] !== 'alive') continue;
+          const valid = new Valid(record.type.decoding(id, aimed(values)), moment);
+          if (record.type.isOrdered) made.push({ valid, ord: String(values.ord ?? '') });
+          else plan.create(valid);
+        } else if (record.life?.[0] === 'dead' && later(record.life[1], confirmed?.life?.[1])) {
+          (record.type.heldRemoval === true ? removals : plan).remove(id);
+        } else {
+          const now = value.fields();
+          const changes = aimed(Object.fromEntries(Object.entries(values).filter(([name]) => later(record.registers[name]?.[1] ?? Stamp.UNSET, confirmed?.f?.[name]?.[1]))));
+          const entity = record.type.decoding(id, { ...now, ...changes });
+          const changed = Object.keys(changes).filter((name) => Object.hasOwn(now, name) && jcs(entity.fields()[name] ?? null) !== jcs(now[name] ?? null));
+          if (changed.length === 0) continue;
+          plan.update(new Valid(entity, moment, changed), { fields: changed });
+        }
+        written += 1;
+      }
+      for (const { valid } of made.sort((a, b) => compareText(a.ord, b.ord))) {
+        plan.insert(valid, below.get(valid.id.entity.type) ?? null);
+        below.set(valid.id.entity.type, valid.id.record);
+      }
+      return [plan, removals].filter((each) => each.writing.length > 0).map((each) => new ScopedPlan(String(scope), each));
+    });
+    if (written === 0) return ActDecision.unchanged(0);
+    return ActDecision.write(new ActPlan(segments), written);
   }
 }
 
@@ -554,7 +706,7 @@ export class CarryConversations {
   /** @param {ActReader} read */
   load(read) {
     return read.inScope(RoadmapScopes.account, (account) => {
-      const holding = (/** @type {CarriedCoachRecord} */ record) => {
+      const holding = (/** @type {NoticedRecord} */ record) => {
         const repository = account.repository(record.type);
         const drawn = repository.record(record.id, 'drawn');
         const held = repository.record(record.id, 'stored') !== undefined || repository.spentBorn(new Id(record.id, record.type)) !== null;

@@ -254,6 +254,7 @@ const { roadmapRegistry } = await import('../domain/vectors.js');
 const { RoadmapScopes } = await import('../../../../src/products/roadmap/domain/roadmapRules.js');
 const { Roadmap, RoadmapMeta, SetVisibility } = await import('../../../../src/products/roadmap/domain/roadmaps.js');
 const { CarryOver } = await import('../../../../src/products/roadmap/carry/CarryOver.js');
+const { OldStores } = await import('../../../../src/products/roadmap/carry/OldStores.js');
 const { Complete } = await import('../../../../src/products/roadmap/domain/progress.js');
 const { DEFAULT_KINDS } = await import('../../../../src/products/roadmap/model/Legend.js');
 const { addSubtask, emptyWorkspace } = await import('../../../../src/products/roadmap/model/NodeWorkspace.js');
@@ -620,6 +621,137 @@ test('a sign-in’s Discard takes the old stores of each roadmap the carry-over 
     reported: [],
   });
 });
+
+// A tab's carry-over, started as the app starts it, with what it tells; `settled` waits for its runs to be done.
+function carryingOn(t, disk, engine) {
+  const tracked = [];
+  const carry = new CarryOver({ session: { getSnapshot: () => ({ engine, ready: true }), subscribe: () => () => {} }, locks: disk.locks,
+    report: () => {}, track: (name, props) => tracked.push({ name, ...props }) });
+  carry.start();
+  t.after(() => carry.stop());
+  const settled = async () => {
+    await until(engine, () => carry.binding === engine.activeBinding(), 'the carry-over taking up the active replica');
+    for (let running = null; running !== carry.running;) {
+      running = carry.running;
+      await running;
+    }
+  };
+  return { carry, tracked, settled };
+}
+
+// The old stores of a page that closes as the sign-in completes: they read as the browser's do, and a delete never answers.
+function closingStores() {
+  const stores = new OldStores();
+  stores.discard = () => new Promise(() => {});
+  return stores;
+}
+
+// What the carry-over notes of a sign-in's Discard in this browser's storage.
+const discardNote = (disk) => JSON.parse(disk.storage.getItem('windmill:roadmap:carry-notes') ?? 'null')?.discarded ?? null;
+
+// A browser that carried an old roadmap into the anon replica, asked to sign in as A, who holds a roadmap of its own.
+async function askedToSignIn(t) {
+  const disk = oldBrowser(t);
+  const server = new Server();
+  const phone = await tab(t, ownDisk(), server, 'A');
+  assert.equal((await runnerOf(phone).runAct(new CreateRoadmap('Learn to knot'))).kind, 'committed');
+  await sent(phone);
+  const sail = await plantedSignedOut('Learn to sail');
+  const engine = await tab(t, disk, server);
+  const carrying = carryingOn(t, disk, engine);
+  await carrying.settled();
+  engine.transport.account = 'A';
+  const due = roadmapDue(await engine.signIn('A'));
+  return { disk, server, sail, engine, due, ...carrying };
+}
+
+test('a sign-in’s Discard whose tab closes before its take is done is finished by the next load: the note it leaves names roadmaps by id alone, and no later sign-out brings the roadmap back', async (t) => {
+  const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+  const { disk, server, sail, engine, due, carry } = await askedToSignIn(t);
+  const words = await accountChange.signInWords(engine, due, () => {}, { stores: closingStores() });
+  words.onStep('discard');
+  const noted = discardNote(disk);
+  carry.stop();
+  assert.equal((await engine.signIn('A', { decisions: { roadmap: 'discard' }, counted: { roadmap: due.counted } })).complete, true);
+  await engine.close();
+  const closed = { old: await oldRecords(), noted: discardNote(disk) !== null };
+  const next = await tab(t, disk, server, 'A');
+  const loaded = carryingOn(t, disk, next);
+  await loaded.settled();
+  const finished = { old: await oldRecords(), note: discardNote(disk) };
+  assert.equal((await next.finishSignOut({ choice: 'keep' })).complete, true);
+  next.transport.account = null;
+  await loaded.settled();
+  const fingerprint = noted?.roadmaps?.[sail];
+  assert.deepEqual({ noted: { ...noted, roadmaps: Object.keys(noted?.roadmaps ?? {}) }, fingerprint: /^[\w-]{32}$/.test(fingerprint ?? ''), words: JSON.stringify(noted).includes('Learn to sail'),
+    closed, finished, signedOut: listed(next), discarded: loaded.tracked.filter(({ stage }) => stage === 'discarded') }, {
+    noted: { account: 'A', roadmaps: [sail], trees: [sail] }, fingerprint: true, words: false,
+    closed: { old: [sail], noted: true }, finished: { old: [], note: null }, signedOut: 0,
+    discarded: [{ name: 'roadmap_carry', stage: 'discarded', roadmaps: '1' }],
+  });
+});
+
+test('a sign-in’s Discard the page finishes as its own carry-over runs is finished by one of them at a time, under the carry-over’s lock, and told once', async (t) => {
+  const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+  const disk = oldBrowser(t);
+  const server = new Server();
+  const phone = await tab(t, ownDisk(), server, 'A');
+  assert.equal((await runnerOf(phone).runAct(new CreateRoadmap('Learn to knot'))).kind, 'committed');
+  await sent(phone);
+  await plantedSignedOut('Learn to sail');
+  const stores = new OldStores();
+  const discard = stores.discard.bind(stores);
+  const at = { now: 0, most: 0 };
+  stores.discard = async (taken) => {
+    at.now += 1;
+    at.most = Math.max(at.most, at.now);
+    await pause(50);
+    try { return await discard(taken); } finally { at.now -= 1; }
+  };
+  const engine = await tab(t, disk, server);
+  const tracked = [];
+  const carry = new CarryOver({ session: { getSnapshot: () => ({ engine, ready: true }), subscribe: () => () => {} }, stores, locks: disk.locks,
+    report: () => {}, track: (name, props) => tracked.push({ name, ...props }) });
+  carry.start();
+  t.after(() => carry.stop());
+  const settled = async () => {
+    await until(engine, () => carry.binding === engine.activeBinding(), 'the carry-over taking up the active replica');
+    for (let running = null; running !== carry.running;) {
+      running = carry.running;
+      await running;
+    }
+  };
+  await settled();
+  engine.transport.account = 'A';
+  const due = roadmapDue(await engine.signIn('A'));
+  const words = await accountChange.signInWords(engine, due, (name, props) => tracked.push({ name, ...props }), { stores, locks: disk.locks });
+  const forgotten = words.onStep('discard');
+  assert.equal((await engine.signIn('A', { decisions: { roadmap: 'discard' }, counted: { roadmap: due.counted } })).complete, true);
+  await Promise.all([forgotten, settled()]);
+  assert.deepEqual({ most: at.most, old: await oldRecords(), note: discardNote(disk), discarded: tracked.filter(({ stage }) => stage === 'discarded') },
+    { most: 1, old: [], note: null, discarded: [{ name: 'roadmap_carry', stage: 'discarded', roadmaps: '1' }] });
+});
+
+for (const answer of ['add', 'cancel']) {
+  test(`a sign-in’s Discard the person takes back with ${answer === 'add' ? 'Add' : 'Escape'} lets its note go and takes nothing, and so does a note an Add left behind unheard`, async (t) => {
+    const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+    const { disk, sail, engine, due, settled, tracked } = await askedToSignIn(t);
+    const words = await accountChange.signInWords(engine, due, () => {}, { stores: closingStores() });
+    words.onStep('discard');
+    const noted = discardNote(disk) !== null;
+    words.onStep(answer);
+    const heard = discardNote(disk);
+    const unheard = await accountChange.signInWords(engine, due, () => {}, { stores: closingStores() });
+    unheard.onStep('discard');
+    if (answer === 'cancel') await engine.cancelSignIn('A');
+    else assert.equal((await engine.signIn('A', { decisions: { roadmap: 'add' }, counted: { roadmap: due.counted } })).complete, true);
+    await settled();
+    const left = discardNote(disk);
+    assert.deepEqual({ noted, heard, left, held: answer === 'add' ? listed(engine) : 0, kept: answer === 'cancel' ? await oldRecords() : [sail],
+      discarded: tracked.filter(({ stage }) => stage === 'discarded') },
+    { noted: true, heard: null, left: null, held: answer === 'add' ? 2 : 0, kept: [sail], discarded: [] });
+  });
+}
 
 // Coach's records, made signed out and taken through each answer to the account and a second browser of it. A browser of
 // its own: storage, locks and channels.
