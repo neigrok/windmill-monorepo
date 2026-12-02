@@ -101,8 +101,8 @@ test('Chromium 390: the shown column is the one scroll, virtualized the same way
   }
 });
 
-// A fast notch of the wheel moves the view farther in one frame than a window laid out a card at a time would reach; the
-// window reaches far enough past the view that every column still shows cards in the frames before it is laid out again.
+// A fast notch of the wheel moves the view farther in one frame than a window laid out a card at a time would reach; every
+// column still shows cards in every frame of it.
 test('Chromium 1440: fast wheel notches land among cards already drawn in every column', async () => {
   const { page } = await host.openCap({ width: 1440, height: 900 }, 'desktop');
   try {
@@ -135,3 +135,34 @@ test('Chromium 1440: fast wheel notches land among cards already drawn in every 
     await page.close();
   }
 });
+
+// A scroll that carries the view farther in one frame than the window reaches, as two notches of the wheel do landing
+// before one frame on a busy machine: the window is laid out for it before that frame paints, so the frame shows cards in
+// every column.
+for (const engine of ['chromium', 'webkit']) {
+  test(`${engine} 1440: a scroll past the window's reach shows cards in every column in the frame it lands`, async () => {
+    const { page } = await host.openCap({ width: 1440, height: 900 }, 'desktop', { engine });
+    try {
+      await withBrowserErrors(page, async () => {
+        await page.getByRole('button', { name: 'Show all 4,000' }).click();
+        await page.evaluate(() => window.settle());
+        const landings = await page.evaluate(async () => {
+          const scroller = window.scrollers()[0];
+          const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+          const seen = [];
+          for (let leap = 0; leap < 3; leap += 1) {
+            await frame();
+            scroller.scrollTop += 3000;
+            await frame();
+            seen.push({ scrolled: Math.round(scroller.scrollTop), shown: ['locked', 'upNext', 'done'].filter((column) => window.columnInView(column)) });
+            await window.settle();
+          }
+          return seen;
+        });
+        assert.deepEqual(landings, [3000, 6000, 9000].map((scrolled) => ({ scrolled, shown: ['locked', 'upNext', 'done'] })));
+      });
+    } finally {
+      await page.close();
+    }
+  });
+}
