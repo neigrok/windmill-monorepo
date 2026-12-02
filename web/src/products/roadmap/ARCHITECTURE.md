@@ -1070,7 +1070,9 @@ Coach ends the line while Coach is on, and Coach docks beside the room only whil
 its own.
 
 `StepFacts` derives status, relationships, the branch and completion outcomes from the whole tree. Complete and Reset
-change the step in place, keep focus on its state, and say what moved in the room's toast with a six-second Undo. Undo
+change the step in place, keep focus on its state, and say what moved in the room's toast with a six-second Undo. The
+page's toasts stand over a refusal, which the page shows at its top, and what the page scrolls into view stays clear of
+a standing toast. Undo
 restores the mark without ceremony or activity; the progress lattice dates the new mark. Subtasks never complete a step:
 with all of them checked, the meta line says so and Complete is the one they offer. Demotion removes write controls and
 private editing state without clearing stored workspace. Retained progress callbacks check current authority before
