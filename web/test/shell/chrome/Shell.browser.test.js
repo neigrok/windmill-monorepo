@@ -346,7 +346,7 @@ for (const width of [1440, 390]) {
       assert.deepEqual(await focused(), { name: 'More actions', popup: 'menu' }, 'a row that leaves focus nowhere hands it back to the ⋯');
       await page.keyboard.press('Enter');
       await menu.waitFor();
-      await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(() => document.activeElement.getAttribute('role')), 'menuitem', 'opened from the keyboard, it starts on its first row');
       await page.keyboard.press('Enter');
       await menu.waitFor({ state: 'detached' });
       assert.deepEqual(await focused(), { name: 'More actions', popup: 'menu' }, 'and so does a row run from the keyboard');

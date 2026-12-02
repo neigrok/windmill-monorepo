@@ -8,7 +8,8 @@ import { withBrowserErrors } from '../products/roadmap/browserFixture.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 // A menu whose rows act as its callers' rows do: one opens a dialog, one does nothing that moves focus, one moves focus
-// at once and one a frame later, and one takes the menu away.
+// at once and one a frame later, and one takes the menu away; a hairline stands above the third, and a control stands
+// on either side of the menu.
 const entry = `
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -23,11 +24,12 @@ function Fixture() {
   const items = [
     { id: 'dialog', label: 'Open a dialog', run: () => setDialog(true) },
     { id: 'stay', label: 'Change nothing', run: () => {} },
-    { id: 'field', label: 'Focus the field', run: () => field().focus() },
+    { id: 'field', label: 'Focus the field', run: () => field().focus(), startsGroup: true },
     { id: 'later', label: 'Focus the field later', run: () => requestAnimationFrame(() => field().focus()) },
     { id: 'gone', label: 'Take the menu away', run: () => setGone(true) },
   ];
   return e(React.Fragment, null,
+    e('button', { id: 'before', type: 'button' }, 'Before'),
     !gone && e(Menu, { label: 'More', items }),
     e('input', { id: 'field', 'aria-label': 'Field' }),
     e(Dialog, { open: dialog, onClose: () => setDialog(false), title: 'Opened from a row' }, e('button', null, 'Inside')));
@@ -107,3 +109,57 @@ test('Chromium: a row that takes its menu away leaves the page without an error'
       { menu: 0, focused: true });
   });
 });
+
+const rows = ['Open a dialog', 'Change nothing', 'Focus the field', 'Focus the field later', 'Take the menu away'];
+
+test('Chromium: opened from the keyboard the menu starts on its first row, the arrows go round its rows past the hairline, and Home and End reach its ends', async (t) => {
+  await ready;
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  t.after(() => page.close());
+  await withBrowserErrors(page, async () => {
+    await page.goto(`${origin}/menu-test`);
+    const opener = page.getByRole('button', { name: 'More', exact: true });
+    const walk = [];
+    const at = () => focused(page);
+    await opener.focus();
+    await page.keyboard.press('Enter');
+    walk.push(await at());
+    for (const key of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'End', 'Home', 'ArrowUp']) {
+      await page.keyboard.press(key);
+      walk.push(`${key}: ${await at()}`);
+    }
+    await page.keyboard.press('Escape');
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+    walk.push(`Escape: ${await at()}`);
+    await page.keyboard.press('ArrowDown');
+    walk.push(`ArrowDown on the opener: ${await at()}`);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ArrowUp');
+    walk.push(`ArrowUp on the opener: ${await at()}`);
+    await page.keyboard.press('Escape');
+    await opener.click();
+    walk.push(`pointer: ${await at()}`);
+    assert.deepEqual(walk, [
+      rows[0], `ArrowDown: ${rows[1]}`, `ArrowDown: ${rows[2]}`, `ArrowDown: ${rows[3]}`, `ArrowDown: ${rows[4]}`, `ArrowDown: ${rows[0]}`,
+      `ArrowUp: ${rows[4]}`, `End: ${rows[4]}`, `Home: ${rows[0]}`, `ArrowUp: ${rows[4]}`,
+      'Escape: More', `ArrowDown on the opener: ${rows[0]}`, `ArrowUp on the opener: ${rows[4]}`, 'pointer: More',
+    ]);
+  });
+});
+
+for (const [key, lands] of [['Tab', 'Field'], ['Shift+Tab', 'Before']]) {
+  test(`Chromium: ${key} from a row closes the menu and moves on from its opener`, async (t) => {
+    await ready;
+    const page = await browser.newPage({ reducedMotion: 'reduce' });
+    t.after(() => page.close());
+    await withBrowserErrors(page, async () => {
+      await page.goto(`${origin}/menu-test`);
+      await page.getByRole('button', { name: 'More', exact: true }).focus();
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press(key);
+      await page.getByRole('menu').waitFor({ state: 'detached' });
+      assert.deepEqual({ focused: await focused(page), ran: await page.getByRole('dialog').count() }, { focused: lands, ran: 0 });
+    });
+  });
+}
