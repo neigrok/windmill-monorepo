@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_session_no_longer_on_log">ওয়ার্কআউটটি আর লগে নেই।</string>
+    <string name="gym_session_volume">ভলিউম</string>
+    <string name="gym_session_plan_saved">শুরুতে পরিকল্পনা সেভ করা হয়েছে</string>
+    <string name="gym_session_closed_itself">সেট ছাড়া চার ঘণ্টা পর বন্ধ হয়ে গেছে</string>
+    <string name="gym_session_share">এই ওয়ার্কআউট শেয়ার করুন</string>
+    <string name="gym_session_discard">ওয়ার্কআউট বাদ দিন</string>
+    <string name="gym_session_open_this_movement">এই ব্যায়ামটি খুলুন</string>
+    <string name="gym_session_fix_this_set">এই সেটটি ঠিক করুন</string>
+    <string name="gym_session_set_position">সেট %1$s</string>
+    <string name="gym_session_spoken_next">%1$s, %2$s</string>
+    <string name="gym_session_plan">পরিকল্পনা %1$s</string>
+    <string name="gym_session_added_today">আজ যোগ হয়েছে</string>
+    <string name="gym_session_over_plan">পরিকল্পনার চেয়ে +%1$s বেশি</string>
+    <string name="gym_session_under_plan">পরিকল্পনার চেয়ে %1$s কম</string>
+    <plurals name="gym_session_short">
+        <item quantity="one">%1$s রেপ কম</item>
+        <item quantity="other">%1$s রেপ কম</item>
+    </plurals>
+    <string name="gym_session_on_plan">পরিকল্পনা অনুযায়ী</string>
+    <string name="gym_session_set_delete_no_answer">লগ সাড়া দেয়নি — সেটটি এখনো লগে আছে</string>
+    <string name="gym_session_sets_no_answer">লগ সাড়া দেয়নি — সেভ করা সেটগুলো দেখানো হচ্ছে</string>
+    <plurals name="gym_session_movements">
+        <item quantity="one">%1$sটি ব্যায়াম</item>
+        <item quantity="other">%1$sটি ব্যায়াম</item>
+    </plurals>
+    <string name="gym_session_not_in_plan">পরিকল্পনায় নেই</string>
+</resources>

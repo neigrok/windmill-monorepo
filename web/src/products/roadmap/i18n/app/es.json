@@ -1,0 +1,11 @@
+{
+  "roadmap.home.resume": "Continuar {name} →",
+  "roadmap.home.start": "Empieza tu árbol →",
+  "roadmap.landing.firstTreeInBrowser": "No necesitas cuenta: tu primer árbol vive en tu navegador.",
+  "roadmap.ago.minutes": "{count, plural, one {hace # minuto} many {hace # de minutos} other {hace # minutos}}",
+  "roadmap.ago.hours": "{count, plural, one {hace # hora} many {hace # de horas} other {hace # horas}}",
+  "roadmap.ago.days": "{count, plural, one {hace # día} many {hace # de días} other {hace # días}}",
+  "roadmap.ago.weeks": "{count, plural, one {hace # semana} many {hace # de semanas} other {hace # semanas}}",
+  "roadmap.resume.summary": "{name} · {progress} hechos",
+  "roadmap.resume.summaryTended": "{name} · {progress} hechos · cuidado por última vez {tended}"
+}

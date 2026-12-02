@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { createServer } from 'vite';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 test('gallery reads report only wanted results and keep retries private', { timeout: 180000 }, async (t) => {
   const root = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -14,7 +15,7 @@ test('gallery reads report only wanted results and keep retries private', { time
       'import.meta.env.VITE_API_BASE_URL': JSON.stringify(''),
       'import.meta.env.VITE_SENTRY_DSN': JSON.stringify('https://abc@errors.example/42'),
     },
-    plugins: [{ name: 'gallery-reads', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'gallery-reads', enforce: 'pre',
       resolveId(id) {
         if (id === '/gallery-reads-entry.js') return '\0gallery-reads-entry';
         if (id.endsWith('/auth/AuthProvider.jsx')) return '\0gallery-reads-auth';

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_notes_unavailable">Notizen nicht verfügbar</string>
+    <string name="gym_notes_reading">Deine Notizen werden gelesen…</string>
+    <string name="gym_notes_write_note">Notiz schreiben</string>
+    <string name="gym_notes_reorder_named">%1$s verschieben</string>
+    <string name="gym_notes_empty_row">leer · zum Schreiben tippen</string>
+    <string name="gym_notes_open_note">Notiz öffnen</string>
+    <string name="gym_notes_editor_title">Notiz</string>
+    <string name="gym_notes_title">Notizen</string>
+    <string name="gym_notes_honesty">Jeder Agent, den du verbindest, kann sie auch lesen.</string>
+    <string name="gym_notes_add">Notiz hinzufügen</string>
+    <string name="gym_notes_full">10 von 10 Notizen. Lösche eine, um eine neue hinzuzufügen.</string>
+    <string name="gym_notes_placeholder_talk">Wie ich angesprochen werden möchte</string>
+    <string name="gym_notes_placeholder_training">Wofür ich trainiere</string>
+    <string name="gym_notes_signed_out">Notizen gehören zu deinem Konto, deshalb musst du angemeldet sein.</string>
+    <string name="gym_notes_body_placeholder">Schreib eine Notiz für Coach</string>
+    <string name="gym_notes_delete">Notiz löschen</string>
+    <string name="gym_notes_bytes_counter">%1$s von %2$s Bytes</string>
+    <string name="gym_notes_title_counter">%1$s von %2$s Zeichen</string>
+    <string name="gym_notes_field_title">Titel</string>
+    <string name="gym_notes_field_note">Notiz</string>
+    <string name="gym_notes_read_no_answer">das Protokoll hat nicht geantwortet — deine Notizen ließen sich nicht lesen.</string>
+    <string name="gym_notes_order_no_answer">das Protokoll hat nicht geantwortet — die Reihenfolge ist unverändert.</string>
+    <string name="gym_notes_delete_no_answer">das Protokoll hat nicht geantwortet — diese Notiz ist noch da</string>
+    <string name="gym_notes_save_no_answer">das Protokoll hat nicht geantwortet — die Notiz ist unverändert.</string>
+    <string name="gym_notes_field_described">Feld %1$s</string>
+</resources>

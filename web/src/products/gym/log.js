@@ -4,21 +4,12 @@ import { round } from './logger/ladder.js';
 import { t } from './i18n/entry/index.js';
 import { inDisplayUnit, LB, unitSymbol, weightUnit } from './units.js';
 import { inLoggedOrder } from './domain/training.js';
+import { FORMAT_LOCALE, capitalized, dateParts, decimalText } from '../../platform/i18n/index.js';
 
-const WEEKDAYS = [
-  t('gym.log.weekdays.sun'), t('gym.log.weekdays.mon'), t('gym.log.weekdays.tue'), t('gym.log.weekdays.wed'),
-  t('gym.log.weekdays.thu'), t('gym.log.weekdays.fri'), t('gym.log.weekdays.sat'),
-];
-const WEEKDAY_NAMES = [
-  t('gym.log.weekdayNames.sunday'), t('gym.log.weekdayNames.monday'), t('gym.log.weekdayNames.tuesday'),
-  t('gym.log.weekdayNames.wednesday'), t('gym.log.weekdayNames.thursday'), t('gym.log.weekdayNames.friday'),
-  t('gym.log.weekdayNames.saturday'),
-];
-const MONTHS = [
-  t('gym.log.months.jan'), t('gym.log.months.feb'), t('gym.log.months.mar'), t('gym.log.months.apr'),
-  t('gym.log.months.may'), t('gym.log.months.jun'), t('gym.log.months.jul'), t('gym.log.months.aug'),
-  t('gym.log.months.sep'), t('gym.log.months.oct'), t('gym.log.months.nov'), t('gym.log.months.dec'),
-];
+// A day's names as a date spells them in the formatting locale, set in the catalog's order: `Mon 3 Nov`, `27 Jul`.
+const DAY = { weekday: 'short', day: 'numeric', month: 'short' };
+const SHORT_DAY = { day: 'numeric', month: 'short' };
+const WEEKDAY_NAME = new Intl.DateTimeFormat(FORMAT_LOCALE, { weekday: 'long' });
 
 export function sessionIdOf(hash) {
   const match = /^#\/gym\/session\/([A-Za-z0-9_-]+)/.exec(hash || '');
@@ -188,20 +179,25 @@ export function screenOf(hash) {
   return 'log';
 }
 
-// The catalog's words and order, never the system locale's; String() keeps a missing instant reading `undefined NaN undefined`.
+// Local, like every instant in this product; an instant that is not a date reads its words empty.
 export function dayLabel(ms) {
-  const day = new Date(ms);
-  return t('gym.log.day', { weekday: String(WEEKDAYS[day.getDay()]), date: day.getDate(), month: String(MONTHS[day.getMonth()]) });
+  const { weekday, day, month } = dateParts(ms, DAY);
+  return t('gym.log.day', { weekday, date: day, month });
 }
 
-// `27 Jul`. Local, like every instant in this product.
+// `27 Jul`.
 export function shortDayLabel(ms) {
-  const day = new Date(ms);
-  return t('gym.log.shortDay', { date: day.getDate(), month: String(MONTHS[day.getMonth()]) });
+  const { day, month } = dateParts(ms, SHORT_DAY);
+  return t('gym.log.shortDay', { date: day, month });
+}
+
+// A day label where it starts a heading or a line: `Mon 3 Nov`, French `Lun. 3 nov.`.
+export function dayHeading(ms) {
+  return capitalized(dayLabel(ms));
 }
 
 export function weekdayName(ms) {
-  return WEEKDAY_NAMES[new Date(ms).getDay()];
+  return capitalized(WEEKDAY_NAME.format(ms));
 }
 
 export function timeLabel(ms) {
@@ -210,7 +206,7 @@ export function timeLabel(ms) {
 }
 
 export function whenLabel(ms) {
-  return `${dayLabel(ms)} · ${timeLabel(ms)}`;
+  return `${dayHeading(ms)} · ${timeLabel(ms)}`;
 }
 
 // Past six days a weekday alone would repeat, so `arrivedLabel` takes the date instead.
@@ -218,16 +214,16 @@ const WEEKDAY_MS = 6 * 86400000;
 
 export function arrivedLabel(ms, now = Date.now()) {
   if (now - ms >= WEEKDAY_MS) return whenLabel(ms);
-  return t('gym.log.weekdayAt', { weekday: String(WEEKDAYS[new Date(ms).getDay()]), time: timeLabel(ms) });
+  return capitalized(t('gym.log.weekdayAt', { weekday: dateParts(ms, DAY).weekday, time: timeLabel(ms) }));
 }
 
 // The routine is the title above this line, so the day leads it.
 export function sessionMetaLabel(session, setCount) {
   const day = dayLabel(session.startedAt);
   const started = timeLabel(session.startedAt);
-  if (!isFinished(session)) return t('gym.log.sessionMetaOpen', { day, started, sets: setCountLabel(setCount) });
+  if (!isFinished(session)) return capitalized(t('gym.log.sessionMetaOpen', { day, started, sets: setCountLabel(setCount) }));
   const length = durLabel(session.finishedAt - session.startedAt);
-  return t('gym.log.sessionMetaFinished', { day, started, finished: timeLabel(session.finishedAt), length, sets: setCountLabel(setCount) });
+  return capitalized(t('gym.log.sessionMetaFinished', { day, started, finished: timeLabel(session.finishedAt), length, sets: setCountLabel(setCount) }));
 }
 
 // Calendar days, not elapsed hours: both instants fall back to their own local midnight first.
@@ -262,17 +258,17 @@ export function durLabel(ms) {
 }
 
 // Every printed weight in gym comes through here: display units (units.js), the ladder's rounding
-// grid, and a real U+2212 minus for the band-assisted loads that sit below zero.
+// grid, the formatting locale's decimal separator, and a real U+2212 minus for the band-assisted loads that sit below zero.
 export function fmt(weightKg, unit = weightUnit()) {
   const shown = inDisplayUnit(weightKg, unit);
   if (!Number.isFinite(shown)) return '—';
-  return (shown < 0 ? '−' : '') + String(Math.abs(round(shown)));
+  return (shown < 0 ? '−' : '') + decimalText(Math.abs(round(shown)));
 }
 
 // The kilogram spelling, for a number that is a FIELD and not a reading: a typed value lands in the
-// log as it stands, so `fmt` may never touch a value on its way to a write.
+// log as it stands, so `fmt` may never touch a value on its way to a write. The field reads it back with parseDecimal.
 export function fmtKg(weightKg) {
-  return (weightKg < 0 ? '−' : '') + String(Math.abs(round(weightKg)));
+  return (weightKg < 0 ? '−' : '') + decimalText(Math.abs(round(weightKg)));
 }
 
 // Reconciles a kg field with its pound reading on the same screen. Null in kilograms.
@@ -291,11 +287,10 @@ export function e1rmLabel(topE1rm) {
   return t('gym.log.e1rm', { value: fmt(topE1rm) });
 }
 
-// A tonnage is a bare number in the account's unit, grouped by thousands — `1,380`. The unit is
-// named once per surface (the log's head says `loads in kg`), never on a row. Nothing, a zero, or a
-// number that is not finite answers null, and nothing is drawn.
-// Grouped in one fixed spelling and never localised, like every date in this product.
-const TONNAGE = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
+// A tonnage is a bare number in the account's unit, grouped by thousands as the formatting locale groups them —
+// `1,380`, `1.380`. The unit is named once per surface (the log's head says `loads in kg`), never on a row. Nothing, a
+// zero, or a number that is not finite answers null, and nothing is drawn.
+const TONNAGE = new Intl.NumberFormat(FORMAT_LOCALE, { maximumFractionDigits: 1 });
 
 export function tonnageLabel(kg, unit = weightUnit()) {
   if (!Number.isFinite(kg) || kg <= 0) return null;
@@ -381,7 +376,7 @@ export function schemeParts(entry, format = fmt, { unloadedFromLast = false } = 
   if (entry.sets == null) return [{ text: OPEN_TARGET, value: 'open' }];
   const { sets } = entry;
   const count = (value) => ({ text: String(value), value: String(value) });
-  const load = (value) => ({ text: format(value), value: format(value) });
+  const load = (value) => ({ text: format(value), value: String(value) });
   const reps = sets.map((set) => set.reps ?? null);
   const named = reps.filter((each) => each != null);
   const repsColumn = reps.every((each) => each === reps[0])

@@ -5,12 +5,12 @@
 import React, { useRef } from 'react';
 import { ChevronRight, Trash2 } from 'lucide-react';
 import { Id } from '../../../platform/domain-kit/entities.js';
-import { APP_LOCALE } from '../../../platform/i18n/index.js';
+import { FORMAT_LOCALE, capitalized } from '../../../platform/i18n/index.js';
 import { track } from '../../../telemetry/beacon.js';
 import { CoachThread } from '../domain/conversation.js';
 import { t } from '../i18n/index.js';
 
-const DATE = new Intl.DateTimeFormat(APP_LOCALE, { day: 'numeric', month: 'short' });
+const DATE = new Intl.DateTimeFormat(FORMAT_LOCALE, { day: 'numeric', month: 'short' });
 const DAY_MS = 86_400_000;
 
 // A conversation's day by the browser's clock: Today, Yesterday, or the day and month.
@@ -18,7 +18,7 @@ function dayWords(at, now = new Date()) {
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   if (at >= midnight) return t('roadmap.coach.history.today');
   if (at >= midnight - DAY_MS) return t('roadmap.coach.history.yesterday');
-  return DATE.format(at);
+  return capitalized(DATE.format(at));
 }
 
 // A row's tag: what the conversation is about, and the proposal it made, its changes counted and its state where it is

@@ -316,7 +316,7 @@ nonisolated enum CrashReports {
     event.message = nil; event.request = nil; event.breadcrumbs = nil; event.extra = nil; event.user = nil
     event.tags = TelemetryPrivacy.properties(event.tags ?? [:]).compactMapValues {
       if case .label(let label) = $0 { return label }; return nil
-    }.merging(["platform": "ios"]) { _, new in new }
+    }.merging(["platform": "ios", "app_language": Locale.app.language.languageCode?.identifier ?? "en"]) { _, new in new }
     let duration = event.context?["telemetry"]?["duration_ms"] as? NSNumber
     let contextFields: [String: Set<String>] = [
       "app": ["app_identifier", "app_name", "app_version", "app_build", "app_start_time", "build_type"],

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_sharing_chooser_title">Compartir enlace del entrenamiento</string>
+    <string name="gym_sharing_unavailable">Aquí no se puede compartir. Copia el enlace.</string>
+    <string name="gym_sharing_copied_announcement">Enlace copiado</string>
+    <string name="gym_sharing_offer_title">Compartir este entrenamiento</string>
+    <string name="gym_sharing_offer">Cualquiera con el enlace puede leer este entrenamiento.\nIncluye las notas de serie.\nLos enlaces duran 30 días. Deja de compartir cuando quieras.</string>
+    <string name="gym_sharing_get_link">Obtener un enlace</string>
+    <string name="gym_sharing_working">…</string>
+    <string name="gym_sharing_live_title">El enlace está activo</string>
+    <string name="gym_sharing_live_body">Cualquiera que tenga este enlace puede leer este entrenamiento. Deja de funcionar el %1$s, y si lo revocas deja de funcionar al instante.</string>
+    <string name="gym_sharing_copied">Copiado</string>
+    <string name="gym_sharing_copy_link">Copiar enlace</string>
+    <string name="gym_sharing_share">Compartir</string>
+    <string name="gym_sharing_revoke">Revocar el enlace</string>
+    <string name="gym_sharing_dead_title">El enlace ya no funciona</string>
+    <string name="gym_sharing_dead_body">Quien todavía lo tenga ya no verá nada. Puedes crear uno nuevo cuando quieras.</string>
+    <string name="gym_sharing_mint_no_answer">el registro no respondió: no se creó el enlace</string>
+    <string name="gym_sharing_revoke_no_answer">el registro no respondió: el enlace sigue activo</string>
+</resources>

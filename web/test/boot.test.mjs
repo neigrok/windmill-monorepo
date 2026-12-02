@@ -10,6 +10,7 @@ import vm from 'node:vm';
 import { readGrounds, readLandings, bootScript, staticBootScript, BOOT_STYLE } from '../scripts/appBoot.js';
 import { PRODUCTS } from '../src/shell/products.js';
 import { KEY } from '../src/shell/appearance.js';
+import { AVAILABLE_LOCALES, resolveLocale } from '../src/platform/i18n/index.js';
 
 const read = (file) => fs.readFileSync(new URL(`../src/styles/tokens/${file}`, import.meta.url), 'utf8');
 const BRANDS = ['clay', ...new Set(PRODUCTS.map((product) => product.shell.scope.brand))];
@@ -27,12 +28,16 @@ const ROOMS = PRODUCTS
     theme: product.shell.scope.theme ?? null,
     assets: [`/assets/${product.id}.js`, `/assets/${product.id}.css`],
   }));
-const SCRIPT = bootScript(ROOMS, readLandings(PRODUCTS), grounds, ['/assets/Shell.js'], KEY);
+const CATALOGS = {
+  de: { '': ['entry-de'], '/app/journal': ['app-de', 'journal-de'], '/gym': ['gym-landing-de'] },
+  'pt-BR': { '': ['entry-pt-BR'] },
+};
+const SCRIPT = bootScript(ROOMS, readLandings(PRODUCTS), grounds, ['/assets/Shell.js'], KEY, CATALOGS);
 const STATIC = staticBootScript(readGrounds(read('colors.css'), read('palettes.css'), ['clay']), KEY);
 
 // A document just real enough for the boot: the two metas it rewrites, an element that remembers
 // its attributes and inline custom properties, and a head that collects appended links.
-function boot(pathname, { stored = null, prefersDark = false, storageThrows = false, script = SCRIPT } = {}) {
+function boot(pathname, { stored = null, prefersDark = false, storageThrows = false, script = SCRIPT, languages = ['en-US'] } = {}) {
   const tag = (content) => ({
     content,
     was: null,
@@ -61,6 +66,7 @@ function boot(pathname, { stored = null, prefersDark = false, storageThrows = fa
       },
     },
     window: { matchMedia: (query) => ({ matches: query.includes('dark') && prefersDark }) },
+    navigator: { languages },
   };
   vm.createContext(context);
   vm.runInContext(script, context);
@@ -306,4 +312,34 @@ test('the pre-CSS ground yields to the token the moment the stylesheet lands', (
 test('the boot hides the no-JS body in an app room and nowhere else', () => {
   const hides = [...BOOT_STYLE.matchAll(/([^{}]+)\{[^}]*display:none[^}]*\}/g)].map((hit) => hit[1].trim());
   assert.deepEqual(hides, ['html[data-wm-boot="app"] #root>main']);
+});
+
+// The boot reads the app language as the page will: a script that disagreed would preload one language and hide a
+// landing waiting for another.
+test('the boot speaks the language the app resolves from the same browser languages', () => {
+  const requests = [['de-AT', 'en'], ['pt-PT'], ['in-ID'], ['en-GB', 'de'], ['ja'], [], ['zh', 'RU_ru'], [null, 'bn-BD']];
+  const script = bootScript(ROOMS, readLandings(PRODUCTS), grounds, [], KEY, Object.fromEntries(AVAILABLE_LOCALES.map((locale) => [locale, { '': [locale] }])));
+  const spoken = (languages) => boot('/app', { languages, script }).links.map((link) => link.href.slice('/assets/i18n-'.length, -'.js'.length))[0] ?? 'en';
+  assert.deepEqual(requests.map(spoken), requests.map((languages) => resolveLocale(languages)));
+  assert.deepEqual(requests.map(spoken), ['de', 'pt-BR', 'id', 'en', 'en', 'en', 'ru', 'bn']);
+});
+
+// A visitor in another language fetches the copy the page awaits with its code, and a landing's English first HTML stays
+// hidden until the page draws in their language; in English nothing changes.
+test('a visitor in another language preloads the catalogs the page awaits, and a landing waits for them unseen', () => {
+  const visit = (pathname, languages) => {
+    const { attributes, links } = boot(pathname, { languages });
+    return { awaits: attributes['data-wm-awaits-language'] ?? null, preloads: links.map((link) => link.href) };
+  };
+  assert.deepEqual([visit('/gym', ['de-DE']), visit('/', ['de']), visit('/app/journal', ['de']), visit('/app/journal', ['en']), visit('/gym', ['en']), visit('/journal', ['pt-BR']), visit('/t/t_abc', ['de'])], [
+    { awaits: 'de', preloads: ['/assets/i18n-entry-de.js', '/assets/i18n-gym-landing-de.js'] },
+    { awaits: 'de', preloads: ['/assets/i18n-entry-de.js'] },
+    { awaits: null, preloads: ['/assets/journal.js', '/assets/journal.css', '/assets/i18n-entry-de.js', '/assets/i18n-app-de.js', '/assets/i18n-journal-de.js'] },
+    { awaits: null, preloads: ['/assets/journal.js', '/assets/journal.css'] },
+    { awaits: null, preloads: [] },
+    { awaits: 'pt-BR', preloads: ['/assets/i18n-entry-pt-BR.js'] },
+    { awaits: null, preloads: [] },
+  ]);
+  assert.ok(BOOT_STYLE.includes('html[data-wm-awaits-language] #root{visibility:hidden;animation:wm-awaits-language 0s 2.5s forwards}'));
+  assert.ok(BOOT_STYLE.includes('@keyframes wm-awaits-language{to{visibility:visible}}'), 'a page whose code never comes shows its first HTML after the bounded wait');
 });

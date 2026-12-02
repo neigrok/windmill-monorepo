@@ -2,6 +2,7 @@
 // account-wide grant; a scope this build cannot read confers nothing.
 
 import { t } from '../i18n/settings/index.js';
+import { FORMAT_LOCALE } from '../../platform/i18n/index.js';
 
 const PRODUCTS = {
   roadmap: t('shell.scopes.roadmap'),
@@ -9,11 +10,13 @@ const PRODUCTS = {
   gym: t('shell.scopes.gym'),
 };
 
+// A line is one whole sentence per product, so a language agrees its words with the product's noun.
 const LEVELS = {
-  read: { glyph: 'dim', word: t('shell.scopes.read'), line: (product) => t('shell.scopes.readLine', { product }) },
-  write: { glyph: 'bud', word: t('shell.scopes.write'), line: (product) => t('shell.scopes.writeLine', { product }) },
-  delete: { glyph: 'gone', word: t('shell.scopes.delete'), line: (product) => t('shell.scopes.deleteLine', { product }) },
+  read: { glyph: 'dim', word: t('shell.scopes.read'), line: (product, label) => t('shell.scopes.readLine', { product, label }) },
+  write: { glyph: 'bud', word: t('shell.scopes.write'), line: (product, label) => t('shell.scopes.writeLine', { product, label }) },
+  delete: { glyph: 'gone', word: t('shell.scopes.delete'), line: (product, label) => t('shell.scopes.deleteLine', { product, label }) },
 };
+const LEVEL_LIST = new Intl.ListFormat(FORMAT_LOCALE, { type: 'unit', style: 'short' });
 
 const LEVEL_ORDER = ['read', 'write', 'delete'];
 
@@ -54,7 +57,7 @@ export function capabilityGroups(scope) {
     lines: group.levels.map((level) => ({
       level,
       glyph: LEVELS[level].glyph,
-      label: LEVELS[level].line(group.label),
+      label: LEVELS[level].line(group.product, group.label),
     })),
   }));
 }
@@ -76,5 +79,5 @@ export function summarizeScope(scope) {
   const { accountWide, products } = readScope(scope);
   if (accountWide) return t('shell.scopes.everything');
   if (products.length === 0) return t('shell.scopes.nothing');
-  return products.map((group) => t('shell.scopes.summary', { product: group.label, levels: group.levels.map((level) => LEVELS[level].word).join(', ') })).join(' · ');
+  return products.map((group) => t('shell.scopes.summary', { product: group.label, levels: LEVEL_LIST.format(group.levels.map((level) => LEVELS[level].word)) })).join(' · ');
 }

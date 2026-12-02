@@ -24,6 +24,17 @@ RELEASE = ["-project", str(APP / "Windmill.xcodeproj"), "-scheme", "Windmill", "
            "-destination", "generic/platform=iOS Simulator", "ARCHS=arm64", "IOS_SENTRY_DSN=https://nonproduction@example.invalid/1",
            f"{SYNC}=YES"]
 EMPTY = {"sourceLanguage": "en", "strings": {}, "version": "1.0"}
+# The languages the app ships beside English, each with the plural forms its grammar picks (CLDR), and whether its *one*
+# only ever means 1, where that form may leave its number out. `CFBundleLocalizations` names English and these.
+LANGUAGES = {
+    "de": (("one", "other"), True),
+    "es": (("one", "many", "other"), True),
+    "fr": (("one", "many", "other"), False),
+    "pt-BR": (("one", "many", "other"), False),
+    "ru": (("one", "few", "many", "other"), False),
+    "bn": (("one", "other"), False),
+    "id": (("other",), False),
+}
 # A placeholder: its position when it names one, then `%%`, a substitution `%#@name@`, or a conversion with its length, *lld* or *@*.
 PLACEHOLDER = re.compile(r"%(?:(\d+)\$)?(%|#@(\w+)@|[-+ 0#']*\d*(?:\.\d+)?((?:hh|h|ll|l|q|z|t|j)?[@dDiuUxXoOfFeEgGcCsSp]))")
 
@@ -98,11 +109,14 @@ def shown(info):
     return {key: value for key, value in info.items() if key == "CFBundleDisplayName" or key.endswith("UsageDescription")}
 
 
+# The InfoPlist catalog's English held to the built Info.plist, and the languages that Info.plist declares to the catalogs'.
 def info_plist_findings(path, catalog, info):
     kept = {key: entry.get("localizations", {}).get("en", {}).get("stringUnit", {}).get("value")
             for key, entry in catalog["strings"].items()}
+    declared, translated = info.get("CFBundleLocalizations"), ["en", *LANGUAGES]
     return [f"{path}: {key} reads {kept.get(key)!r}, the built Info.plist {value!r}" for key, value in shown(info).items() if kept.get(key) != value] \
-        + [f"{path}: {key} names no string the built Info.plist shows" for key in kept.keys() - shown(info).keys()]
+        + [f"{path}: {key} names no string the built Info.plist shows" for key in kept.keys() - shown(info).keys()] \
+        + ([] if declared == translated else [f"{path}: the built Info.plist declares the languages {declared}, the catalogs {translated}"])
 
 
 # Each Localizable catalog as its sources say it reads: the committed one pruned to what they name, then synced.
@@ -184,6 +198,63 @@ def malformed(catalog):
     return findings
 
 
+# Each translation a string still owes: every entry not marked off for translators, in every language beside English,
+# translated with its English placeholders, and each plural, the string's or a substitution's, in every form its language
+# picks (Apple's *zero* aside), each showing its number unless the language's *one* only ever means 1.
+def untranslated(catalog):
+    findings = []
+    for key, entry in sorted(catalog["strings"].items()):
+        if entry.get("shouldTranslate") is False:
+            continue
+        english = entry.get("localizations", {}).get("en", {"stringUnit": {"value": key}})
+        english_plural = english.get("variations", {}).get("plural")
+        english_substitutions = english.get("substitutions", {})
+        for language, (forms, exact) in LANGUAGES.items():
+            where = f"{key!r} in {language}"
+            theirs = entry.get("localizations", {}).get(language)
+            if theirs is None:
+                findings.append(f"{where}: not translated")
+                continue
+            substitutions = theirs.get("substitutions", {})
+            # Each plural to hold to the language's forms: its place, its forms, the number each form shows.
+            plurals = []
+            if english_plural is not None:
+                english_value = english_plural.get("other", {}).get("stringUnit", {}).get("value", "")
+                plurals.append((where, theirs.get("variations", {}).get("plural"), placeholders(english_value)))
+            else:
+                english_value = english.get("stringUnit", {}).get("value", key)
+                unit = theirs.get("stringUnit", {})
+                if unit.get("state") != "translated" or not unit.get("value"):
+                    findings.append(f"{where}: its value is not translated")
+                elif placeholders(unit["value"], substitutions) != placeholders(english_value, english_substitutions):
+                    findings.append(f"{where}: {unit['value']!r} takes other placeholders than {english_value!r}")
+                for name in sorted(substitutions.keys() - english_substitutions.keys()):
+                    findings.append(f"{where}: its substitution {name!r} is no substitution of the English")
+                for name, substitution in sorted(english_substitutions.items()):
+                    translated = substitutions.get(name, {})
+                    if (translated.get("argNum"), translated.get("formatSpecifier")) != (substitution.get("argNum"), substitution.get("formatSpecifier")):
+                        findings.append(f"{where}: its substitution {name!r} counts another argument than the English")
+                    plurals.append((f"{where} substitution {name!r}", translated.get("variations", {}).get("plural"), "%arg"))
+            for place, plural, number in plurals:
+                if plural is None:
+                    findings.append(f"{place}: has no plural")
+                    continue
+                findings += [f"{place}: lacks its {form} form" for form in forms if form not in plural]
+                findings += [f"{place}: has a {form} form, which {language} never picks" for form in sorted(plural.keys() - {*forms, "zero"})]
+                for form, variant in sorted(plural.items()):
+                    unit = variant.get("stringUnit", {})
+                    value = unit.get("value")
+                    exactly_one = form == "zero" or (form == "one" and exact)
+                    if unit.get("state") != "translated" or not value:
+                        findings.append(f"{place}: its {form} form is not translated")
+                    elif number == "%arg" and "%arg" not in value and not exactly_one:
+                        findings.append(f"{place}: its {form} form {value!r} does not show its number")
+                    elif number != "%arg" and placeholders(value) != number and not (
+                            exactly_one and placeholders(value) == {at: kind for at, kind in number.items() if kind[-1] not in "diuDU"}):
+                        findings.append(f"{place}: its {form} form {value!r} takes other placeholders than its English")
+    return findings
+
+
 def differences(committed, regenerated):
     old, new = parsed(committed)["strings"], parsed(regenerated)["strings"]
     return ([f"+ {key!r}" for key in sorted(new.keys() - old.keys())] + [f"- {key!r}" for key in sorted(old.keys() - new.keys())]
@@ -192,10 +263,20 @@ def differences(committed, regenerated):
 
 def main():
     parser = argparse.ArgumentParser(description="Rewrite the String Catalogs from the strings a Release simulator build of the "
-                                                 "app extracts; with --check, fail when a committed catalog differs.")
+                                                 "app extracts; with --check, fail when a committed catalog differs or owes a translation.")
     parser.add_argument("--derived-data", type=Path, help="An existing Release simulator build to read instead of building.")
-    parser.add_argument("--check", action="store_true", help="Change nothing; exit 1 when a catalog is not current.")
+    parser.add_argument("--check", action="store_true", help="Change nothing; exit 1 when a catalog is not current or not translated.")
+    parser.add_argument("--translations", action="store_true",
+                        help="Build nothing and change nothing; exit 1 when a string of any catalog lacks a translation.")
     arguments = parser.parse_args()
+    if arguments.translations:
+        owed = [f"{folder}/{name}: {line}" for folder, _ in TARGETS.values() for name in ("Localizable.xcstrings", "InfoPlist.xcstrings")
+                for line in untranslated(parsed(APP / folder / name))]
+        if owed:
+            print(*owed[:100], sep="\n")
+            raise SystemExit(f"error: {len(owed)} translations are owed; give each new string its translation in every language.")
+        print(f"Every string is translated into {', '.join(LANGUAGES)}.")
+        return
     malformations = [f"{folder}/Localizable.xcstrings: {line}" for folder, _ in TARGETS.values()
                      for line in malformed(parsed(APP / folder / "Localizable.xcstrings"))]
     if malformations:
@@ -208,6 +289,9 @@ def main():
             info = plistlib.load(handle)
         path = f"{folder}/InfoPlist.xcstrings"
         findings += info_plist_findings(path, parsed(APP / path), info)
+        if arguments.check:
+            findings += [f"{folder}/{name}: {line}" for name in ("Localizable.xcstrings", "InfoPlist.xcstrings")
+                         for line in untranslated(parsed(APP / folder / name))]
     with TemporaryDirectory(prefix="windmill-catalogs-") as directory:
         written = regenerated(derived_data, directory)
         changes = {path: differences(APP / path, file) for path, file in written.items()}
@@ -215,7 +299,7 @@ def main():
             findings += [f"{path} is not current: {change}" for path, lines in changes.items() for change in lines]
             if findings:
                 print(*findings, sep="\n")
-                raise SystemExit("error: run `python3 Tools/string_catalogs.py` and commit the catalogs it writes.")
+                raise SystemExit("error: run `python3 Tools/string_catalogs.py`, translate what it adds into every language, and commit the catalogs.")
             print("The String Catalogs are current.")
             return
         for path, file in written.items():
@@ -223,7 +307,7 @@ def main():
             print(f"{path}: {len(parsed(file)['strings'])} strings, {len(changes[path])} changed")
     if findings:
         print(*findings, sep="\n")
-        raise SystemExit("error: keep each InfoPlist catalog's strings as the built Info.plist shows them.")
+        raise SystemExit("error: keep each InfoPlist catalog's strings and languages as the built Info.plist shows them.")
 
 
 if __name__ == "__main__":

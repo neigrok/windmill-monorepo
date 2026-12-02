@@ -9,6 +9,7 @@ import { SkillTree } from '../../../../src/products/roadmap/model/SkillTree.js';
 import { beacon, fixtureNodes, formReturned, withBrowserErrors } from '../browserFixture.js';
 
 import { COMPOSER, SAVE_FAILURE } from '../../../../src/products/roadmap/copy.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 
@@ -71,7 +72,7 @@ const serving = (async () => {
     configFile: false,
     root,
     cacheDir: `${root}/node_modules/.vite-step-composer-test`,
-    plugins: [{
+    plugins: [catalogImports(), {
       name: 'composer-test',
       enforce: 'pre',
       resolveId(id) {

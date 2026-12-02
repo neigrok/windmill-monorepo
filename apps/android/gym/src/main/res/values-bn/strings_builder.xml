@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_builder_title_new_routine">নতুন রুটিন</string>
+    <string name="gym_builder_title_edit_routine">রুটিন এডিট করুন</string>
+    <string name="gym_builder_title_create_movement">ব্যায়াম তৈরি করুন</string>
+    <string name="gym_builder_title_add_movement">ব্যায়াম যোগ করুন</string>
+    <string name="gym_builder_title_edit_movement">ব্যায়াম এডিট করুন</string>
+    <string name="gym_builder_movement_gone">ব্যায়ামটি আর লগে নেই।</string>
+    <string name="gym_builder_discard_movement_title">পরিবর্তন বাদ দেবেন?</string>
+    <string name="gym_builder_discard_movement_text">এই ব্যায়ামের পরিবর্তনগুলো রাখা হবে না।</string>
+    <string name="gym_builder_discard_routine_title">রুটিনের পরিবর্তন বাদ দেবেন?</string>
+    <string name="gym_builder_keep_editing">এডিট চালিয়ে যান</string>
+    <string name="gym_builder_name">নাম</string>
+    <string name="gym_builder_routine_name">রুটিনের নাম</string>
+    <string name="gym_builder_movements">ব্যায়াম</string>
+    <string name="gym_builder_remove_movement">ব্যায়াম সরান</string>
+    <string name="gym_builder_move_named">%1$s সরান, %3$sটির মধ্যে %2$s</string>
+    <string name="gym_builder_edit_this_movement">এই ব্যায়ামটি এডিট করুন</string>
+    <string name="gym_builder_add_movement">ব্যায়াম যোগ করুন</string>
+    <string name="gym_builder_history">ইতিহাস</string>
+    <plurals name="gym_builder_history_sets">
+        <item quantity="one">%1$s সেট</item>
+        <item quantity="other">%1$s সেট</item>
+    </plurals>
+    <plurals name="gym_builder_history_movements">
+        <item quantity="one">%1$sটি ব্যায়াম</item>
+        <item quantity="other">%1$sটি ব্যায়াম</item>
+    </plurals>
+    <string name="gym_builder_moved_to">%1$s, %3$sটির মধ্যে %2$s</string>
+    <string name="gym_builder_named_not_saved">%1$s সেভ হবে না।</string>
+    <string name="gym_builder_routine_not_saved">এই রুটিনটি সেভ হবে না।</string>
+</resources>

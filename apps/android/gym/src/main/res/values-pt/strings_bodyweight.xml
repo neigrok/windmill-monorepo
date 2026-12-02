@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="gym_bodyweight_use_date">Usar data</string>
+    <string name="gym_bodyweight_weight">Peso</string>
+    <string name="gym_bodyweight_date">Data</string>
+    <string name="gym_bodyweight_choose_date">Escolher data</string>
+    <string name="gym_bodyweight_reading">Lendo suas pesagens…</string>
+    <string name="gym_bodyweight_every_weigh_in">Todas as pesagens</string>
+    <string name="gym_bodyweight_correct_weigh_in">Corrigir pesagem</string>
+    <string name="gym_bodyweight_title">Peso corporal</string>
+    <string name="gym_bodyweight_chip">Registrar peso</string>
+    <string name="gym_bodyweight_save">Salvar peso</string>
+    <string name="gym_bodyweight_out_of_range">Entre 20 e 400 kg — confira o número.</string>
+    <string name="gym_bodyweight_not_a_forecast">Pesagem não é previsão — hoje ou antes.</string>
+    <string name="gym_bodyweight_delete">Excluir pesagem</string>
+    <string name="gym_bodyweight_nothing_yet">Nenhuma pesagem ainda. Adicione uma pesagem pelo Registro.</string>
+    <string name="gym_bodyweight_none_in_window">nenhuma pesagem nos últimos 90 dias</string>
+    <string name="gym_bodyweight_window_ninety">90 dias</string>
+    <string name="gym_bodyweight_window_all">Tudo</string>
+    <plurals name="gym_bodyweight_window_ninety_count">
+        <item quantity="one">90 dias · %1$s pesagem</item>
+        <item quantity="many">90 dias · %1$s de pesagens</item>
+        <item quantity="other">90 dias · %1$s pesagens</item>
+    </plurals>
+    <plurals name="gym_bodyweight_window_all_count">
+        <item quantity="one">Tudo · %1$s pesagem</item>
+        <item quantity="many">Tudo · %1$s de pesagens</item>
+        <item quantity="other">Tudo · %1$s pesagens</item>
+    </plurals>
+    <string name="gym_bodyweight_date_described">Data, %1$s</string>
+    <string name="gym_bodyweight_entry">%1$s kg · %2$s</string>
+    <string name="gym_bodyweight_gap">nenhuma pesagem · %1$s – %2$s</string>
+    <string name="gym_bodyweight_correct_no_answer">o registro não respondeu — a pesagem não foi salva</string>
+    <string name="gym_bodyweight_weight_field">peso em quilos</string>
+</resources>

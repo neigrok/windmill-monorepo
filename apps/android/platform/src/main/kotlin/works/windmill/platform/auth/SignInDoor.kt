@@ -164,7 +164,7 @@ fun SignInDoor(
                 }
                 Text(stringResource(R.string.platform_sign_in_paste_link), style = WindmillType.supportingParagraph, color = palette.inkDim)
                 TextButton(onClick = ::requestCode, enabled = pending == null && !auth.handoffPending && !completed && seconds == 0L, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(if (seconds > 0) stringResource(R.string.platform_sign_in_resend_in, seconds.toString()) else stringResource(R.string.platform_sign_in_resend), style = WindmillType.supporting, color = palette.inkDim)
+                    Text(if (seconds > 0) stringResource(R.string.platform_sign_in_resend_in, Words.Number(seconds).text()) else stringResource(R.string.platform_sign_in_resend), style = WindmillType.supporting, color = palette.inkDim)
                 }
             }
             if (sentTo == null) refusal?.let {

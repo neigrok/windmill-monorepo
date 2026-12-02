@@ -21,8 +21,9 @@ names something the code still sends.
 - **Sentry:** the SDK starts with default PII off, no screenshots, view hierarchy, ANR thread dump,
   NDK, logs, traces or profiles, and every breadcrumb dropped. Before sending, an event loses its
   message, request, extras, user and exception values. Each Issue is tagged with its static
-  `operation`, `failure_kind`, the allowed properties and the build metadata, and is fingerprinted
-  by its operation.
+  `operation`, `failure_kind`, the allowed properties, the build metadata and `app_language`, the
+  app's language as the event leaves (`en`, `de`, `es`, `fr`, `pt`, `ru`, `bn` or `id`), and is
+  fingerprinted by its operation.
 - **Release symbols:** release APKs are R8-minified; throwable names are kept so `failure_kind`
   stays unchanged. Each APK carries a ProGuard UUID whose retained mapping is uploaded to Sentry
   at release by the release agent, with its digest checked against finalized provenance. If no

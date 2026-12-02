@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="gym_bodyweight_use_date">Utiliser la date</string>
+    <string name="gym_bodyweight_weight">Poids</string>
+    <string name="gym_bodyweight_date">Date</string>
+    <string name="gym_bodyweight_choose_date">Choisir la date</string>
+    <string name="gym_bodyweight_reading">Lecture de tes pesées…</string>
+    <string name="gym_bodyweight_every_weigh_in">Toutes les pesées</string>
+    <string name="gym_bodyweight_correct_weigh_in">Corriger la pesée</string>
+    <string name="gym_bodyweight_title">Poids corporel</string>
+    <string name="gym_bodyweight_chip">Se peser</string>
+    <string name="gym_bodyweight_save">Enregistrer le poids</string>
+    <string name="gym_bodyweight_out_of_range">Entre 20 et 400 kg — vérifie le chiffre.</string>
+    <string name="gym_bodyweight_not_a_forecast">Une pesée n’est pas une prévision — aujourd’hui ou avant.</string>
+    <string name="gym_bodyweight_delete">Supprimer la pesée</string>
+    <string name="gym_bodyweight_nothing_yet">Aucune pesée pour l’instant. Pèse-toi depuis le carnet.</string>
+    <string name="gym_bodyweight_none_in_window">aucune pesée sur les 90 derniers jours</string>
+    <string name="gym_bodyweight_window_ninety">90 jours</string>
+    <string name="gym_bodyweight_window_all">Tout</string>
+    <plurals name="gym_bodyweight_window_ninety_count">
+        <item quantity="one">90 jours · %1$s pesée</item>
+        <item quantity="many">90 jours · %1$s de pesées</item>
+        <item quantity="other">90 jours · %1$s pesées</item>
+    </plurals>
+    <plurals name="gym_bodyweight_window_all_count">
+        <item quantity="one">Tout · %1$s pesée</item>
+        <item quantity="many">Tout · %1$s de pesées</item>
+        <item quantity="other">Tout · %1$s pesées</item>
+    </plurals>
+    <string name="gym_bodyweight_date_described">Date, %1$s</string>
+    <string name="gym_bodyweight_entry">%1$s kg · %2$s</string>
+    <string name="gym_bodyweight_gap">aucune pesée · %1$s – %2$s</string>
+    <string name="gym_bodyweight_correct_no_answer">le carnet n’a pas répondu — la pesée n’a pas été enregistrée</string>
+    <string name="gym_bodyweight_weight_field">poids en kilogrammes</string>
+</resources>

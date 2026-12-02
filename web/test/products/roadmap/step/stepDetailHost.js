@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { createServer } from 'vite';
 import { roomPage } from '../browserFixture.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
@@ -139,7 +140,7 @@ export function createStepDetailHost(name) {
     ready ??= (async () => {
       cacheDir = await mkdtemp(`${root}node_modules/.vite-step-${name}-`);
       server = await createServer({ configFile: false, root, cacheDir,
-        plugins: [{ name: 'step-detail-test', enforce: 'pre',
+        plugins: [catalogImports(), { name: 'step-detail-test', enforce: 'pre',
           resolveId(id) {
             if (id === '/step-detail-entry.js') return '\0step-detail-entry';
             if (id.endsWith('/telemetry/beacon.js')) return '\0step-detail-beacon';

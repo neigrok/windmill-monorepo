@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { beacon, withBrowserErrors } from '../browserFixture.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 export const GUIDE = 'One step a week.\nKinds: Learn, Build.\nA step is done on the water.\nAgents: ask first.';
@@ -99,7 +100,7 @@ export function hostGuideSurfaces({ cache }) {
 export function start() {
   ready ??= (async () => {
     server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-${cacheName}`,
-      plugins: [{ name: 'guide-test', enforce: 'pre',
+      plugins: [catalogImports(), { name: 'guide-test', enforce: 'pre',
         resolveId(id) {
           if (id === '/guide-entry.js') return '\0guide-entry';
           if (id.endsWith('/telemetry/beacon.js')) return '\0guide-beacon';

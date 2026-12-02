@@ -14,7 +14,7 @@ import { effectsOf } from '../../../../../packages/api-contract/sync/reference/c
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { ActionRunner, EngineReplica } from '../../../platform/domain-kit/runner.js';
 import { FixedZone } from '../../../platform/domain-kit/time.js';
-import { APP_LOCALE } from '../../../platform/i18n/index.js';
+import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
 import { syncSession } from '../../../platform/sync/session.js';
 import { track as beacon } from '../../../telemetry/beacon.js';
 import { countBucket } from '../../../telemetry/countBucket.js';
@@ -119,7 +119,7 @@ class WaitingRoadmap {
   }
 }
 
-const formatted = (count) => new Intl.NumberFormat(APP_LOCALE).format(count);
+const formatted = (count) => new Intl.NumberFormat(FORMAT_LOCALE).format(count);
 
 // A roadmap the question names by its changes: "{name} · N changes".
 const changedRow = (name, changes) => t('roadmap.accountChoice.changedRoadmap', { name, count: changes, shown: formatted(changes) });
@@ -178,7 +178,7 @@ function namedWords(roadmaps, count) {
 // once more. The work always counts a roadmap and a conversation, so it is "them".
 function countedWords(roadmaps, count, conversations) {
   const changes = roadmaps.filter((roadmap) => !roadmap.listed).reduce((sum, roadmap) => sum + roadmap.changes, 0);
-  const work = new Intl.ListFormat(APP_LOCALE, { type: 'conjunction' }).format([
+  const work = new Intl.ListFormat(FORMAT_LOCALE, { type: 'conjunction' }).format([
     t('roadmap.accountChoice.roadmaps', { count, shown: formatted(count) }),
     t('roadmap.accountChoice.conversations', { count: conversations, shown: formatted(conversations) }),
     ...(changes > 0 ? [t('roadmap.accountChoice.changes', { count: changes, shown: formatted(changes) })] : []),

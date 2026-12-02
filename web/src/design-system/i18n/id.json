@@ -1,0 +1,11 @@
+{
+  "ds.chart.focusedLabel": "{chart}. {point}",
+  "ds.chart.hint": "Arahkan kursor atau gunakan ← → untuk membaca sesi",
+  "ds.chart.label": "grafik",
+  "ds.crash.message": "Terjadi kesalahan di layar ini.",
+  "ds.crash.reload": "Muat ulang",
+  "ds.dialog.close": "Tutup",
+  "ds.tabRail.label": "Ruang",
+  "ds.tag.remove": "Hapus",
+  "ds.toast.dismiss": "Tutup"
+}

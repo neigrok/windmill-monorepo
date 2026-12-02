@@ -1,0 +1,15 @@
+{
+  "shell.chrome.home": "Главная",
+  "shell.chrome.homeMark": "Windmill — главная",
+  "shell.chrome.rooms": "Разделы",
+  "shell.chrome.roomActions": "Другие действия",
+  "shell.home.notOpen": "ещё не открыт",
+  "shell.home.preOpenBody": "{tagline} — здесь пока нет раздела, а на его странице сказано, как обстоят дела.",
+  "shell.home.readAbout": "Подробнее →",
+  "shell.home.statusBoth": "{openCount, plural, one {Сегодня открыт раздел} few {Сегодня открыты разделы} many {Сегодня открыты разделы} other {Сегодня открыты разделы}}: {open}; {preOpenCount, plural, one {раздел {preOpen} появится, когда откроется} few {разделы {preOpen} появятся, когда откроются} many {разделы {preOpen} появятся, когда откроются} other {разделы {preOpen} появятся, когда откроются}}.",
+  "shell.home.statusOpen": "{count, plural, one {Сегодня открыт раздел} few {Сегодня открыты разделы} many {Сегодня открыты разделы} other {Сегодня открыты разделы}}: {products}.",
+  "shell.home.statusPreOpen": "{count, plural, one {Раздел {products} появится, когда откроется} few {Разделы {products} появятся, когда откроются} many {Разделы {products} появятся, когда откроются} other {Разделы {products} появятся, когда откроются}}.",
+  "shell.install.copy": "Windmill можно добавить на главный экран — он открывается даже офлайн.",
+  "shell.install.install": "Установить",
+  "shell.install.notNow": "Не сейчас"
+}

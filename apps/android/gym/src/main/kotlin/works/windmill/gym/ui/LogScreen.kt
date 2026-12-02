@@ -64,6 +64,7 @@ import works.windmill.platform.telemetry.LocalTelemetry
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.ui.graphics.Color
+import works.windmill.platform.i18n.formats
 import works.windmill.platform.i18n.text
 import works.windmill.platform.i18n.Words
 
@@ -211,7 +212,7 @@ fun LogScreen(
                 }
                 days.forEach { day ->
                     item("header:day:${day.date}") {
-                        Text(day.heading.text(), style = WindmillType.detailLabel, color = colors.onSurfaceVariant)
+                        Text(formats().capitalized(day.heading.text()), style = WindmillType.detailLabel, color = colors.onSurfaceVariant)
                     }
                     items(day.entries, key = { "entry:${it.key}" }) { entry ->
                         when (entry) {
@@ -306,11 +307,11 @@ private fun WeightRow(weight: LogEntry.Weight, readout: LogReadout.Weight, onOpe
             supportingContent = if (readout.said == null && !(stacked && readout.time != null)) null else { {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     readout.said?.let { Text(it.text(), style = WindmillType.detail, color = colors.onSurfaceVariant) }
-                    if (stacked) readout.time?.let { Text(it, style = WindmillType.detail, color = colors.onSurfaceVariant) }
+                    if (stacked) readout.time?.let { Text(it.text(), style = WindmillType.detail, color = colors.onSurfaceVariant) }
                 }
             } },
             trailingContent = readout.time?.takeIf { !stacked }?.let { time ->
-                { Text(time, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant) }
+                { Text(time.text(), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant) }
             },
             colors = ListItemDefaults.colors(containerColor = colors.surface),
             modifier = Modifier.fillMaxWidth().testTag(weight.key)
@@ -349,9 +350,9 @@ private fun SessionRow(row: LogReadout.Row, onOpen: () -> Unit, onShare: () -> U
                     if (row.record) Box(Modifier.size(8.dp).background(gymColors.prInk, CircleShape))
                 }
                 Text(row.said.text(), modifier = Modifier.fillMaxWidth(), style = WindmillType.detail, color = colors.onSurfaceVariant)
-                if (timeBelowTitle) row.time?.let { Text(it, style = WindmillType.detail, color = colors.onSurfaceVariant) }
+                if (timeBelowTitle) row.time?.let { Text(it.text(), style = WindmillType.detail, color = colors.onSurfaceVariant) }
             }
-            if (!timeBelowTitle) row.time?.let { Text(it, style = WindmillType.detail, color = colors.onSurfaceVariant) }
+            if (!timeBelowTitle) row.time?.let { Text(it.text(), style = WindmillType.detail, color = colors.onSurfaceVariant) }
             DropdownMenu(menu, { menu = false }, containerColor = colors.surfaceContainerHighest) {
                 DropdownMenuItem(text = { Text(shareWorkout) }, onClick = { menu = false; onShare() })
                 DropdownMenuItem(text = { Text(discardWorkout) }, onClick = { menu = false; onDiscard() })

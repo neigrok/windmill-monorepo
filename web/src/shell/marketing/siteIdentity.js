@@ -1,6 +1,7 @@
 // Pure data with no browser globals, so scripts/build-landing-shells.mjs can read it in Node.
 
 import { t } from '../i18n/entry/index.js';
+import { APP_LOCALE } from '../../platform/i18n/index.js';
 
 export const SITE_ORIGIN = 'https://windmill.works';
 
@@ -13,7 +14,7 @@ export const SITE_SCHEMA = [
     'url': `${SITE_ORIGIN}/`,
     'name': 'Windmill',
     'description': t('shell.site.description'),
-    'inLanguage': 'en',
+    'inLanguage': APP_LOCALE,
     'publisher': { '@id': `${SITE_ORIGIN}/#organization` },
   },
   {

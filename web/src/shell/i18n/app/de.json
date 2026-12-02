@@ -1,0 +1,15 @@
+{
+  "shell.chrome.home": "Start",
+  "shell.chrome.homeMark": "Windmill — Start",
+  "shell.chrome.rooms": "Bereiche",
+  "shell.chrome.roomActions": "Weitere Aktionen",
+  "shell.home.notOpen": "noch nicht geöffnet",
+  "shell.home.preOpenBody": "{tagline} — hier gibt es dafür noch keinen Bereich; die Produktseite sagt, wie es steht.",
+  "shell.home.readAbout": "Mehr dazu →",
+  "shell.home.statusBoth": "{open} {openCount, plural, one {ist} other {sind}} schon geöffnet; {preOpen} {preOpenCount, plural, one {kommt später dazu} other {kommen später dazu}}.",
+  "shell.home.statusOpen": "{products} {count, plural, one {ist} other {sind}} schon geöffnet.",
+  "shell.home.statusPreOpen": "{products} {count, plural, one {kommt später dazu} other {kommen später dazu}}.",
+  "shell.install.copy": "Windmill lässt sich auf deinem Home-Bildschirm ablegen — es öffnet sich sogar offline.",
+  "shell.install.install": "Installieren",
+  "shell.install.notNow": "Nicht jetzt"
+}

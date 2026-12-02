@@ -1,5 +1,5 @@
 import { t } from './i18n/index.js';
-import { dayLabel, durLabel, entryLabel, fmt, nameOfMovement, NO_ROUTINE, timeLabel } from './log.js';
+import { dayHeading, dayLabel, durLabel, entryLabel, fmt, nameOfMovement, NO_ROUTINE, timeLabel } from './log.js';
 import { weightUnit } from './units.js';
 
 export const RECORD_TITLE = t('gym.review.recordTitle');
@@ -8,7 +8,7 @@ export function finishHead({ startedAt, finishedAt, routine = null, slight = fal
   return {
     title: slight ? t('gym.review.endedEarly') : t('gym.review.finished'),
     subtitle: routine ?? (first ? t('gym.review.firstSession') : NO_ROUTINE),
-    when: `${dayLabel(startedAt)} · ${timeLabel(startedAt)} – ${timeLabel(finishedAt)}`,
+    when: `${dayHeading(startedAt)} · ${timeLabel(startedAt)} – ${timeLabel(finishedAt)}`,
   };
 }
 
@@ -34,7 +34,7 @@ export function recordSentence(record, catalog) {
     return t('gym.review.recordHeaviest', { movement, value: fmt(record.value), unit, reps: String(record.reps), previous: fmt(record.previous), day });
   }
   if (record.kind === 'reps-at-weight') {
-    return t('gym.review.recordRepsAtWeight', { movement, reps: String(record.reps), weight: fmt(record.weightKg), unit, previous: String(record.previous), day });
+    return t('gym.review.recordRepsAtWeight', { movement, reps: record.reps, weight: fmt(record.weightKg), unit, previous: String(record.previous), day });
   }
   return null;
 }

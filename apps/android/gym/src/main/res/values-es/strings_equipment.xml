@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_equipment_barbell">Barra</string>
+    <string name="gym_equipment_dumbbell">Mancuerna</string>
+    <string name="gym_equipment_dumbbells">Mancuernas</string>
+    <string name="gym_equipment_one_dumbbell">Una mancuerna</string>
+    <string name="gym_equipment_two_dumbbells">Dos mancuernas</string>
+    <string name="gym_equipment_machine">Máquina</string>
+    <string name="gym_equipment_cable">Polea</string>
+    <string name="gym_equipment_bodyweight">Peso corporal</string>
+    <string name="gym_equipment_kettlebell">Kettlebell</string>
+    <string name="gym_equipment_other">Otro</string>
+</resources>

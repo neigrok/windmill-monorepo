@@ -59,11 +59,14 @@ follow the domain kit's source rules: no import attributes, no access-modified i
 
 ## Localization
 
-The App reads its copy from String Catalogs, English the only language, its App Shortcut phrases aside;
-[its README](App/README.md#localization) holds the convention a new string follows, the command that regenerates the
-catalogs and the check that keeps English out of Swift. The Swift packages hold no catalog:
+The App reads its copy from String Catalogs in English and seven more languages, its App Shortcut phrases aside, and
+formats every number, date and plural in `Locale.app`, the app's language with Latin digits;
+[its README](App/README.md#localization) holds the languages, the formatting locale, number entry, the convention a new
+string follows, the command that regenerates the catalogs and the checks that keep English out of Swift and every string
+translated. The Swift packages hold no catalog:
 the display strings the domain kit and the product domains produce are English, pinned by the shared vectors every
-implementation reproduces, and the App shows them as they come.
+implementation reproduces. The App's gym draws its own readout of the log's numbers and words in the app's language
+(`GymReadout`), the same text in English; the other domain strings it shows as they come.
 
 ## Build and test
 
@@ -208,7 +211,9 @@ or a branch comments its failing jobs on the pull requests its commit belongs to
 main's lanes, every smoke method in its class, and the opt-in classes behind their guards: the design capture suite in
 `App/UITests/DesignCapture/` (how to run and export it is in [the App README](App/README.md#design-captures)), and
 `NightlyFlowTests` and `GymNightlyFlowTests`, which [iOS nightly](../../.github/workflows/ios-nightly.yml) runs once a
-day, beside a replay fuzz of 128 seeds that starts each day where the day before ended.
+day, beside a replay fuzz of 128 seeds that starts each day where the day before ended. The same check requires every
+string of the App's catalogs translated ([Localization](App/README.md#localization)), so a string owed a translation
+fails in seconds on every run.
 
 Each lane makes its own iPhone 17 on iOS 27.0, the newest runtime Xcode 27.1 runs that carries one (its own iOS 27.1
 runtime carries only the iPhone Duo; the image's iOS 27.2 runtime carries one too, but needs Xcode 27.2), with

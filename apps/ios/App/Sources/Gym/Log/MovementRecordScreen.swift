@@ -48,7 +48,7 @@ struct MovementRecordScreen: View {
             ForEach(progress.records.reversed().filter { $0.id != progress.best?.id }, id: \.id) { record in
               if let fact = record.fact.estimate, let value = fact.e1rm {
                 VStack(alignment: .leading, spacing: RoomSpace.small) {
-                  Text("\(Readout.effort(weightKg: fact.weightKg, reps: fact.reps)) · \(Readout.estimate(value))").font(.body)
+                  Text("\(GymReadout.effort(weightKg: fact.weightKg, reps: fact.reps)) · \(GymReadout.estimate(value))").font(.body)
                   Text(dates.day(record.startedAt)).font(.footnote).foregroundStyle(GymPalette.inkDim)
                 }.foregroundStyle(GymPalette.ink).accessibilityElement(children: .combine).listRowSeparator(.hidden)
               }
@@ -89,7 +89,7 @@ struct MovementRecordScreen: View {
             .accessibilityIdentifier("gym-record-chart")
         } else {
           if let best = display.best, best.id != progress.best?.id, let estimate = best.fact.estimate, let value = estimate.e1rm {
-            Text("Best in 12 weeks: \(Readout.estimate(value)), from \(Readout.effort(weightKg: estimate.weightKg, reps: estimate.reps)).")
+            Text("Best in 12 weeks: \(GymReadout.estimate(value)), from \(GymReadout.effort(weightKg: estimate.weightKg, reps: estimate.reps)).")
               .font(.subheadline).foregroundStyle(GymPalette.ink)
           }
           Text(caption).font(.footnote).foregroundStyle(GymPalette.inkDim)
@@ -110,10 +110,10 @@ struct MovementRecordScreen: View {
   // The standing records, each once: the best estimate and the heaviest load lifted.
   func facts(_ progress: MovementProgress) -> [FactTiles.Fact] {
     [progress.best?.fact.estimate?.e1rm.map {
-      FactTiles.Fact(value: String(localized: "\(Readout.estimatedWeight($0)) kg"), label: String(localized: "Best e1RM"), identifier: "gym-record-best")
+      FactTiles.Fact(value: String(localized: "\(GymReadout.estimatedWeight($0)) kg"), label: String(localized: "Best e1RM"), identifier: "gym-record-best")
     },
      progress.heaviest.flatMap { $0.fact.heaviest.weightKg == 0 ? nil : $0.fact.heaviest }
-       .map { FactTiles.Fact(value: String(localized: "\(Readout.weight($0.weightKg)) kg"), label: String(localized: "Heaviest"), identifier: "gym-record-heaviest") }]
+       .map { FactTiles.Fact(value: String(localized: "\(GymReadout.weight($0.weightKg)) kg"), label: String(localized: "Heaviest"), identifier: "gym-record-heaviest") }]
       .compactMap { $0 }
   }
 }

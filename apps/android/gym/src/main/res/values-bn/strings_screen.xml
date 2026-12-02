@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_screen_back_to">ফিরে যান: %1$s</string>
+    <string name="gym_screen_open_account">আপনার অ্যাকাউন্ট খুলুন</string>
+    <string name="gym_screen_your_account">আপনার অ্যাকাউন্ট</string>
+</resources>

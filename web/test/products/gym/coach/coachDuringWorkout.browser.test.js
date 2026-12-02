@@ -21,6 +21,7 @@ import { AppendSet, DeleteSet } from '../../../../src/products/gym/domain/traini
 import { StartWorkout } from '../../../../src/products/gym/domain/workoutRack.js';
 import { Harness } from '../../../platform/domain-kit/harness.js';
 import { beacon, withBrowserErrors } from '../../roadmap/browserFixture.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 register('../../../jsxLoader.mjs', import.meta.url);
 const { CoachTurns } = await import('../../../../src/products/gym/coach/coachTurns.js');
@@ -94,7 +95,7 @@ let server, browser, origin;
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-gym-coach-workout-test`,
     define: { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify('') },
-    plugins: [{ name: 'gym-coach-workout-test', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'gym-coach-workout-test', enforce: 'pre',
       resolveId(id) {
         if (id === '/gym-coach-workout-entry.js') return '\0gym-coach-workout-entry';
         if (id.endsWith('/telemetry/beacon.js')) return '\0gym-coach-workout-events';

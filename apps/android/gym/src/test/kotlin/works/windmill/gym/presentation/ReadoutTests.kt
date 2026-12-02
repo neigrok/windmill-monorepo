@@ -4,7 +4,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -23,7 +22,7 @@ class ReadoutTests {
     fun aClockTimeFollowsThePhonesTwentyFourHourSetting() {
         fun at(hour: Int, minute: Int) = LocalDate.of(2026, 11, 8).atTime(hour, minute).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         assertEquals(listOf("00:05", "09:30", "12:00", "18:45"), listOf(at(0, 5), at(9, 30), at(12, 0), at(18, 45)).map { Readout.time(it).spelled() })
-        assertEquals(listOf("12:05 AM", "9:30 AM", "12:00 PM", "6:45 PM"),
+        assertEquals(listOf("12:05\u202FAM", "9:30\u202FAM", "12:00\u202FPM", "6:45\u202FPM"),
             listOf(at(0, 5), at(9, 30), at(12, 0), at(18, 45)).map { Readout.time(it, hours24 = false).spelled() })
     }
 
@@ -34,24 +33,24 @@ class ReadoutTests {
 
     @Test
     fun testAWeightPrintsWithoutTrailingZerosAndWithARealMinus() {
-        assertEquals("102.5", Readout.weight(102.5))
-        assertEquals("100", Readout.weight(100.0))
-        assertEquals("0", Readout.weight(0.0))
-        assertEquals("−20", Readout.weight(-20.0))
-        assertEquals("−2.5", Readout.weight(-2.5))
+        assertEquals("102.5", Readout.weight(102.5).spelled())
+        assertEquals("100", Readout.weight(100.0).spelled())
+        assertEquals("0", Readout.weight(0.0).spelled())
+        assertEquals("−20", Readout.weight(-20.0).spelled())
+        assertEquals("−2.5", Readout.weight(-2.5).spelled())
     }
 
     @Test
     fun testAWeightIsRoundedOnTheLaddersGrid() {
-        assertEquals("102.51", Readout.weight(102.505))
-        assertEquals("−102.51", Readout.weight(-102.505))
-        assertEquals("0.3", Readout.weight(0.1 + 0.2))
+        assertEquals("102.51", Readout.weight(102.505).spelled())
+        assertEquals("−102.51", Readout.weight(-102.505).spelled())
+        assertEquals("0.3", Readout.weight(0.1 + 0.2).spelled())
     }
 
     @Test
     fun testASetReadsAsItsLoadAndItsReps() {
-        assertEquals("82.5 × 5", Readout.effort(82.5, 5))
-        assertEquals("0 × 9", Readout.effort(0.0, 9))
+        assertEquals("82.5 × 5", Readout.effort(82.5, 5).spelled())
+        assertEquals("0 × 9", Readout.effort(0.0, 9).spelled())
     }
 
     @Test
@@ -163,55 +162,35 @@ class ReadoutTests {
     }
 
     @Test
-    fun testTonnagePrintsOneDecimalAndSaysNothingAtZero() {
-        assertEquals("14.2 t", Readout.tonnes(14_200.0))
-        assertEquals("5.4 t", Readout.tonnes(5_350.0))
-        assertEquals("1.0 t", Readout.tonnes(1_000.0))
-        assertNull("a session that moved nothing has nothing to say", Readout.tonnes(0.0))
-        assertNull("and neither does one that would round to nothing", Readout.tonnes(40.0))
-    }
-
-    @Test
-    fun testTonnageRoundsHalfAwayFromZeroRatherThanHoweverThePlatformWould() {
-        assertEquals("0.2 t", Readout.tonnes(150.0))
-        assertEquals("0.3 t", Readout.tonnes(250.0))
-        assertEquals("1.2 t", Readout.tonnes(1_150.0))
-        assertEquals("1.3 t", Readout.tonnes(1_250.0))
-        assertEquals("2.3 t", Readout.tonnes(2_250.0))
-    }
-
-    @Test
     fun testAnEstimateIsSpelledOnTheSameGridAsAWeight() {
         assertEquals("e1RM 122.5", Readout.e1rm(122.5).spelled())
         assertEquals("e1RM 141", Readout.e1rm(141.0).spelled())
     }
 
-    @Test
-    fun testASmallCountIsSpelledAsAWord() {
-        assertEquals("one", Readout.spelledOut(1).spelled())
-        assertEquals("two", Readout.spelledOut(2).spelled())
-        assertEquals("ten", Readout.spelledOut(10).spelled())
-        assertEquals("11", Readout.spelledOut(11).spelled())
+    // Days, months and the 12-hour clock are written in the app's language: Russian is shipped, Japanese is not.
+    @Test @Config(qualifiers = "ru-rRU")
+    fun daysAndMonthsAreWrittenInTheAppsLanguage() {
+        val zone = ZoneId.systemDefault()
+        fun noon(day: Int) = LocalDate.of(2026, 11, day).atStartOfDay(zone).plusHours(12).toInstant().toEpochMilli()
+        assertEquals(listOf("вс, 1 нояб.", "пн, 2 нояб.", "вт, 3 нояб."), (1..3).map { Readout.day(noon(it)).spelled() })
+        assertEquals("1 дек. 2026\u202Fг.", Readout.date(LocalDate.of(2026, 12, 1)).spelled())
+        assertEquals("1 дек.", Readout.dayMonth(LocalDate.of(2026, 12, 1)).spelled())
+        assertEquals("09:30", Readout.time(noon(1) - 150 * 60_000L).spelled())
     }
 
-    // The readout names days and months from its own tables, whatever language the phone is set to.
-    @Test @Config(qualifiers = "ru-rRU")
-    fun everyWeekdayAndMonthReadsFromTheReadoutsOwnTables() {
+    @Test @Config(qualifiers = "ja-rJP")
+    fun aLanguageTheAppDoesNotShipWritesDaysInEnglish() {
         val zone = ZoneId.systemDefault()
-        assertEquals(listOf("Sun 1 Nov", "Mon 2 Nov", "Tue 3 Nov", "Wed 4 Nov", "Thu 5 Nov", "Fri 6 Nov", "Sat 7 Nov"),
-            (1..7).map { Readout.day(LocalDate.of(2026, 11, it).atStartOfDay(zone).plusHours(12).toInstant().toEpochMilli()).spelled() })
-        assertEquals(listOf("1 Jan 2026", "1 Feb 2026", "1 Mar 2026", "1 Apr 2026", "1 May 2026", "1 Jun 2026", "1 Jul 2026", "1 Aug 2026",
-            "1 Sep 2026", "1 Oct 2026", "1 Nov 2026", "1 Dec 2026"), (1..12).map { Readout.date(LocalDate.of(2026, it, 1)).spelled() })
-        assertEquals("1 Dec", Readout.dayMonth(LocalDate.of(2026, 12, 1)).spelled())
-        assertEquals(listOf("12:05 AM", "11:59 AM", "12:00 PM", "11:30 PM"), listOf(0 to 5, 11 to 59, 12 to 0, 23 to 30).map { (hour, minute) ->
-            Readout.time(LocalDate.of(2026, 11, 1).atStartOfDay(zone).plusHours(hour.toLong()).plusMinutes(minute.toLong()).toInstant().toEpochMilli(), hours24 = false).spelled()
-        })
+        val noon = LocalDate.of(2026, 11, 1).atStartOfDay(zone).plusHours(12).toInstant().toEpochMilli()
+        assertEquals("Sun, Nov 1", Readout.day(noon).spelled())
+        assertEquals("Dec 1, 2026", Readout.date(LocalDate.of(2026, 12, 1)).spelled())
+        assertEquals("12:00\u202FPM", Readout.time(noon, hours24 = false).spelled())
     }
 
     @Test
     fun testTheFirstSessionIsADateWithItsYear() {
         val at = LocalDate.parse("2026-05-06").atStartOfDay(ZoneId.systemDefault())
-        assertEquals("6 May 2026", Readout.date(at.toInstant().toEpochMilli()).spelled())
+        assertEquals("May 6, 2026", Readout.date(at.toInstant().toEpochMilli()).spelled())
     }
 
     @Test
@@ -223,12 +202,12 @@ class ReadoutTests {
         val lastYear = LocalDate.parse("2025-07-13").atStartOfDay(zone).plusHours(18).toInstant().toEpochMilli()
 
         assertEquals("today", Readout.brief(earlier, now).spelled())
-        assertEquals("3 Aug", Readout.brief(august, now).spelled())
-        assertEquals("13 Jul 2025", Readout.brief(lastYear, now).spelled())
+        assertEquals("Aug 3", Readout.brief(august, now).spelled())
+        assertEquals("Jul 13, 2025", Readout.brief(lastYear, now).spelled())
 
-        assertEquals("an axis end is a date and never a word", "11 Aug", Readout.shortDate(earlier, now).spelled())
-        assertEquals("3 Aug", Readout.shortDate(august, now).spelled())
-        assertEquals("13 Jul 2025", Readout.shortDate(lastYear, now).spelled())
+        assertEquals("an axis end is a date and never a word", "Aug 11", Readout.shortDate(earlier, now).spelled())
+        assertEquals("Aug 3", Readout.shortDate(august, now).spelled())
+        assertEquals("Jul 13, 2025", Readout.shortDate(lastYear, now).spelled())
     }
 
     @Test

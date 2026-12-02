@@ -1,0 +1,14 @@
+{
+  "gym.settings.title": "Dein Trainingsprotokoll",
+  "gym.settings.typedInKg": "Ein Nachtrag, eine Korrektur, eine Routinenvorgabe — eingegeben in kg.",
+  "gym.settings.units": "Einheiten",
+  "gym.settings.unitsLabel": "Gewichtseinheit",
+  "gym.settings.restOff": "Aus",
+  "gym.settings.notSaved": "Die Einstellung wurde nicht gespeichert — {reason}.",
+  "gym.settings.restDefault": "Standardpause",
+  "gym.settings.restDefaultMeta": "Für Übungen auf „Standard“",
+  "gym.settings.restDefaultFollowed": "Für Übungen auf „Standard“ · {workout} folgt ihr",
+  "gym.settings.restSound": "Pausenton",
+  "gym.settings.restSoundMeta": "Ein Ton und eine Vibration, wenn die Pause vorbei ist",
+  "gym.settings.saved": "Gespeichert."
+}

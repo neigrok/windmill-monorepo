@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_program_name_it">Дай название, чтобы сохранить.</string>
+    <string name="gym_program_name_too_long">Не больше 60 символов.</string>
+    <string name="gym_program_at_least_one_movement">В комплексе должно быть хотя бы одно упражнение.</string>
+    <string name="gym_program_outside_reps">Целые повторения, от 1 до 100.</string>
+    <string name="gym_program_outside_sets">Подходов — от 1 до 20.</string>
+    <string name="gym_program_zero_target">Нулевая цель — это не цель. Лучше очисти поле.</string>
+    <string name="gym_program_below_floor">Вес — от %1$s.</string>
+    <string name="gym_program_sets_placeholder">свободно</string>
+    <string name="gym_program_reps_placeholder">макс.</string>
+    <string name="gym_program_varies">по-разному</string>
+    <string name="gym_program_set_by_set">Каждый подход</string>
+    <string name="gym_program_add_set">Добавить подход</string>
+    <string name="gym_program_fill">Заполнить</string>
+    <string name="gym_program_ramp_up">По нарастающей</string>
+    <string name="gym_program_match_set_one">Как подход 1</string>
+</resources>

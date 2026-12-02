@@ -64,7 +64,7 @@ extension ProposalCard {
         } header: {
           if index == 0, let changesHeader { Text(changesHeader) }
         } footer: {
-          if index == listed.blocks.count - 1, listed.unchanged > 0 { Text(String(localized: "No change: \(listed.unchanged) movements", locale: .copy)) }
+          if index == listed.blocks.count - 1, listed.unchanged > 0 { Text(String(localized: "No change: \(listed.unchanged) movements", locale: .app)) }
         }
       }
       // Why the Apply did not land stands with the decisions, whatever the sheet lists.

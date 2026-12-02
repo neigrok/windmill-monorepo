@@ -1,4 +1,5 @@
-// A shell is promoted only after every required room asset is durable in the same generation.
+// A shell is promoted only after every required room asset, and the catalogs of the language its pages speak, are durable
+// in the same generation.
 // API calls keep their own network door. Cache refusal never fails a network reply.
 
 const SHELL_CACHE = 'windmill-shell-v2';
@@ -68,6 +69,21 @@ function localAsset(raw) {
     && !url.pathname.startsWith('/models/') ? url.pathname + url.search : null;
 }
 
+// The language the pages speak, as src/platform/i18n/index.js resolves it from this browser's languages: the first the
+// manifest holds catalogs for, matched by language alone (`in` is Indonesian), else the first it names, the source
+// language, whose catalogs are in the shell.
+function pageLanguage(locales) {
+  const languageOf = (tag) => {
+    const language = String(tag).toLowerCase().replace(/_/g, '-').split('-')[0];
+    return language === 'in' ? 'id' : language;
+  };
+  for (const tag of self.navigator?.languages ?? []) {
+    const shipped = locales.find((locale) => languageOf(locale) === languageOf(tag));
+    if (shipped) return shipped;
+  }
+  return locales[0];
+}
+
 function primeShell(urls = []) {
   if (priming) return priming;
   const stage = () => stageShell(urls);
@@ -83,11 +99,14 @@ async function stageShell(urls) {
   const development = html.includes('/@vite/client');
   const manifestResponse = development ? null : await network('/offline-assets.json', 'reload', true);
   if (manifestResponse && (!manifestResponse.ok || manifestResponse.redirected)) throw new Error('offline-shell-manifest');
-  const manifest = development ? urls.map(localAsset).filter(Boolean) : await manifestResponse.json();
-  if (!Array.isArray(manifest) || manifest.length === 0 || manifest.some((url) => typeof url !== 'string' || localAsset(url) !== url)) {
+  const manifest = development ? { shell: urls.map(localAsset).filter(Boolean), locales: {} } : await manifestResponse.json();
+  const assets = (list) => Array.isArray(list) && list.every((url) => typeof url === 'string' && localAsset(url) === url);
+  if (!assets(manifest?.shell) || manifest.shell.length === 0 || typeof manifest.locales !== 'object' || manifest.locales === null
+    || !Object.values(manifest.locales).every(assets)) {
     throw new Error('offline-shell-manifest');
   }
-  const required = [...new Set(manifest)];
+  const locales = Object.keys(manifest.locales);
+  const required = [...new Set([...manifest.shell, ...(locales.length ? manifest.locales[pageLanguage(locales)] : [])])];
   const references = [...html.matchAll(/(?:src|href)=["'](\/[^"']+)["']/g)].map((match) => match[1])
     .filter((url) => /^(\/assets\/|\/@|\/src\/)/.test(url));
   if (references.some((url) => !required.includes(url))) throw new Error('offline-shell-generation-mismatch');

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_log_title">Protokoll</string>
+    <string name="gym_log_progress_unavailable">Fortschritt nicht verfügbar</string>
+    <string name="gym_log_reading_progress">Fortschritt wird gelesen…</string>
+    <string name="gym_log_empty_title">Noch keine Trainings</string>
+    <string name="gym_log_empty_detail">Dein Training landet hier.</string>
+    <string name="gym_log_discard_workout">Training verwerfen</string>
+    <string name="gym_log_delete_weigh_in">Gewichtseintrag löschen</string>
+    <string name="gym_log_open_record">Übungsprofil öffnen</string>
+    <string name="gym_log_open_bodyweight">Körpergewicht öffnen</string>
+    <string name="gym_log_open_workout">Training öffnen</string>
+    <string name="gym_log_workout_actions">Trainingsaktionen</string>
+    <string name="gym_log_new_best">Neuer Bestwert</string>
+    <string name="gym_log_share_workout">Dieses Training teilen</string>
+    <string name="gym_log_reading_log">Dein Protokoll wird gelesen…</string>
+    <string name="gym_log_loading">Wird geladen</string>
+    <string name="gym_log_load_older">Ältere laden</string>
+    <string name="gym_log_read_failed">Laden fehlgeschlagen.</string>
+    <string name="gym_log_day_today">Heute</string>
+    <string name="gym_log_day_yesterday">Gestern</string>
+    <string name="gym_log_under_a_minute">&lt;1 Min.</string>
+    <string name="gym_log_minutes">%1$s Min.</string>
+    <string name="gym_log_hours">%1$s Std. %2$s Min.</string>
+    <string name="gym_log_moment_best">%1$s · neuer Bestwert</string>
+    <string name="gym_log_moment_best_detail">%1$s kg geschätzt · %2$s kg mehr seit %3$s</string>
+    <plurals name="gym_log_full_month">
+        <item quantity="one">In %1$s von %1$s Woche trainiert</item>
+        <item quantity="other">In %1$s von %1$s Wochen trainiert</item>
+    </plurals>
+    <string name="gym_log_full_month_detail">%1$s · ganzer Monat</string>
+    <string name="gym_log_weight_up">%1$s kg mehr seit %2$s</string>
+    <string name="gym_log_weight_down">%1$s kg weniger seit %2$s</string>
+    <string name="gym_log_progress_no_answer">das Protokoll hat nicht geantwortet — dein Fortschritt ließ sich nicht lesen.</string>
+    <string name="gym_log_weigh_in_no_answer">das Protokoll hat nicht geantwortet — der Gewichtseintrag ließ sich nicht speichern.</string>
+    <string name="gym_log_first_workout">Erstes Training · %1$s</string>
+</resources>

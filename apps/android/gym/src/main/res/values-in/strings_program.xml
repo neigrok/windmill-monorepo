@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_program_name_it">Beri nama untuk menyimpannya.</string>
+    <string name="gym_program_name_too_long">Gunakan maksimal 60 karakter.</string>
+    <string name="gym_program_at_least_one_movement">Rutinitas berisi minimal satu gerakan.</string>
+    <string name="gym_program_outside_reps">Rep utuh, 1 sampai 100.</string>
+    <string name="gym_program_outside_sets">Set, 1 sampai 20.</string>
+    <string name="gym_program_zero_target">Target nol berarti tanpa target — kosongkan saja kolomnya.</string>
+    <string name="gym_program_below_floor">Beban, %1$s atau lebih.</string>
+    <string name="gym_program_sets_placeholder">bebas</string>
+    <string name="gym_program_reps_placeholder">maks</string>
+    <string name="gym_program_varies">bervariasi</string>
+    <string name="gym_program_set_by_set">Tiap set</string>
+    <string name="gym_program_add_set">Tambah set</string>
+    <string name="gym_program_fill">Isi</string>
+    <string name="gym_program_ramp_up">Naik bertahap</string>
+    <string name="gym_program_match_set_one">Samakan set 1</string>
+</resources>

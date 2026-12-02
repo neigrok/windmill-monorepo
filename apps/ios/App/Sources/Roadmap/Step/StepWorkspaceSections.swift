@@ -36,7 +36,7 @@ struct StepWorkspaceSections: View {
         .onChange(of: subtask) { _, typed in subtask = RoadmapSpecs.subtask.holding(typed) }
         .accessibilityLabel("Add Subtask").accessibilityIdentifier("roadmap-add-subtask")
     } header: {
-      let tally = String(localized: "\(workspace.done) of \(workspace.subtasks.count)", locale: .copy,
+      let tally = String(localized: "\(workspace.done) of \(workspace.subtasks.count)", locale: .app,
                          comment: "How many of a step's subtasks are checked, of how many, beside Subtasks")
       StepSectionHeader(title: "Subtasks", count: workspace.subtasks.isEmpty ? nil : tally, onlyYou: true)
         .accessibilityIdentifier("roadmap-step-subtasks")

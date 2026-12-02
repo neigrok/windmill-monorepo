@@ -146,12 +146,20 @@ within ten seconds.
 
 A message the translator cannot show reports its first failure to Sentry, once per key per page load
 whichever catalog tier reads it, under the static operation `i18n-missing-message`, with `i18n` as its
-type and `kind` tag, the route family as its request URL and two more tags: `key` (a code identifier such
-as `gym.log.emptyTitle`) and `reason`, what broke — `key` (its owner's catalog lacks the key), `argument`
-(the call did not pass an argument the message shows), `syntax` (the message does not parse) or `count`
-(a plural's count is not a number). A production build renders the key for the first three and, for
-`count`, the message's `other` branch with the value as given. No message text or argument value is
-reported. Outside production the translator throws instead.
+type and `kind` tag, the route family as its request URL and three more tags: `key` (a code identifier such
+as `gym.log.emptyTitle`), `locale` (the app language, one of the eight) and `reason`, what broke — `key` (the app
+language's catalog, or English's, lacks the key),
+`argument` (the call did not pass an argument the message shows), `syntax` (the message does not parse) or `count`
+(a plural's count is not a number). A production build shows the English message for a key the app language lacks
+or a message that does not parse, nothing in an absent argument's place, and for `count` the message's `other` branch
+with the value as given; where English cannot show the message either it shows nothing, never the key. A tier whose
+catalogs in the app language cannot load (a chunk the network or the offline shell does not answer) shows English and
+reports once per language per page load under `i18n-catalog-load`, with `i18n` as its type and `kind` tag, the route
+family as its request URL and `locale` (one of the seven non-English locales) as its one more tag. A landing that draws
+in the visitor's language only after the boot stopped hiding its English first HTML (2.5 seconds) reports once per page
+load under `i18n-landing-reveal-timeout`, with `i18n` as its type and `kind` tag, the landing's path as its request URL
+and two more tags: `locale` and `page` (`front`, `roadmap`, `journal` or `gym`). No message text, argument value or
+browser language list is reported. Outside production the translator throws instead.
 
 Journal reports durable save, pending-claim reconciliation, invitation retirement and REST transport failures using
 static `journal-*` Sentry operation names. Claim/save, first-run retirements and the carry's acts use the engine's

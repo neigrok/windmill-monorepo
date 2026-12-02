@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_log_title">Log</string>
+    <string name="gym_log_progress_unavailable">Progres tidak tersedia</string>
+    <string name="gym_log_reading_progress">Membaca progres…</string>
+    <string name="gym_log_empty_title">Belum ada latihan</string>
+    <string name="gym_log_empty_detail">Latihanmu akan muncul di sini.</string>
+    <string name="gym_log_discard_workout">Buang latihan</string>
+    <string name="gym_log_delete_weigh_in">Hapus catatan berat</string>
+    <string name="gym_log_open_record">Buka rekam jejak</string>
+    <string name="gym_log_open_bodyweight">Buka berat badan</string>
+    <string name="gym_log_open_workout">Buka latihan</string>
+    <string name="gym_log_workout_actions">Tindakan latihan</string>
+    <string name="gym_log_new_best">Terbaik baru</string>
+    <string name="gym_log_share_workout">Bagikan latihan ini</string>
+    <string name="gym_log_reading_log">Membaca log kamu…</string>
+    <string name="gym_log_loading">Memuat</string>
+    <string name="gym_log_load_older">Muat yang lebih lama</string>
+    <string name="gym_log_read_failed">Gagal membaca.</string>
+    <string name="gym_log_day_today">Hari ini</string>
+    <string name="gym_log_day_yesterday">Kemarin</string>
+    <string name="gym_log_under_a_minute">&lt;1 mnt</string>
+    <string name="gym_log_minutes">%1$s mnt</string>
+    <string name="gym_log_hours">%1$s j %2$s mnt</string>
+    <string name="gym_log_moment_best">%1$s · terbaik baru</string>
+    <string name="gym_log_moment_best_detail">perkiraan %1$s kg · naik %2$s kg sejak %3$s</string>
+    <plurals name="gym_log_full_month">
+        <item quantity="other">Berlatih %1$s dari %1$s minggu</item>
+    </plurals>
+    <string name="gym_log_full_month_detail">%1$s · sebulan penuh</string>
+    <string name="gym_log_weight_up">naik %1$s kg sejak %2$s</string>
+    <string name="gym_log_weight_down">turun %1$s kg sejak %2$s</string>
+    <string name="gym_log_progress_no_answer">log tidak menjawab — progresmu tidak bisa dibaca.</string>
+    <string name="gym_log_weigh_in_no_answer">log tidak menjawab — catatan berat itu tidak bisa disimpan.</string>
+    <string name="gym_log_first_workout">Latihan pertama · %1$s</string>
+</resources>

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_log_title">লগ</string>
+    <string name="gym_log_progress_unavailable">অগ্রগতি পাওয়া যাচ্ছে না</string>
+    <string name="gym_log_reading_progress">অগ্রগতি পড়া হচ্ছে…</string>
+    <string name="gym_log_empty_title">এখনো কোনো ওয়ার্কআউট নেই</string>
+    <string name="gym_log_empty_detail">আপনার ট্রেনিং এখানে দেখা যাবে।</string>
+    <string name="gym_log_discard_workout">ওয়ার্কআউট বাদ দিন</string>
+    <string name="gym_log_delete_weigh_in">ওজন এন্ট্রি মুছুন</string>
+    <string name="gym_log_open_record">রেকর্ড খুলুন</string>
+    <string name="gym_log_open_bodyweight">শরীরের ওজন খুলুন</string>
+    <string name="gym_log_open_workout">ওয়ার্কআউট খুলুন</string>
+    <string name="gym_log_workout_actions">ওয়ার্কআউটের অপশন</string>
+    <string name="gym_log_new_best">নতুন সেরা</string>
+    <string name="gym_log_share_workout">এই ওয়ার্কআউট শেয়ার করুন</string>
+    <string name="gym_log_reading_log">আপনার লগ পড়া হচ্ছে…</string>
+    <string name="gym_log_loading">লোড হচ্ছে</string>
+    <string name="gym_log_load_older">আরও পুরোনো দেখুন</string>
+    <string name="gym_log_read_failed">লোড হয়নি।</string>
+    <string name="gym_log_day_today">আজ</string>
+    <string name="gym_log_day_yesterday">গতকাল</string>
+    <string name="gym_log_under_a_minute">&lt;1 মিনিট</string>
+    <string name="gym_log_minutes">%1$s মিনিট</string>
+    <string name="gym_log_hours">%1$s ঘ. %2$s মি.</string>
+    <string name="gym_log_moment_best">%1$s · নতুন সেরা</string>
+    <string name="gym_log_moment_best_detail">আনুমানিক %1$s kg · %3$s থেকে %2$s kg বেড়েছে</string>
+    <plurals name="gym_log_full_month">
+        <item quantity="one">%1$s সপ্তাহের %1$s সপ্তাহেই ট্রেনিং করেছেন</item>
+        <item quantity="other">%1$s সপ্তাহের %1$s সপ্তাহেই ট্রেনিং করেছেন</item>
+    </plurals>
+    <string name="gym_log_full_month_detail">%1$s · পুরো মাস</string>
+    <string name="gym_log_weight_up">%2$s থেকে %1$s kg বেড়েছে</string>
+    <string name="gym_log_weight_down">%2$s থেকে %1$s kg কমেছে</string>
+    <string name="gym_log_progress_no_answer">লগ সাড়া দেয়নি — আপনার অগ্রগতি পড়া যায়নি।</string>
+    <string name="gym_log_weigh_in_no_answer">লগ সাড়া দেয়নি — ওজন এন্ট্রিটি সেভ করা যায়নি।</string>
+    <string name="gym_log_first_workout">প্রথম ওয়ার্কআউট · %1$s</string>
+</resources>

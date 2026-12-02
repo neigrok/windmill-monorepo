@@ -66,7 +66,7 @@ fun WorkoutDiscardDialog(setCount: Int, onDiscard: () -> Unit, onCancel: () -> U
         onDismissRequest = { if (!busy) onCancel() },
         containerColor = colors.surfaceContainer,
         title = { Text(stringResource(R.string.gym_logger_discard_workout_title), style = GymType.discardWorkoutTitle.overContainer(), color = colors.onSurface) },
-        text = { Text(pluralString(R.plurals.gym_logger_discard_workout_body, setCount, setCount.toString()),
+        text = { Text(pluralString(R.plurals.gym_logger_discard_workout_body, setCount, setCount),
             style = GymType.discardText.overContainer(), color = colors.onSurfaceVariant) },
         confirmButton = {
             TextButton(onClick = onDiscard, enabled = !busy,

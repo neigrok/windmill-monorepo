@@ -5,6 +5,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { versionOneFixture } from './store-v1.js';
+import { catalogImports } from '../../../scripts/catalogs.js';
 
 let server, browser, origin;
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -12,7 +13,7 @@ const referencePath = fileURLToPath(new URL('../../../../packages/api-contract/s
 const registryPath = fileURLToPath(new URL('../../../../packages/api-contract/sync/probe.registry.json', import.meta.url));
 const testHtml = '<!doctype html><title>Sync engine test</title>';
 const ready = (async () => {
-  server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-sync-test`, plugins: [{ name: 'sync-test-page', configureServer(server) {
+  server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-sync-test`, plugins: [catalogImports(), { name: 'sync-test-page', configureServer(server) {
     server.middlewares.use('/sync-test', (_request, response) => { response.setHeader('Content-Type', 'text/html'); response.end(testHtml); });
   } }], server: { host: '127.0.0.1', port: 0, fs: { allow: [fileURLToPath(new URL('../../../../', import.meta.url))] } } });
   const listening = once(server.httpServer, 'listening');

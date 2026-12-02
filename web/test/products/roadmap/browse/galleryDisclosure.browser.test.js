@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 test('gallery explains publication in its app and linked page', async (t) => {
   const root = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -17,7 +18,7 @@ createRoot(document.getElementById('fixture')).render(React.createElement(Browse
 `;
   const html = await readFile(new URL('../../../../public/gallery.html', import.meta.url), 'utf8');
   const server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-gallery-disclosure`,
-    plugins: [{ name: 'gallery-disclosure', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'gallery-disclosure', enforce: 'pre',
       resolveId(id) {
         if (id === '/gallery-disclosure-entry.js') return '\0gallery-disclosure-entry';
         if (id.endsWith('/auth/AuthProvider.jsx')) return '\0gallery-disclosure-auth';

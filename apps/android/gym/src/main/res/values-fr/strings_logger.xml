@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_logger_finish">Terminer</string>
+    <string name="gym_logger_coach">Coach</string>
+    <string name="gym_logger_hide_workout">Masquer la séance</string>
+    <string name="gym_logger_picker_title">Que soulèves-tu ?</string>
+    <string name="gym_logger_picker_plan_walked">il ne reste rien à parcourir dans ce plan</string>
+    <string name="gym_logger_workout_changed_reopen">La séance a changé. Rouvre-la.</string>
+    <string name="gym_logger_check_before_logging">Vérifie le poids et les répétitions avant de noter.</string>
+    <string name="gym_logger_add_movement">Ajouter un exercice</string>
+    <string name="gym_logger_workout_closed">cette séance n’est plus ouverte</string>
+    <string name="gym_logger_open_this_workout">ouvrir cette séance</string>
+    <string name="gym_logger_previous_movement">Exercice précédent</string>
+    <string name="gym_logger_next_movement">Exercice suivant</string>
+    <string name="gym_logger_fix_this_set">corriger cette série</string>
+    <string name="gym_logger_log_set">Noter la série</string>
+    <string name="gym_logger_workout_time">Durée de la séance</string>
+    <string name="gym_logger_clock_spoken">%1$s, %2$s</string>
+    <string name="gym_logger_this_workout">Cette séance</string>
+    <string name="gym_logger_remove_movement">Retirer l’exercice</string>
+    <string name="gym_logger_movement_not_removed">L’exercice n’a pas pu être retiré. Vérifie la séance en cours.</string>
+    <string name="gym_logger_reorder_named">Réordonner %1$s</string>
+    <string name="gym_logger_walk_to_named">aller à %1$s</string>
+    <string name="gym_logger_just_added">Tout juste ajouté</string>
+    <string name="gym_logger_current_movement">Exercice en cours</string>
+    <string name="gym_logger_just_added_current">Tout juste ajouté, exercice en cours</string>
+    <string name="gym_logger_notification_off">Notification désactivée</string>
+    <string name="gym_logger_show">Afficher</string>
+    <string name="gym_logger_load">Charge</string>
+    <string name="gym_logger_reps">Rép.</string>
+    <string name="gym_logger_reps_unit">rép.</string>
+    <string name="gym_logger_stepper_spoken">%1$s, %2$s</string>
+    <string name="gym_logger_decrease">Diminuer</string>
+    <string name="gym_logger_increase">Augmenter</string>
+    <string name="gym_logger_decrease_named">Diminuer %1$s</string>
+    <string name="gym_logger_increase_named">Augmenter %1$s</string>
+    <string name="gym_logger_workout_in_progress">%1$s, en cours</string>
+    <string name="gym_logger_saving">Enregistrement…</string>
+    <string name="gym_logger_discard_workout_title">Abandonner cette séance ?</string>
+    <plurals name="gym_logger_discard_workout_body">
+        <item quantity="one">Cela supprime la séance et %1$s série. C’est irréversible.</item>
+        <item quantity="many">Cela supprime la séance et %1$s de séries. C’est irréversible.</item>
+        <item quantity="other">Cela supprime la séance et %1$s séries. C’est irréversible.</item>
+    </plurals>
+    <string name="gym_logger_workout_changed_check">La séance a changé. Vérifie la série en cours.</string>
+    <plurals name="gym_logger_assembly_logged">
+        <item quantity="one">%1$s série notée · %2$s</item>
+        <item quantity="many">%1$s de séries notées · %2$s</item>
+        <item quantity="other">%1$s séries notées · %2$s</item>
+    </plurals>
+</resources>

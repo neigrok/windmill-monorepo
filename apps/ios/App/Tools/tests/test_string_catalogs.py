@@ -39,7 +39,8 @@ class StringCatalogTests(unittest.TestCase):
         def catalog(**values):
             return {"strings": {key: {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": value}}}}
                                 for key, value in values.items()}}
-        info = {"CFBundleDisplayName": "Windmill", "CFBundleName": "Windmill", "NSCameraUsageDescription": "Photos for Coach."}
+        info = {"CFBundleDisplayName": "Windmill", "CFBundleName": "Windmill", "NSCameraUsageDescription": "Photos for Coach.",
+                "CFBundleLocalizations": ["en", *string_catalogs.LANGUAGES]}
         self.assertEqual(string_catalogs.info_plist_findings("InfoPlist.xcstrings", catalog(CFBundleDisplayName="Windmill", NSCameraUsageDescription="Photos for Coach."), info), [])
         self.assertEqual(string_catalogs.info_plist_findings("InfoPlist.xcstrings", catalog(CFBundleDisplayName="Windmil", CFBundleName="Windmill"), info), [
             "InfoPlist.xcstrings: CFBundleDisplayName reads 'Windmil', the built Info.plist 'Windmill'",
@@ -122,6 +123,68 @@ class StringCatalogTests(unittest.TestCase):
         for folder, _ in string_catalogs.TARGETS.values():
             with self.subTest(folder=folder):
                 self.assertEqual(string_catalogs.malformed(string_catalogs.parsed(string_catalogs.APP / folder / "Localizable.xcstrings")), [])
+
+    def test_a_string_owes_each_language_its_translation_with_its_placeholders_and_every_plural_form_it_picks(self):
+        def unit(value, state="translated"):
+            return {"stringUnit": {"state": state, "value": value}}
+        def plural(**forms):
+            return {"variations": {"plural": {form: unit(value) for form, value in forms.items()}}}
+        def counted(**forms):
+            return {"pages": {"argNum": 2, "formatSpecifier": "lld", "variations": {"plural": {form: unit(value) for form, value in forms.items()}}}}
+        sets = {"en": plural(one="%lld set", other="%lld sets"), "de": plural(one="Ein Satz", other="%lld Sätze"),
+                "es": plural(one="%lld serie", many="%lld de series", other="%lld series"),
+                "fr": plural(one="%lld série", many="%lld de séries", other="%lld séries"),
+                "pt-BR": plural(one="%lld série", many="%lld de séries", other="%lld séries"),
+                "ru": plural(one="%lld подход", few="%lld подхода", many="%lld подходов", other="%lld подхода"),
+                "bn": plural(one="%lld সেট", other="%lld সেট"), "id": plural(other="%lld set")}
+        pages = {"en": {**unit("%1$lld of %2$#@pages@"), "substitutions": counted(one="%arg page", other="%arg pages")}}
+        pages.update({language: {**unit("%1$lld / %2$#@pages@"), "substitutions": counted(**{form: "%arg p." for form in forms})}
+                      for language, (forms, _) in string_catalogs.LANGUAGES.items()})
+        named = {"en": unit("Delete %@?")}
+        named.update({language: unit(f"%@ ({language})?") for language in string_catalogs.LANGUAGES})
+        complete = {"%lld sets": {"localizations": sets}, "%lld of %lld pages": {"localizations": pages},
+                    "Delete %@?": {"localizations": named}, "Save": {"localizations": {language: unit("Save") for language in string_catalogs.LANGUAGES}},
+                    "%@ · %@": {"shouldTranslate": False}}
+        self.assertEqual(string_catalogs.untranslated({"strings": complete}), [])
+        broken = json.loads(json.dumps(complete))
+        broken["%lld sets"]["localizations"]["ru"] = plural(one="%lld подход", many="%lld подходов", other="подходы", two="%lld")
+        broken["%lld sets"]["localizations"]["fr"]["variations"]["plural"]["one"] = unit("Une série")
+        broken["%lld sets"]["localizations"]["es"]["variations"]["plural"]["one"] = unit("Una serie")
+        del broken["%lld sets"]["localizations"]["id"]
+        broken["%lld of %lld pages"]["localizations"]["bn"]["substitutions"]["pages"]["variations"]["plural"]["one"] = unit("এক পৃষ্ঠা")
+        broken["%lld of %lld pages"]["localizations"]["de"]["substitutions"]["pages"]["argNum"] = 1
+        broken["%lld of %lld pages"]["localizations"]["es"]["substitutions"]["pages"]["variations"]["plural"].pop("many")
+        broken["Delete %@?"]["localizations"]["pt-BR"] = unit("Excluir %lld?")
+        broken["Delete %@?"]["localizations"]["fr"] = unit("Supprimer %@ ?", state="needs_review")
+        broken["Save"]["localizations"]["de"] = unit("")
+        self.assertEqual(string_catalogs.untranslated({"strings": broken}), [
+            "'%lld of %lld pages' in de: its substitution 'pages' counts another argument than the English",
+            "'%lld of %lld pages' in es substitution 'pages': lacks its many form",
+            "'%lld of %lld pages' in bn substitution 'pages': its one form 'এক পৃষ্ঠা' does not show its number",
+            "'%lld sets' in fr: its one form 'Une série' takes other placeholders than its English",
+            "'%lld sets' in ru: lacks its few form",
+            "'%lld sets' in ru: has a two form, which ru never picks",
+            "'%lld sets' in ru: its other form 'подходы' takes other placeholders than its English",
+            "'%lld sets' in id: not translated",
+            "'Delete %@?' in fr: its value is not translated",
+            "'Delete %@?' in pt-BR: 'Excluir %lld?' takes other placeholders than 'Delete %@?'",
+            "'Save' in de: its value is not translated",
+        ])
+
+    def test_the_committed_catalogs_are_translated_into_every_language(self):
+        for target, (folder, _) in string_catalogs.TARGETS.items():
+            for name in ("Localizable.xcstrings", "InfoPlist.xcstrings"):
+                with self.subTest(catalog=f"{folder}/{name}"):
+                    self.assertEqual(string_catalogs.untranslated(string_catalogs.parsed(string_catalogs.APP / folder / name)), [])
+
+    def test_the_built_info_plist_declares_english_and_every_language_the_catalogs_are_translated_into(self):
+        catalog = {"strings": {"CFBundleDisplayName": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Windmill"}}}}}}
+        info = {"CFBundleDisplayName": "Windmill", "CFBundleLocalizations": ["en", "de", "es", "fr", "pt-BR", "ru", "bn", "id"]}
+        self.assertEqual(string_catalogs.info_plist_findings("InfoPlist.xcstrings", catalog, info), [])
+        self.assertEqual(string_catalogs.info_plist_findings("InfoPlist.xcstrings", catalog, {**info, "CFBundleLocalizations": ["en", "de"]}), [
+            "InfoPlist.xcstrings: the built Info.plist declares the languages ['en', 'de'], the catalogs "
+            "['en', 'de', 'es', 'fr', 'pt-BR', 'ru', 'bn', 'id']",
+        ])
 
     def test_a_catalog_that_is_not_json_is_named_without_a_traceback(self):
         broken = self.root / "Localizable.xcstrings"

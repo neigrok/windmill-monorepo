@@ -113,10 +113,10 @@ class FixSheetNoteTests {
         compose.onNodeWithText("bytes", substring = true).assertDoesNotExist()
 
         compose.onNodeWithText(string(R.string.gym_fix_note_label)).performTextInput("a".repeat(3_200))
-        compose.onNodeWithText("3200 of 4000 bytes").assertExists()
+        compose.onNodeWithText("3,200 of 4,000 bytes").assertExists()
 
         compose.onNodeWithText(string(R.string.gym_fix_note_label)).performTextInput("b".repeat(801))
-        compose.onNodeWithText("4001 of 4000 bytes").assertExists()
+        compose.onNodeWithText("4,001 of 4,000 bytes").assertExists()
         compose.onNodeWithText(string(R.string.gym_fix_note_too_long)).assertExists()
     }
 

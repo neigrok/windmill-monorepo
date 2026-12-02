@@ -24,7 +24,7 @@
     <string name="onboarding_example_roadmap">Example of a skill tree: Learn to sail, three steps open, three locked</string>
     <string name="onboarding_example_journal">Example of a journal page: yesterday above, tonight below, mood and energy unasked</string>
     <string name="onboarding_example_gym">Example of a set being logged: squat, 100 kilograms for 5</string>
-    <string name="onboarding_page">Page %1$d of 4</string>
+    <string name="onboarding_page">Page %1$s of 4</string>
     <string name="onboarding_previous_page">Previous page</string>
     <string name="onboarding_next_page">Next page</string>
     <string name="onboarding_glimpse_example">EXAMPLE</string>

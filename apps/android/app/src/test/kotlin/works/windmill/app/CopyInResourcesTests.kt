@@ -20,8 +20,6 @@ class CopyInResourcesTests {
         // OkHttp's own message for a stream the server dropped.
         "platform/src/main/kotlin/works/windmill/platform/telemetry/Telemetry.kt" to listOf("unexpected end of stream"),
     )
-    // TalkBack's page label formats its own digit, by the owner's call.
-    private val formatsItsNumber = listOf("onboarding_page")
 
     // Where a screen, a notification, a shortcut or a share sheet takes its copy: a call and the argument it reads, or a property.
     private val sites = listOf(
@@ -281,7 +279,7 @@ class CopyInResourcesTests {
             Regex("""<(?:string|plurals) name="([^"]+)"[^>]*>(.*?)</(?:string|plurals)>""", RegexOption.DOT_MATCHES_ALL).findAll(file.readText())
                 .filter { numeric.containsMatchIn(it.groupValues[2]) }.map { it.groupValues[1] }.toList()
         }
-        assertEquals(formatsItsNumber, offenders)
+        assertEquals(emptyList<String>(), offenders)
     }
 
     // Each call that names the resource it says: its line, the resources it may say, and how many arguments it gives.

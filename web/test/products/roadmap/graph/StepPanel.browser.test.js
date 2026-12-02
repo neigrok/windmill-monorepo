@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { beacon, withBrowserErrors } from '../browserFixture.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
@@ -29,7 +30,7 @@ function start() {
   ready ??= (async () => {
     server = await createServer({
       configFile: false, root, cacheDir: `${root}/node_modules/.vite-step-panel-test`,
-      plugins: [{ name: 'step-panel-test', enforce: 'pre',
+      plugins: [catalogImports(), { name: 'step-panel-test', enforce: 'pre',
         resolveId(id) {
           if (id === '/step-panel-entry.js') return '\0step-panel-entry';
           if (id.endsWith('/telemetry/beacon.js')) return '\0step-panel-beacon';

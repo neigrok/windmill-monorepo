@@ -4,15 +4,15 @@ import { MAX_SESSION_SETS } from '../domain/trainingActions.js';
 import { gymMoment } from '../gymRuntime.js';
 import { t } from '../i18n/index.js';
 import { routineNameOf, timeLabel } from '../log.js';
+import { decimalField, parseDecimal } from '../../../platform/i18n/index.js';
 
 export function setFields(set) {
-  return { weightKg: String(set.weightKg), reps: String(set.reps), note: set.note ?? '' };
+  return { weightKg: decimalField(set.weightKg), reps: String(set.reps), note: set.note ?? '' };
 }
 
 export function readSetFields(fields) {
-  const typedLoad = fields.weightKg.trim().replace('−', '-').replace(',', '.');
-  const weightKg = Number(typedLoad);
-  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(typedLoad)) return { field: 'weightKg', reason: t('gym.correction.notNumber') };
+  const weightKg = parseDecimal(fields.weightKg);
+  if (!Number.isFinite(weightKg)) return { field: 'weightKg', reason: t('gym.correction.notNumber') };
   const reps = Number(fields.reps);
   try {
     SetRules.weightKg.apply(weightKg, new Path('weightKg'));
@@ -84,7 +84,7 @@ export function correctionWrite(session, draft, requestId) {
 
 export function correctionScheme(sets) {
   const reps = sets.map((set) => Number(set.fields.reps));
-  const loads = sets.map((set) => Number(set.fields.weightKg.replace(',', '.')));
+  const loads = sets.map((set) => parseDecimal(set.fields.weightKg));
   if (sets.some((set) => !set.fields.reps.trim() || !set.fields.weightKg.trim()) || [...reps, ...loads].some((value) => !Number.isFinite(value))) return t('gym.correction.setCount', { count: sets.length });
   const range = (values) => {
     const low = Math.min(...values);

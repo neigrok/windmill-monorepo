@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { withBrowserErrors } from '../browserFixture.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 register('../../../jsxLoader.mjs', import.meta.url);
 const React = (await import('react')).default;
@@ -137,7 +138,7 @@ test('BoardColumns — a rail over fewer than three cards stacks only what it ha
 test('BoardColumns — the rail heading counts compactly from 1,000 and keeps the whole number in its spoken name', () => {
   const board = learnToSail({ extraDone: 1200 });
   const html = renderToStaticMarkup(React.createElement(BoardColumns, { board, band: 'tablet', onSelect: () => {}, onExpandDone: () => {} }));
-  assert.deepEqual(/<section class="st-board-columns-rail[^"]*" aria-labelledby="[^"]+" data-column="done"><div class="st-board-columns-rail-face"><h2 [^>]*aria-label="([^"]+)">.*?columns-count">([^<]+)</.exec(html).slice(1), ['Done, 1,203 steps', '1.2k']);
+  assert.deepEqual(/<section class="st-board-columns-rail[^"]*" aria-labelledby="[^"]+" data-column="done"><div class="st-board-columns-rail-face"><h2 [^>]*aria-label="([^"]+)">.*?columns-count">([^<]+)</.exec(html).slice(1), ['Done, 1,203 steps', '1.2K']);
 });
 
 test('BoardColumns — the columns are one tab stop: the first Up next card, with the rail’s Show and every other card out of the tab order', () => {
@@ -272,7 +273,7 @@ window.entryReady = true;
 let server, browser, origin;
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-board-columns-test`,
-    plugins: [{ name: 'board-columns-test', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'board-columns-test', enforce: 'pre',
       resolveId(id) {
         if (id === '/board-columns-entry.js') return '\0board-columns-entry';
         if (id.endsWith('/telemetry/beacon.js')) return '\0board-columns-beacon';
@@ -498,7 +499,7 @@ test('Chromium: at 744 the rail stacks its heading, so Locked stands whole over 
           show: `${Math.round(show.height)}px · ${Math.round(show.width) === Math.round(rail.clientWidth - 8) ? 'full width' : 'narrower'}`,
         };
       });
-      assert.deepEqual(heading, { rail: 136, title: 'Locked · whole · 20px row', count: '1.8k · under the title · no fill', show: '44px · full width' });
+      assert.deepEqual(heading, { rail: 136, title: 'Locked · whole · 20px row', count: '1.8K · under the title · no fill', show: '44px · full width' });
     });
   } finally {
     await page.close();

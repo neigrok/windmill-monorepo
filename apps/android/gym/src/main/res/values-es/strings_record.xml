@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_record_edit_movement">Editar ejercicio</string>
+    <string name="gym_record_unavailable">Ficha no disponible</string>
+    <string name="gym_record_reading">Leyendo tu registro…</string>
+    <string name="gym_record_earlier_records">Récords anteriores</string>
+    <string name="gym_record_recent_sets">Series recientes</string>
+    <string name="gym_record_estimated_strength">Fuerza estimada</string>
+    <string name="gym_record_twelve_weeks">12 semanas</string>
+    <string name="gym_record_all">Todo</string>
+    <string name="gym_record_no_eligible_estimate">No hay ninguna estimación válida en este periodo.</string>
+    <string name="gym_record_workout_estimates">Estimaciones por entrenamiento</string>
+    <string name="gym_record_earlier_workout">Entrenamiento anterior</string>
+    <string name="gym_record_later_workout">Entrenamiento posterior</string>
+    <string name="gym_record_no_data_range">Sin datos · %1$s – %2$s</string>
+    <string name="gym_record_tile_best">Mejor e1RM</string>
+    <string name="gym_record_tile_heaviest">Peso máximo</string>
+    <string name="gym_record_tile_most_reps">Más repeticiones</string>
+    <string name="gym_record_tile_kg_on">kg · %1$s</string>
+    <string name="gym_record_tile_no_added_load">reps · sin peso añadido</string>
+    <string name="gym_record_untrained">Aún no hay nada registrado de este ejercicio. La primera serie que registres aparecerá aquí.</string>
+    <string name="gym_record_no_estimate">Aún no hay ninguna estimación válida. Las estimaciones usan series de 1 a 10 repeticiones.</string>
+    <string name="gym_record_progress_point">%1$s kg est. · %2$s · %3$s</string>
+    <string name="gym_record_point_standing_best">%1$s, mejor vigente</string>
+    <string name="gym_record_no_workout_range">Sin entrenamientos · %1$s – %2$s</string>
+    <string name="gym_record_read_no_answer">el registro no respondió: no se pudo leer tu ficha.</string>
+    <string name="gym_record_edit_no_answer">el registro no respondió: ese ejercicio no se cambió.</string>
+    <string name="gym_record_last_twelve_weeks">Últimas 12 semanas</string>
+</resources>

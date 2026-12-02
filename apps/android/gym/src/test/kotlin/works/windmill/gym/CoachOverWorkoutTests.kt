@@ -212,7 +212,7 @@ class CoachOverWorkoutTests {
         compose.onNodeWithText("Add Dumbbell Bench Press").assertIsDisplayed()
         compose.onNodeWithText("3 × 10 · 20 kg each · after Overhead Press").assertIsDisplayed()
         compose.onNodeWithText("and 4 lines unchanged").assertIsDisplayed()
-        compose.onNodeWithText("All two or none. Nothing is applied until you tap.").assertIsDisplayed()
+        compose.onNodeWithText("All 2 or none. Nothing is applied until you tap.").assertIsDisplayed()
         compose.onNodeWithText("Turn this down").assertIsDisplayed()
         compose.onNodeWithText("Ask Coach").assertDoesNotExist()
         compose.waitUntil(5_000) { compose.runOnIdle { "proposal" in screens() } }
@@ -411,7 +411,7 @@ class CoachOverWorkoutTests {
         compose.onNodeWithText("Sign in").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithText("Remove Incline Dumbbell Press").assertIsDisplayed()
         compose.onNodeWithText("Apply all 2").assertDoesNotExist()
-        compose.onNodeWithText("All two or none. Nothing is applied until you tap.").assertDoesNotExist()
+        compose.onNodeWithText("All 2 or none. Nothing is applied until you tap.").assertDoesNotExist()
         compose.onNodeWithText(string(R.string.gym_proposal_apply_hint)).assertDoesNotExist()
         compose.onNodeWithText("Turn this down").assertDoesNotExist()
         compose.runOnIdle { assertEquals(0, signInsOpened) }

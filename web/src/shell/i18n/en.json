@@ -53,7 +53,7 @@
   "shell.oauth.expiredTitle": "This sign-in request expired",
   "shell.oauth.gateBody": "Sign in to review the access your tool is requesting.",
   "shell.oauth.gateTitle": "Connect your tool",
-  "shell.oauth.group": "Your {product}",
+  "shell.oauth.group": "{product, select, roadmap {Your roadmaps} journal {Your journal} gym {Your training log} other {Your {label}}}",
   "shell.oauth.malformedBody": "The authorization link is missing something. Start again from your MCP client — it will send you back here with a fresh one.",
   "shell.oauth.malformedTitle": "This request is incomplete",
   "shell.oauth.noChanges": "No changes made",

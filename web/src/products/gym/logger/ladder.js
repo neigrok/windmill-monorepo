@@ -1,5 +1,6 @@
 import { WeightLadder } from '../domain/units.js';
 import { SetRules } from '../domain/training.js';
+import { decimalText } from '../../../platform/i18n/index.js';
 
 export function steps(weight, lightening = false) {
   const { small, large } = WeightLadder.steps(Math.abs(weight), lightening);
@@ -9,8 +10,15 @@ export function steps(weight, lightening = false) {
 export const round = WeightLadder.round;
 export const snap = WeightLadder.onGrid;
 export const bump = WeightLadder.bump;
-export const ladderLabels = WeightLadder.labels;
 export const bumpReps = WeightLadder.bumpReps;
+
+// The rack's four steps as a lifter reads them, `−10 −2.5 +2.5 +10`: the domain's steps in the formatting locale's
+// decimals.
+export function ladderLabels(weight) {
+  const down = WeightLadder.steps(Math.abs(weight), weight > 0);
+  const up = WeightLadder.steps(Math.abs(weight), weight < 0);
+  return [`−${decimalText(down.large)}`, `−${decimalText(down.small)}`, `+${decimalText(up.small)}`, `+${decimalText(up.large)}`];
+}
 
 // DOM order; the inner pair is the small step.
 export const LADDER_KEYS = [

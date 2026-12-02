@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { build } from 'vite';
 import { chromium } from 'playwright';
 import { beacon } from '../products/roadmap/browserFixture.js';
+import { BUILD_TARGET, catalogImports } from '../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const entry = `
@@ -47,7 +48,7 @@ createRoot(document.getElementById('root')).render(React.createElement(App));
 let server, browser, origin;
 const ready = (async () => {
   const { output } = await build({ configFile: false, root, logLevel: 'silent', mode: 'development',
-    plugins: [{ name: 'page-frame-fixture', enforce: 'pre', resolveId(id) {
+    plugins: [catalogImports(), { name: 'page-frame-fixture', enforce: 'pre', resolveId(id) {
       if (id === '/page-frame.js') return '\0entry';
       if (id.endsWith('/auth/AuthProvider.jsx')) return '\0auth';
       if (id.endsWith('/auth/SignInDoor.jsx')) return '\0door';
@@ -57,7 +58,7 @@ const ready = (async () => {
       if (id === '\0auth') return 'export const useAuth = () => ({ status: "ghost", user: null, signOut() {} });';
       if (id === '\0door') return 'export const useSignInDoor = () => () => {}; export const useSignInDoorHost = () => () => {};';
       if (id === '\0events') return beacon;
-    } }], build: { write: false, minify: false, cssCodeSplit: false, modulePreload: false,
+    } }], build: { target: BUILD_TARGET, write: false, minify: false, cssCodeSplit: false, modulePreload: false,
       rollupOptions: { input: '/page-frame.js', output: { entryFileNames: 'entry.js' } } } });
   const files = new Map(output.map((file) => ['/' + file.fileName, file.type === 'chunk' ? file.code : file.source]));
   const css = [...files.keys()].find((name) => name.endsWith('.css'));

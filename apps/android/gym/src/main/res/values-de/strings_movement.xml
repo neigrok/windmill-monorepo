@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_movement_title_edit_movement">Übung bearbeiten</string>
+    <string name="gym_movement_field_name">Name</string>
+    <string name="gym_movement_field_name_description">Name der Übung</string>
+    <string name="gym_movement_field_equipment">Gerät</string>
+    <string name="gym_movement_equipment_selected">Ausgewählt</string>
+    <string name="gym_movement_target">Vorgabe</string>
+    <string name="gym_movement_kg_blank">kg leer: Beim ersten Mal legst du das Gewicht beim Training fest; danach wird der Wert vom letzten Mal eingesetzt.</string>
+    <string name="gym_movement_vary_by_set">Je Satz variieren</string>
+    <string name="gym_movement_column_set">Satz</string>
+    <string name="gym_movement_column_reps">Wdh.</string>
+    <string name="gym_movement_set_load">Satz %1$s: Gewicht</string>
+    <string name="gym_movement_check_sets">Sätze prüfen</string>
+    <string name="gym_movement_check_reps">Wdh. prüfen</string>
+    <string name="gym_movement_check_load">Gewicht prüfen</string>
+    <plurals name="gym_movement_sets_vary">
+        <item quantity="one">%1$s Satz · variiert</item>
+        <item quantity="other">%1$s Sätze · variiert</item>
+    </plurals>
+    <string name="gym_movement_stepper_sets">Sätze</string>
+    <string name="gym_movement_stepper_reps">Wdh.</string>
+    <string name="gym_movement_stepper_load">Gewicht</string>
+    <string name="gym_movement_unit_sets">Sätze</string>
+    <string name="gym_movement_unit_reps">Wdh.</string>
+    <string name="gym_movement_set_reps">Satz %1$s: Wiederholungen</string>
+</resources>

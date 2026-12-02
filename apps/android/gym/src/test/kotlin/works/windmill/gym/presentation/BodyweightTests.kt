@@ -43,10 +43,10 @@ class BodyweightTests {
 
     @Test
     fun testKilogramsDropTrailingZerosAndNothingElse() {
-        assertEquals("82.4", Bodyweight.kilograms(82.4))
-        assertEquals("82", Bodyweight.kilograms(82.0))
-        assertEquals("82.45", Bodyweight.kilograms(82.45))
-        assertEquals("100", Bodyweight.kilograms(100.0))
+        assertEquals("82.4", Bodyweight.kilograms(82.4).spelled())
+        assertEquals("82", Bodyweight.kilograms(82.0).spelled())
+        assertEquals("82.45", Bodyweight.kilograms(82.45).spelled())
+        assertEquals("100", Bodyweight.kilograms(100.0).spelled())
     }
 
     @Test
@@ -97,8 +97,8 @@ class BodyweightTests {
     @Test
     fun everyWeighInAndItsEditorNameTheActualYearAndDate() {
         val date = LocalDate.parse("2025-08-12")
-        assertEquals("12 Aug 2025", Readout.date(date).spelled())
-        assertEquals("12 August 2025", Bodyweight.fullDay(date))
+        assertEquals("Aug 12, 2025", Readout.date(date).spelled())
+        assertEquals("August 12, 2025", Bodyweight.fullDay(date).spelled())
         assertEquals("Save weight", string(R.string.gym_bodyweight_save))
     }
 }

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { beacon, withBrowserErrors } from '../products/roadmap/browserFixture.js';
+import { catalogImports } from '../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 // The app over stand-ins for accounts, the products' sessions and the rooms. `land` mounts it afresh on an address, so a
@@ -50,7 +51,7 @@ const stand = {
 let server, origin, browser;
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-app-door-test`,
-    plugins: [{ name: 'app-door-test', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'app-door-test', enforce: 'pre',
       resolveId(id, importer) {
         if (id === '/app-door-entry.js') return '\0app-door-entry';
         if (id === './ShellHome.jsx' && importer?.endsWith('/shell/chrome/Shell.jsx')) return '\0app-door-rooms';

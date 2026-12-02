@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_sharing_chooser_title">ওয়ার্কআউটের লিংক শেয়ার করুন</string>
+    <string name="gym_sharing_unavailable">এখানে শেয়ার করা যাচ্ছে না। বরং লিংকটি কপি করুন।</string>
+    <string name="gym_sharing_copied_announcement">লিংক কপি হয়েছে</string>
+    <string name="gym_sharing_offer_title">এই ওয়ার্কআউট শেয়ার করুন</string>
+    <string name="gym_sharing_offer">লিংক থাকলে যে কেউ এই ওয়ার্কআউট দেখতে পারবে।\nসেটের নোটও থাকে।\nলিংক 30 দিন থাকে। যেকোনো সময় শেয়ার বন্ধ করুন।</string>
+    <string name="gym_sharing_get_link">লিংক নিন</string>
+    <string name="gym_sharing_working">…</string>
+    <string name="gym_sharing_live_title">লিংকটি চালু আছে</string>
+    <string name="gym_sharing_live_body">এই লিংক যার কাছে থাকবে, সে শুধু এই একটি ওয়ার্কআউট দেখতে পারবে। এটি %1$s তারিখে কাজ করা বন্ধ করবে, আর প্রত্যাহার করলে সঙ্গে সঙ্গে বন্ধ হয়ে যাবে।</string>
+    <string name="gym_sharing_copied">কপি হয়েছে</string>
+    <string name="gym_sharing_copy_link">লিংক কপি করুন</string>
+    <string name="gym_sharing_share">শেয়ার করুন</string>
+    <string name="gym_sharing_revoke">লিংক প্রত্যাহার করুন</string>
+    <string name="gym_sharing_dead_title">লিংকটি বন্ধ হয়ে গেছে</string>
+    <string name="gym_sharing_dead_body">এখনো যার কাছে আছে, সে কিছুই দেখতে পাবে না। যখন খুশি নতুন একটি বানাতে পারেন।</string>
+    <string name="gym_sharing_mint_no_answer">লগ সাড়া দেয়নি — লিংক তৈরি হয়নি</string>
+    <string name="gym_sharing_revoke_no_answer">লগ সাড়া দেয়নি — লিংকটি এখনো চালু আছে</string>
+</resources>

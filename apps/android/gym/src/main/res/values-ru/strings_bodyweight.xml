@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="gym_bodyweight_use_date">Выбрать дату</string>
+    <string name="gym_bodyweight_weight">Вес</string>
+    <string name="gym_bodyweight_date">Дата</string>
+    <string name="gym_bodyweight_choose_date">Выбрать дату</string>
+    <string name="gym_bodyweight_reading">Загружаем твои взвешивания…</string>
+    <string name="gym_bodyweight_every_weigh_in">Все взвешивания</string>
+    <string name="gym_bodyweight_correct_weigh_in">Исправить взвешивание</string>
+    <string name="gym_bodyweight_title">Вес тела</string>
+    <string name="gym_bodyweight_chip">Записать вес</string>
+    <string name="gym_bodyweight_save">Сохранить вес</string>
+    <string name="gym_bodyweight_out_of_range">От 20 до 400 кг — проверь число.</string>
+    <string name="gym_bodyweight_not_a_forecast">Взвешивание — не прогноз: сегодня или раньше.</string>
+    <string name="gym_bodyweight_delete">Удалить взвешивание</string>
+    <string name="gym_bodyweight_nothing_yet">Взвешиваний пока нет. Запиши вес в журнале.</string>
+    <string name="gym_bodyweight_none_in_window">за последние 90 дней взвешиваний нет</string>
+    <string name="gym_bodyweight_window_ninety">90 дней</string>
+    <string name="gym_bodyweight_window_all">Всё</string>
+    <plurals name="gym_bodyweight_window_ninety_count">
+        <item quantity="one">90 дней · %1$s взвешивание</item>
+        <item quantity="few">90 дней · %1$s взвешивания</item>
+        <item quantity="many">90 дней · %1$s взвешиваний</item>
+        <item quantity="other">90 дней · %1$s взвешивания</item>
+    </plurals>
+    <plurals name="gym_bodyweight_window_all_count">
+        <item quantity="one">Всё · %1$s взвешивание</item>
+        <item quantity="few">Всё · %1$s взвешивания</item>
+        <item quantity="many">Всё · %1$s взвешиваний</item>
+        <item quantity="other">Всё · %1$s взвешивания</item>
+    </plurals>
+    <string name="gym_bodyweight_date_described">Дата: %1$s</string>
+    <string name="gym_bodyweight_entry">%1$s кг · %2$s</string>
+    <string name="gym_bodyweight_gap">нет взвешиваний · %1$s – %2$s</string>
+    <string name="gym_bodyweight_correct_no_answer">журнал не ответил — взвешивание не сохранено</string>
+    <string name="gym_bodyweight_weight_field">вес в килограммах</string>
+</resources>

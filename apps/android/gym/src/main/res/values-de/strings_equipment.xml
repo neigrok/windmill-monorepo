@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_equipment_barbell">Langhantel</string>
+    <string name="gym_equipment_dumbbell">Kurzhantel</string>
+    <string name="gym_equipment_dumbbells">Kurzhanteln</string>
+    <string name="gym_equipment_one_dumbbell">Eine Kurzhantel</string>
+    <string name="gym_equipment_two_dumbbells">Zwei Kurzhanteln</string>
+    <string name="gym_equipment_machine">Maschine</string>
+    <string name="gym_equipment_cable">Kabelzug</string>
+    <string name="gym_equipment_bodyweight">Körpergewicht</string>
+    <string name="gym_equipment_kettlebell">Kettlebell</string>
+    <string name="gym_equipment_other">Andere</string>
+</resources>

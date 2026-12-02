@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_picker_search_movements">Cari gerakan</string>
+    <string name="gym_picker_the_six">Enam utama</string>
+    <string name="gym_picker_all_movements">Semua gerakan</string>
+    <string name="gym_picker_create_movement">Buat gerakan</string>
+    <string name="gym_picker_title_create_movement">Buat gerakan</string>
+    <string name="gym_picker_creating">Membuat…</string>
+    <string name="gym_picker_create_and_add">Buat dan tambahkan</string>
+    <string name="gym_picker_was_alias">dulu “%1$s”</string>
+    <string name="gym_picker_add_named">tambahkan %1$s</string>
+    <string name="gym_picker_never_logged">belum pernah dicatat</string>
+    <string name="gym_picker_last">terakhir %1$s · %2$s</string>
+    <string name="gym_picker_create_no_answer">log tidak menjawab — periksa gerakan ini sebelum mencoba lagi</string>
+    <string name="gym_picker_add_no_answer">log tidak menjawab — gerakan sudah dibuat; coba tambahkan lagi ke latihan ini</string>
+    <string name="gym_picker_catalog_unread">Katalog gagal dimuat. Katalog akan kembali saat ada sinyal.</string>
+    <string name="gym_picker_no_match">Tidak ada gerakan dengan nama itu.</string>
+</resources>

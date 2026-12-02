@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_finish_review_no_answer">журнал не ответил — тренировка сохранена</string>
+    <string name="gym_finish_personal_record">Личный рекорд</string>
+    <string name="gym_finish_no_sets">Подходы не записаны</string>
+    <string name="gym_finish_ended">Эта тренировка завершена.</string>
+    <string name="gym_finish_ended_early">Закончена раньше.</string>
+    <string name="gym_finish_well_done">Хорошая работа.</string>
+    <string name="gym_finish_sets">Подходы</string>
+    <string name="gym_finish_volume">Объём</string>
+    <string name="gym_finish_only_on_this_phone">Только на этом телефоне · %1$s</string>
+    <string name="gym_finish_performed">Выполнено</string>
+    <string name="gym_finish_record_e1rm">%1$s: 1ПМ %2$s кг — прежний рекорд %3$s (%4$s).</string>
+    <string name="gym_finish_record_heaviest">%1$s: %2$s кг × %3$s — прежний рекорд %4$s (%5$s).</string>
+    <plurals name="gym_finish_record_reps_at_weight">
+        <item quantity="one">%1$s: %2$s повторение с весом %3$s кг — прежний рекорд %4$s (%5$s).</item>
+        <item quantity="few">%1$s: %2$s повторения с весом %3$s кг — прежний рекорд %4$s (%5$s).</item>
+        <item quantity="many">%1$s: %2$s повторений с весом %3$s кг — прежний рекорд %4$s (%5$s).</item>
+        <item quantity="other">%1$s: %2$s повторения с весом %3$s кг — прежний рекорд %4$s (%5$s).</item>
+    </plurals>
+    <string name="gym_finish_source_plan">План</string>
+    <string name="gym_finish_source_last_time">Прошлый раз</string>
+    <string name="gym_finish_against_plan">По сравнению с планом</string>
+    <string name="gym_finish_against_last">По сравнению с прошлым разом · %1$s</string>
+    <string name="gym_finish_against_last_time">По сравнению с прошлым разом</string>
+    <string name="gym_finish_comparison">Сравнение</string>
+    <string name="gym_finish_sourced">%1$s: %2$s</string>
+    <string name="gym_finish_planned_short">по плану %1$s — сделано %2$s</string>
+    <string name="gym_finish_moved">%1$s → %2$s</string>
+    <string name="gym_finish_duration">Длительность</string>
+    <string name="gym_finish_share_with_coach">Показать Coach</string>
+    <string name="gym_finish_coach_question">Посмотри мою последнюю тренировку.</string>
+</resources>

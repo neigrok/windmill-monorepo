@@ -6,6 +6,7 @@ import { createServer } from 'vite';
 import { hello } from '../../../../../packages/api-contract/sync/reference/server/pull.js';
 import { ServerState } from '../../../../../packages/api-contract/sync/reference/server/state.js';
 import { registry } from '../../../../src/platform/sync/schema.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const now = Date.parse('2027-01-15T12:00:00Z');
@@ -56,7 +57,7 @@ const auth = `export const useAuth = () => ({ status: 'signed-in', user: { id: '
 let server, browser, origin;
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-bodyweight-units-test`,
-    plugins: [{ name: 'bodyweight-units-test', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'bodyweight-units-test', enforce: 'pre',
       resolveId(id) {
         if (id === '/bodyweight-units-entry.js') return '\0bodyweight-units-entry';
         if (id.endsWith('/auth/AuthProvider.jsx')) return '\0bodyweight-units-auth';

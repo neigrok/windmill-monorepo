@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_record_edit_movement">Modifier l’exercice</string>
+    <string name="gym_record_unavailable">Fiche indisponible</string>
+    <string name="gym_record_reading">Lecture de ton carnet…</string>
+    <string name="gym_record_earlier_records">Records précédents</string>
+    <string name="gym_record_recent_sets">Séries récentes</string>
+    <string name="gym_record_estimated_strength">Force estimée</string>
+    <string name="gym_record_twelve_weeks">12 semaines</string>
+    <string name="gym_record_all">Tout</string>
+    <string name="gym_record_no_eligible_estimate">Aucune estimation valable sur cette période.</string>
+    <string name="gym_record_workout_estimates">Estimations par séance</string>
+    <string name="gym_record_earlier_workout">Séance précédente</string>
+    <string name="gym_record_later_workout">Séance suivante</string>
+    <string name="gym_record_no_data_range">Aucune donnée · %1$s – %2$s</string>
+    <string name="gym_record_tile_best">Meilleur 1RM est.</string>
+    <string name="gym_record_tile_heaviest">La plus lourde</string>
+    <string name="gym_record_tile_most_reps">Max de rép.</string>
+    <string name="gym_record_tile_kg_on">kg · %1$s</string>
+    <string name="gym_record_tile_no_added_load">rép. · sans charge ajoutée</string>
+    <string name="gym_record_untrained">Rien de noté pour cet exercice pour l’instant. La première série que tu notes apparaîtra ici.</string>
+    <string name="gym_record_no_estimate">Aucune estimation valable pour l’instant. Les estimations utilisent les séries de 1 à 10 répétitions.</string>
+    <string name="gym_record_progress_point">%1$s kg est. · %2$s · %3$s</string>
+    <string name="gym_record_point_standing_best">%1$s, meilleur actuel</string>
+    <string name="gym_record_no_workout_range">Aucune séance · %1$s – %2$s</string>
+    <string name="gym_record_read_no_answer">le carnet n’a pas répondu — ta fiche n’a pas pu être lue.</string>
+    <string name="gym_record_edit_no_answer">le carnet n’a pas répondu — l’exercice n’a pas été modifié.</string>
+    <string name="gym_record_last_twelve_weeks">12 dernières semaines</string>
+</resources>

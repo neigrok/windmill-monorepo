@@ -8,8 +8,6 @@ import java.math.RoundingMode
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlinx.serialization.Serializable
 
 // One whole fact per local date, in kilograms. The newest engine stamp wins; recordedAt is the
@@ -66,10 +64,12 @@ object Bodyweight {
         if (date.isAfter(today)) inTheFuture else null
 
     // Two decimals stored; trailing zeros are not drawn: 82.40 reads 82.4, 82.00 reads 82.
-    fun kilograms(weightKg: Double): String =
-        BigDecimal.valueOf(weightKg).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+    fun kilograms(weightKg: Double): Words = Words.Number(stored(weightKg), fraction = 2, grouped = false)
 
-    fun fullDay(date: LocalDate): String = date.format(DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.ENGLISH))
+    // The weight as its field holds it, with a point; the field shows the person's own separator.
+    fun field(weightKg: Double): String = stored(weightKg).toPlainString()
+
+    fun fullDay(date: LocalDate): Words = Words.Date(date, "dMMMMy")
 
     // The reading: the newest day that has happened. A served row dated after this device's today is
     // never the reading and never a dot — the log refused it a day later than this phone would.
@@ -86,8 +86,10 @@ object Bodyweight {
 
     // The caption names the selected window and its measured points.
     fun windowWords(window: ChartWindow, shown: Int): Words = when (window) {
-        ChartWindow.Ninety -> Words.Counted(R.plurals.gym_bodyweight_window_ninety_count, shown, listOf(shown.toString()))
-        ChartWindow.All -> Words.Counted(R.plurals.gym_bodyweight_window_all_count, shown, listOf(shown.toString()))
+        ChartWindow.Ninety -> Words.Counted(R.plurals.gym_bodyweight_window_ninety_count, shown, listOf(shown))
+        ChartWindow.All -> Words.Counted(R.plurals.gym_bodyweight_window_all_count, shown, listOf(shown))
     }
+
+    private fun stored(weightKg: Double): BigDecimal = BigDecimal.valueOf(weightKg).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros()
 
 }

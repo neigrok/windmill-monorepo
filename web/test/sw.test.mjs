@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { offlineShell, PRECACHE_BUDGET } from '../scripts/offlineShell.js';
+import { resolveLocale } from '../src/platform/i18n/index.js';
 
 const SW = fs.readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
 const ORIGIN = 'https://windmill.works';
@@ -16,7 +17,7 @@ function reply(body, { ok = true, status = 200, redirected = false } = {}) {
     clone: () => reply(body, { ok, status, redirected }) };
 }
 function quota() { return Object.assign(new Error('quota'), { name: 'QuotaExceededError' }); }
-function boot({ fetches, openFails = false, putFails = false, matchFails = false, cached = {}, timeout = 5000 } = {}) {
+function boot({ fetches, openFails = false, putFails = false, matchFails = false, cached = {}, timeout = 5000, languages } = {}) {
   const keyOf = (request) => new URL(typeof request === 'string' ? request : request.url, ORIGIN).pathname;
   const stores = new Map(Object.entries(cached).map(([name, entries]) => [name, new Map(Object.entries(entries))]));
   const fails = (option, name, key) => typeof option === 'function' ? option(name, key) : option;
@@ -34,10 +35,11 @@ function boot({ fetches, openFails = false, putFails = false, matchFails = false
   // Two pages the worker controls; `told` holds what it posts them, by page, copied out of the worker's realm.
   const pages = [0, 1].map((page) => ({ postMessage: (message) => told.push({ page, message: JSON.parse(JSON.stringify(message)) }) }));
   const self = { addEventListener: (type, listener) => listeners.set(type, listener), skipWaiting: () => { skipped.count++; },
-    clients: { claim: async () => { claimed.count++; }, matchAll: async ({ type }) => (type === 'window' ? pages : []) }, location: { origin: ORIGIN } };
+    clients: { claim: async () => { claimed.count++; }, matchAll: async ({ type }) => (type === 'window' ? pages : []) }, location: { origin: ORIGIN },
+    ...(languages ? { navigator: { languages } } : {}) };
   const fetchImpl = async (request, options) => {
     const key = keyOf(request); network.push({ key, options });
-    return fetches ? fetches(key, options) : reply(key === '/offline-assets.json' ? '["/assets/app.js"]' : key);
+    return fetches ? fetches(key, options) : reply(key === '/offline-assets.json' ? '{"shell":["/assets/app.js"],"locales":{"en":[]}}' : key);
   };
   vm.runInContext(SW, vm.createContext({ self, caches, fetch: fetchImpl, URL, AbortController, URLPattern: class { constructor(init) { this.init = init; } },
     Response: class { constructor(body) { return reply(body); } },
@@ -67,7 +69,7 @@ function boot({ fetches, openFails = false, putFails = false, matchFails = false
 function deployment(version, failure) {
   return (url) => {
     if (url === '/') return reply(`<script src="/assets/${version}.js"></script>`);
-    if (url === '/offline-assets.json') return reply(JSON.stringify([`/assets/${version}.js`, `/assets/${version}.css`]));
+    if (url === '/offline-assets.json') return reply(JSON.stringify({ shell: [`/assets/${version}.js`, `/assets/${version}.css`], locales: { en: [] } }));
     if (failure) return failure(url);
     return reply(`${version}:${url}`);
   };
@@ -272,7 +274,9 @@ test('missing, crashed, stalled and refused asset writes retain the previous com
 });
 
 test('an invalid manifest or a deploy mismatch cannot replace a complete shell', async () => {
-  for (const body of ['broken-json', '[]', '["/assets/other.js"]', '["https://evil.example/asset.js"]', '[42]']) {
+  for (const body of ['broken-json', '["/assets/new.js", "/assets/new.css"]', '{"shell":[],"locales":{}}', '{"shell":["/assets/other.js"],"locales":{}}',
+    '{"shell":["https://evil.example/asset.js"],"locales":{}}', '{"shell":[42],"locales":{}}', '{"shell":["/assets/new.js","/assets/new.css"]}',
+    '{"shell":["/assets/new.js","/assets/new.css"],"locales":{"de":["https://evil.example/de.js"]}}']) {
     const worker = boot({ cached: oldGeneration(), fetches: (url) => url === '/offline-assets.json' ? reply(body) : deployment('new')(url) });
     assert.deepEqual(await worker.refresh(), { ok: false });
     assert.deepEqual(await worker.pointer(), { current: 'windmill-generation-old' });
@@ -321,11 +325,14 @@ function chunk(modules, imports = [], dynamicImports = [], assets = [], css = []
   return { type: 'chunk', modules: Object.fromEntries(modules.map((name) => [name.startsWith('/') ? name : `/web/src/${name}`, {}])), code: 'code',
     imports, dynamicImports, viteMetadata: { importedAssets: new Set(assets), importedCss: new Set(css) } };
 }
-test('precache follows the shell and room graph, its face included, excluding neural runtime and unrelated assets', () => {
+test('precache follows the shell and room graph, its face included, excluding neural runtime and unrelated assets, and names each language\'s catalogs apart', () => {
   const bundle = {
-    'assets/main.js': { ...chunk(['main.jsx'], [], ['assets/gym.js', 'assets/journal.js', 'assets/showcase.js'], ['assets/inter.woff2']), isEntry: true },
+    'assets/main.js': { ...chunk(['main.jsx', 'shell/i18n/entry/en.json'], [], ['assets/gym.js', 'assets/journal.js', 'assets/showcase.js', 'assets/i18n-entry-de.js'], ['assets/inter.woff2']), isEntry: true },
+    'assets/i18n-entry-de.js': chunk(['shell/i18n/entry/de.json', 'design-system/i18n/de.json']),
     'assets/inter.woff2': { type: 'asset', source: 'font', originalFileNames: ['node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'] },
-    'assets/gym.js': chunk(['products/gym/GymApp.jsx'], [], [], [], ['assets/gym.css']),
+    'assets/gym.js': chunk(['products/gym/GymApp.jsx'], [], ['assets/i18n-gym-de.js', 'assets/i18n-gym-pt-BR.js'], [], ['assets/gym.css']),
+    'assets/i18n-gym-de.js': chunk(['products/gym/i18n/de.json']),
+    'assets/i18n-gym-pt-BR.js': chunk(['products/gym/i18n/pt-BR.json']),
     'assets/journal.js': chunk(['products/journal/JournalApp.jsx', 'products/journal/search/neural/neuralEmbedder.js'], [], ['assets/neural.js']),
     'assets/neural.js': chunk(['/web/node_modules/@huggingface/transformers/dist/transformers.web.js'], [], [], ['assets/worker.js']),
     'assets/showcase.js': chunk(['showcase/Showcase.jsx']),
@@ -336,12 +343,43 @@ test('precache follows the shell and room graph, its face included, excluding ne
   };
   let manifest;
   offlineShell().generateBundle.call({ emitFile: (file) => { manifest = JSON.parse(file.source); } }, {}, bundle);
-  assert.deepEqual(manifest, ['/assets/gym.css', '/assets/gym.js', '/assets/inter.woff2', '/assets/journal.js', '/assets/main.js']);
+  assert.deepEqual(manifest, {
+    shell: ['/assets/gym.css', '/assets/gym.js', '/assets/inter.woff2', '/assets/journal.js', '/assets/main.js'],
+    locales: { en: [], de: ['/assets/i18n-entry-de.js', '/assets/i18n-gym-de.js'], es: [], fr: [], 'pt-BR': ['/assets/i18n-gym-pt-BR.js'], ru: [], bn: [], id: [] },
+  });
 });
 
-test('the build refuses a shell and room graph over the fixed precache budget', () => {
-  const bundle = { 'assets/main.js': { ...chunk(['main.jsx']), isEntry: true, code: 'x'.repeat(PRECACHE_BUDGET) },
-    'index.html': { type: 'asset', source: 'shell' } };
-  assert.throws(() => offlineShell().generateBundle.call({ emitFile() { assert.fail('must refuse oversized manifest'); } }, {}, bundle),
-    /precache 4194309 bytes exceeds 4194304-byte budget/);
+test('the build refuses a shell and room graph over the fixed precache budget, its largest language included', () => {
+  const under = 'x'.repeat(PRECACHE_BUDGET - 1024 - 'shell'.length);
+  const bundle = (catalogs) => ({
+    'assets/main.js': { ...chunk(['main.jsx'], [], ['assets/i18n-entry-de.js', 'assets/i18n-entry-bn.js']), isEntry: true, code: under },
+    'assets/i18n-entry-de.js': { ...chunk(['shell/i18n/entry/de.json']), code: 'x'.repeat(catalogs.de) },
+    'assets/i18n-entry-bn.js': { ...chunk(['shell/i18n/entry/bn.json']), code: 'x'.repeat(catalogs.bn) },
+    'index.html': { type: 'asset', source: 'shell' },
+  });
+  const emitted = [];
+  offlineShell().generateBundle.call({ emitFile: (file) => emitted.push(file.fileName) }, {}, bundle({ de: 1000, bn: 1024 }));
+  assert.deepEqual(emitted, ['offline-assets.json']);
+  assert.throws(() => offlineShell().generateBundle.call({ emitFile() { assert.fail('must refuse oversized manifest'); } }, {}, bundle({ de: 1000, bn: 1025 })),
+    /precache 4194305 bytes exceeds 4194304-byte budget/);
+});
+
+test('the worker stages the shell with the catalogs of the language its pages speak, as the pages resolve it', async () => {
+  const locales = { en: [], de: ['/assets/i18n-de.js'], 'pt-BR': ['/assets/i18n-pt-BR.js'], id: ['/assets/i18n-id.js'] };
+  const requests = [['de-AT', 'en'], ['pt-PT'], ['in'], ['en-GB', 'de'], ['ja'], undefined];
+  const staged = [];
+  for (const languages of requests) {
+    const worker = boot({ languages, fetches: (url) => {
+      if (url === '/') return reply('<script src="/assets/new.js"></script>');
+      if (url === '/offline-assets.json') return reply(JSON.stringify({ shell: ['/assets/new.js'], locales }));
+      return reply(`new:${url}`);
+    } });
+    assert.deepEqual(await worker.refresh(), { ok: true });
+    staged.push(worker.entries((await worker.pointer()).current).map(([key]) => key).filter((key) => key.startsWith('/assets/')).sort());
+  }
+  assert.deepEqual(staged, [
+    ['/assets/i18n-de.js', '/assets/new.js'], ['/assets/i18n-pt-BR.js', '/assets/new.js'], ['/assets/i18n-id.js', '/assets/new.js'],
+    ['/assets/new.js'], ['/assets/new.js'], ['/assets/new.js'],
+  ]);
+  assert.deepEqual(requests.map((languages) => resolveLocale(languages ?? [], Object.keys(locales))), ['de', 'pt-BR', 'id', 'en', 'en', 'en']);
 });

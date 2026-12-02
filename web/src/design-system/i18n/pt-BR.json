@@ -1,0 +1,11 @@
+{
+  "ds.chart.focusedLabel": "{chart}. {point}",
+  "ds.chart.hint": "Passe o mouse ou use ← → para ler uma sessão",
+  "ds.chart.label": "gráfico",
+  "ds.crash.message": "Algo deu errado nesta tela.",
+  "ds.crash.reload": "Recarregar",
+  "ds.dialog.close": "Fechar",
+  "ds.tabRail.label": "Áreas",
+  "ds.tag.remove": "Remover",
+  "ds.toast.dismiss": "Dispensar"
+}

@@ -6,7 +6,6 @@ import { parseEdgeKey } from '../scene/edgeKey.js';
 import { onceLanded, receiptUndo } from '../board/acts.js';
 import { readEffects } from '../model/domainReads.js';
 import { GRAPH_TOAST, deletedSelectionToast, graftedToast, recoloredToast } from '../copy.js';
-import { t } from '../i18n/index.js';
 import { reportRoadmapFailure } from '../reportFailure.js';
 import { track } from '../../../telemetry/beacon.js';
 import { countBucket } from '../../../telemetry/countBucket.js';
@@ -221,8 +220,8 @@ export function useGraphEditing({ room, legendRef, desktopEditorRef, selection, 
         sceneRef.current?.pulseNode(idOf(grafted));
       }
     });
-    const under = targetId ? (nodes.find((node) => node.id === targetId)?.label || t('roadmap.toast.graftedUnderTree')) : null;
-    const message = graftedToast({ count: graft.nodes.length, under });
+    const target = targetId ? { label: nodes.find((node) => node.id === targetId)?.label ?? '' } : null;
+    const message = graftedToast({ count: graft.nodes.length, target });
     if (view === 'board') onceLanded(written.receipt, () => showToast(message, { surface: 'board', act: 'graft', action: undoOf(written, () => track('roadmap_board_undo', { act: 'graft' })) }));
     else announce(written, 'graft', message);
     onceLanded(written.receipt, () => track('roadmap_board_create', { step: 'saved', door: 'paste', view, count: countBucket(graft.nodes.length) }));

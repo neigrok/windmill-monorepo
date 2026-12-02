@@ -48,7 +48,9 @@ final class GymModel {
   let rest: GymRESTClient
   // The phone's Coach turns (Coach §4), driven for the room over the engine runtime; none without one.
   let coachTurns: CoachTurnDriver?
-  let locale: Locale
+  // The locale its dates are drawn in: the app's, read anew each time, unless a test fixes one.
+  var locale: Locale { fixedLocale ?? .app }
+  let fixedLocale: Locale?
   let waits: GymWaits
   // What this phone remembers under any account or none.
   let phone: UserDefaults?
@@ -104,9 +106,9 @@ final class GymModel {
   @ObservationIgnored var lostProposals: Set<ID<WorkoutProposal>> = []
   @ObservationIgnored var awaitedRecoveries: [ID<Session>: RecoveryAction] = [:]
 
-  init(runner: ActionRunner, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), locale: Locale = .autoupdatingCurrent, rest: GymRESTClient? = nil,
+  init(runner: ActionRunner, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), locale: Locale? = nil, rest: GymRESTClient? = nil,
        phone: UserDefaults? = nil, waits: GymWaits = GymWaits(), coachWire: CoachTurnWire? = nil) {
-    self.runner = runner; self.runtime = runtime; self.telemetry = telemetry; self.locale = locale; self.phone = phone; self.waits = waits
+    self.runner = runner; self.runtime = runtime; self.telemetry = telemetry; self.fixedLocale = locale; self.phone = phone; self.waits = waits
     self.rest = rest ?? GymRESTClient(runtime: runtime, telemetry: telemetry)
     coachTurns = runtime.map { CoachTurnDriver(runner: runner, runtime: $0, wire: coachWire ?? CoachFixture.turnWire($0), telemetry: telemetry, beat: waits.coachBeat) }
     runtime?.gymBinding.gym = self
@@ -402,7 +404,7 @@ final class GymModel {
     case .stale: String(localized: "This changed elsewhere. Review the latest version.")
     case .gone: String(localized: "This is no longer available.")
     case .taken: String(localized: "This change already exists.")
-    case .full(_, let cap, _): String(localized: "There is room for \(cap). Remove one before adding another.", locale: .copy)
+    case .full(_, let cap, _): String(localized: "There is room for \(cap). Remove one before adding another.", locale: .app)
     case .future: String(localized: "Choose today or an earlier day.")
     case .sessionFinished: String(localized: "This workout has already finished.")
     case .sessionOpen: String(localized: "Finish the open workout first.")

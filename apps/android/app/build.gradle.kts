@@ -28,6 +28,11 @@ val windmillSourceRevision = providers.gradleProperty("windmill.sourceRevision")
     .orElse(providers.environmentVariable("GITHUB_SHA")).orElse("local")
 val windmillDebugTelemetry = providers.gradleProperty("windmill.debugTelemetry").orElse("false")
 
+// The languages the app ships, as res/xml/locales_config.xml lists them, written as resource qualifiers: Android's resource
+// folders name Indonesian by its legacy code `in`.
+val shippedLanguages = Regex("""android:name="([^"]+)"""").findAll(file("src/main/res/xml/locales_config.xml").readText())
+    .map { it.groupValues[1] }.map { if (it == "id") "in" else it }.toList()
+
 fun quoted(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 abstract class ValidateReleaseTelemetry : DefaultTask() {
@@ -132,7 +137,16 @@ android {
         }
     }
 
+    // Library strings in any other language are dropped, so no screen speaks a language the app does not.
+    androidResources {
+        localeFilters += shippedLanguages
+    }
+
     buildTypes {
+        // Developer options' English (XA) reads every string longer and accented, to check layouts under longer languages.
+        debug {
+            isPseudoLocalesEnabled = true
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -160,6 +174,11 @@ android {
     lint {
         checkDependencies = true
         error += "UnusedResources"
+        // A string some shipped language lacks, or one only a translation holds, fails every build, release included.
+        fatal += listOf("MissingTranslation", "ExtraTranslation")
+        // Lint's plural table predates CLDR's `many` for Spanish, French and Portuguese, which Android's ICU picks, and it
+        // reads the locale config's `id` as another language than Indonesian's folder `in`; TranslationsTests checks both.
+        disable += listOf("UnusedQuantity", "UnusedTranslation")
         // It reads this module's manifest alone; `:gym`'s removes the initializer, and WindmillApplicationTests pins the merged manifest.
         disable += "RemoveWorkManagerInitializer"
     }
@@ -203,7 +222,7 @@ dependencies {
 }
 
 // ObservabilityDocTests reads the sources it names and the doc it holds to them; ThemeRolesTests and CopyInResourcesTests
-// read every screen, and CopyInResourcesTests the manifests.
+// read every screen, CopyInResourcesTests the manifests, and TranslationsTests every module's resources.
 tasks.withType<Test>().configureEach {
     val doc = rootProject.file("../../docs/ANDROID_OBSERVABILITY.md")
     systemProperty("windmill.android", rootProject.projectDir.absolutePath)
@@ -211,6 +230,6 @@ tasks.withType<Test>().configureEach {
     inputs.file(doc)
     for (module in listOf("app", "platform", "gym")) inputs.dir(rootProject.file("$module/src/main/kotlin"))
     for (module in listOf("app", "gym")) inputs.dir(rootProject.file("$module/src/debug/kotlin"))
-    inputs.dir(rootProject.file("app/src/main/res"))
+    for (module in listOf("app", "platform", "gym")) inputs.dir(rootProject.file("$module/src/main/res"))
     for (module in listOf("app", "gym")) inputs.file(rootProject.file("$module/src/main/AndroidManifest.xml"))
 }

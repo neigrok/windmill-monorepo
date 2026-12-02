@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="gym_bodyweight_use_date">Pakai tanggal</string>
+    <string name="gym_bodyweight_weight">Berat</string>
+    <string name="gym_bodyweight_date">Tanggal</string>
+    <string name="gym_bodyweight_choose_date">Pilih tanggal</string>
+    <string name="gym_bodyweight_reading">Membaca catatan berat badanmu…</string>
+    <string name="gym_bodyweight_every_weigh_in">Semua catatan berat</string>
+    <string name="gym_bodyweight_correct_weigh_in">Koreksi catatan berat</string>
+    <string name="gym_bodyweight_title">Berat badan</string>
+    <string name="gym_bodyweight_chip">Catat berat</string>
+    <string name="gym_bodyweight_save">Simpan berat</string>
+    <string name="gym_bodyweight_out_of_range">Antara 20 dan 400 kg — periksa angkanya.</string>
+    <string name="gym_bodyweight_not_a_forecast">Catatan berat badan bukan ramalan — hari ini atau sebelumnya.</string>
+    <string name="gym_bodyweight_delete">Hapus catatan berat</string>
+    <string name="gym_bodyweight_nothing_yet">Belum ada catatan berat badan. Catat berat badan dari log.</string>
+    <string name="gym_bodyweight_none_in_window">tidak ada catatan berat dalam 90 hari terakhir</string>
+    <string name="gym_bodyweight_window_ninety">90 hari</string>
+    <string name="gym_bodyweight_window_all">Semua</string>
+    <plurals name="gym_bodyweight_window_ninety_count">
+        <item quantity="other">90 hari · %1$s kali timbang</item>
+    </plurals>
+    <plurals name="gym_bodyweight_window_all_count">
+        <item quantity="other">Semua · %1$s kali timbang</item>
+    </plurals>
+    <string name="gym_bodyweight_date_described">Tanggal, %1$s</string>
+    <string name="gym_bodyweight_entry">%1$s kg · %2$s</string>
+    <string name="gym_bodyweight_gap">tidak ada catatan berat · %1$s – %2$s</string>
+    <string name="gym_bodyweight_correct_no_answer">log tidak menjawab — catatan berat itu tidak tersimpan</string>
+    <string name="gym_bodyweight_weight_field">berat dalam kilogram</string>
+</resources>

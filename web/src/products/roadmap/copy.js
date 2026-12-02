@@ -1,6 +1,6 @@
 // The room's shared words and the sentences it builds from counts, read from the roadmap catalog. Step titles arrive as plain strings.
 
-import { APP_LOCALE } from '../../platform/i18n/index.js';
+import { FORMAT_LOCALE } from '../../platform/i18n/index.js';
 import { COACHED_CHILDREN } from './demo/demoStage.js';
 import { t } from './i18n/index.js';
 
@@ -62,8 +62,8 @@ export const GUIDE = {
 };
 export const guideLabel = ({ owner, excerpt }) => (owner ? t('roadmap.guide.label', { excerpt }) : t('roadmap.guide.noteLabel', { excerpt }));
 export const guideCounter = (draft) => (draft.over > 0
-  ? t('roadmap.guide.over', { count: formatCount(draft.over) })
-  : t('roadmap.guide.left', { count: formatCount(draft.left) }));
+  ? t('roadmap.guide.over', { count: draft.over, shown: formatCount(draft.over) })
+  : t('roadmap.guide.left', { count: draft.left, shown: formatCount(draft.left) }));
 export const LINK_COPIED = t('roadmap.share.linkCopied');
 export const EMPTY_ROADMAP = { title: t('roadmap.emptyRoadmap.title'), body: t('roadmap.emptyRoadmap.body'), action: t('roadmap.emptyRoadmap.action') };
 export const LOAD_ERROR = {
@@ -153,19 +153,17 @@ export const RECOLOR = {
 };
 
 export const COMPACT_COUNT_THRESHOLD = 1000;
-const MILLION = 1_000_000;
-const COMPACT_DECIMALS = 1;
+const FULL_COUNT = new Intl.NumberFormat(FORMAT_LOCALE);
+const COMPACT_COUNT = new Intl.NumberFormat(FORMAT_LOCALE, { notation: 'compact', maximumFractionDigits: 1 });
 
-// Full numbers with thousands separators; `compact` abbreviates from 1,000 for the phone's segments and progress figure.
+// Full numbers grouped as the formatting locale groups them; `compact` abbreviates from 1,000 for the phone's segments and
+// progress figure, as far as the language abbreviates.
 export function formatCount(count, { compact = false } = {}) {
-  if (!compact || count < COMPACT_COUNT_THRESHOLD) return count.toLocaleString('en-US');
-  const thousands = Number((count / COMPACT_COUNT_THRESHOLD).toFixed(COMPACT_DECIMALS));
-  if (thousands < COMPACT_COUNT_THRESHOLD) return `${thousands}k`;
-  return `${Number((count / MILLION).toFixed(COMPACT_DECIMALS))}m`;
+  return (compact && count >= COMPACT_COUNT_THRESHOLD ? COMPACT_COUNT : FULL_COUNT).format(count);
 }
 
 export function upNextCount({ count }) {
-  return t('roadmap.board.upNextCount', { count: formatCount(count) });
+  return t('roadmap.board.upNextCount', { count, shown: formatCount(count) });
 }
 
 export function unlocksWhen({ step }) {
@@ -173,19 +171,19 @@ export function unlocksWhen({ step }) {
 }
 
 export function selectingAnnouncement({ count }) {
-  return t('roadmap.bulk.selecting', { count: formatCount(count) });
+  return t('roadmap.bulk.selecting', { count, shown: formatCount(count) });
 }
 
 export function selectedCount({ count }) {
-  return t('roadmap.bulk.selected', { count: formatCount(count) });
+  return t('roadmap.bulk.selected', { count, shown: formatCount(count) });
 }
 
 // A Locked card names what it needs, an Up next card what it opens; Done and a card that opens nothing say neither.
 export function reasonLine({ needs, unlocks }) {
   if (needs && needs.extra > 0) {
-    return t('roadmap.card.needsMore', { step: needs.need.label, extra: formatCount(needs.extra), toGo: formatCount(needs.toGo) });
+    return t('roadmap.card.needsMore', { step: needs.need.label, extra: formatCount(needs.extra), toGo: needs.toGo, toGoShown: formatCount(needs.toGo) });
   }
-  if (needs) return t('roadmap.card.needs', { step: needs.need.label, toGo: formatCount(needs.toGo) });
+  if (needs) return t('roadmap.card.needs', { step: needs.need.label, toGo: needs.toGo, toGoShown: formatCount(needs.toGo) });
   if (unlocks && unlocks.extra > 0) return t('roadmap.card.unlocksMore', { step: unlocks.first.label, extra: formatCount(unlocks.extra) });
   if (unlocks) return t('roadmap.card.unlocks', { step: unlocks.first.label });
   return null;
@@ -197,7 +195,7 @@ export function reasonLine({ needs, unlocks }) {
 export function landingLine(line) {
   if (line.rule === 'cameBack') return t('roadmap.landing.cameBack');
   if (line.followed.length === 0 || !line.removed.every(Boolean)) return null;
-  const names = new Intl.ListFormat(APP_LOCALE, { type: 'conjunction' });
+  const names = new Intl.ListFormat(FORMAT_LOCALE, { type: 'conjunction' });
   return t('roadmap.landing.follows', { count: line.removed.length, removed: names.format(line.removed), followed: names.format(line.followed) });
 }
 
@@ -207,7 +205,7 @@ export function landingNote(lines) {
 }
 
 export function lockedStatus({ toGo }) {
-  return t('roadmap.card.lockedStatus', { toGo: formatCount(toGo) });
+  return t('roadmap.card.lockedStatus', { toGo, toGoShown: formatCount(toGo) });
 }
 
 export function columnHeadingLabel({ column, count }) {
@@ -223,7 +221,9 @@ export function progressLabel({ done, total }) {
 }
 
 export function exactProgress({ done, upNext, locked }) {
-  return t('roadmap.progress.exact', { done: formatCount(done), upNext: formatCount(upNext), locked: formatCount(locked) });
+  return t('roadmap.progress.exact', {
+    done, doneShown: formatCount(done), upNext, upNextShown: formatCount(upNext), locked, lockedShown: formatCount(locked),
+  });
 }
 
 export function showColumn({ column }) {
@@ -231,7 +231,7 @@ export function showColumn({ column }) {
 }
 
 export function showAllDone({ total }) {
-  return t('roadmap.board.showAllDone', { total: formatCount(total) });
+  return t('roadmap.board.showAllDone', { count: total, total: formatCount(total) });
 }
 
 export function branchChip({ step }) {
@@ -241,7 +241,7 @@ export function branchChip({ step }) {
 export function completedToast({ step, unlocked = [], unlockedCount = unlocked.length }) {
   if (unlockedCount === 0) return t('roadmap.toast.completed', { step });
   if (unlockedCount === 1 && unlocked.length === 1) return t('roadmap.toast.completedOpening', { step, next: unlocked[0] });
-  return t('roadmap.toast.completedOpeningMany', { step, count: formatCount(unlockedCount) });
+  return t('roadmap.toast.completedOpeningMany', { step, count: unlockedCount, shown: formatCount(unlockedCount) });
 }
 
 export const DEMO_COPY = {
@@ -251,7 +251,7 @@ export const DEMO_COPY = {
 };
 
 export function completedStepsToast({ count, unlocked }) {
-  if (unlocked > 0) return t('roadmap.toast.completedStepsOpening', { count, shown: formatCount(count), unlocked: formatCount(unlocked) });
+  if (unlocked > 0) return t('roadmap.toast.completedStepsOpening', { count, shown: formatCount(count), unlocked, unlockedShown: formatCount(unlocked) });
   return t('roadmap.toast.completedSteps', { count, shown: formatCount(count) });
 }
 
@@ -279,7 +279,7 @@ export function createdToast({ step, column, filterCleared = false }) {
 // A fresh plant's arrival ends on this line; a quest names itself.
 export function plantedToast({ quest = false, count, done = 0 }) {
   const planted = quest ? 'quest' : 'roadmap';
-  if (done > 0) return t('roadmap.toast.plantedSomeDone', { planted, count, shown: formatCount(count), done: formatCount(done) });
+  if (done > 0) return t('roadmap.toast.plantedSomeDone', { planted, count, shown: formatCount(count), done, doneShown: formatCount(done) });
   return t('roadmap.toast.planted', { planted, count, shown: formatCount(count) });
 }
 
@@ -329,8 +329,10 @@ export function deletedSelectionToast({ steps, links }) {
   return t('roadmap.toast.deletedLinks', { count: links, shown: formatCount(links) });
 }
 
-export function graftedToast({ count, under = null }) {
-  if (under) return t('roadmap.toast.graftedUnder', { count, shown: formatCount(count), under });
+// Under a step by its name, under one that has none (or is gone) in words of its own, and with no step at the root.
+export function graftedToast({ count, target = null }) {
+  if (target?.label) return t('roadmap.toast.graftedUnder', { count, shown: formatCount(count), under: target.label });
+  if (target) return t('roadmap.toast.graftedUnderTree', { count, shown: formatCount(count) });
   return t('roadmap.toast.grafted', { count, shown: formatCount(count) });
 }
 
@@ -364,11 +366,13 @@ export function placementPreview({ prerequisites, unmet }) {
   if (unmet.length === 0) return { column: 'upNext', body: t('roadmap.composer.placementMet') };
   if (unmet.length === 1) return { column: 'locked', body: t('roadmap.composer.placementUnmetOne', { step: unmet[0] }) };
   if (unmet.length === 2) return { column: 'locked', body: t('roadmap.composer.placementUnmetTwo', { first: unmet[0], second: unmet[1] }) };
-  return { column: 'locked', body: t('roadmap.composer.placementUnmetMany', { first: unmet[0], more: formatCount(unmet.length - 1) }) };
+  return { column: 'locked', body: t('roadmap.composer.placementUnmetMany', { first: unmet[0], count: unmet.length - 1, more: formatCount(unmet.length - 1) }) };
 }
 
+const NAMES = new Intl.ListFormat(FORMAT_LOCALE, { type: 'unit', style: 'short' });
+
 export function prerequisiteNames(labels) {
-  return labels.join(', ');
+  return NAMES.format(labels);
 }
 
 export function pickerFor({ step, total }) {
@@ -401,7 +405,7 @@ export function noStepsMatch({ query }) {
 }
 
 export function showMore({ count }) {
-  return t('roadmap.picker.showMore', { count: formatCount(count) });
+  return t('roadmap.picker.showMore', { count, shown: formatCount(count) });
 }
 
 export function checkedToast({ item }) {
@@ -521,7 +525,7 @@ export function treeTitle(opening) {
 // What stands where Complete sat, and on the toast a C on the card raises: null where nothing was read of the tree, and
 // for a step its own mark has already completed.
 export function treeBand(opening, { column, toGo = 0 }) {
-  const workable = () => (column === 'locked' ? t('roadmap.tree.band.toGo', { toGo: formatCount(toGo) }) : t('roadmap.tree.band.completes'));
+  const workable = () => (column === 'locked' ? t('roadmap.tree.band.toGo', { toGo, toGoShown: formatCount(toGo) }) : t('roadmap.tree.band.completes'));
   const words = {
     open: workable,
     empty: workable,
@@ -568,12 +572,12 @@ export const HISTORY_EMPTY = t('roadmap.step.historyEmpty');
 export const REFUSED_CAPACITY = { title: t('roadmap.refusedCapacity.title'), body: t('roadmap.refusedCapacity.body') };
 
 export function refusedSyncBody({ count }) {
-  if (count > 1) return t('roadmap.refusedSync.bodyMany', { count: formatCount(count) });
+  if (count > 1) return t('roadmap.refusedSync.bodyMany', { count, shown: formatCount(count) });
   return REFUSED_SYNC.body;
 }
 
 export function discardChanges({ count }) {
-  if (count > 1) return t('roadmap.refusedSync.discardMany', { count: formatCount(count) });
+  if (count > 1) return t('roadmap.refusedSync.discardMany', { count, shown: formatCount(count) });
   return REFUSED_SYNC.discard;
 }
 
@@ -582,7 +586,7 @@ export function roadmapsHeading({ count }) {
 }
 
 export function roadmapMatches({ shown, total }) {
-  return t('roadmap.sheet.matches', { shown: formatCount(shown), total: formatCount(total) });
+  return t('roadmap.sheet.matches', { count: total, shown: formatCount(shown), total: formatCount(total) });
 }
 
 export const DEMO_BYLINE = { wide: t('roadmap.demo.bylineWide'), phone: t('roadmap.demo.bylinePhone') };

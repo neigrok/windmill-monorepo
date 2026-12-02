@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_refusal_set">%1$s %2$s লগে পৌঁছায়নি</string>
+    <string name="gym_refusal_workout_on">%1$s · ওয়ার্কআউটটি এই ফোনেই থাকছে</string>
+    <string name="gym_refusal_workout">ওয়ার্কআউটটি এই ফোনেই থাকছে</string>
+    <string name="gym_refusal_change">“%1$s” এই ফোনেই থাকছে</string>
+</resources>

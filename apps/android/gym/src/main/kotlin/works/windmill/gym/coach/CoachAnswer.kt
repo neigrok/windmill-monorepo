@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import works.windmill.platform.R as PlatformR
+import works.windmill.platform.i18n.Words
 import works.windmill.platform.i18n.text
 import works.windmill.platform.i18n.pluralString
 import androidx.compose.ui.semantics.Role
@@ -133,7 +134,7 @@ internal fun CoachAnswer(
                                 else -> R.string.gym_readout_kilograms
                             }
                             val scheme = if (entry.sets.any { it.weightKg != null }) stringResource(loads, Readout.scheme(entry.sets).text()) else Readout.scheme(entry.sets).text()
-                            val line = entry.restSeconds?.let { stringResource(R.string.gym_coach_draft_line_rest, scheme, equipment, it.toString()) }
+                            val line = entry.restSeconds?.let { stringResource(R.string.gym_coach_draft_line_rest, scheme, equipment, Words.Number(it).text()) }
                                 ?: stringResource(PlatformR.string.platform_words_joined, scheme, equipment)
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(Readout.movement(entry.exerciseId, catalog), style = WindmillType.label, color = colors.onSurface)
@@ -207,7 +208,7 @@ private fun CreatedRoutines(routines: List<CreatedRoutine>, onOpen: ((String) ->
                     Icon(painterResource(R.drawable.gym_coach_check), null, Modifier.size(20.dp), tint = colors.primary)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(routine.name, style = GymType.coachReceiptTitle, color = colors.onSurface)
-                        Text(pluralString(R.plurals.gym_coach_routine_created, routine.movements, routine.movements.toString()), style = GymType.coachDetail, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(pluralString(R.plurals.gym_coach_routine_created, routine.movements, routine.movements), style = GymType.coachDetail, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Icon(painterResource(R.drawable.gym_coach_source_chevron), null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
                 }
@@ -269,7 +270,7 @@ private fun MadeMovementCard(movement: MadeMovement) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             MadeField(stringResource(R.string.gym_coach_movement_name), movement.name)
             MadeField(stringResource(R.string.gym_coach_movement_equipment), movement.equipment.text())
-            MadeField(stringResource(R.string.gym_coach_movement_step), stringResource(R.string.gym_readout_kilograms, Readout.weight(movement.stepKg)))
+            MadeField(stringResource(R.string.gym_coach_movement_step), stringResource(R.string.gym_readout_kilograms, Readout.weight(movement.stepKg).text()))
         }
     }
 }

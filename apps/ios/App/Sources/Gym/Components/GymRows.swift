@@ -103,7 +103,7 @@ struct DestructiveQuestion: ViewModifier {
 
   static func workoutMessage(sets: Int) -> String {
     if sets == 0 { return String(localized: "This deletes the workout. You can’t undo this.") }
-    return String(localized: "This deletes the workout and its \(sets) sets. You can’t undo this.", locale: .copy)
+    return String(localized: "This deletes the workout and its \(sets) sets. You can’t undo this.", locale: .app)
   }
 
   func body(content: Content) -> some View {
@@ -200,7 +200,7 @@ struct SetRow: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @ScaledMetric(relativeTo: .body) private var markerColumn = 28.0
 
-  var effort: String { Readout.effort(weightKg: set.weightKg, reps: set.reps) }
+  var effort: String { GymReadout.effort(weightKg: set.weightKg, reps: set.reps) }
   var second: [String] { [time, set.note.isEmpty ? nil : set.note].compactMap { $0 } }
   // VoiceOver reads the row in one line whatever its reading: *1 · 90 × 5, +30 over plan, Smooth last set.*
   var spoken: String {
@@ -288,10 +288,10 @@ extension FactTiles {
   // the session has finished. The finish receipt sets each on its own card (03.7).
   init(_ readout: SessionReadout, ground: Ground = .shared) {
     self.init(facts: [
-      readout.durationMs.map { Fact(value: Readout.duration($0), label: String(localized: "Duration")) },
+      readout.durationMs.map { Fact(value: GymReadout.duration($0), label: String(localized: "Duration")) },
       Fact(value: "\(readout.workingSetCount)", label: readout.workingSetCount == 1 ? String(localized: "fact-tile.set", defaultValue: "Set", comment: "A tile's label under a count of one set")
                                                         : String(localized: "Sets", comment: "A tile's label under any other count of sets")),
-      Fact(value: readout.volumeKg.map { String(localized: "\(Readout.weight($0)) kg") } ?? "—", label: String(localized: "Volume")),
+      Fact(value: readout.volumeKg.map { String(localized: "\(GymReadout.weight($0)) kg") } ?? "—", label: String(localized: "Volume")),
     ].compactMap { $0 }, ground: ground)
   }
 }

@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_phone_title">Di ponsel ini</string>
+    <plurals name="gym_phone_workouts_count">
+        <item quantity="other">%1$s latihan</item>
+    </plurals>
+    <string name="gym_phone_saved_training">Latihan tersimpan</string>
+    <string name="gym_phone_adding_progress">Menambahkan…</string>
+    <plurals name="gym_phone_need_you_count">
+        <item quantity="other">%1$s perlu perhatianmu</item>
+    </plurals>
+    <string name="gym_phone_needs_you_status">Perlu perhatianmu</string>
+    <string name="gym_phone_needs_you_heading">Perlu perhatianmu</string>
+    <string name="gym_phone_adding_heading">Menambahkan</string>
+    <string name="gym_phone_today">Hari ini</string>
+    <string name="gym_phone_keep_as_finished">Simpan sebagai selesai</string>
+    <string name="gym_phone_fix_workout">Perbaiki latihan</string>
+    <string name="gym_phone_discard_workout">Buang latihan</string>
+    <string name="gym_phone_keep_failed">Latihan aslinya masih tersimpan di ponsel ini. “Simpan sebagai selesai” tidak berhasil.</string>
+    <string name="gym_phone_retry_failed">Latihan aslinya masih tersimpan di ponsel ini. “Coba lagi” tidak berhasil.</string>
+    <string name="gym_phone_fix_failed">Latihan aslinya masih tersimpan di ponsel ini. “Perbaiki latihan” tidak berhasil.</string>
+    <string name="gym_phone_discard_failed">Latihan aslinya masih tersimpan di ponsel ini. “Buang latihan” tidak berhasil.</string>
+    <string name="gym_phone_reason_open_workout">Akunmu punya latihan yang sedang terbuka — simpan latihan ini sebagai selesai.</string>
+    <string name="gym_phone_reason_overlap">Bertabrakan dengan latihan lain — perbaiki waktunya.</string>
+    <string name="gym_phone_reason_bad_time">Ada waktu yang tidak valid — perbaiki waktunya.</string>
+    <string name="gym_phone_duration">Durasi</string>
+    <string name="gym_phone_sets">Set</string>
+    <string name="gym_phone_volume">Volume</string>
+    <string name="gym_phone_started">Dimulai</string>
+    <string name="gym_phone_finished">Selesai</string>
+    <string name="gym_phone_not_finished">Belum selesai</string>
+    <string name="gym_phone_mark_finished">Tandai selesai</string>
+    <string name="gym_phone_save_and_retry">Simpan dan coba lagi</string>
+    <string name="gym_phone_times">Waktu</string>
+    <string name="gym_phone_linked_to">Terhubung ke %1$s</string>
+    <string name="gym_phone_use_date">Pakai tanggal</string>
+    <string name="gym_phone_started_time">Waktu mulai</string>
+    <string name="gym_phone_finished_time">Waktu selesai</string>
+    <string name="gym_phone_use_time">Pakai waktu</string>
+    <plurals name="gym_phone_held_workouts">
+        <item quantity="other">%1$s latihan</item>
+    </plurals>
+    <plurals name="gym_phone_held_routines">
+        <item quantity="other">%1$s rutinitas</item>
+    </plurals>
+    <plurals name="gym_phone_held_weigh_ins">
+        <item quantity="other">%1$s catatan berat</item>
+    </plurals>
+    <plurals name="gym_phone_held_movements">
+        <item quantity="other">%1$s gerakan</item>
+    </plurals>
+    <plurals name="gym_phone_held_notes">
+        <item quantity="other">%1$s catatan</item>
+    </plurals>
+    <plurals name="gym_phone_held_conversations">
+        <item quantity="other">%1$s percakapan</item>
+    </plurals>
+    <plurals name="gym_phone_held_journal_pages">
+        <item quantity="other">%1$s halaman jurnal</item>
+    </plurals>
+    <string name="gym_phone_held_training">data latihan</string>
+    <string name="gym_phone_list_next">%1$s, %2$s</string>
+    <string name="gym_phone_list_last">%1$s dan %2$s</string>
+    <string name="gym_phone_sign_in_question_it">Ponsel ini punya %1$s dari sebelum kamu masuk. Akunmu sudah punya data latihan. Tambahkan, atau buang dari ponsel ini.</string>
+    <string name="gym_phone_sign_in_question_them">Ponsel ini punya %1$s dari sebelum kamu masuk. Akunmu sudah punya data latihan. Tambahkan, atau buang dari ponsel ini.</string>
+    <string name="gym_phone_discard_training_title">Buang data latihan di ponsel ini?</string>
+    <string name="gym_phone_discard_held_title">Buang %1$s?</string>
+    <string name="gym_phone_discard_all_title">Buang semuanya?</string>
+    <string name="gym_phone_discard_held_body">%1$s dihapus dari ponsel ini. Ini tidak bisa diurungkan.</string>
+    <string name="gym_phone_discard_it_body">Data itu dihapus dari ponsel ini. Ini tidak bisa diurungkan.</string>
+    <string name="gym_phone_discard_them_body">Data itu dihapus dari ponsel ini. Ini tidak bisa diurungkan.</string>
+</resources>

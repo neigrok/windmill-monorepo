@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="gym_bodyweight_use_date">Usar fecha</string>
+    <string name="gym_bodyweight_weight">Peso</string>
+    <string name="gym_bodyweight_date">Fecha</string>
+    <string name="gym_bodyweight_choose_date">Elegir fecha</string>
+    <string name="gym_bodyweight_reading">Leyendo tus pesajes…</string>
+    <string name="gym_bodyweight_every_weigh_in">Todos los pesajes</string>
+    <string name="gym_bodyweight_correct_weigh_in">Corregir pesaje</string>
+    <string name="gym_bodyweight_title">Peso corporal</string>
+    <string name="gym_bodyweight_chip">Registrar peso</string>
+    <string name="gym_bodyweight_save">Guardar peso</string>
+    <string name="gym_bodyweight_out_of_range">Entre 20 y 400 kg: revisa el número.</string>
+    <string name="gym_bodyweight_not_a_forecast">Un pesaje no es una previsión: hoy o antes.</string>
+    <string name="gym_bodyweight_delete">Eliminar pesaje</string>
+    <string name="gym_bodyweight_nothing_yet">Aún no hay pesajes. Anota tu peso desde el registro.</string>
+    <string name="gym_bodyweight_none_in_window">ningún pesaje en los últimos 90 días</string>
+    <string name="gym_bodyweight_window_ninety">90 días</string>
+    <string name="gym_bodyweight_window_all">Todo</string>
+    <plurals name="gym_bodyweight_window_ninety_count">
+        <item quantity="one">90 días · %1$s pesaje</item>
+        <item quantity="many">90 días · %1$s de pesajes</item>
+        <item quantity="other">90 días · %1$s pesajes</item>
+    </plurals>
+    <plurals name="gym_bodyweight_window_all_count">
+        <item quantity="one">Todo · %1$s pesaje</item>
+        <item quantity="many">Todo · %1$s de pesajes</item>
+        <item quantity="other">Todo · %1$s pesajes</item>
+    </plurals>
+    <string name="gym_bodyweight_date_described">Fecha, %1$s</string>
+    <string name="gym_bodyweight_entry">%1$s kg · %2$s</string>
+    <string name="gym_bodyweight_gap">sin pesajes · %1$s – %2$s</string>
+    <string name="gym_bodyweight_correct_no_answer">el registro no respondió: ese pesaje no se guardó</string>
+    <string name="gym_bodyweight_weight_field">peso en kilogramos</string>
+</resources>

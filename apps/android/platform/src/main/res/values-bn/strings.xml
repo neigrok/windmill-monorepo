@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="platform_back">ফিরে যান</string>
+    <string name="platform_cancel">বাতিল</string>
+    <string name="platform_add">যোগ করুন</string>
+    <string name="platform_discard">বাদ দিন</string>
+    <string name="platform_done">হয়ে গেছে</string>
+    <string name="platform_keep">রাখুন</string>
+    <string name="platform_try_again">আবার চেষ্টা করুন</string>
+    <string name="platform_close">বন্ধ করুন</string>
+    <string name="platform_delete">মুছুন</string>
+    <string name="platform_save">সেভ করুন</string>
+    <string name="platform_dismiss">সরিয়ে দিন</string>
+    <string name="platform_more">আরও</string>
+    <string name="platform_retry">আবার চেষ্টা করুন</string>
+    <string name="platform_keep_it">রাখুন</string>
+    <string name="platform_move_up">ওপরে সরান</string>
+    <string name="platform_move_down">নিচে সরান</string>
+
+    <string name="platform_email">ইমেইল</string>
+    <string name="platform_clip_label">সাধারণ লেখা</string>
+
+    <string name="platform_sign_in">সাইন ইন করুন</string>
+    <string name="platform_sign_in_check_email">আপনার ইমেইল দেখুন</string>
+    <string name="platform_sign_in_new_here">নতুন? একই দরজা দিয়েই আপনার অ্যাকাউন্ট তৈরি হয়।</string>
+    <string name="platform_sign_in_email_placeholder">you@example.com</string>
+    <string name="platform_sign_in_code_sent">%1$s-এ কোড পাঠানো হয়েছে।</string>
+    <string name="platform_sign_in_code">কোড</string>
+    <string name="platform_sign_in_code_placeholder">6 অঙ্কের কোড</string>
+    <string name="platform_sign_in_code_lifetime">একবারই কাজ করে। 15 মিনিটে মেয়াদ শেষ।</string>
+    <string name="platform_sign_in_paste_link">ইমেইলের লিংকটিও পেস্ট করতে পারেন।</string>
+    <string name="platform_sign_in_resend_in">%1$s সেকেন্ড পরে আবার পাঠান</string>
+    <string name="platform_sign_in_resend">আবার পাঠান</string>
+    <string name="platform_sign_in_send_code">কোড পাঠান</string>
+    <string name="platform_sign_in_sending">পাঠানো হচ্ছে…</string>
+    <string name="platform_sign_in_signing_in">সাইন ইন হচ্ছে…</string>
+    <string name="platform_sign_in_change_email">ইমেইল বদলান</string>
+    <string name="platform_sign_in_failed">সাইন ইন শেষ করা যায়নি। আবার চেষ্টা করুন।</string>
+
+    <string name="platform_you_title">আপনি</string>
+    <string name="platform_you_drag_handle">টেনে সরানোর হ্যান্ডেল</string>
+    <string name="platform_you_deletion_unconfirmed">মুছে ফেলা নিশ্চিত হয়নি</string>
+    <string name="platform_you_finish_deletion">মুছে ফেলা শেষ করুন</string>
+    <string name="platform_you_check_deletion">মুছে ফেলা যাচাই করুন</string>
+    <string name="platform_you_signing_out">সাইন আউট হচ্ছে…</string>
+    <string name="platform_sign_out">সাইন আউট করুন</string>
+    <string name="platform_sign_out_question">সাইন আউট করবেন?</string>
+    <string name="platform_sign_out_nothing_unconfirmed">আপনার লগ আপনার অ্যাকাউন্টে থাকে, আর এই ফোন থেকে সরে যায়।</string>
+    <plurals name="platform_sign_out_unconfirmed_changes">
+        <item quantity="one">%1$sটি পরিবর্তন এখনো আপনার অ্যাকাউন্টে নিশ্চিত হয়নি। আবার সাইন ইন না করা পর্যন্ত এটি এই ফোনে রাখুন, অথবা এই ফোন থেকে বাদ দিন।</item>
+        <item quantity="other">%1$sটি পরিবর্তন এখনো আপনার অ্যাকাউন্টে নিশ্চিত হয়নি। আবার সাইন ইন না করা পর্যন্ত এগুলো এই ফোনে রাখুন, অথবা এই ফোন থেকে বাদ দিন।</item>
+    </plurals>
+    <string name="platform_sign_out_failed">সাইন আউট সেভ করা যায়নি। আপনার কাজ এখনো এই ফোনে আছে। আবার চেষ্টা করুন।</string>
+
+    <string name="platform_delete_account">অ্যাকাউন্ট মুছে ফেলুন</string>
+    <string name="platform_delete_question">আপনার অ্যাকাউন্ট মুছে ফেলবেন?</string>
+    <string name="platform_delete_fact_cloud">এতে আপনার Windmill অ্যাকাউন্ট আর ক্লাউডে থাকা এর কপি মুছে যায়: আপনার রোডম্যাপ, জার্নালের পাতা আর জিমের লগ।</string>
+    <string name="platform_delete_fact_devices">প্রতিটি ডিভাইস সাইন আউট হয়ে যায়, আর যুক্ত টুলগুলো সঙ্গে সঙ্গে অনুমতি হারায়।</string>
+    <string name="platform_delete_fact_grace">30 দিন পর্যন্ত আবার সাইন ইন করে সবকিছু ফিরিয়ে আনতে পারবেন। এরপর সব চিরতরে মুছে ফেলা হয়।</string>
+    <string name="platform_delete_fact_export">একটি কপি রাখতে চাইলে আগে windmill.works থেকে এক্সপোর্ট করুন।</string>
+    <plurals name="platform_delete_unconfirmed_changes">
+        <item quantity="one">এই ফোনের %1$sটি পরিবর্তন আপনার অ্যাকাউন্টে নিশ্চিত হয়নি। এটিও মুছে যাবে।</item>
+        <item quantity="other">এই ফোনের %1$sটি পরিবর্তন আপনার অ্যাকাউন্টে নিশ্চিত হয়নি। এগুলোও মুছে যাবে।</item>
+    </plurals>
+    <string name="platform_delete_type_email">নিশ্চিত করতে আপনার ইমেইল লিখুন</string>
+    <string name="platform_delete_date_time">তারিখ ও সময়</string>
+    <string name="platform_delete_failed_connection">আপনার অ্যাকাউন্ট মুছে ফেলা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।</string>
+    <string name="platform_delete_failed_clock">আপনার অ্যাকাউন্ট মুছে ফেলা হয়নি। এই ফোনের তারিখ ও সময় ভুল মনে হচ্ছে। ঠিক করে আবার চেষ্টা করুন।</string>
+    <string name="platform_delete_done_title">আপনার অ্যাকাউন্ট মুছে ফেলা হয়েছে</string>
+    <string name="platform_delete_sign_in_before">ফিরিয়ে আনতে %1$s তারিখের আগে সাইন ইন করুন।</string>
+    <string name="platform_delete_cant_check_title">এখনো যাচাই করা যাচ্ছে না</string>
+    <string name="platform_delete_cant_check_body">আপনার অ্যাকাউন্ট হয়তো ইতিমধ্যে বন্ধ হয়ে গেছে। ইন্টারনেট সংযোগ ফিরলে আবার যাচাই করে দেখুন।</string>
+    <string name="platform_delete_unavailable_title">নিশ্চিতকরণ পাওয়া যাচ্ছে না</string>
+    <string name="platform_delete_unavailable_body">এই ফোনে ফলাফল নিশ্চিত করা যাচ্ছে না। সাইন ইন করলে বন্ধ হতে থাকা অ্যাকাউন্ট ফিরে আসতে পারে।</string>
+    <string name="platform_delete_not_deleted_title">আপনার অ্যাকাউন্ট মুছে ফেলা হয়নি</string>
+    <string name="platform_delete_not_deleted_body">অনুরোধটি সময়মতো Windmill-এ পৌঁছায়নি, তাই কিছুই বদলায়নি। আপনার অ্যাকাউন্ট আগের মতোই কাজ করছে।</string>
+    <string name="platform_delete_cleanup_title">মুছে ফেলা শেষ করা হচ্ছে</string>
+    <string name="platform_delete_cleanup_body">আপনার অ্যাকাউন্ট বন্ধ হয়েছে। এই ফোনকে এখনো তার স্থানীয় কপি মুছতে হবে।</string>
+    <string name="platform_delete_checking_title">মুছে ফেলা যাচাই করা হচ্ছে</string>
+    <string name="platform_delete_checking_body">আপনার অ্যাকাউন্ট হয়তো ইতিমধ্যে বন্ধ হয়ে গেছে। আমরা নিশ্চিতকরণের অপেক্ষায় আছি।</string>
+    <string name="platform_delete_deleting">মুছে ফেলা হচ্ছে…</string>
+    <string name="platform_delete_retry_cleanup">আবার মুছে ফেলার চেষ্টা করুন</string>
+    <string name="platform_delete_check_again">আবার যাচাই করুন</string>
+    <string name="platform_back_to_you">‘আপনি’-তে ফিরে যান</string>
+    <string name="platform_api_offline">windmill.works-এ পৌঁছানো যাচ্ছে না</string>
+    <string name="platform_api_timeout">অনেক বেশি সময় লাগল। আবার চেষ্টা করুন।</string>
+    <string name="platform_api_interrupted">সংযোগে বাধা পড়েছে। আবার চেষ্টা করুন।</string>
+    <string name="platform_api_failed">এটি সম্পন্ন হয়নি</string>
+    <string name="platform_api_update_required">সিঙ্ক চালিয়ে যেতে Windmill আপডেট করুন। আপনার কাজ এই ফোনে সেভ করা আছে।</string>
+    <string name="platform_sign_in_unreadable">কোডটি কাজ করেনি। অঙ্কগুলো দেখে নিন, অথবা নতুন একটি পাঠান।</string>
+    <string name="platform_update_open_windmill">Windmill খুলুন</string>
+    <string name="platform_update_get">আপডেট নিন</string>
+    <string name="platform_update_unopened">লিংকটি খোলা যায়নি। আবার চেষ্টা করুন, অথবা আপনার ব্রাউজারে Windmill-এর ওয়েবসাইট খুলুন।</string>
+</resources>

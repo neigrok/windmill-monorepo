@@ -1,0 +1,15 @@
+{
+  "shell.chrome.home": "হোম",
+  "shell.chrome.homeMark": "Windmill — হোম",
+  "shell.chrome.rooms": "রুম",
+  "shell.chrome.roomActions": "আরও অপশন",
+  "shell.home.notOpen": "এখনো খোলেনি",
+  "shell.home.preOpenBody": "{tagline} — এখানে এখনো এর কোনো রুম নেই, আর এর পরিচিতি পাতায় লেখা আছে এটি কোন অবস্থায় আছে।",
+  "shell.home.readAbout": "এ সম্পর্কে পড়ুন →",
+  "shell.home.statusBoth": "{open} {openCount, plural, one {আজ খোলা} other {আজ খোলা}}; {preOpen} {preOpenCount, plural, one {খুললে যোগ দেবে} other {খুললে যোগ দেবে}}।",
+  "shell.home.statusOpen": "{products} {count, plural, one {আজ খোলা} other {আজ খোলা}}।",
+  "shell.home.statusPreOpen": "{products} {count, plural, one {খুললে যোগ দেবে} other {খুললে যোগ দেবে}}।",
+  "shell.install.copy": "Windmill আপনার হোম স্ক্রিনে থাকতে পারে — অফলাইনেও খোলে।",
+  "shell.install.install": "ইনস্টল করুন",
+  "shell.install.notNow": "এখন নয়"
+}

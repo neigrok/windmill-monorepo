@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_refusal_set">%1$s %2$s tidak pernah sampai ke log</string>
+    <string name="gym_refusal_workout_on">Latihan pada %1$s tetap di ponsel ini</string>
+    <string name="gym_refusal_workout">Latihan tetap di ponsel ini</string>
+    <string name="gym_refusal_change">“%1$s” tetap di ponsel ini</string>
+</resources>

@@ -194,10 +194,10 @@ struct CoachThreadView: View {
     guard let context = calls?.first(where: { $0.ability == CoachCall.context }), context.outcome == "ok" else { return nil }
     let steps = context.steps ?? 0
     if photo && context.treeId != nil {
-      return String(localized: "Read the photo · your roadmap · \(steps) steps", locale: .copy, comment: "Under a Coach answer to a photo: the photo, and how many steps Coach read")
+      return String(localized: "Read the photo · your roadmap · \(steps) steps", locale: .app, comment: "Under a Coach answer to a photo: the photo, and how many steps Coach read")
     }
-    if context.treeId == nil { return String(localized: "Read your roadmaps · \(steps)", locale: .copy, comment: "Under a Coach answer: how many roadmaps Coach read") }
-    return String(localized: "Read your roadmap · \(steps) steps", locale: .copy, comment: "Under a Coach answer: how many steps Coach read")
+    if context.treeId == nil { return String(localized: "Read your roadmaps · \(steps)", locale: .app, comment: "Under a Coach answer: how many roadmaps Coach read") }
+    return String(localized: "Read your roadmap · \(steps) steps", locale: .app, comment: "Under a Coach answer: how many steps Coach read")
   }
 
   // The answer's words with each step of the conversation's roadmap it names as a link to the step's page (11.5), the
@@ -282,7 +282,7 @@ struct CoachHistoryView: View {
     }
     guard let proposal = row.proposal else { return about }
     if proposal.state == .stale { return [about, String(localized: "Out of date")].joined(separator: " · ") }
-    var parts = [about, String(localized: "\(proposal.changes) changes", locale: .copy, comment: "A History row: how many changes the conversation's proposal holds")]
+    var parts = [about, String(localized: "\(proposal.changes) changes", locale: .app, comment: "A History row: how many changes the conversation's proposal holds")]
     switch proposal.state {
     case .applied: parts.append(proposal.undone ? String(localized: "Undone") : String(localized: "Applied"))
     case .rejected: parts.append(String(localized: "Rejected"))
@@ -306,7 +306,7 @@ struct CoachHistoryView: View {
     if let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today), Calendar.current.isDate(date, inSameDayAs: yesterday) {
       return String(localized: "Yesterday")
     }
-    return date.formatted(.dateTime.day().month(.abbreviated))
+    return date.formatted(.app().day().month(.abbreviated))
   }
 }
 
@@ -341,16 +341,16 @@ struct WhatCoachRead: View {
       let treeId = call.treeId ?? ""
       switch call.ability {
       case CoachCall.context where call.treeId == nil, "list_trees":
-        return [(String(localized: "Your roadmaps"), String(localized: "\(call.steps ?? 0) roadmaps", locale: .copy, comment: "What Coach Read: how many roadmaps"))]
+        return [(String(localized: "Your roadmaps"), String(localized: "\(call.steps ?? 0) roadmaps", locale: .app, comment: "What Coach Read: how many roadmaps"))]
       case CoachCall.context, "get_tree":
         guard let done = call.done else {
-          return [(roadmap.title(of: treeId), String(localized: "\(call.steps ?? 0) steps", locale: .copy, comment: "What Coach Read: a roadmap's steps, where the read kept no count of the done ones"))]
+          return [(roadmap.title(of: treeId), String(localized: "\(call.steps ?? 0) steps", locale: .app, comment: "What Coach Read: a roadmap's steps, where the read kept no count of the done ones"))]
         }
-        return [(roadmap.title(of: treeId), String(localized: "\(call.steps ?? 0) steps · \(done) done", locale: .copy, comment: "What Coach Read: a roadmap's steps, and how many are done"))]
+        return [(roadmap.title(of: treeId), String(localized: "\(call.steps ?? 0) steps · \(done) done", locale: .app, comment: "What Coach Read: a roadmap's steps, and how many are done"))]
       case "get_progress":
-        return [(String(localized: "Your progress"), String(localized: "\(call.steps ?? 0) steps done", locale: .copy, comment: "What Coach Read: how many steps the person has done"))]
+        return [(String(localized: "Your progress"), String(localized: "\(call.steps ?? 0) steps done", locale: .app, comment: "What Coach Read: how many steps the person has done"))]
       case "find_nodes":
-        return [(String(localized: "A search of your roadmap"), String(localized: "\(call.steps ?? 0) steps found", locale: .copy, comment: "What Coach Read: how many steps a search found"))]
+        return [(String(localized: "A search of your roadmap"), String(localized: "\(call.steps ?? 0) steps found", locale: .app, comment: "What Coach Read: how many steps a search found"))]
       case "get_diagnostics":
         return [(String(localized: "Problems in your roadmap"), String(localized: "Loops, missing links and smells"))]
       case "get_nodes":

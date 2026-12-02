@@ -3,6 +3,7 @@ package works.windmill.gym.presentation
 import androidx.annotation.StringRes
 import works.windmill.gym.R
 import works.windmill.platform.i18n.Words
+import works.windmill.platform.i18n.joined
 import works.windmill.domain.kit.Id
 import works.windmill.gym.domain.sync.Exercise as DomainExercise
 import works.windmill.gym.domain.sync.recentDays
@@ -33,9 +34,9 @@ data class MovementRecord(
 data class MovementRead(val record: MovementRecord, val progress: MovementProgress, val asOf: Long)
 
 object Record {
-    data class Tile(@StringRes val named: Int, val value: String, val said: Words, val loud: Boolean)
-    data class Best(val effort: String, val estimated: Words, val on: Words)
-    data class Day(val on: Words, val sets: String)
+    data class Tile(@StringRes val named: Int, val value: Words, val said: Words, val loud: Boolean)
+    data class Best(val effort: Words, val estimated: Words, val on: Words)
+    data class Day(val on: Words, val sets: Words)
     // Before the first pull the phone's partial copy leaves claims out: the tiles, the strength card and `untrained` wait.
     data class Page(
         val name: String,
@@ -64,7 +65,7 @@ object Record {
                     Words.Message(R.string.gym_record_tile_kg_on, listOf(Readout.reps(it.reps))), false))
             }
             progress.bodyweightReps?.fact?.bodyweightReps?.let {
-                add(Tile(R.string.gym_record_tile_most_reps, "${it.reps}", Words.Message(R.string.gym_record_tile_no_added_load), false))
+                add(Tile(R.string.gym_record_tile_most_reps, Words.Number(it.reps), Words.Message(R.string.gym_record_tile_no_added_load), false))
             }
         }
         return Page(record.exercise.name,
@@ -74,9 +75,7 @@ object Record {
                 Best(Readout.effort(fact.weightKg, fact.reps), Readout.e1rm(requireNotNull(fact.e1rm)),
                     Readout.brief(point.startedAt, now))
             }, record.recentDays.map { day ->
-                Day(Readout.brief(day.startedAtMs, now), day.sets.joinToString(" · ") { set ->
-                    Readout.effort(set.weightKg, set.reps)
-                })
+                Day(Readout.brief(day.startedAtMs, now), day.sets.map { set -> Readout.effort(set.weightKg, set.reps) }.joined() ?: Words.Plain(""))
             },
             if (untrained) Words.Message(R.string.gym_record_untrained) else null,
             if (!untrained && progress.estimatesComplete && best == null && (heaviest?.weightKg ?: 0.0) > 0)

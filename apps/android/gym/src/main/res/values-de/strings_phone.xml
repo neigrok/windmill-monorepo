@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_phone_title">Auf diesem Smartphone</string>
+    <plurals name="gym_phone_workouts_count">
+        <item quantity="one">%1$s Training</item>
+        <item quantity="other">%1$s Trainings</item>
+    </plurals>
+    <string name="gym_phone_saved_training">Gespeichertes Training</string>
+    <string name="gym_phone_adding_progress">Wird hinzugefügt…</string>
+    <plurals name="gym_phone_need_you_count">
+        <item quantity="one">%1$s braucht dich</item>
+        <item quantity="other">%1$s brauchen dich</item>
+    </plurals>
+    <string name="gym_phone_needs_you_status">Braucht dich</string>
+    <string name="gym_phone_needs_you_heading">Braucht dich</string>
+    <string name="gym_phone_adding_heading">Wird hinzugefügt</string>
+    <string name="gym_phone_today">Heute</string>
+    <string name="gym_phone_keep_as_finished">Als beendet behalten</string>
+    <string name="gym_phone_fix_workout">Training korrigieren</string>
+    <string name="gym_phone_discard_workout">Training verwerfen</string>
+    <string name="gym_phone_keep_failed">Das ursprüngliche Training ist noch auf diesem Smartphone gespeichert. „Als beendet behalten“ ließ sich nicht abschließen.</string>
+    <string name="gym_phone_retry_failed">Das ursprüngliche Training ist noch auf diesem Smartphone gespeichert. „Wiederholen“ ließ sich nicht abschließen.</string>
+    <string name="gym_phone_fix_failed">Das ursprüngliche Training ist noch auf diesem Smartphone gespeichert. „Training korrigieren“ ließ sich nicht abschließen.</string>
+    <string name="gym_phone_discard_failed">Das ursprüngliche Training ist noch auf diesem Smartphone gespeichert. „Training verwerfen“ ließ sich nicht abschließen.</string>
+    <string name="gym_phone_reason_open_workout">In deinem Konto ist ein Training offen — behalte dieses als beendet.</string>
+    <string name="gym_phone_reason_overlap">Überschneidet sich mit einem anderen Training — korrigiere die Zeiten.</string>
+    <string name="gym_phone_reason_bad_time">Eine Zeit ist ungültig — korrigiere die Zeiten.</string>
+    <string name="gym_phone_duration">Dauer</string>
+    <string name="gym_phone_sets">Sätze</string>
+    <string name="gym_phone_volume">Volumen</string>
+    <string name="gym_phone_started">Begonnen</string>
+    <string name="gym_phone_finished">Beendet</string>
+    <string name="gym_phone_not_finished">Nicht beendet</string>
+    <string name="gym_phone_mark_finished">Als beendet markieren</string>
+    <string name="gym_phone_save_and_retry">Speichern und wiederholen</string>
+    <string name="gym_phone_times">Zeiten</string>
+    <string name="gym_phone_linked_to">Verknüpft mit %1$s</string>
+    <string name="gym_phone_use_date">Datum übernehmen</string>
+    <string name="gym_phone_started_time">Startzeit</string>
+    <string name="gym_phone_finished_time">Endzeit</string>
+    <string name="gym_phone_use_time">Uhrzeit übernehmen</string>
+    <plurals name="gym_phone_held_workouts">
+        <item quantity="one">%1$s Training</item>
+        <item quantity="other">%1$s Trainings</item>
+    </plurals>
+    <plurals name="gym_phone_held_routines">
+        <item quantity="one">%1$s Routine</item>
+        <item quantity="other">%1$s Routinen</item>
+    </plurals>
+    <plurals name="gym_phone_held_weigh_ins">
+        <item quantity="one">%1$s Gewichtseintrag</item>
+        <item quantity="other">%1$s Gewichtseinträge</item>
+    </plurals>
+    <plurals name="gym_phone_held_movements">
+        <item quantity="one">%1$s Übung</item>
+        <item quantity="other">%1$s Übungen</item>
+    </plurals>
+    <plurals name="gym_phone_held_notes">
+        <item quantity="one">%1$s Notiz</item>
+        <item quantity="other">%1$s Notizen</item>
+    </plurals>
+    <plurals name="gym_phone_held_conversations">
+        <item quantity="one">%1$s Unterhaltung</item>
+        <item quantity="other">%1$s Unterhaltungen</item>
+    </plurals>
+    <plurals name="gym_phone_held_journal_pages">
+        <item quantity="one">%1$s Tagebuchseite</item>
+        <item quantity="other">%1$s Tagebuchseiten</item>
+    </plurals>
+    <string name="gym_phone_held_training">Trainingsdaten</string>
+    <string name="gym_phone_list_next">%1$s, %2$s</string>
+    <string name="gym_phone_list_last">%1$s und %2$s</string>
+    <string name="gym_phone_sign_in_question_it">Auf diesem Smartphone gibt es %1$s aus der Zeit vor deiner Anmeldung. Dein Konto hat bereits Trainingsdaten. Du kannst das hinzufügen oder von diesem Smartphone verwerfen.</string>
+    <string name="gym_phone_sign_in_question_them">Auf diesem Smartphone gibt es %1$s aus der Zeit vor deiner Anmeldung. Dein Konto hat bereits Trainingsdaten. Füge sie hinzu oder verwirf sie von diesem Smartphone.</string>
+    <string name="gym_phone_discard_training_title">Das Training auf diesem Smartphone verwerfen?</string>
+    <string name="gym_phone_discard_held_title">%1$s verwerfen?</string>
+    <string name="gym_phone_discard_all_title">Alles verwerfen?</string>
+    <string name="gym_phone_discard_held_body">Folgendes wird von diesem Smartphone gelöscht: %1$s. Das lässt sich nicht rückgängig machen.</string>
+    <string name="gym_phone_discard_it_body">Es wird von diesem Smartphone gelöscht. Das lässt sich nicht rückgängig machen.</string>
+    <string name="gym_phone_discard_them_body">Sie werden von diesem Smartphone gelöscht. Das lässt sich nicht rückgängig machen.</string>
+</resources>

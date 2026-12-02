@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_proposal_source_coach">Coach</string>
+    <string name="gym_proposal_source_connected_agent">agen yang kamu hubungkan</string>
+    <string name="gym_proposal_source_your_agent">Agenmu</string>
+    <string name="gym_proposal_wrote">%1$s menulis:</string>
+    <string name="gym_proposal_removed_from">dihapus dari %1$s</string>
+    <string name="gym_proposal_removed_never_logged">dihapus dari %1$s · belum pernah dicatat</string>
+    <plurals name="gym_proposal_removed_kept">
+        <item quantity="other">dihapus dari %1$s · %2$s set tercatat tetap ada</item>
+    </plurals>
+    <string name="gym_proposal_receipt_removed">Diterapkan · %1$s · rutinitas dihapus</string>
+    <string name="gym_proposal_receipt_applied">Diterapkan · %1$s · %2$s</string>
+    <string name="gym_proposal_receipt_turned_down">Ditolak · tidak ada yang berubah.</string>
+    <string name="gym_proposal_byline">dari %1$s · %2$s</string>
+    <string name="gym_proposal_summary_remove">Usulan untuk menghapus %1$s.</string>
+    <string name="gym_proposal_summary_changes">%1$s untuk %2$s.</string>
+    <string name="gym_proposal_a_removal">penghapusan</string>
+    <plurals name="gym_proposal_changes">
+        <item quantity="other">%1$s perubahan</item>
+    </plurals>
+    <string name="gym_proposal_remove_routine">Hapus %1$s</string>
+    <string name="gym_proposal_apply">Terapkan</string>
+    <string name="gym_proposal_apply_all">Terapkan semua %1$s</string>
+    <string name="gym_proposal_atomic_remove">Rutinitasnya dihapus dan set yang tercatat tetap ada. Tidak ada yang dihapus sampai kamu mengetuk.</string>
+    <string name="gym_proposal_atomic_one">Tidak ada yang diterapkan sampai kamu mengetuk.</string>
+    <plurals name="gym_proposal_atomic_all">
+        <item quantity="other">Berlaku sekaligus untuk %1$s perubahan ini, atau tidak sama sekali. Tidak ada yang diterapkan sampai kamu mengetuk.</item>
+    </plurals>
+    <string name="gym_proposal_settled_applied">Diterapkan ke %1$s %2$s pukul %3$s.</string>
+    <string name="gym_proposal_settled_turned_down">Ditolak %1$s pukul %2$s. Tidak ada yang berubah.</string>
+    <string name="gym_proposal_settled_superseded">%1$s berubah setelah usulan ini ditulis, jadi usulan ini disisihkan %2$s pukul %3$s. Tidak ada bagian yang diterapkan.</string>
+    <string name="gym_proposal_this_routine">rutinitas ini</string>
+    <string name="gym_proposal_this_workout">latihan ini</string>
+    <string name="gym_proposal_this_workout_heading">Latihan ini</string>
+    <string name="gym_proposal_the_routine">rutinitas</string>
+    <string name="gym_proposal_set_n">set %1$s</string>
+    <string name="gym_proposal_sets">set</string>
+    <string name="gym_proposal_stale">%1$s Tidak ada yang diterapkan.</string>
+    <string name="gym_proposal_stale_replaced">Saran yang lebih baru menggantikan saran ini.</string>
+    <string name="gym_proposal_stale_finished">Latihan ini sudah selesai.</string>
+    <string name="gym_proposal_stale_moved">Kamu mencatat %1$s sejak saran ini.</string>
+    <string name="gym_proposal_stale_a_movement">satu gerakan</string>
+    <string name="gym_proposal_stale_changed">Latihan ini berubah setelah saran ini.</string>
+    <plurals name="gym_proposal_unchanged">
+        <item quantity="other">dan %1$s baris tidak berubah</item>
+    </plurals>
+    <string name="gym_proposal_review">Tinjau</string>
+    <string name="gym_proposal_apply_hint">Gulir sampai akhir untuk menerapkan.</string>
+    <string name="gym_proposal_still_waiting">masih menunggu</string>
+    <string name="gym_proposal_turn_down_verb">Tolak usulan ini</string>
+    <string name="gym_proposal_turn_down_ask">Tolak usulan ini?</string>
+    <string name="gym_proposal_turn_down_body">Tidak ada yang berubah.</string>
+    <string name="gym_proposal_turn_down">Tolak</string>
+    <string name="gym_proposal_sign_in_to_review">Masuk untuk meninjau usulan ini.</string>
+    <string name="gym_proposal_next_time">lain kali</string>
+    <string name="gym_proposal_out_of_date">usang</string>
+</resources>

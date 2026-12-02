@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_refusal_set">%1$s %2$s nunca llegó al registro</string>
+    <string name="gym_refusal_workout_on">El entrenamiento del %1$s se queda en este teléfono</string>
+    <string name="gym_refusal_workout">El entrenamiento se queda en este teléfono</string>
+    <string name="gym_refusal_change">“%1$s” se queda en este teléfono</string>
+</resources>

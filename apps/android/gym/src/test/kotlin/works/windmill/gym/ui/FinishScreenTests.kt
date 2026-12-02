@@ -55,7 +55,7 @@ class FinishTests {
             Effort(3, 8, 0.0, minReps = 6, maxReps = 8) to "3 × 6–8",
             Effort(3, 8, 0.0, minReps = 6, maxReps = 8, minWeightKg = -20.0) to "3 × 6–8 · −20–0",
             Effort(2, 8, Double.MAX_VALUE, minWeightKg = -Double.MAX_VALUE) to
-                "2 × 8 · ${Readout.weight(-Double.MAX_VALUE)}–${Readout.weight(Double.MAX_VALUE)}",
+                "2 × 8 · ${Readout.weight(-Double.MAX_VALUE).spelled()}–${Readout.weight(Double.MAX_VALUE).spelled()}",
         )
         for ((effort, expected) in vectors) {
             val review = Review(against = Against("before", startedAtMs = 1,
@@ -68,11 +68,11 @@ class FinishTests {
         }
     }
 
-    @Test fun volumeKeepsOrdinaryGroupingAndUsesCompleteFiniteScientificReadouts() {
-        assertEquals(listOf("0", "2,505", "1,234.56", "—", "—"),
-            listOf(0.0, 2505.0, 1234.56, null, Double.POSITIVE_INFINITY).map(Finish::volume))
-        assertEquals("1.7976931348623157e+308", Finish.volume(Double.MAX_VALUE))
-        assertEquals("1e+21", Finish.volume(1e21))
+    @Test fun volumeIsOneRunOfDigitsAndUsesCompleteFiniteScientificReadouts() {
+        assertEquals(listOf("0", "2505", "1234.56", null, null),
+            listOf(0.0, 2505.0, 1234.56, null, Double.POSITIVE_INFINITY).map { Finish.volume(it)?.spelled() })
+        assertEquals("1.7976931348623157e+308", Finish.volume(Double.MAX_VALUE).spelled())
+        assertEquals("1e+21", Finish.volume(1e21).spelled())
     }
 
     @Test
@@ -282,7 +282,7 @@ class RecordEstimateFormattingTests {
     fun aHugeFiniteEstimateRetainsItsCompleteFiniteSpelling() {
         val record = PersonalRecord("e1rm", "bench-press", Double.MAX_VALUE, Double.MAX_VALUE, 1, Double.MAX_VALUE / 2, 1_000)
         val text = Finish.recordWords(record, bench).spelled()!!
-        assertEquals("Bench Press e1RM ${Readout.estimatedWeight(Double.MAX_VALUE)} kg — past ${Readout.estimatedWeight(Double.MAX_VALUE / 2)} from ${Readout.day(1_000).spelled()}.", text)
+        assertEquals("Bench Press e1RM ${Readout.estimatedWeight(Double.MAX_VALUE).spelled()} kg — past ${Readout.estimatedWeight(Double.MAX_VALUE / 2).spelled()} from ${Readout.day(1_000).spelled()}.", text)
         assertFalse(text.contains("Infinity"))
         assertFalse(text.contains("NaN"))
     }
@@ -463,10 +463,10 @@ class ShareWithCoachTests {
     fun titleAndCommittedDateDoNotDependOnReview() {
         receipt()
         compose.onNodeWithText("Well done.").assertIsDisplayed()
-        compose.onNodeWithText("Free workout · ${Finish.day(ordinary.session.startedAtMs)}").assertIsDisplayed()
+        compose.onNodeWithText("Free workout · ${Finish.day(ordinary.session.startedAtMs).spelled()}").assertIsDisplayed()
         show(short)
         compose.onNodeWithText("Ended early.").assertIsDisplayed()
-        compose.onNodeWithText("Free workout · ${Finish.day(short.session.startedAtMs)}").assertIsDisplayed()
+        compose.onNodeWithText("Free workout · ${Finish.day(short.session.startedAtMs).spelled()}").assertIsDisplayed()
     }
 
     @Test

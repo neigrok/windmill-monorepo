@@ -143,7 +143,7 @@
     <string name="gym_coach_notice_sign_in">%1$s\nSign in to continue.</string>
     <string name="gym_coach_fault_busy">Coach is answering another message. Try again when it finishes.</string>
     <string name="gym_coach_fault_account_changing">Your account is changing. Your question is kept here.</string>
-    <string name="gym_coach_fault_no_answer">Coach didn’t answer. Try again in a moment</string>
+    <string name="gym_coach_fault_no_answer">Coach didn’t answer. Try again in a moment.</string>
     <string name="gym_coach_fault_picture_unavailable">That photo is unavailable. Remove it and choose it again.</string>
     <string name="gym_coach_could_not_take">Coach couldn’t take that one</string>
 </resources>

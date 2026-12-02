@@ -26,7 +26,7 @@ struct OnThisPhoneSection: View {
   // How many need the lifter, or Adding… while every one is on its way.
   static func summary(_ rows: [WaitingRow]) -> String {
     let count = rows.filter { $0.reason != nil }.count
-    return count == 0 ? String(localized: "Adding…") : String(localized: "\(count) need you", locale: .copy, comment: "How many saved workouts need the lifter")
+    return count == 0 ? String(localized: "Adding…") : String(localized: "\(count) need you", locale: .app, comment: "How many saved workouts need the lifter")
   }
 
   // A saved workout's door to Inspect: its reason, or Adding… with work on its way.
@@ -90,11 +90,11 @@ extension WorkoutRecovery {
 
   // What Discard drops: the whole copy, or the sets of a landed workout it still holds.
   var discardTitle: String {
-    retry == .restoreSets ? String(localized: "Discard \(strandedSets.count) sets", locale: .copy) : String(localized: "Discard workout")
+    retry == .restoreSets ? String(localized: "Discard \(strandedSets.count) sets", locale: .app) : String(localized: "Discard workout")
   }
   func title(_ dates: GymDate) -> String {
     guard retry == .restoreSets else { return workout.title(dates) }
-    return "\(String(localized: "\(strandedSets.count) sets from \(workout.name)", locale: .copy)) · \(dates.day(workout.session.startedAt))"
+    return "\(String(localized: "\(strandedSets.count) sets from \(workout.name)", locale: .app)) · \(dates.day(workout.session.startedAt))"
   }
 
   // The refusal's own code, beside the date on Inspect, when the line is the catch-all.
@@ -127,7 +127,7 @@ extension WorkoutRecovery.Reason {
     case .tooManySets: String(localized: "Over 200 sets — remove some, then retry.")
     case .unknownMovement: String(localized: "A movement is missing — fix its sets, then retry.")
     case .strandedSets: stranded == 1 ? String(localized: "A set missed its workout — retry puts it back.")
-      : String(localized: "\(stranded) sets missed their workout — retry puts them back.", locale: .copy)
+      : String(localized: "\(stranded) sets missed their workout — retry puts them back.", locale: .app)
     case .unsent: String(localized: "Not on your log yet — retry to add it.")
     case .invalidSet, .other: String(localized: "Refused by the log — fix the workout, then retry.")
     }
@@ -152,7 +152,7 @@ extension GymModel {
 }
 
 extension SignedOutWorkout {
-  var name: String { session.name ?? Readout.noRoutine }
+  var name: String { session.name ?? GymReadout.noRoutine }
 
   func title(_ dates: GymDate) -> String { "\(name) · \(dates.day(session.startedAt)) · \(GymCount.of(sets.count, .set))" }
 }

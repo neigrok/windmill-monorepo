@@ -260,7 +260,7 @@ fun RoutineSheet(
                             ListItem(
                                 leadingContent = {
                                     Box(Modifier.size(40.dp).background(colors.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                                        Text(entry.position.toString(), style = GymType.numeral, color = colors.onSecondaryContainer)
+                                        Text(Words.Number(entry.position).text(), style = GymType.numeral, color = colors.onSecondaryContainer)
                                     }
                                 },
                                 headlineContent = {

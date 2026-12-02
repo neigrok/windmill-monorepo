@@ -281,12 +281,12 @@ extension WorkoutState {
     // Before a movement is chosen the card names neither a movement nor a load. A barbell's load is its total, which kg
     // alone already says; a dumbbell's and a bodyweight movement's keep the basis the rack draws.
     let basis = MovementEquipment(movement), unit = basis.kind == .barbell ? String(localized: "kg", comment: "The kilogram unit") : basis.unit
-    let state = WorkoutActivityAttributes.ContentState(title: session.name ?? Readout.noRoutine,
-      movement: movement?.name ?? "", load: movement == nil ? "" : Readout.weight(workout.weightKg) + " " + unit, reps: workout.reps,
+    let state = WorkoutActivityAttributes.ContentState(title: session.name ?? GymReadout.noRoutine,
+      movement: movement?.name ?? "", load: movement == nil ? "" : GymReadout.weight(workout.weightKg) + " " + unit, reps: workout.reps,
       workingSetOrdinal: workout.currentSets.count + 1,
       plannedWorkingSetCount: workout.entry?.sets?.count, startedAt: clocks.startedAt, lastSetAt: clocks.lastSetAt,
       restSeconds: workout.selected.flatMap { workout.restTarget($0)?.seconds }, staleAt: clocks.staleAt, offer: offer,
-      effort: offer.map { Readout.effort(weightKg: $0.weightKg, reps: $0.reps) })
+      effort: offer.map { GymReadout.effort(weightKg: $0.weightKg, reps: $0.reps) })
     return ActivityContent(state: state, staleDate: state.staleAt)
   }
   // The workout's start, last set and four-hour stale point on this phone's wall clock, the server offset subtracted.
@@ -314,7 +314,7 @@ extension WorkoutState {
     guard let session else { return .startWorkout }
     let staleAt = try clocks(session).staleAt
     guard let offer else { return .openWorkout(staleAt: staleAt) }
-    return .logSet(WorkoutControlOffer(offer: offer, value: Readout.effort(weightKg: offer.weightKg, reps: offer.reps)), staleAt: staleAt)
+    return .logSet(WorkoutControlOffer(offer: offer, value: GymReadout.effort(weightKg: offer.weightKg, reps: offer.reps)), staleAt: staleAt)
   }
   func observe(_ value: Activity<WorkoutActivityAttributes>) {
     monitor?.cancel()
@@ -355,13 +355,13 @@ nonisolated enum WorkoutLogAnswer: Equatable {
 
   // The set an outside Log set wrote, in Siri's words; a movement this phone cannot name is left out, never given a stand-in.
   static func loggedSet(_ offer: WorkoutActivityOffer, movement: String?) -> WorkoutLogAnswer {
-    let load = Readout.weight(offer.weightKg), reps = offer.reps
+    let load = GymReadout.weight(offer.weightKg), reps = offer.reps
     guard let movement else {
-      return .logged(shown: String(localized: "Logged \(load) kg × \(reps).", locale: .copy),
-                     spoken: String(localized: "Logged \(load) kilograms, \(reps) reps.", locale: .copy))
+      return .logged(shown: String(localized: "Logged \(load) kg × \(reps).", locale: .app),
+                     spoken: String(localized: "Logged \(load) kilograms, \(reps) reps.", locale: .app))
     }
-    return .logged(shown: String(localized: "Logged \(load) kg × \(reps) · \(movement).", locale: .copy),
-                   spoken: String(localized: "Logged \(load) kilograms, \(reps) reps, \(movement).", locale: .copy))
+    return .logged(shown: String(localized: "Logged \(load) kg × \(reps) · \(movement).", locale: .app),
+                   spoken: String(localized: "Logged \(load) kilograms, \(reps) reps, \(movement).", locale: .app))
   }
 
   // What Siri shows and says for the answer: the shortcut names what happened; the Live Activity's button and the control log or open in silence.

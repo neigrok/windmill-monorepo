@@ -53,7 +53,9 @@ import works.windmill.platform.opening
 import works.windmill.platform.telemetry.LocalTelemetry
 import android.text.format.DateFormat
 import androidx.compose.ui.platform.LocalContext
+import works.windmill.platform.i18n.formats
 import works.windmill.platform.i18n.Words
+import works.windmill.platform.i18n.pluralString
 import works.windmill.platform.i18n.text
 import works.windmill.platform.i18n.joined
 
@@ -99,10 +101,10 @@ class PhoneSignInWords(decisions: Map<String, Map<String, Int>>) {
             "weighin" to R.plurals.gym_phone_held_weigh_ins, "exercise" to R.plurals.gym_phone_held_movements,
             "note" to R.plurals.gym_phone_held_notes, "thread" to R.plurals.gym_phone_held_conversations)) {
             val count = gym[type] ?: 0
-            if (count > 0) add(count to Words.Counted(noun, count, listOf(count.toString())))
+            if (count > 0) add(count to Words.Counted(noun, count, listOf(count)))
         }
         val pages = decisions["journal"]?.get("page") ?: 0
-        if (pages > 0) add(pages to Words.Counted(R.plurals.gym_phone_held_journal_pages, pages, listOf(pages.toString())))
+        if (pages > 0) add(pages to Words.Counted(R.plurals.gym_phone_held_journal_pages, pages, listOf(pages)))
     }
     val phrase: Words = when (items.size) {
         0 -> Words.Message(R.string.gym_phone_held_training)
@@ -181,11 +183,11 @@ fun OnThisPhoneSection(read: RecoveryRead?, onList: () -> Unit, onInspect: (Stri
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 val counted = rows.all { it.workout != null }
-                Text(if (counted) stringResource(R.string.gym_phone_workouts_count, rows.size.toString())
+                Text(if (counted) pluralString(R.plurals.gym_phone_workouts_count, rows.size, rows.size)
                     else stringResource(R.string.gym_phone_saved_training), style = GymType.listHeading, color = colors.onSurface)
                 val needs = PhoneRecovery.needsYou(rows)
                 Text(if (needs == 0) stringResource(R.string.gym_phone_adding_progress)
-                    else if (counted) stringResource(R.string.gym_phone_need_you_count, needs.toString())
+                    else if (counted) pluralString(R.plurals.gym_phone_need_you_count, needs, needs)
                     else stringResource(R.string.gym_phone_needs_you_status), style = WindmillType.detail, color = colors.onSurfaceVariant)
             }
         }
@@ -290,7 +292,7 @@ fun WorkoutInspectScreen(state: RecoveryState, events: RecoveryEvents, read: Rec
         LazyColumn(Modifier.fillMaxSize().testTag("recovery-inspect"), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 0.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             row.workout?.let { copy ->
-                item("date") { Text(Readout.day(copy.session.startedAtMs).text(), style = WindmillType.detail, color = colors.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp)) }
+                item("date") { Text(formats().capitalized(Readout.day(copy.session.startedAtMs).text()), style = WindmillType.detail, color = colors.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp)) }
                 item("facts") { RecoveryFacts(row, state.catalog) }
             }
             item("reason") { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -327,9 +329,9 @@ private fun RecoveryFacts(row: ImportRecovery, catalog: List<Exercise>) {
     val sets = PhoneRecovery.sets(row)
     val summary = SessionSummary(copy.session, sets, catalog)
     val duration = if (row.operationsOnly) "—" else copy.session.finishedAtMs?.let { finish -> runCatching { Math.subtractExact(finish, copy.session.startedAtMs) }.getOrNull()?.takeIf { it >= 0 }?.let { Readout.lasted(it).text() } } ?: "—"
-    val volume = summary.tonnageKg?.takeIf { it.isFinite() }?.let { stringResource(R.string.gym_readout_kilograms, Readout.weight(it)) } ?: "—"
+    val volume = summary.tonnageKg?.takeIf { it.isFinite() }?.let { stringResource(R.string.gym_readout_kilograms, Readout.weight(it).text()) } ?: "—"
     Row(Modifier.fillMaxWidth().background(colors.surfaceContainer, MaterialTheme.shapes.large).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        for ((value, caption) in listOf(duration to stringResource(R.string.gym_phone_duration), sets.size.toString() to stringResource(R.string.gym_phone_sets),
+        for ((value, caption) in listOf(duration to stringResource(R.string.gym_phone_duration), Words.Number(sets.size).text() to stringResource(R.string.gym_phone_sets),
             volume to stringResource(R.string.gym_phone_volume))) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(value, style = GymType.statValue, color = colors.onSurface)
             Text(caption, style = GymType.captionLoose, color = colors.onSurfaceVariant)
@@ -357,9 +359,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.recoveryMovements(set
                     Row(Modifier.fillMaxWidth().testTag("recovery-set:${row.id}").then(if (onSet == null) Modifier else Modifier.clickable(role = Role.Button) { onSet(row.set) })
                         .heightIn(min = if (times) 59.dp else 42.dp).padding(vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(row.savedNumber.toString(), style = GymType.numeralMedium, color = colors.onSurfaceVariant)
+                        Text(Words.Number(row.savedNumber).text(), style = GymType.numeralMedium, color = colors.onSurfaceVariant)
                         Column(Modifier.weight(1f)) {
-                            Text(row.effort, style = GymType.numeralMedium, color = colors.onSurface)
+                            Text(row.effort.text(), style = GymType.numeralMedium, color = colors.onSurface)
                             if (times) Text(Readout.time(row.set.completedAtMs).text(), style = GymType.captionLoose, color = colors.onSurfaceVariant)
                         }
                     }
@@ -388,7 +390,7 @@ private fun RecoveryTimes(session: Session, onPick: ((String) -> Unit)? = null, 
                 } else if (onPick == null) {
                     val otherDay = Instant.ofEpochMilli(instant).atZone(ZoneId.systemDefault()).toLocalDate() !=
                         Instant.ofEpochMilli(session.startedAtMs).atZone(ZoneId.systemDefault()).toLocalDate()
-                    Text(if (otherDay) "${Readout.date(instant).text()} · ${Readout.time(instant, hours24).text()}" else Readout.time(instant, hours24).text(),
+                    Text((if (otherDay) Words.Message(PlatformR.string.platform_words_joined, listOf(Readout.date(instant), Readout.time(instant, hours24))) else Readout.time(instant, hours24)).text(),
                         style = WindmillType.supportingParagraph, color = colors.onSurfaceVariant)
                 } else {
                     AssistChip(onClick = { onPick("${field.first}:date") }, label = { Text(Readout.date(instant).text()) })

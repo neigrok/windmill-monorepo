@@ -44,6 +44,7 @@ import { FULL_LINE } from './notes/notes.js';
 import { loadFloorLine, NAME_IT_TO_SAVE_IT } from './routines.js';
 import { fromDisplayUnit, weightUnit } from './units.js';
 import { mintId } from './mint.js';
+import { parseDecimal } from '../../platform/i18n/index.js';
 
 const SCOPE = 'self/gym';
 const OPERATIONS = new Set(['routine-create', 'routine-save', 'exercise-create', 'exercise-rename',
@@ -362,10 +363,10 @@ export function routineFromWorkout({ id, ...workout }) {
 
 // Decimal syntax and units belong to the field; the domain validates the day and kilograms.
 export function weighInKilograms(text, unit = weightUnit()) {
-  const raw = (text ?? '').trim().replace(/,/g, '.');
-  if ((raw.match(/\./g) ?? []).length > 1) return { refusal: REFUSALS.decimals };
-  if (!/^\d*\.?\d*$/.test(raw) || !/\d/.test(raw)) return { refusal: REFUSALS.notNumber };
-  return { weightKg: fromDisplayUnit(Number(raw), unit) };
+  const raw = (text ?? '').trim();
+  if ((raw.match(/[.,]/g) ?? []).length > 1) return { refusal: REFUSALS.decimals };
+  if (!/^\d*[.,]?\d*$/.test(raw) || !/\d/.test(raw)) return { refusal: REFUSALS.notNumber };
+  return { weightKg: fromDisplayUnit(parseDecimal(raw), unit) };
 }
 
 export function weighInInput(text, date, moment = gymMoment(), unit = weightUnit()) {
@@ -1098,7 +1099,12 @@ export function signInWork(engine, due, { told = track } = {}) {
       settings: reader.repository(Preferences).find(new Id('prefs', Preferences), 'drawn') !== null,
     };
   });
-  const since = (days) => t('gym.signedOutWork.since', { day: dayOf(days[0]) });
+  const since = (days) => {
+    const ago = daysAgo(days[0]);
+    if (ago <= 0) return t('gym.signedOutWork.sinceToday');
+    if (ago === 1) return t('gym.signedOutWork.sinceYesterday');
+    return t('gym.signedOutWork.since', { day: shortDayLabel(days[0]) });
+  };
   const named = [
     workouts.length > 0 && { label: t('gym.signedOutWork.workouts', { count: workouts.length }),
       detail: workouts.length === 1 ? t('gym.signedOutWork.oneWorkout', { name: workouts[0].title, day: dayOf(workouts[0].at) }) : since(workouts.map((each) => each.at)) },

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_picker_search_movements">Поиск упражнений</string>
+    <string name="gym_picker_the_six">Шесть основных</string>
+    <string name="gym_picker_all_movements">Все упражнения</string>
+    <string name="gym_picker_create_movement">Создать упражнение</string>
+    <string name="gym_picker_title_create_movement">Создать упражнение</string>
+    <string name="gym_picker_creating">Создание…</string>
+    <string name="gym_picker_create_and_add">Создать и добавить</string>
+    <string name="gym_picker_was_alias">раньше: «%1$s»</string>
+    <string name="gym_picker_add_named">добавить «%1$s»</string>
+    <string name="gym_picker_never_logged">ещё не записано</string>
+    <string name="gym_picker_last">в прошлый раз %1$s · %2$s</string>
+    <string name="gym_picker_create_no_answer">журнал не ответил — проверь это упражнение, прежде чем повторять</string>
+    <string name="gym_picker_add_no_answer">журнал не ответил — упражнение создано; попробуй снова добавить его в тренировку</string>
+    <string name="gym_picker_catalog_unread">Каталог не загрузился. Он появится, когда будет связь.</string>
+    <string name="gym_picker_no_match">Упражнения с таким названием нет.</string>
+</resources>

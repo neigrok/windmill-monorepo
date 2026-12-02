@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_review_removal_still_waiting">Masih menunggu log. Coba lagi untuk memeriksa penghapusan ini.</string>
+    <string name="gym_review_ask_coach">Tanya Coach</string>
+    <string name="gym_review_remove_routine">Hapus %1$s</string>
+    <string name="gym_review_remove_routine_body">Seluruh rutinitas dihapus dari programmu. Setiap set yang kamu catat untuknya tetap ada di log.</string>
+    <string name="gym_review_routine_name">Nama rutinitas</string>
+    <string name="gym_review_expanded">dibentangkan</string>
+    <string name="gym_review_collapsed">diciutkan</string>
+    <string name="gym_review_show_sets">tampilkan set</string>
+    <string name="gym_review_hide_sets">sembunyikan set</string>
+    <string name="gym_review_set_numbered">set %1$s</string>
+    <string name="gym_review_one_proposal">1 usulan</string>
+    <string name="gym_review_add_named">Tambah %1$s</string>
+    <string name="gym_review_remove_named">Hapus %1$s</string>
+    <string name="gym_review_move_named">Pindahkan %1$s</string>
+    <string name="gym_review_superseded">Rutinitas ini sudah berubah sejak usulan ditulis, jadi usulan tidak bisa diterapkan lagi — tidak ada yang diterapkan di sini. Isi rutinitas saat ini yang berlaku.</string>
+    <string name="gym_review_apply_no_answer">log tidak menjawab — tidak ada yang diterapkan</string>
+    <string name="gym_review_dismiss_no_answer">log tidak menjawab — usulan masih menunggu</string>
+    <string name="gym_review_head">Usulan</string>
+    <string name="gym_review_head_addressed">Usulan · %1$s</string>
+    <string name="gym_review_lands_after">setelah %1$s</string>
+    <string name="gym_review_lands_first">pertama di %1$s</string>
+    <string name="gym_review_no_targets">Tanpa target</string>
+    <string name="gym_review_move">%1$s → %2$s</string>
+    <string name="gym_review_move_labelled">%1$s · %2$s → %3$s</string>
+</resources>

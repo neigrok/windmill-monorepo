@@ -3,6 +3,7 @@
 import { SetTarget } from './domain/routines.js';
 import { t } from './i18n/entry/index.js';
 import { round, snap } from './logger/ladder.js';
+import { decimalField, decimalText, parseDecimal } from '../../platform/i18n/index.js';
 import {
   entryLabel, fmtKg, isNeverTrained, LAST_LOAD_PART, MAX_REPS_PART, NOTATION, OPEN_TARGET, sameReading, schemeAgrees,
   schemeParts, spelled,
@@ -122,7 +123,7 @@ export function targetFieldsOf(entry) {
     sets: entry.sets == null ? '' : String(entry.sets.length),
     rows: (entry.sets ?? []).map((set) => ({
       reps: set.reps == null ? '' : String(set.reps),
-      weight: set.weightKg == null ? '' : String(set.weightKg),
+      weight: set.weightKg == null ? '' : decimalField(set.weightKg),
     })),
     // The one refusal that cannot be re-derived from the text: a twenty-first row never landed.
     addRefused: false,
@@ -135,7 +136,7 @@ export function isOpenFields(fields) {
   return fields.sets.trim() === '';
 }
 
-const numberOf = (text) => Number(text.trim().replace(/,/g, '.'));
+const numberOf = parseDecimal;
 
 // Two weights agree as numbers, so `80` and `80,0` are one load; two empties agree as one absence.
 function sameWeightText(left, right) {
@@ -174,10 +175,9 @@ export function headOf(fields) {
 export function refusalOf(field, text, floor = null) {
   const raw = (text ?? '').trim();
   if (raw === '') return null;
-  const normalised = raw.replace(/,/g, '.');
-  if ((normalised.match(/\./g) || []).length > 1) return ONE_DECIMAL;
-  const value = Number(normalised);
-  if (normalised === '-' || !Number.isFinite(value)) return NOT_A_NUMBER;
+  if ((raw.match(/[.,]/g) || []).length > 1) return ONE_DECIMAL;
+  const value = parseDecimal(raw);
+  if (!Number.isFinite(value)) return NOT_A_NUMBER;
   if (field === 'weight') {
     if (value !== 0 && round(value) === 0) return NOT_A_NUMBER;
     return floor !== null && round(value) < floor ? loadFloorLine(floor) : null;
@@ -359,7 +359,7 @@ export function routineConflictRows(base, draft, saved) {
   const reading = (entry) => {
     const sets = entry.sets && !schemeAgrees(entry.sets)
       ? entry.sets.flatMap((set, index) => [...(index ? [NOTATION.and] : []),
-        set.weightKg == null ? LAST_LOAD_PART : { text: String(set.weightKg), value: String(set.weightKg) },
+        set.weightKg == null ? LAST_LOAD_PART : { text: decimalText(set.weightKg), value: String(set.weightKg) },
         NOTATION.times, set.reps == null ? MAX_REPS_PART : { text: String(set.reps), value: String(set.reps) }])
       : schemeParts(entry);
     if (entry.restSeconds == null) return sets;

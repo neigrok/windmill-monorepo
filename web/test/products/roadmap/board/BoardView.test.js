@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { roomPage } from '../browserFixture.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 register('../../../jsxLoader.mjs', import.meta.url);
 const React = (await import('react')).default;
@@ -262,7 +263,7 @@ window.entryReady = true;
 let server, browser, origin;
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-board-view-test`,
-    plugins: [{ name: 'board-view-test', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'board-view-test', enforce: 'pre',
       resolveId(id) {
         if (id === '/board-view-entry.js') return '\0board-view-entry';
         if (id.endsWith('/telemetry/beacon.js')) return '\0board-view-beacon';

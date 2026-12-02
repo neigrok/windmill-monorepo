@@ -19,7 +19,8 @@ struct MovementEquipment {
     case .dumbbell: String(localized: "Dumbbells")
     case .machine: String(localized: "Machine")
     case .cable: String(localized: "Cable")
-    case .bodyweight: String(localized: "Bodyweight")
+    case .bodyweight: String(localized: "equipment.bodyweight", defaultValue: "Bodyweight",
+                             comment: "An equipment choice: a movement lifted with the person's own weight, beside Barbell and Machine")
     case .kettlebell: String(localized: "Kettlebell")
     case .other: String(localized: "Other")
     case nil: value.capitalized
@@ -43,7 +44,7 @@ struct MovementEquipment {
     case .other, nil: nil
     }
   }
-  var unit: String { Readout.loadUnit(equipment: value, loadCount: loadCount) }
+  var unit: String { GymReadout.loadUnit(equipment: value, loadCount: loadCount) }
   var help: String {
     switch kind {
     case .dumbbell: loadCount == 1 ? String(localized: "Enter the dumbbell’s weight. Volume counts one dumbbell.")

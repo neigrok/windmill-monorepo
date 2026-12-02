@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Windmill</string>
+    <string name="app_workout_tile">Entrenamiento</string>
+    <string name="app_account_unavailable_title">Cuenta no disponible</string>
+    <string name="app_account_unavailable_body">No se pudo restaurar la cuenta de este dispositivo. Vuelve a intentarlo o inicia sesión.</string>
+    <string name="app_update_required_title">Hace falta actualizar</string>
+    <string name="app_update_keep_working">Seguir trabajando en este teléfono</string>
+    <string name="app_sign_in_add_title">¿Añadir a tu cuenta?</string>
+    <string name="app_sign_in_cancel">Cancelar inicio de sesión</string>
+</resources>

@@ -52,7 +52,7 @@ struct WorkoutScreen: View {
       .sensoryFeedback(.success, trigger: workout.receipt?.session.id) { (old: ID<Session>?, new: ID<Session>?) in
         old == nil && new != nil
       }
-      .roomTitle(workout.session?.name ?? Readout.noRoutine,
+      .roomTitle(workout.session?.name ?? GymReadout.noRoutine,
                  subtitle: workout.session.flatMap { session in session.isOpen ? String(localized: "Started \(dates.time(session.startedAt))") : nil })
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -95,7 +95,7 @@ struct WorkoutScreen: View {
         if let exercise = gym.catalogue.find(id) { RenameMovementSheet(gym: gym, exercise: exercise) }
       case .wheel:
         let movement = workout.selected.flatMap { gym.catalogue.find($0) }
-        RepsWheelSheet(title: String(localized: "Set \(String(workout.currentSets.count + 1))", locale: .copy, comment: "A set by its place: Set 3"),
+        RepsWheelSheet(title: String(localized: "Set \(String(workout.currentSets.count + 1))", locale: .app, comment: "A set by its place: Set 3"),
                        movement: movement?.name ?? String(localized: "Movement"),
                        reps: workout.reps) { reps in workout.adjustRack(weightKg: workout.weightKg, reps: reps) }
       case .coach:
@@ -275,6 +275,8 @@ struct WorkoutLedger: View {
           .frame(maxHeight: .infinity, alignment: .top)
       }.padding(.top, RoomSpace.related)
     }.background(GymPalette.canvas)
+      // The pager hosts each page in UIKit, outside the scene's environment, so a page takes the app's locale itself.
+      .environment(\.locale, .app)
   }
 
   // The movement's name is its menu (03.26, 03.27): a movement with nothing logged edits its sets or swaps; every movement
@@ -461,12 +463,12 @@ struct WorkoutLedgerRow: View {
   var spoken: String {
     switch row.place {
     case .logged(let set):
-      let load = Readout.weight(set.weightKg)
-      if unsent { return String(localized: "Set \(row.marker), logged, \(load) kilograms, \(set.reps) reps, on this phone", locale: .copy) }
-      return String(localized: "Set \(row.marker), logged, \(load) kilograms, \(set.reps) reps", locale: .copy)
+      let load = GymReadout.weight(set.weightKg)
+      if unsent { return String(localized: "Set \(row.marker), logged, \(load) kilograms, \(set.reps) reps, on this phone", locale: .app) }
+      return String(localized: "Set \(row.marker), logged, \(load) kilograms, \(set.reps) reps", locale: .app)
     case .current: return String(localized: "Set \(row.marker), current, \(row.target.map { Self.expected(row.load, by: $0) } ?? String(localized: "open target"))")
     case .planned: return String(localized: "Set \(row.marker), planned, \(row.target.map { Self.expected(row.load, by: $0) } ?? String(localized: "open target"))",
-                                 locale: .copy)
+                                 locale: .app)
     }
   }
 
@@ -477,7 +479,7 @@ struct WorkoutLedgerRow: View {
 
   // The numbers the plan asks for, in words: the load, the reps, or both; nil when it asks for neither.
   static func asked(_ target: SetTarget?) -> String? {
-    let numbers = [target?.weightKg.map { String(localized: "\(Readout.weight($0)) kilograms") }, target?.reps.map { GymCount.of($0, .rep) }].compactMap { $0 }
+    let numbers = [target?.weightKg.map { String(localized: "\(GymReadout.weight($0)) kilograms") }, target?.reps.map { GymCount.of($0, .rep) }].compactMap { $0 }
     return numbers.isEmpty ? nil : numbers.joined(separator: ", ")
   }
 }
@@ -536,21 +538,23 @@ struct WorkoutRack: View {
   @State var unitWidth = 0.0
   // The text the load field shows, as it reports it; nil until it has.
   @State var shown: String?
-  // The numeral's size: its scaled size, or smaller so its text, measured with its own face and the field's clearance
-  // around it, fits the row beside the unit, half the size at the least. The room is the row's width less the unit and its
+  // The numeral's size: its scaled size, or smaller so the field, measured with its own face and its clearance around it,
+  // fits the row beside the unit, half the size at the least. The field is as wide as the wider of its text and its
+  // placeholder, *Load* in English and a longer word in other languages. The room is the row's width less the unit and its
   // spacing; at accessibility sizes the unit sits under the numeral. A `TextField` takes no `minimumScaleFactor`: with
   // one, its layout never settles at large text.
   func numeralPoints(_ text: String) -> CGFloat {
     let full = min(numeralSize, GymNumeral.cap)
     let room = typeSize.isAccessibilitySize ? numeralWidth : numeralWidth - unitWidth - RoomSpace.related
     guard room > 0 else { return full }
-    let width = (text as NSString).size(withAttributes: [.font: GymNumeral.uiFont(full)]).width + RoomSpace.related
+    let width = [text, LoadField.Kind.logged.placeholder].map { ($0 as NSString).size(withAttributes: [.font: GymNumeral.uiFont(full)]).width }.max()!
+      + RoomSpace.related
     return width > room ? max(full / 2, full * room / width) : full
   }
   // VoiceOver hears the numeral in its load basis, *Weight, 100 kg total*, and Log set with the set it logs.
-  static func spokenWeight(_ weightKg: Double, basis: MovementEquipment) -> String { String(localized: "Weight, \(Readout.weight(weightKg)) \(basis.unit)") }
+  static func spokenWeight(_ weightKg: Double, basis: MovementEquipment) -> String { String(localized: "Weight, \(GymReadout.weight(weightKg)) \(basis.unit)") }
   static func spokenLog(_ weightKg: Double, reps: Int) -> String {
-    String(localized: "Log set, \(Readout.weight(weightKg)) kilograms, \(reps) reps", locale: .copy)
+    String(localized: "Log set, \(GymReadout.weight(weightKg)) kilograms, \(reps) reps", locale: .app)
   }
   var body: some View {
     let basis = MovementEquipment(workout.selected.flatMap { workout.gym.catalogue.find($0) })
@@ -596,7 +600,7 @@ struct WorkoutRack: View {
   // Four keys step the load by its band; a signed basis leads them with a fifth, ±, the same whether the pad is up or not.
   func ladder(_ basis: MovementEquipment) -> some View {
     let keys = typeSize.isAccessibilitySize ? 2 : basis.signed ? 5 : 4
-    let labels = WeightLadder.labels(workout.weightKg)
+    let labels = GymReadout.ladder(workout.weightKg)
     return LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: keys), spacing: RoomSpace.related) {
       if basis.signed { FlipSignKey(load: $workout.weightKg.optional, identifier: "workout-load", asKey: true) }
       ForEach(0..<4) { index in

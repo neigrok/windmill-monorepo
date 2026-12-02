@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_review_removal_still_waiting">Noch keine Antwort vom Protokoll. Tippe auf „Wiederholen“, um das Entfernen zu prüfen.</string>
+    <string name="gym_review_ask_coach">Coach fragen</string>
+    <string name="gym_review_remove_routine">%1$s entfernen</string>
+    <string name="gym_review_remove_routine_body">Die ganze Routine wird aus deinem Programm entfernt. Jeder Satz, den du dafür eingetragen hast, bleibt im Protokoll.</string>
+    <string name="gym_review_routine_name">Name der Routine</string>
+    <string name="gym_review_expanded">ausgeklappt</string>
+    <string name="gym_review_collapsed">eingeklappt</string>
+    <string name="gym_review_show_sets">Sätze anzeigen</string>
+    <string name="gym_review_hide_sets">Sätze ausblenden</string>
+    <string name="gym_review_set_numbered">Satz %1$s</string>
+    <string name="gym_review_one_proposal">1 Vorschlag</string>
+    <string name="gym_review_add_named">%1$s hinzufügen</string>
+    <string name="gym_review_remove_named">%1$s entfernen</string>
+    <string name="gym_review_move_named">%1$s verschieben</string>
+    <string name="gym_review_superseded">Diese Routine hat sich geändert, seit der Vorschlag geschrieben wurde, daher kann er nicht mehr übernommen werden — nichts davon wurde übernommen. Es gilt, was jetzt in der Routine steht.</string>
+    <string name="gym_review_apply_no_answer">das Protokoll hat nicht geantwortet — nichts wurde übernommen</string>
+    <string name="gym_review_dismiss_no_answer">das Protokoll hat nicht geantwortet — der Vorschlag wartet noch</string>
+    <string name="gym_review_head">Vorschlag</string>
+    <string name="gym_review_head_addressed">Vorschlag · %1$s</string>
+    <string name="gym_review_lands_after">nach %1$s</string>
+    <string name="gym_review_lands_first">als Erstes in %1$s</string>
+    <string name="gym_review_no_targets">Keine Vorgaben</string>
+    <string name="gym_review_move">%1$s → %2$s</string>
+    <string name="gym_review_move_labelled">%1$s · %2$s → %3$s</string>
+</resources>

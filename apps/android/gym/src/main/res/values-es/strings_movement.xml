@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_movement_title_edit_movement">Editar ejercicio</string>
+    <string name="gym_movement_field_name">Nombre</string>
+    <string name="gym_movement_field_name_description">Nombre del ejercicio</string>
+    <string name="gym_movement_field_equipment">Equipamiento</string>
+    <string name="gym_movement_equipment_selected">Seleccionado</string>
+    <string name="gym_movement_target">Objetivo</string>
+    <string name="gym_movement_kg_blank">kg en blanco: elígelo en el rack la primera vez; después, se rellena con lo de la última vez.</string>
+    <string name="gym_movement_vary_by_set">Variar por serie</string>
+    <string name="gym_movement_column_set">Serie</string>
+    <string name="gym_movement_column_reps">Reps</string>
+    <string name="gym_movement_set_load">Peso de la serie %1$s</string>
+    <string name="gym_movement_check_sets">Revisa las series</string>
+    <string name="gym_movement_check_reps">Revisa las repeticiones</string>
+    <string name="gym_movement_check_load">Revisa el peso</string>
+    <plurals name="gym_movement_sets_vary">
+        <item quantity="one">%1$s serie · variable</item>
+        <item quantity="many">%1$s de series · variable</item>
+        <item quantity="other">%1$s series · variable</item>
+    </plurals>
+    <string name="gym_movement_stepper_sets">Series</string>
+    <string name="gym_movement_stepper_reps">Reps</string>
+    <string name="gym_movement_stepper_load">Peso</string>
+    <string name="gym_movement_unit_sets">series</string>
+    <string name="gym_movement_unit_reps">reps</string>
+    <string name="gym_movement_set_reps">Repeticiones de la serie %1$s</string>
+</resources>

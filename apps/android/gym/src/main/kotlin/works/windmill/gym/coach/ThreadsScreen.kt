@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import works.windmill.platform.i18n.formats
 import works.windmill.platform.i18n.text
 import androidx.compose.foundation.layout.size
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -145,7 +146,7 @@ fun ThreadsScreen(
                         ListItem(
                             headlineContent = { Text(thread.named.text(), style = GymType.coachTitle) },
                             supportingContent = preview.takeIf { it.isNotBlank() }?.let { { Text(it, style = GymType.coachSupporting, maxLines = 2) } },
-                            trailingContent = { thread.day(nowMs)?.text()?.let { Text(it.replaceFirstChar { c -> c.uppercase() }, style = GymType.coachSupporting) } },
+                            trailingContent = { thread.day(nowMs)?.text()?.let { Text(formats().capitalized(it), style = GymType.coachSupporting) } },
                             colors = ListItemDefaults.colors(containerColor = colors.surface, headlineColor = colors.onSurface,
                                 supportingColor = colors.onSurfaceVariant, trailingIconColor = colors.onSurfaceVariant),
                             modifier = Modifier.clickable(role = Role.Button, onClickLabel = stringResource(R.string.gym_coach_open_conversation)) { onOpen(thread.id) },

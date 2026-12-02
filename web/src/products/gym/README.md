@@ -232,9 +232,11 @@ the landing head, the brand root's picture and the runtime the route table's syn
 section and what it imports `i18n/settings/`, the landing page and its scenes `i18n/landing/`; every other file
 reads `i18n/index.js` and `i18n/en.json`. A shared phrase keeps its exported constant (`COACH_TITLE`, `UNDO_LABEL`), whose value is a `t()`
 call. A weight is a number and a word: the caller formats the number and passes the wire unit, and the message
-spells it, `{weight} {unit, select, lb {lb} other {kg}}`; `unitSymbol` in `units.js` shows the symbol alone. The
-day labels in `log.js` take weekday and month names and their order from the catalog, never from the system
-locale, and so do the log's Date filter and month rows. Exercise, routine and note
+spells it, `{weight} {unit, select, lb {lb} other {kg}}`; `unitSymbol` in `units.js` shows the symbol alone. A weight's
+number comes through `fmt` (or `fmtKg` for a field), in the formatting locale's decimals; a field opens on
+`decimalField` and reads what was typed with `parseDecimal`, so `72,5` and `72.5` are both 72.5. The day labels in
+`log.js` take their order from the catalog and their weekday and month names from `dateParts`, in the form a date
+gives them; the log's Date filter and month rows name a month standing alone through `Intl`. Exercise, routine and note
 names, Coach answers and server refusals are shown as received. The domain's display strings (`Readout` in
 `domain/trainingReads.js`, `ProposalDiff` in `domain/proposalDiff.js`) are pinned by the shared vectors and are not
 in the catalog.

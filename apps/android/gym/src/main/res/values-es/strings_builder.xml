@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_builder_title_new_routine">Nueva rutina</string>
+    <string name="gym_builder_title_edit_routine">Editar rutina</string>
+    <string name="gym_builder_title_create_movement">Crear ejercicio</string>
+    <string name="gym_builder_title_add_movement">Añadir ejercicio</string>
+    <string name="gym_builder_title_edit_movement">Editar ejercicio</string>
+    <string name="gym_builder_movement_gone">Ese ejercicio ya no está en el registro.</string>
+    <string name="gym_builder_discard_movement_title">¿Descartar los cambios?</string>
+    <string name="gym_builder_discard_movement_text">Los cambios en este ejercicio no se conservarán.</string>
+    <string name="gym_builder_discard_routine_title">¿Descartar los cambios de la rutina?</string>
+    <string name="gym_builder_keep_editing">Seguir editando</string>
+    <string name="gym_builder_name">Nombre</string>
+    <string name="gym_builder_routine_name">Nombre de la rutina</string>
+    <string name="gym_builder_movements">Ejercicios</string>
+    <string name="gym_builder_remove_movement">Quitar ejercicio</string>
+    <string name="gym_builder_move_named">Mover %1$s, %2$s de %3$s</string>
+    <string name="gym_builder_edit_this_movement">editar este ejercicio</string>
+    <string name="gym_builder_add_movement">Añadir ejercicio</string>
+    <string name="gym_builder_history">Historial</string>
+    <plurals name="gym_builder_history_sets">
+        <item quantity="one">%1$s serie</item>
+        <item quantity="many">%1$s de series</item>
+        <item quantity="other">%1$s series</item>
+    </plurals>
+    <plurals name="gym_builder_history_movements">
+        <item quantity="one">%1$s ejercicio</item>
+        <item quantity="many">%1$s de ejercicios</item>
+        <item quantity="other">%1$s ejercicios</item>
+    </plurals>
+    <string name="gym_builder_moved_to">%1$s, %2$s de %3$s</string>
+    <string name="gym_builder_named_not_saved">%1$s no se guardará.</string>
+    <string name="gym_builder_routine_not_saved">Esta rutina no se guardará.</string>
+</resources>

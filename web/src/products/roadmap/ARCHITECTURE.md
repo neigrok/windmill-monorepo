@@ -39,7 +39,8 @@ it (the route table, the landing head, the brand root's picture and `resume.js`,
 home card and the landing share), in `i18n/app/en.json` when the home card shows it, in `i18n/settings/en.json`
 when a settings section or a module it imports shows it, in `i18n/landing/en.json` when the landing page shows it,
 and in `i18n/en.json` otherwise. A surface's own copy is a `t()` call at
-its site; a word or a count sentence several surfaces read is a `copy.js` export. Step titles, kind labels,
+its site; a word or a count sentence several surfaces read is a `copy.js` export. A count, a date or a clock is spelled
+by `Intl` in the formatting locale (`FORMAT_LOCALE`; counts through `copy.js`'s `formatCount`). Step titles, kind labels,
 server lines, the demo tree and the starter quests' content are data and stay as they arrive.
 
 ## Bands, roles and views

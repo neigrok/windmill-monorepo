@@ -140,7 +140,8 @@ class AndroidTelemetryTest {
             assertNotNull(request)
             assertEquals("/v1/events", request!!.path)
             assertNull(request.getHeader("Authorization"))
-            val body = request.body.readUtf8()
+            // A copy: the server queues the request before its dispatcher reads the body, so consuming it here can starve that read.
+            val body = request.body.clone().readUtf8()
             val batch = WindmillJson.decodeFromString<EventBatchIn>(body)
             assertEquals("android", batch.platform)
             assertEquals(listOf("client_error", "client_error", "client_error"), batch.events.map { it.name })
@@ -154,7 +155,7 @@ class AndroidTelemetryTest {
             val receiptRequest = withContext(Dispatchers.IO) { events.takeRequest(10, TimeUnit.SECONDS) }
             assertNotNull(receiptRequest)
             assertEquals("/v1/events", receiptRequest!!.path)
-            val receiptBody = receiptRequest.body.readUtf8()
+            val receiptBody = receiptRequest.body.clone().readUtf8()
             val receiptBatch = WindmillJson.decodeFromString<EventBatchIn>(receiptBody)
             assertEquals(listOf("gym_proposal_receipt_shown"), receiptBatch.events.map { it.name })
             assertEquals("applied", (receiptBatch.events.single().props.getValue("outcome") as kotlinx.serialization.json.JsonPrimitive).content)

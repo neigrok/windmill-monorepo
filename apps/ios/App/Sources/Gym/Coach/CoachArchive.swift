@@ -64,7 +64,7 @@ nonisolated struct CoachArchive: Codable {
       switch stance {
       case .interrupted: String(localized: "Interrupted")
       case .draft: String(localized: "Draft")
-      case .created(let routines): String(localized: "Created \(routines) routines", locale: .copy)
+      case .created(let routines): String(localized: "Created \(routines) routines", locale: .app)
       case .conversation: String(localized: "Conversation")
       }
     }

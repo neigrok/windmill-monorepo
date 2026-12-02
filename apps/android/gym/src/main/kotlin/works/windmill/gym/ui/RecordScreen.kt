@@ -75,6 +75,7 @@ import works.windmill.gym.store.WriteFailure
 import works.windmill.platform.design.WindmillSheet
 import works.windmill.platform.design.WindmillType
 import works.windmill.platform.i18n.Words
+import works.windmill.platform.i18n.formats
 import works.windmill.platform.i18n.text
 import works.windmill.platform.i18n.joined
 
@@ -247,7 +248,7 @@ private fun RecordBody(page: Record.Page, equipment: String, progress: MovementP
         page.records.forEach { mark ->
             Column(Modifier.fillMaxWidth().background(colors.surfaceContainer, MaterialTheme.shapes.large)
                 .padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(checkNotNull(listOf(Words.Plain(mark.effort), mark.estimated).joined()).text(), style = WindmillType.rowLabel, color = colors.onSurface)
+                Text(checkNotNull(listOf(mark.effort, mark.estimated).joined()).text(), style = WindmillType.rowLabel, color = colors.onSurface)
                 Text(mark.on.text(), style = WindmillType.detail, color = colors.onSurfaceVariant)
             }
         }
@@ -256,8 +257,8 @@ private fun RecordBody(page: Record.Page, equipment: String, progress: MovementP
         Text(stringResource(R.string.gym_record_recent_sets), style = GymType.listHeading, color = colors.onSurface)
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             page.days.forEach { day -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(day.on.text().replaceFirstChar { it.titlecase() }, style = WindmillType.supportingParagraph, color = colors.onSurfaceVariant)
-                Text(day.sets, style = WindmillType.paragraph, color = colors.onSurface)
+                Text(formats().capitalized(day.on.text()), style = WindmillType.supportingParagraph, color = colors.onSurfaceVariant)
+                Text(day.sets.text(), style = WindmillType.paragraph, color = colors.onSurface)
             } }
         }
     }
@@ -270,7 +271,7 @@ private fun RecordMetric(tile: Record.Tile, modifier: Modifier) {
     Column(modifier.background(colors.surfaceContainer, MaterialTheme.shapes.large).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(stringResource(tile.named), style = WindmillType.detail, color = colors.onSurfaceVariant)
-        Text(tile.value, style = GymType.recordTile, color = if (tile.loud) gymColors.prInk else colors.onSurface)
+        Text(tile.value.text(), style = GymType.recordTile, color = if (tile.loud) gymColors.prInk else colors.onSurface)
         Text(tile.said.text(), style = WindmillType.detail, color = colors.onSurfaceVariant)
     }
 }

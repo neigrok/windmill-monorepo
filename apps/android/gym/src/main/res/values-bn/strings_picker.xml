@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_picker_search_movements">ব্যায়াম খুঁজুন</string>
+    <string name="gym_picker_the_six">মূল ছয়টি</string>
+    <string name="gym_picker_all_movements">সব ব্যায়াম</string>
+    <string name="gym_picker_create_movement">ব্যায়াম তৈরি করুন</string>
+    <string name="gym_picker_title_create_movement">ব্যায়াম তৈরি করুন</string>
+    <string name="gym_picker_creating">তৈরি হচ্ছে…</string>
+    <string name="gym_picker_create_and_add">তৈরি করে যোগ করুন</string>
+    <string name="gym_picker_was_alias">আগে ছিল “%1$s”</string>
+    <string name="gym_picker_add_named">%1$s যোগ করুন</string>
+    <string name="gym_picker_never_logged">কখনো লগ হয়নি</string>
+    <string name="gym_picker_last">শেষবার %1$s · %2$s</string>
+    <string name="gym_picker_create_no_answer">লগ সাড়া দেয়নি — আবার চেষ্টার আগে এই ব্যায়ামটি দেখে নিন</string>
+    <string name="gym_picker_add_no_answer">লগ সাড়া দেয়নি — ব্যায়ামটি তৈরি হয়েছে; এই ওয়ার্কআউটে যোগ করতে আবার চেষ্টা করুন</string>
+    <string name="gym_picker_catalog_unread">তালিকা লোড হয়নি। নেটওয়ার্ক পেলে ফিরে আসবে।</string>
+    <string name="gym_picker_no_match">এই নামে কোনো ব্যায়াম নেই।</string>
+</resources>

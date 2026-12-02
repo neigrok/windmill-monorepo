@@ -1,6 +1,7 @@
 package works.windmill.platform.telemetry
 
 import android.content.Context
+import android.os.LocaleList
 import android.util.Log
 import io.sentry.Sentry
 import io.sentry.SentryEvent
@@ -12,6 +13,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
+import works.windmill.platform.i18n.AppLanguage
 import works.windmill.platform.net.RequestDiagnostics
 import works.windmill.platform.net.WindmillApi
 
@@ -114,7 +116,8 @@ class AndroidTelemetry(
                     options.tracesSampleRate = 0.0
                     options.profilesSampleRate = 0.0
                     options.setBeforeBreadcrumb { _, _ -> null }
-                    options.setBeforeSend { event, _ -> scrub(event) }
+                    // The app's language as the event leaves: one of the eight it ships, a per-app choice included.
+                    options.setBeforeSend { event, _ -> scrub(event).apply { setTag("app_language", AppLanguage.of(LocaleList.getDefault()).toLanguageTag()) } }
                 }
             }.onFailure { Log.e("WindmillTelemetry", "Crash reporting unavailable") }
         }

@@ -19,6 +19,7 @@ import { Session } from '../../../../src/products/gym/domain/training.js';
 import { StartSession } from '../../../../src/products/gym/domain/trainingActions.js';
 import { Harness } from '../../../platform/domain-kit/harness.js';
 import { beacon } from '../../roadmap/browserFixture.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 // Settings · Your training log on the web (WD10), in Chromium: the real account provider and shell over the browser's own
 // engine, every `/v1` request answered by the engine's reference server, which a phone of the same account (the domain
@@ -65,7 +66,7 @@ let server, browser, origin;
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-gym-settings-test`,
     define: { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify('') },
-    plugins: [{ name: 'gym-settings-test', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'gym-settings-test', enforce: 'pre',
       resolveId(id) {
         if (id === '/gym-settings-entry.js') return '\0gym-settings-entry';
         if (id.endsWith('/telemetry/beacon.js')) return '\0gym-settings-events';

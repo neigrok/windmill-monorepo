@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_fix_no_answer">Журнал не ответил — подход не изменён.</string>
+    <string name="gym_fix_title">Исправить подход</string>
+    <string name="gym_fix_subtitle_spoken">%1$s, подход %2$s</string>
+    <string name="gym_fix_note_label">Заметка к подходу</string>
+    <string name="gym_fix_add_note">Добавить заметку</string>
+    <string name="gym_fix_note_caption">Это запись для тебя, а не указание для Coach.</string>
+    <string name="gym_fix_note_too_long">Заметка к подходу — не больше 4000 байт.</string>
+    <string name="gym_fix_note_counter">%1$s из %2$s байт</string>
+    <string name="gym_fix_delete_set">Удалить подход</string>
+    <string name="gym_fix_routine_keeps_targets">В комплексе «%1$s» цели по плану не меняются.</string>
+    <string name="gym_fix_save">Сохранить</string>
+</resources>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_finish_review_no_answer">লগ সাড়া দেয়নি — সেশনটি সেভ হয়েছে</string>
+    <string name="gym_finish_personal_record">ব্যক্তিগত রেকর্ড</string>
+    <string name="gym_finish_no_sets">কোনো সেট লগ হয়নি</string>
+    <string name="gym_finish_ended">এই ওয়ার্কআউটটি শেষ হয়েছে।</string>
+    <string name="gym_finish_ended_early">আগেই শেষ।</string>
+    <string name="gym_finish_well_done">ভালো হয়েছে।</string>
+    <string name="gym_finish_sets">সেট</string>
+    <string name="gym_finish_volume">ভলিউম</string>
+    <string name="gym_finish_only_on_this_phone">শুধু এই ফোনে · %1$s</string>
+    <string name="gym_finish_performed">করা হয়েছে</string>
+    <string name="gym_finish_record_e1rm">%1$s: e1RM %2$s kg — আগের সেরা %3$s (%4$s) ছাড়িয়ে গেছে।</string>
+    <string name="gym_finish_record_heaviest">%1$s: %2$s kg × %3$s — আগের সেরা %4$s (%5$s) ছাড়িয়ে গেছে।</string>
+    <plurals name="gym_finish_record_reps_at_weight">
+        <item quantity="one">%1$s: %3$s kg-এ %2$s রেপ — আগের সেরা %4$s (%5$s) ছাড়িয়ে গেছে।</item>
+        <item quantity="other">%1$s: %3$s kg-এ %2$s রেপ — আগের সেরা %4$s (%5$s) ছাড়িয়ে গেছে।</item>
+    </plurals>
+    <string name="gym_finish_source_plan">পরিকল্পনা</string>
+    <string name="gym_finish_source_last_time">গতবার</string>
+    <string name="gym_finish_against_plan">তুলনা: পরিকল্পনা</string>
+    <string name="gym_finish_against_last">তুলনা: গতবারের %1$s</string>
+    <string name="gym_finish_against_last_time">তুলনা: গতবার</string>
+    <string name="gym_finish_comparison">তুলনা</string>
+    <string name="gym_finish_sourced">%1$s: %2$s</string>
+    <string name="gym_finish_planned_short">পরিকল্পনা %1$s — করেছেন %2$s</string>
+    <string name="gym_finish_moved">%1$s → %2$s</string>
+    <string name="gym_finish_duration">সময়কাল</string>
+    <string name="gym_finish_share_with_coach">Coach-এর সঙ্গে শেয়ার করুন</string>
+    <string name="gym_finish_coach_question">আমার শেষ ওয়ার্কআউটটি দেখে দিন।</string>
+</resources>

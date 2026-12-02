@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_routines_title">Комплексы</string>
+    <string name="gym_routines_new_routine">Новый комплекс</string>
+    <string name="gym_routines_empty">Комплексов пока нет.</string>
+    <string name="gym_routines_delete_named">Удалить «%1$s»</string>
+    <string name="gym_routines_more_named">Ещё для «%1$s»</string>
+    <string name="gym_routines_open_named">открыть «%1$s»</string>
+    <string name="gym_routines_gone">Этого комплекса больше нет в твоей программе. Всё, что записано по нему, осталось в журнале.</string>
+    <string name="gym_routines_movement_yours">%1$s · твоё</string>
+    <string name="gym_routines_start_workout">Начать тренировку</string>
+    <string name="gym_routines_edit_routine">Изменить комплекс</string>
+</resources>

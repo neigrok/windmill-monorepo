@@ -185,7 +185,7 @@ struct EditSetsSheet: View {
         HStack(spacing: RoomSpace.related) {
           Text("\(place + 1)").font(.footnote).foregroundStyle(current ? GymPalette.accent : GymPalette.inkFaint)
             .frame(minWidth: 20, alignment: .leading)
-          Text(Readout.setTarget(row.target)).foregroundStyle(GymPalette.ink)
+          Text(GymReadout.setTarget(row.target)).foregroundStyle(GymPalette.ink)
           Spacer(minLength: RoomSpace.related)
           if current { Image(systemName: "circle.fill").font(.system(size: RoomSpace.related)).foregroundStyle(GymPalette.accent) }
           else if !opened { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(GymPalette.inkFaint) }

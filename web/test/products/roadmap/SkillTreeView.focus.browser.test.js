@@ -160,7 +160,7 @@ hostTest('Chromium: phone roadmap sheet receives exact unfiltered state counts f
     const sheet = page.getByRole('dialog', { name: 'Roadmap', exact: true });
     await sheet.waitFor();
     assert.equal(await sheet.locator('.st-roadmap-sheet-progress').textContent(), '1 done · 1 up next · 998 locked');
-    assert.equal(await sheet.locator('[aria-current="true"] .st-roadmap-sheet-count').textContent(), '1/1k');
+    assert.equal(await sheet.locator('[aria-current="true"] .st-roadmap-sheet-count').textContent(), '1/1K');
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });

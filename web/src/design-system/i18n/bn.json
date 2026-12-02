@@ -1,0 +1,11 @@
+{
+  "ds.chart.focusedLabel": "{chart}। {point}",
+  "ds.chart.hint": "একটি সেশন দেখতে পয়েন্টার রাখুন বা ← → ব্যবহার করুন",
+  "ds.chart.label": "চার্ট",
+  "ds.crash.message": "এই স্ক্রিনে কিছু একটা সমস্যা হয়েছে।",
+  "ds.crash.reload": "রিলোড করুন",
+  "ds.dialog.close": "বন্ধ করুন",
+  "ds.tabRail.label": "রুম",
+  "ds.tag.remove": "সরান",
+  "ds.toast.dismiss": "সরিয়ে দিন"
+}

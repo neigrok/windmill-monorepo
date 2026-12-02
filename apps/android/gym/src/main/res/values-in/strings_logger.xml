@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_logger_finish">Selesai</string>
+    <string name="gym_logger_coach">Coach</string>
+    <string name="gym_logger_hide_workout">Sembunyikan latihan</string>
+    <string name="gym_logger_picker_title">Gerakan apa yang kamu lakukan?</string>
+    <string name="gym_logger_picker_plan_walked">tidak ada lagi yang tersisa di rencana ini</string>
+    <string name="gym_logger_workout_changed_reopen">Latihan berubah. Buka ini lagi.</string>
+    <string name="gym_logger_check_before_logging">Periksa beban dan rep sebelum mencatat.</string>
+    <string name="gym_logger_add_movement">Tambah gerakan</string>
+    <string name="gym_logger_workout_closed">latihan itu sudah tidak terbuka</string>
+    <string name="gym_logger_open_this_workout">buka latihan ini</string>
+    <string name="gym_logger_previous_movement">Gerakan sebelumnya</string>
+    <string name="gym_logger_next_movement">Gerakan berikutnya</string>
+    <string name="gym_logger_fix_this_set">perbaiki set ini</string>
+    <string name="gym_logger_log_set">Catat set</string>
+    <string name="gym_logger_workout_time">Waktu latihan</string>
+    <string name="gym_logger_clock_spoken">%1$s, %2$s</string>
+    <string name="gym_logger_this_workout">Latihan ini</string>
+    <string name="gym_logger_remove_movement">Hapus gerakan</string>
+    <string name="gym_logger_movement_not_removed">Gerakan itu tidak bisa dihapus. Periksa latihan saat ini.</string>
+    <string name="gym_logger_reorder_named">Ubah urutan %1$s</string>
+    <string name="gym_logger_walk_to_named">pindah ke %1$s</string>
+    <string name="gym_logger_just_added">Baru ditambahkan</string>
+    <string name="gym_logger_current_movement">Gerakan saat ini</string>
+    <string name="gym_logger_just_added_current">Baru ditambahkan, Gerakan saat ini</string>
+    <string name="gym_logger_notification_off">Notifikasi nonaktif</string>
+    <string name="gym_logger_show">Tampilkan</string>
+    <string name="gym_logger_load">Beban</string>
+    <string name="gym_logger_reps">Rep</string>
+    <string name="gym_logger_reps_unit">rep</string>
+    <string name="gym_logger_stepper_spoken">%1$s, %2$s</string>
+    <string name="gym_logger_decrease">Kurangi</string>
+    <string name="gym_logger_increase">Tambah</string>
+    <string name="gym_logger_decrease_named">Kurangi %1$s</string>
+    <string name="gym_logger_increase_named">Tambah %1$s</string>
+    <string name="gym_logger_workout_in_progress">%1$s, sedang berjalan</string>
+    <string name="gym_logger_saving">Menyimpan…</string>
+    <string name="gym_logger_discard_workout_title">Buang latihan ini?</string>
+    <plurals name="gym_logger_discard_workout_body">
+        <item quantity="other">Ini menghapus latihan beserta %1$s set-nya. Ini tidak bisa diurungkan.</item>
+    </plurals>
+    <string name="gym_logger_workout_changed_check">Latihan berubah. Periksa set saat ini.</string>
+    <plurals name="gym_logger_assembly_logged">
+        <item quantity="other">%1$s set tercatat · %2$s</item>
+    </plurals>
+</resources>

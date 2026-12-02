@@ -29,6 +29,8 @@ import SyncCore
 
   // 1 October, noon UTC: the day an allowance returns on, on any phone's calendar from UTC−11 to UTC+11.
   nonisolated static let october: Instant = Instant(ms: 1_790_856_000_000)
+  // That day as the app's locale writes it: *October 1* in the United States, *1 October* in Britain.
+  nonisolated static let octoberDay = Date(timeIntervalSince1970: 1_790_856_000).formatted(Date.FormatStyle(locale: .app).day().month(.wide))
 
   nonisolated static let cannotStart: [Row] = [
     Row("1 signed out opens the sign-in door and says nothing", refusal: .signedOut, nil),
@@ -36,7 +38,7 @@ import SyncCore
     Row("3 this build is retired", refusal: .updateRequired, ("Update Windmill to use Talk.", .update)),
     Row("4 no Windmill One, until the store door exists", refusal: .noWindmillOne, ("Talk is part of Windmill One.", .dismiss)),
     Row("5 Windmill One with no funded period", refusal: .notFunded, ("Talk returns when your Windmill One period is paid.", .dismiss)),
-    Row("6 allowance used, with its day", refusal: .allowanceUsed(returnsAt: october), ("Your AI allowance is used. Talk returns on 1 October.", .dismiss)),
+    Row("6 allowance used, with its day", refusal: .allowanceUsed(returnsAt: october), ("Your AI allowance is used. Talk returns on \(octoberDay).", .dismiss)),
     Row("6 allowance used, with no day", refusal: .allowanceUsed(returnsAt: nil), ("Your AI allowance is used.", .dismiss)),
     Row("7 the microphone refused", refusal: .microphone, ("The microphone is off for Windmill.", .openSettings)),
     Row("8 another request running", refusal: .anotherRequest, ("Another AI request is still running. Nothing was recorded.", .dismiss)),
@@ -61,7 +63,7 @@ import SyncCore
     Row("the service stopped listening, idle", ending: TalkBand.Ending(.service, code: "idle"), offersUndo: true,
         ("Talk heard no words for a while, so it stopped.", .undo)),
     Row("the allowance ran out", ending: TalkBand.Ending(.service, code: "subject_exhausted"), endedWhy: .allowanceUsed(returnsAt: october),
-        offersUndo: true, ("Your AI allowance is used. Talk returns on 1 October.", .undo)),
+        offersUndo: true, ("Your AI allowance is used. Talk returns on \(octoberDay).", .undo)),
     Row("the period is not funded", ending: TalkBand.Ending(.service, code: "funding_required"), endedWhy: .notFunded, offersUndo: true,
         ("Talk returns when your Windmill One period is paid.", .undo)),
     Row("paused, restarting or the provider unavailable", ending: TalkBand.Ending(.service, code: "paused"), endedWhy: .off, offersUndo: true,

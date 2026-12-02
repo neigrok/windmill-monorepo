@@ -171,7 +171,7 @@ struct RoadmapStepForm: View {
     let names = draft.names(side)
     return NavigationLink { StepChoices(draft: draft, side: side) } label: {
       row(title, value: names.isEmpty ? String(localized: "None", comment: "Nothing chosen: no step in the step form's Requires or Opens, and no roadmap in its Roadmap row or the attach list")
-        : names.formatted(.list(type: .and, width: .narrow)))
+        : names.formatted(.list(type: .and, width: .narrow).locale(.app)))
     }.disabled(!draft.offersSteps)
   }
 }
@@ -293,7 +293,7 @@ extension StepDraft {
       return String(localized: "Lands in Locked · \(waiting[0]) and \(waiting[1]) aren’t done",
                     comment: "A step's form: the two steps it requires that are not done")
     default:
-      return String(localized: "Lands in Locked · \(waiting[0]) and \(waiting.count - 1) more aren’t done", locale: .copy,
+      return String(localized: "Lands in Locked · \(waiting[0]) and \(waiting.count - 1) more aren’t done", locale: .app,
                     comment: "A step's form: the first step it requires that is not done, and how many more are not")
     }
   }

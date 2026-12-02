@@ -53,8 +53,8 @@ enum MovementPickerOptions {
     let makeRow = { (exercise: Exercise, alias: String?) -> Row in
       var meta: String?
       if let log, case let last = log.lastTime(for: exercise.id), let set = last.sets.last, let session = last.session {
-        let effort = Equipment(exercise.equipment) == .bodyweight && set.weightKg == 0 ? GymCount.of(set.reps, .rep) : Readout.effort(weightKg: set.weightKg, reps: set.reps)
-        meta = "\(effort) · \(Readout.ago(session.startedAt, now: log.moment.now, zone: log.moment.zone))"
+        let effort = Equipment(exercise.equipment) == .bodyweight && set.weightKg == 0 ? GymCount.of(set.reps, .rep) : GymReadout.effort(weightKg: set.weightKg, reps: set.reps)
+        meta = "\(effort) · \(GymReadout.ago(session.startedAt, now: log.moment.now, zone: log.moment.zone))"
       }
       return Row(exercise: exercise, meta: meta, alias: alias, selected: selected.contains(exercise.id))
     }

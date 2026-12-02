@@ -393,7 +393,7 @@ struct AccountSheet: View {
         Text("Sent to \(model.email)").font(ShellType.subheadline).foregroundStyle(dim)
         Button("Change") { model.cancelAuthentication(); model.choose("change_email", screen: "code"); model.error = nil; model.sheet = model.appleTicket == nil ? .address : .appleAddress }.font(ShellType.secondaryAction).foregroundStyle(brand)
       }
-      TextField("6-digit code", text: Binding(get: { model.code }, set: { if !model.working { model.code = String($0.filter { $0.isASCII && $0.isNumber }.prefix(6)) } })).keyboardType(.numberPad).textContentType(.oneTimeCode).focused($focusedInput, equals: .code)
+      TextField("6-digit code", text: Binding(get: { model.code }, set: { if !model.working { model.code = String(TypedNumber.plain($0).filter { $0.isASCII && $0.isNumber }.prefix(6)) } })).keyboardType(.numberPad).textContentType(.oneTimeCode).focused($focusedInput, equals: .code)
         .padding(18).frame(minHeight: 60).background(inputSurface, in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(brand, lineWidth: 1.5)).accessibilityIdentifier("email-code")
         .overlay(alignment: .trailing) { if model.authBusyIndicator { ProgressView().tint(brand).padding(.trailing, 18) } }
@@ -408,7 +408,8 @@ struct AccountSheet: View {
       }
       TimelineView(.periodic(from: .now, by: 1)) { context in
         let remaining = max(0, 30 - Int(context.date.timeIntervalSince(model.codeSentAt ?? .distantPast)))
-        Button(remaining == 0 ? "Resend code" : "Resend code in 0:\(String(format: "%02d", remaining))") { model.performAuthentication { await model.sendCode() } }
+        let clock = Duration.seconds(remaining).formatted(.time(pattern: .minuteSecond).locale(.app))
+        Button(remaining == 0 ? "Resend code" : "Resend code in \(clock)") { model.performAuthentication { await model.sendCode() } }
           .font(ShellType.secondaryAction).foregroundStyle(remaining == 0 ? brand : faint).disabled(remaining > 0 || model.working).frame(minHeight: 44, alignment: .leading)
       }
     }
@@ -460,7 +461,7 @@ struct AccountSheet: View {
             }
           } label: {
             HStack {
-              Label { Text("Plan").foregroundStyle(ink) } icon: { Image(systemName: "sparkles").foregroundStyle(brand) }
+              Label { Text("Plan", comment: "The account sheet's row for the person's subscription: Free or Windmill One").foregroundStyle(ink) } icon: { Image(systemName: "sparkles").foregroundStyle(brand) }
               Spacer()
               if let value = model.subscription.youPlanRowValue() {
                 Text(value).foregroundStyle(dim)

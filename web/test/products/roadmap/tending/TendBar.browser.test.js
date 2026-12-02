@@ -5,6 +5,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { ASK_AI_PLACEHOLDER } from '../../../../src/products/roadmap/copy.js';
 import { withBrowserErrors } from '../browserFixture.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
@@ -44,7 +45,7 @@ root.render(React.createElement(Fixture));
 let server, browser, origin;
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-tend-band-test`,
-    plugins: [{ name: 'tend-band-test',
+    plugins: [catalogImports(), { name: 'tend-band-test',
       resolveId(id) { if (id === '/tend-band-entry.js') return '\0tend-band-entry'; },
       load(id) { if (id === '\0tend-band-entry') return entry; },
       configureServer(server) {

@@ -16,15 +16,15 @@ enum BodyweightLogInput {
     case refused(String)
   }
 
-  static func parse(_ typed: String) -> Parsed {
-    let raw = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+  // A weight as typed (`TypedNumber`), in kilograms to the hundredth.
+  static func parse(_ typed: String, locale: Locale = .app) -> Parsed {
+    let raw = TypedNumber.plain(typed.trimmingCharacters(in: .whitespacesAndNewlines), locale: locale)
     let digit: (Character) -> Bool = { ("0"..."9").contains($0) }
-    guard !raw.isEmpty, raw.contains(where: digit), raw.allSatisfy({ digit($0) || $0 == "." || $0 == "," }) else {
+    guard !raw.isEmpty, raw.contains(where: digit), raw.allSatisfy({ digit($0) || $0 == "." }) else {
       return .refused(notANumber)
     }
-    guard raw.filter({ $0 == "." || $0 == "," }).count <= 1 else { return .refused(onePoint) }
-    guard var value = Decimal(string: raw.replacingOccurrences(of: ",", with: "."), locale: Locale(identifier: "en_US_POSIX")),
-          !value.isNaN else { return .refused(notANumber) }
+    guard raw.filter({ $0 == "." }).count <= 1 else { return .refused(onePoint) }
+    guard var value = Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX")), !value.isNaN else { return .refused(notANumber) }
     guard value >= 20, value <= 400 else { return .refused(outOfRange) }
     var rounded = Decimal()
     NSDecimalRound(&rounded, &value, 2, .plain)
@@ -38,10 +38,11 @@ enum BodyweightLogInput {
     return entry?.kg != kg
   }
 
-  static func kilograms(_ kg: Double) -> String {
+  // A weigh-in's kilograms as every weigh-in row and its field show them, to the hundredth in the locale's separator: *82,5*.
+  static func kilograms(_ kg: Double, locale: Locale = .app) -> String {
     var value = Decimal(kg), rounded = Decimal()
     NSDecimalRound(&rounded, &value, 2, .plain)
-    return NSDecimalNumber(decimal: rounded).stringValue
+    return TypedNumber.typed(NSDecimalNumber(decimal: rounded).stringValue, locale: locale)
   }
 }
 

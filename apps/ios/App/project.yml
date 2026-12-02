@@ -126,6 +126,8 @@ targets:
       path: Generated/Info.plist
       properties:
         CFBundleDisplayName: Windmill
+        # The languages the app speaks: English and the seven its String Catalogs are translated into (Tools/string_catalogs.py).
+        CFBundleLocalizations: &languages [en, de, es, fr, pt-BR, ru, bn, id]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
@@ -197,6 +199,7 @@ targets:
       path: Generated/WorkoutActivity.Info.plist
       properties:
         CFBundleDisplayName: Workout
+        CFBundleLocalizations: *languages
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:

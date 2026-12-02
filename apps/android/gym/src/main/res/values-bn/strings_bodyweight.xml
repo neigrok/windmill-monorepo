@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="gym_bodyweight_use_date">এই তারিখ নিন</string>
+    <string name="gym_bodyweight_weight">ওজন</string>
+    <string name="gym_bodyweight_date">তারিখ</string>
+    <string name="gym_bodyweight_choose_date">তারিখ বেছে নিন</string>
+    <string name="gym_bodyweight_reading">আপনার ওজন এন্ট্রিগুলো পড়া হচ্ছে…</string>
+    <string name="gym_bodyweight_every_weigh_in">সব ওজন এন্ট্রি</string>
+    <string name="gym_bodyweight_correct_weigh_in">ওজন এন্ট্রি সংশোধন করুন</string>
+    <string name="gym_bodyweight_title">শরীরের ওজন</string>
+    <string name="gym_bodyweight_chip">ওজন লিখুন</string>
+    <string name="gym_bodyweight_save">ওজন সেভ করুন</string>
+    <string name="gym_bodyweight_out_of_range">20 থেকে 400 kg-এর মধ্যে — সংখ্যাটি দেখে নিন।</string>
+    <string name="gym_bodyweight_not_a_forecast">ওজন এন্ট্রি কোনো পূর্বাভাস নয় — আজকের বা আগের তারিখ দিন।</string>
+    <string name="gym_bodyweight_delete">ওজন এন্ট্রি মুছুন</string>
+    <string name="gym_bodyweight_nothing_yet">এখনো কোনো ওজন এন্ট্রি নেই। লগ থেকে ওজন লিখুন।</string>
+    <string name="gym_bodyweight_none_in_window" tools:ignore="Typos">গত 90 দিনে কোনো ওজন এন্ট্রি নেই</string>
+    <string name="gym_bodyweight_window_ninety">90 দিন</string>
+    <string name="gym_bodyweight_window_all">সব</string>
+    <plurals name="gym_bodyweight_window_ninety_count">
+        <item quantity="one">90 দিন · %1$sটি ওজন এন্ট্রি</item>
+        <item quantity="other">90 দিন · %1$sটি ওজন এন্ট্রি</item>
+    </plurals>
+    <plurals name="gym_bodyweight_window_all_count">
+        <item quantity="one">সব · %1$sটি ওজন এন্ট্রি</item>
+        <item quantity="other">সব · %1$sটি ওজন এন্ট্রি</item>
+    </plurals>
+    <string name="gym_bodyweight_date_described">তারিখ, %1$s</string>
+    <string name="gym_bodyweight_entry">%1$s kg · %2$s</string>
+    <string name="gym_bodyweight_gap">কোনো ওজন এন্ট্রি নেই · %1$s – %2$s</string>
+    <string name="gym_bodyweight_correct_no_answer">লগ সাড়া দেয়নি — ওজন এন্ট্রিটি সেভ হয়নি</string>
+    <string name="gym_bodyweight_weight_field">কিলোগ্রামে ওজন</string>
+</resources>

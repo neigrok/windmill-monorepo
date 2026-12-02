@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { SkillTree } from '../../../../src/products/roadmap/model/SkillTree.js';
 import { beacon, fixtureNodes, formReturned } from '../browserFixture.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 
@@ -72,7 +73,7 @@ const serving = (async () => {
     configFile: false,
     root,
     cacheDir: `${root}/node_modules/.vite-prerequisite-picker-test`,
-    plugins: [{
+    plugins: [catalogImports(), {
       name: 'picker-test',
       enforce: 'pre',
       resolveId(id) {

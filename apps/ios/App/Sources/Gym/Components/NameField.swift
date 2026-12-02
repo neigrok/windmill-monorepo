@@ -38,7 +38,7 @@ struct NameField {
     } catch {
       switch error.reason {
       case .blank, .tooShort: return String(localized: "Name it to save it.")
-      case .tooLong(let max, _, _): return String(localized: "Use \(max) characters or fewer.", locale: .copy)
+      case .tooLong(let max, _, _): return String(localized: "Use \(max) characters or fewer.", locale: .app)
       default: return nil
       }
     }

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { beacon } from '../browserFixture.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
@@ -81,7 +82,7 @@ let server, browser, origin, ready;
 function start() {
   ready ??= (async () => {
     server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-kept-test`, logLevel: 'error',
-      plugins: [{ name: 'kept-test', enforce: 'pre',
+      plugins: [catalogImports(), { name: 'kept-test', enforce: 'pre',
         resolveId(id) {
           if (id === '/kept-entry.js') return '\0kept-entry';
           if (id.endsWith('/telemetry/beacon.js')) return '\0kept-beacon';

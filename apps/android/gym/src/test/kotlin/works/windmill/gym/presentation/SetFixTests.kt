@@ -110,22 +110,22 @@ class SetFixTests {
     @Test
     fun theSetNoteCounterIsTheNoteEditorsCounterOneScreenAway() {
         assertNull("chrome only in the last fifth", SetNote.counter("a".repeat(3_199)))
-        assertEquals("3200 of 4000 bytes", SetNote.counter("a".repeat(3_200)).spelled())
-        assertEquals("4000 of 4000 bytes", SetNote.counter("a".repeat(4_000)).spelled())
-        assertEquals("4001 of 4000 bytes", SetNote.counter("a".repeat(4_001)).spelled())
+        assertEquals("3,200 of 4,000 bytes", SetNote.counter("a".repeat(3_200)).spelled())
+        assertEquals("4,000 of 4,000 bytes", SetNote.counter("a".repeat(4_000)).spelled())
+        assertEquals("4,001 of 4,000 bytes", SetNote.counter("a".repeat(4_001)).spelled())
 
         assertEquals("the threshold is the last fifth of the bound, as the editor's is",
             SetNote.maxBytes * 4 / 5, SetNote.counterFrom)
         assertEquals("the editor's own counter, past its own bound", "501 of 500 bytes",
             Notes.bytesCounter("b".repeat(501)).spelled())
-        assertEquals("and the same words one screen away", "4001 of 4000 bytes",
+        assertEquals("and the same words one screen away", "4,001 of 4,000 bytes",
             SetNote.counter("b".repeat(4_001)).spelled())
 
         assertEquals("counted in bytes and not in characters — one emoji is four",
-            "3200 of 4000 bytes", SetNote.counter("🏋".repeat(800)).spelled())
+            "3,200 of 4,000 bytes", SetNote.counter("🏋".repeat(800)).spelled())
         assertTrue("and the counter and the refusal flip on the SAME byte",
             (3_995..4_005).all {
-                (SetNote.counter("a".repeat(it)).spelled()!!.startsWith("${it} of") &&
+                (SetNote.counter("a".repeat(it)).spelled()!!.startsWith("${"%,d".format(java.util.Locale.US, it)} of") &&
                     SetNote.overlong("a".repeat(it)) == (it > SetNote.maxBytes))
             })
     }

@@ -20,6 +20,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
+import works.windmill.gym.spelled
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -84,7 +85,7 @@ class FixSheetNumberEntryTests {
             FixSheet(set, "Bench Press", 1, null, onSave = { saved += it; FixOutcome.Corrected(it.corrected(set)) }, onDelete = {},
                 exercise = Exercise("bench-press", "Bench Press", "press", "barbell", 2.5), onClose = {})
         } }
-        val (bigDown, down, up) = works.windmill.gym.presentation.Ladder.labels(-10.0)
+        val (bigDown, down, up) = works.windmill.gym.presentation.Ladder.labels(-10.0).map { it.spelled() }
         listOf(bigDown, down).forEach { compose.onNodeWithText(it).assertIsNotEnabled() }
         compose.onNodeWithContentDescription("Decrease Load").assertIsNotEnabled()
         compose.onNodeWithText(up).performClick()
@@ -112,6 +113,23 @@ class FixSheetNumberEntryTests {
             assertEquals(listOf(SetFix(weightKg = -102.51)), saved)
             assertEquals(listOf(HapticFeedbackType.TextHandleMove), sensations)
         }
+    }
+
+    // A German reader sees a decimal comma, types either separator, and the fraction is never dropped.
+    @Test @Config(qualifiers = "de-rDE-w412dp-h915dp-xhdpi")
+    fun aGermanLoadShowsItsCommaAndReadsBothSeparators() {
+        val saved = mutableListOf<SetFix>()
+        sheet(saved)
+        val load = string(R.string.gym_logger_stepper_spoken, string(R.string.gym_logger_load), string(R.string.gym_readout_kg))
+        compose.onNodeWithContentDescription(load).assertTextEquals("82,5")
+        compose.onNodeWithContentDescription(load).performClick().performTextReplacement("72,25")
+        compose.onNodeWithContentDescription(load).assertTextEquals("72,25")
+        compose.onNodeWithContentDescription(load).performImeAction()
+        compose.onNodeWithContentDescription(load).assertTextEquals("72,25")
+        compose.onNodeWithContentDescription(load).performTextReplacement("70.5")
+        compose.onNodeWithContentDescription(load).assertTextEquals("70,5")
+        compose.onNodeWithText(string(R.string.gym_fix_save)).performClick()
+        compose.runOnIdle { assertEquals(listOf(SetFix(weightKg = 70.5)), saved) }
     }
 
     @Test fun saveValidatesAndUsesTheStillFocusedBufferWithoutASeparateDone() {

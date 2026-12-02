@@ -106,21 +106,21 @@ class CopyLiteralTests(unittest.TestCase):
         self.assertEqual([line for line, _, _ in check_copy_literals.violations(source, set(), set(), frozenset(check_copy_literals.dev_lines(source)))],
                          [1, 5, 11])
 
-    def test_a_message_counting_an_int_resolves_in_the_copy_locale(self):
+    def test_a_message_counting_an_int_resolves_in_the_app_locale(self):
         source = '\n'.join([
-            'String(localized: "\\(count) sets", locale: .copy)',
+            'String(localized: "\\(count) sets", locale: .app)',
             'String(localized: "\\(count) sets")',
             'String(localized: "\\(count) sets", locale: .current)',
             'String(localized: "Set \\(place)")',
-            'String(localized: "Set \\(marker)", locale: .copy)',
-            'Text(String(localized: "\\(count) sets")); Text(String(localized: "Done", locale: .copy))',
+            'String(localized: "Set \\(marker)", locale: .app)',
+            'Text(String(localized: "\\(count) sets")); Text(String(localized: "Done", locale: .app))',
             'Text("\\(count) sets")',
         ])
         self.assertEqual(self.violations(source, keys=["%lld sets", "Set %@", "Set %lld", "Done"], integer_keys=["%lld sets", "Set %lld"]), [
-            (2, "'%@ sets' interpolates an Int: resolve it with locale: .copy"),
-            (3, "'%@ sets' interpolates an Int: resolve it with locale: .copy"),
-            (4, "'Set %@' interpolates an Int: resolve it with locale: .copy"),
-            (6, "'%@ sets' interpolates an Int: resolve it with locale: .copy"),
+            (2, "'%@ sets' interpolates an Int: resolve it with locale: .app"),
+            (3, "'%@ sets' interpolates an Int: resolve it with locale: .app"),
+            (4, "'Set %@' interpolates an Int: resolve it with locale: .app"),
+            (6, "'%@ sets' interpolates an Int: resolve it with locale: .app"),
         ])
 
     def test_each_folder_answers_to_the_catalogs_of_the_bundles_that_compile_it(self):

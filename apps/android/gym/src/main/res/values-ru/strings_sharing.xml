@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_sharing_chooser_title">Ссылка на тренировку</string>
+    <string name="gym_sharing_unavailable">Здесь нельзя поделиться. Скопируй ссылку.</string>
+    <string name="gym_sharing_copied_announcement">Ссылка скопирована</string>
+    <string name="gym_sharing_offer_title">Поделиться этой тренировкой</string>
+    <string name="gym_sharing_offer">Любой, у кого есть ссылка, может посмотреть эту тренировку.\nВместе с заметками к подходам.\nСсылки действуют 30 дней. Отключить доступ можно в любой момент.</string>
+    <string name="gym_sharing_get_link">Получить ссылку</string>
+    <string name="gym_sharing_working">…</string>
+    <string name="gym_sharing_live_title">Ссылка работает</string>
+    <string name="gym_sharing_live_body">Любой, у кого есть эта ссылка, может посмотреть эту тренировку. Ссылка перестанет работать %1$s, а если её отозвать — сразу.</string>
+    <string name="gym_sharing_copied">Скопировано</string>
+    <string name="gym_sharing_copy_link">Копировать ссылку</string>
+    <string name="gym_sharing_share">Поделиться</string>
+    <string name="gym_sharing_revoke">Отозвать ссылку</string>
+    <string name="gym_sharing_dead_title">Ссылка отключена</string>
+    <string name="gym_sharing_dead_body">По ней больше ничего не открыть. Новую можно создать в любой момент.</string>
+    <string name="gym_sharing_mint_no_answer">журнал не ответил — ссылка не создана</string>
+    <string name="gym_sharing_revoke_no_answer">журнал не ответил — ссылка всё ещё работает</string>
+</resources>

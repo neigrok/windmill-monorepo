@@ -43,8 +43,8 @@ struct SignInRestore: Equatable {
   func count(_ room: AppModel.Room) -> String {
     let total = totals[room] ?? 0, arrived = min(landed[room] ?? 0, total)
     return room == .journal
-      ? String(localized: "\(arrived) of \(total) pages", locale: .copy, comment: "Bringing it back: the journal pages landed of the account's, 64 of 142 pages")
-      : String(localized: "\(arrived) of \(total) workouts", locale: .copy, comment: "Bringing it back: the workouts landed of the account's, 3 of 38 workouts")
+      ? String(localized: "\(arrived) of \(total) pages", locale: .app, comment: "Bringing it back: the journal pages landed of the account's, 64 of 142 pages")
+      : String(localized: "\(arrived) of \(total) workouts", locale: .app, comment: "Bringing it back: the workouts landed of the account's, 3 of 38 workouts")
   }
 
   // The room last written to opens once its records are in, the server is out of reach, or nothing lands for `patience`.

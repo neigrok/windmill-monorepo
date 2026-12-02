@@ -358,7 +358,16 @@ app observations belong in the task report, rather than a lasting evidence file.
 
 ## Localization
 
-English is the only language. Copy a person reads is a string resource in the module that reads it:
+The app speaks eight languages: English, the source and the fallback, and German, Spanish, French, Portuguese,
+Russian, Bengali and Indonesian. `AppLanguage` (`platform/i18n/AppLanguage.kt`) speaks the first of the person's
+languages it ships, matched by language alone (de-AT is German, pt-PT Portuguese, `in` and `id` Indonesian), else
+English. On Android 13 and later the system's per-app language setting offers the eight that
+`app/src/main/res/xml/locales_config.xml` lists, and the language chosen there stands first in that list; the app has
+no picker of its own. The build reads its `localeFilters` off the same file, so a release build's library strings, such
+as Material's date picker, speak only those languages. Debug builds carry the pseudolocales, and with them the
+libraries' Arabic: Developer options' English (XA) draws every string longer and accented, for checking layouts.
+
+Copy a person reads is a string resource in the module that reads it:
 `gym/src/main/res/values/strings_<area>.xml`, one file per area (the welcome carousel keeps `onboarding.xml`),
 `platform/src/main/res/values/strings.xml` and `app/src/main/res/values/strings.xml`. Names carry their module and
 area, `gym_<area>_<thing>`, `platform_<thing>` and `app_<thing>`, so merged resources cannot collide; the carousel's
@@ -366,24 +375,44 @@ are `onboarding_<thing>`. A verb more than one module says — Add, Cancel, Done
 that `:gym` and `:app` read as `PlatformR`; a module's own strings carry its sentences. Manifest labels point at
 resources too.
 
+A new or changed string ships in all eight languages in the same change: its translations go to `values-de`,
+`values-es`, `values-fr`, `values-pt`, `values-ru`, `values-bn` and `values-in` (Android's folder for Indonesian)
+beside `values/`, in a file of the same name, translatable entries only. A plural gives every form its language uses:
+one, few, many and other in Russian; one, many and other in Spanish, French and Portuguese; other alone in
+Indonesian; one and other in German and Bengali. `TranslationsTests` (`:app`) reads every `values*/` file of the three
+modules and fails on a missing or extra name, a string where English has plurals or the reverse, a placeholder that
+differs from the English, a `%` that opens no placeholder in a formatted message, a plural form the language lacks or
+does not use, a one-form that drops more than the count, and an ASCII quote; lint's `MissingTranslation` and
+`ExtraTranslation` fail every build, release included.
+
 - A composable reads `stringResource(R.string.x, …)`; code outside composition reads `context.getString(…)`.
 - Copy decided where no Context stands — a readout in `gym/presentation`, a store's refusal, Coach's models, a
-  platform API failure — is a `Words` value (`platform/i18n/Words.kt`): a `Message`, a `Counted` message, or `Plain`
-  text that already is what is said (a name, the server's own sentence). A composable spells it with `words.text()`,
-  other code with `words.text(context)`. It is `Serializable`, so saved state keeps it and spells it again after a
-  configuration change.
+  platform API failure — is a `Words` value (`platform/i18n/Words.kt`): a `Message`, a `Counted` message, `Plain`
+  text that already is what is said (a name, the server's own sentence), or a value to write: `Number`, `Date`,
+  `Time`. A composable spells it with `words.text()`, other code with `words.text(context)`. It is `Serializable`, so
+  saved state keeps it and spells it again after a configuration change.
 - A count reads `pluralString(R.plurals.x, count, …)` from the same file, never `pluralStringResource` or
   `getQuantityString`: Android picks a plural's category by the system's first language even when the app does not
-  ship it, so a Russian phone would read "21 set".
-- Placeholders are positional `%1$s`, given a value its own formatter already rendered. `%d` and `%f` format in the
-  system's locale and print Arabic-Indic digits on an Arabic phone.
+  ship it, so a Ukrainian phone would read "21 change". A sentence that carries a count is a plural, never a plain
+  string, and a number is never spelled out in words: other languages agree a number word with its noun.
+- `Formats` writes numbers, days and clock times in the formatting locale: the app's language with the person's region
+  when they speak it (en-GB, de-AT), Latin digits always (`-u-nu-latn`, Bengali included). A whole number (`Int`,
+  `Long`) handed to a message or to `pluralString` is written by it, grouped as the locale groups thousands; a decimal
+  is `Words.Number(value, fraction)`, and a weight, load, tonnage or estimate is `grouped = false`, one run of digits; a
+  value that rounds to zero carries no sign; a day is `Words.Date(date, skeleton)` with a Unicode date skeleton
+  (`dMMMy`, `EEEdMMM`, `MMMM`), so the locale orders it and names its weekday and month; a clock time is `Words.Time`
+  on the phone's 24-hour or 12-hour setting; a range is `Readout.range`. A composable reads `formats()`. No month
+  table, AM/PM or hand-joined digits.
+- Placeholders are positional `%1$s`, given a value `Formats` already wrote. `%d` and `%f` format in the system's
+  locale and print Bengali digits on a Bengali phone.
+- A number field holds its value with a point (`NumberEntry.text`, `Bodyweight.field`) and shows the person's own
+  decimal separator over it (`Formats.shown`); what they type reads back as a point (`Formats.typed`), and every reader
+  takes a point or a comma as the decimal, so `72,5` is never `72`.
 - A sentence is one message: a value fills a placeholder, never a fragment beside it. Words said one after another
   join through `platform_words_joined` ("%1$s · %2$s"), which is `translatable="false"`. A word that could read two
   ways ("Set", "max", "All") carries a translator note above it.
-- Dates are spelled three ways: `Readout` names weekdays, months and AM/PM from its own resources and writes the
-  numbers itself; `LogReadout`, `Bodyweight.fullDay` and the finish sheet format with `Locale.ENGLISH`; Coach's
-  timestamps, history days and reset notice, the plot's axis, the routine builder and account deletion's deadline
-  format in the phone's locale. A second language moves every formatter onto the app's language.
+- Translated text is capitalised in the app's language (`Formats.capitalized`), as a line that opens with a weekday is
+  (French and Russian write weekdays lowercase); no code reads meaning out of it.
 - User content, server text, test tags, telemetry names and log lines stay in Kotlin.
 - `CopyInResourcesTests` (`:app`) reads the main Kotlin of `:app`, `:platform` and `:gym`, previews aside, and fails on:
   - a literal of two words or more, unless it is handed to `check`, `checkNotNull`, `require`, `requireNotNull`,
@@ -396,17 +425,16 @@ resources too.
     call;
   - a capitalised word written straight into a list, a set or a map;
   - `pluralStringResource` or `getQuantityString` outside `Words.kt`, and a literal manifest label;
-  - a resource that formats a number with `%d` or `%f` (`onboarding_page` aside);
+  - a resource that formats a number with `%d` or `%f`;
   - a call that names its resource but gives a different number of arguments than the resource takes.
 
   Its `allowed` list names the few literals that read like copy and are not. The app's lint fails on an unused
   resource.
 
-A second language ships as its `values-<language>/` folders, one more entry in `AppLanguage`'s `shipped` list, and
-`generateLocaleConfig` and `localeFilters` in the app's build, all in one change. Neither build setting comes earlier:
-`localeFilters` drops the libraries' own translations, such as Material's date picker, and `generateLocaleConfig`
-adds the app to the system's per-app language setting. `AppLanguage` matches a system language by language alone, so
-a language shipped per region or script (`zh-TW` beside `zh-CN`) teaches it to match those too.
+A ninth language ships as its `values-<language>/` folders in every module, one more `<locale>` in
+`locales_config.xml` and one more entry in `AppLanguage.shipped`, in one change; `TranslationsTests` holds the last two
+together. `AppLanguage` matches a system language by language alone, so a language shipped per region or script
+(`zh-TW` beside `zh-CN`) teaches it to match those too.
 
 ## Writing Kotlin here
 

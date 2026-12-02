@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_notification_channel">ওয়ার্কআউট</string>
+    <string name="gym_notification_text">%1$s · %2$s · %3$s</string>
+    <string name="gym_notification_big_text">%1$s · %2$s\n%3$s</string>
+    <string name="gym_notification_open_workout">ওয়ার্কআউট খুলুন</string>
+    <string name="gym_notification_log_set">সেট লগ করুন</string>
+    <string name="gym_notification_tile_label">ওয়ার্কআউট</string>
+    <string name="gym_notification_tile_off">বন্ধ</string>
+    <string name="gym_notification_tile_description">ওয়ার্কআউট, %1$s</string>
+    <string name="gym_notification_rack">%1$s kg × %2$s</string>
+    <string name="gym_notification_rack_open">ওয়ার্কআউট খুলুন</string>
+    <string name="gym_notification_choose_movement">একটি ব্যায়াম বেছে নিন</string>
+</resources>

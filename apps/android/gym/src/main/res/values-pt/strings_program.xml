@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_program_name_it">Dê um nome para salvar.</string>
+    <string name="gym_program_name_too_long">Use no máximo 60 caracteres.</string>
+    <string name="gym_program_at_least_one_movement">Uma rotina tem pelo menos um exercício.</string>
+    <string name="gym_program_outside_reps">Repetições inteiras, de 1 a 100.</string>
+    <string name="gym_program_outside_sets">Séries, de 1 a 20.</string>
+    <string name="gym_program_zero_target">Meta zero não é meta — limpe o campo.</string>
+    <string name="gym_program_below_floor">Carga, %1$s ou mais.</string>
+    <string name="gym_program_sets_placeholder">em aberto</string>
+    <string name="gym_program_reps_placeholder">máx.</string>
+    <string name="gym_program_varies">varia</string>
+    <string name="gym_program_set_by_set">Cada série</string>
+    <string name="gym_program_add_set">Adicionar série</string>
+    <string name="gym_program_fill">Preencher</string>
+    <string name="gym_program_ramp_up">Pirâmide</string>
+    <string name="gym_program_match_set_one">Igualar à série 1</string>
+</resources>

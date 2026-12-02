@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_live_target">%1$s × %2$s</string>
+    <string name="gym_live_target_spoken">%1$s, %2$s</string>
+    <string name="gym_live_no_load_yet">এখনো ওজন নেই</string>
+    <string name="gym_live_max_reps">সর্বোচ্চ রেপ</string>
+    <string name="gym_live_logged_spoken">সেট %1$s, লগ করা, %2$s, %3$s</string>
+    <string name="gym_live_logged_here_spoken">সেট %1$s, লগ করা, %2$s, %3$s, এই ডিভাইসে</string>
+    <string name="gym_live_set_n">সেট %1$s</string>
+    <string name="gym_live_set_n_of">%2$sটির মধ্যে সেট %1$s</string>
+    <string name="gym_live_current_spoken">সেট %1$s, চলছে, %2$s</string>
+    <string name="gym_live_current_open_spoken">সেট %1$s, চলছে</string>
+    <string name="gym_live_planned_spoken">সেট %1$s, পরিকল্পিত, %2$s</string>
+    <string name="gym_live_exercise_of">%2$sটির মধ্যে %1$s নম্বর ব্যায়াম</string>
+    <string name="gym_live_just_added">এইমাত্র যোগ হয়েছে</string>
+    <plurals name="gym_live_done_of_planned">
+        <item quantity="one">%2$s সেটের মধ্যে %1$s</item>
+        <item quantity="other">%2$s সেটের মধ্যে %1$s</item>
+    </plurals>
+    <string name="gym_live_no_sets_yet">এখনো কোনো সেট নেই — একটি লগ করলেই শুরু হবে</string>
+    <string name="gym_live_up_next">এরপর</string>
+    <string name="gym_live_up_next_scheme">এরপর · %1$s</string>
+    <string name="gym_live_no_sets">এখনো কোনো সেট নেই</string>
+    <plurals name="gym_live_held_offline">
+        <item quantity="one">%1$sটি সেট শুধু এই ডিভাইসে সেভ করা আছে। অনলাইনে এলে সিঙ্ক হবে।</item>
+        <item quantity="other">%1$sটি সেট শুধু এই ডিভাইসে সেভ করা আছে। অনলাইনে এলে সিঙ্ক হবে।</item>
+    </plurals>
+    <plurals name="gym_live_held_no_answer">
+        <item quantity="one">%1$sটি সেট শুধু এই ডিভাইসে সেভ করা আছে। লগ সাড়া দেয়নি। লগ পাওয়া গেলে সিঙ্ক হবে।</item>
+        <item quantity="other">%1$sটি সেট শুধু এই ডিভাইসে সেভ করা আছে। লগ সাড়া দেয়নি। লগ পাওয়া গেলে সিঙ্ক হবে।</item>
+    </plurals>
+    <plurals name="gym_live_held_sign_in">
+        <item quantity="one">%1$sটি সেট শুধু এই ডিভাইসে সেভ করা আছে। সিঙ্ক করতে আবার সাইন ইন করুন।</item>
+        <item quantity="other">%1$sটি সেট শুধু এই ডিভাইসে সেভ করা আছে। সিঙ্ক করতে আবার সাইন ইন করুন।</item>
+    </plurals>
+    <plurals name="gym_live_held_waiting">
+        <item quantity="one">%1$sটি সেট শুধু এই ডিভাইসে সেভ করা আছে। সিঙ্কের অপেক্ষায় আছে।</item>
+        <item quantity="other">%1$sটি সেট শুধু এই ডিভাইসে সেভ করা আছে। সিঙ্কের অপেক্ষায় আছে।</item>
+    </plurals>
+    <string name="gym_live_since_start">শুরু থেকে</string>
+    <string name="gym_live_since_last_set">শেষ সেট থেকে</string>
+</resources>

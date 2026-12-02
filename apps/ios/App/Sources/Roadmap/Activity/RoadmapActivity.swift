@@ -58,7 +58,7 @@ struct RoadmapActivity: View {
       })) {
         ForEach(rows, id: \.step) { row in self.row(row, on: day, in: open, days: days) }
       } label: {
-        let count = String(localized: "\(rows.count) steps", locale: .copy, comment: "How many steps: beside Opens on a step's page, and Activity's row of the steps added within one minute")
+        let count = String(localized: "\(rows.count) steps", locale: .app, comment: "How many steps: beside Opens on a step's page, and Activity's row of the steps added within one minute")
         let time = days.time(of: rows[0].at, on: day)
         HStack(spacing: 12) {
           ActivitySymbol(kind: .created, colour: RoadmapPalette.inkDim)
@@ -247,7 +247,7 @@ struct ActivityDays {
   func time(of instant: Instant, on day: Day) -> String {
     let date = Date(timeIntervalSince1970: Double(instant.ms) / 1_000)
     let zone = TimeZone(secondsFromGMT: now.zone.offsetSeconds(at: instant)) ?? .gmt
-    var style = Date.FormatStyle(timeZone: zone)
+    var style = Date.FormatStyle.app(in: zone)
     guard day == .earlier else { return style.hour().minute().format(date) }
     style = style.day().month(.abbreviated)
     let year = LocalDay(instant, in: now.zone).year

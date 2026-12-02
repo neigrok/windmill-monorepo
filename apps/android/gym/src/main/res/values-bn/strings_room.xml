@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_room_tab_routines">রুটিন</string>
+    <string name="gym_room_tab_log">লগ</string>
+    <string name="gym_room_tab_coach">Coach</string>
+    <string name="gym_room_on_this_phone">এই ফোনে</string>
+    <string name="gym_room_you_notes">নোট</string>
+    <string name="gym_room_you_connected_log">যুক্ত লগ</string>
+    <string name="gym_room_link_not_copied">লিংক কপি করা যায়নি। আবার ‘এই ওয়ার্কআউট শেয়ার করুন’ চেষ্টা করুন।</string>
+    <string name="gym_room_link_copied">লিংক কপি হয়েছে — এটি যার কাছে থাকবে, সে এই ওয়ার্কআউট দেখতে পারবে</string>
+    <string name="gym_room_ask_about_change">%1$s রুটিনে এই পরিবর্তন কী করবে?</string>
+    <string name="gym_room_delete_unconfirmed">এই ফোনে ওয়ার্কআউটটি মোছা যায়নি। এটি এখনো সেভ করা আছে।</string>
+    <string name="gym_room_undo">ফিরিয়ে নিন</string>
+    <string name="gym_room_undo_closed">ফিরিয়ে নেওয়ার সময় শেষ হয়ে গেছে।</string>
+    <string name="gym_room_routine_delete_no_answer">লগ সাড়া দেয়নি — %1$s এখনো আপনার প্রোগ্রামে আছে</string>
+    <string name="gym_room_start_no_answer">লগ সাড়া দেয়নি — কিছুই শুরু হয়নি</string>
+    <string name="gym_room_finish_no_answer">লগ সাড়া দেয়নি — সেশনটি এখনো খোলা আছে</string>
+    <string name="gym_room_routine_save_no_answer">লগ সাড়া দেয়নি — %1$s সেভ হয়নি</string>
+    <string name="gym_room_discard_no_answer">লগ সাড়া দেয়নি — ওয়ার্কআউটটি এখনো সেভ করা আছে</string>
+</resources>

@@ -5,6 +5,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { parse } from 'acorn';
 import { beacon, withBrowserErrors } from '../browserFixture.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
@@ -42,7 +43,7 @@ export function forkTree(treeId) {
 let server, browser, origin, browserReady;
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-fork-door-test`,
-    plugins: [{ name: 'fork-door-test', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'fork-door-test', enforce: 'pre',
       resolveId(id) {
         if (id === '/fork-entry.js') return '\0fork-entry';
         if (id.endsWith('/telemetry/beacon.js')) return '\0fork-beacon';

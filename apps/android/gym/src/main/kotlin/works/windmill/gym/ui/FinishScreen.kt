@@ -59,12 +59,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.withStyle
 import works.windmill.gym.R
-import java.text.DecimalFormat
-import java.text.DecimalFormatSymbols
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -88,14 +84,15 @@ import works.windmill.platform.i18n.text
 
 // Receipt totals come from committed sets; optional review adds the personal record.
 object Finish {
-    fun day(atMs: Long): String = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)
-        .format(Instant.ofEpochMilli(atMs).atZone(ZoneId.systemDefault()))
+    fun day(atMs: Long): Words = Words.Date(Instant.ofEpochMilli(atMs).atZone(ZoneId.systemDefault()).toLocalDate(), "EEEMMMd")
 
-    fun volume(value: Double?): String {
-        if (value == null || !value.isFinite()) return "—"
+    // The tonnage in kilograms, ungrouped as every weight is, or past 1e21 in the shared readout's scientific digits;
+    // null where there is none to state.
+    fun volume(value: Double?): Words? {
+        if (value == null || !value.isFinite()) return null
         val compact = Readout.weight(value)
-        if (compact.contains('e', ignoreCase = true)) return compact
-        return DecimalFormat("#,##0.##", DecimalFormatSymbols(Locale.ENGLISH)).format(value)
+        if (compact is Words.Plain) return compact
+        return Words.Number(value, fraction = 2, grouped = false)
     }
 
     data class Row(val id: String, val movement: String, val said: Words)
@@ -110,8 +107,8 @@ object Finish {
         val past = Readout.day(record.previousAtMs)
         return when (record.kind) {
             "e1rm" -> Words.Message(R.string.gym_finish_record_e1rm, listOf(movement, Readout.estimatedWeight(record.value), priorValue, past))
-            "heaviest" -> Words.Message(R.string.gym_finish_record_heaviest, listOf(movement, Readout.weight(record.value), record.reps.toString(), priorValue, past))
-            "reps-at-weight" -> Words.Message(R.string.gym_finish_record_reps_at_weight, listOf(movement, record.reps.toString(), Readout.weight(record.weightKg), priorValue, past))
+            "heaviest" -> Words.Message(R.string.gym_finish_record_heaviest, listOf(movement, Readout.weight(record.value), record.reps, priorValue, past))
+            "reps-at-weight" -> Words.Counted(R.plurals.gym_finish_record_reps_at_weight, record.reps, listOf(movement, record.reps, Readout.weight(record.weightKg), priorValue, past))
             else -> null
         }
     }
@@ -155,18 +152,18 @@ object Finish {
             if (short) return Words.Message(R.string.gym_finish_planned_short, listOf(Readout.scheme(planned.sets), effort(movement.now)))
             return Words.Message(R.string.gym_finish_moved, listOf(Readout.scheme(planned.sets), effort(movement.now)))
         }
-        val before = movement.before ?: return Words.Plain(effort(movement.now))
+        val before = movement.before ?: return effort(movement.now)
         return Words.Message(R.string.gym_finish_moved, listOf(effort(before), effort(movement.now)))
     }
 
     // `{sets} × {reps} · {load}`: zero added load reads as bodyweight; a band-assisted −20 keeps its load.
-    private fun effort(effort: Effort): String {
-        val reps = if (effort.minReps == effort.maxReps) "${effort.minReps}" else "${effort.minReps}–${effort.maxReps}"
-        val count = "${effort.sets} × $reps"
-        if (effort.minWeightKg == 0.0 && effort.weightKg == 0.0) return count
+    private fun effort(effort: Effort): Words {
+        val reps = if (effort.minReps == effort.maxReps) Words.Number(effort.minReps)
+            else Readout.range(Words.Number(effort.minReps), Words.Number(effort.maxReps))
+        if (effort.minWeightKg == 0.0 && effort.weightKg == 0.0) return Words.Message(R.string.gym_readout_scheme, listOf(effort.sets, reps))
         val load = if (effort.minWeightKg == effort.weightKg) Readout.weight(effort.weightKg)
-            else "${Readout.weight(effort.minWeightKg)}–${Readout.weight(effort.weightKg)}"
-        return "$count · $load"
+            else Readout.range(Readout.weight(effort.minWeightKg), Readout.weight(effort.weightKg))
+        return Words.Message(R.string.gym_readout_scheme_load, listOf(effort.sets, reps, load))
     }
 }
 
@@ -298,9 +295,9 @@ fun FinishScreen(
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val facts: @Composable (Modifier) -> Unit = { modifier ->
                         ReceiptFact(Readout.lasted(duration).text(), stringResource(R.string.gym_finish_duration), modifier)
-                        ReceiptFact(summary.setCount.toString(), stringResource(R.string.gym_finish_sets), modifier)
+                        ReceiptFact(Words.Number(summary.setCount).text(), stringResource(R.string.gym_finish_sets), modifier)
                         val volume = Finish.volume(summary.tonnageKg)
-                        ReceiptFact(volume, stringResource(R.string.gym_finish_volume), modifier, stringResource(R.string.gym_readout_kg).takeUnless { volume == "—" })
+                        ReceiptFact(volume?.text() ?: "—", stringResource(R.string.gym_finish_volume), modifier, volume?.let { stringResource(R.string.gym_readout_kg) })
                     }
                     val tiles = Modifier.fillMaxWidth().background(colors.surfaceContainerHighest, MaterialTheme.shapes.large)
                     if (largeText || maxWidth < 270.dp) {

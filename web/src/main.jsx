@@ -8,6 +8,7 @@ import { reportError } from './telemetry/beacon.js';
 import './shell/pwa/installPrompt.js';
 import { PRODUCTS } from './shell/products.js';
 import { captureError } from './telemetry/sentry.js';
+import { APP_LOCALE } from './platform/i18n/index.js';
 import { arrivedPage, keepArrival, reportCrash } from './shell/arrival.jsx';
 import './styles/global.css';
 
@@ -34,6 +35,7 @@ if ('serviceWorker' in navigator) {
 }
 
 initializeNavigation();
+document.documentElement.lang = APP_LOCALE;
 
 const root = document.getElementById('root');
 keepArrival(root, { '/': 'front', ...Object.fromEntries(PRODUCTS.map((product) => [product.landing.href, product.id])) });

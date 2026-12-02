@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse } from 'acorn';
 import { transformSync } from 'esbuild';
-import { AVAILABLE_LOCALES } from '../../../src/platform/i18n/index.js';
+import { AVAILABLE_LOCALES, SOURCE_LOCALE } from '../../../src/platform/i18n/index.js';
 import { parseMessage } from '../../../src/platform/i18n/message.js';
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -184,6 +184,84 @@ function catalogFiles(directory, locales, violations) {
   return { en: {}, ...Object.fromEntries(present.map((locale) => [locale, JSON.parse(fs.readFileSync(path.join(WEB, directory, `${locale}.json`), 'utf8'))])) };
 }
 
+// What a message promises a translation must keep: its arguments, each select's options and each plural.
+function shapeOf(nodes, shape = { nodes, names: new Set(), selects: new Map(), plurals: new Map() }) {
+  for (const node of nodes) {
+    if (typeof node === 'string' || node.type === 'count') continue;
+    shape.names.add(node.name);
+    if (node.type === 'select') shape.selects.set(node.name, Object.keys(node.options).sort().join(', '));
+    if (node.type === 'plural') shape.plurals.set(node.name, [...(shape.plurals.get(node.name) ?? []), node]);
+    for (const option of Object.values(node.options ?? {})) shapeOf(option, shape);
+  }
+  return shape;
+}
+
+const showsCount = (nodes, name) => nodes.some((node) => node.type === 'count' || (node.type === 'argument' && node.name === name)
+  || Object.values(node.options ?? {}).some((option) => showsCount(option, name)));
+
+// Whether a message shows {name} outside every plural on it, so every count reads its number there.
+const showsBare = (nodes, name) => nodes.some((node) => (node.type === 'argument' && node.name === name)
+  || (node.name !== name && Object.values(node.options ?? {}).some((option) => showsBare(option, name))));
+
+// The counts a plural rule is asked about: whole numbers to a thousand, a million and a few halves.
+const COUNTS = [...Array(1001).keys(), 0.5, 1.5, 2.5, 21.5, 1000000];
+
+// Where a translated message breaks what its English promises: other arguments or select options, a plural missing a
+// category its language picks (unless exact =N options cover every count of it) or holding one the language never
+// picks, and a category that drops the number English shows although it stands for more than one count.
+export function translationViolations(englishMessage, translatedMessage, locale) {
+  const english = shapeOf(parseMessage(englishMessage));
+  const translated = shapeOf(parseMessage(translatedMessage));
+  const rules = new Intl.PluralRules(locale);
+  const categories = rules.resolvedOptions().pluralCategories;
+  const countsOf = (category) => COUNTS.filter((count) => rules.select(count) === category);
+  const listed = (names) => [...names].sort().join(', ');
+  const violations = [];
+  if (listed(translated.names) !== listed(english.names)) violations.push(`shows {${listed(translated.names)}} where en shows {${listed(english.names)}}`);
+  for (const [name, options] of english.selects) {
+    if (translated.selects.get(name) !== options) violations.push(`selects {${name}} on ${translated.selects.get(name) ?? 'nothing'} where en selects on ${options}`);
+  }
+  for (const [name, plurals] of translated.plurals) {
+    for (const plural of plurals) {
+      const keys = Object.keys(plural.options);
+      for (const category of categories) {
+        if (!keys.includes(category) && !countsOf(category).every((count) => keys.includes(`=${count}`))) violations.push(`counts {${name}} with no ${category} option, which ${locale} picks`);
+      }
+      for (const key of keys.filter((option) => !option.startsWith('=') && !categories.includes(option))) violations.push(`counts {${name}} with a ${key} option, which ${locale} never picks`);
+    }
+    const countedInEnglish = english.plurals.get(name)?.some((plural) => showsCount(plural.options.other, name));
+    if (!countedInEnglish || showsBare(translated.nodes, name)) continue;
+    for (const category of categories.filter((each) => countsOf(each).join() !== '1')) {
+      const shown = plurals.some((plural) => plural.options[category] && showsCount(plural.options[category], name));
+      if (!shown && plurals.some((plural) => plural.options[category])) violations.push(`drops the number from its ${category} option, which ${locale} picks for more than one count`);
+    }
+  }
+  if (categories.length > 1) {
+    for (const name of english.plurals.keys()) if (!translated.plurals.has(name)) violations.push(`shows {${name}} with no plural, where en counts it`);
+  }
+  return violations;
+}
+
+// A count-named argument an English message shows beside a word outside every plural: its word cannot agree with it.
+const COUNT_NAME = /^(count|total|done|toGo|left|over|shown|number|max|min|days|weeks|months|years|hours|minutes|seconds|sets|reps|steps|pages|words|bytes|changes|more|remaining|undone|unlocked|written|held|merged|kept|removed|extra|tended)$|Shown$|Count$/;
+
+export function bareCounts(message) {
+  const bare = new Set();
+  const visit = (nodes, inPlural) => nodes.forEach((node, at) => {
+    if (typeof node === 'string' || node.type === 'count') return;
+    if (node.options) {
+      for (const option of Object.values(node.options)) visit(option, inPlural || node.type === 'plural');
+      return;
+    }
+    if (inPlural || !COUNT_NAME.test(node.name)) return;
+    const after = typeof nodes[at + 1] === 'string' ? nodes[at + 1] : '';
+    const before = typeof nodes[at - 1] === 'string' ? nodes[at - 1] : '';
+    if (/^ \p{L}/u.test(after) || /\p{L} $/u.test(before)) bare.add(node.name);
+  });
+  visit(parseMessage(message), false);
+  return [...bare];
+}
+
 function readMessages(directory, catalogs, namespace, violations) {
   const shape = new RegExp(`^${namespace}(\\.[a-z][A-Za-z0-9]*)+$`);
   const shown = new Map();
@@ -197,10 +275,8 @@ function readMessages(directory, catalogs, namespace, violations) {
         continue;
       }
       try {
-        const names = new Set(argumentNames(parseMessage(message)));
-        const listed = [...names].sort().join(', ');
-        if (locale === 'en') shown.set(key, names);
-        else if (shown.has(key) && listed !== [...shown.get(key)].sort().join(', ')) violations.push(`${locale} ${key} shows {${listed}} where en shows {${[...shown.get(key)].sort().join(', ')}}`);
+        if (locale === 'en') shown.set(key, new Set(argumentNames(parseMessage(message))));
+        else if (shown.has(key)) violations.push(...translationViolations(catalogs.en[key], message, locale).map((violation) => `${locale} ${key} ${violation}`));
       } catch (error) {
         violations.push(`${locale} ${key}: ${error.message}`);
       }
@@ -261,27 +337,31 @@ function argumentsOf(message) {
   return Object.fromEntries(argumentNames(parseMessage(message)).map((name) => [name, 1]));
 }
 
-// Each tier's index, loaded as the app loads it: its catalogs hold every key of the tiers it reads in every locale,
-// and its t shows every one of them.
+// Each tier's index, loaded as the app loads it: its t shows every English message of the tiers it reads, and its
+// translation(locale) reads every one of those tiers in each other language.
 export async function translatorViolations({ root, locales = AVAILABLE_LOCALES }) {
   const violations = [];
   for (const tier of tiersOf(root)) {
     const index = path.join(tier.directory, 'index.js');
-    const { t, catalogs } = await import(pathToFileURL(path.join(WEB, index)).href);
-    if (!catalogs) {
-      violations.push(`${index} exports no catalogs`);
+    const { t, translation } = await import(pathToFileURL(path.join(WEB, index)).href);
+    if (!translation) {
+      violations.push(`${index} exports no translation`);
       continue;
     }
-    for (const locale of locales) {
-      const read = Object.assign({}, ...tier.reads.map((directory) => {
-        const file = path.join(WEB, directory, `${locale}.json`);
-        return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
-      }));
-      const missing = Object.keys(read).filter((key) => !Object.hasOwn(catalogs[locale] ?? {}, key));
-      if (missing.length) violations.push(`${index} gives ${locale} no ${missing.length === 1 ? missing[0] : `${missing.length} keys, ${missing[0]} first`}`);
+    const read = (locale) => Object.assign({}, ...tier.reads.map((directory) => {
+      const file = path.join(WEB, directory, `${locale}.json`);
+      return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+    }));
+    for (const locale of locales.filter((each) => each !== SOURCE_LOCALE)) {
+      try {
+        const loaded = Object.assign({}, ...(await translation(locale)).map((module) => module.default));
+        const missing = Object.keys(read(locale)).filter((key) => !Object.hasOwn(loaded, key));
+        if (missing.length) violations.push(`${index} gives ${locale} no ${missing.length === 1 ? missing[0] : `${missing.length} keys, ${missing[0]} first`}`);
+      } catch (error) {
+        violations.push(`${index} cannot load ${locale}: ${error.code ?? error.message}`);
+      }
     }
-    const english = Object.assign({}, ...tier.reads.map((directory) => JSON.parse(fs.readFileSync(path.join(WEB, directory, 'en.json'), 'utf8'))));
-    for (const [key, message] of Object.entries(english)) {
+    for (const [key, message] of Object.entries(read(SOURCE_LOCALE))) {
       try { t(key, argumentsOf(message)); } catch (error) { violations.push(`${index} cannot show ${key}: ${error.message}`); break; }
     }
   }

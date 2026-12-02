@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_record_edit_movement">Edit gerakan</string>
+    <string name="gym_record_unavailable">Rekam jejak tidak tersedia</string>
+    <string name="gym_record_reading">Membaca log kamu…</string>
+    <string name="gym_record_earlier_records">Rekor sebelumnya</string>
+    <string name="gym_record_recent_sets">Set terbaru</string>
+    <string name="gym_record_estimated_strength">Perkiraan kekuatan</string>
+    <string name="gym_record_twelve_weeks">12 minggu</string>
+    <string name="gym_record_all">Semua</string>
+    <string name="gym_record_no_eligible_estimate">Tidak ada perkiraan yang memenuhi syarat dalam rentang ini.</string>
+    <string name="gym_record_workout_estimates">Perkiraan per latihan</string>
+    <string name="gym_record_earlier_workout">Latihan sebelumnya</string>
+    <string name="gym_record_later_workout">Latihan berikutnya</string>
+    <string name="gym_record_no_data_range">Tidak ada data · %1$s – %2$s</string>
+    <string name="gym_record_tile_best">e1RM terbaik</string>
+    <string name="gym_record_tile_heaviest">Terberat</string>
+    <string name="gym_record_tile_most_reps">Rep terbanyak</string>
+    <string name="gym_record_tile_kg_on">kg · %1$s</string>
+    <string name="gym_record_tile_no_added_load">rep · tanpa beban tambahan</string>
+    <string name="gym_record_untrained">Belum ada yang dicatat untuk gerakan ini. Set pertama yang kamu catat akan muncul di sini.</string>
+    <string name="gym_record_no_estimate">Belum ada perkiraan yang memenuhi syarat. Perkiraan memakai set dengan 1–10 rep.</string>
+    <string name="gym_record_progress_point">perkiraan %1$s kg · %2$s · %3$s</string>
+    <string name="gym_record_point_standing_best">%1$s, terbaik saat ini</string>
+    <string name="gym_record_no_workout_range">Tidak ada latihan · %1$s – %2$s</string>
+    <string name="gym_record_read_no_answer">log tidak menjawab — rekam jejakmu tidak bisa dibaca.</string>
+    <string name="gym_record_edit_no_answer">log tidak menjawab — gerakan itu tidak diubah.</string>
+    <string name="gym_record_last_twelve_weeks">12 minggu terakhir</string>
+</resources>

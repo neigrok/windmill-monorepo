@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_program_name_it">সেভ করতে একটি নাম দিন।</string>
+    <string name="gym_program_name_too_long">60 বা তার কম অক্ষর ব্যবহার করুন।</string>
+    <string name="gym_program_at_least_one_movement">একটি রুটিনে অন্তত একটি ব্যায়াম থাকতে হয়।</string>
+    <string name="gym_program_outside_reps">পূর্ণ রেপ, 1 থেকে 100।</string>
+    <string name="gym_program_outside_sets">সেট, 1 থেকে 20।</string>
+    <string name="gym_program_zero_target">শূন্য লক্ষ্য মানে কোনো লক্ষ্য নয় — তার বদলে ঘরটি খালি করুন।</string>
+    <string name="gym_program_below_floor">ওজন, %1$s বা তার বেশি।</string>
+    <string name="gym_program_sets_placeholder">খোলা</string>
+    <string name="gym_program_reps_placeholder">সর্বোচ্চ</string>
+    <string name="gym_program_varies">ভিন্ন ভিন্ন</string>
+    <string name="gym_program_set_by_set">প্রতিটি সেট</string>
+    <string name="gym_program_add_set">সেট যোগ করুন</string>
+    <string name="gym_program_fill">পূরণ করুন</string>
+    <string name="gym_program_ramp_up">ধাপে ধাপে বাড়ান</string>
+    <string name="gym_program_match_set_one">সেট 1-এর মতো</string>
+</resources>

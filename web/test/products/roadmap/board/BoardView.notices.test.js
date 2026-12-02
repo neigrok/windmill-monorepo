@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { beacon, boardEvents, learnToSailNodes, withBrowserErrors } from '../browserFixture.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 register('../../../jsxLoader.mjs', import.meta.url);
 const React = (await import('react')).default;
@@ -101,7 +102,7 @@ let server, browser, origin, starting;
 function ready() {
   starting ??= (async () => {
     server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-board-notices-test`,
-      plugins: [{ name: 'board-notices-test', enforce: 'pre',
+      plugins: [catalogImports(), { name: 'board-notices-test', enforce: 'pre',
         resolveId(id) {
           if (id === '/board-notices-entry.js') return '\0board-notices-entry';
           if (id.endsWith('/telemetry/beacon.js')) return '\0board-notices-beacon';

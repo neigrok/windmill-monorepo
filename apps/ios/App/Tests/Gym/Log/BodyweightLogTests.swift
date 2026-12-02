@@ -17,7 +17,7 @@ import SyncStore
     return (harness, GymModel(runner: harness.runner))
   }
 
-  @Test(arguments: ["", " ", ".", "kg", "-80", "80 kg", "8e1", "８０", "80\n1"])
+  @Test(arguments: ["", " ", ".", "kg", "-80", "80 kg", "8e1", "80\n1", "٫"])
   func refusesNonNumbers(typed: String) {
     #expect(BodyweightLogInput.parse(typed) == .refused("That is not a number yet."))
   }
@@ -36,9 +36,20 @@ import SyncStore
     #expect(BodyweightLogInput.parse(" 82,405 ") == .weight(82.41))
     #expect(BodyweightLogInput.parse("20") == .weight(20))
     #expect(BodyweightLogInput.parse("400.") == .weight(400))
-    #expect(BodyweightLogInput.kilograms(82.4) == "82.4")
-    #expect(BodyweightLogInput.kilograms(82) == "82")
-    #expect(BodyweightLogInput.kilograms(82.405) == "82.41")
+    let english = Locale(identifier: "en_US")
+    #expect([82.4, 82, 82.405].map { BodyweightLogInput.kilograms($0, locale: english) } == ["82.4", "82", "82.41"])
+  }
+
+  // A weight reads in any script's digits and either decimal mark, so *72,5* never reads as 72, and the field shows its
+  // weight in the locale's separator and reads back what it shows.
+  @Test(arguments: ["de_DE", "en_US", "fr_FR", "ru_RU", "pt_BR", "es_ES", "id_ID", "bn_BD@numbers=latn", "ar_EG"])
+  func aWeightReadsAnyDecimalMarkAndReadsBackWhatItsFieldShows(identifier: String) {
+    let locale = Locale(identifier: identifier)
+    #expect(["72,5", "72.5", "٧٢٫٥", "７２.５", "\u{200F}72,5"].map { BodyweightLogInput.parse($0, locale: locale) } == Array(repeating: .weight(72.5), count: 5))
+    #expect(BodyweightLogInput.kilograms(72.5, locale: locale) == "72" + (locale.decimalSeparator ?? ".") + "5")
+    for kg in [20, 72.5, 82.41, 400] {
+      #expect(BodyweightLogInput.parse(BodyweightLogInput.kilograms(kg, locale: locale), locale: locale) == .weight(kg))
+    }
   }
 
   @Test func theSheetsCheckmarkWaitsForAWeightItCouldSave() {

@@ -38,44 +38,44 @@ test('browserTimezone — a runtime that will not name one answers with the empt
   }
 });
 
-test('describeSchedule — the standing slot reads as Tuesdays around 9am', () => {
-  assert.equal(describeSchedule({ slotDow: 2, slotMinute: 540 }), 'Tuesdays around 9am');
+test('describeSchedule — the standing slot reads as Tuesdays around 9:00 AM', () => {
+  assert.equal(describeSchedule({ slotDow: 2, slotMinute: 540 }), 'Tuesdays around 9:00 AM');
 });
 
 test('describeSchedule — every day of the week, 1=Mon through 7=Sun', () => {
   const days = [1, 2, 3, 4, 5, 6, 7].map((slotDow) => describeSchedule({ slotDow, slotMinute: 540 }));
   assert.deepEqual(days, [
-    'Mondays around 9am',
-    'Tuesdays around 9am',
-    'Wednesdays around 9am',
-    'Thursdays around 9am',
-    'Fridays around 9am',
-    'Saturdays around 9am',
-    'Sundays around 9am',
+    'Mondays around 9:00 AM',
+    'Tuesdays around 9:00 AM',
+    'Wednesdays around 9:00 AM',
+    'Thursdays around 9:00 AM',
+    'Fridays around 9:00 AM',
+    'Saturdays around 9:00 AM',
+    'Sundays around 9:00 AM',
   ]);
 });
 
-test('describeSchedule — the hour reads in twelves, and a whole hour drops its minutes', () => {
-  assert.equal(describeSchedule({ slotDow: 2, slotMinute: 0 }), 'Tuesdays around 12am');
-  assert.equal(describeSchedule({ slotDow: 2, slotMinute: 480 }), 'Tuesdays around 8am');
-  assert.equal(describeSchedule({ slotDow: 2, slotMinute: 570 }), 'Tuesdays around 9:30am');
-  assert.equal(describeSchedule({ slotDow: 2, slotMinute: 605 }), 'Tuesdays around 10:05am');
-  assert.equal(describeSchedule({ slotDow: 2, slotMinute: 660 }), 'Tuesdays around 11am');
-  assert.equal(describeSchedule({ slotDow: 2, slotMinute: 720 }), 'Tuesdays around 12pm');
-  assert.equal(describeSchedule({ slotDow: 2, slotMinute: 780 }), 'Tuesdays around 1pm');
-  assert.equal(describeSchedule({ slotDow: 2, slotMinute: 1439 }), 'Tuesdays around 11:59pm');
+test('describeSchedule — the clock is the formatting locale\'s, twelve hours in English, the slot\'s wall time in any zone', () => {
+  assert.equal(describeSchedule({ slotDow: 2, slotMinute: 0 }), 'Tuesdays around 12:00 AM');
+  assert.equal(describeSchedule({ slotDow: 2, slotMinute: 480 }), 'Tuesdays around 8:00 AM');
+  assert.equal(describeSchedule({ slotDow: 2, slotMinute: 570 }), 'Tuesdays around 9:30 AM');
+  assert.equal(describeSchedule({ slotDow: 2, slotMinute: 605 }), 'Tuesdays around 10:05 AM');
+  assert.equal(describeSchedule({ slotDow: 2, slotMinute: 660 }), 'Tuesdays around 11:00 AM');
+  assert.equal(describeSchedule({ slotDow: 2, slotMinute: 720 }), 'Tuesdays around 12:00 PM');
+  assert.equal(describeSchedule({ slotDow: 2, slotMinute: 780 }), 'Tuesdays around 1:00 PM');
+  assert.equal(describeSchedule({ slotDow: 2, slotMinute: 1439 }), 'Tuesdays around 11:59 PM');
 });
 
 test('describeSchedule — a day off the wire reads as the number it spells', () => {
   assert.deepEqual(['3', ' 7 ', '1.0', 2.5, '', null].map((slotDow) => describeSchedule({ slotDow, slotMinute: 540 })),
-    ['Wednesdays around 9am', 'Sundays around 9am', 'Mondays around 9am', 'Tuesdays around 9am', 'Tuesdays around 9am', 'Tuesdays around 9am']);
+    ['Wednesdays around 9:00 AM', 'Sundays around 9:00 AM', 'Mondays around 9:00 AM', 'Tuesdays around 9:00 AM', 'Tuesdays around 9:00 AM', 'Tuesdays around 9:00 AM']);
 });
 
 test('describeSchedule — a slot off the wire that makes no sense falls back to the standing one', () => {
-  assert.equal(describeSchedule({ slotDow: 0, slotMinute: 540 }), 'Tuesdays around 9am');
-  assert.equal(describeSchedule({ slotDow: 8, slotMinute: 540 }), 'Tuesdays around 9am');
-  assert.equal(describeSchedule({ slotDow: undefined, slotMinute: undefined }), 'Tuesdays around 9am');
-  assert.equal(describeSchedule({ slotDow: 3, slotMinute: -1 }), 'Wednesdays around 9am');
-  assert.equal(describeSchedule({ slotDow: 3, slotMinute: 1440 }), 'Wednesdays around 9am');
-  assert.equal(describeSchedule({ slotDow: 3, slotMinute: 9.5 }), 'Wednesdays around 9am');
+  assert.equal(describeSchedule({ slotDow: 0, slotMinute: 540 }), 'Tuesdays around 9:00 AM');
+  assert.equal(describeSchedule({ slotDow: 8, slotMinute: 540 }), 'Tuesdays around 9:00 AM');
+  assert.equal(describeSchedule({ slotDow: undefined, slotMinute: undefined }), 'Tuesdays around 9:00 AM');
+  assert.equal(describeSchedule({ slotDow: 3, slotMinute: -1 }), 'Wednesdays around 9:00 AM');
+  assert.equal(describeSchedule({ slotDow: 3, slotMinute: 1440 }), 'Wednesdays around 9:00 AM');
+  assert.equal(describeSchedule({ slotDow: 3, slotMinute: 9.5 }), 'Wednesdays around 9:00 AM');
 });

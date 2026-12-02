@@ -697,7 +697,7 @@ import SyncTesting
     #expect(workout.restReaches == 2 && reached() == [["screen": "workout"], ["screen": "workout"]])
     #expect([WorkoutFacts.spokenRest(sinceMs: 134_000, target: RestTarget(seconds: 120)), WorkoutFacts.spokenRest(sinceMs: 97_000, target: nil),
              WorkoutClocks.spoken(3_661_000), WorkoutClocks.spoken(0)] ==
-            ["2 minutes 14 seconds, target 2 minutes", "1 minute 37 seconds", "1 hour 1 minute 1 second", "0 seconds"])
+            ["2 minutes, 14 seconds, target 2 minutes", "1 minute, 37 seconds", "1 hour, 1 minute, 1 second", "0 seconds"])
   }
 
   @Test func setsLoggedOnAStillClockKeepTheirLoggedOrderOnTheLedgerAndTheReceipt() async throws {

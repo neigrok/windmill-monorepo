@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_fix_no_answer">Das Protokoll hat nicht geantwortet — der Satz wurde nicht geändert.</string>
+    <string name="gym_fix_title">Satz korrigieren</string>
+    <string name="gym_fix_subtitle_spoken">%1$s, Satz %2$s</string>
+    <string name="gym_fix_note_label">Satznotiz</string>
+    <string name="gym_fix_add_note">Notiz hinzufügen</string>
+    <string name="gym_fix_note_caption">Eine Notiz für dich — keine Anweisung an Coach.</string>
+    <string name="gym_fix_note_too_long">Eine Satznotiz darf höchstens 4000 Bytes lang sein.</string>
+    <string name="gym_fix_note_counter">%1$s von %2$s Bytes</string>
+    <string name="gym_fix_delete_set">Satz löschen</string>
+    <string name="gym_fix_routine_keeps_targets">%1$s behält die geplanten Vorgaben.</string>
+    <string name="gym_fix_save">Speichern</string>
+</resources>

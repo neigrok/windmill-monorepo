@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_refusal_set">%1$s %2$s hat das Protokoll nie erreicht</string>
+    <string name="gym_refusal_workout_on">Training (%1$s) bleibt auf diesem Smartphone</string>
+    <string name="gym_refusal_workout">Training bleibt auf diesem Smartphone</string>
+    <string name="gym_refusal_change">„%1$s“ bleibt auf diesem Smartphone</string>
+</resources>

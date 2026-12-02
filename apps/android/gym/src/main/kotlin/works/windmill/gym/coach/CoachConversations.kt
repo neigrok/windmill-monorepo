@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.coroutineScope
 import works.windmill.domain.kit.AbilityClass
 import works.windmill.domain.kit.DecodeError
@@ -76,7 +75,7 @@ data class CoachCall(val name: String, val phrase: String?, val outcome: Ability
             is RecordedRead.Ids -> read.served.sessions.size
             is RecordedRead.Counts -> read.tally.sessions
         }
-        if (workouts > 0) return Words.Counted(R.plurals.gym_coach_read_workouts, workouts, listOf(workouts.toString()))
+        if (workouts > 0) return Words.Counted(R.plurals.gym_coach_read_workouts, workouts, listOf(workouts))
         return phrase?.replaceFirstChar { it.uppercase() }?.let(Words::Plain)
     }
 }
@@ -124,8 +123,8 @@ data class CoachReply(
         val sessions = receipt.read.sessions
         val weeks = receipt.read.weeks
         return when {
-            sessions > 0 -> listOf(Words.Counted(R.plurals.gym_coach_read_workouts, sessions, listOf(sessions.toString())),
-                Words.Counted(R.plurals.gym_coach_weeks, weeks, listOf(weeks.toString()))).joined()
+            sessions > 0 -> listOf(Words.Counted(R.plurals.gym_coach_read_workouts, sessions, listOf(sessions)),
+                Words.Counted(R.plurals.gym_coach_weeks, weeks, listOf(weeks))).joined()
             reads.any { it.name == "get_stats" } -> Words.Message(R.string.gym_coach_read_movement_history)
             reads.all { it.phoneRead } && (reads.isEmpty() || !logStood) -> Words.Message(R.string.gym_coach_read_nothing)
             else -> reads.mapNotNull { it.phrase }.joinToString(" · ").ifEmpty { null }?.replaceFirstChar { it.uppercase() }?.let(Words::Plain)
@@ -161,7 +160,7 @@ data class ConversationRow(val id: String, val named: Words, val askedAtMs: Long
         val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
         if (day == today) return Words.Message(R.string.gym_coach_today)
         if (day == today.minusDays(1)) return Words.Message(R.string.gym_coach_yesterday)
-        return Words.Plain(dayLabel(askedAtMs))
+        return dayLabel(askedAtMs)
     }
 }
 
@@ -354,12 +353,12 @@ class CoachConversations(
                 val sessions = served?.sessions.orEmpty().mapNotNull { held(Session, RecordRef(Session.type, it.record)) }
                 val days = sessions.map { it.startedAt.ms }.sorted().map(::dayLabel)
                 val span = if (days.firstOrNull() != days.lastOrNull()) Words.Message(R.string.gym_coach_day_span, listOf(days.first(), days.last()))
-                    else days.firstOrNull()?.let(Words::Plain)
+                    else days.firstOrNull()
                 val weeks = if (sessions.isEmpty()) served?.weeks?.size ?: counted?.weeks ?: 0 else sessions.map { ReadServed.week(it.startedAt) }.toSet().size
-                return listOfNotNull(weeks.takeIf { it > 0 }?.let { Words.Counted(R.plurals.gym_coach_weeks, it, listOf(it.toString())) }, span).joined()
+                return listOfNotNull(weeks.takeIf { it > 0 }?.let { Words.Counted(R.plurals.gym_coach_weeks, it, listOf(it)) }, span).joined()
             }
             return when (call.name) {
-                "list_notes" -> listed(Note, born, madeBefore).size.takeIf { it > 0 }?.let { Words.Counted(R.plurals.gym_coach_notes, it, listOf(it.toString())) }
+                "list_notes" -> listed(Note, born, madeBefore).size.takeIf { it > 0 }?.let { Words.Counted(R.plurals.gym_coach_notes, it, listOf(it)) }
                 "list_routines" -> Routine.ordered(listed(Routine, born, madeBefore)).takeIf { it.isNotEmpty() }?.joinToString(" · ") { it.name }?.let(Words::Plain)
                 else -> call.created.mapNotNull(::named).filterNot { it is Words.Plain && it.text.isBlank() }.joined()
             }
@@ -385,13 +384,13 @@ class CoachConversations(
         private fun workoutProposalTitle(proposal: WorkoutProposal): Words {
             val plan = held(Session, RecordRef(Session.type, proposal.sessionId.record))?.plan
             val changes = proposal.changeCount ?: plan?.let { RoutineChange.count(it.entries, proposal.changes) } ?: proposal.changes.count { it.kind != "kept" }
-            return Words.Counted(R.plurals.gym_coach_this_workout_changes, changes, listOf(changes.toString()))
+            return Words.Counted(R.plurals.gym_coach_this_workout_changes, changes, listOf(changes))
         }
 
         private fun proposalTitle(proposal: Proposal): Words {
             val routine = held(Routine, RecordRef(Routine.type, proposal.routineId.record))
             val changes = routine?.let { proposal.changeCount(it) } ?: proposal.changeCount ?: proposal.changes.count { it.kind != "kept" }
-            val what = if (proposal.intent == "remove") Words.Message(R.string.gym_coach_a_removal) else Words.Counted(R.plurals.gym_coach_changes, changes, listOf(changes.toString()))
+            val what = if (proposal.intent == "remove") Words.Message(R.string.gym_coach_a_removal) else Words.Counted(R.plurals.gym_coach_changes, changes, listOf(changes))
             return checkNotNull(listOfNotNull((proposal.baseName ?: routine?.name)?.let(Words::Plain), what).joined())
         }
     }
@@ -426,7 +425,7 @@ internal class CoachRecordUnreadable : Exception("coach-record-unreadable")
 
 private const val previewCodePoints = 240
 
-private fun dayLabel(ms: Long): String = DateTimeFormatter.ofPattern("MMM d").format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+private fun dayLabel(ms: Long): Words = Words.Date(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate(), "MMMd")
 
 // What a History row says of a message, off its record: a message's calls, receipt and pictures stay undecoded, since History reads every message on every revision.
 private class MessageLine(f: Fields) {

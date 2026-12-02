@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_notification_channel">Latihan</string>
+    <string name="gym_notification_text">%1$s · %2$s · %3$s</string>
+    <string name="gym_notification_big_text">%1$s · %2$s\n%3$s</string>
+    <string name="gym_notification_open_workout">Buka latihan</string>
+    <string name="gym_notification_log_set">Catat set</string>
+    <string name="gym_notification_tile_label">Latihan</string>
+    <string name="gym_notification_tile_off">Nonaktif</string>
+    <string name="gym_notification_tile_description">Latihan, %1$s</string>
+    <string name="gym_notification_rack">%1$s kg × %2$s</string>
+    <string name="gym_notification_rack_open">Buka latihan</string>
+    <string name="gym_notification_choose_movement">Pilih gerakan</string>
+</resources>

@@ -138,7 +138,7 @@ struct CoachReading: Identifiable {
     if read.sessions > 0 {
       let days = read.days.sorted { $0.ms < $1.ms }.map { gym.dates.draw(LocalDay($0, in: gym.dates.moment.zone), .dateTime.month(.abbreviated).day()) }
       let span = days.count > 1 && days.first != days.last ? [days.first! + " – " + days.last!] : days.prefix(1).map { $0 }
-      return Step(title: String(localized: "Read \(read.sessions) workouts", locale: .copy),
+      return Step(title: String(localized: "Read \(read.sessions) workouts", locale: .app),
                   detail: ([GymCount.of(read.weeks, .week)] + span).joined(separator: " · "))
     }
     let created = call.created.compactMap { ref -> String? in
@@ -166,7 +166,7 @@ struct CoachReading: Identifiable {
 
   // The receipt row: the workouts by identity, else what it read in words with no number; none when it read what no line can say.
   var line: String? {
-    if workouts > 0 { return "\(String(localized: "Read \(workouts) workouts", locale: .copy)) · \(GymCount.of(weeks, .week))" }
+    if workouts > 0 { return "\(String(localized: "Read \(workouts) workouts", locale: .app)) · \(GymCount.of(weeks, .week))" }
     if nothing { return String(localized: "Read nothing from your log") }
     return stats ? String(localized: "Read your movement history") : nil
   }
@@ -301,7 +301,7 @@ struct CoachAnswerView: View {
       ChangeBlock(kind: .added, title: exercise.name, fields: [
         ProposalDiff.Field(String(localized: "Name"), before: nil, after: exercise.name),
         ProposalDiff.Field(String(localized: "Equipment"), before: nil, after: MovementEquipment(exercise).title),
-        ProposalDiff.Field(String(localized: "Step", comment: "A movement's load step"), before: nil, after: String(localized: "\(Readout.weight(exercise.stepKg)) kg")),
+        ProposalDiff.Field(String(localized: "Step", comment: "A movement's load step"), before: nil, after: String(localized: "\(GymReadout.weight(exercise.stepKg)) kg")),
       ]).padding(.vertical, 4)
     }.modifier(ChangeCard()).accessibilityElement(children: .combine).accessibilityIdentifier("coach-made-movement")
   }

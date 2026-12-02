@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_routines_title">Routines</string>
+    <string name="gym_routines_new_routine">Nouvelle routine</string>
+    <string name="gym_routines_empty">Aucune routine pour l’instant.</string>
+    <string name="gym_routines_delete_named">Supprimer %1$s</string>
+    <string name="gym_routines_more_named">Plus pour %1$s</string>
+    <string name="gym_routines_open_named">ouvrir %1$s</string>
+    <string name="gym_routines_gone">Cette routine n’est plus dans ton programme. Tout ce que tu as noté avec elle est toujours dans le carnet.</string>
+    <string name="gym_routines_movement_yours">%1$s · le tien</string>
+    <string name="gym_routines_start_workout">Commencer la séance</string>
+    <string name="gym_routines_edit_routine">Modifier la routine</string>
+</resources>

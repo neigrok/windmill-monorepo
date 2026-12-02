@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_entry_one_point">Только один десятичный разделитель.</string>
+    <string name="gym_entry_not_a_number">Это пока не число.</string>
+    <string name="gym_entry_outside_reps">Целые повторения, от 1 до %1$s.</string>
+    <string name="gym_entry_reps_hint">целые повторения</string>
+    <string name="gym_entry_below_floor">Введи %1$s или больше либо отмени, чтобы оставить %2$s</string>
+    <string name="gym_entry_empty">Введи число или отмени, чтобы оставить %1$s</string>
+</resources>

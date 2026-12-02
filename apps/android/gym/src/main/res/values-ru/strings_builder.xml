@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_builder_title_new_routine">Новый комплекс</string>
+    <string name="gym_builder_title_edit_routine">Изменить комплекс</string>
+    <string name="gym_builder_title_create_movement">Создать упражнение</string>
+    <string name="gym_builder_title_add_movement">Добавить упражнение</string>
+    <string name="gym_builder_title_edit_movement">Изменить упражнение</string>
+    <string name="gym_builder_movement_gone">Этого упражнения больше нет в журнале.</string>
+    <string name="gym_builder_discard_movement_title">Не сохранять изменения?</string>
+    <string name="gym_builder_discard_movement_text">Изменения в этом упражнении не сохранятся.</string>
+    <string name="gym_builder_discard_routine_title">Не сохранять изменения в комплексе?</string>
+    <string name="gym_builder_keep_editing">Продолжить</string>
+    <string name="gym_builder_name">Название</string>
+    <string name="gym_builder_routine_name">Название комплекса</string>
+    <string name="gym_builder_movements">Упражнения</string>
+    <string name="gym_builder_remove_movement">Убрать упражнение</string>
+    <string name="gym_builder_move_named">Переместить «%1$s», %2$s из %3$s</string>
+    <string name="gym_builder_edit_this_movement">изменить это упражнение</string>
+    <string name="gym_builder_add_movement">Добавить упражнение</string>
+    <string name="gym_builder_history">История</string>
+    <plurals name="gym_builder_history_sets">
+        <item quantity="one">%1$s подход</item>
+        <item quantity="few">%1$s подхода</item>
+        <item quantity="many">%1$s подходов</item>
+        <item quantity="other">%1$s подхода</item>
+    </plurals>
+    <plurals name="gym_builder_history_movements">
+        <item quantity="one">%1$s упражнение</item>
+        <item quantity="few">%1$s упражнения</item>
+        <item quantity="many">%1$s упражнений</item>
+        <item quantity="other">%1$s упражнения</item>
+    </plurals>
+    <string name="gym_builder_moved_to">«%1$s», %2$s из %3$s</string>
+    <string name="gym_builder_named_not_saved">Комплекс «%1$s» не сохранится.</string>
+    <string name="gym_builder_routine_not_saved">Этот комплекс не сохранится.</string>
+</resources>

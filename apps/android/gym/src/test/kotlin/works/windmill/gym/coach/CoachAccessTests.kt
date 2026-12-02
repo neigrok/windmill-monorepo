@@ -133,8 +133,8 @@ class CoachAccessTests {
             Board(CoachTurnRefusal.FreeMonthExhausted(monthTurns), false, "Coach is paused for everyone this month. It comes back on Nov 1.", own),
             Board(CoachTurnRefusal.FreeMonthExhausted(null), false, "Coach is paused for everyone this month.", own),
             Board(CoachTurnRefusal.UpdateRequired, false, "This version can’t ask Coach any more. Update Windmill to continue.", CoachRecovery.update),
-            Board(CoachTurnRefusal.Allowance("free_day_exhausted", dayTurns), false, "Coach’s shared free AI capacity is unavailable for today. Signing in does not bypass this limit.\nYou can use Coach again on Nov 4 at 3:00 AM.", own),
-            Board(CoachTurnRefusal.Allowance("free_day_exhausted", dayTurns), true, "Coach’s shared free AI capacity is unavailable for today. Signing in does not bypass this limit.\nYou can use Coach again on Nov 4 at 3:00 AM.", own),
+            Board(CoachTurnRefusal.Allowance("free_day_exhausted", dayTurns), false, "Coach’s shared free AI capacity is unavailable for today. Signing in does not bypass this limit.\nYou can use Coach again on Nov 4 at 3:00\u202FAM.", own),
+            Board(CoachTurnRefusal.Allowance("free_day_exhausted", dayTurns), true, "Coach’s shared free AI capacity is unavailable for today. Signing in does not bypass this limit.\nYou can use Coach again on Nov 4 at 3:00\u202FAM.", own),
             Board(CoachTurnRefusal.Allowance("free_day_exhausted"), false, "Coach’s shared free AI capacity is unavailable for today. Signing in does not bypass this limit.", own),
             Board(CoachTurnRefusal.RateLimited, false, "You can ask again later.", own),
             Board(CoachTurnRefusal.Shortfall(AllowanceShortfall.spent), true, "You have used all of your AI allowance.\nSign in to continue.", CoachRecovery.signIn),
@@ -147,13 +147,13 @@ class CoachAccessTests {
             Board(CoachTurnRefusal.Shortfall(null), false, "Your AI allowance has no room for this request.", null),
             Board(CoachTurnRefusal.Allowance("concurrency_exhausted"), true, "Your earlier AI requests hold every slot you have. Each frees when its cost is confirmed, at most 10 minutes after it began.", null),
             Board(CoachTurnRefusal.Allowance("concurrency_exhausted"), false, "Your earlier AI requests hold every slot you have. Each frees when its cost is confirmed, at most 10 minutes after it began.", null),
-            Board(CoachTurnRefusal.Unanswered, false, "Coach didn’t answer. Try again in a moment", null),
+            Board(CoachTurnRefusal.Unanswered, false, "Coach didn’t answer. Try again in a moment.", null),
         )) {
             assertEquals(board.words, board.refusal.said(board.anonymous, clock24 = false, zone = utc).spelled())
             assertEquals(board.words, board.door, board.refusal.recovery(board.anonymous))
         }
         assertEquals("funding_required is Talk's refusal, never Coach's", CoachTurnRefusal.Unanswered, CoachTurnRefusal.of(works.windmill.agent.coach.AiFailure("text", "funding_required", works.windmill.agent.coach.Admission.none), anonymous = false))
-        assertEquals("Coach’s shared free AI capacity is unavailable for today. Signing in does not bypass this limit.\nYou can use Coach again on Nov 4 at 3:00.",
+        assertEquals("Coach’s shared free AI capacity is unavailable for today. Signing in does not bypass this limit.\nYou can use Coach again on Nov 4 at 03:00.",
             CoachTurnRefusal.Allowance("free_day_exhausted", dayTurns).said(anonymous = false, clock24 = true, zone = utc).spelled())
         // A reset brings back a spent allowance, and nothing else that holds a request.
         assertEquals(listOf("You have used all of your AI allowance. It comes back on Nov 4.", held, tooLarge, "Your AI allowance has no room for this request."),

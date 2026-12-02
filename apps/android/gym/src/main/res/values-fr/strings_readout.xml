@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="gym_readout_reps">
+        <item quantity="one">%1$s rép.</item>
+        <item quantity="many">%1$s de rép.</item>
+        <item quantity="other">%1$s rép.</item>
+    </plurals>
+    <string name="gym_readout_max">max</string>
+    <string name="gym_readout_last">dernière</string>
+    <string name="gym_readout_open">libre</string>
+    <string name="gym_readout_set">%1$s × %2$s</string>
+    <string name="gym_readout_scheme">%1$s × %2$s</string>
+    <string name="gym_readout_scheme_load">%1$s × %2$s · %3$s</string>
+    <string name="gym_readout_scheme_kg">%1$s kg</string>
+    <string name="gym_readout_scheme_unit">%1$s %2$s</string>
+    <string name="gym_readout_reps_to_max">%1$s–max</string>
+    <string name="gym_readout_load_to_last">%1$s–dernière</string>
+    <string name="gym_readout_free_workout">Séance libre</string>
+    <string name="gym_readout_e1rm">1RM est. %1$s</string>
+    <string name="gym_readout_today_at">aujourd’hui · %1$s</string>
+    <string name="gym_readout_today">aujourd’hui</string>
+    <string name="gym_readout_yesterday">hier</string>
+    <plurals name="gym_readout_days_ago">
+        <item quantity="one">il y a %1$s jour</item>
+        <item quantity="many">il y a %1$s de jours</item>
+        <item quantity="other">il y a %1$s jours</item>
+    </plurals>
+    <string name="gym_readout_minutes_short">%1$s min</string>
+    <string name="gym_readout_hours_short">%1$s h %2$s min</string>
+    <plurals name="gym_readout_sets">
+        <item quantity="one">%1$s série</item>
+        <item quantity="many">%1$s de séries</item>
+        <item quantity="other">%1$s séries</item>
+    </plurals>
+    <plurals name="gym_readout_workouts">
+        <item quantity="one">%1$s séance</item>
+        <item quantity="many">%1$s de séances</item>
+        <item quantity="other">%1$s séances</item>
+    </plurals>
+    <string name="gym_readout_kg">kg</string>
+    <string name="gym_readout_kg_each">kg chacun</string>
+    <string name="gym_readout_kg_total">kg au total</string>
+    <string name="gym_readout_kg_added">kg ajoutés</string>
+    <string name="gym_readout_kilograms">%1$s kg</string>
+</resources>

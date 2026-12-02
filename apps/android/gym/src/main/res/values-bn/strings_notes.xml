@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_notes_unavailable">নোট পাওয়া যাচ্ছে না</string>
+    <string name="gym_notes_reading">আপনার নোটগুলো পড়া হচ্ছে…</string>
+    <string name="gym_notes_write_note">একটি নোট লিখুন</string>
+    <string name="gym_notes_reorder_named">ক্রম বদলান: %1$s</string>
+    <string name="gym_notes_empty_row">খালি · লিখতে ট্যাপ করুন</string>
+    <string name="gym_notes_open_note">নোট খুলুন</string>
+    <string name="gym_notes_editor_title">নোট</string>
+    <string name="gym_notes_title">নোট</string>
+    <string name="gym_notes_honesty">আপনি যে এজেন্টই যুক্ত করুন, সেটিও এগুলো পড়তে পারে।</string>
+    <string name="gym_notes_add">নোট যোগ করুন</string>
+    <string name="gym_notes_full">10টির মধ্যে 10টি নোট। আরেকটি যোগ করতে একটি মুছুন।</string>
+    <string name="gym_notes_placeholder_talk">আমার সঙ্গে কীভাবে কথা বলা হোক</string>
+    <string name="gym_notes_placeholder_training">আমি কিসের জন্য ট্রেনিং করছি</string>
+    <string name="gym_notes_signed_out">নোট আপনার অ্যাকাউন্টের সঙ্গে থাকে, তাই এর জন্য সাইন ইন করা দরকার।</string>
+    <string name="gym_notes_body_placeholder">Coach-এর জন্য একটি নোট লিখুন</string>
+    <string name="gym_notes_delete">নোট মুছুন</string>
+    <string name="gym_notes_bytes_counter">%2$s বাইটের মধ্যে %1$s</string>
+    <string name="gym_notes_title_counter">%2$s অক্ষরের মধ্যে %1$s</string>
+    <string name="gym_notes_field_title">শিরোনাম</string>
+    <string name="gym_notes_field_note">নোট</string>
+    <string name="gym_notes_read_no_answer">লগ সাড়া দেয়নি — আপনার নোটগুলো পড়া যায়নি।</string>
+    <string name="gym_notes_order_no_answer">লগ সাড়া দেয়নি — ক্রম আগের মতোই আছে।</string>
+    <string name="gym_notes_delete_no_answer">লগ সাড়া দেয়নি — নোটটি এখনো আছে</string>
+    <string name="gym_notes_save_no_answer">লগ সাড়া দেয়নি — নোটটি আগের মতোই আছে।</string>
+    <string name="gym_notes_field_described">%1$s ঘর</string>
+</resources>

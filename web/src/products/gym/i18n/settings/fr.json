@@ -1,0 +1,14 @@
+{
+  "gym.settings.title": "Ton carnet d’entraînement",
+  "gym.settings.typedInKg": "Une séance ajoutée après coup, une correction, un objectif de routine — tout se saisit en kg.",
+  "gym.settings.units": "Unités",
+  "gym.settings.unitsLabel": "Unités de poids",
+  "gym.settings.restOff": "Désactivé",
+  "gym.settings.notSaved": "Le paramètre n’a pas été enregistré — {reason}.",
+  "gym.settings.restDefault": "Repos par défaut",
+  "gym.settings.restDefaultMeta": "Pour les exercices réglés sur Par défaut",
+  "gym.settings.restDefaultFollowed": "Pour les exercices réglés sur Par défaut · {workout} le suit",
+  "gym.settings.restSound": "Son de fin de repos",
+  "gym.settings.restSoundMeta": "Un son et une vibration à la fin du repos",
+  "gym.settings.saved": "Enregistré."
+}

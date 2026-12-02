@@ -12,7 +12,7 @@ import GymDomain
     #expect(bench.spoken == "3 sets, 8 reps, 60 kg total, rest 2 minutes")
     let incline = MovementPlanLine([SetTarget(reps: 10, weightKg: 16), SetTarget(reps: 8, weightKg: 18), SetTarget(reps: 6, weightKg: 20)], restSeconds: 90, equipment: dumbbells)
     #expect(incline.facts.isEmpty && incline.sequence == ["16×10", "18×8", "20×6"] && incline.rest == "1:30")
-    #expect(incline.spoken == "16×10, then 18×8, then 20×6, rest 1 minute 30 seconds")
+    #expect(incline.spoken == "16×10, then 18×8, then 20×6, rest 1 minute, 30 seconds")
     let chinUp = MovementPlanLine(Array(repeating: SetTarget(reps: 8, weightKg: 0), count: 3), restSeconds: nil, equipment: bodyweight)
     #expect(chinUp.facts.map(\.text) == ["3 sets", "8 reps", "bodyweight"] && chinUp.rest == nil)
     let assisted = MovementPlanLine([SetTarget(reps: 8, weightKg: -10)], restSeconds: nil, equipment: bodyweight)

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Windmill</string>
+    <string name="app_workout_tile">ওয়ার্কআউট</string>
+
+    <string name="app_account_unavailable_title">অ্যাকাউন্ট পাওয়া যাচ্ছে না</string>
+    <string name="app_account_unavailable_body">এই ডিভাইসের অ্যাকাউন্ট ফিরিয়ে আনা যায়নি। আবার চেষ্টা করুন, অথবা সাইন ইন করুন।</string>
+
+    <string name="app_update_required_title">আপডেট প্রয়োজন</string>
+    <string name="app_update_keep_working">এই ফোনে কাজ চালিয়ে যান</string>
+
+    <string name="app_sign_in_add_title">আপনার অ্যাকাউন্টে যোগ করবেন?</string>
+    <string name="app_sign_in_cancel">সাইন ইন বাতিল করুন</string>
+</resources>

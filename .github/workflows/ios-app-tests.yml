@@ -19,7 +19,7 @@ env:
 
 jobs:
   # The lanes' selection, checked before any simulator starts: every standard UI class runs once on main, the opt-in ones
-  # keep their guards, and every smoke method exists in its class.
+  # keep their guards, and every smoke method exists in its class; and every string of the App's catalogs is translated.
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -32,6 +32,11 @@ jobs:
 
       - name: Check UI lane coverage
         run: python3 apps/ios/App/Tools/ci_lanes.py check
+
+      # A string owed a translation fails here in seconds, on every run, before any toolchain or simulator.
+      - name: Check every string is translated
+        working-directory: apps/ios/App
+        run: python3 Tools/string_catalogs.py --translations
 
       - name: List the lanes
         id: lanes

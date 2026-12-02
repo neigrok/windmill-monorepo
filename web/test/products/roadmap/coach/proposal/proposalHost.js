@@ -13,6 +13,7 @@ import { chromium } from 'playwright';
 import { createServer, transformWithEsbuild } from 'vite';
 import { beacon, learnToSailNodes } from '../../browserFixture.js';
 import { DONE, TREE, proposals } from './fixtures.js';
+import { catalogImports } from '../../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../../', import.meta.url));
 
@@ -130,7 +131,7 @@ window.mounted = true;
 // A Vite server for the host's page and one headless Chromium; `stop()` ends both.
 export async function startProposalHost(name) {
   const server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-${name}`,
-    plugins: [{ name: 'proposal-host', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'proposal-host', enforce: 'pre',
       resolveId(id, importer) {
         if (id === '/proposal-host-entry.jsx') return '\0proposal-host-entry.jsx';
         const file = id.startsWith('.') && importer ? resolve(dirname(importer), id) : id;

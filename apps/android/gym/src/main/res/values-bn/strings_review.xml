@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_review_removal_still_waiting">এখনো লগের অপেক্ষায়। এই সরানোর অনুরোধ যাচাই করতে আবার চেষ্টা করুন।</string>
+    <string name="gym_review_ask_coach">Coach-কে জিজ্ঞেস করুন</string>
+    <string name="gym_review_remove_routine">%1$s সরান</string>
+    <string name="gym_review_remove_routine_body">পুরো রুটিনটি আপনার প্রোগ্রাম থেকে সরানো হবে। এর জন্য লগ করা প্রতিটি সেট লগে থেকে যাবে।</string>
+    <string name="gym_review_routine_name">রুটিনের নাম</string>
+    <string name="gym_review_expanded">খোলা</string>
+    <string name="gym_review_collapsed">গোটানো</string>
+    <string name="gym_review_show_sets">সেটগুলো দেখান</string>
+    <string name="gym_review_hide_sets">সেটগুলো লুকান</string>
+    <string name="gym_review_set_numbered">সেট %1$s</string>
+    <string name="gym_review_one_proposal">1টি প্রস্তাব</string>
+    <string name="gym_review_add_named">%1$s যোগ করুন</string>
+    <string name="gym_review_remove_named">%1$s সরান</string>
+    <string name="gym_review_move_named">%1$s অন্য জায়গায় নিন</string>
+    <string name="gym_review_superseded">প্রস্তাবটি লেখার পর এই রুটিনটি বদলেছে, তাই এটি আর প্রয়োগ করা যাবে না — এখানের কিছুই প্রয়োগ হয়নি। রুটিনে এখন যা আছে, সেটাই বহাল।</string>
+    <string name="gym_review_apply_no_answer">লগ সাড়া দেয়নি — কিছুই প্রয়োগ হয়নি</string>
+    <string name="gym_review_dismiss_no_answer">লগ সাড়া দেয়নি — এটি এখনো অপেক্ষায় আছে</string>
+    <string name="gym_review_head">প্রস্তাব</string>
+    <string name="gym_review_head_addressed">প্রস্তাব · %1$s</string>
+    <string name="gym_review_lands_after">%1$s ব্যায়ামের পরে</string>
+    <string name="gym_review_lands_first">%1$s রুটিনের শুরুতে</string>
+    <string name="gym_review_no_targets">কোনো লক্ষ্য নেই</string>
+    <string name="gym_review_move">%1$s → %2$s</string>
+    <string name="gym_review_move_labelled">%1$s · %2$s → %3$s</string>
+</resources>

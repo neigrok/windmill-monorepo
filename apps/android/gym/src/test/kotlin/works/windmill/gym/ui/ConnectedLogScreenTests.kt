@@ -140,8 +140,8 @@ class ConnectedLogScreenTests {
         screen(room(scope, server, true).store, true, opened)
         compose.onNodeWithText(string(R.string.gym_connected_connected_head)).assertIsDisplayed()
         compose.onNodeWithText("Claude Desktop").assertIsDisplayed()
-        compose.onNodeWithText("read · write · since 1 Dec 2025").assertIsDisplayed()
-        compose.onNodeWithText("API key · whole account · since 4 Jul 2025").assertIsDisplayed()
+        compose.onNodeWithText("read · write · since Dec 1, 2025").assertIsDisplayed()
+        compose.onNodeWithText("API key · whole account · since Jul 4, 2025").assertIsDisplayed()
         LogLevel.entries.forEach { compose.onNodeWithText(string(it.reaches)).assertDoesNotExist() }
         compose.onNodeWithText(string(R.string.gym_connected_caption)).assertDoesNotExist()
         compose.onNodeWithText(string(R.string.gym_connected_head)).assertDoesNotExist()

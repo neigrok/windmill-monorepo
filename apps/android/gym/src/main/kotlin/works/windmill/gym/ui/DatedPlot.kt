@@ -55,8 +55,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import java.time.Instant
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -69,6 +67,7 @@ import works.windmill.gym.presentation.DatedSeries
 import works.windmill.gym.presentation.Readout
 import androidx.compose.ui.platform.LocalContext
 import works.windmill.platform.i18n.Words
+import works.windmill.platform.i18n.formats
 import works.windmill.platform.i18n.text
 
 enum class PlotInteraction { Preview, Inspect, Select }
@@ -82,7 +81,7 @@ fun DatedPlot(
     standingBestId: String? = null,
     onInspect: (DatedPoint?) -> Unit = {},
     onSelect: (DatedPoint) -> Unit = {},
-    valueLabel: (Double) -> String = Readout::weight,
+    valueLabel: (Double) -> Words = Readout::weight,
     gapWords: ((DatedPoint, DatedPoint) -> Words)? = null,
     initialPointId: String? = null,
     minHeight: Dp = 220.dp,
@@ -114,8 +113,9 @@ fun DatedPlot(
     val preview = interaction == PlotInteraction.Preview
     val firstDate = Instant.ofEpochMilli(series.fromMs).atZone(series.zone).toLocalDate()
     val lastDate = Instant.ofEpochMilli(series.untilMs).atZone(series.zone).toLocalDate()
-    val dateFormat = DateTimeFormatter.ofPattern(if (firstDate.year == lastDate.year) "d MMM" else "d MMM yy", Locale.getDefault())
-    val gapFormat = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault())
+    val formats = formats()
+    val dateSkeleton = if (firstDate.year == lastDate.year) "dMMM" else "dMMMyy"
+    fun day(ms: Long, skeleton: String) = formats.date(Instant.ofEpochMilli(ms).atZone(series.zone).toLocalDate(), skeleton)
     val estimatesDescription = stringResource(R.string.gym_record_workout_estimates)
     val earlierWorkout = stringResource(R.string.gym_record_earlier_workout)
     val laterWorkout = stringResource(R.string.gym_record_later_workout)
@@ -131,15 +131,13 @@ fun DatedPlot(
             val inset = with(density) { 6.dp.toPx() }
             val axis = DatedGeometry(series, width, 1f)
             val ticks = if (preview) listOf(axis.ticks.first(), axis.ticks.last()) else axis.ticks
-            val values = ticks.map { text.measure(AnnotatedString(valueLabel(it)), axisStyle) }
+            val values = ticks.map { text.measure(AnnotatedString(valueLabel(it).text(context)), axisStyle) }
             val valueHeight = values.maxOf { it.size.height }.toFloat()
             val left = values.maxOf { it.size.width }.toFloat() + 2 * inset
             val plotWidth = (width - left - inset).coerceAtLeast(1f)
             val pitch = with(density) { if (interaction == PlotInteraction.Inspect) 24.dp.toPx() else 0f }
             val horizontal = DatedGeometry(series, plotWidth, 1f, pitch, pan)
-            val dates = listOf(horizontal.fromMs, horizontal.untilMs).map {
-                dateFormat.format(Instant.ofEpochMilli(it).atZone(series.zone))
-            }.distinct()
+            val dates = listOf(horizontal.fromMs, horizontal.untilMs).map { day(it, dateSkeleton) }.distinct()
             val dateLabels = dates.map {
                 text.measure(AnnotatedString(it), axisStyle, maxLines = 2,
                     constraints = Constraints(maxWidth = (plotWidth / dates.size - inset).toInt().coerceAtLeast(1)))
@@ -268,7 +266,7 @@ fun DatedPlot(
                     }
                 }
                 ticks.forEachIndexed { index, value ->
-                    Text(valueLabel(value), style = axisStyle, maxLines = 1,
+                    Text(valueLabel(value).text(), style = axisStyle, maxLines = 1,
                         modifier = Modifier.offset { IntOffset(0, (top + geometry.y(value) - values[index].size.height / 2f).roundToInt()) }
                             .width(with(density) { values[index].size.width.toDp() }))
                 }
@@ -294,8 +292,7 @@ fun DatedPlot(
         }
         if (!preview) series.gaps.forEach { (before, after) ->
             val label = gapWords?.invoke(before, after)?.text() ?: stringResource(R.string.gym_record_no_data_range,
-                gapFormat.format(Instant.ofEpochMilli(before.atMs).atZone(series.zone)),
-                gapFormat.format(Instant.ofEpochMilli(after.atMs).atZone(series.zone)))
+                day(before.atMs, "dMMMy"), day(after.atMs, "dMMMy"))
             Text(label, style = axisStyle, modifier = Modifier.fillMaxWidth())
         }
     }

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_finish_review_no_answer">log tidak menjawab — sesi sudah tersimpan</string>
+    <string name="gym_finish_personal_record">Rekor pribadi</string>
+    <string name="gym_finish_no_sets">Tak ada set tercatat</string>
+    <string name="gym_finish_ended">Latihan ini sudah berakhir.</string>
+    <string name="gym_finish_ended_early">Berakhir lebih awal.</string>
+    <string name="gym_finish_well_done">Kerja bagus.</string>
+    <string name="gym_finish_sets">Set</string>
+    <string name="gym_finish_volume">Volume</string>
+    <string name="gym_finish_only_on_this_phone">Hanya di ponsel ini · %1$s</string>
+    <string name="gym_finish_performed">Dilakukan</string>
+    <string name="gym_finish_record_e1rm">%1$s e1RM %2$s kg — melewati %3$s dari %4$s.</string>
+    <string name="gym_finish_record_heaviest">%1$s %2$s kg × %3$s — melewati %4$s dari %5$s.</string>
+    <plurals name="gym_finish_record_reps_at_weight">
+        <item quantity="other">%1$s %2$s rep dengan %3$s kg — melewati %4$s dari %5$s.</item>
+    </plurals>
+    <string name="gym_finish_source_plan">Rencana</string>
+    <string name="gym_finish_source_last_time">Terakhir kali</string>
+    <string name="gym_finish_against_plan">Dibanding rencana</string>
+    <string name="gym_finish_against_last">Dibanding %1$s sebelumnya</string>
+    <string name="gym_finish_against_last_time">Dibanding sebelumnya</string>
+    <string name="gym_finish_comparison">Perbandingan</string>
+    <string name="gym_finish_sourced">%1$s: %2$s</string>
+    <string name="gym_finish_planned_short">rencana %1$s — dilakukan %2$s</string>
+    <string name="gym_finish_moved">%1$s → %2$s</string>
+    <string name="gym_finish_duration">Durasi</string>
+    <string name="gym_finish_share_with_coach">Bagikan ke Coach</string>
+    <string name="gym_finish_coach_question">Periksa latihan terakhirku.</string>
+</resources>

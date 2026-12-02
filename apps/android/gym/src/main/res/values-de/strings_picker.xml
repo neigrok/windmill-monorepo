@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_picker_search_movements">Übungen durchsuchen</string>
+    <string name="gym_picker_the_six">Die sechs</string>
+    <string name="gym_picker_all_movements">Alle Übungen</string>
+    <string name="gym_picker_create_movement">Übung erstellen</string>
+    <string name="gym_picker_title_create_movement">Übung erstellen</string>
+    <string name="gym_picker_creating">Wird erstellt…</string>
+    <string name="gym_picker_create_and_add">Erstellen und hinzufügen</string>
+    <string name="gym_picker_was_alias">früher „%1$s“</string>
+    <string name="gym_picker_add_named">%1$s hinzufügen</string>
+    <string name="gym_picker_never_logged">nie eingetragen</string>
+    <string name="gym_picker_last">zuletzt %1$s · %2$s</string>
+    <string name="gym_picker_create_no_answer">das Protokoll hat nicht geantwortet — prüfe diese Übung, bevor du es erneut versuchst</string>
+    <string name="gym_picker_add_no_answer">das Protokoll hat nicht geantwortet — die Übung wurde erstellt; versuch erneut, sie zu diesem Training hinzuzufügen</string>
+    <string name="gym_picker_catalog_unread">Der Katalog wurde nicht geladen. Er kommt zurück, sobald du Empfang hast.</string>
+    <string name="gym_picker_no_match">Keine Übung mit diesem Namen.</string>
+</resources>

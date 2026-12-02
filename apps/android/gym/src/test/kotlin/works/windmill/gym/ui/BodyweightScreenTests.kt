@@ -126,7 +126,7 @@ class BodyweightScreenTests {
 
             compose.onNodeWithContentDescription(string(R.string.gym_bodyweight_chip)).performClick()
             compose.onNodeWithText("comma or point", substring = true).assertDoesNotExist()
-            compose.onNodeWithText(Bodyweight.fullDay(today)).assertIsDisplayed()
+            compose.onNodeWithText(Bodyweight.fullDay(today).spelled()).assertIsDisplayed()
             compose.onNodeWithContentDescription(string(R.string.gym_bodyweight_weight_field)).performTextInput("82,4")
             compose.onNodeWithText(string(R.string.gym_readout_kg)).assertIsDisplayed()
             compose.onNodeWithText(string(R.string.gym_bodyweight_save)).performClick()
@@ -275,7 +275,7 @@ class BodyweightScreenTests {
             compose.onNodeWithText(Readout.date(day).spelled()).performScrollTo().performClick()
             compose.onNodeWithText("Weigh in").assertIsDisplayed()
             compose.onNodeWithText(string(R.string.gym_bodyweight_delete)).assertIsDisplayed()
-            compose.onNodeWithText(Bodyweight.fullDay(day)).assertIsDisplayed()
+            compose.onNodeWithText(Bodyweight.fullDay(day).spelled()).assertIsDisplayed()
 
             // The ORDER, frame by frame: the sheet is awaited all the way down BEFORE the window opens.
             // A ModalBottomSheet renders above the room's SnackbarHost, so a withhold in the same frame
@@ -342,7 +342,7 @@ class BodyweightScreenTests {
 
             compose.onNodeWithText(string(R.string.gym_bodyweight_save)).performClick()
             compose.onNodeWithText("A weigh-in is not a forecast — today or earlier.").assertIsDisplayed()
-            compose.onNodeWithContentDescription("Date, ${Bodyweight.fullDay(tomorrow)}")
+            compose.onNodeWithContentDescription("Date, ${Bodyweight.fullDay(tomorrow).spelled()}")
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, Bodyweight.inTheFuture.spelled()))
             compose.runOnIdle { assertEquals(emptyList<String>(), saved) }
 
@@ -373,8 +373,8 @@ class BodyweightScreenTests {
             }
 
             compose.onNodeWithText(Readout.date(earlier).spelled()).performScrollTo().performClick()
-            compose.onNodeWithText(Bodyweight.fullDay(later)).assertDoesNotExist()
-            compose.onNodeWithText(Bodyweight.fullDay(earlier)).assertIsDisplayed()
+            compose.onNodeWithText(Bodyweight.fullDay(later).spelled()).assertDoesNotExist()
+            compose.onNodeWithText(Bodyweight.fullDay(earlier).spelled()).assertIsDisplayed()
             compose.onNodeWithText("82.9").assertIsDisplayed()
         } } finally { scope.cancel() }
     }

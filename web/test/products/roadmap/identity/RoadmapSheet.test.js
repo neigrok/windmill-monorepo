@@ -6,6 +6,7 @@ import { createServer } from 'vite';
 import { beacon, withBrowserErrors } from '../browserFixture.js';
 
 import { LABELS, ROADMAP_SHEET, ROADMAP_VERBS, roadmapMatches, roadmapsHeading } from '../../../../src/products/roadmap/copy.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
@@ -46,7 +47,7 @@ let ready;
 function start() {
   ready ??= (async () => {
     server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-roadmap-sheet-test`,
-      plugins: [{ name: 'roadmap-sheet-test', enforce: 'pre',
+      plugins: [catalogImports(), { name: 'roadmap-sheet-test', enforce: 'pre',
         resolveId(id) {
           if (id === '/roadmap-sheet-entry.js') return '\0roadmap-sheet-entry';
           if (id.endsWith('/telemetry/beacon.js')) return '\0roadmap-sheet-beacon';
@@ -101,14 +102,14 @@ for (const width of [320, 390]) {
             checked: Boolean(row.querySelector('.st-roadmap-sheet-check svg')),
           }))), [
             { title: 'Learn to sail', count: '3/8', current: 'true', checked: true },
-            { title: 'Coastal navigation handbook', count: '3.2k/5k', current: null, checked: false },
+            { title: 'Coastal navigation handbook', count: '3.2K/5K', current: null, checked: false },
             { title: 'Spanish basics', count: '12/40', current: null, checked: false },
           ]);
           for (const verb of [ROADMAP_VERBS.askAI, ROADMAP_VERBS.shareRoadmap, ROADMAP_VERBS.export, ROADMAP_VERBS.roadmapSettings, ROADMAP_VERBS.activity]) {
             assert.equal(await page.getByRole('dialog').getByRole('button', { name: verb }).count(), 0, `${verb} is the head's`);
           }
           assert.deepEqual(await page.getByRole('dialog').getByRole('button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label') ?? button.textContent)),
-            ['Close', 'Learn to sail3/8', 'Coastal navigation handbook3.2k/5k', 'Spanish basics12/40', ROADMAP_SHEET.newRoadmap, ROADMAP_SHEET.plantedInPublic]);
+            ['Close', 'Learn to sail3/8', 'Coastal navigation handbook3.2K/5K', 'Spanish basics12/40', ROADMAP_SHEET.newRoadmap, ROADMAP_SHEET.plantedInPublic]);
           assert.equal(await page.locator('.st-roadmap-sheet-progress, [type="search"]').count(), 0);
           assert.equal(await page.getByRole('dialog').evaluate((element) => element.scrollWidth <= element.clientWidth), true);
         });

@@ -1,4 +1,5 @@
 import { t } from '../i18n/settings/index.js';
+import { FORMAT_LOCALE } from '../../platform/i18n/index.js';
 
 // Test order is load-bearing: Edge, Opera and Brave all carry "Chrome", and Chrome carries
 // "Safari", so the more specific token is tested first.
@@ -45,14 +46,17 @@ export function relativeTime(ms) {
   return shortDate(ms);
 }
 
+const SHORT_DATE = new Intl.DateTimeFormat(FORMAT_LOCALE, { year: 'numeric', month: 'short', day: 'numeric' });
+const DAY_MONTH = new Intl.DateTimeFormat(FORMAT_LOCALE, { day: 'numeric', month: 'short' });
+
 export function shortDate(ms) {
   if (!ms) return '';
-  return new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  return SHORT_DATE.format(ms);
 }
 
 export function shortDayMonth(ms) {
   if (!Number.isFinite(ms)) return '';
-  return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' }).format(new Date(ms));
+  return DAY_MONTH.format(ms);
 }
 
 export function formatMoney(amount, currency) {
@@ -60,7 +64,7 @@ export function formatMoney(amount, currency) {
   const value = typeof amount === 'number' ? amount : Number(amount);
   if (!Number.isFinite(value) || typeof currency !== 'string' || !currency) return '';
   try {
-    return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(value);
+    return new Intl.NumberFormat(FORMAT_LOCALE, { style: 'currency', currency }).format(value);
   } catch {
     return `${amount} ${currency}`;
   }

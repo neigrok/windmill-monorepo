@@ -1,6 +1,7 @@
 package works.windmill.gym.ui
 
 import works.windmill.platform.R as PlatformR
+import works.windmill.platform.i18n.formats
 import works.windmill.platform.i18n.text
 import works.windmill.platform.design.WindmillType
 import androidx.compose.material3.MaterialTheme
@@ -449,7 +450,7 @@ private fun BuildStep(
         val rows = currentDraft.entries.sortedBy { it.position }
         if (!editable || from !in rows.indices || to !in rows.indices || from == to) return
         changeDraft(currentDraft.moving(from, to))
-        said = Words.Message(R.string.gym_builder_moved_to, listOf(Readout.movement(rows[from].exerciseId, state.catalog), (to + 1).toString(), rows.size.toString()))
+        said = Words.Message(R.string.gym_builder_moved_to, listOf(Readout.movement(rows[from].exerciseId, state.catalog), to + 1, rows.size))
     }
     fun placeDragged() {
         val id = dragged ?: return
@@ -533,7 +534,7 @@ private fun BuildStep(
                             modifier = Modifier.shadow(if (lifted) 6.dp else 0.dp, MaterialTheme.shapes.medium, clip = false)) {
                             ListItem(
                                 leadingContent = {
-                                    GymDragHandle(stringResource(R.string.gym_builder_move_named, name, (index + 1).toString(), ordered.size.toString()), enabled = editable, modifier = Modifier.pointerInput(entry.exerciseId, editable) {
+                                    GymDragHandle(stringResource(R.string.gym_builder_move_named, name, Words.Number(index + 1).text(), Words.Number(ordered.size).text()), enabled = editable, modifier = Modifier.pointerInput(entry.exerciseId, editable) {
                                         if (editable) detectDragGesturesAfterLongPress(
                                             onDragStart = {
                                                 dragged = entry.exerciseId
@@ -578,15 +579,13 @@ private fun BuildStep(
                 Text(stringResource(R.string.gym_builder_history), style = GymType.historyTitle, color = colors.onSurface,
                     modifier = Modifier.semantics { heading() })
                 Column(Modifier.fillMaxWidth()) {
-                    val dates = java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", java.util.Locale.getDefault())
                     history.forEachIndexed { index, workout ->
                         Column(Modifier.fillMaxWidth().padding(vertical = 7.dp).testTag("routine-history-row"),
                             verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(dates.format(java.time.Instant.ofEpochMilli(workout.startedAtMs).atZone(java.time.ZoneId.systemDefault())),
+                            Text(formats().capitalized(Words.Date(java.time.Instant.ofEpochMilli(workout.startedAtMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate(), "EEEMMMd").text()),
                                 style = GymType.historyTitle, color = colors.onSurface)
-                            val sets = pluralString(R.plurals.gym_builder_history_sets, workout.setCount, workout.setCount.toString())
-                            val movements = pluralString(R.plurals.gym_builder_history_movements, workout.exercises.size,
-                                workout.exercises.size.toString())
+                            val sets = pluralString(R.plurals.gym_builder_history_sets, workout.setCount, workout.setCount)
+                            val movements = pluralString(R.plurals.gym_builder_history_movements, workout.exercises.size, workout.exercises.size)
                             Text(stringResource(PlatformR.string.platform_words_joined, sets, movements),
                                 style = GymType.numeralDetail, color = colors.onSurfaceVariant)
                         }

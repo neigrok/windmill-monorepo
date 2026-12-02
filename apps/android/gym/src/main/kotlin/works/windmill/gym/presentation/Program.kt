@@ -80,7 +80,7 @@ object TargetEntry {
     @Serializable
     data class TypedSet(val reps: String = "", val weight: String = "") {
         constructor(set: SetTarget) :
-            this(set.reps?.toString() ?: "", set.weightKg?.let(Readout::weight) ?: "")
+            this(set.reps?.toString() ?: "", set.weightKg?.let(NumberEntry::text) ?: "")
     }
 
     @Serializable
@@ -119,7 +119,7 @@ object TargetEntry {
                 Field.Weight -> NumberEntry.bumped(current, direction, big = false, floor).takeIf { it.isFinite() } ?: return this
             }
             if (field != Field.Weight && current != kotlin.math.floor(current)) return this
-            val value = if (next == 0.0 && field != Field.Weight) "" else Readout.weight(next)
+            val value = if (next == 0.0 && field != Field.Weight) "" else NumberEntry.text(next)
             return when (field) {
                 Field.Sets -> withCount(value)
                 Field.Reps -> copy(rows = withReps(rows, value))
