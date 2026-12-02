@@ -73,7 +73,7 @@ test('every link on the support page but the skip link carries the labels of the
   assert.deepEqual(links, [
     ['#content', null, null, null],
     ['/', 'header', 'home', null], ...landing('header'), ['/pricing.html', 'header', 'pricing', null],
-    ['/?signin', 'header', 'sign_in', null], ['/#/app', 'header', 'app', null], ['/#/settings', 'header', 'settings', null], ['/#/app', 'header', 'app', null],
+    ['/?signin', 'header', 'sign_in', null], ['/#/app', 'header', 'app', null], ['/app/settings', 'header', 'settings', null], ['/#/app', 'header', 'app', null],
     ['mailto:hello@windmill.works', 'content', 'feedback', null], ['/', 'content', 'home', null],
     ['/app/settings', 'content', 'settings', null], ['/app/settings', 'content', 'settings', null],
     ['/privacy.html', 'content', 'privacy', null], ['/terms.html', 'content', 'terms', null], ['/pricing.html', 'content', 'pricing', null],

@@ -342,7 +342,7 @@ and per-quest landing pages have no implementation here.
 ## Appearance and boot
 
 `shell/appearance.js` stores the device preference and exposes it through `useAppearance`.
-The app account menu offers Light, Dark and System; the site's footer on the brand root and the product landings offers
+The app account menu and Settings' Account offer Light, Dark and System, over the one store; the site's footer on the brand root and the product landings offers
 the same three as Auto, Light and Dark. A static page's switch offers what its box names: Light and Dark in the family
 look's header, Auto, Light and Dark in the pricing page's footer. Browser chrome metadata follows the active room or landing and is restored on unmount.
 

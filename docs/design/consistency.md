@@ -97,6 +97,18 @@ matching the container does not establish that its inherited text is current.
   names the camera `role="toolbar"`; the build (`graph/GraphChrome.jsx`) names it a `role="group"` called Camera, since a
   toolbar promises the arrow keys between its controls and the camera's controls are reached by Tab. For the designer:
   name it a group on the board, or ask for the toolbar's arrow keys.
+- **Settings against the Instrument boards.** The web (`web/src/shell/settings/`) differs from S.01–S.07 (Shell file,
+  section `458:686`) in these places:
+  - Under 760px the head folds Send feedback into its ⋯, as it folds every room's verbs (`shell/roomActions.jsx`); S.03
+    draws the feedback icon beside the seat.
+  - The name and key-name fields are the design system's Input, 44px tall on the card, where the boards draw 36px on the
+    canvas; Default rest's trigger is the design system's Select, a surface corner, where S.02 draws a pill.
+  - Weekly reminder keeps its privacy line (the email names the tree and up to three steps, which can surface on a lock
+    screen) and, while on, the timezone it sends on, under the one line of purpose S.02 draws.
+  - *Saved* stands in its row with an olive check in secondary ink; the boards do not draw the outcome line.
+  - A connected tool's scope reads as `scopes.js` writes it, lower case (*roadmaps: read, write*), where S.02 capitalises.
+  - The confirm's Cancel takes the focus as it opens and shows its focus ring, which S.04c and S.05b/c do not draw.
+  For the designer: draw the narrow head with one verb, the outcome line, and the reminder row's privacy line.
 
 ### Sync engine
 
@@ -209,8 +221,8 @@ Apple sign-in is off in every build, so no surface draws it yet.
   one account.* Remove it in the change that ships 23a, never before: until then it is the only
   guard.
 - **8f · How you sign in, everywhere.** Boards 24a–24d (section 4b): every surface lists the
-  account's doors, which `GET /v1/me` returns as `signInMethods` and iOS You and web Profile list
-  under **How you sign in**; Android `YouSheet.kt` lists no doors.
+  account's doors, which `GET /v1/me` returns as `signInMethods`: iOS You under **How you sign in**, web Settings'
+  Account under **Sign in with** (S.01), by each door's name alone; Android `YouSheet.kt` lists no doors.
 - **8g · Web Google forks the same way.** On the web, a Google address that differs from the
   account's creates a second account with no question. Decide whether Continue with Google asks
   *Already on Windmill?* too.
@@ -1702,10 +1714,10 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   - *Edit movement (WD3.1).* It opens the movement's record, which renames it; the web has no form for its equipment.
   - *A stale plan edit (WD5.1).* The drawn heading, *{movement} changed in another tab.*, stands also when a phone or
     Coach changed the plan.
-  - *The default rest (WD10, approved 2026-11-26).* Settings · Your training log sets Default rest and Rest sound on both
-    seats; a movement's rest in this workout stays Edit sets' *Rest*. While a workout is open, the Default rest line names
-    it only when one of its movements is on Default, where WD10.6 names any open workout. At 390 the open listbox runs
-    below the fold under the signed-in page's Profile, which is taller than WD10.2 draws; the page scrolls it into reach.
+  - *The default rest (WD10, approved 2026-11-26).* Settings · Gym sets Default rest and Rest sound on both seats; a
+    movement's rest in this workout stays Edit sets' *Rest*. While a workout is open, the Default rest line names it only
+    when one of its movements is on Default, where WD10.6 names any open workout. Its trigger is the design system's
+    Select, a surface corner, where the Settings boards (S.02) draw a pill.
   - *Where WD10 meets the phones.* Neither phone draws the rows or writes `restSeconds` or `restSound`; whether they get
     WD10's rows is the owner's (WD10 READ ME, question 2). The web writes both through `SaveRestSettings`, whose vectors
     (`rest-settings-actions.json`) both phones list as not applicable and whose bound (`prefs.restSeconds` 15–900) sits in
@@ -1713,13 +1725,10 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
     while it draws, so a changed default reaches an open workout's movements on Default. The iPhone gates the
     rest-reached haptic on `confirmHaptic` where the web gates its tone and buzz on `restSound`. The web's Settings keeps
     Units, which the phones dropped (9r).
-  - *Settings signed out (Shell `390:2417`, approved 2026-11-26).* The page keeps the shell's header and the account card
-    signed-in Settings has, where SO2–SO6 draw a bare column, so the column is about 498 px where the boards draw 540 and
-    the export lines wrap at 1440. *Preparing…* is the design system's disabled Button, where SO3 draws the button at
-    55 % opacity. The result line enters with `wm-fade-in-up`, a fade and an 8 px rise, where SO4 draws a fade; no
-    product-neutral fade keyframe exists. A lapsed seat, a session gone while the browser holds the account's copy, keeps
-    the sign-in door alone, which no board draws (LP-1); its one line is the signed-out page's, *Sign in for your
-    profile, sessions and connected tools.*, which there reads as if the rest of Settings worked without signing in.
+  - *Settings signed out (Shell S.07, approved 2026-12-02).* The head keeps the account seat, whose menu holds Sign in,
+    where S.07 draws a Sign in pill: the shell draws the pill only in a room that asks for it. *Preparing…* is the design
+    system's disabled Button. A lapsed seat, a session gone while the browser holds the account's copy, keeps Account
+    alone, its Sign in row and Appearance, which no board draws (LP-1).
 ### Sets · product direction
 
 Sets have no type and no RPE on any surface (owner, 2026-12-01). Targets are references: actual weight/reps remain
