@@ -17,7 +17,7 @@ import { onFrame, onPullResponse, pullRequest } from '../client/puller.js';
 import { dismiss } from '../client/refusal.js';
 import { Device } from '../client/replica.js';
 import { nextPush, onHello, onPushResponse, ResponseError } from '../client/sender.js';
-import { reconcile, subscribe, subscriptionsOf } from '../client/subscriptions.js';
+import { forgetClosedTrees, reconcile, subscribe, subscriptionsOf } from '../client/subscriptions.js';
 import { capCount, view } from '../client/views.js';
 import { readInverseResult, requestInverse } from '../client/inverse.js';
 import { releaseReversibleAct } from '../client/journal.js';
@@ -184,6 +184,7 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
           break;
         case 'pull':
           if (step.scopes === undefined) {
+            forgetClosedTrees(replica, opened);
             reconciled = subscriptionsOf(replica, registry, ['probe'], opened);
             reconcile(replica, ctx, reconciled);
           }
@@ -207,6 +208,7 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
           answer(onFrame(replica, ctx, step.frame, reconciled === null ? undefined : (scope) => reconciled.includes(scope)));
           break;
         case 'reconcile':
+          forgetClosedTrees(replica, opened);
           reconciled = step.scopes === undefined ? subscriptionsOf(replica, registry, ['probe'], opened) : [...step.scopes];
           reconcile(replica, ctx, reconciled);
           answer(null);
@@ -222,6 +224,7 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
         }
         case 'unsubscribe':
           opened.delete(step.scope);
+          forgetClosedTrees(replica, opened);
           reconciled = subscriptionsOf(replica, registry, ['probe'], opened);
           reconcile(replica, ctx, reconciled);
           answer(null);

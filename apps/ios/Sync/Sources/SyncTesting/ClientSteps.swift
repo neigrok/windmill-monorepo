@@ -204,6 +204,7 @@ public struct PlannedDevice: ClientDevice {
 
   public mutating func reconcile(_ set: SubscriptionSet) throws -> [ScopeRef] {
     try device.modify(device.active) { replica in
+      lifecycle.forgetClosedTrees(&replica, opened: set.opened)
       let scopes = try lifecycle.subscriptionSet(of: replica, set)
       try lifecycle.reconcile(&replica, subscribed: Set(scopes))
       return scopes
@@ -398,7 +399,7 @@ public enum ClientSteps {
     case "reconcile":
       if let scopes = step["scopes"] {
         let given = try scopes.asArray().map { try ScopeRef(json: $0) }
-        _ = try device.reconcile(.given(given))
+        _ = try device.reconcile(.given(given, opened: context.opened))
         context.subscribed = given
       } else {
         context.subscribed = try device.reconcile(.own(Subscriptions(products: context.registry.products.map(\.name), opened: context.opened)))

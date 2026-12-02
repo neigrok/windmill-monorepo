@@ -632,6 +632,9 @@ function readerSubscriptions() {
     .add({ op: 'signIn', account: 'A', holdsRecords: {}, deviceNow: 5005 }, { op: 'subscriptions', deviceNow: 5005 })
     .pullRound(undefined, { serverNow: 5006, account: 'A' })
     .add({ op: 'view', scope: overlay, withHeld: true, deviceNow: 5007 });
+  const anonReader = () => new PullScript({ device: { active: REPLICA, replicas: [{ meta: freshMeta(REPLICA, 'anon') }] }, server: shared })
+    .add({ op: 'subscribe', scope: TREE, deviceNow: 5000 }, { op: 'subscriptions', deviceNow: 5000 })
+    .pullRound(undefined, { serverNow: 5001, account: null });
   const revoked = (op) => marked()
     .add({ op: 'subscribe', scope: overlay, deviceNow: 5004 })
     .add({ op: 'frame', frame: { op, as: 'B', scope: TREE }, deviceNow: 5005 })
@@ -661,6 +664,24 @@ function readerSubscriptions() {
     bootedOnProbe().add({ op: 'subscribe', scope: TREE, deviceNow: 5001 }, { op: 'unsubscribe', scope: TREE, deviceNow: 5002 })
       .add({ op: 'subscriptions', deviceNow: 5002 })
       .vector('releasing an explicit tree leaves its owner-derived tree and overlay subscribed'),
+    // §7.9: a closed reader's not-found is forgotten at the next reconcile, unless an entry still writes the tree or its overlay.
+    reader().add({ op: 'frame', frame: { op: 'not-found', as: 'B', scope: TREE }, deviceNow: 5002 }, { op: 'reconcile', deviceNow: 5003 })
+      .vector('a reader’s tree answered not-found stays known while it is open, through a reconcile'),
+    reader().add({ op: 'frame', frame: { op: 'not-found', as: 'B', scope: TREE }, deviceNow: 5002 }, { op: 'unsubscribe', scope: TREE, deviceNow: 5003 })
+      .add({ op: 'subscriptions', deviceNow: 5003 })
+      .vector('a reader’s tree answered not-found is forgotten, with its overlay’s record, once it is closed'),
+    reader().add({ op: 'frame', frame: { op: 'not-found', as: 'B', scope: TREE }, deviceNow: 5002 }, { op: 'unsubscribe', scope: TREE, deviceNow: 5003 })
+      .add({ op: 'subscribe', scope: TREE, deviceNow: 5004 }, { op: 'subscriptions', deviceNow: 5004 })
+      .pullRound(undefined, { serverNow: 5005, account: 'B' })
+      .vector('a closed reader’s tree, forgotten, is pulled and booted again when it is reopened'),
+    marked().add({ op: 'commit', scope: overlay, changes: [{ op: 'write', t: 'mark', id: 'oak', x: { memo: 'Queued' } }], deviceNow: 5004 })
+      .add({ op: 'frame', frame: { op: 'not-found', as: 'B', scope: TREE }, deviceNow: 5005 }, { op: 'unsubscribe', scope: TREE, deviceNow: 5006 })
+      .vector('a closed reader’s not-found stays while an entry still writes into its overlay'),
+    revoked('gone').add({ op: 'unsubscribe', scope: TREE, deviceNow: 5007 }, { op: 'unsubscribe', scope: overlay, deviceNow: 5008 })
+      .vector('a closed tree’s gone record stays: its death is final'),
+    anonReader().add({ op: 'frame', frame: { op: 'not-found', as: null, scope: TREE }, deviceNow: 5002 }, { op: 'reconcile', deviceNow: 5003 })
+      .add({ op: 'unsubscribe', scope: TREE, deviceNow: 5004 })
+      .vector('a tree read signed out and answered not-found is forgotten once it is closed'),
     switched.vector('an open tree is tree-only anonymously and gains only the active bound account’s overlay after each account change; the anon replica each sign-in leaves is emptied of the tree'),
   ];
 }

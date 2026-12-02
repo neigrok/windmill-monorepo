@@ -108,7 +108,16 @@ public struct Subscriptions: Sendable, Hashable {
 // What a transaction checks a scope against: the replica's own subscription set, or one given whole, as a corpus step does.
 public enum SubscriptionSet: Sendable, Hashable {
   case own(Subscriptions)
-  case given([ScopeRef])
+  // A set given whole, with the scopes the products hold open beside it.
+  case given([ScopeRef], opened: [ScopeRef] = [])
+
+  // The scopes the products hold open, whichever set a reconcile is given.
+  public var opened: [ScopeRef] {
+    switch self {
+    case .own(let subscriptions): subscriptions.opened
+    case .given(_, let opened): opened
+    }
+  }
 }
 
 public struct ReplicaLifecycle: Sendable {
@@ -532,7 +541,7 @@ public struct ReplicaLifecycle: Sendable {
   // opened trees); none known gone or not found.
   public func subscriptionSet(of replica: LoadedReplica, _ set: SubscriptionSet) throws -> [ScopeRef] {
     let scopes: [ScopeRef] = switch set {
-    case .given(let given): given
+    case .given(let given, _): given
     case .own(let subscriptions) where replica.meta.state != .bound:
       subscriptions.opened.filter { if case .tree = $0.kind { true } else { false } }
     case .own(let subscriptions):
@@ -578,6 +587,19 @@ public struct ReplicaLifecycle: Sendable {
       replica.apply(.deleteKnown(opened))
     }
     return .subscribed
+  }
+
+  // §7.9 before a reconcile: the not-found of every tree no product holds open and no entry writes, in the tree or its
+  // overlay, goes. It is all a tree the person may not read leaves, and once the tree is closed nothing needs its id on the
+  // device. A gone stays: it refuses a write into the account's own dead tree.
+  public func forgetClosedTrees(_ replica: inout LoadedReplica, opened: [ScopeRef]) {
+    let written = Set(replica.outbox.flatMap(\.scopes))
+    for (scope, kind) in replica.known.sorted(by: { $0.key < $1.key }) where kind == .notFound {
+      guard let tree = scope.tree, !opened.contains(.tree(tree)), !written.contains(.tree(tree)), !written.contains(.overlay(tree)) else {
+        continue
+      }
+      replica.apply(.deleteKnown(scope))
+    }
   }
 
   // A scope outside `subscribed` is forgotten, and every acked effect outside it ends, pulled or not: a legacy entry
