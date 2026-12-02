@@ -919,15 +919,15 @@ Each column renders only the cards within a view's height of the scroller's view
 600px, so a fast notch of the wheel lands among cards already drawn (`ColumnCards.jsx`), estimating
 an unmeasured card's height from its text and the column's width, measuring each card as it renders and
 standing a spacer in for every stretch it skips. As cards above the view settle, it keeps the first card in view
-still by standing its own run off by as much, counted net of any scroll the browser has not yet announced (WebKit
+(the first clear of the sticky heading, where the scroller's scroll padding ends) still by standing its own run off by as much, counted net of any scroll the browser has not yet announced (WebKit
 renders a settle before its scroll event), never by moving the scroll the columns share, in place of the
 browser's scroll anchoring, which the Board turns off and WebKit lacks; as the view rises toward the run's top
 the run eases back into place in step with the scroll. Only a card in view anchors: with none in view, nothing a
 person sees needs holding. After each commit and each measurement a run holds the height it has as its least, so it
 never stands short mid-commit while React replaces a spacer (browsers lay out then when they blur a removed focused
 card, and a short run would pull back the shared scroll); a run that really shrinks lets go once React is done. The roving stop and the selected step always render, so focus and a reveal reach
-them anywhere, and so do the card held still and the view's worth of cards after it, so a change of width that re-estimates every
-card above the view never leaves the view empty while the window is laid out again; a card moving between columns stays rendered out of view only while it travels. Above twelve, Done folds to its twelve newest
+them anywhere, and so do the card held still and the view's worth of cards after it while the column holds the same cards, so
+a change of width that re-estimates every card above the view never leaves the view empty while the window is laid out again; a card moving between columns stays rendered out of view only while it travels. Above twelve, Done folds to its twelve newest
 completions and Show all (`Board.shownCards`).
 
 ### Keyboard traversal

@@ -363,10 +363,12 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
   };
 
   // The first card in view and where it stands, as of the Board's last scroll; none when no card stands in the view, since a
-  // card above or below it holds nothing a person sees still.
+  // card above or below it holds nothing a person sees still. The view begins below the sticky heading, where the scroller's
+  // scroll padding ends: a card hidden under the heading holds nothing a person sees either.
   const markAnchor = () => {
     const { places, height } = placesInView();
-    const first = places.find((place) => place.bottom > 0 && place.top < height);
+    const clear = parseFloat(getComputedStyle(scrollerRef.current).scrollPaddingTop) || 0;
+    const first = places.find((place) => place.bottom > clear && place.top < height);
     anchor.current = { id: first?.id ?? null, offset: first?.top ?? 0, scrollTop: scrollerRef.current.scrollTop };
   };
 
