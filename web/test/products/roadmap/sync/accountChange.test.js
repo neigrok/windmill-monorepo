@@ -691,6 +691,47 @@ test('a sign-in’s Discard whose tab closes before its take is done is finished
   });
 });
 
+test('a sign-in’s Discard the page finishes as its own carry-over runs is finished by one of them at a time, under the carry-over’s lock, and told once', async (t) => {
+  const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+  const disk = oldBrowser(t);
+  const server = new Server();
+  const phone = await tab(t, ownDisk(), server, 'A');
+  assert.equal((await runnerOf(phone).runAct(new CreateRoadmap('Learn to knot'))).kind, 'committed');
+  await sent(phone);
+  await plantedSignedOut('Learn to sail');
+  const stores = new OldStores();
+  const discard = stores.discard.bind(stores);
+  const at = { now: 0, most: 0 };
+  stores.discard = async (taken) => {
+    at.now += 1;
+    at.most = Math.max(at.most, at.now);
+    await pause(50);
+    try { return await discard(taken); } finally { at.now -= 1; }
+  };
+  const engine = await tab(t, disk, server);
+  const tracked = [];
+  const carry = new CarryOver({ session: { getSnapshot: () => ({ engine, ready: true }), subscribe: () => () => {} }, stores, locks: disk.locks,
+    report: () => {}, track: (name, props) => tracked.push({ name, ...props }) });
+  carry.start();
+  t.after(() => carry.stop());
+  const settled = async () => {
+    await until(engine, () => carry.binding === engine.activeBinding(), 'the carry-over taking up the active replica');
+    for (let running = null; running !== carry.running;) {
+      running = carry.running;
+      await running;
+    }
+  };
+  await settled();
+  engine.transport.account = 'A';
+  const due = roadmapDue(await engine.signIn('A'));
+  const words = await accountChange.signInWords(engine, due, (name, props) => tracked.push({ name, ...props }), { stores, locks: disk.locks });
+  const forgotten = words.onStep('discard');
+  assert.equal((await engine.signIn('A', { decisions: { roadmap: 'discard' }, counted: { roadmap: due.counted } })).complete, true);
+  await Promise.all([forgotten, settled()]);
+  assert.deepEqual({ most: at.most, old: await oldRecords(), note: discardNote(disk), discarded: tracked.filter(({ stage }) => stage === 'discarded') },
+    { most: 1, old: [], note: null, discarded: [{ name: 'roadmap_carry', stage: 'discarded', roadmaps: '1' }] });
+});
+
 for (const answer of ['add', 'cancel']) {
   test(`a sign-in’s Discard the person takes back with ${answer === 'add' ? 'Add' : 'Escape'} lets its note go and takes nothing, and so does a note an Add left behind unheard`, async (t) => {
     const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');

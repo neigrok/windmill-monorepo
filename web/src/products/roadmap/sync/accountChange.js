@@ -18,7 +18,7 @@ import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
 import { syncSession } from '../../../platform/sync/session.js';
 import { track as beacon } from '../../../telemetry/beacon.js';
 import { countBucket } from '../../../telemetry/countBucket.js';
-import { CarryNotes, OldStores } from '../carry/OldStores.js';
+import { CARRY_LOCK, CarryNotes, OldStores } from '../carry/OldStores.js';
 import { carryLedgerOf, listedAs } from '../domain/carry.js';
 import { CoachThread } from '../domain/conversation.js';
 import { Roadmap, RoadmapMeta } from '../domain/roadmaps.js';
@@ -148,7 +148,8 @@ export function adoptionAnswer(engine, due) {
 // question is asked: noted as the person answers (`CarryNotes.discarded`), before the sign-in starts, and taken once it
 // completes (`forgetDiscarded`), or at the next load where the tab closed first (`finishSignInDiscard`). Add and a
 // cancel let the note go.
-export async function signInWords(engine, due, track = beacon, { stores = new OldStores(), notes = new CarryNotes(), report = reportRoadmapFailure } = {}) {
+export async function signInWords(engine, due, track = beacon, { stores = new OldStores(), notes = new CarryNotes(), locks = globalThis.navigator?.locks,
+  report = reportRoadmapFailure } = {}) {
   const roadmaps = ChangedRoadmap.of(engine, due.counted).filter((roadmap) => !roadmap.deleted);
   const count = roadmaps.filter((roadmap) => roadmap.listed).length;
   const conversations = conversationsOf(engine, due.counted);
@@ -163,7 +164,7 @@ export async function signInWords(engine, due, track = beacon, { stores = new Ol
       if (step === 'add' || step === 'cancel') notes.discarded = null;
       if (step !== 'discard') return undefined;
       notes.discarded = discarded;
-      return forgetDiscarded(engine, { stores, notes, track, report });
+      return forgetDiscarded(engine, { stores, notes, locks, track, report });
     },
   };
 }
@@ -206,9 +207,10 @@ async function carriedInto(engine, counted, stores) {
     .filter((roadmap) => written.has(carryLedgerOf(read, roadmap.id).to)).map((roadmap) => [roadmap.id, roadmap.fingerprint])));
 }
 
-// Once the sign-in the person answered with Discard is answered, what its note names goes (`finishSignInDiscard`).
-export async function forgetDiscarded(engine, { stores = new OldStores(), notes = new CarryNotes(), forget = forgetTreeResidue, track = beacon,
-  report = reportRoadmapFailure } = {}) {
+// Once the sign-in the person answered with Discard is answered, what its note names goes (`finishSignInDiscard`), under
+// the carry-over's lock, so a carry-over finishing it too waits its turn and the take is told once.
+export async function forgetDiscarded(engine, { stores = new OldStores(), notes = new CarryNotes(), locks = globalThis.navigator?.locks,
+  forget = forgetTreeResidue, track = beacon, report = reportRoadmapFailure } = {}) {
   await new Promise((settled) => {
     const answered = () => {
       const { state, pendingSignIn } = engine.getSnapshot();
@@ -219,7 +221,8 @@ export async function forgetDiscarded(engine, { stores = new OldStores(), notes 
     const stop = engine.observeEngine(answered);
     answered();
   });
-  await finishSignInDiscard(engine, { stores, notes, forget, track, report });
+  const finish = () => finishSignInDiscard(engine, { stores, notes, forget, track, report });
+  await (locks ? locks.request(CARRY_LOCK, finish) : finish());
 }
 
 // §5 A sign-in's Discard its note names (`CarryNotes.discarded`: the account, the old roadmaps carried into the work it

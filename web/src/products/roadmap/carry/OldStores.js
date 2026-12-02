@@ -337,6 +337,9 @@ export class OldStores {
   }
 }
 
+// The browser lock the carry-over runs under, and a sign-in's Discard is finished under, one tab at a time.
+export const CARRY_LOCK = 'windmill-roadmap-carry';
+
 const NOTES = 'windmill:roadmap:carry-notes';
 
 // How many digests each list of the notes keeps, the newest last.

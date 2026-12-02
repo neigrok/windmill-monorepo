@@ -298,7 +298,7 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
   no replica holds any more, and the old stores of each roadmap the carry-over carried into that work whose ledger the
   account's replica does not hold, while they hold what they held as the question was asked (`finishSignInDiscard`): the
   page does it once the sign-in is answered (`forgetDiscarded`), and the next load's carry-over where the tab closed
-  first. Add and a cancel let the note go and take none.
+  first, each under the carry-over's lock, so the take is told once. Add and a cancel let the note go and take none.
 - **Sign-out.** Roadmap's `forgetDevice` runs the same module's sweep after the engine's sign-out, Keep or Discard, an
   account replacement or a closure, and again at the next start where one was cut short: it takes every `landing:*`
   device row from each replica the device holds (Keep leaves the account's dormant replica with its device rows), the
