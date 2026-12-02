@@ -63,8 +63,15 @@ matching the container does not establish that its inherited text is current.
   section `1755:5287`) swap the two fills and draw 36px rows 2px apart, a 6px padding and a 248px list. They draw the
   group hairline in `--border-subtle`, which equals the list's fill at night, so the build draws it in
   `--border-default`. The roadmap room's Display ⌄ and Focus ⌄ (`web/src/products/roadmap/RoomMenu.jsx`) draw the boards'
-  menu of I.03, I.08 and I.09, on `--surface-card` with a `--border-subtle` hairline, so the room shows both menus. For
-  the designer: settle the menu once in the Design System library, for every room.
+  menu of I.03, I.08 and I.09, on `--surface-card` with a `--border-subtle` hairline, so the room shows both menus. The
+  boards draw menus that fit their frame; the build lets one grow to the window's edge and, taller than that, scroll
+  with a 24px fade at the edge that hides rows. For the designer: settle the menu once in the Design System library, for
+  every room, and draw how a menu too tall for its window scrolls.
+- **The roadmap row's kind chips fold into +N.** [I.04](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1758-5890) draws one
+  kind chip between *Find a step* and Display ⌄. The build (`web/src/products/roadmap/display/Display.jsx`) shows a chip
+  per kind while the row has room and folds the rest into a final chip, *+2*, named *2 more kinds filtered*, that opens
+  Display; the title, Find and Display ⌄ never leave the row. For the designer: draw the +N chip and the row with
+  several kinds filtered at 744 and 1440.
 - **The roadmap Graph's camera is a group.** [I.08](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1766-11140)
   names the camera `role="toolbar"`; the build (`graph/GraphChrome.jsx`) names it a `role="group"` called Camera, since a
   toolbar promises the arrow keys between its controls and the camera's controls are reached by Tab. For the designer:

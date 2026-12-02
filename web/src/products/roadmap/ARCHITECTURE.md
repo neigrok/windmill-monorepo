@@ -644,7 +644,10 @@ The host mounts one `RoadmapIdentity` above both layers for every role and band,
 sample. It persists across switches and precedes the Board in DOM and tab order. While the Board awaits its
 roadmap the row names no title or progress; after a failed load it offers no switch. The row holds the title, a
 visitor's guide beside it from 744px, or an owner's inside a sub-roadmap, progress (*16 / 45* in tabular figures, the done
-count a step brighter), the view switch, and from 744px *Find a step* and Display ⌄; the room's verbs are the head's. The
+count a step brighter), the view switch, and from 744px its tools at the end: *Find a step*, the Board's kind chips and
+Display ⌄. The tools take only the room the title, the progress and the view switch leave and never less than Find, a +N
+and Display ⌄, so none of those leaves the row and the title gives way only once every chip has folded; the room's verbs
+are the head's. The
 row is 54px as I.01 and I.02 draw it. The view switch is a radiogroup named View: from 744px a 34px track of two 28px
 radios, each view's glyph (lucide kanban, the room's branching tree) beside its name, and on a phone a 42px track of
 40 × 36 glyphs; the view shown is its one tab stop, the arrow keys move between the views and show the one they reach, and
@@ -690,7 +693,8 @@ itself before its verb runs, so what the verb opens returns focus there. The ste
 keyboard navigation through `BoardControls`. Display ⌄ and Focus ⌄ are `RoomMenu`s, with the design system's Menu's
 keyboard: a choice or a switch keeps the menu open on what it changed, an act closes it to its opener before it runs, a
 press inside moves no focus in any browser, a press or focus landing outside closes it where it landed, Escape returns to
-the opener and Tab moves on from it. `popoverDismissal.js` owns outside-pointer, outside-focus and Escape dismissal for
+the opener and Tab moves on from it. A popover grows to the window's edge; a list taller than that scrolls, fades at each
+edge it hides rows behind and keeps the keyboard's row clear of the fade. `popoverDismissal.js` owns outside-pointer, outside-focus and Escape dismissal for
 the row's other popovers.
 
 **The guide.** A tree carries one guide, plain text its owner writes on what the tree is and how to work it, which agents
@@ -902,12 +906,14 @@ completions.
 
 Display ⌄ (`display/Display.jsx`) sorts and filters the Board for every role, as I.03 and I.04 draw it: from 744px the
 row's menu holds Sort (Roadmap order, Created · newest, Created · oldest) and Filter by kind (All, then each kind worn
-with its dot), each change applying at once with the menu left open, and each kind filtered stands as one removable chip
-(*Remove filter: Safety*) between *Find a step* and Display; removing a chip hands focus to the chip that took its place,
-or to Display once the last has gone. On phones the dock's second row holds *Find a step*, Display and an owner's
+with its dot), each change applying at once with the menu left open. Each kind filtered stands as one removable chip
+(*Remove filter: Safety*) between *Find a step* and Display while the row has room for it, and the kinds that find none
+fold into a final +N chip (*2 more kinds filtered*) that opens Display: the chips take only what the row's tools leave,
+measured against an unseen ruler of every chip at its own width. Removing a chip hands focus to what takes its place:
+the next chip, else +N, else Display. On phones the dock's second row holds *Find a step*, Display and an owner's
 labelled New step at the right thumb (I.02): Display opens the same rows in a sheet and wears a dot while the Board is
 narrowed or sorted, and the branch scope and a removable chip per kind on and for a non-default order sit over the
-panes. From 744px a strip over the columns holds the branch scope while one is in scope. A branch scope opens its
+panes, where a chip removed hands focus to the next, else to the dock's Display. From 744px a strip over the columns holds the branch scope while one is in scope. A branch scope opens its
 step's column, and its title selects that step and brings its card into view without opening it.
 
 A column the query emptied names its way out: *Clear search*, *Clear filters* (the kinds; the branch clears

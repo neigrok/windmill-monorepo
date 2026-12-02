@@ -65,7 +65,7 @@ Owners land on Board, visitors on Graph.
 column, an accent dot and a filled count. Each heading carries its count. The room row holds the title ⌄, the progress,
 Board | Graph and *Find a step* (`/` in its tooltip); the verbs live in the shell head: Share, ✦ (Ask AI or Coach, ⌘K),
 **New step** and ⋯ (Activity, Export, Roadmap settings, Keyboard shortcuts). **Display ⌄** beside *Find a step* holds Sort and Filter by kind; each kind filtered shows as one
-removable chip between them. On the Graph, Display highlights a kind and turns the legend and the minimap on, and the
+removable chip between them while the row has room, and the rest fold into a +N chip that opens Display. On the Graph, Display highlights a kind and turns the legend and the minimap on, and the
 camera's **Focus ⌄** lists the up-next steps; on the Board the Up next column is its answer.
 
 Every surface lands visitors on Graph, the Board one tap away. A desktop reader's Board is the
