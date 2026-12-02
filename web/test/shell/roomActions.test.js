@@ -244,3 +244,22 @@ test('an icon says what it opens and whether it stands open, pressed while it do
     pressed: openerOf(plain.wide[3], false).props['aria-pressed'] }, { popup: undefined, expanded: undefined, pressed: undefined },
   'an action that says nothing of what it opens draws no state');
 });
+
+test('a room may hear its ⋯ open, wide or narrow, while its lease stands, and a room that asked nothing hears nothing', (t) => {
+  browserWith();
+  const heard = [];
+  const room = registerRoomActions();
+  room.publish(lease([]), { onOverflow: () => heard.push('opened') });
+  const { wide, narrow } = headOf(t, getRoomActions());
+  wide[3].props.onOpen();
+  narrow.props.onOpen();
+  room.publish(lease([]));
+  wide[3].props.onOpen();
+  room.release();
+  const next = registerRoomActions();
+  next.publish(lease([]), { onOverflow: () => heard.push('the next room') });
+  room.publish(lease([]), { onOverflow: () => heard.push('the room that left') });
+  narrow.props.onOpen();
+  next.release();
+  assert.deepEqual(heard, ['opened', 'opened', 'the next room']);
+});

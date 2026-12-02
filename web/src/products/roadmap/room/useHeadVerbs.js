@@ -23,7 +23,8 @@ const finePointer = {
 };
 
 // The room's verbs in the Shell's head, published through its room-actions lease once the room stands on a roadmap it has
-// read; each tells one `roadmap_verb`, `door: 'head'` from its own control and `'more'` from a row of the head's ⋯. Share,
+// read; each tells one `roadmap_verb`, `door: 'head'` from its own control and `'more'` from a row of the head's ⋯, whose
+// opening tells `verb: 'more'` from the head. Share,
 // ✦ and Activity say whether what they opened stands open (`shareOpen`, Coach's own, `tendOpen`, Activity's feed).
 export function useHeadVerbs({
   treeId, standing, who, view, shareable, forkable, canAddStep, coach, canTend, graphUnavailable,
@@ -146,6 +147,8 @@ export function useHeadVerbs({
         told('shortcuts', anchor);
         latest.current.openShortcuts();
       },
+      // The head's ⋯ opening, at every width: it is the head's own control.
+      more: () => told('more', true),
     };
   }, []);
 
@@ -174,7 +177,7 @@ export function useHeadVerbs({
       forkable && { id: 'fork', label: ROADMAP_VERBS.fork, icon: GitFork, labelled: true },
     ];
     const actions = standing ? verbs.filter(Boolean) : [];
-    lease.current.publish(actions.map((action) => ({ ...action, onSelect: select[action.id] })));
+    lease.current.publish(actions.map((action) => ({ ...action, onSelect: select[action.id] })), { onOverflow: select.more });
   }, [standing, shareable, owner, coachOn, canTend, canAddStep, forkable, activityEnabled, pointerFine, shareOpen, coachOpen, tendOpen, feedVisible]);
 
   return { activityEnabled, openActivity, closeActivity, openActivityStep };

@@ -174,3 +174,16 @@ test('the menu paints off the shared roles alone, and gym reaches it through the
   assert.equal(/--gym-/.test(block), false, 'no product token in the design system');
   assert.equal(fs.readFileSync(path.join(DS, 'index.js'), 'utf8').includes("export { Menu } from './core/Menu.jsx';"), true);
 });
+
+test('a menu tells its caller each time its list opens, from a press or the keyboard, and never as it closes', async (t) => {
+  listeningWindow();
+  const { Menu } = await loadScreen('design-system/core/Menu.jsx');
+  const opened = [];
+  const menu = renderHook(t, () => Menu({ label: 'More', items: items([]), onOpen: () => opened.push('open') }));
+  const opener = () => findByClass(menu.tree, 'wm-menu-open')[0];
+  opener().props.onClick({ detail: 1 });
+  opener().props.onClick({ detail: 1 });
+  opener().props.onKeyDown({ key: 'ArrowDown', preventDefault() {} });
+  opener().props.onKeyDown({ key: 'ArrowDown', preventDefault() {} });
+  assert.deepEqual(opened, ['open', 'open'], 'the press that closes it and the arrow on an open menu tell nothing');
+});

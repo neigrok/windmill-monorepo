@@ -11,9 +11,11 @@ import './roomActions.css';
 // `aria-keyshortcuts` writes it, marked on its row, or named in an icon's tooltip. `popup` ('dialog' or 'menu') says what
 // it opens and `expanded` whether what it opened stands open: an icon says both and is pressed while it does, and a ⋯ is
 // pressed while a row it holds stands open. `onSelect` is handed the control that chose it, so a room can hang a popover
-// from it; from a menu row, which is gone as it runs, it is handed none. The head knows nothing of any room.
+// from it; from a menu row, which is gone as it runs, it is handed none. A room may hear its ⋯ open (`onOverflow`, beside
+// the actions it publishes). The head knows nothing of any room.
 let current = null;
 let publisher = null;
+let overflowHeard = null;
 const listeners = new Set();
 
 export function getRoomActions() {
@@ -31,11 +33,13 @@ const sameAction = (a, b) => a.id === b.id && a.label === b.label && a.icon === 
 export function registerRoomActions() {
   const lease = {};
   publisher = lease;
+  overflowHeard = null;
   current = Object.freeze({ actions: Object.freeze([]) });
   for (const listener of listeners) listener();
   return {
-    publish(actions) {
+    publish(actions, { onOverflow = null } = {}) {
       if (publisher !== lease) return;
+      overflowHeard = onOverflow;
       const next = Object.freeze((actions ?? []).map((action) => Object.freeze({
         ...action, labelled: Boolean(action.labelled), overflow: Boolean(action.overflow),
       })));
@@ -47,6 +51,7 @@ export function registerRoomActions() {
     release() {
       if (publisher !== lease) return;
       publisher = null;
+      overflowHeard = null;
       current = null;
       for (const listener of listeners) listener();
     },
@@ -86,6 +91,7 @@ export function RoomActions({ actions }) {
   const verbs = actions.filter((action) => !action.overflow);
   const overflow = actions.filter((action) => action.overflow);
   const glyph = (ActionIcon) => <ActionIcon size={16} aria-hidden="true" />;
+  const heard = () => overflowHeard?.();
   const row = ({ id, label, icon, onSelect }) => ({ id, label, icon: glyph(icon), run: () => onSelect(null) });
   // A ⋯ is pressed while a row it holds stands open, and says nothing of it where none of its rows can.
   const openerOf = (held) => ({ open, ...wiring }) => (
@@ -105,10 +111,11 @@ export function RoomActions({ actions }) {
             <button type="button" className="wm-head-action" aria-label={label} aria-keyshortcuts={keys} aria-haspopup={popup} aria-expanded={expanded}
               data-room-action={id} onClick={(event) => { setPressed(id); onSelect(event.currentTarget); }} onMouseLeave={() => setPressed(null)}>{glyph(icon)}</button>
           </Tooltip>))}
-        {overflow.length > 0 && <Menu label={more} items={overflow.map((action) => ({ ...row(action), keys: action.keys }))} opener={openerOf(overflow)} />}
+        {overflow.length > 0 && <Menu label={more} items={overflow.map((action) => ({ ...row(action), keys: action.keys }))} opener={openerOf(overflow)}
+          onOpen={heard} />}
       </div>
       <div className="wm-head-actions-narrow">
-        <Menu label={more} opener={openerOf(actions)} items={[
+        <Menu label={more} opener={openerOf(actions)} onOpen={heard} items={[
           ...[...verbs].reverse().map(row),
           ...overflow.map((action, index) => ({ ...row(action), startsGroup: index === 0 })),
         ]} />

@@ -498,7 +498,7 @@ goes through `countBucket`: `0/1/2-5/6-20/21+`.
 | Workspace in the shared step document | `roadmap_board_workspace` | `action: subtaskAdd/subtaskToggle/subtaskDelete/linkAdd/linkDelete/noteSave/noteDiscard/undo` |
 | Workspace in the Graph's blank-step naming dock | `roadmap_board_workspace` | `action: subtaskAdd/subtaskToggle/subtaskEdit/subtaskDelete/linkAdd/linkDelete/noteSave`, `surface: dock` |
 | A verb on the identity row: a folded Find opening, or Next | `roadmap_verb` | `verb: find/next`, `door: row`, `view: board/graph`, `band: tablet/desktop` |
-| A verb the room publishes in the Shell's head: `head` from its own icon or button, `more` from a row of the head's ⋯ (every verb under 760px). Coach's ✦ tells `roadmap_coach_opened` instead | `roadmap_verb` | `verb: askAI/share/newStep/fork/activity/export/settings/shortcuts`, `door: head/more`, `view: board/graph`, `band: phone/tablet/desktop` |
+| A verb the room publishes in the Shell's head: `head` from its own icon or button, `more` from a row of the head's ⋯ (every verb under 760px). Coach's ✦ tells `roadmap_coach_opened` instead. The head's ⋯ opening tells `verb: more` from the head, at every width | `roadmap_verb` | `verb: askAI/share/newStep/fork/activity/export/settings/shortcuts/more`, `door: head/more`, `view: board/graph`, `band: phone/tablet/desktop` |
 | A and ⌘K | `roadmap_verb` | `verb: activity/askAI`, `door: key`, `view: board/graph`, `band: tablet/desktop` |
 | A row in the desktop Activity feed | `roadmap_verb` | `verb: activity`, `door: feed`, `view: graph`, `band: desktop` |
 | Phone reader Board's Fork offer | `roadmap_verb` | `verb: fork`, `door: offer`, `view: board`, `band: phone` |

@@ -12,11 +12,13 @@ function published(room) {
   const select = new Proxy({}, { get: (_, id) => `select:${id}` });
   const publish = verbs.effectWith('lease.current.publish(actions', {
     ...icons, ROADMAP_VERBS, LABELS, t: (key) => key, select,
-    lease: { current: { publish: (actions) => leased.push(...actions) } },
+    lease: { current: { publish: (actions, { onOverflow }) => leased.push(...actions, { onOverflow }) } },
     standing: true, shareable: true, owner: true, coachOn: false, canTend: true, canAddStep: true, forkable: false,
     activityEnabled: true, pointerFine: true, shareOpen: false, coachOpen: false, tendOpen: false, feedVisible: false, ...room,
   });
   publish();
+  const heard = leased.pop();
+  assert.deepEqual(heard, { onOverflow: 'select:more' }, 'the room hears its ⋯ open');
   return leased.map(({ id, label, icon, labelled, overflow, keys, popup, expanded, onSelect }) => ({ id, label, icon, labelled, overflow, keys, popup, expanded, onSelect }));
 }
 
@@ -61,7 +63,7 @@ test('a visitor\'s head carries Share and the labelled Fork, Coach\'s ✦ before
   assert.deepEqual(published({ ...visitor, standing: false }), []);
 });
 
-test('each verb tells one roadmap_verb, head from its own control and more from a row, and Coach tells only its opening', () => {
+test('each verb tells one roadmap_verb, head from its own control and more from a row, Coach tells only its opening, and the ⋯ tells its opening from the head', () => {
   for (const [anchor, door] of [['the head control', 'head'], [null, 'more']]) {
     for (const owner of [true, false]) {
       const calls = [];
@@ -84,6 +86,7 @@ test('each verb tells one roadmap_verb, head from its own control and more from 
         ROADMAP_SETTINGS: '/app/settings#roadmap',
       })();
       for (const id of ['share', 'coach', 'askAI', 'newStep', 'fork', 'activity', 'export', 'settings', 'shortcuts']) select[id](anchor);
+      if (anchor) select.more();
       const told = (verb) => ['roadmap_verb', { verb, door, view: owner ? 'board' : 'graph', band: owner ? 'desktop' : 'phone' }];
       assert.deepEqual(calls, [
         told('share'), owner ? ['share dialog', anchor] : ['copy link'],
@@ -95,6 +98,7 @@ test('each verb tells one roadmap_verb, head from its own control and more from 
         told('export'), ['export'],
         told('settings'), ['head:settings', '/app/settings#roadmap'],
         told('shortcuts'), ['shortcuts'],
+        ...(anchor ? [told('more')] : []),
       ]);
     }
   }

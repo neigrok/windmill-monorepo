@@ -189,6 +189,21 @@ hostTest('Chromium: a head icon reached by Tab names itself and its key in its t
   } finally { await page.close(); }
 });
 
+for (const width of [1440, 390]) {
+  hostTest(`Chromium: opening the head's ⋯ at ${width} tells roadmap_verb more from the head, once, and closing it tells nothing`, async () => {
+    const { page, errors } = await openHost({ width, surface: 'board', shell: true, height: width < 744 ? 844 : 900 });
+    try {
+      await headMore(page).click();
+      await page.getByRole('menu').waitFor();
+      await headMore(page).click();
+      await page.getByRole('menu').waitFor({ state: 'detached' });
+      assert.deepEqual(await page.evaluate(() => window.events.filter(({ name, props }) => name === 'roadmap_verb' && props.verb === 'more').map(({ props }) => props)),
+        [{ verb: 'more', door: 'head', view: 'board', band: width < 744 ? 'phone' : 'desktop' }]);
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+}
+
 hostTest('Chromium: the host 744 Ask AI overlay follows the measured row and Board filter strip', async () => {
   const { page, errors } = await openHost({ width: 744, surface: 'board', shell: true });
   try {

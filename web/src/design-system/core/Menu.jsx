@@ -12,10 +12,10 @@ import { keyMark } from './keyMark.js';
 // opened it. An act runs with the list closed and focus on the opener, so what the act opens returns focus there, and an
 // act that moves focus moves it from there. From the keyboard it is a menu button: opened by Enter, Space or ArrowDown it
 // starts on its first row (ArrowUp, its last), the arrows go round the rows, Home and End reach the ends, Escape closes it
-// back to the opener, and Tab or Shift+Tab closes it and moves on from the opener. Styled by `.wm-menu-*` in
-// styles/global.css off the shared roles, so it resolves into any room.
+// back to the opener, and Tab or Shift+Tab closes it and moves on from the opener. `onOpen` hears each opening of the
+// list. Styled by `.wm-menu-*` in styles/global.css off the shared roles, so it resolves into any room.
 
-export function Menu({ label, items, trigger = null, opener = null }) {
+export function Menu({ label, items, trigger = null, opener = null, onOpen = null }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   // The row a keyboard opening starts on, 'first' or 'last'; a pointer's opening leaves focus on the opener.
@@ -74,12 +74,14 @@ export function Menu({ label, items, trigger = null, opener = null }) {
     'aria-label': label, 'aria-haspopup': 'menu', 'aria-expanded': open,
     onClick: (event) => {
       if (!open && event.detail === 0) start.current = 'first';
-      setOpen((held) => !held);
+      if (!open) onOpen?.();
+      setOpen(!open);
     },
     onKeyDown: (event) => {
       if (open || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return;
       event.preventDefault();
       start.current = event.key === 'ArrowUp' ? 'last' : 'first';
+      onOpen?.();
       setOpen(true);
     },
   };
