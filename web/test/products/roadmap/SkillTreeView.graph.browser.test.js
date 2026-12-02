@@ -265,6 +265,21 @@ hostTest('Chromium: the legend and the minimap start off; L, M and Display turn 
   } finally { await page.close(); }
 });
 
+hostTest('Chromium: Manage kinds in a new step\'s kind picker turns the legend on, as its picker door, and the roadmap keeps it on', async () => {
+  const { page, errors } = await openHost({ width: 1440, legend: true });
+  try {
+    assert.equal(await page.locator('.st-legend-dock').count(), 0);
+    await page.evaluate(() => window.scene.options.onCreateChild('dock'));
+    await page.getByRole('button', { name: 'Manage kinds', exact: true }).click();
+    await page.locator('.st-legend-dock').waitFor();
+    assert.deepEqual([
+      await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_graph_display').map(({ props }) => props)),
+      await page.evaluate(() => localStorage.getItem('windmill:view:legend')),
+    ], [[{ step: 'legend', shown: true, door: 'picker' }], '{"t_sail":true}']);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
 hostTest('Chromium: a roadmap that kept the legend and the minimap on opens with both, and Display highlights a kind as the legend does', async () => {
   const { page, errors } = await openHost({ width: 1440, legend: true, overlays: ['legend', 'minimap'] });
   try {
