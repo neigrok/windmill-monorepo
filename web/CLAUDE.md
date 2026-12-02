@@ -441,7 +441,8 @@ as it hides never waits on the handler. Bounded network navigation falls back to
 Server features name their connection requirement in the offline state.
 
 Product session contributions are static `routes.session = { Provider, Notice, invalidateAccount, modules }` entries;
-`modules` names the source files the session loads on every page, whose copy the boot preloads.
+`modules` names the source files the session may load on every page under any build switch, whose copy the boot
+preloads: the boot reads the registry in Node, where a build switch always reads off.
 `ProductSessions` mounts them above keyed routes, with Auth's read-only `DocumentDataScope`. A scope is pending
 until a usable engine holder resolves, ready for that owner, or changing while committed cleanup is fenced.
 Replacement and committed cleanup advance the epoch before invalidating product memory and publishing account
