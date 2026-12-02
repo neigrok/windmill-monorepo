@@ -1,8 +1,11 @@
-// A titled block, the style tokens every settings section lays its rows out with, and the seat the page is drawn for.
+// A titled block, the style tokens and parts every settings section lays its rows out with, and the seat the page is drawn for.
 
-import React from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Button, Toast } from '../../design-system';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import { useSyncReplica } from '../../platform/sync/react.js';
+import { t } from '../i18n/settings/index.js';
 import './settings.css';
 
 // `loading` until the shell settles who is here; `signed-in`, an account it has settled; `browsers-own`, nobody signed in
@@ -34,13 +37,16 @@ const heading = {
 };
 
 const calmLine = { fontSize: 'var(--text-xs)', lineHeight: 1.5, color: 'var(--text-secondary)', margin: 0 };
+const row = { display: 'flex', alignItems: 'center', gap: 10, padding: '9px 0', borderBottom: '1px solid var(--border-subtle)' };
 
 export const styles = {
   calmLine,
   // A button with its calm line beside it, the line wrapping under the button only where it has too little room.
   actionRow: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px 12px' },
   actionLine: { ...calmLine, flex: '1 1 0', minWidth: 160 },
-  row: { display: 'flex', alignItems: 'center', gap: 10, padding: '9px 0', borderBottom: '1px solid var(--border-subtle)' },
+  row,
+  // A row whose act asks first: its RowConfirm takes the line under it.
+  confirmableRow: { ...row, flexWrap: 'wrap' },
   rowMain: { flex: 1, minWidth: 0 },
   primaryText: { fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   metaText: { fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)', lineHeight: 1.45, marginTop: 1 },
@@ -109,3 +115,53 @@ export function ExternalLink({ href, onClick, children }) {
     </a>
   );
 }
+
+// A row's act asked again before it is done. The warning and its two answers take the line under the row's name, so the
+// name and its details keep their width on any screen.
+export function RowConfirm({ warning, act, onConfirm, onCancel }) {
+  return (
+    <div style={confirm}>
+      <span style={confirmWarning}>{warning}</span>
+      <span style={confirmAnswers}>
+        <Button variant="secondary" size="sm" onClick={onConfirm}>{act}</Button>
+        <Button variant="ghost" size="sm" onClick={onCancel}>{t('shell.common.cancel')}</Button>
+      </span>
+    </div>
+  );
+}
+
+const confirm = { flexBasis: '100%', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8 };
+const confirmWarning = { fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' };
+const confirmAnswers = { display: 'flex', alignItems: 'center', gap: 8 };
+
+const ToastVoice = createContext(null);
+
+// The page's one toast: what the latest write did, said at the foot of the screen for 2.6 seconds; a newer one replaces it
+// and holds its own time. The page scrolls inside the shell's room, whose layout containment would hold a fixed dock to the
+// page's own top and carry it off with the scroll, so the toast stands in the document.
+export function SettingsToasts({ children }) {
+  const [toast, setToast] = useState(null); // { message, id }
+  const say = useCallback((message) => setToast((shown) => ({ message, id: (shown?.id ?? 0) + 1 })), []);
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = setTimeout(() => setToast(null), TOAST_HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [toast]);
+  return (
+    <ToastVoice.Provider value={say}>
+      {children}
+      {toast && createPortal(
+        <div style={toastDock}><Toast key={toast.id} tone="info" onClose={() => setToast(null)}>{toast.message}</Toast></div>,
+        document.body,
+      )}
+    </ToastVoice.Provider>
+  );
+}
+
+// What a section's write says, through the page's one toast.
+export function useSettingsToast() {
+  return useContext(ToastVoice);
+}
+
+const TOAST_HOLD_MS = 2600;
+const toastDock = { position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', zIndex: 120 };

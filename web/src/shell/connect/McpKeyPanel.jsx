@@ -1,14 +1,16 @@
 // Mint-and-reveal panel for a personal MCP key. The server keeps only the token's hash, so the
-// reveal after a mint is the only moment it exists in the clear.
+// reveal after a mint is the only moment it exists in the clear. `door` is the page it stands on, settings or connect.
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, Input } from '../../design-system';
+import { track } from '../../telemetry/beacon.js';
 import { createMcpKey } from '../auth/McpKeyClient.js';
+import { reportWriteFailure } from '../settings/reportWriteFailure.js';
 import { t } from '../i18n/settings/index.js';
 
 const MCP_URL = 'https://windmill.works/mcp';
 
-export function McpKeyPanel({ signedIn, onRequireSignIn, onMinted, compact = false }) {
+export function McpKeyPanel({ door, signedIn, onRequireSignIn, onMinted, compact = false }) {
   const [name, setName] = useState('');
   const [minted, setMinted] = useState(null); // { id, name, token, createdMs } after a mint
   const [busy, setBusy] = useState(false);
@@ -25,14 +27,18 @@ export function McpKeyPanel({ signedIn, onRequireSignIn, onMinted, compact = fal
     setError(null);
     try {
       const key = await createMcpKey(name.trim() || undefined);
+      track('api_key_mint', { outcome: 'minted', door });
       setMinted(key);
       onMinted?.();
     } catch (e) {
       if (e?.status === 401) {
+        track('api_key_mint', { outcome: 'lapsed', door });
         if (onRequireSignIn) onRequireSignIn();
         else setError(t('shell.mcpKey.sessionExpired'));
         return;
       }
+      track('api_key_mint', { outcome: 'failed', door });
+      reportWriteFailure('account-key-mint', e);
       setError(t('shell.mcpKey.generateFailed'));
     } finally {
       setBusy(false);

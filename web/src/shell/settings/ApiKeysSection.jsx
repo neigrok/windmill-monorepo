@@ -1,10 +1,12 @@
 // The static MCP bearers this account has minted; revoking stops a key immediately.
 
 import React, { useEffect, useState } from 'react';
-import { Button, Toast } from '../../design-system';
+import { Button } from '../../design-system';
+import { track } from '../../telemetry/beacon.js';
 import { listMcpKeys, revokeMcpKey } from '../auth/McpKeyClient.js';
 import { McpKeyPanel } from '../connect/McpKeyPanel.jsx';
-import { Section, styles } from './Section.jsx';
+import { RowConfirm, Section, styles, useSettingsToast } from './Section.jsx';
+import { reportWriteFailure } from './reportWriteFailure.js';
 import { mcpKeyMeta } from './format.js';
 import { t } from '../i18n/settings/index.js';
 
@@ -14,7 +16,7 @@ export function ApiKeysSection() {
   const [attempt, setAttempt] = useState(0); // bump to re-run the load
   const [confirming, setConfirming] = useState(null); // key id mid-confirm
   const [creating, setCreating] = useState(false);
-  const [toast, setToast] = useState(null);
+  const say = useSettingsToast();
 
   useEffect(() => {
     let alive = true;
@@ -27,20 +29,17 @@ export function ApiKeysSection() {
   const retry = () => { setKeys(null); setFailed(false); setAttempt((n) => n + 1); };
   const reload = () => setAttempt((n) => n + 1);
 
-  useEffect(() => {
-    if (!toast) return undefined;
-    const timer = setTimeout(() => setToast(null), 2600);
-    return () => clearTimeout(timer);
-  }, [toast]);
-
   const revoke = async (key) => {
     setConfirming(null);
     try {
       await revokeMcpKey(key.id);
+      track('api_key_revoke', { outcome: 'revoked' });
       setKeys((rows) => rows.filter((row) => row.id !== key.id));
-      setToast(key.name ? t('shell.apiKeys.revokedNamed', { name: key.name }) : t('shell.apiKeys.revoked'));
-    } catch {
-      setToast(key.name ? t('shell.apiKeys.revokeFailedNamed', { name: key.name }) : t('shell.apiKeys.revokeFailed'));
+      say(key.name ? t('shell.apiKeys.revokedNamed', { name: key.name }) : t('shell.apiKeys.revoked'));
+    } catch (error) {
+      track('api_key_revoke', { outcome: 'failed' });
+      reportWriteFailure('account-key-revoke', error);
+      say(key.name ? t('shell.apiKeys.revokeFailedNamed', { name: key.name }) : t('shell.apiKeys.revokeFailed'));
     }
   };
 
@@ -57,17 +56,14 @@ export function ApiKeysSection() {
       )}
 
       {keys?.map((key) => (
-        <div key={key.id} style={styles.row}>
+        <div key={key.id} style={styles.confirmableRow}>
           <div style={styles.rowMain}>
             <div style={styles.primaryText}>{key.name || t('shell.apiKeys.unnamed')}</div>
             <div style={styles.metaText}>{mcpKeyMeta(key)}</div>
           </div>
           {confirming === key.id ? (
-            <div style={confirm}>
-              <span style={confirmCopy}>{t('shell.apiKeys.revokeWarning')}</span>
-              <Button variant="secondary" size="sm" onClick={() => revoke(key)}>{t('shell.apiKeys.revoke')}</Button>
-              <Button variant="ghost" size="sm" onClick={() => setConfirming(null)}>{t('shell.common.cancel')}</Button>
-            </div>
+            <RowConfirm warning={t('shell.apiKeys.revokeWarning')} act={t('shell.apiKeys.revoke')}
+              onConfirm={() => revoke(key)} onCancel={() => setConfirming(null)} />
           ) : (
             <Button variant="ghost" size="sm" onClick={() => setConfirming(key.id)}>{t('shell.apiKeys.revoke')}</Button>
           )}
@@ -76,7 +72,7 @@ export function ApiKeysSection() {
 
       {creating ? (
         <div style={{ marginTop: 12 }}>
-          <McpKeyPanel signedIn onRequireSignIn={() => window.location.reload()} onMinted={reload} compact />
+          <McpKeyPanel door="settings" signedIn onRequireSignIn={() => window.location.reload()} onMinted={reload} compact />
           <div style={{ marginTop: 10 }}>
             <Button variant="ghost" size="sm" onClick={() => setCreating(false)}>{t('shell.common.close')}</Button>
           </div>
@@ -84,21 +80,11 @@ export function ApiKeysSection() {
       ) : (
         <button type="button" style={styles.dashedRow} onClick={() => setCreating(true)}>{t('shell.apiKeys.create')}</button>
       )}
-
-      {toast && (
-        <div style={toastDock}>
-          <Toast tone="info" onClose={() => setToast(null)}>{toast}</Toast>
-        </div>
-      )}
     </Section>
   );
 }
 
 export default ApiKeysSection;
-
-const confirm = { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' };
-const confirmCopy = { fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' };
-const toastDock = { position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', zIndex: 120 };
 
 const retryButton = {
   background: 'none', border: 'none', padding: 0, font: 'inherit',
