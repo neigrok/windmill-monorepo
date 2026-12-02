@@ -1,7 +1,7 @@
 name: iOS App tests
 
 # The App's unit and UI tests and SyncProbe's own, one lane per simulator; App/Tools/ci_lanes.py says what each run's lanes
-# test. A pull request's lanes each build the App's tests they run over main's last build; on main and nightly one job builds
+# test. A pull request's lanes each build the App's tests over main's last build; on main and nightly one job builds
 # them and every lane runs those products. iOS CI calls it for pull requests and main; iOS nightly calls it with the nightly classes, which skip unless
 # the runner sees WM_NIGHTLY_UI=1.
 
@@ -232,8 +232,7 @@ jobs:
           key: ${{ steps.build-key.outputs.commit }}
           restore-keys: ${{ steps.build-key.outputs.family }}
 
-      # The build finishes and releases its memory before the first test launches the app. Each lane builds the one test
-      # bundle it runs, and the build's timing summary says where a build that compiled little spent its time.
+      # The build finishes and releases its memory before the first test launches the app.
       - name: Build the App's tests
         if: inputs.run == 'pull-request'
         timeout-minutes: 25
@@ -242,7 +241,6 @@ jobs:
           python3 Tools/generate_project.py
           python3 Tools/report_build.py --label "App tests build" --cache "${{ steps.build-cache.outputs.cache-matched-key }}" -- \
             xcodebuild build-for-testing -project Windmill.xcodeproj -scheme Windmill -destination 'generic/platform=iOS Simulator' \
-            ${{ matrix.unit && '-only-testing:WindmillTests' || '-only-testing:WindmillUITests' }} -showBuildTimingSummary \
             -derivedDataPath "$RUNNER_TEMP/ios-app-build" -clonedSourcePackagesDirPath "$RUNNER_TEMP/source-packages/App" ARCHS=arm64
 
       # The warning gate main's Release build passes, over this Debug build and the same sources: the App's, its Live
