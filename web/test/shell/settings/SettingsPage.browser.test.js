@@ -249,3 +249,28 @@ for (const width of [1440, 390, 320]) {
       { whole: true, visible: true, lines: 1, details: [true, true] });
   });
 }
+
+// What Profile says under How you sign in.
+async function signInLines(page) {
+  const block = page.getByText('How you sign in', { exact: true }).locator('xpath=..');
+  await block.getByText('Magic link to sam@example.com', { exact: true }).waitFor();
+  return (await block.innerText()).split('\n').filter(Boolean);
+}
+
+test('Profile says how the account signs in as the server reports it: its email link alone, with nothing promised', async (t) => {
+  const page = await settings(t, account());
+  assert.deepEqual(await signInLines(page), ['HOW YOU SIGN IN', 'Magic link to sam@example.com']);
+});
+
+test('Profile lists every door the server reports the account holds: Google, and Apple by its relay or its address', async (t) => {
+  const relayed = await settings(t, account({ methods: [{ kind: 'email', email: 'sam@example.com' },
+    { kind: 'apple', email: 'x7@privaterelay.appleid.com', relay: true }, { kind: 'google', email: 'sam.tester@gmail.com' }] }));
+  await relayed.getByText('Google · sam.tester@gmail.com', { exact: true }).waitFor();
+  assert.deepEqual(await signInLines(relayed),
+    ['HOW YOU SIGN IN', 'Magic link to sam@example.com', 'Apple · Hide My Email', 'Google · sam.tester@gmail.com']);
+
+  const addressed = await settings(t, account({ methods: [{ kind: 'email', email: 'sam@example.com' },
+    { kind: 'apple', email: 'sam@icloud.example', relay: false }, { kind: 'passkey', email: '' }] }));
+  await addressed.getByText('Apple · sam@icloud.example', { exact: true }).waitFor();
+  assert.deepEqual(await signInLines(addressed), ['HOW YOU SIGN IN', 'Magic link to sam@example.com', 'Apple · sam@icloud.example']);
+});
