@@ -313,9 +313,13 @@ INSERT INTO ai_usage (user_id, product, operation, model) VALUES ('SAM', 'gym', 
 INSERT INTO ai_budget_grants (id, account_id, source, funding_reference, period_start_ms, period_end_ms, amount_nanos) VALUES ('erase-pgtest-grant', 'SAM', 'owner', 'erase-pgtest-reference', 0, 1, 1);
 INSERT INTO ai_budget_device_accounts (device_id, account_id, bound_at_ms) VALUES ('erase-pgtest-device', 'SAM', 1);
 )SQL"));
+    // Stamped closed by hand: a close revokes the account's credentials first, and this inventory needs the erasure to
+    // take every table itself.
+    w.exec_params("UPDATE users SET deleted_at = to_timestamp($2::double precision / 1000.0), "
+                  "closes_at = to_timestamp($3::double precision / 1000.0) WHERE id = $1::uuid",
+                  kErased, static_cast<long long>(kClosedAt - AuthPolicy::closeGraceMs), static_cast<long long>(kClosedAt));
     w.commit();
   }
-  repo.markUserDeleted(UserId{kErased}, kClosedAt - AuthPolicy::closeGraceMs, kClosedAt);
 
   // A row in every table that can hold one, so a table the erasure misses is a table this test sees survive.
   std::map<std::string, int> seeded;
@@ -394,7 +398,7 @@ TEST(pg_auth_a_revive_that_commits_first_keeps_the_account_from_erasure) {
     w.exec(withAccounts("INSERT INTO users (id, email) VALUES ('SAM', 'erase-sam-pgtest@example.com')"));
     w.commit();
   }
-  repo.markUserDeleted(UserId{kErased}, kClosedAt - AuthPolicy::closeGraceMs, kClosedAt);
+  repo.closeAccount(UserId{kErased}, kClosedAt - AuthPolicy::closeGraceMs, kClosedAt);
 
   CHECK_FALSE(repo.reviveUser(UserId{kErased}, kClosedAt));          // final from closes_at on
   bool listed = false;

@@ -410,3 +410,17 @@ TEST(WriteObservation_metadata_requires_a_schema_and_cannot_replace_reserved_fie
   CHECK(text.find("PRIVATE") == std::string::npos);
   CHECK(recording.reporter->issues.empty());
 }
+
+TEST(WriteObservation_a_count_bucket_carries_its_label_never_the_count_and_cannot_replace_a_reserved_field) {
+  Recording recording;
+  const std::vector<std::pair<std::uint64_t, std::string>> buckets{
+      {0, "0"}, {1, "1"}, {2, "2-5"}, {5, "2-5"}, {6, "6-20"}, {20, "6-20"}, {21, "over-20"}, {1'000'000, "over-20"}};
+  for (const auto& [count, label] : buckets) {
+    wm::WriteObservation observation("test.bucket", "platform", "rest");
+    observation.countBucket("revoked_keys", count);
+    observation.countBucket("outcome", count);
+    observation.finish();
+    CHECK(recording.lines.back().metadata == (std::map<std::string, std::string>{{"revoked_keys", label}}));
+  }
+  CHECK_EQ(recording.lines.size(), buckets.size());
+}

@@ -2,6 +2,7 @@
 
 #include "platform/adapters/postgres/PgPool.h"
 #include "platform/adapters/postgres/PgAccountFootprint.h"
+#include "platform/adapters/postgres/PgMcpKeyRepository.h"
 #include "platform/adapters/postgres/PgOAuthRepository.h"
 #include "platform/ports/AuthRepository.h"
 
@@ -27,16 +28,19 @@ struct AccountErasure {
 class PgAuthRepository : public AuthRepository {
 public:
   // `productErasures` name every product's rows the users row's own cascade does not reach; the platform's own are
-  // erased here.
+  // erased here. A close revokes the account's connected tools through `oauth` and its API keys through `keys`, either
+  // built over the same pool when left out, so every close revokes both. Neither stores another for the account once
+  // its close commits: a code, token or key insert reads the account open under a lock its close's lock excludes.
   explicit PgAuthRepository(std::shared_ptr<PgPool> pool, std::shared_ptr<PgAccountFootprint> footprint = nullptr,
                             std::vector<AccountErasure> productErasures = {},
-                            std::shared_ptr<PgOAuthRepository> oauth = nullptr);
+                            std::shared_ptr<PgOAuthRepository> oauth = nullptr,
+                            std::shared_ptr<PgMcpKeyRepository> keys = nullptr);
 
   std::optional<User> findUserByEmail(const Email& email) override;
   std::optional<User> findUserById(const UserId& id) override;
   User createUser(const Email& email, const std::string& name) override;
   void updateName(const UserId& userId, const std::string& name) override;
-  UnixMs markUserDeleted(const UserId& userId, UnixMs now, UnixMs closesAt) override;
+  LegacyCloseResult closeAccount(const UserId& userId, UnixMs now, UnixMs closesAt) override;
   AccountCloseResult closeWithReceipt(const UserId& userId, const AccountClosure& operation,
       const std::string& sessionDigest, Clock& clock) override;
   ClosureReceipt closureReceipt(const UserId& userId, const AccountClosure& operation, UnixMs now) override;
@@ -87,10 +91,15 @@ public:
   std::vector<std::string> revokeAllSessions(const UserId& userId) override;
 
 private:
+  // Every credential of the account, gone in the closing transaction `txn` with the account's row locked: the one list
+  // both closes take, so neither can leave a credential the other revokes.
+  RevokedCredentials revokeCredentials(pqxx::work& txn, const UserId& userId);
+
   std::shared_ptr<PgPool> pool_;
   std::shared_ptr<PgAccountFootprint> footprint_;
   std::vector<AccountErasure> productErasures_;
   std::shared_ptr<PgOAuthRepository> oauth_;
+  std::shared_ptr<PgMcpKeyRepository> keys_;
 };
 
 }

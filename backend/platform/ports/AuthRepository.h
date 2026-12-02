@@ -5,6 +5,7 @@
 #include "platform/ports/Clock.h"
 #include "platform/ports/SessionReplicas.h"
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <vector>
@@ -61,9 +62,23 @@ struct SignInMethod {
   bool relay = false;
 };
 
+// Every credential a close takes from the account, in the transaction that closes it: the digests of its sessions and
+// how many API keys went. The grants, codes and tokens of its connected tools go with them, uncounted. None comes back
+// with the account.
+struct RevokedCredentials {
+  std::vector<std::string> sessions;
+  std::size_t keys = 0;
+};
+
 struct AccountCloseResult {
   ClosureReceipt receipt;
-  std::vector<std::string> revokedSessions;
+  RevokedCredentials revoked;
+};
+
+// A close sent without an operation keeps no receipt: it answers the deadline the account stands under.
+struct LegacyCloseResult {
+  UnixMs closesAt = 0;
+  RevokedCredentials revoked;
 };
 
 // Digests, not secrets, are the keys throughout. It keeps sessions, and so each one's replica.
@@ -74,9 +89,11 @@ struct AuthRepository : SessionReplicas {
   virtual std::optional<User> findUserById(const UserId& id) = 0;
   virtual User createUser(const Email& email, const std::string& name) = 0;
   virtual void updateName(const UserId& userId, const std::string& name) = 0;
-  // Stamps a new close; an active close keeps and returns its original deadline.
-  virtual UnixMs markUserDeleted(const UserId& userId, UnixMs now, UnixMs closesAt) = 0;
-  // Reads `clock` only once the account is locked, so a request judged after a stale one is never fresher.
+  // Both closes stamp the close and revoke every credential the account holds in one transaction.
+  // A legacy close stamps a new close; an active one keeps and returns its original deadline.
+  virtual LegacyCloseResult closeAccount(const UserId& userId, UnixMs now, UnixMs closesAt) = 0;
+  // Reads `clock` only once the account is locked, so a request judged after a stale one is never fresher. A replayed
+  // operation answers its receipt and revokes nothing.
   virtual AccountCloseResult closeWithReceipt(const UserId& userId, const AccountClosure& operation,
       const std::string& sessionDigest, Clock& clock) = 0;
   virtual ClosureReceipt closureReceipt(const UserId& userId, const AccountClosure& operation, UnixMs now) = 0;

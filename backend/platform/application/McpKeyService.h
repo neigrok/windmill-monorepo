@@ -34,8 +34,9 @@ class McpKeyService {
 public:
   McpKeyService(McpKeyRepository& repo, TokenGenerator& tokens, Clock& clock);
 
-  // A blank name is stored as "MCP key", an over-long one capped to 60 characters.
-  MintedKey mint(const UserId& user, const std::string& name);
+  // A key minted through the session `sessionDigest` keys. A blank name is stored as "MCP key", an over-long one capped
+  // to 60 characters. nullopt, with nothing stored, once the account has closed or that session has ended.
+  std::optional<MintedKey> mint(const UserId& user, const std::string& sessionDigest, const std::string& name);
 
   // Newest first, never the token.
   std::vector<McpKeyView> list(const UserId& user);

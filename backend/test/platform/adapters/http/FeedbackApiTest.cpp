@@ -36,12 +36,10 @@ struct Harness {
   FakeEmail email;
   FakeTokens tokens;
   FakeClock clock;
-  FakeOAuthRepository oauthRepo;
-  OAuthService oauth{oauthRepo, tokens, clock};
   FakeAccountFootprint footprint;
   FakeSessionRevocations revocations;
   std::shared_ptr<AuthService> auth =
-      std::make_shared<AuthService>(authRepo, email, tokens, clock, oauth, footprint, revocations, "https://windmill.works");
+      std::make_shared<AuthService>(authRepo, email, tokens, clock, footprint, revocations, "https://windmill.works");
   std::shared_ptr<FakeFeedbackRepository> repo = std::make_shared<FakeFeedbackRepository>();
   FeedbackApi api{repo, auth};
 

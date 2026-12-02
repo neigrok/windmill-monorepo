@@ -128,10 +128,14 @@ account answers `409 { "error": …, "code": "account-mismatch" }`; a missing, e
 id answers `400` with code `malformed`. Both refusals retain every account, session and cookie.
 Signed out answers `401`.
 
-A match closes that account with a 30-day grace, revokes all its sessions and grants, clears the
-session cookie, and answers `200 { "closingOn": "<ISO UTC>", "closesMs": <epoch ms> }`. A write
+A match closes that account with a 30-day grace, revokes all its sessions, grants and API keys in the
+same database transaction, clears the session cookie, and answers
+`200 { "closingOn": "<ISO UTC>", "closesMs": <epoch ms> }`. A write
 whose request authenticated before the close, such as a sync push in flight, may still commit after
-it; it lands in the closed account, comes back with it or goes with its erasure.
+it; it lands in the closed account, comes back with it or goes with its erasure. An API key, an OAuth
+code or an OAuth token never does: each is stored only while its account is open, read under a lock
+the close's lock on the account excludes, and a key only while the session minting it is live too, so
+a mint that meets a close answers `401` and stores nothing.
 
 #### Recoverable deletion
 
@@ -155,9 +159,10 @@ is less than five minutes from the server clock, read once the account row is lo
 held at the lock behind a stale answer is stale too. A known matching receipt can be read throughout
 its retention period regardless of that admission window.
 
-Closure, the immutable receipt, session revocation and OAuth grant/code/token revocation commit
-in one database transaction. The session is rechecked under the account lock; a second request
-authenticated before revocation cannot close it again, including with a different operation id.
+Closure, the immutable receipt and the revocation of all the account's sessions, grants (with their
+OAuth codes and tokens) and API keys commit in one database transaction. The session is rechecked
+under the account lock; a second request authenticated before revocation cannot close it again,
+including with a different operation id.
 The legacy close also preserves the first active close deadline. Only an explicit restoration
 clears that deadline and permits a later, newly confirmed operation.
 
@@ -165,7 +170,8 @@ Success is `200` with the exact shape
 `{ "state": "closed", "closesMs": <epoch ms>, "closingOn": "<ISO UTC>", "receiptExpiresMs": <epoch ms> }`.
 This proves that this operation committed, not that the account remains closed now. Reading or
 resubmitting a matching old operation after restoration returns its original receipt, without
-revoking the new session, clearing its cookie, closing the account again or extending any deadline.
+revoking the new session or an API key created since, clearing its cookie, closing the account again
+or extending any deadline.
 
 `POST /v1/account-deletion/result` takes the same JSON tuple and requires no account session.
 Its capability reads only that operation's receipt. It never authenticates a session, reads account
@@ -208,7 +214,9 @@ codes named their session, exchanges for nothing. A pre-close authorization,
 consumed code or rotated refresh cannot acquire credentials after closure or restoration. Initial
 grant metadata and its token commit together. Restoration does not reset the generation.
 
-Any sign-in before `closesMs` brings the account back whole. From `closesMs` on, the close is final:
+Any sign-in before `closesMs` brings the account back with everything it holds, but not the
+credentials the close revoked: a restored account has no API key and no connected tool, and the
+person creates keys and connects tools again. From `closesMs` on, the close is final:
 the account is erased in one transaction with every database row any product keys to it, by the
 first sign-in that meets it or by `ClosedAccountSweep` (hourly, 100 accounts a pass), whichever
 comes first. A sign-in after that starts a new, empty account on the same address or door.

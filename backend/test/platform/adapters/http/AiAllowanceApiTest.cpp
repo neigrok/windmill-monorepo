@@ -29,11 +29,9 @@ TEST(ai_allowance_reads_fixed_point_account_month_and_refuses_ambiguous_credenti
   FakeTokens tokens;
   FakeClock clock;
   clock.now = 1'792'281'600'000;
-  FakeOAuthRepository oauthRepo;
-  OAuthService oauth{oauthRepo, tokens, clock};
   FakeAccountFootprint footprint;
   FakeSessionRevocations revocations;
-  auto auth = std::make_shared<AuthService>(accounts, email, tokens, clock, oauth, footprint,
+  auto auth = std::make_shared<AuthService>(accounts, email, tokens, clock, footprint,
                                            revocations, "https://windmill.works");
   const User user{UserId{"44444444-4444-4444-4444-444444444444"}, Email{"sam@example.com"}, "Sam", {}};
   accounts.usersById[user.id.str()] = user;

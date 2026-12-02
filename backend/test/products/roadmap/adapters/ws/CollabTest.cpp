@@ -5,7 +5,6 @@
 #include "products/roadmap/adapters/json/TreeJson.h"
 #include "products/roadmap/adapters/ws/PresenceHub.h"
 #include "products/roadmap/adapters/ws/WsPresenceBus.h"
-#include "platform/application/OAuthService.h"
 #include "products/roadmap/application/ProgressService.h"
 #include "products/roadmap/application/RoomRegistry.h"
 #include "products/roadmap/application/TreeRegistry.h"
@@ -87,11 +86,9 @@ struct Harness {
   FakeEmail email;
   FakeTokens tokens;
   FakeClock clock;
-  FakeOAuthRepository oauthRepo;
-  OAuthService oauth{oauthRepo, tokens, clock};
   FakeAccountFootprint footprint;
   FakeSessionRevocations revocations;
-  AuthService auth{authRepo, email, tokens, clock, oauth, footprint, revocations, "https://windmill.works"};
+  AuthService auth{authRepo, email, tokens, clock, footprint, revocations, "https://windmill.works"};
   PresenceHub presence{bus};
   NodeEdits edits{rooms, progress, bus, clock};
   TreeRegistry trees_registry{trees, progressRepo, tokens, Hlc{1, 0, "genesis"}, rooms, edits, clock};

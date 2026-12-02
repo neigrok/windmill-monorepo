@@ -29,9 +29,11 @@ struct McpKeyRow {
 struct McpKeyRepository {
   virtual ~McpKeyRepository() = default;
 
-  // Returns the generated public id (uuid text).
-  virtual std::string insert(const std::string& tokenDigest, const UserId& user,
-                             const std::string& name, long long createdMs) = 0;
+  // Stores the key only while `user`'s account is open and the session `sessionDigest` keys, the one minting it, is live
+  // at `createdMs`, both read under locks the close's lock on the account excludes: a mint that meets a close stores
+  // nothing, so a close never leaves a key behind. Returns the generated public id (uuid text), or nullopt.
+  virtual std::optional<std::string> insert(const std::string& tokenDigest, const UserId& user, const std::string& name,
+                                            long long createdMs, const std::string& sessionDigest) = 0;
 
   // Newest first, without the token.
   virtual std::vector<McpKeyRow> list(const UserId& user) = 0;

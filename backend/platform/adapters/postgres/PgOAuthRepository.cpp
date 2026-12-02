@@ -243,13 +243,6 @@ void PgOAuthRepository::revokeGrant(const UserId& user, const std::string& clien
   txn.commit();
 }
 
-void PgOAuthRepository::revokeAllGrants(const UserId& user) {
-  PgLease conn{*pool_};
-  pqxx::work txn{*conn};
-  revokeAllGrants(txn, user);
-  txn.commit();
-}
-
 void PgOAuthRepository::revokeAllGrants(pqxx::work& txn, const UserId& user) {
   txn.exec_params("DELETE FROM oauth_tokens WHERE user_id = $1::uuid", user.str());
   txn.exec_params("DELETE FROM oauth_codes WHERE user_id = $1::uuid", user.str());

@@ -147,11 +147,9 @@ struct Door {
   fake::FakeEmail email;
   fake::FakeTokens tokens;
   fake::FakeClock sessionClock;
-  fake::FakeOAuthRepository oauthRepo;
-  OAuthService oauth{oauthRepo, tokens, sessionClock};
   fake::FakeAccountFootprint footprint;
   fake::FakeSessionRevocations revocations;
-  std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(accounts, email, tokens, sessionClock, oauth,
+  std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(accounts, email, tokens, sessionClock,
                                                                     footprint, revocations, "https://windmill.works");
   fake::FakeClock clock;
   PgEntitlementCopy copy{pgTestPool()};

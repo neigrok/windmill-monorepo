@@ -103,6 +103,9 @@ public:
   void countRefused(std::uint64_t count) { completion_.refused += count; }
   void code(std::string code) { completion_.code = std::move(code); }
   void metadata(std::span<const WriteMetadataField> schema, const std::map<std::string, std::string>& values);
+  // `key` on the line holds `count` as a bounded label, never the count itself: `0`, `1`, `2-5`, `6-20` or `over-20`,
+  // the clients' event buckets in the line's alphabet.
+  void countBucket(const std::string& key, std::uint64_t count);
   void failureOperation(std::string operation) { failureOperation_ = std::move(operation); }
   void skip();
   void ownInfo();

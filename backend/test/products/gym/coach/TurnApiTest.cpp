@@ -1,7 +1,6 @@
 #include "products/gym/coach/TurnApi.h"
 
 #include "platform/adapters/http/WriteRoutes.h"
-#include "platform/application/OAuthService.h"
 #include "test/DrogonLoopback.h"
 #include "test/products/gym/coach/TurnFixture.h"
 
@@ -30,11 +29,9 @@ struct ApiHarness {
   wm::fake::FakeAuthRepository accounts;
   wm::fake::FakeEmail email;
   wm::fake::FakeTokens authTokens;
-  wm::fake::FakeOAuthRepository oauthRepo;
-  OAuthService oauth{oauthRepo, authTokens, h.clock};
   wm::fake::FakeAccountFootprint footprint;
   wm::fake::FakeSessionRevocations revocations;
-  std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(accounts, email, authTokens, h.clock, oauth, footprint,
+  std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(accounts, email, authTokens, h.clock, footprint,
                                                                    revocations, "https://windmill.works");
   std::shared_ptr<Entitlements> entitlements = std::make_shared<Entitlements>(h.subscriptions, h.clock, h.usage);
   std::shared_ptr<AiInstallationApi> installations = std::make_shared<AiInstallationApi>(
