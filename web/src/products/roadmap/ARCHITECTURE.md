@@ -1049,8 +1049,9 @@ The document's heading, Description, Requires, Opens, Tree, My workspace and His
 the toolbar and pinned actions. Below 1000px of product width
 (after Coach), these stack; at or above 1000px the relationships occupy the right column. Workspace and History
 summary rows scroll to existing sections in 180ms, immediately with reduced motion. Resizing retains one editor
-instance. Description remains plain text with the existing 5000-code-point limit and shared links remain plain
-links. The owner-only workspace is device-local; authorized readers receive shared text, relationships and history.
+instance. Description remains plain text up to 16,000 code points (`node.description` in `domain/roadmapRules.js`) and
+shared links remain plain links. The owner-only workspace syncs across the owner's devices as private records, and lives
+in this browser alone while the replica switch is off; authorized readers receive shared text, relationships and history.
 
 Coach is an empty placeholder: a 56px collapsed rail or a 400px desktop, 340px laptop or 280px tablet panel, with
 heading and Collapse. Phones keep a blank placeholder below the pinned actions, retaining the safe-area inset.
