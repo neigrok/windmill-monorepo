@@ -7,9 +7,9 @@ import { fileURLToPath } from 'node:url';
 const WEB = fileURLToPath(new URL('../../', import.meta.url));
 const SCALE = 'src/styles/tokens/radius.css';
 
-// Each of these is redrawn by its own pass and keeps the legacy scale until then: its count of corners off the roles may
-// only fall.
-const CEILINGS = { 'src/products/roadmap/': 70, 'src/products/gym/': 158 };
+// A room still to be redrawn on the scale keeps the legacy corners until its pass: its count of corners off the roles may
+// only fall. The gym room is the last.
+const CEILINGS = { 'src/products/gym/': 158 };
 
 const ROLE = String.raw`var\(--radius-(?:pill|frame|surface|mark)\)`;
 const CORNER = new RegExp(String.raw`^(?:${ROLE}|0|\d+%|calc\(${ROLE} - \d+(?:\.\d+)?px\))$`);
@@ -87,14 +87,14 @@ test('the scale is four roles: pill, frame, surface and mark', () => {
   assert.deepEqual(scale, { pill: '999px', frame: '16px', surface: '12px', mark: '6px' });
 });
 
-test('every corner outside the roadmap and gym rooms takes a role of the scale', () => {
+test('every corner outside the gym room takes a role of the scale, the roadmap room\'s included', () => {
   const owed = Object.keys(CEILINGS);
   const files = ['src', 'public', 'scripts'].flatMap(sources).filter((file) => !owed.some((folder) => file.startsWith(folder)));
   assert.deepEqual(files.flatMap(offences), [],
     `a corner is var(--radius-pill|frame|surface|mark), 0, a percentage of its own box or calc(var(--radius-<role>) - <n>px), and the scale is defined only in ${SCALE}`);
 });
 
-test('the roadmap and gym rooms draw no more legacy corners than before', () => {
+test('the gym room draws no more legacy corners than before', () => {
   const counts = Object.fromEntries(Object.keys(CEILINGS).map((folder) => [folder, sources(folder).flatMap(offences).length]));
   for (const [folder, ceiling] of Object.entries(CEILINGS)) {
     assert.ok(counts[folder] <= ceiling, `${folder} draws ${counts[folder]} corners off the scale, over its ceiling of ${ceiling}: take a role of ${SCALE} instead`);

@@ -436,11 +436,13 @@ goes through `countBucket`: `0/1/2-5/6-20/21+`.
 | Tablet rail's Show | `roadmap_board_rail` | `column: locked/done` |
 | Done's Show all | `roadmap_board_done_expand` | `band: phone/tablet/desktop` |
 | Commit a search (Enter, or leaving the field) | `roadmap_board_search` | — |
-| Clear a search or filter | `roadmap_board_clear` | `what: search/kinds/both`, `from: field/empty/sheet` |
+| Clear a search or filter: the field's × or Escape, or an emptied column's way out | `roadmap_board_clear` | `what: search/kinds/both`, `from: field/empty` |
 | Search on the Graph hands off to the Board | `roadmap_graph_find` | `step: handoff` |
-| Change the kinds | `roadmap_board_filter` | `count: 0/1/2/3/4/5/6` |
-| Change the order | `roadmap_board_sort` | `sort: roadmap/newest/oldest` |
-| Open the sort menu or a phone sheet | `roadmap_board_menu` | `menu: sort/filter` |
+| Change the kinds: a kind or All under Display's Filter by kind, or a kind's removable chip, beside Display from 744px and over the phone's panes | `roadmap_board_filter` | `count: 0/1/2/3/4/5/6` |
+| Change the order: a row under Display's Sort, or the phone's chip for an order other than Roadmap order | `roadmap_board_sort` | `sort: roadmap/newest/oldest` |
+| Open the Board's Display ⌄, Sort and Filter by kind in one menu: the row's from 744px, by Display ⌄ or by the +N chip the kinds that find no room on the row fold into, or the phone dock's sheet. The iPhone's one menu tells the same | `roadmap_board_menu` | `menu: sortFilter` |
+| Open the Graph's Display ⌄ from 744px | `roadmap_graph_display` | `step: open`, `band: tablet/desktop` |
+| Turn the Graph's legend or minimap on or off: Display's switch (`menu`), L or M (`key`), the legend's Hide legend (`card`), or Manage kinds in the kind picker, which turns the legend on (`picker`) | `roadmap_graph_display` | `step: legend/minimap`, `shown: true/false`, `door: menu/key/card/picker` |
 | Branch scope's title or × | `roadmap_board_branch` | `action: anchor/clear` |
 | A state's action | `roadmap_board_state_action` | `state: error`, `action: retry` |
 | A state's action | `roadmap_board_state_action` | `state: empty`, `action: newStep` |
@@ -497,7 +499,7 @@ goes through `countBucket`: `0/1/2-5/6-20/21+`.
 | Bulk act on the Graph | `roadmap_board_bulk` | `step: recolor/delete`, `count: 0/1/2-5/6-20/21+`, `view: graph` |
 | Workspace in the shared step document | `roadmap_board_workspace` | `action: subtaskAdd/subtaskToggle/subtaskDelete/linkAdd/linkDelete/noteSave/noteDiscard/undo` |
 | Workspace in the Graph's blank-step naming dock | `roadmap_board_workspace` | `action: subtaskAdd/subtaskToggle/subtaskEdit/subtaskDelete/linkAdd/linkDelete/noteSave`, `surface: dock` |
-| A verb on the identity row: a folded Find opening, or Next | `roadmap_verb` | `verb: find/next`, `door: row`, `view: board/graph`, `band: tablet/desktop` |
+| A folded Find opening on the identity row | `roadmap_verb` | `verb: find`, `door: row`, `view: board/graph`, `band: tablet/desktop` |
 | A verb the room publishes in the Shell's head: `head` from its own icon or button, `more` from a row of the head's ⋯ (every verb under 760px). Coach's ✦ tells `roadmap_coach_opened` instead. The head's ⋯ opening tells `verb: more` from the head, at every width | `roadmap_verb` | `verb: askAI/share/newStep/fork/activity/export/settings/shortcuts/more`, `door: head/more`, `view: board/graph`, `band: phone/tablet/desktop` |
 | A and ⌘K | `roadmap_verb` | `verb: activity/askAI`, `door: key`, `view: board/graph`, `band: tablet/desktop` |
 | A row in the desktop Activity feed | `roadmap_verb` | `verb: activity`, `door: feed`, `view: graph`, `band: desktop` |
@@ -523,7 +525,7 @@ goes through `countBucket`: `0/1/2-5/6-20/21+`.
 | The switcher's delete once the request succeeded, or for a tree that lives only on this device once the device let it go, and whether its confirmation said that steps in the person's other trees open the tree: `some`, or `none`, as for a row from a server that sends no `openers` or one whose device read failed. `place` is where the deleted tree lived | `roadmap_sheet` | `step: delete`, `door: switcher`, `openers: none/some`, `place: device/account` |
 | The switcher's rename failed | `roadmap_sheet` | `step: rename`, `door: switcher`, `outcome: failed` |
 | The switcher's delete failed, a device tree's refused among them where the device could not read its trees | `roadmap_sheet` | `step: delete`, `door: switcher`, `outcome: failed`, `place: device/account` |
-| What's next opened, a card picked, or closed by toggle, outside pointer, genuine focus departure, Escape or context change | `roadmap_whats_next` | `step: open/pick/close`, `count: 0/1/2-5/6-20/21+` |
+| Focus ⌄'s up-next list opened, a step picked, or closed without one: from 744px a menu closed by its ⌄, a press outside, Escape, Tab or the camera leaving the page with it open; on a phone a sheet closed by ×, the scrim or Escape | `roadmap_whats_next` | `step: open/pick/close`, `count: 0/1/2-5/6-20/21+`, `band: phone/tablet/desktop` |
 | Open the guide's note from its door on the tree: `menu`, the last row of the owner's title menu from 744px; `icon`, the Guide icon after the title from 744px, a visitor's or an owner's inside a sub-roadmap, or the reader's row below the head on phones; `sheet`, the owner’s Roadmap sheet on phones; and what the door knew of the guides above at the press: `none`, `some`, or `unread` while their read has not answered or after it failed, a 200 that is not the contract's shape among the failures | `roadmap_guide` | `step: open`, `door: menu/icon/sheet`, `view: board/graph`, `role: owner/reader`, `above: none/some/unread` |
 | Start writing the guide: a click or a tap on its text, Enter, its pencil, or Add guide | `roadmap_guide` | `step: edit`, `via: click/tap/key/pencil/add` |
 | Leave an unchanged Guide edit through Cancel, Close, Escape or the backdrop | `roadmap_guide` | `step: cancel` |
@@ -637,7 +639,8 @@ A step is a thing a reader did or was told. These emit nothing:
 - A Delete key on a selection that takes every root a roadmap has left, on either view. Activating the phone Board's
   disabled Delete button separately emits `delete_refused` when it nudges the reason.
 - A rebaseline's pending records, an online discard, Saving and Saved. Refusal counts stay local.
-- The camera, the minimap, the legend's highlight and folding, selecting one step, hovering and focus moves.
+- The camera and the minimap's pans, a kind highlighted from the legend or Display, selecting one step, hovering and focus
+  moves.
 - Closing the guide, reading it, its counter appearing and a guide set elsewhere arriving.
 - What the browser kept beside the roadmaps a sign-in's Discard took, swept once the sign-in completes: `roadmap_signin`'s
   `discard` is the step, and a storage that refuses holds nothing to sweep.
@@ -665,6 +668,7 @@ function. A report's `route` is a family (`#/app`, `#/settings`), never an addre
 |---|---|---|
 | `roadmap-board` | The Board's render | The Graph, focus on the switch; choosing Board tries again |
 | `roadmap-identity` | The identity row's render | `ViewSwitch` at the row's position |
+| `roadmap-display` | The render of Display ⌄ on the row, the Board's or the Graph's | Display is not drawn and the row stands; the view's next showing draws it again |
 | `roadmap-board-step` | The shared step document's render | The step closes |
 | `roadmap-board-composer` | The composer's render | The composer closes |
 | `roadmap-board-create` | A create exception, its toast's Undo failing, or no session on an editable surface of a room that reads roadmap's own sync (a room on the replica has none to find) | The draft and its Retry stay; the failed Undo's toast closes |

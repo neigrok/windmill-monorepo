@@ -1,5 +1,4 @@
-// A tree's legend — ordered kinds plus whether the key is open — keyed by tree id. Storage
-// errors are never fatal.
+// A tree's legend, its ordered kinds, keyed by tree id. Storage errors are never fatal.
 
 import { localStorageOrNothing } from './browserStorage.js';
 
@@ -21,10 +20,7 @@ export class LegendStore {
 
   save(treeId, legend) {
     try {
-      this.storage.setItem(KEY_PREFIX + treeId, JSON.stringify({
-        kinds: legend.kinds,
-        open: legend.open,
-      }));
+      this.storage.setItem(KEY_PREFIX + treeId, JSON.stringify({ kinds: legend.kinds }));
     } catch {
     }
   }

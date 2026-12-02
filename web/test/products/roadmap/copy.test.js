@@ -20,11 +20,11 @@ import {
   COLUMN_TITLES,
   SORT_LABELS,
   SHORTCUTS_TITLE,
-  SORT_MENU,
+  ROADMAP_ORDER_DETAIL,
+  DISPLAY,
   LABELS,
   ROADMAP_VERBS,
   ROADMAP_SHEET,
-  nextChip,
   upNextCount,
   unlocksWhen,
   completedStepsToast,
@@ -64,7 +64,7 @@ import {
   emptyColumn,
   reasonLine,
   removeChip,
-  sortButtonLabel,
+  removeFilter,
   DELETE_CONFIRM,
   COMPOSER,
   PICKER,
@@ -135,11 +135,9 @@ test('copy — one word per state, one title per column, one label per sort', ()
     clearSearch: 'Clear search',
     close: 'Close',
   });
-  assert.deepEqual(SORT_MENU, {
-    title: 'Sort',
-    created: 'Created',
-    options: { roadmap: 'Roadmap order', newest: 'Newest first', oldest: 'Oldest first' },
-    roadmapDetail: 'Closest to start, then most unlocks',
+  assert.equal(ROADMAP_ORDER_DETAIL, 'Closest to start, then most unlocks');
+  assert.deepEqual(DISPLAY, {
+    title: 'Display', highlight: 'Highlight', show: 'Show', legend: 'Legend', minimap: 'Minimap', upNext: 'Up next steps', hideLegend: 'Hide legend',
   });
 });
 
@@ -237,7 +235,7 @@ test('copy — an emptied column names its way out: the search, the kinds or bot
     { title: 'No steps match “wind”', action: 'Clear both' },
   ]);
   assert.equal(removeChip({ label: 'Created · newest' }), 'Remove Created · newest');
-  assert.deepEqual(['roadmap', 'newest'].map((sort) => sortButtonLabel({ sort })), ['Sort: Roadmap order', 'Sort: Newest first']);
+  assert.equal(removeFilter({ kind: 'Navigation' }), 'Remove filter: Navigation');
 });
 
 test('copy — the step page and modal', async () => {
@@ -438,10 +436,7 @@ test('copy — roadmap verbs and sheet labels match the head\'s words (Roadmap I
   });
 });
 
-test('copy — roadmap next counts use full numbers and the pinned state words', () => {
-  assert.deepEqual([0, 1, 2, 1200].map((count) => nextChip({ count })), [
-    'Next · 0', 'Next · 1', 'Next · 2', 'Next · 1,200',
-  ]);
+test('copy — the up-next count uses full numbers and the pinned state words', () => {
   assert.deepEqual([0, 1, 2, 1200].map((count) => upNextCount({ count })), [
     '0 up next', '1 up next', '2 up next', '1,200 up next',
   ]);

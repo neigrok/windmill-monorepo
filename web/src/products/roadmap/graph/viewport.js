@@ -11,8 +11,8 @@ export const DOCK_WIDTH = 360;
 export const TABLET_PANEL_WIDTH = 320;
 
 // The identity row's measured bottom replaces each `top` once it has measured itself. Desktop: the dock at right: 24px
-// when open. The minimap and legend hold only the bottom-left corner, so they take no full-width inset; they are blocks a
-// caption may not sit under.
+// when open. The minimap and the legend, while Display shows them, hold only the bottom-left corner, so they take no
+// full-width inset; they are blocks a caption may not sit under.
 const DESKTOP = { top: 76, margin: 24, dock: DOCK_WIDTH + 24 + 24 };
 // Tablet: the panel at right when open.
 const TABLET = { top: 156, margin: 12, panel: TABLET_PANEL_WIDTH + 24 + 24, gutter: 16 };
@@ -20,13 +20,14 @@ const TABLET = { top: 156, margin: 12, panel: TABLET_PANEL_WIDTH + 24 + 24, gutt
 const PHONE = { top: 156, margin: 12, barGutter: 12, gutter: 16 };
 // The minimap: its 168x128 canvas, 8 px of padding and a 1 px border, in the corner margin.
 const MINIMAP = { width: 186, height: 146 };
-// .st-legend-dock: --space-6 from the left on every breakpoint, clear of the minimap's seat below it.
-const LEGEND_CORNER = { left: 24, bottom: 24 + 196 };
+// .st-legend-dock: --space-6 from the left and the bottom, or clear of the minimap's seat below it while that is shown.
+const LEGEND_CORNER = { left: 24, bottom: 24 };
+const LEGEND_OVER_MINIMAP = 196;
 const CAMERA_GUTTER = 24;
-export function viewportInsets({ breakpoint, dockOpen = false, barBottom = 0, legendBox = null, rowBottom = null, cameraBlock = null }) {
+export function viewportInsets({ breakpoint, dockOpen = false, barBottom = 0, legendBox = null, minimap = false, rowBottom = null, cameraBlock = null }) {
   if (breakpoint === 'desktop') {
     const right = dockOpen ? DESKTOP.dock : DESKTOP.margin;
-    const blocks = [{ left: DESKTOP.margin, bottom: DESKTOP.margin, ...MINIMAP }, ...legendBlocks(legendBox)];
+    const blocks = [...(minimap ? [{ left: DESKTOP.margin, bottom: DESKTOP.margin, ...MINIMAP }] : []), ...legendBlocks(legendBox, minimap)];
     if (cameraBlock) blocks.push({ right, bottom: DESKTOP.margin, ...cameraBlock });
     return {
       top: rowBottom ?? DESKTOP.top, right, bottom: DESKTOP.margin, left: DESKTOP.margin,
@@ -36,7 +37,7 @@ export function viewportInsets({ breakpoint, dockOpen = false, barBottom = 0, le
   if (breakpoint === 'tablet') {
     const right = dockOpen ? TABLET.panel : TABLET.margin;
     const bottom = TABLET.gutter;
-    const blocks = [...legendBlocks(legendBox)];
+    const blocks = [...legendBlocks(legendBox, false)];
     if (cameraBlock) blocks.push({ right: Math.max(CAMERA_GUTTER, right), bottom: Math.max(CAMERA_GUTTER, bottom), ...cameraBlock });
     return {
       top: rowBottom ?? TABLET.top, right, bottom, left: TABLET.margin,
@@ -47,10 +48,11 @@ export function viewportInsets({ breakpoint, dockOpen = false, barBottom = 0, le
   return { top: rowBottom ?? PHONE.top, right: PHONE.margin, bottom, left: PHONE.margin, blocks: [] };
 }
 
-// The legend dock publishes its own measured box, since its height is its rows'; the phone hides it altogether.
-function legendBlocks(legendBox) {
+// The legend dock publishes its own measured box, since its height is its rows'; the phone never shows it.
+function legendBlocks(legendBox, minimap) {
   if (!legendBox || legendBox.width <= 0 || legendBox.height <= 0) return [];
-  return [{ ...LEGEND_CORNER, width: legendBox.width, height: legendBox.height }];
+  const bottom = LEGEND_CORNER.bottom + (minimap ? LEGEND_OVER_MINIMAP : 0);
+  return [{ ...LEGEND_CORNER, bottom, width: legendBox.width, height: legendBox.height }];
 }
 
 export function graphToastPlacement({ width, height, toastWidth, toastHeight, leftInset, rightInset, obstacles, gap = 8 }) {

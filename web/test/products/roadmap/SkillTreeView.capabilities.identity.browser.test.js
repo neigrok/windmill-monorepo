@@ -19,10 +19,10 @@ for (const width of everyWidth) {
       try {
         const row = page.locator('.st-roadmap-identity');
         assert.equal(await identityView(page), 'tree');
-        await row.getByRole('button', { name: 'Board', exact: true }).click();
+        await row.getByRole('radio', { name: 'Board', exact: true }).click();
         await page.waitForFunction(() => document.querySelector('.st-roadmap-identity').dataset.view === 'board');
         await page.locator('.st-view-layer--board.is-active .st-board-card').first().waitFor({ state: 'attached' });
-        await row.getByRole('button', { name: 'Graph', exact: true }).click();
+        await row.getByRole('radio', { name: 'Graph', exact: true }).click();
         await page.waitForFunction(() => document.querySelector('.st-roadmap-identity').dataset.view === 'tree');
         assert.deepEqual(errors, []);
       } finally { await page.close(); }

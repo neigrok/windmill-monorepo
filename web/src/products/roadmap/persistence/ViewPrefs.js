@@ -1,11 +1,13 @@
-// Per-tree, per-device view preferences. One localStorage slot each, a { [treeId]: value } map;
-// a broken slot reads as empty. None of it syncs.
+// Per-tree, per-device view preferences: the view last chosen and the Graph's overlays, the legend and the minimap, each
+// off until the person turns it on. One localStorage slot each, a { [treeId]: value } map; a broken slot reads as empty.
+// None of it syncs.
 
 import { localStorageOrNothing, sessionStorageOrNothing } from './browserStorage.js';
 
 const LAST_VIEW_KEY = 'windmill:view:last';
 const VIEWS = ['list', 'board', 'tree'];
 const WRITTEN_VIEWS = ['board', 'tree'];
+const OVERLAY_KEYS = { legend: 'windmill:view:legend', minimap: 'windmill:view:minimap' };
 
 export class ViewPrefs {
   constructor(storage = localStorageOrNothing()) {
@@ -22,6 +24,21 @@ export class ViewPrefs {
     const map = this.readMap(LAST_VIEW_KEY);
     map[treeId] = view;
     this.writeMap(LAST_VIEW_KEY, map);
+  }
+
+  overlays(treeId) {
+    return {
+      legend: this.readMap(OVERLAY_KEYS.legend)[treeId] === true,
+      minimap: this.readMap(OVERLAY_KEYS.minimap)[treeId] === true,
+    };
+  }
+
+  setOverlay(treeId, overlay, shown) {
+    const key = OVERLAY_KEYS[overlay];
+    if (!key) throw new Error(`Unknown overlay "${overlay}"`);
+    const map = this.readMap(key);
+    map[treeId] = shown;
+    this.writeMap(key, map);
   }
 
   readMap(key) {

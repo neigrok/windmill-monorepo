@@ -55,6 +55,8 @@ export const GRAPH_SHORTCUT_GROUPS = [
     rows: [
       { label: t('roadmap.shortcuts.keyboardShortcuts'), chords: [[key('?')]] },
       { label: t('roadmap.shortcuts.activityFeed'), chords: [[key('A')]], owner: true },
+      { label: t('roadmap.shortcuts.legend'), chords: [[key('L')]] },
+      { label: t('roadmap.shortcuts.minimap'), chords: [[key('M')]] },
     ],
   },
 ];
@@ -126,7 +128,7 @@ export function visibleGroups(readOnly, view = 'graph', owner = !readOnly, graph
 export function graphOnlyKey({ key, metaKey = false, ctrlKey = false, altKey = false }) {
   if (key === 'Backspace' || key === 'Delete') return true;
   if (metaKey || ctrlKey) return key.toLowerCase() === 'a';
-  return !altKey && (key === 'a' || key.toLowerCase() === 'f' || key === '0');
+  return !altKey && (key === 'a' || ['f', 'l', 'm'].includes(key.toLowerCase()) || key === '0');
 }
 
 // The Board's own keys, unmodified, never while typing in a field and never while a modal layer covers the Board (a step

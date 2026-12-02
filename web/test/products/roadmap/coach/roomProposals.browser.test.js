@@ -72,14 +72,14 @@ test('a turn that proposes leaves its card under the answer; docked, Review turn
   const untouched = { dialogs: await page.getByRole('dialog').count(), step: await page.getByRole('article', { name: 'Read the wind', exact: true }).count(), bands: await page.locator('.st-board-toast').count(), columns: await boardColumns(page) };
 
   // Switching to the Graph keeps the preview: the scene is drawing the same proposal.
-  await page.getByRole('button', { name: 'Graph', exact: true }).click();
+  await page.getByRole('radio', { name: 'Graph', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('.st-view-layer--board.is-active') === null);
   const onGraph = { bar: await bar(page).count(), drawn: await page.evaluate(() => window.previews) };
 
   await page.keyboard.press('Escape');
   await bar(page).waitFor({ state: 'detached' });
   const ended = { panel: await page.getByRole('complementary', { name: 'Coach', exact: true }).count(), drawn: await page.evaluate(() => window.previews.at(-1)), button: (await cardSays(page)).buttons };
-  await page.getByRole('button', { name: 'Board', exact: true }).click();
+  await page.getByRole('radio', { name: 'Board', exact: true }).click();
   await page.locator('.st-board-card-title', { hasText: 'Sail with an instructor' }).waitFor({ state: 'detached' });
   const restored = { columns: await boardColumns(page), marks: await page.locator('.st-board-card.is-proposed').count() };
 
@@ -132,7 +132,7 @@ test('in a 1280 window Coach docks beside a room in its tablet layout: Review pr
   await page.getByRole('button', { name: 'New step', exact: true }).first().click();
   const untouched = { dialogs: await page.getByRole('dialog').count(), step: await page.getByRole('article', { name: 'Read the wind', exact: true }).count(), bands: await page.locator('.st-board-toast').count() };
 
-  await page.getByRole('button', { name: 'Graph', exact: true }).click();
+  await page.getByRole('radio', { name: 'Graph', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('.st-view-layer--board.is-active') === null);
   await page.locator('.st-graph-camera').waitFor();
   const onGraph = { bar: await bar(page).count(), drawn: await page.evaluate(() => window.previews.filter((each) => each !== 'cleared').length),
@@ -144,7 +144,7 @@ test('in a 1280 window Coach docks beside a room in its tablet layout: Review pr
   await page.keyboard.press('Escape');
   await bar(page).waitFor({ state: 'detached' });
   const ended = await page.evaluate(() => window.previews.at(-1));
-  await page.getByRole('button', { name: 'Board', exact: true }).click();
+  await page.getByRole('radio', { name: 'Board', exact: true }).click();
   await page.locator('.st-board-card-title', { hasText: 'Sail with an instructor' }).waitFor({ state: 'detached' });
   const restored = await page.locator('.st-board-card.is-proposed').count();
 

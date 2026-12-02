@@ -17,17 +17,17 @@ import { RoadmapIdentity } from '/src/products/roadmap/identity/RoadmapIdentity.
 import { useViewMode } from '/src/products/roadmap/room/useViewMode.js';
 import BoardView from '/src/products/roadmap/board/BoardView.jsx';
 import { boardKey } from '/src/products/roadmap/shortcuts/shortcutMap.js';
-import { Board, BoardQuery } from '/src/products/roadmap/board/Board.js';
+import { BoardQuery } from '/src/products/roadmap/board/Board.js';
 import { SkillTree } from '/src/products/roadmap/model/SkillTree.js';
 import { TreeSwitcher } from '/src/products/roadmap/identity/TreeSwitcher.jsx';
+import { BoardDisplay } from '/src/products/roadmap/display/Display.jsx';
+import { kindOptions } from '/src/products/roadmap/model/Legend.js';
 const tree = new SkillTree({ id: 'sail', title: 'Learn to sail', nodes: [
   { id: 'wind', label: 'Read the wind', color: 'sky', prerequisites: [], description: 'An excerpt that stays off the compact row.' },
   { id: 'bowline', label: 'Tie a bowline', color: 'olive', prerequisites: [] },
   { id: 'dock', label: 'Leave the dock', color: 'terracotta', prerequisites: ['wind'] },
 ] });
-const cards = new Board(tree, { completed: new Set() }).upNext.cards;
 const record = (verb) => () => window.calls.push({ verb,
-  popover: document.querySelectorAll('.st-roadmap-next').length,
   focused: document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent,
 });
 const listTrees = () => Promise.resolve([]);
@@ -49,15 +49,13 @@ function Room({ initial }) {
   window.clearQuery = () => setQuery((current) => current.without('search'));
   window.patch = (change) => setOptions((current) => ({ ...current, ...change }));
   const props = { band: 'desktop', fullDesktop, role: 'owner', view: 'board', title: 'Learn to sail', progress: { done: 3, total: 8 },
-    onSwitchView: (view) => setOptions((current) => ({ ...current, view })),
+    onSwitchView: (view) => { (window.switched ??= []).push(view); setOptions((current) => ({ ...current, view })); },
     find: { query, onQuery: setQuery },
-    sheet, next: options.view === 'tree' ? { count: cards.length, cards, onOpen: (id) => { window.picked = id; record('next')(); } } : null,
-    onBottom: reportBottom, ...options };
+    sheet, onBottom: reportBottom, ...options };
   if (options.switcher) props.switcher = React.createElement(TreeSwitcher, { current: { ...sheet.current, title: props.title }, listTrees });
   if (options.guide) props.guide = React.createElement('button', { type: 'button', className: 'guide-stand-in' }, 'Guide');
   if (options.noFind) props.find = null;
-  if (options.noNext) props.next = null;
-  if (options.manyNext) props.next = { count: 30, cards: Array.from({ length: 30 }, (_, index) => ({ ...cards[0], id: 'step-' + index })), onOpen: record('next') };
+  if (options.display) props.display = React.createElement(BoardDisplay, { query, worn: kindOptions(boardTree, []), onQuery: setQuery });
   return React.createElement('div', { ref: frame, style: { position: 'relative', top: 50, height: 'calc(100vh - 50px)', '--content-safe-area-top': '0px' } },
     React.createElement(RoadmapIdentity, props),
     options.board && React.createElement('div', { className: 'st-view-layer--board is-active', style: { height: '100%' } },
@@ -146,9 +144,9 @@ test('Chromium: tablet Board loading holds an inert name placeholder without gue
         })), { hidden: 'true', rect: [128, 24], focusable: 0 });
       }
       assert.equal(await page.locator('.st-roadmap-title').count(), 0);
-      assert.equal(await page.getByRole('button', { name: 'Board' }).count(), 1);
+      assert.equal(await page.getByRole('radio', { name: 'Board' }).count(), 1);
       if (band === 'tablet') {
-        assert.equal(await page.locator('.st-board-switch').evaluate((node) => node.getBoundingClientRect().left), 168);
+        assert.equal(await page.locator('.st-view-switch').evaluate((node) => node.getBoundingClientRect().left), 172);
         await page.evaluate(() => window.patch({ loading: false }));
         await page.waitForFunction(() => !document.querySelector('.st-roadmap-title-skeleton'));
         await page.evaluate(() => window.patch({ loading: true, title: 'Learn to sail' }));
@@ -164,7 +162,7 @@ test('Chromium: tablet Board loading holds an inert name placeholder without gue
   }
 });
 
-test('Chromium: tablet identity, filter placeholders and loading rail align under the row', async () => {
+test('Chromium: tablet identity and the loading rail align under the row, with no filter strip between them', async () => {
   const page = await openRow(744, { band: 'tablet', view: 'board', role: 'reader', loading: true, board: true, boardLoading: true, noFind: true });
   try {
     await page.evaluate(() => window.patch({ title: undefined, progress: null }));
@@ -176,11 +174,11 @@ test('Chromium: tablet identity, filter placeholders and loading rail align unde
       };
       return {
         identity: rect('.st-roadmap-title-skeleton'),
-        filter: rect('.st-board-skeleton-filter'),
+        row: Math.round(document.querySelector('.st-roadmap-identity').getBoundingClientRect().bottom),
         rail: rect('.st-board-columns-rail--done').slice(0, 3),
         deck: [...document.querySelectorAll('.st-board-columns-deck-card')].map((node) => Math.round(node.getBoundingClientRect().height)),
       };
-    }), { identity: [24, 70, 128, 24], filter: [24, 118, 696, 36], rail: [584, 170, 136], deck: [48, 48, 52] });
+    }), { identity: [24, 65, 128, 24], row: 104, rail: [584, 104, 136], deck: [48, 48, 52] });
   } finally {
     await page.close();
   }
@@ -195,12 +193,12 @@ for (const width of [1440, 1024, 744]) {
         await withBrowserErrors(page, async () => {
           const foldedFind = width < 1280 ? ['Find a step'] : [];
           assert.deepEqual(await names(page), ['Board', 'Graph', ...foldedFind], 'the room\'s verbs are the head\'s');
-          assert.deepEqual(await page.locator('.st-board-switch-option').allTextContents(), ['Board', 'Graph'], 'each view names itself');
+          assert.deepEqual(await page.locator('.st-view-switch-option').allTextContents(), ['Board', 'Graph'], 'each view names itself');
           assert.equal(await page.getByRole('searchbox', { name: 'Find a step' }).count(), width >= 1280 ? 1 : 0);
           assert.equal(await page.locator('.st-roadmap-progress').getAttribute('aria-label'), '3 of 8 steps done');
-          assert.equal(await page.locator('.st-roadmap-progress').textContent(), '3/8');
+          assert.equal(await page.locator('.st-roadmap-progress').textContent(), '3 / 8');
           assert.equal(await page.locator('.st-roadmap-identity').evaluate((row) => row.scrollWidth <= row.clientWidth), true);
-          assert.deepEqual(await page.evaluate(() => ({ reported: window.bottom, local: document.querySelector('.st-roadmap-identity').offsetHeight, viewport: document.querySelector('.st-roadmap-identity').getBoundingClientRect().bottom })), { reported: 64, local: 64, viewport: 114 });
+          assert.deepEqual(await page.evaluate(() => ({ reported: window.bottom, local: document.querySelector('.st-roadmap-identity').offsetHeight, viewport: document.querySelector('.st-roadmap-identity').getBoundingClientRect().bottom })), { reported: 54, local: 54, viewport: 104 });
         });
       } finally { await page.close(); }
     });
@@ -269,13 +267,13 @@ test('Chromium: folded Find focuses, clears before folding, retains active searc
 });
 
 for (const width of [1440, 1024, 744]) {
-  test(`Chromium: ${width} Board Find traverses to the displayed strip, and reverse Tab returns to it`, async () => {
-    const page = await openRow(width, { band: width === 744 ? 'tablet' : 'desktop', board: true, switcher: true });
+  test(`Chromium: ${width} Board Find traverses to Display, and reverse Tab returns to it`, async () => {
+    const page = await openRow(width, { band: width === 744 ? 'tablet' : 'desktop', board: true, switcher: true, display: true });
     try {
       await withBrowserErrors(page, async () => {
         await page.locator(width >= 1280 ? '.st-board-find-input' : '.st-board-find-toggle').focus();
         await page.keyboard.press('Tab');
-        assert.equal(await focus(page), 'All');
+        assert.equal(await focus(page), 'Display');
         await page.keyboard.press('Shift+Tab');
         assert.equal(await focus(page), 'Find a step');
       });
@@ -283,67 +281,42 @@ for (const width of [1440, 1024, 744]) {
   });
 }
 
-test('Chromium: Next closes when focus leaves its anchor and retains its destination', async () => {
-  const page = await openRow(1440, { view: 'tree' });
+test('Chromium: the 1440 row is I.01\'s: 54px, 16 / 45 in tabular figures with the done count a step brighter, a 34px Board | Graph radiogroup and a 32px Find', async () => {
+  const page = await openRow(1440, { display: true, progress: { done: 16, total: 45 } });
   try {
     await withBrowserErrors(page, async () => {
-      await page.getByRole('button', { name: 'Next · 2', exact: true }).click();
-      await page.getByRole('button', { name: 'Outside', exact: true }).focus();
-      assert.deepEqual([await page.locator('.st-roadmap-next').count(), await focus(page)], [0, 'Outside']);
-      assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_whats_next')), [
-        { name: 'roadmap_whats_next', props: { step: 'open', count: '2-5' } },
-        { name: 'roadmap_whats_next', props: { step: 'close', count: '2-5' } },
-      ]);
+      assert.deepEqual(await page.locator('.st-roadmap-identity').evaluate((row) => {
+        const progress = row.querySelector('.st-roadmap-progress');
+        const style = getComputedStyle(progress);
+        const radios = [...row.querySelectorAll('[role="radio"]')];
+        return {
+          row: row.offsetHeight,
+          progress: [progress.textContent, `${style.fontWeight} ${style.fontSize}/${style.lineHeight}`, style.fontVariantNumeric,
+            getComputedStyle(progress.firstElementChild).color !== style.color],
+          track: row.querySelector('[role="radiogroup"]').getBoundingClientRect().height,
+          radios: radios.map((radio) => [radio.getAttribute('aria-checked'), radio.tabIndex, radio.getBoundingClientRect().height]),
+          find: row.querySelector('.st-board-find').getBoundingClientRect().height,
+        };
+      }), { row: 54, progress: ['16 / 45', '500 13px/18px', 'tabular-nums', true], track: 34, radios: [['true', 0, 28], ['false', -1, 28]], find: 32 });
     });
   } finally { await page.close(); }
 });
 
-test('Chromium: Next uses Board reasons, closes on Tab out, restores focus on Escape/outside/pick, and scrolls all rows', async () => {
-  const page = await openRow(1440, { view: 'tree' });
+test('Chromium: Board | Graph moves with the arrow keys and shows the view it reaches; Tab reaches only the view shown', async () => {
+  const page = await openRow(1440, { display: true });
   try {
     await withBrowserErrors(page, async () => {
-      const next = page.getByRole('button', { name: 'Next · 2', exact: true });
-      await next.click();
-      assert.equal(await page.getByRole('dialog', { name: '2 up next' }).count(), 1);
-      assert.deepEqual(await page.locator('.st-roadmap-next-card').allTextContents(), ['Read the windUnlocks Leave the dock', 'Tie a bowline']);
-      await page.keyboard.press('Escape');
-      assert.deepEqual([await page.getByRole('dialog').count(), await focus(page)], [0, 'Next · 2']);
-      await next.click();
+      await page.getByRole('radio', { name: 'Board' }).focus();
+      await page.keyboard.press('ArrowRight');
+      await page.waitForFunction(() => document.querySelector('.st-roadmap-identity').dataset.view === 'tree');
+      assert.deepEqual([await focus(page), await page.getByRole('radio', { name: 'Graph' }).getAttribute('aria-checked')], ['Graph', 'true']);
+      await page.keyboard.press('ArrowRight');
+      await page.waitForFunction(() => document.querySelector('.st-roadmap-identity').dataset.view === 'board');
+      await page.keyboard.press('ArrowLeft');
+      await page.waitForFunction(() => document.querySelector('.st-roadmap-identity').dataset.view === 'tree');
+      await page.keyboard.press('Shift+Tab');
       await page.keyboard.press('Tab');
-      await page.keyboard.press('Tab');
-      assert.deepEqual([await page.getByRole('dialog').count(), await focus(page)], [0, 'Outside']);
-      await next.click();
-      await page.getByRole('button', { name: 'Outside' }).click();
-      assert.deepEqual([await page.getByRole('dialog').count(), await focus(page)], [0, 'Next · 2']);
-      await next.click();
-      await page.locator('.st-roadmap-next-card').first().click();
-      assert.deepEqual(await page.evaluate(() => ({ picked: window.picked, calls: window.calls })), { picked: 'wind', calls: [{ verb: 'next', popover: 0, focused: 'Next · 2' }] });
-      assert.deepEqual(await page.evaluate(() => window.events.filter((event) => event.name === 'roadmap_whats_next')), ['open', 'close', 'open', 'close', 'open', 'close', 'open', 'pick'].map((step) => ({ name: 'roadmap_whats_next', props: { step, count: '2-5' } })));
-      await page.evaluate(() => window.patch({ manyNext: true }));
-      await page.getByRole('button', { name: 'Next · 30', exact: true }).click();
-      assert.deepEqual(await page.locator('.st-roadmap-next-list').evaluate((list) => ({ count: list.children.length, scrolls: list.scrollHeight > list.clientHeight, tabIndex: list.tabIndex })), { count: 30, scrolls: true, tabIndex: -1 });
-    });
-  } finally { await page.close(); }
-});
-
-test('Chromium: Next is Graph-owner only, and absent title hides progress', async () => {
-  const page = await openRow(744, { band: 'tablet', view: 'tree', noFind: true, noNext: true });
-  try {
-    await withBrowserErrors(page, async () => {
-      assert.deepEqual(await names(page), ['Board', 'Graph']);
-      await page.evaluate(() => window.patch({ noNext: false, next: { count: 0, cards: [] } }));
-      assert.deepEqual(await names(page), ['Board', 'Graph']);
-      await page.evaluate(() => window.patch({ next: { count: 2, cards: [] } }));
-      const next = page.getByRole('button', { name: 'Next · 2', exact: true });
-      await next.waitFor();
-      assert.equal(await next.textContent(), '2');
-      await page.evaluate(() => window.patch({ role: 'reader' }));
-      await page.waitForFunction(() => document.querySelector('.st-roadmap-identity').dataset.role === 'reader');
-      assert.deepEqual(await names(page), ['Board', 'Graph']);
-      await page.evaluate(() => window.patch({ title: undefined, onSwitchView: null }));
-      await page.waitForFunction(() => document.querySelectorAll('.st-roadmap-progress').length === 0);
-      assert.deepEqual(await names(page), []);
-      assert.equal(await page.getByRole('heading').count(), 0);
+      assert.deepEqual([await focus(page), await page.evaluate(() => window.switched)], ['Graph', ['tree', 'board', 'tree']]);
     });
   } finally { await page.close(); }
 });
@@ -354,7 +327,10 @@ for (const role of ['owner', 'reader']) {
     try {
       await withBrowserErrors(page, async () => {
         assert.deepEqual(await names(page), role === 'owner' ? ['Learn to sail', 'Board', 'Graph'] : ['Board', 'Graph']);
-        assert.deepEqual(await page.locator('.st-roadmap-progress').evaluate((figure) => [figure.textContent, figure.getAttribute('aria-label')]), ['3.2k/5k', '3,200 of 5,000 steps done']);
+        assert.deepEqual(await page.locator('.st-roadmap-progress').evaluate((figure) => [figure.textContent, figure.getAttribute('aria-label')]), ['3.2k / 5k', '3,200 of 5,000 steps done']);
+        assert.deepEqual(await page.locator('.st-roadmap-identity').evaluate((row) => [row.offsetHeight, row.querySelector('[role="radiogroup"]').getBoundingClientRect().height,
+          [...row.querySelectorAll('[role="radio"]')].map((radio) => [radio.getBoundingClientRect().width, radio.getBoundingClientRect().height, radio.textContent])]),
+        [54, 42, [[40, 36, ''], [40, 36, '']]]);
         if (role === 'owner') {
           await page.getByRole('button', { name: 'Learn to sail' }).click();
           await page.getByRole('dialog', { name: 'Roadmap' }).waitFor();
@@ -396,9 +372,9 @@ test('Chromium: from 744px an owner\'s title and a reader\'s say the roadmap\'s 
   }
 });
 
-test('Chromium: the existing TreeSwitcher truncates a long title while expanded Find and Next fit', async () => {
+test('Chromium: the existing TreeSwitcher truncates a long title while expanded Find and Display fit', async () => {
   const title = 'Coastal navigation handbook for every anchorage and harbor on the entire coastline';
-  const page = await openRow(744, { band: 'tablet', view: 'tree', title, switcher: true, progress: { done: 3200, total: 5000 }, manyNext: true });
+  const page = await openRow(744, { band: 'tablet', view: 'tree', title, switcher: true, progress: { done: 3200, total: 5000 }, display: true });
   try {
     await withBrowserErrors(page, async () => {
       const switcher = page.locator('.st-roadmap-switcher > div > button');
@@ -410,9 +386,9 @@ test('Chromium: the existing TreeSwitcher truncates a long title while expanded 
           const text = row.querySelector('.st-roadmap-switcher button > span');
           return text.scrollWidth > text.clientWidth;
         })(),
-        next: row.querySelector('.st-roadmap-chip').getBoundingClientRect().right <= row.getBoundingClientRect().right,
+        display: row.querySelector('.st-display-open').getBoundingClientRect().right <= row.getBoundingClientRect().right,
       }));
-      assert.deepEqual(bounds, { fits: true, truncated: true, next: true });
+      assert.deepEqual(bounds, { fits: true, truncated: true, display: true });
     });
   } finally { await page.close(); }
 });
@@ -432,51 +408,14 @@ test('Chromium: clearing a blurred folded Find from the Board folds the empty fi
   } finally { await page.close(); }
 });
 
-test('Chromium: desktop trigger tooltips disappear while their overlays open without remounting the triggers', async () => {
-  const page = await openRow(1440, { view: 'tree' });
-  try {
-    await withBrowserErrors(page, async () => {
-      for (const name of ['Next · 2']) {
-        const trigger = page.getByRole('button', { name, exact: true });
-        await trigger.hover();
-        const tooltip = trigger.locator('..').locator(':scope > span');
-        await tooltip.waitFor();
-        assert.equal(await tooltip.textContent(), name);
-        await trigger.evaluate((button) => { window.triggerBefore = button; });
-        await trigger.click();
-        assert.equal(await tooltip.count(), 0);
-        assert.equal(await trigger.evaluate((button) => button === window.triggerBefore), true);
-        await page.keyboard.press('Escape');
-      }
-    });
-  } finally { await page.close(); }
-});
-
 test('Chromium: tablet row controls have no hover tooltips', async () => {
-  const page = await openRow(744, { band: 'tablet', view: 'tree' });
+  const page = await openRow(744, { band: 'tablet', view: 'tree', display: true });
   try {
     await withBrowserErrors(page, async () => {
-      for (const name of ['Board', 'Graph', 'Next · 2']) {
-        const trigger = page.getByRole('button', { name, exact: true });
+      for (const trigger of [page.getByRole('radio', { name: 'Board' }), page.getByRole('radio', { name: 'Graph' }), page.getByRole('button', { name: 'Display' })]) {
         await trigger.hover();
         assert.equal(await trigger.locator('..').locator(':scope > span').count(), 0);
       }
-    });
-  } finally { await page.close(); }
-});
-
-test('Chromium: a Next pick records one outcome with its opening count bucket', async () => {
-  const page = await openRow(1440, { view: 'tree' });
-  try {
-    await withBrowserErrors(page, async () => {
-      await page.getByRole('button', { name: 'Next · 2', exact: true }).click();
-      await page.evaluate(() => window.patch({ manyNext: true }));
-      await page.getByRole('button', { name: 'Next · 30', exact: true }).waitFor();
-      await page.locator('.st-roadmap-next-card').first().click();
-      assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_whats_next')), [
-        { name: 'roadmap_whats_next', props: { step: 'open', count: '2-5' } },
-        { name: 'roadmap_whats_next', props: { step: 'pick', count: '2-5' } },
-      ]);
     });
   } finally { await page.close(); }
 });
@@ -537,7 +476,6 @@ for (const [width, band] of [[1440, 'desktop'], [1024, 'desktop'], [744, 'tablet
         assert.deepEqual(await row.evaluate((element) => [...element.children].slice(0, 2).map((child) => child.className)),
           width < 744 ? ['st-roadmap-sample', 'st-roadmap-context'] : ['st-roadmap-context', 'st-roadmap-sample']);
         assert.equal(await row.locator('[aria-haspopup]').count(), 0);
-        assert.equal(await row.locator('.st-roadmap-chip').filter({ hasText: 'Next' }).count(), 0);
         assert.equal(await row.getByRole('button', { name: ROADMAP_VERBS.shareRoadmap, exact: true }).count(), 0, 'Share and Fork are the head\'s');
         assert.equal(await row.getByRole('button', { name: ROADMAP_VERBS.fork, exact: true }).count(), 0);
         assert.equal(await row.evaluate((element) => element.scrollWidth <= element.clientWidth), true);
@@ -557,7 +495,7 @@ for (const [width, band] of [[1440, 'desktop'], [744, 'tablet']]) {
     try {
       await withBrowserErrors(page, async () => {
         assert.deepEqual(await page.locator('.st-roadmap-identity').evaluate((row) => [...row.children].slice(0, 4).map((child) => child.className)),
-          ['st-roadmap-context', 'guide-stand-in', 'st-roadmap-progress', 'st-board-switch st-board-switch--wide']);
+          ['st-roadmap-context', 'guide-stand-in', 'st-roadmap-progress', 'st-view-switch st-view-switch--wide']);
         assert.equal(await page.getByRole('heading', { name: 'Learn to sail', exact: true }).count(), 1);
         await page.evaluate(() => window.patch({ title: undefined }));
         await page.waitForFunction(() => !document.querySelector('.guide-stand-in'));

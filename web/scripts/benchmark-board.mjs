@@ -84,7 +84,7 @@ function installProbes() {
     if (!window.__probe.marks.card && [...document.querySelectorAll('.st-view-layer--board.is-active .st-board-card')].some((card) => card.getClientRects().length > 0)) {
       requestAnimationFrame(() => setTimeout(() => mark('card'), 0));
     }
-    if (!window.__probe.marks.row && document.querySelector('.st-roadmap-identity .st-board-switch-option')) {
+    if (!window.__probe.marks.row && document.querySelector('.st-roadmap-identity .st-view-switch-option')) {
       requestAnimationFrame(() => setTimeout(() => mark('row'), 0));
     }
   });
@@ -169,7 +169,7 @@ async function measureOne({ browser, site, fixture, viewport, rate }) {
 
   await page.goto(`${site.base}/#/app/${fixture.id}`);
   await page.locator('.st-view-layer--board.is-active .st-board-card:visible').first().waitFor();
-  await page.locator('.st-roadmap-identity .st-board-switch-option').first().waitFor();
+  await page.locator('.st-roadmap-identity .st-view-switch-option').first().waitFor();
   await page.waitForFunction(() => window.__probe.marks.card && window.__probe.marks.row);
   await page.waitForTimeout(SETTLE_MS * Math.max(1, rate / 2));
   const { profile } = await cdp.send('Profiler.stop');

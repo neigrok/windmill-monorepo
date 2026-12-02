@@ -285,8 +285,8 @@ async function readRoom(context, { account, replica, address, seed = false, subt
   // The row's fonts land before Board is clicked: they narrow its title, so a switch clicked under the fallback font
   // slides from under the resting pointer, and the tooltip read with the row becomes the Graph's beside it.
   await page.evaluate(async () => { await document.fonts.ready; });
-  if (await page.getByRole('button', { name: 'Board', exact: true }).getAttribute('aria-pressed') !== 'true') {
-    await page.getByRole('button', { name: 'Board', exact: true }).click();
+  if (await page.getByRole('radio', { name: 'Board', exact: true }).getAttribute('aria-checked') !== 'true') {
+    await page.getByRole('radio', { name: 'Board', exact: true }).click();
   }
   await page.locator('[data-column]').first().waitFor();
   const row = await page.locator('.st-roadmap-identity').innerText();
@@ -349,7 +349,7 @@ async function firstOpen(context, { replica }) {
   page.on('console', (message) => { if (message.type() === 'error') failures.push(message.text()); });
   await page.goto(`${origin}/room?${new URLSearchParams({ account: 'u_owner', replica: replica ? 'on' : 'off' })}#/app/${TREE}`);
   await page.locator('.st-roadmap-progress').waitFor();
-  await page.getByRole('button', { name: 'Board', exact: true }).click();
+  await page.getByRole('radio', { name: 'Board', exact: true }).click();
   await page.locator('[data-column]').first().waitFor();
   const read = await page.evaluate(() => ({ ...window.firstFrames, columns: [...document.querySelectorAll('[data-column]')].map((column) => column.dataset.column),
     events: window.events.filter(({ name }) => name === 'roadmap_view_open').map(({ name, props }) => `${name} ${JSON.stringify(props)}`), issues: window.issues }));
@@ -837,7 +837,7 @@ async function onTheGraph(context, { replica }) {
   page.on('console', (message) => { if (message.type() === 'error') failures.push(message.text()); });
   await page.goto(`${origin}/room?account=u_owner&replica=${replica ? 'on' : 'off'}#/app/${TREE}`);
   await page.locator('.st-board-card-title', { hasText: 'Read the wind' }).waitFor();
-  await page.getByRole('button', { name: 'Graph', exact: true }).click();
+  await page.getByRole('radio', { name: 'Graph', exact: true }).click();
   await page.waitForFunction(() => window.scene?.options?.onSetKind);
   // Each gesture once the one before it has said it saved, as a person makes them.
   const saved = async (run) => {
@@ -855,7 +855,7 @@ async function onTheGraph(context, { replica }) {
   await page.locator('.st-graph-toast .st-board-toast-undo').click();
   await page.locator('.st-graph-toast').waitFor({ state: 'detached' });
   if (replica) await page.waitForFunction(() => window.events.some(({ name }) => name === 'roadmap_undo'));
-  await page.getByRole('button', { name: 'Board', exact: true }).click();
+  await page.getByRole('radio', { name: 'Board', exact: true }).click();
   await page.locator('.st-board-card-title', { hasText: 'Read the wind' }).waitFor();
   await page.waitForFunction(() => document.querySelectorAll('.st-board-card').length === 4);
   const read = { columns: await boardColumns(page),
@@ -916,7 +916,7 @@ test('with the switch on a gesture the domain refuses shows no success: a loop i
   try {
     await readRoom(context, { account: 'u_owner', replica: true, address: `#/app/${TREE}`, seed: true });
     const { page, failures, told } = await replicaPage(context);
-    await page.getByRole('button', { name: 'Graph', exact: true }).click();
+    await page.getByRole('radio', { name: 'Graph', exact: true }).click();
     await page.waitForFunction(() => window.scene?.options?.onConnectNodes);
     await page.evaluate(() => window.scene.options.onConnectNodes('dock', 'course'));
     await page.locator('.st-board-toast', { hasText: 'This would create a loop' }).waitFor();
@@ -924,7 +924,7 @@ test('with the switch on a gesture the domain refuses shows no success: a loop i
     // The loop's words leave after their hold, so what stands after the name is the name's own.
     await page.locator('.st-board-toast', { hasText: 'This would create a loop' }).waitFor({ state: 'detached', timeout: 15000 });
 
-    await page.getByRole('button', { name: 'Board', exact: true }).click();
+    await page.getByRole('radio', { name: 'Board', exact: true }).click();
     await page.getByRole('banner').getByRole('button', { name: 'New step', exact: true }).dispatchEvent('click');
     const composer = page.getByRole('dialog', { name: 'New step', exact: true });
     await composer.locator('input').first().fill('x'.repeat(201));
@@ -957,7 +957,7 @@ test('with the switch on a pasted plan’s steps are pulsed and told under the i
   try {
     await readRoom(context, { account: 'u_owner', replica: true, address: `#/app/${TREE}`, seed: true });
     const { page, failures, told } = await replicaPage(context);
-    await page.getByRole('button', { name: 'Graph', exact: true }).click();
+    await page.getByRole('radio', { name: 'Graph', exact: true }).click();
     await page.waitForFunction(() => window.scene?.options?.onSetKind);
     await page.evaluate(() => {
       window.pulses = [];
@@ -968,7 +968,7 @@ test('with the switch on a pasted plan’s steps are pulsed and told under the i
     });
     await page.locator('.pc-plant').click();
     await page.locator('.st-board-toast', { hasText: 'Added 2 steps' }).waitFor();
-    await page.getByRole('button', { name: 'Board', exact: true }).click();
+    await page.getByRole('radio', { name: 'Board', exact: true }).click();
     await page.locator('.st-board-card-title', { hasText: 'Find a crew' }).waitFor();
     const pasted = await page.evaluate(() => [...document.querySelectorAll('.st-board-card')]
       .filter((card) => ['Rent a boat', 'Find a crew'].includes(card.querySelector('.st-board-card-title').textContent)).map((card) => card.dataset.stepId).sort());

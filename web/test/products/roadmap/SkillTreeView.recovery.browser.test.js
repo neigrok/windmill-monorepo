@@ -353,7 +353,7 @@ hostTest('Chromium: approved recovery tokens and geometry carry light and dark s
         token.remove();
         return { width: element.getBoundingClientRect().width, padding: style.padding, radius: style.borderRadius, backgroundMatches: style.backgroundColor === background,
           focus: getComputedStyle(element.querySelector('.st-recovery-search')).outlineWidth };
-      }), { width: 356, padding: '12px', radius: '14px', backgroundMatches: true, focus: '2px' });
+      }), { width: 356, padding: '12px', radius: '12px', backgroundMatches: true, focus: '2px' });
       if (process.env.WM_RECOVERY_SCREENSHOTS) await page.screenshot({ path: `${process.env.WM_RECOVERY_SCREENSHOTS}/recovery-${theme}.png` });
     }
     assert.deepEqual(errors, []);

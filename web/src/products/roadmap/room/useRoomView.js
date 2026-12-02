@@ -6,6 +6,9 @@ import { ViewPrefs, boardCanShow, clearBorn, initialView, peekBorn, viewToShow }
 import { Openings } from '../model/Opening.js';
 import { reportRoadmapFailure } from '../reportFailure.js';
 
+// The view the row's switch shows chosen, for whatever hands focus back to the row.
+export const CHOSEN_VIEW = '.st-view-switch-option[aria-checked="true"]';
+
 // Availability and the loaded tree decide the view; explicit switches are remembered per tree.
 export function useRoomView({ treeId, tree, loading, loadError, who, linkedStep, carried = null, scene, graphAvailability = 'available', anchors, onLeave, onSwitched }) {
   const { identityRef, boardLayerRef } = anchors;
@@ -73,23 +76,23 @@ export function useRoomView({ treeId, tree, loading, loadError, who, linkedStep,
       onSwitched(next);
       switchFocusRef.current = !keepFocus;
       const active = document.activeElement;
-      switchOptionRef.current = active?.classList.contains('st-board-switch-option') ? active : null;
+      switchOptionRef.current = active?.classList.contains('st-view-switch-option') ? active : null;
     };
     if (transaction) return run();
     return requestNavigation({ key: `view:${next}`, run });
   }, [treeId, shownView, onLeave, onSwitched, viewPrefs, graphAvailable]);
 
-  // A switch keeps focus on the option it pressed; a key or a crash lands on the option the row now shows pressed.
+  // A switch keeps focus on the option it chose; a key or a crash lands on the option the row now shows chosen.
   useEffect(() => {
     if (!switchFocusRef.current) return;
     switchFocusRef.current = false;
     const option = switchOptionRef.current;
     switchOptionRef.current = null;
-    if (option?.isConnected && option.getAttribute('aria-pressed') === 'true' && !option.closest('[inert]')) {
+    if (option?.isConnected && option.matches(CHOSEN_VIEW) && !option.closest('[inert]')) {
       option.focus();
       return;
     }
-    identityRef.current?.querySelector('.st-board-switch-option[aria-pressed="true"]')?.focus();
+    identityRef.current?.querySelector(CHOSEN_VIEW)?.focus();
   }, [shownView]);
 
   const crashBoard = useCallback((error) => {
@@ -98,7 +101,7 @@ export function useRoomView({ treeId, tree, loading, loadError, who, linkedStep,
     if (graphAvailable) setView('tree');
   }, [graphAvailable]);
   useEffect(() => {
-    if (boardCrashed) identityRef.current?.querySelector('.st-board-switch-option[aria-pressed="true"]')?.focus();
+    if (boardCrashed) identityRef.current?.querySelector(CHOSEN_VIEW)?.focus();
   }, [boardCrashed]);
 
   return {

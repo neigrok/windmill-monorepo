@@ -14,10 +14,10 @@ hostTest('Chromium: Graph Find hands off without replacing the row or losing inp
     assert.deepEqual(await find.evaluate((input) => [input.value, document.activeElement === input, window.originalRow === document.querySelector('.st-roadmap-identity')]), ['wind', true, true]);
     await find.press('Escape');
     await find.press('Escape');
-    await page.locator('.st-board-switch-option[aria-pressed="true"]').focus();
+    await page.locator('.st-view-switch-option[aria-checked="true"]').focus();
     await page.keyboard.press('g');
     await page.waitForFunction(() => document.querySelector('.st-roadmap-identity').dataset.view === 'tree');
-    assert.equal(await page.locator('.st-board-switch-option[aria-pressed="true"]').evaluate((button) => document.activeElement === button), true);
+    assert.equal(await page.locator('.st-view-switch-option[aria-checked="true"]').evaluate((button) => document.activeElement === button), true);
     assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_graph_find')), [{ name: 'roadmap_graph_find', props: { step: 'handoff' } }]);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }

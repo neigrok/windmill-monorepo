@@ -43,7 +43,7 @@ hostTest('Chromium: the global stack crosses views while a step covering the Boa
   try {
     const before = await steps(page);
     await laterLink(page);
-    await page.getByRole('button', { name: 'Board', exact: true }).click();
+    await page.getByRole('radio', { name: 'Board', exact: true }).click();
     await page.locator('.st-board-card').first().waitFor();
     await page.locator('.st-board-card[data-step-id="wind"]').click();
     await page.locator('.st-board-step-layer article').waitFor();

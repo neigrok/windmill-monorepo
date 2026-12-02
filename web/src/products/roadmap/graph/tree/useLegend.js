@@ -1,5 +1,6 @@
 // The roadmap's session is the authority: each edit is dispatched as one gesture, said once it has landed, and the
-// displayed kinds re-derive from the projection. Only the open flag is a local preference (LegendStore).
+// displayed kinds re-derive from the projection, kept on the device beside the tree (LegendStore). Whether the legend is
+// shown is the Graph's overlay (`useGraphOverlays.js`).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { track } from '../../../../telemetry/beacon.js';
@@ -17,41 +18,27 @@ function saved(receipt, edit) {
 
 export function useLegend({ seedRef, sessionRef, projectionRef, sceneRef }) {
   const [legend, setLegend] = useState([]);
-  const [legendOpen, setLegendOpen] = useState(true); // remembered per tree
-  const [legendForceOpen, setLegendForceOpen] = useState(false); // the picker's "+" summoned the key on a 1-kind tree
-  const [highlightedKindId, setHighlightedKindId] = useState(null); // a legend row is spotlighting its kind on the graph
+  const [highlightedKindId, setHighlightedKindId] = useState(null); // a kind spotlit on the graph, by the legend or Display
 
   const legendRef = useRef([]); // the fresh read for legend ops + persistence
-  const legendOpenRef = useRef(true); // mirrors legendOpen for persistence
   const highlightedKindIdRef = useRef(null); // mirrors the highlighted kind for the Esc/toggle checks
 
   useEffect(() => { legendRef.current = legend; }, [legend]);
-  useEffect(() => { legendOpenRef.current = legendOpen; }, [legendOpen]);
   useEffect(() => { highlightedKindIdRef.current = highlightedKindId; }, [highlightedKindId]);
 
   // Every kind edit funnels through one seam: update the fresh ref, set state, persist.
-  const persistLegend = useCallback((kinds, open) => {
-    if (!seedRef.current) return;
-    legendStore.save(seedRef.current.id, { kinds, open });
-  }, [seedRef]);
-
   const commitLegend = useCallback((kinds) => {
     legendRef.current = kinds;
     setLegend(kinds);
-    persistLegend(kinds, legendOpenRef.current);
-  }, [persistLegend]);
+    if (seedRef.current) legendStore.save(seedRef.current.id, { kinds });
+  }, [seedRef]);
 
   // Seats the whole key for a freshly-loaded tree. Nothing is written back.
   const hydrateLegend = useCallback((treeId, nodes, backendKinds) => {
-    const saved = legendStore.load(treeId);
     const kinds = deriveLegend(nodes, backendKinds);
-    const open = saved?.open ?? true;
     legendRef.current = kinds;
-    legendOpenRef.current = open;
     highlightedKindIdRef.current = null;
     setLegend(kinds);
-    setLegendOpen(open);
-    setLegendForceOpen(false);
     setHighlightedKindId(null);
   }, []);
 
@@ -113,22 +100,9 @@ export function useLegend({ seedRef, sessionRef, projectionRef, sceneRef }) {
     sceneRef.current?.highlightKind?.(null);
   }, [sceneRef]);
 
-  const onLegendOpenChange = useCallback((open) => {
-    legendOpenRef.current = open;
-    setLegendOpen(open);
-    persistLegend(legendRef.current, open);
-  }, [persistLegend]);
-
-  const openLegendFromPicker = useCallback(() => {
-    setLegendForceOpen(true);
-    onLegendOpenChange(true);
-  }, [onLegendOpenChange]);
-
   return {
     legend,
     legendRef,
-    legendOpen,
-    legendForceOpen,
     highlightedKindId,
     highlightedKindIdRef,
     hydrateLegend,
@@ -140,7 +114,5 @@ export function useLegend({ seedRef, sessionRef, projectionRef, sceneRef }) {
     onRemoveKind,
     onRecolorKind,
     onHighlightKind,
-    onLegendOpenChange,
-    openLegendFromPicker,
   };
 }

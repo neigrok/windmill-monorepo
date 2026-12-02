@@ -1,5 +1,5 @@
-// Below 744px: one column at a time over the bottom band: the Locked · Up next · Done tabs with Sort, then Find a step and
-// Filter. The branch in scope and the chips for what narrows sit over the panes; the shown pane is the Board's one scroll,
+// Below 744px: one column at a time over the bottom band (I.02): the Locked · Up next · Done tabs, then Find a step,
+// Display and an owner's New step at the right thumb. The branch in scope and the chips for what narrows sit over the panes; the shown pane is the Board's one scroll,
 // each pane keeps its place and its own stop for the arrow keys, which move between its cards, and a pane the query
 // emptied names its way out.
 
@@ -8,7 +8,8 @@ import './phone.css';
 import { track } from '../../../telemetry/beacon.js';
 import { ColumnCards } from './ColumnCards.jsx';
 import { UpNextRest } from './BoardStates.jsx';
-import { ActiveFilters, BulkBar, PaneEmpty, PhoneSort, PhoneTools } from './BoardControls.jsx';
+import { ActiveFilters, BulkBar, FindStep, NewStep, PaneEmpty } from './BoardControls.jsx';
+import { PhoneDisplay } from '../display/Display.jsx';
 import { BoardQuery } from './Board.js';
 import { columnStops, stopInView, useRovingFocus } from './traversal.js';
 import { COLUMN_TITLES, LABELS, columnHeadingLabel, formatCount } from '../copy.js';
@@ -24,6 +25,7 @@ export function PhoneSegments({
 }) {
   const [scrolled, setScrolled] = useState({ locked: false, upNext: false, done: false });
   const tabs = useRef({});
+  const dockDisplay = useRef(null);
   const completedBySwipe = useRef(null);
   const completeStep = useRef(onComplete);
   completeStep.current = onComplete;
@@ -88,7 +90,7 @@ export function PhoneSegments({
   return (
     <div className="st-board-phone">
       {selectionAnnouncement !== null && <span className="st-board-spoken" role="status" aria-live="polite" aria-atomic="true">{selectionAnnouncement}</span>}
-      <ActiveFilters board={board} worn={worn} query={query} onQuery={onQuery} onAnchor={onAnchor} />
+      <ActiveFilters board={board} worn={worn} query={query} onQuery={onQuery} onAnchor={onAnchor} following={dockDisplay} />
       <div className="st-board-phone-panes" ref={roving.ref}
         onFocus={(event) => {
           roving.onFocus(event);
@@ -142,32 +144,33 @@ export function PhoneSegments({
           onRecolor={onRecolor} onDelete={onDeleteSelection} onDone={onDoneSelection} />
       ) : (
         <div className="st-board-phone-band">
-          <div className="st-board-phone-row">
-            <div className="st-board-phone-segments" role="tablist" aria-label={LABELS.columns} onKeyDown={handleKeyDown}>
-              {board.columns.map((column) => (
-                <button
-                  key={column.name}
-                  ref={(node) => { tabs.current[column.name] = node; }}
-                  id={tabId(column.name)}
-                  type="button"
-                  role="tab"
-                  className="st-board-phone-segment"
-                  aria-label={columnHeadingLabel({ column: column.name, count: counts[column.name].count })}
-                  aria-selected={column.name === shown}
-                  aria-controls={panelId(column.name)}
-                  tabIndex={column.name === shown ? 0 : -1}
-                  onClick={() => choose(column.name)}
-                >
-                  <span className="st-board-phone-segment-surface">
-                    <span className="st-board-phone-segment-label">{COLUMN_TITLES[column.name]}</span>
-                    <span className="st-board-phone-segment-count">{formatCount(counts[column.name].count, { compact: true })}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-            <PhoneSort query={query} onQuery={onQuery} />
+          <div className="st-board-phone-segments" role="tablist" aria-label={LABELS.columns} onKeyDown={handleKeyDown}>
+            {board.columns.map((column) => (
+              <button
+                key={column.name}
+                ref={(node) => { tabs.current[column.name] = node; }}
+                id={tabId(column.name)}
+                type="button"
+                role="tab"
+                className={`st-board-phone-segment st-board-phone-segment--${column.name}`}
+                aria-label={columnHeadingLabel({ column: column.name, count: counts[column.name].count })}
+                aria-selected={column.name === shown}
+                aria-controls={panelId(column.name)}
+                tabIndex={column.name === shown ? 0 : -1}
+                onClick={() => choose(column.name)}
+              >
+                <span className="st-board-phone-segment-surface">
+                  <span className="st-board-phone-segment-label">{COLUMN_TITLES[column.name]}</span>
+                  <span className="st-board-phone-segment-count">{formatCount(counts[column.name].count, { compact: true })}</span>
+                </span>
+              </button>
+            ))}
           </div>
-          <PhoneTools worn={worn} query={query} onQuery={onQuery} onNewStep={onNewStep} />
+          <div className="st-board-phone-tools">
+            <FindStep query={query} onQuery={onQuery} phone />
+            <PhoneDisplay query={query} worn={worn} onQuery={onQuery} opener={dockDisplay} />
+            {onNewStep && <NewStep variant="dock" onClick={onNewStep} />}
+          </div>
         </div>
       )}
     </div>

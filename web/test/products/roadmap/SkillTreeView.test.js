@@ -23,7 +23,7 @@ test('the creation verb opens its composer for the owner on either view, and for
   }
 });
 
-test('Graph-toast Undo uses its captured visible origin, otherwise the pressed view switch', () => {
+test('Graph-toast Undo uses its captured visible origin, otherwise the view the switch shows', () => {
   for (const kind of ['connected', 'removed', 'covered', 'body', 'nonfocusable']) {
     const calls = [];
     const body = { isConnected: true, closest: () => null, focus: () => calls.push('body') };
@@ -44,8 +44,9 @@ test('Graph-toast Undo uses its captured visible origin, otherwise the pressed v
         calls.push('dismiss');
       },
       requestAnimationFrame: (callback) => callback(),
+      CHOSEN_VIEW: 'the chosen view',
       identityRef: { current: { querySelector: (selector) => {
-        assert.equal(selector, '.st-board-switch-option[aria-pressed="true"]');
+        assert.equal(selector, 'the chosen view');
         return { focus: () => calls.push('pressed') };
       } } },
     });

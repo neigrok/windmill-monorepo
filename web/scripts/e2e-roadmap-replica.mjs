@@ -411,8 +411,8 @@ class Device {
   async board(address) {
     await this.page.goto(`${origin}/${address}`);
     await this.page.locator('.st-roadmap-progress').waitFor();
-    const toggle = this.page.getByRole('button', { name: 'Board', exact: true });
-    if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click();
+    const toggle = this.page.getByRole('radio', { name: 'Board', exact: true });
+    if (await toggle.getAttribute('aria-checked') !== 'true') await toggle.click();
     await this.page.locator('[data-column]').first().waitFor();
   }
 
@@ -607,7 +607,7 @@ class Device {
     const toast = this.page.locator('.st-board-toast-message').filter({ hasText: `${coached} done` });
     await toast.waitFor();
     const played = { said: (await toast.innerText()).trim(), progress: await progress.getAttribute('aria-label') };
-    await row.getByRole('button', { name: 'Board', exact: true }).click();
+    await row.getByRole('radio', { name: 'Board', exact: true }).click();
     await this.page.locator('[data-column="done"] .st-board-card-title', { hasText: coached }).waitFor();
     const board = await this.page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-column]')]
       .map((column) => [column.dataset.column, [...column.querySelectorAll('.st-board-card-title')].map((title) => title.textContent)])));

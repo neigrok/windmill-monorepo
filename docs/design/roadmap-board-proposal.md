@@ -47,25 +47,28 @@ shape and distance. Both read one roadmap and one model.
 
 | Band | Board | Verbs | Filter | Step | Prerequisites picker |
 |---|---|---|---|---|---|
-| Phone, below 744 | One column; identity top, controls in the bottom band | Title-tap roadmap sheet | Filter sheet | Shared document | Full screen |
-| Tablet, 744–1023 | Two columns plus a rail | Compact icon row | Inline strip | Shared document | Page |
-| Desktop, 1024 and up | Three columns | Full row | Inline strip | Shared document | Page below 1440; anchored panel from 1440 |
+| Phone, below 744 | One column; identity top, controls in the bottom band | The shell head's ⋯ | Display sheet | Shared document | Full screen |
+| Tablet, 744–1023 | Two columns plus a rail | The shell head | Display ⌄ on the row | Shared document | Page |
+| Desktop, 1024 and up | Three columns | The shell head | Display ⌄ on the row | Shared document | Page below 1440; anchored panel from 1440 |
 
 **Phone.** Identity: roadmap title, progress, Board/Graph switch. The bottom band holds the
-segments with counts (*Locked 3 · Up next 2 · Done 3*), Sort, *Find a step*, Filter and a 44px
-New step. Tapping a segment changes column; there is no column swipe, because the card swipe owns
-horizontal drags. Tapping the title opens the roadmap sheet: Ask AI, Share, Export, Settings. Owners
-land on Board, visitors on Graph.
+segments with counts (*Locked 3 · Up next 2 · Done 3*), then *Find a step*, Display (Sort and Filter by kind
+in one sheet) and a 44px labelled New step at the right thumb. Tapping a segment changes column; there is no column swipe, because the card swipe owns
+horizontal drags. The shell head's ⋯ holds every verb: New step, Ask AI or Coach, Share, Activity, Export and
+Roadmap settings. Tapping the title opens the roadmap sheet: the guide, your roadmaps, New roadmap and Planted in public.
+Owners land on Board, visitors on Graph.
 
 **Tablet.** Locked and Up next take the columns; Done folds into a rail of stacked cards with
 *Show*. Showing a rail swaps which column folds (05.02, 05.03).
 
 **Desktop.** Columns run in flow order, **Locked · Up next · Done**, each a hairline frame with no fill
-(Instrument I.01). Up next is marked by its accent dot and its count alone. Each heading carries its count. The verbs row holds
-*Find a step* (`/`), *Ask AI* (⌘K), Share, **New step** and More (Export, Settings, Keyboard
-shortcuts). The filter strip holds *All* and one chip per used kind, with *Roadmap order* on the
-right. Graph wears the same row and adds **Next · N** with a compass glyph, never a bell or a badge.
-Next · N lives on Graph only; on the Board the Up next column is its answer.
+(Instrument I.01). Up next is marked by its accent dot and its count alone. Each heading carries its count. The room row
+holds the title ⌄, the progress, Board | Graph and *Find a step* (`/` in its tooltip); the verbs live in the shell head:
+Share, ✦ (Ask AI or Coach, ⌘K), **New step** and ⋯ (Activity, Export, Roadmap settings, Keyboard shortcuts). **Display ⌄**
+beside *Find a step* holds Sort and Filter by kind; each kind filtered shows as one removable chip between them while the
+row has room, and the rest fold into a +N chip that opens Display. On the Graph, Display highlights a kind and turns the
+legend and the minimap on, and the camera's **Focus ⌄** lists the up-next steps; on the Board the Up next column is its
+answer.
 
 Every surface lands visitors on Graph, the Board one tap away. A desktop reader's Board is the
 switched-to state.
@@ -79,9 +82,9 @@ switched-to state.
   Up next titles take the primary ink. No trailing glyph; every card opens its step.
 - Card states are drawn on the state sheets, light and dark (353:5571, 353:5686), with the 320px
   truncation specimen (353:5801). Focus is a 2px `:focus-visible` ring with 2px offset in the brand colour.
-- Accessible names: the view switch is a two-option group named *View* with `aria-pressed` on the
-  active option; *3/8* reads *3 of 8 steps done*; a heading reads *Up next, 2 steps*.
-- The view glyphs are one pair on every band: three outlined columns for Board, a branching tree for Graph (01.02).
+- Accessible names: the view switch is a radiogroup named *View* with `aria-checked` on the view
+  shown; *3 / 8* reads *3 of 8 steps done*; a heading reads *Up next, 2 steps*.
+- The view glyphs are one pair on every band: lucide kanban for Board, the branching tree for Graph (I.01).
 
 ## Shared step document
 
@@ -144,9 +147,8 @@ step and how many steps are up next.
 - Filter by kind combines kinds with OR across all columns. Progress never changes with a filter. A
   roadmap with one kind shows no filter.
 - Sort: **Roadmap order** (default), then **Created**, newest or oldest, within Locked and Up next.
-  Done always lists the most recently completed first. A
-  non-default order puts a dot on the phone's Sort control and a removable chip (*Created · newest*)
-  above the column.
+  Done always lists the most recently completed first. On the phone a non-default order or a kind
+  filtered puts a dot on the dock's Display and a removable chip (*Created · newest*) above the column.
 - **Done collapse.** Above 12 cards Done shows the 12 most recently completed, newest first, then
   *Show all 3,200*. The expanded list is newest completed first. A caption says so once per page.
 - **View branch** scopes the Board to the step, every transitive ancestor and every descendant.
@@ -156,8 +158,8 @@ step and how many steps are up next.
 
 ## Create and edit
 
-- **New step** is always visible: the plus in the phone band, the button in the desktop verbs row,
-  the primary on an empty roadmap.
+- **New step** is always visible: the filled, labelled button in the phone's dock, the button in the shell head (a row
+  of its ⋯ from 744 to 759px), the primary on an empty roadmap.
 - Fields: Name (required), Description (optional), Kind, Prerequisites, and a read-only placement
   preview (*Locked · Read the wind isn't done*). No column selector. Commit **Create step** or
   **Save**; Cancel.

@@ -84,7 +84,7 @@ test('detectPlatform defaults to Mac when no Windows platform is present', () =>
   assert.equal(detectPlatform(), 'mac');
 });
 
-test('graphOnlyKey — select all, delete, the activity feed, Focus and All steps belong to the Graph; the rest pass to the Board', () => {
+test('graphOnlyKey — select all, delete, the activity feed, Focus, All steps, the legend and the minimap belong to the Graph; the rest pass to the Board', () => {
   const keys = [
     [{ key: 'a', metaKey: true }, true],
     [{ key: 'A', ctrlKey: true }, true],
@@ -95,6 +95,9 @@ test('graphOnlyKey — select all, delete, the activity feed, Focus and All step
     [{ key: 'f' }, true],
     [{ key: 'F' }, true],
     [{ key: '0' }, true],
+    [{ key: 'l' }, true],
+    [{ key: 'M' }, true],
+    [{ key: 'm', metaKey: true }, false],
     [{ key: 'A' }, false],
     [{ key: 'f', altKey: true }, false],
     [{ key: 'z', metaKey: true }, false],
@@ -148,6 +151,13 @@ test('boardKey — Share open over the Board is a modal layer, so / and G stand 
     globalThis.window = held;
     globalThis.document = heldDocument;
   }
+});
+
+test('the Graph\'s View names L for the legend and M for the minimap, for an owner and a reader alike', () => {
+  const view = (readOnly) => visibleGroups(readOnly, 'graph', !readOnly).find(({ title }) => title === 'View').rows
+    .map(({ label, chords }) => [label, chords.map((chord) => chord.map(({ label }) => label))]);
+  assert.deepEqual(view(false), [['Keyboard shortcuts', [['?']]], ['Activity feed', [['A']]], ['Legend', [['L']]], ['Minimap', [['M']]]]);
+  assert.deepEqual(view(true), [['Keyboard shortcuts', [['?']]], ['Legend', [['L']]], ['Minimap', [['M']]]]);
 });
 
 test('the Graph groups read slash as Find a step and leave Ask AI on ⌘K', () => {

@@ -6,20 +6,22 @@ import { SkillTree } from '../../../../src/products/roadmap/model/SkillTree.js';
 const MINIMAP_BLOCK = { left: 24, bottom: 24, width: 186, height: 146 };
 
 test('insets follow the breakpoint and the chrome that is up', () => {
-  assert.deepEqual(viewportInsets({ breakpoint: 'desktop' }), { top: 76, right: 24, bottom: 24, left: 24, blocks: [MINIMAP_BLOCK] });
-  assert.deepEqual(viewportInsets({ breakpoint: 'desktop', dockOpen: true }), { top: 76, right: 408, bottom: 24, left: 24, blocks: [MINIMAP_BLOCK] });
+  assert.deepEqual(viewportInsets({ breakpoint: 'desktop' }), { top: 76, right: 24, bottom: 24, left: 24, blocks: [] });
+  assert.deepEqual(viewportInsets({ breakpoint: 'desktop', minimap: true }), { top: 76, right: 24, bottom: 24, left: 24, blocks: [MINIMAP_BLOCK] });
+  assert.deepEqual(viewportInsets({ breakpoint: 'desktop', dockOpen: true, minimap: true }), { top: 76, right: 408, bottom: 24, left: 24, blocks: [MINIMAP_BLOCK] });
   assert.deepEqual(viewportInsets({ breakpoint: 'tablet' }), { top: 156, right: 12, bottom: 16, left: 12, blocks: [] });
   assert.deepEqual(viewportInsets({ breakpoint: 'tablet', dockOpen: true }), { top: 156, right: 368, bottom: 16, left: 12, blocks: [] });
   assert.deepEqual(viewportInsets({ breakpoint: 'phone' }), { top: 156, right: 12, bottom: 16, left: 12, blocks: [] });
 });
 
-test('the corner chrome holds is a block, not an inset: the legend joins the minimap once it has a measured box', () => {
+test('the corner chrome holds is a block, not an inset: the legend takes the corner, or stands over the minimap while that is shown, once it has a measured box', () => {
   const legend = { width: 220, height: 180 };
-  assert.deepEqual(viewportInsets({ breakpoint: 'desktop', legendBox: legend }).blocks, [MINIMAP_BLOCK, { left: 24, bottom: 220, width: 220, height: 180 }]);
-  // The tablet keeps the legend and retires the minimap; the phone hides both.
-  assert.deepEqual(viewportInsets({ breakpoint: 'tablet', legendBox: legend }).blocks, [{ left: 24, bottom: 220, width: 220, height: 180 }]);
+  assert.deepEqual(viewportInsets({ breakpoint: 'desktop', legendBox: legend }).blocks, [{ left: 24, bottom: 24, width: 220, height: 180 }]);
+  assert.deepEqual(viewportInsets({ breakpoint: 'desktop', legendBox: legend, minimap: true }).blocks, [MINIMAP_BLOCK, { left: 24, bottom: 220, width: 220, height: 180 }]);
+  // The tablet shows the legend and never the minimap; the phone shows neither.
+  assert.deepEqual(viewportInsets({ breakpoint: 'tablet', legendBox: legend, minimap: true }).blocks, [{ left: 24, bottom: 24, width: 220, height: 180 }]);
   assert.deepEqual(viewportInsets({ breakpoint: 'phone', legendBox: legend }).blocks, []);
-  assert.deepEqual(viewportInsets({ breakpoint: 'desktop', legendBox: { width: 0, height: 0 } }).blocks, [MINIMAP_BLOCK]);
+  assert.deepEqual(viewportInsets({ breakpoint: 'desktop', legendBox: { width: 0, height: 0 }, minimap: true }).blocks, [MINIMAP_BLOCK]);
 });
 
 function forest() {
@@ -51,9 +53,9 @@ test('the identity row replaces the top inset and the camera block clears the op
   const cameraBlock = { width: 248, height: 50 };
   assert.deepEqual(viewportInsets({ breakpoint: 'desktop', rowBottom: 112, cameraBlock }), {
     top: 112, right: 24, bottom: 24, left: 24,
-    blocks: [MINIMAP_BLOCK, { right: 24, bottom: 24, width: 248, height: 50 }],
+    blocks: [{ right: 24, bottom: 24, width: 248, height: 50 }],
   });
-  assert.deepEqual(viewportInsets({ breakpoint: 'desktop', rowBottom: 112, cameraBlock, dockOpen: true }), {
+  assert.deepEqual(viewportInsets({ breakpoint: 'desktop', rowBottom: 112, cameraBlock, dockOpen: true, minimap: true }), {
     top: 112, right: 408, bottom: 24, left: 24,
     blocks: [MINIMAP_BLOCK, { right: 408, bottom: 24, width: 248, height: 50 }],
   });
