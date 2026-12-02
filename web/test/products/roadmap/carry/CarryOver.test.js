@@ -20,8 +20,8 @@ import { CoachMessage, CoachProposal, CoachThread, Conversation, EndTurn, MintPr
 import { RoadmapKind } from '../../../../src/products/roadmap/domain/kinds.js';
 import { StepMark, StepPointer } from '../../../../src/products/roadmap/domain/progress.js';
 import { RoadmapScopes } from '../../../../src/products/roadmap/domain/roadmapRules.js';
-import { CreateRoadmap, DeleteRoadmap, Roadmap, RoadmapMeta, SetVisibility } from '../../../../src/products/roadmap/domain/roadmaps.js';
-import { ChangeStep, RoadmapLink, RoadmapStep } from '../../../../src/products/roadmap/domain/steps.js';
+import { CreateRoadmap, CreateSubtree, DeleteRoadmap, Roadmap, RoadmapMeta, SetVisibility } from '../../../../src/products/roadmap/domain/roadmaps.js';
+import { ChangeStep, CreateStep, RoadmapLink, RoadmapStep } from '../../../../src/products/roadmap/domain/steps.js';
 import { StepLink, StepNote, Subtask } from '../../../../src/products/roadmap/domain/workspace.js';
 import { CarryOver } from '../../../../src/products/roadmap/carry/CarryOver.js';
 import { OldStores } from '../../../../src/products/roadmap/carry/OldStores.js';
@@ -816,7 +816,18 @@ for (const limits of [{ PUSH_MAX_INTENTS: 1 }, {}]) {
   });
 }
 
-test('signed out, a step changed and Coach asked about a roadmap the account already holds: a sign-in whose push the change splits keeps the roadmap’s steps and the Coach records on both browsers, for the carry-over waits for the refusal to settle before it places the roadmap again', async (t) => {
+// Signed out, in the new bundle, on the carried roadmap `tree`: a step renamed, a step added after it, and Coach asked about it.
+async function editedSignedOut(engine, tree) {
+  committedOf(await runner(engine).runAct(new ChangeStep(tree, 'dock', { label: 'Leave the dock at slack water' })));
+  committedOf(await runner(engine).runAct(new CreateStep(tree, { label: 'Reef the sail', color: 'olive' }, ['solo'], 'reef')));
+  await askedAbout(engine, tree);
+}
+
+// `SAILED` with `editedSignedOut`'s rename and new step.
+const EDITED = { ...SAILED, steps: [['dock', 'Leave the dock at slack water'], ['reef', 'Reef the sail'], ['solo', 'Sail solo'], ['wind', 'Read the wind']],
+  links: [['dock', 'solo'], ['solo', 'reef'], ['wind', 'dock']] };
+
+test('signed out, a step changed, a step added and Coach asked about a roadmap the account already holds: a sign-in whose push the change splits keeps the roadmap with both edits and the Coach records on both browsers, for the carry-over waits for the refusal to settle and places the roadmap again from what its notice holds as well as the old stores', async (t) => {
   const disk = browser(t);
   const server = new Server();
   const id = await plantedSignedOut();
@@ -824,22 +835,34 @@ test('signed out, a step changed and Coach asked about a roadmap the account alr
   const engine = await tab(t, disk, server);
   const { carry, reported } = started(t, disk, engine);
   await settled(carry, engine);
-  committedOf(await runner(engine).runAct(new ChangeStep(id, 'dock', { label: 'Leave the dock at slack water' })));
-  await askedAbout(engine, id);
+  await editedSignedOut(engine, id);
+  await signedInAdding(engine, carry);
+  await sent(engine);
+  assert.deepEqual({ held: holding(engine, id), coach: coachOf(engine), notices: noticeCodes(engine), old: await oldStores(), reported },
+    { held: EDITED, coach: ASKED(id), notices: [], old: NOTHING_OLD, reported: [] });
+  const phone = await onAnotherDevice(t, server, 'A', id, EDITED);
+  await until(phone, () => coachOf(phone).proposals.length === 1, 'the proposal on another device');
+  assert.deepEqual(coachOf(phone), ASKED(id));
+});
+
+test('signed out, a roadmap made here whose id another account holds privately, changed and added to signed out: placed under a fresh id at sign-in, it keeps both edits on both browsers', async (t) => {
+  const disk = browser(t);
+  const server = new Server();
+  const id = await plantedSignedOut();
+  await servedAs(t, server, 'B', id);
+  const engine = await tab(t, disk, server);
+  const { carry, reported } = started(t, disk, engine);
+  await settled(carry, engine);
+  await editedSignedOut(engine, id);
   engine.transport.account = 'A';
-  const due = (await engine.signIn('A')).due.find((question) => question.product === 'roadmap');
-  assert.equal((await engine.signIn('A', { decisions: { roadmap: 'add' }, counted: { roadmap: due.counted } })).complete, true);
+  assert.equal((await engine.signIn('A')).complete, true);
   await settled(carry, engine);
   await sent(engine);
-  // The steps are read by id: keeping the change made signed out is node m3-a-refused-carry-keeps-the-edits-made-signed-out's.
-  const byId = (held) => ({ ...held, steps: held.steps.map(([step]) => step) });
-  const expected = { ...SAILED, steps: ['dock', 'solo', 'wind'] };
-  assert.deepEqual({ held: byId(holding(engine, id)), coach: coachOf(engine), notices: noticeCodes(engine), old: await oldStores(), reported },
-    { held: expected, coach: ASKED(id), notices: [], old: NOTHING_OLD, reported: [] });
-  const phone = await device(t, server, 'A');
-  for (const scope of [RoadmapScopes.tree(id), RoadmapScopes.overlay(id)]) await phone.subscribe(scope).catch(() => {});
-  await until(phone, () => JSON.stringify(byId(holding(phone, id))) === JSON.stringify(expected) && coachOf(phone).proposals.length === 1, 'the roadmap and the proposal on another device');
-  assert.deepEqual(coachOf(phone), ASKED(id));
+  await settled(carry, engine);
+  const fresh = CarriedIds.roadmap(id);
+  assert.deepEqual({ held: holding(engine, fresh), coach: coachOf(engine), notices: noticeCodes(engine), old: await oldStores(), reported },
+    { held: EDITED, coach: ASKED(fresh), notices: [], old: NOTHING_OLD, reported: [] });
+  await onAnotherDevice(t, server, 'A', fresh, EDITED);
 });
 
 test('signed out, a roadmap made here whose id another account holds privately is carried under its id and asked about; a sign-in that adds it is refused as taken, and the roadmap is placed in the account under a fresh id with its conversation, nothing left waiting', async (t) => {
@@ -865,6 +888,16 @@ test('signed out, a roadmap made here whose id another account holds privately i
   await until(phone, () => coachOf(phone).proposals.length === 1, 'the proposal on another device');
   assert.deepEqual(coachOf(phone), ASKED(fresh));
   assert.deepEqual({ title: holding(theirs, id).title, steps: holding(theirs, id).steps }, { title: 'Someone’s', steps: [] }, 'the other account’s roadmap is untouched');
+});
+
+test('signed out, a subtree made under a roadmap the account already holds: refused as taken at sign-in, the roadmap is placed again, the notice that holds the subtree stays, and the carry-over reports it once', async (t) => {
+  const subtree = async (engine, id) => { committedOf(await runner(engine).runAct(new CreateSubtree(id, 'solo'))); };
+  const { engine, id, carry, reported } = await refusedAtSignIn(t, { before: subtree });
+  await signedInAdding(engine, carry);
+  await sent(engine);
+  await settled(carry, engine);
+  assert.deepEqual({ steps: holding(engine, id).steps, notices: noticeCodes(engine), reported },
+    { steps: SAILED.steps, notices: ['id-taken'], reported: [{ operation: 'roadmap-carry-write', tags: { stage: 'edits', refusal: 'subtree' } }] });
 });
 
 test('a refusal’s notice that also holds a Coach record about another roadmap, which only it holds, stays: the records about the placed roadmap are written again, and the carry-over reports it once', async (t) => {

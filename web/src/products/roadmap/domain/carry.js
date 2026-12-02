@@ -2,6 +2,7 @@
 
 import { ActDecision, ActPlan, ScopedPlan } from '../../../platform/domain-kit/acts.js';
 import { Id, compareText } from '../../../platform/domain-kit/entities.js';
+import { Placement } from '../../../platform/domain-kit/reading.js';
 import { Plan } from '../../../platform/domain-kit/plans.js';
 import { Valid } from '../../../platform/domain-kit/validation.js';
 import { Path, Violation } from '../../../platform/domain-kit/values.js';
@@ -11,11 +12,11 @@ import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jc
 import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
 import { CoachMessage, CoachProposal, CoachThread, CoachWriteFate } from './conversation.js';
 import { RoadmapKind, RoadmapKindValue } from './kinds.js';
-import { StepMark, StepMarkValue } from './progress.js';
+import { StepMark, StepMarkValue, StepPointer } from './progress.js';
 import { HUES, HeldRecord, RoadmapRefusals, RoadmapScopes, RoadmapSpecs, gone, writeIn } from './roadmapRules.js';
 import { Roadmap, RoadmapMeta, RoadmapMetaValue, RoadmapValue } from './roadmaps.js';
-import { ImportUnit, RoadmapLinkValue, RoadmapStep, RoadmapStepValue, importChunks } from './steps.js';
-import { StepNote, StepNoteValue } from './workspace.js';
+import { ImportUnit, RoadmapLink, RoadmapLinkValue, RoadmapStep, RoadmapStepValue, importChunks } from './steps.js';
+import { StepLink, StepNote, StepNoteValue, Subtask } from './workspace.js';
 
 /** @typedef {import('../../../platform/domain-kit/acts.js').ActReader} ActReader */
 /** @typedef {import('../../../platform/domain-kit/values.js').Json} Json */
@@ -563,6 +564,125 @@ export class CarriedConversations {
     const rank = (/** @type {NoticedType} */ type) => COACH_TYPES.indexOf(type);
     const ordered = all.sort((a, b) => rank(a.type) - rank(b.type) || compareText(a.id, b.id));
     return new CarriedConversations(ordered.filter(ours), ordered.filter((record) => !ours(record)));
+  }
+}
+
+// A roadmap's own record types: those of its tree scope, and those of its owner's overlay.
+const TREE_TYPES = Object.freeze([RoadmapMeta, RoadmapKind, RoadmapStep, RoadmapLink]);
+const OVERLAY_TYPES = Object.freeze([StepMark, StepPointer, StepNote, Subtask, StepLink]);
+
+// §8.2 The roadmap's own records a refused creation's notice holds about the roadmap `old` it would have created: the
+// carry-over's own creation of it, and every edit made to it signed out since. The notice says a record's scope only
+// now and then (`NoticeRecords`), so a record of a tree-scope type whose scope it does not say is the roadmap's, and one
+// of an overlay type is where its step is one the roadmap holds (`steps`, the old stores', or one the notice made): a
+// pointer in another roadmap that opens this one is not. Where the notice holds a subtree made under the roadmap, a
+// record whose scope it does not say may be the subtree's, so none of them is the roadmap's, and `unscoped` says the
+// notice keeps them.
+export class RefusedRoadmap {
+  /** @param {readonly NoticedRecord[]} tree @param {readonly NoticedRecord[]} overlay @param {boolean} unscoped */
+  constructor(tree, overlay, unscoped) {
+    this.tree = Object.freeze([...tree]);
+    this.overlay = Object.freeze([...overlay]);
+    this.unscoped = unscoped;
+    Object.freeze(this);
+  }
+
+  /**
+   * @param {import('../../../platform/domain-kit/refusals.js').Notice} notice
+   * @param {string} old
+   * @param {readonly string[]} steps
+   * @param {readonly Subject[]} [landed]
+   */
+  static of(notice, old, steps, landed = []) {
+    const { records, commands } = NoticeRecords.of(notice, [...TREE_TYPES, ...OVERLAY_TYPES], landed);
+    const subtree = commands.some((command) => command.name === 'roadmap.createSubtree' && command.args.tree === old);
+    const told = (/** @type {NoticedRecord} */ record, /** @type {string} */ scope) => record.scope === scope || (record.scope === null && !subtree);
+    const tree = records.filter((record) => TREE_TYPES.includes(record.type) && told(record, RoadmapScopes.tree(old)));
+    const held = new Set([...steps, ...tree.filter((record) => record.type === RoadmapStep && record.made).map((record) => record.id)]);
+    const stepOf = (/** @type {NoticedRecord} */ record) => String(record.registers.step?.[0] ?? record.id);
+    const overlay = records.filter((record) => OVERLAY_TYPES.includes(record.type) && told(record, RoadmapScopes.overlay(old)) && (record.scope !== null || held.has(stepOf(record))));
+    return new RefusedRoadmap(tree, overlay, subtree && records.some((record) => record.scope === null));
+  }
+}
+
+// §8.2 A refused creation's own records, what `RefusedRoadmap` holds, written where the carry-over placed the roadmap
+// again, `to`, after the old stores' parts of the same act. A register is written where the notice wrote it later than
+// the server's register of the record at `to`: at a fresh id the server holds none, so the notice's value stands over
+// what the old stores wrote, even where a tab still on the old bundle wrote that field after the carry (the two writes
+// share no clock, and the notice is the later work but for that case); at an id the account holds, a later write from
+// another device stands. A record the device holds in no way, which the notice made and left alive, is made again, an
+// ordered workspace item below those the overlay holds, and one the device holds keeps its place; one the device holds dead or spent stays so; one the notice ends
+// later than the server's life is removed, held removals in a segment of their own. A note's text is the notice's where
+// the server holds no note, and goes after the note the device holds otherwise, as `CarryStepNote` writes one. A pointer
+// opens the roadmap `opened` names for what it opened. It answers how many records it wrote.
+export class CarryRefusedRoadmap {
+  /** @param {RefusedRoadmap} refused @param {string} to @param {(tree: string) => string} opened */
+  constructor(refused, to, opened) {
+    this.refused = refused;
+    this.to = to;
+    this.opened = opened;
+    this.refusals = RoadmapRefusals;
+    Object.freeze(this);
+  }
+
+  /** @param {ActReader} read */
+  load(read) {
+    const holding = (/** @type {import('../../../platform/domain-kit/reading.js').Reader} */ scope) => (/** @type {NoticedRecord} */ record) => {
+      const id = new Id(record.record, record.type);
+      const repository = scope.repository(record.type);
+      const held = repository.record(record.record, 'stored') !== undefined || repository.spentBorn(id) !== null;
+      return { record, id, value: repository.find(id, 'drawn'), held, confirmed: scope.confirmed(record.type, id) };
+    };
+    const tree = read.inScope(RoadmapScopes.tree(this.to), (scope) => this.refused.tree.map(holding(scope)));
+    return read.inScope(RoadmapScopes.overlay(this.to), (scope) => ({ tree, overlay: this.refused.overlay.map(holding(scope)), moment: scope.moment,
+      bottom: new Map([Subtask, StepLink].map((type) => [type.type, scope.repository(/** @type {NoticedType} */ (type)).anchor(Placement.bottom)])) }));
+  }
+
+  /** @param {ReturnType<CarryRefusedRoadmap['load']>} loaded */
+  decide({ tree, overlay, moment, bottom }) {
+    let written = 0;
+    const segments = [[RoadmapScopes.tree(this.to), tree], [RoadmapScopes.overlay(this.to), overlay]].flatMap(([scope, held]) => {
+      const plan = new Plan();
+      const removals = new Plan();
+      const below = new Map(bottom);
+      const made = [];
+      for (const { record, id, value, held: holding, confirmed } of /** @type {ReturnType<CarryRefusedRoadmap['load']>['tree']} */ (held)) {
+        const later = (/** @type {string} */ stamp, /** @type {string | undefined} */ server) => Stamp.compare(stamp, server ?? Stamp.UNSET) > 0;
+        const values = Object.fromEntries(Object.entries(record.registers).map(([name, [each]]) => [name, each]));
+        const aimed = (/** @type {Record<string, Json>} */ fields) => (record.type === StepPointer && typeof fields.opens === 'string' ? { ...fields, opens: this.opened(fields.opens) } : fields);
+        if (record.type === StepNote) {
+          const text = record.texts.text;
+          const now = value?.text ?? '';
+          if (text === undefined || holding && value === null) continue;
+          const next = confirmed === null || now === '' ? text : now === text || now.endsWith(`\n\n${text}`) ? now : `${now}\n\n${text}`;
+          if (next === now) continue;
+          plan.create(new Valid(new StepNoteValue(/** @type {Id<StepNoteValue>} */ (id), next), moment), { fields: ['text'], ...(value === null ? {} : { from: value }) });
+        } else if (value === null) {
+          // A link is a pair with a life and nothing else, never born: one the notice holds alive is one it made.
+          if (holding || !(record.made || record.type === RoadmapLink) || record.life?.[0] !== 'alive') continue;
+          const valid = new Valid(record.type.decoding(id, aimed(values)), moment);
+          if (record.type.isOrdered) made.push({ valid, ord: String(values.ord ?? '') });
+          else plan.create(valid);
+        } else if (record.life?.[0] === 'dead' && later(record.life[1], confirmed?.life?.[1])) {
+          (record.type.heldRemoval === true ? removals : plan).remove(id);
+        } else {
+          const now = value.fields();
+          const changes = aimed(Object.fromEntries(Object.entries(values).filter(([name]) => later(record.registers[name]?.[1] ?? Stamp.UNSET, confirmed?.f?.[name]?.[1]))));
+          const entity = record.type.decoding(id, { ...now, ...changes });
+          const changed = Object.keys(changes).filter((name) => Object.hasOwn(now, name) && jcs(entity.fields()[name] ?? null) !== jcs(now[name] ?? null));
+          if (changed.length === 0) continue;
+          plan.update(new Valid(entity, moment, changed), { fields: changed });
+        }
+        written += 1;
+      }
+      for (const { valid } of made.sort((a, b) => compareText(a.ord, b.ord))) {
+        plan.insert(valid, below.get(valid.id.entity.type) ?? null);
+        below.set(valid.id.entity.type, valid.id.record);
+      }
+      return [plan, removals].filter((each) => each.writing.length > 0).map((each) => new ScopedPlan(String(scope), each));
+    });
+    if (written === 0) return ActDecision.unchanged(0);
+    return ActDecision.write(new ActPlan(segments), written);
   }
 }
 

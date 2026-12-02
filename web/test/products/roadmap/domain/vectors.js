@@ -20,7 +20,7 @@ import { AddStepLink, AddSubtask, ChangeStepLink, ChangeSubtask, DeleteStepLink,
 import { ClearLanding, cannotLand, landingOf } from '../../../../src/products/roadmap/domain/landing.js';
 import { RoadmapRefusals, RoadmapScopes, refusalForm } from '../../../../src/products/roadmap/domain/roadmapRules.js';
 import { Contract, VECTOR_REPLICA, momentOf, savedForm, viewRecords } from '../../../platform/domain-kit/vectors.js';
-import { CarriedRoadmap, CarryRoadmap } from '../../../../src/products/roadmap/domain/carry.js';
+import { CarriedRoadmap, CarryRefusedRoadmap, CarryRoadmap, RefusedRoadmap } from '../../../../src/products/roadmap/domain/carry.js';
 import { CoachMessage, CoachProposal, CoachThread, Conversation, EndTurn, MintProposal, OpenTurn, CoachPicture, SweepPictures, WithdrawTurn, pendingProposal } from '../../../../src/products/roadmap/domain/conversation.js';
 import { ApplyProposal, ProposalUndone, RejectProposal, ReviewProposal, SettleApplying } from '../../../../src/products/roadmap/domain/apply.js';
 import { ActDecision } from '../../../../src/platform/domain-kit/acts.js';
@@ -64,6 +64,8 @@ function actOf(input) {
   switch (action) {
     case 'CreateRoadmap': return new CreateRoadmap(given.title, given.steps, given.kinds);
     case 'CarryRoadmap': return new CarryRoadmap(given.tree, new CarriedRoadmap(given.tree, given.roadmap, roadmapRegistry, momentOf(input)));
+    case 'CarryRefusedRoadmap': return new CarryRefusedRoadmap(RefusedRoadmap.of(given.notice, given.old, given.steps, given.landed ?? []), given.to,
+      (/** @type {string} */ tree) => given.opened?.[tree] ?? tree);
     case 'DeleteRoadmap': return new DeleteRoadmap(given.tree);
     case 'SetVisibility': return new SetVisibility(given.tree, given.visibility);
     case 'CreateSubtree': return new CreateSubtree(given.tree, given.step);
