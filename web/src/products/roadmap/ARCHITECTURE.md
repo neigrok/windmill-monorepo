@@ -925,8 +925,8 @@ the run eases back into place in step with the scroll. Only a card in view ancho
 person sees needs holding. After each commit and each measurement a run holds the height it has as its least, so it
 never stands short mid-commit while React replaces a spacer (browsers lay out then when they blur a removed focused
 card, and a short run would pull back the shared scroll); a run that really shrinks lets go once React is done. The roving stop and the selected step always render, so focus and a reveal reach
-them anywhere, and so does the card held still, so a change of width that re-estimates every card above the view cannot carry the
-window off it; a card moving between columns stays rendered out of view only while it travels. Above twelve, Done folds to its twelve newest
+them anywhere, and so do the card held still and the view's worth of cards after it, so a change of width that re-estimates every
+card above the view never leaves the view empty while the window is laid out again; a card moving between columns stays rendered out of view only while it travels. Above twelve, Done folds to its twelve newest
 completions and Show all (`Board.shownCards`).
 
 ### Keyboard traversal

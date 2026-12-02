@@ -297,11 +297,15 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
   // The window is the cards in the view it was last laid out for, in the run as it now stands, so a settle never needs an
   // effect to move it.
   const range = useMemo(() => (view === null ? FIRST_PAINT : stack.rangeIn(view.top, view.bottom)), [stack, view]);
-  // The anchor renders too: a change of the run's width re-estimates every card above the view, which can carry the window
-  // past it, and the anchor must stand for the run to be held still around it.
+  // The card held still renders, and the view's worth of cards after it: a change of the run's width re-estimates every card
+  // above the view, which can carry the window far past what is in view, and the run is held still around that card with the
+  // view still filled until the window is laid out again.
   const items = useMemo(() => {
-    const pins = new Set([stopId, pendingId, selectedId, anchor.current?.id, ...pinned].filter((id) => typeof id === 'string'));
-    return stack.window(range, OVERSCAN, cards.flatMap((card, index) => (pins.has(card.id) ? [index] : [])));
+    const pins = new Set([stopId, pendingId, selectedId, ...pinned].filter((id) => typeof id === 'string'));
+    const held = anchor.current?.id ? cards.findIndex((card) => card.id === anchor.current.id) : -1;
+    const below = held === -1 ? null : stack.rangeIn(stack.offsets[held], stack.offsets[held] + (scrollerRef.current?.clientHeight ?? 0));
+    const inView = below === null ? [] : Array.from({ length: below.last - below.first + 1 }, (_, step) => below.first + step);
+    return stack.window(range, OVERSCAN, [...cards.flatMap((card, index) => (pins.has(card.id) ? [index] : [])), ...inView]);
   }, [stack, range, stopId, pendingId, selectedId, pinned]);
   latest.current = stack;
 
