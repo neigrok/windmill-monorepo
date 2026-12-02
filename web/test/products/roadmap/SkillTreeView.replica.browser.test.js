@@ -1,6 +1,6 @@
-// The room on the device's copy against the room with the switch off, in Chromium: the real browser engine syncs with
-// the JavaScript reference server under roadmap's binding, served by this test; the room with the switch off reads the
-// same roadmap over its HTTP routes and its own session. Both must show the same screens and emit the same events.
+// The room on the device's copy, in Chromium: the real browser engine syncs with the JavaScript reference server under
+// roadmap's binding, served by this test. Where a case says the room shows what the room with the switch off showed, what
+// that room showed was recorded from it (fixtures/todaysRoom.json) while both stood, and the device's copy must show it.
 
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,6 +23,8 @@ import { catalogImports } from '../../../scripts/catalogs.js';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const registryJson = readFileSync(new URL('../../../../packages/api-contract/sync/roadmap.registry.json', import.meta.url), 'utf8');
 const registry = new Registry(JSON.parse(registryJson));
+// What the room with the switch off showed in each case the device's copy is held to.
+const TODAYS_ROOM = JSON.parse(readFileSync(new URL('./fixtures/todaysRoom.json', import.meta.url), 'utf8'));
 const TREE = 't_5a11000000000001';
 const KNOT = 't_5a11000000000002';
 const GENESIS = [['build', 'terracotta', 'Build', 'Things you make', 'a0'], ['learn', 'olive', 'Learn', 'Things you figure out', 'a1'],
@@ -35,8 +37,6 @@ import { createRoot } from 'react-dom/client';
 import { Registry } from '${root}../packages/api-contract/sync/reference/core/registry.js';
 import { HttpTransport } from '/src/platform/sync/transport.js';
 import { syncSession } from '/src/platform/sync/session.js';
-import { SyncSession } from '/src/products/roadmap/sync/SyncSession.js';
-import { SyncStore } from '/src/products/roadmap/carry/oldFormat/SyncStore.js';
 import { SkillTreeView } from '/src/products/roadmap/SkillTreeView.jsx';
 import { YourRoadmaps } from '/src/products/roadmap/identity/YourRoadmaps.jsx';
 import { RoomActions, useRoomActions } from '/src/shell/roomActions.jsx';
@@ -64,25 +64,6 @@ Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => onli
 window.connect = (state) => {
   online = state;
   window.dispatchEvent(new Event(state ? 'online' : 'offline'));
-};
-// The room with the switch off: its own session stands on the roadmap the server answers, the owner's marks set as the
-// server holds them.
-SyncSession.prototype.start = async function () {
-  this.store = new SyncStore();
-  this.scheduleReconnect = () => {};
-  this.forceReconnect = () => {};
-  this.registry = null;
-  this.seed(window.served);
-  if (account === 'u_owner') this.markProgress(['course'], 'complete');
-  this.phase = 'live';
-  this.ackedServerVector = this.lattice.frontier();
-  this.receiveState({ ...this.lattice.toFrame(), seq: 1, reach: account === 'u_owner' ? 'writer' : 'reader' });
-  this.receiveProgressGraft(this.progress.toFrame());
-  this.ready = false;
-  await this.persistNow();
-  this.ready = true;
-  this.emitTree();
-  this.emitStatus();
 };
 const boot = crypto.randomUUID();
 const transport = new HttpTransport({ schema: 13, base: '', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
@@ -147,7 +128,7 @@ function Host() {
   const path = hash.split('?')[0];
   if (path === '#/app/roadmaps') return React.createElement(YourRoadmaps);
   const shown = path.startsWith('#/app/') ? path.slice('#/app/'.length) : tree;
-  return React.createElement(SkillTreeView, { key: shown, treeId: shown, replica: params.get('replica') === 'on' });
+  return React.createElement(SkillTreeView, { key: shown, treeId: shown, replica: true });
 }
 // The Shell's head as far as the room reaches it: the verbs the room publishes through the head's lease. The room's root
 // stands over it here, so a test sends its press straight to the head's button.
@@ -270,14 +251,14 @@ after(async () => {
 
 // A room opened and read: what its row says, its Board's columns and the pill of each card that opens a tree, the open
 // step's page, the room's status line and every event it emitted. `account` is who is signed in, `address` the room's hash.
-async function readRoom(context, { account, replica, address, seed = false, subtrees = false, offline = false }) {
+async function readRoom(context, { account, address, seed = false, subtrees = false, offline = false }) {
   if (account === 'u_owner') await context.addCookies([{ name: 'fixture', value: 'owner', url: origin }]);
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const failures = [];
   page.on('pageerror', (error) => failures.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') failures.push(message.text()); });
-  const params = new URLSearchParams({ account, replica: replica ? 'on' : 'off' });
+  const params = new URLSearchParams({ account });
   if (seed) params.set('seed', '1');
   if (subtrees) params.set('subtrees', '1');
   if (offline) params.set('offline', '1');
@@ -307,26 +288,23 @@ async function readRoom(context, { account, replica, address, seed = false, subt
 test('an owner’s roadmap opens from the replica, and again from the device’s copy offline, with the screens and events of today’s room', async () => {
   state = ServerState.empty({ epoch: 'ep-room', accounts: { u_owner: { name: 'Owner' }, u_reader: { name: 'Reader' } } });
   const replica = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
-  const today = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   try {
-    const online = await readRoom(replica, { account: 'u_owner', replica: true, address: `#/app/${TREE}`, seed: true });
-    const fromCopy = await readRoom(replica, { account: 'u_owner', replica: true, address: `#/app/${TREE}`, offline: true });
-    const lattice = await readRoom(today, { account: 'u_owner', replica: false, address: `#/app/${TREE}` });
+    const online = await readRoom(replica, { account: 'u_owner', address: `#/app/${TREE}`, seed: true });
+    const fromCopy = await readRoom(replica, { account: 'u_owner', address: `#/app/${TREE}`, offline: true });
+    const today = TODAYS_ROOM.ownerOpens;
     assert.deepEqual(online.columns, ['locked: Leave the dock', 'upNext: Read the wind', 'done: Choose a course']);
-    assert.deepEqual(lattice.failures, []);
-    assert.deepEqual(online, lattice);
+    assert.deepEqual(online, today);
     assert.deepEqual(fromCopy, { ...online, status: { line: 'Offline · changes will sync', short: 'Offline', icon: 'offline', narrow: 'icon', connectivity: 'offline' },
       events: [...online.events.slice(0, 1), 'roadmap_sync_offline {"step":"shown","pending":"0"}', ...online.events.slice(1)] });
   } finally {
     await replica.close();
-    await today.close();
   }
 });
 
 // A room opened on a browser that holds nothing of the roadmap, its pulls answered a row a page and slowly, as a large
 // roadmap's are, with the Graph saved as its view: what the first frame that shows the roadmap says (the view, the row's
 // count and how many steps the Graph was given), what the Board's columns count the first time it shows, and the events.
-async function firstOpen(context, { replica }) {
+async function firstOpen(context) {
   await context.addCookies([{ name: 'fixture', value: 'owner', url: origin }, { name: 'paged', value: '1', url: origin }]);
   await context.addInitScript((tree) => {
     localStorage.setItem('windmill:view:last', JSON.stringify({ [tree]: 'tree' }));
@@ -348,7 +326,7 @@ async function firstOpen(context, { replica }) {
   const failures = [];
   page.on('pageerror', (error) => failures.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') failures.push(message.text()); });
-  await page.goto(`${origin}/room?${new URLSearchParams({ account: 'u_owner', replica: replica ? 'on' : 'off' })}#/app/${TREE}`);
+  await page.goto(`${origin}/room?${new URLSearchParams({ account: 'u_owner' })}#/app/${TREE}`);
   await page.locator('.st-roadmap-progress').waitFor();
   await page.getByRole('radio', { name: 'Board', exact: true }).click();
   await page.locator('[data-column]').first().waitFor();
@@ -362,18 +340,16 @@ test('a browser that holds nothing of the owner’s roadmap opens it as today’
   state = ServerState.empty({ epoch: 'ep-room', accounts: { u_owner: { name: 'Owner' }, u_reader: { name: 'Reader' } } });
   const owner = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   const fresh = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
-  const today = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   try {
-    await readRoom(owner, { account: 'u_owner', replica: true, address: `#/app/${TREE}`, seed: true });
-    const moved = await firstOpen(fresh, { replica: true });
-    const lattice = await firstOpen(today, { replica: false });
+    await readRoom(owner, { account: 'u_owner', address: `#/app/${TREE}`, seed: true });
+    const moved = await firstOpen(fresh);
+    const today = TODAYS_ROOM.firstOpen;
     assert.deepEqual({ view: moved.row.view, steps: moved.row.steps, board: moved.board }, { view: 'tree', steps: 3, board: ['locked: 1', 'upNext: 1', 'done: 1'] },
       'the room opens on the Graph its person saved, given every step, and its Board counts every step the first time it shows');
-    assert.deepEqual(moved, lattice);
+    assert.deepEqual(moved, today);
   } finally {
     await owner.close();
     await fresh.close();
-    await today.close();
   }
 });
 
@@ -381,17 +357,15 @@ test('a signed-in reader opens a shared roadmap from the replica as they do toda
   state = ServerState.empty({ epoch: 'ep-room', accounts: { u_owner: { name: 'Owner' }, u_reader: { name: 'Reader' } } });
   const owner = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   const replica = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
-  const today = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   try {
-    await readRoom(owner, { account: 'u_owner', replica: true, address: `#/app/${TREE}`, seed: true });
-    const shared = await readRoom(replica, { account: 'u_reader', replica: true, address: `#/t/${TREE}` });
-    const lattice = await readRoom(today, { account: 'u_reader', replica: false, address: `#/t/${TREE}` });
+    await readRoom(owner, { account: 'u_owner', address: `#/app/${TREE}`, seed: true });
+    const shared = await readRoom(replica, { account: 'u_reader', address: `#/t/${TREE}` });
+    const today = TODAYS_ROOM.readerOpensShare;
     assert.deepEqual(shared.columns, ['locked: Leave the dock', 'upNext: Read the wind', 'done: Choose a course']);
-    assert.deepEqual(shared, { ...lattice, failures: [] });
+    assert.deepEqual(shared, { ...today, failures: [] });
   } finally {
     await owner.close();
     await replica.close();
-    await today.close();
   }
 });
 
@@ -399,13 +373,12 @@ test('a reader’s Board shows how far each subtree its steps own has come, sign
   state = ServerState.empty({ epoch: 'ep-room', accounts: { u_owner: { name: 'Owner' }, u_reader: { name: 'Reader' } } });
   const owner = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   try {
-    await readRoom(owner, { account: 'u_owner', replica: true, address: `#/app/${TREE}`, seed: true, subtrees: true });
+    await readRoom(owner, { account: 'u_owner', address: `#/app/${TREE}`, seed: true, subtrees: true });
     for (const account of ['u_reader', '']) {
       const replica = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
-      const today = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
       try {
-        const shared = await readRoom(replica, { account, replica: true, address: `#/t/${TREE}` });
-        const lattice = await readRoom(today, { account, replica: false, address: `#/t/${TREE}` });
+        const shared = await readRoom(replica, { account, address: `#/t/${TREE}` });
+        const today = TODAYS_ROOM.readerSeesSubtrees;
         assert.deepEqual({ columns: shared.columns, pills: shared.pills.map(({ step, face, words }) => ({ step, face, words })) }, {
           columns: ['locked: Leave the dock', 'upNext: Read the wind', 'done: Choose a course'],
           pills: [
@@ -414,10 +387,9 @@ test('a reader’s Board shows how far each subtree its steps own has come, sign
             { step: 'Choose a course', face: 'st-board-tree-pill st-board-tree-pill--complete st-board-tree-pill--leads', words: '1 of 1' },
           ],
         }, `the ${account ? 'signed-in' : 'signed-out'} reader's Board shows each subtree's pill`);
-        assert.deepEqual(shared, { ...lattice, failures: [] });
+        assert.deepEqual(shared, { ...today, failures: [] });
       } finally {
         await replica.close();
-        await today.close();
       }
     }
   } finally {
@@ -435,14 +407,14 @@ async function reachesServer(check) {
 
 // One owner's script on a room: open a step, complete it and add it a subtask, then what the room shows and told. A room
 // whose writes are to reach the server (`landed`) stays open until they have: its device sends them.
-async function markAndNote(context, { replica, landed = null }) {
+async function markAndNote(context, { landed = null } = {}) {
   await context.addCookies([{ name: 'fixture', value: 'owner', url: origin }]);
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const failures = [];
   page.on('pageerror', (error) => failures.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') failures.push(message.text()); });
-  await page.goto(`${origin}/room?account=u_owner&replica=${replica ? 'on' : 'off'}#/app/${TREE}`);
+  await page.goto(`${origin}/room?account=u_owner#/app/${TREE}`);
   await page.locator('.st-board-card-title', { hasText: 'Read the wind' }).click();
   const step = page.getByRole('article', { name: 'Read the wind', exact: true });
   await step.getByRole('button', { name: 'Complete', exact: true }).click();
@@ -461,20 +433,18 @@ async function markAndNote(context, { replica, landed = null }) {
   return read;
 }
 
-test('with the switch on the owner’s marks and workspace land on the device’s copy, with the screens and events of today’s room', async () => {
+test('the owner’s marks and workspace land on the device’s copy, with the screens and events of today’s room', async () => {
   state = ServerState.empty({ epoch: 'ep-room', accounts: { u_owner: { name: 'Owner' }, u_reader: { name: 'Reader' } } });
   const replica = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
-  const today = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   try {
-    await readRoom(replica, { account: 'u_owner', replica: true, address: `#/app/${TREE}`, seed: true });
-    const onCopy = await markAndNote(replica, { replica: true, landed: () => serverRows(`overlay/${TREE}`).some((row) => row.t === 'progress' && row.id === 'wind')
+    await readRoom(replica, { account: 'u_owner', address: `#/app/${TREE}`, seed: true });
+    const onCopy = await markAndNote(replica, { landed: () => serverRows(`overlay/${TREE}`).some((row) => row.t === 'progress' && row.id === 'wind')
       && serverRows(`overlay/${TREE}`).some((row) => row.t === 'subtask') });
-    const lattice = await markAndNote(today, { replica: false });
+    const today = TODAYS_ROOM.markAndNote;
     assert.deepEqual(onCopy.columns, ['locked: ', 'upNext: Leave the dock', 'done: Read the wind, Choose a course']);
-    assert.deepEqual(onCopy, lattice);
+    assert.deepEqual(onCopy, today);
   } finally {
     await replica.close();
-    await today.close();
   }
 });
 
@@ -483,14 +453,14 @@ test('with the switch on the owner’s marks and workspace land on the device’
 // the keyboard. The room on the device's copy tells what each Undo and Redo of a written act came to once the engine knows,
 // so the script goes on from one once it is told. A room whose writes are to reach the server (`landed`) stays open until
 // they have.
-async function makeAndTakeBack(context, { replica, landed = null }) {
+async function makeAndTakeBack(context, { landed = null } = {}) {
   await context.addCookies([{ name: 'fixture', value: 'owner', url: origin }]);
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const failures = [];
   page.on('pageerror', (error) => failures.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') failures.push(message.text()); });
-  await page.goto(`${origin}/room?account=u_owner&replica=${replica ? 'on' : 'off'}#/app/${TREE}`);
+  await page.goto(`${origin}/room?account=u_owner#/app/${TREE}`);
   const card = (label) => page.locator('.st-board-card-title', { hasText: label });
   const toastUndo = () => page.locator('.st-board-toast').getByRole('button', { name: 'Undo', exact: true });
   const keys = async (combination) => {
@@ -498,7 +468,7 @@ async function makeAndTakeBack(context, { replica, landed = null }) {
     await page.keyboard.press(combination);
   };
   const told = async (count) => {
-    if (replica) await page.waitForFunction((count) => window.events.filter(({ name }) => name === 'roadmap_undo').length === count, count);
+    await page.waitForFunction((count) => window.events.filter(({ name }) => name === 'roadmap_undo').length === count, count);
   };
   const create = async (label) => {
     await page.getByRole('banner').getByRole('button', { name: 'New step', exact: true }).dispatchEvent('click');
@@ -544,16 +514,15 @@ async function makeAndTakeBack(context, { replica, landed = null }) {
   return read;
 }
 
-test('with the switch on the owner’s step gestures, their toasts’ Undo and the keyboard’s Undo and Redo land on the device’s copy as they do today', async () => {
+test('the owner’s step gestures, their toasts’ Undo and the keyboard’s Undo and Redo land on the device’s copy as they do today', async () => {
   state = ServerState.empty({ epoch: 'ep-room', accounts: { u_owner: { name: 'Owner' }, u_reader: { name: 'Reader' } } });
   const replica = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
-  const today = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   try {
-    await readRoom(replica, { account: 'u_owner', replica: true, address: `#/app/${TREE}`, seed: true });
-    const onCopy = await makeAndTakeBack(replica, { replica: true, landed: () => serverRows(`tree:${TREE}`)
+    await readRoom(replica, { account: 'u_owner', address: `#/app/${TREE}`, seed: true });
+    const onCopy = await makeAndTakeBack(replica, { landed: () => serverRows(`tree:${TREE}`)
       .some((row) => row.t === 'node' && row.f?.label?.[0] === 'Reef the sail')
       && serverRows(`tree:${TREE}`).some((row) => row.t === 'node' && row.id === 'dock' && row.life?.[0] === 'alive') });
-    const lattice = await makeAndTakeBack(today, { replica: false });
+    const today = TODAYS_ROOM.makeAndTakeBack;
     const events = [
       'roadmap_view_open {"view":"board","band":"desktop","role":"owner","door":"default","trees":"none"}',
       'roadmap_verb {"verb":"newStep","door":"head","view":"board","band":"desktop"}',
@@ -587,10 +556,9 @@ test('with the switch on the owner’s step gestures, their toasts’ Undo and t
       events, issues: [], failures: [],
     });
     // The room with the switch off tells the intake nothing of what an Undo or a Redo came to.
-    assert.deepEqual(lattice, { ...onCopy, events: events.filter((event) => !event.startsWith('roadmap_undo ')) });
+    assert.deepEqual(today, { ...onCopy, events: events.filter((event) => !event.startsWith('roadmap_undo ')) });
   } finally {
     await replica.close();
-    await today.close();
   }
 });
 
@@ -601,18 +569,18 @@ test('with the switch on the owner’s step gestures, their toasts’ Undo and t
 // decided in the moment the delete lands runs it. Each write of the note lets go of every entry that has landed and says
 // nothing, so a link that landed before another device's delete of its step is not told of it; a link made while the device
 // still held the step, that reaches the server after the delete, is, and its line names the removed step from the note.
-test('with the switch on the owner is told once, under the card and on the step’s page, of their changes that met another device’s delete', async () => {
+test('the owner is told once, under the card and on the step’s page, of their changes that met another device’s delete', async () => {
   state = ServerState.empty({ epoch: 'ep-room', accounts: { u_owner: { name: 'Owner' }, u_reader: { name: 'Reader' } } });
   const context = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   const other = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
-  const room = `${origin}/room?account=u_owner&replica=on#/app/${TREE}`;
+  const room = `${origin}/room?account=u_owner#/app/${TREE}`;
   const settled = (on) => on.waitForFunction(() => !window.engine.device.activeReplica.outbox.some((entry) => entry.state !== 'acked'));
   const landed = (on) => on.evaluate(() => [...document.querySelectorAll('.st-board-landed')]
     .map((line) => [line.previousElementSibling.querySelector('.st-board-card-title').textContent, line.textContent]));
   // A new step's entry in the device's note: the step, its link from the step it follows, and that step's name.
   const entry = (step, [from, name]) => ({ nodes: [step], edges: [[from, step]], revived: [], names: [{ id: from, name }] });
   try {
-    await readRoom(context, { account: 'u_owner', replica: true, address: `#/app/${TREE}`, seed: true });
+    await readRoom(context, { account: 'u_owner', address: `#/app/${TREE}`, seed: true });
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     const failures = [];
@@ -677,7 +645,7 @@ test('with the switch on the owner is told once, under the card and on the step�
     await settled(b);
     const trim = await create('Trim the sail', /Read the wind/);
     const linked = await note();
-    await page.goto(`${origin}/room?account=u_owner&replica=on#/app/roadmaps`);
+    await page.goto(`${origin}/room?account=u_owner#/app/roadmaps`);
     await page.locator('.st-roadmaps-row').first().waitFor();
     await page.evaluate(() => window.connect(true));
     await settled(page);
@@ -712,17 +680,17 @@ test('with the switch on the owner is told once, under the card and on the step�
   }
 });
 
-test('with the switch on the step document’s Tree section lists the person’s roadmaps from the device’s copy and attaches one, with its Undo', async () => {
+test('the step document’s Tree section lists the person’s roadmaps from the device’s copy and attaches one, with its Undo', async () => {
   state = ServerState.empty({ epoch: 'ep-room', accounts: { u_owner: { name: 'Owner' }, u_reader: { name: 'Reader' } } });
   const context = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   try {
-    await readRoom(context, { account: 'u_owner', replica: true, address: `#/app/${TREE}`, seed: true });
+    await readRoom(context, { account: 'u_owner', address: `#/app/${TREE}`, seed: true });
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     const failures = [];
     page.on('pageerror', (error) => failures.push(error.message));
     page.on('console', (message) => { if (message.type() === 'error') failures.push(message.text()); });
-    await page.goto(`${origin}/room?account=u_owner&replica=on&knot=1#/app/${TREE}`);
+    await page.goto(`${origin}/room?account=u_owner&knot=1#/app/${TREE}`);
     await page.locator('.st-board-card-title', { hasText: 'Leave the dock' }).click();
     const step = page.getByRole('article', { name: 'Leave the dock', exact: true });
     await step.getByRole('button', { name: 'Attach a tree' }).click();
@@ -756,13 +724,13 @@ test('with the switch on a roadmap’s deletion lands on the person’s roadmaps
   const context = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   const phone = await newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
   try {
-    await readRoom(context, { account: 'u_owner', replica: true, address: `#/app/${TREE}`, seed: true });
+    await readRoom(context, { account: 'u_owner', address: `#/app/${TREE}`, seed: true });
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     const failures = [];
     page.on('pageerror', (error) => failures.push(error.message));
     page.on('console', (message) => { if (message.type() === 'error') failures.push(message.text()); });
-    await page.goto(`${origin}/room?account=u_owner&replica=on&knot=1#/app/${TREE}`);
+    await page.goto(`${origin}/room?account=u_owner&knot=1#/app/${TREE}`);
     const roadmaps = page.locator('.st-roadmaps');
     const toast = page.locator('.st-board-toast');
     const deleteOpen = async () => {
@@ -796,7 +764,7 @@ test('with the switch on a roadmap’s deletion lands on the person’s roadmaps
 
     const narrow = await phone.newPage();
     await phone.addCookies([{ name: 'fixture', value: 'owner', url: origin }]);
-    await narrow.goto(`${origin}/room?account=u_owner&replica=on#/app/roadmaps`);
+    await narrow.goto(`${origin}/room?account=u_owner#/app/roadmaps`);
     await narrow.locator('.st-roadmaps-row', { hasText: 'Learn to knot' }).waitFor();
     const phoneRows = { rows: await narrow.locator('.st-roadmaps-row').allInnerTexts(), chevrons: await narrow.locator('.st-roadmaps-row-open').evaluateAll((marks) => marks.filter((mark) => mark.checkVisibility()).length) };
     assert.deepEqual({ held, back, after, phoneRows, shown, told, failures }, {
@@ -829,14 +797,14 @@ test('with the switch on a roadmap’s deletion lands on the person’s roadmaps
 // One owner's script on the Graph: a kind set, a link made, removed and moved, a reorder, a step made on the canvas and a
 // step deleted there with its toast's Undo, which the room on the device's copy tells once the engine knows what it came
 // to; then the Board the Graph's writes leave, and what the room told.
-async function onTheGraph(context, { replica }) {
+async function onTheGraph(context) {
   await context.addCookies([{ name: 'fixture', value: 'owner', url: origin }]);
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const failures = [];
   page.on('pageerror', (error) => failures.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') failures.push(message.text()); });
-  await page.goto(`${origin}/room?account=u_owner&replica=${replica ? 'on' : 'off'}#/app/${TREE}`);
+  await page.goto(`${origin}/room?account=u_owner#/app/${TREE}`);
   await page.locator('.st-board-card-title', { hasText: 'Read the wind' }).waitFor();
   await page.getByRole('radio', { name: 'Graph', exact: true }).click();
   await page.waitForFunction(() => window.scene?.options?.onSetKind);
@@ -855,7 +823,7 @@ async function onTheGraph(context, { replica }) {
   await page.evaluate(() => window.scene.options.onDeleteNode('wind'));
   await page.locator('.st-graph-toast .st-board-toast-undo').click();
   await page.locator('.st-graph-toast').waitFor({ state: 'detached' });
-  if (replica) await page.waitForFunction(() => window.events.some(({ name }) => name === 'roadmap_undo'));
+  await page.waitForFunction(() => window.events.some(({ name }) => name === 'roadmap_undo'));
   await page.getByRole('radio', { name: 'Board', exact: true }).click();
   await page.locator('.st-board-card-title', { hasText: 'Read the wind' }).waitFor();
   await page.waitForFunction(() => document.querySelectorAll('.st-board-card').length === 4);
@@ -865,14 +833,13 @@ async function onTheGraph(context, { replica }) {
   return read;
 }
 
-test('with the switch on the Graph’s gestures land on the device’s copy as they do today', async () => {
+test('the Graph’s gestures land on the device’s copy as they do today', async () => {
   state = ServerState.empty({ epoch: 'ep-room', accounts: { u_owner: { name: 'Owner' }, u_reader: { name: 'Reader' } } });
   const replica = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
-  const today = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   try {
-    await readRoom(replica, { account: 'u_owner', replica: true, address: `#/app/${TREE}`, seed: true });
-    const onCopy = await onTheGraph(replica, { replica: true });
-    const lattice = await onTheGraph(today, { replica: false });
+    await readRoom(replica, { account: 'u_owner', address: `#/app/${TREE}`, seed: true });
+    const onCopy = await onTheGraph(replica);
+    const today = TODAYS_ROOM.onTheGraph;
     const events = [
       'roadmap_view_open {"view":"board","band":"desktop","role":"owner","door":"default","trees":"none"}',
       'roadmap_view_switch {"view":"graph"}',
@@ -890,10 +857,9 @@ test('with the switch on the Graph’s gestures land on the device’s copy as t
     ];
     assert.deepEqual(onCopy, { columns: ['locked: Leave the dock', 'upNext: Read the wind, ', 'done: Choose a course'], events, issues: [], failures: [] });
     // The room with the switch off tells the intake nothing of what an Undo came to.
-    assert.deepEqual(lattice, { ...onCopy, events: events.filter((event) => !event.startsWith('roadmap_undo ')) });
+    assert.deepEqual(today, { ...onCopy, events: events.filter((event) => !event.startsWith('roadmap_undo ')) });
   } finally {
     await replica.close();
-    await today.close();
   }
 });
 
@@ -905,7 +871,7 @@ async function replicaPage(context) {
   const failures = [];
   page.on('pageerror', (error) => failures.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') failures.push(message.text()); });
-  await page.goto(`${origin}/room?account=u_owner&replica=on#/app/${TREE}`);
+  await page.goto(`${origin}/room?account=u_owner#/app/${TREE}`);
   await page.locator('.st-board-card-title', { hasText: 'Read the wind' }).waitFor();
   const told = (names) => page.evaluate((names) => window.events.filter(({ name }) => names.includes(name)).map(({ name, props }) => `${name} ${JSON.stringify(props)}`), names);
   return { page, failures, told };
@@ -915,7 +881,7 @@ test('with the switch on a gesture the domain refuses shows no success: a loop i
   state = ServerState.empty({ epoch: 'ep-room', accounts: { u_owner: { name: 'Owner' }, u_reader: { name: 'Reader' } } });
   const context = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   try {
-    await readRoom(context, { account: 'u_owner', replica: true, address: `#/app/${TREE}`, seed: true });
+    await readRoom(context, { account: 'u_owner', address: `#/app/${TREE}`, seed: true });
     const { page, failures, told } = await replicaPage(context);
     await page.getByRole('radio', { name: 'Graph', exact: true }).click();
     await page.waitForFunction(() => window.scene?.options?.onConnectNodes);
@@ -956,7 +922,7 @@ test('with the switch on a pasted plan’s steps are pulsed and told under the i
   state = ServerState.empty({ epoch: 'ep-room', accounts: { u_owner: { name: 'Owner' }, u_reader: { name: 'Reader' } } });
   const context = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   try {
-    await readRoom(context, { account: 'u_owner', replica: true, address: `#/app/${TREE}`, seed: true });
+    await readRoom(context, { account: 'u_owner', address: `#/app/${TREE}`, seed: true });
     const { page, failures, told } = await replicaPage(context);
     await page.getByRole('radio', { name: 'Graph', exact: true }).click();
     await page.waitForFunction(() => window.scene?.options?.onSetKind);

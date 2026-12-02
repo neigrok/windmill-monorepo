@@ -1,0 +1,176 @@
+{
+ "recordedFrom": "the room with the switch off, roadmap's own sync, at c0bdd9183, in the cases where the room on the device's copy matched it",
+ "ownerOpens": {
+  "row": "Learn to sail\n1 / 3\nBoard\nGraph\nDisplay",
+  "columns": [
+   "locked: Leave the dock",
+   "upNext: Read the wind",
+   "done: Choose a course"
+  ],
+  "pills": [],
+  "step": "Learn to sail\nStep\nOpen in Graph\nBuild\nUp next\nRead the wind\nDescription\nAdd a description\nRequires\n1 of 1 done\nChoose a course\nDone\nOpens\n1 step\nLeave the dock\nLocked\nTree\nNone\nView branch\nMy workspace\nPrivate\nHistory\nMy workspace\nOnly you\n\nAdd something for this step.\n\nAdd subtask\nAdd note\nAdd link\nHistory\n\nNo changes yet\n\nShared step\nComplete",
+  "status": null,
+  "events": [
+   "roadmap_view_open {\"view\":\"board\",\"band\":\"desktop\",\"role\":\"owner\",\"door\":\"default\",\"trees\":\"none\"}",
+   "roadmap_board_step_open {\"surface\":\"document\",\"column\":\"upNext\",\"door\":\"card\"}"
+  ],
+  "issues": [],
+  "syncFailures": [],
+  "failures": []
+ },
+ "firstOpen": {
+  "row": {
+   "view": "tree",
+   "progress": "1 of 3 steps done",
+   "steps": 3
+  },
+  "board": [
+   "locked: 1",
+   "upNext: 1",
+   "done: 1"
+  ],
+  "columns": [
+   "locked",
+   "upNext",
+   "done"
+  ],
+  "events": [
+   "roadmap_view_open {\"view\":\"graph\",\"band\":\"desktop\",\"role\":\"owner\",\"door\":\"saved\",\"trees\":\"none\"}"
+  ],
+  "issues": [],
+  "failures": []
+ },
+ "readerOpensShare": {
+  "row": "Learn to sail\n1 / 3\nBoard\nGraph\nDisplay",
+  "columns": [
+   "locked: Leave the dock",
+   "upNext: Read the wind",
+   "done: Choose a course"
+  ],
+  "pills": [],
+  "step": "Learn to sail\nStep\nOpen in Graph\nBuild\nUp next\nRead the wind\nDescription\nRequires\n1 of 1 done\nChoose a course\nDone\nOpens\n1 step\nLeave the dock\nLocked\nHistory\nHistory\n\nNo changes yet\n\nShared step",
+  "status": null,
+  "events": [
+   "roadmap_view_open {\"view\":\"graph\",\"band\":\"desktop\",\"role\":\"reader\",\"door\":\"default\"}",
+   "roadmap_view_switch {\"view\":\"board\"}",
+   "roadmap_board_step_open {\"surface\":\"document\",\"column\":\"upNext\",\"door\":\"card\"}"
+  ],
+  "issues": [],
+  "syncFailures": [],
+  "failures": []
+ },
+ "readerSeesSubtrees": {
+  "row": "Learn to sail\n1 / 3\nBoard\nGraph\nDisplay",
+  "columns": [
+   "locked: Leave the dock",
+   "upNext: Read the wind",
+   "done: Choose a course"
+  ],
+  "pills": [
+   {
+    "step": "Leave the dock",
+    "face": "st-board-tree-pill st-board-tree-pill--empty st-board-tree-pill--leads",
+    "words": "No steps",
+    "drawn": "<span class=\"st-board-tree-pill st-board-tree-pill--empty st-board-tree-pill--leads\"><span class=\"st-board-tree-pill-glyph\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2.8571485714285716\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"5\" r=\"2.5\"></circle><circle cx=\"6\" cy=\"19\" r=\"2.5\"></circle><circle cx=\"18\" cy=\"19\" r=\"2.5\"></circle><path d=\"M12 7.5v4m0 0-5 5.5m5-5.5 5 5.5\"></path></svg></span><span class=\"st-board-tree-pill-label\">No steps</span><span class=\"st-board-tree-pill-chevron\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3.33334\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-chevron-right\" aria-hidden=\"true\"><path d=\"m9 18 6-6-6-6\"></path></svg></span></span>"
+   },
+   {
+    "step": "Read the wind",
+    "face": "st-board-tree-pill st-board-tree-pill--open st-board-tree-pill--leads",
+    "words": "1 of 2",
+    "drawn": "<span class=\"st-board-tree-pill st-board-tree-pill--open st-board-tree-pill--leads\"><span class=\"st-board-tree-pill-glyph\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2.8571485714285716\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"5\" r=\"2.5\"></circle><circle cx=\"6\" cy=\"19\" r=\"2.5\"></circle><circle cx=\"18\" cy=\"19\" r=\"2.5\"></circle><path d=\"M12 7.5v4m0 0-5 5.5m5-5.5 5 5.5\"></path></svg></span><span class=\"st-board-tree-pill-label\">1 of 2</span><span class=\"st-tree-bar\" aria-hidden=\"true\"><span style=\"width: 50%;\"></span></span><span class=\"st-board-tree-pill-chevron\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3.33334\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-chevron-right\" aria-hidden=\"true\"><path d=\"m9 18 6-6-6-6\"></path></svg></span></span>"
+   },
+   {
+    "step": "Choose a course",
+    "face": "st-board-tree-pill st-board-tree-pill--complete st-board-tree-pill--leads",
+    "words": "1 of 1",
+    "drawn": "<span class=\"st-board-tree-pill st-board-tree-pill--complete st-board-tree-pill--leads\"><span class=\"st-board-tree-pill-glyph\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.8571485714285716\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-check\" aria-hidden=\"true\"><path d=\"M20 6 9 17l-5-5\"></path></svg></span><span class=\"st-board-tree-pill-label\">1 of 1</span><span class=\"st-board-tree-pill-chevron\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3.33334\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-chevron-right\" aria-hidden=\"true\"><path d=\"m9 18 6-6-6-6\"></path></svg></span></span>"
+   }
+  ],
+  "step": "Learn to sail\nStep\nOpen in Graph\nBuild\nUp next\nRead the wind\nDescription\nRequires\n1 of 1 done\nChoose a course\nDone\nOpens\n1 step\nLeave the dock\nLocked\nHistory\nHistory\n\nNo changes yet\n\nShared step\n1 of 2 done\nOpen subtree",
+  "status": null,
+  "events": [
+   "roadmap_view_open {\"view\":\"graph\",\"band\":\"desktop\",\"role\":\"reader\",\"door\":\"default\"}",
+   "roadmap_view_switch {\"view\":\"board\"}",
+   "roadmap_board_step_open {\"surface\":\"document\",\"column\":\"upNext\",\"door\":\"card\"}"
+  ],
+  "issues": [],
+  "syncFailures": [],
+  "failures": []
+ },
+ "markAndNote": {
+  "columns": [
+   "locked: ",
+   "upNext: Leave the dock",
+   "done: Read the wind, Choose a course"
+  ],
+  "step": "Learn to sail\nStep\nOpen in Graph\nBuild\nDone\nRead the wind\nDescription\nAdd a description\nRequires\n1 of 1 done\nChoose a course\nDone\nOpens\n1 step\nLeave the dock\nUp next\nTree\nNone\nView branch\nMy workspace\nPrivate\nHistory\nMy workspace\nOnly you\nSubtasks\n0 of 1\nCheck the forecast\nAdd note\nAdd link\nHistory\nToday\nY\nYou completed Read the wind\nnow\nShared step\n\nLeave the dock is up next\n\nUndo\nReset",
+  "events": [
+   "roadmap_view_open {\"view\":\"board\",\"band\":\"desktop\",\"role\":\"owner\",\"door\":\"default\",\"trees\":\"none\"}",
+   "roadmap_board_step_open {\"surface\":\"document\",\"column\":\"upNext\",\"door\":\"card\"}",
+   "roadmap_board_step_action {\"surface\":\"document\",\"action\":\"complete\"}",
+   "roadmap_board_workspace {\"action\":\"subtaskAdd\"}"
+  ],
+  "issues": [],
+  "failures": []
+ },
+ "makeAndTakeBack": {
+  "released": [
+   "locked: ",
+   "upNext: Read the wind, Reef the sail",
+   "done: Choose a course"
+  ],
+  "columns": [
+   "locked: Leave the dock",
+   "upNext: Read the wind, Reef the sail",
+   "done: Choose a course"
+  ],
+  "events": [
+   "roadmap_view_open {\"view\":\"board\",\"band\":\"desktop\",\"role\":\"owner\",\"door\":\"default\",\"trees\":\"none\"}",
+   "roadmap_verb {\"verb\":\"newStep\",\"door\":\"head\",\"view\":\"board\",\"band\":\"desktop\"}",
+   "roadmap_board_create {\"step\":\"open\",\"door\":\"verbs\",\"view\":\"board\"}",
+   "roadmap_board_create {\"step\":\"saved\",\"column\":\"upNext\",\"filterCleared\":false}",
+   "roadmap_board_undo {\"act\":\"create\"}",
+   "roadmap_verb {\"verb\":\"newStep\",\"door\":\"head\",\"view\":\"board\",\"band\":\"desktop\"}",
+   "roadmap_board_create {\"step\":\"open\",\"door\":\"verbs\",\"view\":\"board\"}",
+   "roadmap_board_create {\"step\":\"saved\",\"column\":\"upNext\",\"filterCleared\":false}",
+   "roadmap_board_undo {\"act\":\"undoKey\"}",
+   "roadmap_board_undo {\"act\":\"redoKey\"}",
+   "roadmap_board_step_open {\"surface\":\"document\",\"column\":\"locked\",\"door\":\"card\"}",
+   "roadmap_board_step_action {\"surface\":\"document\",\"action\":\"delete\"}",
+   "roadmap_board_delete {\"step\":\"confirm\",\"view\":\"board\"}",
+   "roadmap_board_delete {\"step\":\"held\",\"door\":\"menu\",\"view\":\"board\"}",
+   "roadmap_board_undo {\"act\":\"delete\"}",
+   "roadmap_board_step_open {\"surface\":\"document\",\"column\":\"locked\",\"door\":\"card\"}",
+   "roadmap_board_step_action {\"surface\":\"document\",\"action\":\"delete\"}",
+   "roadmap_board_delete {\"step\":\"confirm\",\"view\":\"board\"}",
+   "roadmap_board_delete {\"step\":\"held\",\"door\":\"menu\",\"view\":\"board\"}",
+   "roadmap_board_delete {\"step\":\"sent\",\"via\":\"timer\",\"view\":\"board\"}",
+   "roadmap_board_undo {\"act\":\"undoKey\"}"
+  ],
+  "issues": [],
+  "failures": []
+ },
+ "onTheGraph": {
+  "columns": [
+   "locked: Leave the dock",
+   "upNext: Read the wind, ",
+   "done: Choose a course"
+  ],
+  "events": [
+   "roadmap_view_open {\"view\":\"board\",\"band\":\"desktop\",\"role\":\"owner\",\"door\":\"default\",\"trees\":\"none\"}",
+   "roadmap_view_switch {\"view\":\"graph\"}",
+   "roadmap_board_edit {\"step\":\"saved\",\"view\":\"graph\",\"name\":false,\"description\":false,\"kind\":true,\"prerequisites\":false,\"order\":false}",
+   "roadmap_board_edit {\"step\":\"saved\",\"view\":\"graph\",\"name\":false,\"description\":false,\"kind\":false,\"prerequisites\":true,\"order\":false}",
+   "roadmap_board_edit {\"step\":\"saved\",\"view\":\"graph\",\"name\":false,\"description\":false,\"kind\":false,\"prerequisites\":true,\"order\":false}",
+   "roadmap_board_edit {\"step\":\"saved\",\"view\":\"graph\",\"name\":false,\"description\":false,\"kind\":false,\"prerequisites\":true,\"order\":false}",
+   "roadmap_board_edit {\"step\":\"saved\",\"view\":\"graph\",\"name\":false,\"description\":false,\"kind\":false,\"prerequisites\":false,\"order\":true}",
+   "roadmap_board_create {\"step\":\"saved\",\"door\":\"canvas\",\"view\":\"graph\"}",
+   "roadmap_graph_toast {\"act\":\"delete\",\"step\":\"shown\"}",
+   "roadmap_board_delete {\"step\":\"sent\",\"via\":\"direct\",\"view\":\"graph\"}",
+   "roadmap_graph_toast {\"act\":\"delete\",\"step\":\"undo\"}",
+   "roadmap_view_switch {\"view\":\"board\"}"
+  ],
+  "issues": [],
+  "failures": []
+ }
+}
