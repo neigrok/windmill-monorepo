@@ -66,7 +66,12 @@ matching the container does not establish that its inherited text is current.
   - The step page keeps today's control sizes (toolbar 64, Open in Graph 44, Add 46) and colours (status tint,
     Complete's brand fill, 9px kind dot): the owner ruled type and radii only for it. I.13 draws smaller controls in
     text-primary.
-  For the designer: redraw Locked's outline and Up next's count at the contrast the web holds.
+  For the designer: redraw Locked's outline and Up next's count at the contrast the web holds. Two more, drawn and built
+  alike, for the designer to judge:
+  - Filled Up next and Done cards part from the canvas only by their hairline: its edge measures 1.28:1 by day and
+    1.24:1 by night, and the fill about 1.1:1 against the canvas. I.01 draws them so.
+  - The focus ring and an arriving card's glow are both terracotta edges, and side by side on the Board they read alike
+    (seen at 1440 in the review of PR #499).
 - **Menus against the roadmap Instrument boards.** The design-system `Menu` (`web/src/design-system/core/Menu.jsx`,
   `.wm-menu-*` in `styles/global.css`) draws its list on `--surface-hover` with a hovered row on `--surface-card`, rows
   at least 40px tall, a 5px padding and a list that hugs its words. The Roadmap file's Instrument boards (I.05, I.06 in
