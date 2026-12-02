@@ -263,3 +263,27 @@ test('a room may hear its ⋯ open, wide or narrow, while its lease stands, and 
   next.release();
   assert.deepEqual(heard, ['opened', 'opened', 'the next room']);
 });
+
+test('a pressed icon\'s tooltip comes back as focus leaves it, and an icon that says what stands open sets it aside just while that stands', (t) => {
+  browserWith();
+  const Share = function Share() { return null; };
+  const plain = [{ id: 'share', label: 'Share log', icon: Share, onSelect() {} }];
+  const view = renderHook(t, () => RoomActions({ actions: plain }));
+  const icon = () => view.tree.props.children[0].props.children.flat().filter(Boolean)[0];
+  icon().props.children.props.onClick({ currentTarget: 'the icon' });
+  assert.equal(icon().props.disabled, true, 'a press sets it aside');
+  icon().props.children.props.onBlur();
+  assert.equal(icon().props.disabled, false, 'Tab away brings it back');
+
+  const stated = (expanded) => [{ id: 'share', label: 'Share roadmap', icon: Share, popup: 'dialog', expanded, onSelect() {} }];
+  let actions = stated(false);
+  const head = renderHook(t, () => RoomActions({ actions }));
+  const share = () => head.tree.props.children[0].props.children.flat().filter(Boolean)[0];
+  share().props.children.props.onClick({ currentTarget: 'the share icon' });
+  actions = stated(true);
+  head.redraw();
+  assert.equal(share().props.disabled, true, 'aside while its popover stands');
+  actions = stated(false);
+  head.redraw();
+  assert.equal(share().props.disabled, false, 'back as its popover closes, though focus came back to it from the keyboard');
+});

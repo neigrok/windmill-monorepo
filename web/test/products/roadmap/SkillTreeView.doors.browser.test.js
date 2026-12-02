@@ -204,6 +204,35 @@ for (const width of [1440, 390]) {
   });
 }
 
+hostTest('Chromium: Share pressed from the keyboard sets its tooltip aside while its popover stands, and Escape back or Tab away and back shows it again', async () => {
+  const { page, errors } = await openHost({ width: 1440, surface: 'board', shell: true });
+  try {
+    await page.evaluate(() => document.fonts.ready);
+    const share = headControl(page, ROADMAP_VERBS.shareRoadmap);
+    const tip = share.locator('..').locator(':scope > span');
+    for (let press = 0; press < 30 && !await share.evaluate((button) => button === document.activeElement); press += 1) await page.keyboard.press('Tab');
+    await tip.waitFor();
+    await page.keyboard.press('Enter');
+    const sharing = page.getByRole('dialog', { name: ROADMAP_VERBS.shareRoadmap, exact: true });
+    await sharing.waitFor();
+    const open = await tip.count();
+    await page.keyboard.press('Escape');
+    await sharing.waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Share roadmap');
+    await tip.waitFor();
+    await page.keyboard.press('Enter');
+    await sharing.waitFor();
+    await page.keyboard.press('Escape');
+    await sharing.waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Share roadmap');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await tip.waitFor();
+    assert.deepEqual({ open, back: await tip.textContent() }, { open: 0, back: ROADMAP_VERBS.shareRoadmap });
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
 hostTest('Chromium: the host 744 Ask AI overlay follows the measured row and Board filter strip', async () => {
   const { page, errors } = await openHost({ width: 744, surface: 'board', shell: true });
   try {
