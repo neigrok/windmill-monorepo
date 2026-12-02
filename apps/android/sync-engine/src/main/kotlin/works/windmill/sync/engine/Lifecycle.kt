@@ -79,6 +79,7 @@ internal fun Engine.reidentify(replica: ReplicaState) {
     val id = identities.replicaID()
     require(device.replicas.none { it.id == id })
     store.reidentify(previous, id)
+    renameSeat(previous, id)
     replica.meta = replica.meta.with("replica" to Json.of(id), "nextN" to Json.of(1), "ackThrough" to Json.of(0))
     replica.entries().filter { it.state == "sent" }.forEach { replica.move(it, "reidentify", ended) }
     if (active) activate(previous, replica)

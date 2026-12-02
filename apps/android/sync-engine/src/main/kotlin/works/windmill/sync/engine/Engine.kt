@@ -24,6 +24,14 @@ internal object ProcessClock { val boot = java.util.UUID.randomUUID().toString()
 class EngineCrash : RuntimeException("simulated-process-death")
 // §7.12: `activeReplica()` answers `replica` where it answered `previous`.
 data class ActiveReplicaChange(val previous: String?, val replica: String)
+// §7.12 the seat a write is planned under: the active replica and the account it is bound to. A switch of replica, a sign-in (one that
+// binds the anon replica in place included) and a sign-out change it; a re-identify does not. It lives as long as the engine instance.
+class ActiveBinding internal constructor(private val seat: Long, private val account: String?) {
+    override fun equals(other: Any?) = other is ActiveBinding && seat == other.seat && account == other.account
+    override fun hashCode() = 31 * seat.hashCode() + account.hashCode()
+}
+// §7.1 a commit planned under a binding that no longer stands when its transaction runs: nothing is written.
+class ReplicaChanged : RuntimeException("the active binding changed since the write was planned")
 interface IdentitySource {
     fun opaqueID(): String
     fun draw(bound: Int): Int
@@ -59,6 +67,10 @@ class Engine internal constructor(val registry: Registry, internal val store: En
     internal val changedRows = mutableSetOf<Pair<ScopeRef, RecordKey>>()
     internal var selectedScopes: Set<ScopeRef>? = null
     internal var openedScopes: Set<ScopeRef> = emptySet()
+    // Each replica's seat key, by its id: the store keys a replica by its id alone, which a re-identify changes (§7.11), so the seat
+    // a binding names is kept here and moves with the id.
+    private var seats: Map<String, Long> = emptyMap()
+    private var nextSeat = 0L
     internal val events = mutableListOf<Json>()
     internal val diagnostics = mutableListOf<Json>()
     internal val doubts = Doubts()
@@ -99,6 +111,12 @@ class Engine internal constructor(val registry: Registry, internal val store: En
         ensureOpen()
         return activeNow ?: throw IllegalStateException("no-active-replica")
     }
+    // §7.12 the seat a multi-step write is planned under, handed back to `commit(scope, planned, body)` or `commitAct(…, planned)`.
+    fun activeBinding(): ActiveBinding = lock.withLock { ensureOpen(); bindingOf(device.current()) }
+    internal fun bindingOf(replica: ReplicaState): ActiveBinding =
+        ActiveBinding(seats[replica.id] ?: nextSeat++.also { seats = seats + (replica.id to it) }, replica.account)
+    internal fun renameSeat(previous: String, id: String) { seats[previous]?.let { seats = seats - previous + (id to it) } }
+    internal fun checkBinding(replica: ReplicaState, planned: ActiveBinding?) { if (planned != null && bindingOf(replica) != planned) throw ReplicaChanged() }
     // A sign-in this process has asked its decision of (§7.10): what it counted must hold still until it is answered. One a lost hello or an earlier process left asks nothing yet, and counts again when it does.
     fun signInAsking(): Boolean { ensureOpen(); return decisionAsked }
     @Volatile internal var decisionAsked = false
@@ -152,6 +170,7 @@ class Engine internal constructor(val registry: Registry, internal val store: En
                 val actorBefore = actor
                 val scopesBefore = selectedScopes
                 val openedBefore = openedScopes
+                val seatsBefore = seats
                 changedRows.clear(); changedScopes.clear()
                 device = device.copy()
                 writing = true
@@ -202,6 +221,7 @@ class Engine internal constructor(val registry: Registry, internal val store: En
                     actor = actorBefore
                     selectedScopes = scopesBefore
                     openedScopes = openedBefore
+                    seats = seatsBefore
                     while (events.size > eventsBefore) events.removeAt(events.lastIndex)
                     while (diagnostics.size > diagnosticsBefore) diagnostics.removeAt(diagnostics.lastIndex)
                     while (ended.size > endedBefore) ended.removeAt(ended.lastIndex)
@@ -209,7 +229,8 @@ class Engine internal constructor(val registry: Registry, internal val store: En
                         telemetry.offer(EngineOperation.storage, EngineOutcome.failure, "store-failure")
                         throw CommitFailure(CommitFailure.Kind.storeFailure, "transaction")
                     }
-                    if (failure !is ActRefusal && failure !is ActBodyError) telemetry.offer(operation, EngineOutcome.failure, (failure as? CommitFailure)?.kind?.wire)
+                    if (failure is ReplicaChanged) telemetry.offer(operation, EngineOutcome.refused, CommitFailure.Kind.notWritable.wire)
+                    else if (failure !is ActRefusal && failure !is ActBodyError) telemetry.offer(operation, EngineOutcome.failure, (failure as? CommitFailure)?.kind?.wire)
                     throw failure
                 } finally {
                     writing = false
@@ -225,7 +246,11 @@ class Engine internal constructor(val registry: Registry, internal val store: En
             }
         }
     }
-    override fun <T> commit(scope: ScopeRef, body: (CommitContext) -> Pair<Gesture?, T>): Pair<CommitOutcome?, T> = write { replica ->
+    override fun <T> commit(scope: ScopeRef, body: (CommitContext) -> Pair<Gesture?, T>): Pair<CommitOutcome?, T> = commit(scope, null, body)
+    // The same, for a write `planned` under `activeBinding()` across suspensions outside the transaction: a binding that no longer stands
+    // throws `ReplicaChanged` before `body` runs, and nothing is written (§7.1 Ordered local acts, §7.12).
+    fun <T> commit(scope: ScopeRef, planned: ActiveBinding?, body: (CommitContext) -> Pair<Gesture?, T>): Pair<CommitOutcome?, T> = write { replica ->
+        checkBinding(replica, planned)
         if (replica.state !in setOf("anon", "bound")) throw CommitFailure(CommitFailure.Kind.notWritable, replica.state)
         val context = Reader(replica, scope, now(replica))
         val (gesture, value) = try { body(context).also { context.finish() } } finally { context.end() }
@@ -236,7 +261,10 @@ class Engine internal constructor(val registry: Registry, internal val store: En
         result to value
     }
     override fun <T> commitAct(prepare: (ActContext) -> Pair<ActRequest?, T>,
-        segment: (T, Int, CommitContext) -> Gesture): Pair<ActCommitOutcome?, T> = commitActTransaction(prepare, segment)
+        segment: (T, Int, CommitContext) -> Gesture): Pair<ActCommitOutcome?, T> = commitActTransaction(prepare, segment, null)
+    // The same, for an act `planned` under `activeBinding()`: a binding that no longer stands throws `ReplicaChanged` before `prepare` runs.
+    fun <T> commitAct(prepare: (ActContext) -> Pair<ActRequest?, T>, segment: (T, Int, CommitContext) -> Gesture,
+        planned: ActiveBinding?): Pair<ActCommitOutcome?, T> = commitActTransaction(prepare, segment, planned)
     override fun <T> read(scope: ScopeRef, body: (ScopeReader) -> T): T = lock.withLock {
         ensureOpen()
         val reader = Reader(device.current(), scope, now(device.current()))

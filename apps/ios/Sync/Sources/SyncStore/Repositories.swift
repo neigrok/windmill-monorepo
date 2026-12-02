@@ -36,6 +36,14 @@ public struct StoreTransaction {
     return device.active
   }
 
+  // §7.12 the active replica's handle, which a re-identify leaves alone, and the account it is bound to.
+  public func activeBinding() throws -> ActiveBinding {
+    guard let seat = try GRDB.Row.fetchOne(db, sql: """
+      SELECT replica.handle, replica.account FROM device JOIN replica ON replica.handle = device.active_replica
+      """) else { throw StoreError.noDevice }
+    return ActiveBinding(seat: seat["handle"], account: seat["account"])
+  }
+
   public func replicaIDs() throws -> [String] {
     try String.fetchAll(db, sql: "SELECT id FROM replica ORDER BY handle")
   }

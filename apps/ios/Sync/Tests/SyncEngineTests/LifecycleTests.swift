@@ -348,6 +348,70 @@ struct LifecycleTests {
     try relaunched.cancelSignIn()
   }
 
+  // §7.12: a write planned under one seat lands in no other. A sign-in that binds the anon replica in place, one into a new
+  // replica and a finished sign-out each throw `ReplicaChanged` before the body runs, and nothing is written; a commit
+  // planned again under the seat now standing lands.
+  @Test func aWritePlannedBeforeASeatChangeThrowsReplicaChangedAndWritesNothing() async throws {
+    let rebound = try Rig()
+    try rebound.commit(Gesture(changes: [Rig.card("card0001", "Offline")], gestureId: "g1"))
+    let anon = try rebound.engine.activeBinding()
+    #expect(try await rebound.signIn("A", holds: ["probe": false]).isComplete)
+    #expect(try rebound.replicas() == ["bound(A) active entries: 1 new id"])
+    try Self.expectRefused(rebound, planned: anon)
+    #expect(throws: ReplicaChanged()) {
+      try rebound.engine.commitAct(planned: anon, { _ in
+        Issue.record("the act prepared under a seat that no longer stands")
+        return (ActRequest(scopes: [Rig.scope]), ())
+      }, segment: { _, _, _ in Gesture(changes: [Rig.card("card0003", "Late")]) })
+    }
+    #expect(try rebound.outbox() == ["g1/0 ready"])
+
+    let fresh = try Rig()
+    let empty = try fresh.engine.activeBinding()
+    #expect(try await fresh.signIn("A", holds: ["probe": false]).isComplete)
+    try Self.expectRefused(fresh, planned: empty)
+    #expect(try fresh.outbox() == [])
+
+    let signedOut = try Rig(account: "A")
+    signedOut.connectivity.set(online: false)
+    let bound = try signedOut.engine.activeBinding()
+    try await signedOut.engine.signOut().finish(.keep)
+    try Self.expectRefused(signedOut, planned: bound)
+    #expect(try signedOut.outbox() == [])
+  }
+
+  // A re-identify changes the active replica's id, not its seat: a write planned before it lands (§7.12).
+  @Test func aWritePlannedBeforeAReidentifyLands() throws {
+    let rig = try Rig(account: "A")
+    let replica = try rig.meta().replica
+    let planned = try rig.engine.activeBinding()
+    rig.forkGuard.save("fg_of-the-device-this-was-cloned-from")
+    let relaunched = try rig.relaunch()
+    #expect(try rig.meta().replica != replica)
+    #expect(try relaunched.activeBinding() == planned)
+    let (outcome, _) = try relaunched.commit(Rig.scope, planned: planned) { _ in (Gesture(changes: [Rig.card("card0001", "Kept")], gestureId: "g1"), ()) }
+    guard case .committed? = outcome else { throw RigError("the planned commit did not land") }
+    #expect(try rig.outbox() == ["g1/0 ready"])
+  }
+
+  // The commit planned under `planned` throws `ReplicaChanged` without running its body and leaves the active replica as
+  // it was; planned again under the seat standing now, it lands.
+  static func expectRefused(_ rig: Rig, planned: ActiveBinding) throws {
+    let before = try rig.active()
+    #expect(throws: ReplicaChanged()) {
+      try rig.engine.commit(Rig.scope, planned: planned) { _ in
+        Issue.record("the body ran under a seat that no longer stands")
+        return (Gesture(changes: [Rig.card("card0002", "Late")]), ())
+      }
+    }
+    #expect(try rig.active().meta == before.meta)
+    #expect(try rig.active().outbox == before.outbox)
+    let standing = try rig.engine.activeBinding()
+    #expect(standing != planned)
+    let (outcome, _) = try rig.engine.commit(Rig.scope, planned: standing) { _ in (nil as Gesture?, ()) }
+    #expect(outcome == nil)
+  }
+
   // Answers count for the work the person was shown: a decision left unanswered throws, and work made signed out while
   // the question was up changes it, so the answer changes nothing and the question is asked again. The count alone does
   // not say so: an edit of the card shown leaves it as it was.

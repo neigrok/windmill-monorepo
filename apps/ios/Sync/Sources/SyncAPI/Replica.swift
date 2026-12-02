@@ -110,6 +110,24 @@ public struct CommitFailure: Error, Hashable, Sendable, CustomStringConvertible 
   }
 }
 
+// §7.12 the seat a write is planned under: the active replica and the account it is bound to. A switch of replica, a
+// sign-in (one that binds the anon replica in place included) and a sign-out change it; a re-identify does not. Accounts
+// compare byte for byte (§9.1).
+public struct ActiveBinding: Hashable, Sendable {
+  let seat: Int64
+  let account: [UInt8]?
+
+  package init(seat: Int64, account: String?) {
+    self.seat = seat
+    self.account = account.map { Array($0.utf8) }
+  }
+}
+
+// §7.1 a commit planned under a binding that no longer stands when its transaction runs: nothing is written.
+public struct ReplicaChanged: Error, Hashable, Sendable {
+  package init() {}
+}
+
 public protocol Replica: Sendable {
   // §7.1 read-and-commit: the body decides a gesture from the views, or nil to write nothing and tick no clock. Throws a
   // `CommitFailure`, or the body's own error as it threw it.

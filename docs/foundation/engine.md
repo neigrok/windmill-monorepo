@@ -1612,7 +1612,7 @@ entries and predictions never enter it.
 `opts = {atomic, hold, guard, retire, supersede, cmd, predict, scopedPredict, local, gestureId}`. `commit` is a synchronous
 call on the local store. It MUST NOT be launched from a cancellable UI scope, and never awaits the
 network. It throws only before its local transaction commits, and every client API declares exactly
-three failures, told apart by where they arise (the browser engine's `commit` and `commitAct` add
+three failures, told apart by where they arise (every engine's `commit` and `commitAct` add
 `ReplicaChanged`, a write whose binding changed before it landed, Ordered local acts below):
 - *not writable*: step 1, the replica's state forbids writes;
 - *malformed*, a programming error: every throw of steps 2 to 10, the checks before step 2 included
@@ -1815,15 +1815,17 @@ An act is local atomicity, not server atomicity. Its intents remain separately n
 in order, with the existing dependent-scope rejection rules. A later remote refusal does not reverse
 an earlier admitted intent.
 
-The browser engine's `commitAct(prepare, segment, {binding})` takes the `activeBinding()` (§7.12) its
-caller planned the act under, outside the transaction and across awaits, as a product's multi-step write
-does; without `binding`, and for every `commit`, it takes the one standing when the call is made, so a write
-the page's back/forward cache held while another tab moved the seat is guarded too. In the write
-transaction, before any callback runs, a binding that no longer stands throws `ReplicaChanged`, exported
-beside the engine, and the write lands nothing: a sign-in or a sign-out in between, in this tab or
-another, the sign-in that binds the anon replica in place included. The caller handles it, and the
-engine reports it as no failure and tells its commit's step `not-writable`. The guard is the browser
-engine's; the Swift and Kotlin engines have none.
+A write takes the `activeBinding()` (§7.12) its caller planned it under, outside the transaction and
+across awaits, as a product's multi-step write does: the browser engine's `commitAct(prepare, segment,
+{binding})`, Swift's `commit(_:planned:_:)` and `commitAct(planned:_:segment:)`, and Kotlin's
+`Engine.commit(scope, planned, body)` and `Engine.commitAct(prepare, segment, planned)`. Without one, the
+browser engine takes the binding standing when the call is made, for `commitAct` and every `commit`, so a
+write the page's back/forward cache held while another tab moved the seat is guarded too; a native write
+without one is not guarded, since it plans and commits under the one lock. In the write transaction, before
+any callback runs, a binding that no longer stands throws `ReplicaChanged`, exported beside the engine, and
+the write lands nothing: a sign-in or a sign-out in between, in this tab or another, the sign-in that binds
+the anon replica in place included. The caller handles it, and the engine reports it as no failure and
+tells its commit's step `not-writable`.
 
 ### §7.2 Send order
 
@@ -2896,11 +2898,13 @@ so whoever holds an id reads `activeReplica()` again at engine start, or keeps a
 its own, such as the gym Coach's `runningTurn` device row (gym Coach §4.5). On web every tab delivers
 it (§7.8).
 
-The browser engine adds `activeBinding()`: an opaque string that changes whenever the active replica or
-the account it is bound to changes, so a switch to another replica, a sign-in (the one that binds the
-anon replica in place, whose id stands, included) and a sign-out each change it, and a re-identify does
-not; null before the engine's first publication. A commit made or an act planned under it lands only while
-it stands (§7.1 Ordered local acts). A pull's answer and its pages land only under the binding the pull was sent
+Every engine exposes `activeBinding()`: an opaque value that changes whenever the active replica or the
+account it is bound to changes, so a switch to another replica, a sign-in (the one that binds the anon
+replica in place, whose id stands, included) and a sign-out each change it, and a re-identify does not. The
+browser's is a string, null before the engine's first publication; Swift's `ActiveBinding` names the
+store's replica handle, and Kotlin's an in-memory seat key the engine instance moves with a re-identified
+id, so a native binding lives as long as its engine instance. A commit made or an act planned under it lands
+only while it stands (§7.1 Ordered local acts). In the browser, a pull's answer and its pages land only under the binding the pull was sent
 under, and the answer only under the replica id it was sent under as well; a frame lands only under the
 binding its live socket opened under, and a change of binding, another tab's included, closes that
 socket and ends every doubt (§7.9), so the socket opens again under the new one. An answer or frame
