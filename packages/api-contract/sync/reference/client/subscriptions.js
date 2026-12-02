@@ -46,15 +46,16 @@ export function subscribe(replica, scope) {
   return null;
 }
 
-// §7.9: before a reconcile, the `not-found` of every tree no product holds open (`opened`) and no entry writes, in the
-// tree or its overlay, goes. It is all a tree the person may not read leaves, and once the tree is closed nothing needs
+// §7.9: before a reconcile, the `not-found` of every tree no product holds open (`opened`, the tree or its overlay) and
+// no entry writes, in the tree or its overlay, goes. It is all a tree the person may not read leaves, and once the tree is closed nothing needs
 // its id on the device. A `gone` stays: it refuses a write into the account's own dead tree.
 export function forgetClosedTrees(replica, opened) {
   const open = new Set(opened);
   const written = new Set(replica.entries().flatMap((entry) => effectsOf(entry).map(({ scope }) => scope)));
   for (const [scope, kind] of Object.entries(replica.known)) {
     const id = scope.split('/').pop();
-    if (kind !== 'not-found' || open.has(`tree/${id}`) || written.has(`tree/${id}`) || written.has(`self/overlay/${id}`)) continue;
+    const scopes = [`tree/${id}`, `self/overlay/${id}`];
+    if (kind !== 'not-found' || scopes.some((held) => open.has(held) || written.has(held))) continue;
     delete replica.known[scope];
   }
 }

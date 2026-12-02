@@ -381,6 +381,20 @@ class EngineTests {
             assertTrue(engine.commit(scope, planned) { create("card0001") to Unit }.first is CommitOutcome.Committed)
         }
     }
+    // A sign-out that discards A's replica, then a sign-in as A again into a new replica: a write planned under the first seat is
+    // refused. A binding is good only to the engine instance that answered it (§7.12).
+    @Test fun aWritePlannedBeforeADiscardIsRefusedAfterSigningInAgainAndABindingStaysWithItsInstance() {
+        engine().use { engine ->
+            engine.signIn("A", mapOf("probe" to false))
+            val planned = engine.activeBinding()
+            val first = engine.activeReplica()
+            engine.signOut("discard")
+            engine.signIn("A", mapOf("probe" to false))
+            assertNotEquals(first, engine.activeReplica())
+            assertRefused(engine, planned)
+            engine().use { other -> assertNotEquals(engine.activeBinding(), other.activeBinding()) }
+        }
+    }
     // The commit planned under `planned` throws without running its body and leaves the engine as it was; planned again under the seat
     // standing now, it lands.
     private fun assertRefused(engine: Engine, planned: ActiveBinding) {

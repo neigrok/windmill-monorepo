@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Replica } from '../../client/replica.js';
-import { Doubts, firstPullComplete, reconcile, subscriptionsOf } from '../../client/subscriptions.js';
+import { Doubts, firstPullComplete, forgetClosedTrees, reconcile, subscriptionsOf } from '../../client/subscriptions.js';
 import { registry } from '../../vectors/fixtures.js';
 
 function boundWithBoards() {
@@ -175,4 +175,16 @@ test('§7.9 and §7.12: leaving the subscription set, and a sign-in, a sign-out 
   doubts.clear();
   assert.equal(doubts.mayFollow('tree/b'), true);
   assert.equal(doubts.of('tree/b').k, 0);
+});
+
+test('an overlay held open on its own keeps its tree open: its not-found stays through a reconcile', () => {
+  const replica = Replica.fresh({ replica: 'rp_1', state: 'bound', account: 'A' });
+  replica.known['self/overlay/b_00000009'] = 'not-found';
+  replica.known['tree/b_00000009'] = 'not-found';
+  const opened = ['self/overlay/b_00000009'];
+  forgetClosedTrees(replica, opened);
+  assert.deepEqual(replica.known, { 'self/overlay/b_00000009': 'not-found', 'tree/b_00000009': 'not-found' });
+  assert.equal(subscriptionsOf(replica, registry, ['probe'], opened).includes('self/overlay/b_00000009'), false);
+  forgetClosedTrees(replica, []);
+  assert.deepEqual(replica.known, {});
 });

@@ -25,6 +25,7 @@ extension EngineCore {
       try store.start(backup: copy.map(BackupCopy.held) ?? .missing, instance: &instance, identities: identities)
     }
     if let kept = started.forkGuard, kept != copy { try forkGuard.save(kept) }
+    followSeat()
     if let oldest = started.oldestInverseRequestedAt {
       telemetry.event("sync_inverse", properties: [
         "outcome": "pending", "waiting": String(started.unsettledInverses), "age_ms": String(max(0, clock.wall.nowMs() - oldest)),

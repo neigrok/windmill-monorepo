@@ -585,13 +585,13 @@ public struct ReplicaLifecycle: Sendable {
     return .subscribed
   }
 
-  // §7.9 before a reconcile: the not-found of every tree no product holds open and no entry writes, in the tree or its
-  // overlay, goes. It is all a tree the person may not read leaves, and once the tree is closed nothing needs its id on the
+  // §7.9 before a reconcile: the not-found of every tree no product holds open and no entry writes, either of them in the
+  // tree or its overlay, goes. It is all a tree the person may not read leaves, and once the tree is closed nothing needs its id on the
   // device. A gone stays: it refuses a write into the account's own dead tree.
   public func forgetClosedTrees(_ replica: inout LoadedReplica, opened: [ScopeRef]) {
     let written = Set(replica.outbox.flatMap(\.scopes))
     for (scope, kind) in replica.known.sorted(by: { $0.key < $1.key }) where kind == .notFound {
-      guard let tree = scope.tree, !opened.contains(.tree(tree)), !written.contains(.tree(tree)), !written.contains(.overlay(tree)) else {
+      guard let tree = scope.tree, ![ScopeRef.tree(tree), .overlay(tree)].contains(where: { opened.contains($0) || written.contains($0) }) else {
         continue
       }
       replica.apply(.deleteKnown(scope))

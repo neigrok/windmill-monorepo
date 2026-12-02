@@ -110,16 +110,16 @@ public struct CommitFailure: Error, Hashable, Sendable, CustomStringConvertible 
   }
 }
 
-// §7.12 the seat a write is planned under: the active replica and the account it is bound to. A switch of replica, a
-// sign-in (one that binds the anon replica in place included) and a sign-out change it; a re-identify does not. Accounts
-// compare byte for byte (§9.1).
+// §7.12 the seat a write is planned under: the engine instance, and how many times the active replica or its account
+// changed in it. A switch of replica, a sign-in (one that binds the anon replica in place included) and a sign-out change
+// it; a re-identify does not. It is good only to the engine instance that answered it.
 public struct ActiveBinding: Hashable, Sendable {
-  let seat: Int64
-  let account: [UInt8]?
+  let instance: Int64
+  let generation: Int64
 
-  package init(seat: Int64, account: String?) {
-    self.seat = seat
-    self.account = account.map { Array($0.utf8) }
+  package init(instance: Int64, generation: Int64) {
+    self.instance = instance
+    self.generation = generation
   }
 }
 

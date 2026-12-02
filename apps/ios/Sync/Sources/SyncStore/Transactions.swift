@@ -55,12 +55,10 @@ extension Store {
 
   // §7.1 read-and-commit: step 1, then `decide` through this transaction, then steps 2–11 over the rows the decided
   // gesture reads and the entries that touch them (`planOverReads`), and a gesture id it mints is drawn again while the device
-  // carries it. A nil gesture writes nothing and ticks no clock. A commit `planned` under a binding that no longer stands
-  // throws `ReplicaChanged` before `decide` runs (§7.12).
-  public func commit<T>(in scope: ScopeRef, instance: Instance, identities: IdentitySource, planned: ActiveBinding? = nil,
+  // carries it. A nil gesture writes nothing and ticks no clock.
+  public func commit<T>(in scope: ScopeRef, instance: Instance, identities: IdentitySource,
                         _ decide: (StoreTransaction) throws -> (Gesture?, T)) throws -> Written<(outcome: CommitOutcome?, value: T)> {
     try write(.commit) { tx in
-      if let planned, try tx.activeBinding() != planned { throw ReplicaChanged() }
       let active = try tx.activeReplica()
       guard let meta = try tx.meta(of: active) else { throw StoreError.noReplica(active) }
       try planners.commits.checkWritable(meta)
@@ -81,14 +79,13 @@ extension Store {
     return Written(value: written.value.outcome!, events: written.events, change: written.change)
   }
 
-  public func commitAct<T>(instance: Instance, identities: IdentitySource, planned: ActiveBinding? = nil,
+  public func commitAct<T>(instance: Instance, identities: IdentitySource,
                            prepare: (StoreTransaction, ActStaging) throws -> (ActRequest?, T),
                            segment: (T, Int, ScopeRef, StoreTransaction) throws -> Gesture) throws -> Written<(outcome: ActCommitOutcome?, value: T)> {
     var value: T?
     do {
       return try transaction(.commit) { db in
         let tx = StoreTransaction(db: db, registry: registry)
-        if let planned, try tx.activeBinding() != planned { throw ReplicaChanged() }
         let active = try tx.activeReplica()
         guard let meta = try tx.meta(of: active) else { throw StoreError.noReplica(active) }
         try planners.commits.checkWritable(meta)

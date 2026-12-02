@@ -34,13 +34,16 @@ function anonWithWork() {
   ]);
 }
 
-// `replica` as it stands after reading another account's tree signed out, booted empty, and a second tree answered
-// not-found.
+// `replica` as it stands after reading another account's tree signed out: booted empty, with a spent id and a boot again
+// in staging; and a second tree answered not-found.
 function readerAnon(replica) {
+  const tree = 'tree/b_00000007';
   const empty = { cursor: 'eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0', digest: '0'.repeat(64), booted: true };
   return {
     ...replica,
-    cursors: { ...replica.cursors, 'tree/b_00000007': empty },
+    cursors: { ...replica.cursors, [tree]: empty },
+    spentIds: { ...replica.spentIds, [tree]: [{ t: 'tag', id: 'elm', born: st(1000), seq: 2 }] },
+    staging: { ...replica.staging, [tree]: { digest: '0'.repeat(64), rows: [] } },
     known: { ...replica.known, 'tree/b_00000008': 'not-found' },
   };
 }

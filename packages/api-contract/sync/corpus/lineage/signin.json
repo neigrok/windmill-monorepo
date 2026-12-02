@@ -3644,6 +3644,22 @@
                 "booted": true
               }
             },
+            "spentIds": {
+              "tree/b_00000007": [
+                {
+                  "t": "tag",
+                  "id": "elm",
+                  "born": "1000:0:r_aaaaaaaaaaaa",
+                  "seq": 2
+                }
+              ]
+            },
+            "staging": {
+              "tree/b_00000007": {
+                "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                "rows": []
+              }
+            },
             "known": {
               "tree/b_00000008": "not-found"
             }
@@ -3853,6 +3869,22 @@
                 "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
                 "digest": "0000000000000000000000000000000000000000000000000000000000000000",
                 "booted": true
+              }
+            },
+            "spentIds": {
+              "tree/b_00000007": [
+                {
+                  "t": "tag",
+                  "id": "elm",
+                  "born": "1000:0:r_aaaaaaaaaaaa",
+                  "seq": 2
+                }
+              ]
+            },
+            "staging": {
+              "tree/b_00000007": {
+                "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                "rows": []
               }
             },
             "known": {
@@ -4159,6 +4191,22 @@
                 "booted": true
               }
             },
+            "spentIds": {
+              "tree/b_00000007": [
+                {
+                  "t": "tag",
+                  "id": "elm",
+                  "born": "1000:0:r_aaaaaaaaaaaa",
+                  "seq": 2
+                }
+              ]
+            },
+            "staging": {
+              "tree/b_00000007": {
+                "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                "rows": []
+              }
+            },
             "known": {
               "tree/b_00000008": "not-found"
             }
@@ -4204,11 +4252,27 @@
               "authPaused": false,
               "account": "A"
             },
+            "spentIds": {
+              "tree/b_00000007": [
+                {
+                  "t": "tag",
+                  "id": "elm",
+                  "born": "1000:0:r_aaaaaaaaaaaa",
+                  "seq": 2
+                }
+              ]
+            },
             "cursors": {
               "tree/b_00000007": {
                 "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
                 "digest": "0000000000000000000000000000000000000000000000000000000000000000",
                 "booted": true
+              }
+            },
+            "staging": {
+              "tree/b_00000007": {
+                "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                "rows": []
               }
             },
             "known": {

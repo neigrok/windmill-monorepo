@@ -365,7 +365,7 @@ struct LifecycleTests {
   @Test func aWritePlannedBeforeASeatChangeThrowsReplicaChangedAndWritesNothing() async throws {
     let rebound = try Rig()
     try rebound.commit(Gesture(changes: [Rig.card("card0001", "Offline")], gestureId: "g1"))
-    let anon = try rebound.engine.activeBinding()
+    let anon = rebound.engine.activeBinding()
     #expect(try await rebound.signIn("A", holds: ["probe": false]).isComplete)
     #expect(try rebound.replicas() == ["bound(A) active entries: 1 new id"])
     try Self.expectRefused(rebound, planned: anon)
@@ -378,31 +378,50 @@ struct LifecycleTests {
     #expect(try rebound.outbox() == ["g1/0 ready"])
 
     let fresh = try Rig()
-    let empty = try fresh.engine.activeBinding()
+    let empty = fresh.engine.activeBinding()
     #expect(try await fresh.signIn("A", holds: ["probe": false]).isComplete)
     try Self.expectRefused(fresh, planned: empty)
     #expect(try fresh.outbox() == [])
 
     let signedOut = try Rig(account: "A")
     signedOut.connectivity.set(online: false)
-    let bound = try signedOut.engine.activeBinding()
+    let bound = signedOut.engine.activeBinding()
     try await signedOut.engine.signOut().finish(.keep)
     try Self.expectRefused(signedOut, planned: bound)
     #expect(try signedOut.outbox() == [])
   }
 
-  // A re-identify changes the active replica's id, not its seat: a write planned before it lands (§7.12).
-  @Test func aWritePlannedBeforeAReidentifyLands() throws {
+  // A sign-out that discards A's replica, then a sign-in as A again: the new replica takes the row the discarded one held,
+  // and still a write planned under the first seat is refused (§7.12).
+  @Test func aWritePlannedBeforeADiscardIsRefusedAfterSigningInAgain() async throws {
+    let rig = try Rig()
+    #expect(try await rig.signIn("A", holds: ["probe": false]).isComplete)
+    let planned = rig.engine.activeBinding()
+    let first = try rig.meta().replica
+    rig.connectivity.set(online: false)
+    try await rig.engine.signOut().finish(.discard)
+    rig.connectivity.set(online: true)
+    #expect(try await rig.signIn("A", holds: ["probe": false]).isComplete)
+    #expect(try rig.meta().replica != first)
+    try Self.expectRefused(rig, planned: planned)
+  }
+
+  // A re-identify changes the active replica's id, not its seat: a write planned before a push answered replica-forked
+  // lands (§7.12). A binding is good only to the engine instance that answered it.
+  @Test func aWritePlannedBeforeAReidentifyLandsInTheSameInstanceOnly() async throws {
     let rig = try Rig(account: "A")
+    try rig.commit(Gesture(changes: [Rig.card("card0001", "One")], gestureId: "g1"))
     let replica = try rig.meta().replica
-    let planned = try rig.engine.activeBinding()
-    rig.forkGuard.save("fg_of-the-device-this-was-cloned-from")
-    let relaunched = try rig.relaunch()
+    let planned = rig.engine.activeBinding()
+    rig.transport.willAnswerPush(409, Rig.failure("replica-forked"))
+    #expect(await rig.engine.sender.step() == .again)
     #expect(try rig.meta().replica != replica)
-    #expect(try relaunched.activeBinding() == planned)
-    let (outcome, _) = try relaunched.commit(Rig.scope, planned: planned) { _ in (Gesture(changes: [Rig.card("card0001", "Kept")], gestureId: "g1"), ()) }
+    #expect(rig.engine.activeBinding() == planned)
+    let (outcome, _) = try rig.engine.commit(Rig.scope, planned: planned) { _ in (Gesture(changes: [Rig.card("card0002", "Kept")], gestureId: "g2"), ()) }
     guard case .committed? = outcome else { throw RigError("the planned commit did not land") }
-    #expect(try rig.outbox() == ["g1/0 ready"])
+    #expect(try rig.outbox() == ["g1/0 ready", "g2/0 ready"])
+    let relaunched = try rig.relaunch()
+    #expect(relaunched.activeBinding() != planned)
   }
 
   // The commit planned under `planned` throws `ReplicaChanged` without running its body and leaves the active replica as
@@ -417,7 +436,7 @@ struct LifecycleTests {
     }
     #expect(try rig.active().meta == before.meta)
     #expect(try rig.active().outbox == before.outbox)
-    let standing = try rig.engine.activeBinding()
+    let standing = rig.engine.activeBinding()
     #expect(standing != planned)
     let (outcome, _) = try rig.engine.commit(Rig.scope, planned: standing) { _ in (nil as Gesture?, ()) }
     #expect(outcome == nil)

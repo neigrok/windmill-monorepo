@@ -30595,6 +30595,380 @@
     }
   },
   {
+    "name": "a reader’s not-found stays while its overlay is held open on its own, though the tree is closed",
+    "input": {
+      "device": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "B"
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "subscribe",
+          "scope": "tree/b_00000001",
+          "deviceNow": 5000
+        },
+        {
+          "op": "subscriptions",
+          "deviceNow": 5000
+        },
+        {
+          "op": "pull",
+          "deviceNow": 5001
+        },
+        {
+          "op": "pullResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5001,
+              "epoch": "ep-1",
+              "as": "B",
+              "pages": [
+                {
+                  "scope": "self/probe",
+                  "kind": "rows",
+                  "rows": [],
+                  "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MH0",
+                  "more": false,
+                  "seq": 0,
+                  "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                  "total": 0
+                },
+                {
+                  "scope": "tree/b_00000001",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "meta",
+                      "id": "meta",
+                      "f": {
+                        "title": [
+                          "Plan",
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ],
+                        "visibility": [
+                          "public",
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ]
+                      },
+                      "seq": 1,
+                      "rc": 1000,
+                      "ru": 1000
+                    },
+                    {
+                      "t": "tag",
+                      "id": "oak",
+                      "life": [
+                        "alive",
+                        "1000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "born": "1000:0:r_aaaaaaaaaaaa",
+                      "f": {
+                        "label": [
+                          "Oak",
+                          "1000:0:r_aaaaaaaaaaaa"
+                        ]
+                      },
+                      "seq": 2,
+                      "rc": 2000,
+                      "ru": 2000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
+                  "more": false,
+                  "seq": 2,
+                  "digest": "2d2d2997eddad2e5a4714adaef701f51aa1271e7426dbd5ce01a27753c769ac5",
+                  "total": 2,
+                  "header": {
+                    "owner": {
+                      "name": "Ann"
+                    }
+                  }
+                },
+                {
+                  "scope": "self/overlay/b_00000001",
+                  "kind": "rows",
+                  "rows": [],
+                  "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MH0",
+                  "more": false,
+                  "seq": 0,
+                  "digest": "0000000000000000000000000000000000000000000000000000000000000000"
+                }
+              ]
+            }
+          },
+          "tSend": 5001,
+          "tRecv": 5001,
+          "deviceNow": 5001
+        },
+        {
+          "op": "view",
+          "scope": "self/overlay/b_00000001",
+          "withHeld": true,
+          "deviceNow": 5002
+        },
+        {
+          "op": "commit",
+          "scope": "self/overlay/b_00000001",
+          "changes": [
+            {
+              "op": "write",
+              "t": "mark",
+              "id": "oak",
+              "f": {
+                "done": false
+              }
+            }
+          ],
+          "deviceNow": 5002
+        },
+        {
+          "op": "push",
+          "deviceNow": 5003
+        },
+        {
+          "op": "pushResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5003,
+              "epoch": "ep-1",
+              "as": "B",
+              "lastN": 1,
+              "results": [
+                {
+                  "n": 1,
+                  "s": "ok",
+                  "seq": 1
+                }
+              ]
+            }
+          },
+          "deviceNow": 5003,
+          "tSend": 5003,
+          "tRecv": 5003
+        },
+        {
+          "op": "view",
+          "scope": "self/overlay/b_00000001",
+          "withHeld": true,
+          "deviceNow": 5004
+        },
+        {
+          "op": "subscribe",
+          "scope": "self/overlay/b_00000001",
+          "deviceNow": 5004
+        },
+        {
+          "op": "frame",
+          "frame": {
+            "op": "not-found",
+            "as": "B",
+            "scope": "tree/b_00000001"
+          },
+          "deviceNow": 5005
+        },
+        {
+          "op": "subscriptions",
+          "deviceNow": 5006
+        },
+        {
+          "op": "view",
+          "scope": "self/overlay/b_00000001",
+          "withHeld": true,
+          "deviceNow": 5006
+        },
+        {
+          "op": "unsubscribe",
+          "scope": "tree/b_00000001",
+          "deviceNow": 5007
+        },
+        {
+          "op": "reconcile",
+          "deviceNow": 5008
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        null,
+        [
+          "self/probe",
+          "tree/b_00000001",
+          "self/overlay/b_00000001"
+        ],
+        {
+          "scopes": [
+            {
+              "scope": "self/probe",
+              "cursor": null
+            },
+            {
+              "scope": "tree/b_00000001",
+              "cursor": null
+            },
+            {
+              "scope": "self/overlay/b_00000001",
+              "cursor": null
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/probe",
+            "outcome": "applied"
+          },
+          {
+            "scope": "tree/b_00000001",
+            "outcome": "applied"
+          },
+          {
+            "scope": "self/overlay/b_00000001",
+            "outcome": "applied"
+          }
+        ],
+        {
+          "records": [],
+          "capCount": {}
+        },
+        {
+          "localIds": [
+            "g1/0"
+          ],
+          "retired": [],
+          "stamp": "5002:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "replica": "rp_00000000000000000000000000000001",
+          "account": "B",
+          "ackThrough": 0,
+          "intents": [
+            {
+              "scope": "self/overlay/b_00000001",
+              "d": [
+                {
+                  "t": "mark",
+                  "id": "oak",
+                  "f": {
+                    "done": [
+                      false,
+                      "5002:0:r_aaaaaaaaaaaa"
+                    ]
+                  }
+                }
+              ],
+              "gestureId": "g1",
+              "n": 1
+            }
+          ]
+        },
+        null,
+        {
+          "records": [
+            {
+              "t": "mark",
+              "id": "oak",
+              "f": {
+                "done": [
+                  false,
+                  "5002:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ],
+          "capCount": {}
+        },
+        null,
+        "not-found",
+        [
+          "self/probe"
+        ],
+        {
+          "records": [],
+          "capCount": {}
+        },
+        null,
+        null
+      ],
+      "device": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 2,
+              "hlc": {
+                "ms": 5002,
+                "counter": 0
+              },
+              "hlcHigh": "5002:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "5002:0:r_aaaaaaaaaaaa",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 1,
+              "authPaused": false,
+              "account": "B",
+              "clockReading": {
+                "wall": 5003,
+                "mono": 5003,
+                "boot": "boot-1"
+              }
+            },
+            "cursors": {
+              "self/probe": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MH0",
+                "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                "booted": true
+              }
+            },
+            "known": {
+              "self/overlay/b_00000001": "not-found",
+              "tree/b_00000001": "not-found"
+            }
+          }
+        ]
+      },
+      "ended": [
+        {
+          "localId": "g1/0",
+          "outcome": "resolved",
+          "event": "resolve"
+        }
+      ]
+    }
+  },
+  {
     "name": "a closed tree’s gone record stays: its death is final",
     "input": {
       "device": {

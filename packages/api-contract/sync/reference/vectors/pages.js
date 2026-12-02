@@ -677,6 +677,8 @@ function readerSubscriptions() {
     marked().add({ op: 'commit', scope: overlay, changes: [{ op: 'write', t: 'mark', id: 'oak', x: { memo: 'Queued' } }], deviceNow: 5004 })
       .add({ op: 'frame', frame: { op: 'not-found', as: 'B', scope: TREE }, deviceNow: 5005 }, { op: 'unsubscribe', scope: TREE, deviceNow: 5006 })
       .vector('a closed reader’s not-found stays while an entry still writes into its overlay'),
+    revoked('not-found').add({ op: 'unsubscribe', scope: TREE, deviceNow: 5007 }, { op: 'reconcile', deviceNow: 5008 })
+      .vector('a reader’s not-found stays while its overlay is held open on its own, though the tree is closed'),
     revoked('gone').add({ op: 'unsubscribe', scope: TREE, deviceNow: 5007 }, { op: 'unsubscribe', scope: overlay, deviceNow: 5008 })
       .vector('a closed tree’s gone record stays: its death is final'),
     anonReader().add({ op: 'frame', frame: { op: 'not-found', as: null, scope: TREE }, deviceNow: 5002 }, { op: 'reconcile', deviceNow: 5003 })

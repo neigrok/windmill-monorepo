@@ -348,6 +348,19 @@ struct TelemetryTests {
     #expect(recorder.failures.allSatisfy { $0.durationMs != nil })
   }
 
+  // §7.1: a write planned under a seat that no longer stands is a refused, not-writable commit, never a failure.
+  @Test(.timeLimit(.minutes(1))) func aWritePlannedUnderAnotherSeatReportsARefusalAndNoFailure() async throws {
+    let recorder = Recorder()
+    let rig = try Rig(telemetry: recorder)
+    let planned = rig.engine.activeBinding()
+    #expect(try await rig.signIn("A", holds: ["probe": false]).isComplete)
+    #expect(throws: ReplicaChanged()) { try rig.engine.commit(Rig.scope, planned: planned) { _ in (nil as Gesture?, ()) } }
+    await drain(rig.engine.core.telemetry)
+    #expect(recorder.events.filter { $0.name == "sync_commit" }
+      == [Recorded(name: "sync_commit", kind: nil, properties: ["outcome": "refused", "code": "not-writable"], durationMs: nil)])
+    #expect(recorder.failures.isEmpty)
+  }
+
   @Test(.timeLimit(.minutes(1))) func engineAndTransportOwnOnlyOneReportWhenTheRequestDeadlineWins() async throws {
     let recorder = Recorder()
     let rig = try Rig(telemetry: recorder)

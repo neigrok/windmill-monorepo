@@ -25,10 +25,11 @@ class EngineCrash : RuntimeException("simulated-process-death")
 // §7.12: `activeReplica()` answers `replica` where it answered `previous`.
 data class ActiveReplicaChange(val previous: String?, val replica: String)
 // §7.12 the seat a write is planned under: the active replica and the account it is bound to. A switch of replica, a sign-in (one that
-// binds the anon replica in place included) and a sign-out change it; a re-identify does not. It lives as long as the engine instance.
-class ActiveBinding internal constructor(private val seat: Long, private val account: String?) {
-    override fun equals(other: Any?) = other is ActiveBinding && seat == other.seat && account == other.account
-    override fun hashCode() = 31 * seat.hashCode() + account.hashCode()
+// binds the anon replica in place included) and a sign-out change it; a re-identify does not. It is good only to the engine instance
+// that answered it.
+class ActiveBinding internal constructor(private val instance: Long, private val seat: Long, private val account: String?) {
+    override fun equals(other: Any?) = other is ActiveBinding && instance == other.instance && seat == other.seat && account == other.account
+    override fun hashCode() = 31 * (31 * instance.hashCode() + seat.hashCode()) + account.hashCode()
 }
 // §7.1 a commit planned under a binding that no longer stands when its transaction runs: nothing is written.
 class ReplicaChanged : RuntimeException("the active binding changed since the write was planned")
@@ -71,6 +72,7 @@ class Engine internal constructor(val registry: Registry, internal val store: En
     // a binding names is kept here and moves with the id.
     private var seats: Map<String, Long> = emptyMap()
     private var nextSeat = 0L
+    private val instance = instances.incrementAndGet()
     internal val events = mutableListOf<Json>()
     internal val diagnostics = mutableListOf<Json>()
     internal val doubts = Doubts()
@@ -114,7 +116,7 @@ class Engine internal constructor(val registry: Registry, internal val store: En
     // §7.12 the seat a multi-step write is planned under, handed back to `commit(scope, planned, body)` or `commitAct(…, planned)`.
     fun activeBinding(): ActiveBinding = lock.withLock { ensureOpen(); bindingOf(device.current()) }
     internal fun bindingOf(replica: ReplicaState): ActiveBinding =
-        ActiveBinding(seats[replica.id] ?: nextSeat++.also { seats = seats + (replica.id to it) }, replica.account)
+        ActiveBinding(instance, seats[replica.id] ?: nextSeat++.also { seats = seats + (replica.id to it) }, replica.account)
     internal fun renameSeat(previous: String, id: String) { seats[previous]?.let { seats = seats - previous + (id to it) } }
     internal fun checkBinding(replica: ReplicaState, planned: ActiveBinding?) { if (planned != null && bindingOf(replica) != planned) throw ReplicaChanged() }
     // A sign-in this process has asked its decision of (§7.10): what it counted must hold still until it is answered. One a lost hello or an earlier process left asks nothing yet, and counts again when it does.
@@ -498,6 +500,8 @@ class Engine internal constructor(val registry: Registry, internal val store: En
         closed = true; changes.tryEmit(Invalidation(Long.MIN_VALUE, emptySet())); replicaChanges.tryEmit(null); replicaRebinds.tryEmit(null); telemetry.close(); observation.close(); store.close()
     } }
     companion object {
+        // Each engine instance's number in this process, which its bindings carry.
+        private val instances = java.util.concurrent.atomic.AtomicLong()
         fun memory(registry: Registry, snapshot: Json? = null, clock: EngineClock = object : EngineClock { override fun now() = System.currentTimeMillis() },
             identities: IdentitySource = object : IdentitySource {
                 private val random = SecureRandom()
