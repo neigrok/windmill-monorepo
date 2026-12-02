@@ -1,20 +1,32 @@
-// Pointer input reaches the canvas outside the selected-step bar, Fork and the camera controls.
+// Pointer input reaches the canvas outside the selected-step bar, Fork and the camera controls. The camera is I.08's from
+// 744px, a pill in the bottom-right corner, and I.10's on a phone, at the right thumb above a reader's Fork pill.
 
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { Button, Icon } from '../../../design-system';
+import { ChevronDown, ZoomIn, ZoomOut } from 'lucide-react';
+import { Button, Icon, Tooltip } from '../../../design-system';
+import { track } from '../../../telemetry/beacon.js';
+import { countBucket } from '../../../telemetry/countBucket.js';
 import { KIND_CSS } from '../theme.js';
 import { DOCK_WIDTH, TABLET_PANEL_WIDTH } from './viewport.js';
 import { useCoveredLayer } from '../step/composerFocus.js';
 import { DeviceLine } from '../sync/SyncNotices.jsx';
-import { COLUMN_TITLES, FORK_OFFER, OPEN_STEP, RECOLOR, openTreeLabel, treeLine } from '../copy.js';
+import { COLUMN_TITLES, DISPLAY, FORK_OFFER, OPEN_STEP, RECOLOR, openTreeLabel, reasonLine, treeLine, upNextCount } from '../copy.js';
 import { OpeningGlyph } from '../OpeningMarks.jsx';
 import { useTreeDoor } from '../room/useTreeVisit.js';
+import { Sheet } from '../board/BoardControls.jsx';
+import { MenuList, RoomMenu } from '../RoomMenu.jsx';
 import { t } from '../i18n/index.js';
+import './graph.css';
 
 const SAFE_BOTTOM = 'env(safe-area-inset-bottom, 0px)';
 // The reader's Fork this tree pill, above the bottom safe area; whatever must clear it reads its geometry here.
 export const FORK_PILL = { bottom: 18, height: 50 };
-export const GRAPH_CAMERA_SIZE = { width: 248, height: 50 };
+// The camera from 744px, as I.08 draws it, and on a phone: its height and its seat above the bottom edge, or above the
+// Fork pill where a reader has one.
+export const GRAPH_CAMERA_SIZE = { width: 245, height: 42 };
+const PHONE_CAMERA = { bottom: 28, height: 46, gap: 8 };
+export const phoneCameraBottom = (forkPill) => (forkPill ? FORK_PILL.bottom + FORK_PILL.height + PHONE_CAMERA.gap : PHONE_CAMERA.bottom);
+export const phoneChromeHeight = (forkPill) => phoneCameraBottom(forkPill) + PHONE_CAMERA.height;
 
 export function GraphChrome({
   onFork,
@@ -23,6 +35,7 @@ export function GraphChrome({
   ctaEcho = false,
   onFocus,
   onShowAll,
+  next = null,
   view = 'tree',
   band = 'phone',
   rowBottom = 0,
@@ -36,8 +49,6 @@ export function GraphChrome({
   onBarBottom,
 }) {
   const [pressed, setPressed] = useState(false);
-  const [nudgeHeight, setNudgeHeight] = useState(0);
-  const cameraRef = useRef(null);
   const nudgeRef = useRef(null);
   const barRef = useRef(null);
 
@@ -46,8 +57,8 @@ export function GraphChrome({
   const phone = band === 'phone';
   const phoneGraph = phone && canvasView;
   const nudge = phoneGraph && Boolean(deviceLine || guide);
-  const phoneCameraTop = rowBottom + 8 + (nudge ? nudgeHeight : 0);
   const showStep = phoneGraph && Boolean(step);
+  const forkPill = Boolean(onFork) && !showStep && phone;
   const opening = step?.opening ?? null;
   const openTree = useTreeDoor(step, 'bar');
 
@@ -71,22 +82,18 @@ export function GraphChrome({
   useLayoutEffect(() => {
     if (!onTopBottom && !nudge) return undefined;
     const measure = () => {
-      setNudgeHeight(nudgeRef.current?.offsetHeight ?? 0);
-      const topChrome = [cameraRef.current, nudgeRef.current].filter(Boolean);
-      const bottom = Math.max(rowBottom, ...topChrome.map((element) => element.offsetTop + element.offsetHeight));
-      onTopBottom?.(bottom);
+      const nudged = nudgeRef.current;
+      onTopBottom?.(Math.max(rowBottom, nudged ? nudged.offsetTop + nudged.offsetHeight : 0));
     };
     measure();
     const observer = new ResizeObserver(measure);
-    for (const element of [cameraRef.current, nudgeRef.current]) {
-      if (element) observer.observe(element, { box: 'border-box' });
-    }
+    if (nudgeRef.current) observer.observe(nudgeRef.current, { box: 'border-box' });
     window.addEventListener('resize', measure);
     return () => {
       observer.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [onTopBottom, nudge, canvasView, rowBottom, phoneCameraTop]);
+  }, [onTopBottom, nudge, canvasView, rowBottom]);
 
   return (
     <div
@@ -94,7 +101,7 @@ export function GraphChrome({
       style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 20 }}
     >
       {/* Fork CTA — the share page's one verb; absent on your own trees */}
-      {onFork && !showStep && phone && (
+      {forkPill && (
       <button
         type="button"
         className={ctaEcho ? 'wm-cta-echo' : undefined}
@@ -116,7 +123,7 @@ export function GraphChrome({
           height: FORK_PILL.height,
           padding: '0 22px',
           border: 'none',
-          borderRadius: 'var(--radius-full)',
+          borderRadius: 'var(--radius-pill)',
           background: 'var(--color-brand)',
           color: 'var(--text-on-accent)',
           fontFamily: 'var(--font-text)',
@@ -158,49 +165,100 @@ export function GraphChrome({
         </div>
       )}
 
-      {/* The phone camera clears the row and its device notice. */}
       {phoneGraph && (
-        <div
-          className="st-view-actions"
-          ref={cameraRef}
-          role="group"
-          aria-label={t('roadmap.camera.label')}
-          style={{
-            position: 'absolute',
-            top: phoneCameraTop,
-            right: 'calc(env(safe-area-inset-right, 0px) + 12px)',
-            pointerEvents: 'auto',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 2,
-            padding: 4,
-            borderRadius: 'var(--radius-full)',
-            background: 'var(--surface-card)',
-            border: '1px solid var(--border-subtle)',
-            boxShadow: 'var(--shadow-sm)',
-            animation: appear,
-          }}
-        >
-          <button type="button" className="st-view-action" onClick={onFocus}>{t('roadmap.camera.focus')}</button>
-          <button type="button" className="st-view-action" onClick={onShowAll}>{t('roadmap.camera.allSteps')}</button>
+        <div className="st-graph-camera st-graph-camera--phone" role="group" aria-label={t('roadmap.camera.label')}
+          style={{ bottom: `calc(${SAFE_BOTTOM} + ${phoneCameraBottom(forkPill)}px)` }}>
+          <FocusSplit next={next} band={band} onFocus={onFocus} />
+          <span className="st-graph-camera-divider" aria-hidden />
+          <button type="button" className="st-graph-camera-action" aria-keyshortcuts="0" onClick={onShowAll}>{t('roadmap.camera.allSteps')}</button>
         </div>
       )}
 
       {canvasView && !phone && (
         <div className="st-graph-camera" role="group" aria-label={t('roadmap.camera.label')}
           style={{ right: cameraRight, bottom: cameraBottom }}>
-          <button type="button" className="st-graph-camera-zoom" aria-label={t('roadmap.camera.zoomOut')} title={t('roadmap.camera.zoomOut')} onClick={onZoomOut}>
-            <Icon name="zoom-out" size={20} />
-          </button>
-          <button type="button" className="st-graph-camera-zoom" aria-label={t('roadmap.camera.zoomIn')} title={t('roadmap.camera.zoomIn')} onClick={onZoomIn}>
-            <Icon name="zoom-in" size={20} />
-          </button>
-          <button type="button" className="st-graph-camera-action" onClick={onFocus}>{t('roadmap.camera.focus')}</button>
-          <button type="button" className="st-graph-camera-action" onClick={onShowAll}>{t('roadmap.camera.allSteps')}</button>
+          <Named label={t('roadmap.camera.zoomOut')} keys="Meta+-" shown={band === 'desktop'}>
+            <button type="button" className="st-graph-camera-zoom" aria-label={t('roadmap.camera.zoomOut')} onClick={onZoomOut}>
+              <ZoomOut size={16} strokeWidth={1.33333} aria-hidden />
+            </button>
+          </Named>
+          <Named label={t('roadmap.camera.zoomIn')} keys="Meta+=" shown={band === 'desktop'}>
+            <button type="button" className="st-graph-camera-zoom" aria-label={t('roadmap.camera.zoomIn')} onClick={onZoomIn}>
+              <ZoomIn size={16} strokeWidth={1.33333} aria-hidden />
+            </button>
+          </Named>
+          <span className="st-graph-camera-divider" aria-hidden />
+          <FocusSplit next={next} band={band} onFocus={onFocus} />
+          <button type="button" className="st-graph-camera-action" aria-keyshortcuts="0" onClick={onShowAll}>{t('roadmap.camera.allSteps')}</button>
         </div>
       )}
 
     </div>
+  );
+}
+
+// A camera control's tooltip, where the room shows tooltips.
+function Named({ label, keys, shown, children }) {
+  return shown ? <Tooltip label={label} keys={keys}>{children}</Tooltip> : children;
+}
+
+// Focus ⌄ (I.08, I.10): Focus frames the frontier (F); ⌄ lists the up-next steps, a menu from 744px and a sheet on a phone,
+// and choosing one glides the camera to it. Opening, choosing and closing tell `roadmap_whats_next`.
+function FocusSplit({ next, band, onFocus }) {
+  const phone = band === 'phone';
+  const opener = useRef(null);
+  const [host, setHost] = useState(null);
+  const told = (step) => track('roadmap_whats_next', { step, count: countBucket(next.count), band });
+  const rows = next?.count > 0 ? next.cards.map((card) => ({
+    id: card.id, role: 'menuitem', label: card.step.label, hue: card.step.color, detail: reasonLine(card),
+    run: () => {
+      told('pick');
+      if (phone) setHost(null);
+      next.onOpen(card.id);
+    },
+  })) : [];
+  const sections = [{ id: 'next', heading: next ? upNextCount(next) : null, rows }];
+  const focus = (
+    <Named label={t('roadmap.camera.focus')} keys="F" shown={band === 'desktop'}>
+      <button type="button" className={`st-graph-camera-action${rows.length > 0 ? ' st-graph-focus-main' : ''}`} aria-keyshortcuts="F" onClick={onFocus}>
+        {t('roadmap.camera.focus')}
+      </button>
+    </Named>
+  );
+  if (rows.length === 0) return <span className="st-graph-focus">{focus}</span>;
+  if (phone) {
+    return (
+      <span className="st-graph-focus">
+        {focus}
+        <button ref={opener} type="button" className="st-graph-focus-more" aria-label={DISPLAY.upNext} aria-haspopup="dialog" aria-expanded={host !== null}
+          onClick={() => {
+            told('open');
+            setHost(opener.current.closest('.st-root') ?? document.body);
+          }}>
+          <ChevronDown size={16} strokeWidth={1.33333} aria-hidden />
+        </button>
+        {host && (
+          <Sheet host={host} variant="menu" title={upNextCount(next)} onClose={() => {
+            told('close');
+            setHost(null);
+            opener.current.focus();
+          }}>
+            <MenuList label={DISPLAY.upNext} sections={[{ ...sections[0], heading: null }]} />
+          </Sheet>
+        )}
+      </span>
+    );
+  }
+  return (
+    <span className="st-graph-focus">
+      {focus}
+      <RoomMenu label={DISPLAY.upNext} sections={sections} place="above" onOpen={() => told('open')} onClose={() => told('close')}
+        opener={({ open, ...wiring }) => (
+          <button type="button" className="st-graph-focus-more" aria-label={DISPLAY.upNext} {...wiring}>
+            <ChevronDown size={16} strokeWidth={1.33333} aria-hidden />
+          </button>
+        )} />
+    </span>
   );
 }
 
@@ -253,7 +311,7 @@ export function GraphSelectionBar({ stepCount, linkCount, choice, onPreviewKind,
 export function EmptyGraphCard({ onAddFirstStep }) {
   return (
     <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 15, pointerEvents: 'none' }}>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)', padding: 'var(--space-6) var(--space-7)', background: 'var(--surface-card)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-md)', pointerEvents: 'auto', textAlign: 'center' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)', padding: 'var(--space-6) var(--space-7)', background: 'var(--surface-card)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-frame)', boxShadow: 'var(--shadow-md)', pointerEvents: 'auto', textAlign: 'center' }}>
         <div style={{ fontFamily: 'var(--font-text)', fontWeight: 700, fontSize: 'var(--text-lg)', color: 'var(--text-primary)' }}>{t('roadmap.graph.emptyTitle')}</div>
         <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>{t('roadmap.graph.emptyBody')}</p>
         <Button onClick={onAddFirstStep}>{t('roadmap.graph.emptyAction')}</Button>

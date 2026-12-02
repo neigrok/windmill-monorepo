@@ -9,7 +9,7 @@ import { useStepSelection } from './useStepSelection.js';
 import { boardFocusTarget } from './traversal.js';
 import { kindOptions } from '../model/Legend.js';
 import { bulkKindChoice } from '../model/bulkSelection.js';
-import { FilterStrip } from './BoardControls.jsx';
+import { BranchScope } from './BoardControls.jsx';
 import { BoardColumns, DEFAULT_RAIL, railToReveal, swapRail } from './BoardColumns.jsx';
 import { WAKE_MS, useRegroup } from './ColumnCards.jsx';
 import { PhoneSegments } from './PhoneSegments.jsx';
@@ -295,7 +295,11 @@ function BoardView({
             )
             : (
               <>
-                <FilterStrip board={board} worn={worn} query={query} onQuery={onQuery} onAnchor={anchor} />
+                {board.branch && (
+                  <div className="st-board-strip">
+                    <BranchScope step={board.branch} onQuery={onQuery} onAnchor={anchor} />
+                  </div>
+                )}
                 {refusedNotice}
                 <BoardColumns
                   {...cards}

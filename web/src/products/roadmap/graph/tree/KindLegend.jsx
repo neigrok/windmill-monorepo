@@ -1,17 +1,18 @@
-// A kind names one of six hues; a node's color IS its hue. The parent supplies each kind's `count`.
+// The Graph's legend card, shown while its overlay is on: a kind names one of six hues, and a node's color IS its hue. The
+// parent supplies each kind's `count`. A row highlights its kind; the desktop editor renames, describes, recolours, adds
+// and removes kinds here; `onHide` turns the legend off.
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from '../../../../design-system/Icon.jsx';
 import { KIND_CSS, NODE_COLOR_NAMES } from '../../theme.js';
-import { RECOLOR } from '../../copy.js';
+import { DISPLAY, RECOLOR } from '../../copy.js';
 import { freeHue, hueName, kindName } from '../../model/Legend.js';
 import { t } from '../../i18n/index.js';
 
 
 export function KindLegend({
   kinds = [],
-  defaultOpen = true,
-  onOpenChange,
+  onHide,
   selectedId = null,
   onHighlight,
   onRename,
@@ -20,7 +21,6 @@ export function KindLegend({
   onRemove,
   onDescribe,
 }) {
-  const [open, setOpen] = useState(defaultOpen);
   const [hover, setHover] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [labelDraft, setLabelDraft] = useState('');
@@ -56,11 +56,6 @@ export function KindLegend({
     document.addEventListener('pointerdown', onDown);
     return () => document.removeEventListener('pointerdown', onDown);
   }, [editingId, swatchId, labelDraft, descDraft]);
-
-  const toggleOpen = (next) => {
-    setOpen(next);
-    onOpenChange?.(next);
-  };
 
   // A lone click schedules the highlight; a double-click on the label cancels it and opens the plaque.
   const scheduleHighlight = (id) => {
@@ -107,55 +102,29 @@ export function KindLegend({
 
   if (!editable && inUse.length < 2) return null;
 
-  const card = {
-    fontFamily: 'var(--font-text)',
-    fontSize: 'var(--text-sm)',
-    background: 'var(--surface-card)',
-    border: '1px solid var(--border-subtle)',
-    borderRadius: 'var(--radius-lg)',
-    boxShadow: 'var(--shadow-md)',
-  };
-
-  if (!open) {
-    return (
-      <button
-        type="button"
-        onClick={() => toggleOpen(true)}
-        aria-label={t('roadmap.legend.show')}
-        style={{
-          ...card,
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 6,
-          padding: '8px 12px',
-          borderRadius: 'var(--radius-full)',
-          cursor: 'pointer',
-          animation: 'wm-fade-in-up var(--duration-fast) var(--ease-soft)',
-        }}
-      >
-        {inUse.map((k) => (
-          <span
-            key={k.id}
-            title={kindName(k)}
-            style={{ width: 12, height: 12, borderRadius: 'var(--radius-full)', background: KIND_CSS[k.hue].base }}
-          />
-        ))}
-      </button>
-    );
-  }
-
   return (
     <div
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
-      style={{ ...card, position: 'relative', minWidth: 176, padding: '10px 8px', animation: 'wm-fade-in-up var(--duration-fast) var(--ease-soft)' }}
+      style={{
+        position: 'relative',
+        minWidth: 176,
+        padding: '10px 8px',
+        fontFamily: 'var(--font-text)',
+        fontSize: 'var(--text-sm)',
+        background: 'var(--surface-card)',
+        border: '1px solid var(--border-subtle)',
+        borderRadius: 'var(--radius-surface)',
+        boxShadow: 'var(--shadow-md)',
+        animation: 'wm-fade-in-up var(--duration-fast) var(--ease-soft)',
+      }}
     >
       {(hover || editingId !== null) && (
         <button
           type="button"
-          onClick={() => toggleOpen(false)}
-          aria-label={t('roadmap.legend.collapse')}
-          title={t('roadmap.legend.collapseShort')}
+          onClick={onHide}
+          aria-label={DISPLAY.hideLegend}
+          title={DISPLAY.hideLegend}
           style={{
             position: 'absolute',
             top: 6,
@@ -163,7 +132,7 @@ export function KindLegend({
             display: 'inline-flex',
             padding: 3,
             border: 'none',
-            borderRadius: 'var(--radius-sm)',
+            borderRadius: 'var(--radius-pill)',
             background: 'transparent',
             color: 'var(--text-tertiary)',
             cursor: 'pointer',
@@ -191,7 +160,7 @@ export function KindLegend({
               alignItems: editing ? 'flex-start' : 'center',
               gap: 8,
               padding: '6px 8px',
-              borderRadius: 'var(--radius-sm)',
+              borderRadius: 'calc(var(--radius-surface) - 8px)',
               background: selected ? 'var(--color-brand-soft)' : 'transparent',
               cursor: editing ? 'default' : 'pointer',
             }}
@@ -208,7 +177,7 @@ export function KindLegend({
                   height: 14,
                   padding: 0,
                   border: 'none',
-                  borderRadius: 'var(--radius-full)',
+                  borderRadius: '50%',
                   background: KIND_CSS[k.hue].base,
                   boxShadow: `inset 0 0 0 1.5px ${KIND_CSS[k.hue].ring}`,
                   cursor: onRecolor ? 'pointer' : 'default',
@@ -227,7 +196,7 @@ export function KindLegend({
                     padding: 8,
                     background: 'var(--surface-card)',
                     border: '1px solid var(--border-subtle)',
-                    borderRadius: 'var(--radius-md)',
+                    borderRadius: 'var(--radius-surface)',
                     boxShadow: 'var(--shadow-lg)',
                     zIndex: 20,
                     animation: 'wm-fade-in-up var(--duration-fast) var(--ease-soft)',
@@ -248,7 +217,7 @@ export function KindLegend({
                           height: 18,
                           padding: 0,
                           border: 'none',
-                          borderRadius: 'var(--radius-full)',
+                          borderRadius: '50%',
                           background: KIND_CSS[hue].base,
                           boxShadow: isCurrent ? `0 0 0 2px var(--surface-card), 0 0 0 3.5px ${KIND_CSS[hue].ring}` : 'none',
                           opacity: disabled ? 0.25 : 1,
@@ -279,7 +248,7 @@ export function KindLegend({
                       width: '100%',
                       padding: '2px 6px',
                       border: '1px solid var(--border-default)',
-                      borderRadius: 'var(--radius-sm)',
+                      borderRadius: 'var(--radius-mark)',
                       background: 'var(--surface-card)',
                       color: 'var(--text-primary)',
                       fontFamily: 'inherit',
@@ -309,7 +278,7 @@ export function KindLegend({
                       width: '100%',
                       padding: '2px 6px',
                       border: '1px solid var(--border-subtle)',
-                      borderRadius: 'var(--radius-sm)',
+                      borderRadius: 'var(--radius-mark)',
                       background: 'var(--surface-card)',
                       color: 'var(--text-secondary)',
                       fontFamily: 'inherit',
@@ -351,7 +320,7 @@ export function KindLegend({
                     display: 'inline-flex',
                     padding: 2,
                     border: 'none',
-                    borderRadius: 'var(--radius-sm)',
+                    borderRadius: 'var(--radius-pill)',
                     background: 'transparent',
                     color: 'var(--text-tertiary)',
                     cursor: 'pointer',
@@ -377,7 +346,7 @@ export function KindLegend({
             marginTop: 2,
             padding: '6px 8px',
             border: 'none',
-            borderRadius: 'var(--radius-sm)',
+            borderRadius: 'calc(var(--radius-surface) - 8px)',
             background: 'transparent',
             color: 'var(--text-tertiary)',
             fontFamily: 'inherit',

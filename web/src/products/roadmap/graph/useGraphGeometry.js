@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { FORK_PILL, GRAPH_CAMERA_SIZE } from './GraphChrome.jsx';
+import { GRAPH_CAMERA_SIZE, phoneChromeHeight } from './GraphChrome.jsx';
 import { graphToastPlacement, viewportInsets } from './viewport.js';
+import { CHOSEN_VIEW } from '../identity/ViewSwitch.jsx';
 
 // The space between a measured chrome row and what sits beneath it.
 const CHROME_GAP = 8;
@@ -12,7 +13,7 @@ const ACTIVITY_PANEL_GAP = 12;
 
 // Where everything over the canvas sits: what each piece of chrome measures of itself becomes the camera's insets, the
 // dock's seat, the refusal card's seat, the toast's clearance and the tablet Activity panel's seat.
-export function useGraphGeometry({ breakpoint, canvasView, dockOpen, refusal, forkPillShown, graphStepShown, scene, selectedId, renderModel, toastKey, tendOpen, activityOpen, legendVisible, anchors, framing }) {
+export function useGraphGeometry({ breakpoint, canvasView, dockOpen, refusal, forkPillShown, graphStepShown, scene, selectedId, renderModel, toastKey, tendOpen, activityOpen, legendShown, minimapShown, anchors, framing }) {
   const { rootRef, identityRef, boardLayerRef, legendDockRef } = anchors;
   const { insetsRef, firstFrameRef, graphRevealRef } = framing;
   const phone = breakpoint === 'phone';
@@ -20,8 +21,9 @@ export function useGraphGeometry({ breakpoint, canvasView, dockOpen, refusal, fo
   const [topbarBottom, setTopbarBottom] = useState(0);
   const [graphChromeBottom, setGraphChromeBottom] = useState(0);
   const [graphBarBottom, setGraphBarBottom] = useState(0);
+  // What the phone's Graph holds at its foot: the camera at the right thumb, over a reader's Fork pill.
   let phoneGraphBottom = 0;
-  if (phone && canvasView && forkPillShown) phoneGraphBottom = FORK_PILL.bottom + FORK_PILL.height;
+  if (phone && canvasView) phoneGraphBottom = phoneChromeHeight(forkPillShown);
   if (phone && canvasView && graphStepShown) phoneGraphBottom = graphBarBottom;
   const graphRefusalRef = useRef(null);
   const [graphRefusalHeight, setGraphRefusalHeight] = useState(0);
@@ -34,7 +36,7 @@ export function useGraphGeometry({ breakpoint, canvasView, dockOpen, refusal, fo
     : { top: topbarBottom + CHROME_GAP };
   const attachGraphRefusal = useCallback((element) => {
     if (!element && graphRefusalRef.current?.contains(document.activeElement)) {
-      identityRef.current?.querySelector('.st-board-switch-option[aria-pressed="true"]')?.focus({ preventScroll: true });
+      identityRef.current?.querySelector(CHOSEN_VIEW)?.focus({ preventScroll: true });
     }
     graphRefusalRef.current = element;
   }, []);
@@ -53,7 +55,7 @@ export function useGraphGeometry({ breakpoint, canvasView, dockOpen, refusal, fo
   const insets = useMemo(
     () => {
       const base = viewportInsets({
-        breakpoint, dockOpen, legendBox,
+        breakpoint, dockOpen, legendBox, minimap: minimapShown,
         rowBottom: graphTop,
         barBottom: phoneGraphBottom,
         cameraBlock: canvasView && !phone ? GRAPH_CAMERA_SIZE : null,
@@ -61,7 +63,7 @@ export function useGraphGeometry({ breakpoint, canvasView, dockOpen, refusal, fo
       if (!refusalBottomInset) return base;
       return { ...base, bottom: Math.max(base.bottom, refusalBottomInset) };
     },
-    [breakpoint, dockOpen, legendBox, graphTop, canvasView, phone, phoneGraphBottom, refusalBottomInset],
+    [breakpoint, dockOpen, legendBox, minimapShown, graphTop, canvasView, phone, phoneGraphBottom, refusalBottomInset],
   );
   // The row and the legend publish their measured boxes after the first paint, so the first view — framed a moment
   // earlier against insets that were still guesses — is framed once more as soon as the real ones arrive.
@@ -103,7 +105,7 @@ export function useGraphGeometry({ breakpoint, canvasView, dockOpen, refusal, fo
     });
     observer.observe(dock);
     return () => observer.disconnect();
-  }, [legendVisible]);
+  }, [legendShown]);
 
   const [graphToastPosition, setGraphToastPosition] = useState({ center: null, bottom: 24 });
   useLayoutEffect(() => {

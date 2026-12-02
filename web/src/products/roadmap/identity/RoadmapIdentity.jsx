@@ -1,37 +1,30 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ChevronDown, ChevronLeft, Compass } from 'lucide-react';
-import { Tooltip } from '../../../design-system';
+import { ChevronDown, ChevronLeft } from 'lucide-react';
 import { track } from '../../../telemetry/beacon.js';
-import { countBucket } from '../../../telemetry/countBucket.js';
-import { hueOf } from '../theme.js';
 import { FindStep } from '../board/BoardControls.jsx';
-import { usePopoverDismissal } from '../popoverDismissal.js';
 import { RoadmapSheet } from './RoadmapSheet.jsx';
-import { ViewSwitch } from './ViewSwitch.jsx';
-import { DEMO_BYLINE, backTo, formatCount, nextChip, progressFigure, progressLabel, reasonLine, upNextCount } from '../copy.js';
+import { CHOSEN_VIEW, ViewSwitch } from './ViewSwitch.jsx';
+import { DEMO_BYLINE, backTo, formatCount, progressLabel } from '../copy.js';
 import './identity.css';
 
-// The room's row: the way `back`, the title, a visitor's `guide`, progress, the view switch, Find and the Graph's Next;
-// the room's verbs are the head's. Below `fullDesktop`, the room's reading of its own width, Find folds to an icon.
+// The room's row as I.01 and I.02 draw it: the way `back`, the title, a visitor's `guide`, progress, the view switch, then
+// from 744px Find and `display` (Display ⌄ with the Board's kind chips); the room's verbs are the head's. Below
+// `fullDesktop`, the room's reading of its own width, Find folds to an icon.
 export function RoadmapIdentity({
   band, fullDesktop = false, view, role, title, loading = false, back = null, switcher, recovery = null, progress, onSwitchView,
-  graphUnavailable = false, onGraphUnavailable, guide = null, sheetGuide = null, guideOpen = false, find, next, sheet, onBottom,
+  graphUnavailable = false, onGraphUnavailable, guide = null, sheetGuide = null, guideOpen = false, find, display = null, sheet, onBottom,
 }) {
   const bar = useRef(null);
   const titleButton = useRef(null);
-  const nextButton = useRef(null);
-  const nextBox = useRef(null);
   const [overlay, setOverlay] = useState(null);
   const phone = band === 'phone';
   const owner = role === 'owner';
   const tablet = band === 'tablet';
   const desktop = band === 'desktop';
   const context = `${band}:${view}:${role}`;
-  const nextAvailable = !phone && owner && view === 'tree' && next?.count > 0;
   const sheetAvailable = phone && owner && sheet !== null && sheet !== undefined && title !== undefined;
-  const available = { next: nextAvailable, sheet: sheetAvailable };
-  const open = overlay?.context === context && available[overlay.kind] ? overlay.kind : null;
+  const open = overlay?.context === context && sheetAvailable ? overlay.kind : null;
 
   useLayoutEffect(() => {
     if (!onBottom) return undefined;
@@ -48,11 +41,10 @@ export function RoadmapIdentity({
 
   useLayoutEffect(() => {
     if (!overlay || open) return;
-    if (overlay.kind === 'next') track('roadmap_whats_next', { step: 'close', count: countBucket(overlay.count) });
     setOverlay(null);
     if (document.activeElement === document.body) {
       const title = titleButton.current;
-      const selectedView = bar.current.querySelector('[aria-pressed="true"]');
+      const selectedView = bar.current.querySelector(CHOSEN_VIEW);
       const firstControl = bar.current.querySelector('button, input');
       if (title) {
         title.focus();
@@ -69,30 +61,18 @@ export function RoadmapIdentity({
   const verb = (name) => track('roadmap_verb', {
     verb: name, door: 'row', view: view === 'tree' ? 'graph' : 'board', band,
   });
-  const close = useCallback((outcome = 'close', restoreFocus = true) => {
-    if (overlay?.kind === 'next') track('roadmap_whats_next', { step: outcome, count: countBucket(overlay.count) });
+  const close = useCallback(() => {
     flushSync(() => setOverlay(null));
-    if (!restoreFocus) return;
-    const triggers = { sheet: titleButton, next: nextButton };
-    triggers[overlay?.kind]?.current?.focus();
-  }, [overlay]);
-  usePopoverDismissal({ open: open === 'next', root: nextBox, onClose: close });
+    titleButton.current?.focus();
+  }, []);
 
-  useLayoutEffect(() => {
-    if (open === 'next') nextBox.current.querySelector('.st-roadmap-next-card')?.focus();
-  }, [open]);
-
-  const toggle = (kind) => {
-    if (open === kind) {
+  const toggleSheet = () => {
+    if (open === 'sheet') {
       close();
       return;
     }
-    if (kind === 'sheet') track('roadmap_sheet', { step: 'open' });
-    else {
-      verb(kind);
-      track('roadmap_whats_next', { step: 'open', count: countBucket(next.count) });
-    }
-    setOverlay({ kind, context, ...(kind === 'next' ? { count: next.count } : {}) });
+    track('roadmap_sheet', { step: 'open' });
+    setOverlay({ kind: 'sheet', context });
   };
 
   const showSwitcher = title !== undefined && !sheetAvailable && !phone && owner && !!switcher;
@@ -103,7 +83,7 @@ export function RoadmapIdentity({
     <div
       ref={bar}
       tabIndex={-1}
-      className={`st-roadmap-identity st-roadmap-identity--${band}${!phone && !fullDesktop ? ' st-roadmap-identity--folded' : ''}${tablet && view === 'board' && recovery ? ' st-roadmap-identity--recovery' : ''}`}
+      className={`st-roadmap-identity st-roadmap-identity--${band}${!phone && !fullDesktop ? ' st-roadmap-identity--folded' : ''}`}
       data-role={role}
       data-view={view}
     >
@@ -118,7 +98,7 @@ export function RoadmapIdentity({
         {tablet && view === 'board' && loading && title === undefined && <span className="st-roadmap-title-skeleton" aria-hidden />}
         {sheetAvailable && (
           <button ref={titleButton} className={`st-roadmap-title st-roadmap-title-button${eyebrow ? ' st-roadmap-title--from' : ''}`} type="button"
-            aria-label={title} aria-haspopup="dialog" aria-expanded={open === 'sheet'} onClick={() => toggle('sheet')}>
+            aria-label={title} aria-haspopup="dialog" aria-expanded={open === 'sheet'} onClick={toggleSheet}>
             {eyebrow}
             <span className="st-roadmap-title-words">
               <span className="st-roadmap-title-name">{title}</span>
@@ -134,56 +114,15 @@ export function RoadmapIdentity({
       {role === 'demo' && !phone && <span className="st-roadmap-sample">{DEMO_BYLINE.wide}</span>}
       {title !== undefined && progress && (
         <span className="st-roadmap-progress" aria-label={progressLabel(progress)}>
-          {progressFigure({ ...progress, compact: phone })}
+          <span className="st-roadmap-progress-done">{formatCount(progress.done, { compact: phone })}</span>
+          {` / ${formatCount(progress.total, { compact: phone })}`}
         </span>
       )}
       {onSwitchView && <ViewSwitch view={view} onSwitch={onSwitchView} phone={phone} graphUnavailable={graphUnavailable} onGraphUnavailable={onGraphUnavailable} />}
       {!phone && <>
         <div className="st-roadmap-space" />
         {find && <FindStep {...find} folded={!fullDesktop} tooltip={desktop} onExpand={() => verb('find')} />}
-        {nextAvailable && <div ref={nextBox} className="st-roadmap-popover-anchor">
-          <Tooltip label={nextChip(next)} side="bottom" disabled={!desktop || open === 'next'}>
-            <button
-              ref={nextButton}
-              type="button"
-              className="st-roadmap-chip"
-              aria-label={nextChip(next)}
-              aria-expanded={open === 'next'}
-              aria-haspopup="dialog"
-              onClick={() => toggle('next')}
-            >
-              <Compass size={20} aria-hidden />
-              <span>{tablet ? formatCount(next.count) : nextChip(next)}</span>
-            </button>
-          </Tooltip>
-          {open === 'next' && <div className="st-roadmap-next" role="dialog" aria-label={upNextCount(next)}>
-            <h2>{upNextCount(next)}</h2>
-            <div className="st-roadmap-next-list" tabIndex={-1}>
-              {next.cards.map((card) => {
-                const reason = reasonLine(card);
-                const kind = hueOf(card.step.color);
-                return (
-                  <button
-                    key={card.id}
-                    className="st-roadmap-next-card"
-                    type="button"
-                    style={{ '--roadmap-kind': kind.base }}
-                    onClick={() => {
-                      close('pick');
-                      next.onOpen(card.id);
-                    }}
-                  >
-                    <span className="st-roadmap-next-rail" aria-hidden />
-                    <span className="st-roadmap-next-content">
-                      <span className="st-roadmap-next-title">{card.step.label}</span>
-                      {reason && <span className="st-roadmap-next-reason">{reason}</span>}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>}
-        </div>}
+        {display}
       </>}
       {open === 'sheet' && <RoadmapSheet sheet={sheet} guide={sheetGuide} guideOpen={guideOpen} band={band} onClose={close} />}
     </div>
@@ -203,7 +142,7 @@ export function RoadmapIdentityFallback({ view, phone, onSwitchView, onBottom, g
   }, [onBottom]);
 
   useEffect(() => {
-    (bar.current.querySelector('[aria-pressed="true"]') ?? bar.current).focus();
+    (bar.current.querySelector(CHOSEN_VIEW) ?? bar.current).focus();
   }, []);
 
   return (

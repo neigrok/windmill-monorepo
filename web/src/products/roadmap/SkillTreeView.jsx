@@ -16,6 +16,7 @@ import { BoardToast } from './board/BoardToast.jsx';
 import BoardView from './board/BoardView.jsx';
 import { HeldDeletion } from './identity/HeldDeletion.js';
 import { RoadmapIdentity, RoadmapIdentityFallback } from './identity/RoadmapIdentity.jsx';
+import { CHOSEN_VIEW } from './identity/ViewSwitch.jsx';
 import { GuideEntry } from './guide/GuideEntry.jsx';
 import { GuideNote } from './guide/GuideNote.jsx';
 import { useRoomGuide } from './guide/useGuide.js';
@@ -42,7 +43,7 @@ import { COACHED_NODE_ID } from './demo/demoStage.js';
 import { useDemoCoach } from './demo/useDemoCoach.js';
 import { useGraphEditing } from './graph/useGraphEditing.js';
 import { useGraphStructure } from './graph/useGraphStructure.js';
-import { inUseCount, withCounts } from './model/Legend.js';
+import { kindName, kindOptions, withCounts } from './model/Legend.js';
 import { emptyWorkspace } from './model/NodeWorkspace.js';
 import { PasteComposer } from './paste/PasteComposer.jsx';
 import { PresenceLayer } from './presence/PresenceLayer.jsx';
@@ -80,6 +81,8 @@ import { LocalTreeRegistry } from './persistence/LocalTreeRegistry.js';
 import { TreeSwitcher } from './identity/TreeSwitcher.jsx';
 import { useTabletEditing } from './graph/tablet/useTabletEditing.js';
 import { KindLegend } from './graph/tree/KindLegend.jsx';
+import { useGraphOverlays } from './graph/useGraphOverlays.js';
+import { BoardDisplay, GraphDisplay } from './display/Display.jsx';
 import { useLegend } from './graph/tree/useLegend.js';
 import { useWorkspace } from './graph/tree/useWorkspace.js';
 import { useGraphGeometry } from './graph/useGraphGeometry.js';
@@ -401,15 +404,24 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
     activity, address: stepAddress, graphStepReturnRef: stepPage.graphStepReturnRef, setSelectedId,
     projectionRef, boardTree, completed, showToast, shareOpen: share !== null, tendOpen,
   });
+  // What Display shows and narrows: the Board's kinds worn, the Graph's kinds in use, and the Graph's overlays.
   const legendWithCounts = useMemo(() => withCounts(legend, tree?.nodes ?? []), [legend, tree]);
-  const legendVisible = useMemo(() => inUseCount(legend, tree?.nodes ?? []) >= 2, [legend, tree]) || legendKit.legendForceOpen;
+  const kindsWorn = useMemo(() => (boardTree ? kindOptions(boardTree, legend) : []), [boardTree, legend]);
+  const kindsInUse = useMemo(() => legendWithCounts.filter((kind) => kind.count > 0).map((kind) => ({ id: kind.id, hue: kind.hue, label: kindName(kind) })), [legendWithCounts]);
+  const overlays = useGraphOverlays({ treeId, band: breakpoint });
+  const legendShown = canvasView && overlays.legend;
+  const minimapShown = canvasView && overlays.minimap;
+  const highlightKind = (id) => {
+    if (id === null) clearHighlightedKind();
+    else if (id !== highlightedKindId) legendKit.onHighlightKind(id);
+  };
   const activityOpen = owner && feedVisible;
   const namingStep = Boolean(selectedNode && selectedId === editing.autoFocusNameId && !selectedNode.label.trim());
   const tabletTool = tabletEditor && ['bulk', 'aim', 'remove'].includes(tablet.surface);
   const dockOpen = !phone && (composerOpen || (canvasView && (namingStep || activityOpen || tabletTool)));
   const geometry = useGraphGeometry({
     breakpoint, canvasView, dockOpen, refusal, forkPillShown, graphStepShown: false, scene, selectedId, renderModel,
-    toastKey: toast?.key ?? null, tendOpen, activityOpen, legendVisible, anchors, framing,
+    toastKey: toast?.key ?? null, tendOpen, activityOpen, legendShown, minimapShown, anchors, framing,
   });
   const { topbarBottom, setTopbarBottom, insets } = geometry;
 
@@ -432,7 +444,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
         origin.focus({ preventScroll: true });
         if (document.activeElement === origin) return;
       }
-      identityRef.current?.querySelector('.st-board-switch-option[aria-pressed="true"]')?.focus({ preventScroll: true });
+      identityRef.current?.querySelector(CHOSEN_VIEW)?.focus({ preventScroll: true });
     });
   }, [toast, runToastAction]);
 
@@ -458,6 +470,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
     // G follows the switch from 744px, for either role.
     switchViews: !graphUnavailable && !phone && onSwitchView ? () => switchView(boardActive ? 'tree' : 'board') : null,
     toggleShortcuts: () => setShortcutsOpen((visible) => !visible),
+    toggleOverlay: (overlay) => overlays.toggle(overlay, 'key'),
     openComposer,
     selectEveryStep: () => selectAll(projectionRef.current?.nodes.map((node) => node.id) ?? []),
     focusFind: () => {
@@ -546,7 +559,9 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
             graphUnavailable={graphUnavailable}
             onGraphUnavailable={explainGraphUnavailable}
             find={!phone && boardFacts.loaded && !boardFacts.empty ? verbs.identityFind : null}
-            next={canvasView && owner && !phone && verbs.graphNext?.count > 0 ? verbs.identityNext : null}
+            display={phone || !boardFacts.loaded || boardFacts.empty ? null : boardActive
+              ? <BoardDisplay query={boardQuery} worn={kindsWorn} onQuery={setBoardQuery} band={breakpoint} />
+              : <GraphDisplay kinds={kindsInUse} highlighted={highlightedKindId} onHighlight={highlightKind} overlays={overlays} band={breakpoint} />}
             sheet={phone && owner && boardFacts.loaded && !inSubtree ? verbs.identitySheet : null}
             onBottom={setTopbarBottom}
           />
@@ -623,6 +638,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
         onZoomOut={() => sceneRef.current?.zoomBy(1 / 1.2)}
         onFocus={focusCamera}
         onShowAll={showAllSteps}
+        next={verbs.upNext}
         onFork={forkPresent && phoneGraph ? openGraphFork : undefined} />
 
       {/* After the Graph's chrome, so the entry the note opens over is already in place when it measures it. */}
@@ -651,7 +667,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
         />
       )}
 
-      {canvasView && <Minimap
+      {minimapShown && <Minimap
         nodes={heldGraphModel?.nodes ?? []}
         states={states}
         bounds={bounds}
@@ -659,12 +675,11 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
         onPanTo={(x, y) => sceneRef.current?.panTo(x, y)}
       />}
 
-      {legendVisible && (
-        <div ref={legendDockRef} className="st-legend-dock" style={{ position: 'absolute', left: 'var(--space-6)', bottom: 'calc(var(--space-6) + 196px)', zIndex: 16 }}>
+      {legendShown && (
+        <div ref={legendDockRef} className={`st-legend-dock${minimapShown ? ' st-legend-dock--over-minimap' : ''}`}>
           <KindLegend
             kinds={legendWithCounts}
-            defaultOpen={legendKit.legendOpen}
-            onOpenChange={legendKit.onLegendOpenChange}
+            onHide={() => overlays.toggle('legend', 'card')}
             selectedId={highlightedKindId}
             onHighlight={legendKit.onHighlightKind}
             {...(desktopEditor ? {
@@ -719,7 +734,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
         onJump={revealOnGraph}
         sceneRef={sceneRef}
         hoveredId={hoveredId}
-        onLegendPicker={legendKit.openLegendFromPicker}
+        onLegendPicker={() => overlays.show('legend', 'picker')}
       />
 
       {demotion && !demotion.cardOpen && (

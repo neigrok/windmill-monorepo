@@ -73,6 +73,36 @@ test('ViewPrefs — a throwing storage never throws and reads as empty', () => {
   assert.equal(prefs.lastView('t1'), null);
 });
 
+test('ViewPrefs — the legend and the minimap are off until the person turns one on, per tree, and a later choice stands', () => {
+  const storage = memoryStorage();
+  storage.setItem('windmill:view:last', JSON.stringify({ t1: 'tree' }));
+  const prefs = new ViewPrefs(storage);
+  assert.deepEqual(prefs.overlays('t1'), { legend: false, minimap: false });
+
+  prefs.setOverlay('t1', 'legend', true);
+  prefs.setOverlay('t2', 'minimap', true);
+  prefs.setOverlay('t2', 'legend', true);
+  prefs.setOverlay('t2', 'legend', false);
+  assert.deepEqual([prefs.overlays('t1'), prefs.overlays('t2'), prefs.overlays('t3')], [
+    { legend: true, minimap: false }, { legend: false, minimap: true }, { legend: false, minimap: false },
+  ]);
+  assert.deepEqual([storage.getItem('windmill:view:last'), storage.getItem('windmill:view:legend'), storage.getItem('windmill:view:minimap')], [
+    JSON.stringify({ t1: 'tree' }), JSON.stringify({ t1: true, t2: false }), JSON.stringify({ t2: true }),
+  ]);
+  assert.equal(prefs.lastView('t1'), 'tree');
+});
+
+test('ViewPrefs — an overlay slot that is broken, holds no answer or holds another kind of value reads as off', () => {
+  const storage = memoryStorage();
+  storage.setItem('windmill:view:legend', '{ not json');
+  storage.setItem('windmill:view:minimap', JSON.stringify({ t1: 'yes' }));
+  assert.deepEqual(new ViewPrefs(storage).overlays('t1'), { legend: false, minimap: false });
+  const blocked = new ViewPrefs(throwingStorage());
+  assert.doesNotThrow(() => blocked.setOverlay('t1', 'minimap', true));
+  assert.deepEqual(blocked.overlays('t1'), { legend: false, minimap: false });
+  assert.throws(() => new ViewPrefs(memoryStorage()).setOverlay('t1', 'compass', true), /Unknown overlay "compass"/);
+});
+
 test('initialView — a step link opens the Board for owner and visitor alike', () => {
   assert.deepEqual([
     initialView({ saved: 'tree', owner: true, empty: false, linkedStep: 'wind' }).view,

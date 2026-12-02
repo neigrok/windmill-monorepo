@@ -29,7 +29,7 @@ function refuseStorage(t) {
 test('every store opens where the browser refuses storage, reads nothing and keeps nothing', (t) => {
   refuseStorage(t);
   const legend = new LegendStore();
-  legend.save('sail', { kinds: [], open: true });
+  legend.save('sail', { kinds: [] });
   const place = new PlaceStore();
   place.save({ treeId: 'sail', layout: 'bubble' });
   const prefs = new ViewPrefs();
@@ -81,6 +81,6 @@ test('a store reaches the browser\'s storage while the browser offers it', (t) =
     if (before) Object.defineProperty(globalThis, 'window', before);
     else delete globalThis.window;
   });
-  new LegendStore().save('sail', { kinds: [], open: true });
-  assert.deepEqual(new LegendStore().load('sail'), { kinds: [], open: true });
+  new LegendStore().save('sail', { kinds: [] });
+  assert.deepEqual(new LegendStore().load('sail'), { kinds: [] });
 });

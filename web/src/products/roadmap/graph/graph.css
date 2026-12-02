@@ -1,0 +1,153 @@
+/* The Graph's chrome over the canvas as I.08, I.09 and I.10 draw it: the camera in its corner, Focus ⌄ inside it, and the
+   overlays Display turns on, the legend and the minimap, in the bottom-left corner. */
+
+/* ---- Camera: from 744px a pill at the bottom right of zoom, Focus ⌄ and All steps; on a phone at the right thumb. ---- */
+.st-graph-camera {
+  position: absolute;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  padding: 4px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-md);
+  animation: wm-fade-in-up var(--duration-fast) var(--ease-soft);
+}
+
+.st-graph-camera--phone {
+  right: calc(env(safe-area-inset-right, 0px) + 16px);
+}
+
+.st-graph-camera-zoom,
+.st-graph-camera-action,
+.st-graph-focus-more {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text-primary);
+  font: 500 13px/18px var(--font-text);
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.st-graph-camera-zoom {
+  width: 32px;
+  padding: 0;
+  color: var(--text-secondary);
+}
+
+.st-graph-camera-divider {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  background: var(--border-default);
+}
+
+/* Focus ⌄: Focus frames up next; its ⌄ lists the up-next steps. */
+.st-graph-focus {
+  display: inline-flex;
+  align-items: center;
+}
+
+.st-graph-focus-main {
+  padding-right: 6px;
+}
+
+.st-graph-focus-more {
+  width: 28px;
+  padding: 0;
+  color: var(--text-secondary);
+}
+
+.st-graph-focus-more[aria-expanded="true"] {
+  background: var(--surface-hover);
+}
+
+.st-graph-camera .st-room-menu-popover {
+  width: 320px;
+  right: -6px;
+}
+
+@media (hover: hover) {
+  .st-graph-camera-zoom:hover,
+  .st-graph-camera-action:hover,
+  .st-graph-focus-more:hover {
+    background: var(--surface-hover);
+  }
+}
+
+.st-graph-camera button:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+.st-graph-camera--phone .st-graph-camera-action,
+.st-graph-camera--phone .st-graph-focus-more {
+  height: 36px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.st-graph-camera--phone .st-graph-camera-action {
+  padding: 0 14px;
+}
+
+.st-graph-camera--phone .st-graph-focus-main {
+  padding-right: 6px;
+}
+
+.st-graph-camera--phone .st-graph-focus-more {
+  width: 36px;
+}
+
+/* ---- Minimap: the bottom-left corner, under the legend while both are shown. ---- */
+.st-minimap {
+  position: absolute;
+  left: var(--space-6);
+  bottom: var(--space-6);
+  z-index: 15;
+  padding: var(--space-2);
+  background: color-mix(in srgb, var(--surface-card) 92%, transparent);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-md);
+  backdrop-filter: saturate(1.3) blur(8px);
+}
+.st-minimap-stack {
+  position: relative;
+}
+.st-minimap-canvas {
+  display: block;
+  border-radius: calc(var(--radius-surface) - 8px);
+}
+.st-minimap-canvas--dots {
+  background: var(--surface-sunken);
+}
+.st-minimap-canvas--view {
+  position: absolute;
+  inset: 0;
+  background: transparent;
+  cursor: crosshair;
+}
+
+/* ---- Legend: the bottom-left corner, above the minimap's seat while the minimap is shown. ---- */
+.st-legend-dock {
+  position: absolute;
+  left: var(--space-6);
+  bottom: var(--space-6);
+  z-index: 16;
+}
+.st-legend-dock--over-minimap {
+  bottom: calc(var(--space-6) + 196px);
+}

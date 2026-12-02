@@ -8,11 +8,15 @@ export const STATE_WORDS = { locked: t('roadmap.state.locked'), upNext: t('roadm
 export const COLUMN_TITLES = { locked: t('roadmap.column.locked'), upNext: t('roadmap.column.upNext'), done: t('roadmap.column.done') };
 export const SORT_LABELS = { roadmap: t('roadmap.sortLabel.roadmap'), newest: t('roadmap.sortLabel.newest'), oldest: t('roadmap.sortLabel.oldest') };
 export const SHORTCUTS_TITLE = t('roadmap.shortcuts.boardTitle');
-export const SORT_MENU = {
-  title: t('roadmap.sortMenu.title'),
-  created: t('roadmap.sortMenu.created'),
-  options: { roadmap: t('roadmap.sortMenu.roadmap'), newest: t('roadmap.sortMenu.newest'), oldest: t('roadmap.sortMenu.oldest') },
-  roadmapDetail: t('roadmap.sortMenu.roadmapDetail'),
+export const ROADMAP_ORDER_DETAIL = t('roadmap.sortMenu.roadmapDetail');
+export const DISPLAY = {
+  title: t('roadmap.display.title'),
+  highlight: t('roadmap.display.highlight'),
+  show: t('roadmap.display.show'),
+  legend: t('roadmap.display.legend'),
+  minimap: t('roadmap.display.minimap'),
+  upNext: t('roadmap.camera.upNext'),
+  hideLegend: t('roadmap.legend.hide'),
 };
 
 export const LABELS = {
@@ -158,10 +162,6 @@ export function formatCount(count, { compact = false } = {}) {
   const thousands = Number((count / COMPACT_COUNT_THRESHOLD).toFixed(COMPACT_DECIMALS));
   if (thousands < COMPACT_COUNT_THRESHOLD) return `${thousands}k`;
   return `${Number((count / MILLION).toFixed(COMPACT_DECIMALS))}m`;
-}
-
-export function nextChip({ count }) {
-  return t('roadmap.board.nextChip', { count: formatCount(count) });
 }
 
 export function upNextCount({ count }) {
@@ -426,8 +426,8 @@ export function removeChip({ label }) {
   return t('roadmap.board.removeChip', { label });
 }
 
-export function sortButtonLabel({ sort }) {
-  return t('roadmap.sortMenu.button', { sort: SORT_MENU.options[sort] });
+export function removeFilter({ kind }) {
+  return t('roadmap.display.removeFilter', { kind });
 }
 
 // The step page and modal.

@@ -4,12 +4,18 @@ import { LINK_COPIED, STEP_DETAIL } from '../../../src/products/roadmap/copy.js'
 
 startRoadmapHost();
 
-hostTest('Chromium: Next only selects and reveals; Enter opens its document with inline Undo', async () => {
+hostTest('Chromium: Focus ⌄ lists the up-next steps and a pick only selects and reveals; Enter opens its document with inline Undo', async () => {
   const { page, errors } = await openHost();
   try {
-    await page.getByRole('button', { name: 'Next · 1', exact: true }).click();
-    await page.getByRole('dialog', { name: '1 up next' }).locator('.st-roadmap-next-card').filter({ hasText: 'Read the wind' }).click();
-    assert.deepEqual(await page.evaluate(() => [window.revealed.at(-1), document.activeElement?.textContent]), ['wind', 'Next · 1']);
+    await page.getByRole('button', { name: 'Up next steps', exact: true }).click();
+    const menu = page.getByRole('menu', { name: 'Up next steps' });
+    assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['Read the windUnlocks Leave the dock']);
+    await menu.getByRole('menuitem', { name: /Read the wind/ }).click();
+    assert.deepEqual(await page.evaluate(() => [window.revealed.at(-1), document.activeElement?.getAttribute('aria-label')]), ['wind', 'Up next steps']);
+    assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_whats_next')), [
+      { name: 'roadmap_whats_next', props: { step: 'open', count: '1', band: 'desktop' } },
+      { name: 'roadmap_whats_next', props: { step: 'pick', count: '1', band: 'desktop' } },
+    ]);
     assert.equal(await page.locator('article').count(), 0);
     await page.locator('canvas[data-graph-focus]').focus();
     await page.keyboard.press('Enter');
@@ -82,11 +88,11 @@ for (const width of [744, 1440]) {
       assert.equal(await page.locator('article, .st-detail-panel--open').count(), 0);
       const camera = await page.locator('.st-graph-camera').evaluate((element) => ({
         right: Number.parseFloat(element.style.right), bottom: Number.parseFloat(element.style.bottom),
-        width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height,
+        height: element.getBoundingClientRect().height,
       }));
       const insets = await page.evaluate(() => window.cameraInsets);
-      assert.deepEqual(camera, { right: Math.max(24, insets.right), bottom: Math.max(24, insets.bottom), width: 248, height: 50 });
-      assert.deepEqual(insets.blocks.at(-1), { right: camera.right, bottom: camera.bottom, width: 248, height: 50 });
+      assert.deepEqual(camera, { right: Math.max(24, insets.right), bottom: Math.max(24, insets.bottom), height: 42 });
+      assert.deepEqual(insets.blocks, [{ right: camera.right, bottom: camera.bottom, width: 245, height: 42 }], 'the legend and the minimap are off');
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });
@@ -95,7 +101,7 @@ for (const width of [744, 1440]) {
 for (const width of [744, 1024, 1280, 1440]) {
   for (const ceremony of [true]) {
     hostTest(`Chromium: Graph ${ceremony ? 'ceremony' : 'completion'} toast keeps its drawn width and clears panel, minimap and camera at ${width}px`, async () => {
-      const { page, errors } = await openHost({ width, height: 900, legend: true });
+      const { page, errors } = await openHost({ width, height: 900, legend: true, overlays: ['legend', 'minimap'] });
       try {
         await page.evaluate(() => document.fonts.ready);
         const time = new Date('2026-11-03T12:00:00Z');
@@ -140,7 +146,7 @@ for (const width of [744, 1024, 1280, 1440]) {
 }
 
 hostTest('Chromium: tablet read-only Graph legend names its non-interactive swatches by kind', async () => {
-  const { page, errors } = await openHost({ width: 744, role: 'reader', legend: true });
+  const { page, errors } = await openHost({ width: 744, role: 'reader', legend: true, overlays: ['legend'] });
   try {
     const legend = page.locator('.st-legend-dock');
     await legend.waitFor();
@@ -152,7 +158,7 @@ hostTest('Chromium: tablet read-only Graph legend names its non-interactive swat
   } finally { await page.close(); }
 });
 
-hostTest('Chromium: phone Graph toast clears the camera after selecting a step for both roles', async () => {
+hostTest('Chromium: phone Graph toast stands above the camera at the thumb after selecting a step for both roles', async () => {
   for (const role of ['reader', 'owner']) {
     const { page, errors } = await openHost({ width: 390, role });
     try {
@@ -162,8 +168,8 @@ hostTest('Chromium: phone Graph toast clears the camera after selecting a step f
       await page.locator('.st-graph-toast .st-board-toast').waitFor();
       await page.waitForFunction(() => {
         const toast = document.querySelector('.st-graph-toast .st-board-toast').getBoundingClientRect();
-        const camera = document.querySelector('.st-view-actions').getBoundingClientRect();
-        return toast.top >= camera.bottom && toast.bottom <= innerHeight;
+        const camera = document.querySelector('.st-graph-camera--phone').getBoundingClientRect();
+        return toast.bottom <= camera.top && toast.top >= 0;
       });
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
@@ -203,7 +209,7 @@ hostTest('Chromium: a room toast over the phone step page stands above its pinne
 
 hostTest('Chromium: Graph legend and selection labels use the shared Recolor copy', async () => {
   const { RECOLOR } = await import('../../../src/products/roadmap/copy.js');
-  const { page, errors } = await openHost({ width: 1440, legend: true, broad: true });
+  const { page, errors } = await openHost({ width: 1440, legend: true, broad: true, overlays: ['legend'] });
   try {
     const legend = page.locator('.st-legend-dock');
     await legend.waitFor();

@@ -1,0 +1,105 @@
+/* Display ⌄ and the kind chips beside it, as I.01, I.03 and I.04 draw them on the room's row, and the dock's Display on a
+   phone (I.02). Kind hues arrive as custom properties set inline from theme.js. */
+
+.st-display {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.st-display-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text-secondary);
+  font: 500 13px/18px var(--font-text);
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.st-display-open > svg {
+  flex: none;
+}
+
+.st-display-open.is-open {
+  background: var(--surface-hover);
+}
+
+@media (hover: hover) {
+  .st-display-open:hover {
+    background: var(--surface-hover);
+  }
+}
+
+.st-display-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 6px 0 10px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font: 500 13px/18px var(--font-text);
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.st-display-chip > svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.st-display-chip-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--st-display-dot);
+}
+
+.st-display-open:focus-visible,
+.st-display-chip:focus-visible,
+.st-display-tool:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+/* The dock's Display: a 44px circle between Find a step and New step, a dot at its shoulder while the Board is narrowed. */
+.st-display-tool {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.st-display-tool-dot {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-brand);
+}

@@ -8,9 +8,9 @@ import { BoundaryFailure } from '../reportFailure.js';
 import { deleteDeviceTree, deleteLocalTree, readDeviceTrees, renameLocalTree } from '../sync/localTrees.js';
 import { withDeviceOpeners } from '../identity/deleteCost.js';
 
-// What the identity row reads and does: Find's handoff, the Next chip, the switcher and the phone's sheet. `listTrees`
-// reads the account's roadmaps where the room keeps its own list (the replica's); without it the switcher and the sheet
-// read the server's and the device's. The room's verbs are the head's (`useHeadVerbs.js`).
+// What the identity row reads and does: Find's handoff, the switcher and the phone's sheet, and the up-next steps Focus ⌄
+// lists. `listTrees` reads the account's roadmaps where the room keeps its own list (the replica's); without it the
+// switcher and the sheet read the server's and the device's. The room's verbs are the head's (`useHeadVerbs.js`).
 export function useRowVerbs({ treeId, tree, boardTree, shownStats, view, boardQuery, setBoardQuery, progress, revealOnGraph, room: { sessionRef, replicaRef }, listTrees = null }) {
   const { boardActive, switchView } = view;
   const { completed, completedAt } = progress;
@@ -39,10 +39,10 @@ export function useRowVerbs({ treeId, tree, boardTree, shownStats, view, boardQu
     if (!boardTree) return null;
     return new Board(boardTree, { completed, completedAt });
   }, [boardTree, completed, completedAt]);
-  const graphNext = identityBoard?.upNext ?? null;
-  const identityNext = useMemo(() => graphNext
-    ? { count: graphNext.count, cards: graphNext.cards, onOpen: revealOnGraph } : null,
-  [graphNext, revealOnGraph]);
+  const upNextColumn = identityBoard?.upNext ?? null;
+  const upNext = useMemo(() => upNextColumn
+    ? { count: upNextColumn.count, cards: upNextColumn.cards, onOpen: revealOnGraph } : null,
+  [upNextColumn, revealOnGraph]);
 
   const currentRoadmap = useMemo(() => ({
     id: treeId, title: tree?.title, done: shownStats?.done, total: shownStats?.total, dominantKind: shownStats?.dominantKind,
@@ -86,7 +86,7 @@ export function useRowVerbs({ treeId, tree, boardTree, shownStats, view, boardQu
     },
   };
 
-  return { switcher, identityFind, graphNext, identityNext, identitySheet };
+  return { switcher, identityFind, upNext, identitySheet };
 }
 
 // The switcher's list, each row of a tree that lives only here with what deleting it takes, as the device counts it. A

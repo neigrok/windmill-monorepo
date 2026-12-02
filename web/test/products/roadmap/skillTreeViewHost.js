@@ -266,8 +266,10 @@ function publicFile(pathname) {
   return existsSync(path) && statSync(path).isFile() ? readFileSync(path) : null;
 }
 
-function hostPage(view, stylesheet) {
-  return '<!doctype html><meta name="viewport" content="width=device-width"><script>try{localStorage.clear();localStorage.setItem("windmill:view:last",JSON.stringify({t_sail:' + JSON.stringify(view) + '}));if(window.workspaceFixture)localStorage.setItem("windmill:workspace:t_sail",JSON.stringify(window.workspaceFixture));}catch{}</script>'
+// The page a host opens: the view last chosen and the Graph's overlays a test turned on, on a device that keeps nothing else.
+function hostPage(view, overlays, stylesheet) {
+  const shown = overlays.map((overlay) => 'localStorage.setItem("windmill:view:' + overlay + '",JSON.stringify({t_sail:true}));').join('');
+  return '<!doctype html><meta name="viewport" content="width=device-width"><script>try{localStorage.clear();localStorage.setItem("windmill:view:last",JSON.stringify({t_sail:' + JSON.stringify(view) + '}));' + shown + 'if(window.workspaceFixture)localStorage.setItem("windmill:workspace:t_sail",JSON.stringify(window.workspaceFixture));}catch{}</script>'
     + `<link rel="stylesheet" href="${stylesheet}"><div id="root" style="height:100vh"></div><script type="module" src="/host-entry.js"></script>`;
 }
 
@@ -284,7 +286,8 @@ export function startRoadmapHost({ browserTypes = { chromium }, realScene = fals
       const url = new URL(request.url, 'http://localhost');
       if (url.pathname === '/roadmap-host-test' || url.pathname === '/t/t_sail') {
         response.setHeader('Content-Type', 'text/html');
-        response.end(hostPage(url.searchParams.get('surface') ?? 'tree', stylesheet));
+        const overlays = (url.searchParams.get('overlays') ?? '').split(',').filter((overlay) => ['legend', 'minimap'].includes(overlay));
+        response.end(hostPage(url.searchParams.get('surface') ?? 'tree', overlays, stylesheet));
         return;
       }
       const file = files.get(url.pathname) ?? publicFile(url.pathname);
@@ -320,7 +323,7 @@ export function hostTest(name, run) {
   });
 }
 
-export async function openHost({ browserName = 'chromium', width = 1440, height = 1000, role = 'owner', surface = 'tree', milestone = false, single = false, crash = false, crashBoard = false, runtimeBoardCrash = false, demo = false, clipboardRefused = false, draftNavigation = false, large = false, empty = false, shell = false, legend = false, fixedClock = false, described = false, allDone = false, broad = false, coached = false, manyTrees = false, touch = false, motion = false, appUrl = false, pathOnly = false, storageRefused = false, longTitle = false, noWebgl2 = false, born = false, sceneFailure = false, address = null, auth = null, loadFailure = false, deviceTrees = false, workspace = null, subtree = false } = {}) {
+export async function openHost({ browserName = 'chromium', width = 1440, height = 1000, role = 'owner', surface = 'tree', milestone = false, single = false, crash = false, crashBoard = false, runtimeBoardCrash = false, demo = false, clipboardRefused = false, draftNavigation = false, large = false, empty = false, shell = false, legend = false, fixedClock = false, described = false, allDone = false, broad = false, coached = false, manyTrees = false, touch = false, motion = false, appUrl = false, pathOnly = false, storageRefused = false, longTitle = false, noWebgl2 = false, born = false, sceneFailure = false, address = null, auth = null, loadFailure = false, deviceTrees = false, workspace = null, subtree = false, overlays = [] } = {}) {
   await ready;
   const page = await browsers.get(browserName).newPage({ viewport: { width, height }, reducedMotion: motion ? 'no-preference' : 'reduce', hasTouch: touch });
   page.setDefaultTimeout(firstPage ? 15000 : 5000);
@@ -386,6 +389,7 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
   const params = new URLSearchParams({ role, surface });
+  if (overlays.length > 0) params.set('overlays', overlays.join(','));
   if (auth) params.set('auth', auth);
   if (address === '?view') params.set('view', '1');
   if (role === 'reader' && !appUrl) params.set('view', '1');
@@ -421,7 +425,7 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
   }
   await page.waitForFunction(() => !!window.session?.ready, null, { timeout: 30000 });
   if (!crash && !demo) await page.locator('.st-roadmap-progress').waitFor({ timeout: 30000 });
-  if (role === 'reader' && surface === 'board' && !crash) await page.getByRole('button', { name: 'Board', exact: true }).click();
+  if (role === 'reader' && surface === 'board' && !crash) await page.getByRole('radio', { name: 'Board', exact: true }).click();
   if (fixedClock) {
     await page.clock.install({ time: new Date('2026-11-03T11:59:00Z') });
     await page.clock.pauseAt(new Date('2026-11-03T12:00:00Z'));

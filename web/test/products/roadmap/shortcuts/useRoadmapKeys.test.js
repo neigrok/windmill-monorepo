@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handleRoomKey, handleRoomPaste } from '../../../../src/products/roadmap/shortcuts/useRoadmapKeys.js';
 
-function room(t, { covered = false, typing = false, field = typing, boardActive = true, activityEnabled = true, canTend = false, tendOpen = false, findable = true, deleted = true, switches = true, coach = null } = {}) {
+function room(t, { covered = false, typing = false, field = typing, boardActive = true, activityEnabled = true, canTend = false, tendOpen = false, findable = true, deleted = true, switches = true, overlays = true, coach = null } = {}) {
   const calls = [];
   const realDocument = globalThis.document;
   globalThis.document = { activeElement: typing ? { tagName: field ? 'INPUT' : 'DIV', isContentEditable: !field } : { tagName: 'BUTTON' } };
@@ -18,6 +18,7 @@ function room(t, { covered = false, typing = false, field = typing, boardActive 
     switchViews: switches ? act('switch') : null,
     focusCamera: act('focusCamera'), showAllSteps: act('showAllSteps'), toggleShortcuts: act('shortcuts'),
     deleteSelection: () => { calls.push('deleteSelection'); return deleted; },
+    toggleOverlay: (part) => { calls.push(['overlay', part]); return overlays; },
     openComposer: act('composer'),
     ...(coach ? { coach: { covers: coach.covers === true, underDialog: () => coach.underDialog === true, summon: act('coach') } } : {}),
   };
@@ -110,6 +111,21 @@ test('on the Graph the camera keys, select all and delete act, each only when no
   const nothing = room(t, { boardActive: false, deleted: false });
   nothing.key({ key: 'Delete' });
   assert.deepEqual(nothing.calls, ['deleteSelection']);
+});
+
+test('on the Graph L and M turn the legend and the minimap on or off where the room shows them, never on the Board, while typing or with a modifier', (t) => {
+  const graph = room(t, { boardActive: false });
+  for (const chord of [{ key: 'l' }, { key: 'M' }, { key: 'l', metaKey: true }, { key: 'm', altKey: true }]) graph.key(chord);
+  assert.deepEqual(graph.calls, [['overlay', 'legend'], 'preventDefault', ['overlay', 'minimap'], 'preventDefault']);
+  const elsewhere = room(t, { boardActive: false, overlays: false });
+  elsewhere.key({ key: 'm' });
+  assert.deepEqual(elsewhere.calls, [['overlay', 'minimap']]);
+  for (const options of [{ boardActive: true }, { boardActive: false, typing: true }, { boardActive: false, covered: true }]) {
+    const quiet = room(t, options);
+    quiet.key({ key: 'l' });
+    quiet.key({ key: 'm' });
+    assert.deepEqual(quiet.calls, [], JSON.stringify(options));
+  }
 });
 
 test('/ finds and G switches on either view, each only when it can', (t) => {

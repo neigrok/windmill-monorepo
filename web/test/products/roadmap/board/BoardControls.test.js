@@ -9,23 +9,14 @@ import { beacon, withBrowserErrors, learnToSailNodes, boardEvents as events, foc
 register('../../../jsxLoader.mjs', import.meta.url);
 const React = (await import('react')).default;
 const { renderToStaticMarkup } = await import('react-dom/server');
-const { NewStep, PhoneTools, BulkBar } = await import('../../../../src/products/roadmap/board/BoardControls.jsx');
-const { BoardQuery } = await import('../../../../src/products/roadmap/board/Board.js');
+const { NewStep, BulkBar } = await import('../../../../src/products/roadmap/board/BoardControls.jsx');
 
-test('NewStep — primary, secondary and compact share one named creation button', () => {
+test('NewStep — the primary and the dock\'s share one named, labelled creation button', () => {
   const button = (props) => renderToStaticMarkup(React.createElement(NewStep, props)).replace(/<svg[^>]*>.*?<\/svg>/g, '<svg/>');
-  assert.deepEqual([button({ variant: 'primary' }), button({ variant: 'secondary' }), button({ compact: true })], [
+  assert.deepEqual([button({}), button({ variant: 'dock' })], [
     '<button type="button" class="st-board-new-step st-board-new-step--primary" aria-label="New step"><svg/><span>New step</span></button>',
-    '<button type="button" class="st-board-new-step st-board-new-step--secondary" aria-label="New step"><svg/><span>New step</span></button>',
-    '<button type="button" class="st-board-new-step st-board-new-step--secondary st-board-new-step--compact" aria-label="New step"><svg/></button>',
+    '<button type="button" class="st-board-new-step st-board-new-step--dock" aria-label="New step"><svg/><span>New step</span></button>',
   ]);
-});
-
-test('PhoneTools — its New step door exists only with a callback', () => {
-  const props = { worn: [], query: new BoardQuery(), onQuery: () => {} };
-  const plain = renderToStaticMarkup(React.createElement(PhoneTools, props));
-  const create = renderToStaticMarkup(React.createElement(NewStep, { compact: true }));
-  assert.equal(renderToStaticMarkup(React.createElement(PhoneTools, { ...props, onNewStep: () => {} })), `${plain.slice(0, -6)}${create}</div>`);
 });
 
 test('BulkBar — the entire bar is a named region with a count heading and ordered controls', async () => {
@@ -46,7 +37,7 @@ import { coverBeneath } from '/src/products/roadmap/step/composerFocus.js';
 import { BoardQuery } from '/src/products/roadmap/board/Board.js';
 import { SkillTree } from '/src/products/roadmap/model/SkillTree.js';
 import { boardKey } from '/src/products/roadmap/shortcuts/shortcutMap.js';
-import { KindChoice, PhoneTools } from '/src/products/roadmap/board/BoardControls.jsx';
+import { KindChoice } from '/src/products/roadmap/board/BoardControls.jsx';
 
 const legend = [
   { id: 'build', hue: 'terracotta', label: 'Build' },
@@ -78,6 +69,7 @@ window.openBoard = (nodes, completed, breakpoint) => {
     window.selectElsewhere = setSelectedId;
     window.viewBranch = (id) => setQuery((current) => current.inBranch(id));
     window.setKinds = (kinds) => setQuery((current) => current.with({ kinds }));
+    window.setSort = (sort) => setQuery((current) => current.sortedBy(sort));
     window.askedKinds = query.kinds;
     const edge = (label, side) => React.createElement('button', { type: 'button', style: { position: 'fixed', [side]: 0, left: 0 } }, label);
     return React.createElement(React.Fragment, null,
@@ -92,14 +84,6 @@ window.openBoard = (nodes, completed, breakpoint) => {
       edge('After the Board', 'bottom'));
   }
   createRoot(document.getElementById('root')).render(React.createElement(Room));
-};
-window.openTools = (canCreate) => {
-  function Tools() {
-    const [query, setQuery] = useState(() => new BoardQuery());
-    return React.createElement(PhoneTools, { worn: [], query, onQuery: setQuery,
-      onNewStep: canCreate ? () => { window.created = (window.created ?? 0) + 1; } : undefined });
-  }
-  createRoot(document.getElementById('root')).render(React.createElement(Tools));
 };
 window.openKindChoice = () => {
   function Kinds() {
@@ -161,26 +145,15 @@ async function openBoardPage(viewport, breakpoint, errors) {
   return page;
 }
 
-const stripOf = (page) => page.evaluate(() => [...document.querySelectorAll('.st-board-strip button')]
-  .map((button) => `${button.getAttribute('aria-label') ?? button.textContent}${button.getAttribute('aria-pressed') === 'true' ? ' ✓' : ''}`));
+const stripOf = (page) => page.evaluate(() => [...document.querySelectorAll('.st-board-strip button')].map((button) => button.getAttribute('aria-label') ?? button.textContent));
 
-test('Chromium: the strip offers All and one named swatch per kind worn; a kind filters every column, an emptied column clears it', async () => {
+test('Chromium: an emptied column names its way out, and clearing the kinds hands focus to the card that leads Up next', async () => {
   await start();
   const errors = [];
   const page = await openBoardPage({ width: 1440, height: 900 }, 'desktop', errors);
   try {
     await withBrowserErrors(page, async () => {
-      assert.deepEqual(await stripOf(page), ['All ✓', 'Build', 'Learn', 'Milestone', 'Sky', 'Sort: Roadmap order']);
-      await page.getByRole('button', { name: 'Sky' }).click();
-      assert.deepEqual([await stripOf(page), await columnsOf(page)], [
-        ['All', 'Build', 'Learn', 'Milestone', 'Sky ✓', 'Sort: Roadmap order'],
-        ['locked: “No steps match” · Clear filters', 'upNext: Read the wind', 'done: Name the boat parts'],
-      ]);
-      await page.getByRole('button', { name: 'Milestone' }).click();
-      assert.deepEqual(await columnsOf(page), ['locked: Sail solo', 'upNext: Read the wind', 'done: Name the boat parts']);
-
-      await page.getByRole('button', { name: 'All' }).click();
-      await page.getByRole('button', { name: 'Milestone' }).click();
+      await page.evaluate(() => setKinds(['gold']));
       assert.deepEqual(await columnsOf(page), ['locked: Sail solo', 'upNext: “No steps match” · Clear filters', 'done: “No steps match” · Clear filters']);
       await page.locator('[data-column="upNext"]').getByRole('button', { name: 'Clear filters' }).click();
       assert.deepEqual([await columnsOf(page), await focused(page)], [[
@@ -188,54 +161,13 @@ test('Chromium: the strip offers All and one named swatch per kind worn; a kind 
         'upNext: Read the wind, Tie a bowline',
         'done: Rig the boat, Name the boat parts, Choose a sailing course',
       ], 'Read the wind']);
-      assert.deepEqual(await events(page), [
-        'roadmap_board_filter {"count":1}',
-        'roadmap_board_filter {"count":2}',
-        'roadmap_board_filter {"count":0}',
-        'roadmap_board_filter {"count":1}',
-        'roadmap_board_clear {"what":"kinds","from":"empty"}',
-      ]);
-      assert.deepEqual(errors, []);
-    });
-  } finally {
-    await page.close();
-  }
-});
-
-test('Chromium: the sort menu orders Locked and Up next by Created, keeps Done newest completed, and Escape commits nothing', async () => {
-  await start();
-  const errors = [];
-  const page = await openBoardPage({ width: 1440, height: 900 }, 'desktop', errors);
-  try {
-    await withBrowserErrors(page, async () => {
-      await page.getByRole('button', { name: 'Roadmap order' }).click();
-      const options = () => page.getByRole('menuitemradio').evaluateAll((items) => items.map((item) => `${item.textContent}${item.getAttribute('aria-checked') === 'true' ? ' ✓' : ''}`));
-      assert.deepEqual([await options(), await focused(page)], [
-        ['Roadmap orderClosest to start, then most unlocks ✓', 'Newest first', 'Oldest first'],
-        'Roadmap orderClosest to start, then most unlocks',
-      ]);
-      await page.keyboard.press('ArrowDown');
-      await page.keyboard.press('Escape');
-      assert.deepEqual([await page.getByRole('menu').count(), await focused(page)], [0, 'Roadmap order']);
-
-      await page.keyboard.press('Enter');
-      await page.keyboard.press('ArrowDown');
-      await page.keyboard.press('Enter');
-      assert.deepEqual([await focused(page), await columnsOf(page)], ['Newest first', [
+      await page.evaluate(() => setSort('newest'));
+      assert.deepEqual(await columnsOf(page), [
         'locked: Leave the dock, Sail a triangle, Sail solo',
         'upNext: Tie a bowline, Read the wind',
         'done: Rig the boat, Name the boat parts, Choose a sailing course',
-      ]]);
-      await page.getByRole('button', { name: 'Newest first' }).click();
-      await page.getByRole('menuitemradio', { name: 'Newest first' }).click();
-      await page.mouse.click(700, 600);
-      assert.equal(await page.getByRole('menu').count(), 0);
-      assert.deepEqual(await events(page), [
-        'roadmap_board_menu {"menu":"sort"}',
-        'roadmap_board_menu {"menu":"sort"}',
-        'roadmap_board_sort {"sort":"newest"}',
-        'roadmap_board_menu {"menu":"sort"}',
-      ]);
+      ], 'Created orders Locked and Up next and leaves Done newest completed');
+      assert.deepEqual(await events(page), ['roadmap_board_clear {"what":"kinds","from":"empty"}']);
       assert.deepEqual(errors, []);
     });
   } finally {
@@ -252,15 +184,15 @@ test('Chromium: a focused or selected card the query hides leaves focus whole; T
       await page.locator('.st-board-card[data-step-id="wind"]').click();
       await page.keyboard.press('ArrowDown');
       assert.equal(await focused(page), 'Tie a bowline');
-      await page.getByRole('button', { name: 'Milestone' }).click();
+      await page.locator('.st-board-find-input').focus();
+      await page.evaluate(() => setKinds(['gold']));
       assert.deepEqual([await page.locator('.st-board-card[aria-current="true"]').count(), await page.locator('.st-board-card[tabindex="0"]').count()], [0, 1]);
-      await page.getByRole('button', { name: 'Roadmap order' }).focus();
       await page.keyboard.press('Tab');
       assert.equal(await focused(page), 'Sail solo');
       await page.keyboard.press('ArrowRight');
       assert.equal(await focused(page), 'Sail solo');
 
-      await page.getByRole('button', { name: 'All' }).click();
+      await page.evaluate(() => setKinds([]));
       await page.getByRole('button', { name: 'After the Board' }).focus();
       await page.keyboard.press('Shift+Tab');
       assert.deepEqual([await focused(page), await page.locator('.st-board-card[aria-current="true"] .st-board-card-title').textContent()], ['Sail solo', 'Read the wind']);
@@ -277,10 +209,11 @@ test('Chromium: View branch scopes the Board to the step, its ancestors and desc
   const page = await openBoardPage({ width: 1440, height: 900 }, 'desktop', errors);
   try {
     await withBrowserErrors(page, async () => {
+      assert.deepEqual(await stripOf(page), [], 'the strip stands only while a branch is in scope');
       await page.evaluate(() => viewBranch('wind'));
-      await page.getByRole('button', { name: 'Sky' }).click();
+      await page.evaluate(() => setKinds(['sky']));
       assert.deepEqual([await stripOf(page), await columnsOf(page)], [
-        ['Branch · Read the wind', 'Clear branch', 'All', 'Build', 'Learn', 'Milestone', 'Sky ✓', 'Sort: Roadmap order'],
+        ['Branch · Read the wind', 'Clear branch'],
         ['locked: “No steps match” · Clear filters', 'upNext: Read the wind', 'done: Name the boat parts'],
       ]);
       await page.getByRole('button', { name: 'Clear filters' }).click();
@@ -294,9 +227,8 @@ test('Chromium: View branch scopes the Board to the step, its ancestors and desc
         ['Read the wind', []]);
       await page.getByRole('button', { name: 'Clear branch' }).click();
       assert.deepEqual([await stripOf(page), (await columnsOf(page))[1], await focused(page)],
-        [['All ✓', 'Build', 'Learn', 'Milestone', 'Sky', 'Sort: Roadmap order'], 'upNext: Read the wind, Tie a bowline', 'Read the wind']);
+        [[], 'upNext: Read the wind, Tie a bowline', 'Read the wind']);
       assert.deepEqual(await events(page), [
-        'roadmap_board_filter {"count":1}',
         'roadmap_board_clear {"what":"kinds","from":"empty"}',
         'roadmap_board_branch {"action":"anchor"}',
         'roadmap_board_branch {"action":"clear"}',
@@ -308,39 +240,22 @@ test('Chromium: View branch scopes the Board to the step, its ancestors and desc
   }
 });
 
-test('Chromium: on the phone Sort and Filter open sheets; what narrows shows as removable chips and dots, and an emptied pane clears it', async () => {
+test('Chromium: on the phone what narrows shows as removable chips over the panes; a chip removes its part, and an emptied pane clears the kinds', async () => {
   await start();
   const errors = [];
   const page = await openBoardPage({ width: 390, height: 844 }, 'phone', errors);
   try {
     await withBrowserErrors(page, async () => {
       const chips = () => page.locator('.st-board-chip').evaluateAll((all) => all.map((chip) => chip.getAttribute('aria-label')));
-      const dots = () => page.locator('.st-board-tool').evaluateAll((all) => all.map((tool) => `${tool.getAttribute('aria-label')}${tool.querySelector('.st-board-tool-dot') ? ' •' : ''}`));
-      assert.deepEqual([await chips(), await dots()], [[], ['Sort', 'Filter by kind']]);
-
-      await page.getByRole('button', { name: 'Sort' }).click();
-      assert.equal(await page.getByRole('dialog', { name: 'Sort' }).count(), 1);
-      await page.getByRole('menuitemradio', { name: 'Newest first' }).click();
-      assert.deepEqual([await page.getByRole('dialog').count(), await focused(page), await chips(), await dots()],
-        [0, '', ['Remove Created · newest'], ['Sort •', 'Filter by kind']]);
-      assert.deepEqual((await columnsOf(page))[1], 'upNext: Tie a bowline, Read the wind');
-
-      await page.getByRole('button', { name: 'Filter by kind' }).click();
-      await page.getByRole('dialog', { name: 'Filter by kind' }).getByRole('button', { name: 'Milestone' }).click();
-      await page.keyboard.press('Escape');
-      assert.deepEqual([await page.getByRole('dialog').count(), await chips(), await dots()],
-        [0, ['Remove Milestone', 'Remove Created · newest'], ['Sort •', 'Filter by kind •']]);
+      assert.deepEqual(await chips(), []);
+      await page.evaluate(() => { setSort('newest'); setKinds(['gold']); });
+      assert.deepEqual(await chips(), ['Remove filter: Milestone', 'Remove Created · newest']);
       assert.deepEqual(await page.locator('.st-board-phone-pane.is-shown').evaluate((pane) => [pane.querySelector('.st-board-pane-empty').textContent,
         getComputedStyle(pane.querySelector('.st-board-phone-heading')).display]), ['No steps matchClear filters', 'none']);
-
       await page.getByRole('button', { name: 'Remove Created · newest' }).click();
       await page.locator('.st-board-phone-pane.is-shown').getByRole('button', { name: 'Clear filters' }).click();
-      assert.deepEqual([await chips(), await dots()], [[], ['Sort', 'Filter by kind']]);
+      assert.deepEqual(await chips(), []);
       assert.deepEqual(await events(page), [
-        'roadmap_board_menu {"menu":"sort"}',
-        'roadmap_board_sort {"sort":"newest"}',
-        'roadmap_board_menu {"menu":"filter"}',
-        'roadmap_board_filter {"count":1}',
         'roadmap_board_sort {"sort":"roadmap"}',
         'roadmap_board_clear {"what":"kinds","from":"empty"}',
       ]);
@@ -364,48 +279,6 @@ test('Chromium: on the phone a branch scope opens on its step’s column, and it
       await page.getByRole('button', { name: 'Branch · Leave the dock' }).click();
       assert.deepEqual([await shownTab(), await page.evaluate(() => window.opened ?? [])], ['Locked, 3 steps', []]);
       assert.deepEqual(errors, []);
-    });
-  } finally {
-    await page.close();
-  }
-});
-
-test('Chromium: All also drops a kind no swatch offers, so it cannot come back on its own', async () => {
-  await start();
-  const errors = [];
-  const page = await openBoardPage({ width: 1440, height: 900 }, 'desktop', errors);
-  try {
-    await withBrowserErrors(page, async () => {
-      await page.evaluate(() => setKinds(['plum']));
-      assert.deepEqual(await stripOf(page), ['All ✓', 'Build', 'Learn', 'Milestone', 'Sky', 'Sort: Roadmap order']);
-      await page.getByRole('button', { name: 'All' }).click();
-      assert.deepEqual([await page.evaluate(() => window.askedKinds), await events(page)], [[], []]);
-      assert.deepEqual(errors, []);
-    });
-  } finally {
-    await page.close();
-  }
-});
-
-test('Chromium: the phone creation door is a named 44px ghost button and dispatches once', async () => {
-  await start();
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  try {
-    await withBrowserErrors(page, async () => {
-      await page.goto(`${origin}/board-controls-test`);
-      await page.waitForFunction(() => window.entryReady);
-      await page.evaluate(() => openTools(true));
-      const button = page.getByRole('button', { name: 'New step', exact: true });
-      await button.waitFor();
-      assert.deepEqual(await button.evaluate((element) => ({
-        width: element.getBoundingClientRect().width,
-        height: element.getBoundingClientRect().height,
-        border: getComputedStyle(element).borderWidth,
-        background: getComputedStyle(element).backgroundColor,
-        text: element.textContent,
-      })), { width: 44, height: 44, border: '0px', background: 'rgba(0, 0, 0, 0)', text: '' });
-      await button.click();
-      assert.equal(await page.evaluate(() => window.created), 1);
     });
   } finally {
     await page.close();

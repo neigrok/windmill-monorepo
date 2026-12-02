@@ -1,14 +1,15 @@
+/* The room's row, 54px as I.01 draws it from 744px and I.02 on a phone. */
 .st-roadmap-identity {
   position: absolute;
   inset: 0 0 auto;
   z-index: 20;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   box-sizing: border-box;
   min-width: 0;
-  min-height: 64px;
-  padding: calc(var(--content-safe-area-top, max(env(safe-area-inset-top, 0px), 44px)) + 8px) 24px 8px;
+  min-height: 54px;
+  padding: calc(var(--content-safe-area-top, max(env(safe-area-inset-top, 0px), 44px)) + 10px) 24px 10px;
   background: var(--surface-canvas);
   color: var(--text-primary);
 }
@@ -20,16 +21,17 @@
   display: flex;
   align-items: center;
   box-sizing: border-box;
-  min-height: 64px;
-  padding: calc(var(--content-safe-area-top, max(env(safe-area-inset-top, 0px), 44px)) + 8px) 24px 8px;
+  min-height: 54px;
+  padding: calc(var(--content-safe-area-top, max(env(safe-area-inset-top, 0px), 44px)) + 10px) 24px 10px;
   background: var(--surface-canvas);
   outline: none;
 }
 
 @container st-room (max-width: 743px) {
   .st-roadmap-identity-fallback {
-    min-height: 60px;
+    padding-top: calc(var(--content-safe-area-top, max(env(safe-area-inset-top, 0px), 44px)) + 6px);
     padding-right: 16px;
+    padding-bottom: 6px;
     padding-left: 16px;
   }
 }
@@ -45,7 +47,7 @@
   width: 128px;
   height: 24px;
   margin-right: var(--space-2);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-mark);
   background: var(--surface-sunken);
 }
 
@@ -65,7 +67,7 @@
   height: 32px;
   padding: 0 12px 0 6px;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   background: var(--surface-card);
   font: 700 13px/18px var(--font-text);
 }
@@ -114,10 +116,16 @@
   margin-left: -8px;
 }
 
+/* 16 / 45: the done count one step brighter than the total, both in tabular figures. */
 .st-roadmap-progress {
   flex-shrink: 0;
   white-space: nowrap;
-  font: 700 14px/20px var(--font-text);
+  font: 500 13px/18px var(--font-text);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary);
+}
+
+.st-roadmap-progress-done {
   color: var(--text-secondary);
 }
 
@@ -125,42 +133,8 @@
   flex-shrink: 0;
 }
 
-.st-roadmap-identity--folded .st-board-find--wide {
-  flex-shrink: 0;
-  width: 240px;
-}
-
 .st-roadmap-space {
   flex: 1;
-}
-
-.st-roadmap-chip {
-  flex-shrink: 0;
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
-  box-sizing: border-box;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  font: 700 14px/20px var(--font-text);
-  white-space: nowrap;
-}
-
-.st-roadmap-chip {
-  gap: 8px;
-  padding: 0 14px;
-  border: 1px solid var(--border-default);
-  background: var(--surface-card);
-  color: var(--text-primary);
-}
-
-.st-roadmap-chip > svg {
-  color: var(--text-secondary);
 }
 
 .st-roadmap-identity button:focus-visible {
@@ -185,7 +159,7 @@
   height: 22px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-tertiary);
   cursor: pointer;
@@ -218,7 +192,7 @@
   .st-switcher-action {
     width: 44px;
     height: 44px;
-    border-radius: 10px;
+    border-radius: var(--radius-pill);
     color: var(--text-secondary);
   }
 
@@ -242,86 +216,11 @@
   }
 }
 
-.st-roadmap-popover-anchor {
-  position: relative;
-  flex-shrink: 0;
-}
-
-.st-roadmap-next {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  box-sizing: border-box;
-  border: 1px solid var(--border-subtle);
-  border-radius: 16px;
-  background: var(--surface-card);
-  box-shadow: var(--shadow-lg);
-}
-
-.st-roadmap-next {
-  right: -12px;
-  width: 360px;
-  padding: 12px;
-}
-
-.st-roadmap-next h2 {
-  margin: 0 0 8px;
-  font: 700 16px/24px var(--font-text);
-}
-
-.st-roadmap-next-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-height: min(420px, calc(100dvh - 180px));
-  overflow-y: auto;
-  padding: 4px;
-  margin: -4px;
-}
-
-.st-roadmap-next-card {
-  flex-shrink: 0;
-  display: flex;
-  gap: 12px;
-  align-items: stretch;
-  width: 100%;
-  padding: 12px 16px 12px 12px;
-  border: 1px solid var(--border-default);
-  border-radius: 20px;
-  background: var(--surface-card);
-  color: var(--text-primary);
-  text-align: left;
-  cursor: pointer;
-}
-
-.st-roadmap-next-rail {
-  flex-shrink: 0;
-  width: 4px;
-  margin: 4px 0;
-  border-radius: 2px;
-  background: var(--roadmap-kind);
-}
-
-.st-roadmap-next-content {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.st-roadmap-next-title {
-  font: 700 16px/22px var(--font-text);
-  overflow-wrap: anywhere;
-}
-
-.st-roadmap-next-reason {
-  font: 700 12px/18px var(--font-text);
-  color: var(--text-secondary);
-}
-
 .st-roadmap-identity--phone {
-  min-height: 60px;
+  gap: 8px;
+  padding-top: calc(var(--content-safe-area-top, max(env(safe-area-inset-top, 0px), 44px)) + 6px);
   padding-right: 16px;
+  padding-bottom: 6px;
   padding-left: 16px;
 }
 
@@ -335,13 +234,15 @@
   letter-spacing: normal;
 }
 
+/* A phone owner's title opens its sheet from a pill that stands 8px out into the row's margin, as I.02 draws it. */
 .st-roadmap-title-button {
   display: block;
-  width: 100%;
-  height: 44px;
-  padding: 0;
+  max-width: calc(100% + 8px);
+  height: 40px;
+  margin-left: -8px;
+  padding: 0 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-pill);
   background: none;
   text-align: left;
   cursor: pointer;
@@ -366,11 +267,6 @@
   color: var(--text-secondary);
 }
 
-.st-roadmap-identity--phone .st-roadmap-progress {
-  font-weight: 600;
-  font-size: 12px;
-  line-height: 18px;
-}
 
 .st-roadmap-sample {
   display: inline-flex;
@@ -379,7 +275,7 @@
   height: 24px;
   padding: 0 10px;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   background: var(--surface-sunken);
   color: var(--text-secondary);
   white-space: nowrap;
@@ -500,19 +396,59 @@
   padding-bottom: 12px;
 }
 
-/* From 744px each view names itself beside its glyph. */
-.st-board-switch--wide .st-board-switch-option {
-  width: auto;
+/* Board | Graph: a pill track holding two pill radios, the view shown on the card surface. From 744px a 34px track, each
+   view's glyph and name; on a phone a 42px track of 40 × 36 glyphs. */
+.st-view-switch {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+}
+
+.st-view-switch-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 0 14px 0 12px;
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text-secondary);
   font: 500 13px/18px var(--font-text);
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.st-view-switch-option > svg {
+  flex: none;
+}
+
+.st-view-switch-option[aria-checked="true"] {
+  border-color: var(--border-default);
+  background: var(--surface-card);
+  color: var(--text-primary);
+}
+
+.st-view-switch--wide .st-view-switch-option {
+  height: 28px;
+  padding: 0 12px 0 10px;
+}
+
+.st-view-switch--phone .st-view-switch-option {
+  width: 40px;
+  height: 36px;
 }
 
 .st-graph-unavailable {
   display: inline-flex;
 }
 
-.st-board-switch .st-board-switch-option[aria-disabled="true"] {
+.st-view-switch .st-view-switch-option[aria-disabled="true"] {
   opacity: 0.45;
 }
 
@@ -526,7 +462,7 @@
   width: 292px;
   padding: 12px 16px 12px 14px;
   border: 1px solid var(--border-subtle);
-  border-radius: 12px;
+  border-radius: var(--radius-surface);
   background: var(--surface-card);
   color: var(--text-primary);
   box-shadow: 0 4px 12px var(--shadow-lg), 0 16px 40px var(--shadow-lg);
@@ -547,7 +483,6 @@
 }
 
 
-.st-roadmap-identity--recovery { padding-top: calc(var(--content-safe-area-top, max(env(safe-area-inset-top, 0px), 44px)) + 10px); padding-bottom: 10px; }
 .st-recovery-switcher { position: relative; }
 .st-recovery-trigger {
   display: flex;
