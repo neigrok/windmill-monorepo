@@ -1,6 +1,8 @@
 // Danger: closing the account, last on the page. The close asks in a dialog that says what happens on the server and on
 // this person's devices, names the exports to take first, and arms only once the account's own email is typed, which
-// catches the wrong-account case. A store still charging is named above the field, with the way to cancel there.
+// catches the wrong-account case. A store still charging is named above the field, with the way to cancel there. The auth
+// provider runs the close and reports what it did not expect; the dialog says whether signing in again or another try
+// is what mends a close that did not finish.
 
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Input } from '../../design-system';
@@ -12,7 +14,6 @@ import { PRODUCTS } from '../products.js';
 import { closingDeal } from './accountClosure.js';
 import { ConfirmDialog } from './ConfirmDialog.jsx';
 import { storeDisplayName } from './format.js';
-import { reportWriteFailure } from './reportWriteFailure.js';
 import { ExternalLink, Group, Row, Section } from './Section.jsx';
 import { t } from '../i18n/settings/index.js';
 
@@ -74,10 +75,10 @@ function CloseAccountDialog({ onCancel }) {
       track('account_close', { outcome: 'closed' });
       window.location.hash = '#/';
     } catch (error) {
-      track('account_close', { outcome: 'failed' });
-      reportWriteFailure('account-close', error);
+      const lapsed = error?.status === 401;
+      track('account_close', { outcome: lapsed ? 'lapsed' : 'failed' });
       setClosing(false);
-      setFailure(t('shell.closeAccount.failed'));
+      setFailure(lapsed ? t('shell.settings.lapsed') : t('shell.closeAccount.failed'));
     }
   };
 

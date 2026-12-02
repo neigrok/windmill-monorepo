@@ -9,7 +9,7 @@
   "gym.settings.restDefaultFollowed": "Para exercícios no Padrão · {workout} segue esse valor",
   "gym.settings.restSound": "Som do descanso",
   "gym.settings.restSoundMeta": "Um som e uma vibração quando o descanso acaba",
-  "gym.settings.saved": "Salvo.",
+  "gym.settings.saved": "Salvo",
   "gym.settings.purpose": "As unidades e os descansos do seu registro de treinos.",
   "gym.settings.open": "Abrir"
 }

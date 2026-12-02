@@ -10,7 +10,7 @@ import { summarizeScope } from '../auth/scopes.js';
 import { ConfirmDialog } from './ConfirmDialog.jsx';
 import { AddRow, Group, GroupLabel, RetryButton, Row } from './Section.jsx';
 import { relativeTime } from './format.js';
-import { reportWriteFailure } from './reportWriteFailure.js';
+import { writeFailure } from './writeFailure.js';
 import { t } from '../i18n/settings/index.js';
 
 // A tool's mark, a type glyph by the client the name says it is, never its vendor's logo.
@@ -53,9 +53,9 @@ export function ConnectedTools() {
       setGrants((rows) => rows.filter((row) => row.clientId !== grant.clientId));
       setAsking(null);
     } catch (error) {
-      track('connected_tool_disconnect', { outcome: 'failed' });
-      reportWriteFailure('account-tool-disconnect', error);
-      setFailure(t('shell.connectedTools.revokeFailed', { name: grant.name }));
+      const outcome = writeFailure('account-tool-disconnect', error?.status);
+      track('connected_tool_disconnect', { outcome });
+      setFailure(outcome === 'lapsed' ? t('shell.settings.lapsed') : t('shell.connectedTools.revokeFailed', { name: grant.name }));
     } finally {
       setBusy(false);
     }

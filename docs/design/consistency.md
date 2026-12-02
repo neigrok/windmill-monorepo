@@ -108,10 +108,19 @@ matching the container does not establish that its inherited text is current.
     which can surface on a lock screen) and, while on, the timezone it sends on.
   - *Saved* stands in its row with an olive check in secondary ink; the boards do not draw the outcome line.
   - Notes reads the line the Notes screen heads itself with, *what you write for Coach*, where S.02 draws *What you
-    write for Coach.*
+    write for Coach.* It links to `/app/gym#/gym/notes`, the gym room's own route to its Notes screen, where S.02 names
+    `/app/gym/notes`, which no route answers.
+  - A key's reach reads *Roadmaps and training log, through MCP* on its row and, under the form, *A key reaches your
+    roadmaps and training log through MCP, deleting included, until you revoke it.*, where S.04 and S.06 draw *everything
+    in your account*: a key opens only `/mcp`, whose tools are roadmap's and gym's.
+  - Close account's server list says *Every session ends, and every connected tool and API key stops working, now.* and
+    *Kept for 30 days: signing in within them brings back your roadmaps, journal and training log, and your tools and keys
+    need connecting again.*, where S.05 draws *every tool and key* and *sign in to bring it all back*: closing revokes the
+    account's tools and keys, and a restored account comes back with neither.
   - A connected tool's scope reads as `scopes.js` writes it, lower case (*roadmaps: read, write*), where S.02 capitalises.
   - The confirm's Cancel takes the focus as it opens and shows its focus ring, which S.04c and S.05b/c do not draw.
-  For the designer: draw the narrow head with one verb, the outcome line, and the reminder row's privacy line.
+  For the designer: draw the narrow head with one verb, the outcome line, the reminder row's privacy line, a key's reach
+  and the close's two lines above.
 
 ### Sync engine
 
@@ -1731,7 +1740,8 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   - *Settings signed out (Shell S.07, approved 2026-12-02).* The head keeps the account seat, whose menu holds Sign in,
     where S.07 draws a Sign in pill: the shell draws the pill only in a room that asks for it. *Preparing…* is the design
     system's disabled Button. A lapsed seat, a session gone while the browser holds the account's copy, keeps Account
-    alone, its Sign in row and Appearance, which no board draws (LP-1).
+    alone, its Sign in row and Appearance, which no board draws (LP-1); its Sign in row reads *Sign in to see the rest of
+    this page.*, since there nothing else of the page works signed out.
 ### Sets · product direction
 
 Sets have no type and no RPE on any surface (owner, 2026-12-01). Targets are references: actual weight/reps remain

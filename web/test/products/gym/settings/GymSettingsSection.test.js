@@ -61,7 +61,7 @@ test('the section draws Units, Default rest, Rest sound and the Notes door, and 
   assert.deepEqual([named(labelledBy), named(toggle().labelledBy)], ['Default rest', 'Rest sound'], 'each control is named by its row');
 });
 
-test('a fresh copy reads Off and sound on, and a default chosen writes the rest alone, says Saved. for a beat, then rests', async (t) => {
+test('a fresh copy reads Off and sound on, and a default chosen writes the rest alone, says Saved for a beat, then rests', async (t) => {
   browserWith();
   const { gym, words, select, choose, stored } = await section(t, null);
   assert.deepEqual([select().value, select().options.map((option) => option.label)],
@@ -70,7 +70,7 @@ test('a fresh copy reads Off and sound on, and a default chosen writes the rest 
   assert.deepEqual(gym.owed(), ['ready write prefs prefs restSeconds']);
   assert.deepEqual(await stored(), { units: 'kg', restSeconds: 90, restSound: true, confirmHaptic: true, confirmSound: false });
   assert.equal(select().value, '90');
-  assert.deepEqual(words()[1], 'Default rest · For movements on Default · Saved.');
+  assert.deepEqual(words()[1], 'Default rest · For movements on Default · Saved');
   await new Promise((resolve) => setTimeout(resolve, 1700));
   assert.deepEqual(words()[1], 'Default rest · For movements on Default');
   await choose('off');
@@ -78,7 +78,7 @@ test('a fresh copy reads Off and sound on, and a default chosen writes the rest 
   assert.equal((await stored()).restSeconds, undefined, 'Off is no default rest');
 });
 
-test('Rest sound writes the sound alone and says Saved. under its own row', async (t) => {
+test('Rest sound writes the sound alone and says Saved under its own row', async (t) => {
   browserWith();
   const { gym, words, toggle, sound, stored } = await section(t, { units: 'lb', restSeconds: 120, confirmSound: true });
   t.after(() => spellWeightsIn(KG));
@@ -87,7 +87,7 @@ test('Rest sound writes the sound alone and says Saved. under its own row', asyn
   assert.deepEqual(await stored(), { units: 'lb', restSeconds: 120, restSound: false, confirmHaptic: true, confirmSound: true });
   assert.equal(toggle().checked, false);
   assert.deepEqual(words(), ['Units · A backfill, a correction, a routine target — typed in kg.', 'Default rest · For movements on Default',
-    'Rest sound · A tone and a buzz when rest is up · Saved.', 'Notes · what you write for Coach']);
+    'Rest sound · A tone and a buzz when rest is up · Saved', 'Notes · what you write for Coach']);
 });
 
 test('a default the browser cannot store returns to the stored rest and says so under its row until the next change', async (t) => {
@@ -146,7 +146,7 @@ test('a lapsed session’s section, over the account’s copy with nobody signed
   assert.deepEqual(words(), ['Units', 'Default rest · For movements on Default', 'Rest sound · A tone and a buzz when rest is up']);
 });
 
-test('a save still says Saved. when the tab draws its replica again before the save ends, a new api over the same binding', async (t) => {
+test('a save still says Saved when the tab draws its replica again before the save ends, a new api over the same binding', async (t) => {
   browserWith();
   const { gym, screen, words, select } = await section(t, { restSeconds: 90 });
   const session = syncSession.getSnapshot();
@@ -162,7 +162,7 @@ test('a save still says Saved. when the tab draws its replica again before the s
   screen.redraw();
   release();
   await settle();
-  assert.deepEqual([select().value, words()[1]], ['120', 'Default rest · For movements on Default · Saved.']);
+  assert.deepEqual([select().value, words()[1]], ['120', 'Default rest · For movements on Default · Saved']);
 });
 
 test('while a signed-in copy’s first pull runs, the section draws nothing and spells no unit, then draws the account’s', async (t) => {

@@ -39,7 +39,8 @@ export function FeedbackDialog({ open, onClose, askEmail = true }) {
       const refused = status === 400 || status === 429;
       const reason = refused ? 'refused' : status === 0 ? 'network' : status >= 500 ? 'server' : 'request';
       track('feedback_send', { outcome: refused ? 'refused' : 'failed', reason });
-      if (!refused) captureError('feedback', 'feedback-send', '', '/feedback', { reason });
+      // Only the server's own failure is an Issue: a lapsed session and a lost connection are the person's to mend.
+      if (reason === 'server') captureError('feedback', 'feedback-send', '', '/feedback', { reason });
       setPhase('form');
       setError(t('shell.feedback.sendFailed'));
     }

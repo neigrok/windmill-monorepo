@@ -55,14 +55,14 @@ test('shortDate — a fixed timestamp renders a plain date, empty for none', () 
 
 test('mcpKeyMeta — a key says what it reaches and when it was made, "just now" for a minute, and Never used until its first call', () => {
   const created = Date.parse('2026-08-16T00:00:00Z');
-  assert.equal(mcpKeyMeta({ createdMs: created, lastUsedMs: null }), `Everything in your account · Created ${shortDayMonth(created)} · Never used`);
-  assert.equal(mcpKeyMeta({ createdMs: Date.now() - 5000, lastUsedMs: null }), 'Everything in your account · Created just now · Never used');
+  assert.equal(mcpKeyMeta({ createdMs: created, lastUsedMs: null }), `Roadmaps and training log, through MCP · Created ${shortDayMonth(created)} · Never used`);
+  assert.equal(mcpKeyMeta({ createdMs: Date.now() - 5000, lastUsedMs: null }), 'Roadmaps and training log, through MCP · Created just now · Never used');
 });
 
 test('mcpKeyMeta — a used key reports its last-used recency', () => {
   const created = Date.parse('2026-08-16T00:00:00Z');
   assert.equal(mcpKeyMeta({ createdMs: created, lastUsedMs: Date.now() - 3 * 60 * 60 * 1000 }),
-    `Everything in your account · Created ${shortDayMonth(created)} · Used 3h ago`);
+    `Roadmaps and training log, through MCP · Created ${shortDayMonth(created)} · Used 3h ago`);
 });
 
 test('deviceMark — a session\'s mark comes from its OS alone: a phone, a laptop or a desk', () => {

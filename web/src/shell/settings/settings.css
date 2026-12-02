@@ -305,6 +305,8 @@
 /* ---- Rows a disclosure opens under it, and blocks a group holds in place of a row ---- */
 
 .wm-settings-block { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.wm-settings-group > .wm-key-form,
+.wm-settings-group > .wm-key-shown { padding-inline: 16px; }
 .wm-settings-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
 .wm-settings-subhead {
   display: flex;
@@ -324,6 +326,8 @@
   inset: 0;
   z-index: 100;
   display: grid;
+  /* One column the width of the scrim, so a confirm's max-width holds it inside a phone's screen. */
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: 16px;
   background: var(--surface-overlay);

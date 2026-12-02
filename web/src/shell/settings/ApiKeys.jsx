@@ -1,6 +1,7 @@
-// The personal MCP keys the account has created: each reaches everything in the account until it is revoked, which asks
-// first and stops the key at once. A key is created in place, where the group's add row stood, and shown once above the
-// keys, the new one listed first.
+// The personal MCP keys the account has created: each reaches the account's roadmaps and training log through MCP until it
+// is revoked, which asks first and stops the key at once. A key is created in place, where the group's add row stood, and
+// shown once above the keys, the new one listed first; a list that never came is read again with it. Closing the form or
+// the shown key hands the focus back to the add row.
 
 import React, { useEffect, useState } from 'react';
 import { KeyRound } from 'lucide-react';
@@ -11,7 +12,7 @@ import { KeyForm, ShownOnce } from '../connect/KeyCreate.jsx';
 import { ConfirmDialog } from './ConfirmDialog.jsx';
 import { AddRow, Group, GroupLabel, RetryButton, Row } from './Section.jsx';
 import { mcpKeyMeta } from './format.js';
-import { reportWriteFailure } from './reportWriteFailure.js';
+import { writeFailure } from './writeFailure.js';
 import { t } from '../i18n/settings/index.js';
 
 export function ApiKeys() {
@@ -23,6 +24,7 @@ export function ApiKeys() {
   const [asking, setAsking] = useState(null); // the key Revoke names
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState(null);
+  const [returned, setReturned] = useState(false); // the form or the shown key closed: the add row takes the focus
 
   useEffect(() => {
     let alive = true;
@@ -35,13 +37,17 @@ export function ApiKeys() {
   const retry = () => { setFailed(false); setKeys(null); setAttempt((n) => n + 1); };
   const openForm = () => {
     setCreating(true);
+    setReturned(false);
     track('settings_opened', { what: 'key_form' });
   };
   const created = (key) => {
     setCreating(false);
     setMinted(key);
-    setKeys((rows) => [{ id: key.id, name: key.name, createdMs: key.createdMs, lastUsedMs: null }, ...(rows ?? [])]);
+    if (keys === null) retry();
+    else setKeys((rows) => [{ id: key.id, name: key.name, createdMs: key.createdMs, lastUsedMs: null }, ...rows]);
   };
+  const closeForm = () => { setCreating(false); setReturned(true); };
+  const done = () => { setMinted(null); setReturned(true); };
   const ask = (key) => {
     setFailure(null);
     setAsking(key);
@@ -61,9 +67,9 @@ export function ApiKeys() {
       setKeys((rows) => rows.filter((row) => row.id !== key.id));
       setAsking(null);
     } catch (error) {
-      track('api_key_revoke', { outcome: 'failed' });
-      reportWriteFailure('account-key-revoke', error);
-      setFailure(t('shell.apiKeys.revokeFailed', { name: key.name }));
+      const outcome = writeFailure('account-key-revoke', error?.status);
+      track('api_key_revoke', { outcome });
+      setFailure(outcome === 'lapsed' ? t('shell.settings.lapsed') : t('shell.apiKeys.revokeFailed', { name: key.name }));
     } finally {
       setBusy(false);
     }
@@ -72,7 +78,7 @@ export function ApiKeys() {
   return <>
     <GroupLabel label={t('shell.apiKeys.title')} count={keys?.length ?? null} />
     <Group>
-      {minted && <ShownOnce minted={minted} onDone={() => setMinted(null)} />}
+      {minted && <ShownOnce minted={minted} onDone={done} />}
       {keys === null && (
         <div className="wm-settings-block">
           <span className="wm-settings-line">
@@ -89,8 +95,8 @@ export function ApiKeys() {
             onClick={() => ask(key)}>{t('shell.common.revoke')}</Button>} />
       ))}
       {creating
-        ? <KeyForm door="settings" signedIn onRequireSignIn={() => window.location.reload()} onCreated={created} onCancel={() => setCreating(false)} />
-        : !minted && <AddRow label={t('shell.apiKeys.create')} expanded={false} onClick={openForm} />}
+        ? <KeyForm door="settings" signedIn autoFocus onRequireSignIn={() => window.location.reload()} onCreated={created} onCancel={closeForm} />
+        : !minted && <AddRow label={t('shell.apiKeys.create')} expanded={false} autoFocus={returned} onClick={openForm} />}
     </Group>
 
     {asking && (

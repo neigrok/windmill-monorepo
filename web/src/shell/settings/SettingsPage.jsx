@@ -32,10 +32,9 @@ export function SettingsPage() {
       { id: 'danger', label: t('shell.settings.danger'), icon: TriangleAlert, danger: true },
     ] : []),
   ];
-  const [current, jump] = useSectionInView(sections.map((section) => section.id));
+  const [current, jump] = useCurrentSection(sections.map((section) => section.id));
   const [asking, setAsking] = useState(false);
   useEscapeBack();
-  useAnchorLanding();
   useFeedbackVerb(seat === 'signed-in', asking, () => {
     setAsking(true);
     track('settings_opened', { what: 'feedback' });
@@ -64,14 +63,43 @@ export function SettingsPage() {
 
 export default SettingsPage;
 
-// The section in view is the last whose top has passed a line near the top of the screen, or the last of all once the page
-// is scrolled to its end, where a short last section never reaches the line. A jump scrolls to its section and hands it the
-// focus, and the page reads which is in view as the scroll goes.
+// The rail marks the section the page stands on. As the person scrolls, that is the last section whose top has passed a line
+// near the top of the screen, or the last of all once the page is scrolled to its end, where a short last section never
+// reaches the line. A section the person chose, from the rail or by the page's address (/app/settings#roadmap, the roadmap
+// ⋯ door), stays marked until they scroll by hand, however far the page could bring it: one too short to reach the top is
+// still the one they chose, and the scroll that brought it is not theirs. A jump scrolls to its section and hands it the
+// focus; the address lands its section once the rail knows it. In the page's first two seconds, while the sections above
+// draw, the chosen section is kept in view until the person moves; a later choice takes over from an earlier one.
 const IN_VIEW_LINE = 120;
+const DRAWING_MS = 2000;
+const BY_HAND = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
 
-function useSectionInView(ids) {
+function useCurrentSection(ids) {
   const [current, setCurrent] = useState(ids[0] ?? null);
+  const [address] = useState(() => readNavigation().hash.slice(1));
+  const [opened] = useState(() => performance.now());
+  const choice = useRef(null); // { end } while a chosen section holds the mark
   const key = ids.join(' ');
+
+  const choose = (id, behavior = 'auto') => {
+    choice.current?.end();
+    const land = () => document.getElementById(id)?.scrollIntoView({ block: 'start', behavior });
+    const drawing = new MutationObserver(land);
+    const left = opened + DRAWING_MS - performance.now();
+    const late = setTimeout(() => drawing.disconnect(), Math.max(left, 0));
+    const end = () => {
+      for (const type of BY_HAND) window.removeEventListener(type, end, { capture: true });
+      drawing.disconnect();
+      clearTimeout(late);
+      if (choice.current?.end === end) choice.current = null;
+    };
+    for (const type of BY_HAND) window.addEventListener(type, end, { capture: true, passive: true });
+    choice.current = { end };
+    setCurrent(id);
+    land();
+    if (left > 0) drawing.observe(document.body, { childList: true, subtree: true });
+  };
+
   useEffect(() => {
     let frame = 0;
     const read = (scroller) => {
@@ -81,11 +109,12 @@ function useSectionInView(ids) {
       setCurrent(atEnd ? ids.at(-1) : passed.at(-1) ?? ids[0] ?? null);
     };
     const onScroll = (event) => {
+      if (choice.current) return;
       const scroller = event.target === document ? document.scrollingElement : event.target;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => read(scroller));
     };
-    read(null);
+    if (!choice.current) read(null);
     document.addEventListener('scroll', onScroll, { capture: true, passive: true });
     return () => {
       cancelAnimationFrame(frame);
@@ -93,39 +122,19 @@ function useSectionInView(ids) {
     };
   }, [key]);
 
+  const lands = Boolean(address) && ids.includes(address);
+  useEffect(() => { if (lands) choose(address); }, [lands]);
+  useEffect(() => () => choice.current?.end(), []);
+
   const jump = (id, door) => {
     const section = document.getElementById(id);
     if (!section) return;
     track('settings_jump', { section: id, door });
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    section.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' });
+    choose(id, reduced ? 'auto' : 'smooth');
     section.querySelector('h2')?.focus({ preventScroll: true });
-    setCurrent(id);
   };
   return [current, jump];
-}
-
-// The page opened on a section (`/app/settings#roadmap`, the roadmap ⋯ door) brings it into view as soon as it has drawn,
-// and keeps it there while the sections above it draw, for two seconds or until the person scrolls, touches or types.
-const LANDING_HOLD_MS = 2000;
-
-function useAnchorLanding() {
-  useEffect(() => {
-    const id = readNavigation().hash.slice(1);
-    if (!id || id.startsWith('/')) return undefined;
-    const land = () => document.getElementById(id)?.scrollIntoView({ block: 'start' });
-    const drawn = new MutationObserver(land);
-    const stop = () => {
-      drawn.disconnect();
-      clearTimeout(late);
-      for (const type of ['wheel', 'touchstart', 'keydown']) window.removeEventListener(type, stop);
-    };
-    const late = setTimeout(stop, LANDING_HOLD_MS);
-    land();
-    drawn.observe(document.body, { childList: true, subtree: true });
-    for (const type of ['wheel', 'touchstart', 'keydown']) window.addEventListener(type, stop, { passive: true });
-    return stop;
-  }, []);
 }
 
 // Send feedback, the page's verb, leased to the shell's head while the page stands and the account is known; the dialog is

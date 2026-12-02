@@ -12,7 +12,7 @@ import { useAppearance } from '../useAppearance.js';
 import { PlanRows } from './Plan.jsx';
 import { SessionRows } from './Sessions.jsx';
 import { Group, Note, Row, Section, Value } from './Section.jsx';
-import { reportWriteFailure } from './reportWriteFailure.js';
+import { writeFailure } from './writeFailure.js';
 import { t } from '../i18n/settings/index.js';
 
 // A door this build has no words for is left unsaid.
@@ -41,7 +41,7 @@ export function AccountSection({ seat }) {
           <PlanRows />
           <SessionRows />
         </> : <>
-          <SignInRow />
+          <SignInRow seat={seat} />
           <AppearanceRow />
         </>}
       </Group>
@@ -56,7 +56,7 @@ function NameRow() {
   const { user, refresh } = useAuth();
   const field = useId();
   const [name, setName] = useState(user.name ?? '');
-  const [phase, setPhase] = useState('idle'); // idle | saving | saved | refused | failed
+  const [phase, setPhase] = useState('idle'); // idle | saving | saved | refused | lapsed | failed
   const trimmed = name.trim();
   const canSave = trimmed !== (user.name ?? '').trim() && trimmed !== '' && phase !== 'saving';
 
@@ -69,16 +69,16 @@ function NameRow() {
       track('profile_save', { outcome: 'saved' });
       setPhase('saved');
     } catch (error) {
-      const refused = error?.code === 'invalid';
-      track('profile_save', { outcome: refused ? 'refused' : 'failed' });
-      reportWriteFailure('account-profile-save', error);
-      setPhase(refused ? 'refused' : 'failed');
+      const outcome = error?.code === 'invalid' ? 'refused' : writeFailure('account-profile-save', error?.status);
+      track('profile_save', { outcome });
+      setPhase(outcome);
     }
   };
 
   const note = {
     saved: <Note tone="saved">{t('shell.profile.saved')}</Note>,
     refused: <Note tone="failed">{t('shell.profile.nameRefused')}</Note>,
+    lapsed: <Note tone="failed">{t('shell.settings.lapsed')}</Note>,
     failed: <Note tone="failed">{t('shell.profile.saveFailed')}</Note>,
   }[phase] ?? null;
 
@@ -124,9 +124,11 @@ function AppearanceRow() {
     control={<SegmentedControl labelledBy={label} options={APPEARANCES} value={choice} onChange={choose} />} />;
 }
 
-// Signed out, the door opens here and returns to this page.
-function SignInRow() {
+// Signed out, the door opens here and returns to this page. Over the browser's own copy the products' sections run without an
+// account; over any other, a lapsed session's, signing in is what brings the rest of the page.
+function SignInRow({ seat }) {
   const openSignInDoor = useSignInDoor();
-  return <Row label={t('shell.auth.signIn')} description={t('shell.settings.signInLine')}
+  return <Row label={t('shell.auth.signIn')}
+    description={seat === 'browsers-own' ? t('shell.settings.signInLine') : t('shell.settings.signInRestLine')}
     control={<Button variant="secondary" size="sm" onClick={openSignInDoor}>{t('shell.auth.signIn')}</Button>} />;
 }

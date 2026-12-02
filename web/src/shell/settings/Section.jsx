@@ -103,11 +103,12 @@ export function Tag({ tone = 'quiet', children }) {
   return <span className={`wm-settings-tag is-${tone}`}>{children}</span>;
 }
 
-// The row a group grows by, in link ink: a destination with `href`, or with `onClick` a form that opens in its place.
-export function AddRow({ label, href = null, onClick = null, expanded }) {
+// The row a group grows by, in link ink: a destination with `href`, or with `onClick` a form that opens in its place, which
+// takes the focus back with `autoFocus` as it returns.
+export function AddRow({ label, href = null, onClick = null, expanded, autoFocus = false }) {
   const glyph = <Plus size={16} aria-hidden="true" />;
   if (href) return <a className="wm-settings-add" href={href}>{glyph}{label}</a>;
-  return <button type="button" className="wm-settings-add" aria-expanded={expanded} onClick={onClick}>{glyph}{label}</button>;
+  return <button type="button" className="wm-settings-add" aria-expanded={expanded} autoFocus={autoFocus} onClick={onClick}>{glyph}{label}</button>;
 }
 
 export function ExternalLink({ href, onClick, children }) {

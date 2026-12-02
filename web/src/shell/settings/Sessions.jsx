@@ -10,7 +10,7 @@ import { listSessions, revokeSession, signOutEverywhere } from '../auth/AccountC
 import { ConfirmDialog } from './ConfirmDialog.jsx';
 import { Fact, GroupLabel, Note, RetryButton, Row, Value } from './Section.jsx';
 import { deviceMark, formatUserAgent, relativeTime } from './format.js';
-import { reportWriteFailure } from './reportWriteFailure.js';
+import { writeFailure } from './writeFailure.js';
 import { t } from '../i18n/settings/index.js';
 
 const LIST = new Intl.ListFormat(FORMAT_LOCALE, { type: 'conjunction' });
@@ -59,12 +59,13 @@ export function SessionRows() {
     try {
       await revokeSession(session.id);
     } catch (error) {
-      // A session already gone is as signed out as one this ended; any other failure keeps its row, which says so.
+      // A session already gone is as signed out as one this ended. This one's own lapse says so in the confirm; any other
+      // failure keeps the row, which says so too.
       if (error?.code !== 'not_found') {
-        track('session_revoke', { session: 'other', outcome: 'failed' });
-        reportWriteFailure('account-session-revoke', error);
-        setUnrevoked((ids) => [...ids, session.id]);
-        setFailure(t('shell.sessions.revokeFailed'));
+        const outcome = writeFailure('account-session-revoke', error?.status);
+        track('session_revoke', { session: 'other', outcome });
+        if (outcome === 'failed') setUnrevoked((ids) => [...ids, session.id]);
+        setFailure(outcome === 'lapsed' ? t('shell.settings.lapsed') : t('shell.sessions.revokeFailed'));
         setBusy(false);
         return;
       }
@@ -86,9 +87,9 @@ export function SessionRows() {
       setUnrevoked([]);
       setAsking(null);
     } catch (error) {
-      track('sign_out_everywhere', { outcome: 'failed' });
-      reportWriteFailure('account-sign-out-everywhere', error);
-      setFailure(t('shell.sessions.signOutEverywhereFailed'));
+      const outcome = writeFailure('account-sign-out-everywhere', error?.status);
+      track('sign_out_everywhere', { outcome });
+      setFailure(outcome === 'lapsed' ? t('shell.settings.lapsed') : t('shell.sessions.signOutEverywhereFailed'));
     } finally {
       setBusy(false);
     }

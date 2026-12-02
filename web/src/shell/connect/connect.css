@@ -73,12 +73,13 @@
   line-height: 18px;
 }
 
+/* The form and the shown key sit flush with the text around them; a settings group insets them as it does its rows. */
 .wm-key-form,
 .wm-key-shown {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px 16px;
+  padding: 14px 0;
   font-family: var(--font-text);
 }
 .wm-key-form > label,

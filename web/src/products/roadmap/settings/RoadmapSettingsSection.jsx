@@ -6,6 +6,7 @@ import React, { useEffect, useId, useState } from 'react';
 import { Button, Switch } from '../../../design-system';
 import { Group, Note, Row, Section, Value, useSettingsSeat } from '../../../shell/settings/Section.jsx';
 import { relativeTime } from '../../../shell/settings/format.js';
+import { writeFailure } from '../../../shell/settings/writeFailure.js';
 import { track } from '../../../telemetry/beacon.js';
 import { ROOM_READS_REPLICA } from '../replicaRoom.js';
 import {
@@ -51,12 +52,12 @@ function useRead(signedIn, read) {
 
 // "Saved" is an acknowledgement, not a state: it clears itself. An enable that cannot name an IANA zone is refused here,
 // since the server never marks a person due without one; turning reminders back on is what lifts a suppression, so the
-// row reads the server again after it.
+// row reads the server again after it. A save that did not land says whether signing in again or another try mends it.
 const SAVED_FOR_MS = 2400;
 
 function ReminderRow({ settings, onSaved }) {
   const label = useId();
-  const [phase, setPhase] = useState('idle'); // idle | saving | saved | noTimezone | failed
+  const [phase, setPhase] = useState('idle'); // idle | saving | saved | noTimezone | lapsed | failed
   useEffect(() => {
     if (phase !== 'saved') return undefined;
     const settle = setTimeout(() => setPhase('idle'), SAVED_FOR_MS);
@@ -72,9 +73,11 @@ function ReminderRow({ settings, onSaved }) {
       return;
     }
     setPhase('saving');
-    if (!(await saveReminders(patch))) {
-      track('roadmap_reminder', { outcome: 'failed' });
-      setPhase('failed');
+    const status = await saveReminders(patch);
+    if (status < 200 || status >= 300) {
+      const outcome = writeFailure('roadmap-reminder-save', status, 'roadmap');
+      track('roadmap_reminder', { outcome });
+      setPhase(outcome);
       return;
     }
     track('roadmap_reminder', { outcome: next ? 'on' : 'off' });
@@ -87,6 +90,7 @@ function ReminderRow({ settings, onSaved }) {
     saving: <Note tone="saving">{t('roadmap.reminders.saving')}</Note>,
     saved: <Note tone="saved">{t('roadmap.reminders.saved')}</Note>,
     noTimezone: <Note tone="failed">{t('roadmap.reminders.noTimezone')}</Note>,
+    lapsed: <Note tone="failed">{t('roadmap.reminders.lapsed')}</Note>,
     failed: <Note tone="failed">{t('roadmap.reminders.saveFailed')}</Note>,
   }[phase] ?? null;
 
@@ -109,11 +113,11 @@ function ReminderRow({ settings, onSaved }) {
     control={<Switch labelledBy={label} checked={settings.enabled} onChange={toggle} />} />;
 }
 
-// The month's requests, opened in place on their receipts. Where the server keeps a request limit the count reads against
-// it; where the account's AI allowance pays for them it reads alone, and the allowance meter is in AI & connections.
+// The month's requests, opened in place on their receipts, counted alone: the line says whether a request limit or the
+// account's AI allowance (whose meter is in AI & connections) holds them.
 function AiRequestsRow({ tending }) {
   const [open, setOpen] = useState(false);
-  const { limit, used, runCount, runs = [] } = tending;
+  const { used, runCount, runs = [] } = tending;
   const allowance = tending.allowanceUnit === 'USD';
   const count = runCount ?? used ?? runs.length;
   const toggle = () => {
@@ -123,9 +127,7 @@ function AiRequestsRow({ tending }) {
   return <>
     <Row expanded={open} onClick={toggle} label={t('roadmap.tending.requests')}
       description={t('roadmap.tending.line', { mode: allowance ? 'allowance' : 'limit' })}
-      control={<Value chevron={open ? 'up' : 'down'}>
-        {!allowance && Number.isFinite(limit) ? t('roadmap.tending.countOf', { used: count, limit }) : t('roadmap.tending.count', { count })}
-      </Value>} />
+      control={<Value chevron={open ? 'up' : 'down'}>{t('roadmap.tending.count', { count })}</Value>} />
     {open && runs.length === 0 && <div className="wm-settings-block"><span className="wm-settings-line">{t('roadmap.tending.none')}</span></div>}
     {open && runs.map((run) => (
       <Row key={run.id} label={receiptLine(run)} description={run.prompt || null} control={<Value>{relativeTime(run.startedAtMs)}</Value>} />

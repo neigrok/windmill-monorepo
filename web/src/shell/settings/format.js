@@ -85,9 +85,9 @@ export function storeDisplayName(store) {
   return typeof store === 'string' ? store : '';
 }
 
-// A key reaches everything in the account (its scope is the account-wide grant), and says when it was made and last used.
+// A key says what it reaches, the roadmaps and training log through MCP alone, and when it was made and last used.
 export function mcpKeyMeta(key) {
-  const reach = t('shell.scopes.everything');
+  const reach = t('shell.keys.reach');
   const created = Date.now() - key.createdMs < 45_000 ? t('shell.time.justNow') : shortDayMonth(key.createdMs);
   if (!key.lastUsedMs) return t('shell.keys.metaNeverUsed', { reach, created });
   return t('shell.keys.metaUsed', { reach, created, used: relativeTime(key.lastUsedMs) });

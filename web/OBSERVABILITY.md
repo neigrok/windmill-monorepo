@@ -410,7 +410,7 @@ and report their own sends:
 | Continue with Google chosen at the shared door, as the browser leaves for Google's consent; the sign-in that follows arrives as a new page | `sign_in_google` | `outcome: started` |
 | Feedback sent from the shared dialog | `feedback_send` | `outcome: sent/refused/failed`, `reason?: refused` (a 400 or 429), `network/server/request` when failed |
 
-A failed send, not a refusal, also reports to Sentry with no stack: `auth-magic-link` (kind `auth`) and `feedback-send`
+A failed send, not a refusal, also reports to Sentry with no stack: `auth-magic-link` (kind `auth`) and, for a 5xx alone, `feedback-send`
 (kind `feedback`), each tagged with its `reason`. Neither carries the address, the message or the server's words.
 
 ## Roadmap
@@ -545,7 +545,7 @@ goes through `countBucket`: `0/1/2-5/6-20/21+`.
 | Discard a changed guide draft, by choice or because the room closed the note over it (the tree changed or the guide stopped being shown), or take the guide saved elsewhere with Load latest | `roadmap_guide` | `step: discard/loadLatest` |
 | Export this roadmap | `roadmap_export` | `outcome: done/failed`, `door: more` |
 | Settings' Export all: `done` where the zip holds every roadmap of the list (a list with none among them), `partial` where it holds some, `failed` where it holds none of several, and `unopened` where the device's copy did not open in time to read the list | `roadmap_export` | `outcome: done/partial/failed/unopened`, `door: settings` |
-| Settings' Weekly reminder switched: `on` or `off` once the server took it, `no_timezone` where the browser names no timezone and nothing is sent, `failed` where the save did not land | `roadmap_reminder` | `outcome: on/off/no_timezone/failed` |
+| Settings' Weekly reminder switched: `on` or `off` once the server took it, `no_timezone` where the browser names no timezone and nothing is sent, `lapsed` where the session had ended (a 401, the row saying to sign in again), `failed` where the save did not land otherwise | `roadmap_reminder` | `outcome: on/off/no_timezone/lapsed/failed` |
 | Settings' AI requests opened in place on the month's receipts | `roadmap_ai_requests_opened` | — |
 | Shortcut help | `roadmap_shortcuts_open` | `view: board/graph` |
 | Fork submitted | `fork_attempt` | `mode: email/instant/browse` |
@@ -692,6 +692,7 @@ function. A report's `route` is a family (`#/app`, `#/settings`), never an addre
 | `roadmap-graph-undo` | A Graph toast's Undo, or the Board's Undo of a pasted plan, reverting its receipt | The toast closes |
 | `roadmap-tend-undo` | Undo on an Ask AI answer | The toast closes |
 | `roadmap-export` | Building or downloading an export | `roadmap_export` `failed`, no file |
+| `roadmap-reminder-save` | Settings' Weekly reminder save (`PATCH /v1/reminders`) answered a 5xx; tag `status`, no stack, as Settings and Connect (below) says of each `account-*`. A 401, another 4xx and a request lost report nothing | *Couldn't save just now — try again.* in the reminder's row, the switch as it was |
 | `roadmap-export-load` | Settings' Export all reading a roadmap or its marks, by the rules of `roadmap-tree-load`; where it reads the device's copy, a roadmap whose read through the domain threw. A roadmap the device has not read and could not read within ten seconds, and a copy that did not open within them, are no Issue, as they are none for the room's load of the device's copy; the sync engine reports its own failures, and `roadmap_export` tells a copy that did not open as `unopened` | *Exported 1 of 2 roadmaps.*, or the export's error when none could be read or the copy did not open |
 | `roadmap-tree-load` | The server answering 5xx or a 200 with no tree or one that does not say where the tree sits (`root`, `parent`, `path`, `depth`), or a request lost while visible, online and still wanted (a refused connection), on the load or on the read that follows a pointer set while the roadmap is open | The load error. On the later read: the step keeps the tree's mark with nothing said of it until a reload |
 | `roadmap-opens-load` | The server could not follow the trees an owner's steps open (`503 opens-unavailable`), on the load or on the read that follows a pointer set while the roadmap is open | On the load: this device's copy of the roadmap, each such step shown as opening a tree with nothing said of it, or the load error where the device holds none. On the later read: the step keeps the tree's mark with nothing said of it until a reload |
@@ -739,20 +740,19 @@ function. A report's `route` is a family (`#/app`, `#/settings`), never an addre
 | `roadmap-sync-frame` | A server frame that cannot be parsed or joined, a subscribe answer among them whose `subtrees` holds an entry with no step or no id, or a `subtree` frame that names no step or no subtree, or a step the tree has never held; once per session | The frame is dropped; a lane frame resubscribes. A `subtree` frame's seq is taken and the subtree kept nowhere, until a subscribe answer says which steps own one |
 | `roadmap-sync-discard` | An unexpected discard failure | The refusal stays |
 | `roadmap-sync-refused` | An unexpected refusal, once per bounded code per session, with `code` as a tag | The refusal notice |
-| `auth-session` | An unexpected account refresh failure | The session's existing path |
+| `auth-session` | An unexpected failure of an account change the shell runs (a refresh, a sign-in or sign-out, closing the account): one that broke on this device, or a 5xx, tagged `status`. A 4xx, a lapsed session among them, and a request lost report nothing | The session's existing path; closing the account, the dialog says *Couldn’t finish closing your account on this device. Try again.* |
 | `auth-session-clear` | The logout that clears the cookie of a lapsed session failed: a network error, its 10-second limit, or an answer other than 2xx; stack frames only | The seat lapses as it would have, and nothing marks the lapse cleared: the next page whose read lapses the seat tries again, unless a sign-in replaces the cookie first |
 | `auth-credential-held` | Telling the engine whose credential a read of `/v1/me` found threw, its store having failed or closed underneath it (a store failure the engine reports as `sync-storage` too); once a page, stack frames only | The read goes on: the shell settles the account it read, and the engine hears the next read, 20 seconds on at most |
 | `auth-seat-will-change` | A product's hook before the seat changes (`sync.seatWillChange`, before a sign-in binds the device and before a sign-out finishes) threw (`outcome: failed`, its stack frames) or outlasted its five seconds (`outcome: timeout`), tagged `product`, the route table's id. Never a record, a count or an account | The seat changes without it: the next product's hook runs, then the sign-in or the sign-out; a write the late hook makes afterwards is refused by the binding it was issued under and writes nothing (gym's one act, `not-writable`) |
 | `auth-product-words` | A product's hook into an account-change question threw, tagged `question`: `adoption` (`adoptionAnswer`, the product's own answer to a sign-in question), `signin` (`signInWords`, `signInWork` or `adoptionCount`, the sign-in question's words or its count of the product's records), `signout` (`signOutWords`), `step` (the words' `onStep`, a step of the question told to the product), `begin` (`signOutBegins`, what the product does as a sign-out begins, before the engine sends what the device holds), `forget` (`signOutForgets`, the device rows the product's finished sign-out takes) or `notice` (`signOutNotice`, the product's line on what signing out discards from this tab). Stack frames only: never the product's words, a count or an account | The shell asks as it would of a product that says nothing: the person answers the sign-in question, in the shell's words with the engine's count, and the sign-out question in the next product's words or the shell's, without that product's line or its step event, so signing in and out go on |
 | `subscription.read` | The subscription read (`GET /v1/subscription`), kind `billing`, under the tag `reason`: `server` for a 5xx, `shape` for a 200 that is not a SubscriptionResponse. A request lost and a 4xx report nothing | The page reads as holding no Windmill One and Settings Plan shows *Plan unavailable* with Retry until the next read |
 | `allowance.read` | The AI allowance read (`GET /v1/ai/allowance`), kind `billing`, under the tag `reason`: `server` for a 5xx other than `503 ai_allowance_disabled`, `shape` for a 200 that does not match the allowance contract. `503 ai_allowance_disabled`, a request lost and a 4xx report nothing | Settings AI allowance hides on `ai_allowance_disabled` and shows *Allowance unavailable* with Retry on other failures, never `$0` |
-| `account-profile-save` | Account's name save (`PATCH /v1/me`) answered a 5xx; kind `account`, tag `status`, as Account settings and Connect (below) says of each `account-*` | *Couldn't save just now — try again.* in the Name row, the name staying as typed |
+| `account-profile-save` | Account's name save (`PATCH /v1/me`) answered a 5xx; kind `account`, tag `status`, as Settings and Connect (below) says of each `account-*` | *Couldn't save just now — try again.* in the Name row, the name staying as typed |
 | `account-key-mint` | An API key's create (`POST /v1/mcp-keys`) answered a 5xx, on Settings or Connect, each under its own route | *Couldn't create a key just now — try again.* under the key's form |
 | `account-key-revoke` | An API key's revoke (`DELETE /v1/mcp-keys/{id}`) answered a 5xx | The key stays, and its confirm stays open saying *Couldn't revoke {name} just now. Try again.* |
 | `account-tool-disconnect` | A connected tool's revoke (`DELETE /v1/oauth/grants/{clientId}`) answered a 5xx | The tool stays, and its confirm stays open saying *Couldn't revoke {name} just now. Try again.* |
 | `account-session-revoke` | Another device's sign-out (`DELETE /v1/sessions/{id}`) answered a 5xx | Its confirm says *Couldn't sign this device out just now.*, and the session's row stays and says it too |
 | `account-sign-out-everywhere` | Sign out everywhere (`DELETE /v1/sessions`) answered a 5xx | Every row stays, and the confirm stays open saying *Couldn't sign the other sessions out just now. Try again.* |
-| `account-close` | Close account (`DELETE /v1/me {account}`, through the auth provider's closure) answered a 5xx | The account stays open on this device, and the dialog says *Couldn’t finish closing your account on this device. Try again.* |
 
 Expected answers are not Issues: a null receipt, a not-ready session on create or delete, a capacity or missing-tree
 refusal, a refused clipboard, a browser refusing storage (one `[sync]` console warning per document, and writes still reach
@@ -821,30 +821,32 @@ independently. Both re-read on window focus. Unexpected read failures report to 
 | Retry pressed in Plan or AI allowance after a failed read | `plan_retry` | `section: plan/allowance` |
 | Close account's dialog opens while a production subscription will keep charging and shows a store cancel link, once per store per opening | `account_close_store_link_shown` | `store: app_store/play_store/paddle/none/other` |
 
-## Account settings and Connect
+## Settings and Connect
 
 Settings' account sections and Connect's API key tell each write a person makes through `track` (`POST /v1/events`):
 which act, on which page where two pages make it, and how it ended. No key, tool, device, name or email enters an
-event. A write the server fails with a 5xx also reports to Sentry through `shell/settings/reportWriteFailure.js`, once, under
-its static `account-*` operation in the technical failures table above: kind `account`, the page's route family and the tag
-`status`, with no stack and no exception text. A refusal (a 4xx: a name not taken, a session that has lapsed) and a request
-lost on the way report nothing; the server logs each write it answers as its own `write` line. Settings says what a write
-did in place, in the row it changed or the confirm that asked for it; the page has no toast. Each act that cannot be taken
-back is asked first in one confirm, whose opening and cancelling tell `settings_confirm`; the write it confirms tells its own
-event. `test/shell/settings/observability.test.mjs` holds every event
+event. `shell/settings/writeFailure.js` says how a write that did not land ended: `lapsed` where the session had ended (a
+401), and the page says to sign in again, never to try again; `failed` otherwise. A write the server fails with a 5xx also
+reports to Sentry there, once, under its static `account-*` operation in the technical failures table above: kind
+`account`, the page's route family and the tag `status`, with no stack and no exception text. A refusal (a 4xx: a name not
+taken, a session that has lapsed) and a request lost on the way report nothing; the server logs each write it answers as its
+own `write` line. Close account runs through the auth provider, which reports its 5xx as `auth-session`. Settings says what
+a write did in place, in the row it changed or the confirm that asked for it; the page has no toast. Each act that cannot
+be taken back is asked first in one confirm, whose opening and cancelling tell `settings_confirm`; the write it confirms
+tells its own event. `test/shell/settings/observability.test.mjs` holds every event
 the settings and connect pages tell to a row below or in Plan and AI allowance's table, and every operation they report to
 its row in the failures table.
 
 | Step | Event | Allowlisted props |
 |---|---|---|
-| Account's name saved: `refused` where the server would not take it (a 400), `failed` where the save did not land | `profile_save` | `outcome: saved/refused/failed` |
+| Account's name saved: `refused` where the server would not take it (a 400), `lapsed` where the session had ended, `failed` where the save did not land otherwise | `profile_save` | `outcome: saved/refused/lapsed/failed` |
 | An API key created in Settings' AI & connections or Connect's key form: `lapsed` where the session had ended, after which Settings reloads and Connect opens the sign-in door. Pressed signed out, Connect opens the door and tells nothing | `api_key_mint` | `outcome: minted/lapsed/failed`, `door: settings/connect` |
-| An API key's Revoke confirmed | `api_key_revoke` | `outcome: revoked/failed` |
-| A connected tool's Revoke confirmed | `connected_tool_disconnect` | `outcome: disconnected/failed` |
-| Another session's Sign out confirmed: `revoked` (a session already gone among them) or `failed`, which keeps its row and says so on it. This browser's session has no Sign out: the account menu's Sign out ends it | `session_revoke` | `session: other`, `outcome: revoked/failed` |
-| Sign out everywhere confirmed, which ends every session but this one | `sign_out_everywhere` | `outcome: signed_out/failed` |
-| Close account confirmed with the account's email typed: `closed` once the device has let the account go, after which the page goes home | `account_close` | `outcome: closed/failed` |
-| A confirm opened, or closed by Cancel or Escape without its act: Revoke on a key or a tool, a session's Sign out, Sign out everywhere, Close account | `settings_confirm` | `act: key_revoke/tool_revoke/session_sign_out/sign_out_everywhere/close_account`, `step: opened/cancelled` |
+| An API key's Revoke confirmed: `lapsed` where the session had ended | `api_key_revoke` | `outcome: revoked/lapsed/failed` |
+| A connected tool's Revoke confirmed: `lapsed` where the session had ended | `connected_tool_disconnect` | `outcome: disconnected/lapsed/failed` |
+| Another session's Sign out confirmed: `revoked` (a session already gone among them), `lapsed` where this session had ended, or `failed`, which keeps its row and says so on it. This browser's session has no Sign out: the account menu's Sign out ends it | `session_revoke` | `session: other`, `outcome: revoked/lapsed/failed` |
+| Sign out everywhere confirmed, which ends every session but this one: `lapsed` where this session had ended | `sign_out_everywhere` | `outcome: signed_out/lapsed/failed` |
+| Close account confirmed with the account's email typed: `closed` once the device has let the account go, after which the page goes home; `lapsed` where the session had ended | `account_close` | `outcome: closed/lapsed/failed` |
+| A confirm opened, or closed by Cancel, Escape or the scrim without its act: Revoke on a key or a tool, a session's Sign out, Sign out everywhere, Close account | `settings_confirm` | `act: key_revoke/tool_revoke/session_sign_out/sign_out_everywhere/close_account`, `step: opened/cancelled` |
 | A section chosen from the rail (`rail`) or the phone's jump menu (`menu`), which scrolls the page to it | `settings_jump` | `section: account/roadmap/journal/gym/ai/danger`, `door: rail/menu` |
 | Appearance chosen in Account's row (the account menu's own control tells nothing) | `settings_appearance` | `choice: light/dark/system` |
 | Something on the page opened in place: Sessions under Account, the key form under API keys, or Send feedback from the head | `settings_opened` | `what: sessions/key_form/feedback` |

@@ -29,7 +29,12 @@ window.entryReady = true;
 const auth = `
 const auth = {
   status: 'signed-in', user: { id: 'account-A', name: 'Sam Tester', email: 'sam@example.com' }, roomChanging: false,
-  refresh: async () => {}, closeAccount: async () => { (window.closes ??= []).push('closed'); },
+  refresh: async () => {},
+  // A close fails as the provider's does when the test sets window.closeStatus: with that status on the error it throws.
+  closeAccount: async () => {
+    if (window.closeStatus) throw Object.assign(new Error('Request failed'), { status: window.closeStatus });
+    (window.closes ??= []).push('closed');
+  },
   signOut: async () => true,
 };
 export function useAuth() { return auth; }
@@ -101,8 +106,10 @@ const FREE = { windmillOne: false, environment: 'production', allowlisted: false
 
 // The account's server: two connected tools, two keys and three sessions, this one first, and an allowance of $0.32 left of
 // $0.50. `fails` names the writes it answers 500 to and `refuses` those it answers 400; `lapsed` writes answer 401.
-// `methods` is what `/v1/me` says of how the account signs in. Each write it takes is in `writes`.
-function account({ fails = [], refuses = [], lapsed = [], methods = [{ kind: 'email', email: 'sam@example.com' }] } = {}) {
+// `unread` names the lists it answers 500 to until the test takes them out (`keys`). `slow` holds every account read that
+// many milliseconds, so the sections draw late. `methods` is what `/v1/me` says of how the account signs in. Each write it
+// takes is in `writes`.
+function account({ fails = [], refuses = [], lapsed = [], unread = [], slow = 0, methods = [{ kind: 'email', email: 'sam@example.com' }] } = {}) {
   const now = Date.now();
   const state = {
     writes: [],
@@ -128,31 +135,39 @@ function account({ fails = [], refuses = [], lapsed = [], methods = [{ kind: 'em
     if (lapsed.includes(name)) return answer(route, 401, {});
     return done();
   };
-  const handle = (route) => {
+  const handle = async (route) => {
     const request = route.request();
     const { pathname } = new URL(request.url());
     const read = `${request.method()} ${pathname}`;
+    if (slow && request.method() === 'GET' && pathname !== '/v1/me') await new Promise((done) => setTimeout(done, slow));
     if (read === 'GET /v1/me') return answer(route, 200, { user: { id: 'account-A', name: 'Sam Tester', email: 'sam@example.com' }, signInMethods: methods, syncReplica: null });
     if (read === 'GET /v1/subscription') return answer(route, 200, FREE);
     if (read === 'GET /v1/ai/allowance') {
       return answer(route, 200, { tier: 'logged_in', period: 'calendar_month_utc', configured: true, currency: 'USD', remaining: '0.32', limit: '0.50', resetsAtMs: Date.UTC(2027, 0, 1) });
     }
     if (read === 'GET /v1/oauth/grants') return answer(route, 200, { grants: state.grants });
-    if (read === 'GET /v1/mcp-keys') return answer(route, 200, { keys: state.keys });
+    if (read === 'GET /v1/mcp-keys') return unread.includes('keys') ? answer(route, 500, { error: 'Request failed' }) : answer(route, 200, { keys: state.keys });
     if (read === 'GET /v1/sessions') return answer(route, 200, { sessions: state.sessions });
     if (read === 'PATCH /v1/me') return write(route, 'profile', () => answer(route, 200, { user: { id: 'account-A', ...request.postDataJSON(), email: 'sam@example.com' } }));
-    if (read === 'POST /v1/mcp-keys') return write(route, 'mint', () => answer(route, 201, { id: 'key-new', name: request.postDataJSON().name, token: 'wm_test_token', createdMs: Date.now() }));
+    if (read === 'POST /v1/mcp-keys') {
+      return write(route, 'mint', () => {
+        const key = { id: 'key-new', name: request.postDataJSON().name, createdMs: Date.now(), lastUsedMs: null };
+        state.keys = [key, ...state.keys];
+        return answer(route, 201, { ...key, token: 'wm_test_token' });
+      });
+    }
     if (request.method() === 'DELETE' && pathname.startsWith('/v1/mcp-keys/')) return write(route, 'revoke', () => route.fulfill({ status: 204 }));
     if (request.method() === 'DELETE' && pathname.startsWith('/v1/oauth/grants/')) return write(route, 'disconnect', () => route.fulfill({ status: 204 }));
     if (request.method() === 'DELETE' && pathname.startsWith('/v1/sessions/')) return write(route, 'session', () => route.fulfill({ status: 204 }));
     if (read === 'DELETE /v1/sessions') return write(route, 'everywhere', () => route.fulfill({ status: 204 }));
     return answer(route, 404, { error: `the test serves no ${read}` });
   };
-  return { state, handle };
+  return { state, handle, unread };
 }
 
-// The page at `width`×`height` in the system's `colorScheme`, signed in over `server`, opened at `hash`, drawn to its keys.
-async function settings(t, server, { width = 1440, height = 900, colorScheme = 'light', hash = '' } = {}) {
+// The page at `width`×`height` in the system's `colorScheme`, signed in over `server`, opened at `hash`, drawn to its keys;
+// `settled` false hands it back as soon as the rail stands, with the account's lists still on their way.
+async function settings(t, server, { width = 1440, height = 900, colorScheme = 'light', hash = '', settled = true } = {}) {
   await ready;
   const context = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce' });
   context.setDefaultTimeout(20000);
@@ -165,6 +180,10 @@ async function settings(t, server, { width = 1440, height = 900, colorScheme = '
   await page.goto(`${origin}/app/settings${hash}`);
   await page.waitForFunction(() => window.entryReady === true);
   await page.evaluate(() => window.mount());
+  if (!settled) {
+    await page.locator('.wm-settings-rail a[href="#danger"]').waitFor();
+    return page;
+  }
   await page.getByText('Build server', { exact: true }).waitFor();
   // Plan tells what it read as it settles; the steps a test takes are told after.
   await page.waitForFunction(() => (window.events ?? []).some((event) => event.name === 'plan_viewed'));
@@ -178,6 +197,19 @@ const confirmOf = (page, title) => page.getByRole('alertdialog', { name: title }
 // Laid-out text, one line per line, the blank lines between blocks left out.
 const lines = (text) => text.split('\n').filter(Boolean).join('\n');
 const scrolled = (page) => page.evaluate(() => Math.round(document.querySelector('.wm-room').scrollTop));
+// The focused element: its accessible name or text, and whether it stands in an open confirm.
+const focused = (page) => page.evaluate(() => {
+  const active = document.activeElement;
+  return { name: (active.getAttribute('aria-label') || active.innerText).replace(/\s+/g, ' ').trim(), inConfirm: Boolean(active.closest('[role="alertdialog"]')) };
+});
+const marked = (page) => page.locator('.wm-settings-rail [aria-current="true"]').innerText();
+// A confirm's box against the screen's width: whether its left and right edges and its act stand on the screen.
+const onScreen = (dialog) => dialog.evaluate((card) => {
+  const box = card.getBoundingClientRect();
+  const act = [...card.querySelectorAll('button')].at(-1).getBoundingClientRect();
+  const width = document.documentElement.clientWidth;
+  return { left: box.left >= 0, right: box.right <= width, act: act.left >= 0 && act.right <= width };
+});
 
 test('the page reads top to bottom as the boards draw it: the rail\'s sections in order, each with its title and purpose', async (t) => {
   const page = await settings(t, account());
@@ -196,12 +228,12 @@ test('the page reads top to bottom as the boards draw it: the rail\'s sections i
   assert.equal(await page.getByRole('meter', { name: 'AI allowance' }).getAttribute('aria-valuetext'), '$0.32 left of $0.50');
   assert.deepEqual(await page.locator('#ai h3').allInnerTexts(), ['Connected tools\n2', 'API keys\n2']);
   assert.deepEqual(await rowOf(page, 'Claude').innerText(), 'Claude\nroadmaps: read, write · training log: read · Used 2h ago\nRevoke');
-  assert.deepEqual(await rowOf(page, 'Build server').locator('.wm-settings-description').innerText(), 'Everything in your account · Created '
+  assert.deepEqual(await rowOf(page, 'Build server').locator('.wm-settings-description').innerText(), 'Roadmaps and training log, through MCP · Created '
     + await page.evaluate(() => new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short' }).format(Date.now() - 5 * 86400000)) + ' · Never used');
   assert.equal(await page.locator('[role="status"]:has-text("revoked")').count(), 0, 'no toast');
 });
 
-test('the rail marks the section in view as the page scrolls, and a pressed section scrolls to it and says so', async (t) => {
+test('the rail marks the section in view as the person scrolls, and a pressed section scrolls to it and says so', async (t) => {
   const page = await settings(t, account());
   const current = () => page.locator('.wm-settings-rail [aria-current="true"]').innerText();
   assert.equal(await current(), 'Account');
@@ -209,11 +241,36 @@ test('the rail marks the section in view as the page scrolls, and a pressed sect
   await page.waitForFunction(() => document.querySelector('.wm-settings-rail [aria-current="true"]')?.textContent === 'AI & connections');
   assert.deepEqual({ top: await page.locator('#ai').evaluate((section) => Math.round(section.getBoundingClientRect().top)), address: new URL(page.url()).hash },
     { top: 24 + await page.locator('.wm-room').evaluate((room) => Math.round(room.getBoundingClientRect().top)), address: '' });
-  await page.locator('.wm-room').evaluate((room) => room.scrollTo(0, room.scrollHeight));
+  await page.locator('.wm-room').hover();
+  await page.mouse.wheel(0, 20000);
   await page.waitForFunction(() => document.querySelector('.wm-settings-rail [aria-current="true"]')?.textContent === 'Danger');
-  await page.locator('.wm-room').evaluate((room) => room.scrollTo(0, 0));
+  await page.mouse.wheel(0, -20000);
   await page.waitForFunction(() => document.querySelector('.wm-settings-rail [aria-current="true"]')?.textContent === 'Account');
   assert.deepEqual(await events(page), [{ name: 'settings_jump', props: { section: 'ai', door: 'rail' } }]);
+});
+
+test('a section chosen from the rail stays marked though the page cannot bring it to the top, until the person scrolls by hand', async (t) => {
+  const page = await settings(t, account(), { width: 1920, height: 1600 });
+  await page.getByRole('link', { name: 'AI & connections' }).click();
+  await page.waitForFunction(() => { const room = document.querySelector('.wm-room'); return room.scrollTop + room.clientHeight >= room.scrollHeight - 2; });
+  await page.waitForTimeout(300);
+  const top = await page.locator('#ai').evaluate((section) => Math.round(section.getBoundingClientRect().top - section.closest('.wm-room').getBoundingClientRect().top));
+  assert.ok(top > 24, `the page cannot bring AI & connections to the top: ${top}`);
+  assert.equal(await marked(page), 'AI & connections');
+  await page.locator('.wm-room').hover();
+  await page.mouse.wheel(0, -1);
+  await page.mouse.wheel(0, 1);
+  await page.waitForFunction(() => document.querySelector('.wm-settings-rail [aria-current="true"]')?.textContent === 'Danger');
+});
+
+test('a rail press while the page lands on its address takes over: the landing does not pull the page back', async (t) => {
+  const page = await settings(t, account({ slow: 600 }), { hash: '#stand-in', settled: false });
+  await page.getByRole('link', { name: 'Danger' }).click();
+  await page.waitForTimeout(2600);
+  const top = await page.locator('#danger').evaluate((section) => Math.round(section.getBoundingClientRect().top - section.closest('.wm-room').getBoundingClientRect().top));
+  const end = await page.locator('.wm-room').evaluate((room) => room.scrollTop + room.clientHeight >= room.scrollHeight - 2);
+  assert.ok(top === 24 || (end && top > 24), `Danger stands at the top of the room, or the room is scrolled to its end: ${top}`);
+  assert.equal(await marked(page), 'Danger');
 });
 
 for (const hash of ['#stand-in', '#ai', '#danger']) {
@@ -244,6 +301,7 @@ test('saving the name says Saved in its row, or why not, and tells profile_save,
   for (const [server, outcome, line] of [
     [account(), 'saved', 'Saved'],
     [account({ refuses: ['profile'] }), 'refused', 'That name was not accepted.'],
+    [account({ lapsed: ['profile'] }), 'lapsed', 'Your session has ended — sign in again to make this change.'],
     [account({ fails: ['profile'] }), 'failed', 'Couldn\'t save just now — try again.'],
   ]) {
     const page = await settings(t, server);
@@ -267,37 +325,59 @@ test('Account lists every door the server reports the account holds, by its name
   await rowOf(page, 'Sign in with').getByText('Email link · Apple · Google', { exact: true }).waitFor();
 });
 
-test('a key is created in place and shown once above the keys, the new one listed first, and Done clears it', async (t) => {
+test('a key is created in place and shown once above the keys, the new one listed first, and Done clears it and hands the focus back', async (t) => {
   const server = account();
   const page = await settings(t, server);
   await page.getByRole('button', { name: 'Create a key' }).click();
   const name = page.getByLabel('Name it for where you will use it.');
   assert.equal(await name.evaluate((field) => field === document.activeElement), true, 'the name takes the focus');
-  await page.getByText('A key reaches everything in your account, deleting included. It works until you revoke it.', { exact: true }).waitFor();
+  await page.getByText('A key reaches your roadmaps and training log through MCP, deleting included, until you revoke it.', { exact: true }).waitFor();
   await name.fill('Home server');
   await page.getByRole('button', { name: 'Create key' }).click();
   const once = page.getByRole('region', { name: 'Copy your key now. It is shown once.' });
   await once.waitFor();
+  assert.equal(await once.evaluate((region) => region === document.activeElement), true, 'the shown key takes the focus from the form');
   assert.deepEqual(await once.locator('figure').innerText(), 'Authorization header · Home server\nCopy\nAuthorization: Bearer wm_test_token');
   assert.deepEqual(await page.locator('#ai .wm-settings-group').last().locator('.wm-settings-row .wm-settings-label').allInnerTexts(),
     ['Home server', 'Codex on my laptop', 'Build server']);
-  assert.equal(await rowOf(page, 'Home server').locator('.wm-settings-description').innerText(), 'Everything in your account · Created just now · Never used');
+  assert.equal(await rowOf(page, 'Home server').locator('.wm-settings-description').innerText(), 'Roadmaps and training log, through MCP · Created just now · Never used');
   if (shots) { mkdirSync(shots, { recursive: true }); await page.locator('#ai').screenshot({ path: `${shots}/key-shown-once-1440.png` }); }
   await once.getByRole('button', { name: 'Done' }).click();
   await once.waitFor({ state: 'detached' });
   assert.equal(await page.getByText('wm_test_token').count(), 0, 'the token leaves the page');
   await page.getByRole('button', { name: 'Create a key' }).waitFor();
+  assert.deepEqual(await focused(page), { name: 'Create a key', inConfirm: false });
+  await page.getByRole('button', { name: 'Create a key' }).click();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  assert.deepEqual(await focused(page), { name: 'Create a key', inConfirm: false });
   assert.deepEqual({ writes: server.state.writes, events: await events(page) }, { writes: ['mint'], events: [
     { name: 'settings_opened', props: { what: 'key_form' } },
     { name: 'api_key_mint', props: { outcome: 'minted', door: 'settings' } },
+    { name: 'settings_opened', props: { what: 'key_form' } },
   ] });
 });
 
-test('a key the server will not create says so under the form, and a session that lapsed reloads the page', async (t) => {
+test('a key created after the list failed to load reads the list again, so every key shows with the new one', async (t) => {
+  const server = account({ unread: ['keys'] });
+  const page = await settings(t, server, { settled: false });
+  await page.locator('#ai').getByText('Couldn\'t load your API keys just now.').first().waitFor();
+  server.unread.length = 0;
+  await page.getByRole('button', { name: 'Create a key' }).click();
+  await page.getByLabel('Name it for where you will use it.').fill('After the failure');
+  await page.getByRole('button', { name: 'Create key' }).click();
+  await page.getByRole('region', { name: 'Copy your key now. It is shown once.' }).getByRole('button', { name: 'Done' }).click();
+  await page.getByText('Build server', { exact: true }).waitFor();
+  assert.deepEqual({ count: await page.locator('#ai h3').last().innerText(),
+    keys: await page.locator('#ai .wm-settings-group').last().locator('.wm-settings-row .wm-settings-label').allInnerTexts() },
+  { count: 'API keys\n3', keys: ['After the failure', 'Codex on my laptop', 'Build server'] });
+});
+
+test('a key the server will not create says so under the form, the focus staying on Create key, and a session that lapsed reloads the page', async (t) => {
   const failing = await settings(t, account({ fails: ['mint'] }));
   await failing.getByRole('button', { name: 'Create a key' }).click();
   await failing.getByRole('button', { name: 'Create key' }).click();
   await failing.getByText('Couldn\'t create a key just now — try again.', { exact: true }).waitFor();
+  assert.deepEqual(await focused(failing), { name: 'Create key', inConfirm: false });
   assert.deepEqual((await events(failing)).at(-1), { name: 'api_key_mint', props: { outcome: 'failed', door: 'settings' } });
 
   const lapsed = await settings(t, account({ lapsed: ['mint'] }));
@@ -311,8 +391,8 @@ test('a key the server will not create says so under the form, and a session tha
   ], issues: [] });
 });
 
-for (const width of [1440, 390]) {
-  test(`${width}px: Revoke asks in one alertdialog, Cancel first; a failure keeps it open with the reason, a retry that lands takes the key`, async (t) => {
+for (const width of [1440, 390, 320]) {
+  test(`${width}px: Revoke asks in one alertdialog on the screen, Cancel first; a failure keeps it open with the reason and the focus, a retry that lands takes the key and hands the focus to the next`, async (t) => {
     const fails = ['revoke'];
     const server = account({ fails });
     const page = await settings(t, server, { width, height: 844 });
@@ -324,15 +404,22 @@ for (const width of [1440, 390]) {
     await dialog.waitFor();
     assert.deepEqual({ focus: await page.evaluate(() => document.activeElement.textContent), scrolled: await scrolled(page),
       inView: await dialog.evaluate((card) => { const box = card.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; }),
-      text: lines(await dialog.innerText()) },
-    { focus: 'Cancel', scrolled: before, inView: true, text: 'Revoke Codex on my laptop?\nAnything using this key stops working now. This can’t be undone.\nCancel\nRevoke key' });
+      across: await onScreen(dialog), text: lines(await dialog.innerText()) },
+    { focus: 'Cancel', scrolled: before, inView: true, across: { left: true, right: true, act: true },
+      text: 'Revoke Codex on my laptop?\nAnything using this key stops working now. This can’t be undone.\nCancel\nRevoke key' });
     if (shots) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: `${shots}/revoke-confirm-${width}.png` }); }
-    await dialog.getByRole('button', { name: 'Revoke key' }).click();
+    await dialog.getByRole('button', { name: 'Revoke key' }).focus();
+    await page.keyboard.press('Enter');
     await dialog.getByText('Couldn\'t revoke Codex on my laptop just now. Try again.', { exact: true }).waitFor();
+    const afterFailure = await focused(page);
+    await page.keyboard.press('Tab');
+    assert.deepEqual({ afterFailure, tabbed: await focused(page) },
+      { afterFailure: { name: 'Revoke key', inConfirm: true }, tabbed: { name: 'Cancel', inConfirm: true } });
     fails.pop();
     await dialog.getByRole('button', { name: 'Revoke key' }).click();
     await dialog.waitFor({ state: 'detached' });
     await row.waitFor({ state: 'detached' });
+    assert.deepEqual(await focused(page), { name: 'Revoke Build server', inConfirm: false });
     assert.deepEqual({ writes: server.state.writes, count: await page.locator('#ai h3').last().innerText(), events: await events(page),
       issues: await page.evaluate(() => (window.issues ?? []).map((issue) => issue.message)) }, {
       writes: ['revoke', 'revoke'], count: 'API keys\n1', issues: ['account-key-revoke'], events: [
@@ -352,6 +439,7 @@ test('a tool is revoked behind the same confirm, which Cancel closes and says so
   await rowOf(page, 'Claude').getByRole('button', { name: 'Revoke Claude' }).click();
   await confirmOf(page, 'Revoke Claude?').getByRole('button', { name: 'Revoke', exact: true }).click();
   await rowOf(page, 'Claude').waitFor({ state: 'detached' });
+  assert.deepEqual(await focused(page), { name: 'Revoke Cursor', inConfirm: false });
   assert.equal(await page.getByRole('link', { name: 'Connect a tool' }).getAttribute('href'), '/app/connect');
   assert.deepEqual({ writes: server.state.writes, events: await events(page) }, { writes: ['disconnect'], events: [
     { name: 'settings_confirm', props: { act: 'tool_revoke', step: 'opened' } },
@@ -388,6 +476,7 @@ test('Sessions open in place: this browser first, then the others, each signed o
   await all.getByRole('button', { name: 'Sign out 2' }).click();
   await all.waitFor({ state: 'detached' });
   await page.getByText('Firefox on Windows', { exact: true }).waitFor({ state: 'detached' });
+  assert.deepEqual(await focused(page), { name: 'Sessions This browser', inConfirm: false });
   assert.deepEqual({ writes: server.state.writes, summary: await rowOf(page, 'Sessions').innerText(), events: await events(page) }, {
     writes: ['session', 'everywhere'], summary: 'Sessions\nThis browser', events: [
       { name: 'settings_opened', props: { what: 'sessions' } },
@@ -405,9 +494,9 @@ test('Close account asks in a dialog that names what happens and arms only on th
   const dialog = confirmOf(page, 'Close your account?');
   assert.deepEqual(lines(await dialog.locator('.wm-confirm-body').innerText()), [
     'On the server',
-    'Every session ends and every connected tool and key stops working, now.',
+    'Every session ends, and every connected tool and API key stops working, now.',
     'Stand-in close together.',
-    'Kept for 30 days: sign in to bring it all back. Then deleted for good.',
+    'Kept for 30 days: signing in within them brings back your roadmaps, journal and training log, and your tools and keys need connecting again. Then deleted for good.',
     'On your devices',
     'This browser removes the account’s copy, changes not yet sent included.',
     'Every other device signs out now.',
@@ -420,13 +509,34 @@ test('Close account asks in a dialog that names what happens and arms only on th
   await dialog.getByLabel('Type sam@example.com to confirm').fill('someone@example.com');
   assert.equal(await act.isDisabled(), true);
   await dialog.getByLabel('Type sam@example.com to confirm').fill('Sam@Example.com');
+  for (const [status, line] of [[500, 'Couldn’t finish closing your account on this device. Try again.'],
+    [401, 'Your session has ended — sign in again to make this change.']]) {
+    await page.evaluate((status) => { window.closeStatus = status; }, status);
+    await act.click();
+    await dialog.getByText(line, { exact: true }).waitFor();
+    assert.deepEqual(await focused(page), { name: 'Close account', inConfirm: true });
+  }
+  await page.evaluate(() => { window.closeStatus = 0; });
   await act.click();
   await page.waitForFunction(() => (window.closes ?? []).length === 1 && location.hash === '#/');
-  assert.deepEqual(await events(page), [
+  assert.deepEqual({ events: await events(page), issues: await page.evaluate(() => window.issues ?? []) }, { events: [
     { name: 'settings_confirm', props: { act: 'close_account', step: 'opened' } },
+    { name: 'account_close', props: { outcome: 'failed' } },
+    { name: 'account_close', props: { outcome: 'lapsed' } },
     { name: 'account_close', props: { outcome: 'closed' } },
-  ]);
+  ], issues: [] });
 });
+
+for (const width of [390, 320]) {
+  test(`${width}px: Close account's dialog stands on the screen, its edges and its act in view`, async (t) => {
+    const page = await settings(t, account(), { width, height: 844 });
+    await page.getByRole('button', { name: 'Close account' }).click();
+    const dialog = confirmOf(page, 'Close your account?');
+    await dialog.waitFor();
+    assert.deepEqual(await onScreen(dialog), { left: true, right: true, act: true });
+    if (shots) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: `${shots}/close-account-${width}.png` }); }
+  });
+}
 
 test('Send feedback is the page\'s verb in the head: its dialog stands in view over a scrolled page and asks for no email', async (t) => {
   const page = await settings(t, account());
@@ -504,11 +614,18 @@ test('each write the server fails reports once to Sentry, under its own static o
   });
 });
 
-test('a refusal the person can act on reports nothing to Sentry: a name not taken, a session that has lapsed', async (t) => {
+test('a refusal the person can act on reports nothing to Sentry: a name not taken, a session that has lapsed, which each act tells and says as one', async (t) => {
   const server = account({ refuses: ['profile'], lapsed: ['revoke', 'disconnect', 'session', 'everywhere'] });
   const page = await settings(t, server);
+  await page.evaluate(() => {
+    window.said = [];
+    new MutationObserver(() => {
+      for (const line of document.querySelectorAll('.wm-confirm-failed')) if (!window.said.includes(line.textContent)) window.said.push(line.textContent);
+    }).observe(document.body, { childList: true, subtree: true });
+  });
   await writeEach(page);
   const told = (await events(page)).filter((event) => !event.name.startsWith('settings_'));
-  assert.deepEqual({ outcomes: told.map((event) => event.props.outcome), issues: await page.evaluate(() => window.issues ?? []) },
-    { outcomes: ['refused', 'minted', 'failed', 'failed', 'failed', 'failed'], issues: [] });
+  assert.deepEqual({ outcomes: told.map((event) => event.props.outcome), said: await page.evaluate(() => window.said),
+    issues: await page.evaluate(() => window.issues ?? []) },
+  { outcomes: ['refused', 'minted', 'lapsed', 'lapsed', 'lapsed', 'lapsed'], said: ['Your session has ended — sign in again to make this change.'], issues: [] });
 });

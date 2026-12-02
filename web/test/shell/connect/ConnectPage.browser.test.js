@@ -108,6 +108,27 @@ async function connect(t, { signedIn = true, status = 201 } = {}) {
 const events = (page) => page.evaluate(() => window.events ?? []);
 const issues = (page) => page.evaluate(() => window.issues ?? []);
 
+test('API keys opens with the focus left on its disclosure, the form flush with the note above it, a failure scrolled into view and Done handing the focus to the name', async (t) => {
+  const { page } = await connect(t, { status: 500 });
+  const at = (selector) => page.locator(selector).first().evaluate((element) => Math.round(element.getBoundingClientRect().left));
+  assert.deepEqual({ focus: await page.evaluate(() => document.activeElement.className), form: await at('.wm-key-form label') },
+    { focus: 'wm-cn-summary', form: await at('.wm-cn-advanced .wm-cn-note') });
+  await page.locator('.wm-cn-advanced').evaluate((keys) => keys.closest('.wm-room, .wm-page-content')?.scrollTo(0, 0));
+  await page.getByRole('button', { name: 'Create key' }).click();
+  const line = page.getByText('Couldn\'t create a key just now — try again.', { exact: true });
+  await line.waitFor();
+  assert.equal(await line.evaluate((element) => { const box = element.getBoundingClientRect(); return Math.round(box.top) >= 0 && Math.round(box.bottom) <= innerHeight; }), true);
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Create key', 'the focus stays on Create key');
+
+  const minted = await connect(t);
+  await minted.page.getByRole('button', { name: 'Create key' }).click();
+  const once = minted.page.getByRole('region', { name: 'Copy your key now. It is shown once.' });
+  await once.waitFor();
+  assert.equal(await once.evaluate((region) => region === document.activeElement), true, 'the shown key takes the focus');
+  await once.getByRole('button', { name: 'Done' }).click();
+  assert.equal(await minted.page.getByLabel('Name it for where you will use it.').evaluate((field) => field === document.activeElement), true);
+});
+
 test('a key created on the connect page tells api_key_mint from connect, as minted or failed, never its name, and reports a failure once', async (t) => {
   const minted = await connect(t);
   await minted.page.getByLabel('Name it for where you will use it.').fill('Laptop');

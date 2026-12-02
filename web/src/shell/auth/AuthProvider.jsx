@@ -109,10 +109,14 @@ export default function AuthProvider({ children }) {
   const signOutResult = useRef(null);
   const signOutRequest = useRef(null);
   const queue = useRef(Promise.resolve());
+  // A transition the server refused (a 4xx: a lapsed session among them) or that lost its request is not an Issue; one it
+  // failed (a 5xx) or one that broke on this device reports, once, with the answer's status where there was one.
   const enqueue = useCallback((run) => {
     const next = queue.current.then(run);
     queue.current = next.catch((error) => {
-      captureError('auth', 'auth-session', error?.stack ?? new Error('auth-session').stack, '/auth');
+      const status = error?.status;
+      const expected = Number.isInteger(status) && status < 500;
+      if (!expected) captureError('auth', 'auth-session', error?.stack ?? new Error('auth-session').stack, '/auth', status ? { status: String(status) } : {});
       setError(true);
     });
     return next;

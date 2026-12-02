@@ -21,9 +21,12 @@ const ready = (async () => {
     resolveId(id) {
       if (id === '/auth-test-fixture.js') return id;
       if (id.endsWith('/telemetry/beacon.js')) return '\0auth-events';
+      if (id.endsWith('/telemetry/sentry.js')) return '\0auth-issues';
     },
     load(id) {
       if (id === '\0auth-events') return beacon;
+      // Sentry reports gather, whole but for their stack, in window.issues.
+      if (id === '\0auth-issues') return 'export function captureError(kind, message, stack, route, tags = {}) { (window.issues ??= []).push({ kind, message, route, tags }); }';
       if (id === '/auth-test-fixture.js') return `
         import React from 'react';
         import { createRoot } from 'react-dom/client';
@@ -583,6 +586,43 @@ test('Chromium: closure names the confirmed account and a mismatch keeps its pen
     assert.equal(await page.evaluate(() => engine.device.meta.closingAccount), undefined);
     assert.equal(await page.evaluate(() => engine.signingOut), false);
   } finally { await context.close(); }
+});
+
+test('Chromium: closing reports to Sentry only what the server failed, once: never a refusal, a lost answer or a lapsed session', async () => {
+  await ready;
+  const failed = 'Couldn’t finish closing your account on this device. Try again.';
+  const closes = (page) => page.evaluate(() => (window.events ?? []).filter((event) => event.name === 'account_close').map((event) => event.props.outcome));
+  const context = await browser.newContext();
+  try {
+    const { page, state } = await settings(context, 'auth-close-reports');
+    await page.getByRole('button', { name: 'Close account', exact: true }).click();
+    await page.getByPlaceholder('ada@example.test').fill('ada@example.test');
+    const act = page.getByRole('alertdialog').getByRole('button', { name: 'Close account', exact: true });
+    for (const status of [400, 503]) {
+      state.closeStatus = status;
+      await act.click();
+      await page.getByText(failed).waitFor();
+      await page.waitForFunction((count) => (window.events ?? []).filter((event) => event.name === 'account_close').length === count, status === 400 ? 1 : 2);
+    }
+    state.closeResponseLost = true;
+    await act.click();
+    await page.waitForFunction(() => (window.events ?? []).filter((event) => event.name === 'account_close').length === 3);
+    assert.deepEqual({ outcomes: await closes(page), issues: await page.evaluate(() => window.issues ?? []) }, {
+      outcomes: ['failed', 'failed', 'failed'],
+      issues: [{ kind: 'auth', message: 'auth-session', route: '/auth', tags: { status: '503' } }],
+    });
+  } finally { await context.close(); }
+
+  const lapsing = await browser.newContext();
+  try {
+    const { page } = await settings(lapsing, 'auth-close-lapsed');
+    await page.getByRole('button', { name: 'Close account', exact: true }).click();
+    await page.getByPlaceholder('ada@example.test').fill('ada@example.test');
+    await lapsing.route('**/v1/sessions', (route) => route.fulfill({ status: 401, contentType: 'application/json', body: '{}' }));
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Close account', exact: true }).click();
+    await page.getByRole('alertdialog').getByText('Your session has ended — sign in again to make this change.').waitFor();
+    assert.deepEqual({ outcomes: await closes(page), issues: await page.evaluate(() => window.issues ?? []) }, { outcomes: ['lapsed'], issues: [] });
+  } finally { await lapsing.close(); }
 });
 
 test('Chromium: closure survives reload after failed local discard or a lost response without closing a successor account', async () => {

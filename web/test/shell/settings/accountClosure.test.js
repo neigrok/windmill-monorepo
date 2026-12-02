@@ -20,9 +20,9 @@ test('the deal names every product the account holds, not the one the screen gre
 test('the deal says what happens on the server and on this person\'s devices, products and exports from the registry in its order', () => {
   assert.deepEqual(closingDeal(['One', 'Two', 'Three'], ['One', 'Two']), {
     server: [
-      'Every session ends and every connected tool and key stops working, now.',
+      'Every session ends, and every connected tool and API key stops working, now.',
       'One, Two and Three close together.',
-      'Kept for 30 days: sign in to bring it all back. Then deleted for good.',
+      'Kept for 30 days: signing in within them brings back your roadmaps, journal and training log, and your tools and keys need connecting again. Then deleted for good.',
     ],
     devices: [
       'This browser removes the account’s copy, changes not yet sent included.',

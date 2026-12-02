@@ -9,7 +9,7 @@
   "gym.settings.restDefaultFollowed": "Pour les exercices réglés sur Par défaut · {workout} le suit",
   "gym.settings.restSound": "Son de fin de repos",
   "gym.settings.restSoundMeta": "Un son et une vibration à la fin du repos",
-  "gym.settings.saved": "Enregistré.",
+  "gym.settings.saved": "Enregistré",
   "gym.settings.purpose": "Les unités et les repos de ton carnet d’entraînement.",
   "gym.settings.open": "Ouvrir"
 }

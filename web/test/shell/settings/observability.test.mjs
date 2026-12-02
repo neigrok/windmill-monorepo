@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'acorn';
 import { transformWithEsbuild } from 'vite';
 
-// The settings and connect pages tell their events in OBSERVABILITY.md's Plan and AI allowance and Account settings and
-// Connect tables, and report their writes' failures in its technical failures table: every event either page tells and every
+// The settings and connect pages tell their events in OBSERVABILITY.md's Plan and AI allowance and Settings and Connect
+// tables, and report their writes' failures in its technical failures table: every event either page tells and every
 // operation it reports has a row, every row still has a caller, and every prop a call writes out is one its row allows.
 const web = fileURLToPath(new URL('../../../', import.meta.url));
 const doc = readFileSync(join(web, 'OBSERVABILITY.md'), 'utf8');
@@ -83,10 +83,10 @@ test('every prop a settings or connect call writes out is one its row allows, an
 });
 
 test('every write failure the settings and connect pages report has its row in the failures table, and every row still reports', async () => {
-  const reported = [...new Set((await callsOf('reportWriteFailure')).map((call) => call.name))].sort();
+  const reported = [...new Set((await callsOf('writeFailure')).map((call) => call.name))].sort();
   const documented = [...doc.matchAll(/^\| `(account-[a-z-]+)` \|/gm)].map((match) => match[1]).sort();
   assert.deepEqual({ reported, documented }, {
-    reported: ['account-close', 'account-key-mint', 'account-key-revoke', 'account-profile-save', 'account-session-revoke', 'account-sign-out-everywhere',
+    reported: ['account-key-mint', 'account-key-revoke', 'account-profile-save', 'account-session-revoke', 'account-sign-out-everywhere',
       'account-tool-disconnect'],
     documented: reported,
   });

@@ -9,7 +9,7 @@
   "gym.settings.restDefaultFollowed": "For movements on Default · {workout} follows it",
   "gym.settings.restSound": "Rest sound",
   "gym.settings.restSoundMeta": "A tone and a buzz when rest is up",
-  "gym.settings.saved": "Saved.",
+  "gym.settings.saved": "Saved",
   "gym.settings.purpose": "How the training log counts and rests.",
   "gym.settings.open": "Open"
 }
