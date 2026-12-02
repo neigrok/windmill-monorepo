@@ -273,6 +273,7 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
   const lineHeights = useRef(new Map());
   const latest = useRef(null);
   const anchor = useRef(null);
+  const laidOut = useRef(null); // the cards the window was last laid out with
   const shift = useRef(0);
   const depthSeen = useRef(0);
   const observer = useRef(null);
@@ -297,12 +298,14 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
   // The window is the cards in the view it was last laid out for, in the run as it now stands, so a settle never needs an
   // effect to move it.
   const range = useMemo(() => (view === null ? FIRST_PAINT : stack.rangeIn(view.top, view.bottom)), [stack, view]);
-  // The card held still renders, and the view's worth of cards after it: a change of the run's width re-estimates every card
-  // above the view, which can carry the window far past what is in view, and the run is held still around that card with the
-  // view still filled until the window is laid out again.
+  // While the column holds the cards it was laid out with, the card held still renders, and the view's worth of cards after
+  // it: a change of the run's width re-estimates every card above the view, which can carry the window far past what is in
+  // view, and the run is held still around that card with the view still filled until the window is laid out again. Once the
+  // cards themselves change (a filter, a sort, a regroup), the held card can stand anywhere in the new run, and holding it
+  // would stand the run off by that whole distance: the window follows the view as it stands.
   const items = useMemo(() => {
     const pins = new Set([stopId, pendingId, selectedId, ...pinned].filter((id) => typeof id === 'string'));
-    const held = anchor.current?.id ? cards.findIndex((card) => card.id === anchor.current.id) : -1;
+    const held = cards === laidOut.current && anchor.current?.id ? cards.findIndex((card) => card.id === anchor.current.id) : -1;
     const below = held === -1 ? null : stack.rangeIn(stack.offsets[held], stack.offsets[held] + (scrollerRef.current?.clientHeight ?? 0));
     const inView = below === null ? [] : Array.from({ length: below.last - below.first + 1 }, (_, step) => below.first + step);
     return stack.window(range, OVERSCAN, [...cards.flatMap((card, index) => (pins.has(card.id) ? [index] : [])), ...inView]);
@@ -436,6 +439,7 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
   // Before the window paints: hold the view still, then watch only the cards it newly rendered and let go of the dropped.
   useLayoutEffect(() => {
     keepAnchor();
+    laidOut.current = cards;
     const rendered = new Set(listRef.current.querySelectorAll(':scope > .st-board-card, :scope > .st-board-swipe, :scope > .st-board-landed'));
     for (const element of observed.current) if (!rendered.has(element)) observer.current.unobserve(element);
     for (const element of rendered) if (!observed.current.has(element)) observer.current.observe(element);

@@ -122,3 +122,51 @@ test('Chromium: narrowing a 1440 Board to a tablet\'s holds Up next\'s first car
     await page.close();
   }
 });
+
+// A kind filter turned on and off deep in the Board changes which cards each column holds; no column is left standing off
+// by what it held before, so a climb straight after finds cards in every column, frame after frame.
+test('Chromium 1440: a kind filter turned on and off deep leaves every column on the scroll, and a climb finds cards in each', async () => {
+  const { page } = await host.openCap({ width: 1440, height: 900 }, 'desktop');
+  try {
+    await withBrowserErrors(page, async () => {
+      await page.getByRole('button', { name: 'Show all 4,000' }).click();
+      await page.evaluate(async () => {
+        const scroller = window.scrollers()[0];
+        scroller.scrollTop = (scroller.scrollHeight - scroller.clientHeight) / 2;
+        await window.settle();
+        window.kind('sky');
+        await window.settle();
+        window.kind('sky');
+        await window.settle();
+      });
+      const standingOff = await page.evaluate(() => Math.max(...[...document.querySelectorAll('.st-board-cards')].map((run) => Math.abs(parseFloat(run.style.marginTop) || 0))));
+      await page.mouse.move(250, 500);
+      await page.evaluate(() => {
+        const scroller = window.scrollers()[0];
+        window.blank = { locked: 0, upNext: 0, done: 0 };
+        window.climbing = true;
+        const watch = () => {
+          if (!window.climbing) return;
+          const view = scroller.getBoundingClientRect();
+          for (const column of scroller.querySelectorAll('[data-column]')) {
+            const run = column.querySelector('.st-board-cards').getBoundingClientRect();
+            const spans = run.top < view.top + 60 && run.bottom > view.bottom - 60;
+            const shows = [...column.querySelectorAll('.st-board-card')].some((card) => card.getBoundingClientRect().bottom > view.top + 50 && card.getBoundingClientRect().top < view.bottom);
+            if (spans && !shows) window.blank[column.dataset.column] += 1;
+          }
+          requestAnimationFrame(watch);
+        };
+        requestAnimationFrame(watch);
+      });
+      for (let notch = 0; notch < 15; notch += 1) {
+        await page.mouse.wheel(0, -400);
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+      }
+      await page.evaluate(() => window.settle());
+      const blank = await page.evaluate(() => { window.climbing = false; return window.blank; });
+      assert.deepEqual({ standingOff: standingOff < 900, blank }, { standingOff: true, blank: { locked: 0, upNext: 0, done: 0 } });
+    });
+  } finally {
+    await page.close();
+  }
+});

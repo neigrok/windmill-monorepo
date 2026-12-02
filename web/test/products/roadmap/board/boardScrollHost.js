@@ -43,6 +43,7 @@ window.openCap = (breakpoint) => {
     const completed = useMemo(() => new Set(done), [done]);
     const completedAt = useMemo(() => Object.fromEntries(done.map((id, index) => [id, index + 1])), [done]);
     window.find = (text) => setQuery((current) => current.searchingFor(text));
+    window.kind = (hue) => setQuery((current) => current.toggledKind(hue));
     window.setBand = setBand;
     window.completeStep = (id) => setDone((current) => [...current, id]);
     return React.createElement('div', { className: 'st-view-layer--board is-active', style: { height: '100vh' } },
