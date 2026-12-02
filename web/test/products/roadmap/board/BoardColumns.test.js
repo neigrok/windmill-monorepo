@@ -137,7 +137,7 @@ test('BoardColumns — a rail over fewer than three cards stacks only what it ha
 test('BoardColumns — the rail heading counts compactly from 1,000 and keeps the whole number in its spoken name', () => {
   const board = learnToSail({ extraDone: 1200 });
   const html = renderToStaticMarkup(React.createElement(BoardColumns, { board, band: 'tablet', onSelect: () => {}, onExpandDone: () => {} }));
-  assert.deepEqual(/<section class="st-board-columns-rail[^"]*" aria-labelledby="[^"]+" data-column="done"><h2 [^>]*aria-label="([^"]+)">.*?columns-count">([^<]+)</.exec(html).slice(1), ['Done, 1,203 steps', '1.2k']);
+  assert.deepEqual(/<section class="st-board-columns-rail[^"]*" aria-labelledby="[^"]+" data-column="done"><div class="st-board-columns-rail-face"><h2 [^>]*aria-label="([^"]+)">.*?columns-count">([^<]+)</.exec(html).slice(1), ['Done, 1,203 steps', '1.2k']);
 });
 
 test('BoardColumns — the columns are one tab stop: the first Up next card, with the rail’s Show and every other card out of the tab order', () => {
@@ -361,13 +361,13 @@ test('Chromium: the columns are one tab stop that Tab enters from either side on
   }
 });
 
-test('Chromium: with every column scrolling, Tab and Shift+Tab each cross the Board in exactly one stop', async () => {
+test('Chromium: with the Board scrolling, Tab and Shift+Tab each cross it in exactly one stop', async () => {
   await ready;
   const nodes = coastalNodes();
   const page = await openBoardPage({ viewport: { width: 1440, height: 900 }, band: 'desktop', nodes, completed: nodes.slice(0, 3200).map((node) => node.id) });
   try {
     await withBrowserErrors(page, async () => {
-      assert.deepEqual(await page.locator('.st-board-columns-column').evaluateAll((columns) => columns.map((column) => column.scrollHeight > column.clientHeight)), [true, true, true]);
+      assert.equal(await page.locator('.st-board-columns').evaluate((scroller) => scroller.scrollHeight > scroller.clientHeight), true);
       const walk = async (from, key) => {
         await page.getByRole('button', { name: from }).focus();
         const stops = [];
@@ -574,14 +574,14 @@ test('Chromium: as cards above the view settle to their measured heights, what i
   try {
     await withBrowserErrors(page, async () => {
       await page.getByRole('button', { name: 'Show all 1,500' }).click();
-      const column = page.locator('.st-board-columns-column--done');
-      await column.evaluate((column) => { column.scrollTop = 80000; });
-      const anchor = await page.waitForFunction((column) => [...column.querySelectorAll('.st-board-card')]
-        .find((card) => card.getBoundingClientRect().top >= column.getBoundingClientRect().top + 60) ?? false, await column.elementHandle());
+      const scroller = page.locator('.st-board-columns');
+      await scroller.evaluate((scroller) => { scroller.scrollTop = 80000; });
+      const anchor = await page.waitForFunction((scroller) => [...scroller.querySelectorAll('.st-board-columns-column--done .st-board-card')]
+        .find((card) => card.getBoundingClientRect().top >= scroller.getBoundingClientRect().top + 60) ?? false, await scroller.elementHandle());
       const top = () => anchor.evaluate((card) => card.getBoundingClientRect().top);
       const before = await top();
-      // The wheel scrolls as a person does: the column hears of each scroll in the frame it lands, before the Board's next work.
-      const box = await column.boundingBox();
+      // The wheel scrolls as a person does: the Board hears of each scroll in the frame it lands, before its next work.
+      const box = await scroller.boundingBox();
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       for (let step = 0; step < 4; step += 1) {
         const from = await top();
@@ -636,16 +636,16 @@ test('Chromium: 5,000 steps render a window per column; End and Home rove past u
     await withBrowserErrors(page, async () => {
       const rendered = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-column]')]
         .map((column) => [column.dataset.column, column.querySelectorAll('.st-board-card').length])));
-      assert.deepEqual(await rendered(), { locked: 17, upNext: 18, done: 12 });
+      assert.deepEqual(await rendered(), { locked: 17, upNext: 19, done: 12 });
 
       await page.getByRole('button', { name: 'Show all 3,200' }).click();
       assert.equal(await focused(page), 'Done 3187');
       await page.keyboard.press('End');
       await page.waitForFunction(() => document.activeElement.textContent.startsWith('Done 0'));
-      const done = await page.locator('.st-board-columns-column--done').evaluate((column) => {
-        const view = column.getBoundingClientRect();
+      const done = await page.locator('.st-board-columns').evaluate((scroller) => {
+        const view = scroller.getBoundingClientRect();
         const card = document.activeElement.getBoundingClientRect();
-        return { inView: card.top >= view.top && card.bottom <= view.bottom, rendered: column.querySelectorAll('.st-board-card').length };
+        return { inView: card.top >= view.top && card.bottom <= view.bottom, rendered: scroller.querySelectorAll('.st-board-columns-column--done .st-board-card').length };
       });
       assert.equal(done.inView, true);
       assert.ok(done.rendered <= 40, `${done.rendered} Done cards rendered`);
@@ -661,27 +661,28 @@ test('Chromium: 5,000 steps render a window per column; End and Home rove past u
   }
 });
 
-test('Chromium: scrolling a 1,770-card column end to end keeps the window small and the heading sticky', async (t) => {
+test('Chromium: scrolling the Board end to end through a 1,770-card column keeps its window small and its heading sticky', async (t) => {
   await ready;
   const nodes = coastalNodes();
   const page = await openBoardPage({ viewport: { width: 1440, height: 900 }, band: 'desktop', nodes, completed: nodes.slice(0, 3200).map((node) => node.id) });
   try {
     await withBrowserErrors(page, async () => {
-      const run = await page.locator('.st-board-columns-column--locked').evaluate(async (column) => {
+      const run = await page.locator('.st-board-columns').evaluate(async (scroller) => {
+        const column = scroller.querySelector('.st-board-columns-column--locked');
         const longTasks = [];
         new PerformanceObserver((list) => longTasks.push(...list.getEntries().map((entry) => entry.duration))).observe({ type: 'longtask' });
         const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
         let most = 0;
         const started = performance.now();
-        for (let top = 0; top < column.scrollHeight; top += 1000) {
-          column.scrollTop = top;
+        for (let top = 0; top < scroller.scrollHeight; top += 1000) {
+          scroller.scrollTop = top;
           await frame();
           await frame();
           most = Math.max(most, column.querySelectorAll('.st-board-card').length);
         }
-        const heading = column.querySelector('.st-board-columns-heading').getBoundingClientRect().top - column.getBoundingClientRect().top;
+        const heading = column.querySelector('.st-board-columns-heading').getBoundingClientRect().top - scroller.getBoundingClientRect().top;
         const last = column.querySelector('.st-board-card:last-of-type .st-board-card-title')?.textContent;
-        return { most, heading, last, frames: Math.ceil(column.scrollHeight / 1000), ms: Math.round(performance.now() - started), longTasks };
+        return { most, heading, last, frames: Math.ceil(scroller.scrollHeight / 1000), ms: Math.round(performance.now() - started), longTasks };
       });
       t.diagnostic(`1,770-card Locked: ${run.frames} scroll steps in ${run.ms} ms, at most ${run.most} cards rendered, ${run.longTasks.length} long tasks (${run.longTasks.map(Math.round).join(', ') || 'none'} ms)`);
       assert.ok(run.most <= 45, `${run.most} cards rendered at once`);
@@ -693,7 +694,7 @@ test('Chromium: scrolling a 1,770-card column end to end keeps the window small 
 });
 
 
-test('Chromium: C completes only a focused Up next card and follows the same step into Done', async () => {
+test('Chromium: C completes only a focused Up next card and leaves focus in Up next on the card that takes its place', async () => {
   await ready;
   const page = await openBoardPage({ viewport: { width: 1440, height: 900 }, band: 'desktop' });
   try {
@@ -703,8 +704,13 @@ test('Chromium: C completes only a focused Up next card and follows the same ste
       assert.equal(await page.locator('[data-column="locked"] .st-board-card[data-step-id="dock"]').count(), 1);
       await page.locator('.st-board-card[data-step-id="wind"]').focus();
       await page.keyboard.press('c');
-      await page.waitForFunction(() => document.activeElement?.dataset.stepId === 'wind' && document.activeElement.closest('[data-column]').dataset.column === 'done');
-      assert.deepEqual([await focused(page), await page.evaluate(() => document.activeElement.tabIndex)], ['Read the wind', 0]);
+      await page.waitForFunction(() => document.activeElement?.dataset.stepId === 'dock');
+      assert.deepEqual(await page.evaluate(() => ({
+        focused: [document.activeElement.closest('[data-column]').dataset.column, document.activeElement.dataset.stepId, document.activeElement.tabIndex],
+        upNext: [...document.querySelectorAll('[data-column="upNext"] .st-board-card')].map((card) => card.dataset.stepId),
+        done: [...document.querySelectorAll('[data-column="done"] .st-board-card')].map((card) => card.dataset.stepId),
+      })), { focused: ['upNext', 'dock', 0], upNext: ['dock', 'bowline'], done: ['wind', 'rig', 'parts', 'course'] });
+      await page.locator('[data-column="done"] .st-board-card[data-step-id="wind"]').focus();
       await page.keyboard.press('c');
       assert.equal(await page.locator('[data-column="done"] .st-board-card[data-step-id="wind"]').count(), 1);
     });

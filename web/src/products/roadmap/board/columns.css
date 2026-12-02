@@ -1,14 +1,20 @@
-/* The Board from 744px: columns that scroll under sticky headings, and the tablet's rail. Measures from ✅ 01.01 and 05.01–05.04. */
+/* The Board from 744px: the columns side by side in one scroller under sticky headings, and the tablet's rail. Measures from ✅ 01.01 and 05.01–05.04. */
 
 .st-board--columns {
   overflow: hidden;
   gap: var(--space-3); /* the drawn gap under the chrome row above the columns */
 }
 
+/* ---- The one scroller. Its row may wrap so it can outgrow the scroller and stretch every frame to the tallest column; a column's basis of 0 never wraps. ---- */
 .st-board-columns {
+  overflow-anchor: none; /* ColumnCards holds each column's view still as cards above it settle */
   flex: 1;
   min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding: calc(44px + var(--space-2)) 0 var(--space-2); /* a revealed card clears the sticky heading */
   display: flex;
+  flex-wrap: wrap;
   align-items: stretch;
   gap: var(--space-4);
   padding-bottom: var(--space-6);
@@ -16,13 +22,10 @@
 
 /* ---- A full column: Up next carries the tinted ground. ---- */
 .st-board-columns-column {
-  overflow-anchor: none; /* ColumnCards keeps the view still as cards above it settle */
   --st-board-column-ground: var(--surface-canvas);
   flex: 1 1 0;
   min-width: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scroll-padding: calc(44px + var(--space-2)) 0 var(--space-2); /* a revealed card clears the sticky heading */
+  overflow: clip; /* its frame's corners round off the heading, and clipping, unlike scrolling, keeps the heading sticky */
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -37,7 +40,7 @@
   flex-shrink: 0;
 }
 
-/* ---- Heading: sticky, with its count; a divider shows once the column scrolls under it. ---- */
+/* ---- Heading: sticky, with its count; a divider shows once the Board scrolls under it. ---- */
 .st-board-columns-heading {
   position: sticky;
   top: 0;
@@ -100,7 +103,7 @@
   color: var(--text-on-accent);
 }
 
-/* ---- Tablet rail: drawn 136px wide at 744 and 168px at 900. ---- */
+/* ---- Tablet rail: drawn 136px wide at 744 and 168px at 900, its frame the Board's length, its face (heading, deck, Show) always in view. ---- */
 .st-board-columns-rail {
   --st-board-column-ground: var(--surface-sunken);
   flex: 0 0 clamp(136px, calc((100% - 2 * var(--space-4)) * 0.205), 168px);
@@ -111,6 +114,13 @@
   padding: 0 var(--space-2) var(--space-2);
   border-radius: var(--radius-lg);
   background: var(--st-board-column-ground);
+}
+.st-board-columns-rail-face {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
 }
 /* The rail's heading stacks: the title keeps the 44px row the full columns' titles stand in, the count chip sits under it
    on the card surface, one step off the sunken rail. */

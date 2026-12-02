@@ -88,6 +88,7 @@ export function StepDetail({
   const refusalRef = useRef(null);
   const refusalFocus = useRef(null);
   const originRef = useRef(null);
+  const originPlace = useRef(null);
   const directLink = useRef(door === 'link');
   const deletedRef = useRef(null);
   const selectingRef = useRef(false);
@@ -237,6 +238,13 @@ export function StepDetail({
     target?.focus();
   }, [refusalShown, editable]);
 
+  // Where the card the page opened from stood on the Board, so closing can land beside it once the card has moved away.
+  useLayoutEffect(() => {
+    const card = document.querySelector(`.st-view-layer--board .st-board-card[data-step-id="${CSS.escape(originRef.current ?? '')}"]`);
+    const box = card?.getBoundingClientRect();
+    originPlace.current = box && box.height > 0 ? { column: card.closest('[data-column]')?.dataset.column, y: (box.top + box.bottom) / 2 } : null;
+  }, []);
+
   useEffect(() => {
     const root = layerRef.current?.closest('.st-root');
     return () => {
@@ -253,12 +261,11 @@ export function StepDetail({
         }
         const board = document.querySelector('.st-view-layer--board.is-active');
         if (!board || board.closest('[inert]')) return;
-        const target = boardFocusTarget(board, {
+        boardFocusTarget(board, {
           preferredId: deletedRef.current === null ? returnTo : null,
           excludeId: deletedRef.current,
-        });
-        const column = [...board.querySelectorAll('[data-column]')].find((element) => element.getClientRects().length > 0);
-        (target === board ? column ?? target : target)?.focus({ preventScroll: true });
+          near: originPlace.current,
+        })?.focus({ preventScroll: true });
       });
     };
   }, []);

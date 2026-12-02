@@ -94,7 +94,7 @@ function InteractiveCard({ card, onHold, selecting, reveal, open, onSwipe, tabIn
     const gesture = new HoldGesture({ x: event.clientX, y: event.clientY, at: performance.now() });
     hold.current = gesture;
     const deadline = gesture.at + HOLD_MS;
-    scroller.current = event.currentTarget.closest('[data-column]');
+    scroller.current = event.currentTarget.closest('[data-board-scroller]');
     scroller.current?.addEventListener('scroll', cancelHold, { passive: true });
     timer.current = setTimeout(() => {
       if (!gesture.advance(deadline)) return;

@@ -1,7 +1,8 @@
-// From 744px: Locked · Up next · Done side by side, each scrolling under its sticky heading. At 1024px and up
-// all three stand; below it one side column folds to a rail and Show swaps which one, Up next never folds.
+// From 744px: Locked · Up next · Done side by side in one scroller, each heading sticking to the scroller's top as the
+// columns scroll together. At 1024px and up all three stand; below it one side column folds to a rail that stays in view,
+// and Show swaps which one, Up next never folds.
 
-import React, { useContext, useId, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './columns.css';
 import { track } from '../../../telemetry/beacon.js';
 import { hueOf } from '../theme.js';
@@ -35,11 +36,13 @@ function railStops(column) {
 }
 
 // The columns are one tab stop: the arrow keys rove across every card, the Show all row and a rail's Show. A column the
-// query emptied names its way out; when every column is empty, only Up next does.
+// query emptied names its way out; when every column is empty, only Up next does. Their scroller is never a tab stop of its
+// own (Chromium otherwise makes a scroller with nothing tabbable inside it keyboard-focusable).
 export function BoardColumns({
-  board, focusBoard = board, band, railed, onShowRail, selectedId, onSelect, doneExpanded, onExpandDone, query = new BoardQuery(), onQuery, onComplete, onDelete, onStandColumn, arrived = new Set(), leaving = new Set(), dimmed = new Set(), pinned = new Set(), settle, counts = board, marks = null,
+  board, focusBoard = board, band, railed, onShowRail, selectedId, onSelect, doneExpanded, onExpandDone, query = new BoardQuery(), onQuery, onComplete, onDelete, arrived = new Set(), leaving = new Set(), dimmed = new Set(), pinned = new Set(), settle, counts = board, marks = null,
 }) {
-  const showPressed = useRef(false);
+  const showPressedAt = useRef(null);
+  const [scrolled, setScrolled] = useState(false);
   const stage = columnStage({ band, railed });
   const upNextRest = useContext(UpNextRest);
   const shown = useMemo(
@@ -57,23 +60,23 @@ export function BoardColumns({
       stops: stage[column.name] === 'rail' ? railStops(focusBoard[column.name]) : columnStops(focusBoard.shownCards(column.name, { doneExpanded })),
     }));
   }, [focusBoard, board, layout, doneExpanded, band, railed]);
-  const roving = useRovingFocus(layout, { revision: board, recoveryLayout, existingIds: focusBoard.states, onDelete, onComplete: onComplete && ((id, door) => {
-    if (!onComplete(id, door)) return false;
-    onStandColumn?.('done');
-    return true;
-  }) });
+  const roving = useRovingFocus(layout, { recoveryLayout, existingIds: focusBoard.states, onDelete, onComplete });
   const everyEmpty = board.columns.every((column) => column.count === 0);
 
-  // The rail that was pressed has stood up and a new rail took its place, so focus moves to that rail's Show.
-  useEffect(() => {
-    if (!showPressed.current) return;
-    showPressed.current = false;
-    roving.ref.current?.querySelector('.st-board-columns-show')?.focus();
+  // The rail that was pressed has stood up and a new rail took its place. The Board stays where Show was pressed, which
+  // WebKit forgets when the swap shrinks the Board, and focus moves to the new rail's Show, which stays in view.
+  useLayoutEffect(() => {
+    const scrollTop = showPressedAt.current;
+    if (scrollTop === null) return;
+    showPressedAt.current = null;
+    const scroller = roving.ref.current;
+    scroller.scrollTop = Math.min(scrollTop, scroller.scrollHeight - scroller.clientHeight);
+    scroller.querySelector('.st-board-columns-show')?.focus({ preventScroll: true });
   }, [railed]);
 
   const show = (column) => {
     track('roadmap_board_rail', { column });
-    showPressed.current = true;
+    showPressedAt.current = roving.ref.current.scrollTop;
     onShowRail();
   };
 
@@ -83,7 +86,8 @@ export function BoardColumns({
   };
 
   return (
-    <div className="st-board-columns" ref={roving.ref}
+    <div className="st-board-columns" ref={roving.ref} data-board-scroller="" tabIndex={-1}
+      onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
       onFocus={(event) => {
         roving.onFocus(event);
         settle?.(event.target.dataset.stepId);
@@ -101,7 +105,8 @@ export function BoardColumns({
         const resting = column.name === 'upNext' && upNextRest !== null;
         const empty = column.count === 0 && query.recovery !== null && (column.name === 'upNext' || !everyEmpty);
         return (
-          <FullColumn key={column.name} column={counts[column.name]}>
+          <section key={column.name} className={`st-board-columns-column st-board-columns-column--${column.name}`} data-column={column.name}>
+            <ColumnHeading column={counts[column.name]} scrolled={scrolled} />
             {resting && upNextRest}
             {!resting && empty && <ColumnEmpty query={query} onQuery={onQuery} />}
             {!resting && !empty && (
@@ -119,7 +124,7 @@ export function BoardColumns({
                 marks={marks}
               />
             )}
-          </FullColumn>
+          </section>
         );
       })}
     </div>
@@ -140,54 +145,39 @@ function ColumnHeading({ column, id, scrolled = false, compact = false }) {
   );
 }
 
-// A scrolling column is never a tab stop of its own: the Board's one stop is the roving card (Chromium otherwise makes a
-// scroller with nothing tabbable inside it keyboard-focusable).
-function FullColumn({ column, children }) {
-  const [scrolled, setScrolled] = useState(false);
-  return (
-    <section
-      className={`st-board-columns-column st-board-columns-column--${column.name}`}
-      data-column={column.name}
-      tabIndex={-1}
-      onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
-    >
-      <ColumnHeading column={column} scrolled={scrolled} />
-      {children}
-    </section>
-  );
-}
-
 // The rail keeps the column's count, compact as the phone's, and its first cards in view: the first card in front, the
-// next two peeking behind.
+// next two peeking behind. Its face stays in view as the columns beside it scroll.
 function ColumnRail({ column, tabIndex, onShow }) {
   const headingId = useId();
   const deck = column.cards.slice(0, RAIL_DECK_DEPTH).reverse();
   return (
     <section className={`st-board-columns-rail st-board-columns-rail--${column.name}`} aria-labelledby={headingId} data-column={column.name}>
-      <ColumnHeading column={column} id={headingId} compact />
-      {deck.length > 0 && (
-        <div className="st-board-columns-deck" aria-hidden>
-          {deck.map((card, index) => {
-            const behind = deck.length - 1 - index;
-            const kind = hueOf(card.step.color);
-            return (
-              <span key={card.id} className={`st-board-columns-deck-layer st-board-columns-deck-layer--behind-${behind}`}>
-                <span className="st-board-columns-deck-card" style={{ '--st-board-rail': kind.base }}>
-                  <span className="st-board-columns-deck-rail" />
-                  {behind === 0 && <span className="st-board-columns-deck-title">{card.step.label}</span>}
+      <div className="st-board-columns-rail-face">
+        <ColumnHeading column={column} id={headingId} compact />
+        {deck.length > 0 && (
+          <div className="st-board-columns-deck" aria-hidden>
+            {deck.map((card, index) => {
+              const behind = deck.length - 1 - index;
+              const kind = hueOf(card.step.color);
+              return (
+                <span key={card.id} className={`st-board-columns-deck-layer st-board-columns-deck-layer--behind-${behind}`}>
+                  <span className="st-board-columns-deck-card" style={{ '--st-board-rail': kind.base }}>
+                    <span className="st-board-columns-deck-rail" />
+                    {behind === 0 && <span className="st-board-columns-deck-title">{card.step.label}</span>}
+                  </span>
                 </span>
-              </span>
-            );
-          })}
-        </div>
-      )}
-      {column.count > 0 && (
-        <button type="button" className="st-board-columns-show" tabIndex={tabIndex} onClick={onShow}>
-          <Chevron size={20} />
-          <span aria-hidden>{LABELS.show}</span>
-          <span className="st-board-spoken">{showColumn({ column: column.name })}</span>
-        </button>
-      )}
+              );
+            })}
+          </div>
+        )}
+        {column.count > 0 && (
+          <button type="button" className="st-board-columns-show" tabIndex={tabIndex} onClick={onShow}>
+            <Chevron size={20} />
+            <span aria-hidden>{LABELS.show}</span>
+            <span className="st-board-spoken">{showColumn({ column: column.name })}</span>
+          </button>
+        )}
+      </div>
     </section>
   );
 }

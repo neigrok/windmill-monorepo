@@ -740,7 +740,7 @@ test('Chromium: a visible toast retains Undo and its announcement through a late
   } finally { await page.close(); }
 });
 
-test('Chromium: phone C follows the completed card into Done without expanding its folded list', async () => {
+test('Chromium: phone C keeps Up next shown, focus on the card that takes the completed card’s place, and Done folded', async () => {
   await ready;
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const errors = [];
@@ -752,14 +752,18 @@ test('Chromium: phone C follows the completed card into Done without expanding i
     await page.goto(`${origin}/board-view-test`);
     await page.waitForFunction(() => window.entryReady);
     const done = Array.from({ length: 13 }, (_, index) => ({ id: `done${index}`, label: `Done ${index}`, prerequisites: [] }));
-    const nodes = [{ id: 'wind', label: 'Read the wind', prerequisites: [] }, ...done];
+    const nodes = [{ id: 'wind', label: 'Read the wind', prerequisites: [] }, { id: 'knots', label: 'Practise knots', prerequisites: [] }, ...done];
     await page.evaluate(([nodes, completed]) => openActBoard(nodes, completed, 'phone', false), [nodes, done.map(({ id }) => id)]);
     await page.locator('.st-board-card[data-step-id="wind"]').focus();
     await page.keyboard.press('c');
     await page.locator('.st-board-card.is-leaving').first().waitFor({ state: 'attached' });
     await page.clock.runFor(900);
-    await page.waitForFunction(() => document.activeElement?.dataset.stepId === 'wind' && document.activeElement.closest('[data-column]').dataset.column === 'done');
-    assert.equal(await page.getByRole('button', { name: 'Show all 14', exact: true }).count(), 1);
+    await page.waitForFunction(() => document.activeElement?.dataset.stepId === 'knots');
+    assert.deepEqual(await page.evaluate(() => ({
+      tab: document.querySelector('[role="tab"][aria-selected="true"]').getAttribute('aria-label'),
+      focused: [document.activeElement.closest('[data-column]').dataset.column, document.activeElement.tabIndex],
+    })), { tab: 'Up next, 1 step', focused: ['upNext', 0] });
+    assert.equal(await page.locator('[data-column="done"] .st-board-show-all').textContent(), 'Show all 14');
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -1368,14 +1372,22 @@ for (const [width, height, theme, reducedMotion] of [
         return [style.fontSize, style.fontWeight];
       })), [['15px', '800'], ['15px', '800']]);
       const bounds = await button.boundingBox();
-      await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
-      const feedback = await reason.evaluate((reason) => {
-        const [animation] = reason.getAnimations();
-        animation.pause();
-        return {
-          duration: animation.effect.getTiming().duration,
-          frames: animation.effect.getKeyframes().map(({ transform, opacity }) => transform ?? opacity),
+      // The nudge runs 150 ms under reduced motion, less than a busy round trip: it is caught as it starts.
+      await reason.evaluate((reason) => {
+        const animate = reason.animate.bind(reason);
+        reason.animate = (...args) => {
+          delete reason.animate;
+          window.nudge = animate(...args);
+          window.nudge.pause();
+          return window.nudge;
         };
+      });
+      await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      await page.waitForFunction(() => window.nudge);
+      const feedback = await page.evaluate(() => {
+        const read = { duration: window.nudge.effect.getTiming().duration, frames: window.nudge.effect.getKeyframes().map(({ transform, opacity }) => transform ?? opacity) };
+        window.nudge.finish();
+        return read;
       });
       assert.deepEqual(feedback, reducedMotion === 'reduce'
         ? { duration: 150, frames: ['1', '0.6', '1'] }
@@ -1467,9 +1479,9 @@ test('Chromium: Board recovery skips hidden empty panes and retiring or covered 
     assert.deepEqual(targets, {
       initial: { step: 'wind', role: null },
       preferred: { step: 'knots', role: null },
-      excluded: { step: null, role: 'tab' },
-      retiring: { step: null, role: 'tab' },
-      covered: { step: null, role: 'tab' },
+      excluded: { step: 'knots', role: null },
+      retiring: { step: 'knots', role: null },
+      covered: { step: 'knots', role: null },
     });
   } finally { await page.close(); }
 });
