@@ -273,10 +273,10 @@ test('Profile says how the account signs in as the server reports it: its email 
 
 test('Profile lists every door the server reports the account holds: Google, and Apple by its relay or its address', async (t) => {
   const relayed = await settings(t, account({ methods: [{ kind: 'email', email: 'sam@example.com' },
-    { kind: 'apple', email: 'x7@privaterelay.appleid.com', relay: true }, { kind: 'google', email: 'sam.tester@gmail.com' }] }));
-  await relayed.getByText('Google · sam.tester@gmail.com', { exact: true }).waitFor();
+    { kind: 'apple', email: 'x7@privaterelay.appleid.com', relay: true }, { kind: 'google', email: 'sam.tester@mail.example' }] }));
+  await relayed.getByText('Google · sam.tester@mail.example', { exact: true }).waitFor();
   assert.deepEqual(await signInLines(relayed),
-    ['HOW YOU SIGN IN', 'Magic link to sam@example.com', 'Apple · Hide My Email', 'Google · sam.tester@gmail.com']);
+    ['HOW YOU SIGN IN', 'Magic link to sam@example.com', 'Apple · Hide My Email', 'Google · sam.tester@mail.example']);
 
   const addressed = await settings(t, account({ methods: [{ kind: 'email', email: 'sam@example.com' },
     { kind: 'apple', email: 'sam@icloud.example', relay: false }, { kind: 'passkey', email: '' }] }));
