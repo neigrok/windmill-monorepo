@@ -65,6 +65,10 @@ matching the container does not establish that its inherited text is current.
   `--border-default`. The roadmap room's Display ⌄ and Focus ⌄ (`web/src/products/roadmap/RoomMenu.jsx`) draw the boards'
   menu of I.03, I.08 and I.09, on `--surface-card` with a `--border-subtle` hairline, so the room shows both menus. For
   the designer: settle the menu once in the Design System library, for every room.
+- **The roadmap Graph's camera is a group.** [I.08](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1766-11140)
+  names the camera `role="toolbar"`; the build (`graph/GraphChrome.jsx`) names it a `role="group"` called Camera, since a
+  toolbar promises the arrow keys between its controls and the camera's controls are reached by Tab. For the designer:
+  name it a group on the board, or ask for the toolbar's arrow keys.
 
 ### Sync engine
 
