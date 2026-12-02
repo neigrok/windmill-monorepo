@@ -93,3 +93,32 @@ for (const engine of ['chromium', 'webkit']) {
     }
   });
 }
+
+// Narrowing the Board re-estimates every card above the view at the new width, which can carry a column's window far past
+// what is in view; the first card in view, which the column holds still, renders throughout and stands where it stood.
+test('Chromium: narrowing a 1440 Board to a tablet\'s holds Up next\'s first card in view where it stood', async () => {
+  const { page } = await host.openCap({ width: 1440, height: 900 }, 'desktop');
+  try {
+    await withBrowserErrors(page, async () => {
+      const inView = () => page.evaluate(() => {
+        const scroller = window.scrollers()[0];
+        const view = scroller.getBoundingClientRect();
+        const card = [...document.querySelectorAll('[data-column="upNext"] .st-board-card')].find((each) => each.getBoundingClientRect().bottom > view.top);
+        return { scrollTop: Math.round(scroller.scrollTop), step: card.dataset.stepId, top: Math.round(card.getBoundingClientRect().top - view.top) };
+      });
+      await page.evaluate(async () => { window.scrollers()[0].scrollTop = 60000; await window.settle(); });
+      const before = await inView();
+      await page.setViewportSize({ width: 1000, height: 900 });
+      await page.evaluate(() => window.setBand('tablet'));
+      await page.evaluate(() => window.settle());
+      const held = await page.evaluate(({ step }) => {
+        const scroller = window.scrollers()[0];
+        const card = document.querySelector(`[data-column="upNext"] .st-board-card[data-step-id="${step}"]`);
+        return { scrollTop: Math.round(scroller.scrollTop), step, top: card && Math.round(card.getBoundingClientRect().top - scroller.getBoundingClientRect().top) };
+      }, before);
+      assert.deepEqual(held, before);
+    });
+  } finally {
+    await page.close();
+  }
+});
