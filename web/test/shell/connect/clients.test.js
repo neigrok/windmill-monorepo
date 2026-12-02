@@ -2,14 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadScreen } from '../../products/gym/harness.mjs';
 
-test('a connected tool is the client its registered name says, the most specific first, and any other is Other', async () => {
-  const { clientOfGrant } = await loadScreen('shell/connect/clients.js');
-  const names = ['Claude', 'claude.ai', 'Claude Desktop', 'ChatGPT', 'OpenAI', 'Cursor', 'Visual Studio Code', 'VS Code',
-    'Claude Code', 'claude-code', 'Codex', 'OpenAI Codex', 'codex-mcp-client', 'Windsurf', '', undefined];
-  assert.deepEqual(names.map((name) => clientOfGrant({ name }).id), ['claude', 'claude', 'claude', 'chatgpt', 'chatgpt', 'cursor',
-    'vscode', 'vscode', 'claude-code', 'claude-code', 'codex', 'codex', 'codex', 'other', 'other', 'other']);
-});
-
 test('every client\'s action and install link carries the public server address and nothing else', async () => {
   const { CLIENTS } = await loadScreen('shell/connect/clients.js');
   assert.deepEqual(CLIENTS.map(({ id, action }) => [id, action.kind, action.text ?? action.href]), [

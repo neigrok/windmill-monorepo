@@ -36,6 +36,10 @@
   white-space: nowrap;
 }
 
+.wm-code:focus,
+.wm-copy-card:focus { outline: none; }
+.wm-code:focus-visible,
+.wm-copy-card:focus-visible { outline: 2px solid var(--text-link); outline-offset: 2px; }
 .wm-code {
   margin: 0;
   border: 1px solid var(--border-subtle);
@@ -210,7 +214,7 @@
   color: var(--text-secondary);
 }
 .wm-cn-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
-.wm-cn-name { font-size: var(--text-sm); line-height: var(--leading-sm); }
+.wm-cn-name { margin: 0; font-size: var(--text-sm); line-height: var(--leading-sm); font-weight: 400; }
 .wm-cn-facts,
 .wm-cn-line,
 .wm-cn-install > span,

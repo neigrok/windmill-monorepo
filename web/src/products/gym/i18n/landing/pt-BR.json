@@ -87,7 +87,7 @@
   "gym.landing.questions.changeQuestion": "O coach de IA vai mudar meu programa sozinho?",
   "gym.landing.questions.changeAnswer": "Não. Uma alteração numa rotina que você já tem é uma proposta que espera você tocar em Aplicar.",
   "gym.landing.questions.assistantQuestion": "O Claude ou outro assistente pode ler meu registro de treinos?",
-  "gym.landing.questions.assistantAnswer": "Sim. Um assistente que você conecta lê seus treinos com o acesso que você der. A página de conexão cita Claude Desktop, Claude Code, Cursor e Codex.",
+  "gym.landing.questions.assistantAnswer": "Sim. Um assistente que você conecta lê seus treinos com o acesso que você der. A página de conexão cita Claude, ChatGPT, Cursor, VS Code, Claude Code e Codex, e qualquer outro cliente MCP.",
   "gym.landing.questions.e1rmQuestion": "O 1RM estimado é preciso?",
   "gym.landing.questions.e1rmAnswer": "É uma estimativa calculada a partir do peso e das repetições que você registrou. Leia a linha ao longo das semanas, não um número isolado.",
   "gym.landing.questions.browserQuestion": "Dá para registrar um treino no navegador?",

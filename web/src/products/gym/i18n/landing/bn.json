@@ -87,7 +87,7 @@
   "gym.landing.questions.changeQuestion": "AI কোচ কি নিজে থেকে আমার প্রোগ্রাম বদলে দেবে?",
   "gym.landing.questions.changeAnswer": "না। আপনার আগে থেকে থাকা কোনো রুটিনে পরিবর্তন একটি প্রস্তাব, যা আপনার ‘প্রয়োগ করুন’-এর অপেক্ষায় থাকে।",
   "gym.landing.questions.assistantQuestion": "Claude বা অন্য কোনো অ্যাসিস্ট্যান্ট কি আমার ওয়ার্কআউট লগ পড়তে পারে?",
-  "gym.landing.questions.assistantAnswer": "হ্যাঁ। আপনি যে অ্যাসিস্ট্যান্ট যুক্ত করেন, সেটি আপনার দেওয়া অনুমতি অনুযায়ী আপনার ওয়ার্কআউট পড়ে। যুক্ত করার পাতায় Claude Desktop, Claude Code, Cursor আর Codex-এর কথা বলা আছে।",
+  "gym.landing.questions.assistantAnswer": "হ্যাঁ। আপনি যে অ্যাসিস্ট্যান্ট যুক্ত করেন, সেটি আপনার দেওয়া অনুমতি অনুযায়ী আপনার ওয়ার্কআউট পড়ে। যুক্ত করার পাতায় Claude, ChatGPT, Cursor, VS Code, Claude Code আর Codex-এর কথা বলা আছে, সঙ্গে যেকোনো MCP ক্লায়েন্টের।",
   "gym.landing.questions.e1rmQuestion": "আনুমানিক 1RM কি নির্ভুল?",
   "gym.landing.questions.e1rmAnswer": "এটি আপনার লগ করা ওজন আর রেপ থেকে হিসাব করা একটি অনুমান। একটি সংখ্যা নয়, কয়েক সপ্তাহ জুড়ে রেখাটি দেখুন।",
   "gym.landing.questions.browserQuestion": "ব্রাউজারে কি ওয়ার্কআউট লগ করা যায়?",

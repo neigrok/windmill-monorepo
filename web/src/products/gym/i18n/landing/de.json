@@ -87,7 +87,7 @@
   "gym.landing.questions.changeQuestion": "Ändert der KI-Coach mein Programm von selbst?",
   "gym.landing.questions.changeAnswer": "Nein. Eine Änderung an einer bestehenden Routine ist ein Vorschlag, der auf dein „Übernehmen“ wartet.",
   "gym.landing.questions.assistantQuestion": "Können Claude oder andere Assistenten mein Trainingsprotokoll lesen?",
-  "gym.landing.questions.assistantAnswer": "Ja. Ein Assistent, den du verbindest, liest deine Trainings mit dem Zugriff, den du ihm gibst. Die Verbindungsseite nennt Claude Desktop, Claude Code, Cursor und Codex.",
+  "gym.landing.questions.assistantAnswer": "Ja. Ein Assistent, den du verbindest, liest deine Trainings mit dem Zugriff, den du ihm gibst. Die Verbindungsseite nennt Claude, ChatGPT, Cursor, VS Code, Claude Code und Codex sowie jeden anderen MCP-Client.",
   "gym.landing.questions.e1rmQuestion": "Ist ein geschätztes 1RM genau?",
   "gym.landing.questions.e1rmAnswer": "Es ist eine Schätzung, berechnet aus Gewicht und Wiederholungen, die du eingetragen hast. Lies die Linie über Wochen, nicht eine einzelne Zahl.",
   "gym.landing.questions.browserQuestion": "Kann ich ein Training im Browser eintragen?",

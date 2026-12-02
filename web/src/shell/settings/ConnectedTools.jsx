@@ -1,21 +1,20 @@
-// The tools the account has let in through sign-in (OAuth grants): what each reaches and when it last used it, Revoke behind
-// one confirm, and the way to connect another on /app/connect. Revoking a tool never signs a device out.
+// The tools the account has let in through sign-in (OAuth grants), each by the name it registered with and marked as
+// Connect marks it (a plug for any tool Windmill does not know by that name): what each reaches and when it last used it,
+// Revoke behind one confirm, and the way to connect another on /app/connect. Revoking a tool never signs a device out.
 
 import React, { useEffect, useState } from 'react';
-import { Code, MessageCircle, MessageSquare, Plug, Terminal } from 'lucide-react';
+import { Plug } from 'lucide-react';
 import { Button } from '../../design-system';
 import { track } from '../../telemetry/beacon.js';
 import { listGrants, revokeGrant } from '../auth/OAuthClient.js';
 import { summarizeScope } from '../auth/scopes.js';
+import { knownClientOf } from '../connect/knownClients.js';
 import { ConfirmDialog } from './ConfirmDialog.jsx';
 import { AddRow, Group, GroupLabel, RetryButton, Row } from './Section.jsx';
 import { relativeTime } from './format.js';
 import { writeFailure } from './writeFailure.js';
 import { t } from '../i18n/settings/index.js';
 
-// A tool's mark, a type glyph by the client the name says it is, never its vendor's logo.
-const MARKS = [[/claude code|codex/i, Terminal], [/claude/i, MessageCircle], [/chatgpt|openai/i, MessageSquare], [/cursor|vs ?code|visual studio/i, Code]];
-const markOf = (name) => MARKS.find(([pattern]) => pattern.test(name ?? ''))?.[1] ?? Plug;
 
 export function ConnectedTools() {
   const [grants, setGrants] = useState(null); // null while loading
@@ -77,7 +76,7 @@ export function ConnectedTools() {
       {grants?.map((grant) => {
         const scope = summarizeScope(grant.scope);
         return (
-          <Row key={grant.clientId} mark={markOf(grant.name)} label={grant.name}
+          <Row key={grant.clientId} mark={knownClientOf(grant)?.mark ?? Plug} label={grant.name}
             description={grant.lastUsedMs
               ? t('shell.connectedTools.meta', { scope, used: relativeTime(grant.lastUsedMs) })
               : t('shell.connectedTools.metaUnused', { scope })}

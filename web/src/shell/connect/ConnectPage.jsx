@@ -3,9 +3,9 @@
 // the client last opened is kept in the address (/app/connect#claude), and an address that names one opens it. Then a key
 // for a tool that cannot sign in, what to try when a tool does not connect, three things to ask, and the way to Settings,
 // which lists the connected tools and keys and revokes them. Signed out every row and step stands and Copy works, since
-// the address is public; the page says to sign in first, and a key asked for is created once the person has signed in.
+// the address is public; the page says to sign in first, and Create key opens the sign-in door and waits for a press.
 
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, ExternalLink, KeyRound, LifeBuoy, LogIn } from 'lucide-react';
 import { Button, useMediaQuery } from '../../design-system';
 import { track } from '../../telemetry/beacon.js';
@@ -13,9 +13,10 @@ import { BackLink, useEscapeBack } from '../account/AccountChrome.jsx';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import { listGrants } from '../auth/OAuthClient.js';
 import { useSignInDoor } from '../auth/SignInDoor.jsx';
-import { readNavigation, replaceLocation } from '../navigation.js';
+import { readNavigation, replaceLocation, subscribeNavigation } from '../navigation.js';
 import { relativeTime } from '../settings/format.js';
-import { CLIENTS, clientOfGrant } from './clients.js';
+import { CLIENTS } from './clients.js';
+import { knownClientOf } from './knownClients.js';
 import { CodeBlock, CopyButton, CopyCard } from './Copy.jsx';
 import { KeyCreate } from './KeyCreate.jsx';
 import { t } from '../i18n/index.js';
@@ -24,13 +25,23 @@ import './connect.css';
 const PROMPTS = [t('shell.connect.ask.roadmap'), t('shell.connect.ask.log'), t('shell.connect.ask.plan')];
 
 export function ConnectPage() {
-  const { user, status } = useAuth();
+  const { user, status, refresh } = useAuth();
   const signedIn = status === 'signed-in' && Boolean(user);
   const openSignInDoor = useSignInDoor();
   const compact = useMediaQuery('(max-width: 743px)');
   const connections = useConnections(signedIn);
   const [open, toggle] = useOpenClients();
+  const [keysOpen, setKeysOpen] = useState(false);
+  const [troubleOpen, setTroubleOpen] = useState(false);
   useEscapeBack();
+
+  // The door for the key form. Over a session the server no longer holds, the account is read again first, so the page
+  // stands signed out under the door and sees the sign-in made through it; a session that still answers opens no door.
+  const requireSignIn = async (options) => {
+    if (signedIn && (await refresh?.().catch(() => undefined)) !== null) return false;
+    openSignInDoor(options);
+    return true;
+  };
 
   return (
     <div className="wm-cn" style={{ flex: '1 0 auto' }}>
@@ -61,11 +72,13 @@ export function ConnectPage() {
       </ul>
 
       <div className="wm-cn-group">
-        <Disclosure mark={KeyRound} label={t('shell.connect.keys.title')} description={t('shell.connect.keys.description')}>
-          <KeyCreate door="connect" signedIn={signedIn} onRequireSignIn={openSignInDoor} />
+        <Disclosure mark={KeyRound} label={t('shell.connect.keys.title')} description={t('shell.connect.keys.description')}
+          open={keysOpen} onToggle={() => setKeysOpen((was) => !was)}>
+          <KeyCreate door="connect" signedIn={signedIn} account={user?.email ?? null} onRequireSignIn={requireSignIn}
+            onShown={() => setKeysOpen(true)} />
           <a className="wm-cn-link" href="/app/settings#ai">{t('shell.connect.keys.manage')}</a>
         </Disclosure>
-        <Disclosure mark={LifeBuoy} label={t('shell.connect.trouble.title')}>
+        <Disclosure mark={LifeBuoy} label={t('shell.connect.trouble.title')} open={troubleOpen} onToggle={() => setTroubleOpen((was) => !was)}>
           <Steps list="ul" steps={[
             { phrase: t('shell.connect.trouble.signIn'), detail: t('shell.connect.trouble.signInDetail') },
             { phrase: t('shell.connect.trouble.transport'), detail: t('shell.connect.trouble.transportDetail') },
@@ -78,7 +91,10 @@ export function ConnectPage() {
       <section className="wm-cn-ask" aria-labelledby="connect-ask">
         <h2 id="connect-ask">{t('shell.connect.ask.title')}</h2>
         <div className="wm-cn-prompts">
-          {PROMPTS.map((prompt) => <CopyCard key={prompt} text={prompt} onCopied={() => track('connect_copied', { what: 'prompt' })} />)}
+          {PROMPTS.map((prompt) => (
+            <CopyCard key={prompt} text={prompt} name={t('shell.connect.copyPrompt', { prompt })}
+              onCopied={() => track('connect_copied', { what: 'prompt' })} />
+          ))}
         </div>
       </section>
 
@@ -93,30 +109,34 @@ export default ConnectPage;
 
 // A client's row: its mark, its name and what the account knows of it (connected and when it was last used) or what kind of
 // tool it is, its one action, and the disclosure whose steps open under it. The whole head opens it but the action. A
-// clipboard that refuses the action's Copy opens the steps, where the same text stands to copy.
+// clipboard that refuses the action's Copy opens the steps, where the block that holds the same text offers it by hand.
 function ClientRow({ client, connection, compact, open, onToggle }) {
   const ids = useId();
+  const [refusals, setRefusals] = useState(0);
   const Mark = client.mark;
   return (
     <li id={client.id} className={open ? 'wm-cn-client is-open' : 'wm-cn-client'}>
       <div className="wm-cn-row">
         <span className="wm-cn-mark" aria-hidden="true"><Mark size={16} /></span>
-        <span className="wm-cn-text">
-          <span id={`${ids}-name`} className="wm-cn-name">{client.name}</span>
+        <div className="wm-cn-text">
+          <h2 id={`${ids}-name`} className="wm-cn-name">{client.name}</h2>
           {connection
             ? <span className="wm-cn-facts is-connected"><span className="wm-cn-dot" aria-hidden="true" />
               {connection.lastUsedMs ? t('shell.connect.connectedUsed', { used: relativeTime(connection.lastUsedMs) }) : t('shell.connect.connectedUnused')}</span>
             : <span className="wm-cn-facts">{client.kind}</span>}
-        </span>
+        </div>
         <span className="wm-cn-action">
           {client.action.kind === 'install'
             ? <Button variant="secondary" size="sm" href={client.action.href} onClick={() => track('connect_install_opened', { client: client.id })}>
               {t('shell.connect.install')}
             </Button>
-            : <CopyButton text={client.action.text} compact={compact}
+            : <CopyButton text={client.action.text} compact={compact} name={copyName(client, client.action.what)}
               label={client.action.what === 'url' ? t('shell.connect.copyUrl') : t('shell.connect.copyCommand')}
               onCopied={() => track('connect_copied', { client: client.id, what: client.action.what })}
-              onRefused={() => { if (!open) onToggle(); }} />}
+              onRefused={() => {
+                if (!open) onToggle();
+                setRefusals((count) => count + 1);
+              }} />}
         </span>
         <button type="button" className="wm-cn-toggle" aria-expanded={open} aria-controls={`${ids}-steps`}
           aria-labelledby={`${ids}-name`} onClick={onToggle}>
@@ -125,7 +145,10 @@ function ClientRow({ client, connection, compact, open, onToggle }) {
       </div>
       <div id={`${ids}-steps`} className="wm-cn-body" hidden={!open}>
         {open && <>
-          {client.blocks.map((block, index) => <StepBlock key={index} client={client} block={block} />)}
+          {client.blocks.map((block, index) => (
+            <StepBlock key={index} client={client} block={block}
+              refusals={block === client.blocks.find((each) => each.kind === 'code' && each.text === client.action.text) ? refusals : 0} />
+          ))}
           {client.guide && (
             <a className="wm-cn-link" href={client.guide} target="_blank" rel="noopener noreferrer">
               {t('shell.connect.guide', { name: client.name })}<ExternalLink size={14} aria-hidden="true" />
@@ -137,7 +160,16 @@ function ClientRow({ client, connection, compact, open, onToggle }) {
   );
 }
 
-function StepBlock({ client, block }) {
+// What a Copy is called: its word, then whose it is ("Copy URL for Claude").
+function copyName(client, what) {
+  if (what === 'url') return t('shell.connect.copyUrlFor', { client: client.name });
+  if (what === 'command') return t('shell.connect.copyCommandFor', { client: client.name });
+  return t('shell.connect.copyConfigFor', { client: client.name });
+}
+
+// One block of a client's steps. `refusals` reaches the block that holds the row action's text: each refused row Copy
+// offers it there by hand.
+function StepBlock({ client, block, refusals }) {
   switch (block.kind) {
     case 'steps': return <Steps list="ol" steps={block.steps} />;
     case 'install': return (
@@ -150,8 +182,8 @@ function StepBlock({ client, block }) {
     );
     case 'heading': return <h3 className="wm-cn-subhead">{block.text}</h3>;
     case 'code': return (
-      <CodeBlock label={block.label} code={block.text} command={block.command}
-        copyLabel={block.what === 'url' ? t('shell.connect.copyUrl') : undefined}
+      <CodeBlock label={block.label} code={block.text} command={block.command} refusedElsewhere={refusals}
+        copyLabel={block.what === 'url' ? t('shell.connect.copyUrl') : undefined} copyName={copyName(client, block.what)}
         onCopied={() => track('connect_copied', { client: client.id, what: block.what })} />
     );
     case 'line': return <p className="wm-cn-line">{block.text}</p>;
@@ -173,14 +205,13 @@ function Steps({ list: List, steps }) {
   );
 }
 
-// A row of the framed group under the clients that opens what it holds in place, saying Show or Hide.
-function Disclosure({ mark: Mark, label, description = null, children }) {
+// A row of the framed group under the clients that opens what it holds in place, saying Show or Hide. What it holds stays
+// whole while it is hidden, so a key shown under it is never lost to a Hide.
+function Disclosure({ mark: Mark, label, description = null, open, onToggle, children }) {
   const ids = useId();
-  const [open, setOpen] = useState(false);
   return (
     <div className={open ? 'wm-cn-disclosure is-open' : 'wm-cn-disclosure'}>
-      <button type="button" className="wm-cn-row is-pressable" aria-expanded={open} aria-controls={`${ids}-body`}
-        onClick={() => setOpen((was) => !was)}>
+      <button type="button" className="wm-cn-row is-pressable" aria-expanded={open} aria-controls={`${ids}-body`} onClick={onToggle}>
         <span className="wm-cn-mark" aria-hidden="true"><Mark size={16} /></span>
         <span className="wm-cn-text">
           <span className="wm-cn-name">{label}</span>
@@ -191,14 +222,15 @@ function Disclosure({ mark: Mark, label, description = null, children }) {
           {open ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
         </span>
       </button>
-      <div id={`${ids}-body`} className="wm-cn-body" hidden={!open}>{open && children}</div>
+      <div id={`${ids}-body`} className="wm-cn-body" hidden={!open}>{children}</div>
     </div>
   );
 }
 
-// The account's connected tools by the client each one is, the most recently used where several are: read for a signed-in
-// account, and again whenever the window takes the focus, as a person comes back from connecting one. A read that fails
-// leaves the rows saying what kind of tool each is; Settings is where a failure to list them is said.
+// The account's connected tools by the known client each one is, the most recently used where several are, a tool by any
+// other name left out: read for a signed-in account, and again whenever the window takes the focus, as a person comes back
+// from connecting one. A read that fails leaves the rows saying what kind of tool each is; Settings is where a failure to
+// list them is said.
 function useConnections(signedIn) {
   const [connections, setConnections] = useState(null);
   useEffect(() => {
@@ -211,8 +243,8 @@ function useConnections(signedIn) {
       if (!alive) return;
       const byClient = new Map();
       for (const grant of grants) {
-        const { id } = clientOfGrant(grant);
-        if ((grant.lastUsedMs ?? 0) >= (byClient.get(id)?.lastUsedMs ?? 0)) byClient.set(id, grant);
+        const id = knownClientOf(grant)?.id;
+        if (id && (grant.lastUsedMs ?? 0) >= (byClient.get(id)?.lastUsedMs ?? 0)) byClient.set(id, grant);
       }
       setConnections(byClient);
     }).catch(() => {});
@@ -226,25 +258,33 @@ function useConnections(signedIn) {
   return connections;
 }
 
-// Which clients stand open. An address that names a client (/app/connect#codex) opens it and brings it into view; opening
-// one writes its name into the address, in place, and tells connect_client_opened; closing the one the address names takes
-// it out again.
+// Which clients stand open. An address that names a client (/app/connect#codex), on arrival or changed while the page stands,
+// opens it and brings it into view, telling nothing; opening one by hand writes its name into the address, in place, and
+// tells connect_client_opened; closing the one the address names takes it out again.
 function useOpenClients() {
-  const [landed] = useState(() => {
-    const id = readNavigation().hash.slice(1);
-    return CLIENTS.some((client) => client.id === id) ? id : null;
-  });
-  const [open, setOpen] = useState(() => new Set(landed ? [landed] : []));
-  useEffect(() => { if (landed) document.getElementById(landed)?.scrollIntoView({ block: 'start' }); }, [landed]);
+  const [open, setOpen] = useState(() => new Set([named(readNavigation().hash)].filter(Boolean)));
+  const shown = useRef(open);
+  shown.current = open;
+
+  useEffect(() => {
+    const land = (id) => document.getElementById(id)?.scrollIntoView({ block: 'start' });
+    const arrived = named(readNavigation().hash);
+    if (arrived) land(arrived);
+    return subscribeNavigation(({ hash }) => {
+      const id = named(hash);
+      if (!id || shown.current.has(id)) return;
+      setOpen((was) => new Set(was).add(id));
+      requestAnimationFrame(() => land(id));
+    });
+  }, []);
 
   const toggle = (id) => {
     const opening = !open.has(id);
-    setOpen((was) => {
-      const next = new Set(was);
-      if (opening) next.add(id);
-      else next.delete(id);
-      return next;
-    });
+    const next = new Set(open);
+    if (opening) next.add(id);
+    else next.delete(id);
+    shown.current = next;
+    setOpen(next);
     const { pathname, search, hash } = readNavigation();
     if (opening) {
       track('connect_client_opened', { client: id });
@@ -254,4 +294,10 @@ function useOpenClients() {
     }
   };
   return [open, toggle];
+}
+
+// The client an address's hash names, or null.
+function named(hash) {
+  const id = hash.slice(1);
+  return CLIENTS.some((client) => client.id === id) ? id : null;
 }

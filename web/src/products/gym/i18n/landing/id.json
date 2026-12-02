@@ -87,7 +87,7 @@
   "gym.landing.questions.changeQuestion": "Apakah Coach AI akan mengubah programku dengan sendirinya?",
   "gym.landing.questions.changeAnswer": "Tidak. Perubahan pada rutinitas yang sudah kamu punya adalah usulan yang menunggu kamu menekan Terapkan.",
   "gym.landing.questions.assistantQuestion": "Bisakah Claude atau asisten lain membaca log latihanku?",
-  "gym.landing.questions.assistantAnswer": "Bisa. Asisten yang kamu hubungkan membaca latihanmu dengan akses yang kamu berikan. Halaman koneksi menyebut Claude Desktop, Claude Code, Cursor, dan Codex.",
+  "gym.landing.questions.assistantAnswer": "Bisa. Asisten yang kamu hubungkan membaca latihanmu dengan akses yang kamu berikan. Halaman koneksi menyebut Claude, ChatGPT, Cursor, VS Code, Claude Code, dan Codex, serta klien MCP apa pun.",
   "gym.landing.questions.e1rmQuestion": "Apakah perkiraan 1RM akurat?",
   "gym.landing.questions.e1rmAnswer": "Itu perkiraan yang dihitung dari beban dan rep yang kamu catat. Baca garisnya dari minggu ke minggu, bukan satu angka saja.",
   "gym.landing.questions.browserQuestion": "Bisakah aku mencatat latihan di browser?",
