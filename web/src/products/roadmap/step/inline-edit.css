@@ -1,17 +1,17 @@
 .st-inline-trigger { display: inline-flex; align-items: center; gap: 8px; min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.st-inline-trigger:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; border-radius: var(--radius-sm); }
+.st-inline-trigger:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; border-radius: var(--radius-mark); }
 .st-inline-trigger svg { flex-shrink: 0; color: var(--text-secondary); }
 .st-inline-description-trigger { display: block; width: 100%; }
 .st-inline-description-trigger .st-board-step-description { display: block; white-space: pre-wrap; }
 .st-inline-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; width: 100%; }
 .st-inline-label, .st-draft-meta { font: 700 12px/18px var(--font-text); color: var(--text-secondary); }
-.st-inline-field > input, .st-inline-field > textarea, .st-draft-recovery textarea, .st-unavailable-draft textarea { box-sizing: border-box; width: 100%; border: 1px solid var(--border-default); border-radius: var(--radius-lg); padding: 16px; color: var(--text-secondary); background: var(--surface-card); font: 400 16px/24px var(--font-text); }
+.st-inline-field > input, .st-inline-field > textarea, .st-draft-recovery textarea, .st-unavailable-draft textarea { box-sizing: border-box; width: 100%; border: 1px solid var(--border-default); border-radius: var(--radius-surface); padding: 16px; color: var(--text-secondary); background: var(--surface-card); font: 400 16px/24px var(--font-text); }
 .st-inline-field > input { min-height: 60px; }
 .st-inline-field > textarea { height: 184px; resize: vertical; min-height: 88px; max-height: var(--st-inline-text-height, none); }
 .st-inline-field > input:focus, .st-inline-field > textarea:focus { outline: 2px solid var(--text-primary); outline-offset: -2px; }
 .st-inline-field p { margin: 0; }
 .st-inline-field--color [role="radiogroup"] { display: flex; flex-wrap: wrap; gap: 8px; }
-.st-inline-notice { padding: 16px; border-radius: var(--radius-md); background: var(--surface-sunken); font: 400 16px/24px var(--font-text); }
+.st-inline-notice { padding: 16px; border-radius: var(--radius-surface); background: var(--surface-sunken); font: 400 16px/24px var(--font-text); }
 .st-inline-notice > strong { font: 700 12px/18px var(--font-text); color: var(--text-secondary); }
 .st-inline-notice > p { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .st-inline-notice > button { margin-top: 4px; }
@@ -20,11 +20,11 @@
 .st-inline-actions--pinned { min-height: 72px; padding: 8px 24px; box-sizing: border-box; background: var(--st-step-paper); }
 .has-inline-editor > .st-step-pinned-actions { display: none; }
 .st-inline-prerequisite-list { display: flex; flex-direction: column; gap: 12px; max-height: 360px; overflow: auto; }
-.st-inline-prerequisite { display: flex; gap: 10px; align-items: center; padding: 10px 12px; min-height: 58px; text-align: left; border: 1px solid var(--border-default); border-radius: 10px; background: var(--st-step-paper); color: var(--text-primary); cursor: pointer; }
+.st-inline-prerequisite { display: flex; gap: 10px; align-items: center; padding: 10px 12px; min-height: 58px; text-align: left; border: 1px solid var(--border-default); border-radius: var(--radius-surface); background: var(--st-step-paper); color: var(--text-primary); cursor: pointer; }
 .st-inline-prerequisite > span:last-child { display: flex; flex-direction: column; min-width: 0; }
 .st-inline-prerequisite strong { font: 700 15px/20px var(--font-text); overflow-wrap: anywhere; }
 .st-inline-prerequisite small { font: 400 12px/16px var(--font-text); color: var(--text-secondary); }
-.st-inline-check { width: 16px; min-width: 16px; height: 16px; border: 1px solid var(--border-default); border-radius: 3px; display: flex; align-items: center; justify-content: center; }
+.st-inline-check { width: 16px; min-width: 16px; height: 16px; border: 1px solid var(--border-default); border-radius: var(--radius-mark); display: flex; align-items: center; justify-content: center; }
 .st-inline-prerequisite[aria-checked="true"] .st-inline-check { border-color: transparent; }
 .st-inline-prerequisite-intro { font: 400 19px/25px var(--font-text); }
 @container step-document (min-width: 1000px) {
@@ -41,11 +41,11 @@
 .st-draft-modal-layer { position: fixed; inset: 0; z-index: 180; display: flex; align-items: center; justify-content: center; font-family: var(--font-text); color: var(--text-primary); animation: st-draft-appear 120ms ease-out; }
 .st-draft-modal-layer--decision { z-index: 181; }
 .st-draft-scrim { position: absolute; inset: 0; background: var(--surface-overlay); }
-.st-draft-decision { position: relative; width: min(480px, calc(100% - 32px)); padding: 24px; box-sizing: border-box; border-radius: 24px; background: var(--surface-card); box-shadow: var(--shadow-lg); }
+.st-draft-decision { position: relative; width: min(480px, calc(100% - 32px)); padding: 24px; box-sizing: border-box; border-radius: var(--radius-frame); background: var(--surface-card); box-shadow: var(--shadow-lg); }
 .st-draft-decision h2, .st-draft-recovery h2, .st-unavailable-draft h2 { margin: 0; font: 700 23px/28px var(--font-text); }
 .st-draft-decision p { margin: 16px 0 24px; font: 400 16px/24px var(--font-text); }
 .st-draft-decision footer { display: flex; justify-content: flex-end; gap: 12px; }
-.st-draft-recovery { position: relative; width: 560px; max-width: calc(100% - 32px); height: 566px; max-height: calc(100dvh - 32px); display: flex; flex-direction: column; overflow: hidden; border-radius: 32px; background: var(--surface-card); box-shadow: var(--shadow-lg); }
+.st-draft-recovery { position: relative; width: 560px; max-width: calc(100% - 32px); height: 566px; max-height: calc(100dvh - 32px); display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-frame); background: var(--surface-card); box-shadow: var(--shadow-lg); }
 .st-draft-recovery > header, .st-unavailable-draft > header { display: flex; align-items: center; justify-content: space-between; flex: none; gap: 8px; height: 76px; padding: 0 24px; }
 .st-draft-recovery h2 { min-width: 0; }
 .st-draft-recovery h2:focus { outline: none; }
