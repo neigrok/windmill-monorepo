@@ -109,7 +109,9 @@ shortcuts only while a fine pointer may be present. A visitor gets Share and the
 its switch has Coach. Under 760px the head's ⋯ holds them all. An owner's Share hangs `ShareDialog` from the icon that chose it; from a row of the ⋯, which is gone
 as it runs, it stands as the dialog. A visitor's Share copies the link and says so. Roadmap settings opens the settings
 page on the roadmap's sections (`/app/settings#roadmap`). New step's composer, Ask AI and Coach return focus to the
-head's control that opened them, or the ⋯ that held it; Activity closes back to the ⋯ (`focusRoomAction`).
+head's control that opened them, or the ⋯ that held it; Activity closes back to the ⋯ (`focusRoomAction`). Share says it
+opens a dialog, and Share, ✦ and Activity say whether what they opened stands open (the lease's `popup` and
+`expanded`): Share and ✦ are pressed while theirs stands, and the ⋯ while Activity, which it holds, is open.
 
 While the Board is shown, `coverBeneath` in `composerFocus.js` makes everything stacked under its layer inert,
 the Graph's overlays and legend included. The identity sits above that layer and stays operable; step detail,

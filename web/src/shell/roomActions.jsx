@@ -5,11 +5,13 @@ import { t } from './i18n/app/index.js';
 import './roomActions.css';
 
 // The active room's verbs in the head it sits under, through one lease at a time as roomStatus.js publishes its status.
-// An action is `{ id, label, icon, labelled, overflow, keys, onSelect }`: `label` is the room's own translated words, `icon`
-// a component the head draws at 16px, and the one `labelled` action shows its words beside its icon. An `overflow` action
-// is a row of the head's own ⋯, drawn last, nearest the seat. `keys` is its shortcut as `aria-keyshortcuts` writes it,
-// marked on its row, or named in an icon's tooltip. `onSelect` is handed the control that chose it, so a room can hang a
-// popover from it; from a menu row, which is gone as it runs, it is handed none. The head knows nothing of any room.
+// An action is `{ id, label, icon, labelled, overflow, keys, popup, expanded, onSelect }`: `label` is the room's own
+// translated words, `icon` a component the head draws at 16px, and the one `labelled` action shows its words beside its
+// icon. An `overflow` action is a row of the head's own ⋯, drawn last, nearest the seat. `keys` is its shortcut as
+// `aria-keyshortcuts` writes it, marked on its row, or named in an icon's tooltip. `popup` ('dialog' or 'menu') says what
+// it opens and `expanded` whether what it opened stands open: an icon says both and is pressed while it does, and a ⋯ is
+// pressed while a row it holds stands open. `onSelect` is handed the control that chose it, so a room can hang a popover
+// from it; from a menu row, which is gone as it runs, it is handed none. The head knows nothing of any room.
 let current = null;
 let publisher = null;
 const listeners = new Set();
@@ -24,7 +26,7 @@ export function subscribeRoomActions(listener) {
 }
 
 const sameAction = (a, b) => a.id === b.id && a.label === b.label && a.icon === b.icon && a.labelled === b.labelled
-  && a.overflow === b.overflow && a.keys === b.keys && a.onSelect === b.onSelect;
+  && a.overflow === b.overflow && a.keys === b.keys && a.popup === b.popup && a.expanded === b.expanded && a.onSelect === b.onSelect;
 
 export function registerRoomActions() {
   const lease = {};
@@ -76,7 +78,8 @@ export function focusRoomAction(id) {
 // The room's verbs as a head draws them before its seat, the shell's or a room's own: each an icon with its words and its key
 // as a tooltip, the labelled one a button with its words, then one ⋯ whose rows are the overflow ones and their key marks.
 // Under 760 the same ⋯ holds them all: the head's verbs, the one drawn nearest the seat first, then a hairline and the
-// overflow. A pressed icon's tooltip steps aside until the pointer leaves it, so what the press opens stands clear.
+// overflow. A pressed icon's tooltip steps aside until the pointer leaves it, and while what it opened stands open, so what
+// the press opens stands clear.
 export function RoomActions({ actions }) {
   const [pressed, setPressed] = useState(null);
   const more = t('shell.chrome.roomActions');
@@ -84,26 +87,28 @@ export function RoomActions({ actions }) {
   const overflow = actions.filter((action) => action.overflow);
   const glyph = (ActionIcon) => <ActionIcon size={16} aria-hidden="true" />;
   const row = ({ id, label, icon, onSelect }) => ({ id, label, icon: glyph(icon), run: () => onSelect(null) });
-  const opener = ({ open, ...wiring }) => (
+  // A ⋯ is pressed while a row it holds stands open, and says nothing of it where none of its rows can.
+  const openerOf = (held) => ({ open, ...wiring }) => (
     <Tooltip label={more} side="bottom" disabled={open}>
-      <button type="button" className="wm-head-action" data-room-actions-more="" {...wiring}>{glyph(Ellipsis)}</button>
+      <button type="button" className="wm-head-action" data-room-actions-more="" {...wiring}
+        aria-pressed={held.some((action) => action.expanded !== undefined) ? held.some((action) => action.expanded) : undefined}>{glyph(Ellipsis)}</button>
     </Tooltip>
   );
   return (
     <div className="wm-head-actions">
       <div className="wm-head-actions-wide">
-        {verbs.map(({ id, label, icon, labelled, keys, onSelect }) => (labelled
+        {verbs.map(({ id, label, icon, labelled, keys, popup, expanded, onSelect }) => (labelled
           ? <span key={id} className="wm-head-labelled" data-room-action={id}>
             <Button variant="secondary" size="sm" icon={glyph(icon)} onClick={(event) => onSelect(event.currentTarget)}>{label}</Button>
           </span>
-          : <Tooltip key={id} label={label} keys={keys} side="bottom" disabled={pressed === id}>
-            <button type="button" className="wm-head-action" aria-label={label} aria-keyshortcuts={keys} data-room-action={id}
-              onClick={(event) => { setPressed(id); onSelect(event.currentTarget); }} onMouseLeave={() => setPressed(null)}>{glyph(icon)}</button>
+          : <Tooltip key={id} label={label} keys={keys} side="bottom" disabled={pressed === id || expanded === true}>
+            <button type="button" className="wm-head-action" aria-label={label} aria-keyshortcuts={keys} aria-haspopup={popup} aria-expanded={expanded}
+              data-room-action={id} onClick={(event) => { setPressed(id); onSelect(event.currentTarget); }} onMouseLeave={() => setPressed(null)}>{glyph(icon)}</button>
           </Tooltip>))}
-        {overflow.length > 0 && <Menu label={more} items={overflow.map((action) => ({ ...row(action), keys: action.keys }))} opener={opener} />}
+        {overflow.length > 0 && <Menu label={more} items={overflow.map((action) => ({ ...row(action), keys: action.keys }))} opener={openerOf(overflow)} />}
       </div>
       <div className="wm-head-actions-narrow">
-        <Menu label={more} opener={opener} items={[
+        <Menu label={more} opener={openerOf(actions)} items={[
           ...[...verbs].reverse().map(row),
           ...overflow.map((action, index) => ({ ...row(action), startsGroup: index === 0 })),
         ]} />

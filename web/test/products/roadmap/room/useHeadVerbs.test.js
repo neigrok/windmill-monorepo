@@ -14,21 +14,23 @@ function published(room) {
     ...icons, ROADMAP_VERBS, LABELS, t: (key) => key, select,
     lease: { current: { publish: (actions) => leased.push(...actions) } },
     standing: true, shareable: true, owner: true, coachOn: false, canTend: true, canAddStep: true, forkable: false,
-    activityEnabled: true, pointerFine: true, ...room,
+    activityEnabled: true, pointerFine: true, shareOpen: false, coachOpen: false, tendOpen: false, feedVisible: false, ...room,
   });
   publish();
-  return leased.map(({ id, label, icon, labelled, overflow, keys, onSelect }) => ({ id, label, icon, labelled, overflow, keys, onSelect }));
+  return leased.map(({ id, label, icon, labelled, overflow, keys, popup, expanded, onSelect }) => ({ id, label, icon, labelled, overflow, keys, popup, expanded, onSelect }));
 }
 
-const share = { id: 'share', label: ROADMAP_VERBS.shareRoadmap, icon: 'Share2', labelled: undefined, overflow: undefined, keys: undefined, onSelect: 'select:share' };
-const askAI = { id: 'askAI', label: ROADMAP_VERBS.askAI, icon: 'Sparkle', labelled: undefined, overflow: undefined, keys: 'Meta+K', onSelect: 'select:askAI' };
-const coach = { id: 'coach', label: 'roadmap.coach.title', icon: 'Sparkle', labelled: undefined, overflow: undefined, keys: 'Meta+K', onSelect: 'select:coach' };
-const newStep = { id: 'newStep', label: LABELS.newStep, icon: 'Plus', labelled: true, overflow: undefined, keys: undefined, onSelect: 'select:newStep' };
-const fork = { id: 'fork', label: ROADMAP_VERBS.fork, icon: 'GitFork', labelled: true, overflow: undefined, keys: undefined, onSelect: 'select:fork' };
-const activity = { id: 'activity', label: ROADMAP_VERBS.activity, icon: 'Activity', labelled: undefined, overflow: true, keys: 'A', onSelect: 'select:activity' };
-const exporting = { id: 'export', label: ROADMAP_VERBS.export, icon: 'Download', labelled: undefined, overflow: true, keys: undefined, onSelect: 'select:export' };
-const settings = { id: 'settings', label: ROADMAP_VERBS.roadmapSettings, icon: 'Settings2', labelled: undefined, overflow: true, keys: undefined, onSelect: 'select:settings' };
-const shortcuts = { id: 'shortcuts', label: ROADMAP_VERBS.keyboardShortcuts, icon: 'Keyboard', labelled: undefined, overflow: true, keys: '?', onSelect: 'select:shortcuts' };
+const plain = { labelled: undefined, overflow: undefined, keys: undefined, popup: undefined, expanded: undefined };
+const share = { ...plain, id: 'share', label: ROADMAP_VERBS.shareRoadmap, icon: 'Share2', popup: 'dialog', expanded: false, onSelect: 'select:share' };
+const askAI = { ...plain, id: 'askAI', label: ROADMAP_VERBS.askAI, icon: 'Sparkle', keys: 'Meta+K', expanded: false, onSelect: 'select:askAI' };
+const coach = { ...plain, id: 'coach', label: 'roadmap.coach.title', icon: 'Sparkle', keys: 'Meta+K', expanded: false, onSelect: 'select:coach' };
+const newStep = { ...plain, id: 'newStep', label: LABELS.newStep, icon: 'Plus', labelled: true, onSelect: 'select:newStep' };
+const fork = { ...plain, id: 'fork', label: ROADMAP_VERBS.fork, icon: 'GitFork', labelled: true, onSelect: 'select:fork' };
+const activity = { ...plain, id: 'activity', label: ROADMAP_VERBS.activity, icon: 'Activity', overflow: true, keys: 'A', expanded: false, onSelect: 'select:activity' };
+const exporting = { ...plain, id: 'export', label: ROADMAP_VERBS.export, icon: 'Download', overflow: true, onSelect: 'select:export' };
+const settings = { ...plain, id: 'settings', label: ROADMAP_VERBS.roadmapSettings, icon: 'Settings2', overflow: true, onSelect: 'select:settings' };
+const shortcuts = { ...plain, id: 'shortcuts', label: ROADMAP_VERBS.keyboardShortcuts, icon: 'Keyboard', overflow: true, keys: '?', onSelect: 'select:shortcuts' };
+const standingOpen = (action) => ({ ...action, expanded: true });
 
 test('an owner\'s head carries Share, ✦ and New step, with Activity, Export, Roadmap settings and Keyboard shortcuts behind its ⋯', () => {
   assert.deepEqual(published({}), [share, askAI, newStep, activity, exporting, settings, shortcuts]);
@@ -39,6 +41,14 @@ test('an owner\'s head carries Share, ✦ and New step, with Activity, Export, R
     'Keyboard shortcuts stands only where a keyboard or a mouse may be');
   assert.deepEqual(published({ canAddStep: false, activityEnabled: false, shareable: false }), [askAI, settings, shortcuts],
     'a roadmap the Board has not read offers no New step or Export, a subtree no Share, and Activity only where it can open');
+});
+
+test('Share says it opens a dialog, and Share, ✦ and Activity each say whether what they opened stands open', () => {
+  assert.deepEqual(published({ shareOpen: true, tendOpen: true, feedVisible: true }),
+    [standingOpen(share), standingOpen(askAI), newStep, standingOpen(activity), exporting, settings, shortcuts]);
+  assert.deepEqual(published({ coachOn: true, coachOpen: true }), [share, standingOpen(coach), newStep, activity, exporting, settings, shortcuts]);
+  assert.deepEqual(published({ owner: false, canTend: false, canAddStep: false, activityEnabled: false, forkable: true, coachOn: true, coachOpen: true, shareOpen: true }),
+    [standingOpen(coach), standingOpen(share), fork], 'a reader\'s too');
 });
 
 test('a visitor\'s head carries Share and the labelled Fork, Coach\'s ✦ before them where Coach is on, and nothing stands while the roadmap loads', () => {

@@ -69,8 +69,6 @@ matching the container does not establish that its inherited text is current.
   view switch is a 44px track of two buttons with the room's own 20px glyphs and `aria-pressed`, where I.01 draws a 34px
   radiogroup with lucide kanban and git-commit-graph. *Find a step* is 44px tall where I.01 draws 32. The title already
   follows I.01 and I.12. The next landing, which adds Display ⌄ to this row, builds the row's heights and these parts.
-  The head's verbs have two states the build does not show: ✦ says no expanded state while the Coach or Ask AI it opened
-  stands, and the head's ⋯ shows no pressed state while Activity, which it holds, is open. To build: both states.
 
 ### Sync engine
 

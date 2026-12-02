@@ -277,11 +277,11 @@ test('a reader\'s head carries Coach\'s ✦ before Share and Fork, named and key
   const tooltip = summon.locator('..').locator(':scope > span');
   await tooltip.waitFor();
   const head = { doors: await doors(page), tooltip: await tooltip.textContent(),
-    name: await summon.getAttribute('aria-label'), keys: await summon.getAttribute('aria-keyshortcuts') };
+    name: await summon.getAttribute('aria-label'), keys: await summon.getAttribute('aria-keyshortcuts'), expanded: await summon.getAttribute('aria-expanded') };
   await summon.click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
   await panel.waitFor();
-  const fresh = { scope: await panel.locator('.st-coach-scope').innerText(), placeholder: await panel.locator('.st-coach-input').getAttribute('placeholder'), greeting: await log(page) };
+  const fresh = { expanded: await summon.getAttribute('aria-expanded'), scope: await panel.locator('.st-coach-scope').innerText(), placeholder: await panel.locator('.st-coach-input').getAttribute('placeholder'), greeting: await log(page) };
   await play(page, { calls: [{ name: 'set_progress', input: { treeId: TREE, nodeId: 'bowline', status: 'complete' } }] }, { text: 'I can’t change Learn to sail: it isn’t yours.' });
   await ask(page, 'Mark Tie a bowline done');
   await answered(page, 'I can’t change Learn to sail');
@@ -291,13 +291,15 @@ test('a reader\'s head carries Coach\'s ✦ before Share and Fork, named and key
   await page.keyboard.press('Escape');
   await panel.waitFor({ state: 'detached' });
   await page.waitForFunction(() => document.activeElement.matches('.wm-head [data-room-action="coach"]'));
+  const closed = await summon.getAttribute('aria-expanded');
   const off = await room.open(context, { account: 'u_reader', address: `#/t/${TREE}`, coach: false });
   await off.locator('.wm-head [data-room-action="share"]').waitFor();
-  assert.deepEqual({ head, fresh, asked, opened: await told(page, 'roadmap_coach_opened'), off: await doors(off), failures: [page.failures, off.failures] }, {
-    head: { doors: ['coach', 'share', 'fork'], tooltip: 'Coach⌘K', name: 'Coach', keys: 'Meta+K' },
-    fresh: { scope: 'Learn to sail · Read-only', placeholder: 'Ask about this roadmap', greeting: ['Hi, I’m Coach. I know Learn to sail — every step.'] },
+  assert.deepEqual({ head, fresh, asked, closed, opened: await told(page, 'roadmap_coach_opened'), off: await doors(off), failures: [page.failures, off.failures] }, {
+    head: { doors: ['coach', 'share', 'fork'], tooltip: 'Coach⌘K', name: 'Coach', keys: 'Meta+K', expanded: 'false' },
+    fresh: { expanded: 'true', scope: 'Learn to sail · Read-only', placeholder: 'Ask about this roadmap', greeting: ['Hi, I’m Coach. I know Learn to sail — every step.'] },
     asked: { log: ['Mark Tie a bowline done', 'I can’t change Learn to sail: it isn’t yours. | Read Learn to sail · 8 steps'],
       offered: ['get_tree', 'get_nodes', 'find_nodes', 'get_progress', 'get_diagnostics'], receipts: 0, bands: 0, marks: 0 },
+    closed: 'false',
     opened: ['roadmap_coach_opened {"entry":"head","frame":"docked"}'],
     off: ['share', 'fork'], failures: [[], []],
   });

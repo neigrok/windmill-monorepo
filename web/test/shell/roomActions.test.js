@@ -19,6 +19,21 @@ test('a room\'s actions stand from its publication until it releases them', (t) 
   assert.deepEqual(view.tree, []);
 });
 
+test('an action that says what it opens and whether that stands open notifies as either changes', () => {
+  const Share = () => null;
+  const share = () => {};
+  const seen = [];
+  const unsubscribe = subscribeRoomActions(() => seen.push(getRoomActions().map(({ popup, expanded }) => ({ popup, expanded }))));
+  const room = registerRoomActions();
+  room.publish([{ id: 'share', label: 'Share log', icon: Share, popup: 'dialog', expanded: false, onSelect: share }]);
+  room.publish([{ id: 'share', label: 'Share log', icon: Share, popup: 'dialog', expanded: false, onSelect: share }]);
+  room.publish([{ id: 'share', label: 'Share log', icon: Share, popup: 'dialog', expanded: true, onSelect: share }]);
+  room.publish([{ id: 'share', label: 'Share log', icon: Share, popup: 'menu', expanded: true, onSelect: share }]);
+  room.release();
+  assert.deepEqual(seen, [[], [{ popup: 'dialog', expanded: false }], [{ popup: 'dialog', expanded: true }], [{ popup: 'menu', expanded: true }], []]);
+  unsubscribe();
+});
+
 test('the same actions published again notify nobody, and a changed handler, label, overflow or key does', () => {
   const Share = () => null;
   const share = () => {};
@@ -89,7 +104,7 @@ function openerOf(menu, open) {
 
 const drawnOpener = (open) => ({ tooltip: 'More actions', side: 'bottom', hidden: open, type: 'button', props: {
   type: 'button', className: 'wm-head-action', 'data-room-actions-more': '', 'aria-label': 'More actions', 'aria-haspopup': 'menu',
-  'aria-expanded': open, onClick: true, children: Ellipsis,
+  'aria-expanded': open, 'aria-pressed': undefined, onClick: true, children: Ellipsis,
 } });
 
 function headOf(t, actions) {
@@ -174,7 +189,7 @@ test('narrow, one ⋯ holds the head\'s verbs nearest the seat first, a hairline
 
   const { Menu } = await loadScreen('design-system/core/Menu.jsx');
   const menu = renderHook(t, () => Menu(narrow.props));
-  findByClass(menu.tree, 'wm-head-action')[0].props.onClick();
+  findByClass(menu.tree, 'wm-head-action')[0].props.onClick({ detail: 1 });
   const list = findByClass(menu.tree, 'wm-menu-list')[0];
   assert.deepEqual(elementsOf(list).filter((element) => ['menuitem', 'separator'].includes(element.props.role))
     .map((element) => (element.props.role === 'separator' ? '—' : textOf(element))),
@@ -197,4 +212,35 @@ test('an icon\'s tooltip steps aside from its press until the pointer leaves it,
   icon(0).props.children.props.onMouseLeave();
   assert.deepEqual(hidden(), [false, false]);
   assert.deepEqual(chosen, [['share', 'the share icon']]);
+});
+
+test('an icon says what it opens and whether it stands open, pressed while it does, and the ⋯ is pressed while a row it holds stands open', (t) => {
+  browserWith();
+  const Share = function Share() { return null; };
+  const Sparkle = function Sparkle() { return null; };
+  const Activity = function Activity() { return null; };
+  const headWith = ({ share, coach, activity }) => headOf(t, [
+    { id: 'share', label: 'Share roadmap', icon: Share, popup: 'dialog', expanded: share, onSelect() {} },
+    { id: 'coach', label: 'Coach', icon: Sparkle, keys: 'Meta+K', expanded: coach, onSelect() {} },
+    { id: 'activity', label: 'Activity', icon: Activity, overflow: true, keys: 'A', expanded: activity, onSelect() {} },
+  ]);
+  const stated = ({ wide, narrow }) => ({
+    icons: wide.slice(0, 2).map((tooltip) => ({ popup: tooltip.props.children.props['aria-haspopup'], expanded: tooltip.props.children.props['aria-expanded'],
+      tooltipAside: tooltip.props.disabled })),
+    wide: openerOf(wide[2], false).props['aria-pressed'],
+    narrow: openerOf(narrow, false).props['aria-pressed'],
+  });
+  assert.deepEqual(stated(headWith({ share: false, coach: false, activity: false })), {
+    icons: [{ popup: 'dialog', expanded: false, tooltipAside: false }, { popup: undefined, expanded: false, tooltipAside: false }], wide: false, narrow: false,
+  });
+  assert.deepEqual(stated(headWith({ share: true, coach: false, activity: false })), {
+    icons: [{ popup: 'dialog', expanded: true, tooltipAside: true }, { popup: undefined, expanded: false, tooltipAside: false }], wide: false, narrow: true,
+  }, 'narrow, the ⋯ holds Share too');
+  assert.deepEqual(stated(headWith({ share: false, coach: true, activity: true })), {
+    icons: [{ popup: 'dialog', expanded: false, tooltipAside: false }, { popup: undefined, expanded: true, tooltipAside: true }], wide: true, narrow: true,
+  });
+  const plain = headOf(t, lease([]));
+  assert.deepEqual({ popup: plain.wide[0].props.children.props['aria-haspopup'], expanded: plain.wide[0].props.children.props['aria-expanded'],
+    pressed: openerOf(plain.wide[3], false).props['aria-pressed'] }, { popup: undefined, expanded: undefined, pressed: undefined },
+  'an action that says nothing of what it opens draws no state');
 });

@@ -30,7 +30,8 @@
 }
 
 .wm-head-action:hover,
-.wm-head-action[aria-expanded='true'] {
+.wm-head-action[aria-expanded='true'],
+.wm-head-action[aria-pressed='true'] {
   background: var(--surface-hover);
   color: var(--text-primary);
 }

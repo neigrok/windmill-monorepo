@@ -23,11 +23,12 @@ const finePointer = {
 };
 
 // The room's verbs in the Shell's head, published through its room-actions lease once the room stands on a roadmap it has
-// read; each tells one `roadmap_verb`, `door: 'head'` from its own control and `'more'` from a row of the head's ⋯.
+// read; each tells one `roadmap_verb`, `door: 'head'` from its own control and `'more'` from a row of the head's ⋯. Share,
+// ✦ and Activity say whether what they opened stands open (`shareOpen`, Coach's own, `tendOpen`, Activity's feed).
 export function useHeadVerbs({
   treeId, standing, who, view, shareable, forkable, canAddStep, coach, canTend, graphUnavailable,
   openShare, openFork, openTend, openShortcuts, newStep, activity, address, graphStepReturnRef, setSelectedId,
-  projectionRef, boardTree, completed, showToast,
+  projectionRef, boardTree, completed, showToast, shareOpen, tendOpen,
 }) {
   const { owner, breakpoint } = who;
   const { boardActive, canvasView, switchView } = view;
@@ -154,15 +155,16 @@ export function useHeadVerbs({
     return () => lease.current.release();
   }, []);
   const coachOn = coach !== null;
+  const coachOpen = coach?.open === true;
   // ✦ is Coach wherever its switch has it, an owner's after Share and a reader's before it; else an owner's Ask AI.
   useEffect(() => {
-    const shareVerb = shareable && { id: 'share', label: ROADMAP_VERBS.shareRoadmap, icon: Share2 };
-    const coachVerb = coachOn && { id: 'coach', label: t('roadmap.coach.title'), icon: Sparkle, keys: 'Meta+K' };
+    const shareVerb = shareable && { id: 'share', label: ROADMAP_VERBS.shareRoadmap, icon: Share2, popup: 'dialog', expanded: shareOpen };
+    const coachVerb = coachOn && { id: 'coach', label: t('roadmap.coach.title'), icon: Sparkle, keys: 'Meta+K', expanded: coachOpen };
     const verbs = owner ? [
       shareVerb,
-      coachVerb || (canTend && { id: 'askAI', label: ROADMAP_VERBS.askAI, icon: Sparkle, keys: 'Meta+K' }),
+      coachVerb || (canTend && { id: 'askAI', label: ROADMAP_VERBS.askAI, icon: Sparkle, keys: 'Meta+K', expanded: tendOpen }),
       canAddStep && { id: 'newStep', label: LABELS.newStep, icon: Plus, labelled: true },
-      activityEnabled && { id: 'activity', label: ROADMAP_VERBS.activity, icon: Activity, overflow: true, keys: 'A' },
+      activityEnabled && { id: 'activity', label: ROADMAP_VERBS.activity, icon: Activity, overflow: true, keys: 'A', expanded: feedVisible },
       canAddStep && { id: 'export', label: ROADMAP_VERBS.export, icon: Download, overflow: true },
       { id: 'settings', label: ROADMAP_VERBS.roadmapSettings, icon: Settings2, overflow: true },
       pointerFine && { id: 'shortcuts', label: ROADMAP_VERBS.keyboardShortcuts, icon: Keyboard, overflow: true, keys: '?' },
@@ -173,7 +175,7 @@ export function useHeadVerbs({
     ];
     const actions = standing ? verbs.filter(Boolean) : [];
     lease.current.publish(actions.map((action) => ({ ...action, onSelect: select[action.id] })));
-  }, [standing, shareable, owner, coachOn, canTend, canAddStep, forkable, activityEnabled, pointerFine]);
+  }, [standing, shareable, owner, coachOn, canTend, canAddStep, forkable, activityEnabled, pointerFine, shareOpen, coachOpen, tendOpen, feedVisible]);
 
   return { activityEnabled, openActivity, closeActivity, openActivityStep };
 }

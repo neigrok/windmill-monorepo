@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chooseInHead, headControl, hostTest, openHost, origin, startRoadmapHost } from './skillTreeViewHost.js';
+import { chooseInHead, headControl, headMore, hostTest, openHost, origin, startRoadmapHost } from './skillTreeViewHost.js';
 import { ASK_AI_PLACEHOLDER, DEMO_BYLINE, FORK_OFFER, LINK_COPIED, ROADMAP_VERBS } from '../../../src/products/roadmap/copy.js';
 
 startRoadmapHost();
@@ -97,6 +97,59 @@ for (const width of [320, 390]) {
     });
   }
 }
+
+hostTest('Chromium: the head says Share opens a dialog, and Share and ✦ say whether theirs stands open and are pressed while it does, as the ⋯ is while Activity is open', async () => {
+  const { page, errors } = await openHost({ width: 1440, surface: 'tree', shell: true });
+  try {
+    await page.evaluate(() => document.fonts.ready);
+    // A control's state as a screen reader hears it, and whether it wears the pressed fill once the pointer is away.
+    const said = (control) => control.evaluate((button) => {
+      const probe = document.createElement('i');
+      probe.style.color = 'var(--surface-hover)';
+      document.body.append(probe);
+      const hover = getComputedStyle(probe).color;
+      probe.remove();
+      return { popup: button.getAttribute('aria-haspopup'), expanded: button.getAttribute('aria-expanded'), pressed: button.getAttribute('aria-pressed'),
+        filled: getComputedStyle(button).backgroundColor === hover };
+    });
+    const away = async () => {
+      await page.mouse.move(700, 880);
+      await page.waitForTimeout(250);
+    };
+    const share = headControl(page, ROADMAP_VERBS.shareRoadmap);
+    const ask = headControl(page, ROADMAP_VERBS.askAI);
+    const shut = { share: await said(share), ask: await said(ask), more: await said(headMore(page)) };
+    await share.click();
+    const sharing = page.getByRole('dialog', { name: ROADMAP_VERBS.shareRoadmap, exact: true });
+    await sharing.waitFor();
+    await away();
+    const shareOpen = await said(share);
+    await page.keyboard.press('Escape');
+    await sharing.waitFor({ state: 'detached' });
+    await ask.click();
+    const asking = page.getByRole('dialog', { name: ROADMAP_VERBS.askAI, exact: true });
+    await asking.waitFor();
+    await away();
+    const askOpen = await said(ask);
+    await page.keyboard.press('Escape');
+    await asking.waitFor({ state: 'detached' });
+    await chooseInHead(page, ROADMAP_VERBS.activity);
+    await page.locator('.st-activity').first().waitFor();
+    await away();
+    const activityOpen = await said(headMore(page));
+    assert.deepEqual({ shut, shareOpen, askOpen, activityOpen }, {
+      shut: {
+        share: { popup: 'dialog', expanded: 'false', pressed: null, filled: false },
+        ask: { popup: null, expanded: 'false', pressed: null, filled: false },
+        more: { popup: 'menu', expanded: 'false', pressed: 'false', filled: false },
+      },
+      shareOpen: { popup: 'dialog', expanded: 'true', pressed: null, filled: true },
+      askOpen: { popup: null, expanded: 'true', pressed: null, filled: true },
+      activityOpen: { popup: 'menu', expanded: 'false', pressed: 'true', filled: true },
+    });
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
 
 hostTest('Chromium: the host 744 Ask AI overlay follows the measured row and Board filter strip', async () => {
   const { page, errors } = await openHost({ width: 744, surface: 'board', shell: true });

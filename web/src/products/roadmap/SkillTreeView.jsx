@@ -390,7 +390,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
     openShare, openFork, openTend: () => setTendOpen(true), openShortcuts: () => setShortcutsOpen(true),
     newStep: (anchor) => newStepFromBoard('verbs', anchor ?? document.activeElement),
     activity, address: stepAddress, graphStepReturnRef: stepPage.graphStepReturnRef, setSelectedId,
-    projectionRef, boardTree, completed, showToast,
+    projectionRef, boardTree, completed, showToast, shareOpen: share !== null, tendOpen,
   });
   const legendWithCounts = useMemo(() => withCounts(legend, tree?.nodes ?? []), [legend, tree]);
   const legendVisible = useMemo(() => inUseCount(legend, tree?.nodes ?? []) >= 2, [legend, tree]) || legendKit.legendForceOpen;
