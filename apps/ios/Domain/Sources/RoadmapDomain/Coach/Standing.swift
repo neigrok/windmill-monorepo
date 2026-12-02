@@ -210,7 +210,8 @@ public struct StandingRoadmaps: Sendable {
       let (overlay, overlayRead, items) = try read.reading(id.overlay) { (scope: Reader) throws -> ([Record], Bool, [Subtask]) in
         (try scope.records(in: .drawn), try scope.firstPullComplete(), try scope.repository(Subtask.self).all(in: .drawn))
       }
-      tree = try RoadmapTree(id: id, listed: listed, tree: records, overlay: overlay, read: listRead && treeRead && overlayRead)
+      let made = try read.reading(RoadmapEntry.scope) { (account: Reader) throws -> Bool in try account.device(id.made) != nil }
+      tree = try RoadmapTree(id: id, listed: listed, tree: records, overlay: overlay, read: listRead && treeRead && overlayRead, made: made)
       held = kept.map { Held(tree: id.description, step: $0) }
       subtasks = items.map { ChecklistItem(tree: id.description, step: $0.step.description, label: $0.label, done: $0.done) }
       stamps = [RecordStamps(listed, in: RoadmapEntry.scope)] + records.map { RecordStamps($0, in: id.tree) }

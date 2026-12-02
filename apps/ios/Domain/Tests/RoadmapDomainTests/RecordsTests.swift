@@ -33,8 +33,8 @@ struct RecordsTests {
     let whole = try RoadmapTree(replica: vector.input)
     for before in try Self.roadmaps() {
       let scope = try RoadmapTree.TreeScope(held.tree, over: RoadmapTree.TreeScope(RoadmapTree.records(replica: before.input).tree))
-      let bare = try RoadmapTree(id: held.id, listed: held.listed, scope: scope, overlay: nil, read: held.read)
-      let again = try RoadmapTree(id: held.id, listed: held.listed, scope: scope, overlay: held.overlay, read: held.read)
+      let bare = try RoadmapTree(id: held.id, listed: held.listed, scope: scope, overlay: nil, read: held.read, made: held.made)
+      let again = try RoadmapTree(id: held.id, listed: held.listed, scope: scope, overlay: held.overlay, read: held.read, made: held.made)
       #expect(bare.marks.isEmpty)
       #expect(again.form == vector.expect, "\(vector) over \(before)\n  got    \(again.form.jcsText)\n  expect \(vector.expect.jcsText)")
       guard whole.read == .loaded else { continue }

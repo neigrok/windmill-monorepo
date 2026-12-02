@@ -283,13 +283,13 @@ export class RoadmapAccount {
       .flatMap((tree) => this.listing(tree.id) ?? []);
   }
 
-  // A roadmap that stands, whoever owns it, as a list shows it: what a reader names a roadmap someone else shared by. Null
-  // for one that does not stand.
+  // A roadmap that stands, whoever owns it, as a list shows it: what a reader names a roadmap someone else shared by, and
+  // the hue most of its steps wear, null while the device has not read it. Null for one that does not stand.
   /** @param {string} id */
   listing(id) {
     const tree = this.trees.get(id);
     if (!tree || this.locate(id).standing !== 'standing') return null;
-    return { id, title: this.locate(id).title, counts: this.counts(id), updatedAt: tree.updatedAt };
+    return { id, title: this.locate(id).title, counts: this.counts(id), updatedAt: tree.updatedAt, hue: tree.read === 'loaded' ? tree.wornHue : null };
   }
 
   result() {

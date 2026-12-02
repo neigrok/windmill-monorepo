@@ -394,6 +394,45 @@ import Synchronization
     #expect(stands(model))
   }
 
+  // A roadmap made on this phone and synced whole, then the account signed out with Keep and signed in again: the
+  // sign-out took the phone's row saying it made the roadmap, so while a pull lands its tree scope before its overlay the
+  // domain reads the phone's copy of it as not read yet, where it read it before as made here.
+  @Test func aRoadmapMadeHereReadAgainAfterAKeptSignOutWaitsForItsOverlay() async throws {
+    let server = JournalModelTransport()
+    let gate = GatedPulls(server)
+    let app = try LineageFlowTests().fixture(server, syncTransport: gate)
+    defer { app.gym.stop() }
+    let email = "roadmap-made-again@example.com"
+    try await app.signIn(server.identity(email: email))
+    let model = try #require(app.roadmap)
+    let runner = try #require(app.runtime).roadmapRunner
+    let sail = try RoadmapFixture.plantLearnToSail(runner)
+    await app.runtime?.engine.start()
+    model.roomOpened()
+    app.runtime?.engine.foreground()
+    try await settle(model) { room in room.roadmaps.first?.counts?.done == 3 }
+    let made = { (runner: ActionRunner) in try runner.read(RoadmapEntry.scope) { try $0.devices(prefix: "made:").members.count } }
+    #expect(try made(runner) == 1)
+
+    await app.beginSignOut()
+    await app.finishSignOut(.keep)
+    gate.passes.withLock { $0 = .trees }
+    try await app.signIn(server.identity(email: email))
+    let again = try #require(app.runtime).roadmapRunner
+    app.runtime?.engine.foreground()
+    let booted = { (scope: ScopeRef) in (try? again.read(scope) { try $0.firstPullComplete() }) == true }
+    try await settle(model) { _ in booted(sail.tree.tree) }
+    let read = { (made: Bool) throws -> RoadmapTree.Read in
+      let listed = try #require(try again.read(RoadmapEntry.scope) { try $0.records(in: .drawn) }.first { $0.id == sail.tree.record })
+      let tree = try again.read(sail.tree.tree) { try $0.records(in: .drawn) }
+      let overlay = try again.read(sail.tree.overlay) { try $0.records(in: .drawn) }
+      return try RoadmapTree(id: sail.tree, listed: listed, tree: tree, overlay: overlay, read: false, made: made).read
+    }
+    #expect(!booted(sail.tree.overlay))
+    #expect(try made(again) == 0)
+    #expect(try [read(try made(again) > 0), read(true)] == [.unread, .loaded])
+  }
+
   @Test func attachingChangingAndDetachingEachTakeUndoAndADoneMarkIsSetAsideNotLost() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }

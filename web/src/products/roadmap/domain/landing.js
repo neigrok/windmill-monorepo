@@ -45,8 +45,9 @@ export function landingOf(tree, read) {
 
 // Once told, the device clears what it told from its note, and with it each entry that has landed and can say
 // nothing more (`readNote`). The note of a roadmap gone from the person's list, deleted there or no longer in it once
-// the device has read the list, goes whole: nothing of it is told again. The note is the device's, not the roadmap's,
-// so the act writes it through the account's scope, which a roadmap's end leaves writable.
+// the device has read the list, goes whole: nothing of it is told again; and with it the device's row saying it made the
+// roadmap. The rows are the device's, not the roadmap's, so the act writes them through the account's scope, which a
+// roadmap's end leaves writable.
 export class ClearLanding {
   /**
    * @param {string} tree
@@ -61,19 +62,22 @@ export class ClearLanding {
 
   /** @param {import('../../../platform/domain-kit/acts.js').ActReader} read */
   load(read) {
-    const { held, gone } = read.inScope(RoadmapScopes.account, (account) => ({
+    const { held, made, gone } = read.inScope(RoadmapScopes.account, (account) => ({
       held: LandingNote.of(account.device(RoadmapScopes.landing(this.tree))),
+      made: account.device(RoadmapScopes.made(this.tree)) !== null,
       gone: account.firstPullComplete() && account.repository(Roadmap).record(this.tree, 'drawn')?.life?.[0] !== 'alive',
     }));
-    return { held, settled: gone ? null : read.inScope(RoadmapScopes.tree(this.tree), (tree) => readNote(this.tree, tree)) };
+    return { held, made, settled: gone ? null : read.inScope(RoadmapScopes.tree(this.tree), (tree) => readNote(this.tree, tree)) };
   }
 
-  /** @param {{ held: LandingNote, settled: LandingNote | null }} loaded */
-  decide({ held, settled }) {
+  /** @param {{ held: LandingNote, made: boolean, settled: LandingNote | null }} loaded */
+  decide({ held, made, settled }) {
     const left = settled === null ? new LandingNote() : settled.clearing(this.told);
-    if (jcs(left.json) === jcs(held.json)) return ActDecision.unchanged(null);
+    const unmade = settled === null && made;
+    if (jcs(left.json) === jcs(held.json) && !unmade) return ActDecision.unchanged(null);
     const plan = new Plan();
-    plan.device(RoadmapScopes.landing(this.tree), left.isEmpty ? null : left.json);
+    if (jcs(left.json) !== jcs(held.json)) plan.device(RoadmapScopes.landing(this.tree), left.isEmpty ? null : left.json);
+    if (unmade) plan.device(RoadmapScopes.made(this.tree), null);
     return writeIn(RoadmapScopes.account, plan, null);
   }
 }

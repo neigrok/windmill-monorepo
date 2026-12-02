@@ -338,6 +338,20 @@ public struct RoadmapTree: Sendable {
   public func step(_ id: String) -> Step? { structure.steps[id] }
   public func mark(on step: String) -> Mark? { marksByStep[step] }
   public func pointer(on step: String) -> Pointer? { pointersByStep[step] }
+
+  // The hue most of its present steps wear, as the server's list names a roadmap (`dominantKind`): the one hue worn most,
+  // or, where hues tie, the hue of the present step of the smallest id, which the server's list reads with no links; a
+  // colour no hue names is worn as terracotta. Nil with no present step.
+  public var wornHue: String? {
+    let present = nodes.filter(\.present)
+    let hueOf = { (step: Step) -> String in RoadmapRules.hues.contains(step.color) ? step.color : "terracotta" }
+    guard let first = present.min(by: { $0.id.utf8.lexicographicallyPrecedes($1.id.utf8) }) else { return nil }
+    var worn: [String: Int] = [:]
+    for step in present { worn[hueOf(step), default: 0] += 1 }
+    let most = worn.values.max() ?? 0
+    let leaders = RoadmapRules.hues.filter { worn[$0] == most }
+    return leaders.count == 1 ? leaders[0] : hueOf(first)
+  }
 }
 
 // A tree's records by slot, derived once for every read over it: its present steps in authored order, then every other id a live link names.

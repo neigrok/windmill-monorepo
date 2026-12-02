@@ -301,7 +301,8 @@ export async function coachSeatWillChange(engine) {
 }
 
 // An explicit sign-out, an account replacement or an account closure of `previous`, Keep or Discard: every replica's
-// landing notes and the told notices go, and so does what the browser kept of every roadmap but the anonymous ones (the
+// landing notes and its rows saying it made a roadmap go, as the account's copy of what they name may go with the seat
+// and be pulled again whole; the told notices go, and so does what the browser kept of every roadmap but the anonymous ones (the
 // legend, the ledgers, the last place, what sharing left). The old stores stay for the carry-over, but where the
 // account's replica went with a Discard: then its question's Discard takes the old roadmaps it named, and a closure every
 // one whose row names the account. A Keep takes none. This runs again at the next start where it was cut short.
@@ -313,6 +314,7 @@ export async function forgetReplicaRoom({ engine = syncSession.engine, previous 
   forgetTreeResidue((tree) => !anonymous.has(tree));
   if (!engine) return;
   await engine.dropDeviceRows('roadmap', 'landing');
+  await engine.dropDeviceRows('roadmap', 'made');
   const counted = notes.counted;
   if (previous === null || engine.hasReplicaOf(previous)) {
     if (counted?.account === previous) notes.counted = null;

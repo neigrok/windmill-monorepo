@@ -261,10 +261,10 @@ screen stands over it. The foot's + is a button whose tap is New step and whose
 context menu, on a long press, offers *New Step* and *Paste Steps* (02.16). Before the phone's copy is first read the room is its
 bar alone, the room capsule and the account, and a large spinner shows once the read has run half a second
 (`RoadmapRoom.FirstRead`, 01.5b), which is told, and how the wait ended: read, failed, or the room put away first; a read that fails says *Couldn’t load this roadmap* and *The copy on this iPhone
-couldn’t be read.* with *Try Again*, which asks the engine for every view anew (01.5c). A roadmap read once, whole or as made on this phone, stays shown, with
-every screen on the stack over it, while a pull lands its tree scope before its overlay (`RoadmapModel.readOnce`), for
-as long as its entry is alive and its tree scope holds its meta; *Try Again* and an account change wait for each roadmap
-to be read again. The title's progress is joined by
+couldn’t be read.* with *Try Again*, which asks the engine for every view anew (01.5c). A roadmap made on this phone, which
+its `made:<tree>` row says, reads as read while a pull lands its tree scope before its overlay (the domain's
+`RoadmapTree`), so it stays shown with every screen on the stack over it; any other waits until each of its scopes has
+been read whole. The title's progress is joined by
 *Offline* while the engine's status says the phone has no connection (10.1). The title's menu (`RoadmapTitle`,
 `.toolbarTitleMenu`) fits the screen of every iPhone (01.3): it leads with *N Set Aside* while a change is set aside
 (10.5a), then lists the three most recent roadmaps by name, the open one checked, with *All Roadmaps…* and *New
@@ -1406,9 +1406,9 @@ form takes the key's placeholders; a substitution counts one of the key's `%lld`
 whose `CFBundleLocalizations` must name English and the languages the tool's `LANGUAGES` lists. With
 `--derived-data <path>` it reads an existing Release simulator build instead of building; `--check` changes nothing and
 fails when a catalog differs, or when a string of any of the four catalogs, not marked off for translators, lacks a
-translation as above in any language, which [CI](../../../.github/workflows/ios.yml) runs on its Release build.
-`--translations` builds nothing and fails on that last finding alone; CI runs it as its first step, so a string owed a
-translation fails in seconds. A new string ships in all eight languages or not at all.
+translation as above in any language, which [CI](../../../.github/workflows/ios.yml) runs on main's Release build.
+`--translations` builds nothing and fails on that last finding alone; CI runs it first on every pull request and push,
+so a string owed a translation fails in seconds. A new string ships in all eight languages or not at all.
 
 `python3 Tools/check_copy_literals.py` fails on a literal a person could read that is no key of its bundle's catalog,
 matched with each interpolation as a placeholder, in `Sources/`, `WorkoutActivityShared/` and `WorkoutActivityWidget/`;

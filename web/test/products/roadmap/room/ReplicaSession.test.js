@@ -438,7 +438,7 @@ test('a roadmap’s deletion is held nine seconds: hidden from the person’s li
     const snapshot = { engine: a.engine, ready: true, online: true, error: false };
     const page = new ReplicaReading({ treeId: null, timers: a.env.timers, session: { getSnapshot: () => snapshot, subscribe: () => () => {} } });
     const lists = [];
-    assert.equal(await page.readRoadmaps({ signal: new AbortController().signal, onList: (list) => lists.push(list.map((row) => row.title)) }), true);
+    await page.followRoadmaps({ signal: new AbortController().signal, onList: (list) => lists.push(list.map((row) => row.title)), onUnread: () => assert.fail('the copy stood') });
     const held = await page.writes.deleteRoadmap(tree);
     assert.deepEqual({ treeId: held.treeId, holding: held.remainingAt(a.world.now), listed: page.list().map((row) => row.title) },
       { treeId: tree, holding: CONSTANTS.HOLD_MS, listed: ['Learn to knot'] });
