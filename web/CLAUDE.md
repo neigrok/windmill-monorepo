@@ -366,7 +366,9 @@ See [embedder operations](../services/embedder/README.md).
 
 Watch every PR check with `gh pr checks <number> --watch --fail-fast --interval 45` under a bounded
 process deadline. A workflow can still be running after one of its jobs has failed; filtering to
-active jobs hides that failure. Confirm the check set belongs to the pushed head before merging.
+active jobs hides that failure. Confirm the check set belongs to the pushed head before merging. After the merge, follow
+Web Deploy on the merge commit and then Web Smoke, which starts from it: a deploy is live-verified only when Web Smoke on
+that commit passes.
 
 `.github/workflows/web-smoke.yml` runs `scripts/smoke-roadmap.mjs` from the deployed commit after every successful deploy of
 web or the backend on main, and by hand with a base URL and a public roadmap id. It walks the demo, a public roadmap and the
