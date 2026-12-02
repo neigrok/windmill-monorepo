@@ -1,7 +1,6 @@
-import { readNavigation, requestNavigation } from '../../../shell/navigation.js';
-// Rows wear a tag — "on this device" for unclaimed local trees, "synced" for the rest — and every
-// edit routes by that tag, never by presence in the server list.
+// Rows wear a tag: "on this device" for the roadmaps of the browser's own copy, "synced" for the account's.
 
+import { readNavigation, requestNavigation } from '../../../shell/navigation.js';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronDown, Globe, Plus } from 'lucide-react';
 import { Icon } from '../../../design-system';
@@ -14,10 +13,9 @@ import { t } from '../i18n/index.js';
 import { OpeningGlyph } from '../OpeningMarks.jsx';
 import { deleteCost, withoutTree } from './deleteCost.js';
 import { HeldDeletion } from './HeldDeletion.js';
-import { onTreeClaimed } from '../sync/claimLocalTrees.js';
 import './identity.css';
 
-// Unclaimed device rows edit the local seams and must never see the server.
+// Where a row's roadmap lives, as its delete event says it; null for a row the menu does not edit.
 function seamOf(tree) {
   if (tree.origin === 'device') return tree.claimed ? null : 'local';
   return tree.origin === 'server' ? 'server' : null;
@@ -138,13 +136,6 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
   }, [open]);
 
   useEffect(() => {
-    if (!open) return undefined;
-    return onTreeClaimed((treeId) => updateTrees((prev) => (Array.isArray(prev)
-      ? prev.map((row) => (row.id === treeId ? { ...row, claimed: true } : row))
-      : prev)));
-  }, [open]);
-
-  useEffect(() => {
     if (editingId != null) inputRef.current?.select(); // the name arrives pre-selected
   }, [editingId]);
 
@@ -194,8 +185,7 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
     }
     if (next === before.trim()) return void onPreviewTitle?.(id, before);
     updateTrees((prev) => (Array.isArray(prev) ? prev.map((r) => (r.id === id ? { ...r, title: next } : r)) : prev));
-    // Local rows route to the local seams by tag — they never PATCH the server.
-    new Promise((resolve) => resolve(onRename?.(id, next, { local: seam === 'local' }))).then(() => {
+    new Promise((resolve) => resolve(onRename?.(id, next))).then(() => {
       track('roadmap_sheet', { step: 'rename', door: 'switcher' });
     }, (error) => {
       reportUnexpectedFailure('roadmap-switcher-rename', error);
@@ -223,15 +213,14 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
       setConfirmId(null);
       const seam = seamOf(mergeCurrent(treesRef.current, currentRef.current).find((row) => row.id === tree.id) ?? {});
       if (seam === null) return;
-      const local = seam === 'local';
-      const place = local ? 'device' : 'account';
+      const place = seam === 'local' ? 'device' : 'account';
       const menuAtDelete = menuRef.current;
       const routeAtDelete = readNavigation().hash;
       const currentAtDelete = currentRef.current?.id;
       deleteRequestsRef.current.add(tree.id);
       let deleted;
       try {
-        deleted = await onDelete?.(tree.id, { local });
+        deleted = await onDelete?.(tree.id);
       } catch (error) {
         reportUnexpectedFailure('roadmap-switcher-delete', error);
         track('roadmap_sheet', { step: 'delete', door: 'switcher', outcome: 'failed', place });

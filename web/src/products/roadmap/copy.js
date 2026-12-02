@@ -309,7 +309,6 @@ export const GRAPH_TOAST = {
   recolored: t('roadmap.graphToast.recolored'),
   linked: t('roadmap.graphToast.linked'),
   linkRemoved: t('roadmap.graphToast.linkRemoved'),
-  restore: t('roadmap.graphToast.restore'),
   undrawnEdit: t('roadmap.graphToast.undrawnEdit'),
 };
 
@@ -328,10 +327,6 @@ export function graftedToast({ count, target = null }) {
   if (target?.label) return t('roadmap.toast.graftedUnder', { count, shown: formatCount(count), under: target.label });
   if (target) return t('roadmap.toast.graftedUnderTree', { count, shown: formatCount(count) });
   return t('roadmap.toast.grafted', { count, shown: formatCount(count) });
-}
-
-export function keptStepsToast({ count }) {
-  return t('roadmap.toast.keptSteps', { count, shown: formatCount(count) });
 }
 
 export function cycleToast({ ring }) {

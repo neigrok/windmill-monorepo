@@ -83,16 +83,14 @@ jobs:
       - name: Type-check the domain
         run: npm run check:domain
 
-  # The suite, dealt over four runners. A pull request is tested under both readings of roadmap's room; a run that can
-  # reach the VPS under on, the one production serves, which build-and-deploy holds its release to.
+  # The suite, dealt over four runners.
   test:
-    name: test (room ${{ matrix.room }}, shard ${{ matrix.shard }})
+    name: test (shard ${{ matrix.shard }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        room: ${{ fromJSON(github.event_name == 'pull_request' && '["on", "off"]' || '["on"]') }}
         shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v5
@@ -120,7 +118,6 @@ jobs:
 
       - name: Test
         env:
-          VITE_ROADMAP_REPLICA_ROOM: ${{ matrix.room }}
           WM_TEST_SHARD: ${{ matrix.shard }}/4
         run: npm test
 
@@ -152,10 +149,9 @@ jobs:
           path: web/public/models
           key: models-${{ hashFiles('web/scripts/fetch-model.mjs') }}
 
-      # The roadmap room reads the device's copy only where the server serves roadmap's scopes, so a build that can
-      # reach the host takes the room from the running server (backend/deploy/README.md, "Roadmap's cutover onto the sync
-      # engine"); the preflight below holds a release whose room the running server's is not. A pull request's build
-      # reaches no host and builds the room off.
+      # The roadmap room reads the device's copy, which only a server that serves roadmap's scopes answers, so a build that
+      # can reach the host reads the running server's switch (backend/deploy/README.md, "Roadmap's cutover onto the sync
+      # engine"), and the release is held, here and by the preflight below, where it is not on.
       - name: Read roadmap's switch on the host
         id: roadmap
         if: github.event_name != 'pull_request'
@@ -186,7 +182,7 @@ jobs:
           ROADMAP_ROOM: ${{ steps.roadmap.outputs.room }}
         run: |
           if [ "$ROADMAP_ROOM" != on ]; then
-            echo "HOLD web deployment: the suite ran with roadmap's room on and the running server's is $ROADMAP_ROOM" >&2
+            echo "HOLD web deployment: roadmap's room reads the device's copy and the running server's switch is $ROADMAP_ROOM" >&2
             exit 1
           fi
 
@@ -200,7 +196,6 @@ jobs:
           VITE_RELEASE: ${{ github.sha }}
           # The iPhone app's team, which the association file names (scripts/appSiteAssociation.js); a build given none writes no file.
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          VITE_ROADMAP_REPLICA_ROOM: ${{ steps.roadmap.outputs.room || 'off' }}
         run: npm run bundle
 
       - name: Prepare pinned web release

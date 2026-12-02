@@ -15,8 +15,9 @@ C++ server binds roadmap (`backend/products/roadmap/sync/`) and serves its scope
 copy (§8.4). Production's roadmaps were adopted by §8.1's cutover, whose record is in
 [the deploy runbook](../../backend/deploy/README.md#roadmaps-cutover-onto-the-sync-engine). Roadmap's
 own sync, a lattice and a socket described in [graph sync](../GRAPH_SYNC_DESIGN.md) and
-[the roadmap tree engine](../../backend/SPEC.md), serves only where the switch is unset; its code and
-tables remain until their deletion (§12). The build order, that deletion included, lives in the
+[the roadmap tree engine](../../backend/SPEC.md), serves only where the switch is unset; the web holds
+none of it but the old stores' reader the carry-over uses (§8.2), and the server's code and tables
+remain until their deletion (§12). The build order, that deletion included, lives in the
 Roadmap on the engine roadmap tree, which the dogfood tree (`t_9362d9bc883e0a1e`) opens from the node
 `roadmap-on-the-engine`; the deletion is its node `m5-delete-roadmaps-own-sync`.
 

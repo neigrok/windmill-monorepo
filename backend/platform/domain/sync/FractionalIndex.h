@@ -18,8 +18,8 @@ struct OrderKeyError : std::invalid_argument {
 // length of its integer part, and its fraction never ends in '0'.
 bool isOrderKey(std::string_view key);
 
-// A key strictly between `a` and `b`, nullopt being an open end, byte-identical to the web's
-// fractionalIndex.js keyBetween. Throws OrderKeyError unless both are keys and a < b.
+// A key strictly between `a` and `b`, nullopt being an open end, byte-identical to the corpus's
+// D-25 `between` (fracindex/between.json). Throws OrderKeyError unless both are keys and a < b.
 std::string between(const std::optional<std::string>& a, const std::optional<std::string>& b);
 
 // A list member as a view draws it. Members sort by (key, id): the key is declared first so the

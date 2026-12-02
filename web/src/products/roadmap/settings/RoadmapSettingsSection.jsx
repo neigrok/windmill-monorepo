@@ -8,13 +8,12 @@ import { Group, Note, Row, Section, Value, useSettingsSeat } from '../../../shel
 import { relativeTime } from '../../../shell/settings/format.js';
 import { writeFailure } from '../../../shell/settings/writeFailure.js';
 import { track } from '../../../telemetry/beacon.js';
-import { ROOM_READS_REPLICA } from '../replicaRoom.js';
 import {
   browserTimezone, describeSchedule, fetchReminders, reminderPatch, saveReminders,
 } from '../reminders/remindersClient.js';
 import { fetchTending } from '../tending/tendingClient.js';
 import { receiptLine } from '../tending/receipts.js';
-import { buildExportArchive, exportOutcome, readAccountRoadmaps, readReplicaRoadmaps, reportExportFailure } from './exportArchive.js';
+import { buildExportArchive, exportOutcome, readReplicaRoadmaps, reportExportFailure } from './exportArchive.js';
 import { t } from '../i18n/settings/index.js';
 
 export function RoadmapSettingsSection({ id, title }) {
@@ -135,9 +134,6 @@ function AiRequestsRow({ tending }) {
   </>;
 }
 
-// The export reads the device's copy where the room does (replicaRoom.js).
-const READ_ROADMAPS = ROOM_READS_REPLICA ? readReplicaRoadmaps : readAccountRoadmaps;
-
 function exportedLine(count, total) {
   if (total === 0) return t('roadmap.export.nothing');
   if (count < total) return t('roadmap.export.partial', { count, total });
@@ -152,7 +148,7 @@ function ExportRow() {
     setPhase('working');
     setLine('');
     try {
-      const archive = await buildExportArchive(READ_ROADMAPS);
+      const archive = await buildExportArchive(readReplicaRoadmaps);
       const outcome = exportOutcome(archive);
       track('roadmap_export', { outcome, door: 'settings' });
       const failed = outcome === 'failed' || outcome === 'unopened';

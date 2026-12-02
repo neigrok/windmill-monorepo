@@ -12,7 +12,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import { readNavigation, requestNavigation, updateNavigationState } from '../../../shell/navigation.js';
 import { track as beacon } from '../../../telemetry/beacon.js';
-import { LocalTreeRegistry } from '../persistence/LocalTreeRegistry.js';
 
 // The room's `open(id, door)` for every surface that shows the way into a tree; null where no tree can be gone into.
 export const TreeDoor = createContext(null);
@@ -72,18 +71,15 @@ export function settleTreeVisit() {
   updateNavigationState(cameFrom ? { ...state, [CAME_FROM]: { treeId: cameFrom.treeId, subtree: cameFrom.subtree === true } } : state);
 }
 
-const deviceTrees = new LocalTreeRegistry();
-
 // The room's side of it. `arrival` is what the entry said as the room opened; `holder` who holds this room as its owner
-// (`useRoomHolder`), or null; `heldCard` the holder's roadmap of an id as the device's copy keeps it, where the room reads
-// it (null elsewhere: this device's index names them); `visitor` whether the room reads a tree that is not its own, demo
+// (`useRoomHolder`), or null; `heldCard` the holder's roadmap of an id as the device's copy keeps it; `visitor` whether the room reads a tree that is not its own, demo
 // aside, which lets it go into subtrees as a holder does; `place` where the tree sits, null until the server has said; `route` the address
 // family it stands on and `role` whose room it is (`owner` or `reader`), null until the room has loaded and knows. A
 // room that may go nowhere acts on nothing the entry says: no way back, no carried view or step, no door into a tree and
 // nothing said; one that may go into subtrees alone acts only on an entry a subtree's door left. `open` goes into a tree
 // from the door that offered it, off the tree and the view the room stands on at that moment, and `back` is the chip's
 // press.
-export function useTreeVisit({ room, arrival, holder, heldCard = null, visitor = false, place = null, route = '#/app/', role = 'owner', band, registry = deviceTrees, track = beacon }) {
+export function useTreeVisit({ room, arrival, holder, heldCard, visitor = false, place = null, route = '#/app/', role = 'owner', band, track = beacon }) {
   useEffect(settleTreeVisit, []);
   const roams = holder !== null || visitor;
   // The arrival this entry tells of came by a subtree's door: down into this tree from its parent, or back up from one.
@@ -120,11 +116,10 @@ export function useTreeVisit({ room, arrival, holder, heldCard = null, visitor =
     if (typeof treeId !== 'string' || treeId === tree.treeId) return false;
     requestNavigation({ key: `tree:enter:${treeId}`, run: (tx) => {
       track('roadmap_tree_open', { door, view: shown, band, place: holder.place });
-      if (!place?.subtree && !heldCard) registry.touch(tree.treeId, tree.title, holder.account);
       enterTree(treeId, { from: tree.treeId, stepId, view }, tx);
     } });
     return true;
-  }, [room, band, holder, heldCard, role, route, place]);
+  }, [room, band, holder, role, route, place]);
 
   // A subtree's way back leads up to its owning step: back through the history where the person came down that step,
   // else to its parent with that step open.
@@ -142,9 +137,7 @@ export function useTreeVisit({ room, arrival, holder, heldCard = null, visitor =
   const from = useMemo(() => {
     if (up) return { id: up.treeId, title: up.title };
     if (!holder || !arrival.from || arrival.downFromParent) return null;
-    const row = heldCard ? heldCard(arrival.from)
-      : holder.place === 'account' ? registry.owned(arrival.from, holder.account)
-        : registry.onDevice(arrival.from);
+    const row = heldCard(arrival.from);
     return row?.title ? { id: row.id, title: row.title } : null;
   }, [holder, heldCard, arrival.from, arrival.downFromParent, up]);
   if (!roams) return { from: null, through: null, view: null, door: null, open: null, back };

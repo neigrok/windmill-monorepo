@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SyncSession } from '../../../../src/products/roadmap/sync/SyncSession.js';
 import { BoardActs, useBoardActs } from '../../../../src/products/roadmap/board/useBoardActs.js';
 import { BoardQuery } from '../../../../src/products/roadmap/board/Board.js';
 import { Opening } from '../../../../src/products/roadmap/model/Opening.js';
@@ -171,47 +170,6 @@ for (const via of ['replaced', 'left']) {
     assert.deepEqual(c.errors, [error]);
   });
 }
-
-test('⌘Z during a hold cancels it as the toast\'s Undo does: nothing sent, the stack untouched, the toast gone', () => {
-  const session = new SyncSession({ treeId: 'sail', registry: null, store: { save: async () => {} } });
-  const data = { id: 'sail', title: 'Sail', nodes: [
-    { id: 'spare', label: 'Practice knots', prerequisites: [] },
-    { id: 'wind', label: 'Read the wind', prerequisites: [] },
-  ] };
-  session.seed(data);
-  const renamed = session.dispatch({ kind: 'RenameNode', id: 'spare', label: 'Earlier' });
-  const cleared = [];
-  const { acts, c, calls } = fixture({ tree: new SkillTree(data), session, clearBoardToast: () => cleared.push(true) });
-  acts.delete(['wind'], 'menu');
-  calls.length = 0;
-  session.undo();
-  assert.equal(c.held, null);
-  assert.equal(acts.pending, null);
-  assert.deepEqual(cleared, [true]);
-  assert.deepEqual(calls, [['quiet'], ['reveal', 'wind'], ['event', 'roadmap_board_undo', { act: 'delete' }]]);
-  assert.deepEqual(session.lattice.toTreeData().nodes.map(({ label }) => label), ['Earlier', 'Read the wind']);
-  assert.deepEqual([session.undoStack.length, session.redoStack.length], [1, 0]);
-  c.toast.onLeave('replaced');
-  assert.equal(session.lattice.hasNode('wind'), true);
-  session.undo();
-  assert.equal(session.lattice.toTreeData().nodes[0].label, 'Practice knots');
-  assert.equal(session.revert(renamed), false);
-});
-
-test('after a hold ends, by release or Undo, ⌘Z walks the stack again', () => {
-  const session = new SyncSession({ treeId: 'sail', registry: null, store: { save: async () => {} } });
-  const data = { id: 'sail', title: 'Sail', nodes: [
-    { id: 'spare', label: 'Practice knots', prerequisites: [] },
-    { id: 'wind', label: 'Read the wind', prerequisites: [] },
-  ] };
-  session.seed(data);
-  const { acts, c } = fixture({ tree: new SkillTree(data), session });
-  acts.delete(['wind'], 'menu');
-  c.toast.onLeave('timer');
-  assert.equal(session.lattice.hasNode('wind'), false);
-  session.undo();
-  assert.equal(session.lattice.hasNode('wind'), true);
-});
 
 test('a completion whose Undo throws reports its static operation and lets its toast leave', () => {
   const error = new Error('private content');
@@ -402,42 +360,6 @@ test('expired create receipt causes no quiet marker or Undo event', () => {
   assert.deepEqual(calls, []);
 });
 
-for (const via of ['timer', 'left']) {
-  test(`a held deletion released through ${via} exposes no masked work in its real session notification or persisted state`, async () => {
-    const observed = [];
-    const saved = [];
-    const session = new SyncSession({ treeId: 'sail', registry: null,
-      store: { save: async (_treeId, state) => saved.push(state.frame) } });
-    const data = { id: 'sail', title: 'Sail', nodes: [
-      { id: 'course', label: 'Choose a course', prerequisites: [] },
-      { id: 'wind', label: 'Read the wind', prerequisites: ['course'] },
-      { id: 'dock', label: 'Leave the dock', prerequisites: ['wind'] },
-    ] };
-    session.seed(data);
-    session.onTreeChanged(() => observed.push(session.maskedWork()));
-    const { acts, c, calls } = fixture({ tree: new SkillTree(data), session });
-    acts.delete(['wind'], 'menu');
-    assert.deepEqual(session.maskedWork(), []);
-    assert.equal(saved.length, 0);
-    c.toast.onLeave(via);
-    await Promise.resolve();
-    assert.deepEqual(observed, [[]]);
-    assert.deepEqual(session.maskedWork(), []);
-    assert.deepEqual(session.lattice.presentEdges(), [{ from: 'course', to: 'dock' }]);
-    const persisted = new SyncSession({ treeId: 'sail', registry: null });
-    assert.equal(saved.length, 1);
-    persisted.lattice.join(saved[0]);
-    assert.deepEqual(persisted.maskedWork(), []);
-    assert.deepEqual(persisted.lattice.toTreeData().nodes.map(({ id, prerequisites }) => ({ id, prerequisites })), [
-      { id: 'course', prerequisites: [] }, { id: 'dock', prerequisites: ['course'] },
-    ]);
-    assert.deepEqual(calls, [
-      ['event', 'roadmap_board_delete', { step: 'held', door: 'menu', view: 'board' }],
-      ['event', 'roadmap_board_delete', { step: 'sent', via, view: 'board' }],
-    ]);
-  });
-}
-
 test('recolor dispatches once with the common receipt policy, preserves the query and Undo targets its receipt quietly', () => {
   const options = [];
   const { acts, c, calls, receipt } = fixture();
@@ -556,23 +478,6 @@ for (const action of ['edit', 'recolor']) {
     }
   });
 }
-
-test('edit is one session receipt and global revert restores its fields and edges together', () => {
-  const session = new SyncSession({ treeId: 'sail', registry: null });
-  session.seed({ id: 'sail', title: 'Sail', nodes: [
-    { id: 'wind', label: 'Wind', color: 'blue', prerequisites: [] },
-    { id: 'dock', label: 'Dock', color: 'blue', prerequisites: ['wind'] },
-  ] });
-  const before = session.lattice.toTreeData();
-  const receipts = [];
-  const dispatch = session.dispatch.bind(session);
-  session.dispatch = (gesture, options) => { const receipt = dispatch(gesture, options); receipts.push(receipt); return receipt; };
-  const { acts } = fixture({ session, tree: new SkillTree(before) });
-  assert.deepEqual(acts.edit(editRequest), { ok: true });
-  assert.equal(receipts.length, 1);
-  assert.equal(session.revert(receipts[0]), true);
-  assert.deepEqual(session.lattice.toTreeData(), before);
-});
 
 test('an applied edit remains successful when activity emission fails and reports the unexpected failure', () => {
   const error = new Error('private content');
@@ -695,27 +600,6 @@ for (const action of ['create', 'recolor', 'complete', 'delete']) {
     assert.equal(c.toast.action.receipt === true, ['create', 'recolor'].includes(action));
   });
 }
-
-test('a held delete whose timer expires during discard waits for the server baseline', () => {
-  const { acts, c, calls } = fixture();
-  acts.delete(['wind'], 'menu');
-  const held = c.held;
-  c.session.rebaselining = 'structure';
-  acts.release('timer');
-  assert.equal(acts.held, held);
-  assert.equal(acts.pending.held, held);
-  assert.equal(acts.pending.releaseVia, 'timer');
-  assert.deepEqual(calls, [['event', 'roadmap_board_delete', { step: 'held', door: 'menu', view: 'board' }]]);
-  c.session.rebaselining = null;
-  acts.release(acts.pending.releaseVia);
-  assert.equal(acts.held, null);
-  assert.equal(acts.pending, null);
-  assert.deepEqual(calls, [
-    ['event', 'roadmap_board_delete', { step: 'held', door: 'menu', view: 'board' }],
-    ['dispatch', { kind: 'BulkDelete', nodeIds: ['wind'] }],
-    ['event', 'roadmap_board_delete', { step: 'sent', via: 'timer', view: 'board' }],
-  ]);
-});
 
 test('Graph detail edits use the same action and receipt policy as Board detail edits', () => {
   for (const graphActive of [false, true]) {

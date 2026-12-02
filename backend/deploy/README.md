@@ -23,9 +23,8 @@ replaces an older one safely.
 
 Web Deploy's runs that can reach the VPS go one at a time under a lock of their own, `deploy-vps-web`, in the order they
 began to wait, which for pushes that are not simultaneous is the order they were pushed. A waiting run is replaced by
-the next to wait, and a later push carries its commits. Such a run tests the suite with roadmap's room `on`, the
-reading production serves, and its `build-and-deploy` job stops before it builds where the running server's room is
-anything else. Only that job takes `deploy-vps`, once the type check and the suite have passed, and keeps it from
+the next to wait, and a later push carries its commits. Its `build-and-deploy` job stops before it builds where the
+running server's roadmap switch is anything but `on`, as the room reads the device's copy. Only that job takes `deploy-vps`, once the type check and the suite have passed, and keeps it from
 reading the host's switch to the rsync.
 
 A Web Deploy run on `main` ends `cancelled` in three ways. One replaced while it waited in `deploy-vps-web` ran no
@@ -949,7 +948,7 @@ A run's jobs, in order, and what each prints; run 44846026848's log reads by thi
 
 | Job · step | Host stage | What it does | What it prints |
 | --- | --- | --- | --- |
-| `web` · Confirm the backup, Build | — | Refuses a run from anything but `main`, another `backup` text or a short `image_tag`; builds the web as Web Deploy does, with `VITE_ROADMAP_REPLICA_ROOM=on`, before anything pauses; keeps it as the run's artifact | the build's own output |
+| `web` · Confirm the backup, Build | — | Refuses a run from anything but `main`, another `backup` text or a short `image_tag`; builds the web as Web Deploy does, before anything pauses; keeps it as the run's artifact | the build's own output |
 | `guard` | — | Refuses while any workflow naming the `deploy-vps` lock, another cutover and the restore door among them, has a run queued or running | which one is busy |
 | `cutover` · Check the host is ready | `check` | Refuses unless `.env` names `image_tag`, the server runs its pinned image carrying the tool, `roadmap-engine.env` is empty, compose reads it, Caddy mounts the pause, the site is not paused and the disk holds three times the database and a GiB more; then starts the pinned image once outside compose, with no setting but a throwaway database of its own schema, its port and `ROADMAP_ENGINE_ENABLED=1`, and refuses unless it answers `GET /v1/socket` and `POST /v1/trees` `410 client-update-required`, keeping a probe that does not answer so its last 200 log lines go to the run's folder | the database's size and the free disk in MB; the probe's two answers; `PASS check`, or the probe's container state |
 | Pause the site | `pause` | Writes `maintenance/on`, then waits for the public page and API to answer `503` | `PASS pause`, `PASS site … 503` |
@@ -1010,10 +1009,9 @@ the restore door seals them.
   ([What a deploy replaces](#what-a-deploy-replaces)) runs every check here as one that replaces it: the floor is
   checked against the `image_tag` dispatched, whose backend inputs the kept image was built from, and the kept server's
   switch and `410` are checked after `up` like a new one's.
-- **The web**: Web Deploy reads the running server's switch before it builds. A run that can deploy has tested the
-  suite with the room `on` alone, so it holds its release there unless the switch reads `on`, and builds
-  `VITE_ROADMAP_REPLICA_ROOM` `on`; a pull request's build reaches no host and builds it off, after its suite ran under
-  both readings. Its preflight holds any release whose room the running server's is not, the cutover's own among them.
+- **The web**: every build's room reads the device's copy, which only a server with the switch on answers. Web Deploy
+  reads the running server's switch before it builds and holds its release unless it reads `on`; its preflight holds
+  any release the running server's switch does not serve, the cutover's own among them.
 
 No GitHub variable names the switch, and `deploy.yml` never renders or ships either file. `test/deploy/deploy_production_test.py`
 pins all three, and `test/deploy/roadmap_cutover_test.py` the cutover: the order of its stages, the probe of the image,

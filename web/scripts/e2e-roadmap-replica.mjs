@@ -1,36 +1,32 @@
-// The roadmap room's writes end to end on a local stack, once with the server's roadmap engine and the web's switch on
-// (the room on the device's copy) and once with both off (roadmap's own sync). One owner on several devices, each a
-// browser context with its own store: Undo and Redo, edits made offline syncing once the connection returns, Settings'
-// export of every roadmap read from the device's copy with no connection (with the switch on), a change made without
-// knowing of another device's delete (INV-1), a change made on a device that already holds that delete (INV-1, the
-// server keeping the step's other fields), the line that tells the person once of a link of theirs that reached the
-// server after another device's delete of its step, named from the device's note in a room opened after a reload (§6),
-// a roadmap's deletion and a sign-out that leave no step's name in the device's store (§6), a roadmap's deletion from
-// the switcher, a change to a roadmap another device deleted, kept in the one list of what cannot land (§6, flow 49),
-// and the sign-in and sign-out questions of flow 50 (§5 Signed out): a browser's signed-out roadmaps added without
-// asking to an account that holds none, Add, Discard and Escape where it holds some, and Keep and Discard at a sign-out
-// with a change unsent, only with the switch on; with it off, the silent claim and plain sign-out of roadmap's own
-// sync; and the carry-over of what the last old bundle kept in a browser (§8.2), its stores written by the old bundle's
-// own code: with the switch on, a roadmap made signed out, its marks and workspace carried and kept through a sign-in,
-// its old stores kept until the server takes it, and a signed-in browser's unsent changes carried to the server, its
-// old stores gone once carried; with it off, the old stores untouched. With the switch on, also readers and signed-out
-// births (§5): a stranger, signed out and signed in, opening a public roadmap and its subtree by link, the card of the
-// step that owns it showing how far the subtree is, each followed on the live socket as the room opens it (a signed-in
-// reader's own overlay with it), and dropped as each leaves; a private roadmap no stranger can read; a
-// browser that keeps nothing, which is not supported, shown the room's load error; and a roadmap made at the birth door
-// signed out, held in the browser's anon replica and joining at sign-in an account that holds none. The home card, the
-// landing and the room's switcher list the person's roadmaps: with the switch on from the device's copy, the account's
-// signed in and the browser's own signed out; with it off from the server's list, which holds none signed out. The
-// public demo, opened signed out and signed in as a stranger, its coach played and its Board and step read, shows the
-// same in both runs, with the switch on from the engine's copy the cutover's `demo` stage adopted before the server
-// started. With the switch on every page meets the server as the move leaves it (§7, §8.3): the server, with its engine
-// on, answers each route the move retires 410 and the old socket refuses, and the run holds, from the server's own
-// refusal lines, that no page asked for one. Last, every person leaves the app, and the run waits, within its bound,
-// until the local intake holds the room's events, those only the switch emits only with it on. Each run has its own
-// database, server and built app on the given ports, and stops and drops them. It prints no id and no roadmap text: a
-// check that passes prints its name, and a failure prints the failing check's name, the words of the assertion that
-// failed (none of which names a roadmap, a step or an id) or else only the kind of error, and the path of the stack
-// log, which holds the full error and the stack's output and stays on this machine.
+// The roadmap room's writes end to end on a local stack, the server's roadmap engine on and the room on the device's
+// copy. One owner on several devices, each a browser context with its own store: Undo and Redo, edits made offline
+// syncing once the connection returns, Settings' export of every roadmap read from the device's copy with no connection,
+// a change made without knowing of another device's delete (INV-1), a change made on a device that already holds that
+// delete (INV-1, the server keeping the step's other fields), the line that tells the person once of a link of theirs
+// that reached the server after another device's delete of its step, named from the device's note in a room opened after
+// a reload (§6), a roadmap's deletion and a sign-out that leave no step's name in the device's store (§6), a roadmap's
+// deletion from the switcher, a change to a roadmap another device deleted, kept in the one list of what cannot land
+// (§6, flow 49), and the sign-in and sign-out questions of flow 50 (§5 Signed out): a browser's signed-out roadmaps added
+// without asking to an account that holds none, Add, Discard and Escape where it holds some, and Keep and Discard at a
+// sign-out with a change unsent; and the carry-over of what the last old bundle kept in a browser (§8.2), its stores
+// written by the old bundle's own code: a roadmap made signed out, its marks and workspace carried and kept through a
+// sign-in, its old stores kept until the server takes it, and a signed-in browser's unsent changes carried to the server,
+// its old stores gone once carried. Also readers and signed-out births (§5): a stranger, signed out and signed in,
+// opening a public roadmap and its subtree by link, the card of the step that owns it showing how far the subtree is,
+// each followed on the live socket as the room opens it (a signed-in reader's own overlay with it), and dropped as each
+// leaves; a private roadmap no stranger can read; a browser that keeps nothing, which is not supported, shown the room's
+// load error; and a roadmap made at the birth door signed out, held in the browser's anon replica and joining at sign-in
+// an account that holds none. The home card and the room's switcher list the person's roadmaps from the
+// device's copy: the account's signed in and the browser's own signed out. The public demo, opened signed out and signed
+// in as a stranger, its coach played and its Board and step read, shows the same both ways, from the engine's copy the
+// cutover's `demo` stage adopted before the server started. Every page meets the server as the move leaves it (§7,
+// §8.3): the server answers each route the move retires 410 and the old socket refuses, and the run holds, from the
+// server's own refusal lines, that no page asked for one. Last, every person leaves the app, and the run waits, within
+// its bound, until the local intake holds the room's events. The run has its own database, server and built app on the
+// given ports, and stops and drops them. It prints no id and no roadmap text: a check that passes prints its name, and a
+// failure prints the failing check's name, the words of the assertion that failed (none of which names a roadmap, a step
+// or an id) or else only the kind of error, and the path of the stack log, which holds the full error and the stack's
+// output and stays on this machine.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -89,26 +85,10 @@ async function stopped(children) {
 
 const source = (path) => import(pathToFileURL(resolve(path)).href);
 
-// Two roadmaps of the owner's: three steps in a line, and one of a single step. With the engine on they are planted
-// through roadmap's domain actions on a device of the owner's; with it off, through the rooms' routes.
-async function seed(mode, secret, account) {
+// The owner's roadmaps, planted through roadmap's domain actions on a device of the owner's: three steps in a line, one
+// of a single step, and one more.
+async function seed(secret, account) {
   const planted = { sail: 'Learn to sail', knot: 'Learn to knot' };
-  if (mode === 'off') {
-    const plant = async (body) => {
-      const response = await fetch(`${backend}/v1/trees`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
-        body: JSON.stringify(body), signal: AbortSignal.timeout(10_000) });
-      assert.ok(response.ok, 'the roadmap was planted');
-      return (await response.json()).treeId;
-    };
-    const sail = await plant({ title: planted.sail, nodes: [
-      { id: 'course', label: 'Choose a course', color: 'terracotta', prerequisites: [] },
-      { id: 'wind', label: 'Read the wind', color: 'terracotta', prerequisites: ['course'] },
-      { id: 'dock', label: 'Leave the dock', color: 'terracotta', prerequisites: ['wind'] },
-    ] });
-    await settle(1100);
-    const knot = await plant({ title: planted.knot, nodes: [{ id: 'bowline', label: 'Tie a bowline', color: 'terracotta', prerequisites: [] }] });
-    return { sail, knot };
-  }
   const device = await OwnerDevice.open('seed', secret, account);
   try {
     const sail = await device.plant(new device.domain.CreateRoadmap(planted.sail, { steps: [
@@ -268,29 +248,6 @@ class Device {
       new MutationObserver((records) => {
         for (const record of records) for (const node of record.addedNodes) if (node.classList?.contains('wm-decision')) window.decisionsShown += 1;
       }).observe(document, { childList: true, subtree: true });
-      // Whether the room with the switch off has taken its socket's first answer, the subscribe's graft, after which it
-      // takes a write: unset as the room opens or closes a socket, and set once the room's own handler has run on the
-      // graft.
-      const Socket = window.WebSocket;
-      window.WebSocket = class extends Socket {
-        constructor(...args) {
-          super(...args);
-          if (!this.url.includes('/v1/socket')) return;
-          window.todaysRoomAnswered = false;
-          this.addEventListener('close', () => { window.todaysRoomAnswered = false; });
-        }
-
-        addEventListener(type, listener, options) {
-          if (type !== 'message' || !this.url.includes('/v1/socket')) return super.addEventListener(type, listener, options);
-          return super.addEventListener(type, (event) => {
-            listener.call(this, event);
-            try {
-              const frame = JSON.parse(event.data);
-              if (frame.t === 'subgraph' && frame.intent === 'delta') window.todaysRoomAnswered = true;
-            } catch {}
-          }, options);
-        }
-      };
     });
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
@@ -308,12 +265,6 @@ class Device {
         }
       });
       socket.on('close', () => device.following.clear());
-    });
-    // The room with the switch off reads its roadmap over `GET /v1/trees/{id}`; the room on the device's copy never
-    // does.
-    page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) device.todaysRoom = false; });
-    page.on('request', (request) => {
-      if (request.method() === 'GET' && /^\/v1\/trees\/t_[0-9a-f]+$/.test(new URL(request.url()).pathname)) device.todaysRoom = true;
     });
     page.on('pageerror', () => device.errors.push('pageerror'));
     page.on('console', (message) => { if (message.type() === 'error' && !/Failed to load resource|net::ERR/.test(message.text())) device.errors.push('console'); });
@@ -382,8 +333,6 @@ class Device {
     this.errors = [];
     // The scopes this page's live socket follows, as the frames it sent say: each it sent `sub` for and no `unsub` since.
     this.following = new Set();
-    // Whether the page holds the room with the switch off.
-    this.todaysRoom = false;
   }
 
   // Which of a roadmap's scopes the live socket follows: its tree scope, and the person's own overlay of it.
@@ -427,7 +376,7 @@ class Device {
   }
 
   async create(label, after = null) {
-    await this.page.locator('.st-roadmap-identity').getByRole('button', { name: 'New step', exact: true }).click();
+    await this.page.getByRole('banner').getByRole('button', { name: 'New step', exact: true }).click();
     const composer = this.page.getByRole('dialog', { name: 'New step', exact: true });
     await composer.locator('input').first().fill(label);
     if (after) {
@@ -519,18 +468,13 @@ class Device {
   }
 
   // The connection cut once the service worker controls the page and has primed the offline shell, so the room's
-  // lazy chunks still load, and once the room with the switch off has its socket's first answer, so it takes a write:
-  // the run waits for what a person's second visit already has.
+  // lazy chunks still load: the run waits for what a person's second visit already has.
   async offline() {
     const end = Date.now() + 30_000;
     const ready = () => this.page.evaluate(async () => !!navigator.serviceWorker.controller
       && !!(await (await (await caches.open('windmill-shell-v2')).match('/offline-generation'))?.json()));
     while (!await ready()) {
       if (Date.now() > end) throw new Error('the offline shell was not primed within 30 s');
-      await settle(100);
-    }
-    while (this.todaysRoom && !await this.page.evaluate(() => window.todaysRoomAnswered === true)) {
-      if (Date.now() > end) throw new Error('today’s room had no answer from its socket within 30 s');
       await settle(100);
     }
     await this.context.setOffline(true);
@@ -541,7 +485,7 @@ class Device {
     const step = await this.openStep(label);
     await step.getByRole('button', { name: 'Edit name', exact: true }).click();
     await this.page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
-    await this.page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
+    await this.page.getByRole('textbox', { name: 'Name', exact: true }).press('Enter');
     await this.page.getByRole('article', { name, exact: true }).waitFor();
     await this.closeStep();
   }
@@ -567,8 +511,8 @@ class Device {
   }
 
   async deleteStep(label) {
-    const step = await this.openStep(label);
-    await step.getByRole('button', { name: 'More', exact: true }).click();
+    await this.openStep(label);
+    await this.page.locator('.st-step-bar').getByRole('button', { name: 'More', exact: true }).click();
     await this.page.getByRole('menuitem', { name: 'Delete step' }).click();
     await this.page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
     await this.page.locator('.st-board-toast').waitFor({ state: 'detached', timeout: 15_000 });
@@ -641,13 +585,6 @@ const replicasIn = (store) => store.records.filter(({ key }) => key.startsWith('
   const unsent = store.records.filter(({ key: other, value: entry }) => other.startsWith('["outbox"') && JSON.parse(other)[1] === handle && entry.state !== 'acked');
   return [value.state, unsent.length];
 }).sort();
-// The titles of an account's roadmaps as the server lists them with the switch off (GET /v1/trees).
-async function listedTitles(secret) {
-  const response = await fetch(`${backend}/v1/trees`, { headers: { Authorization: `Bearer ${secret}` }, signal: AbortSignal.timeout(10_000) });
-  assert.ok(response.ok, 'the server listed the account\'s roadmaps');
-  return (await response.json()).trees.map((tree) => tree.title ?? '');
-}
-
 // The files of a stored zip, as the export writes one, in its order.
 function filesIn(bytes) {
   const files = [];
@@ -668,8 +605,8 @@ async function shoot(device, name) {
   await device.page.screenshot({ path: resolve(process.env.WM_E2E_SHOTS, `${name}.png`) });
 }
 
-async function scenarios(mode, browser, { secret, second, session, intake, empty, carrier, stranger, climber, lister, demoer, refused }, account, check) {
-  const { sail, knot, row } = await seed(mode, secret, account);
+async function scenarios(browser, { secret, second, session, intake, empty, carrier, stranger, climber, lister, demoer, refused }, account, check) {
+  const { sail, knot, row } = await seed(secret, account);
   const address = `#/app/${sail}`;
   const a = await Device.open(browser, secret);
   const devices = [a];
@@ -697,29 +634,26 @@ async function scenarios(mode, browser, { secret, second, session, intake, empty
         && await b.card('Tie a reef knot').count() === 1), 'another device shows the new steps and the mark');
     });
 
-    if (mode === 'on') {
-      await check('Settings’ export reads every roadmap from the device’s copy with no connection: a file each, with every step and mark', async () => {
-        assert.ok(await a.storeUntil((store) => [sail, knot, row].every((tree) => rowsOf(store, 'confirmed', `tree/${tree}`).some((each) => each.t === 'node'))),
-          'the device holds every roadmap of the account');
-        await a.page.goto(`${origin}/app/settings`);
-        const exportAll = a.page.getByRole('button', { name: 'Export trees', exact: true });
-        await exportAll.waitFor();
-        await a.offline();
-        const [download] = await Promise.all([a.page.waitForEvent('download'), exportAll.click()]);
-        const files = filesIn(readFileSync(await download.path()));
-        const lines = files.flatMap((file) => file.text.split('\n'));
-        assert.deepEqual({ files: files.length, steps: lines.filter((line) => /^\s*- /.test(line)).length, marks: lines.filter((line) => /^\s*- \[x\] /.test(line)).length },
-          { files: 3, steps: 7, marks: 1 }, 'the archive holds a file for each roadmap, every step and the one mark');
-        await a.page.getByText('Exported 3 roadmaps.', { exact: true }).waitFor();
-        await a.context.setOffline(false);
-      });
-      await a.board(address);
-    }
+    await check('Settings’ export reads every roadmap from the device’s copy with no connection: a file each, with every step and mark', async () => {
+      assert.ok(await a.storeUntil((store) => [sail, knot, row].every((tree) => rowsOf(store, 'confirmed', `tree/${tree}`).some((each) => each.t === 'node'))),
+        'the device holds every roadmap of the account');
+      await a.page.goto(`${origin}/app/settings`);
+      const exportAll = a.page.getByRole('button', { name: 'Export trees', exact: true });
+      await exportAll.waitFor();
+      await a.offline();
+      const [download] = await Promise.all([a.page.waitForEvent('download'), exportAll.click()]);
+      const files = filesIn(readFileSync(await download.path()));
+      const lines = files.flatMap((file) => file.text.split('\n'));
+      assert.deepEqual({ files: files.length, steps: lines.filter((line) => /^\s*- /.test(line)).length, marks: lines.filter((line) => /^\s*- \[x\] /.test(line)).length },
+        { files: 3, steps: 7, marks: 1 }, 'the archive holds a file for each roadmap, every step and the one mark');
+      await a.page.getByText('Exported 3 roadmaps.', { exact: true }).waitFor();
+      await a.context.setOffline(false);
+    });
+    await a.board(address);
 
     const c = await Device.open(browser, secret);
     devices.push(c);
-    await check(mode === 'on' ? 'INV-1: a step changed without knowing of its delete comes back, renamed, on every device'
-      : 'today: a step renamed without knowing of its delete stays deleted', async () => {
+    await check('INV-1: a step changed without knowing of its delete comes back, renamed, on every device', async () => {
       await a.offline();
       await b.board(address);
       await b.deleteStep('Leave the dock');
@@ -727,151 +661,139 @@ async function scenarios(mode, browser, { secret, second, session, intake, empty
       await a.rename('Leave the dock', 'Leave the harbour');
       await a.context.setOffline(false);
       const cameBack = await c.until(address, async () => await c.card('Leave the harbour').count() === 1, 30_000);
-      assert.equal(cameBack, mode === 'on', mode === 'on' ? 'the renamed step came back' : 'the renamed step stayed deleted');
+      assert.ok(cameBack, 'the renamed step came back');
     });
 
     await a.board(address);
-    if (mode === 'on') {
-      await check('§6: a step linked offline to a step another device deleted is told once what it follows now, and a revival the device never saw is not', async () => {
-        await a.offline();
-        await a.create('Trim the sail', /Read the wind/);
-        await b.board(address);
-        await b.deleteStep('Read the wind');
-        assert.ok(await c.until(address, async () => await c.card('Read the wind').count() === 0), 'the delete reached the server');
-        await a.context.setOffline(false);
-        await a.page.locator('.st-board-landed').waitFor({ timeout: 45_000 });
-        await a.card('Read the wind').waitFor({ state: 'detached' });
-        assert.deepEqual(await a.landed(), [['Trim the sail', 'Read the wind was removed. This now follows Choose a course.']],
-          'the step linked offline says it once; the step renamed without knowing of its delete says nothing');
-        const step = await a.openStep('Trim the sail');
-        assert.equal(await step.locator('.st-step-landed').innerText(), 'Read the wind was removed. This now follows Choose a course.', 'the step\'s page says the same line');
-        await a.closeStep();
-        await a.board(address);
-        assert.deepEqual(await a.landed(), [], 'a later opening is quiet');
-      });
-      await check('INV-1: a change made on a device that holds only the spent id of a step another device deleted brings it back on every device with the change and its other fields', async () => {
-        const n = await OwnerDevice.open('owner-device', secret, account);
-        try {
-          await n.engine.start();
-          assert.ok(await n.pulled(() => n.step(sail, 'Tie a reef knot') !== null), 'the device holds the roadmap');
-          const reefKnot = n.step(sail, 'Tie a reef knot');
-          await b.board(address);
-          await b.deleteStep('Tie a reef knot');
-          assert.ok(await c.until(address, async () => await c.card('Tie a reef knot').count() === 0), 'the delete reached the server');
-          assert.ok(await n.pulled(() => n.engine.readMetadata(`tree/${sail}`).spent.some((row) => row.id === reefKnot)), 'the device keeps only the spent id');
-          const changed = await n.runner.runAct(new n.domain.ChangeStep(sail, reefKnot, { description: 'Hold it under load' }));
-          assert.equal(changed.kind, 'committed', 'the change is admitted');
-          await n.sent();
-        } finally {
-          n.engine.close();
-        }
-        assert.ok(await c.until(address, async () => await c.card('Tie a reef knot').count() === 1), 'the step came back with its name');
-        const step = await c.openStep('Tie a reef knot');
-        assert.ok((await step.innerText()).includes('Hold it under load'), 'the step came back with the change');
-        await c.closeStep();
-      });
+    await check('§6: a step linked offline to a step another device deleted is told once what it follows now, and a revival the device never saw is not', async () => {
+      await a.offline();
+      await a.create('Trim the sail', /Read the wind/);
+      await b.board(address);
+      await b.deleteStep('Read the wind');
+      assert.ok(await c.until(address, async () => await c.card('Read the wind').count() === 0), 'the delete reached the server');
+      await a.context.setOffline(false);
+      await a.page.locator('.st-board-landed').waitFor({ timeout: 45_000 });
+      await a.card('Read the wind').waitFor({ state: 'detached' });
+      assert.deepEqual(await a.landed(), [['Trim the sail', 'Read the wind was removed. This now follows Choose a course.']],
+        'the step linked offline says it once; the step renamed without knowing of its delete says nothing');
+      const step = await a.openStep('Trim the sail');
+      assert.equal(await step.locator('.st-step-landed').innerText(), 'Read the wind was removed. This now follows Choose a course.', 'the step\'s page says the same line');
+      await a.closeStep();
       await a.board(address);
-      await check('§6: a line about a step linked to one another device deleted names it from the device’s note when the room opens again', async () => {
-        let trim = null;
-        assert.ok(await a.storeUntil((store) => (trim = stepIn(store, sail, 'Trim the sail')) !== null), 'the device holds the step it links from');
-        await a.offline();
+      assert.deepEqual(await a.landed(), [], 'a later opening is quiet');
+    });
+    await check('INV-1: a change made on a device that holds only the spent id of a step another device deleted brings it back on every device with the change and its other fields', async () => {
+      const n = await OwnerDevice.open('owner-device', secret, account);
+      try {
+        await n.engine.start();
+        assert.ok(await n.pulled(() => n.step(sail, 'Tie a reef knot') !== null), 'the device holds the roadmap');
+        const reefKnot = n.step(sail, 'Tie a reef knot');
         await b.board(address);
-        await b.deleteStep('Trim the sail');
-        assert.ok(await c.until(address, async () => await c.card('Trim the sail').count() === 0), 'the delete reached the server');
-        await a.create('Ease the sheet', /Trim the sail/);
+        await b.deleteStep('Tie a reef knot');
+        assert.ok(await c.until(address, async () => await c.card('Tie a reef knot').count() === 0), 'the delete reached the server');
+        assert.ok(await n.pulled(() => n.engine.readMetadata(`tree/${sail}`).spent.some((row) => row.id === reefKnot)), 'the device keeps only the spent id');
+        const changed = await n.runner.runAct(new n.domain.ChangeStep(sail, reefKnot, { description: 'Hold it under load' }));
+        assert.equal(changed.kind, 'committed', 'the change is admitted');
+        await n.sent();
+      } finally {
+        n.engine.close();
+      }
+      assert.ok(await c.until(address, async () => await c.card('Tie a reef knot').count() === 1), 'the step came back with its name');
+      const step = await c.openStep('Tie a reef knot');
+      assert.ok((await step.innerText()).includes('Hold it under load'), 'the step came back with the change');
+      await c.closeStep();
+    });
+    await a.board(address);
+    await check('§6: a line about a step linked to one another device deleted names it from the device’s note when the room opens again', async () => {
+      let trim = null;
+      assert.ok(await a.storeUntil((store) => (trim = stepIn(store, sail, 'Trim the sail')) !== null), 'the device holds the step it links from');
+      await a.offline();
+      await b.board(address);
+      await b.deleteStep('Trim the sail');
+      assert.ok(await c.until(address, async () => await c.card('Trim the sail').count() === 0), 'the delete reached the server');
+      await a.create('Ease the sheet', /Trim the sail/);
+      await a.page.goto(`${origin}/#/app/roadmaps`);
+      await a.page.locator('.st-roadmaps-row').first().waitFor();
+      await a.context.setOffline(false);
+      let ease = null;
+      assert.ok(await a.storeUntil((store) => (ease = stepIn(store, sail, 'Ease the sheet')) !== null
+        && spentIn(store, sail, trim) && stepIn(store, sail, 'Trim the sail') === null),
+        'the new step reached the server after the delete, and the device holds the delete, the step\'s spent id alone');
+      assert.deepEqual(notesIn(await a.store())[`landing:${sail}`], { nodes: [ease], edges: [[trim, ease]], revived: [], names: [{ id: trim, name: 'Trim the sail' }] },
+        'the device\'s note holds the new step, its link, and the name of the step the link comes from');
+      await a.page.reload();
+      await a.board(address);
+      await a.page.locator('.st-board-landed').waitFor({ timeout: 45_000 });
+      assert.deepEqual(await a.landed(), [['Ease the sheet', 'Trim the sail was removed. This now follows Choose a course.']],
+        'a room that never read the deleted step names it from the device\'s note');
+      assert.ok(await a.storeUntil((store) => !(`landing:${sail}` in notesIn(store))), 'saying the line takes the note');
+      await a.board(address);
+      assert.deepEqual(await a.landed(), [], 'a later opening is quiet');
+    });
+    await check('§6: a roadmap’s deletion takes the device’s note of it, and a sign-out with Keep takes every note: the device’s store keeps no name of a step', async () => {
+      const d = await Device.open(browser, second);
+      devices.push(d);
+      await d.board(address);
+      await d.create('Coil the line', /Choose a course/);
+      await d.board(`#/app/${row}`);
+      await d.create('Feather the oars', /Grip the oars/);
+      assert.ok(await c.until(`#/app/${row}`, async () => await c.card('Feather the oars').count() === 1), 'the new step reached the server');
+      const made = notesIn(await d.store());
+      assert.deepEqual({ notes: Object.keys(made).sort(), named: [holds(made, 'Choose a course'), holds(made, 'Grip the oars')] },
+        { notes: [`landing:${row}`, `landing:${sail}`].sort(), named: [true, true] }, 'the device notes its new steps in each roadmap, with the name of the step each link comes from');
+      await d.board(`#/app/${row}`);
+      await d.deleteFromSwitcher('Learn to row');
+      await d.page.locator('.st-board-toast').waitFor();
+      await d.page.locator('.st-board-toast').waitFor({ state: 'detached', timeout: 15_000 });
+      const deleted = notesIn(await d.store());
+      assert.deepEqual({ notes: Object.keys(deleted), named: [holds(deleted, 'Choose a course'), holds(deleted, 'Grip the oars')] },
+        { notes: [`landing:${sail}`], named: [true, false] }, 'the deleted roadmap\'s note left with it; the note of a roadmap that stands stays until sign-out');
+      await d.signOut();
+      const ask = d.page.getByRole('dialog', { name: 'Sign out?', exact: true });
+      await ask.getByRole('button', { name: 'Sign out', exact: true }).click();
+      await ask.waitFor({ state: 'detached' });
+      assert.ok(await d.storeUntil((store) => store.records.some(({ key, value }) => key.startsWith('["replica"') && value.state === 'dormant')
+        && !headOf(store).signOut && !headOf(store).deviceCleanup), 'the sign-out finished with Keep and the products\' cleanup ran');
+      const out = await d.store();
+      assert.deepEqual({ notes: notesIn(out), named: ['Choose a course', 'Grip the oars'].filter((words) => holds(out, words)) },
+        { notes: {}, named: [] }, 'after a sign-out with Keep the device\'s store holds no landing note, and no record or row names a step a link came from');
+      const end = Date.now() + 45_000;
+      let listed = 0;
+      while (listed !== 2 && Date.now() < end) {
         await a.page.goto(`${origin}/#/app/roadmaps`);
         await a.page.locator('.st-roadmaps-row').first().waitFor();
-        await a.context.setOffline(false);
-        let ease = null;
-        assert.ok(await a.storeUntil((store) => (ease = stepIn(store, sail, 'Ease the sheet')) !== null
-          && spentIn(store, sail, trim) && stepIn(store, sail, 'Trim the sail') === null),
-          'the new step reached the server after the delete, and the device holds the delete, the step\'s spent id alone');
-        assert.deepEqual(notesIn(await a.store())[`landing:${sail}`], { nodes: [ease], edges: [[trim, ease]], revived: [], names: [{ id: trim, name: 'Trim the sail' }] },
-          'the device\'s note holds the new step, its link, and the name of the step the link comes from');
-        await a.page.reload();
-        await a.board(address);
-        await a.page.locator('.st-board-landed').waitFor({ timeout: 45_000 });
-        assert.deepEqual(await a.landed(), [['Ease the sheet', 'Trim the sail was removed. This now follows Choose a course.']],
-          'a room that never read the deleted step names it from the device\'s note');
-        assert.ok(await a.storeUntil((store) => !(`landing:${sail}` in notesIn(store))), 'saying the line takes the note');
-        await a.board(address);
-        assert.deepEqual(await a.landed(), [], 'a later opening is quiet');
-      });
-      await check('§6: a roadmap’s deletion takes the device’s note of it, and a sign-out with Keep takes every note: the device’s store keeps no name of a step', async () => {
-        const d = await Device.open(browser, second);
-        devices.push(d);
-        await d.board(address);
-        await d.create('Coil the line', /Choose a course/);
-        await d.board(`#/app/${row}`);
-        await d.create('Feather the oars', /Grip the oars/);
-        assert.ok(await c.until(`#/app/${row}`, async () => await c.card('Feather the oars').count() === 1), 'the new step reached the server');
-        const made = notesIn(await d.store());
-        assert.deepEqual({ notes: Object.keys(made).sort(), named: [holds(made, 'Choose a course'), holds(made, 'Grip the oars')] },
-          { notes: [`landing:${row}`, `landing:${sail}`].sort(), named: [true, true] }, 'the device notes its new steps in each roadmap, with the name of the step each link comes from');
-        await d.board(`#/app/${row}`);
-        await d.deleteFromSwitcher('Learn to row');
-        await d.page.locator('.st-board-toast').waitFor();
-        await d.page.locator('.st-board-toast').waitFor({ state: 'detached', timeout: 15_000 });
-        const deleted = notesIn(await d.store());
-        assert.deepEqual({ notes: Object.keys(deleted), named: [holds(deleted, 'Choose a course'), holds(deleted, 'Grip the oars')] },
-          { notes: [`landing:${sail}`], named: [true, false] }, 'the deleted roadmap\'s note left with it; the note of a roadmap that stands stays until sign-out');
-        await d.signOut();
-        const ask = d.page.getByRole('dialog', { name: 'Sign out?', exact: true });
-        await ask.getByRole('button', { name: 'Sign out', exact: true }).click();
-        await ask.waitFor({ state: 'detached' });
-        assert.ok(await d.storeUntil((store) => store.records.some(({ key, value }) => key.startsWith('["replica"') && value.state === 'dormant')
-          && !headOf(store).signOut && !headOf(store).deviceCleanup), 'the sign-out finished with Keep and the products\' cleanup ran');
-        const out = await d.store();
-        assert.deepEqual({ notes: notesIn(out), named: ['Choose a course', 'Grip the oars'].filter((words) => holds(out, words)) },
-          { notes: {}, named: [] }, 'after a sign-out with Keep the device\'s store holds no landing note, and no record or row names a step a link came from');
-        const end = Date.now() + 45_000;
-        let listed = 0;
-        while (listed !== 2 && Date.now() < end) {
-          await a.page.goto(`${origin}/#/app/roadmaps`);
-          await a.page.locator('.st-roadmaps-row').first().waitFor();
-          await settle(1500);
-          listed = await a.page.locator('.st-roadmaps-row').count();
-        }
-        assert.equal(listed, 2, 'the deleted roadmap left the other devices\' lists');
-      });
-      await a.board(address);
-      await check('a roadmap’s deletion lands on the person’s roadmaps with Undo, and Undo within the hold returns to it', async () => {
-        await a.deleteFromSwitcher('Learn to sail');
-        await a.page.locator('.st-roadmaps').waitFor();
-        const toast = a.page.locator('.st-board-toast');
-        await toast.getByText('Roadmap deleted', { exact: true }).waitFor();
-        assert.equal(await a.page.locator('.st-roadmaps-row').count(), 1, 'the list holds the roadmap left');
-        await toast.getByRole('button', { name: 'Undo', exact: true }).click();
-        await a.page.locator('.st-board-toast', { hasText: 'Deletion undone' }).waitFor();
-        assert.ok(a.page.url().endsWith(address), 'Undo returns to the roadmap');
-        assert.ok(await c.until(address, async () => await c.card('Choose a course').count() === 1), 'another device still opens it');
-      });
-      await check('after nine seconds the deletion is permanent: another device lists only the roadmap left', async () => {
-        await a.deleteFromSwitcher('Learn to sail');
-        await a.page.locator('.st-board-toast').waitFor();
-        await a.page.locator('.st-board-toast').waitFor({ state: 'detached', timeout: 15_000 });
-        const end = Date.now() + 45_000;
-        let gone = false;
-        while (!gone && Date.now() < end) {
-          await c.page.goto(`${origin}/#/app/roadmaps`);
-          await c.page.locator('.st-roadmaps-row').first().waitFor();
-          await settle(1500);
-          gone = await c.page.locator('.st-roadmaps-row').count() === 1;
-        }
-        assert.ok(gone, 'the deleted roadmap left every list');
-      });
-    } else {
-      await check('today a roadmap’s deletion lands on the newest roadmap left, with no Undo, and the server serves it no more', async () => {
-        await a.deleteFromSwitcher('Learn to sail');
-        await a.page.waitForURL((url) => !url.hash.endsWith(sail));
-        await a.page.locator('.st-roadmap-progress').waitFor();
-        assert.equal(await a.page.locator('.st-board-toast').count(), 0, 'no Undo is offered');
-        const response = await fetch(`${backend}/v1/trees/${sail}`, { headers: { Authorization: `Bearer ${secret}` }, signal: AbortSignal.timeout(10_000) });
-        assert.equal(response.status, 404, 'the server serves it no more');
-      });
-    }
-    await check(mode === 'on' ? '§6: a change to a roadmap another device deleted is kept here with its reason; Copy takes its words, Discard asks once and empties the list, and the account menu\'s entry leaves with it'
-      : 'today nothing is kept here: the account menu offers no Kept here after a change to a roadmap another device deleted', async () => {
+        await settle(1500);
+        listed = await a.page.locator('.st-roadmaps-row').count();
+      }
+      assert.equal(listed, 2, 'the deleted roadmap left the other devices\' lists');
+    });
+    await a.board(address);
+    await check('a roadmap’s deletion lands on the person’s roadmaps with Undo, and Undo within the hold returns to it', async () => {
+      await a.deleteFromSwitcher('Learn to sail');
+      await a.page.locator('.st-roadmaps').waitFor();
+      const toast = a.page.locator('.st-board-toast');
+      await toast.getByText('Roadmap deleted', { exact: true }).waitFor();
+      assert.equal(await a.page.locator('.st-roadmaps-row').count(), 1, 'the list holds the roadmap left');
+      await toast.getByRole('button', { name: 'Undo', exact: true }).click();
+      await a.page.locator('.st-board-toast', { hasText: 'Deletion undone' }).waitFor();
+      assert.ok(a.page.url().endsWith(address), 'Undo returns to the roadmap');
+      assert.ok(await c.until(address, async () => await c.card('Choose a course').count() === 1), 'another device still opens it');
+    });
+    await check('after nine seconds the deletion is permanent: another device lists only the roadmap left', async () => {
+      await a.deleteFromSwitcher('Learn to sail');
+      await a.page.locator('.st-board-toast').waitFor();
+      await a.page.locator('.st-board-toast').waitFor({ state: 'detached', timeout: 15_000 });
+      const end = Date.now() + 45_000;
+      let gone = false;
+      while (!gone && Date.now() < end) {
+        await c.page.goto(`${origin}/#/app/roadmaps`);
+        await c.page.locator('.st-roadmaps-row').first().waitFor();
+        await settle(1500);
+        gone = await c.page.locator('.st-roadmaps-row').count() === 1;
+      }
+      assert.ok(gone, 'the deleted roadmap left every list');
+    });
+    await check('§6: a change to a roadmap another device deleted is kept here with its reason; Copy takes its words, Discard asks once and empties the list, and the account menu\'s entry leaves with it', async () => {
       const knotAddress = `#/app/${knot}`;
       assert.equal((await a.accountMenu()).some((row) => row.startsWith('Kept here')), false, 'nothing is kept before');
       await a.board(knotAddress);
@@ -879,14 +801,6 @@ async function scenarios(mode, browser, { secret, second, session, intake, empty
       await a.rename('Tie a bowline', 'Tie a running bowline');
       await b.board(knotAddress);
       await b.deleteFromSwitcher('Learn to knot');
-      if (mode === 'off') {
-        await b.page.waitForURL((url) => !url.hash.endsWith(knot));
-        await a.context.setOffline(false);
-        await settle(5000);
-        assert.deepEqual({ entry: (await a.accountMenu()).some((row) => row.startsWith('Kept here')), list: await a.page.locator('.st-kept').count() },
-          { entry: false, list: 0 }, 'with the switch off nothing of the list appears');
-        return;
-      }
       await b.page.locator('.st-board-toast').waitFor();
       await b.page.locator('.st-board-toast').waitFor({ state: 'detached', timeout: 15_000 });
       const end = Date.now() + 45_000;
@@ -936,39 +850,33 @@ async function scenarios(mode, browser, { secret, second, session, intake, empty
       await a.page.setViewportSize({ width: 1440, height: 1000 });
       assert.equal((await a.accountMenu()).some((row) => row.startsWith('Kept here')), false, 'the entry left with the last change');
     });
-    if (mode === 'on') await accountChoices(browser, { session, empty }, account, check, devices);
-    else await todaysAccountChoices(browser, { secret, session }, check, devices);
-    if (mode === 'on') await readersAndBirths(browser, { session, stranger, climber }, account, check, devices);
-    await carryScenario(mode, browser, { session, carrier }, account, check, devices);
-    await yourRoadmaps(mode, browser, { session, lister }, check, devices);
-    const demo = await demoVisits({ session, demoer }, check);
+    await accountChoices(browser, { session, empty }, account, check, devices);
+    await readersAndBirths(browser, { session, stranger, climber }, account, check, devices);
+    await carryScenario(browser, { session, carrier }, account, check, devices);
+    await yourRoadmaps(browser, { session, lister }, check, devices);
+    await demoVisits({ session, demoer }, check);
     await check('no device logged an error', async () => {
       assert.deepEqual(devices.flatMap((device) => device.errors), [], 'no page threw and no console logged an error');
     });
-    if (mode === 'on') {
-      await check('§7: with the switch on, no page asked the server for a route the move retires', async () => {
-        assert.deepEqual(Object.fromEntries(refused), {}, 'the pages asked the server for none of them');
-      });
-    }
-    await check(mode === 'on' ? 'as each person leaves, the intake holds the room’s events, with those only the switch emits'
-      : 'as each person leaves, the intake holds the room’s events, and none of those only the switch emits', async () => {
+    await check('§7: no page asked the server for a route the move retires', async () => {
+      assert.deepEqual(Object.fromEntries(refused), {}, 'the pages asked the server for none of them');
+    });
+    await check('as each person leaves, the intake holds the room’s events', async () => {
       for (const device of devices) await device.page.goto('about:blank');
-      const on = mode === 'on';
       const expected = {
         room: true,
-        kept: on ? ['roadmap_kept', 'roadmap_write_cannot_land'] : [],
-        carry: on ? ['carried', 'cleared', 'found'] : [],
-        undo: on ? ['redo:applied', 'undo:applied'] : [],
-        questions: on ? ['roadmap_signin:add', 'roadmap_signin:cancel', 'roadmap_signin:discard', 'roadmap_signin:shown',
-          'roadmap_signout:discard', 'roadmap_signout:keep', 'roadmap_signout:shown'] : [],
-        unshown: on ? ['missing', 'unkept'] : [],
-        exported: on ? 1 : 0,
+        kept: ['roadmap_kept', 'roadmap_write_cannot_land'],
+        carry: ['carried', 'cleared', 'found'],
+        undo: ['redo:applied', 'undo:applied'],
+        questions: ['roadmap_signin:add', 'roadmap_signin:cancel', 'roadmap_signin:discard', 'roadmap_signin:shown',
+          'roadmap_signout:discard', 'roadmap_signout:keep', 'roadmap_signout:shown'],
+        unshown: ['missing', 'unkept'],
+        exported: 1,
       };
       let arrived = intake();
       for (const end = Date.now() + 30_000; !isDeepStrictEqual(arrived, expected) && Date.now() < end; arrived = intake()) await settle(500);
       assert.deepEqual(arrived, expected, `the intake held ${JSON.stringify(arrived)}`);
     });
-    return demo;
   } finally {
     for (const device of devices) await device.context.close();
   }
@@ -987,7 +895,7 @@ async function pulledFrom(session, account, seen, read) {
   }
 }
 
-// §5 Signed out and flow 50, with the switch on: the sign-in and sign-out questions on a browser's own copy. Each browser
+// §5 Signed out and flow 50: the sign-in and sign-out questions on a browser's own copy. Each browser
 // signs in with a session of its own, as a sign-out or Escape ends the one it signed in with.
 async function accountChoices(browser, { session, empty }, account, check, devices) {
   const owner = await OwnerDevice.open('flow-50-seed', session(account), account);
@@ -1117,44 +1025,7 @@ async function accountChoices(browser, { session, empty }, account, check, devic
   });
 }
 
-// Flow 50's questions with the switch off: the room claims a roadmap planted signed out at sign-in without a question,
-// and asks the shell's plain question at a sign-out after a change made offline.
-async function todaysAccountChoices(browser, { secret, session }, check, devices) {
-  await check('today: a roadmap planted signed out is claimed at sign-in, and no question is asked', async () => {
-    const d = await Device.signedOut(browser);
-    devices.push(d);
-    await d.page.goto(`${origin}/#/app/new`);
-    const name = d.page.getByRole('textbox', { name: 'Name your roadmap', exact: true });
-    await name.fill('Learn to dive');
-    await name.press('Enter');
-    await d.page.waitForURL((url) => /^#\/app\/t_/.test(url.hash));
-    await d.signIn(secret, new URL(d.page.url()).hash);
-    const end = Date.now() + 45_000;
-    while (!(await listedTitles(secret)).includes('Learn to dive') && Date.now() < end) await settle(1000);
-    assert.deepEqual({ claimed: (await listedTitles(secret)).includes('Learn to dive'), shown: await d.page.evaluate(() => window.decisionsShown) },
-      { claimed: true, shown: 0 }, 'the account holds the roadmap, and no question was shown');
-  });
-
-  await check('today: a sign-out after a change made offline asks the shell’s plain question', async () => {
-    const response = await fetch(`${backend}/v1/trees`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
-      body: JSON.stringify({ title: 'Learn to swim', nodes: [{ id: 'float', label: 'Float on your back', color: 'terracotta', prerequisites: [] }] }),
-      signal: AbortSignal.timeout(10_000) });
-    assert.ok(response.ok, 'the roadmap was planted');
-    const { treeId } = await response.json();
-    const d = await Device.open(browser, session());
-    devices.push(d);
-    await d.board(`#/app/${treeId}`);
-    await d.offline();
-    await d.create('Kick your legs');
-    await d.signOut();
-    const ask = d.page.getByRole('dialog', { name: 'Sign out?', exact: true });
-    await ask.getByRole('button', { name: 'Sign out', exact: true }).click();
-    await ask.waitFor({ state: 'detached' });
-    assert.equal(await d.page.evaluate(() => window.decisionsShown), 0, 'no account decision was shown');
-  });
-}
-
-// §5 A reader and Signed out, with the switch on. A stranger opens the owner's public roadmap and the subtree its step owns
+// §5 A reader and Signed out. A stranger opens the owner's public roadmap and the subtree its step owns
 // by their link, signed out and signed in: the step's card shows how far the subtree is, as the server's read of the
 // owner's progress says (§7), the room follows each tree scope as it opens it, the signed-in reader's own overlay with it
 // (E-3) and the signed-out reader's none, and drops both as the person leaves. A private roadmap is in
@@ -1258,10 +1129,9 @@ async function readersAndBirths(browser, { session, stranger, climber }, account
 }
 
 // §7 The public demo, the house account's sample: opened at #/demo by a browser signed out and by one signed in as a
-// stranger, its coach played and its Board and coached step read, the two shown alike. With the switch on its room reads
-// the engine's copy, which the cutover's `demo` stage adopted, and its pages meet the server's refusals with the rest of
-// the run; with it off, the room reads roadmap's own sync. Its coach stands on the Graph, so the visits run in a
-// browser that draws WebGL2. Answers what the demo showed, which the two runs compare.
+// stranger, its coach played and its Board and coached step read, the two shown alike. Its room reads the engine's copy,
+// which the cutover's `demo` stage adopted, and its pages meet the server's refusals with the rest of the run. Its coach
+// stands on the Graph, so the visits run in a browser that draws WebGL2.
 async function demoVisits({ session, demoer }, check) {
   const drawing = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const shown = {};
@@ -1285,53 +1155,35 @@ async function demoVisits({ session, demoer }, check) {
   } finally {
     await drawing.close();
   }
-  return shown.signedOut;
 }
 
-// §7, §8.4 The person's roadmaps where the home card, the landing and the room's switcher list them. With the switch on,
-// every page of the run meeting the server as the move leaves it, they are the device's copy's: the
-// account's signed in and the browser's own signed out. With it off they are the server's list signed in, and signed
-// out it holds none. An account holds two roadmaps, the newer planted last; a browser signed out holds one.
-async function yourRoadmaps(mode, browser, { session, lister }, check, devices) {
+// §7, §8.4 The person's roadmaps where the home card and the room's switcher list them, every page of the run
+// meeting the server as the move leaves it: the device's copy's, the account's signed in and the browser's own signed
+// out. An account holds two roadmaps, the newer planted last; a browser signed out holds one.
+async function yourRoadmaps(browser, { session, lister }, check, devices) {
   const planted = [['Learn to sail', ['Choose a course']], ['Learn to row', ['Grip the oars', 'Pull together']]];
   const trees = [];
-  if (mode === 'on') {
-    const owner = await OwnerDevice.open('lister-seed', session(lister), lister);
-    try {
-      await owner.engine.start();
-      for (const [title, steps] of planted) {
-        trees.push(await owner.plant(new owner.domain.CreateRoadmap(title, { steps: steps.map((label) => ({ key: label, label })), links: [] })));
-        await owner.sent();
-        await settle(1100);
-      }
-    } finally {
-      owner.engine.close();
-    }
-  } else {
+  const owner = await OwnerDevice.open('lister-seed', session(lister), lister);
+  try {
+    await owner.engine.start();
     for (const [title, steps] of planted) {
-      const response = await fetch(`${backend}/v1/trees`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session(lister)}` },
-        body: JSON.stringify({ title, nodes: steps.map((label, index) => ({ id: `s${index}`, label, color: 'terracotta', prerequisites: [] })) }), signal: AbortSignal.timeout(10_000) });
-      assert.ok(response.ok, 'the roadmap was planted');
-      trees.push((await response.json()).treeId);
+      trees.push(await owner.plant(new owner.domain.CreateRoadmap(title, { steps: steps.map((label) => ({ key: label, label })), links: [] })));
+      await owner.sent();
       await settle(1100);
     }
+  } finally {
+    owner.engine.close();
   }
-  // What the home card, the landing and, where `room` names a roadmap, its room's switcher say once the home card's link
-  // reads `link`: the card's link and line, the landing's offers and line, and each switcher row's name and line, with
-  // how long ago a roadmap was tended said as `recently`.
+  // What the home card and, where `room` names a roadmap, its room's switcher say once the home card's link reads `link`:
+  // the card's link and line, and each switcher row's name and line, with how long ago a roadmap was tended said as
+  // `recently`.
   const recently = (text) => text.replace(/just now|\d+ minutes? ago|\d+m ago/, 'recently');
   const offered = async (d, link, room) => {
     await d.page.goto(`${origin}/app`);
     const card = d.page.locator('.wm-rhc');
     await card.locator('.wm-rhc-link', { hasText: link }).waitFor();
     const home = [await card.locator('.wm-rhc-link').innerText(), recently(await card.locator('.wm-rhc-body').innerText())];
-    await d.page.goto(`${origin}/`);
-    await d.page.locator('a[href="/roadmap"]').first().click();
-    await d.page.waitForURL((url) => url.pathname === '/roadmap');
-    const hero = d.page.locator('section', { has: d.page.locator('h1') }).first();
-    await hero.getByRole('button', { name: link.replace(' →', ''), exact: true }).waitFor();
-    const landing = { offers: await hero.getByRole('button').allInnerTexts(), line: recently(await hero.locator('.wrap > div').last().innerText()) };
-    if (!room) return { home, landing };
+    if (!room) return { home };
     await d.board(`#/app/${room}`);
     await d.page.locator('.st-roadmap-switcher [aria-haspopup="menu"]').click();
     // Until its list arrives the switcher holds the open roadmap alone, as the room knows it, with no tag of where it lives.
@@ -1344,39 +1196,24 @@ async function yourRoadmaps(mode, browser, { session, lister }, check, devices) 
       return [name.textContent, name.nextElementSibling.textContent];
     }));
     await d.page.keyboard.press('Escape');
-    return { home, landing, switcher: rows.map(([name, line]) => [name, recently(line)]) };
+    return { home, switcher: rows.map(([name, line]) => [name, recently(line)]) };
   };
-  const NONE_SIGNED_OUT = 'No account needed — your first tree lives in your browser.';
 
-  await check(mode === 'on' ? '§7: with the routes the move retires refused, the home card, the landing and the switcher list the account’s roadmaps from the device’s copy, newest first'
-    : 'today: the home card, the landing and the switcher list the account’s roadmaps from the server’s list, newest first', async () => {
+  await check('§7: with the routes the move retires refused, the home card and the switcher list the account’s roadmaps from the device’s copy, newest first', async () => {
     const d = await Device.open(browser, session(lister));
     devices.push(d);
     assert.deepEqual(await offered(d, 'Resume Learn to row →', trees[0]), {
       home: ['Resume Learn to row →', 'Learn to row · 0/2 done · last tended recently'],
-      landing: { offers: ['Resume Learn to row', 'My trees'], line: 'Learn to row · 0/2 done · last tended recently' },
       switcher: [['Learn to row', '0 of 2 · recently · synced'], ['Learn to sail', '0 of 1 · recently · synced']],
     }, 'each lists the account’s roadmaps in today’s words');
   });
 
-  if (mode === 'off') {
-    await check('today: signed out, the home card and the landing offer a first roadmap, as the server lists nobody’s', async () => {
-      const d = await Device.signedOut(browser);
-      devices.push(d);
-      assert.deepEqual(await offered(d, 'Start your tree →', null), {
-        home: ['Start your tree →', NONE_SIGNED_OUT],
-        landing: { offers: ['Start your tree', 'Try the live demo'], line: NONE_SIGNED_OUT },
-      }, 'each offers a first roadmap');
-    });
-    return;
-  }
-  await check('§7: signed out, with the routes the move retires refused, the home card, the landing and the switcher list the browser’s own roadmap from its anon replica', async () => {
+  await check('§7: signed out, with the routes the move retires refused, the home card and the switcher list the browser’s own roadmap from its anon replica', async () => {
     const d = await Device.signedOut(browser);
     devices.push(d);
     const [swim] = await d.plantSignedOut([{ title: 'Learn to swim', steps: ['Float on your back'] }]);
     assert.deepEqual(await offered(d, 'Resume Learn to swim →', swim), {
       home: ['Resume Learn to swim →', 'Learn to swim · 0/1 done'],
-      landing: { offers: ['Resume Learn to swim', 'My trees'], line: 'Learn to swim · 0/1 done' },
       switcher: [['Learn to swim', '0 of 1 · on this device']],
     }, 'each lists the browser’s roadmap in today’s words');
   });
@@ -1388,25 +1225,10 @@ const plantedSignedOut = async () => (await source('test/products/roadmap/carry/
 
 const NOTHING_OLD = { records: 0, rows: 0, keys: 0 };
 
-// §8.2 on a browser holding old stores: with the switch on, one signed out and then signed in as an account that holds no
-// roadmaps (so its anonymous work joins without a question), and one signed in whose roadmap kept changes it never sent;
-// with the switch off, a browser whose old stores nothing changes.
-async function carryScenario(mode, browser, { session, carrier }, account, check, devices) {
+// §8.2 on a browser holding old stores: one signed out and then signed in as an account that holds no roadmaps (so its
+// anonymous work joins without a question), and one signed in whose roadmap kept changes it never sent.
+async function carryScenario(browser, { session, carrier }, account, check, devices) {
   const signedOut = await plantedSignedOut();
-  if (mode === 'off') {
-    await check('§8.2 with the switch off: a browser holding the old bundle’s stores keeps them as they are', async () => {
-      const d = await Device.signedOut(browser);
-      devices.push(d);
-      await d.holdOld(signedOut);
-      const before = await d.old();
-      await d.page.goto(`${origin}/app`);
-      await settle(6000);
-      assert.deepEqual({ before, after: await d.old(), ledger: holds(await d.store(), '"carry:') },
-        { before: { records: 1, rows: 1, keys: 2 }, after: { records: 1, rows: 1, keys: 2 }, ledger: false }, 'the old stores stand untouched and no ledger is written');
-    });
-    return;
-  }
-
   await check('§8.2 signed out, then signed in: a roadmap made signed out, its marks and its workspace are carried, and its old stores go once a sign-in adds it to the account and the server takes it', async () => {
     const d = await Device.signedOut(browser);
     devices.push(d);
@@ -1461,10 +1283,10 @@ async function carryScenario(mode, browser, { session, carrier }, account, check
   });
 }
 
-// One run: its database and owner, the server with the engine as the mode says, the app built with the switch as it
-// says and served on the given port; the scenarios; then everything it started stopped and dropped.
-async function run(mode, browser) {
-  const database = `${prefix}roadmap_replica_${mode}_${process.pid}`;
+// The run: its database and owner, the server with roadmap's engine on, the app built and served on the given port; the
+// scenarios; then everything it started stopped and dropped.
+async function run(browser) {
+  const database = `${prefix}roadmap_replica_${process.pid}`;
   const url = `postgresql:///${database}?host=${encodeURIComponent(host)}`;
   const account = randomUUID();
   const empty = randomUUID();
@@ -1506,9 +1328,9 @@ async function run(mode, browser) {
     if (outcome === 'client-update-required' && operation.startsWith('roadmap.')) refused.set(operation, (refused.get(operation) ?? 0) + 1);
   };
   const check = async (name, body) => {
-    try { await body(); } catch (error) { console.error(`FAIL ${mode} · ${name}`); throw error; }
+    try { await body(); } catch (error) { console.error(`FAIL ${name}`); throw error; }
     passed++;
-    console.log(`PASS ${mode} · ${name}`);
+    console.log(`PASS ${name}`);
   };
   try {
     for (const port of [backendPort, webPort]) {
@@ -1518,24 +1340,22 @@ async function run(mode, browser) {
     execFileSync('createdb', ['-h', host, database]); created = true;
     execFileSync('psql', [url, '-X', '-v', 'ON_ERROR_STOP=1', '-q', '-f', resolve(repo, 'backend/db/schema.sql')], { stdio: ['ignore', 'pipe', 'pipe'] });
     sql(`insert into users(id,email,name) values('${account}','web-roadmap@example.com','Web Roadmap'),('${empty}','web-roadmap-empty@example.com','Web Roadmap Empty'),('${carrier}','web-roadmap-carry@example.com','Web Roadmap Carry'),('${stranger}','web-roadmap-stranger@example.com','Web Roadmap Stranger'),('${climber}','web-roadmap-climb@example.com','Web Roadmap Climb'),('${lister}','web-roadmap-list@example.com','Web Roadmap List'),('${demoer}','web-roadmap-demo@example.com','Web Roadmap Demo'); insert into sessions(token_hash,user_id,expires_ms) values('${hash(secret)}','${account}',99999999999999),('${hash(second)}','${account}',99999999999999);`);
-    const dist = resolve(scratch, `dist-${mode}`);
+    const dist = resolve(scratch, 'dist');
     execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error'],
-      { cwd: process.cwd(), env: { ...process.env, VITE_ROADMAP_REPLICA_ROOM: mode === 'on' ? 'on' : '' }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 });
+      { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 });
     // With the engine on, the public demo in the engine's shape under the house account, as the cutover's `demo` stage
     // adopts it from the rows db/schema.sql seeds, while no server holds the database.
-    if (mode === 'on') {
-      log.write(execFileSync(resolve(binaries, 'windmill_roadmap_adopt'), ['demo'], { env: { ...process.env, DATABASE_URL: url, SENTRY_DSN: '' },
-        stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 }));
-    }
+    log.write(execFileSync(resolve(binaries, 'windmill_roadmap_adopt'), ['demo'], { env: { ...process.env, DATABASE_URL: url, SENTRY_DSN: '' },
+      stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 }));
     server = launch(resolve(binaries, 'windmill_server'), [], { cwd: resolve(repo, 'backend'), env: { ...process.env, DATABASE_URL: url,
       PORT: String(backendPort), WINDMILL_HOST: '127.0.0.1', WINDMILL_APP_URL: origin, WINDMILL_ALLOWED_ORIGINS: origin,
-      ROADMAP_ENGINE_ENABLED: mode === 'on' ? '1' : '',
+      ROADMAP_ENGINE_ENABLED: '1',
       RESEND_API_KEY: '', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', JOURNAL_EMBEDDER_URL: '', SENTRY_DSN: '', AMPLITUDE_API_KEY: '' } });
     for (const output of [server.stdout, server.stderr]) createInterface({ input: output }).on('line', countRefusal);
     web = launch(process.execPath, ['scripts/serve-built.mjs', '--root', dist, '--port', String(webPort), '--backend', backend, '--duration', '1200'], { cwd: process.cwd() });
     await Promise.all([waitForServer(`${backend}/v1/me`, server), waitForServer(origin, web)]);
-    const demo = await scenarios(mode, browser, { secret, second, session, intake, empty, carrier, stranger, climber, lister, demoer, refused }, account, check);
-    return { passed, demo };
+    await scenarios(browser, { secret, second, session, intake, empty, carrier, stranger, climber, lister, demoer, refused }, account, check);
+    return passed;
   } finally {
     if (web) { stopPort(webPort); web.kill('SIGTERM'); }
     if (server) { stopPort(backendPort); server.kill('SIGTERM'); }
@@ -1548,12 +1368,9 @@ async function run(mode, browser) {
 let browser;
 try {
   browser = await chromium.launch({ headless: true });
-  const on = await run('on', browser);
-  const off = await run('off', browser);
-  assert.deepEqual({ on: on.passed, off: off.passed }, { on: 30, off: 13 }, 'every scenario of both runs must finish');
-  assert.deepEqual(on.demo, off.demo, 'the demo on the engine showed what today\'s demo shows');
-  console.log('PASS both · the demo on the engine opens, plays and reads as today\'s');
-  console.log(`Roadmap replica local-stack e2e: ${on.passed} passed with both switches on, ${off.passed} with both off, and the demo alike in both; local event intake verified`);
+  const passed = await run(browser);
+  assert.equal(passed, 30, 'every scenario must finish');
+  console.log(`Roadmap replica local-stack e2e: ${passed} passed; local event intake verified`);
 } catch (error) {
   log.write(`\n${error?.stack ?? error}\n${error instanceof assert.AssertionError ? inspect({ actual: error.actual, expected: error.expected }, { depth: 6 }) : ''}\n`);
   console.error(error instanceof assert.AssertionError && !error.generatedMessage ? error.message : `${error?.name ?? 'Error'}, its message in the stack log`);

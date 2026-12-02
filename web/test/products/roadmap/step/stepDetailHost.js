@@ -59,10 +59,8 @@ window.openRoom = ({ nodes, completed, editable = true, workspaces = {}, kinds =
     const [selectedId, setSelectedId] = useState(null);
     const [spaces, setSpaces] = useState(workspaces);
     const [linkPrefix, setLinkPrefix] = useState(linked ? 'https://windmill.test/t/sail#?step=' : null);
-    const [refusal, setRefusal] = useState(null);
     window.setLinkPrefix = setLinkPrefix;
     window.setWorkspace = (nodeId, space) => setSpaces((current) => ({ ...current, [nodeId]: space }));
-    window.refuseSync = () => setRefusal({ code: 'server-error', count: 1, onRetry: () => setRefusal(null), onDiscard: () => setRefusal(null) });
     const [query, setQuery] = useState(() => new BoardQuery({ kinds }));
     const [quiet, setQuiet] = useState(0);
     const [breakpoint, setBreakpoint] = useState(() => bandOf(window.innerWidth));
@@ -95,7 +93,7 @@ window.openRoom = ({ nodes, completed, editable = true, workspaces = {}, kinds =
           onSwitchView: noop, query, onQuery: setQuery, quiet })),
       open && React.createElement(StepDetail, {
         tree, completed: progress.completed, completedAt: progress.completedAt, address, breakpoint, roadmapTitle: 'Learn to sail',
-        editable, deletable: deletable(tree, [address.id]), stepLink: linkPrefix ? linkPrefix + address.id : null, refusal,
+        editable, deletable: deletable(tree, [address.id]), stepLink: linkPrefix ? linkPrefix + address.id : null,
         workspace: spaces[address.id] ?? { subtasks: [], note: '', links: [] },
         workspaceActions: Object.fromEntries(Object.entries({ onToggleSubtask: 'toggleSubtask', onAddSubtask: 'addSubtask', onDeleteSubtask: 'deleteSubtask', onSetNote: 'setNote', onAddLink: 'addLink', onDeleteLink: 'deleteLink' })
           .map(([action, operation]) => [action, (nodeId, value) => {

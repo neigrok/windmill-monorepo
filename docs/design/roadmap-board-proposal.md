@@ -268,7 +268,8 @@ never sits above eight-step columns.
 - **Done order** reads `completedAt`, which `model/progress.js` records per step.
 - **Creation** must be one intent for the step and all its prerequisite edges, with an idempotent
   retry. `CreateNode` in `backend/products/roadmap/domain/Command.h` carries `prerequisites` and
-  `description`; the web `CreateNode` in `sync/materialize.js` writes a single `parentId` edge.
+  `description`; the web's `CreateNode` gesture is the domain's `CreateStep` with all its prerequisites
+  (`room/ReplicaSession.js`).
 - Shipped behaviour the proposal changes is in the [consistency ledger](consistency.md#roadmap).
 
 ## Section index

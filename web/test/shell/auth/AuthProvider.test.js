@@ -256,7 +256,7 @@ test('the seat-change hook runs before a sign-out finishes and before a sign-in 
   await state.auth().refresh();
   assert.deepEqual(seen, []);
   const finished = state.auth().signOut();
-  await until(() => elementsOf(state.view.tree).some((node) => node.props.onDecision && node.props.question));
+  await until(() => elementsOf(state.view.tree).some((node) => node.props.onDecision && node.props.question), 1000);
   assert.deepEqual(seen, [], 'the question comes first');
   await elementsOf(state.view.tree).find((node) => node.props.onDecision).props.onDecision('keep');
   assert.equal(await finished, true);
@@ -292,7 +292,7 @@ test('a sign-in the engine has completed binds the browser\'s AI installation, o
   });
   const signOutAndIn = async (asked) => {
     const finished = state.auth().signOut();
-    await until(() => elementsOf(state.view.tree).some((node) => node.props.onDecision && node.props.question));
+    await until(() => elementsOf(state.view.tree).some((node) => node.props.onDecision && node.props.question), 1000);
     await elementsOf(state.view.tree).find((node) => node.props.onDecision).props.onDecision('keep');
     assert.equal(await finished, true);
     await state.auth().signIn({ id: 'A', name: 'Ada' });
@@ -634,7 +634,7 @@ for (const interruption of ['question', 'handshake']) {
     await until(() => state.forgotten.length === 1);
     await until(() => state.engine.device.meta.deviceCleanup === undefined);
     if (interruption === 'question') {
-      await until(() => elementsOf(state.view.tree).some((node) => node.props.onDecision && node.props.question));
+      await until(() => elementsOf(state.view.tree).some((node) => node.props.onDecision && node.props.question), 1000);
       const decision = elementsOf(state.view.tree).find((node) => node.props.onDecision);
       await decision.props.onDecision('add');
     }
@@ -699,7 +699,7 @@ test('a failed explicit sign-out wipe retries in the same document after the rep
     state.forgotten.push(change);
   });
   const finished = state.auth().signOut();
-  await until(() => elementsOf(state.view.tree).some((node) => node.props.onDecision && node.props.question));
+  await until(() => elementsOf(state.view.tree).some((node) => node.props.onDecision && node.props.question), 1000);
   const decision = () => elementsOf(state.view.tree).find((node) => node.props.onDecision);
   await decision().props.onDecision('keep');
   assert.equal(state.engine.device.activeReplica.meta.state, 'anon');
@@ -775,7 +775,7 @@ test('voluntary sign-out waits for admission before engine cleanup and cancellat
   assert.equal(state.auth().signOut(), allowed);
   notice.proceed();
   notice.proceed();
-  await until(() => elementsOf(state.view.tree).some((node) => node.props.onDecision && node.props.question));
+  await until(() => elementsOf(state.view.tree).some((node) => node.props.onDecision && node.props.question), 1000);
   assert.equal(begin.mock.callCount(), 1);
   const decision = elementsOf(state.view.tree).find((node) => node.props.onCancel && node.props.onDecision);
   await decision.props.onCancel();
@@ -822,14 +822,14 @@ test('cancelled sign-out preparation and pre-commit failure preserve scope, but 
   state.engine.online = false;
   const before = state.auth().dataScope.getSnapshot();
   const pending = state.auth().signOut();
-  await until(() => elementsOf(state.view.tree).some((node) => node.props.onDecision && node.props.question));
+  await until(() => elementsOf(state.view.tree).some((node) => node.props.onDecision && node.props.question), 1000);
   const decision = () => elementsOf(state.view.tree).find((node) => node.props.onDecision);
   assert.equal(state.auth().dataScope.getSnapshot(), before);
   await decision().props.onCancel();
   assert.equal(await pending, false);
   assert.equal(state.auth().dataScope.getSnapshot(), before);
   const again = state.auth().signOut();
-  await until(() => decision().props.question);
+  await until(() => decision().props.question, 1000);
   const transact = state.engine.store.transact.bind(state.engine.store);
   state.engine.store.transact = () => Promise.reject(new Error('pre-commit store failure'));
   await decision().props.onDecision('keep');
@@ -888,7 +888,7 @@ test('the same sign-out callback is idempotent and an old callback cannot fence 
   } });
   const departure = state.auth().signOut();
   const decision = () => elementsOf(state.view.tree).find((node) => node.props.onDecision);
-  await until(() => decision()?.props.question);
+  await until(() => decision()?.props.question, 1000);
   await decision().props.onDecision('keep');
   assert.equal(await departure, true);
   assert.equal(invalidations.length, 1);
@@ -920,7 +920,7 @@ test('online sign-out completes its anonymous scope and accepts a new draft afte
   const decision = () => elementsOf(state.view.tree).find((node) => node.props.onDecision);
   await until(() => state.engine.signoutTimer !== undefined);
   state.env.timers.advance(state.engine.limits.SIGNOUT_FLUSH_MS + 1);
-  await until(() => decision()?.props.question);
+  await until(() => decision()?.props.question, 1000);
   await decision().props.onDecision('keep');
   assert.equal(await departure, true);
   await state.auth().refresh();
@@ -961,7 +961,7 @@ test('a different cookie owner during committed sign-out fences its own scope be
   const decision = () => elementsOf(state.view.tree).find((node) => node.props.onDecision);
   await until(() => state.engine.signoutTimer !== undefined);
   state.env.timers.advance(state.engine.limits.SIGNOUT_FLUSH_MS + 1);
-  await until(() => decision()?.props.question);
+  await until(() => decision()?.props.question, 1000);
   const finish = decision().props.onDecision('keep');
   await until(() => reads === 1);
   assert.deepEqual(scope.getSnapshot(), { epoch: before.epoch + 1, phase: 'changing', owner: { kind: 'anonymous' } });
@@ -1122,7 +1122,7 @@ test('a product whose sign-out notice or whose words\' steps throw cannot keep a
   const decision = () => elementsOf(state.view.tree).find((node) => node.props.onDecision);
 
   const departure = state.auth().signOut();
-  await until(() => decision()?.props.question);
+  await until(() => decision()?.props.question, 1000);
   const signOut = decision().props;
   for (const step of ['shown', 'keep']) signOut.question.words.onStep(step);
   await signOut.onDecision('keep');
@@ -1153,7 +1153,7 @@ test('a product whose sign-out words throw cannot keep a person from signing out
   t.after(() => PRODUCTS.splice(PRODUCTS.indexOf(probe), 1));
   const departure = state.auth().signOut();
   const decision = () => elementsOf(state.view.tree).find((node) => node.props.onDecision);
-  await until(() => decision()?.props.question);
+  await until(() => decision()?.props.question, 1000);
   assert.deepEqual(decision().props.question, { complete: false, unsent: 1, ready: 1, sent: 0, counted: [state.entries[0].localId] });
   await decision().props.onDecision('keep');
   assert.deepEqual({ departed: await departure, status: state.auth().status, replica: state.engine.device.activeReplica.meta.state },

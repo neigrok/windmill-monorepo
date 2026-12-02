@@ -2,8 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parsePlan } from '../../../../src/products/roadmap/paste/planGrammar.js';
 import { graftPlan, graftedStepCount } from '../../../../src/products/roadmap/paste/graftPlan.js';
-import { TreeLattice, HlcClock } from '../../../../src/products/roadmap/carry/oldFormat/lattice.js';
-import { materialize } from '../../../../src/products/roadmap/sync/materialize.js';
 
 const LIVE_KINDS = [
   { id: 'build', hue: 'terracotta', label: 'Build', description: 'Things you make' },
@@ -122,21 +120,11 @@ test('id collision: a suffix that would itself collide keeps climbing', () => {
 });
 
 test('tombstone safety: a graft never resurrects a deleted node whose slug the paste reuses', () => {
-  const lattice = new TreeLattice('t_0000000000000000', 'Live');
-  const clock = new HlcClock('tester');
-  const play = (gesture) => lattice.join(materialize(gesture, lattice, clock));
-
-  play({ kind: 'CreateNode', id: 'deploy', label: 'Deploy' });
-  play({ kind: 'DeleteNode', id: 'deploy' });
-
-  assert.deepStrictEqual(lattice.toTreeData().nodes.map((n) => n.id), []);
-  assert.deepStrictEqual(lattice.knownNodeIds(), ['deploy']);
-
   const parse = parsePlan('# Deploy\n- ship it', LIVE_KINDS, { bindOnly: true });
   const graft = graftPlan({
     parse,
     targetId: null,
-    reservedNodeIds: lattice.knownNodeIds(),
+    reservedNodeIds: ['deploy'], // the roadmap's steps, its deleted ones among them (ReplicaSession.knownNodeIds)
     liveKinds: LIVE_KINDS,
   });
   assert.deepStrictEqual(graft.nodes.map((n) => n.id), ['deploy-2', 'ship-it']);

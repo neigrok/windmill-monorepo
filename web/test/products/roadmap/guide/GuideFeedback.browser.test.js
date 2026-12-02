@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
-import { ELSEWHERE, GUIDE, complaintsOf, events, field, guideRow, hostGuideSurfaces, issues, open, origin, settled } from './guideSurfacesHost.js';
+import { ELSEWHERE, GUIDE, complaintsOf, events, field, guideRow, hostGuideSurfaces, issues, open, sessionDoor, settled } from './guideSurfacesHost.js';
 
 // The room has taken the owner's loss: from 744px the reader's Guide icon stands, on phones the row names Author's note.
 const demoted = (page) => page.waitForFunction(() => document.querySelector('.st-guide-icon')
@@ -10,12 +10,9 @@ const demoted = (page) => page.waitForFunction(() => document.querySelector('.st
 hostGuideSurfaces({ cache: 'guide-feedback-test' });
 
 test('a clipboard refusal explains the failed copy and keeps the exact draft and Copy draft', async () => {
-  const page = await open({ guide: GUIDE, door: 'server' });
+  const page = await open({ guide: GUIDE });
   try {
-    await page.route('**/v1/trees/**', async (route) => {
-      await route.fulfill({ status: route.request().method() === 'PATCH' ? 403 : 204,
-        headers: { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true', 'access-control-allow-methods': 'PATCH', 'access-control-allow-headers': 'content-type' }, body: '' });
-    });
+    await sessionDoor(page, ['refused', 'refused', 'refused', 'refused']);
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
       writeText: async () => { throw new DOMException('Private draft sentence', 'NotAllowedError'); },
     } }));
@@ -29,7 +26,7 @@ test('a clipboard refusal explains the failed copy and keeps the exact draft and
       footer: 'Couldn’t copy your draft. Try Copy draft again.CancelCopy draft',
       draft: `${GUIDE}\n Exact draft.  `,
       events: [{ step: 'save', outcome: 'failed', length: '1-500', reason: 'refused' }, { step: 'copy', outcome: 'failed' }],
-      issues: [],
+      issues: [{ operation: 'roadmap-guide-save', stack: true }],
     });
     await page.evaluate((text) => window.setElsewhere(text), ELSEWHERE);
     await page.getByRole('button', { name: 'Load latest' }).waitFor();
@@ -43,13 +40,10 @@ test('a clipboard refusal explains the failed copy and keeps the exact draft and
 
 for (const engine of [chromium, webkit]) {
   test(`${engine.name()}: denied, blocked, missing and unexpected clipboard failures announce again; success and Done restore the server refusal`, async () => {
-    const page = await open({ guide: GUIDE, door: 'server', band: 'phone' }, { engine, width: 390, height: 844 });
+    const page = await open({ guide: GUIDE, band: 'phone' }, { engine, width: 390, height: 844 });
     const complaints = complaintsOf(page);
     try {
-      await page.route('**/v1/trees/**', async (route) => {
-        await route.fulfill({ status: route.request().method() === 'PATCH' ? 403 : 204,
-          headers: { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true', 'access-control-allow-methods': 'PATCH', 'access-control-allow-headers': 'content-type' }, body: '' });
-      });
+      await sessionDoor(page, ['refused', 'refused', 'refused', 'refused']);
       await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
       await field(page).fill('Maya’s private draft.\n  Keep both spaces.  ');
@@ -78,7 +72,7 @@ for (const engine of [chromium, webkit]) {
         await page.keyboard.press('Control+Enter');
         assert.deepEqual(await events(page), beforeShortcut);
       }
-      assert.deepEqual(await issues(page), [{ operation: 'roadmap-guide-copy', stack: true }]);
+      assert.deepEqual(await issues(page), [{ operation: 'roadmap-guide-save', stack: true }, { operation: 'roadmap-guide-copy', stack: true }]);
       const telemetry = await page.evaluate(() => JSON.stringify([window.events, window.issueDetails]));
       for (const privateWord of ['Maya', 'private draft', 'Keep both spaces']) assert.equal(telemetry.includes(privateWord), false);
       await page.evaluate(() => {

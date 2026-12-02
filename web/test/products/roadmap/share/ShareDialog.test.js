@@ -1,31 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { elementsOf, loadScreen, renderHook, textOf } from '../../gym/harness.mjs';
+import { BoundaryFailure } from '../../../../src/products/roadmap/reportFailure.js';
 
+// The dialog over a room whose device's copy takes the visibility it writes once `request` answers ok, and else does not.
 async function shareRoom(t, { visibility = 'private', mine = true, treeId = 't_example', title = '', subtrees = false, request, copy } = {}) {
   const originalWindow = globalThis.window;
   const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   const originalDocument = globalThis.document;
   globalThis.document = { addEventListener() {} };
-  const originalFetch = globalThis.fetch;
   const calls = [];
   globalThis.window = { location: { origin: 'https://windmill.works' }, setTimeout: () => 0, addEventListener() {} };
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
     clipboard: { writeText: async (url) => { calls.push(['copy', url]); await copy?.(); } },
   } });
-  globalThis.fetch = async (url, options) => {
-    calls.push(['patch', JSON.parse(options.body)]);
-    return request ? request() : { ok: true };
-  };
   t.after(() => {
     globalThis.window = originalWindow;
     globalThis.document = originalDocument;
-    globalThis.fetch = originalFetch;
     if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator);
     else delete globalThis.navigator;
   });
   const { ShareDialog } = await loadScreen('products/roadmap/share/ShareDialog.jsx');
-  const props = { open: true, visibility, mine, treeId, title, subtrees, onClose() {}, onStanceChange(next) {
+  const writeVisibility = async (id, next) => {
+    calls.push(['write', { visibility: next }]);
+    const answer = request ? await request() : { ok: true };
+    if (!answer.ok) throw new BoundaryFailure('The visibility was not written');
+  };
+  const props = { open: true, visibility, mine, treeId, title, subtrees, writeVisibility, onClose() {}, onStanceChange(next) {
     calls.push(['visibility', next]);
     props.visibility = next;
     room.redraw();
@@ -48,12 +49,12 @@ test('a private roadmap\'s owner publishes before copying, with explicit disclos
   const share = view.button().props.onClick;
   const pending = share();
   await share();
-  assert.deepEqual(view.calls, [['patch', { visibility: 'public' }]]);
+  assert.deepEqual(view.calls, [['write', { visibility: 'public' }]]);
   assert.equal(view.button().props.disabled, true);
   assert.deepEqual(view.messages('status'), []);
   resolve({ ok: true });
   await pending;
-  assert.deepEqual(view.calls, [['patch', { visibility: 'public' }], ['visibility', 'public'], ['copy', 'https://windmill.works/t/t_example']]);
+  assert.deepEqual(view.calls, [['write', { visibility: 'public' }], ['visibility', 'public'], ['copy', 'https://windmill.works/t/t_example']]);
   assert.deepEqual(view.messages('status'), ['Link copied.']);
   assert.equal(view.inputs()[0].props.value, 'https://windmill.works/t/t_example');
 });
@@ -77,29 +78,21 @@ test('a roadmap whose steps own subtrees says who reads them with it, publishing
   });
 });
 
-test('server refusal never copies or claims success and publishing can be retried', async (t) => {
+test('a write the device’s copy did not take never copies or claims success, and publishing can be retried', async (t) => {
   let fail = true;
   const view = await shareRoom(t, { request: () => fail
-    ? { ok: false, status: 403, json: async () => ({ error: 'Publishing denied' }) }
+    ? { ok: false }
     : { ok: true } });
   await view.button().props.onClick();
-  assert.deepEqual(view.calls, [['patch', { visibility: 'public' }]]);
+  assert.deepEqual(view.calls, [['write', { visibility: 'public' }]]);
   assert.deepEqual(view.messages('status'), []);
-  assert.deepEqual(view.messages('alert'), ['Publishing denied. Try again.']);
+  assert.deepEqual(view.messages('alert'), ['The visibility was not written. Try again.']);
   assert.deepEqual(view.inputs(), []);
   assert.equal(view.button().props.disabled, false);
   fail = false;
   await view.button().props.onClick();
   assert.deepEqual(view.messages('status'), ['Link copied.']);
   assert.deepEqual(view.messages('alert'), []);
-});
-
-test('network failure leaves publishing retryable', async (t) => {
-  const view = await shareRoom(t, { request: () => { throw new Error('offline'); } });
-  await view.button().props.onClick();
-  assert.deepEqual(view.calls, [['patch', { visibility: 'public' }]]);
-  assert.deepEqual(view.messages('alert'), ['Network request failed. Try again.']);
-  assert.equal(view.button().props.disabled, false);
 });
 
 for (const mine of [true, false]) {
@@ -120,7 +113,7 @@ test('clipboard failure preserves the public URL and retries copying without rep
   assert.equal(view.inputs()[0].props.value, 'https://windmill.works/t/t_example');
   denied = false;
   await view.button().props.onClick();
-  assert.deepEqual(view.calls, [['patch', { visibility: 'public' }], ['visibility', 'public'],
+  assert.deepEqual(view.calls, [['write', { visibility: 'public' }], ['visibility', 'public'],
     ['copy', 'https://windmill.works/t/t_example'], ['copy', 'https://windmill.works/t/t_example']]);
   assert.deepEqual(view.messages('status'), ['Link copied.']);
 });
@@ -155,27 +148,17 @@ for (const visibility of ['unlisted', 'sideways']) {
 test('making private waits for confirmation and reports a retryable refusal', async (t) => {
   let fail = true;
   const view = await shareRoom(t, { visibility: 'public', request: () => fail
-    ? { ok: false, status: 500, json: async () => ({ error: 'Could not change visibility' }) }
+    ? { ok: false }
     : { ok: true } });
   const makePrivate = () => elementsOf(view.room.tree).find((item) => item.type?.name === 'Button' && item.props.children === 'Make private');
   await makePrivate().props.onClick();
   assert.equal(view.props.visibility, 'public');
-  assert.deepEqual(view.messages('alert'), ['Could not change visibility. Try again.']);
+  assert.deepEqual(view.messages('alert'), ['The visibility was not written. Try again.']);
   fail = false;
   await makePrivate().props.onClick();
   assert.equal(view.props.visibility, 'private');
   assert.deepEqual(view.inputs(), []);
   assert.deepEqual(view.messages('status'), ['Roadmap is private. Only you can view it.']);
-});
-
-test('unclaimed owner gets a sign-in error without a link or copy', async (t) => {
-  const view = await shareRoom(t, { visibility: null, request: () => ({ ok: false, status: 401 }) });
-  await view.button().props.onClick();
-  assert.deepEqual(view.calls, [['patch', { visibility: 'public' }]]);
-  assert.deepEqual(view.inputs(), []);
-  assert.deepEqual(view.messages('status'), []);
-  assert.deepEqual(view.messages('alert'), ['Sign in to change visibility. Try again.']);
-  assert.equal(view.button().props.disabled, false);
 });
 
 test('leaving the tree during publication never updates the next tree or copies the old URL', async (t) => {
@@ -186,17 +169,6 @@ test('leaving the tree during publication never updates the next tree or copies 
   view.room.unmount();
   resolve({ ok: true });
   await pending;
-  assert.deepEqual(view.calls, [['patch', { visibility: 'public' }]]);
+  assert.deepEqual(view.calls, [['write', { visibility: 'public' }]]);
 });
 
-test('a refusal reads as the server said it, whatever its code, or as the dialog says a failed change when the server said no sentence', async (t) => {
-  const bodies = [{ error: 'no such tree' }, {}, { error: '' }, { error: 'Session expired', code: 'unauthenticated' }, { error: { message: 'x' } }];
-  const view = await shareRoom(t, { visibility: 'public', request: () => ({ ok: false, status: 403, json: async () => bodies.shift() }) });
-  const said = [];
-  for (let refusal = 0; refusal < 5; refusal++) {
-    await elementsOf(view.room.tree).find((item) => item.type?.name === 'Button' && item.props.children === 'Make private').props.onClick();
-    said.push(...view.messages('alert'));
-  }
-  assert.deepEqual(said, ['no such tree. Try again.', 'Could not change visibility. Try again.', 'Could not make the roadmap private. Try again.',
-    'Session expired. Try again.', 'Could not change visibility. Try again.']);
-});

@@ -65,17 +65,12 @@ window.openRoom = (nodes, options = {}) => {
   const completedAt = { course: 1, parts: 2, rig: 3 };
   const call = (name) => (window.calls ??= []).push(name);
   function Room() {
-    const [refused, setRefused] = useState(options.refusal ?? null);
     const [query, setQuery] = useState(() => new BoardQuery());
     const [address, setAddress] = useState(null);
-    const retry = useCallback(() => { call('retry'); setRefused(null); }, []);
-    const discard = useCallback(() => { call('discard'); setRefused(null); }, []);
     const signIn = useCallback(() => call('sign_in'), []);
     const fork = useCallback(() => call('fork'), []);
     const close = useCallback(() => setAddress(null), []);
     const select = useCallback((id) => setAddress({ id, trail: [id], door: 'card' }), []);
-    window.clearRefusal = () => setRefused(null);
-    window.showRefusal = setRefused;
     return React.createElement(React.Fragment, null,
       React.createElement('div', { className: 'st-view-layer--board is-active', style: { position: 'fixed', inset: 0 } },
         React.createElement(BoardView, {
@@ -83,7 +78,6 @@ window.openRoom = (nodes, options = {}) => {
           query, onQuery: setQuery, onSelect: select,
           toast: options.toast, onToastShown: () => call('toast_shown'),
           deviceLine: options.device ? { text: ANONYMOUS_OWNER, onSignIn: signIn } : null,
-          refusal: refused && { ...refused, onRetry: retry, onDiscard: discard },
           onFork: options.reader && band === 'phone' ? fork : null,
         })),
       address && React.createElement(StepDetail, {
@@ -147,68 +141,6 @@ async function inRoom(width, options, run) {
   } finally { await page.close(); }
 }
 
-for (const width of [1440, 744, 390, 320]) {
-  test(`Chromium Board notices: ${width}px refusal clears the strip, pane, band and Find`, async () => {
-    await inRoom(width, { refusal: { code: 'bad-frame', count: 3 } }, async (page) => {
-      assert.deepEqual([
-        await page.locator('.board-refused-sync-message').textContent(),
-        await page.getByRole('alert').getByRole('button').allTextContents(),
-      ], ['Couldn’t sync 3 changes.', ['Discard 3 changes', 'Retry']]);
-      assert.deepEqual(await page.evaluate(() => {
-        const refusal = document.querySelector('[data-board-refusal]').getBoundingClientRect();
-        const band = document.querySelector('.st-board-phone-band')?.getBoundingClientRect();
-        const pane = document.querySelector('.st-board-phone-panes')?.getBoundingClientRect();
-        const strip = document.querySelector('.st-board-strip')?.getBoundingClientRect();
-        const columns = document.querySelector('.st-board-columns')?.getBoundingClientRect();
-        const find = document.querySelector('.st-board-find-input')?.getBoundingClientRect();
-        return {
-          aboveBand: !band || refusal.bottom <= band.top,
-          belowPane: !pane || pane.bottom <= refusal.top,
-          belowStrip: !strip || strip.bottom <= refusal.top,
-          aboveColumns: !columns || refusal.bottom <= columns.top,
-          clearFind: !find || refusal.bottom <= find.top || refusal.top >= find.bottom,
-          inViewport: refusal.left >= 0 && refusal.right <= window.innerWidth,
-        };
-      }), { aboveBand: true, belowPane: true, belowStrip: true, aboveColumns: true, clearFind: true, inViewport: true });
-      assert.equal(await page.locator('[data-column] [role="alert"]').count(), 0);
-      const heights = await page.locator(width < 744 ? '.st-board-phone-panes' : '.st-board-columns').evaluate((node) => node.clientHeight);
-      await page.getByRole('button', { name: 'Retry', exact: true }).click();
-      await page.getByRole('alert').waitFor({ state: 'detached' });
-      assert.equal(await page.evaluate(() => document.activeElement.matches('.st-board-card[tabindex="0"]')), true);
-      assert.ok(await page.locator(width < 744 ? '.st-board-phone-panes' : '.st-board-columns').evaluate((node) => node.clientHeight) > heights);
-      assert.deepEqual(await page.evaluate(() => window.calls), ['retry']);
-    });
-  });
-
-  test(`Chromium Board notices: ${width}px device row is phone only and opens sign in`, async () => {
-    await inRoom(width, { device: true }, async (page) => {
-      const line = page.getByRole('button', { name: ANONYMOUS_OWNER, exact: true });
-      assert.equal(await line.count(), width < 744 ? 1 : 0);
-      if (width >= 744) return;
-      await line.click();
-      assert.deepEqual(await page.evaluate(() => window.calls), ['sign_in']);
-      assert.deepEqual(await line.evaluate((node) => ({
-        top: node.getBoundingClientRect().top,
-        textLeft: node.firstElementChild.getBoundingClientRect().left,
-        clearPane: node.getBoundingClientRect().bottom <= document.querySelector('.st-board-phone').getBoundingClientRect().top,
-      })), { top: 110, textLeft: 16, clearPane: true });
-    });
-  });
-}
-
-for (const action of ['discard', 'drain']) {
-  test(`Chromium Board notices: ${action} returns focus from the disappearing refusal`, async () => {
-    await inRoom(390, { refusal: { code: 'tree-too-large', count: 3 } }, async (page) => {
-      assert.equal(await page.getByRole('button', { name: 'Retry', exact: true }).count(), 0);
-      await page.getByRole('button', { name: 'Discard 3 changes', exact: true }).focus();
-      if (action === 'discard') await page.keyboard.press('Enter');
-      else await page.evaluate(() => clearRefusal());
-      await page.getByRole('alert').waitFor({ state: 'detached' });
-      assert.equal(await page.evaluate(() => document.activeElement.matches('.st-board-card[tabindex="0"]')), true);
-    });
-  });
-}
-
 for (const width of [390, 320]) {
   test(`Chromium reader Board: ${width}px Fork offer is before the band and emits its bounded event`, async () => {
     await inRoom(width, { reader: true }, async (page) => {
@@ -260,62 +192,6 @@ for (const width of [1440, 390]) {
       assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_board_step_action')), [
         { name: 'roadmap_board_step_action', props: { surface: 'document', action: 'relation', relation: 'requires', door: 'line' } },
       ]);
-    });
-  });
-}
-
-test('Chromium Board notices: an empty phone pane receives focus after the refusal clears', async () => {
-  await inRoom(390, { completed: learnToSailNodes.map(({ id }) => id), refusal: { code: 'bad-frame' } }, async (page) => {
-    await page.getByRole('button', { name: 'Retry', exact: true }).click();
-    await page.getByRole('alert').waitFor({ state: 'detached' });
-    assert.equal(await page.evaluate(() => document.activeElement.matches('.st-board-phone-pane.is-shown[tabindex="0"]')), true);
-  });
-});
-
-
-for (const width of [320, 390]) {
-  test(`Chromium Board notices: ${width}px a held delete stands above the refused card, clear of it and of the band, and its hold runs`, async () => {
-    const toast = { key: 1, act: 'delete', overRefusal: true, message: 'Read the wind deleted', action: { label: 'Undo' } };
-    await inRoom(width, { refusal: { code: 'bad-frame', count: 1 }, toast }, async (page) => {
-      await page.getByRole('alert').waitFor();
-      await page.clock.runFor(120);
-      await page.locator('.st-board-toast').waitFor();
-      assert.deepEqual(await page.evaluate(() => window.calls), ['toast_shown']);
-      assert.deepEqual(await page.evaluate(() => {
-        for (const animation of document.getAnimations()) animation.finish();
-        const toast = document.querySelector('.st-board-toast').getBoundingClientRect();
-        const refusal = document.querySelector('[data-board-refusal]').getBoundingClientRect();
-        const band = document.querySelector('.st-board-phone-band').getBoundingClientRect();
-        const pane = document.querySelector('.st-board-phone-panes').getBoundingClientRect();
-        return {
-          aboveCard: toast.bottom <= refusal.top,
-          gap: refusal.top - toast.bottom,
-          overPane: toast.top >= pane.top,
-          aboveBand: toast.bottom <= band.top,
-          sameEdges: Math.abs(toast.left - refusal.left) < 1 && Math.abs(toast.right - refusal.right) < 1,
-          inViewport: toast.left >= 0 && toast.right <= window.innerWidth,
-        };
-      }), { aboveCard: true, gap: 8, overPane: true, aboveBand: true, sameEdges: true, inViewport: true });
-      await page.getByRole('button', { name: 'Undo', exact: true }).click({ trial: true });
-      await page.getByRole('button', { name: 'Retry', exact: true }).click({ trial: true });
-    });
-  });
-
-  test(`Chromium Board notices: ${width}px refusal and creation toast never overlap`, async () => {
-    const toast = { key: 1, message: createdToast({ step: 'Read the wind', column: 'upNext' }), action: { label: 'Undo' } };
-    await inRoom(width, { refusal: { code: 'bad-frame', count: 1 }, toast }, async (page) => {
-      await page.getByRole('alert').waitFor();
-      await page.clock.runFor(6000);
-      assert.equal(await page.locator('.st-board-toast').count(), 0);
-      assert.deepEqual(await page.evaluate(() => window.calls ?? []), []);
-      await page.evaluate(() => window.clearRefusal());
-      await page.getByRole('alert').waitFor({ state: 'detached' });
-      await page.clock.runFor(120);
-      await page.locator('.st-board-toast').waitFor();
-      assert.deepEqual(await page.evaluate(() => window.calls), ['toast_shown']);
-      await page.evaluate(() => window.showRefusal({ code: 'bad-frame', count: 1 }));
-      await page.getByRole('alert').waitFor();
-      assert.equal(await page.locator('.st-board-toast').count(), 0);
     });
   });
 }

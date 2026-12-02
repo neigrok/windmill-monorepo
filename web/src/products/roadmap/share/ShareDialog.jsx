@@ -3,8 +3,6 @@ import { createPortal } from 'react-dom';
 import { Check, Copy, Globe, Link, Lock, X } from 'lucide-react';
 import { Dialog, Button } from '../../../design-system';
 import { wrapTab } from '../../../design-system/feedback/dialogFocus.js';
-import { AuthError } from '../../../shell/auth/AuthClient.js';
-import { setVisibility } from '../persistence/TreeRegistry.js';
 import { reportUnexpectedFailure } from '../reportFailure.js';
 import { track } from '../../../telemetry/beacon.js';
 import { t } from '../i18n/index.js';
@@ -15,18 +13,15 @@ export function treeShareUrl(treeId) {
   return treeId && treeId !== 'new' ? `${window.location.origin}/t/${treeId}` : null;
 }
 
-// Why a visibility change failed: the dialog's words for no answer or no session, else the server's own sentence.
+// Why a visibility change failed: what the write door said of it, else the change that failed.
 function refusalReason(failure, act) {
-  if (!(failure instanceof AuthError)) return failure?.message || act;
-  if (failure.status === 0) return t('roadmap.share.unreachable');
-  if (failure.status === 401) return t('roadmap.share.signInToChangeVisibility');
-  return (failure.said ?? t('roadmap.share.visibilityFailed')) || act;
+  return failure?.message || act;
 }
 
 // `subtrees` says the roadmap's steps own subtrees, which whoever reads it reads too; `title` names it.
-// `writeVisibility` writes the roadmap's visibility: the server's route, or the device's copy where the room reads it.
+// `writeVisibility` writes the roadmap's visibility on the device's copy.
 // `anchor` is the control Share was chosen from: with one it is a popover under that control, with none a dialog.
-export function ShareDialog({ open, onClose, anchor = null, treeId, visibility, mine, title = '', subtrees = false, onStanceChange, writeVisibility = setVisibility }) {
+export function ShareDialog({ open, onClose, anchor = null, treeId, visibility, mine, title = '', subtrees = false, onStanceChange, writeVisibility }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');

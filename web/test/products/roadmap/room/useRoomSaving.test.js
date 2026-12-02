@@ -35,7 +35,7 @@ function syncClock() {
 
 function statusSession(overrides = {}) {
   let snapshot = Object.freeze({ phase: 'live', online: true, structurePending: 0, progressPending: 0,
-    structureInFlight: 0, progressInFlight: 0, refused: null, receiptVersion: 0, ...overrides });
+    structureInFlight: 0, progressInFlight: 0, receiptVersion: 0, ...overrides });
   const listeners = new Set();
   return {
     statusSnapshot: () => snapshot,
@@ -91,62 +91,6 @@ test('host sync refuses stale session readings, fast acks never flash Saving, an
   assert.deepEqual([first.count(), second.count(), clock.count()], [0, 0, 0]);
 });
 
-test('host reports discard only after the session confirms success', async () => {
-  for (const result of [false, true]) {
-    const events = [];
-    const quiet = [];
-    let finish;
-    const discard = notices.callback('discardSync', {
-      refused: { lane: 'structure' }, refusalCode: 'server-error',
-      syncSession: { discardPending: true, discard: () => new Promise((resolve) => { finish = resolve; }) },
-      setBoardQuiet: (update) => quiet.push(update(0)),
-      track: (name, props) => events.push([name, { ...props }]),
-    });
-    const pending = discard();
-    assert.deepEqual(quiet, [1]);
-    assert.deepEqual(events, []);
-    finish(result);
-    await pending;
-    assert.deepEqual(events, result ? [['roadmap_sync_refused', { step: 'discard', lane: 'structure', code: 'server-error' }]] : []);
-  }
-});
-
-test('discard rebaselines never announce Saving or Saved, including a slow online resubscribe', (t) => {
-  const clock = syncClock();
-  const session = statusSession({ structurePending: 2, refused: { lane: 'structure', code: 'bad-frame' } });
-  const hook = renderHook(t, () => syncHook(session, clock));
-  clock.advance(SAVING_DELAY_MS);
-  session.change({ rebaselining: true, structurePending: 0, refused: null, phase: 'syncing' });
-  assert.equal(hook.tree.state, null);
-  clock.advance(OFFLINE_GRACE_MS * 2);
-  assert.equal(hook.tree.state, null);
-  session.change({ rebaselining: false, phase: 'live' });
-  assert.equal(hook.tree.state, null);
-  clock.advance(SAVED_HOLD_MS);
-  assert.equal(hook.tree.state, null);
-  session.change({ structurePending: 1 });
-  clock.advance(SAVING_DELAY_MS);
-  assert.equal(hook.tree.state, 'saving');
-  session.change({ structurePending: 0 });
-  assert.equal(hook.tree.state, 'saved');
-});
-
-test('a real pending progress gesture still shows Saving during a structure rebaseline', (t) => {
-  const clock = syncClock();
-  const session = statusSession({ structurePending: 2, progressPending: 1, refused: { lane: 'structure', code: 'bad-frame' } });
-  const hook = renderHook(t, () => syncHook(session, clock));
-  session.change({ rebaselining: true, structurePending: 0, refused: null, phase: 'syncing' });
-  clock.advance(SAVING_DELAY_MS);
-  assert.equal(hook.tree.state, 'saving');
-  clock.advance(OFFLINE_GRACE_MS * 2);
-  assert.equal(hook.tree.state, 'saving');
-  session.change({ progressPending: 0 });
-  assert.equal(hook.tree.state, null);
-  session.change({ rebaselining: false, phase: 'live' });
-  assert.equal(hook.tree.state, null);
-});
-
-
 test('an eligible room publishes Offline inside the platform publish that goes offline, and yields when it lapses', (t) => {
   t.after(() => platformSync.publish({ online: true }));
   const session = { ...statusSession(), treeId: 't_owned' };
@@ -193,7 +137,7 @@ test('a superseded room cannot publish Offline over the current room', (t) => {
   next.release();
 });
 
-const live = Object.freeze({ phase: 'live', online: true, structurePending: 0, progressPending: 0, structureInFlight: 0, progressInFlight: 0, refused: null });
+const live = Object.freeze({ phase: 'live', online: true, structurePending: 0, progressPending: 0, structureInFlight: 0, progressInFlight: 0 });
 const facts = Object.freeze({ lastLiveAt: 10000, pendingSince: null, drainedAt: null });
 
 test('offline grace includes load and reconnect and ends at the named boundary', () => {
@@ -207,9 +151,8 @@ test('offline grace includes load and reconnect and ends at the named boundary',
   assert.equal(deriveSyncStatus(live, 10000 + OFFLINE_GRACE_MS + 1, facts), null);
 });
 
-test('browser offline is immediate, including at initial load and with a refusal', () => {
+test('browser offline is immediate, including at initial load', () => {
   assert.equal(deriveSyncStatus({ ...live, online: false }, 10000, facts), 'offline');
-  assert.equal(deriveSyncStatus({ ...live, online: false, refused: { lane: 'structure', code: 'bad-frame' } }, 10000, facts), 'offline');
 });
 
 test('each pending and in-flight lane waits until the saving delay', () => {
@@ -232,26 +175,4 @@ test('saved holds only after live drain and clears at the hold boundary', () => 
   assert.equal(deriveSyncStatus(live, 10000 + SAVED_HOLD_MS + 1, drained), null);
   assert.equal(deriveSyncStatus({ ...live, phase: 'syncing' }, 10001, drained), null);
   assert.equal(deriveSyncStatus({ ...live, structurePending: 1 }, 10001, drained), null);
-});
-
-test('refusal suppresses saving and saved but keeps offline honest', () => {
-  const refused = { ...live, refused: { lane: 'progress', code: 'server-error' } };
-  assert.equal(deriveSyncStatus({ ...refused, progressPending: 1 }, 11000, { ...facts, pendingSince: 10000 }), null);
-  assert.equal(deriveSyncStatus(refused, 11000, { ...facts, drainedAt: 10000 }), null);
-  assert.equal(deriveSyncStatus({ ...refused, phase: 'offline' }, 10000 + OFFLINE_GRACE_MS, facts), 'offline');
-});
-
-test('an online discard rebaseline is neither saving, saved nor offline, even after the grace period', () => {
-  const discarding = { ...live, phase: 'syncing', rebaselining: true };
-  const oldWork = { ...facts, pendingSince: 10000, drainedAt: 10000 };
-  assert.equal(deriveSyncStatus(discarding, 10500, oldWork), null);
-  assert.equal(deriveSyncStatus(discarding, 25000, oldWork), null);
-  assert.equal(deriveSyncStatus({ ...discarding, online: false }, 25000, oldWork), 'offline');
-});
-
-test('a rebaseline still reports real user writes in the preserved lane as saving', () => {
-  const snapshot = { ...live, phase: 'syncing', rebaselining: true, progressPending: 1, progressInFlight: 1 };
-  assert.equal(deriveSyncStatus(snapshot, 10000, { ...facts, pendingSince: 10000 }), null);
-  assert.equal(deriveSyncStatus(snapshot, 10000 + SAVING_DELAY_MS, { ...facts, pendingSince: 10000 }), 'saving');
-  assert.equal(deriveSyncStatus(snapshot, 25000, { ...facts, pendingSince: 10000 }), 'saving');
 });

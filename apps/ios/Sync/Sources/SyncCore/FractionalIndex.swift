@@ -1,4 +1,5 @@
-// D-25 fractional keys, byte-identical to web/src/products/roadmap/sync/fractionalIndex.js; lists sort by (key, id).
+// D-25 fractional keys, byte-identical to the corpus's `between` (packages/api-contract/sync/corpus, fracindex/); lists
+// sort by (key, id).
 
 public struct FractionalKey: Sendable, Hashable, Comparable, CustomStringConvertible {
   let bytes: [UInt8]

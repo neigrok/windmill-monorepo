@@ -128,9 +128,6 @@ for (const engine of ['Chromium', 'WebKit']) {
           await page.waitForFunction(() => getComputedStyle(document.querySelector('[role="menu"]')).backgroundColor === 'rgb(23, 23, 25)');
           await page.screenshot({ path: `${process.env.WM_SWITCHER_SCREENSHOTS}/${engine.toLowerCase()}-touch-dark.png` });
         }
-        await page.evaluate(() => window.dispatchEvent(new CustomEvent('wm-tree-claimed', { detail: { treeId: 'device' } })));
-        await page.getByRole('button', { name: 'Rename Device roadmap' }).waitFor({ state: 'detached' });
-        assert.equal(await page.getByRole('button', { name: 'Delete Device roadmap' }).count(), 0);
         assert.deepEqual(await page.evaluate(() => ({ renames: window.renames ?? [], deletes: window.deletes ?? [], hash: location.hash })), { renames: [], deletes: [], hash: '' });
       }, { engine, width, touch: true });
     }

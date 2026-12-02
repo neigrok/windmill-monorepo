@@ -167,15 +167,13 @@ for (const engine of [chromium, webkit]) {
     } finally { await page.close(); }
   });
 
-  test(`${engine.name()}: a parent response preserves selected own prose and any active phone draft`, async () => {
+  test(`${engine.name()}: guides from above that arrive preserve selected own prose and any active phone draft`, async () => {
     const page = await open({ mount: false }, { engine, width: 390, height: 844, reducedMotion: 'reduce' });
     page.setDefaultTimeout(5000);
     try {
-      let reply;
-      await page.route('**/v1/trees/sail/guides', (route) => { reply = route; });
       await page.evaluate((guide) => window.mount({ guide, band: 'phone', sheet: true, holder: 'owner' }), GUIDE);
       await page.getByRole('button', { name: 'Learn to sail', exact: true }).click();
-      await page.getByRole('button', { name: 'Guide · parent status unknown', exact: true }).click();
+      await page.getByRole('button', { name: 'Guide', exact: true }).click();
       await page.locator('.st-guide-prose').evaluate((prose) => {
         window.selectedProse = prose;
         const range = document.createRange();
@@ -184,7 +182,7 @@ for (const engine of [chromium, webkit]) {
         getSelection().removeAllRanges();
         getSelection().addRange(range);
       });
-      await reply.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ guides: [{ treeId: 'life', title: 'My life', text: 'Health first.', yours: true }] }) });
+      await page.evaluate(() => window.setHeld({ guides: [{ treeId: 'life', title: 'My life', text: 'Health first.', yours: true }] }));
       await page.locator('.st-guide-from-text').waitFor();
       assert.deepEqual(await page.evaluate(() => ({ same: document.querySelector('.st-guide-prose') === window.selectedProse, selection: getSelection().toString() })), { same: true, selection: 'One step' });
       await page.getByRole('button', { name: 'Edit guide' }).click();

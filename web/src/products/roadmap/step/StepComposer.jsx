@@ -27,7 +27,7 @@ const PLACEMENT_GLYPHS = {
   </>),
 };
 
-export function StepComposer({ tree, completed, legend, band, onCreate, onClose, savingBlocked = false }) {
+export function StepComposer({ tree, completed, legend, band, onCreate, onClose }) {
   const phone = band === 'phone';
   const mode = 'create';
   const eventName = 'roadmap_board_create';
@@ -108,7 +108,6 @@ export function StepComposer({ tree, completed, legend, band, onCreate, onClose,
     setFailed(false);
   };
   const save = () => {
-    if (savingBlocked) return;
     const errors = draft.validate();
     setNameError(errors.name);
     if (errors.name) {
@@ -177,7 +176,7 @@ export function StepComposer({ tree, completed, legend, band, onCreate, onClose,
       >
         <div className="st-board-composer-scroll" tabIndex={-1}>
           {nameError && <p className="st-board-draft-name-error" id={errorId}>{nameError}</p>}
-          {failed && !savingBlocked && !phone && (
+          {failed && !phone && (
             <div className="st-board-composer-failure" role="alert">
               <AlertCircle size={20} aria-hidden />
               <span>{SAVE_FAILURE.body}</span>
@@ -237,9 +236,9 @@ export function StepComposer({ tree, completed, legend, band, onCreate, onClose,
           )}
         </div>
         <footer className="st-board-composer-actions">
-          {failed && !savingBlocked && phone && <p role="alert">{SAVE_FAILURE.body}</p>}
+          {failed && phone && <p role="alert">{SAVE_FAILURE.body}</p>}
           <div>
-            {failed && !savingBlocked ? (
+            {failed ? (
               <>
                 <Button
                   variant={phone ? 'ghost' : 'secondary'}
@@ -251,12 +250,12 @@ export function StepComposer({ tree, completed, legend, band, onCreate, onClose,
                 >
                   {SAVE_FAILURE.keepEditing}
                 </Button>
-                <Button size={phone ? 'lg' : 'md'} type="submit" disabled={savingBlocked}>{SAVE_FAILURE.retry}</Button>
+                <Button size={phone ? 'lg' : 'md'} type="submit">{SAVE_FAILURE.retry}</Button>
               </>
             ) : (
               <>
                 {!phone && <Button variant="secondary" onClick={cancel}>{COMPOSER.cancel}</Button>}
-                <Button size={phone ? 'lg' : 'md'} full={phone} type="submit" disabled={savingBlocked}>{COMPOSER.create}</Button>
+                <Button size={phone ? 'lg' : 'md'} full={phone} type="submit">{COMPOSER.create}</Button>
               </>
             )}
           </div>

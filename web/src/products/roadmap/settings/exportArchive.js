@@ -1,13 +1,8 @@
 // The export format IS the paste format: a file dropped back into the composer replants the tree's steps; its guide rides
 // along as a quote the replant reads past.
 
-import { listAllTrees } from '../persistence/TreeRegistry.js';
-import { HttpTreeRepository } from '../persistence/HttpTreeRepository.js';
-import { ProgressLattice } from '../model/ProgressMarks.js';
-import { SyncStore } from '../carry/oldFormat/SyncStore.js';
-import { TreeLattice } from '../carry/oldFormat/lattice.js';
 import { serializePlan } from '../paste/planGrammar.js';
-import { reportInvalidProgressMark, reportRoadmapFailure } from '../reportFailure.js';
+import { reportRoadmapFailure } from '../reportFailure.js';
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -101,55 +96,6 @@ export async function readReplicaRoadmaps(collaborators = {}) {
   } finally {
     reading.close();
   }
-}
-
-// The person's roadmaps as roadmap's own sync keeps them, read where the replica's switch is off (§8.4): the server's
-// list and this device's own, each read from the server or the device's store, null where it could not be.
-export async function readAccountRoadmaps() {
-  const roadmaps = [];
-  for (const tree of await listAllTrees()) roadmaps.push(await loadForExport(tree));
-  return roadmaps;
-}
-
-async function loadForExport(tree) {
-  try {
-    return await (tree.origin === 'server' ? loadServerTree(tree.id) : loadDeviceTree(tree.id));
-  } catch (error) {
-    reportExportFailure('roadmap-export-load', error);
-    return null;
-  }
-}
-
-// Failed progress requests keep the tree out of the export; invalid rows report and leave its valid marks intact.
-async function loadServerTree(treeId) {
-  const repository = new HttpTreeRepository({
-    treeId,
-    operation: 'roadmap-export-load',
-    reportFailure: reportExportFailure,
-  });
-  const treeData = await repository.loadTree().catch(() => null);
-  if (!treeData) return null;
-  const overlay = await repository.loadProgress(treeData);
-  return { treeData, progress: { completed: overlay.completed } };
-}
-
-// One local record holds both lanes: the structure and this account's marks.
-async function loadDeviceTree(treeId) {
-  const saved = await new SyncStore().load(treeId).catch(() => null);
-  if (!saved?.frame) return null;
-  const lattice = new TreeLattice(treeId);
-  lattice.join(saved.frame);
-  const treeData = lattice.toTreeData();
-  const progress = new ProgressLattice();
-  if (saved.progress) progress.join(saved.progress, () => reportInvalidProgressMark(reportExportFailure));
-  return { treeData, progress: progressFrom(treeData, progress.marks.size ? progress.overlay() : null) };
-}
-
-function progressFrom(treeData, overlay) {
-  if (overlay) return { completed: new Set(overlay.completed ?? []) };
-  return {
-    completed: new Set(treeData.nodes.filter((node) => node.status === 'complete').map((node) => node.id)),
-  };
 }
 
 // A store-only (method 0, no compression) ZIP writer emitting raw bytes: local file headers, a

@@ -1,17 +1,13 @@
-// Reads the localStorage progress keys that browsers still hold; nothing writes them. `drainInto`
-// moves residue into the SyncStore private lane and clears the key; the carry-over (roadmap-on-the-engine.md §8.2)
-// carries what is left into the replica.
-// TODO: delete this file once the drain has plausibly run everywhere.
+// Reads the localStorage progress keys that browsers still hold from before roadmap's own sync; nothing writes them. The
+// carry-over (roadmap-on-the-engine.md §8.2) carries them into the replica and clears each key once carried.
 
-import { reportInvalidProgressMark, reportRoadmapFailure } from '../reportFailure.js';
 import { localStorageOrNothing } from './browserStorage.js';
 
 const KEY_PREFIX = 'windmill:progress:';
 
 export class ProgressStore {
-  constructor(storage = localStorageOrNothing(), { reportFailure = reportRoadmapFailure } = {}) {
+  constructor(storage = localStorageOrNothing()) {
     this.storage = storage;
-    this.reportFailure = reportFailure;
   }
 
   // What a tree's key holds, or null where it holds nothing that reads.
@@ -32,24 +28,6 @@ export class ProgressStore {
       ...completed.map((id) => ({ node: id, status: 'complete', at: `${saved.completedAt?.[id] ?? 1}:0:legacy` })),
       ...(saved?.inProgress ?? []).filter((id) => !completed.includes(id)).map((id) => ({ node: id, status: 'none', at: `${saved.startedAt?.[id] ?? 1}:0:legacy` })),
     ];
-  }
-
-  // Returns how many registers it moved.
-  drainInto(treeId, lattice, onInvalidMark = () => reportInvalidProgressMark(this.reportFailure)) {
-    const saved = this.load(treeId);
-    if (!saved) return 0;
-    const marks = ProgressStore.marksOf(saved);
-    let skipped = 0;
-    try {
-      lattice.join({ marks }, () => {
-        skipped += 1;
-        onInvalidMark();
-      });
-    } catch {
-      return 0;
-    }
-    this.clear(treeId);
-    return marks.length - skipped;
   }
 
   // Residue for a tree the device index never knew is reachable only through the keys.

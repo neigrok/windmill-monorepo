@@ -13,30 +13,17 @@ import { createRoot } from 'react-dom/client';
 import '/src/styles/global.css';
 import '/src/products/roadmap/skilltree.css';
 import { BrowsePage } from '/src/products/roadmap/browse/BrowsePage.jsx';
-import { TreeSwitcher } from '/src/products/roadmap/identity/TreeSwitcher.jsx';
-import { NewTreeBirth } from '/src/products/roadmap/paste/NewTreeBirth.jsx';
 import { PasteComposer } from '/src/products/roadmap/paste/PasteComposer.jsx';
 import { parsePlan } from '/src/products/roadmap/paste/planGrammar.js';
-import { renameTree, deleteTree } from '/src/products/roadmap/persistence/TreeRegistry.js';
-import { QuestShelf } from '/src/products/roadmap/quests/QuestShelf.jsx';
-import { RoadmapSettingsSection } from '/src/products/roadmap/settings/RoadmapSettingsSection.jsx';
 import { fetchTending, startTend, fetchRun } from '/src/products/roadmap/tending/tendingClient.js';
 import { BoundaryFailure, reportRoadmapFailure, reportUnexpectedFailure } from '/src/products/roadmap/reportFailure.js';
 import { ReplicaChanged } from '/src/platform/sync/engine.js';
-const rows = [{ id: 't_a', title: 'Learn to sail', done: 3, total: 8, dominantKind: 'sky', origin: 'server' }, { id: 't_b', title: 'Bake bread', done: 0, total: 2, dominantKind: 'olive', origin: 'server' }];
 const doors = {
   browse: () => React.createElement(BrowsePage),
-  switcher: () => React.createElement(TreeSwitcher, {
-    current: rows[0], listTrees: async () => rows, onNew() {},
-    onRename: (id, title) => renameTree(id, title), onDelete: (id) => deleteTree(id), onPreviewTitle() {},
-  }),
-  birth: () => React.createElement(NewTreeBirth),
   composer: () => React.createElement(PasteComposer, {
     append: true, text: '- Rig the boat', parse: parsePlan('- Rig the boat', []), kinds: [], planting: false,
     onTextChange() {}, onKindsChange() {}, onClose() {}, onPlant() {},
   }),
-  quests: () => React.createElement(QuestShelf),
-  data: () => React.createElement(RoadmapSettingsSection, { id: 'roadmap', title: 'Roadmap' }),
 };
 window.issues = [];
 window.events = [];
@@ -60,15 +47,11 @@ function start() {
           if (id.endsWith('/telemetry/beacon.js')) return '\0report-failure-beacon';
           if (id.endsWith('/telemetry/sentry.js')) return '\0report-failure-sentry';
           if (id.endsWith('/auth/AuthProvider.jsx')) return '\0report-failure-auth';
-          if (id.endsWith('/replicaRoom.js')) return '\0report-failure-switch';
         },
         load(id) {
           if (id === '\0report-failure-entry') return entry;
           if (id === '\0report-failure-beacon') return beacon;
           if (id === '\0report-failure-auth') return auth;
-          // Settings' export here reads roadmap's own sync, as a build with the switch off does; its read of the device's copy
-          // is test/products/roadmap/settings/exportArchive.test.js's.
-          if (id === '\0report-failure-switch') return 'export const ROOM_READS_REPLICA = false;';
           if (id === '\0report-failure-sentry') return 'export function captureError(kind, operation, stack, route) { window.issues.push({ operation, route }); (window.stacks ??= []).push(stack); }';
         },
         configureServer(vite) {
@@ -141,66 +124,6 @@ for (const [answer, issues, outcome] of [
   });
 }
 
-async function openSwitcher(page) {
-  await page.locator('#fixture [aria-haspopup="menu"]').click();
-  await page.getByRole('menu').waitFor();
-  await page.getByRole('menuitem').first().hover();
-}
-
-async function renameFirst(page, title) {
-  await openSwitcher(page);
-  await page.getByRole('button', { name: 'Rename Learn to sail' }).click();
-  await page.getByRole('textbox', { name: 'Tree name' }).fill(title);
-  await page.keyboard.press('Enter');
-}
-
-test("the switcher's rename event fires once the server took the new name, and not before", async () => {
-  let answer;
-  const held = new Promise((resolve) => { answer = resolve; });
-  await withDoor('switcher', { 'PATCH /v1/trees/t_a': async (route) => { await held; return route.fulfill({ status: 204 }); } }, async (page) => {
-    await renameFirst(page, 'Sail far');
-    const renames = () => page.evaluate(() => window.events.filter((event) => event.props?.step === 'rename'));
-    await page.getByRole('textbox', { name: 'Tree name' }).waitFor({ state: 'detached' });
-    assert.deepEqual(await renames(), []);
-    answer();
-    await page.waitForFunction(() => window.events.some((event) => event.props?.step === 'rename'));
-    assert.deepEqual(await said(page), {
-      issues: [],
-      events: [{ name: 'roadmap_sheet', props: { step: 'open', door: 'switcher' } }, { name: 'roadmap_sheet', props: { step: 'rename', door: 'switcher' } }],
-    });
-  });
-});
-
-for (const [verb, act] of [
-  ['rename', (page) => renameFirst(page, 'Sail far')],
-  ['delete', async (page) => {
-    await openSwitcher(page);
-    await page.getByRole('button', { name: 'Delete Learn to sail' }).click();
-    await page.getByRole('button', { name: 'Delete', exact: true }).click();
-  }],
-]) {
-  const method = verb === 'rename' ? 'PATCH' : 'DELETE';
-  for (const [answer, issues] of [
-    [json({ error: 'boom' }, 500), [{ operation: `roadmap-switcher-${verb}`, route: '#/app' }]],
-    ['abort', [{ operation: `roadmap-switcher-${verb}`, route: '#/app' }]],
-    [json({ error: 'nope' }, 403), []],
-  ]) {
-    test(`the switcher's ${verb} answered ${answer.status ?? answer} reports ${issues.length} and emits its failure`, async () => {
-      await withDoor('switcher', { [`${method} /v1/trees/t_a`]: answer, 'GET /v1/trees': json({ trees: [] }) }, async (page) => {
-        await act(page);
-        await page.waitForFunction(() => window.events.some((event) => event.props?.outcome));
-        assert.deepEqual(await said(page), {
-          issues,
-          events: [
-            { name: 'roadmap_sheet', props: { step: 'open', door: 'switcher' } },
-            { name: 'roadmap_sheet', props: { step: verb, door: 'switcher', outcome: 'failed', ...(verb === 'delete' ? { place: 'account' } : {}) } },
-          ],
-        });
-      });
-    });
-  }
-}
-
 test("Add to tree wears Plant's style in a room with no birth page mounted", async () => {
   await withDoor('composer', {}, async (page) => {
     const plant = page.locator('.pc-plant');
@@ -212,42 +135,6 @@ test("Add to tree wears Plant's style in a room with no birth page mounted", asy
       brand.remove();
       return { padding: style.padding, radius: style.borderRadius !== '0px', font: style.fontWeight, border: style.borderStyle, brand: wears };
     }), { padding: '10px 20px', radius: true, font: '800', border: 'none', brand: true });
-  });
-});
-
-test('a blank plant the server fails reports roadmap-plant, emits its failure and shows its error face', async () => {
-  await withDoor('birth', { 'POST /v1/trees': json({ error: 'boom' }, 500) }, async (page) => {
-    await page.getByRole('textbox', { name: 'Name your roadmap' }).fill('Learn to sail');
-    await page.keyboard.press('Enter');
-    await page.getByText('Couldn’t plant it just now').waitFor();
-    assert.deepEqual(await said(page), {
-      issues: [{ operation: 'roadmap-plant', route: '#/app' }],
-      events: [{ name: 'roadmap_board_create', props: { step: 'failed', door: 'blank' } }],
-    });
-  });
-});
-
-test('a pasted plan the server fails reports roadmap-plant and emits its failure', async () => {
-  await withDoor('birth', { 'POST /v1/trees': json({ error: 'boom' }, 500) }, async (page) => {
-    await page.getByRole('button', { name: 'paste a plan' }).click();
-    await page.locator('.pc textarea').first().fill('# Sail\n- Rig the boat\n- Read the wind');
-    await page.locator('.pc-plant').click();
-    await page.getByText('Couldn’t plant it just now').waitFor();
-    assert.deepEqual(await said(page), {
-      issues: [{ operation: 'roadmap-plant', route: '#/app' }],
-      events: [{ name: 'roadmap_board_create', props: { step: 'failed', door: 'import' } }],
-    });
-  });
-});
-
-test('a quest plant the server fails reports roadmap-plant and emits its failure', async () => {
-  await withDoor('quests', { 'POST /v1/trees': json({ error: 'boom' }, 500) }, async (page) => {
-    await page.locator('.quest-card').first().click();
-    await page.waitForFunction(() => window.events.length > 0, undefined, { timeout: 20000 });
-    assert.deepEqual(await said(page), {
-      issues: [{ operation: 'roadmap-plant', route: '#/app' }],
-      events: [{ name: 'roadmap_board_create', props: { step: 'failed', door: 'quest' } }],
-    });
   });
 });
 
@@ -267,78 +154,6 @@ test('Ask AI reports a failed or lost request and an unreadable answer under one
   await withDoor(null, { 'POST /v1/trees/t_a/tend': json({ runId: 'r_1' }, 202) }, async (page) => {
     assert.deepEqual(await page.evaluate(() => window.tend.startTend('t_a', 'Add a step')), { runId: 'r_1' });
     assert.deepEqual(await said(page), { issues: [], events: [] });
-  });
-});
-
-const TWO_ROADMAPS = json({ trees: [{ id: 't_a', title: 'Learn to sail', updatedAt: 2 }, { id: 't_b', title: 'Bake bread', updatedAt: 1 }] });
-const TREE_B = json({ data: { id: 't_b', title: 'Bake bread', nodes: [{ id: 'n', label: 'Knead', prerequisites: [] }], kinds: [] }, root: 't_b', parent: null, path: [], depth: 0, visibility: 'private', mine: true });
-// Settings' Roadmap section signed in, its reminder and its AI requests dark, as production's server keeps them.
-const exportAnswers = (treeA, progressB = json({ marks: [] })) => ({
-  'GET /v1/me': json({ error: 'nope' }, 401),
-  'GET /v1/reminders': json({ armed: false, enabled: false }),
-  'GET /v1/tending': json({ enabled: false, runs: [] }),
-  'GET /v1/trees': TWO_ROADMAPS,
-  'GET /v1/trees/t_a': treeA,
-  'GET /v1/trees/t_a/progress': json({ marks: [] }),
-  'GET /v1/trees/t_b': TREE_B,
-  'GET /v1/trees/t_b/progress': progressB,
-});
-
-async function exportAll(page) {
-  await page.evaluate(() => {
-    window.downloads = [];
-    const click = HTMLAnchorElement.prototype.click;
-    HTMLAnchorElement.prototype.click = function clicked() { if (this.download) window.downloads.push(this.download); else click.call(this); };
-  });
-  await page.getByRole('button', { name: 'Export trees' }).click();
-  await page.waitForFunction(() => window.events.length > 0);
-  return page.evaluate(() => ({
-    note: document.querySelector('#fixture .wm-settings-note')?.textContent, downloads: window.downloads, issues: window.issues, events: window.events,
-  }));
-}
-
-test('with the switch off, Export all with one roadmap failing says how many it got, reports it, and downloads the rest', async () => {
-  await withDoor('data', exportAnswers(json({ error: 'boom' }, 500)), async (page) => {
-    assert.deepEqual(await exportAll(page), {
-      note: 'Exported 1 of 2 roadmaps.',
-      downloads: ['windmill-export.zip'],
-      issues: [{ operation: 'roadmap-export-load', route: '#/settings' }],
-      events: [{ name: 'roadmap_export', props: { outcome: 'partial', door: 'settings' } }],
-    });
-  });
-});
-
-test("with the switch off, Export all keeps a roadmap out of the zip rather than export it with marks it couldn't read", async () => {
-  await withDoor('data', exportAnswers(TREE_B, json({ error: 'boom' }, 500)), async (page) => {
-    const { note, issues, events } = await exportAll(page);
-    assert.deepEqual({ note, issues, events }, {
-      note: 'Exported 1 of 2 roadmaps.',
-      issues: [{ operation: 'roadmap-export-load', route: '#/settings' }],
-      events: [{ name: 'roadmap_export', props: { outcome: 'partial', door: 'settings' } }],
-    });
-  });
-});
-
-test('with the switch off, Export all with every roadmap failing downloads nothing and says it failed', async () => {
-  await withDoor('data', { ...exportAnswers(json({ error: 'boom' }, 500)), 'GET /v1/trees/t_b': json({ error: 'boom' }, 500) }, async (page) => {
-    assert.deepEqual(await exportAll(page), {
-      note: "Couldn't build your export just now — try again.",
-      downloads: [],
-      issues: [{ operation: 'roadmap-export-load', route: '#/settings' }, { operation: 'roadmap-export-load', route: '#/settings' }],
-      events: [{ name: 'roadmap_export', props: { outcome: 'failed', door: 'settings' } }],
-    });
-  });
-});
-
-test('with the switch off, Export all whose download is refused reports roadmap-export and says it failed', async () => {
-  await withDoor('data', exportAnswers(TREE_B), async (page) => {
-    await page.evaluate(() => { URL.createObjectURL = () => { throw new Error('refused'); }; });
-    const { note, issues, events } = await exportAll(page);
-    assert.deepEqual({ note, issues, events }, {
-      note: "Couldn't build your export just now — try again.",
-      issues: [{ operation: 'roadmap-export', route: '#/settings' }],
-      events: [{ name: 'roadmap_export', props: { outcome: 'failed', door: 'settings' } }],
-    });
   });
 });
 

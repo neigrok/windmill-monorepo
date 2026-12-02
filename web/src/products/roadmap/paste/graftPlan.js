@@ -2,7 +2,7 @@
 // ImportSubgraph gesture. With parse.missingRoot false the pasted root becomes a child of the
 // target, icon dropped; with it true the synthesized root is dropped and its direct children
 // re-parent onto the target. A null target lands the graft at root level. `reservedNodeIds` must
-// be every id the lattice has a record for, tombstones included, or a colliding paste resurrects a
+// be every id the roadmap holds, its deleted steps included, or a colliding paste resurrects a
 // deleted node. The legend is adds-only, by id. A plan that lands no step grafts nothing: null.
 
 export function graftPlan({ parse, targetId, reservedNodeIds, liveKinds }) {

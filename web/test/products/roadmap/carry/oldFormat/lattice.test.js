@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HlcClock, TreeLattice } from '../../../../src/products/roadmap/carry/oldFormat/lattice.js';
-import { SkillTree } from '../../../../src/products/roadmap/model/SkillTree.js';
-import { Board } from '../../../../src/products/roadmap/board/Board.js';
+import { HlcClock, TreeLattice } from '../../../../../src/products/roadmap/carry/oldFormat/lattice.js';
+import { SkillTree } from '../../../../../src/products/roadmap/model/SkillTree.js';
+import { Board } from '../../../../../src/products/roadmap/board/Board.js';
 
 test('legacy authored progress aliases become none through projection, persistence, and replay', () => {
   const lattice = new TreeLattice('t_1');

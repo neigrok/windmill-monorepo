@@ -13,7 +13,6 @@ import { SAFE_URL } from '../domain/roadmapRules.js';
 import { readEffects } from '../model/domainReads.js';
 import { handleMenuKey } from '../board/BoardControls.jsx';
 import { boardFocusTarget } from '../board/traversal.js';
-import { RefusedSync } from '../sync/SyncNotices.jsx';
 import { useTreeDoor } from '../room/useTreeVisit.js';
 import { wrapTab } from '../../../design-system/feedback/dialogFocus.js';
 import { t } from '../i18n/index.js';
@@ -34,8 +33,7 @@ const DOUBLE_PRESS_MS = 500;
 
 // Only the owner receives the private layer and write actions; readers share the text, its relations and its history.
 // `onNotify(message, options)` speaks in the room's toast and `onWithdraw(leaves)` takes back the toast `leaves(toast)`
-// names; the page's toasts stand over a refusal, which the page shows at its top, away from the toast's seat.
-// `onOpenStep(id, door)` opens another step, by its relation row (`step`) or a link in the text (`link`). `onAskCoach(id,
+// names. `onOpenStep(id, door)` opens another step, by its relation row (`step`) or a link in the text (`link`). `onAskCoach(id,
 // opener)` is the room's Coach asked about this step, where Coach is on. `cameFrom` names the page a visit began on, which
 // its first Back returns to in the roadmap's place.
 export function StepDetail({
@@ -47,10 +45,8 @@ export function StepDetail({
   roadmapTitle,
   cameFrom = null,
   editable = false,
-  refusal = null,
   landed = null,
   onLandedShown,
-  progressBlocked = false,
   deletable = false,
   stepLink = null,
   workspace,
@@ -87,8 +83,6 @@ export function StepDetail({
   const layerRef = useRef(null);
   const scrollRef = useRef(null);
   const viewport = useComposerViewport(phone && (['label', 'description', 'prerequisites'].includes(activeField) || noteEditing), layerRef);
-  const refusalRef = useRef(null);
-  const refusalFocus = useRef(null);
   const originRef = useRef(null);
   const originPlace = useRef(null);
   const directLink = useRef(door === 'link');
@@ -106,8 +100,8 @@ export function StepDetail({
   const copyField = useRef(null);
   const currentStep = useRef(id);
   currentStep.current = id;
-  const authority = useRef({ editable, progressBlocked });
-  authority.current = { editable, progressBlocked };
+  const authority = useRef({ editable });
+  authority.current = { editable };
   const editingRef = useRef(false);
   const treeControl = useRef(null);
   const closeTreePicker = useRef(null);
@@ -119,7 +113,6 @@ export function StepDetail({
   const copyFieldId = useId();
   const regionId = (name) => `${relationsId}-${name}`;
   const [stepShown, setStepShown] = useState(id);
-  const [discardNotice, setDiscardNotice] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [treePicker, setTreePicker] = useState(false);
   const [copyRecovery, setCopyRecovery] = useState(null);
@@ -183,37 +176,12 @@ export function StepDetail({
     return () => { currentCopyScope.current = null; };
   }, [copyScope]);
 
-  const notice = editable ? discardNotice ?? refusal : null;
-  const refusalShown = Boolean(notice);
-  useEffect(() => {
-    refusalFocus.current = null;
-    if (!refusalShown) return undefined;
-    const followFocus = (event) => { refusalFocus.current = refusalRef.current?.contains(event.target) ? document.activeElement : null; };
-    document.addEventListener('focusin', followFocus);
-    document.addEventListener('pointerdown', followFocus, true);
-    return () => {
-      document.removeEventListener('focusin', followFocus);
-      document.removeEventListener('pointerdown', followFocus, true);
-    };
-  }, [refusalShown, id]);
-
   // A landing line (§6) is shown as the page opens on its step; the room clears it from the device's note once.
   const landedShown = useRef(onLandedShown);
   landedShown.current = onLandedShown;
   useEffect(() => {
     if (landed) landedShown.current?.();
   }, [id, landed]);
-
-  useLayoutEffect(() => {
-    if (refusalShown || !refusalFocus.current) return;
-    const previousFocus = refusalFocus.current;
-    refusalFocus.current = null;
-    const layer = layerRef.current;
-    if (!editable || layer.closest('[inert]')) return;
-    const active = document.activeElement;
-    if (active !== document.body && active?.isConnected && active !== previousFocus) return;
-    layer.querySelector('.st-board-step-status')?.focus();
-  }, [refusalShown, editable]);
 
   // Where the card the page opened from stood on the Board, so closing can land beside it once the card has moved away.
   useLayoutEffect(() => {
@@ -274,12 +242,8 @@ export function StepDetail({
   const offerUndo = (line, before, marked) => {
     const offer = { id, marked };
     offered.current = offer;
-    onNotify(line, { act: 'complete', overRefusal: true, offer, focusTarget: layerRef.current?.querySelector('.st-board-step-status'), action: { label: LABELS.undo, run: () => {
+    onNotify(line, { act: 'complete', offer, focusTarget: layerRef.current?.querySelector('.st-board-step-status'), action: { label: LABELS.undo, run: () => {
       if (!authority.current.editable) return;
-      if (authority.current.progressBlocked) {
-        offerUndo(line, before, marked);
-        return;
-      }
       try {
         if (onRestore(offer.id, before) === false) return;
         act('undo');
@@ -295,7 +259,7 @@ export function StepDetail({
     onWithdraw?.((toast) => toast.offer === offer);
   }, [facts.marked, id]);
   const complete = () => {
-    if (!authority.current.editable || progressBlocked || currentStep.current !== id) return;
+    if (!authority.current.editable || currentStep.current !== id) return;
     const before = { completed, completedAt };
     const fromSubtasks = offersCompletion(workspace ?? { subtasks: [] }, facts);
     if (onComplete(id) === false) return;
@@ -303,7 +267,7 @@ export function StepDetail({
     offerUndo(completedOutcome({ unlocked: facts.opens.map(titleOf) }) ?? completedToast({ step: titleOf(facts.step) }), before, true);
   };
   const reset = () => {
-    if (!authority.current.editable || progressBlocked || currentStep.current !== id) return;
+    if (!authority.current.editable || currentStep.current !== id) return;
     const before = { completed, completedAt };
     if (onReset(id) === false) return;
     act('reset');
@@ -312,7 +276,7 @@ export function StepDetail({
   // A phone's check of a subtask is said in the toast with its Undo, which unchecks it again.
   const checked = (item) => {
     if (!phone || item.done) return;
-    onNotify(checkedToast({ item: item.label }), { act: 'complete', overRefusal: true, action: { label: LABELS.undo, run: () => {
+    onNotify(checkedToast({ item: item.label }), { act: 'complete', action: { label: LABELS.undo, run: () => {
       workspaceActions.onToggleSubtask(id, item.id);
       track('roadmap_board_workspace', { action: 'undo' });
     } } });
@@ -353,7 +317,7 @@ export function StepDetail({
     if (copiedLink) {
       if (copyCard.current?.contains(document.activeElement)) restoreCopyFocus();
       setCopyRecovery(null);
-      onNotify(LINK_COPIED, { overRefusal: true });
+      onNotify(LINK_COPIED, {});
       return;
     }
     if (copyRecovery) return;
@@ -496,14 +460,8 @@ export function StepDetail({
   const description = facts.step.description?.trim() ?? '';
   const links = (facts.step.links ?? []).filter((link) => SAFE_URL.test(link.url));
   const editing = editable && inlineEditor;
-  const verb = <StepVerb facts={facts} editable={editable} phone={phone} progressBlocked={progressBlocked} onComplete={complete} onReset={reset} onOpenTree={openTree} />;
+  const verb = <StepVerb facts={facts} editable={editable} phone={phone} onComplete={complete} onReset={reset} onOpenTree={openTree} />;
   const hasVerb = stepVerbOf(facts, editable, openTree) !== null;
-  const discard = async () => {
-    if (discardNotice) return;
-    setDiscardNotice(notice);
-    try { await notice.onDiscard(); }
-    finally { setDiscardNotice(null); }
-  };
   const preserveInteractionFocus = () => { if (copyAttempt.current) copyAttempt.current.focusOnFailure = false; };
   return (
     <DetailFocusContext.Provider value={detailFocus}>
@@ -561,9 +519,6 @@ export function StepDetail({
             </section>}
           </div>
           <article className={`st-step-article${activeField ? ' has-inline-editor' : ''}`} data-step-document-id={id} aria-labelledby={titleId} tabIndex={-1}>
-            {refusalShown && <div ref={refusalRef} className="st-step-refusal" onClickCapture={() => { refusalFocus.current = document.activeElement; }}>
-              <RefusedSync band={phone ? 'phone' : breakpoint} {...notice} onDiscard={discard} disabled={Boolean(discardNotice)} />
-            </div>}
             {landed && <p className="st-step-landed">{landed}</p>}
             <header className="st-step-head">
               {activeField === 'label'
@@ -679,7 +634,7 @@ function stepVerbOf(facts, editable, openTree) {
   return { upNext: 'complete', done: 'reset', locked: null }[facts.column];
 }
 
-function StepVerb({ facts, editable, phone, progressBlocked, onComplete, onReset, onOpenTree }) {
+function StepVerb({ facts, editable, phone, onComplete, onReset, onOpenTree }) {
   const [previewing, setPreviewing] = useState(false);
   const previewId = useId();
   const verb = stepVerbOf(facts, editable, onOpenTree);
@@ -693,7 +648,7 @@ function StepVerb({ facts, editable, phone, progressBlocked, onComplete, onReset
   }
   if (verb === 'complete') {
     return (
-      <button key="complete" type="button" className="st-step-verb st-step-verb--ink" disabled={progressBlocked} onClick={onComplete}>
+      <button key="complete" type="button" className="st-step-verb st-step-verb--ink" onClick={onComplete}>
         <Check size={16} aria-hidden />{STEP_DETAIL.complete}
       </button>
     );
@@ -702,7 +657,7 @@ function StepVerb({ facts, editable, phone, progressBlocked, onComplete, onReset
     const preview = previewing ? resetPreview({ relocked: facts.relocks }) : null;
     return (
       <span key="reset" className="st-step-verb-anchor">
-        <button type="button" className="st-step-verb" disabled={progressBlocked} onClick={onReset} aria-describedby={preview ? previewId : undefined}
+        <button type="button" className="st-step-verb" onClick={onReset} aria-describedby={preview ? previewId : undefined}
           onPointerEnter={phone ? undefined : () => setPreviewing(true)} onPointerLeave={() => setPreviewing(false)}
           onFocus={() => setPreviewing(true)} onBlur={() => setPreviewing(false)}>
           {STEP_DETAIL.reset}

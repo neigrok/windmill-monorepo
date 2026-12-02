@@ -5,8 +5,6 @@ import { advanceProgress } from '../../../../src/products/roadmap/model/progress
 import { Board, BoardQuery } from '../../../../src/products/roadmap/board/Board.js';
 import { HeldDelete, StepSelection, deletable, editGesture, completionOutcome, creationOutcome } from '../../../../src/products/roadmap/board/acts.js';
 import { domainReading, readEffects } from '../../../../src/products/roadmap/model/domainReads.js';
-import { TreeLattice, HlcClock } from '../../../../src/products/roadmap/carry/oldFormat/lattice.js';
-import { materialize } from '../../../../src/products/roadmap/sync/materialize.js';
 
 const progress = { completed: new Set(), completedAt: {} };
 const wind = { id: 'wind', label: 'Read the wind', prerequisites: [], color: 'sky' };
@@ -40,20 +38,16 @@ test('creation outcome derives placement and clears exactly hiding filters', () 
   });
 });
 
-test('held delete projection equals committed BulkDelete and its cost names the surviving steps that follow it', () => {
-  const lattice = new TreeLattice('sail', 'Learn to sail');
-  const clock = new HlcClock('tester');
-  lattice.join(materialize({ kind: 'ImportSubgraph', nodes: [wind, dock, { id: 'solo', label: 'Solo' }, { id: 'other', label: 'Other' }],
-    edges: [{ from: 'wind', to: 'dock' }, { from: 'dock', to: 'solo' }, { from: 'dock', to: 'other' }, { from: 'wind', to: 'other' }] }, lattice, clock));
-  const tree = new SkillTree(lattice.toTreeData());
+test('held delete projection reads as the delete commits and its cost names the surviving steps that follow it', () => {
+  const tree = treeOf([wind, dock, { id: 'solo', label: 'Solo', prerequisites: ['dock'] }, { id: 'other', label: 'Other', prerequisites: ['dock', 'wind'] }]);
   const held = new HeldDelete(['dock', 'dock'], 'Leave the dock');
   assert.deepEqual(held.ids, ['dock']);
   assert.equal(held.message, 'Leave the dock deleted');
   assert.deepEqual([held.ids, ['wind'], ['wind', 'dock'], ['solo']].map((ids) => readEffects(tree, ids).follow),
     [['solo', 'other'], ['dock', 'other'], ['solo', 'other'], []]);
-  const projected = held.projected(tree);
-  lattice.join(materialize({ kind: 'BulkDelete', nodeIds: held.ids }, lattice, clock));
-  assert.deepEqual(projected.nodes, lattice.toTreeData().nodes, 'where each follower of the held step followed nothing else, the hold reads as the delete commits');
+  assert.deepEqual(held.projected(tree).nodes.map(({ id, prerequisites }) => ({ id, prerequisites })), [
+    { id: 'wind', prerequisites: [] }, { id: 'solo', prerequisites: ['wind'] }, { id: 'other', prerequisites: ['wind'] },
+  ], 'each follower of the held step follows what it followed, as the domain reads a delete (D-5)');
   assert.equal(new HeldDelete(['wind', 'dock'], 'unused').message, '2 steps deleted');
   assert.ok(Object.isFrozen(held));
   assert.ok(Object.isFrozen(held.ids));

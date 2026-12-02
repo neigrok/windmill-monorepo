@@ -101,7 +101,7 @@ test('the room follows each change the replica draws: a step deleted elsewhere i
     await until(() => followed.at(-1)[1].length === 1);
     assert.deepEqual(followed.at(-1), ['marks', [steps.wind], { [steps.wind]: a.world.now }]);
     assert.deepEqual(reading.statusSnapshot(), { phase: 'live', online: true, structurePending: 0, progressPending: 1, structureInFlight: 0,
-      progressInFlight: 0, structureGestures: 0, progressGestures: 0, rebaselining: false, progressBlocked: false, refused: null, receiptVersion: 0 });
+      progressInFlight: 0, receiptVersion: 0 });
     reading.close();
   } finally {
     a.close();

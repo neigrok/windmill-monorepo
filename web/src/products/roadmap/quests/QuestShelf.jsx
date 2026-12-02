@@ -1,8 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { useAuth } from '../../../shell/auth/AuthProvider.jsx';
-import { createTree } from '../persistence/TreeRegistry.js';
 import { notePlantedQuest, stampBorn } from '../persistence/ViewPrefs.js';
-import { bearImportedTree } from '../sync/localTrees.js';
 import { BirthFailure, ReplicaBirth } from '../room/ReplicaBirth.js';
 import { useWindowBand } from '../room/useViewMode.js';
 import { track } from '../../../telemetry/beacon.js';
@@ -17,10 +14,8 @@ const CROSSFADE_MS = 280;   // the reduced-motion beat
 const MINT_TIMEOUT_MS = 10000;  // past this the server isn't answering
 
 
-// `replica` plants a quest through the domain on the device's copy (room/ReplicaBirth.js), where the route table turns the
-// room's replica on.
-export function QuestShelf({ replica = false } = {}) {
-  const { status } = useAuth();
+// A quest is planted through the domain on the device's copy (room/ReplicaBirth.js).
+export function QuestShelf() {
   const breakpoint = useWindowBand();
   const [pickedId, setPickedId] = useState(null);
   const [seed, setSeed] = useState(null); // { id, dx, dy } — the picked thumb's ease to viewport center
@@ -31,23 +26,9 @@ export function QuestShelf({ replica = false } = {}) {
 
   async function mintTree(quest) {
     const plan = { title: quest.title, nodes: quest.nodes, kinds: quest.kinds };
-    if (replica) {
-      const { treeId, local } = await new ReplicaBirth().plant(plan);
-      if (local) track('birth', { quest: quest.id, steps: countBucket(plan.nodes.length), local: true });
-      else track('birth', { quest: quest.id, steps: countBucket(plan.nodes.length) });
-      return treeId;
-    }
-    if (status === 'signed-in') {
-      try {
-        const { treeId } = await createTree({ title: plan.title, nodes: plan.nodes, kinds: plan.kinds });
-        track('birth', { quest: quest.id, steps: countBucket(plan.nodes.length) });
-        return treeId;
-      } catch (err) {
-        if (err.code !== 'unauthenticated' && err.code !== 'unreachable') throw err;
-      }
-    }
-    const treeId = await bearImportedTree(plan);
-    track('birth', { quest: quest.id, steps: countBucket(plan.nodes.length), local: true });
+    const { treeId, local } = await new ReplicaBirth().plant(plan);
+    if (local) track('birth', { quest: quest.id, steps: countBucket(plan.nodes.length), local: true });
+    else track('birth', { quest: quest.id, steps: countBucket(plan.nodes.length) });
     return treeId;
   }
 
@@ -85,7 +66,7 @@ export function QuestShelf({ replica = false } = {}) {
       setSeed(null);
       setPickedId(null);
       pickingRef.current = false;
-      setFailed(true); // both roads refused
+      setFailed(true);
     }
   }
 
@@ -121,7 +102,7 @@ export function QuestShelf({ replica = false } = {}) {
         <span className="quest-card-chrome quest-card-readout">{t('roadmap.quests.readout', { count: quest.nodes.length, estimate: quest.estimate })}</span>
         <span className="quest-card-chrome quest-card-dots" aria-hidden="true">
           {quest.kinds.map((kind) => (
-            <span key={kind.id} style={{ background: (KIND_CSS[kind.hue] ?? KIND_CSS[DEFAULT_NODE_COLOR]).base }} />
+            <span key={kind.hue} style={{ background: (KIND_CSS[kind.hue] ?? KIND_CSS[DEFAULT_NODE_COLOR]).base }} />
           ))}
         </span>
       </button>

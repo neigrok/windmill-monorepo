@@ -1,34 +1,16 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { readFile } from 'node:fs/promises';
-import { parse } from 'acorn';
 import { chromium } from 'playwright';
-import { createServer, transformWithEsbuild } from 'vite';
+import { createServer } from 'vite';
 import { withBrowserErrors } from '../browserFixture.js';
 import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const CLOCK_START = new Date('2026-11-02T12:00:00Z');
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
-const source = await readFile(new URL('../../../../src/products/roadmap/graph/useGraphStructure.js', import.meta.url), 'utf8');
-const { code } = await transformWithEsbuild(source, 'useGraphStructure.js', { loader: 'jsx' });
-const treeHandlers = [];
-const visit = (node) => {
-  if (!node || typeof node !== 'object') return;
-  if (node.type === 'VariableDeclarator' && node.id.name === 'onTreeChanged') {
-    const callback = node.init.arguments[0];
-    treeHandlers.push(code.slice(callback.start, callback.end));
-  }
-  for (const child of Object.values(node)) {
-    if (Array.isArray(child)) child.forEach(visit);
-    else if (child && typeof child === 'object') visit(child);
-  }
-};
-visit(parse(code, { ecmaVersion: 'latest', sourceType: 'module' }));
-assert.equal(treeHandlers.length, 1);
 const entry = `
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { useRoadmapToast } from '/src/products/roadmap/room/useRoadmapToast.js';
@@ -36,9 +18,7 @@ import BoardView from '/src/products/roadmap/board/BoardView.jsx';
 import { useBoardActs } from '/src/products/roadmap/board/useBoardActs.js';
 import { BoardQuery } from '/src/products/roadmap/board/Board.js';
 import { SkillTree } from '/src/products/roadmap/model/SkillTree.js';
-import { SyncSession } from '/src/products/roadmap/sync/SyncSession.js';
-import { hlcText } from '/src/products/roadmap/model/ProgressMarks.js';
-import { GRAPH_TOAST, keptStepsToast } from '/src/products/roadmap/copy.js';
+import { standingWithout } from '/src/products/roadmap/model/domainReads.js';
 import '/src/styles/global.css';
 const root = createRoot(document.getElementById('root'));
 const initialTree = new SkillTree({ id: 'sail', title: 'Sail', nodes: [
@@ -48,49 +28,30 @@ const initialTree = new SkillTree({ id: 'sail', title: 'Sail', nodes: [
 ] });
 const progress = { completed: new Set(['course']), completedAt: { course: 1 } };
 window.calls = [];
-window.restoreOffers = [];
+// The room's session as a held delete writes through it: the delete leaves the steps the hold left standing, as the
+// domain reads a delete (D-5). The replica's own write of it is pinned in room/ReplicaSession.test.js.
+const written = { tree: initialTree };
 function Room() {
   const [active, setActive] = useState(true);
   const [owner, setOwner] = useState(true);
   const [treeId, setTreeId] = useState('sail');
   const [tree, setTree] = useState(initialTree);
-  const [session] = useState(() => {
-    const session = new SyncSession({ treeId: 'sail', registry: null, store: { save: () => Promise.resolve() } });
-    session.seed({ id: initialTree.id, title: initialTree.title, nodes: initialTree.nodes });
-    return session;
-  });
   const [query, setQuery] = useState(() => new BoardQuery());
   const [quiet, setQuiet] = useState(0);
-  const { toast, showToast: displayToast, dismissToast, dismissToastIf, toastShown } = useRoadmapToast();
-  const showToast = (message, options) => {
-    if (options.action?.label === 'Restore') window.restoreOffers.push(message);
-    displayToast(message, options);
-  };
-  const projectionRef = useRef(initialTree);
-  const sessionRef = { current: session };
-  const maskedShownRef = useRef('');
-  const syncStructure = () => setTree(new SkillTree(projectionRef.current));
-  const syncLegendFromTree = () => {};
-  const setStranded = () => {};
-  session.onTreeChanged(${treeHandlers[0]});
-  window.maskedWork = () => session.maskedWork();
-  window.projectedSteps = () => session.lattice.toTreeData().nodes.map(({ id, prerequisites }) => ({ id, prerequisites }));
-  window.recheckTree = () => session.emitTree();
-  window.deleteOnGraph = () => session.dispatch({ kind: 'DeleteNode', id: 'wind' });
-  window.loadHistoricalDelete = () => {
-    session.lattice.join({ nodes: [{ id: 'wind', deletedAt: hlcText(session.clock.tick(Date.now())) }] });
-    session.emitTree();
-  };
+  const { toast, showToast, dismissToast, dismissToastIf, toastShown } = useRoadmapToast();
+  window.writtenSteps = () => written.tree.nodes.map(({ id, prerequisites }) => ({ id, prerequisites }));
   const { held, acts } = useBoardActs({
     tree, treeId, active, owner, query, progress, now: Date.now,
     session: {
-      ready: session.ready,
-      holdAct: (cancel) => session.holdAct(cancel),
-      endHeldAct: () => session.endHeldAct(),
-      leavePage: () => session.leavePage(),
+      ready: true,
+      holdAct: () => {},
+      endHeldAct: () => {},
+      leavePage: () => {},
       dispatch: (gesture) => {
         window.calls.push(['dispatch', treeId, gesture]);
-        return session.dispatch(gesture);
+        written.tree = standingWithout(written.tree, gesture.nodeIds);
+        setTree(written.tree);
+        return {};
       },
     },
     showToast,
@@ -161,10 +122,7 @@ for (const trigger of ['view', 'owner', 'roadmap', 'unmount', 'pagehide']) {
           ['dispatch', 'sail', { kind: 'BulkDelete', nodeIds: ['wind'] }],
           ['event', 'roadmap_board_delete', { step: 'sent', via: 'left', view: 'board' }],
         ]);
-        await page.evaluate(() => window.recheckTree());
-        assert.deepEqual(await page.evaluate(() => ({ masked: window.maskedWork(), offers: window.restoreOffers, steps: window.projectedSteps() })), {
-          masked: [], offers: [], steps: [{ id: 'course', prerequisites: [] }, { id: 'dock', prerequisites: ['course'] }],
-        });
+        assert.deepEqual(await page.evaluate(() => window.writtenSteps()), [{ id: 'course', prerequisites: [] }, { id: 'dock', prerequisites: ['course'] }]);
       });
     } finally { await page.close(); }
   });
@@ -203,47 +161,11 @@ for (const undo of [false, true]) {
           ? [['event', 'roadmap_board_undo', { act: 'delete' }]]
           : [['dispatch', 'sail', { kind: 'BulkDelete', nodeIds: ['wind'] }], ['event', 'roadmap_board_delete', { step: 'sent', via: 'timer', view: 'board' }]];
         assert.deepEqual(await page.evaluate(() => window.calls), [['event', 'roadmap_board_delete', { step: 'held', door: 'menu', view: 'board' }], ...outcome]);
-        assert.deepEqual(await page.evaluate(() => [window.maskedWork(), window.restoreOffers]), [[], []]);
         if (!undo) {
-          await page.evaluate(() => { window.leave('view'); window.recheckTree(); });
-          assert.deepEqual(await page.evaluate(() => ({ masked: window.maskedWork(), offers: window.restoreOffers, steps: window.projectedSteps() })), {
-            masked: [], offers: [], steps: [{ id: 'course', prerequisites: [] }, { id: 'dock', prerequisites: ['course'] }],
-          });
+          await page.evaluate(() => window.leave('view'));
+          assert.deepEqual(await page.evaluate(() => window.writtenSteps()), [{ id: 'course', prerequisites: [] }, { id: 'dock', prerequisites: ['course'] }]);
         }
       });
     } finally { await page.close(); }
   });
 }
-
-test('Chromium: the real host offer boundary still reports masked work from a pre-fix deletion', async () => {
-  await ready;
-  const page = await browser.newPage();
-
-  try {
-    await withBrowserErrors(page, async () => {
-      await page.goto(`${origin}/board-acts-test`);
-      await page.waitForFunction(() => !!window.loadHistoricalDelete);
-      await page.evaluate(() => window.loadHistoricalDelete());
-      assert.deepEqual(await page.evaluate(() => ({ masked: window.maskedWork(), offers: window.restoreOffers })), {
-        masked: [{ id: 'wind', label: 'Read the wind', children: ['dock'] }],
-        offers: ['1 step kept under a deleted node'],
-      });
-    });
-  } finally { await page.close(); }
-});
-
-test('Chromium: the real host offer boundary stays clear after a Graph delete', async () => {
-  await ready;
-  const page = await browser.newPage();
-
-  try {
-    await withBrowserErrors(page, async () => {
-      await page.goto(`${origin}/board-acts-test`);
-      await page.waitForFunction(() => !!window.deleteOnGraph);
-      await page.evaluate(() => window.deleteOnGraph());
-      assert.deepEqual(await page.evaluate(() => ({ masked: window.maskedWork(), offers: window.restoreOffers })), {
-        masked: [], offers: [],
-      });
-    });
-  } finally { await page.close(); }
-});

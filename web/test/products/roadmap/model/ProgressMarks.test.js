@@ -177,49 +177,6 @@ test('an equal-stamp frame with no instant leaves the one already held alone', (
   assert.deepEqual(lattice.overlay().completedAt, { a: 4321 });
 });
 
-test('draining the pre-lane store lands its marks in the lane and clears the key', () => {
-  const storage = new Map();
-  storage.set('windmill:progress:t_1', JSON.stringify({
-    completed: ['done', 'undated'],
-    inProgress: ['running', 'done'],
-    completedAt: { done: 5000 },
-    startedAt: { running: 6000 },
-  }));
-  const store = new ProgressStore({
-    getItem: (k) => storage.get(k) ?? null,
-    removeItem: (k) => storage.delete(k),
-  });
-  const lattice = new ProgressLattice();
-
-  assert.equal(store.drainInto('t_1', lattice), 3);
-
-  assert.deepEqual(lattice.overlay(), {
-    completed: new Set(['done', 'undated']),
-    completedAt: {},
-  });
-  assert.equal(storage.has('windmill:progress:t_1'), false);
-  assert.equal(store.drainInto('t_1', lattice), 0); // …and draining twice is not a second import
-});
-
-test('a drained mark loses to a newer server mark and wins where nothing contests it', () => {
-  const storage = new Map();
-  storage.set('windmill:progress:t_1', JSON.stringify({
-    completed: ['superseded', 'only-here'],
-    inProgress: [],
-    completedAt: { superseded: 5000, 'only-here': 5000 },
-  }));
-  const store = new ProgressStore({
-    getItem: (k) => storage.get(k) ?? null,
-    removeItem: (k) => storage.delete(k),
-  });
-  const lattice = new ProgressLattice();
-  lattice.join(frame(row('superseded', 'none', '9000:0:r_phone', 9000))); // cleared later, elsewhere
-
-  store.drainInto('t_1', lattice);
-
-  assert.deepEqual(lattice.overlay().completed, new Set(['only-here']));
-});
-
 test('legacy progress aliases serialize and replay as none, including the offline outbox', () => {
   const lattice = new ProgressLattice();
   lattice.join({ marks: [
@@ -289,27 +246,6 @@ for (const at of ['0:0:r_a', '1:0:with space', '9007199254740991:4294967295:r:co
     assert.deepEqual(lattice.toFrame(), frame);
   });
 }
-
-test('a legacy drain skips an invalid mark, reports it and moves every valid mark before clearing the key', () => {
-  const storage = new Map([['windmill:progress:t_1', JSON.stringify({
-    completed: ['a', 'invalid-private-id', 'b'], completedAt: { a: 5, 'invalid-private-id': 'not-an-instant', b: 6 },
-  })]]);
-  const reports = [];
-  const store = new ProgressStore({
-    getItem: (key) => storage.get(key) ?? null,
-    removeItem: (key) => storage.delete(key),
-  }, { reportFailure: (operation, error, tags) => reports.push({ operation, error, tags }) });
-  const lattice = new ProgressLattice();
-  assert.equal(store.drainInto('t_1', lattice), 2);
-  assert.deepEqual(lattice.toFrame(), { marks: [
-    { node: 'a', status: 'complete', at: '5:0:legacy' },
-    { node: 'b', status: 'complete', at: '6:0:legacy' },
-  ] });
-  assert.equal(storage.has('windmill:progress:t_1'), false);
-  assert.deepEqual(reports.map(({ operation, error, tags }) => ({ operation, message: error.message, stack: !!error.stack, tags })),
-    [{ operation: 'roadmap-sync-progress-mark', message: 'Roadmap progress mark invalid', stack: true, tags: { lane: 'progress' } }]);
-  assert.equal(store.drainInto('t_1', lattice), 0);
-});
 
 test('a malformed progress marks container reports once and preserves the existing valid bank', () => {
   const lattice = new ProgressLattice();

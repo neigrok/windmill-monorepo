@@ -4,10 +4,9 @@ How a Coach turn runs on the web's roadmap room and what the page's Coach offers
 [Roadmap Coach](../../../../../docs/foundation/roadmap-coach.md); the engine a turn runs on is
 [platform/agent](../../../platform/agent/README.md) and its AI client [platform/ai](../../../platform/ai/README.md).
 
-Coach stands behind `COACH_ON` (`coachSwitch.js`): the room reads the device's copy (`replicaRoom.js`) and either the
-build sets `VITE_ROADMAP_COACH=on` or this browser's `localStorage['windmill:roadmap-coach']` is `on`. Everything of
-Coach a person could see or reach branches on it where the room is composed. A browser test pins the module in its Vite
-plugin, as tests pin `replicaRoom.js`.
+Coach stands behind `COACH_ON` (`coachSwitch.js`): either the build sets `VITE_ROADMAP_COACH=on` or this browser's
+`localStorage['windmill:roadmap-coach']` is `on`. Everything of Coach a person could see or reach branches on it where
+the room is composed. A browser test pins the module in its Vite plugin.
 
 | File | What it holds |
 |---|---|
@@ -217,7 +216,7 @@ A round is a function of the engine's request (`request.tools`, `request.message
 what `onText` streams, never the `ended` message's parts.
 
 A browser test opens the room on `test/products/roadmap/coach/coachRoomHost.js`, whose Vite plugin swaps
-`/platform/ai/client.js` for a played client and pins `coachSwitch.js` and `replicaRoom.js`. `room.ownersRoom(t, DESK)`
+`/platform/ai/client.js` for a played client and pins `coachSwitch.js`. `room.ownersRoom(t, DESK)`
 opens the owner's room on a fresh server, the roadmap planted, in a context of the test's (`DESK` and `PHONE` are its
 windows); `play(page, ...rounds)` gives the played service its next rounds, `ask(page, question)` asks in Coach's field,
 `log(page)` reads the conversation, `settled(page)` waits for the turn the page runs to end and `told(page, prefix)` reads

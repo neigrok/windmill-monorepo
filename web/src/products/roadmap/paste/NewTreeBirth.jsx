@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useAuth } from '../../../shell/auth/AuthProvider.jsx';
 import { syncSession } from '../../../platform/sync/session.js';
-import { createTree } from '../persistence/TreeRegistry.js';
-import { bearLocalTree, bearImportedTree, deviceKeepsTrees } from '../sync/localTrees.js';
 import { BirthFailure, ReplicaBirth } from '../room/ReplicaBirth.js';
 import { DEFAULT_KINDS } from '../model/Legend.js';
 import { parsePlan } from './planGrammar.js';
@@ -15,10 +13,8 @@ import { stampBorn } from '../persistence/ViewPrefs.js';
 import { prefersReducedMotion } from '../theme.js';
 import { DEVICE_REFUSED } from '../copy.js';
 import { t } from '../i18n/index.js';
-import { buildRetirement } from '../sync/retirement.js';
 import { track } from '../../../telemetry/beacon.js';
 import { countBucket } from '../../../telemetry/countBucket.js';
-
 
 // Stamp the tree so its first open is the canvas, where the arrival ceremony plays.
 function openBorn(treeId) {
@@ -27,10 +23,9 @@ function openBorn(treeId) {
 }
 
 
-// `replica` plants through the domain on the device's copy (room/ReplicaBirth.js), where the route table turns the room's
-// replica on.
-export function NewTreeBirth({ replica = false } = {}) {
-  const { status, holdDeviceLine } = useAuth();
+// A plan is planted through the domain on the device's copy (room/ReplicaBirth.js).
+export function NewTreeBirth() {
+  const { holdDeviceLine } = useAuth();
   const copyRefused = useSyncExternalStore(syncSession.subscribe, () => syncSession.getSnapshot().error);
   const breakpoint = useWindowBand();
   const [name, setName] = useState('');
@@ -40,29 +35,14 @@ export function NewTreeBirth({ replica = false } = {}) {
   const [composerOpen, setComposerOpen] = useState(() =>
     typeof window !== 'undefined' && new URLSearchParams(window.location.hash.split('?')[1] ?? '').has('compose'));
   const [dropHot, setDropHot] = useState(false);
-  const [storeRefused, setStoreRefused] = useState(false);
   const inputRef = useRef(null);
 
   useEffect(() => { inputRef.current?.focus(); }, []);
 
-  // Short of a signed-in account a plan lives only on this device: a browser that will not keep one is told before anyone types.
-  // On the device's copy every plan lives there first, so a browser whose copy could not open is told, signed in or not.
-  useEffect(() => {
-    if (replica || status === 'signed-in') {
-      setStoreRefused(false);
-      return undefined;
-    }
-    let current = true;
-    deviceKeepsTrees().then((keeps) => { if (current) setStoreRefused(!keeps); });
-    return () => { current = false; };
-  }, [status, replica]);
-  const deviceRefused = replica ? copyRefused : storeRefused;
 
-  useEffect(() => (deviceRefused ? holdDeviceLine() : undefined), [deviceRefused, holdDeviceLine]);
-
-  // A name or a plan typed here lives in this page's state alone, a plan set aside by Esc too: a retired build's reload waits.
-  const typed = name.trim() !== '' || draft.trim() !== '';
-  useEffect(() => (typed ? buildRetirement.hold() : undefined), [typed]);
+  // Every plan lives on the device's copy first, so a browser whose copy could not open is told before anyone types,
+  // signed in or not.
+  useEffect(() => (copyRefused ? holdDeviceLine() : undefined), [copyRefused, holdDeviceLine]);
 
   const parse = useMemo(
     () => (composerOpen ? parsePlan(draft, draftKinds) : null),
@@ -120,29 +100,12 @@ export function NewTreeBirth({ replica = false } = {}) {
     const title = name.trim();
     const root = { id: crypto.randomUUID?.() ?? `n-${Date.now()}`, label: title, icon: 'sparkles', color: DEFAULT_KINDS[0].hue, prerequisites: [] };
     try {
-      if (replica) {
-        const { treeId, local } = await new ReplicaBirth().plant({ title, nodes: [root] });
-        if (local) track('birth', { local: true });
-        else track('birth');
-        openBorn(treeId);
-        return;
-      }
-      if (status === 'signed-in') {
-        const { treeId } = await createTree({ ...(title ? { title } : {}), nodes: [root] });
-        track('birth');
-        openBorn(treeId);
-        return;
-      }
-      openBorn(await plantLocally(title));
+      const { treeId, local } = await new ReplicaBirth().plant({ title, nodes: [root] });
+      if (local) track('birth', { local: true });
+      else track('birth');
+      openBorn(treeId);
     } catch (err) {
       BirthFailure.reportFailed(err);
-      // A signed-in plant the server refuses for want of a session falls back to the local birth.
-      if (err.code === 'unauthenticated' || err.code === 'unreachable') {
-        try {
-          openBorn(await plantLocally(title));
-          return;
-        } catch { /* the local soil failed too — fall through to the error face */ }
-      }
       const reason = BirthFailure.reasonOf(err);
       if (reason) track('roadmap_board_create', { step: 'failed', door: 'blank', reason });
       else track('roadmap_board_create', { step: 'failed', door: 'blank' });
@@ -154,28 +117,12 @@ export function NewTreeBirth({ replica = false } = {}) {
     if (phase === 'planting') return;
     setPhase('planting');
     try {
-      if (replica) {
-        const { treeId, local } = await new ReplicaBirth().plant({ title: plan.title ?? '', nodes: plan.nodes, kinds: plan.kinds });
-        if (local) track('birth', { import: true, steps: countBucket(plan.nodes.length), local: true });
-        else track('birth', { import: true, steps: countBucket(plan.nodes.length) });
-        openBorn(treeId);
-        return;
-      }
-      if (status === 'signed-in') {
-        const { treeId } = await createTree({ ...(plan.title ? { title: plan.title } : {}), nodes: plan.nodes, kinds: plan.kinds });
-        track('birth', { import: true, steps: countBucket(plan.nodes.length) });
-        openBorn(treeId);
-        return;
-      }
-      openBorn(await plantImportedLocally(plan));
+      const { treeId, local } = await new ReplicaBirth().plant({ title: plan.title ?? '', nodes: plan.nodes, kinds: plan.kinds });
+      if (local) track('birth', { import: true, steps: countBucket(plan.nodes.length), local: true });
+      else track('birth', { import: true, steps: countBucket(plan.nodes.length) });
+      openBorn(treeId);
     } catch (err) {
       BirthFailure.reportFailed(err);
-      if (err.code === 'unauthenticated' || err.code === 'unreachable') {
-        try {
-          openBorn(await plantImportedLocally(plan));
-          return;
-        } catch { /* the local soil failed too — fall through to the error face */ }
-      }
       const reason = BirthFailure.reasonOf(err);
       if (reason) track('roadmap_board_create', { step: 'failed', door: 'import', reason });
       else track('roadmap_board_create', { step: 'failed', door: 'import' });
@@ -189,7 +136,7 @@ export function NewTreeBirth({ replica = false } = {}) {
   };
 
   const planting = phase === 'planting';
-  const composing = composerOpen && !deviceRefused;
+  const composing = composerOpen && !copyRefused;
   const plaqueName = name.trim() || t('roadmap.common.untitled');
   const pasteDoor = <button type="button" className="birth-paste-door" onClick={() => setComposerOpen(true)}>{t('roadmap.birth.pasteDoor')}</button>;
 
@@ -225,7 +172,7 @@ export function NewTreeBirth({ replica = false } = {}) {
       <div style={stage}>
         <span className={`birth-bud ${planting ? 'is-planting' : ''} ${prefersReducedMotion() ? '' : 'is-wake'} ${composing ? 'is-dimmed' : ''}`} />
 
-        {deviceRefused ? (
+        {copyRefused ? (
           <div role="alert" style={{ display: 'contents' }}>
             <div style={title}>{DEVICE_REFUSED.title}</div>
             <p style={sub}>{DEVICE_REFUSED.body}</p>
@@ -281,19 +228,6 @@ export function NewTreeBirth({ replica = false } = {}) {
 }
 
 export default NewTreeBirth;
-
-// The signed-out plant: born on this device, claimed by whichever account signs in later.
-async function plantLocally(title) {
-  const treeId = await bearLocalTree({ title });
-  track('birth', { local: true });
-  return treeId;
-}
-
-async function plantImportedLocally(plan) {
-  const treeId = await bearImportedTree(plan);
-  track('birth', { import: true, steps: countBucket(plan.nodes.length), local: true });
-  return treeId;
-}
 
 const shell = { position: 'fixed', inset: 0, background: 'var(--surface-canvas)', fontFamily: 'var(--font-text)', color: 'var(--text-primary)' };
 const plaque = { position: 'absolute', top: 'var(--space-6)', left: 'var(--space-6)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)', padding: 'var(--space-2) var(--space-3)', background: 'color-mix(in srgb, var(--surface-card) 88%, transparent)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-pill)', boxShadow: 'var(--shadow-sm)' };

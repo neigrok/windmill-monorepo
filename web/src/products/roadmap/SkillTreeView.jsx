@@ -25,7 +25,6 @@ import { useInlineStepEditor, UnavailableStepDraft } from './step/InlineStepEdit
 import { SkillTree } from './model/SkillTree.js';
 import { makeRenderable } from './model/renderableGraph.js';
 import { StepDetail } from './step/StepDetail.jsx';
-import { RefusedSync } from './sync/SyncNotices.jsx';
 import { deletable } from './board/acts.js';
 import { domainReading, readEffects } from './model/domainReads.js';
 import { ASK_AI_PLACEHOLDER, GRAPH_LOAD, GRAPH_UNAVAILABLE, LOAD_ERROR, forkedToast, landingNote } from './copy.js';
@@ -45,9 +44,6 @@ import { useGraphStructure } from './graph/useGraphStructure.js';
 import { kindName, kindOptions, withCounts } from './model/Legend.js';
 import { emptyWorkspace } from './model/NodeWorkspace.js';
 import { PasteComposer } from './paste/PasteComposer.jsx';
-import { PresenceLayer } from './presence/PresenceLayer.jsx';
-import { listServerTrees, readTreeCard } from './persistence/TreeRegistry.js';
-import { listDeviceTrees, readDeviceTreeCard } from './sync/localTrees.js';
 import { reportRoadmapFailure } from './reportFailure.js';
 import { toastSeat, useRoadmapToast } from './room/useRoadmapToast.js';
 import { useRoomAuthority, useRoomHolder } from './room/useRoomAuthority.js';
@@ -73,10 +69,8 @@ import { TendToast } from './tending/TendToast.jsx';
 import { useRoomTend } from './tending/useTend.js';
 import { EmptyGraphCard, GraphChrome, GraphSelectionBar } from './graph/GraphChrome.jsx';
 import { GraphDocks } from './graph/GraphDocks.jsx';
-import { StatusChip, VisitorNotice } from './room/HonestyChrome.jsx';
 import { Minimap } from './graph/Minimap.jsx';
 import { RecoveryTreeSwitcher } from './identity/RecoveryTreeSwitcher.jsx';
-import { LocalTreeRegistry } from './persistence/LocalTreeRegistry.js';
 import { TreeSwitcher } from './identity/TreeSwitcher.jsx';
 import { useTabletEditing } from './graph/tablet/useTabletEditing.js';
 import { KindLegend } from './graph/tree/KindLegend.jsx';
@@ -90,30 +84,29 @@ import { frontierTarget } from './graph/viewport.js';
 
 const handle = () => ({ current: null });
 // What the seams reach for after render: the live objects, the chrome's DOM, and what the camera has been asked to frame.
-const roomHandles = () => ({ sceneRef: handle(), sessionRef: handle(), replicaRef: handle(), projectionRef: handle(), treeRef: handle(), standingTreeRef: handle(), viewRef: handle(), seedRef: handle(), peersRef: { current: new Map() } });
+const roomHandles = () => ({ sceneRef: handle(), sessionRef: handle(), replicaRef: handle(), projectionRef: handle(), treeRef: handle(), standingTreeRef: handle(), viewRef: handle(), seedRef: handle() });
 const chromeAnchors = () => ({ canvasRef: handle(), rootRef: handle(), identityRef: handle(), boardLayerRef: handle(), legendDockRef: handle() });
 const cameraFraming = () => ({ insetsRef: handle(), firstFrameRef: handle(), graphRevealRef: handle() });
 
 const leavesWithItsView = (toast) => toast.surface === 'board' || toast.surface === 'graph';
 
-// `replica` reads the roadmap from the device's copy through the sync engine (room/ReplicaReading.js); the route table
-// turns it on only where the build says so.
-export function SkillTreeView({ treeId, demo = false, replica = false }) {
+// The room reads the roadmap from the device's copy through the sync engine (room/ReplicaReading.js).
+export function SkillTreeView({ treeId, demo = false }) {
   const openSignInDoor = useSignInDoor();
   const draftHost = useStepDraft();
-  const { status, refresh, account, confirmed: accountConfirmed, lapsed: sessionLapsed } = useAuth();
+  const { status, refresh, account, lapsed: sessionLapsed } = useAuth();
   const [room] = useState(roomHandles);
   const [anchors] = useState(chromeAnchors);
   const [framing] = useState(cameraFraming);
   const { breakpoint, fullDesktop, windowBand, shared } = useViewMode(anchors.rootRef);
-  const { sceneRef, sessionRef, projectionRef, peersRef } = room;
+  const { sceneRef, sessionRef, projectionRef } = room;
   const { canvasRef, rootRef, identityRef, boardLayerRef, legendDockRef } = anchors;
   const activationRef = useRef(null);
   const activateGraphNode = useCallback((id) => activationRef.current?.(id), []);
 
   // Who is looking, and what this device keeps for them.
   const knownReaderRef = useRef(false);
-  const { lapsed, demotion, setDemotion, claims, sharedWritesAllowed } = useRoomAuthority({ treeId, status, account, refresh, knownReaderRef, room });
+  const { lapsed, lapse } = useRoomAuthority({ status, account, refresh, knownReaderRef });
   const placeKept = !shared && breakpoint === 'desktop';
   const desktopEditorRef = useRef(false);
   const phone = breakpoint === 'phone';
@@ -127,7 +120,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   const { workspaceByNode, hydrateWorkspaces, adoptWorkspaces, pushArcs, ...workspaceActions } = useWorkspace(room);
   const activity = useActivity({ sceneRef, selectedId });
   const { emit, ticker, feedVisible, feedSummonedRef, closeActivity } = activity;
-  const { coachAllowed, demoCompletions, ctaEcho, noteCompletion } = useDemoCoach({ demo, status, replica });
+  const { coachAllowed, demoCompletions, ctaEcho, noteCompletion } = useDemoCoach({ demo, status });
   // What the history entry said of a tree visit as the room opened: a return to it is a step reached by going back.
   const [arrival] = useState(readTreeVisit);
   const stepAddress = useStepAddress(arrival.through === null ? 'link' : 'back', roomHashOf);
@@ -148,7 +141,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   // Where the tree sits, once the load has read it: the hooks that come before the load read it here. A subtree is shared
   // as its root is, so it offers no share of its own.
   const placeRef = useRef(null);
-  const { progress, progressActs } = useRoomProgress({ ...room, treeId, demo, shared, demotion, emit, showToast, noteCompletion, openShare: placeRef.current?.subtree ? null : openShare, band: breakpoint });
+  const { progress, progressActs } = useRoomProgress({ ...room, treeId, demo, shared, emit, showToast, noteCompletion, openShare: placeRef.current?.subtree ? null : openShare, band: breakpoint });
   const { completed, completedAt } = progress;
   const structure = useGraphStructure({ room, progressActs, showToast, syncLegendFromTree: legendKit.syncLegendFromTree });
   const { tree, renderModel, bounds, setBounds } = structure;
@@ -160,7 +153,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   const graphUnavailable = graphAvailability === 'unavailable';
   const landing = useRoomLanding({ room, treeId });
   const load = useRoomLoad({
-    treeId, accountId: account?.id ?? null, demo, shared, demotion, replica, breakpoint, placeKept, room, scene, framing, structure, progressActs, activity,
+    treeId, accountId: account?.id ?? null, demo, shared, breakpoint, placeKept, room, scene, framing, structure, progressActs, activity,
     legend: legendKit, workspace: { hydrateWorkspaces, adoptWorkspaces, pushArcs }, selection, showToast, dismissToast, desktopEditorRef,
     onRemoteProgress: (remote) => {
       const marking = coach?.marking() ?? null;
@@ -179,9 +172,9 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   knownReaderRef.current = knownReader;
 
   // Who this roadmap takes them for, and the editor their window gives them: the window's, not the room's layout's.
-  const owner = treeMine && !shared && !demo && !demotion;
-  const reader = Boolean(tree) && !demo && (!treeMine || Boolean(demotion));
-  const editor = editorOf(windowBand, { shared, demotion, knownReader, owner });
+  const owner = treeMine && !shared && !demo;
+  const reader = Boolean(tree) && !demo && !treeMine;
+  const editor = editorOf(windowBand, { shared, knownReader, owner });
   const desktopEditor = editor === 'desktop';
   const tabletEditor = editor === 'tablet';
   desktopEditorRef.current = desktopEditor;
@@ -194,7 +187,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   const selectedNode = selectedId ? nodesById.get(selectedId) ?? null : null;
   const selectedState = selectedId ? states.get(selectedId) ?? 'locked' : null;
   const bulkChoice = useMemo(() => bulkKindChoice(tree, [...selectedIds], legend), [tree, selectedIds, legend]);
-  const { canTend, tendOpen, setTendOpen, tendDraft, setTendDraft, tendWorking, tendFailure, submitTend } = useRoomTend({ treeId, treeMine: treeMine && !COACH_ON, status, shared, demo, demotion, room, showToast });
+  const { canTend, tendOpen, setTendOpen, tendDraft, setTendDraft, tendWorking, tendFailure, submitTend } = useRoomTend({ treeId, treeMine: treeMine && !COACH_ON, status, shared, demo, room, showToast });
   const tablet = useTabletEditing({ tabletEditor, scene, tree, nodesById, selectedNode, projectionRef, selection, editing, onActivate: activateGraphNode });
   const { stopEditing } = tablet;
 
@@ -210,7 +203,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
     stopEditing();
     collapse();
   }, [closeComposer, stopEditing, collapse]);
-  const holder = useRoomHolder({ owner, treeId, account, confirmed: accountConfirmed, lapsed, claims, replica });
+  const holder = useRoomHolder({ owner, account });
   const treeVisit = useTreeVisit({ room, arrival, holder, heldCard: load.card, visitor: !demo && !owner, place: treePlace, route: shared ? '#/t/' : '#/app/', role: loading ? null : who.role, band: breakpoint });
   const view = useRoomView({ treeId, tree, loading, loadError, who, linkedStep: stepAddress.id, carried: treeVisit, scene, graphAvailability, anchors, onLeave: onLeaveView, onSwitched: onViewSwitched });
   const { decidedView, boardActive, canvasView, shownView, boardFacts, boardAwaitsRoadmap, switchView, onSwitchView } = view;
@@ -251,8 +244,8 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   const boardSelectionOpen = phone && boardActive && owner;
   const [boardOverall, setBoardOverall] = useState(null);
   useEffect(() => { setBoardComposer(null); setBoardOverall(null); setBoardReveal(null); setBoardSelect(null); }, [treeId, load.reloadKey]);
-  const { syncSnapshot, deviceLine, refusal } = useRoomSaving({ treeId, syncSession, owner, status, lapsed: sessionLapsed || lapsed, phone, openSignInDoor, setBoardQuiet });
-  const guide = useRoomGuide({ treeId, tree, who, holder, deviceLine, sessionRef, replica, held: load.guides });
+  const { syncSnapshot, deviceLine } = useRoomSaving({ treeId, syncSession, owner, status, lapsed: sessionLapsed || lapsed, phone, openSignInDoor });
+  const guide = useRoomGuide({ treeId, tree, who, holder, deviceLine, sessionRef, held: load.guides });
   // The guide's door: an owner's title menu from 744px and roadmap sheet on a phone; a visitor's icon by the title from 744px
   // and row below the head on a phone.
   const switcherShown = owner && !phone && !boardAwaitsRoadmap && !inSubtree;
@@ -272,9 +265,8 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
     const currentSession = !loading && session?.treeId === treeId && !session.closed ? session : null;
     const ready = Boolean(currentSession?.ready);
     const currentTree = currentSession ? new SkillTree(makeRenderable(currentSession.treeData()).tree) : null;
-    const onDevice = holder?.place === 'device' && (replica || new LocalTreeRegistry().onDevice(treeId) !== null);
-    const editable = owner && sharedWritesAllowed() && (onDevice || session?.reach !== 'reader') && !session?.closed;
-    return { tree: currentTree, ready, editable, session, savingBlocked: !ready || Boolean(session?.rebaselining || session?.discardPending) };
+    const editable = owner && !session?.closed;
+    return { tree: currentTree, ready, editable, session, savingBlocked: !ready };
   };
   const { held: boardHeld, acts: boardActs } = useBoardActs({
     readEditAuthority, readInlineDraft: () => draftHost?.store.getSnapshot()?.draft,
@@ -284,7 +276,6 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
     restoreStep: (id, snapshot) => progressActs.restore(id, snapshot),
     showToast, setQuery: setBoardQuery, now: Date.now,
     receiptVersion: syncSnapshot?.receiptVersion,
-    syncReady: syncSession?.ready,
     dismissInvalidatedToast: () => dismissToastIf((shown) => shown.action?.receipt),
     clearBoardToast: () => dismissToastIf((shown) => shown.surface === 'board' || (shown.surface === 'graph' && shown.act === 'delete')),
     onGraphReveal: revealOnGraph, graphFocusTarget: boardComposer?.opener,
@@ -296,19 +287,12 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
     track, emit, report: reportRoadmapFailure,
   });
   // Attaching, changing and detaching the tree a step opens: the holder's, while the session can take a write, among the
-  // trees where the holder's lives (the device's copy where the room reads it, else the server's or this device's). A
-  // chosen tree's row stands at once from what the picker knew of it, and a read the server refuses for want of a
-  // session is the room's lapse, as a refused write is.
-  const pickerTrees = load.heldTrees
-    ?? (holder?.place === 'device' ? { list: listDeviceTrees, read: readDeviceTreeCard } : { list: listServerTrees, read: readTreeCard });
-  const treeActs = holder !== null && syncSession?.ready && !syncSnapshot?.rebaselining ? {
+  // holder's trees on the device's copy. A read refused for want of a session is the room's lapse.
+  const treeActs = holder !== null && syncSession?.ready ? {
     view: boardActive ? 'board' : 'graph',
-    trees: holder.place === 'device' ? { place: 'device', signedIn: status === 'signed-in', ...pickerTrees } : { place: 'account', ...pickerTrees },
-    set: (id, chosen) => {
-      if (chosen) load.knowTree(id, chosen);
-      return boardActs.setTree(id, chosen?.id ?? '');
-    },
-    lapsed: () => window.dispatchEvent(new CustomEvent('wm-edit-forbidden', { detail: { code: 'sign-in-required' } })),
+    trees: holder.place === 'device' ? { place: 'device', signedIn: status === 'signed-in', ...load.heldTrees } : { place: 'account', ...load.heldTrees },
+    set: (id, chosen) => boardActs.setTree(id, chosen?.id ?? ''),
+    lapsed: lapse,
   } : null;
   // Coming back from a step's tree lands on that step once the roadmap and its view stand: selected and in view on either one.
   const landedRef = useRef(false);
@@ -388,7 +372,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   useEffect(() => {
     if (phoneGraph && selectedId) sceneRef.current?.revealNode(selectedId);
   }, [phoneGraph, selectedId]);
-  const forkPresent = (reader || demo) && !demotion?.cardOpen && !inSubtree;
+  const forkPresent = (reader || demo) && !inSubtree;
   const forkPillShown = forkPresent && phoneGraph;
   const openGraphFork = () => {
     track('roadmap_verb', { verb: 'fork', door: 'pill', view: 'graph', band: 'phone' });
@@ -419,7 +403,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   const tabletTool = tabletEditor && ['bulk', 'aim', 'remove'].includes(tablet.surface);
   const dockOpen = !phone && (composerOpen || (canvasView && (namingStep || activityOpen || tabletTool)));
   const geometry = useGraphGeometry({
-    breakpoint, canvasView, dockOpen, refusal, forkPillShown, graphStepShown: false, scene, selectedId, renderModel,
+    breakpoint, canvasView, dockOpen, forkPillShown, graphStepShown: false, scene, selectedId, renderModel,
     toastKey: toast?.key ?? null, tendOpen, activityOpen, legendShown, minimapShown, anchors, framing,
   });
   const { topbarBottom, setTopbarBottom, insets } = geometry;
@@ -501,16 +485,8 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
     if (breakpoint !== 'tablet' || !boardActive || !loadError || shared || demo) return null;
     if (status === 'signed-in' && account?.id) return { place: 'account' };
     if (status !== 'ghost') return null;
-    if (replica) return load.card(treeId) ? { place: 'device' } : null;
-    try {
-      return new LocalTreeRegistry().readList(null).some((row) => row.id === treeId && !row.claimed) ? { place: 'device' } : null;
-    } catch (error) {
-      return { error };
-    }
+    return load.card(treeId) ? { place: 'device' } : null;
   }, [breakpoint, boardActive, loadError, shared, demo, status, account?.id, treeId]);
-  useEffect(() => {
-    if (recovery?.error) reportRoadmapFailure('roadmap-recovery-list', recovery.error, { place: 'device', reason: 'index' });
-  }, [recovery]);
 
   const activityPanel = activityOpen && breakpoint === 'tablet' ? (
     <ActivityPanel top={geometry.activityPanelTop} groups={activity.activityGroups} nodesById={nodesById} onClose={headVerbs.closeActivity} onOpenStep={headVerbs.openActivityStep} />
@@ -527,10 +503,6 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
         className={`st-canvas ${hoveredId ? 'st-canvas--hover' : ''} ${decidedView !== null ? 'st-canvas--layer' : ''}`}
         style={boardActive ? { opacity: 0, pointerEvents: 'none' } : undefined}
       />
-
-      {desktopEditor && !replica && (
-        <PresenceLayer peersRef={peersRef} scene={scene} canvasRef={canvasRef} sessionRef={sessionRef} selection={selectedId} />
-      )}
 
       {desktopEditor && tree && tree.nodes.length === 0 && !boardActive && <EmptyGraphCard onAddFirstStep={handleCreateRoot} />}
 
@@ -585,7 +557,6 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
               selectedId={selectedId}
               onSelect={stepPage.openFromBoard}
               onAnchor={setSelectedId}
-              refusal={stepCovering ? null : refusal}
               deviceLine={phone ? deviceLine : null}
               guide={phone && !owner && boardActive ? guideEntry : null}
               onFork={phone && forkPresent ? openFork : null}
@@ -617,13 +588,6 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
             </Landed.Provider>
           </ErrorBoundary>
           {boardActive && activityPanel}
-        </div>
-      )}
-
-      {geometry.graphRefusalShown && !stepCovering && (
-        <div ref={geometry.attachGraphRefusal} className={`st-graph-refusal${phone ? ' st-graph-refusal--phone' : ''}`}
-          style={geometry.graphRefusalStyle}>
-          <RefusedSync band={breakpoint} {...refusal} />
         </div>
       )}
 
@@ -740,28 +704,6 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
         onLegendPicker={() => overlays.show('legend', 'picker')}
       />
 
-      {demotion && !demotion.cardOpen && (
-        <div style={{ position: 'absolute', top: 'calc(max(env(safe-area-inset-top, 0px), 44px) + 8px)', left: '50%', transform: 'translateX(-50%)', zIndex: 21 }}>
-          <StatusChip>
-            {demotion.edits > 0 ? t('roadmap.demotion.readOnlyKept', { count: demotion.edits }) : t('roadmap.demotion.readOnly')}
-          </StatusChip>
-        </div>
-      )}
-
-      {demotion?.cardOpen && (
-        <VisitorNotice
-          edits={demotion.edits}
-          author={tree?.author}
-          onFork={() => {
-            track('roadmap_verb', { verb: 'fork', door: 'notice', view: canvasView ? 'graph' : 'board', band: breakpoint });
-            setDemotion((d) => d && { ...d, cardOpen: false });
-            setForkOpen(true);
-          }}
-          onDismiss={() => setDemotion((d) => d && { ...d, cardOpen: false })}
-          onSignIn={openSignInDoor}
-        />
-      )}
-
       {(reader || demo) && (
         <ForkDoor open={forkOpen} presentation={phone ? 'sheet' : 'dialog'} treeId={treeId} signedIn={status === 'signed-in'} stepCount={shareStats?.total} onClose={() => setForkOpen(false)} />
       )}
@@ -824,7 +766,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
         title={tree?.title ?? ''}
         subtrees={tree?.nodes.some((step) => step.opening?.owned) ?? false}
         onStanceChange={setTreeVisibility}
-        writeVisibility={replica ? (id, visibility) => sessionRef.current.setVisibility(visibility) : undefined}
+        writeVisibility={(id, visibility) => sessionRef.current.setVisibility(visibility)}
       />
 
       {loading && !loadError && !boardActive && <div className="st-loading"><span className="st-loading-msg">{GRAPH_LOAD.planting}</span></div>}
@@ -840,7 +782,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
       </div>
       {seat === 'room' && (
         <div className={`st-graph-toast${phone ? ' st-graph-toast--phone' : ''}`} style={shownDetailId === null ? geometry.graphToastStyle : undefined}>
-          <BoardToast toast={toast} phone={phone} blocked={phone && Boolean(refusal)} onToastShown={toastShown} onToastReveal={revealGraphToast}
+          <BoardToast toast={toast} phone={phone} onToastShown={toastShown} onToastReveal={revealGraphToast}
             onToastUndo={undoGraphToast} />
         </div>
       )}
@@ -857,10 +799,8 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
             roadmapTitle={tree.title}
             cameFrom={stepAddress.fromPage ? t('roadmap.coach.title') : null}
             editable={owner}
-            refusal={refusal}
             landed={detailLanded}
             onLandedShown={() => landing.shown(shownDetailId, 'step')}
-            progressBlocked={Boolean(syncSnapshot?.progressBlocked)}
             deletable={deletable(boardTree, [detailId])}
             inlineEditor={owner ? inlineEditor : null}
             treeActs={treeActs}
@@ -905,7 +845,6 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
           focusLayer();
         }}>
           <StepComposer key="create" tree={boardTree} completed={completed} legend={legend} band={breakpoint}
-            savingBlocked={Boolean(syncSnapshot?.rebaselining)}
             onCreate={(request) => boardActs.create(request)} onClose={() => setBoardComposer(null)} />
         </ErrorBoundary>
       )}

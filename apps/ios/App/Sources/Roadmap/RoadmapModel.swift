@@ -1139,8 +1139,8 @@ final class RoadmapModel {
     telemetry.event("roadmap_sheet", properties: ["step": "rename"])
   }
 
-  // What goes with a roadmap, read as the web's switcher reads it for a roadmap kept on the device (`OpenedTrees.openersOf`,
-  // `deleteCost`): the pointers of every other roadmap that stands outside its branch. None where no step opens it.
+  // What goes with a roadmap: the pointers of every other roadmap that stands outside its branch. None where no step
+  // opens it.
   func openers(of roadmap: String) -> Openers? {
     let listed = roadmaps.map(\.id)
     let owned = account.trees.map(\.id).filter { (tree: String) -> Bool in !listed.contains { $0.utf8.elementsEqual(tree.utf8) } }
