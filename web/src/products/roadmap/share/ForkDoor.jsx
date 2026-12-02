@@ -147,7 +147,7 @@ export function ForkDoor({ open, presentation = 'sheet', treeId, signedIn = fals
           justifyContent: 'center',
           width: 56,
           height: 56,
-          borderRadius: 'var(--radius-full)',
+          borderRadius: '50%',
           background: 'var(--color-brand-soft)',
           color: 'var(--color-brand)',
         }}
@@ -277,8 +277,8 @@ export function ForkDoor({ open, presentation = 'sheet', treeId, signedIn = fals
         style={{
           width: '100%',
           background: 'var(--surface-card)',
-          borderTopLeftRadius: 'var(--radius-2xl)',
-          borderTopRightRadius: 'var(--radius-2xl)',
+          borderTopLeftRadius: 'var(--radius-frame)',
+          borderTopRightRadius: 'var(--radius-frame)',
           boxShadow: 'var(--shadow-lg)',
           padding: 'var(--space-6) var(--space-4) calc(env(safe-area-inset-bottom, 0px) + var(--space-6))',
           maxHeight: '90dvh',

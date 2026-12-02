@@ -93,3 +93,84 @@ for (const engine of ['chromium', 'webkit']) {
     }
   });
 }
+
+// Narrowing or widening the Board re-estimates every card above the view at the new width, which can carry a column's window
+// far past what is in view; the first card clear of the sticky heading, which the column holds still, renders throughout and
+// stands where it stood, there and back.
+test('Chromium: narrowing a 1440 Board to a tablet\'s and widening it back holds Up next\'s first card in view where it stood', async () => {
+  const { page } = await host.openCap({ width: 1440, height: 900 }, 'desktop');
+  try {
+    await withBrowserErrors(page, async () => {
+      const standing = (step = null) => page.evaluate((step) => {
+        const scroller = window.scrollers()[0];
+        const view = scroller.getBoundingClientRect();
+        const clear = view.top + parseFloat(getComputedStyle(scroller).scrollPaddingTop);
+        const cards = [...document.querySelectorAll('[data-column="upNext"] .st-board-card')];
+        const card = step === null ? cards.find((each) => each.getBoundingClientRect().bottom > clear) : cards.find((each) => each.dataset.stepId === step);
+        return { scrollTop: Math.round(scroller.scrollTop), step: card?.dataset.stepId ?? step, top: card && Math.round(card.getBoundingClientRect().top - view.top) };
+      }, step);
+      const resize = async (width, band) => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.evaluate((band) => window.setBand(band), band);
+        await page.evaluate(() => window.settle());
+      };
+      await page.evaluate(async () => { window.scrollers()[0].scrollTop = 60000; await window.settle(); });
+      const before = await standing();
+      await resize(1000, 'tablet');
+      const narrowed = await standing(before.step);
+      const tablet = await standing();
+      await resize(1440, 'desktop');
+      assert.deepEqual({ narrowed, widened: await standing(tablet.step) }, { narrowed: before, widened: tablet });
+    });
+  } finally {
+    await page.close();
+  }
+});
+
+// A kind filter turned on and off deep in the Board changes which cards each column holds; no column is left standing off
+// by what it held before, so a climb straight after finds cards in every column, frame after frame.
+test('Chromium 1440: a kind filter turned on and off deep leaves every column on the scroll, and a climb finds cards in each', async () => {
+  const { page } = await host.openCap({ width: 1440, height: 900 }, 'desktop');
+  try {
+    await withBrowserErrors(page, async () => {
+      await page.getByRole('button', { name: 'Show all 4,000' }).click();
+      await page.evaluate(async () => {
+        const scroller = window.scrollers()[0];
+        scroller.scrollTop = (scroller.scrollHeight - scroller.clientHeight) / 2;
+        await window.settle();
+        window.kind('sky');
+        await window.settle();
+        window.kind('sky');
+        await window.settle();
+      });
+      const standingOff = await page.evaluate(() => Math.max(...[...document.querySelectorAll('.st-board-cards')].map((run) => Math.abs(parseFloat(run.style.marginTop) || 0))));
+      await page.mouse.move(250, 500);
+      await page.evaluate(() => {
+        const scroller = window.scrollers()[0];
+        window.blank = { locked: 0, upNext: 0, done: 0 };
+        window.climbing = true;
+        const watch = () => {
+          if (!window.climbing) return;
+          const view = scroller.getBoundingClientRect();
+          for (const column of scroller.querySelectorAll('[data-column]')) {
+            const run = column.querySelector('.st-board-cards').getBoundingClientRect();
+            const spans = run.top < view.top + 60 && run.bottom > view.bottom - 60;
+            const shows = [...column.querySelectorAll('.st-board-card')].some((card) => card.getBoundingClientRect().bottom > view.top + 50 && card.getBoundingClientRect().top < view.bottom);
+            if (spans && !shows) window.blank[column.dataset.column] += 1;
+          }
+          requestAnimationFrame(watch);
+        };
+        requestAnimationFrame(watch);
+      });
+      for (let notch = 0; notch < 15; notch += 1) {
+        await page.mouse.wheel(0, -400);
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+      }
+      await page.evaluate(() => window.settle());
+      const blank = await page.evaluate(() => { window.climbing = false; return window.blank; });
+      assert.deepEqual({ standingOff: standingOff < 900, blank }, { standingOff: true, blank: { locked: 0, upNext: 0, done: 0 } });
+    });
+  } finally {
+    await page.close();
+  }
+});

@@ -60,11 +60,11 @@ export function TendingSection() {
 export default TendingSection;
 
 const bar = {
-  height: 8, borderRadius: 'var(--radius-full)', background: 'var(--surface-sunken)',
+  height: 8, borderRadius: 'var(--radius-pill)', background: 'var(--surface-sunken)',
   overflow: 'hidden', marginTop: 8,
 };
 const barFill = {
-  display: 'block', height: '100%', borderRadius: 'var(--radius-full)',
+  display: 'block', height: '100%', borderRadius: 'var(--radius-pill)',
   background: 'linear-gradient(90deg, var(--accent-terracotta-400), var(--color-brand))',
   transition: 'width var(--duration-base) var(--ease-soft)',
 };

@@ -1,4 +1,4 @@
-// One step on the Board: the kind rail, the title, the reason line and a two-line excerpt; the whole card opens its
+// One step on the Board: the kind dot, the title, the reason line and a two-line excerpt; the whole card opens its
 // step. A step that opens a tree wears the tree's pill between the reason and the excerpt, and the pill opens the tree.
 // Under Roadmap Coach's Preview a card wears its step's `mark` (07 · NOTE): a dashed ghost for a step a proposal adds, struck
 // for one it removes, a dot for one it changes, and none where it keeps the step. A card with a mark opens nothing.
@@ -30,7 +30,7 @@ export const StepCard = React.memo(function StepCard({ card, selected = false, a
     <button
       type="button"
       className={`st-board-card st-board-card--${card.column}${arrived ? ' is-arrived' : ''}${leaving ? ' is-leaving' : ''}${dimmed ? ' is-restored' : ''}${checked ? ' is-selected' : ''}${mark ? ` is-proposed is-proposed-${mark}` : ''}`}
-      style={{ '--st-board-rail': kind.base }}
+      style={{ '--st-board-kind': kind.base }}
       data-step-id={card.id}
       tabIndex={tabIndex}
       aria-current={selected ? 'true' : undefined}
@@ -42,7 +42,7 @@ export const StepCard = React.memo(function StepCard({ card, selected = false, a
         else onSelect(card.id);
       }}
     >
-      <span className="st-board-card-rail" aria-hidden />
+      <span className="st-board-card-dot" aria-hidden />
       <span className="st-board-card-content">
         <span className="st-board-card-title">{card.step.label}</span>
         {proposed && <span className="st-board-card-proposed"><span className="st-board-card-proposed-dot" aria-hidden />{proposed}</span>}

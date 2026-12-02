@@ -70,7 +70,7 @@ function makeCursor() {
   el.innerHTML =
     '<svg width="20" height="20" viewBox="0 0 20 20" style="display:block;filter:drop-shadow(0 1px 1px rgba(0,0,0,.35))">' +
     '<path d="M3 2 L3 16 L7 12 L10 18 L12 17 L9 11 L15 11 Z" fill="var(--c)" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg>' +
-    '<span style="position:absolute;left:16px;top:14px;padding:1px 6px;border-radius:6px;background:var(--c);' +
+    '<span style="position:absolute;left:16px;top:14px;padding:1px 6px;border-radius:var(--radius-mark);background:var(--c);' +
     'color:#fff;font:600 11px/1.4 system-ui,sans-serif;white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,.25)"></span>';
   return el;
 }

@@ -39,7 +39,7 @@
 }
 .st-board-workspace-task {
   padding-left: 6px;
-  border-radius: 8px;
+  border-radius: var(--radius-mark);
 }
 .st-board-workspace-task:hover,
 .st-board-workspace-task:focus-within {
@@ -72,7 +72,7 @@
   height: 18px;
   box-sizing: border-box;
   border: 2px solid var(--color-brand);
-  border-radius: var(--radius-full);
+  border-radius: 50%;
   background: var(--surface-card);
 }
 .st-board-workspace-task input:checked + .st-board-workspace-check {
@@ -149,6 +149,8 @@
 .st-board-workspace-missing p,
 .st-board-workspace-empty-history {
   margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 18px;
   color: var(--text-secondary);
 }
 .st-board-workspace-missing > div {
@@ -161,7 +163,9 @@
   align-items: center;
   justify-content: center;
   min-height: 46px;
-  font-size: 16px;
+  font-weight: 500;
+  font-size: 13px;
+  line-height: 18px;
 }
 .st-board-workspace-history .st-board-workspace-day {
   color: var(--text-secondary);
@@ -214,7 +218,7 @@
   min-height: 44px;
   padding: 0 14px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-pill);
   color: var(--text-primary);
   background: transparent;
   font: 700 14px/20px var(--font-text);
@@ -226,7 +230,7 @@
   flex-direction: column;
   min-height: 0;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   overflow: hidden;
 }
 .st-board-note-toolbar {
@@ -246,7 +250,7 @@
   width: 44px;
   height: 44px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-primary);
   cursor: pointer;
@@ -304,7 +308,7 @@
   background: var(--color-brand);
   color: var(--text-on-accent);
   font: 700 14px/20px var(--font-text);
-  border-radius: 12px;
+  border-radius: var(--radius-pill);
 }
 .st-board-note-apply:disabled {
   opacity: 0.4;
@@ -323,7 +327,7 @@
   box-sizing: border-box;
   padding: 0 12px;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   background: var(--surface-card);
   color: var(--text-primary);
   font: 400 14px/20px var(--font-text);
@@ -377,7 +381,7 @@
   margin: 0 16px 8px;
   padding: 8px 16px;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   background: var(--surface-card);
   box-shadow: var(--shadow-sm);
   font: 700 14px/20px var(--font-text);
@@ -397,7 +401,7 @@
   justify-content: center;
   padding: 0 20px;
   color: var(--text-primary);
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .st-board-workspace-task > .st-board-workspace-remove {

@@ -778,7 +778,7 @@ test('Chromium: the note dissolves in over 160ms and Discard draft? over 120ms, 
         const style = getComputedStyle(shown);
         const box = shown.getBoundingClientRect();
         return [style.outlineStyle, style.outlineWidth, style.outlineOffset, style.borderRadius, box.left, window.innerWidth - box.right];
-      }), ['solid', '2px', '-2px', '5px', 22, 22]);
+      }), ['solid', '2px', '-2px', '6px', 22, 22]);
     });
   } finally { await phone.close(); }
 });
