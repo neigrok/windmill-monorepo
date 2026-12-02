@@ -460,10 +460,12 @@ items it carried, and each record it set aside for §6's one list.
 - **A creation keeps its old stores until the server takes it.** The `anon` replica sends nothing,
   so a roadmap carried there keeps them until a sign-in adds it to an account and the server takes
   it, or a sign-in's Discard takes them with the work they were carried into (§5). Where the server
-  refuses its id as taken or spent, the roadmap is placed again by the rules above, from its old
-  stores whole, once the refusal has settled: no entry it made an orphan still awaits its result,
-  so nothing the carry writes is held back behind one and folds into the refusal's notice. One the
-  account's list holds is carried to it as changes. Where the roadmap is placed, the act that places
+  refuses its id as taken or spent, the sign-in's Add has brought the roadmap into that account, so
+  it is placed again there, from its old stores whole, once the refusal has settled: no entry it
+  made an orphan still awaits its result, so nothing the carry writes is held back behind one and
+  folds into the refusal's notice. One whose id the account's list holds is carried to it as
+  changes; any other is created under a new id derived from the old one, and the server is not
+  asked again. Where the roadmap is placed, the act that places
   it also writes again the [Roadmap Coach](roadmap-coach.md) records the notice holds about it: the
   conversations and proposals that name it, the messages of those conversations or carrying those
   proposals, and those messages' write fates. Each is written register by register, only where the
@@ -473,9 +475,7 @@ items it carried, and each record it set aside for §6's one list.
   place. One the device holds dead, spent or with its removal held is left so, and none an orphan the
   server took made is made again. The ledger names the refusal, and its notice goes once that act
   has written them, on that run or on the next should that one end first, unless the notice also
-  holds Coach records of another roadmap that only it holds: then it stays. One made signed out that
-  names nobody and that the account's list does not hold waits, as the first point says, and its
-  notice keeps the records. The one list shows none of these refusals,
+  holds Coach records of another roadmap that only it holds: then it stays. The one list shows none of these refusals,
   and none is a failure: the carry-over reports what it cannot write again.
 - **Changes a signed-in browser had not sent** are committed to the bound replica as new gestures,
   after the roadmap's first pull. They take the time of the carry-over, so one made days ago with no

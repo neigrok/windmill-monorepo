@@ -21,8 +21,9 @@
 // A creation keeps its old stores until the server takes it: the anon replica sends nothing, so a roadmap carried into
 // it keeps them until a sign-in adds it to an account and the server takes it there, or a sign-in's Discard takes them
 // with the work they were carried into (accountChange.js). Where the server refuses its id as taken or spent, the
-// roadmap is placed again as its fate says, from its old stores whole, once the refusal has settled: no entry the
-// refusal made an orphan still awaits its result. Where it is placed, the Coach records the refusal's notice holds about
+// sign-in's Add has brought it into that account, so it is placed again there, as changes where the account's list holds
+// its id and under a fresh id otherwise, from its old stores whole, once the refusal has settled: no entry the refusal
+// made an orphan still awaits its result. Where it is placed, the Coach records the refusal's notice holds about
 // it are written again in the same act, and the ledger names the refusal; the notice goes once that act has written them,
 // on this run or on the next should this one end first, unless it holds Coach records of another roadmap only it holds.
 // The one list shows none of the refusals the carry-over settles (`CarriedRefusals`).
@@ -239,14 +240,25 @@ export class CarryOver {
   // for a roadmap of the server's the account no longer holds; `{ kind: 'empty' }` for a row made signed out that has had
   // no record since an earlier load; or `{ kind: 'wait' }` for one that belongs to another replica or cannot be placed
   // yet. A fate carries `refused`, the notice of a creation the server refused and the roadmap it would have created, where
-  // the roadmap is placed again.
+  // the roadmap is placed again (`replacing`).
   async fateOf(engine, runner, roadmap, account) {
     const ledger = runner.read(RoadmapScopes.account, (read) => carryLedgerOf(read, roadmap.id));
     if (ledger.to === null) return this.placing(engine, runner, roadmap, account);
     if (!ledger.created) return { kind: 'changes', to: ledger.to, created: false };
     const answer = await this.creationAnswer(engine, ledger.to);
-    if (answer.kind === 'refused') return { ...await this.placing(engine, runner, roadmap, account), refused: { notice: answer.notice, tree: ledger.to, landed: answer.landed } };
+    if (answer.kind === 'refused') return { ...this.replacing(runner, roadmap), refused: { notice: answer.notice, tree: ledger.to, landed: answer.landed } };
     return { kind: 'changes', to: ledger.to, created: true, awaiting: answer.kind === 'pending' };
+  }
+
+  // Where a roadmap goes whose creation the server refused as taken or spent. Its ledger is in this replica, so the
+  // sign-in's Add brought it here and the lineage question is answered: it is placed in this account. It is carried as
+  // changes where the account's list holds its id (a claim cut short), and under its fresh id otherwise, made there or
+  // changed where an earlier run made it. The server is not asked again: its refusal is the answer.
+  replacing(runner, roadmap) {
+    const listed = (id) => runner.read(RoadmapScopes.account, (read) => listedAs(read, id));
+    if (listed(roadmap.id) === 'alive') return { kind: 'changes', to: roadmap.id, created: false };
+    const fresh = CarriedIds.roadmap(roadmap.id);
+    return listed(fresh) === 'alive' ? { kind: 'changes', to: fresh, created: false } : { kind: 'create', to: fresh, created: true };
   }
 
   // Where one old roadmap goes that no ledger of this replica places.

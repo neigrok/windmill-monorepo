@@ -842,6 +842,31 @@ test('signed out, a step changed and Coach asked about a roadmap the account alr
   assert.deepEqual(coachOf(phone), ASKED(id));
 });
 
+test('signed out, a roadmap made here whose id another account holds privately is carried under its id and asked about; a sign-in that adds it is refused as taken, and the roadmap is placed in the account under a fresh id with its conversation, nothing left waiting', async (t) => {
+  const disk = browser(t);
+  const server = new Server();
+  const id = await plantedSignedOut();
+  const theirs = await servedAs(t, server, 'B', id);
+  const engine = await tab(t, disk, server);
+  const { carry, reported, tracked } = started(t, disk, engine);
+  await settled(carry, engine);
+  assert.equal(holding(engine, id).listed, true, 'signed out, the server answers nothing of a private id, so it is created under it');
+  await askedAbout(engine, id);
+  engine.transport.account = 'A';
+  assert.equal((await engine.signIn('A')).complete, true, 'an account that holds no roadmaps adds the work without asking');
+  await settled(carry, engine);
+  await sent(engine);
+  await settled(carry, engine);
+  const fresh = CarriedIds.roadmap(id);
+  assert.deepEqual({ held: holding(engine, fresh), theirs: holding(engine, id).listed, coach: coachOf(engine), notices: noticeCodes(engine), old: await oldStores(),
+    unfinished: carry.unfinished, reported, moved: tracked.filter(({ stage }) => stage === 'carried').map(({ moved }) => moved) },
+  { held: SAILED, theirs: false, coach: ASKED(fresh), notices: [], old: NOTHING_OLD, unfinished: false, reported: [], moved: ['0', '1'] });
+  const phone = await onAnotherDevice(t, server, 'A', fresh, SAILED);
+  await until(phone, () => coachOf(phone).proposals.length === 1, 'the proposal on another device');
+  assert.deepEqual(coachOf(phone), ASKED(fresh));
+  assert.deepEqual({ title: holding(theirs, id).title, steps: holding(theirs, id).steps }, { title: 'Someone’s', steps: [] }, 'the other account’s roadmap is untouched');
+});
+
 test('a refusal’s notice that also holds a Coach record about another roadmap, which only it holds, stays: the records about the placed roadmap are written again, and the carry-over reports it once', async (t) => {
   const disk = browser(t);
   const server = new Server();
