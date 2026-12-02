@@ -91,10 +91,25 @@ matching the container does not establish that its inherited text is current.
     bold at 500, link words in the link ink and code in the monospace; the field is a native one whose own glyphs place
     the caret, and a word at another weight or in another face would stand apart from them. The markers come from
     `sourceSegments`, which does not say which words are a link's.
+  - The page scrolls in one scroller of its own under the bar (`.st-step-page-scroll`), where P.01 says the page scrolls
+    with the window: the step page is a layer over the room, which keeps the Board's or the Graph's place beneath it.
+  - Headings: the relations take a visually hidden h3, *Related*, beside Only you, so their h4s never read as private and
+    a reader's outline skips no level; History's day labels are h5. P.03 makes the day labels h4.
+  - P.02 draws no conflict state. While the value changed elsewhere, Done, ⌘↵, Escape, a press away and the name's Enter
+    keep the field open on its draft and bring focus to the notice (*Changed elsewhere*, the latest value, Load latest
+    and Save anyway); only Save anyway replaces the latest value.
+  - The tree card's sentences are gone with it: *Done when every step in {tree} is done*, *Done because every step in
+    {tree} is done*, *Needs {step}, then every step in {tree}*, *A tree with no steps isn’t done. Add its first.*, *A loop
+    with {roadmap}: this never completes. Detach one side.*, *This tree can’t be found. Choose another, or detach it.*,
+    and Detach's *{tree} stays. This step becomes ordinary; your Done mark returns.* The meta line says how far the tree
+    is or that it loops or leads nowhere, and Detach's toast says *Tree detached · your mark is back* where the step held
+    a mark.
+  - Coach's phone page (P.07) has Back and History and no ×: Back leaves it, as on the phone's other pages.
   Within the library: P.01 draws a done subtask's label in secondary ink without a strike, and the Checklist row's
   description asks for a strike; the web follows the drawing.
-  For the designer: settle the subtask rename and the strike, redraw P.02's source in one weight and face, and draw or
-  rule out the owner's empty Requires, the reader's counts and the History row's avatar.
+  For the designer: settle the subtask rename and the strike, redraw P.02's source in one weight and face, draw P.02's
+  conflict state, and draw or rule out the owner's empty Requires, the reader's counts, the History row's avatar and
+  the outline's headings.
 - **Menus against the roadmap Instrument boards.** The design-system `Menu` (`web/src/design-system/core/Menu.jsx`,
   `.wm-menu-*` in `styles/global.css`) draws its list on `--surface-hover` with a hovered row on `--surface-card`, rows
   at least 40px tall, a 5px padding and a list that hugs its words. The Roadmap file's Instrument boards (I.05, I.06 in

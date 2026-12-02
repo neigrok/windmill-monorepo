@@ -1100,19 +1100,26 @@ The owner's name, description, kind and prerequisite membership each open one in
 The name is a field at the title's size: Enter or leaving it saves, Escape restores. The description is its source in
 place (`SourceField`): a native field whose own glyphs are clear over the same words drawn behind it as one run of text,
 their Markdown markers (`sourceSegments`) inked secondary through the `st-source-marker` highlight, so the two shape alike
-and caret, selection, IME and ⌘Z stay the browser's; a browser without highlights shows the words in one ink. Done, a press away,
-leaving it by the keyboard, Escape and ⌘↵ all save. A choice from the kinds menu saves. A field left by a press elsewhere leaves focus where that press put it; a layer
+and caret, selection, IME and ⌘Z stay the browser's; a browser without highlights shows the words in one ink. The field
+holds its own value (React is given neither its value nor its default, either of which it writes on each render and
+which cut the browser's undo runs), and only a value from outside it is written in: the one it opens on, or Load
+latest's. Done, a press away, leaving it by the keyboard, Escape and ⌘↵ all save. A choice from the kinds menu saves. A field left by a press elsewhere leaves focus where that press put it; a layer
 that asks first, such as the draft's leave question, is not leaving. `InlineStepDraft` and `SaveFieldRequest` carry an
 immutable baseline, authored value and revision; only the active field reaches `BoardActs.edit` as a sparse
 `EditNode`. The final synchronous write boundary reads current session authority and tree state, refuses removed or
 unavailable steps and renews consent if the shown current value changed. Other peer fields update live. Load latest
-replaces only the active field; unchanged saves send no write.
+replaces only the active field; unchanged saves send no write. While the field's value has changed elsewhere, no way
+out replaces it: Done, ⌘↵, Escape, a press away, the name's Enter and a kind chosen keep the field open on its draft
+and bring focus to the notice, whose Save anyway is the one way to replace the latest value and whose Load latest takes
+it.
 
 The owner's private layer (`StepWorkspace`) sits under one Only you mark after the shared text: the subtasks as a
 checklist whose whole row checks, Add subtask in place, the note read as Markdown and edited in place as its source like
 the description, and personal links with Add link (address and text) in place; with nothing
 private it is three quiet Add rows. The note saves when its source closes, the page closing with it open included, and
-only when it changed from what it was as it opened. It syncs across the owner's devices as private records, and lives
+only when it changed from what it was as it opened. A written note still open is held with the draft provider
+(`holdDraft`): as the app navigates away it is asked about as a shared field's draft is, Keep editing returning to it and
+Discard dropping it, and as the document leaves the browser asks its own question. It syncs across the owner's devices as private records, and lives
 in this browser alone while the replica switch is off; authorized readers receive shared text, relationships and
 history. Completion snapshots name no actor; locally authored and server-authored events retain their known
 attribution. A phone's check of a subtask is said in the room's toast with a six-second Undo.
