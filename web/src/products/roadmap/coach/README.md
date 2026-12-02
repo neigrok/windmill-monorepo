@@ -20,7 +20,7 @@ plugin, as tests pin `replicaRoom.js`.
 | `turnTelemetry.js` | `RoadmapTurnTelemetry`: the turn's events and failures ([observability](../../../../OBSERVABILITY.md)) |
 | `receiptLine.js`, `changeLine.js` | a receipt's and a proposal's words, made from their facts, and what the room's band says of an Undo |
 | `useRoomCoach.js`, `RoomCoach.jsx` | Coach in the room: the room handed to the page's Coach, its doors, the frame the window gives it (the docked panel, the bottom sheet, the phone's page) kept in step with the page's address, and the Undo of a turn's direct writes in the room's band; and the mount that draws it ([the room's architecture](../ARCHITECTURE.md#roadmap-coach-in-the-room)) |
-| `Conversation.jsx`, `Answer.jsx`, `WhatCoachRead.jsx`, `History.jsx`, `coach.css` | the conversation with its composer and notices, an answer's Markdown, the line of what Coach read and its list, and History |
+| `Conversation.jsx`, `WhatCoachRead.jsx`, `History.jsx`, `coach.css` | the conversation with its composer and notices, each answer a bubble of the roadmap's Markdown (`markdown/Markdown.jsx`), the line of what Coach read and its list, and History |
 | `coachAddress.js` | the phone page's address on its room's: `#/app/<treeId>/coach` |
 | `proposal/` | a proposal in the room: `useRoomProposals`, which fills the conversation's slot with the card, holds the review and runs the person's decisions as the domain's acts; and its parts, the card, the list of changes, Preview's review bar and the review sheet ([the room's architecture](../ARCHITECTURE.md#roadmap-coachs-proposals)) |
 

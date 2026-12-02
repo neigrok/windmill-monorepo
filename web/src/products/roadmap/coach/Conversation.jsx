@@ -10,9 +10,9 @@ import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
 import { track } from '../../../telemetry/beacon.js';
 import { CoachThread } from '../domain/conversation.js';
 import { t } from '../i18n/index.js';
+import { Markdown } from '../markdown/Markdown.jsx';
 import { detectPlatform } from '../shortcuts/shortcutMap.js';
 import { StepFacts } from '../step/StepFacts.js';
-import { Answer } from './Answer.jsx';
 import { readLine } from './WhatCoachRead.jsx';
 import { receiptLine } from './receiptLine.js';
 import { PictureRefused, prepareCoachPicture } from './roadmapCoach.js';
@@ -166,7 +166,7 @@ function CoachMessage({ message, snapshot, shown, coach, title, titleOf, owner, 
   const read = readLine(message.calls, { title, owner, photo: questionHoldsPicture(shown.conversation, message) });
   return (
     <li className="st-coach-message st-coach-message--coach">
-      {text && <Answer text={text} step={step} />}
+      {text && <Markdown source={text} step={step} className="st-coach-bubble st-coach-bubble--coach" />}
       {receipts.map((receipt, index) => {
         const undone = fateOf(index) === 'undone';
         return (

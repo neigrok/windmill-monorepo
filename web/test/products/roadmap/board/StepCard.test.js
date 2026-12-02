@@ -59,6 +59,18 @@ test('StepCard — several missing prerequisites name the first and count the re
   ].join(''));
 });
 
+test('StepCard — the excerpt is the description\'s Markdown as plain words, and a description of marks alone shows none', () => {
+  const excerpt = (description) => {
+    const tree = new SkillTree({ id: 'sail', title: 'Learn to sail', nodes: [{ id: 'chart', label: 'Read a chart', prerequisites: [], color: 'sky', description }] });
+    const card = new Board(tree, { completed: new Set(), completedAt: {} }).columns.flatMap((column) => column.cards)[0];
+    return /<span class="st-board-card-excerpt">(.*?)<\/span>/.exec(renderToStaticMarkup(React.createElement(StepCard, { card, onSelect: () => {} })))?.[1] ?? null;
+  };
+  assert.deepEqual([
+    excerpt('## Why this matters\nPlan **the passage** with *care*.\n\n- Read [the chart](https://example.org/c)\n- Note `Fl(2) 10s`\n> Wet hands <b>first</b>'),
+    excerpt('---\n\n***'),
+  ], ['Why this matters Plan the passage with care. Read the chart Note Fl(2) 10s Wet hands &lt;b&gt;first&lt;/b&gt;', null]);
+});
+
 test('StepCard — an Up next card names the step it opens', () => {
   assert.equal(cardMarkup('wind'), [
     '<button type="button" class="st-board-card st-board-card--upNext" style="--st-board-kind:var(--kind-sky)" data-step-id="wind" tabindex="0">',

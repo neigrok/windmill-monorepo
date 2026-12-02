@@ -1,5 +1,6 @@
-// One step on the Board: the kind dot, the title, the reason line and a two-line excerpt; the whole card opens its
-// step. A step that opens a tree wears the tree's pill between the reason and the excerpt, and the pill opens the tree.
+// One step on the Board: the kind dot, the title, the reason line and a two-line excerpt, its description's Markdown read as
+// plain words; the whole card opens its step. A step that opens a tree wears the tree's pill between the reason and the
+// excerpt, and the pill opens the tree.
 // Under Roadmap Coach's Preview a card wears its step's `mark` (07 · NOTE): a dashed ghost for a step a proposal adds, struck
 // for one it removes, a dot for one it changes, and none where it keeps the step. A card with a mark opens nothing.
 
@@ -8,6 +9,7 @@ import { ChevronRight } from 'lucide-react';
 import { SwipeGesture, SWIPE_REVEAL } from './gestures.js';
 import { HoldGesture, HOLD_MS } from '../input/HoldGesture.js';
 import { hueOf } from '../theme.js';
+import { markdownText } from '../markdown/markdown.js';
 import { OpeningBar, OpeningGlyph } from '../OpeningMarks.jsx';
 import { completeStepAction, openTreeAction, STEP_DETAIL, TREE, reasonLine, treeLine } from '../copy.js';
 import { t } from '../i18n/index.js';
@@ -22,7 +24,7 @@ export const StepCard = React.memo(function StepCard({ card, selected = false, a
     changed: t('roadmap.coach.proposal.changedStep'),
   }[mark];
   const reason = reasonLine(card);
-  const description = card.step.description?.trim() ?? '';
+  const excerpt = markdownText(card.step.description ?? '');
   const kind = hueOf(card.step.color);
   const pill = card.opening && treeLine(card.opening, card.opening.titleBeside(card.step));
   const leads = Boolean(pill && openTree) && card.opening.leads;
@@ -55,7 +57,7 @@ export const StepCard = React.memo(function StepCard({ card, selected = false, a
             {leads && <span className="st-board-tree-pill-chevron"><ChevronRight size={12} strokeWidth={1.66667} absoluteStrokeWidth aria-hidden /></span>}
           </span>
         )}
-        {description && <span className="st-board-card-excerpt">{description}</span>}
+        {excerpt && <span className="st-board-card-excerpt">{excerpt}</span>}
       </span>
     </button>
   );

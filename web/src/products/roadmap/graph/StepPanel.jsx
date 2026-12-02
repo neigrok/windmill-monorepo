@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Card, Button, IconButton, Icon } from '../../../design-system';
 import { NodeWorkspace, LinkRow } from './tree/NodeWorkspace.jsx';
 import { SAFE_URL } from '../domain/roadmapRules.js';
+import { Markdown } from '../markdown/Markdown.jsx';
 import { EventRow } from '../activity/EventRow.jsx';
 import { KIND_CSS, DEFAULT_NODE_COLOR } from '../theme.js';
 import { KindChoice } from '../board/BoardControls.jsx';
@@ -36,7 +37,8 @@ function absoluteTime(at) {
   return `${capitalized(MONTH_DAY_YEAR.format(at))} · ${CLOCK.format(at)}`;
 }
 
-// Authored intent that travels with the tree, distinct from the per-user workspace.
+// Authored intent that travels with the tree, distinct from the per-user workspace: the description's Markdown, clamped to
+// six lines until Show more.
 export function NodeAnnotation({ description, links = [] }) {
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
@@ -55,7 +57,9 @@ export function NodeAnnotation({ description, links = [] }) {
       <div>
         <div className="st-step-heading">{t('roadmap.step.about')}</div>
         {description && (
-          <div ref={bodyRef} className={`st-annotation-body${expanded ? '' : ' st-annotation-body--clamped'}`}>{description}</div>
+          <div ref={bodyRef} className={`st-annotation-body${expanded ? '' : ' st-annotation-body--clamped'}`}>
+            <Markdown source={description} />
+          </div>
         )}
         {(overflows || expanded) && (
           <button type="button" className="st-annotation-more" onClick={() => setExpanded((open) => !open)}>
