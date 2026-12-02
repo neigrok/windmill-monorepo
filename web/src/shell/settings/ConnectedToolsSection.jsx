@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Avatar, Button } from '../../design-system';
+import { track } from '../../telemetry/beacon.js';
 import { listGrants, revokeGrant } from '../auth/OAuthClient.js';
 import { summarizeScope } from '../auth/scopes.js';
 import { RowConfirm, Section, SettingsToast, styles } from './Section.jsx';
@@ -29,9 +30,11 @@ export function ConnectedToolsSection() {
     setConfirming(null);
     try {
       await revokeGrant(grant.clientId);
+      track('connected_tool_disconnect', { outcome: 'disconnected' });
       setGrants((rows) => rows.filter((row) => row.clientId !== grant.clientId));
       setToast(t('shell.connectedTools.disconnected', { name: grant.name }));
     } catch {
+      track('connected_tool_disconnect', { outcome: 'failed' });
       setToast(t('shell.connectedTools.disconnectFailed', { name: grant.name }));
     }
   };

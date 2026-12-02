@@ -3,6 +3,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Avatar, Button, Input } from '../../design-system';
+import { track } from '../../telemetry/beacon.js';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import { listSignInMethods, updateProfile } from '../auth/AccountClient.js';
 import { Section, styles } from './Section.jsx';
@@ -40,10 +41,13 @@ export function ProfileSection() {
     try {
       await updateProfile({ name: trimmed });
       await refresh();
+      track('profile_save', { outcome: 'saved' });
       setPhase('saved');
     } catch (err) {
+      const refused = err?.code === 'invalid';
+      track('profile_save', { outcome: refused ? 'refused' : 'failed' });
       setPhase('error');
-      setError(err?.code === 'invalid' ? t('shell.profile.nameRefused') : t('shell.profile.saveFailed'));
+      setError(refused ? t('shell.profile.nameRefused') : t('shell.profile.saveFailed'));
     }
   };
 

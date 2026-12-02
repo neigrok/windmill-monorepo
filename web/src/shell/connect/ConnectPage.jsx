@@ -137,7 +137,7 @@ export function ConnectPage({ inShell = false }) {
           <div id={`${id}-keys`} hidden={!advOpen}>
             {advOpen && <>
               <p className="wm-cn-note">{t('shell.connect.keyNote')}</p>
-              <McpKeyPanel signedIn={signedIn} onRequireSignIn={openSignInDoor} />
+              <McpKeyPanel door="connect" signedIn={signedIn} onRequireSignIn={openSignInDoor} />
               <a className="wm-cn-manage" href="#/settings">{t('shell.connect.manageKeys')}</a>
             </>}
           </div>

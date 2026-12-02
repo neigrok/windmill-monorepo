@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Button } from '../../design-system';
+import { track } from '../../telemetry/beacon.js';
 import { listMcpKeys, revokeMcpKey } from '../auth/McpKeyClient.js';
 import { McpKeyPanel } from '../connect/McpKeyPanel.jsx';
 import { RowConfirm, Section, SettingsToast, styles } from './Section.jsx';
@@ -31,9 +32,11 @@ export function ApiKeysSection() {
     setConfirming(null);
     try {
       await revokeMcpKey(key.id);
+      track('api_key_revoke', { outcome: 'revoked' });
       setKeys((rows) => rows.filter((row) => row.id !== key.id));
       setToast(key.name ? t('shell.apiKeys.revokedNamed', { name: key.name }) : t('shell.apiKeys.revoked'));
     } catch {
+      track('api_key_revoke', { outcome: 'failed' });
       setToast(key.name ? t('shell.apiKeys.revokeFailedNamed', { name: key.name }) : t('shell.apiKeys.revokeFailed'));
     }
   };
@@ -67,7 +70,7 @@ export function ApiKeysSection() {
 
       {creating ? (
         <div style={{ marginTop: 12 }}>
-          <McpKeyPanel signedIn onRequireSignIn={() => window.location.reload()} onMinted={reload} compact />
+          <McpKeyPanel door="settings" signedIn onRequireSignIn={() => window.location.reload()} onMinted={reload} compact />
           <div style={{ marginTop: 10 }}>
             <Button variant="ghost" size="sm" onClick={() => setCreating(false)}>{t('shell.common.close')}</Button>
           </div>

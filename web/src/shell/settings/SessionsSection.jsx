@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import { listSessions, revokeSession, signOutEverywhere } from '../auth/AccountClient.js';
 import { Button } from '../../design-system';
+import { track } from '../../telemetry/beacon.js';
 import { Section, styles, QuietX } from './Section.jsx';
 import { formatUserAgent, relativeTime } from './format.js';
 import { t } from '../i18n/settings/index.js';
@@ -26,20 +27,28 @@ export function SessionsSection() {
 
   const revoke = async (session) => {
     if (session.current) {
-      if (await signOut()) window.location.hash = '#/';
+      const signedOut = await signOut();
+      track('session_revoke', { session: 'this_device', outcome: signedOut ? 'signed_out' : 'kept' });
+      if (signedOut) window.location.hash = '#/';
       return;
     }
     try {
       await revokeSession(session.id);
-    } catch { /* already gone or unreachable */ }
+      track('session_revoke', { session: 'other', outcome: 'revoked' });
+    } catch (error) {
+      track('session_revoke', { session: 'other', outcome: error?.code === 'not_found' ? 'revoked' : 'failed' });
+    }
     setSessions((rows) => rows.filter((row) => row.id !== session.id));
   };
 
   const signOutOthers = async () => {
     try {
       await signOutEverywhere();
+      track('sign_out_everywhere', { outcome: 'signed_out' });
       setSessions((rows) => rows.filter((row) => row.current));
-    } catch { /* unreachable */ }
+    } catch {
+      track('sign_out_everywhere', { outcome: 'failed' });
+    }
   };
 
   const others = (sessions ?? []).some((session) => !session.current);

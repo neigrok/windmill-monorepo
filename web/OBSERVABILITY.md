@@ -803,3 +803,20 @@ independently. Both re-read on window focus. Unexpected read failures report to 
 | Apple Refunds external link clicked in Plan | `subscription_refund_help_opened` | `store: app_store` |
 | Retry pressed in Plan or AI allowance after a failed read | `plan_retry` | `section: plan/allowance` |
 | Close your account expands while a production subscription will keep charging and shows a store cancel link, once per store per expansion | `account_close_store_link_shown` | `store: app_store/play_store/paddle/none/other` |
+
+## Account settings and Connect
+
+Settings' account sections and Connect's API key tell each write a person makes through `track` (`POST /v1/events`):
+which act, on which page where two pages make it, and how it ended. No key, tool, device, name or email enters an
+event. None of these reports to Sentry: the server logs each write it answers as its own `write` line, and a write that
+never reached it is `outcome: failed` here alone. `test/shell/settings/observability.test.mjs` holds every event the
+settings and connect pages tell to a row below or in Plan and AI allowance's table.
+
+| Step | Event | Allowlisted props |
+|---|---|---|
+| Profile's name saved: `refused` where the server would not take it (a 400), `failed` where the save did not land | `profile_save` | `outcome: saved/refused/failed` |
+| An API key generated in Settings' API keys or Connect's: `lapsed` where the session had ended, after which Settings reloads and Connect opens the sign-in door. Pressed signed out, Connect opens the door and tells nothing | `api_key_mint` | `outcome: minted/lapsed/failed`, `door: settings/connect` |
+| An API key's Revoke confirmed | `api_key_revoke` | `outcome: revoked/failed` |
+| A connected tool's Disconnect confirmed | `connected_tool_disconnect` | `outcome: disconnected/failed` |
+| A session's ×: another device's is `revoked` (a session already gone among them) or `failed`; this device's runs the sign-out, `signed_out`, or `kept` where the sign-out was cancelled or failed | `session_revoke` | `session: other/this_device`, `outcome: revoked/failed/signed_out/kept` |
+| Sign out everywhere, which ends every session but this one | `sign_out_everywhere` | `outcome: signed_out/failed` |

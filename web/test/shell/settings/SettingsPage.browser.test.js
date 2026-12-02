@@ -274,3 +274,114 @@ test('Profile lists every door the server reports the account holds: Google, and
   await addressed.getByText('Apple · sam@icloud.example', { exact: true }).waitFor();
   assert.deepEqual(await signInLines(addressed), ['HOW YOU SIGN IN', 'Magic link to sam@example.com', 'Apple · sam@icloud.example']);
 });
+
+test('saving the name tells profile_save as saved, refused or failed, and nothing of the name', async (t) => {
+  for (const [server, outcome, line] of [
+    [account(), 'saved', 'Saved.'],
+    [account({ refuses: ['profile'] }), 'refused', 'That name was not accepted.'],
+    [account({ fails: ['profile'] }), 'failed', 'Couldn\'t save just now — try again.'],
+  ]) {
+    const page = await settings(t, server);
+    await page.getByPlaceholder('Your name').fill('Sam Gold');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await page.getByText(line, { exact: true }).waitFor();
+    assert.deepEqual({ writes: server.state.writes, events: await events(page) }, { writes: ['profile'], events: [{ name: 'profile_save', props: { outcome } }] });
+  }
+});
+
+test('a key generated in Settings tells api_key_mint from settings, and a revoke tells api_key_revoke, neither naming the key', async (t) => {
+  const server = account();
+  const page = await settings(t, server);
+  await page.getByRole('button', { name: '+ Create a key' }).click();
+  await page.getByLabel('Name this key').fill('Laptop');
+  await page.getByRole('button', { name: 'Generate key' }).click();
+  await page.getByText('Authorization: Bearer wm_test_token', { exact: true }).waitFor();
+  const row = rowOf(page, 'Build server');
+  await row.getByRole('button', { name: 'Revoke' }).click();
+  await row.getByRole('button', { name: 'Revoke' }).click();
+  await page.getByText('"Build server" revoked.', { exact: true }).waitFor();
+  assert.deepEqual({ writes: server.state.writes, events: await events(page) }, { writes: ['mint', 'revoke'], events: [
+    { name: 'api_key_mint', props: { outcome: 'minted', door: 'settings' } },
+    { name: 'api_key_revoke', props: { outcome: 'revoked' } },
+  ] });
+});
+
+test('a mint or a revoke the server fails tells its failure', async (t) => {
+  const server = account({ fails: ['mint', 'revoke'] });
+  const page = await settings(t, server);
+  await page.getByRole('button', { name: '+ Create a key' }).click();
+  await page.getByRole('button', { name: 'Generate key' }).click();
+  await page.getByText('Couldn\'t generate a key just now — try again.', { exact: true }).waitFor();
+  const row = rowOf(page, 'Codex on my laptop');
+  await row.getByRole('button', { name: 'Revoke' }).click();
+  await row.getByRole('button', { name: 'Revoke' }).click();
+  await page.getByText('Couldn\'t revoke "Codex on my laptop" just now.', { exact: true }).waitFor();
+  assert.deepEqual({ writes: server.state.writes, events: await events(page) }, { writes: ['mint', 'revoke'], events: [
+    { name: 'api_key_mint', props: { outcome: 'failed', door: 'settings' } },
+    { name: 'api_key_revoke', props: { outcome: 'failed' } },
+  ] });
+});
+
+test('a mint whose session has lapsed tells api_key_mint as lapsed before Settings reloads', async (t) => {
+  const server = account({ lapsed: ['mint'] });
+  const page = await settings(t, server);
+  await page.getByRole('button', { name: '+ Create a key' }).click();
+  await page.evaluate(() => addEventListener('pagehide', () => sessionStorage.setItem('told', JSON.stringify(window.events ?? []))));
+  const reloaded = page.waitForEvent('load');
+  await page.getByRole('button', { name: 'Generate key' }).click();
+  await reloaded;
+  assert.deepEqual({ writes: server.state.writes, events: await page.evaluate(() => JSON.parse(sessionStorage.getItem('told'))) },
+    { writes: ['mint'], events: [{ name: 'api_key_mint', props: { outcome: 'lapsed', door: 'settings' } }] });
+});
+
+test('disconnecting a tool tells connected_tool_disconnect as disconnected or failed, never which tool', async (t) => {
+  const page = await settings(t, account());
+  for (const name of ['Cursor', 'Claude']) {
+    const row = rowOf(page, name);
+    await row.getByRole('button', { name: 'Disconnect' }).click();
+    await row.getByRole('button', { name: 'Disconnect' }).click();
+    await page.getByText(`${name} disconnected.`, { exact: true }).waitFor();
+  }
+  const failing = account({ fails: ['disconnect'] });
+  const second = await settings(t, failing);
+  const row = rowOf(second, 'Claude');
+  await row.getByRole('button', { name: 'Disconnect' }).click();
+  await row.getByRole('button', { name: 'Disconnect' }).click();
+  await second.getByText('Couldn\'t disconnect Claude just now.', { exact: true }).waitFor();
+  assert.deepEqual({ first: await events(page), second: await events(second) }, {
+    first: [{ name: 'connected_tool_disconnect', props: { outcome: 'disconnected' } }, { name: 'connected_tool_disconnect', props: { outcome: 'disconnected' } }],
+    second: [{ name: 'connected_tool_disconnect', props: { outcome: 'failed' } }],
+  });
+});
+
+test('ending sessions tells session_revoke for another device and this one, and sign_out_everywhere, each by its outcome', async (t) => {
+  const server = account({ fails: ['everywhere'] });
+  const page = await settings(t, server, { signOutAnswer: false });
+  await page.getByRole('button', { name: 'Revoke Safari on iOS' }).click();
+  await page.getByText('Safari on iOS', { exact: true }).waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Sign out everywhere' }).click();
+  await page.waitForFunction(() => (window.events ?? []).length === 2);
+  await page.getByRole('button', { name: 'Revoke Chrome on macOS' }).click();
+  await page.waitForFunction(() => (window.events ?? []).length === 3);
+  assert.deepEqual({ writes: server.state.writes, signOuts: await page.evaluate(() => window.signOuts), events: await events(page) }, {
+    writes: ['session', 'everywhere'], signOuts: ['this device'], events: [
+      { name: 'session_revoke', props: { session: 'other', outcome: 'revoked' } },
+      { name: 'sign_out_everywhere', props: { outcome: 'failed' } },
+      { name: 'session_revoke', props: { session: 'this_device', outcome: 'kept' } },
+    ] });
+
+  const failing = account({ fails: ['session'] });
+  const second = await settings(t, failing, { signOutAnswer: true });
+  await second.getByRole('button', { name: 'Revoke Firefox on Windows' }).click();
+  await second.waitForFunction(() => (window.events ?? []).length === 1);
+  await second.getByRole('button', { name: 'Sign out everywhere' }).click();
+  await second.getByRole('button', { name: 'Sign out everywhere' }).waitFor({ state: 'detached' });
+  await second.getByRole('button', { name: 'Revoke Chrome on macOS' }).click();
+  await second.waitForFunction(() => (window.events ?? []).length === 3);
+  assert.deepEqual({ writes: failing.state.writes, events: await events(second) }, {
+    writes: ['session', 'everywhere'], events: [
+      { name: 'session_revoke', props: { session: 'other', outcome: 'failed' } },
+      { name: 'sign_out_everywhere', props: { outcome: 'signed_out' } },
+      { name: 'session_revoke', props: { session: 'this_device', outcome: 'signed_out' } },
+    ] });
+});
