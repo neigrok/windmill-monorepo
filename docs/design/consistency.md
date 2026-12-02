@@ -57,6 +57,16 @@ matching the container does not establish that its inherited text is current.
     roles.
   - *iOS and Android.* Both apps draw their own corners until their radius pass (dogfood node
     `radius-scale-native`).
+- **The roadmap Board and step page against the Instrument boards.** The web differs from I.01, I.02 and I.13 (Roadmap
+  file `1755:5287`) in five places:
+  - Locked's outline is `--neutral-500`: the drawn border/subtle measures 1.28:1 by day and fails 3:1.
+  - Up next's count is `--text-link`: the drawn brand colour measures 3.6:1 by day.
+  - A card's description keeps two lines, as I.01's NOTE and the owner's R4 say; the Step card part draws one.
+  - The phone's column head (dot, 16/24 name, count) is still the earlier one.
+  - The step page keeps today's control sizes (toolbar 64, Open in Graph 44, Add 46) and colours (status tint,
+    Complete's brand fill, 9px kind dot): the owner ruled type and radii only for it. I.13 draws smaller controls in
+    text-primary.
+  For the designer: redraw Locked's outline and Up next's count at the contrast the web holds.
 - **Menus against the roadmap Instrument boards.** The design-system `Menu` (`web/src/design-system/core/Menu.jsx`,
   `.wm-menu-*` in `styles/global.css`) draws its list on `--surface-hover` with a hovered row on `--surface-card`, rows
   at least 40px tall, a 5px padding and a list that hugs its words. The Roadmap file's Instrument boards (I.05, I.06 in
