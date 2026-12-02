@@ -739,7 +739,7 @@ test('a roadmap another device deleted takes the device’s note of it along: on
   }
 });
 
-test('the bare roadmap door reads the person’s list once the device has read it, newest first; with no copy it cannot say which, and tells why', async () => {
+test('the bare roadmap door and Your roadmaps read the person’s list once the device has read it, newest first; with no copy they cannot say which, and the door tells why', async () => {
   const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
   try {
     const plant = async (title) => {
@@ -753,15 +753,16 @@ test('the bare roadmap door reads the person’s list once the device has read i
     const row = await plant('Learn to row');
     const snapshot = { engine: a.engine, ready: true, online: true, error: false };
     const reading = new ReplicaReading({ treeId: null, timers: a.env.timers, session: { getSnapshot: () => snapshot, subscribe: () => () => {} } });
-    const listed = await reading.readList({ signal: new AbortController().signal });
+    const lists = [];
+    await reading.followRoadmaps({ signal: new AbortController().signal, onList: (list) => lists.push(list), onUnread: () => assert.fail('the copy stood') });
     reading.close();
-    assert.deepEqual(listed.map(({ id, title }) => [id, title]), [[row, 'Learn to row'], [sail, 'Learn to sail']]);
+    assert.deepEqual(lists.map((list) => list.map(({ id, title }) => [id, title])), [[[row, 'Learn to row'], [sail, 'Learn to sail']]]);
 
     const told = [];
     const unkept = new ReplicaReading({ treeId: null, timers: a.env.timers, track: (name, props) => told.push([name, props]),
       session: { getSnapshot: () => ({ engine: null, ready: false, online: true, error: true }), subscribe: () => () => {} } });
-    assert.deepEqual({ listed: await unkept.readList({ signal: new AbortController().signal }), list: unkept.list(), card: unkept.card(sail), told },
-      { listed: null, list: null, card: null, told: [['roadmap_load', { outcome: 'unkept' }]] });
+    await unkept.followRoadmaps({ signal: new AbortController().signal, onList: () => assert.fail('nothing is listed'), onUnread: (outcome) => unkept.unshown(outcome) });
+    assert.deepEqual({ list: unkept.list(), card: unkept.card(sail), told }, { list: null, card: null, told: [['roadmap_load', { outcome: 'unkept' }]] });
     unkept.close();
   } finally {
     a.close();
@@ -849,7 +850,7 @@ test('the home card and the landing read the person’s roadmaps once the device
   }
 });
 
-test('the home card and the landing wait on a copy that opens late: the list is unread at the bound, and listed once the copy stands', async () => {
+test('the home card, the landing, Your roadmaps and the bare roadmap door wait on a copy that opens late: the list is unread at the bound, saying why, and listed once the copy stands', async () => {
   const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
   try {
     const sail = committed(await a.runner.runAct(new CreateRoadmap('Learn to sail', { steps: [{ key: 'wind', label: 'Read the wind' }], links: [] })));
@@ -860,7 +861,7 @@ test('the home card and the landing wait on a copy that opens late: the list is 
     const session = { getSnapshot: () => snapshot, subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); } };
     const reading = new ReplicaReading({ treeId: null, timers: a.env.timers, track: () => assert.fail('a list tells nothing'), session });
     const heard = [];
-    reading.followRoadmaps({ signal: new AbortController().signal, onList: (list) => heard.push(list.map(({ title }) => title)), onUnread: () => heard.push('unread') });
+    reading.followRoadmaps({ signal: new AbortController().signal, onList: (list) => heard.push(list.map(({ title }) => title)), onUnread: (outcome) => heard.push(outcome) });
     a.env.timers.advance(FIRST_COPY_MS - 1);
     await until(() => true);
     const beforeTheBound = [...heard];
@@ -869,7 +870,7 @@ test('the home card and the landing wait on a copy that opens late: the list is 
     snapshot = { engine: a.engine, ready: true, online: true, error: false };
     for (const listener of listeners) listener();
     await until(() => heard.length === 2).catch(() => {});
-    assert.deepEqual({ beforeTheBound, heard }, { beforeTheBound: [], heard: ['unread', ['Learn to sail']] });
+    assert.deepEqual({ beforeTheBound, heard }, { beforeTheBound: [], heard: ['unopened', ['Learn to sail']] });
     reading.close();
   } finally {
     a.close();

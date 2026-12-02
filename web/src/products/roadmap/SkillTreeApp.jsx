@@ -6,21 +6,27 @@ import { listAllTrees } from './persistence/TreeRegistry.js';
 import { ReplicaReading } from './room/ReplicaReading.js';
 
 // The roadmap door with no roadmap named goes to the person's newest roadmap, or to the quests where they have none: as the
-// replica lists them where the room reads the device's copy, else as the server and this device's index do. Where the
-// device's copy cannot be read the door cannot say which, so it stays, and the reading tells why (`roadmap_load`).
+// replica lists them where the room reads the device's copy, once it can say what each is, else as the server and this
+// device's index do. Where the device's copy does not open within its bound the reading tells why (`roadmap_load`) and
+// the door waits on it, going once it opens, however late; where it cannot open at all the door cannot say which, so it
+// stays.
 export function SkillTreeApp({ treeId, birth, start, demo = false, replica = false }) {
   useEffect(() => {
     if (birth || start || treeId) return undefined;
     const wanted = new AbortController();
-    const reading = replica ? new ReplicaReading({ treeId: null }) : null;
-    (reading ? reading.readList({ signal: wanted.signal }) : listAllTrees()).then((trees) => {
-      reading?.close();
-      if (wanted.signal.aborted || trees === null) return;
-      window.location.hash = trees.length > 0 ? `#/app/${trees[0].id}` : '#/app/start';
-    });
+    const go = (trees) => { window.location.hash = trees.length > 0 ? `#/app/${trees[0].id}` : '#/app/start'; };
+    if (!replica) {
+      listAllTrees().then((trees) => { if (!wanted.signal.aborted) go(trees); });
+      return () => wanted.abort();
+    }
+    const reading = new ReplicaReading({ treeId: null });
+    reading.followRoadmaps({ signal: wanted.signal, onUnread: (outcome) => reading.unshown(outcome), onList: (trees) => {
+      reading.close();
+      if (!wanted.signal.aborted) go(trees);
+    } });
     return () => {
       wanted.abort();
-      reading?.close();
+      reading.close();
     };
   }, [treeId, birth, start]);
 

@@ -338,8 +338,10 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
   throws a `BirthFailure` with a bounded reason, `unkept`, `unopened` or `refused`, which the door's
   `roadmap_board_create` carries; only `unopened` and `marks` report. A browser whose copy could not open is told before
   anyone types, signed in or not, as the room with the switch off tells a browser that will not keep a plan. `#/app` with no roadmap named goes to
-  the newest of the person's list as the replica keeps it (`ReplicaReading.readList`), or to the quests; where the copy
-  cannot open it cannot say which, so it stays, and the reading tells why (`roadmap_load`).
+  the newest of the person's list as the replica keeps it (`ReplicaReading.followRoadmaps`), or to the quests, once the
+  device can say what each roadmap is. Where the copy does not open within `FIRST_COPY_MS` the reading tells why
+  (`roadmap_load`) and the door waits, going once the copy opens, however late; where the copy cannot open at all it
+  cannot say which, so it stays.
 - **The person's roadmaps outside the room.** The home card and the landing offer the newest of the person's roadmaps
   back through `useYourRoadmaps` (`resume.js`), which reads the copy's list (`ReplicaReading.followRoadmaps`, a reading
   of no roadmap) once the device can say what each roadmap is, and again as it changes: the account's signed in and the
@@ -839,7 +841,8 @@ not found and following its mark, to detach or delete by hand. Nothing on the se
 and its branch leave every list at once, and no request is made. The deletion answers itself as a `HeldDeletion`
 (`identity/HeldDeletion.js`). A row that is not the open roadmap goes as with the switch off. The open roadmap's lands the person on
 their roadmaps (`#/app/roadmaps`, `identity/YourRoadmaps.jsx`, flow 51), the deletion in that history entry: the page
-lists the person's roots as the replica keeps them, one row each leading into it (a chevron from 744px), and while the
+lists the person's roots as the replica keeps them (`ReplicaReading.followRoadmaps`, once the device can say what each
+is, however late its copy opens; the title alone until then), one row each leading into it (a chevron from 744px), and while the
 hold stands says *Roadmap deleted* with Undo in the room's toast, for what is left of the hold, with no countdown, its
 280 ms fade and a polite word that moves no focus. Undo is the engine's `cancelHeld` (`undeleteRoadmap`), true only
 while every entry of the deletion is still held; it returns the person to the roadmap, whose room says *Deletion undone*

@@ -261,32 +261,6 @@ export class ReplicaReading {
     this.writes.settle([new ClearLanding(this.treeId, {})], 'landing');
   }
 
-  // The person's roadmaps alone, for a page that lists them (a reading of no roadmap, `treeId` null): once the engine
-  // stands, the list as the replica holds it now and after each change, and the write door. False where the engine did
-  // not stand within the bound.
-  async readRoadmaps({ signal, onList }) {
-    this.engine = (await standingEngine(this.session, signal, this.timers)).engine ?? null;
-    if (!this.engine || signal.aborted) return false;
-    this.unwatch = this.engine.observeEngine(this.changed);
-    this.openWrites(false);
-    this.listeners.add(() => onList(this.list()));
-    onList(this.list());
-    return true;
-  }
-
-  // The person's roadmaps as the switcher lists them, once the device has read their list, for a door that goes to one of
-  // them (`#/app`, to the newest); null where the engine did not stand within the bound, which the reading tells as a room
-  // does (`roadmap_load`).
-  async readList({ signal }) {
-    const opened = await standingEngine(this.session, signal, this.timers);
-    if (signal.aborted) return null;
-    if (!opened.engine) return this.unshown(opened.unshown);
-    this.engine = opened.engine;
-    this.unwatch = this.engine.observeEngine(this.changed);
-    await this.whenRead(signal, (roadmaps) => roadmaps.listRead);
-    return this.list();
-  }
-
   // The person's roadmaps whole, for a reading that takes every one of them (Settings' export; a reading of no roadmap):
   // once the device can say what each is, from the whole copy it holds or the server's. Null where the engine did not
   // stand within the bound.
@@ -297,19 +271,20 @@ export class ReplicaReading {
     return this.whenRead(signal, (roadmaps) => roadmaps.everyRoadmapRead);
   }
 
-  // The person's roadmaps as the switcher lists them, for a surface that offers the newest back (the home card, the
-  // landing; a reading of no roadmap): once the device can say what each is, as `readEveryRoadmap` waits, and again after
-  // each change, the account's or, signed out, the browser's own. Where the copy does not stand within the bound the list
-  // is unread (`onUnread`), and the reading lists it once the copy stands, however late; a copy that could not open
-  // leaves it unread.
+  // The person's roadmaps as the switcher lists them, for a door or a surface that lists them or goes to the newest (Your
+  // roadmaps, `#/app`, the home card, the landing; a reading of no roadmap): once the device can say what each is, as
+  // `readEveryRoadmap` waits, and again after each change, the account's or, signed out, the browser's own, with the write
+  // door open. Where the copy does not stand within the bound the list is unread (`onUnread`, with why, as `UNSHOWN` names
+  // it), and the reading lists it once the copy stands, however late; a copy that could not open leaves it unread.
   async followRoadmaps({ signal, onList, onUnread }) {
     const first = await standingEngine(this.session, signal, this.timers);
     if (signal.aborted || this.closed) return;
-    if (!first.engine) onUnread();
+    if (!first.engine) onUnread(first.unshown);
     const { engine } = first.unshown === 'unopened' ? await standingEngine(this.session, signal, this.timers, null) : first;
     if (!engine || signal.aborted || this.closed) return;
     this.engine = engine;
     this.unwatch = engine.observeEngine(this.changed);
+    this.openWrites(false);
     await this.whenRead(signal, (roadmaps) => roadmaps.everyRoadmapRead);
     if (signal.aborted || this.closed) return;
     this.listeners.add(() => onList(this.list()));
