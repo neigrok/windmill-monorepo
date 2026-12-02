@@ -1062,8 +1062,11 @@ step still owes, which opens Requires; how far the tree a step opens is; the own
 at the meta row's end (Complete, Reset with its preview tooltip, or Open tree / Open subtree); the description; the
 shared links; the owner's private layer; and the relation line. Below 744px the column has 16px gutters and the verb is
 pinned in a reach band at the bottom (with Coach's ✦ beside it while Coach is on), which a locked step and a reader
-without a verb do not have and which gives way while a field of the page is being written in. Description is plain text
-up to 16,000 code points (`node.description` in `domain/roadmapRules.js`); shared links remain plain links.
+without a verb do not have and which gives way while a field of the page is being written in. The description and the
+note read as the roadmap's Markdown (`<Markdown>`, P.10), up to 16,000 code points (`node.description` in
+`domain/roadmapRules.js`), at 17/28, 16/26 on a phone with a text heading at 18/26. A `?step=` link in them opens its
+step as a link does (`door: link`), and a press on a link or a button in them never starts editing. The step's shared
+links remain plain links.
 
 The relation line follows the text: Requires n · Opens n · Branch · History n, each a disclosure that opens in place
 beneath it, several at once; one with nothing to show is absent, but an owner's Requires stays, as it holds Edit
@@ -1095,8 +1098,10 @@ the static `roadmap-step-copy` operation.
 
 The owner's name, description, kind and prerequisite membership each open one inline shared-field editor in place.
 The name is a field at the title's size: Enter or leaving it saves, Escape restores. The description is its source in
-place (`SourceField`): Done, a press away, leaving it by the keyboard, Escape and ⌘↵ all save, and ⌘Z is the field's
-own. A choice from the kinds menu saves. A field left by a press elsewhere leaves focus where that press put it; a layer
+place (`SourceField`): a native field whose own glyphs are clear over the same words drawn behind it as one run of text,
+their Markdown markers (`sourceSegments`) inked secondary through the `st-source-marker` highlight, so the two shape alike
+and caret, selection, IME and ⌘Z stay the browser's; a browser without highlights shows the words in one ink. Done, a press away,
+leaving it by the keyboard, Escape and ⌘↵ all save. A choice from the kinds menu saves. A field left by a press elsewhere leaves focus where that press put it; a layer
 that asks first, such as the draft's leave question, is not leaving. `InlineStepDraft` and `SaveFieldRequest` carry an
 immutable baseline, authored value and revision; only the active field reaches `BoardActs.edit` as a sparse
 `EditNode`. The final synchronous write boundary reads current session authority and tree state, refuses removed or
@@ -1104,8 +1109,8 @@ unavailable steps and renews consent if the shown current value changed. Other p
 replaces only the active field; unchanged saves send no write.
 
 The owner's private layer (`StepWorkspace`) sits under one Only you mark after the shared text: the subtasks as a
-checklist whose whole row checks, Add subtask in place, the note read through the private note renderer and edited in
-place as its source like the description, and personal links with Add link (address and text) in place; with nothing
+checklist whose whole row checks, Add subtask in place, the note read as Markdown and edited in place as its source like
+the description, and personal links with Add link (address and text) in place; with nothing
 private it is three quiet Add rows. The note saves when its source closes, the page closing with it open included, and
 only when it changed from what it was as it opened. It syncs across the owner's devices as private records, and lives
 in this browser alone while the replica switch is off; authorized readers receive shared text, relationships and

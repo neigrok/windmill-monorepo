@@ -27,14 +27,17 @@ import { StepRelations, STATE_GLYPHS } from './StepRelations.jsx';
 import { TreePicker } from './TreePicker.jsx';
 import { DetailFocusContext, useComposerViewport } from './composerFocus.js';
 import { InlineField } from './InlineStepEditor.jsx';
+import { Markdown } from '../markdown/Markdown.jsx';
 
 // The second press of a double press on Attach comes within this; it lands where Attach was, on the step beneath.
 const DOUBLE_PRESS_MS = 500;
 
 // Only the owner receives the private layer and write actions; readers share the text, its relations and its history.
 // `onNotify(message, options)` speaks in the room's toast and `onWithdraw(leaves)` takes back the toast `leaves(toast)`
-// names. The page's toasts stand over a refusal, which the page shows at its top, away from the toast's seat. `onAskCoach(id, opener)` is the room's Coach asked about this step, where Coach is on. `cameFrom` names the page a
-// visit began on, which its first Back returns to in the roadmap's place.
+// names; the page's toasts stand over a refusal, which the page shows at its top, away from the toast's seat.
+// `onOpenStep(id, door)` opens another step, by its relation row (`step`) or a link in the text (`link`). `onAskCoach(id,
+// opener)` is the room's Coach asked about this step, where Coach is on. `cameFrom` names the page a visit began on, which
+// its first Back returns to in the roadmap's place.
 export function StepDetail({
   tree,
   completed,
@@ -488,6 +491,8 @@ export function StepDetail({
   const previous = trail.length > 1 ? tree.nodesById.get(trail[trail.length - 2]) : null;
   const backLabel = previous ? titleOf(previous) : cameFrom ?? roadmapTitle;
   const kindWord = kindLabel || hueName(facts.step.color);
+  // A `?step=` link in the text opens its step as a link does.
+  const stepLinks = { canOpen: (target) => tree.nodesById.has(target), open: (target) => onOpenStep(target, 'link') };
   const description = facts.step.description?.trim() ?? '';
   const links = (facts.step.links ?? []).filter((link) => SAFE_URL.test(link.url));
   const editing = editable && inlineEditor;
@@ -596,7 +601,7 @@ export function StepDetail({
                     if (event.target.closest('a, button') || !window.getSelection()?.isCollapsed) return;
                     inlineEditor.start(facts.step, 'description', event.currentTarget.querySelector('[data-step-field="description"]'));
                   } : undefined}>
-                    <div className="st-step-prose">{description}</div>
+                    <Markdown source={description} className="st-step-prose" step={stepLinks} />
                     {editing && <button type="button" className="st-step-pencil" data-step-field="description" aria-label={t('roadmap.inline.editDescription')} onClick={start('description')}>
                       <Pencil size={16} aria-hidden />
                     </button>}
@@ -607,7 +612,7 @@ export function StepDetail({
               ))}</ul>}
             </div>
 
-            {editable && <StepWorkspace key={id} nodeId={id} workspace={workspace} actions={workspaceActions} writable={() => authority.current.editable}
+            {editable && <StepWorkspace key={id} nodeId={id} workspace={workspace} actions={workspaceActions} writable={() => authority.current.editable} stepLinks={stepLinks}
               onEditing={setNoteEditing} onEditNote={() => act('editNote')} onChecked={checked} />}
 
             <StepRelations facts={facts} history={history} open={relations} regionId={regionId} onToggle={toggleRelation} onOpenStep={onOpenStep}

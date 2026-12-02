@@ -6,11 +6,11 @@ import React, { useContext, useEffect, useId, useRef, useState } from 'react';
 import { Check, ExternalLink, Link, Lock, Pencil, Plus, X } from 'lucide-react';
 import { Button } from '../../../design-system';
 import { track } from '../../../telemetry/beacon.js';
-import { renderMarkdown } from '../graph/tree/NodeWorkspace.jsx';
 import { SAFE_URL } from '../domain/roadmapRules.js';
 import { t } from '../i18n/index.js';
 import { DetailFocusContext } from './composerFocus.js';
 import { SourceField } from './SourceField.jsx';
+import { Markdown } from '../markdown/Markdown.jsx';
 import { WORKSPACE, WORKSPACE_EMPTY, LINK_EDITOR } from '../copy.js';
 import './workspace.css';
 
@@ -18,7 +18,7 @@ const workspaceEvent = (action) => track('roadmap_board_workspace', { action });
 
 // `writable()` answers whether the owner may still write as a write is made; `onEditing(open)` says while the note's
 // source is open; `onEditNote` that it opened; `onChecked(item)` that a subtask was checked, with the item as it stood.
-export function StepWorkspace({ nodeId, workspace, actions, writable, onEditing, onEditNote, onChecked }) {
+export function StepWorkspace({ nodeId, workspace, actions, writable, stepLinks, onEditing, onEditNote, onChecked }) {
   const subtasks = workspace?.subtasks ?? [];
   const note = workspace?.note ?? '';
   const links = (workspace?.links ?? []).filter((link) => SAFE_URL.test(link.url));
@@ -130,7 +130,7 @@ export function StepWorkspace({ nodeId, workspace, actions, writable, onEditing,
           if (event.target.closest('a, button') || !window.getSelection()?.isCollapsed) return;
           openNote();
         }}>
-          <div className="st-step-note-text">{renderMarkdown(note)}</div>
+          <Markdown source={note} className="st-step-note-text" step={stepLinks} />
           <button ref={noteOpener} type="button" className="st-step-pencil" aria-label={t('roadmap.step.editNote')} onClick={openNote}><Pencil size={16} aria-hidden /></button>
         </div>
       )}

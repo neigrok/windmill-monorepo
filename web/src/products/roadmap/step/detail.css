@@ -320,15 +320,14 @@ button.st-step-count:hover {
 .st-step-editable {
   cursor: text;
 }
+/* The description and the note read as the roadmap's Markdown (markdown/md.css gives its structure in em): 17/28 here,
+   16/26 on a phone, where a text heading is 18/26 (P.10). */
 .st-step-prose,
 .st-step-note-text {
   overflow-wrap: anywhere;
   font: 400 17px/28px var(--font-text);
   letter-spacing: -0.013em;
   color: var(--text-primary);
-}
-.st-step-prose {
-  white-space: pre-wrap;
 }
 .st-step-pencil {
   position: absolute;
@@ -871,6 +870,11 @@ button.st-step-count:hover {
 .is-phone .st-step-prose,
 .is-phone .st-step-note-text {
   font-size: 16px;
+  line-height: 26px;
+}
+.is-phone .st-step-prose h3,
+.is-phone .st-step-note-text h3 {
+  font-size: 18px;
   line-height: 26px;
 }
 .is-phone .st-step-pencil {

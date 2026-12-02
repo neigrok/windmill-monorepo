@@ -84,14 +84,15 @@ test('Chromium: Show on Board closes the step and scopes the Board to its branch
 test('Chromium: History says the step’s deeds newest first by day, alike ones in a row once with how many times, and past ten rows Show all', async () => {
   await start();
   const errors = [];
-  const now = Date.now();
+  // Noon, so two hours ago is today whenever the test runs.
+  const now = new Date(2026, 10, 18, 12).getTime();
   const history = [
     { id: 'e1', nodeId: 'wind', actor: 'You', verb: 'edited', summary: 'edited the description', label: 'Read the wind', at: now - 3 * HOUR },
     { id: 'e2', nodeId: 'wind', actor: 'You', verb: 'edited', summary: 'edited the description', label: 'Read the wind', at: now - 2 * HOUR },
     { id: 'e3', nodeId: 'dock', actor: 'You', verb: 'edited', summary: 'edited the description', label: 'Leave the dock', at: now - HOUR },
     ...Array.from({ length: 11 }, (_, index) => ({ id: `r${index}`, nodeId: 'wind', actor: 'You', verb: 'renamed', label: `Name ${index}`, at: now - (30 + index) * 24 * HOUR })),
   ];
-  const page = await openRoom({ viewport: { width: 1440, height: 960 }, history, start: '#/app/sail?step=wind' }, errors);
+  const page = await openRoom({ viewport: { width: 1440, height: 960 }, history, start: '#/app/sail?step=wind', clock: now }, errors);
   const rows = () => page.locator('.st-step-history-row').evaluateAll((shown) => shown.map((row) => row.innerText.replace(/\s+/g, ' ').trim()));
   try {
     assert.deepEqual(await line(page), ['Requires1', 'Opens1', 'Branch', 'History13']);

@@ -3,10 +3,9 @@ import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { SAFE_URL } from '../../../../../src/products/roadmap/domain/roadmapRules.js';
 
 register('../../../../jsxLoader.mjs', import.meta.url);
-const { NodeWorkspace, renderMarkdown } = await import('../../../../../src/products/roadmap/graph/tree/NodeWorkspace.jsx');
+const { NodeWorkspace } = await import('../../../../../src/products/roadmap/graph/tree/NodeWorkspace.jsx');
 const { Checklist } = await import('../../../../../src/products/roadmap/graph/tree/Checklist.jsx');
 const { Icon } = await import('../../../../../src/design-system/Icon.jsx');
 
@@ -17,17 +16,6 @@ const noteMarkup = '<p><strong>Read</strong> the <em>wind</em><br/>Use <a href="
 const addMarkup = '<div class="st-ws-add"><button type="button" class="st-ws-add-btn" aria-haspopup="menu" aria-expanded="false">'
   + renderToStaticMarkup(React.createElement(Icon, { name: 'plus', size: 14 }))
   + 'Add to this step</button></div>';
-
-test('exported note renderer preserves the complete dialect markup and safe link attributes', () => {
-  assert.equal(renderToStaticMarkup(React.createElement(React.Fragment, null, renderMarkdown(note))), noteMarkup);
-  assert.deepEqual([
-    'https://example.test', 'http://example.test', 'HTTP://example.test', 'mailto:coach@example.test',
-    'javascript:alert', 'data:text/html,unsafe', '/local', '//example.test',
-  ].map((url) => [url, SAFE_URL.test(url)]), [
-    ['https://example.test', true], ['http://example.test', true], ['HTTP://example.test', true], ['mailto:coach@example.test', true],
-    ['javascript:alert', false], ['data:text/html,unsafe', false], ['/local', false], ['//example.test', false],
-  ]);
-});
 
 test('the Graph workspace draws its note at rest in the roadmap\'s Markdown inside its controls', () => {
   const markup = renderToStaticMarkup(React.createElement(NodeWorkspace, {
@@ -41,7 +29,6 @@ test('an empty Graph workspace offers its bootstrap', () => {
   assert.equal(renderToStaticMarkup(React.createElement(NodeWorkspace, {
     nodeId: 'wind', workspace: { note: '', subtasks: [], links: [] }, hue: 'sky',
   })), addMarkup);
-  assert.equal(renderToStaticMarkup(React.createElement(React.Fragment, null, renderMarkdown(''))), '');
 });
 
 test('the Graph workspace names its list Subtasks, tallies it and offers Add subtask (04.05, 13:6)', () => {

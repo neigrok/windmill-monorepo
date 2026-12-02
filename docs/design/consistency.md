@@ -87,10 +87,14 @@ matching the container does not establish that its inherited text is current.
   - History rows carry the actor's avatar, as the Activity panel's rows do; P.03 draws an icon per verb.
   - A subtask's label is not renamed in place. P.02 says it edits like the note; P.01 makes the row a `<label>` whose
     press checks it, so one press cannot do both.
+  - The source in place inks its markers in secondary and every other word in primary at 400. P.02 keeps headings and
+    bold at 500, link words in the link ink and code in the monospace; the field is a native one whose own glyphs place
+    the caret, and a word at another weight or in another face would stand apart from them. The markers come from
+    `sourceSegments`, which does not say which words are a link's.
   Within the library: P.01 draws a done subtask's label in secondary ink without a strike, and the Checklist row's
   description asks for a strike; the web follows the drawing.
-  For the designer: settle the subtask rename and the strike, and draw or rule out the owner's empty Requires, the
-  reader's counts and the History row's avatar.
+  For the designer: settle the subtask rename and the strike, redraw P.02's source in one weight and face, and draw or
+  rule out the owner's empty Requires, the reader's counts and the History row's avatar.
 - **Menus against the roadmap Instrument boards.** The design-system `Menu` (`web/src/design-system/core/Menu.jsx`,
   `.wm-menu-*` in `styles/global.css`) draws its list on `--surface-hover` with a hovered row on `--surface-card`, rows
   at least 40px tall, a 5px padding and a list that hugs its words. The Roadmap file's Instrument boards (I.05, I.06 in

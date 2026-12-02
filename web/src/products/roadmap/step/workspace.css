@@ -129,22 +129,6 @@
 .st-step-note {
   margin-top: 20px;
 }
-.st-step-note-text p,
-.st-step-note-text ul {
-  margin: 0 0 14px;
-}
-.st-step-note-text > :last-child {
-  margin-bottom: 0;
-}
-.st-step-note-text ul {
-  padding-left: 28px;
-}
-.st-step-note-text a {
-  color: var(--text-link);
-}
-.st-step-note-text strong {
-  font-weight: 500;
-}
 .st-step-private .st-step-links {
   margin-top: 12px;
 }

@@ -8,20 +8,53 @@
   background: var(--surface-card);
   animation: st-step-fade 150ms var(--ease-standard);
 }
+/* The words stand behind the field glyph for glyph: both set the same font, measure, spaces and wrapping, and the field's
+   own glyphs are clear, so what shows is the words with their markers in secondary ink (a highlight, so the words stay one
+   run of text), under the field's caret and selection. */
+.st-source-field-body {
+  position: relative;
+}
+.st-source-field-words,
 .st-source-field-text {
-  display: block;
   box-sizing: border-box;
-  width: 100%;
   margin: 0;
   padding: 0;
-  overflow: hidden;
   border: 0;
+  font: 400 17px/28px var(--font-text);
+  letter-spacing: -0.013em;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  tab-size: 8;
+}
+.st-source-field-words {
+  position: absolute;
+  inset: 0;
+  color: var(--text-primary);
+  pointer-events: none;
+}
+::highlight(st-source-marker) {
+  color: var(--text-secondary);
+}
+.st-source-field-text {
+  position: relative;
+  display: block;
+  width: 100%;
+  overflow: hidden;
   outline: none;
   resize: none;
   background: transparent;
-  color: var(--text-primary);
-  font: 400 17px/28px var(--font-text);
-  letter-spacing: -0.013em;
+  color: transparent;
+  caret-color: var(--text-primary);
+}
+.st-source-field-text::selection {
+  background: color-mix(in srgb, var(--color-brand) 28%, transparent);
+}
+/* Where the system sets the colours itself, the field shows its own words. */
+@media (forced-colors: active) {
+  .st-source-field-words {
+    display: none;
+  }
 }
 .st-source-field-foot {
   display: flex;
@@ -34,6 +67,7 @@
   font: 400 14px/20px var(--font-text);
   color: var(--text-secondary);
 }
+.is-phone .st-source-field-words,
 .is-phone .st-source-field-text {
   font-size: 16px;
   line-height: 26px;

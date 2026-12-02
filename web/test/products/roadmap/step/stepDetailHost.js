@@ -104,7 +104,7 @@ window.openRoom = ({ nodes, completed, editable = true, workspaces = {}, kinds =
           }])),
         history, kindLabel: kindNames[tree.nodesById.get(address.id).color],
         inlineEditor: editingEnabled ? inlineEditor : null,
-        onOpenStep: (id) => address.open(id, 'step'),
+        onOpenStep: (id, door = 'step') => address.open(id, door),
         onBack: address.back,
         onClose: () => { const origin = address.trail[0]; address.close(); setSelectedId(origin); },
         onComplete: (id) => { call('complete ' + id); mark(id, 'complete'); },
@@ -191,7 +191,7 @@ export function createStepDetailHost(name) {
     const context = await (engine === 'WebKit' ? webkitBrowser : browser).newContext({ viewport, permissions });
     const page = await context.newPage();
     page.on('pageerror', (error) => errors.push(error.message));
-    if (clock) await page.clock.install();
+    if (clock) await page.clock.install(clock === true ? undefined : { time: clock });
     await page.goto(`${origin}/step-detail-test${start}`);
     await page.waitForFunction(() => window.entryReady);
     await page.evaluate((options) => openRoom(options), { nodes, completed: ['course', 'parts', 'rig'], editable, workspaces, kinds, kindNames, linked, others, editingEnabled, opens, history, coach });
