@@ -201,3 +201,30 @@ test('Chromium: on a phone a checked subtask is said in the toast with its Undo,
     await desktop.context().close();
   }
 });
+
+test('a row removed by its × hands focus to the next row\'s ×, and the last one to its list\'s Add row', async () => {
+  await host.start();
+  const errors = [];
+  const page = await open(1440, {
+    subtasks: [{ id: 'a', label: 'Check the forecast', done: false }, { id: 'b', label: 'Pack a spare line', done: false }],
+    note: '', links: [{ id: 'guide', url: 'https://example.com/guide', title: 'Wind guide', domain: 'example.com' }],
+  }, { errors });
+  const focusedRow = () => page.evaluate(() => {
+    const active = document.activeElement;
+    return `${active.closest('li')?.textContent ?? ''} ${active.getAttribute('aria-label') ?? active.textContent}`.trim();
+  });
+  try {
+    await page.locator('[data-subtask="a"] .st-step-row-remove').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('[data-subtask="a"]'));
+    const afterFirst = await focusedRow();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('[data-subtask="b"]'));
+    const afterLast = await focusedRow();
+    await page.locator('[data-link="guide"] .st-step-row-remove').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('[data-link="guide"]'));
+    assert.deepEqual([afterFirst, afterLast, await focusedRow()], ['Pack a spare line Remove subtask', 'Add subtask', 'Add link']);
+    assert.deepEqual(errors, []);
+  } finally { await page.context().close(); }
+});

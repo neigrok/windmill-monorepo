@@ -2,7 +2,7 @@
 // checklist, the note read and edited in place like the description, and the personal links. With nothing private it is
 // three quiet Add rows. Readers never receive these records.
 
-import React, { useContext, useEffect, useId, useRef, useState } from 'react';
+import React, { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ExternalLink, Link, Lock, Pencil, Plus, X } from 'lucide-react';
 import { Button } from '../../../design-system';
 import { track } from '../../../telemetry/beacon.js';
@@ -10,6 +10,7 @@ import { SAFE_URL } from '../domain/roadmapRules.js';
 import { t } from '../i18n/index.js';
 import { DetailFocusContext } from './composerFocus.js';
 import { SourceField } from './SourceField.jsx';
+import { useStepDraft } from './StepDraftProvider.jsx';
 import { Markdown } from '../markdown/Markdown.jsx';
 import { WORKSPACE, WORKSPACE_EMPTY, LINK_EDITOR } from '../copy.js';
 import './workspace.css';
@@ -36,6 +37,21 @@ export function StepWorkspace({ nodeId, workspace, actions, writable, stepLinks,
   const taskOpener = useRef(null);
   const linkOpener = useRef(null);
   const taskInput = useRef(null);
+  const section = useRef(null);
+  // A row removed hands focus to the next row's ×, or else to its list's Add row, once the list stands without it.
+  const removed = useRef(null);
+  const remove = (list, rows, id, write) => {
+    const at = rows.findIndex((row) => row.id === id);
+    removed.current = { list, next: rows[at + 1]?.id ?? null };
+    write();
+  };
+  useEffect(() => {
+    const handed = removed.current;
+    if (!handed) return;
+    removed.current = null;
+    const next = handed.next === null ? null : section.current?.querySelector(`[data-${handed.list}="${CSS.escape(handed.next)}"] .st-step-row-remove`);
+    (next ?? (handed.list === 'subtask' ? taskOpener : linkOpener).current)?.focus({ preventScroll: true });
+  }, [subtasks, links]);
 
   // A note left open as the page leaves keeps what was written, as a press away from it would.
   const pending = useRef(null);
@@ -45,6 +61,24 @@ export function StepWorkspace({ nodeId, workspace, actions, writable, stepLinks,
     workspaceEvent('noteSave');
   } : null;
   useEffect(() => () => pending.current?.(), []);
+  // A note written and still open is asked about as the page or the document leaves, as the description's draft is: Keep
+  // editing returns to it, Discard drops what was written.
+  const drafts = useStepDraft();
+  const noteField = useRef(null);
+  const noteOpen = noteDraft !== null;
+  useLayoutEffect(() => {
+    if (!noteOpen || !drafts) return undefined;
+    return drafts.holdDraft({
+      dirty: () => pending.current !== null,
+      discard: () => {
+        pending.current = null;
+        setNoteDraft(null);
+        onEditing(false);
+      },
+      focus: () => noteField.current?.focus(),
+      event: (step) => workspaceEvent({ guard: 'noteGuard', keep: 'noteKeep', discard: 'noteDiscard' }[step]),
+    });
+  }, [noteOpen, drafts]);
   useEffect(() => { if (addingTask) taskInput.current?.focus(); }, [addingTask]);
 
   const openNote = () => {
@@ -82,12 +116,12 @@ export function StepWorkspace({ nodeId, workspace, actions, writable, stepLinks,
   };
 
   return (
-    <section className="st-step-private" aria-labelledby={headingId}>
+    <section ref={section} className="st-step-private" aria-labelledby={headingId}>
       <h3 id={headingId} className="st-step-private-mark"><Lock size={16} aria-hidden />{t('roadmap.step.onlyYou')}</h3>
       {subtasks.length > 0 && (
         <ul className="st-step-checklist" aria-label={WORKSPACE.subtasks}>
           {subtasks.map((item) => (
-            <li key={item.id} className={`st-step-check${item.done ? ' is-done' : ''}`}>
+            <li key={item.id} data-subtask={item.id} className={`st-step-check${item.done ? ' is-done' : ''}`}>
               <label>
                 <input type="checkbox" checked={item.done} onChange={() => {
                   actions.onToggleSubtask(nodeId, item.id);
@@ -97,10 +131,10 @@ export function StepWorkspace({ nodeId, workspace, actions, writable, stepLinks,
                 <span className="st-step-check-box" aria-hidden>{item.done && <Check size={14} strokeWidth={2.5} />}</span>
                 <span className="st-step-check-label">{item.label}</span>
               </label>
-              <button type="button" className="st-step-row-remove" aria-label={WORKSPACE.removeSubtask} onClick={() => {
+              <button type="button" className="st-step-row-remove" aria-label={WORKSPACE.removeSubtask} onClick={() => remove('subtask', subtasks, item.id, () => {
                 actions.onDeleteSubtask(nodeId, item.id);
                 workspaceEvent('subtaskDelete');
-              }}><X size={16} aria-hidden /></button>
+              })}><X size={16} aria-hidden /></button>
             </li>
           ))}
         </ul>
@@ -123,7 +157,7 @@ export function StepWorkspace({ nodeId, workspace, actions, writable, stepLinks,
 
       {noteDraft !== null && (
         <div className="st-step-note">
-          <SourceField value={noteDraft} label={WORKSPACE.note} onChange={setNoteDraft} onFinish={finishNote} />
+          <SourceField value={noteDraft} label={WORKSPACE.note} onChange={setNoteDraft} onFinish={finishNote} inputRef={noteField} />
         </div>
       )}
       {noteDraft === null && note && (
@@ -140,12 +174,12 @@ export function StepWorkspace({ nodeId, workspace, actions, writable, stepLinks,
       {links.length > 0 && (
         <ul className="st-step-links" aria-label={WORKSPACE.personalLinks}>
           {links.map((link) => (
-            <li key={link.id} className="st-step-link-row">
+            <li key={link.id} data-link={link.id} className="st-step-link-row">
               <LinkRow url={link.url} label={link.title} />
-              <button type="button" className="st-step-row-remove" aria-label={WORKSPACE.removeLink} onClick={() => {
+              <button type="button" className="st-step-row-remove" aria-label={WORKSPACE.removeLink} onClick={() => remove('link', links, link.id, () => {
                 actions.onDeleteLink(nodeId, link.id);
                 workspaceEvent('linkDelete');
-              }}><X size={16} aria-hidden /></button>
+              })}><X size={16} aria-hidden /></button>
             </li>
           ))}
         </ul>

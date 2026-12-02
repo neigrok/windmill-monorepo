@@ -178,3 +178,45 @@ for (const width of [1440, 390]) {
     } finally { await page.close(); }
   });
 }
+
+hostTest('one ⌘Z after typing a run of words in the source takes the whole run back, and the words behind follow', async () => {
+  const { page, errors } = await openWithText({ width: 1440 }, 'Alpha omega.');
+  try {
+    await page.locator('.st-step-prose p').click();
+    const field = page.getByRole('textbox', { name: 'Description', exact: true });
+    await field.press('End');
+    await field.pressSequentially(' typed words');
+    assert.equal(await field.inputValue(), 'Alpha omega. typed words');
+    await field.press('ControlOrMeta+z');
+    assert.deepEqual([await field.inputValue(), await page.locator('.st-source-field-words').textContent()], ['Alpha omega.', 'Alpha omega.']);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+hostTest('a note written and still open is asked about as the page or the document leaves: Keep editing returns to it, Discard drops it', async () => {
+  const { page, errors } = await openWithText({ width: 1440 });
+  try {
+    await page.getByRole('button', { name: 'Add note', exact: true }).click();
+    const field = page.getByRole('textbox', { name: 'Note', exact: true });
+    await field.pressSequentially('Ask about the gusts');
+    let unload = null;
+    page.once('dialog', async (dialog) => { unload = dialog.type(); await dialog.dismiss(); });
+    await page.reload().catch(() => {});
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') !== null || true);
+    assert.equal(unload, 'beforeunload');
+    assert.equal(await field.inputValue(), 'Ask about the gusts');
+    await page.goBack();
+    const question = page.getByRole('dialog', { name: 'Discard this draft?' });
+    await question.waitFor();
+    await question.getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await question.waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Note');
+    assert.equal(await field.inputValue(), 'Ask about the gusts');
+    await page.goBack();
+    await question.getByRole('button', { name: 'Discard', exact: true }).click();
+    await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor({ state: 'detached' });
+    assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_board_workspace').map(({ props }) => props.action)),
+      ['noteGuard', 'noteKeep', 'noteGuard', 'noteDiscard']);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});

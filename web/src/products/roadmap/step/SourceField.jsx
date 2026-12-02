@@ -88,11 +88,15 @@ export function SourceField({ value, label, onChange, onFinish, inputRef, invali
     return () => ranges.forEach((range) => highlight.delete(range));
   }, [segments]);
 
+  // The field holds its own value, so the browser keeps its undo runs whole: React is given neither its value nor its
+  // default, either of which it writes on every render, and only a value from outside the field, the one it opens on or
+  // the one Load latest sets, is written in.
   useLayoutEffect(() => {
     const element = field.current;
+    if (element.value !== shown) element.value = shown;
     element.style.height = 'auto';
     element.style.height = `${element.scrollHeight}px`;
-  }, [value]);
+  }, [shown]);
 
   useLayoutEffect(() => {
     const element = field.current;
@@ -113,10 +117,9 @@ export function SourceField({ value, label, onChange, onFinish, inputRef, invali
           aria-label={label}
           aria-invalid={invalid || undefined}
           aria-describedby={[hintId, describedBy].filter(Boolean).join(' ')}
-          value={value}
           rows={1}
           spellCheck
-          onChange={(event) => onChange(event.target.value)}
+          onInput={(event) => onChange(event.currentTarget.value)}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return;
             if (event.key === 'Escape' || (event.key === 'Enter' && (event.metaKey || event.ctrlKey))) {
