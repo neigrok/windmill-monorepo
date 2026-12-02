@@ -148,7 +148,7 @@ jobs:
     needs: [plan, build]
     if: ${{ !failure() && !cancelled() }}
     runs-on: xcode-27
-    timeout-minutes: ${{ inputs.run == 'pull-request' && 60 || 110 }}
+    timeout-minutes: ${{ inputs.run == 'pull-request' && 60 || 135 }}
     strategy:
       fail-fast: false
       matrix:
@@ -264,6 +264,19 @@ jobs:
             exit 1
           fi
           echo "XCTESTRUN=${runs[0]}" >> "$GITHUB_ENV"
+
+      # A freshly booted simulator spends 20 to 25 minutes on first-boot work, the runner's load at 300 to 650 against under
+      # 100 once it settles, and tests started in it fail on their waits. A pull request's build fills that time; main and
+      # nightly have none, so their first test waits for the load to fall, at most 25 minutes.
+      - name: Wait for the simulator's first-boot work
+        if: inputs.run != 'pull-request'
+        timeout-minutes: 26
+        run: |
+          start=$SECONDS
+          until load=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$load" -lt 100 ] || [ $((SECONDS - start)) -ge 1500 ]; do
+            sleep 15
+          done
+          echo "::notice title=Simulator settled::load $load after $(( (SECONDS - start) / 60 )) min"
 
       # The unit tests run first, on the freshly booted device as the app's host; the UI tests then start from a new install.
       # Each test step stops well inside the job's limit, so a stalled run still shows its failures and keeps its results.

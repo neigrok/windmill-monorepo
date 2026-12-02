@@ -62,10 +62,9 @@ window.openCap = (breakpoint) => {
   });
 };
 
-// Every element inside the Board that scrolls on its own, up and down. The filter row's kind swatches scroll sideways only,
-// though a sideways scroller computes overflow-y auto too.
+// Every element inside the Board that scrolls on its own, up and down.
 window.scrollers = () => [...document.querySelector('.st-board').querySelectorAll('*')]
-  .filter((element) => !element.matches('.st-board-swatches') && ['auto', 'scroll'].includes(getComputedStyle(element).overflowY));
+  .filter((element) => ['auto', 'scroll'].includes(getComputedStyle(element).overflowY));
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 

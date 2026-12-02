@@ -1,0 +1,144 @@
+/* Display ⌄ and the kind chips beside it, as I.01, I.03 and I.04 draw them on the room's row, and the dock's Display on a
+   phone (I.02). Kind hues arrive as custom properties set inline from theme.js. */
+
+/* The chips shown, as far apart as the row's tools. Their basis is the width of the chips shown, set inline; held out of
+   the tools' floor, they give way first. The 4px around them keeps a chip's focus ring inside the clip. */
+.st-display-chips {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  box-sizing: content-box;
+  min-width: 0;
+  margin: -4px;
+  padding: 4px;
+  contain: inline-size;
+  overflow: clip;
+}
+
+.st-display-chips:empty {
+  display: none;
+}
+
+/* Every chip at its own width, unseen and out of the row's flow, for the fold to measure. */
+.st-display-ruler {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.st-display-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text-secondary);
+  font: 500 13px/18px var(--font-text);
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.st-display-open > svg {
+  flex: none;
+}
+
+.st-display-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-brand);
+}
+
+.st-display-open.is-open {
+  background: var(--surface-hover);
+}
+
+@media (hover: hover) {
+  .st-display-open:hover {
+    background: var(--surface-hover);
+  }
+}
+
+.st-display-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 6px 0 10px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font: 500 13px/18px var(--font-text);
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.st-display-more {
+  padding: 0 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.st-display-chip > svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.st-display-chip-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--st-display-dot);
+}
+
+.st-display-open:focus-visible,
+.st-display-chip:focus-visible,
+.st-display-tool:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+/* The dock's Display: a 44px circle between Find a step and New step, a dot at its shoulder while the Board is narrowed. */
+.st-display-tool {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.st-display-tool-dot {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-brand);
+}

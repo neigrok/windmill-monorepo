@@ -25,6 +25,7 @@ extension EngineCore {
       try store.start(backup: copy.map(BackupCopy.held) ?? .missing, instance: &instance, identities: identities)
     }
     if let kept = started.forkGuard, kept != copy { try forkGuard.save(kept) }
+    followSeat()
     if let oldest = started.oldestInverseRequestedAt {
       telemetry.event("sync_inverse", properties: [
         "outcome": "pending", "waiting": String(started.unsettledInverses), "age_ms": String(max(0, clock.wall.nowMs() - oldest)),
@@ -74,8 +75,14 @@ extension SyncEngine {
   // next engine start. Nothing to give up is nothing to do.
   public func cancelSignIn() throws {
     guard let account = try core.storageRead({ try $0.deviceMeta()?.meta.pendingSignIn }) else { return }
-    try core.write { store, _ in try store.cancelSignIn() }
-    try? core.tokens.delete(for: account)
+    try cancelSignIn(account: account)
+  }
+
+  // The sign-in as `account` given up (§7.10): its pending record goes, another account's stays, and `account`'s token
+  // goes either way. Throws once a sign-in completed, which leaves nothing to cancel.
+  public func cancelSignIn(account: String) throws {
+    let credential = try core.write { store, _ in try store.cancelSignIn(account: account) }
+    try? core.tokens.delete(for: credential)
   }
 
   // The hello as `account`, then the lineage rule before any answer: complete when no decision is due.

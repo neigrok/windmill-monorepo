@@ -14,6 +14,17 @@ import SyncReplica
 // unsettled; a reader's load leaves it, so a read costs the same whatever the journal holds. A legacy entry is found in a
 // scope by its own columns, an opted one by its projections (`outbox_projection`).
 
+// The active replica's row and the account it is bound to, accounts compared byte for byte (§9.1).
+public struct ActiveSeat: Hashable, Sendable {
+  let handle: Int64
+  let account: [UInt8]?
+
+  init(handle: Int64, account: String?) {
+    self.handle = handle
+    self.account = account.map { Array($0.utf8) }
+  }
+}
+
 public struct StoreTransaction {
   let db: Database
   let registry: Registry
@@ -34,6 +45,15 @@ public struct StoreTransaction {
   public func activeReplica() throws -> String {
     guard let device = try deviceMeta() else { throw StoreError.noDevice }
     return device.active
+  }
+
+  // §7.12 the active replica's handle, which a re-identify leaves alone, and the account it is bound to. A handle a deleted
+  // replica held is given to the next replica, so the engine counts each change of the seat rather than keep this.
+  public func activeSeat() throws -> ActiveSeat {
+    guard let seat = try GRDB.Row.fetchOne(db, sql: """
+      SELECT replica.handle, replica.account FROM device JOIN replica ON replica.handle = device.active_replica
+      """) else { throw StoreError.noDevice }
+    return ActiveSeat(handle: seat["handle"], account: seat["account"])
   }
 
   public func replicaIDs() throws -> [String] {

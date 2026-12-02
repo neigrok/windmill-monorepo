@@ -1,54 +1,62 @@
-// Board ⇄ Graph: from 744px each view's glyph and its name, on a phone the glyphs alone. The canvas view is 'tree'.
+// Board ⇄ Graph as I.01 and I.02 draw it: a radiogroup named View, each view's glyph and its name from 744px and the glyphs
+// alone below. One tab stop, the view shown; the arrow keys move between the views and show the one they reach. The canvas
+// view is 'tree'. A Graph this browser cannot draw stays in the group, says why, and is never chosen.
 
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { CircleAlert } from 'lucide-react';
+import { CircleAlert, Kanban } from 'lucide-react';
 import { GRAPH_UNAVAILABLE, VIEW_SWITCH } from '../copy.js';
 import { roomWidth } from '../room/useViewMode.js';
 
 const TOOLTIP_LEFT_OFFSET = 84;
 const TOOLTIP_ROW_GAP = 10;
 const TOOLTIP_VIEWPORT_GUTTER = 16;
+const ARROWS = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
 
-const GLYPHS = {
-  board: (
-    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.66667" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <rect x="2.5" y="3.33333" width="3.5" height="13.33333" rx="1" />
-      <rect x="8.25" y="3.33333" width="3.5" height="9.16667" rx="1" />
-      <rect x="14" y="3.33333" width="3.5" height="11.66667" rx="1" />
+// The room's tree at 16px, the Graph's glyph wherever the room names its views.
+function TreeGlyph() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.33333" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <circle cx="8" cy="3.33333" r="1.66667" />
+      <circle cx="4" cy="12" r="1.66667" />
+      <circle cx="12" cy="12" r="1.66667" />
+      <path d="M8 5V7.33333M8 7.33333L5 10.6667M8 7.33333L11 10.6667" />
     </svg>
-  ),
-  tree: (
-    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.66667" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <circle cx="10" cy="4.16667" r="2.08333" />
-      <circle cx="5" cy="15.8333" r="2.08333" />
-      <circle cx="15" cy="15.8333" r="2.08333" />
-      <path d="M10 6.25V9.58333M10 9.58333L5.83333 14.1667M10 9.58333L14.1667 14.1667" />
-    </svg>
-  ),
-};
+  );
+}
 
 const OPTIONS = [
-  { view: 'board', label: VIEW_SWITCH.board },
-  { view: 'tree', label: VIEW_SWITCH.graph },
+  { view: 'board', label: VIEW_SWITCH.board, glyph: <Kanban size={16} strokeWidth={1.33333} aria-hidden /> },
+  { view: 'tree', label: VIEW_SWITCH.graph, glyph: <TreeGlyph /> },
 ];
 
 export function ViewSwitch({ view, onSwitch, phone = false, graphUnavailable = false, onGraphUnavailable }) {
+  const move = (event, index) => {
+    const step = ARROWS[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const next = OPTIONS[(index + step + OPTIONS.length) % OPTIONS.length];
+    event.currentTarget.closest('[role="radiogroup"]').querySelectorAll('[role="radio"]')[OPTIONS.indexOf(next)].focus();
+    if (next.view !== view && !(next.view === 'tree' && graphUnavailable)) onSwitch(next.view);
+  };
   return (
-    <div className={`st-board-switch ${phone ? 'st-board-switch--phone' : 'st-board-switch--wide'}`} role="group" aria-label={VIEW_SWITCH.group}>
-      {OPTIONS.map((option) => {
+    <div className={`st-view-switch st-view-switch--${phone ? 'phone' : 'wide'}`} role="radiogroup" aria-label={VIEW_SWITCH.group}>
+      {OPTIONS.map((option, index) => {
         if (option.view === 'tree' && graphUnavailable) {
-          return <UnavailableGraph key={option.view} phone={phone} onPress={onGraphUnavailable} />;
+          return <UnavailableGraph key={option.view} phone={phone} onPress={onGraphUnavailable} onKeyDown={(event) => move(event, index)} />;
         }
         return (
           <button
             key={option.view}
             type="button"
-            className="st-board-switch-option"
+            role="radio"
+            className="st-view-switch-option"
             aria-label={option.label}
-            aria-pressed={view === option.view}
+            aria-checked={view === option.view}
+            tabIndex={view === option.view ? 0 : -1}
             onClick={() => { if (view !== option.view) onSwitch(option.view); }}
+            onKeyDown={(event) => move(event, index)}
           >
-            {GLYPHS[option.view]}
+            {option.glyph}
             {!phone && <span aria-hidden>{option.label}</span>}
           </button>
         );
@@ -57,7 +65,7 @@ export function ViewSwitch({ view, onSwitch, phone = false, graphUnavailable = f
   );
 }
 
-function UnavailableGraph({ phone, onPress }) {
+function UnavailableGraph({ phone, onPress, onKeyDown }) {
   const reasonId = useId();
   const root = useRef(null);
   const button = useRef(null);
@@ -100,11 +108,12 @@ function UnavailableGraph({ phone, onPress }) {
 
   return (
     <span ref={root} className="st-graph-unavailable" onMouseLeave={() => setOpen(false)}>
-      <button ref={button} type="button" className="st-board-switch-option" aria-label={VIEW_SWITCH.graph}
-        aria-pressed={false} aria-disabled="true" aria-describedby={reasonId}
+      <button ref={button} type="button" role="radio" className="st-view-switch-option" aria-label={VIEW_SWITCH.graph}
+        aria-checked={false} aria-disabled="true" aria-describedby={reasonId} tabIndex={-1}
         onMouseEnter={() => setOpen(true)} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
+        onKeyDown={onKeyDown}
         onClick={() => { setOpen(true); onPress?.(); }}>
-        {GLYPHS.tree}
+        <TreeGlyph />
         {!phone && <span aria-hidden>{VIEW_SWITCH.graph}</span>}
       </button>
       <span ref={reason} id={reasonId} role={phone ? undefined : 'tooltip'} className={phone ? undefined : 'st-graph-unavailable-reason'}

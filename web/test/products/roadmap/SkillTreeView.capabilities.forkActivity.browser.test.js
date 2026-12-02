@@ -25,7 +25,7 @@ for (const width of phones) {
       await fork.click();
       await page.getByRole('heading', { name: 'Make it yours', exact: true }).waitFor();
       await page.keyboard.press('Escape');
-      await page.locator('.st-roadmap-identity').getByRole('button', { name: 'Board', exact: true }).click();
+      await page.locator('.st-roadmap-identity').getByRole('radio', { name: 'Board', exact: true }).click();
       await page.locator('.st-board-phone-notices').getByRole('button', { name: FORK_OFFER, exact: true }).click();
       await page.getByRole('heading', { name: 'Make it yours', exact: true }).waitFor();
       assert.deepEqual(errors, []);
@@ -66,7 +66,7 @@ for (const width of wide) {
     const { page, errors } = await openHost({ width, role: 'reader', shell: true });
     try {
       for (const surface of ['tree', 'board']) {
-        if (surface === 'board') await page.locator('.st-roadmap-identity').getByRole('button', { name: 'Board', exact: true }).click();
+        if (surface === 'board') await page.locator('.st-roadmap-identity').getByRole('radio', { name: 'Board', exact: true }).click();
         await pressFork(page, width);
         await page.getByRole('heading', { name: 'Make it yours', exact: true }).waitFor();
         await page.keyboard.press('Escape');

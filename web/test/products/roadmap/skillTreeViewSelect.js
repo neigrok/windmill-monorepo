@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { Board, DONE_RECENT_LIMIT } from '../../../src/products/roadmap/board/Board.js';
 import { SkillTree } from '../../../src/products/roadmap/model/SkillTree.js';
 import { hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
-import { BULK, COLUMN_TITLES, LABELS, SORT_MENU, SORT_LABELS, STEP_DETAIL, VIEW_SWITCH, deleteStepsAction, selectedCount, selectingAnnouncement } from '../../../src/products/roadmap/copy.js';
+import { BULK, COLUMN_TITLES, DISPLAY, LABELS, SORT_LABELS, STEP_DETAIL, VIEW_SWITCH, deleteStepsAction, selectedCount, selectingAnnouncement } from '../../../src/products/roadmap/copy.js';
 
 const cardSelector = (id) => `.st-board-phone-pane.is-shown .st-board-card[data-step-id="${id}"]`;
 const liveSelector = '.st-board-phone > .st-board-spoken[role="status"]';
@@ -119,7 +119,7 @@ export function selectCases({ browserType }) {
         await page.locator('.st-board').waitFor({ state: 'detached' });
         assert.deepEqual(await page.evaluate(() => window.issues), [{ operation: 'roadmap-board', stack: true }]);
         await page.evaluate(() => { window.boardFailure = false; });
-        await page.getByRole('button', { name: VIEW_SWITCH.board, exact: true }).click();
+        await page.getByRole('radio', { name: VIEW_SWITCH.board, exact: true }).click();
         await page.locator('.st-roadmap-identity[data-view="board"]').waitFor();
         await page.locator('.st-board-phone-band').waitFor();
         await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -184,8 +184,9 @@ export function selectCases({ browserType }) {
   hostTest('Chromium: Select reveals only the hiding search and preserves sort', async () => {
     const { page, errors } = await openHost({ width: 390, surface: 'board' });
     try {
-      await page.getByRole('button', { name: LABELS.sort, exact: true }).click();
-      await page.getByRole('menuitemradio', { name: SORT_MENU.options.newest, exact: true }).click();
+      await page.getByRole('button', { name: DISPLAY.title, exact: true }).click();
+      await page.getByRole('dialog', { name: DISPLAY.title }).getByRole('menuitemradio', { name: SORT_LABELS.newest, exact: true }).click();
+      await page.keyboard.press('Escape');
       await page.getByRole('searchbox', { name: LABELS.findStep, exact: true }).fill('Read the wind');
       await page.locator('.st-board-card[data-step-id="dock"]').waitFor({ state: 'detached' });
       await page.locator(cardSelector('wind')).click();
@@ -230,7 +231,7 @@ export function selectCases({ browserType }) {
     hostTest(`Chromium: Select is not offered outside owner phone Board selection ${JSON.stringify(options)}`, async () => {
       const { page, errors } = await openHost(options);
       try {
-        if (options.demo) await page.getByRole('button', { name: VIEW_SWITCH.board, exact: true }).click();
+        if (options.demo) await page.getByRole('radio', { name: VIEW_SWITCH.board, exact: true }).click();
         await page.evaluate((id) => { location.hash = '#/app/t_sail?step=' + id; }, options.single ? 'course' : 'wind');
         await page.locator('.st-board-step-layer').waitFor();
         await page.locator('.st-board-step-layer').getByRole('button', { name: STEP_DETAIL.more, exact: true }).click();

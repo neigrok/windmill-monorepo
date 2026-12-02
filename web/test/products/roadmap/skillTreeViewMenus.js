@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import { headMore, hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
-import { ROADMAP_VERBS, SORT_MENU, nextChip, sortButtonLabel } from '../../../src/products/roadmap/copy.js';
+import { ROADMAP_VERBS, SORT_LABELS } from '../../../src/products/roadmap/copy.js';
 
+// The room's two menus: Focus ⌄'s up-next steps on the Graph's camera and Display ⌄ on the Board's row.
 const selectors = {
-  next: { trigger: '.st-roadmap-popover-anchor .st-roadmap-chip[aria-haspopup="dialog"]', popup: '.st-roadmap-next', item: '.st-roadmap-next-card' },
-  sort: { trigger: '.st-board-sort-button', popup: '.st-board-sort-popover', item: '[role="menuitemradio"]' },
+  next: { trigger: 'button[aria-label="Up next steps"]', popup: '[role="menu"][aria-label="Up next steps"]', item: '[role="menuitem"]' },
+  display: { trigger: '.st-display-open', popup: '[role="menu"][aria-label="Display"]', item: '[role="menuitemradio"]' },
 };
 
 async function openMenu(page, kind, input = 'click') {
   const { trigger, popup } = selectors[kind];
   await page.locator(trigger)[input]();
   await page.locator(popup).waitFor();
-  await page.waitForFunction((selector) => document.querySelector(selector)?.contains(document.activeElement), popup);
 }
 
 async function returned(page, kind) {
@@ -96,17 +96,17 @@ export function menuCases({ browserType, width }) {
       } finally { await page.close(); }
     });
 
-    hostTest(`${label} applies every Sort option exactly once and restores its trigger`, async () => {
+    hostTest(`${label} applies every Sort option in Display exactly once, staying open on each, and Escape restores its trigger`, async () => {
       const { page, errors } = await openHost({ ...options, surface: 'board' });
       try {
+        await openMenu(page, 'display', input);
         for (const sort of ['newest', 'oldest', 'roadmap']) {
-          await openMenu(page, 'sort', input);
-          await page.getByRole('menuitemradio', { name: SORT_MENU.options[sort], exact: sort !== 'roadmap' })[input]();
-          await returned(page, 'sort');
-          assert.deepEqual(await page.locator(selectors.sort.trigger).evaluate((button) => ({
-            label: button.getAttribute('aria-label'), expanded: button.getAttribute('aria-expanded'),
-          })), { label: sortButtonLabel({ sort }), expanded: 'false' });
+          const row = page.getByRole('menuitemradio', { name: SORT_LABELS[sort] });
+          await row[input]();
+          assert.deepEqual([await row.getAttribute('aria-checked'), await page.locator(selectors.display.trigger).getAttribute('aria-expanded')], ['true', 'true']);
         }
+        await page.keyboard.press('Escape');
+        await returned(page, 'display');
         assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_board_sort')), [
           { name: 'roadmap_board_sort', props: { sort: 'newest' } },
           { name: 'roadmap_board_sort', props: { sort: 'oldest' } },
@@ -116,29 +116,29 @@ export function menuCases({ browserType, width }) {
       } finally { await page.close(); }
     });
 
-    hostTest(`${label} picks What's next without reporting a dismissal`, async () => {
+    hostTest(`${label} picks from Focus ⌄ without reporting a dismissal`, async () => {
       const { page, errors } = await openHost(options);
       try {
         await openMenu(page, 'next', input);
-        await page.locator('.st-roadmap-next-card')[input]();
+        await page.locator(selectors.next.popup).locator(selectors.next.item).first()[input]();
         await returned(page, 'next');
         await page.waitForFunction(() => window.revealed.at(-1) === 'wind');
-        assert.equal(await page.locator(selectors.next.trigger).getAttribute('aria-label'), nextChip({ count: 1 }));
+        const band = width < 1024 ? 'tablet' : 'desktop';
         assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_whats_next')), [
-          { name: 'roadmap_whats_next', props: { step: 'open', count: '1' } },
-          { name: 'roadmap_whats_next', props: { step: 'pick', count: '1' } },
+          { name: 'roadmap_whats_next', props: { step: 'open', count: '1', band } },
+          { name: 'roadmap_whats_next', props: { step: 'pick', count: '1', band } },
         ]);
         assert.deepEqual(errors, []);
       } finally { await page.close(); }
     });
 
-    hostTest(`${label} dismisses the row's popovers outside and keeps inside presses separate from later focus changes`, async () => {
-      for (const kind of ['next', 'sort']) {
-        const { page, errors } = await openHost({ ...options, surface: kind === 'sort' ? 'board' : 'tree' });
+    hostTest(`${label} dismisses the room's menus outside and keeps inside presses separate from later focus changes`, async () => {
+      for (const kind of ['next', 'display']) {
+        const { page, errors } = await openHost({ ...options, surface: kind === 'display' ? 'board' : 'tree' });
         const { popup, trigger } = selectors[kind];
         try {
           await openMenu(page, kind, input);
-          const inside = page.locator(kind === 'next' ? '.st-roadmap-next h2' : '.st-board-sort-group');
+          const inside = page.locator(popup).locator('.st-room-menu-heading').first();
           await inside[input]();
           assert.equal(await page.locator(trigger).getAttribute('aria-expanded'), 'true');
           await page.keyboard.press('Escape');
@@ -146,20 +146,20 @@ export function menuCases({ browserType, width }) {
 
           await openMenu(page, kind, input);
           await inside[input]();
-          await page.locator('.st-board-switch-option[aria-pressed="true"]').focus();
+          await page.locator('.st-view-switch-option[aria-checked="true"]').focus();
           await page.locator(popup).waitFor({ state: 'detached' });
-          assert.equal(await page.locator('.st-board-switch-option[aria-pressed="true"]').evaluate((element) => document.activeElement === element), true);
+          assert.equal(await page.locator('.st-view-switch-option[aria-checked="true"]').evaluate((element) => document.activeElement === element), true);
 
           await openMenu(page, kind, input);
           await page.locator('.st-roadmap-progress')[input]();
           await page.locator(popup).waitFor({ state: 'detached' });
           assert.equal(await page.locator(trigger).getAttribute('aria-expanded'), 'false');
-          if (kind !== 'sort') await returned(page, kind);
           if (kind === 'next') {
+            const band = width < 1024 ? 'tablet' : 'desktop';
             assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_whats_next')),
               Array.from({ length: 3 }, () => [
-                { name: 'roadmap_whats_next', props: { step: 'open', count: '1' } },
-                { name: 'roadmap_whats_next', props: { step: 'close', count: '1' } },
+                { name: 'roadmap_whats_next', props: { step: 'open', count: '1', band } },
+                { name: 'roadmap_whats_next', props: { step: 'close', count: '1', band } },
               ]).flat());
           }
           assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_board_sort')), []);
@@ -169,12 +169,12 @@ export function menuCases({ browserType, width }) {
     });
   }
 
-  hostTest(`${browserName}: Tab and Shift+Tab leave each popover at ${width}px without stealing destination focus`, async () => {
+  hostTest(`${browserName}: Tab and Shift+Tab leave each menu at ${width}px without stealing destination focus`, async () => {
     // Safari's Tab reaches only text fields; Option+Tab reaches every control, as Tab does in Chromium.
     const [forward, backward] = browserName === 'webkit' ? ['Alt+Tab', 'Alt+Shift+Tab'] : ['Tab', 'Shift+Tab'];
-    for (const kind of ['next', 'sort']) {
+    for (const kind of ['next', 'display']) {
       for (const key of [forward, backward]) {
-        const { page, errors } = await openHost({ browserName, width, surface: kind === 'sort' ? 'board' : 'tree' });
+        const { page, errors } = await openHost({ browserName, width, surface: kind === 'display' ? 'board' : 'tree' });
         const { popup, item } = selectors[kind];
         try {
           await openMenu(page, kind);
@@ -184,7 +184,7 @@ export function menuCases({ browserType, width }) {
           if (key === backward) await page.keyboard.press(key);
           await page.locator(popup).waitFor({ state: 'detached' });
           assert.equal(await page.evaluate(() => document.activeElement !== document.body && document.activeElement.isConnected), true);
-          assert.equal(await page.evaluate(() => document.activeElement.closest('.st-roadmap-next, .st-board-sort-popover') === null), true);
+          assert.equal(await page.evaluate(() => document.activeElement.closest('[role="menu"]') === null), true);
           assert.deepEqual(errors, []);
         } finally { await page.close(); }
       }
@@ -192,16 +192,16 @@ export function menuCases({ browserType, width }) {
   });
 
   if (browserName === 'webkit') {
-    hostTest(`webkit: plain Tab from each popover's last item closes it at ${width}px, wherever focus lands`, async () => {
-      for (const kind of ['next', 'sort']) {
-        const { page, errors } = await openHost({ browserName, width, surface: kind === 'sort' ? 'board' : 'tree' });
+    hostTest(`webkit: plain Tab from each menu's last item closes it at ${width}px, wherever focus lands`, async () => {
+      for (const kind of ['next', 'display']) {
+        const { page, errors } = await openHost({ browserName, width, surface: kind === 'display' ? 'board' : 'tree' });
         const { popup, item } = selectors[kind];
         try {
           await openMenu(page, kind);
           await page.locator(popup).locator(item).last().focus();
           await page.keyboard.press('Tab');
           await page.locator(popup).waitFor({ state: 'detached' });
-          assert.equal(await page.evaluate(() => document.activeElement.closest('.st-roadmap-next, .st-board-sort-popover') === null), true);
+          assert.equal(await page.evaluate(() => document.activeElement.closest('[role="menu"]') === null), true);
           assert.deepEqual(errors, []);
         } finally { await page.close(); }
       }

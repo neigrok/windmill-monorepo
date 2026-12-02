@@ -1191,7 +1191,7 @@ Expect: `{returns, device, ended, telemetry?, events?}`.
 | `releaseDue` | `deviceNow` | §7.3 timer: every held entry with `releaseAt ≤ deviceNow` | `null` |
 | `undo` | `gestureId` | §7.3 | `true` iff every entry of the gesture was held |
 | `subscribe` | `scope` | §7.9: remembers an explicit open; a bound tree also resolves its own overlay. Deletes their `not-found` records; a `gone` tree clears neither record | `'gone'` for a scope known gone, else `null` |
-| `unsubscribe` | `scope` | releases the explicit open and reconciles the replica's resolved set; an owner-derived scope or separately opened overlay stays | `null` |
+| `unsubscribe` | `scope` | releases the explicit open and reconciles the replica's resolved set, as `reconcile` does without `scopes`; an owner-derived scope or separately opened overlay stays | `null` |
 | `subscriptions` | | resolves the replica's product, owner-derived and explicit scopes, including bound trees' own overlays | the scope list |
 | `dismiss` | `id` | D-17: the notice `id` of the active replica takes `dismissed: true` | `null` |
 | `releaseReversibleAct` | `actId` | §7.3 Undo of an act: the act's journal record goes | `true` if the replica held it |
@@ -1204,8 +1204,9 @@ Expect: `{returns, device, ended, telemetry?, events?}`.
 | `pull` | `scopes?` | without `scopes`, reconciles and requests the replica’s resolved set; otherwise requests the given set. Uses stored cursors, leaving out a tree or overlay scope whose governing record's create is still in the outbox (§7.9) | the PullRequest, or `null` when no scope is left |
 | `pullResponse` | `response`, `chunk?`, `settle?`, `dieAfter?` | §7.5, for the last `pull` | `[{scope, outcome}]`: `applied`, `partial` (a page `dieAfter` cut short), `unsettled` (a page applied whose settling `dieAfter` cut short), `outside` (a page for a scope outside the subscription set, which applies nothing and pulls nothing again: a known scope, or one the last `reconcile` left out), `stale`, `reset`, `gone`, `not-found`, or `ignored` (any end of a product scope, or a `not-found` for a tree or overlay scope waiting for its governing record's create or whose governing record is alive in `drawn` or in `stored`, a held delete's window included, §7.9); `[]` for a 401, or a 200 whose `as` is not the replica's account, which sets `authPaused` (§9.1); `null` when the replica the last `pull` was made for is no longer the active one, and nothing applies (§7.12) |
 | `frame` | `frame` | §7.5 step 3 | `applied`, `pull`, `gone`, `not-found`, `outside` (a frame for a scope outside the subscription set, as `pullResponse` defines it, which applies nothing), `ignored` (an unknown op, any end of a product scope, or a `not-found` for a tree or overlay scope waiting for its governing record's create or whose governing record is alive in `drawn` or in `stored`, a held delete's window included), or `paused` (a frame whose `as` is not the replica's account sets `authPaused` and applies nothing, §9.1) |
-| `reconcile` | `scopes?` | §7.9: unsubscribe scopes outside `scopes`, which is the subscription set from then on, with the scopes later `subscribe` steps add. Without `scopes`, the set is the replica's own: bound `self/probe` and, per `board` alive in `drawn` or in `stored`, its tree and overlay, plus explicit opens and each bound open tree's own overlay, less known scopes. Anonymous replicas resolve only explicitly open trees. Before any `reconcile`, every scope a vector pulls or a frame names is in the set unless the replica knows it | `null` |
+| `reconcile` | `scopes?` | §7.9: first forget the `not-found` record of every tree no `subscribe` step holds open and no entry writes, either of them in the tree or its overlay, given `scopes` or not; then unsubscribe scopes outside `scopes`, which is the subscription set from then on, with the scopes later `subscribe` steps add. Without `scopes`, the set is the replica's own: bound `self/probe` and, per `board` alive in `drawn` or in `stored`, its tree and overlay, plus explicit opens and each bound open tree's own overlay, less known scopes. Anonymous replicas resolve only explicitly open trees. Before any `reconcile`, every scope a vector pulls or a frame names is in the set unless the replica knows it | `null` |
 | `signIn` | `account, holdsRecords, decisions?, counted?` | §7.10 | `{complete, due: [{kind, product, count, counted}]}` |
+| `cancelSignIn` | `account` | §7.10: clears `pendingSignIn` when it names `account` and leaves another account's as it was; the anon replica stays active with its work. Throws while the active replica is not `anon`: a completed sign-in leaves nothing to cancel | `{credential: account}`, the credential the caller deletes, whichever sign-in is pending |
 | `signOut` | `choice?` (`keep` or `discard`), `counted?` | §7.10 | `{complete, unsent, ready, sent, counted}` |
 | `discardUnsent` | `replica` | §7.10 | `null` |
 | `reidentify` | — | §7.11 | `null`; the instance takes the next actor |
@@ -1597,6 +1598,12 @@ the governor mappings. A `creation` leaf is never renamed.
   without it answers the question as it stands.
 - A sign-in clears `authPaused` on the replica it binds. An incomplete one records
   `DeviceMeta.pendingSignIn`; the completing one clears it.
+- A completed sign-in whose bound replica is not the `anon` one leaves the `anon` replica beside it, and empties
+  it of every tree and overlay scope: their confirmed rows, spent ids, cursors, known records and staging. A sign-in
+  that binds the `anon` replica in place keeps them, the replica being the bound one now.
+- `cancelSignIn` gives up the incomplete sign-in it names, so `pendingSignIn` goes and nothing resumes, and answers
+  the credential the runner deletes, also when it names an account other than the pending one, whose sign-in it
+  leaves pending. Once the sign-in completed, it throws.
 - Sign-out runs after the runner's flush (bounded by `SIGNOUT_FLUSH_MS`, I/O outside the step). It
   releases holds and, until a `choice` finishes it, answers the question: the ready and sent entries,
   counted and listed in `counted` (acked entries are not unsent). A step without a `choice` never
@@ -1642,6 +1649,9 @@ the governor mappings. A `creation` leaf is never renamed.
   settled whole. After a death between slices, the entries left stay acked and pending: a `view`
   draws a day another device deleted as the acked put wrote it, the scope's next page, empty at its
   head, settles them, and a resent entry's covered `ok` resolves its own entry only.
+- A reconcile (a `reconcile`, an `unsubscribe`, a `pull` without `scopes`) forgets the `not-found` record of a tree
+  once it is closed: no `subscribe` holds it or its overlay open and no entry writes either. The overlay's record
+  goes with it. Reopened, the tree is pulled and booted again. A `gone` record stays.
 - A page that arrives after the replica it was pulled for stopped being active (a sign-out between
   the pull and its answer) applies nothing, and `pullResponse` answers `null`.
 - A page for a scope outside the subscription set applies nothing, whatever cursor it was requested

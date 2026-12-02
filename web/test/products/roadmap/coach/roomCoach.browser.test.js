@@ -129,11 +129,14 @@ test('Coach docks in a window of 1160 or wider and the room lays out for the wid
   await page.locator('[data-room-action="coach"]').click();
   await page.getByRole('complementary', { name: 'Coach', exact: true }).waitFor();
   const board = { 1280: await laidOut(), 1160: await laidOut(1160), 1159: await laidOut(1159), 1696: await laidOut(1696), 1440: await laidOut(1440) };
-  // Under the Graph the Board keeps the columns it last drew, so the Graph is read by the row and the minimap alone.
+  // Under the Graph the Board keeps the columns it last drew, so the Graph is read by the row and the minimap alone, which M
+  // turns on where the room is wide enough to draw it.
   const onGraph = ({ columns, rails, ...drawn }) => drawn;
-  await page.getByRole('button', { name: 'Graph', exact: true }).click();
+  await page.getByRole('radio', { name: 'Graph', exact: true }).click();
+  await page.locator('canvas[data-graph-focus]').focus();
+  await page.keyboard.press('m');
   const graph = { 1440: onGraph(await laidOut()), 1280: onGraph(await laidOut(1280)) };
-  await page.getByRole('button', { name: 'Board', exact: true }).click();
+  await page.getByRole('radio', { name: 'Board', exact: true }).click();
   const boardAgain = await laidOut();
   await page.locator('.st-coach-input').focus();
   await page.keyboard.press('Escape');
@@ -150,7 +153,7 @@ test('Coach docks in a window of 1160 or wider and the room lays out for the wid
     },
     graph: {
       1440: { room: 1024, band: 'desktop', folded: true, minimap: true, coach: 'docked' },
-      1280: { room: 864, band: 'tablet', folded: true, minimap: false, coach: 'docked' },
+      1280: { room: 864, band: 'tablet', folded: true, minimap: null, coach: 'docked' },
     },
     boardAgain: { room: 864, band: 'tablet', folded: true, columns: 2, rails: 1, minimap: null, coach: 'docked' },
     closed: { room: 1280, band: 'desktop', folded: false, columns: 3, rails: 0, minimap: null, coach: null },
@@ -169,7 +172,7 @@ test('a room that lays out as a tablet beside Coach docked in a 1280 window keep
   }));
   await page.locator('[data-room-action="coach"]').click();
   await page.getByRole('complementary', { name: 'Coach', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Graph', exact: true }).click();
+  await page.getByRole('radio', { name: 'Graph', exact: true }).click();
   await page.locator('.st-canvas').focus();
   // Delete acts on what the room has selected, so it is pressed once the room has taken the pick and told the scene; a
   // press in the same moment as the pick finds nothing selected.

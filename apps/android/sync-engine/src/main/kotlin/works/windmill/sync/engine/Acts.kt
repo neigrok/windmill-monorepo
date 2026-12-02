@@ -9,10 +9,11 @@ internal class ActRefusal(val refusal: ActCommitOutcome.Refused) : RuntimeExcept
 internal class ActBodyError(val error: Throwable) : RuntimeException()
 
 internal fun <T> Engine.commitActTransaction(prepare: (ActContext) -> Pair<ActRequest?, T>,
-    segment: (T, Int, CommitContext) -> Gesture): Pair<ActCommitOutcome?, T> {
+    segment: (T, Int, CommitContext) -> Gesture, planned: ActiveBinding?): Pair<ActCommitOutcome?, T> {
     var prepared: Pair<ActRequest?, T>? = null
     try {
         return write { replica ->
+            checkBinding(replica, planned)
             if (replica.state !in setOf("anon", "bound")) throw CommitFailure(CommitFailure.Kind.notWritable, replica.state)
             val at = now(replica)
             val context = ActReadContext(this, replica, at)

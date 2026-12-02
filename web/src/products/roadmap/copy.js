@@ -8,11 +8,15 @@ export const STATE_WORDS = { locked: t('roadmap.state.locked'), upNext: t('roadm
 export const COLUMN_TITLES = { locked: t('roadmap.column.locked'), upNext: t('roadmap.column.upNext'), done: t('roadmap.column.done') };
 export const SORT_LABELS = { roadmap: t('roadmap.sortLabel.roadmap'), newest: t('roadmap.sortLabel.newest'), oldest: t('roadmap.sortLabel.oldest') };
 export const SHORTCUTS_TITLE = t('roadmap.shortcuts.boardTitle');
-export const SORT_MENU = {
-  title: t('roadmap.sortMenu.title'),
-  created: t('roadmap.sortMenu.created'),
-  options: { roadmap: t('roadmap.sortMenu.roadmap'), newest: t('roadmap.sortMenu.newest'), oldest: t('roadmap.sortMenu.oldest') },
-  roadmapDetail: t('roadmap.sortMenu.roadmapDetail'),
+export const ROADMAP_ORDER_DETAIL = t('roadmap.sortMenu.roadmapDetail');
+export const DISPLAY = {
+  title: t('roadmap.display.title'),
+  highlight: t('roadmap.display.highlight'),
+  show: t('roadmap.display.show'),
+  legend: t('roadmap.display.legend'),
+  minimap: t('roadmap.display.minimap'),
+  upNext: t('roadmap.camera.upNext'),
+  hideLegend: t('roadmap.legend.hide'),
 };
 
 export const LABELS = {
@@ -156,10 +160,6 @@ const COMPACT_COUNT = new Intl.NumberFormat(FORMAT_LOCALE, { notation: 'compact'
 // progress figure, as far as the language abbreviates.
 export function formatCount(count, { compact = false } = {}) {
   return (compact && count >= COMPACT_COUNT_THRESHOLD ? COMPACT_COUNT : FULL_COUNT).format(count);
-}
-
-export function nextChip({ count }) {
-  return t('roadmap.board.nextChip', { count: formatCount(count) });
 }
 
 export function upNextCount({ count }) {
@@ -430,8 +430,18 @@ export function removeChip({ label }) {
   return t('roadmap.board.removeChip', { label });
 }
 
-export function sortButtonLabel({ sort }) {
-  return t('roadmap.sortMenu.button', { sort: SORT_MENU.options[sort] });
+// Display's name while it narrows the Board: its sort, and on the phone whether a kind is filtered too.
+export function displayNamed({ sort, filtered = false }) {
+  return t('roadmap.display.named', { sort, filtered: filtered ? 'yes' : 'no' });
+}
+
+export function removeFilter({ kind }) {
+  return t('roadmap.display.removeFilter', { kind });
+}
+
+// The +N chip the kinds that found no room on the row fold into; `all` when no chip of them is left beside it.
+export function foldedKinds({ count, all }) {
+  return t('roadmap.display.folded', { count, all: all ? 'yes' : 'no' });
 }
 
 // The step page and modal.

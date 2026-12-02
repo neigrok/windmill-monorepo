@@ -8,8 +8,8 @@ for (const [role, demo] of [['owner', false], ['reader', false], ['reader', true
   hostTest(`Chromium: view-open is once per visit for ${demo ? 'demo' : role}`, async () => {
     const { page, errors } = await openHost({ role, demo });
     try {
-      await page.getByRole('button', { name: 'Board', exact: true }).click();
-      await page.getByRole('button', { name: 'Graph', exact: true }).click();
+      await page.getByRole('radio', { name: 'Board', exact: true }).click();
+      await page.getByRole('radio', { name: 'Graph', exact: true }).click();
       assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_view_open')), [
         { name: 'roadmap_view_open', props: { view: 'graph', band: 'desktop', role: demo ? 'demo' : role, door: role === 'reader' && !demo ? 'default' : 'saved', ...(role === 'owner' ? { trees: 'none' } : {}) } },
       ]);
@@ -42,14 +42,14 @@ for (const width of [1440, 744, 390]) {
       assert.equal(await row.getByRole('button', { name: ROADMAP_VERBS.shareRoadmap, exact: true }).count(), 0, 'the row holds no verb of the head\'s');
       if (width < 744) {
         assert.equal(await row.locator('.st-roadmap-title-button').count(), 0);
-        await row.getByRole('button', { name: 'Board', exact: true }).click();
+        await row.getByRole('radio', { name: 'Board', exact: true }).click();
         await page.getByRole('button', { name: FORK_OFFER, exact: true }).waitFor();
-        await row.getByRole('button', { name: 'Graph', exact: true }).click();
+        await row.getByRole('radio', { name: 'Graph', exact: true }).click();
       }
       await press(ROADMAP_VERBS.shareRoadmap);
       await page.locator('.st-board-toast-message').filter({ hasText: LINK_COPIED }).waitFor();
       assert.deepEqual(await page.evaluate(() => window.copied), [`${origin}/t/t_sail`]);
-      await row.getByRole('button', { name: 'Board', exact: true }).click();
+      await row.getByRole('radio', { name: 'Board', exact: true }).click();
       assert.equal(await row.getAttribute('data-view'), 'board');
       await press(ROADMAP_VERBS.shareRoadmap);
       await page.waitForFunction(() => window.copied.length === 2);
@@ -233,7 +233,7 @@ hostTest('Chromium: Share pressed from the keyboard sets its tooltip aside while
   } finally { await page.close(); }
 });
 
-hostTest('Chromium: the host 744 Ask AI overlay follows the measured row and Board filter strip', async () => {
+hostTest('Chromium: the host 744 Ask AI overlay follows the measured row over the Board', async () => {
   const { page, errors } = await openHost({ width: 744, surface: 'board', shell: true });
   try {
     await page.evaluate(() => document.fonts.ready);
@@ -243,9 +243,8 @@ hostTest('Chromium: the host 744 Ask AI overlay follows the measured row and Boa
     assert.equal(await dialog.getByRole('textbox').getAttribute('placeholder'), ASK_AI_PLACEHOLDER.wide);
     assert.equal(await page.evaluate(() => {
       const row = document.querySelector('.st-roadmap-identity').getBoundingClientRect();
-      const filters = document.querySelector('.st-view-layer--board.is-active .st-board-strip').getBoundingClientRect();
       const form = document.querySelector('.st-tend-overlay form').getBoundingClientRect();
-      return form.top === Math.max(row.bottom, filters.bottom) + 16;
+      return form.top === row.bottom + 16;
     }), true);
     await page.locator('.st-tend-overlay').click({ position: { x: 4, y: 4 } });
     await dialog.waitFor({ state: 'detached' });

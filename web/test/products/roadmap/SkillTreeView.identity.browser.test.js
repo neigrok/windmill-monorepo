@@ -16,11 +16,11 @@ for (const [width, band] of [[390, 'phone'], [744, 'tablet'], [1024, 'desktop'],
             role: row.dataset.role, view: row.dataset.view,
             title: row.querySelector('.st-roadmap-context').textContent,
             progress: row.querySelector('.st-roadmap-progress').getAttribute('aria-label'),
-            next: row.querySelector('[aria-label="Next · 1"]') !== null,
+            display: row.querySelector('.st-display-open') !== null,
             sheet: row.querySelector('.st-roadmap-title-button') !== null,
           })), {
             band, role, view: surface, title: 'Learn to sail', progress: '1 of 3 steps done',
-            next: surface === 'tree' && role === 'owner' && band !== 'phone',
+            display: band !== 'phone',
             sheet: band === 'phone' && role === 'owner',
           });
           assert.equal(await page.locator('.st-roadmap-identity').count(), 1);
@@ -31,10 +31,10 @@ for (const [width, band] of [[390, 'phone'], [744, 'tablet'], [1024, 'desktop'],
   }
 }
 
-hostTest('Chromium: one unfinished step has Next · 1 and a completed roadmap has no Next chip', async () => {
+hostTest('Chromium: Focus ⌄ lists one unfinished step, and a completed roadmap\'s Focus stands alone', async () => {
   const { page, errors } = await openHost({ single: true });
   try {
-    assert.equal(await page.getByRole('button', { name: 'Next · 1', exact: true }).count(), 1);
+    assert.equal(await page.getByRole('button', { name: 'Up next steps', exact: true }).count(), 1);
     await page.evaluate(() => window.scene.activate('course'));
     const step = page.getByRole('article', { name: 'Choose a course', exact: true });
     await step.getByRole('button', { name: 'Complete', exact: true }).click();
@@ -42,13 +42,13 @@ hostTest('Chromium: one unfinished step has Next · 1 and a completed roadmap ha
     await step.waitFor({ state: 'detached' });
     await page.locator('.st-roadmap-identity').waitFor();
     await page.waitForFunction(() => document.querySelector('.st-roadmap-progress')?.getAttribute('aria-label') === '1 of 1 step done');
-    assert.equal(await page.getByRole('button', { name: 'Next · 1', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Up next steps', exact: true }).count(), 0);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
 
 for (const width of [744, 1024, 1440]) {
-  hostTest(`Chromium: Board identity precedes cards and Tab leaves Find, the row's last control, for the Board at ${width}px`, async () => {
+  hostTest(`Chromium: Board identity precedes cards and Tab leaves Display, the row's last control, for the Board at ${width}px`, async () => {
     const { page, errors } = await openHost({ width, surface: 'board' });
     try {
       assert.equal(await page.evaluate(() => {
@@ -59,6 +59,8 @@ for (const width of [744, 1024, 1440]) {
       await page.keyboard.press('/');
       await page.waitForFunction(() => document.activeElement?.matches('.st-board-find-input'));
       await page.keyboard.press('Tab');
+      await page.waitForFunction(() => document.activeElement?.matches('.st-display-open'));
+      await page.keyboard.press('Tab');
       await page.waitForFunction(() => document.querySelector('.st-board')?.contains(document.activeElement));
       assert.equal(await page.evaluate(() => document.activeElement !== document.body && !document.activeElement.closest('[inert]')), true);
       assert.deepEqual(errors, []);
@@ -66,7 +68,7 @@ for (const width of [744, 1024, 1440]) {
   });
 }
 
-hostTest('Chromium: the 744 Activity panel sits below the filter strip with the row menu and sort menu above it', async () => {
+hostTest('Chromium: the 744 Activity panel keeps its seat below the row on the Board, with Display ⌄ and the head\'s ⋯ over it', async () => {
   const { page, errors } = await openHost({ width: 744, surface: 'board', shell: true });
   try {
     await page.evaluate(() => document.fonts.ready);
@@ -74,12 +76,17 @@ hostTest('Chromium: the 744 Activity panel sits below the filter strip with the 
     const panel = page.locator('.st-roadmap-activity-panel');
     await panel.waitFor();
     assert.deepEqual(await panel.evaluate((element) => {
-      const strip = document.querySelector('.st-view-layer--board.is-active .st-board-strip').getBoundingClientRect();
-      return { stripTop: strip.top, panelTop: element.getBoundingClientRect().top, gapBelowStrip: element.getBoundingClientRect().top - strip.bottom };
-    }), { stripTop: 116, panelTop: 172, gapBelowStrip: 12 });
-    await page.getByRole('button', { name: /Roadmap order/ }).click();
-    const newest = page.getByRole('menuitemradio', { name: 'Newest first' });
+      const row = document.querySelector('.st-roadmap-identity').getBoundingClientRect();
+      return { panelTop: element.getBoundingClientRect().top, belowRow: element.getBoundingClientRect().top > row.bottom };
+    }), { panelTop: 172, belowRow: true });
+    await page.getByRole('button', { name: 'Display', exact: true }).click();
+    const newest = page.getByRole('menuitemradio', { name: 'Created · newest' });
+    assert.equal(await newest.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+    }), true);
     await newest.click();
+    await page.keyboard.press('Escape');
     await panel.waitFor();
     await chooseInHead(page, ROADMAP_VERBS.activity);
     await panel.waitFor({ state: 'detached' });
@@ -151,7 +158,7 @@ for (const width of [390, 744]) {
 }
 
 for (const width of [744, 1024, 1440]) {
-  hostTest(`Chromium: after a Graph document closes at ${width}px, the head's ⋯ and What's next remain reachable`, async () => {
+  hostTest(`Chromium: after a Graph document closes at ${width}px, the head's ⋯ and Focus ⌄ remain reachable`, async () => {
     const { page, errors } = await openHost({ width, surface: 'tree', shell: true });
     const onTop = (locator) => locator.evaluate((element) => {
       const box = element.getBoundingClientRect();
@@ -176,8 +183,8 @@ for (const width of [744, 1024, 1440]) {
       await headMore(page).click();
       assert.equal(await onTop(page.getByRole('menu').getByRole('menuitem').first()), true);
       await page.keyboard.press('Escape');
-      await page.getByRole('button', { name: /^Next/ }).click();
-      assert.equal(await onTop(page.locator('.st-roadmap-next-card').first()), true);
+      await page.getByRole('button', { name: 'Up next steps', exact: true }).click();
+      assert.equal(await onTop(page.getByRole('menu', { name: 'Up next steps' }).getByRole('menuitem').first()), true);
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });

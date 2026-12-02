@@ -93,6 +93,11 @@ export function handleRoomKey(event, room) {
     room.showAllSteps();
     return;
   }
+  const overlay = { l: 'legend', m: 'minimap' }[event.key.toLowerCase()];
+  if (overlay && plainKey) {
+    if (room.toggleOverlay(overlay)) event.preventDefault();
+    return;
+  }
   if (event.key === '?' && !modified(event) && !event.altKey) {
     if (typing) return;
     event.preventDefault();

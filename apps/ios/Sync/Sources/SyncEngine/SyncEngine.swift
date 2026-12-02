@@ -141,10 +141,18 @@ public final class SyncEngine: Replica {
   // failure, or the body's own error as the body threw it.
   public func commit<T>(_ scope: ScopeRef, _ body: (any CommitContext) throws -> (Gesture?, T)) throws
     -> (outcome: CommitOutcome?, value: T) {
+    try commit(scope, planned: nil, body)
+  }
+
+  // The same, for a write `planned` under `activeBinding()` across awaits outside the transaction: a binding that no longer
+  // stands throws `ReplicaChanged` before `body` runs, and nothing is written (§7.1 Ordered local acts, §7.12).
+  public func commit<T>(_ scope: ScopeRef, planned: ActiveBinding?, _ body: (any CommitContext) throws -> (Gesture?, T)) throws
+    -> (outcome: CommitOutcome?, value: T) {
     let committed: (outcome: CommitOutcome?, value: T)
     do {
       committed = try core.write(operation: .commit) { store, instance in
-        try store.commit(in: scope, instance: instance, identities: core.identities) { [core, deviceNow = instance.deviceNow, actor = instance.actor.text] tx in
+        try core.check(planned)
+        return try store.commit(in: scope, instance: instance, identities: core.identities) { [core, deviceNow = instance.deviceNow, actor = instance.actor.text] tx in
           let context = try TransactionReader(tx, core: core, scope: scope, deviceNow: deviceNow, actor: actor)
           defer { context.end() }
           let decided: (Gesture?, T)
@@ -161,6 +169,8 @@ public final class SyncEngine: Replica {
       throw own.error
     } catch let failure as CommitFailure {
       throw failure
+    } catch let changed as ReplicaChanged {
+      throw changed
     } catch {
       throw CommitFailure(.storeFailure, "\(error)")
     }
@@ -173,9 +183,17 @@ public final class SyncEngine: Replica {
 
   public func commitAct<T>(_ prepare: (any ActContext) throws -> (ActRequest?, T),
                            segment: (T, Int, any CommitContext) throws -> Gesture) throws -> (outcome: ActCommitOutcome?, value: T) {
+    try commitAct(planned: nil, prepare, segment: segment)
+  }
+
+  // The same, for an act `planned` under `activeBinding()`: a binding that no longer stands throws `ReplicaChanged` before
+  // `prepare` runs, and nothing of the act is written (§7.1 Ordered local acts).
+  public func commitAct<T>(planned: ActiveBinding?, _ prepare: (any ActContext) throws -> (ActRequest?, T),
+                           segment: (T, Int, any CommitContext) throws -> Gesture) throws -> (outcome: ActCommitOutcome?, value: T) {
     let committed: (outcome: ActCommitOutcome?, value: T)
     do {
       committed = try core.write(operation: .commit) { store, instance in
+        try core.check(planned)
         var newMints: Set<ScopeRef> = []
         return try store.commitAct(instance: instance, identities: core.identities, prepare: { [core] tx, staging in
           let context = try TransactionActContext(tx, core: core, instance: instance, staging: staging)
@@ -205,6 +223,7 @@ public final class SyncEngine: Replica {
       }
     } catch let own as BodyError { throw own.error }
     catch let failure as CommitFailure { throw failure }
+    catch let changed as ReplicaChanged { throw changed }
     catch { throw CommitFailure(.storeFailure, "\(error)") }
     if case .committed(let receipt)? = committed.outcome {
       core.wakes.sender.kick()
@@ -266,7 +285,13 @@ public final class SyncEngine: Replica {
     try core.physNow()
   }
 
+  // §7.12 the seat a multi-step write is planned under, handed back to `commit(_:planned:_:)` or `commitAct(planned:…)`.
+  public func activeBinding() -> ActiveBinding {
+    core.followedSeat.withLock { ActiveBinding(instance: core.instance, generation: $0.generation) }
+  }
+
   // §7.12 the id of the replica commits, views, the sender and the puller act on, each change of it announced.
+
   public func activeReplica() throws -> String {
     try core.storageRead { try $0.activeReplica() }
   }
@@ -448,6 +473,11 @@ final class EngineCore: Sendable {
   // The thread inside a write, 0 when none: a write nested in one on the same thread (an engine call from a commit's
   // body) stops with a message instead of waiting on itself.
   let writingThread = Atomic<UInt64>(0)
+  // §7.12 the active replica's row and account, and how many times they changed in this instance: what `activeBinding()`
+  // answers. A store reuses a deleted replica's row, so the count, not the row, tells one seat from the next.
+  static let instances = Atomic<Int64>(0)
+  let instance = EngineCore.instances.wrappingAdd(1, ordering: .relaxed).newValue
+  let followedSeat = Mutex<(active: ActiveSeat?, generation: Int64)>((nil, 0))
 
   init(config: EngineConfig, bindings: [any ProductBinding], store: Store, tokens: any TokenStore, clock: EngineClock,
        random: any RandomSource, identities: any IdentitySource & Sendable, connectivity: any Connectivity,
@@ -534,6 +564,7 @@ final class EngineCore: Sendable {
       throw error
     }
     let (value, change) = written!
+    if change.seat || change.replicas { followSeat() }
     if change.seat {
       doubts.withLock { $0.clear() }
       pullWants.all()
@@ -545,6 +576,23 @@ final class EngineCore: Sendable {
     if change.released { wakes.sweeper.kick() }
     outcome = .success
     return (value, held)
+  }
+
+  // After a write that may have moved the seat, still holding the writer: a new active replica or account counts one more,
+  // and so does a seat the store could not read, which only refuses writes planned before it.
+  func followSeat() {
+    let active = try? storageRead { try $0.activeSeat() }
+    followedSeat.withLock { seat in
+      if active == nil || seat.active != active { seat = (active, seat.generation + 1) }
+    }
+  }
+
+  // A write planned under `planned` lands only while it stands; checked holding the writer, so no seat change comes between
+  // the check and the write (§7.1 Ordered local acts). The refusal is a `not-writable` commit, never a failure.
+  func check(_ planned: ActiveBinding?) throws {
+    guard let planned, planned != ActiveBinding(instance: instance, generation: followedSeat.withLock { $0.generation }) else { return }
+    telemetry.event("sync_commit", properties: ["outcome": "refused", "code": CommitFailure.Kind.notWritable.rawValue])
+    throw ReplicaChanged()
   }
 
   // A governing record changed, or a whole scope was swapped or forgotten, so the set may hold other trees now (§7.9).

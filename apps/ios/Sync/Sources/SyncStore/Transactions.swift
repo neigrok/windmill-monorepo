@@ -369,11 +369,13 @@ extension Store {
     try onActive(.subscriptions) { replica in planners.lifecycle.subscribe(&replica, to: scope) }
   }
 
-  // The active replica's subscription set, read in this transaction (§7.9): a scope that left it is forgotten, and acked
-  // entries outside it resolve. Answers the set, in the order the puller pulls it.
+  // The active replica's subscription set, read in this transaction (§7.9): a closed tree's not-found goes first, then a
+  // scope that left the set is forgotten, and acked entries outside it resolve. Answers the set, in the order the puller
+  // pulls it.
   public func reconcile(_ subscribed: SubscriptionSet) throws -> Written<[ScopeRef]> {
     try write(.subscriptions) { tx in
       var replica = try loaded(try tx.activeReplica(), in: tx, reads: planners.lifecycle.reads(of: subscribed))
+      planners.lifecycle.forgetClosedTrees(&replica, opened: subscribed.opened)
       let set = try planners.lifecycle.subscriptionSet(of: replica, subscribed)
       try planners.lifecycle.reconcile(&replica, subscribed: Set(set))
       return Planned(set, replica.batch)
@@ -401,8 +403,8 @@ extension Store {
     try onDevice(.signInBegin) { device in try planners.lifecycle.beginSignIn(&device, account: account) }
   }
 
-  public func cancelSignIn() throws -> Written<Void> {
-    try onDevice(.signInCancel) { device in planners.lifecycle.cancelSignIn(&device) }
+  public func cancelSignIn(account: String) throws -> Written<String> {
+    try onDevice(.signInCancel) { device in try planners.lifecycle.cancelSignIn(&device, account: account) }
   }
 
   // The corpus's sign-in step: complete when every due decision is answered, and each pin in `counted` still holds; else

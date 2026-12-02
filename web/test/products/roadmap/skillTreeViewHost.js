@@ -25,6 +25,16 @@ const BROAD_NODES = [
   { id: 'charts', label: 'Read the charts', color: 'sky', prerequisites: ['course'] },
 ];
 const COACHED_NODE = { id: 'rigging', label: 'Rig the boat yourself', color: 'terracotta', prerequisites: [] };
+// A roadmap wearing all six hues, under the names a sailing roadmap gives them.
+const SIX_KINDS = [
+  { id: 'safety', hue: 'terracotta', label: 'Safety' },
+  { id: 'navigation', hue: 'olive', label: 'Navigation' },
+  { id: 'seamanship', hue: 'gold', label: 'Seamanship' },
+  { id: 'handling', hue: 'sky', label: 'Boat handling' },
+  { id: 'weather', hue: 'brick', label: 'Weather and tides' },
+  { id: 'racing', hue: 'plum', label: 'Racing tactics' },
+];
+const SIX_KIND_NODES = SIX_KINDS.slice(1).map((kind) => ({ id: kind.id, label: `Practise ${kind.label.toLowerCase()}`, color: kind.hue, prerequisites: ['course'] }));
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
@@ -32,6 +42,7 @@ import { SyncSession } from '/src/products/roadmap/sync/SyncSession.js';
 import { SyncStore } from '/src/products/roadmap/sync/SyncStore.js';
 import { LocalTreeRegistry } from '/src/products/roadmap/persistence/LocalTreeRegistry.js';
 import { BoardQuery } from '/src/products/roadmap/board/Board.js';
+import { LABELS } from '/src/products/roadmap/copy.js';
 import { SkillTreeView } from '/src/products/roadmap/SkillTreeView.jsx';
 import { Shell } from '/src/shell/chrome/Shell.jsx';
 import { StepDraftProvider, StepDraftNotice } from '/src/products/roadmap/step/StepDraftProvider.jsx';
@@ -60,6 +71,11 @@ if (params.has('described')) window.fixture.nodes[2].description = ${JSON.string
 if (params.has('allDone')) for (const node of window.fixture.nodes) node.status = 'complete';
 if (params.has('broad')) window.fixture.nodes.push(...${JSON.stringify(BROAD_NODES)});
 if (params.has('coached')) window.fixture.nodes.push(${JSON.stringify(COACHED_NODE)});
+if (params.has('sixKinds')) {
+  window.fixture.kinds = ${JSON.stringify(SIX_KINDS)};
+  window.fixture.nodes.push(...${JSON.stringify(SIX_KIND_NODES)});
+}
+// The Board's query throws wherever it narrows: in the Board's render and in Display's on the row.
 if (params.has('crashBoard') || params.has('runtimeBoardCrash')) {
   const among = BoardQuery.prototype.among;
   window.boardFailure = params.has('crashBoard');
@@ -67,6 +83,10 @@ if (params.has('crashBoard') || params.has('runtimeBoardCrash')) {
     if (window.boardFailure) throw new Error('Fixture Board failure');
     return among.apply(this, args);
   };
+}
+// Display throws as it draws, on reading the words its Sort heading takes, which nothing else reads.
+if (params.has('displayCrash')) {
+  Object.defineProperty(LABELS, 'sort', { get() { throw new Error('Fixture Display failure'); } });
 }
 window.startActualSyncSession = SyncSession.prototype.start;
 SyncSession.prototype.start = async function () {
@@ -267,8 +287,10 @@ function publicFile(pathname) {
   return existsSync(path) && statSync(path).isFile() ? readFileSync(path) : null;
 }
 
-function hostPage(view, stylesheet) {
-  return '<!doctype html><meta name="viewport" content="width=device-width"><script>try{localStorage.clear();localStorage.setItem("windmill:view:last",JSON.stringify({t_sail:' + JSON.stringify(view) + '}));if(window.workspaceFixture)localStorage.setItem("windmill:workspace:t_sail",JSON.stringify(window.workspaceFixture));}catch{}</script>'
+// The page a host opens: the view last chosen and the Graph's overlays a test turned on, on a device that keeps nothing else.
+function hostPage(view, overlays, stylesheet) {
+  const shown = overlays.map((overlay) => 'localStorage.setItem("windmill:view:' + overlay + '",JSON.stringify({t_sail:true}));').join('');
+  return '<!doctype html><meta name="viewport" content="width=device-width"><script>try{localStorage.clear();localStorage.setItem("windmill:view:last",JSON.stringify({t_sail:' + JSON.stringify(view) + '}));' + shown + 'if(window.workspaceFixture)localStorage.setItem("windmill:workspace:t_sail",JSON.stringify(window.workspaceFixture));}catch{}</script>'
     + `<link rel="stylesheet" href="${stylesheet}"><div id="root" style="height:100vh"></div><script type="module" src="/host-entry.js"></script>`;
 }
 
@@ -285,7 +307,8 @@ export function startRoadmapHost({ browserTypes = { chromium }, realScene = fals
       const url = new URL(request.url, 'http://localhost');
       if (url.pathname === '/roadmap-host-test' || url.pathname === '/t/t_sail') {
         response.setHeader('Content-Type', 'text/html');
-        response.end(hostPage(url.searchParams.get('surface') ?? 'tree', stylesheet));
+        const overlays = (url.searchParams.get('overlays') ?? '').split(',').filter((overlay) => ['legend', 'minimap'].includes(overlay));
+        response.end(hostPage(url.searchParams.get('surface') ?? 'tree', overlays, stylesheet));
         return;
       }
       const file = files.get(url.pathname) ?? publicFile(url.pathname);
@@ -321,7 +344,7 @@ export function hostTest(name, run) {
   });
 }
 
-export async function openHost({ browserName = 'chromium', width = 1440, height = 1000, role = 'owner', surface = 'tree', milestone = false, single = false, crash = false, crashBoard = false, runtimeBoardCrash = false, demo = false, clipboardRefused = false, draftNavigation = false, large = false, empty = false, shell = false, legend = false, fixedClock = false, described = false, allDone = false, broad = false, coached = false, manyTrees = false, touch = false, motion = false, appUrl = false, pathOnly = false, storageRefused = false, longTitle = false, noWebgl2 = false, born = false, sceneFailure = false, address = null, auth = null, loadFailure = false, deviceTrees = false, workspace = null, subtree = false } = {}) {
+export async function openHost({ browserName = 'chromium', width = 1440, height = 1000, role = 'owner', surface = 'tree', milestone = false, single = false, crash = false, crashBoard = false, runtimeBoardCrash = false, demo = false, clipboardRefused = false, draftNavigation = false, large = false, empty = false, shell = false, legend = false, fixedClock = false, described = false, allDone = false, broad = false, coached = false, manyTrees = false, touch = false, motion = false, appUrl = false, pathOnly = false, storageRefused = false, longTitle = false, noWebgl2 = false, born = false, sceneFailure = false, address = null, auth = null, loadFailure = false, deviceTrees = false, workspace = null, subtree = false, overlays = [], displayCrash = false, sixKinds = false } = {}) {
   await ready;
   const page = await browsers.get(browserName).newPage({ viewport: { width, height }, reducedMotion: motion ? 'no-preference' : 'reduce', hasTouch: touch });
   page.setDefaultTimeout(firstPage ? 15000 : 5000);
@@ -336,7 +359,9 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
   const report = (message) => {
     if (sceneFailure && (message.includes('Fixture renderer construction failure') || message.includes('The above error occurred in the <SkillTreeView> component'))) return;
     if (crash && (message.includes('Fixture identity measurement failure') || message.includes('The above error occurred in the <RoadmapIdentity> component'))) return;
-    if ((crashBoard || runtimeBoardCrash) && (message.includes('Fixture Board failure') || message.includes('The above error occurred in the <BoardView> component'))) return;
+    if ((crashBoard || runtimeBoardCrash) && (message.includes('Fixture Board failure') || message.includes('The above error occurred in the <BoardView> component')
+      || message.includes('The above error occurred in the <BoardDisplay> component'))) return;
+    if (displayCrash && (message.includes('Fixture Display failure') || message.includes('The above error occurred in the <BoardDisplay> component'))) return;
     errors.push(message);
     fail(new Error(message));
     void page.close();
@@ -373,6 +398,10 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
       if (allDone) for (const node of data.nodes) node.status = 'complete';
       if (broad) data.nodes.push(...structuredClone(BROAD_NODES));
       if (coached) data.nodes.push(structuredClone(COACHED_NODE));
+      if (sixKinds) {
+        data.kinds = structuredClone(SIX_KINDS);
+        data.nodes.push(...structuredClone(SIX_KIND_NODES));
+      }
       // A sub-roadmap is the one a step of its parent owns, the place its read answers naming that step.
       const place = subtree ? { root: 't_root', parent: { tree: 't_root', step: 'sail' }, path: [{ tree: 't_root', step: 'sail', title: 'Sailing' }], depth: 1 }
         : { root: 't_sail', parent: null, path: [], depth: 0 };
@@ -387,10 +416,11 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
   const params = new URLSearchParams({ role, surface });
+  if (overlays.length > 0) params.set('overlays', overlays.join(','));
   if (auth) params.set('auth', auth);
   if (address === '?view') params.set('view', '1');
   if (role === 'reader' && !appUrl) params.set('view', '1');
-  for (const [name, enabled] of Object.entries({ milestone, single, crash, crashBoard, runtimeBoardCrash, demo, clipboardRefused, draftNavigation, large, empty, shell, legend, described, allDone, broad, coached, longTitle, noWebgl2, born, sceneFailure, deviceTrees })) {
+  for (const [name, enabled] of Object.entries({ milestone, single, crash, crashBoard, runtimeBoardCrash, displayCrash, demo, clipboardRefused, draftNavigation, large, empty, shell, legend, described, allDone, broad, coached, longTitle, noWebgl2, born, sceneFailure, deviceTrees, sixKinds })) {
     if (enabled) params.set(name, '1');
   }
   if (noWebgl2) {
@@ -422,7 +452,7 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
   }
   await page.waitForFunction(() => !!window.session?.ready, null, { timeout: 30000 });
   if (!crash && !demo) await page.locator('.st-roadmap-progress').waitFor({ timeout: 30000 });
-  if (role === 'reader' && surface === 'board' && !crash) await page.getByRole('button', { name: 'Board', exact: true }).click();
+  if (role === 'reader' && surface === 'board' && !crash) await page.getByRole('radio', { name: 'Board', exact: true }).click();
   if (fixedClock) {
     await page.clock.install({ time: new Date('2026-11-03T11:59:00Z') });
     await page.clock.pauseAt(new Date('2026-11-03T12:00:00Z'));

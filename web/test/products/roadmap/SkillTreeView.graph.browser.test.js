@@ -4,12 +4,18 @@ import { LINK_COPIED, STEP_DETAIL } from '../../../src/products/roadmap/copy.js'
 
 startRoadmapHost();
 
-hostTest('Chromium: Next only selects and reveals; Enter opens its document with inline Undo', async () => {
+hostTest('Chromium: Focus ⌄ lists the up-next steps and a pick only selects and reveals; Enter opens its document with inline Undo', async () => {
   const { page, errors } = await openHost();
   try {
-    await page.getByRole('button', { name: 'Next · 1', exact: true }).click();
-    await page.getByRole('dialog', { name: '1 up next' }).locator('.st-roadmap-next-card').filter({ hasText: 'Read the wind' }).click();
-    assert.deepEqual(await page.evaluate(() => [window.revealed.at(-1), document.activeElement?.textContent]), ['wind', 'Next · 1']);
+    await page.getByRole('button', { name: 'Up next steps', exact: true }).click();
+    const menu = page.getByRole('menu', { name: 'Up next steps' });
+    assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['Read the windUnlocks Leave the dock']);
+    await menu.getByRole('menuitem', { name: /Read the wind/ }).click();
+    assert.deepEqual(await page.evaluate(() => [window.revealed.at(-1), document.activeElement?.getAttribute('aria-label')]), ['wind', 'Up next steps']);
+    assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_whats_next')), [
+      { name: 'roadmap_whats_next', props: { step: 'open', count: '1', band: 'desktop' } },
+      { name: 'roadmap_whats_next', props: { step: 'pick', count: '1', band: 'desktop' } },
+    ]);
     assert.equal(await page.locator('article').count(), 0);
     await page.locator('canvas[data-graph-focus]').focus();
     await page.keyboard.press('Enter');
@@ -82,11 +88,11 @@ for (const width of [744, 1440]) {
       assert.equal(await page.locator('article, .st-detail-panel--open').count(), 0);
       const camera = await page.locator('.st-graph-camera').evaluate((element) => ({
         right: Number.parseFloat(element.style.right), bottom: Number.parseFloat(element.style.bottom),
-        width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height,
+        height: element.getBoundingClientRect().height,
       }));
       const insets = await page.evaluate(() => window.cameraInsets);
-      assert.deepEqual(camera, { right: Math.max(24, insets.right), bottom: Math.max(24, insets.bottom), width: 248, height: 50 });
-      assert.deepEqual(insets.blocks.at(-1), { right: camera.right, bottom: camera.bottom, width: 248, height: 50 });
+      assert.deepEqual(camera, { right: Math.max(24, insets.right), bottom: Math.max(24, insets.bottom), height: 42 });
+      assert.deepEqual(insets.blocks, [{ right: camera.right, bottom: camera.bottom, width: 245, height: 42 }], 'the legend and the minimap are off');
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });
@@ -95,7 +101,7 @@ for (const width of [744, 1440]) {
 for (const width of [744, 1024, 1280, 1440]) {
   for (const ceremony of [true]) {
     hostTest(`Chromium: Graph ${ceremony ? 'ceremony' : 'completion'} toast keeps its drawn width and clears panel, minimap and camera at ${width}px`, async () => {
-      const { page, errors } = await openHost({ width, height: 900, legend: true });
+      const { page, errors } = await openHost({ width, height: 900, legend: true, overlays: ['legend', 'minimap'] });
       try {
         await page.evaluate(() => document.fonts.ready);
         const time = new Date('2026-11-03T12:00:00Z');
@@ -140,7 +146,7 @@ for (const width of [744, 1024, 1280, 1440]) {
 }
 
 hostTest('Chromium: tablet read-only Graph legend names its non-interactive swatches by kind', async () => {
-  const { page, errors } = await openHost({ width: 744, role: 'reader', legend: true });
+  const { page, errors } = await openHost({ width: 744, role: 'reader', legend: true, overlays: ['legend'] });
   try {
     const legend = page.locator('.st-legend-dock');
     await legend.waitFor();
@@ -152,7 +158,7 @@ hostTest('Chromium: tablet read-only Graph legend names its non-interactive swat
   } finally { await page.close(); }
 });
 
-hostTest('Chromium: phone Graph toast clears the camera after selecting a step for both roles', async () => {
+hostTest('Chromium: phone Graph toast stands above the camera at the thumb after selecting a step for both roles', async () => {
   for (const role of ['reader', 'owner']) {
     const { page, errors } = await openHost({ width: 390, role });
     try {
@@ -162,8 +168,8 @@ hostTest('Chromium: phone Graph toast clears the camera after selecting a step f
       await page.locator('.st-graph-toast .st-board-toast').waitFor();
       await page.waitForFunction(() => {
         const toast = document.querySelector('.st-graph-toast .st-board-toast').getBoundingClientRect();
-        const camera = document.querySelector('.st-view-actions').getBoundingClientRect();
-        return toast.top >= camera.bottom && toast.bottom <= innerHeight;
+        const camera = document.querySelector('.st-graph-camera--phone').getBoundingClientRect();
+        return toast.bottom <= camera.top && toast.top >= 0;
       });
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
@@ -203,7 +209,7 @@ hostTest('Chromium: a room toast over the phone step page stands above its pinne
 
 hostTest('Chromium: Graph legend and selection labels use the shared Recolor copy', async () => {
   const { RECOLOR } = await import('../../../src/products/roadmap/copy.js');
-  const { page, errors } = await openHost({ width: 1440, legend: true, broad: true });
+  const { page, errors } = await openHost({ width: 1440, legend: true, broad: true, overlays: ['legend'] });
   try {
     const legend = page.locator('.st-legend-dock');
     await legend.waitFor();
@@ -220,3 +226,101 @@ hostTest('Chromium: Graph legend and selection labels use the shared Recolor cop
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
+
+hostTest('Chromium: the legend and the minimap start off; L, M and Display turn them on, the legend\'s Hide legend turns it off, and the choice stays with the roadmap', async () => {
+  const { page, errors } = await openHost({ width: 1440, legend: true });
+  try {
+    const shown = () => page.evaluate(() => ({
+      legend: document.querySelectorAll('.st-legend-dock').length, minimap: document.querySelectorAll('.st-minimap').length,
+      blocks: window.cameraInsets.blocks.length,
+    }));
+    assert.deepEqual(await shown(), { legend: 0, minimap: 0, blocks: 1 });
+    await page.locator('canvas[data-graph-focus]').focus();
+    await page.keyboard.press('l');
+    await page.keyboard.press('m');
+    await page.locator('.st-legend-dock').waitFor();
+    await page.waitForFunction(() => window.cameraInsets.blocks.length === 3);
+    assert.deepEqual([await shown(), await page.locator('.st-legend-dock').evaluate((dock) => dock.classList.contains('st-legend-dock--over-minimap'))],
+      [{ legend: 1, minimap: 1, blocks: 3 }, true]);
+    await page.locator('.st-legend-dock > div').hover();
+    await page.getByRole('button', { name: 'Hide legend', exact: true }).click();
+    await page.locator('.st-legend-dock').waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'Display', exact: true }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Minimap' }).click();
+    await page.keyboard.press('Escape');
+    await page.locator('.st-minimap').waitFor({ state: 'detached' });
+    assert.deepEqual(await page.evaluate(() => [localStorage.getItem('windmill:view:legend'), localStorage.getItem('windmill:view:minimap')]),
+      ['{"t_sail":false}', '{"t_sail":false}']);
+    assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_graph_display').map(({ props }) => props)), [
+      { step: 'legend', shown: true, door: 'key' },
+      { step: 'minimap', shown: true, door: 'key' },
+      { step: 'legend', shown: false, door: 'card' },
+      { step: 'open', band: 'desktop' },
+      { step: 'minimap', shown: false, door: 'menu' },
+    ]);
+    await page.getByRole('radio', { name: 'Board', exact: true }).click();
+    await page.keyboard.press('l');
+    assert.deepEqual(await shown(), { legend: 0, minimap: 0, blocks: 0 }, 'the Board takes no overlay key');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+hostTest('Chromium: Manage kinds in a new step\'s kind picker turns the legend on, as its picker door, and the roadmap keeps it on', async () => {
+  const { page, errors } = await openHost({ width: 1440, legend: true });
+  try {
+    assert.equal(await page.locator('.st-legend-dock').count(), 0);
+    await page.evaluate(() => window.scene.options.onCreateChild('dock'));
+    await page.getByRole('button', { name: 'Manage kinds', exact: true }).click();
+    await page.locator('.st-legend-dock').waitFor();
+    assert.deepEqual([
+      await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_graph_display').map(({ props }) => props)),
+      await page.evaluate(() => localStorage.getItem('windmill:view:legend')),
+    ], [[{ step: 'legend', shown: true, door: 'picker' }], '{"t_sail":true}']);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+hostTest('Chromium: a roadmap that kept the legend and the minimap on opens with both, and Display highlights a kind as the legend does', async () => {
+  const { page, errors } = await openHost({ width: 1440, legend: true, overlays: ['legend', 'minimap'] });
+  try {
+    await page.locator('.st-legend-dock').waitFor();
+    await page.locator('.st-minimap').waitFor();
+    await page.getByRole('button', { name: 'Display', exact: true }).click();
+    const menu = page.getByRole('menu', { name: 'Display' });
+    assert.deepEqual(await menu.locator('[role^="menuitem"]').evaluateAll((rows) => rows.map((row) => `${row.textContent}${row.getAttribute('aria-checked') === 'true' ? ' ✓' : ''}`)),
+      ['All ✓', 'Build', 'Learn', 'LegendL ✓', 'MinimapM ✓']);
+    await menu.getByRole('menuitemradio', { name: 'Learn' }).click();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.st-legend-dock [style*="brand-soft"]').textContent(), 'Learn');
+    await page.locator('canvas[data-graph-focus]').focus();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Display', exact: true }).click();
+    assert.equal(await menu.getByRole('menuitemradio', { name: 'All' }).getAttribute('aria-checked'), 'true');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+for (const width of [1440, 390]) {
+  hostTest(`Chromium: a reader at ${width}px has Focus ⌄ and its up-next steps, and from 744px Display on the Graph and the Board`, async () => {
+    const { page, errors } = await openHost({ width, role: 'reader', legend: true });
+    try {
+      await page.getByRole('button', { name: 'Up next steps', exact: true }).click();
+      const list = width < 744 ? page.getByRole('dialog', { name: '1 up next' }) : page.getByRole('menu', { name: 'Up next steps' });
+      assert.deepEqual(await list.getByRole('menuitem').allTextContents(), ['Read the windUnlocks Leave the dock']);
+      await page.keyboard.press('Escape');
+      if (width >= 744) {
+        await page.getByRole('button', { name: 'Display', exact: true }).click();
+        assert.deepEqual(await page.getByRole('menu', { name: 'Display' }).locator('.st-room-menu-heading').allTextContents(), ['Highlight', 'Show']);
+        await page.keyboard.press('Escape');
+        await page.getByRole('radio', { name: 'Board', exact: true }).click();
+        await page.getByRole('button', { name: 'Display', exact: true }).click();
+        assert.deepEqual(await page.getByRole('menu', { name: 'Display' }).locator('.st-room-menu-heading').allTextContents(), ['Sort', 'Filter by kind']);
+      } else {
+        await page.getByRole('radio', { name: 'Board', exact: true }).click();
+        await page.getByRole('button', { name: 'Display', exact: true }).click();
+        assert.deepEqual(await page.getByRole('dialog', { name: 'Display' }).locator('.st-room-menu-heading').allTextContents(), ['Sort', 'Filter by kind']);
+      }
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+}

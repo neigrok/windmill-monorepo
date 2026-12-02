@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { requestNavigation } from '../../../shell/navigation.js';
 import { stepIsStale } from '../step/stepAddress.js';
 import { reportRoadmapFailure } from '../reportFailure.js';
+import { CHOSEN_VIEW } from './useRoomView.js';
 
 // A step opens over either view and rides the URL: a link lands on it, Back leaves it, and selection follows it.
 export function useStepPage({ treeId, tree, loading, address, setSelectedId, view, anchors, sceneRef, boardActs, boardTree, setBoardQuery, setBoardSelect, viewBranch, onGraphStepOpen }) {
@@ -13,8 +14,8 @@ export function useStepPage({ treeId, tree, loading, address, setSelectedId, vie
 
   const focusGraph = useCallback(() => {
     const primary = rootRef.current?.querySelector('canvas[data-graph-focus]');
-    const pressed = identityRef.current?.querySelector('.st-board-switch-option[aria-pressed="true"]');
-    (primary ?? pressed)?.focus({ preventScroll: true });
+    const chosen = identityRef.current?.querySelector(CHOSEN_VIEW);
+    (primary ?? chosen)?.focus({ preventScroll: true });
   }, []);
 
   // A step the loaded roadmap no longer holds leaves the URL, so restoring it later never reopens it.

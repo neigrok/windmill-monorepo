@@ -53,50 +53,6 @@
   white-space: nowrap;
 }
 
-/* ---- Board/Graph switch: from 744px a segmented control, on the phone a pair of 44px icon targets. ---- */
-.st-board-switch {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-}
-.st-board-switch-option {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
-}
-.st-board-switch-option[aria-pressed="true"] {
-  color: var(--color-brand);
-}
-.st-board-switch-option:focus-visible {
-  outline: 2px solid var(--color-brand);
-  outline-offset: 2px;
-}
-.st-board-switch--wide {
-  padding: 2px;
-  border-radius: var(--radius-pill);
-  background: var(--surface-sunken);
-}
-.st-board-switch--wide .st-board-switch-option[aria-pressed="true"] {
-  background: var(--surface-card);
-}
-.st-board-switch--phone .st-board-switch-option {
-  padding: 2px;
-  background-clip: content-box;
-}
-.st-board-switch--phone .st-board-switch-option[aria-pressed="true"] {
-  background-color: var(--color-brand-soft);
-}
-
 .st-board-refusal {
   flex-shrink: 0;
 }

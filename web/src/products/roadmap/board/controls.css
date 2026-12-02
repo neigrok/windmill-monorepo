@@ -1,30 +1,29 @@
-/* The Board's find, filter, sort and branch controls. Measures from 07.01–07.06 and 11.01 (desktop) and 03.02, 03.06,
-   05.01–05.05, 09.03 and 14.01 (phone). Kind hues arrive as custom properties set inline from theme.js. */
+/* The Board's find and branch controls, its chips and emptied columns, New step, the bulk bar and the sheets. Find a step
+   as I.01 draws it on the row and I.02 in the dock. Kind hues arrive as custom properties set inline from theme.js. */
 
-/* ---- Find a step: from 744px a 44px pill with the / keycap; on the phone the band's field. ---- */
+/* ---- Find a step: from 744px the row's 32px pill, its / named in its tooltip; on the phone the dock's 44px pill. ---- */
 .st-board-find {
   position: relative;
   flex-shrink: 0;
   display: flex;
   align-items: center;
+  gap: var(--space-2);
   box-sizing: border-box;
-  height: 44px;
-  background: var(--surface-card);
-  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  color: var(--text-tertiary);
 }
 .st-board-find--wide {
-  gap: var(--space-2);
-  width: 240px;
-  padding: 0 14px;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-full);
+  width: 220px;
+  height: 32px;
+  padding: 0 12px;
 }
 .st-board-find--wide.is-typed {
   padding-right: 0;
 }
-.st-board-find--wide.is-typed,
-.st-board-find--wide:focus-within {
-  border: 1.5px solid var(--field-focus-edge);
+.st-board-find.is-typed,
+.st-board-find:focus-within {
+  border-color: var(--field-focus-edge);
 }
 .st-board-find-glyph {
   flex-shrink: 0;
@@ -38,16 +37,13 @@
   border: 0;
   outline: none;
   background: none;
-  font-family: var(--font-text);
-  font-weight: 400;
-  font-size: 14px;
-  line-height: 20px;
+  font: 400 13px/18px var(--font-text);
   color: var(--text-primary);
   -webkit-appearance: none;
   appearance: none;
 }
 .st-board-find-input::placeholder {
-  color: var(--text-secondary);
+  color: var(--text-tertiary);
   opacity: 1;
 }
 .st-board-find-input::-webkit-search-cancel-button {
@@ -58,11 +54,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   background: none;
   color: var(--text-secondary);
   cursor: pointer;
@@ -75,225 +71,25 @@
 .st-board-find--phone {
   flex: 1;
   min-width: 0;
-  padding-left: 40px;
-  border: 1.5px solid var(--border-default);
-  border-radius: var(--radius-lg);
+  height: 44px;
+  padding: 0 0 0 14px;
 }
-.st-board-find--phone:focus-within {
-  border-color: var(--field-focus-edge);
+.st-board-find--phone .st-board-find-input {
+  font-size: 14px;
+  line-height: 20px;
 }
-.st-board-find--phone .st-board-find-glyph {
-  position: absolute;
-  left: 12px;
-  top: 50%;
-  transform: translateY(-50%);
-}
-.st-board-find--phone .st-board-find-input::placeholder {
-  color: var(--text-primary);
+.st-board-find--phone .st-board-find-clear {
+  width: 44px;
+  height: 44px;
 }
 
-/* ---- The strip from 744px: the branch scope, the kind swatches, then the sort at the far end. ---- */
+/* ---- The strip from 744px: the branch in scope, over the columns while the Board is scoped to one. ---- */
 .st-board-strip {
   flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: var(--space-3);
   min-height: 44px;
-}
-.st-board-strip .st-board-sort {
-  margin-left: auto;
-}
-
-/* ---- Kind swatch: a 34px chip in a 44px target; on wears the kind's ring, primary ink and the check. ---- */
-.st-board-swatches {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.st-board-swatches::-webkit-scrollbar {
-  display: none;
-}
-.st-board-swatch {
-  --st-board-swatch-ring: var(--border-strong);
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-.st-board-swatch-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  box-sizing: border-box;
-  height: 34px;
-  padding: 0 12px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-full);
-  background: var(--surface-card);
-  color: var(--text-secondary);
-}
-.st-board-swatch.is-on .st-board-swatch-chip {
-  padding: 0 11px;
-  border: 2px solid var(--st-board-swatch-ring);
-  color: var(--text-primary);
-}
-.st-board-swatch-dot {
-  flex-shrink: 0;
-  box-sizing: border-box;
-  width: 10px;
-  height: 10px;
-  border: 1.5px solid var(--st-board-swatch-ring);
-  border-radius: var(--radius-full);
-  background: var(--st-board-swatch-dot);
-}
-.st-board-swatch-label {
-  font-family: var(--font-text);
-  font-weight: 700;
-  font-size: 12.5px;
-  line-height: 18px;
-  white-space: nowrap;
-}
-.st-board-swatch-check {
-  flex-shrink: 0;
-}
-.st-board-swatch:focus-visible {
-  outline: none;
-}
-.st-board-swatch:focus-visible .st-board-swatch-chip {
-  outline: 2px solid var(--color-brand);
-  outline-offset: 2px;
-}
-
-/* ---- Sort: the button names the order in force; the menu opens under it, flush with its right edge. ---- */
-.st-board-sort {
-  position: relative;
-  flex-shrink: 0;
-}
-.st-board-sort-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 44px;
-  padding: 0 12px 0 14px;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-full);
-  background: var(--surface-card);
-  font-family: var(--font-text);
-  font-weight: 700;
-  font-size: 12.5px;
-  line-height: 18px;
-  white-space: nowrap;
-  color: var(--text-primary);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-.st-board-sort-chevron {
-  flex-shrink: 0;
-  color: var(--text-secondary);
-}
-@media (hover: hover) {
-  .st-board-sort-button:hover {
-    background: var(--surface-hover);
-  }
-}
-.st-board-sort-button:focus-visible {
-  outline: 2px solid var(--color-brand);
-  outline-offset: 2px;
-}
-.st-board-sort-popover {
-  position: absolute;
-  top: calc(100% + var(--space-4));
-  right: 0;
-  z-index: 3;
-  box-sizing: border-box;
-  width: 300px;
-  padding: var(--space-3) var(--space-2);
-  border: 1px solid var(--border-default);
-  border-radius: 20px;
-  background: var(--surface-card);
-  box-shadow: 0 12px 16px rgb(var(--shadow-ink) / 0.12);
-}
-.st-board-sort-options {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-.st-board-sort-options > [role="group"] {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-.st-board-sort-option {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  width: 100%;
-  min-height: 48px;
-  padding: var(--space-2) var(--space-3);
-  border: 0;
-  border-radius: var(--radius-md);
-  background: none;
-  text-align: left;
-  font: inherit;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-.st-board-sort-option[aria-checked="true"] {
-  background: var(--surface-hover);
-}
-@media (hover: hover) {
-  .st-board-sort-option:hover {
-    background: var(--surface-hover);
-  }
-}
-.st-board-sort-option:focus-visible {
-  outline: 2px solid var(--color-brand);
-  outline-offset: -2px;
-}
-.st-board-sort-option-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.st-board-sort-option-label {
-  font-family: var(--font-text);
-  font-weight: 400;
-  font-size: 15px;
-  line-height: 22px;
-  color: var(--text-primary);
-}
-.st-board-sort-option[aria-checked="true"] .st-board-sort-option-label {
-  font-weight: 700;
-}
-.st-board-sort-option-detail {
-  font-family: var(--font-text);
-  font-weight: 400;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--text-secondary);
-}
-.st-board-sort-check {
-  flex-shrink: 0;
-  color: var(--text-primary);
-}
-.st-board-sort-group {
-  padding: var(--space-2) var(--space-3) 2px;
-  font-family: var(--font-text);
-  font-weight: 700;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--text-secondary);
 }
 
 /* ---- Branch scope: the anchor's title on the sunken ground, × at its end; 320px from 744px, the full width on the phone. ---- */
@@ -306,7 +102,7 @@
   box-sizing: border-box;
   height: 44px;
   padding-left: var(--space-3);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-pill);
   background: var(--surface-sunken);
 }
 .st-board-branch-anchor {
@@ -359,7 +155,7 @@
   height: 44px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-pill);
   background: none;
   color: var(--text-primary);
   cursor: pointer;
@@ -472,7 +268,7 @@
   gap: 2px;
   height: 32px;
   padding: 0 var(--space-1) 0 var(--space-3);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   background: var(--color-brand-soft);
 }
 .st-board-chip-label {
@@ -499,55 +295,11 @@
   outline-offset: 2px;
 }
 
-/* ---- The phone band's tools: Sort beside the tabs, Find a step and Filter on the row under them. ---- */
-.st-board-phone-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.st-board-phone-row > .st-board-phone-segments {
-  flex: 1;
-  min-width: 0;
-}
+/* ---- The dock's second row: Find a step, Display and an owner's New step at the right thumb. ---- */
 .st-board-phone-tools {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
-}
-.st-board-tool {
-  position: relative;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-.st-board-tool--filter {
-  border-radius: var(--radius-lg);
-}
-.st-board-tool--filter.is-on {
-  background: var(--surface-sunken);
-}
-.st-board-tool-dot {
-  position: absolute;
-  left: 31px;
-  top: 7px;
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-full);
-  background: var(--st-board-tool-dot, var(--color-brand));
-}
-.st-board-tool:focus-visible {
-  outline: 2px solid var(--color-brand);
-  outline-offset: 2px;
+  gap: var(--space-2);
 }
 
 /* ---- A bottom sheet over the Board: the scrim, then the sheet on the card surface. ---- */
@@ -572,7 +324,7 @@
   box-sizing: border-box;
   max-height: 85%;
   overflow-y: auto;
-  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  border-radius: var(--radius-frame) var(--radius-frame) 0 0;
   background: var(--surface-card);
 }
 .st-board-sheet-grabber {
@@ -580,7 +332,7 @@
   align-self: center;
   width: 36px;
   height: 5px;
-  border-radius: 3px;
+  border-radius: var(--radius-pill);
   background: var(--border-strong);
 }
 .st-board-sheet-heading {
@@ -603,7 +355,7 @@
   height: 44px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   background: none;
   color: var(--text-secondary);
   cursor: pointer;
@@ -614,45 +366,7 @@
   outline-offset: -2px;
 }
 
-/* The sort sheet: the menu's own title row, × level with it. */
-.st-board-sheet--sort {
-  padding: var(--space-2) var(--space-2) calc(28px + env(safe-area-inset-bottom, 0px));
-}
-.st-board-sheet--sort .st-board-sheet-grabber {
-  margin-bottom: var(--space-1);
-}
-.st-board-sheet--sort .st-board-sheet-heading {
-  margin-bottom: calc(-1 * var(--space-2));
-  padding: 0 var(--space-2) 0 var(--space-5);
-}
-.st-board-sheet--sort .st-board-sheet-title {
-  font-family: var(--font-text);
-  font-weight: 700;
-  font-size: 17px;
-  line-height: 24px;
-}
-.st-board-sheet--sort .st-board-sort-options {
-  padding: 0 var(--space-2);
-}
-
-/* The filter sheet: Filter by kind with ×, the swatches, then Clear filters. */
-.st-board-sheet--filter {
-  padding: var(--space-4) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
-}
-.st-board-sheet--filter .st-board-sheet-grabber {
-  margin-bottom: var(--space-1);
-}
-.st-board-sheet--filter .st-board-sheet-title {
-  font-family: var(--font-text);
-  font-weight: 700;
-  font-size: 20px;
-  line-height: 28px;
-}
-.st-board-sheet--filter .st-board-swatches {
-  flex-wrap: wrap;
-  overflow: visible;
-}
-
+/* New step: the primary on an empty or completed roadmap, filled at the dock's right thumb. */
 .st-board-new-step {
   flex-shrink: 0;
   display: inline-flex;
@@ -663,7 +377,7 @@
   height: 52px;
   padding: 0 var(--space-6);
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   background: var(--color-brand);
   color: var(--text-on-accent);
   font-family: var(--font-text);
@@ -674,38 +388,26 @@
   -webkit-tap-highlight-color: transparent;
   transition: background var(--duration-fast) var(--ease-standard);
 }
-.st-board-new-step.st-board-new-step--secondary {
+.st-board-new-step.st-board-new-step--dock {
+  gap: 6px;
   height: 44px;
-  padding: 0 var(--space-4);
-  border: 1px solid var(--border-default);
-  background: var(--surface-card);
-  color: var(--text-primary);
-  font-size: 14px;
-  line-height: 20px;
+  padding: 0 var(--space-4) 0 var(--space-3);
+  background: var(--text-primary);
+  color: var(--surface-canvas);
+  font: 500 14px/20px var(--font-text);
+  white-space: nowrap;
 }
-.st-board-new-step.st-board-new-step--compact {
-  width: 44px;
-  padding: 0;
-}
-.st-board-phone-tools .st-board-new-step--compact {
-  border: 0;
-  border-radius: var(--radius-full);
-  background: none;
-  color: var(--text-secondary);
+.st-board-new-step--dock > svg {
+  width: 16px;
+  height: 16px;
 }
 @media (hover: hover) {
-  .st-board-new-step:hover {
+  .st-board-new-step--primary:hover {
     background: var(--color-brand-hover);
   }
-  .st-board-new-step.st-board-new-step--secondary:hover {
-    background: var(--surface-sunken);
-  }
 }
-.st-board-new-step:active {
+.st-board-new-step--primary:active {
   background: var(--color-brand-active);
-}
-.st-board-new-step.st-board-new-step--secondary:active {
-  background: var(--surface-sunken);
 }
 .st-board-new-step:focus-visible {
   outline: 2px solid var(--color-brand);
@@ -728,7 +430,7 @@
   cursor: pointer;
   color: var(--text-secondary);
   font: 700 12.5px/18px var(--font-text);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 
 .st-board-draft-kind-choice > span {
@@ -739,7 +441,7 @@
   box-sizing: border-box;
   padding: 0 12px;
   border: 1px solid var(--border-subtle);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface-card);
 }
 
@@ -867,7 +569,7 @@
   min-height: 44px;
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-pill);
   font: inherit;
   cursor: pointer;
 }
@@ -941,11 +643,12 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 44px;
-  height: 44px;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
   padding: 0;
-  border: 0;
-  border-radius: var(--radius-full);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
   background: none;
   color: var(--text-secondary);
   cursor: pointer;
@@ -1003,7 +706,7 @@
   min-height: 52px;
   padding: 0 var(--space-3) 0 var(--space-4);
   border: 0;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   background: none;
   text-align: left;
   color: var(--text-primary);
@@ -1019,7 +722,7 @@
   width: 10px;
   height: 10px;
   flex-shrink: 0;
-  border-radius: var(--radius-full);
+  border-radius: 50%;
 }
 
 .st-roadmap-sheet-tree-name {

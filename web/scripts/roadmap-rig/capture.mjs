@@ -6,10 +6,10 @@
 //        [--width 1440 --height 900] [--phone] [--select <nodeId>] [--reduced-motion] [--chrome <path>] [--port 9222]
 //        [--keep]   (leave Chrome running for inspection)
 //        [--layout <name>]  open the app with ?layout=<name> before the hash, so that engine lays the tree out
-//        [--focus]  the working capture presses the Focus control (.st-view-action "Focus"), else calls
+//        [--focus]  the working capture presses the Focus control (.st-graph-camera-action "Focus"), else calls
 //              scene.focusWorking(); the selected capture first brings <select> on screen (--select-focus);
 //              allsteps.png follows after All steps. Shorthand for
-//              --focus-selector .st-view-action --focus-text Focus --focus-api focusWorking --select-focus
+//              --focus-selector .st-graph-camera-action --focus-text Focus --focus-api focusWorking --select-focus
 //   The session cookie may also come from WM_RIG_COOKIE; the cookie and user id files never live in the repo.
 //        [--focus-selector <css> [--focus-text <text>]]  click that DOM control (real pointer/touch) for the
 //              working capture instead of scene.focusNode — for builds that ship a Focus button
@@ -59,7 +59,7 @@ const layoutName = args.layout ?? null;
 const theme = args.theme ?? null;
 if (theme !== null && !['light', 'dark'].includes(theme)) { console.error('--theme must be light or dark'); process.exit(2); }
 const focusVerb = !!args.focus;
-const focusSelector = args['focus-selector'] ?? (focusVerb ? '.st-view-action' : null);
+const focusSelector = args['focus-selector'] ?? (focusVerb ? '.st-graph-camera-action' : null);
 const focusText = args['focus-text'] ?? (focusVerb ? 'Focus' : null);
 const focusApi = args['focus-api'] ?? (focusVerb ? 'focusWorking' : null); // called on the scene when no DOM control matched (or no selector given)
 const selectFocus = !!args['select-focus'] || focusVerb;
@@ -497,7 +497,7 @@ try {
 
     if (focusVerb) {
       // All steps: the whole tree, pressed for real when the control is there, else the scene's own fit.
-      let press = await clickControl(cdp, '.st-view-action', 'All steps');
+      let press = await clickControl(cdp, '.st-graph-camera-action', 'All steps');
       if (!press.clicked) {
         await evalJson(cdp, `() => { window.__rig.scene().fitToView(); return true; }`);
         press = { ...press, viaApi: true, api: 'scene.fitToView()' };

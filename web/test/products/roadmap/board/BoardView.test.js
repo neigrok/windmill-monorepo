@@ -356,12 +356,12 @@ test('Chromium: a step selected in the rail column stands it when the Board is s
   }
 });
 
-test('Chromium: tabbing into the columns from either side — past the strip, or back from below — lands on the first Up next card', async () => {
+test('Chromium: tabbing into the columns from either side — from above, or back from below — lands on the first Up next card', async () => {
   await ready;
   const errors = [];
   const page = await openBoardPage({ width: 1440, height: 900 }, 'desktop', errors);
   try {
-    await page.getByRole('button', { name: 'Roadmap order' }).focus();
+    await page.getByRole('button', { name: 'Before the Board' }).focus();
     await page.keyboard.press('Tab');
     assert.equal(await focused(page), 'Read the wind');
     await page.getByRole('button', { name: 'After the Board' }).focus();
@@ -420,7 +420,7 @@ test('Chromium: load error keeps its message centered on tablet; Try again reloa
   await ready;
   const errors = [];
   const expected = {
-    phone: { top: 128, height: 756, messageTop: 128, messageCenter: 476.5 },
+    phone: { top: 128, height: 745, messageTop: 128, messageCenter: 471 },
     tablet: { top: 116, height: 844, messageTop: 459.5, messageCenter: 538 },
     desktop: { top: 128, height: 832, messageTop: 453.5, messageCenter: 532 },
   };
@@ -538,50 +538,24 @@ test('Chromium: on the phone Roadmap complete takes the Up next pane without its
   }
 });
 
-test('Chromium: Board loading shows the still filter placeholders above the columns from 744px', async () => {
+test('Chromium: from 744px the loading Board draws no filter strip, as the row holds Find and Display; its columns stand where the loaded Board\'s do', async () => {
   await ready;
   const errors = [];
-  for (const [width, breakpoint] of [[1440, 'desktop'], [744, 'tablet'], [390, 'phone']]) {
-    const page = await openStatePage({ width, height: 900 }, { nodes: null, loading: true, breakpoint, topInset: 116 }, errors);
-    try {
-      const layout = await page.evaluate(() => {
-        const strip = document.querySelector('.st-board-skeleton-filter');
-        if (!strip) return null;
-        const chips = [...strip.children];
-        const box = strip.getBoundingClientRect();
-        const columns = document.querySelector('.st-board-columns').getBoundingClientRect();
-        return {
-          hidden: strip.getAttribute('aria-hidden'),
-          focusable: strip.querySelectorAll('button, a, input, [tabindex]').length,
-          dimensions: chips.map((chip) => [chip.getBoundingClientRect().width, chip.getBoundingClientRect().height]),
-          gaps: chips.slice(1).map((chip, index) => chip.getBoundingClientRect().left - chips[index].getBoundingClientRect().right),
-          left: box.left,
-          top: box.top,
-          gap: columns.top - box.bottom,
-          still: chips.every((chip) => getComputedStyle(chip).animationName === 'none'),
-          colors: chips.map((chip) => getComputedStyle(chip).backgroundColor),
-          sunken: getComputedStyle(document.querySelector('.st-board-skeleton-line')).backgroundColor,
-        };
-      });
-      if (breakpoint === 'phone') {
-        assert.equal(layout, null);
-      } else {
-        assert.notEqual(layout, null, 'the loading filter strip is present');
-        assert.deepEqual(layout, {
-          hidden: 'true', focusable: 0,
-          dimensions: [[62, 36], [71, 36], [73, 36], [97, 36], [61, 36]],
-          gaps: [6, 6, 6, 6], left: 24, top: 120, gap: 16, still: true,
-          colors: Array(5).fill(layout.sunken), sunken: layout.sunken,
-        });
-        await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
-        assert.deepEqual(await page.evaluate(() => {
-          const color = getComputedStyle(document.querySelector('.st-board-skeleton-line')).backgroundColor;
-          return [...document.querySelector('.st-board-skeleton-filter').children].map((chip) => getComputedStyle(chip).backgroundColor === color);
-        }), [true, true, true, true, true]);
+  for (const [width, breakpoint] of [[1440, 'desktop'], [744, 'tablet']]) {
+    const columnsTop = async (state) => {
+      const page = await openStatePage({ width, height: 900 }, { breakpoint, topInset: 116, ...state }, errors);
+      try {
+        return await page.evaluate(() => ({
+          strip: document.querySelectorAll('.st-board-skeleton-filter').length,
+          top: document.querySelector('.st-board-columns').getBoundingClientRect().top,
+        }));
+      } finally {
+        await page.close();
       }
-    } finally {
-      await page.close();
-    }
+    };
+    const loading = await columnsTop({ nodes: null, loading: true });
+    const loaded = await columnsTop({ nodes: learnToSailNodes });
+    assert.deepEqual(loading, { strip: 0, top: loaded.top }, `${breakpoint}: the skeleton's columns stand where the Board's will`);
   }
   assert.deepEqual(errors, []);
 });
@@ -645,7 +619,7 @@ test('Chromium: skeleton cards hold still on every band in the card\'s look: rad
   const desktop = { cards: 8, moving: 0, radius: '12px', height: 66, border: '1px', title: [180, 14], detail: [240, 10] };
   assert.deepEqual(await measure({ width: 1440, height: 900 }, 'desktop'), desktop);
   assert.deepEqual(await measure({ width: 1440, height: 900 }, 'desktop', { reducedMotion: 'reduce' }), desktop);
-  assert.deepEqual(await measure({ width: 744, height: 900 }, 'tablet'), { cards: 5, moving: 0, radius: '12px', height: 66, border: '1px', title: [180, 14], detail: [208, 10] });
+  assert.deepEqual(await measure({ width: 744, height: 900 }, 'tablet'), { cards: 5, moving: 0, radius: '12px', height: 66, border: '1px', title: [180, 14], detail: [210, 10] });
   assert.deepEqual(await measure({ width: 390, height: 844 }, 'phone'), { cards: 3, moving: 0, radius: '12px', height: 66, border: '1px', title: [180, 14], detail: [240, 10] });
   assert.deepEqual(errors, []);
 });

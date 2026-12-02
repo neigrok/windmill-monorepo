@@ -93,8 +93,8 @@ for (const width of [390, 1440]) {
         session.receiveAck({ frameId: 'fixture-drained' });
       });
       await alert.waitFor({ state: 'detached' });
-      await page.waitForFunction(() => document.activeElement?.matches('.st-roadmap-identity .st-board-switch-option[aria-pressed="true"]'));
-      assert.equal(await page.locator('.st-roadmap-identity .st-board-switch-option[aria-pressed="true"]').evaluate((element) => document.activeElement === element), true);
+      await page.waitForFunction(() => document.activeElement?.matches('.st-roadmap-identity .st-view-switch-option[aria-checked="true"]'));
+      assert.equal(await page.locator('.st-roadmap-identity .st-view-switch-option[aria-checked="true"]').evaluate((element) => document.activeElement === element), true);
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });

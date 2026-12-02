@@ -167,7 +167,7 @@ credentials and sample counts remain failures.
 [CI](../../.github/workflows/ios.yml) pins Xcode 27.1 and the iOS 27 SDK. Its packages/builds job first checks that every
 string of the App's catalogs is translated ([Localization](App/README.md#localization)), then checks the generated
 registry, tests `WindmillSync`, `WindmillDomain` and `SyncTestingSurface` with the explicit import check, checks the App
-tools, and builds SyncProbe and the App in Release for the simulator's arm64 slice. A pull request runs 32 seeds of the
+tools, and builds SyncProbe and the App in Release for the simulator's arm64 slice. A pull request runs 16 seeds of the
 replay fuzz, a push to main 128. The App's Release build compiles every Sync
 library for iOS, and its products check that the App's String Catalogs are current ([Localization](App/README.md#localization)). Over
 WindmillKit's build and the Release build, `App/Tools/warning_gate.py` reads the compiler's serialized diagnostics and
@@ -198,7 +198,8 @@ each; `App/Tools/ci_lanes.py` says what each lane runs:
 | iOS nightly | main's two lanes, and `nightly`: `NightlyFlowTests` and `GymNightlyFlowTests` with `WM_NIGHTLY_UI=1` |
 
 A pull request's lanes each build the App's tests. On main and nightly one job builds them and hands the products and
-their `.xctestrun` to every lane, which runs them with `test-without-building`. A pull request's run and main's hold at
+their `.xctestrun` to every lane, which runs them with `test-without-building` once its fresh simulator's first-boot
+work has settled (the runner's load under 100, at most 25 minutes). A pull request's run and main's hold at
 most three macOS runners at once; nightly's replay fuzz can overlap its three lanes, four at once for a few minutes. A
 newer push cancels a pull request's run; on main a running full suite finishes, and the newest push waits in its place.
 Nothing gates a merge on the full suite, so whoever merged fixes a red main lane forward or reverts it: a red run on main

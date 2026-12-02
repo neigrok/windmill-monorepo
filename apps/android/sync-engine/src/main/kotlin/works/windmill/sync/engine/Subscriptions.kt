@@ -37,6 +37,7 @@ fun Engine.subscribe(scope: ScopeRef): String? = write(EngineOperation.subscript
 }
 fun Engine.unsubscribe(scope: ScopeRef) { write(EngineOperation.subscription) { replica ->
     openedScopes = openedScopes - scope
+    forgetClosedTrees(replica)
     val candidates = if (scope.kind is ScopeRef.Kind.Tree) setOf(scope, ScopeRef.overlay(scope.tree!!)) else setOf(scope)
     val removed = candidates - subscriptionsOf(replica, registry.products.keys.toList())
     selectedScopes = selectedScopes?.minus(removed)
@@ -48,7 +49,20 @@ internal fun Engine.forgetScope(replica: ReplicaState, scope: ScopeRef) {
     replica.spent.remove(scope.text); replica.cursors.remove(scope.text); replica.staging.remove(scope.text)
     endScopeProjections(replica, scope)
 }
+// §7.9 before a reconcile: the not-found of every tree no product holds open and no entry writes, either of them in the tree or its
+// overlay, goes. It
+// is all a tree the person may not read leaves, and once the tree is closed nothing needs its id on the device. A gone stays: it refuses
+// a write into the account's own dead tree.
+internal fun Engine.forgetClosedTrees(replica: ReplicaState) {
+    val written = replica.entries().flatMap { entry -> entry.effects.map { it.scope } }.toSet()
+    replica.known.filter { (_, kind) -> kind == Json.of("not-found") }.keys.map(::ScopeRef).forEach { scope ->
+        val tree = scope.tree ?: return@forEach
+        if (listOf(ScopeRef.tree(tree), ScopeRef.overlay(tree)).any { it in openedScopes || it in written }) return@forEach
+        replica.known.remove(scope.text)
+    }
+}
 fun Engine.reconcile(scopes: Set<ScopeRef>) { write(EngineOperation.subscription) { replica ->
+    forgetClosedTrees(replica)
     selectedScopes = scopes.toSet()
     replica.cursors.keys.map(::ScopeRef).filter { it !in scopes }.forEach { forgetScope(replica, it); doubts.left(it) }
     for (entry in replica.entries()) {

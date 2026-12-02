@@ -47,7 +47,7 @@ hostTest('Chromium: at 1440px an owner adds and opens the Guide from the title m
     await note.waitFor({ state: 'detached' });
     await focusedOnTitle(page);
 
-    await page.getByRole('button', { name: 'Board', exact: true }).click();
+    await page.getByRole('radio', { name: 'Board', exact: true }).click();
     await page.locator('.st-board-card').first().waitFor();
     assert.equal(await page.locator(DOORS).count(), 0);
     await fromTitleMenu(page, 'Guide: One step a week.');
@@ -374,7 +374,7 @@ hostTest('Chromium: each guide door follows the row\'s bands: a reader\'s icon a
           doors: document.querySelectorAll('.st-guide-menu-row, .st-guide-icon, .st-guide-row, .st-guide-sheet-entry').length,
           afterTitle: Boolean(icon.closest('.st-guide-icon-seat').previousElementSibling?.matches('.st-roadmap-context:has(> h1)')),
           size: [across, high],
-          aboveBoard: bottom <= document.querySelector('.st-board-strip').getBoundingClientRect().top,
+          aboveBoard: bottom <= document.querySelector('.st-board-columns').getBoundingClientRect().top,
           fits: row.scrollWidth <= row.clientWidth,
         };
       }), { doors: 1, afterTitle: true, size: [32, 32], aboveBoard: true, fits: true }, `${theme} ${width}`);

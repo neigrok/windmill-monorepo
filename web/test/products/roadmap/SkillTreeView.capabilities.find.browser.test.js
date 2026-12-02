@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
-import { LABELS, removeChip } from '../../../src/products/roadmap/copy.js';
+import { DISPLAY, LABELS, removeFilter } from '../../../src/products/roadmap/copy.js';
 
 startRoadmapHost();
 
@@ -46,17 +46,19 @@ for (const width of everyWidth) {
       } finally { await page.close(); }
     });
 
-    hostTest(`§2.5 Kind lens: Filter narrows by kind at ${width}px for ${role}`, async () => {
+    hostTest(`§2.5 Kind lens: Display's Filter by kind narrows by kind at ${width}px for ${role}`, async () => {
       const { page, errors } = await openHost({ width, role, surface: 'board', legend: true });
       try {
+        await page.getByRole('button', { name: DISPLAY.title, exact: true }).click();
         if (width < 744) {
-          await page.getByRole('button', { name: LABELS.filterByKind, exact: true }).click();
-          await page.getByRole('dialog', { name: LABELS.filterByKind, exact: true }).getByRole('button', { name: 'Learn' }).click();
-          await page.getByRole('dialog', { name: LABELS.filterByKind, exact: true }).getByRole('button', { name: LABELS.close, exact: true }).click();
-          await page.getByRole('button', { name: removeChip({ label: 'Learn' }), exact: true }).waitFor();
+          const sheet = page.getByRole('dialog', { name: DISPLAY.title, exact: true });
+          await sheet.getByRole('menuitemcheckbox', { name: 'Learn' }).click();
+          await sheet.getByRole('button', { name: LABELS.close, exact: true }).click();
         } else {
-          await page.getByRole('group', { name: LABELS.filterByKind, exact: true }).getByRole('button', { name: 'Learn' }).click();
+          await page.getByRole('menu', { name: DISPLAY.title }).getByRole('menuitemcheckbox', { name: 'Learn' }).click();
+          await page.keyboard.press('Escape');
         }
+        await page.getByRole('button', { name: removeFilter({ kind: 'Learn' }), exact: true }).waitFor();
         await page.waitForFunction(() => document.querySelectorAll('.st-board-card').length === 1);
         assert.deepEqual(await cardIds(page), ['wind']);
         assert.deepEqual(errors, []);

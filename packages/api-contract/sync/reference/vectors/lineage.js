@@ -34,6 +34,20 @@ function anonWithWork() {
   ]);
 }
 
+// `replica` as it stands after reading another account's tree signed out: booted empty, with a spent id and a boot again
+// in staging; and a second tree answered not-found.
+function readerAnon(replica) {
+  const tree = 'tree/b_00000007';
+  const empty = { cursor: 'eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0', digest: '0'.repeat(64), booted: true };
+  return {
+    ...replica,
+    cursors: { ...replica.cursors, [tree]: empty },
+    spentIds: { ...replica.spentIds, [tree]: [{ t: 'tag', id: 'elm', born: st(1000), seq: 2 }] },
+    staging: { ...replica.staging, [tree]: { digest: '0'.repeat(64), rows: [] } },
+    known: { ...replica.known, 'tree/b_00000008': 'not-found' },
+  };
+}
+
 function dormant(id, account, extra = {}) {
   const meta = { ...freshMeta(id, 'dormant', account), ...(extra.meta ?? {}) };
   const replica = replicaAfter({ ...meta, state: 'bound' }, [
@@ -99,6 +113,19 @@ function signIns() {
       ids: [NEW],
       steps: [{ op: 'signIn', account: 'A', holdsRecords: holds, deviceNow: 4000 }],
     }),
+    stepsVector('a sign-in into a dormant replica empties the anon replica it leaves of every tree and overlay scope it read signed out', {
+      device: device(ANON, readerAnon({ meta: freshMeta(ANON, 'anon') }), dormant(DORMANT_A, 'A')),
+      steps: [{ op: 'signIn', account: 'A', holdsRecords: holds, deviceNow: 4000 }],
+    }),
+    stepsVector('a sign-in into a new replica empties the anon replica it leaves of every tree and overlay scope it read signed out', {
+      device: device(ANON, readerAnon({ meta: freshMeta(ANON, 'anon') })),
+      ids: [NEW],
+      steps: [{ op: 'signIn', account: 'A', holdsRecords: holds, deviceNow: 4000 }],
+    }),
+    stepsVector('a sign-in that binds the anon replica in place keeps the trees it read and its not-found records: it is the bound replica now', {
+      device: device(ANON, readerAnon(anonWithWork())),
+      steps: [{ op: 'signIn', account: 'A', holdsRecords: none, deviceNow: 4000 }],
+    }),
     stepsVector('a decision pinned to entries that changed since its question is due again with the new count', {
       device: device(ANON, anonWithWork()),
       steps: [
@@ -106,6 +133,27 @@ function signIns() {
         commitStep('self/probe', [{ op: 'create', t: 'card', id: 'card0008', f: { title: 'Later' } }], { gestureId: 'late' }, 4001),
         { op: 'signIn', account: 'A', holdsRecords: holds, decisions: { probe: 'add' }, counted: { probe: ['g1/0', 'g2/0', 'g3/0', 'g4/0', 'g5/0', 'g6/0'] }, deviceNow: 4002 },
         { op: 'signIn', account: 'A', holdsRecords: holds, decisions: { probe: 'add' }, counted: { probe: ['g1/0', 'g2/0', 'g3/0', 'g4/0', 'g5/0', 'g6/0', 'late/0'] }, deviceNow: 4003 },
+      ],
+    }),
+    stepsVector('cancelling an incomplete sign-in drops pendingSignIn, so nothing resumes, and owes its credential; the anon replica stays active with its work', {
+      device: device(ANON, anonWithWork()),
+      steps: [
+        { op: 'signIn', account: 'A', holdsRecords: holds, deviceNow: 4000 },
+        { op: 'cancelSignIn', account: 'A', deviceNow: 4001 },
+      ],
+    }),
+    stepsVector('a cancel naming another account owes that account\'s credential and leaves the pending sign-in as it was', {
+      device: device(ANON, anonWithWork()),
+      steps: [
+        { op: 'signIn', account: 'A', holdsRecords: holds, deviceNow: 4000 },
+        { op: 'cancelSignIn', account: 'B', deviceNow: 4001 },
+      ],
+    }),
+    stepsVector('a cancel after the sign-in completed refuses and changes nothing', {
+      device: device(ANON, anonWithWork()),
+      steps: [
+        { op: 'signIn', account: 'A', holdsRecords: none, deviceNow: 4000 },
+        { op: 'cancelSignIn', account: 'A', deviceNow: 4001 },
       ],
     }),
     stepsVector('anonCount counts, by type, the distinct records the product\'s entries create or change', {

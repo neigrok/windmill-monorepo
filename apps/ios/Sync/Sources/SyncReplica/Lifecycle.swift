@@ -108,7 +108,16 @@ public struct Subscriptions: Sendable, Hashable {
 // What a transaction checks a scope against: the replica's own subscription set, or one given whole, as a corpus step does.
 public enum SubscriptionSet: Sendable, Hashable {
   case own(Subscriptions)
-  case given([ScopeRef])
+  // A set given whole, with the scopes the products hold open beside it.
+  case given([ScopeRef], opened: [ScopeRef] = [])
+
+  // The scopes the products hold open, whichever set a reconcile is given.
+  public var opened: [ScopeRef] {
+    switch self {
+    case .own(let subscriptions): subscriptions.opened
+    case .given(_, let opened): opened
+    }
+  }
 }
 
 public struct ReplicaLifecycle: Sendable {
@@ -231,9 +240,15 @@ public struct ReplicaLifecycle: Sendable {
     device.setMeta(DeviceMeta(forkGuard: device.meta.forkGuard, pendingSignIn: account), active: device.active)
   }
 
-  // The pending sign-in given up: the device records none, and nothing resumes at the next engine start.
-  public func cancelSignIn(_ device: inout LoadedDevice) {
-    device.setMeta(DeviceMeta(forkGuard: device.meta.forkGuard), active: device.active)
+  // The sign-in as `account` given up: the device records none pending for it, another account's is left as it was, and
+  // nothing resumes at the next engine start. The credential the caller deletes, `account`'s. A completed sign-in leaves
+  // nothing to cancel, and refuses.
+  public func cancelSignIn(_ device: inout LoadedDevice, account: String) throws -> String {
+    guard device.activeReplica.meta.state == .anon else { throw TransitionError(description: "no sign-in is pending") }
+    if device.meta.pendingSignIn?.utf8.elementsEqual(account.utf8) == true {
+      device.setMeta(DeviceMeta(forkGuard: device.meta.forkGuard), active: device.active)
+    }
+    return account
   }
 
   // §7.10 after a hello as `account`: holds are released; a signed-out decision is due for each product in which the
@@ -293,6 +308,17 @@ public struct ReplicaLifecycle: Sendable {
       _ = try Machines.replica.transition(from: .anon, .signIn, to: .deleted)
       device.remove(anon.id)
     }
+    // An anon replica left beside the bound one holds only the readable trees a person opened signed out, which nothing
+    // reconciles while it is inactive: they go, so they do not stay with whoever is at the device next (§7.10).
+    if let left = device.anon, !left.id.utf8.elementsEqual(target.utf8) {
+      device.modify(left.id) { left in
+        let held = Set(left.confirmed.keys).union(left.spent.keys).union(left.cursors.keys).union(left.staging.keys).union(left.known.keys)
+        for scope in held.sorted() where scope.tree != nil {
+          left.apply(.forgetScope(scope))
+          left.apply(.deleteKnown(scope))
+        }
+      }
+    }
     device.modify(target) { target in
       target.updateEntries { $0.lineage = account }
       let stamps: [Stamp] = target.outbox.flatMap { (entry: OutboxEntry) -> [Stamp] in
@@ -342,8 +368,7 @@ public struct ReplicaLifecycle: Sendable {
   }
 
   // Step 2: a dormant replica of the account is rebound with every cursor null; otherwise the anon replica, when
-  // entries are left in it, forgetting what was not found to the signed-out principal, since the account may read it
-  // (§6.7); a scope known gone stays gone. Otherwise a new bound replica. The bound replica's id.
+  // entries are left in it, its known scopes as they were. Otherwise a new bound replica. The bound replica's id.
   func bind(_ account: String, in device: inout LoadedDevice, identities: IdentitySource) throws -> String {
     if let dormant = device.dormant(of: account) {
       _ = try Machines.replica.transition(from: .dormant, .signIn, to: .bound)
@@ -360,9 +385,6 @@ public struct ReplicaLifecycle: Sendable {
         replica.update { meta in
           meta.state = .bound
           meta.account = account
-        }
-        for (scope, kind) in replica.known.sorted(by: { $0.key < $1.key }) where kind == .notFound {
-          replica.apply(.deleteKnown(scope))
         }
       }
       return anon.id
@@ -515,7 +537,7 @@ public struct ReplicaLifecycle: Sendable {
   // opened trees); none known gone or not found.
   public func subscriptionSet(of replica: LoadedReplica, _ set: SubscriptionSet) throws -> [ScopeRef] {
     let scopes: [ScopeRef] = switch set {
-    case .given(let given): given
+    case .given(let given, _): given
     case .own(let subscriptions) where replica.meta.state != .bound:
       subscriptions.opened.filter { if case .tree = $0.kind { true } else { false } }
     case .own(let subscriptions):
@@ -561,6 +583,19 @@ public struct ReplicaLifecycle: Sendable {
       replica.apply(.deleteKnown(opened))
     }
     return .subscribed
+  }
+
+  // §7.9 before a reconcile: the not-found of every tree no product holds open and no entry writes, either of them in the
+  // tree or its overlay, goes. It is all a tree the person may not read leaves, and once the tree is closed nothing needs its id on the
+  // device. A gone stays: it refuses a write into the account's own dead tree.
+  public func forgetClosedTrees(_ replica: inout LoadedReplica, opened: [ScopeRef]) {
+    let written = Set(replica.outbox.flatMap(\.scopes))
+    for (scope, kind) in replica.known.sorted(by: { $0.key < $1.key }) where kind == .notFound {
+      guard let tree = scope.tree, ![ScopeRef.tree(tree), .overlay(tree)].contains(where: { opened.contains($0) || written.contains($0) }) else {
+        continue
+      }
+      replica.apply(.deleteKnown(scope))
+    }
   }
 
   // A scope outside `subscribed` is forgotten, and every acked effect outside it ends, pulled or not: a legacy entry

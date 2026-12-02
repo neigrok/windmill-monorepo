@@ -47,23 +47,22 @@ matching the container does not establish that its inherited text is current.
   `backend/deploy/Caddyfile` answers every page and API path with a 503 and one plain-text sentence,
   "Windmill is down for a planned update and will be back shortly." No board draws it. Draw the page a
   person lands on during a pause, in the brand's voice and both themes, and say what an open tab shows.
-- **Corners off the radius scale.** The scale (`brand-foundations.md`, Corner radii) is drawn by web outside two rooms
+- **Corners off the radius scale.** The scale (`brand-foundations.md`, Corner radii) is drawn by web outside the gym room
   and by the Design System library, whose iOS and Android components bind the `Scale` collection's `radius/pill`
   (443:8), `radius/frame` (443:9), `radius/surface` (443:10) and `radius/mark` (443:11), with iOS cards on
   `ios/radius/card` 22, continuous; Material 3's stock FAB and number field keep their stock shapes. Where it does not
   hold yet:
-  - *Roadmap and gym on web.* `web/src/products/roadmap/` and `web/src/products/gym/` draw the legacy steps
-    (`--radius-sm` … `--radius-full`, `--look-radius-frame` and `--look-radius-inner`, gym's `--gym-card-radius`) and
-    raw values until each room's own pass moves them onto the roles. `web/test/styles/radius.test.js` holds each
-    folder's count of corners off the scale to a ceiling that may only fall (roadmap 283, gym 158); lower it as a pass
-    lands, and retire the legacy block of `web/src/styles/tokens/radius.css` with the last. Roadmap Coach's panel,
-    sheet, page and proposal review (`roadmap/coach/coach.css`, `coach/proposal/proposal.css`) already draw the roles;
-    their boards on the Roadmap Coach page draw the corners from before the scale. For the designer: redraw them on the
-    roles.
+  - *Gym on web.* Roadmap web is on the scale. `web/src/products/gym/` draws the legacy steps (`--radius-sm` …
+    `--radius-full`, its own `--gym-card-radius`) and raw values until its pass moves them onto the roles.
+    `web/test/styles/radius.test.js` holds every other folder, roadmap's included, to no corner off the scale and the
+    gym folder to a ceiling that may only fall (158); lower it as the pass lands, and retire the legacy block of
+    `web/src/styles/tokens/radius.css` with it. The roadmap room draws the roles in Roadmap Coach's panel, sheet, page
+    and proposal review too, while their boards on the Roadmap Coach page draw the corners from before the scale. For
+    the designer: redraw those boards on the roles.
   - *iOS and Android.* Both apps draw their own corners until their radius pass (dogfood node
     `radius-scale-native`).
 - **The roadmap Board and step page against the Instrument boards.** The web differs from I.01, I.02 and I.13 (Roadmap
-  file `1755:5287`) in five places:
+  file `1755:5287`) in six places:
   - Locked's outline is `--neutral-500`: the drawn border/subtle measures 1.28:1 by day and fails 3:1.
   - Up next's count is `--text-link`: the drawn brand colour measures 3.6:1 by day.
   - A card's description keeps two lines, as I.01's NOTE and the owner's R4 say; the Step card part draws one.
@@ -71,8 +70,10 @@ matching the container does not establish that its inherited text is current.
   - The step page keeps today's control sizes (toolbar 64, Open in Graph 44, Add 46) and colours (status tint,
     Complete's brand fill, 9px kind dot): the owner ruled type and radii only for it. I.13 draws smaller controls in
     text-primary.
-  For the designer: redraw Locked's outline and Up next's count at the contrast the web holds. Two more, drawn and built
-  alike, for the designer to judge:
+  - The columns and the tablet rail draw no frame (the owner, 2026-12-02); I.01 and I.02 draw a 1px border/subtle
+    hairline.
+  For the designer: redraw Locked's outline and Up next's count at the contrast the web holds, and the columns without a
+  frame. Two more, drawn and built alike, for the designer to judge:
   - Filled Up next and Done cards part from the canvas only by their hairline: its edge measures 1.28:1 by day and
     1.24:1 by night, and the fill about 1.1:1 against the canvas. I.01 draws them so.
   - The focus ring and an arriving card's glow are both terracotta edges, and side by side on the Board they read alike
@@ -82,13 +83,20 @@ matching the container does not establish that its inherited text is current.
   at least 40px tall, a 5px padding and a list that hugs its words. The Roadmap file's Instrument boards (I.05, I.06 in
   section `1755:5287`) swap the two fills and draw 36px rows 2px apart, a 6px padding and a 248px list. They draw the
   group hairline in `--border-subtle`, which equals the list's fill at night, so the build draws it in
-  `--border-default`. For the designer: settle the menu once in the Design System library, for every room.
-- **The roadmap room's row against I.01.** The row under the head (`identity/RoadmapIdentity.jsx`,
-  `identity/identity.css`) stands 64px tall where [I.01](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1766-11075)
-  draws 54. Its progress is 700 14/20 where I.01 draws 13/18 tabular figures with the done count one step brighter. Its
-  view switch is a 44px track of two buttons with the room's own 20px glyphs and `aria-pressed`, where I.01 draws a 34px
-  radiogroup with lucide kanban and git-commit-graph. *Find a step* is 44px tall where I.01 draws 32. The title already
-  follows I.01 and I.12. The next landing, which adds Display ⌄ to this row, builds the row's heights and these parts.
+  `--border-default`. The roadmap room's Display ⌄ and Focus ⌄ (`web/src/products/roadmap/RoomMenu.jsx`) draw the boards'
+  menu of I.03, I.08 and I.09, on `--surface-card` with a `--border-subtle` hairline, so the room shows both menus. The
+  boards draw menus that fit their frame; the build lets one grow to the window's edge and, taller than that, scroll
+  with a 24px fade at the edge that hides rows. For the designer: settle the menu once in the Design System library, for
+  every room, and draw how a menu too tall for its window scrolls.
+- **The roadmap row's kind chips fold into +N.** [I.04](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1758-5890) draws one
+  kind chip between *Find a step* and Display ⌄. The build (`web/src/products/roadmap/display/Display.jsx`) shows a chip
+  per kind while the row has room and folds the rest into a final chip, *+2*, named *2 more kinds filtered*, that opens
+  Display; the title, Find and Display ⌄ never leave the row. For the designer: draw the +N chip and the row with
+  several kinds filtered at 744 and 1440.
+- **The roadmap Graph's camera is a group.** [I.08](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1766-11140)
+  names the camera `role="toolbar"`; the build (`graph/GraphChrome.jsx`) names it a `role="group"` called Camera, since a
+  toolbar promises the arrow keys between its controls and the camera's controls are reached by Tab. For the designer:
+  name it a group on the board, or ask for the toolbar's arrow keys.
 
 ### Sync engine
 
@@ -1390,8 +1398,10 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   phones. Proposed, awaiting the owner: *All 8 steps done* / *Fork it to walk these steps yourself.*, with Fork primary on phones
   (25.03, 15.03).
 - **Board · states at 744px.** At 744–1023px the empty Board begins directly below the identity row, matching approved
-  33.01–33.03 with no filter strip, columns or rail. Populated controls begin at y116 and columns/Activity at y172 in the
-  744×960 reference, matching 34.01–34.03. Load-error centering remains tracked in the Roadmap alignment subtree.
+  33.01–33.03 with no filter strip, columns or rail. Populated, Find and Display ⌄ stand in the row and the columns begin
+  directly below it, at y106 in the 744×960 reference, as the Instrument row (I.01, I.04) draws it; 34.01–34.03 still draw
+  the filter strip that row replaced. For the designer: redraw or archive 34.01–34.03. Load-error centering remains
+  tracked in the Roadmap alignment subtree.
 - **Board · New step on an empty roadmap.** An owner's empty roadmap reaches the Board on phone, tablet and desktop. Its New
   step opens the composer (185:2149, 226:1055); the tablet keeps both the identity action and centered primary action in 33.01–33.03.
 - **Board · composer and picker at 744px.** At 744–1023px the owner-approved picker is a page inside

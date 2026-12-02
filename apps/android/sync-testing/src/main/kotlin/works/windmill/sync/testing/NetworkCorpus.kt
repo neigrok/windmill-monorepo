@@ -107,6 +107,7 @@ object NetworkCorpus {
                         "signIn" -> engine.signIn(step.member("account").str(), step.member("holdsRecords").obj().mapValues { it.value.bool() },
                             step["decisions"]?.obj()?.mapValues { it.value.str() }.orEmpty(),
                             step["counted"]?.obj()?.mapValues { it.value.arr().map(Json::str) }.orEmpty())
+                        "cancelSignIn" -> engine.cancelSignIn(step.member("account").str())
                         "signOut" -> engine.signOut(step["choice"]?.str(), step["counted"]?.arr()?.map(Json::str))
                         "discardUnsent" -> { engine.discardUnsent(step.member("replica").str()); Json.Null }
                         "reidentify" -> { engine.reidentify(); Json.Null }
