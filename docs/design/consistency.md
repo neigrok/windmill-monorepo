@@ -1391,8 +1391,10 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   phones. Proposed, awaiting the owner: *All 8 steps done* / *Fork it to walk these steps yourself.*, with Fork primary on phones
   (25.03, 15.03).
 - **Board · states at 744px.** At 744–1023px the empty Board begins directly below the identity row, matching approved
-  33.01–33.03 with no filter strip, columns or rail. Populated controls begin at y116 and columns/Activity at y172 in the
-  744×960 reference, matching 34.01–34.03. Load-error centering remains tracked in the Roadmap alignment subtree.
+  33.01–33.03 with no filter strip, columns or rail. Populated, Find and Display ⌄ stand in the row and the columns begin
+  directly below it, at y106 in the 744×960 reference, as the Instrument row (I.01, I.04) draws it; 34.01–34.03 still draw
+  the filter strip that row replaced. For the designer: redraw or archive 34.01–34.03. Load-error centering remains
+  tracked in the Roadmap alignment subtree.
 - **Board · New step on an empty roadmap.** An owner's empty roadmap reaches the Board on phone, tablet and desktop. Its New
   step opens the composer (185:2149, 226:1055); the tablet keeps both the identity action and centered primary action in 33.01–33.03.
 - **Board · composer and picker at 744px.** At 744–1023px the owner-approved picker is a page inside
