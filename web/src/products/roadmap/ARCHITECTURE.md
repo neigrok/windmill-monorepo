@@ -924,7 +924,7 @@ query took away hands focus to the columns' tab stop.
 
 From 1024px Locked, Up next and Done stand side by side in one scroller below the identity row and the filter
 row, which stay put; the identity row's measured bottom feeds the Board's top inset on every band. The columns
-scroll together, every frame running to the tallest column's length and every heading sticking to the
+scroll together, every column running to the tallest column's length and every heading sticking to the
 scroller's top. From 744px to 1023px one side column folds to a rail whose heading, deck and Show stay in view
 as the others scroll, Done first; Show swaps which one, a rail offers Show only while its column holds a card, and Up next never folds (`columnStage` in
 `BoardColumns.jsx`). Phones show one column at a time behind Locked · Up next · Done tabs, the shown column's

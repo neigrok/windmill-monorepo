@@ -61,8 +61,8 @@ Owners land on Board, visitors on Graph.
 **Tablet.** Locked and Up next take the columns; Done folds into a rail of stacked cards with
 *Show*. Showing a rail swaps which column folds (05.02, 05.03).
 
-**Desktop.** Columns run in flow order, **Locked · Up next · Done**, each a hairline frame with no fill
-(Instrument I.01). Up next is marked by its accent dot and its count alone. Each heading carries its count. The room row
+**Desktop.** Columns run in flow order, **Locked · Up next · Done**, with no frame and no fill (the owner, 2026-12-02;
+Instrument I.01 draws a hairline frame). Up next is marked by its accent dot and its count alone. Each heading carries its count. The room row
 holds the title ⌄, the progress, Board | Graph and *Find a step* (`/` in its tooltip); the verbs live in the shell head:
 Share, ✦ (Ask AI or Coach, ⌘K), **New step** and ⋯ (Activity, Export, Roadmap settings, Keyboard shortcuts). **Display ⌄**
 beside *Find a step* holds Sort and Filter by kind; each kind filtered shows as one removable chip between them while the
@@ -185,7 +185,7 @@ step and how many steps are up next.
 This must be true for a roadmap at its cap of 10,000 steps:
 
 - The Board scrolls as one: from 744px one scroller holds the three columns, no column scrolls on its own, each
-  heading stays pinned to the top and shows a divider once the Board scrolls, and the frames run to the tallest
+  heading stays pinned to the top and shows a divider once the Board scrolls, and every column runs to the tallest
   column's length (owner, 2026-12-01). On a phone the shown column is the one scroll.
 - Render the visible window plus a view's height either side per column, never less than 600px. Card
   height is measured, not assumed (46px for a title alone, up to 178px). A card settling above the view

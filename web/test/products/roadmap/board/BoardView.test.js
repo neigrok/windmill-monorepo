@@ -618,7 +618,7 @@ test('Chromium: skeleton cards hold still on every band in the card\'s look: rad
   const desktop = { cards: 8, moving: 0, radius: '12px', height: 66, border: '1px', title: [180, 14], detail: [240, 10] };
   assert.deepEqual(await measure({ width: 1440, height: 900 }, 'desktop'), desktop);
   assert.deepEqual(await measure({ width: 1440, height: 900 }, 'desktop', { reducedMotion: 'reduce' }), desktop);
-  assert.deepEqual(await measure({ width: 744, height: 900 }, 'tablet'), { cards: 5, moving: 0, radius: '12px', height: 66, border: '1px', title: [180, 14], detail: [208, 10] });
+  assert.deepEqual(await measure({ width: 744, height: 900 }, 'tablet'), { cards: 5, moving: 0, radius: '12px', height: 66, border: '1px', title: [180, 14], detail: [210, 10] });
   assert.deepEqual(await measure({ width: 390, height: 844 }, 'phone'), { cards: 3, moving: 0, radius: '12px', height: 66, border: '1px', title: [180, 14], detail: [240, 10] });
   assert.deepEqual(errors, []);
 });

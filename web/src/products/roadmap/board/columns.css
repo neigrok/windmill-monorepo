@@ -21,15 +21,14 @@
   padding-bottom: var(--space-6);
 }
 
-/* ---- A full column (I.01): a hairline frame with no fill; its cards sit 4px inside it. ---- */
+/* ---- A full column: no frame and no fill (owner, 2026-12-02); its cards sit 4px inside it. ---- */
 .st-board-columns-column {
   flex: 1 1 0;
   min-width: 0;
-  overflow: clip; /* its frame's corners round off the heading, and clipping, unlike scrolling, keeps the heading sticky */
+  overflow: clip; /* its corners round off the heading, and clipping, unlike scrolling, keeps the heading sticky */
   display: flex;
   flex-direction: column;
   padding: 0 4px 4px;
-  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-frame);
 }
 .st-board-columns-column > * {
@@ -98,15 +97,14 @@
 }
 
 /* ---- Tablet rail: drawn 136px wide at 744 and 168px at 900, its frame the Board's length, its face (heading, deck, Show) always
-   in view. A hairline frame as the columns, with the deck's cards in the card's look. ---- */
+   in view. No frame, as the columns, with the deck's cards in the card's look. ---- */
 .st-board-columns-rail {
   flex: 0 0 clamp(136px, calc((100% - 2 * var(--space-4)) * 0.205), 168px);
   min-width: 0;
-  overflow: clip; /* its frame's corners round off the sticky face, as a column's round off its heading */
+  overflow: clip; /* its corners round off the sticky face, as a column's round off its heading */
   display: flex;
   flex-direction: column;
   padding: 0 4px 4px;
-  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-frame);
 }
 .st-board-columns-rail-face {
