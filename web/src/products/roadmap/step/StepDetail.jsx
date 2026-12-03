@@ -268,16 +268,15 @@ export function StepDetail({
   const act = (action, extra = {}) => track('roadmap_board_step_action', { surface, action, ...extra });
 
   // Complete and Reset change the step in place and keep focus on its state; the room's toast says what moved and holds
-  // its Undo for six seconds. An Undo pressed while progress waits on its baseline writes nothing and is offered again;
+  // its Undo for six seconds. An Undo pressed while progress waits on its baseline writes nothing and the same offer is made again;
   // the toast leaves once the mark it speaks of is gone by any other way.
   const offered = useRef(null);
-  const offerUndo = (line, before, marked) => {
-    const offer = { id, marked };
+  const offerUndo = (line, before, offer) => {
     offered.current = offer;
     onNotify(line, { act: 'complete', overRefusal: true, offer, focusTarget: layerRef.current?.querySelector('.st-board-step-status'), action: { label: LABELS.undo, run: () => {
       if (!authority.current.editable) return;
       if (authority.current.progressBlocked) {
-        offerUndo(line, before, marked);
+        offerUndo(line, before, offer);
         return;
       }
       try {
@@ -301,14 +300,14 @@ export function StepDetail({
     const fromSubtasks = offersCompletion(workspace ?? { subtasks: [] }, facts);
     if (onComplete(id) === false) return;
     act(fromSubtasks ? 'completeFromSubtasks' : 'complete');
-    offerUndo(completedOutcome({ unlocked: facts.opens.map(titleOf) }) ?? completedToast({ step: titleOf(facts.step) }), before, true);
+    offerUndo(completedOutcome({ unlocked: facts.opens.map(titleOf) }) ?? completedToast({ step: titleOf(facts.step) }), before, { id, marked: true });
   };
   const reset = () => {
     if (!authority.current.editable || progressBlocked || currentStep.current !== id) return;
     const before = { completed, completedAt };
     if (onReset(id) === false) return;
     act('reset');
-    offerUndo(resetOutcome({ relocked: facts.relocks }) ?? t('roadmap.step.resetToast', { step: titleOf(facts.step) }), before, false);
+    offerUndo(resetOutcome({ relocked: facts.relocks }) ?? t('roadmap.step.resetToast', { step: titleOf(facts.step) }), before, { id, marked: false });
   };
   // A phone's check of a subtask is said in the toast with its Undo, which unchecks it again.
   const checked = (item) => {
