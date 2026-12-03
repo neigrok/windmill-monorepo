@@ -854,7 +854,7 @@ test('signed out, a subtree made under a roadmap the account already holds and a
       kept: [{ name: 'roadmap_carry', stage: 'subtree-kept' }] });
 });
 
-test('a refusal’s notice that also holds a Coach record about another roadmap, which only it holds, stays: the records about the placed roadmap are written again, and the carry-over reports it once', async (t) => {
+test('a refusal’s notice that also holds a Coach record about another roadmap, which only it holds, stays: the records about the placed roadmap are written again, and the carry-over tells it once', async (t) => {
   const disk = browser(t);
   const server = new Server();
   const id = await plantedSignedOut();
@@ -870,15 +870,15 @@ test('a refusal’s notice that also holds a Coach record about another roadmap,
       { d: [made('coachThread', 'thread0002', { treeId: 't_00000000000000bb', stepId: null, title: 'Elsewhere' })] },
     ] } });
   });
-  const { carry, reported } = started(t, disk, engine);
+  const { carry, reported, tracked } = started(t, disk, engine);
   await settled(carry, engine);
   await carry.run(engine);
   await sent(engine);
   const notice = engine.device.activeReplica.notices.find((each) => each.id === 'notice:g9/0');
   assert.deepEqual({ held: holding(engine, id), coach: coachOf(engine), dismissed: notice.dismissed === true, ledger: CarryLedger.of(engine.readMetadata(RoadmapScopes.account).devices[CarryLedger.key(id)]).refusal,
-    old: await oldStores(), reported }, {
+    old: await oldStores(), reported, kept: tracked.filter(({ stage }) => stage.endsWith('-kept')) }, {
     held: SAILED, coach: { conversations: [{ about: id, said: [['person', 'Where do I start?', null, false]] }], proposals: [] }, dismissed: false,
-    ledger: { notice: 'notice:g9/0', settles: false }, old: NOTHING_OLD, reported: [{ operation: 'roadmap-carry-write', tags: { stage: 'coach', refusal: 'otherRoadmap' } }],
+    ledger: { notice: 'notice:g9/0', settles: false }, old: NOTHING_OLD, reported: [], kept: [{ name: 'roadmap_carry', stage: 'other-roadmap-kept' }],
   });
 });
 
@@ -953,8 +953,8 @@ test('a refusal’s notice that holds a subtree and Coach records of another roa
   let waits = 2;
   carry.pulled = (engine, scopes) => (scopes.includes(RoadmapScopes.tree(id)) && waits-- > 0 ? Promise.resolve(false) : pulled(engine, scopes));
   for (let run = 0; run < 3; run += 1) await carry.run(engine);
-  assert.deepEqual({ waits, listed: holding(engine, id).listed, reported, kept: tracked.filter(({ stage }) => stage === 'subtree-kept') }, { waits: -1, listed: true,
-    reported: [{ operation: 'roadmap-carry-write', tags: { stage: 'coach', refusal: 'otherRoadmap' } }], kept: [{ name: 'roadmap_carry', stage: 'subtree-kept' }] });
+  assert.deepEqual({ waits, listed: holding(engine, id).listed, reported, kept: tracked.filter(({ stage }) => stage.endsWith('-kept')) }, { waits: -1, listed: true,
+    reported: [], kept: [{ name: 'roadmap_carry', stage: 'subtree-kept' }, { name: 'roadmap_carry', stage: 'other-roadmap-kept' }] });
 });
 
 // A carry the account's change interrupts: `change` runs as the carry-over asks the server of `tree`, its first await.
