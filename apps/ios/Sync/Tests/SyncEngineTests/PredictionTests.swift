@@ -230,7 +230,7 @@ struct PredictionTests {
     if refuse {
       let notices = try rig.engine.currentNotices("probe")
       #expect(notices.map(\.code) == [.invalid])
-      #expect(notices.map(\.content.dependents) == [[NoticeContent(command: command), NoticeContent(command: command)]])
+      #expect(notices.map(\.content.dependents) == [[NoticeContent(scope: Rig.scope, command: command), NoticeContent(scope: Rig.scope, command: command)]])
     } else {
       #expect(try rig.engine.currentNotices("probe") == [])
     }

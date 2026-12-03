@@ -182,10 +182,13 @@ public struct Hold: Sendable {
     }
   }
 
-  // True iff every entry of the gesture was held, and so removed, its dependents folded silently.
+  // True iff every entry of the gesture was held, and so removed, its dependents folded silently. The device rows an act's
+  // Undo names go back with it (§7.3 Device rows); a cancel through requestInverse has put them back already, which leaves
+  // none here.
   public func undo(_ gestureId: String, in replica: inout LoadedReplica) throws -> Bool {
     let gesture = replica.outbox.filter { $0.gestureId.utf8.elementsEqual(gestureId.utf8) }
     guard !gesture.isEmpty, gesture.allSatisfy({ $0.state == .held }) else { return false }
+    _ = replica.putBack(replica.journal.act(gestureId)?.local ?? [])
     try SilentFold(gesture.map { (entry: $0, event: .undo) }, over: replica, registry: registry).apply(to: &replica)
     return true
   }

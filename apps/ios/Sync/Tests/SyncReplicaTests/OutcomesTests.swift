@@ -94,6 +94,37 @@ struct OutcomesTests {
     #expect(replica.entry("end/0")?.writeTargets == [WriteTarget(key: RecordKey("run", "runmine1"), from: "runmine1")])
   }
 
+  // §7.3 Device rows: the values the journal keeps of a row an Undo takes back follow the hook's rewrite, so the row still
+  // reads what the act wrote and the Undo puts it back.
+  @Test func aJoinRewritesTheJournaledDeviceRowsAlike() throws {
+    let rewrite: DeviceValueRewrite = { product, key, value, type, from, to in
+      guard product == "probe", key == "rack", type == "run", value["run"] == from.json else { return value }
+      return ["run": to.json]
+    }
+    let instance = Instance(actor: try Stamp.Actor("r_aaaaaaaaaaaa"), deviceNow: 5000, appVersion: "1")
+    let identities = try QueuedIdentities([:])
+    var replica = LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .bound, account: "A"), wholeScopes: true)
+    let start = Gesture(
+      changes: [], command: Command(name: "probe.start", args: ["id": "runmine1", "startedAt": 5000, "join": true]),
+      predict: [.create("run", id: .given("runmine1"), ["startedAt": 5000])], local: [DeviceWrite(key: "rack", value: ["run": "runmine1"])],
+      gestureId: "start")
+    _ = try CommitPlanner(registry: Self.probe).commit(start, in: .product("probe"), to: &replica, as: instance, identities: identities,
+                                                        gestureIdTaken: false)
+    let kept = JournaledRow(product: "probe", key: "rack", before: .null, written: ["run": "runmine1"])
+    replica.updateJournal { $0.acts.append(ReversibleAct(actId: "act", sourceEntries: [], local: [kept])) }
+    let planner = PushPlanner(registry: Self.probe, rewriteDeviceValue: rewrite)
+    let request = try #require(try planner.number(&replica, at: 5000))
+    let joined = try PushResponse(json: [
+      "serverTime": 5010, "epoch": "ep-1", "as": "A", "lastN": 1,
+      "results": [["n": 1, "s": "ok", "seq": 3, "write": [["t": "run", "id": "runtheir", "from": "runmine1", "born": "4000:0:srv"]]]],
+    ])
+    var receiving = instance
+    try Self.receive(.ok(joined), to: request, by: planner, in: &replica, instance: &receiving, timing: .steady(send: 5000, recv: 5010),
+                     identities: identities)
+    #expect(replica.deviceRows["probe"]?["rack"] == ["run": "runtheir"])
+    #expect(replica.journal.act("act")?.local == [JournaledRow(product: "probe", key: "rack", before: .null, written: ["run": "runtheir"])])
+  }
+
   @Test(arguments: ["run00001", "run00002"])
   func retainedAliasesReuseTheFirstRecoveredTarget(_ recovered: String) throws {
     let planner = PushPlanner(registry: Self.probe)
@@ -385,8 +416,8 @@ struct OutcomesTests {
       ["id": "notice:g1/0", "scope": "self/probe", "code": "invalid", "at": 5004, "content": [
         "d": [card("card0009", "5000:0", "Thirteen char", "5000:0", true)],
         "dependents": [
-          ["d": [card("card0009", "5000:0", "Fixed", "5001:0", false), card("card0010", "5001:0", "Fourth", "5001:0", true)]],
-          ["d": [card("card0010", "5001:0", "Edited", "5003:0", false)]],
+          ["d": [card("card0009", "5000:0", "Fixed", "5001:0", false), card("card0010", "5001:0", "Fourth", "5001:0", true)], "scope": "self/probe"],
+          ["d": [card("card0010", "5001:0", "Edited", "5003:0", false)], "scope": "self/probe"],
         ],
       ]],
       ["id": "notice:g2/0", "scope": "self/probe", "code": "invalid", "at": 5004, "content": [
@@ -455,7 +486,8 @@ struct OutcomesTests {
         "notices": [[
           "id": "notice:g1/0", "scope": "self/probe", "code": "invalid", "at": 5002,
           "content": ["d": [created("card0009", "One", "5000")], "dependents": [
-            ["d": [created("card0010", "Two", "5001")]], ["d": [edited("Edited", "5003")]], ["d": [edited("Again", "5004")]],
+            ["d": [created("card0010", "Two", "5001")]], ["d": [edited("Edited", "5003")], "scope": "self/probe"],
+            ["d": [edited("Again", "5004")], "scope": "self/probe"],
           ]],
         ]],
       ]]],

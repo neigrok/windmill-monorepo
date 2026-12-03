@@ -150,7 +150,7 @@ f, scope?}]`, `scope` naming a scope other than the plan's), then applies each o
 | `{op: "remove", t, id}` | `remove(id)` |
 | `{op: "move", t, id, below}` | `move(id, below:)` |
 | `{op: "guardRead", t, id, fields}` | `guardRead(id, fields:)` |
-| `{op: "device", key, value}` | `device(key, value)` |
+| `{op: "device", key, value, reversible?}` | `device(key, value, {reversible})` |
 
 `valid` is `Valid(entity, fields: checked, at: moment)`, where the entity decodes from `f` with the
 operation's id and `checked` defaults to `fields`, then to every field. A violation ends the vector with it.
@@ -286,7 +286,12 @@ A segment whose `undo` is `[]` is named for evidence alone (`evidenceForUndo`). 
 replaces `segments`: the phone opens the record's draft, edits `current` over it and saves it through
 `ActionRunner.save`, the act being the save's; its outcome is `{kind}` of the `SaveResult`.
 `steps` run in order over the real local engine and the reference server: `sync`, `undo` (of the act),
-`redo` (of the last request), `read` (the last request's result) and `cancel` (as `run/composed.json` reads it). The output names the act's outcome, each
+`redo` (of the last request), `read` (the last request's result), `cancel` (as `run/composed.json` reads it) and
+`devices` (the device rows `devices` names, `{devices: {<key>: value or null}}`). A plan's `device` operation with
+`reversible: true` names a row the act's Undo takes back (engine §7.3 Device rows); `redoSlots`, `[{index, scope,
+plan, undo}]`, are the product's slots a `redo` passes, each plan's device rows written in place of those the Undo took
+back. The output names the act's outcome, each
 step's `InverseResult` without its engine-drawn ids, and inspected records as `{id, <field>}`, `field` an
-inspect item's (default `title`). A plan that opts into Undo outside a reversible action is a programming fault,
-`{error: true}`.
+inspect item's (default `title`). An `undo` after a `redo` takes back that Redo, by the handle the Redo answered. A plan
+the kit refuses expects `{error: true, planRule}`, the §8.3 rule its `PlanError` names: one that opts into Undo outside a
+reversible action is rule 10, and a reversible device row in an act that does not opt into Undo is rule 12.

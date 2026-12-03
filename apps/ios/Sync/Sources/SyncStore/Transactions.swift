@@ -117,6 +117,7 @@ extension Store {
         var events: [EngineEvent] = []
         var change = StoreChange()
         var wrote = false
+        var wroteRows: [String: String] = [:]
         let views = ActViews()
         for (index, scope) in request.scopes.enumerated() {
           var gesture = try segment(prepared, index, scope, tx)
@@ -139,6 +140,7 @@ extension Store {
               change.merge(batch.change)
               wrote = true
             }
+            if let product = registry.product(of: scope) { for row in gesture.local { wroteRows[row.key] = product } }
             localCount += receipt.localIds.count
             for id in receipt.retired where !retired.contains(id) { retired.append(id) }
             for id in receipt.superseded where !superseded.contains(id) { superseded.append(id) }
@@ -146,7 +148,7 @@ extension Store {
         }
         if wrote, undoPlan != nil {
           var replica = try loaded(active, in: tx, reads: undoReads, entries: EntrySelection())
-          try planners.commits.record(act: gestureId, plan: undoPlan, receipts: receipts, in: &replica)
+          try planners.commits.record(act: gestureId, plan: undoPlan, receipts: receipts, wroteRows: wroteRows, in: &replica)
           try BatchWriter(tx).apply(replica.batch)
           change.merge(replica.batch.change)
         }

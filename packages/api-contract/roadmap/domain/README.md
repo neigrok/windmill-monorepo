@@ -64,7 +64,7 @@ scope it is read through has ended), or where it holds records of its tree scope
 `made:<T>` row (`made`), or the server has sent none of the records, nor of its overlay (none carries an `ru`). A
 roadmap the device made so reads as read while its scopes boot, in whatever order; of any other, a pull under way leaves
 it unread, whatever rows it has brought. A device lets every `made:<T>` row go at each account change (the web through its
-engine's `dropDeviceRows`, the iPhone through `ForgetMade`), as the account's copy may then be pulled again whole. §5 Dates: the server has received a mark once no entry the device queues (held, ready, sent or
+engine's `dropDeviceRows`, the iPhone through `ForgetMade`), as the account's copy may then be pulled again whole. The Undo of a roadmap's or a subtree's creation keeps its row: the roadmap stays drawn until the server takes it away, and the row keeps it read while a pull under way brings it in. §5 Dates: the server has received a mark once no entry the device queues (held, ready, sent or
 acked) still changes its record, and its `recordedAt` is that record's `ru`; a mark an entry still changes is the
 device's, with no `recordedAt`. Every mark's `deviceAt` is its stamp's milliseconds. `updatedAt` is the newest `ru` among the
 roadmap's record, its tree scope's records and its overlay's. `stampedAt` is the milliseconds of the newest engine stamp
@@ -98,7 +98,7 @@ that read dated it, else as any complete opening is. A roadmap the device has re
 
 `progress` dates an ordinary mark by when the person made it: its device time (`deviceAt`), falling back to the server's
 receipt (`recordedAt`) where the mark holds no device time, none or one at the epoch.
-For a complete opening it reproduces `readerView`: a stored complete mark with a non-UNSET stamp
+A complete opening is dated so: a stored complete mark with a non-UNSET stamp
 keeps its date; otherwise the later stamp of target completion and the pointer/branch register
 supplies the date. The target's latest mark is selected by full stamp, carrying that mark's date by
 the same rule; a pointer/branch stamp carries its own physical milliseconds. Unstamped evidence cannot
@@ -191,7 +191,7 @@ the registry its caller composes). Files:
 |---|---|
 | `rules.json` | Entity facts and the rule book, compared by `RuleBookParity` |
 | `values.json` | Every LOCAL spec, and each writable entity's check order |
-| `carry-actions.json` | The carry-over's acts (`domain/carry.js`, §8.2): a roadmap the old bundle kept created under the id it takes, noted as made on the device, and not made again where the account's list holds it or knows it as spent; and the roadmap's own records a refused creation's notice holds written again where the roadmap is placed: a later register over the server's, a step and link made, a removal held, a note's text, a pointer that follows a moved roadmap, an ordered item below its step's, what the device holds dead or an orphan landed left, and nothing of unsaid scope beside a subtree |
+| `carry-actions.json` | The carry-over's acts (`domain/carry.js`, §8.2): a roadmap the old bundle kept created under the id it takes, noted as made on the device, and not made again where the account's list holds it or knows it as spent; and the roadmap's own records a refused creation's notice holds written again where the roadmap is placed: a later register over the server's, a step and link made, a removal held, a note's text, a pointer that follows a moved roadmap, an ordered item below its step's, what the device holds dead or an orphan landed left, nothing of unsaid scope beside a subtree, and a scoped record beside a subtree where its scope is the roadmap's |
 | `roadmaps-actions.json` | Create a roadmap (genesis kinds or a legend of its own, first steps, chunks), delete a root held, title and guide, a root's visibility, a subtree made with no connection |
 | `steps-actions.json` | Create a step with its links, change and reorder with the step's life, delete held, prerequisites added and retired through absent steps, loops, import in chunks |
 | `kinds-actions.json` | Create, change, reorder, delete; a worn hue; the cap; `roadmap.recolourKind` and its predictions |
@@ -309,7 +309,7 @@ value equivalent to unset; `createdRecord`; or a product `command` with its evid
 | Add, change or move a subtask or a link | `createdRecord`, or the changed fields and `ord` | the change; a deleted subtask or link is terminal, so the Redo of an add brings nothing back |
 | Delete a subtask or a link | none: the type is terminal. The delete is held nine seconds, and `cancelHeld` in the hold is its one Undo | — |
 | Create a roadmap | `roadmap.undoCreateRoadmap {tree}` over the record and its tree scope, unchanged since: the roadmap dies while nothing changed in it, its owner's overlay included. Each tree segment is the Undo's evidence (`evidenceForUndo`, `undo: []`), journaled so its receipts prove the scope | none: a new roadmap is a new creation |
-| Create a subtree | `roadmap.undoCreateSubtree {tree, step, subtree}` over the step's `branch`, the subtree's record and its tree scope; a step revived before it, its life | `redoCreateSubtree`: the product's slots (`redoCreateSubtree(creation, fresh)` in `roadmaps.js`) plant a new subtree under a fresh id while the `branch` is still the one the Undo cleared (R-8) |
+| Create a subtree | `roadmap.undoCreateSubtree {tree, step, subtree}` over the step's `branch`, the subtree's record and its tree scope; a step revived before it, its life | `redoCreateSubtree`: the product's slots (`redoCreateSubtree(creation, fresh)` in `roadmaps.js`) plant a new subtree under a fresh id while the `branch` is still the one the Undo cleared, and note `made:<fresh>` as the Redo is asked (R-8) |
 | Delete a roadmap | none after its hold (R-7); `cancelHeld` in the hold, which brings back the Coach conversations and proposals it took | — |
 | Save a step's note | the note's `text`, from the text the draft was saved from (`""` for a first note): `StepNote` saves reversibly, so each save is an act; it skips where a write the device had not seen changed the note | writes the saved text back |
 | The landing note | none: device rows are the device's | — |
@@ -319,14 +319,14 @@ value equivalent to unset; `createdRecord`; or a product `command` with its evid
 binding, and in Swift over the model server with `RoadmapServerRules`; a scene with `signedOut: true` plays on phones that
 are signed out, whose replica sends nothing. A step is `{run: <action>, input, as?, on?}`, `{save: "StepNote", input: {tree, step, text}, as?}`, `{sync: true}`, `{advance: ms}`, `{undo | redo | read | cancelHeld:
 <role>}` (`subtree: true` gives a Redo the product's slots; an Undo or a Redo takes the Undo handle of its role's receipt, or of the
-Redo before it), `{device: <name>}`, `{inspect: {scope, t, fields}}`, `{conversation: <thread>}`, `{propose: {treeId, changes},
+Redo before it), `{device: <name>}`, `{made: true}`, `{inspect: {scope, t, fields}}`, `{conversation: <thread>}`, `{propose: {treeId, changes},
 thread, message, as?}`, a proposal minted as a turn mints one, `propose_roadmap_change` over the phone's copy with ids the runner
 mints and then `MintProposal` in `thread` on Coach's `message`, its role's result `{proposal, changes}` (the record's changes,
 each new step and kind under its id), or `{undoProposal: <role>}`, an applied proposal undone as a surface undoes it: the Undo
 of its role's `ApplyProposal`, then `ProposalUndone` with what it came to. An
 input names a role's result as `$role` or `$role.path`. Outcomes are a run's kind, a proposal minted's, a save's result kind, the `InverseResult` without its ids, an undone proposal's
 `{inverse, outcome}`, the Undo's result without its ids and `ProposalUndone`'s answer,
-`{cancelHeld}`, an inspection's visible records, and `{conversation}`: null where the read `conversation` draws none, else
+`{cancelHeld}`, `{made}`, the roadmaps whose `made:<T>` row the phone holds, sorted, an inspection's visible records, and `{conversation}`: null where the read `conversation` draws none, else
 `{messages, fates}`, how many of each it reads. In what a scene reads back, a minted id (`t_` and sixteen hex
 digits, or sixteen of `0-9a-z`) is named by the first role whose result holds it, `$role` or `$role.path`, and one no role
 holds is `<new>`; every other string stands as it is. A product inverse (`undoCreateRoadmap`, `undoCreateSubtree`, `redoCreateSubtree`) draws nothing until the server

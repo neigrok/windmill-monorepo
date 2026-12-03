@@ -281,16 +281,18 @@ export class ActionRunner {
     return decided;
   }
 
-  // The engine's request for an act's segments: their scopes in order, one hold when any plan holds, and each opted
-  // segment's Undo recipes by its index.
+  // The engine's request for an act's segments: their scopes in order, one hold when any plan holds, each opted
+  // segment's Undo recipes by its index, and the device rows the act's Undo takes back.
   /** @param {readonly { scope: string, plan: import('./plans.js').Plan }[]} segments */
   actRequest(segments) {
     const opted = segments.flatMap(({ scope, plan }, index) => {
       const recipes = translateUndo(plan, scope);
       return recipes === null ? [] : [{ index, recipes }];
     });
+    const local = [...new Set(segments.flatMap(({ plan }) => plan.deviceWrites.filter((write) => write.reversible).map((write) => write.key)))];
+    if (local.length > 0 && opted.length === 0) throw new PlanError(12, 'a reversible device row needs its act to opt into Undo');
     return { scopes: segments.map((item) => item.scope), hold: segments.some((item) => item.plan.isHeld),
-      ...(opted.length ? { undo: { version: /** @type {const} */ (1), segments: opted } } : {}) };
+      ...(opted.length ? { undo: { version: /** @type {const} */ (1), segments: opted, ...(local.length ? { local } : {}) } } : {}) };
   }
 
   // One segment's gesture over the views through the act's earlier segments, a gone record refusing it.
@@ -441,8 +443,9 @@ export class ActionRunner {
   }
 
   // The inverse of the Undo `requestId` of `act`, restoring only what it applied, or what `productSlots` (by source
-  // ordinal, with the scope each source wrote) name instead, as a product's Redo of a terminal creation does. It answers
-  // the Redo's result and the Undo of the act the Redo wrote, checked as `act`'s was; none where the Redo is unavailable.
+  // ordinal, with the scope each source wrote) name instead, as a product's Redo of a terminal creation does, each slot's
+  // plan writing its device rows in place of those the act's Undo took back. It answers the Redo's result and the Undo of
+  // the act the Redo wrote, checked as `act`'s was; none where the Redo is unavailable.
   /**
    * @param {string} requestId
    * @param {UndoHandle} act
@@ -453,7 +456,8 @@ export class ActionRunner {
     precondition(act instanceof UndoHandle, 'a Redo takes the handle of the act its Undo took back');
     const undone = this.inverseResult(requestId);
     if (undone.kind === 'unavailable') return { result: undone, undo: null };
-    const slots = productSlots?.map(({ index, scope, plan }) => ({ index, recipes: translateUndo(plan, scope) ?? [] }));
+    const slots = productSlots?.map(({ index, scope, plan }) => ({ index, recipes: translateUndo(plan, scope) ?? [],
+      ...(plan.deviceWrites.length ? { local: Object.fromEntries(plan.deviceWrites.map((write) => [write.key, write.value])) } : {}) }));
     const result = await this.port('requestInverse')(undone.inverseActId, slots);
     return { result, undo: result.kind === 'unavailable' ? null : new UndoHandle(MINTED, result.inverseActId, act.checks) };
   }

@@ -59,11 +59,13 @@ sealed interface CommitOutcome {
     data class Refused(val code: RefusalCode, val detail: Json?, val notice: String? = null) : CommitOutcome
 }
 
-// An act's request; `undo` opts named segments into Undo after the hold (K-3), each by its index among `scopes`.
+// An act's request; `undo` opts named segments into Undo after the hold (K-3), each by its index among `scopes`, and `undoLocal` names
+// the device rows the act writes that its Undo takes back.
 data class ActRequest(val scopes: List<ScopeRef>, val hold: Boolean = false, val gestureId: String? = null,
-    val holdMs: Long = works.windmill.sync.core.Constants.HOLD_MS, val undo: List<UndoSegment>? = null)
-// One act segment's Undo recipes, by the segment's index; a Redo's explicit slots replace a source's recipes by the same index.
-data class UndoSegment(val index: Int, val recipes: List<UndoRecipe>)
+    val holdMs: Long = works.windmill.sync.core.Constants.HOLD_MS, val undo: List<UndoSegment>? = null, val undoLocal: List<String> = emptyList())
+// One act segment's Undo recipes, by the segment's index; a Redo's explicit slots replace a source's recipes by the same index, and its
+// `local` device rows replace the rows the inverted act journaled.
+data class UndoSegment(val index: Int, val recipes: List<UndoRecipe>, val local: List<DeviceWrite> = emptyList())
 // What an Undo or Redo of an act has come to (§7.3 Undo of an act).
 sealed interface InverseResult {
     val json: Json
@@ -111,7 +113,7 @@ data class TextValue(val text: String, val merged: Boolean, val pending: Boolean
 data class Record(val type: String, val id: RecordID, val life: Life?, val born: Stamp?, val values: Map<String, Json>,
     val texts: Map<String, TextValue>, val serials: Map<String, Json>, val rc: Long?, val ru: Long?,
     val isVisible: Boolean, val isPending: Boolean, val isHeld: Boolean)
-// A refused entry's content, kept whole: an opted command's projections by scope, and, beside them, the scope each dependent part came from.
+// A refused entry's content, kept whole: an opted command's projections by scope, and the scope each dependent part was committed in.
 data class NoticeContent(var deltas: List<Delta> = emptyList(), var command: Command? = null, var dependents: List<NoticeContent> = emptyList(),
     var predictions: List<ScopedDeltas>? = null, var scope: ScopeRef? = null)
 data class Notice(val id: String, val product: String, val scope: ScopeRef, val code: RefusalCode, val detail: Json?,

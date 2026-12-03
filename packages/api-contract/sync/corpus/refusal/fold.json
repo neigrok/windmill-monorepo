@@ -923,7 +923,8 @@
                           "runId": "run00001",
                           "endedAt": 6000
                         }
-                      }
+                      },
+                      "scope": "self/probe"
                     },
                     {
                       "cmd": {
@@ -932,7 +933,8 @@
                           "runId": "run00001",
                           "endedAt": 6000
                         }
-                      }
+                      },
+                      "scope": "self/probe"
                     }
                   ]
                 },
@@ -1393,7 +1395,8 @@
                           "runId": "run00001",
                           "endedAt": 6000
                         }
-                      }
+                      },
+                      "scope": "self/probe"
                     },
                     {
                       "cmd": {
@@ -1402,7 +1405,8 @@
                           "runId": "run00001",
                           "endedAt": 6000
                         }
-                      }
+                      },
+                      "scope": "self/probe"
                     }
                   ]
                 },
@@ -2108,7 +2112,8 @@
                             ]
                           }
                         }
-                      ]
+                      ],
+                      "scope": "self/probe"
                     }
                   ]
                 },
@@ -2576,7 +2581,8 @@
                             ]
                           }
                         }
-                      ]
+                      ],
+                      "scope": "self/probe"
                     },
                     {
                       "d": [
@@ -2591,7 +2597,8 @@
                             ]
                           }
                         }
-                      ]
+                      ],
+                      "scope": "self/probe"
                     },
                     {
                       "cmd": {
@@ -2600,7 +2607,8 @@
                           "runId": "run0000b1",
                           "endedAt": 5003
                         }
-                      }
+                      },
+                      "scope": "self/probe"
                     }
                   ]
                 },
@@ -2638,7 +2646,7 @@
     }
   },
   {
-    "name": "a refused tag create folds a link keyed by it and a mark in another scope keyed by it",
+    "name": "a refused tag create folds a link keyed by it and a mark in another scope keyed by it, each naming the scope it was committed in",
     "input": {
       "device": {
         "active": "rp_00000000000000000000000000000001",
@@ -3029,7 +3037,8 @@
                             "5001:0:r_aaaaaaaaaaaa"
                           ]
                         }
-                      ]
+                      ],
+                      "scope": "tree/b_00000001"
                     },
                     {
                       "d": [
@@ -3043,7 +3052,8 @@
                             ]
                           }
                         }
-                      ]
+                      ],
+                      "scope": "self/overlay/b_00000001"
                     }
                   ]
                 },
@@ -3424,7 +3434,8 @@
                             ]
                           }
                         }
-                      ]
+                      ],
+                      "scope": "tree/b_0000000b"
                     },
                     {
                       "d": [
@@ -3443,7 +3454,8 @@
                             ]
                           }
                         }
-                      ]
+                      ],
+                      "scope": "tree/b_0000000b"
                     },
                     {
                       "d": [
@@ -3457,7 +3469,8 @@
                             ]
                           }
                         }
-                      ]
+                      ],
+                      "scope": "self/overlay/b_0000000b"
                     }
                   ]
                 },
@@ -3877,7 +3890,8 @@
                             ]
                           }
                         }
-                      ]
+                      ],
+                      "scope": "self/probe"
                     }
                   ]
                 },
@@ -4263,7 +4277,8 @@
                             ]
                           }
                         }
-                      ]
+                      ],
+                      "scope": "self/probe"
                     }
                   ]
                 },
@@ -4697,7 +4712,8 @@
                             "5001:0:r_aaaaaaaaaaaa"
                           ]
                         }
-                      ]
+                      ],
+                      "scope": "self/probe"
                     }
                   ]
                 },
@@ -5132,7 +5148,8 @@
                             ]
                           }
                         }
-                      ]
+                      ],
+                      "scope": "self/probe"
                     }
                   ]
                 },
@@ -5983,7 +6000,8 @@
                             ]
                           }
                         }
-                      ]
+                      ],
+                      "scope": "self/probe"
                     },
                     {
                       "d": [
@@ -5998,7 +6016,8 @@
                             ]
                           }
                         }
-                      ]
+                      ],
+                      "scope": "self/probe"
                     }
                   ]
                 },
@@ -6645,7 +6664,8 @@
                             ]
                           }
                         }
-                      ]
+                      ],
+                      "scope": "self/probe"
                     }
                   ]
                 },
@@ -8080,7 +8100,8 @@
                             ]
                           }
                         }
-                      ]
+                      ],
+                      "scope": "self/probe"
                     },
                     {
                       "d": [
@@ -8095,7 +8116,8 @@
                             ]
                           }
                         }
-                      ]
+                      ],
+                      "scope": "self/probe"
                     }
                   ]
                 },
@@ -8663,7 +8685,8 @@
                           "startedAt": 5001,
                           "join": true
                         }
-                      }
+                      },
+                      "scope": "self/probe"
                     }
                   ]
                 },
@@ -9388,7 +9411,8 @@
                             ]
                           }
                         }
-                      ]
+                      ],
+                      "scope": "self/probe"
                     }
                   ]
                 },
@@ -9886,7 +9910,8 @@
                             ]
                           }
                         }
-                      ]
+                      ],
+                      "scope": "self/probe"
                     }
                   ]
                 },

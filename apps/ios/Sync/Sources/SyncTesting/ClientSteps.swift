@@ -103,6 +103,7 @@ public struct PlannedDevice: ClientDevice {
       var receipts: [ActSegmentReceipt] = []
       var retired: [String] = [], superseded: [String] = []
       var wrote = false
+      var wroteRows: [String: String] = [:]
       for (index, item) in segments.enumerated() {
         var gesture = item.gesture
         gesture.gestureId = gestureId; gesture.hold = held
@@ -114,6 +115,7 @@ public struct PlannedDevice: ClientDevice {
         case .committed(let receipt):
           let changed = !receipt.localIds.isEmpty || !receipt.retired.isEmpty || !receipt.superseded.isEmpty || !gesture.local.isEmpty
           if changed { wrote = true } else { working = before }
+          if let product = commits.registry.product(of: item.scope) { for row in gesture.local { wroteRows[row.key] = product } }
           receipts.append(ActSegmentReceipt(scope: item.scope, stamp: changed ? receipt.stamp : nil, localIds: receipt.localIds, ids: receipt.ids))
           offset += receipt.localIds.count
           for id in receipt.retired where !retired.contains(id) { retired.append(id) }
@@ -121,7 +123,7 @@ public struct PlannedDevice: ClientDevice {
         }
       }
       guard wrote else { return nil }
-      try commits.record(act: gestureId, plan: plan, receipts: receipts, in: &working)
+      try commits.record(act: gestureId, plan: plan, receipts: receipts, wroteRows: wroteRows, in: &working)
       replica = working
       return .committed(ActReceipt(gestureId: gestureId, segments: receipts, retired: retired, superseded: superseded,
                                   releaseAt: held && offset > 0 ? instance.deviceNow + commits.limits.holdMs : nil))

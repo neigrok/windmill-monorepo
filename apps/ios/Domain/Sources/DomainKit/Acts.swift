@@ -114,7 +114,7 @@ extension ActionRunner {
           switch try decide(action, in: context, moment: Moment(now: Instant(ms: context.now), zone: zone)) {
           case .refuse(let refusal): return (nil, .done(.refused(refusal)))
           case .unchanged(let result): return (nil, .done(.unchanged(result)))
-          case .write(let act, let result): return (request(act.segments), .writing(act, result))
+          case .write(let act, let result): return (try request(act.segments), .writing(act, result))
           }
         }, segment: { step, index, context in
           guard case .writing(let act, _) = step else { preconditionFailure("only a writing act has segments") }
@@ -177,7 +177,7 @@ extension ActionRunner {
             }
           }
           guard !segments.isEmpty else { return (nil, .done(.unchanged(results: results))) }
-          return (request(segments.map(\.scoped)), .writing(segments, results: results))
+          return (try request(segments.map(\.scoped)), .writing(segments, results: results))
         }, segment: { step, index, context in
           guard case .writing(let segments, _) = step else { preconditionFailure("only a writing act has segments") }
           do { return try segment(segments[index].scoped, in: context) }
@@ -211,14 +211,17 @@ extension ActionRunner {
     catch { return .refuse(A.Refusal(error)) }
   }
 
-  // The engine's request for an act's segments: their scopes in order, one hold when any plan holds, and each opted
-  // segment's Undo recipes by its index.
-  func request(_ segments: [ScopedPlan]) -> ActRequest {
+  // The engine's request for an act's segments: their scopes in order, one hold when any plan holds, each opted
+  // segment's Undo recipes by its index, and the device rows the act's Undo takes back.
+  func request(_ segments: [ScopedPlan]) throws(PlanError) -> ActRequest {
     let opted: [ActUndo.Segment] = segments.enumerated().compactMap { (index: Int, segment: ScopedPlan) -> ActUndo.Segment? in
       segment.plan.undoRecipes(in: segment.scope).map { ActUndo.Segment(index: index, recipes: $0) }
     }
+    var local: [String] = []
+    for key in segments.flatMap(\.plan.reversibleRows) where !local.contains(key) { local.append(key) }
+    guard local.isEmpty || !opted.isEmpty else { throw PlanError(rule: 12, "a reversible device row needs its act to opt into Undo") }
     return ActRequest(scopes: segments.map(\.scope), hold: holdRemovals && segments.contains { $0.plan.isHeld },
-                      undo: opted.isEmpty ? nil : ActUndo(segments: opted))
+                      undo: opted.isEmpty ? nil : ActUndo(segments: opted, local: local))
   }
 
   // One segment's gesture over the views through the act's earlier segments, a gone record refusing it.

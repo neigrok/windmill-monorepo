@@ -327,6 +327,9 @@ export async function runScene(vector) {
       } else if (step.conversation) {
         const conversation = phone.runner.read(RoadmapScopes.account, (read) => Conversation.read(read, new Id(String(bind(step.conversation)), CoachThread)));
         outcomes.push({ conversation: conversation === null ? null : { messages: conversation.messages.length, fates: conversation.fates.length } });
+      } else if (step.made) {
+        const made = Object.keys(phone.runner.read(RoadmapScopes.account, (read) => read.devices('made:'))).map((key) => key.slice('made:'.length));
+        outcomes.push({ made: named(made).sort() });
       } else if (step.inspect) {
         const { scope, t, fields } = step.inspect;
         const rows = phone.runner.read(bind(scope), (read) => read.views.visible('drawn', t)).map((record) => Object.fromEntries(fields.map((/** @type {string} */ name) =>

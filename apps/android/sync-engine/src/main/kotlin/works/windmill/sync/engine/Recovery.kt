@@ -151,8 +151,8 @@ private fun contentOf(entry: Entry): Json = Json.Obj(buildList {
     entry.predictions?.let { add("predictions" to Json.Arr(it.map(Projection::json))) }
 })
 
-// §7.7 step 3: a refused source's dependents fold into `origin`'s notice. Once a scoped command is on either side, each folded part names
-// the scope it came from, so the notice keeps every scope's content.
+// §7.7 steps 3-4: a refused source's dependents fold into `origin`'s notice, each folded part naming the scope its entry was committed
+// in, so the notice keeps every scope's content.
 private fun Engine.foldDependents(replica: ReplicaState, source: Entry, origin: String): List<Json> {
     val dependents = Dependents(registry)
     dependents.absorb(source)
@@ -160,8 +160,7 @@ private fun Engine.foldDependents(replica: ReplicaState, source: Entry, origin: 
         for (entry in replica.entries().filter { it.order > source.order }) {
             val part = dependents.of(entry)
             if (!part.any) continue
-            val scoped = source.predictions != null || entry.predictions != null
-            fun placed(content: Json) = if (scoped) content.with("scope" to entry.scope.json) else content
+            fun placed(content: Json) = content.with("scope" to entry.scope.json)
             if (entry.state == "sent") {
                 add(placed(contentOf(entry))); entry.json = entry.json.with("orphanOf" to Json.of(origin)); continue
             }
@@ -288,11 +287,18 @@ internal fun Engine.recoverWriteTargets(command: Entry) {
     command.json = command.json.with("writeTargets" to Json.Arr(targets))
 }
 
+// A write map's joined id in the product's device rows, through the product's hook, and alike in the values the journal keeps of them, so
+// an Undo still finds the row it takes back (§7.3 Device rows).
 private fun Engine.rewriteDeviceValues(replica: ReplicaState, command: Entry, mappings: List<Mapping>) {
     val product = registry.product(command.scope) ?: return
     for (mapping in mappings.filter { it.from != it.id }) {
-        val rows = replica.device[product] ?: return
-        replica.device[product] = Json.Obj(rows.obj().map { (key, value) -> key to rewriteDeviceValue(product, key, value, mapping.type, mapping.from, mapping.id) })
+        fun rewritten(key: String, value: Json) = if (value == Json.Null) value else rewriteDeviceValue(product, key, value, mapping.type, mapping.from, mapping.id)
+        fun journaled(rows: List<JournaledRow>) = rows.map { row ->
+            if (row.product != product) row else JournaledRow(row.product, row.key, rewritten(row.key, row.before), rewritten(row.key, row.written))
+        }
+        replica.device[product]?.let { rows -> replica.device[product] = Json.Obj(rows.obj().map { (key, value) -> key to rewritten(key, value) }) }
+        for (act in replica.journal) act.local = journaled(act.local)
+        for (cancellation in replica.cancellations) cancellation.local = journaled(cancellation.local)
     }
 }
 

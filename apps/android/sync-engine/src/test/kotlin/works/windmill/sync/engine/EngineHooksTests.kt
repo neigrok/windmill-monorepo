@@ -303,6 +303,20 @@ class EngineHooksTests {
         }
     }
 
+    // §7.3 Device rows: the values the journal keeps of a row an Undo takes back follow the hook's rewrite, so the row still reads what the act
+    // wrote and the Undo puts it back.
+    @Test fun writeMapRewritesTheJournaledDeviceRowsAlike() {
+        engine(rewrite = { _, key, value, type, from, to -> if (key == "rack" && type == "run" && value["run"] == from.json) value.with("run" to to.json) else value }).use { engine ->
+            val request = number(engine)
+            engine.device.current().journal.add(ReversibleAct("act", true, emptyList(),
+                listOf(JournaledRow("probe", "rack", Json.Null, Json.objectOf("run" to Json.of("run00001"))))))
+            engine.onPushResponse(request, response(request, write = true), timing)
+            assertEquals(Json.objectOf("run" to Json.of("run00002")), engine.read(scope) { it.device("rack") })
+            assertEquals(listOf(Json.objectOf("product" to Json.of("probe"), "key" to Json.of("rack"), "before" to Json.Null, "written" to Json.objectOf("run" to Json.of("run00002")))),
+                engine.device.current().journal.single().local.map { it.json })
+        }
+    }
+
     @Test fun throwingDeviceRewriteRollsBackPredictionVerdictAndIntentResultWrites() {
         val failure = IllegalStateException("private device contents")
         engine(writes = { _, _, _, _, _ -> listOf(DeviceWrite("rack", Json.of("changed"))) }, rewrite = { _, _, _, _, _, _ -> throw failure }).use { engine ->

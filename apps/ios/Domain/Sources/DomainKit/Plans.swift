@@ -8,6 +8,8 @@ public struct Plan: Sendable {
   var command: Command?
   var predictions: [Prediction] = []
   var deviceWrites: [DeviceWrite] = []
+  // The keys of the device rows the act's Undo takes back (§9.6, engine §7.3 Device rows).
+  var reversibleRows: [String] = []
   var supersededGestures: [String] = []
   var undoRecipes: [UndoRecipe] = []
   var undoChecks: [any UndoCheck] = []
@@ -94,8 +96,11 @@ public struct Plan: Sendable {
 
   public mutating func supersede(_ gestureIds: [String]) { supersededGestures = gestureIds }
 
-  public mutating func device(_ key: String, _ value: JSON?) {
+  // A device row the act writes; a reversible one its Undo takes back, and its Redo writes again (engine §7.3 Device
+  // rows), which only an act opted into Undo can do.
+  public mutating func device(_ key: String, _ value: JSON?, reversible: Bool = false) {
     deviceWrites.append(DeviceWrite(key: key, value: value))
+    if reversible, !reversibleRows.contains(key) { reversibleRows.append(key) }
   }
 
   // An insert of an entity the kit knows is ordered only by its metatype: a new draft's first save (§10.2 step 4).

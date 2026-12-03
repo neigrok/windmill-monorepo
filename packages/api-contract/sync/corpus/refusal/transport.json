@@ -1717,7 +1717,8 @@
                             "5001:0:r_aaaaaaaaaaaa"
                           ]
                         }
-                      ]
+                      ],
+                      "scope": "tree/b_00000001"
                     }
                   ]
                 },
@@ -11569,7 +11570,8 @@
                             ]
                           }
                         }
-                      ]
+                      ],
+                      "scope": "self/probe"
                     },
                     {
                       "d": [
@@ -11582,7 +11584,8 @@
                             "5003:0:r_aaaaaaaaaaaa"
                           ]
                         }
-                      ]
+                      ],
+                      "scope": "self/probe"
                     }
                   ]
                 },

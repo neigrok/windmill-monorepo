@@ -137,7 +137,7 @@ for (const refused of [false, true]) for (const predictedDeletion of [false, tru
       assert.deepEqual(remaining[0].intent.d.map(({ t, id }) => ({ t, id })), [{ t: 'day', id: '2026-01-02' }]);
       assert.deepEqual(engine.observe(scope).getSnapshot().drawn.find((record) => record.id === row.id), before[0]);
       assert.equal(engine.device.activeReplica.notices.length, Number(refused));
-      if (refused) assert.deepEqual(engine.device.activeReplica.notices[0].content.dependents, [{ cmd }, { cmd }]);
+      if (refused) assert.deepEqual(engine.device.activeReplica.notices[0].content.dependents, [{ cmd, scope }, { cmd, scope }]);
       const restored = engine.observe(scope).getSnapshot();
       engine.close(); engine = await BrowserSyncEngine.open(options);
       assert.deepEqual(engine.observe(scope).getSnapshot(), restored);

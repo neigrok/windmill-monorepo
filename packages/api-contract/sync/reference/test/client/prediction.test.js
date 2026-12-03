@@ -210,7 +210,7 @@ for (const refuse of [false, true]) for (const predictedDeletion of [false, true
       assert.deepEqual(request.intents.map((intent) => intent.n), [1]);
       onPushResponse(replica, ctx, request, { status: 200, body: { as: 'A', epoch: 'ep-1', serverTime: ctx.deviceNow, lastN: 1,
         results: [{ n: 1, s: 'refused', code: 'invalid' }] } }, steadyTiming(ctx.deviceNow, ctx.deviceNow));
-      assert.deepEqual(replica.notices.map((notice) => notice.content.dependents), [[{ cmd: COMMAND }, { cmd: COMMAND }]]);
+      assert.deepEqual(replica.notices.map((notice) => notice.content.dependents), [[{ cmd: COMMAND, scope: PROBE }, { cmd: COMMAND, scope: PROBE }]]);
     } else {
       assert.equal(nextPush(replica, ctx), null);
       assert.equal(undo(replica, predictionRegistry, ctx.ended, 'g1'), true);

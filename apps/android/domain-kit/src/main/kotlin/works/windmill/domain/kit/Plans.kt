@@ -88,6 +88,8 @@ class Plan {
         private set
     val predictions: MutableList<Prediction> = mutableListOf()
     val deviceWrites: MutableList<DeviceWrite> = mutableListOf()
+    // The keys of the device rows the act's Undo takes back (§9.6, engine §7.3 Device rows).
+    val reversibleRows: MutableList<String> = mutableListOf()
     var supersededGestures: List<String> = emptyList()
         private set
     private val undoRecipes: MutableList<UndoRecipe> = mutableListOf()
@@ -127,7 +129,12 @@ class Plan {
     }
     fun <E : Entity<E>> guardRead(id: Id<E>, fields: List<String>) { writing += Operation(Operation.Kind.GuardRead(fields.uniqueInByteOrder()), EntityFacts(id.entity), id.record) }
     fun supersede(gestureIds: List<String>) { supersededGestures = gestureIds.toList() }
-    fun device(key: String, value: Json?) { deviceWrites += DeviceWrite(key, value) }
+    // A device row the act writes; a reversible one its Undo takes back, and its Redo writes again (engine §7.3 Device rows), which only an
+    // act opted into Undo can do.
+    fun device(key: String, value: Json?, reversible: Boolean = false) {
+        deviceWrites += DeviceWrite(key, value)
+        if (reversible && key !in reversibleRows) reversibleRows += key
+    }
     // §9.6: opts the plan's act into Undo after its hold, with the recipes an Undo runs.
     fun undoBy(vararg recipes: UndoRecipe) {
         check(recipes.isNotEmpty()) { "undoBy takes Undo recipes" }

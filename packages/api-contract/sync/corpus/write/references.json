@@ -2108,7 +2108,8 @@
                           "tag": "oak",
                           "child": "b_00000004"
                         }
-                      }
+                      },
+                      "scope": "self/probe"
                     }
                   ]
                 },
@@ -2434,7 +2435,8 @@
                           "tag": "pine",
                           "child": "b_00000004"
                         }
-                      }
+                      },
+                      "scope": "self/probe"
                     }
                   ]
                 },

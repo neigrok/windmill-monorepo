@@ -1422,11 +1422,126 @@ function stepConditions() {
   return [startsElsewhere, otherEpoch, unpredicted, committedAfter];
 }
 
+// An act's Undo takes back the device rows it names (`undo.local`): the probe's `rack`, written beside the titles.
+const rackAct = (rack, { hold = false, local = ['rack'] } = {}) => {
+  const act = titleAct();
+  return { ...act, segments: act.segments.map((segment, index) => ({ ...segment, opts: { ...(hold ? { hold: true } : {}), ...(index === 0 ? { local: { rack } } : {}) } })),
+    opts: { ...act.opts, undo: { ...act.opts.undo, ...(local ? { local } : {}) } } };
+};
+const rackIn = (session) => activeOf({ expect: { device: session.run().device } }).device?.probe?.rack ?? null;
+
+function deviceRowsJournaled() {
+  const journaled = new Session(world()).local(rackAct({ shelf: 1 }))
+    .vector('an opted act journals the device rows its Undo names, each as it read before the act and as the act left it');
+  assert.deepEqual(journalOf(journaled)[0].local, [{ product: 'probe', key: 'rack', before: null, written: { shelf: 1 } }]);
+  const anon = 'rp_00000000000000000000000000000009';
+  const anonAct = { op: 'commitAct', deviceNow: 5000, segments: [{ scope: 'self/probe', changes: [{ op: 'create', t: 'card', id: CARD, f: { title: 'Anon' } }],
+    opts: { local: { rack: { shelf: 1 } } } }], opts: { undo: { version: 1, local: ['rack'],
+    segments: [{ index: 0, recipes: [{ kind: 'createdRecord', restoreCommand: 'probe.restore', record: { scope: 'self/probe', t: 'card', id: CARD } }] }] } } };
+  const discarded = stepsVector('a Discard takes the device rows an act\'s Undo names out of the journal with the product\'s work', {
+    device: settle({ active: anon, replicas: [{ meta: freshMeta(anon, 'anon') }] }), ids: ['rp_00000000000000000000000000000002'],
+    steps: [anonAct, { op: 'signIn', account: 'A', holdsRecords: { probe: true }, decisions: { probe: 'discard' } }] });
+  assert.equal(discarded.expect.device.replicas.some((replica) => replica.journal || replica.device?.probe?.rack), false);
+  const unwritten = new Session(world()).local({ ...titleAct(), opts: { undo: { ...titleAct().opts.undo, local: ['rack'] } } })
+    .vector('an opted act that names a device row it does not write throws, and nothing changes');
+  assert.deepEqual(unwritten.expect.returns, [{ throws: true }]);
+  assert.equal(activeOf(unwritten).device?.probe?.rack, undefined);
+  return [journaled, unwritten, discarded];
+}
+
+function deviceRowsTakenBack() {
+  const session = new Session(world()).local(rackAct({ shelf: 1 }));
+  session.flush();
+  session.pull(['self/probe', TREE]);
+  session.local(requestStep('g1'));
+  const undone = rackIn(session);
+  session.flush();
+  session.pull(['self/probe', TREE]);
+  session.local(requestStep('g2', 9500));
+  const redone = rackIn(session);
+  const settled = session.vector('an Undo puts back the device row its act names as it is asked, and its Redo writes the row again');
+  assert.deepEqual([undone, redone], [null, { shelf: 1 }]);
+
+  const changed = new Session(world()).local(rackAct({ shelf: 1 }), { op: 'commit', scope: 'self/probe', deviceNow: 5100, changes: [], opts: { local: { rack: { shelf: 2 } } } });
+  changed.flush();
+  changed.pull(['self/probe', TREE]);
+  const kept = changed.local(requestStep('g1'), viewStep('self/probe'))
+    .vector('a device row changed since its act keeps the change: the Undo leaves it, and the field restores');
+  assert.deepEqual(activeOf(kept).device.probe.rack, { shelf: 2 });
+  assert.equal(titleIn(kept.expect.returns.at(-1), 'card', CARD), 'Old');
+
+  const held = new Session(world()).local(rackAct({ shelf: 1 }, { hold: true }), requestStep('g1', 5100));
+  const cancelledRow = rackIn(held);
+  const heldRedo = held.local(requestStep('g2', 5200))
+    .vector('a held act cancelled in place puts back the device row it names, and the Redo of the cancellation writes it again');
+  assert.equal(cancelledRow, null);
+  assert.deepEqual(activeOf(heldRedo).device.probe.rack, { shelf: 1 });
+
+  const replaced = new Session(world()).local(rackAct({ shelf: 1 }));
+  replaced.flush();
+  replaced.pull(['self/probe', TREE]);
+  replaced.local(requestStep('g1'));
+  replaced.flush();
+  replaced.pull(['self/probe', TREE]);
+  replaced.local({ op: 'requestInverse', actId: 'g2', deviceNow: 9500,
+    slots: [{ index: 0, recipes: [{ kind: 'fields', restoreCommand: 'probe.restoreTree', targets: [{ target: metaTitle }] }], local: { rack: { shelf: 3 } } }] });
+  const slotRow = rackIn(replaced);
+  replaced.flush();
+  replaced.pull(['self/probe', TREE]);
+  const slotted = replaced.local(requestStep('g4', 9800))
+    .vector('inverse slots replace the journaled device rows: the Redo writes the slots\' rows, and the Undo of that Redo takes them back');
+  assert.deepEqual(slotRow, { shelf: 3 });
+  assert.equal(activeOf(slotted).device?.probe?.rack, undefined);
+  const plainHeld = new Session(world()).local(rackAct({ shelf: 1 }, { hold: true }), { op: 'undo', gestureId: 'g1' })
+    .vector('a held act undone in its hold, without an inverse request, puts back the device row it names');
+  assert.deepEqual(plainHeld.expect.returns.at(-1), true);
+  assert.equal(activeOf(plainHeld).device?.probe?.rack, undefined);
+
+  const between = new Session(world()).local(rackAct({ shelf: 1 }));
+  between.flush();
+  between.pull(['self/probe', TREE]);
+  between.local(requestStep('g1'));
+  between.flush();
+  between.pull(['self/probe', TREE]);
+  const movedOn = between.local({ op: 'commit', scope: 'self/probe', deviceNow: 9300, changes: [], opts: { local: { rack: { shelf: 5 } } } }, requestStep('g2', 9500))
+    .vector('a device row changed between an Undo and its Redo keeps the change: the Redo leaves it');
+  assert.deepEqual(activeOf(movedOn).device.probe.rack, { shelf: 5 });
+
+  const twice = new Session(world()).local(rackAct({ shelf: 1 }), { ...rackAct({ shelf: 2 }), deviceNow: 5100,
+    segments: rackAct({ shelf: 2 }).segments.map((segment, index) => ({ ...segment, changes: [{ ...segment.changes[0], f: index === 0 ? { title: 'Newer' } : { title: 'Taller' } }] })) });
+  twice.flush();
+  twice.pull(['self/probe', TREE]);
+  twice.local(requestStep('g1'));
+  const firstUndone = rackIn(twice);
+  const both = twice.local(requestStep('g2', 9100))
+    .vector('two acts write the same device row: the earlier one\'s Undo leaves the later write, and the later one\'s puts back the earlier');
+  assert.deepEqual([firstUndone, activeOf(both).device.probe.rack], [{ shelf: 2 }, { shelf: 1 }]);
+  return [settled, kept, heldRedo, slotted, plainHeld, movedOn, both];
+}
+
+function deviceRowsOfACommand() {
+  const child = 'b_00000002';
+  const evidence = { ownedFields: [], unchangedCreatedRecords: [{ scope: 'self/probe', t: 'board', id: child }], unchangedCreatedScopes: [`tree/${child}`] };
+  const branch = { op: 'commitAct', deviceNow: 5000, segments: [{ scope: 'self/probe', changes: [], opts: { hold: true, local: { rack: { shelf: 1 } },
+    cmd: { name: 'probe.branch', args: { parent: BOARD, child, title: 'Branch' } },
+    scopedPredict: [{ scope: 'self/probe', changes: [{ op: 'create', t: 'board', id: child }] }] } }],
+    opts: { undo: { version: 1, local: ['rack'], segments: [{ index: 0, recipes: [{ kind: 'command', command: 'probe.unbranch', input: { parent: BOARD, child, title: 'Root' }, evidence }] }] } } };
+  const slots = [{ index: 0, recipes: [{ kind: 'command', command: 'probe.unbranch', input: { parent: BOARD, child, title: 'Root' }, evidence }], local: { rack: { shelf: 4 } } }];
+  const session = new Session(world()).local(branch, requestStep('g1', 5100), requestStep('g2', 5200));
+  const unavailable = rackIn(session);
+  const sample = session.local({ op: 'requestInverse', actId: 'g2', deviceNow: 5300, slots })
+    .vector('a Redo answered unavailable writes no device row; given the product\'s slots, it writes theirs');
+  assert.deepEqual(sample.expect.returns[2], { kind: 'unavailable', requestId: null, reason: 'product-redo-required' });
+  assert.equal(unavailable, null);
+  assert.deepEqual(activeOf(sample).device.probe.rack, { shelf: 4 });
+  return [sample];
+}
+
 export function files() {
   return {
     'undo/journal.json': [...capture(), ...retention(), ...epochs(), ...retire(), ...release(), ...lifecycle(), ...remapped(),
-      ...cancellationLifecycle(), ...deadScope(), ...startRelease()],
+      ...cancellationLifecycle(), ...deadScope(), ...startRelease(), ...deviceRowsJournaled()],
     'undo/restore.json': [...settledUndo(), ...mixed(), ...barrier(), ...laterEdit(), ...aba(), ...masked(), ...epochReplay(), ...strictCreation(), ...productInverse(), ...replacement(), ...requests(), ...heldRedo(), ...heldBirthRedo(), ...discarded(),
-      ...redoWritesTheAct(), ...noErase(), ...cancelledCommand(), ...plainReference(), ...ownCreation(), ...malformedOutcomes(), ...evidenceOnly(), ...revival(), ...keyedRevival(), ...spentRevival(), ...redirected(), ...typedValues(), ...releasedBirth(), ...queuedOrdinaryWrites(), ...adoptedAct(), ...stepConditions()],
+      ...redoWritesTheAct(), ...noErase(), ...cancelledCommand(), ...plainReference(), ...ownCreation(), ...malformedOutcomes(), ...evidenceOnly(), ...revival(), ...keyedRevival(), ...spentRevival(), ...redirected(), ...typedValues(), ...releasedBirth(), ...queuedOrdinaryWrites(), ...adoptedAct(), ...stepConditions(), ...deviceRowsTakenBack(), ...deviceRowsOfACommand()],
   };
 }

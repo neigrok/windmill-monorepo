@@ -19,9 +19,14 @@ data class ScopedPlan(val scope: ScopeRef, val plan: Plan) {
 data class ProductSlot(val index: Int, val scope: ScopeRef, val plan: Plan)
 class ActPlan(segments: List<ScopedPlan>) {
     val segments: List<ScopedPlan> = segments.toList()
-    // The engine's request for these segments: their scopes in order, one hold when any plan holds, and each opted segment's Undo by its index.
-    internal fun request() = ActRequest(segments.map { it.scope }, segments.any { it.plan.isHeld },
-        undo = segments.mapIndexedNotNull { index, segment -> segment.plan.undoSegment(index, segment.scope) }.takeIf { it.isNotEmpty() })
+    // The engine's request for these segments: their scopes in order, one hold when any plan holds, each opted segment's Undo by its index,
+    // and the device rows the act's Undo takes back.
+    internal fun request(): ActRequest {
+        val undo = segments.mapIndexedNotNull { index, segment -> segment.plan.undoSegment(index, segment.scope) }.takeIf { it.isNotEmpty() }
+        val local = segments.flatMap { it.plan.reversibleRows }.distinct()
+        if (local.isNotEmpty() && undo == null) throw PlanError(12, "a reversible device row needs its act to opt into Undo")
+        return ActRequest(segments.map { it.scope }, segments.any { it.plan.isHeld }, undo = undo, undoLocal = local)
+    }
 }
 
 interface ActAction<L, T, R> {

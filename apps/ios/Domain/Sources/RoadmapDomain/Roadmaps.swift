@@ -602,13 +602,15 @@ public struct CreateSubtree: ActAction {
 
   // R-8 Redo of the creation: the Undo's inverse act, its sources by ordinal, given recipes of the product's own.
   // `roadmap.redoCreateSubtree` plants a new subtree under `fresh` while the step's `branch` is still the one the Undo
-  // cleared; a step the creation revived is revived again. The Undo's sources walk the creation backwards: the command's
+  // cleared, and the device notes that it made `fresh`, so it reads as read while its scopes boot; a step the creation
+  // revived is revived again. The Undo's sources walk the creation backwards: the command's
   // inverse first, then the revival's restore.
   public func redo(_ creation: (root: ID<RoadmapEntry>, revived: Bool), under fresh: ID<RoadmapEntry>) -> [ProductSlot] {
     var planted = Plan()
     planted.undoBy(.command(Roadmap.Commands.redoCreateSubtree,
                             input: ["tree": tree.json, "root": creation.root.json, "step": step.json, "subtree": fresh.json],
                             ownedFields: [.field(step, "branch", in: tree.tree)]))
+    planted.device(fresh.made, [:])
     let slots = [ProductSlot(index: 0, scope: RoadmapEntry.scope, plan: planted)]
     guard creation.revived else { return slots }
     var alive = Plan()

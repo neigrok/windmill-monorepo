@@ -475,10 +475,11 @@ export function carriedKept(rows) {
  */
 
 // §8.2 What a refusal's notice holds, record by record, of the types asked for, read from its deltas and its predictions
-// alike, the refused entry's first and then each dependent depth first. The engine keeps a folded dependent's scope only
-// where it or its source carries predictions, so a record's scope is the notice's for the refused entry itself, a
-// prediction's or a scoped dependent's, and null otherwise. A record the notice made is nowhere else, but for one in
-// `landed`, made by an entry the refusal made an orphan and the server then took. `commands` are the commands it holds.
+// alike, the refused entry's first and then each dependent depth first. A record's scope is the notice's for the refused
+// entry itself, a prediction's, or the one a dependent names (engine §7.7 step 4); a dependent folded before dependents
+// named their scope names one only beside predictions, and its records' scope is null. A record the notice made is
+// nowhere else, but for one in `landed`, made by an entry the refusal made an orphan and the server then took.
+// `commands` are the commands it holds.
 export class NoticeRecords {
   /** @param {readonly NoticedRecord[]} records @param {readonly { name: string, args: Record<string, Json> }[]} commands */
   constructor(records, commands) {
@@ -572,18 +573,18 @@ const TREE_TYPES = Object.freeze([RoadmapMeta, RoadmapKind, RoadmapStep, Roadmap
 const OVERLAY_TYPES = Object.freeze([StepMark, StepPointer, StepNote, Subtask, StepLink]);
 
 // §8.2 The roadmap's own records a refused creation's notice holds about the roadmap `old` it would have created: the
-// carry-over's own creation of it, and every edit made to it signed out since. The notice says a record's scope only
-// now and then (`NoticeRecords`), so a record of a tree-scope type whose scope it does not say is the roadmap's, and one
-// of an overlay type is where its step is one the roadmap holds (`steps`, the old stores', or one the notice made): a
-// pointer in another roadmap that opens this one is not. Where the notice holds a subtree made under the roadmap, a
-// record whose scope it does not say may be the subtree's, so none of them is the roadmap's, and `unscoped` says the
-// notice keeps them.
+// carry-over's own creation of it, and every edit made to it signed out since, each in the scope the notice names. A
+// notice written before dependents named their scope leaves some records' scope unsaid (`NoticeRecords`): of those, one
+// of a tree-scope type is the roadmap's, and one of an overlay type is where its step is one the roadmap holds (`steps`,
+// the old stores', or one the notice made), so a pointer in another roadmap that opens this one is not. `subtree` says
+// the notice holds a subtree made under the roadmap, which is not placed again, so the notice keeps it; a record whose
+// scope such a notice does not say may be the subtree's, and none of them is the roadmap's.
 export class RefusedRoadmap {
-  /** @param {readonly NoticedRecord[]} tree @param {readonly NoticedRecord[]} overlay @param {boolean} unscoped */
-  constructor(tree, overlay, unscoped) {
+  /** @param {readonly NoticedRecord[]} tree @param {readonly NoticedRecord[]} overlay @param {boolean} subtree */
+  constructor(tree, overlay, subtree) {
     this.tree = Object.freeze([...tree]);
     this.overlay = Object.freeze([...overlay]);
-    this.unscoped = unscoped;
+    this.subtree = subtree;
     Object.freeze(this);
   }
 
@@ -601,7 +602,7 @@ export class RefusedRoadmap {
     const held = new Set([...steps, ...tree.filter((record) => record.type === RoadmapStep && record.made).map((record) => record.id)]);
     const stepOf = (/** @type {NoticedRecord} */ record) => String(record.registers.step?.[0] ?? record.id);
     const overlay = records.filter((record) => OVERLAY_TYPES.includes(record.type) && told(record, RoadmapScopes.overlay(old)) && (record.scope !== null || held.has(stepOf(record))));
-    return new RefusedRoadmap(tree, overlay, subtree && records.some((record) => record.scope === null));
+    return new RefusedRoadmap(tree, overlay, subtree);
   }
 }
 

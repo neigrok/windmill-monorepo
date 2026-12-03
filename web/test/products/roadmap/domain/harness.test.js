@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONSTANTS } from '../../../../../packages/api-contract/sync/reference/core/constants.js';
-import { CreateRoadmap, CreateSubtree, DeleteRoadmap, Roadmap, RoadmapMeta, SetVisibility } from '../../../../src/products/roadmap/domain/roadmaps.js';
+import { CreateRoadmap, CreateSubtree, DeleteRoadmap, Roadmap, RoadmapMeta, SetVisibility, redoCreateSubtree } from '../../../../src/products/roadmap/domain/roadmaps.js';
 import { ChangeKind, DeleteKind, RoadmapKind } from '../../../../src/products/roadmap/domain/kinds.js';
 import { landingOf } from '../../../../src/products/roadmap/domain/landing.js';
 import { ChangeStep, CreateStep, DeleteStep, RoadmapStep } from '../../../../src/products/roadmap/domain/steps.js';
@@ -232,6 +232,35 @@ test('a subtree made with no connection lands as the server plants it, and a vis
     await a.sync();
     assert.deepEqual(a.server.row(`tree:${subtree}`, 'meta', 'meta').f.reach[0], 'public');
     assert.deepEqual(drawn().meta, [[tree, 1, 'public']]);
+  } finally {
+    a.close();
+  }
+});
+
+test('a subtree\'s Undo keeps the note that the device made it, so it never reads unread while drawn, and its Redo under a fresh id notes the fresh one as it is asked, before the server plants it', async () => {
+  const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
+  try {
+    const tree = committed(await a.runner.runAct(new CreateRoadmap('Learn Rust'))).result.tree;
+    const basics = committed(await a.runner.runAct(new CreateStep(tree, { label: 'Basics' }))).result;
+    const created = committed(await a.runner.runAct(new CreateSubtree(tree, basics)));
+    const made = () => Object.keys(a.runner.read(RoadmapScopes.account, (read) => read.devices('made:'))).map((key) => key.slice('made:'.length)).sort();
+    const roadmaps = () => a.drawn(Roadmap).map((roadmap) => roadmap.id.record).sort();
+    for (const scope of [RoadmapScopes.tree(tree), RoadmapScopes.overlay(tree), RoadmapScopes.tree(created.result.subtree)]) a.observe(scope);
+    await a.sync();
+    const undone = await a.runner.undo(/** @type {any} */ (created.receipt.undo));
+    assert.equal(undone.kind, 'pending');
+    const afterUndo = made();
+    await a.sync();
+    const fresh = String(a.runner.mint(Roadmap).record);
+    const slots = redoCreateSubtree({ tree, step: basics, ...created.result }, fresh);
+    const { result } = await a.runner.redo(/** @type {any} */ (undone).requestId, /** @type {any} */ (created.receipt.undo), slots);
+    assert.equal(result.kind, 'pending');
+    const afterRedo = made();
+    for (const scope of [RoadmapScopes.tree(fresh), RoadmapScopes.overlay(fresh)]) a.observe(scope);
+    await a.sync();
+    assert.deepEqual({ afterUndo, afterRedo, planted: roadmaps(), made: made() },
+      { afterUndo: [created.result.subtree, tree].sort(), afterRedo: [created.result.subtree, fresh, tree].sort(), planted: [fresh, tree].sort(),
+        made: [created.result.subtree, fresh, tree].sort() });
   } finally {
     a.close();
   }

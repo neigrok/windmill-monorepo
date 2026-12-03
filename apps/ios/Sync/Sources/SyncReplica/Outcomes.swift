@@ -480,7 +480,7 @@ public struct PushPlanner: Sendable {
   // §7.7 step 3: the dependents of a refused `source` fold into the notice of `origin`, the refused entry itself or the
   // one whose notice an orphan's content rides. A queued dependent part is removed; a sent entry with any dependent part
   // is an orphan, whole in the notice. An orphan is no source here: its own dependents are held back (§7.4) until its
-  // result, and fold only when it is refused. Where an opted entry takes part, each dependent names its scope.
+  // result, and fold only when it is refused. Each dependent names the scope its entry was committed in.
   func foldDependents(of source: OutboxEntry, into origin: String, in replica: inout LoadedReplica) throws -> [NoticeContent] {
     var dependents = Dependents(registry: registry)
     dependents.absorb(source)
@@ -488,10 +488,9 @@ public struct PushPlanner: Sendable {
     for entry in replica.outbox where entry.commitOrder > source.commitOrder {
       let part = dependents.part(of: entry)
       guard part.any else { continue }
-      let crossing = source.predictions != nil || entry.predictions != nil
       if entry.state == .sent {
         var content = entry.content
-        if crossing { content.scope = entry.scope }
+        content.scope = entry.scope
         folded.append(content)
         replica.update(entry: entry.localId) { $0.orphanOf = origin }
         continue
@@ -501,7 +500,7 @@ public struct PushPlanner: Sendable {
       var removed = NoticeContent()
       if part.commandGone { try writeCommandRefusal(entry, code: .parentDead, in: &replica) }
       replica.update(entry: entry.localId) { removed = Dependents.remove(part, from: &$0) }
-      if crossing { removed.scope = entry.scope }
+      removed.scope = entry.scope
       folded.append(removed)
       if replica.entry(entry.localId)!.isEmpty(in: registry) {
         replica.update(entry: entry.localId) { $0.orphanOf = origin }
@@ -957,11 +956,27 @@ public struct PushPlanner: Sendable {
     for e in entry.acceptedEffects?.indices ?? 0..<0 { entry.acceptedEffects![e].scope = map.scope(entry.acceptedEffects![e].scope) }
   }
 
+  // A write map's joined id in the product's device rows, through the product's hook, and alike in the values the journal
+  // keeps of them, so an Undo still finds the row it takes back (§7.3 Device rows).
   func rewriteDeviceRows(of commandId: String, type: String, from: RecordID, to: RecordID, in replica: inout LoadedReplica) {
     guard let scope = replica.entry(commandId)?.scope, let product = registry.product(of: scope) else { return }
     for (key, value) in replica.deviceRows[product]?.members ?? [] {
       let rewritten = rewriteDeviceValue(product, key, value, type, from, to)
       if rewritten != value { replica.apply(.putDeviceRow(product: product, key: key, rewritten)) }
+    }
+    let rewritten = { (key: String, value: JSON) -> JSON in value == .null ? value : rewriteDeviceValue(product, key, value, type, from, to) }
+    let journaled = { (rows: [JournaledRow]) -> [JournaledRow] in
+      rows.map { row in
+        row.product.isSameID(as: product)
+          ? JournaledRow(product: row.product, key: row.key, before: rewritten(row.key, row.before), written: rewritten(row.key, row.written)) : row
+      }
+    }
+    let named = replica.journal.acts.contains { $0.local.contains { $0.product.isSameID(as: product) } }
+      || replica.journal.cancellations.contains { $0.local.contains { $0.product.isSameID(as: product) } }
+    guard named else { return }
+    replica.updateJournal { journal in
+      for index in journal.acts.indices { journal.acts[index].local = journaled(journal.acts[index].local) }
+      for index in journal.cancellations.indices { journal.cancellations[index].local = journaled(journal.cancellations[index].local) }
     }
   }
 }

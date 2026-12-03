@@ -998,7 +998,7 @@ public struct Plan: Sendable {
   public mutating func remove<E: Removable>(_ id: ID<E>)
   public mutating func move<E: Ordered>(_ id: ID<E>, below anchor: ID<E>?)
   public mutating func guardRead<E: Entity>(_ id: ID<E>, fields: [String])
-  public mutating func device(_ key: String, _ value: JSON?)
+  public mutating func device(_ key: String, _ value: JSON?, reversible: Bool = false)
   public mutating func undoBy(_ recipes: UndoRecipe...)                                    // §9.6
   public mutating func undoCheckedBy(_ check: any UndoCheck)                                // §9.6
   public mutating func evidenceForUndo()                                                    // §9.6
@@ -1091,7 +1091,8 @@ when:
    life that declares no field, which writes the record's presence alone;
 9. a create or update of a `wholePut` type leaves out one of its client-written fields (engine §2.4);
 10. a plan names Undo recipes in a single action that is not `reversible` (§9.6);
-11. a plan names an Undo check (`undoCheckedBy`) and no Undo of its own (§9.6).
+11. a plan names an Undo check (`undoCheckedBy`) and no Undo of its own (§9.6);
+12. a plan writes a `reversible` device row in an act no plan of which opts into Undo (§9.6).
 
 A malformed Undo recipe (a target outside its restore command's types, an unset target without its default,
 a created record that exists before the act) fails the act as a programming fault, before anything is
@@ -1363,7 +1364,9 @@ public struct Receipt<Engine: Sendable>: Sendable {    // what every outcome and
   first writes of a scope the act created, calls `evidenceForUndo()`: the engine journals that segment's
   receipts with no recipe of its own, so the evidence holds. An act names at least one recipe.
 - **Acts.** `runAct` translates each segment's recipes into `ActRequest.undo = {version: 1, segments: [{index,
-  recipes}]}`, so the engine journals the act (engine §7.3 Undo of an act). A single action declares
+  recipes}], local}`, so the engine journals the act (engine §7.3 Undo of an act). `local` names each device row a
+  plan writes with `device(key, value, reversible: true)`: the act's Undo takes it back and its Redo writes it again
+  (engine §7.3 Device rows). A single action declares
   `reversible: true` (JS `reversible`, Swift and Kotlin the `Decider` requirement of the same name) and then runs
   through the same one-segment act path, its loads, decision, `firstGone` and result unchanged, its receipt the
   one segment's. A plan that opts into Undo from any other single action is a `PlanError` (rule 10).
@@ -1386,7 +1389,8 @@ public struct Receipt<Engine: Sendable>: Sendable {    // what every outcome and
   act wrote, only
   where the Undo applied, and re-creates no terminal record. `productSlots` replaces the stored recipes whole,
   by the inverse act's source ordinal, each with the scope that source wrote: a product's Redo of a creation
-  names its own command and a fresh id. A field target there must be one the act journaled. The Redo of a
+  names its own command and a fresh id, and its slot plan's device rows are written in place of those the act's Undo
+  took back. A field target there must be one the act journaled. The Redo of a
   held act cancelled in place writes back what the act's own writes took out; one whose act ran a product
   command is `unavailable` (`product-redo-required`) without `productSlots`. It answers its result and the handle of the
   act it wrote, with `act`'s checks, whose Undo takes the Redo back; none where it is unavailable.

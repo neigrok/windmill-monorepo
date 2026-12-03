@@ -493,8 +493,9 @@ export class CreateSubtree {
 
 // R-8 Redo of creating a subtree: the Undo's inverse act, its sources by ordinal, given recipes of the product's own.
 // `roadmap.redoCreateSubtree` plants a new subtree under `fresh` while the step's `branch` is still the one the Undo
-// cleared; a step the creation revived is revived again. The Undo's sources walk the creation backwards: the command's
-// inverse first, then the revival's restore.
+// cleared, and the device notes that it made `fresh`, so it reads as read while its scopes boot; a step the creation
+// revived is revived again. The Undo's sources walk the creation backwards: the command's inverse first, then the
+// revival's restore.
 /**
  * @param {{ tree: string, step: string, root: string, revived: boolean }} creation the creation's input and result
  * @param {string} fresh
@@ -504,6 +505,7 @@ export function redoCreateSubtree({ tree, step, root, revived }, fresh) {
   const planted = new Plan();
   planted.undoBy(UndoRecipe.command('roadmap.redoCreateSubtree', { tree, root, step, subtree: fresh },
     { ownedFields: [UndoTarget.field(new Id(step, RoadmapStep), 'branch', RoadmapScopes.tree(tree))] }));
+  planted.device(RoadmapScopes.made(fresh), {});
   if (!revived) return [{ index: 0, scope: RoadmapScopes.account, plan: planted }];
   const alive = new Plan();
   alive.undoBy(restoring(Restore.tree, new Id(step, RoadmapStep), [], { life: true }));

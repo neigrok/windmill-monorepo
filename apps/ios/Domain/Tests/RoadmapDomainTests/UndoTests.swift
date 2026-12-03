@@ -145,6 +145,11 @@ struct UndoScene {
       let conversation = try phone.runner.read(CoachThread.scope) { try Conversation.read($0, thread: id) }
       return ["conversation": conversation.map { ["messages": .of($0.messages.count), "fates": .of($0.fates.count)] } ?? .null]
     }
+    if step["made"] == true {
+      let made = try phone.runner.read(RoadmapEntry.scope) { try $0.devices(prefix: "made:") }.members.map { JSON.string(String($0.key.dropFirst("made:".count))) }
+      guard case .array(let names) = named(.array(made)) else { throw ContractError("the made rows name no roadmaps") }
+      return ["made": .array(try names.sorted { try $0.asString().utf16.lexicographicallyPrecedes(try $1.asString().utf16) })]
+    }
     if let inspect = step["inspect"] {
       let type = try inspect.member("t").asString()
       let fields = try inspect.member("fields").asArray().map { try $0.asString() }

@@ -25,13 +25,16 @@ function captureCommandOf(registry, scope) {
 // own acknowledged writes of the record whose receipt continues it, and the server epoch that sequence counts in; a
 // life's preimage also keeps the record as read, which a revival draws. A slot unset there takes the recipe's
 // explicit default; with none, the act fails before anything changes. A segment named with no recipes is journaled
-// for its receipts alone, as evidence, and an act names at least one recipe. Answers the plan by segment index, or
-// null.
+// for its receipts alone, as evidence, and an act names at least one recipe. `local` names the device rows the act
+// writes that its Undo takes back. Answers the plan by segment index, or null.
 function planUndo(replica, registry, request) {
   const { undo } = request;
   if (undo === undefined || undo === null) return null;
-  if (!isObject(undo) || Object.keys(undo).sort().join() !== 'segments,version' || undo.version !== 1 || !Array.isArray(undo.segments))
-    throw new CommitError('an act undo is {version: 1, segments}');
+  const keys = Object.keys(isObject(undo) ? undo : {}).filter((key) => key !== 'local').sort().join();
+  if (!isObject(undo) || keys !== 'segments,version' || undo.version !== 1 || !Array.isArray(undo.segments))
+    throw new CommitError('an act undo is {version: 1, segments, local?}');
+  if (undo.local !== undefined && (!Array.isArray(undo.local) || undo.local.some((key) => typeof key !== 'string') || new Set(undo.local).size !== undo.local.length))
+    throw new CommitError('an act undo names its device rows by key, once each');
   const plan = new Map();
   const writes = acknowledgedWrites(replica);
   for (const segment of undo.segments) {
@@ -73,10 +76,11 @@ function optedGesture(registry, scope, opts) {
 }
 
 // The act's journal record, from the segments that left an entry: one source entry each, in commit order, with
-// the value the act left in each target, which a Redo writes back. Each ordinary entry still queued that a journaled
-// preimage read over takes its scope kind's capture command, so its ACK carries the receipt a restore's walk steps
-// over; an entry already sent keeps its intent, and so does one the command would carry past a push alone.
-function recordAct(replica, ctx, actId, plan, receipts) {
+// the value the act left in each target, which a Redo writes back, and the device rows its Undo takes back
+// (`local`), each as it read before the act and as the act left it. Each ordinary entry still queued that a
+// journaled preimage read over takes its scope kind's capture command, so its ACK carries the receipt a restore's
+// walk steps over; an entry already sent keeps its intent, and so does one the command would carry past a push alone.
+function recordAct(replica, ctx, actId, plan, receipts, local) {
   const { registry } = ctx;
   if (plan === null) return;
   const sourceEntries = [];
@@ -92,7 +96,7 @@ function recordAct(replica, ctx, actId, plan, receipts) {
     sourceEntries.push({ localId: localIds[0], originScope: scope, recipes, preimages, written, attempts: [] });
   }
   if (sourceEntries.length === 0) return;
-  replica.journal.push({ version: 1, actId, retained: true, sourceEntries });
+  replica.journal.push({ version: 1, actId, retained: true, sourceEntries, ...(local.length ? { local } : {}) });
   for (const { target } of sourceEntries.flatMap((source) => source.preimages)) {
     for (const entry of replica.entries(target.scope)) {
       const queued = entry.gestureId !== actId && ['held', 'ready'].includes(entry.state) && entry.intent.cmd === undefined;
@@ -224,6 +228,7 @@ export class ActCommit {
       this.working = tentative(replica);
       this.firstOrder = replica.nextCommitOrder();
       this.index = 0; this.offset = 0; this.receipts = []; this.retired = new Set(); this.superseded = new Set(); this.ended = [];
+      this.wroteRows = new Map();
       this.wrote = false;
     }
     const working = this.working;
@@ -248,6 +253,7 @@ export class ActCommit {
         scope, gesture.changes, { ...opts, gestureId: this.gestureId, hold: request.hold }, { offset: this.offset, firstOrder: this.firstOrder });
       if (result.refused) return { outcome: { refused: result.refused, segment: this.index, ...(result.detail ? { detail: result.detail } : {}) }, value };
       const changed = result.localIds.length || result.retired.length || result.superseded?.length || Object.keys(opts.local ?? {}).length;
+      for (const key of Object.keys(opts.local ?? {})) this.wroteRows.set(key, ctx.registry.productOfRef(scope));
       if (!changed) working.meta = before;
       else this.wrote = true;
       this.receipts.push({ scope, stamp: changed ? result.stamp : null, localIds: result.localIds, ids: result.ids });
@@ -257,7 +263,12 @@ export class ActCommit {
       delete this.segment;
     }
     if (!this.wrote) return { outcome: null, value };
-    recordAct(working, ctx, this.gestureId, this.undoPlan, this.receipts);
+    const local = (request.undo?.local ?? []).map((key) => {
+      const product = this.wroteRows.get(key);
+      if (product === undefined) throw new CommitError('an act undo names a device row the act does not write');
+      return { product, key, before: structuredClone(replica.deviceRows(product)[key] ?? null), written: structuredClone(working.deviceRows(product)[key] ?? null) };
+    });
+    recordAct(working, ctx, this.gestureId, this.undoPlan, this.receipts, local);
     for (const key of ['meta', 'outbox', 'notices', 'device', 'journal']) replica[key] = working[key];
     ctx.ended.push(...this.ended);
     return { outcome: { gestureId: this.gestureId, segments: this.receipts, retired: [...this.retired], superseded: [...this.superseded],

@@ -114,7 +114,7 @@ function build(input, at) {
   const plan = input.cmd ? Plan.running(probeCommand(input.cmd.name, input.cmd.args ?? {}), predictions) : new Plan();
   for (const operation of input.plan) {
     if (operation.op === 'device') {
-      plan.device(operation.key, operation.value ?? null);
+      plan.device(operation.key, operation.value ?? null, { reversible: operation.reversible === true });
       continue;
     }
     const type = probeEntity(operation.t);
@@ -335,19 +335,29 @@ async function engineActVector(input) {
         if (ran.kind === 'committed') act = ran.receipt.undo;
       }
     } catch (error) {
-      if (error instanceof PlanError || error instanceof Fault) return { error: true };
+      if (error instanceof PlanError) return { error: true, planRule: error.rule };
+      if (error instanceof Fault) return { error: true };
       throw error;
     }
     const results = [];
     let requestId = null;
+    const redoSlots = input.redoSlots?.map((/** @type {any} */ slot) => ({ index: slot.index, scope: slot.scope, plan: /** @type {ScopedPlan} */ (plans([slot])[0]).plan }));
     for (const step of input.steps) {
       if (step === 'sync') await phone.sync();
+      else if (step === 'devices') {
+        results.push({ devices: Object.fromEntries(input.devices.map((/** @type {string} */ key) => [key, phone.runner.read(PROBE_SCOPE, (read) => read.device(key))])) });
+      }
       else if (step === 'cancel') results.push({ cancelled: await phone.runner.cancelHeld(/** @type {UndoHandle} */ (act).actId) });
       else if (step === 'read') results.push(inverseForm(phone.runner.inverseResult(/** @type {string} */ (requestId))));
       else {
         /** @type {import('../../../src/platform/domain-kit/runner.js').InverseResult} */
-        const result = step === 'undo' ? await phone.runner.undo(/** @type {UndoHandle} */ (act))
-          : (await phone.runner.redo(/** @type {string} */ (requestId), /** @type {UndoHandle} */ (act))).result;
+        let result;
+        if (step === 'undo') result = await phone.runner.undo(/** @type {UndoHandle} */ (act));
+        else {
+          const redone = await phone.runner.redo(/** @type {string} */ (requestId), /** @type {UndoHandle} */ (act), redoSlots);
+          result = redone.result;
+          if (redone.undo !== null) act = redone.undo;
+        }
         if (result.kind !== 'unavailable') requestId = result.requestId;
         results.push(inverseForm(result));
       }

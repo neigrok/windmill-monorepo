@@ -54,7 +54,7 @@
     }
   },
   {
-    "name": "A later pointer stamp supplies its physical time as readerView does",
+    "name": "A later pointer stamp supplies its physical time as a complete opening's date",
     "input": {
       "operation": "progress",
       "trees": [

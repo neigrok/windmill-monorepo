@@ -19,7 +19,7 @@ import { ChoiceSpec, Path, TextSpec, Violation, firstNul, precondition } from '.
  * @typedef {{ name: string, specs: ValueSpec[], args: Record<string, Json> }} ServerCommand
  */
 /** @typedef {{ name: string, args: Record<string, Json> }} Command */
-/** @typedef {{ key: string, value: Json | null }} DeviceWrite */
+/** @typedef {{ key: string, value: Json | null, reversible?: true }} DeviceWrite */
 /**
  * @typedef {{ op: 'create', named: readonly string[] | null, base: Record<string, Json> | null }
  *   | { op: 'insert', below: RecordID | null }
@@ -321,12 +321,15 @@ export class Plan {
     this.writing.push(new Operation({ op: 'guardRead', fields: uniqueInByteOrder(fields) }, id.entity, id.record));
   }
 
+  // A device row the act writes; a reversible one its Undo takes back, and its Redo writes again (engine §7.3 Device
+  // rows), which only an act opted into Undo can do.
   /**
    * @param {string} key
    * @param {Json | null} value
+   * @param {{ reversible?: boolean }} [options]
    */
-  device(key, value) {
-    this.deviceWrites.push({ key, value });
+  device(key, value, { reversible = false } = {}) {
+    this.deviceWrites.push(reversible ? { key, value, reversible: true } : { key, value });
   }
 
   /** @param {string[]} gestureIds */
