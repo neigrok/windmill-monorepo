@@ -1139,7 +1139,7 @@ class WebCompatibilityTest(unittest.TestCase):
         reading = text.split("      - name: Read roadmap's switch on the host\n", 1)[1].split("\n      - ", 1)[0]
         self.assertTrue(reading.startswith("        id: roadmap\n        if: github.event_name != 'pull_request'\n"))
         self.assertLess(text.index("name: Read roadmap's switch on the host"), text.index("      - name: Build\n"))
-        self.assertIn("          VITE_ROADMAP_REPLICA_ROOM: ${{ steps.roadmap.outputs.room || 'off' }}\n        run: npm run bundle\n", text)
+        self.assertNotIn("VITE_ROADMAP_REPLICA_ROOM", text, "the room reads the device's copy in every build")
         self.assertIn("          ROADMAP_ROOM: ${{ steps.roadmap.outputs.room }}\n", text.split("      - name: Rsync dist to the VPS\n", 1)[1])
         output = self.root / "github-output"
         unread = (1, "FAIL the running server's roadmap switch could not be read\n", "")
@@ -1245,11 +1245,9 @@ class WebCompatibilityTest(unittest.TestCase):
         self.assertEqual(re.search(r"^    strategy:\n((?:      .*\n)+)", jobs["test"], re.M).group(1),
                          "      fail-fast: false\n"
                          "      matrix:\n"
-                         "        room: ${{ fromJSON(github.event_name == 'pull_request' && '[\"on\", \"off\"]' || '[\"on\"]') }}\n"
                          "        shard: [1, 2, 3, 4]\n")
         suite = jobs["test"].split("      - name: Test\n", 1)[1].rstrip("\n")
         self.assertEqual(suite, "        env:\n"
-                                "          VITE_ROADMAP_REPLICA_ROOM: ${{ matrix.room }}\n"
                                 "          WM_TEST_SHARD: ${{ matrix.shard }}/4\n"
                                 "        run: npm test")
         total = int(re.search(r"WM_TEST_SHARD: \$\{\{ matrix\.shard \}\}/(\d+)$", suite, re.M).group(1))
@@ -1264,24 +1262,21 @@ class WebCompatibilityTest(unittest.TestCase):
             "pretest": "node scripts/install-sync-browser.mjs", "test": "node scripts/test.mjs",
             "check:domain": "node --test test/domain-layering.test.js && tsc -p tsconfig.domain.json"})
 
-    def test_a_run_that_can_deploy_tests_the_room_on_and_holds_a_release_where_the_running_server_s_is_not(self):
+    def test_a_run_that_can_deploy_holds_a_release_where_the_running_server_s_switch_is_not_on(self):
         text = (SCRIPT.parents[2] / ".github/workflows/web.yml").read_text()
         after = text.split("      - name: Read roadmap's switch on the host\n", 1)[1].split("\n      - ", 2)[1]
-        self.assertTrue(after.startswith("name: Hold a release whose room the suite did not run\n"
+        self.assertTrue(after.startswith("name: Hold a release while the running server does not serve roadmap from the engine\n"
                                          "        if: github.event_name != 'pull_request'\n"
                                          "        env:\n"
                                          "          ROADMAP_ROOM: ${{ steps.roadmap.outputs.room }}\n"
                                          "        run: |\n"))
-        self.assertLess(text.index("name: Hold a release whose room the suite did not run"), text.index("      - name: Build\n"))
-        readings = re.search(r"^        room: \$\{\{ fromJSON\(github\.event_name == 'pull_request' && '(.+)' \|\| '(.+)'\) \}\}$", text, re.M)
-        proposed, deployed = json.loads(readings.group(1)), json.loads(readings.group(2))
-        self.assertEqual((proposed, deployed), (["on", "off"], ["on"]))
-        for room in proposed:
+        self.assertLess(text.index("name: Hold a release while the running server does not serve roadmap from the engine"), text.index("      - name: Build\n"))
+        for room in ("on", "off"):
             with self.subTest(room=room):
-                result = subprocess.run(["bash", "-euc", self.block("Hold a release whose room the suite did not run")], cwd=self.web,
+                result = subprocess.run(["bash", "-euc", self.block("Hold a release while the running server does not serve roadmap from the engine")], cwd=self.web,
                                         env={**self.environment, "ROADMAP_ROOM": room}, capture_output=True, text=True)
-                held = (1, "", "HOLD web deployment: the suite ran with roadmap's room on and the running server's is " + room + "\n")
-                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", "") if room in deployed else held)
+                held = (1, "", "HOLD web deployment: roadmap's room reads the device's copy and the running server's switch is " + room + "\n")
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", "") if room == "on" else held)
 
     def test_inconsistent_composed_metadata_or_an_empty_dist_cannot_be_retained_for_promotion(self):
         contract = self.web.parent / "packages/api-contract/sync"

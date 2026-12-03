@@ -143,9 +143,6 @@
   padding: 48px 24px 120px;
   outline: none;
 }
-.st-step-refusal {
-  margin-bottom: 24px;
-}
 .st-step-landed {
   margin: 0 0 24px;
   font: 400 14px/20px var(--font-text);

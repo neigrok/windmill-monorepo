@@ -24,12 +24,12 @@ import '/src/styles/global.css';
 import '/src/products/roadmap/skilltree.css';
 import '/src/products/roadmap/board/board.css';
 import '/src/products/roadmap/room/device-line.css';
-import '/src/products/roadmap/sync/sync-notices.css';
 import { RoadmapIdentity } from '/src/products/roadmap/identity/RoadmapIdentity.jsx';
 import { TreeSwitcher } from '/src/products/roadmap/identity/TreeSwitcher.jsx';
 import { GuideEntry } from '/src/products/roadmap/guide/GuideEntry.jsx';
 import { GuideNote } from '/src/products/roadmap/guide/GuideNote.jsx';
 import { useRoomGuide } from '/src/products/roadmap/guide/useGuide.js';
+import { InadmissibleGuide } from '/src/products/roadmap/guide/GuideDraft.js';
 import { SkillTree } from '/src/products/roadmap/model/SkillTree.js';
 import { TreeDoor } from '/src/products/roadmap/room/useTreeVisit.js';
 const root = createRoot(document.getElementById('root'));
@@ -37,12 +37,18 @@ window.mount = (options = {}) => {
   window.writes = [];
   window.entered = [];
   window.aboveTaken = false;
-  if (options.door === 'device') localStorage.setItem('windmill:device-trees', JSON.stringify({ sail: { title: 'Learn to sail', claimed: false, owner: null } }));
+  // The session's answers to the saves in turn (\`sessionDoor\`): \`refused\` for text it does not admit, \`untaken\` for a
+  // session that cannot take the write, anything else taken; \`window.sent\` holds each guide it was asked to take.
+  window.doorAnswers = options.doorAnswers ?? [];
+  window.sent = [];
   function Room() {
     const [text, setText] = useState(options.guide ?? '');
     const tree = useMemo(() => new SkillTree({ id: 'sail', title: 'Learn to sail', guide: text, nodes: [] }), [text]);
     const [sessionRef] = useState(() => ({ current: { treeId: 'sail', setGuide: (next) => {
-      if (options.door) return false;
+      window.sent.push(next);
+      const answer = window.doorAnswers.shift();
+      if (answer === 'refused') throw new InadmissibleGuide();
+      if (answer === 'untaken') return false;
       window.writes.push(next);
       setText(next);
       return true;
@@ -53,9 +59,12 @@ window.mount = (options = {}) => {
     const { band, owner, holder } = room;
     const phone = band === 'phone';
     const who = { owner, reader: !owner, shared: room.shared, demo: false, phone };
-    const heldGuide = useRoomGuide({ treeId: 'sail', tree, who, holder, deviceLine: options.device ? { text: 'device' } : null, sessionRef });
-    const guide = heldGuide && (options.above === undefined && options.aboveUnread === undefined && options.guideOwner === undefined ? heldGuide
-      : { ...heldGuide, owner: options.guideOwner ?? heldGuide.owner, above: options.above ?? heldGuide.above, aboveUnread: options.aboveUnread ?? heldGuide.aboveUnread });
+    // The guides above as the device's copy brings them with the roadmap (\`{ guides }\`), now or later (\`setHeld\`).
+    const [held, setHeld] = useState(options.held ?? null);
+    window.setHeld = setHeld;
+    const heldGuide = useRoomGuide({ treeId: 'sail', tree, who, holder, deviceLine: options.device ? { text: 'device' } : null, sessionRef, held });
+    const guide = heldGuide && (options.above === undefined && options.guideOwner === undefined ? heldGuide
+      : { ...heldGuide, owner: options.guideOwner ?? heldGuide.owner, above: options.above ?? heldGuide.above });
     // Once committed, whether the room has taken an answer of the guides above: what it holds from above is no longer
     // what it held as it mounted.
     const mountedAbove = useRef(guide?.above);
@@ -162,6 +171,10 @@ export const caretState = (page) => field(page).evaluate((box) => ({ start: box.
 export const focusedName = (page) => page.evaluate(() => document.activeElement.getAttribute('aria-label') ?? document.activeElement.className);
 export const stepInert = (page) => page.locator('#step').evaluate((step) => Boolean(step.closest('[inert]')));
 export const issues = (page) => page.evaluate(() => window.issues ?? []);
+// What the room's session answers each save in turn, as `window.doorAnswers` names them; `sent` reads the guides it was asked
+// to take.
+export const sessionDoor = (page, answers) => page.evaluate((queued) => { window.doorAnswers.push(...queued); }, answers);
+export const sent = (page) => page.evaluate(() => window.sent);
 // What the browser reports of its connection, as navigator.onLine says it.
 export const browserOnline = (page, online) => page.evaluate((value) => Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => value }), online);
 

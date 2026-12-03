@@ -14,7 +14,6 @@ import { StepDetail } from '/src/products/roadmap/step/StepDetail.jsx';
 import { SkillTree } from '/src/products/roadmap/model/SkillTree.js';
 import { Openings } from '/src/products/roadmap/model/Opening.js';
 import { TreeDoor } from '/src/products/roadmap/room/useTreeVisit.js';
-import { BoundaryFailure } from '/src/products/roadmap/reportFailure.js';
 
 const noop = () => {};
 const call = (line) => (window.calls ??= []).push(line);
@@ -46,24 +45,19 @@ window.openStep = ({ steps, completed, opens = {}, facts = {}, holder = true, pl
         signedIn,
         list: async () => {
           call('list');
-          if (window.deviceReadFails > 0) {
-            window.deviceReadFails -= 1;
-            return { rows: [], authoritative: false, status: 0, failure: new BoundaryFailure('Device trees not read') };
-          }
           if (window.listFails > 0) {
             window.listFails -= 1;
-            return { rows: [], authoritative: false, status: window.listStatus ?? 503 };
+            return { rows: [], authoritative: false };
           }
           return { rows: window.rows, authoritative: true };
         },
         read: async (id) => {
           call('read ' + id);
           const card = window.cards[id];
-          if (typeof card === 'number') throw Object.assign(new Error('unread'), { status: card });
+          if (card === 'unread') throw Object.assign(new Error('unread'), { status: 0 });
           return card ?? null;
         },
       },
-      lapsed: () => call('lapsed'),
       set: (id, chosen) => {
         const treeId = chosen?.id ?? '';
         call('set ' + id + ' ' + (treeId || 'none'));
@@ -389,7 +383,7 @@ test('the person owns no other tree: the picker says so, Attach stays disabled a
   await page.context().close();
 });
 
-test('a list that could not be loaded says so with Try again, never the empty state, and reports which read failed and why, once', async () => {
+test('a list that could not be loaded says so with Try again, never the empty state, and reports which read failed, once', async () => {
   const errors = [];
   const page = await openStep(DESKTOP, {}, errors);
   await page.evaluate(() => { window.listFails = 2; });
@@ -405,7 +399,7 @@ test('a list that could not be loaded says so with Try again, never the empty st
   await page.getByRole('button', { name: 'Try again' }).click();
   await listed(page);
   assert.deepEqual((await picker(page)).rows, SAIL_ROWS);
-  assert.deepEqual(await reports(page), ['roadmap-tree-picker-load {"read":"list","reason":"server"}']);
+  assert.deepEqual(await reports(page), ['roadmap-tree-picker-load {"read":"list","reason":"network"}']);
   assert.deepEqual((await events(page)).slice(1), [
     'roadmap_tree_attach {"step":"retry","read":"list","band":"desktop","view":"board","place":"account"}',
     'roadmap_tree_attach {"step":"retry","read":"list","band":"desktop","view":"board","place":"account"}',
@@ -414,12 +408,10 @@ test('a list that could not be loaded says so with Try again, never the empty st
   await page.context().close();
 });
 
-test('the reason a list read failed: a 200 that is not a list is its shape, a request lost while someone waits is the network, and a refusal or a lost connection nobody waits on reports nothing', async () => {
+test('a list the copy could not answer reports while someone waits on it, and reports nothing offline', async () => {
   for (const [given, reported] of [
-    [{ listStatus: 200 }, ['roadmap-tree-picker-load {"read":"list","reason":"shape"}']],
-    [{ listStatus: 0 }, ['roadmap-tree-picker-load {"read":"list","reason":"network"}']],
-    [{ listStatus: 0, offline: true }, []],
-    [{ listStatus: 403 }, []],
+    [{}, ['roadmap-tree-picker-load {"read":"list","reason":"network"}']],
+    [{ offline: true }, []],
   ]) {
     const errors = [];
     const page = await openStep(DESKTOP, {}, errors);
@@ -437,22 +429,9 @@ test('the reason a list read failed: a 200 that is not a list is its shape, a re
   }
 });
 
-test('a 401 on the list is the lapse: the room is told, and nothing offers to try again', async () => {
-  const errors = [];
-  const page = await openStep(DESKTOP, {}, errors);
-  await page.evaluate(() => Object.assign(window, { listFails: 1, listStatus: 401 }));
-  await attachATree(page);
-  await page.locator('.st-board-tree-picker-unread').waitFor();
-
-  assert.deepEqual({ said: (await picker(page)).said, retry: await page.getByRole('button', { name: 'Try again' }).count() }, { said: ['Couldn’t load your trees'], retry: 0 });
-  assert.deepEqual({ calls: await calls(page), reports: await reports(page) }, { calls: ['list', 'lapsed'], reports: [] });
-  assert.deepEqual(errors, []);
-  await page.context().close();
-});
-
 test('a pasted address that names no roadmap the person can read says so, and Attach waits; one whose read failed says so in its place, keeps the picker and tries that address again', async () => {
   const errors = [];
-  const page = await openStep(DESKTOP, { cards: { t_d000000000000008: 503 } }, errors);
+  const page = await openStep(DESKTOP, { cards: { t_d000000000000008: 'unread' } }, errors);
   await attachATree(page);
   await listed(page);
   await page.getByRole('radio', { name: /Learn to sail/ }).click();
@@ -481,21 +460,7 @@ test('a pasted address that names no roadmap the person can read says so, and At
     'roadmap_tree_attach {"step":"retry","read":"paste","band":"desktop","view":"board","place":"account"}',
     'roadmap_tree_attach {"step":"paste","outcome":"unreadable","band":"desktop","view":"board","place":"account"}',
   ]);
-  assert.deepEqual(await reports(page), ['roadmap-tree-picker-load {"read":"paste","reason":"server"}']);
-  assert.deepEqual(errors, []);
-  await page.context().close();
-});
-
-test('a 401 on an address’s read is the lapse: the room is told, the address says it could not be read, and nothing offers to try again', async () => {
-  const errors = [];
-  const page = await openStep(DESKTOP, { cards: { t_d000000000000008: 401 } }, errors);
-  await attachATree(page);
-  await listed(page);
-  await page.getByLabel('Find a tree').fill(`${origin}/t/t_d000000000000008`);
-  await page.locator('.st-board-tree-picker-unread').waitFor();
-
-  assert.deepEqual({ said: (await picker(page)).said, retry: await page.getByRole('button', { name: 'Try again' }).count() }, { said: ['Couldn’t load this roadmap'], retry: 0 });
-  assert.deepEqual({ calls: await calls(page), reports: await reports(page) }, { calls: ['list', 'read t_d000000000000008', 'lapsed'], reports: [] });
+  assert.deepEqual(await reports(page), ['roadmap-tree-picker-load {"read":"paste","reason":"network"}']);
   assert.deepEqual(errors, []);
   await page.context().close();
 });
@@ -701,10 +666,10 @@ test('on the device an address names one of its trees, or none the picker can us
   await page.context().close();
 });
 
-test('a device read that failed is a list that could not be loaded, with Try again, and the picker reports nothing more of it', async () => {
+test('on the device, a list the copy could not answer could not be loaded, with Try again, and reports once', async () => {
   const errors = [];
   const page = await openStep(DESKTOP, { place: 'device', signedIn: false, rows: deviceTrees() }, errors);
-  await page.evaluate(() => { window.deviceReadFails = 1; });
+  await page.evaluate(() => { window.listFails = 1; });
   await attachATree(page);
   await page.locator('.st-board-tree-picker-unread').waitFor();
 
@@ -715,12 +680,12 @@ test('a device read that failed is a list that could not be loaded, with Try aga
   await page.getByRole('button', { name: 'Try again' }).click();
   await listed(page);
   assert.deepEqual((await picker(page)).rows, DEVICE_ROWS);
-  assert.deepEqual({ calls: await calls(page), reports: await reports(page) }, { calls: ['list', 'list'], reports: [] });
+  assert.deepEqual({ calls: await calls(page), reports: await reports(page) }, { calls: ['list', 'list'], reports: ['roadmap-tree-picker-load {"read":"list","reason":"network"}'] });
   assert.deepEqual(errors, []);
   await page.context().close();
 });
 
-test('a picker open as a claim takes this device\'s trees to the account reads its list again: the account\'s rows, the fork line, and an address of one of them is that row', async () => {
+test('a picker open as the room’s trees move from the device to the account reads its list again: the account\'s rows, the fork line, and an address of one of them is that row', async () => {
   const errors = [];
   const page = await openStep(DESKTOP, { place: 'device', signedIn: true, rows: deviceTrees(), completed: ['plan'] }, errors);
   await attachATree(page);

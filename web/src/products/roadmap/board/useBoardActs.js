@@ -248,7 +248,7 @@ export class BoardActs {
     if (!deletable(tree, selected)) return false;
     this.release('replaced');
     const held = new HeldDelete(selected, tree.nodesById.get(selected[0]).label);
-    if (!c.session?.ready && !c.session?.rebaselining) {
+    if (!c.session?.ready) {
       this.deleteFailed(held, { door, surface, outcome: 'not_ready' });
       return false;
     }
@@ -260,7 +260,7 @@ export class BoardActs {
     });
     c.onHeld(held);
     c.showToast(held.message, {
-      surface, act: 'delete', reveal: null, holdMs: 9000, overRefusal: true, holdsDelete: true,
+      surface, act: 'delete', reveal: null, holdMs: 9000, holdsDelete: true,
       onLeave: (via) => { if (this.held === held) this.release(via); },
       action: { label: LABELS.undo, run: () => this.cancelHold(held, graph) },
     });
@@ -291,10 +291,6 @@ export class BoardActs {
   release(via = 'left') {
     const pending = this.pending;
     if (!pending) return;
-    if (pending.session.rebaselining) {
-      pending.releaseVia = via;
-      return;
-    }
     this.pending = null;
     this.held = null;
     pending.session.endHeldAct();
@@ -321,7 +317,7 @@ export class BoardActs {
     c.track('roadmap_board_delete', { step: 'failed', outcome, view: surface });
     if (!say) return;
     c.showToast(deleteFailedToast({ step: held.subject, count: held.ids.length }), {
-      surface, act: 'delete', reveal: null, overRefusal: true,
+      surface, act: 'delete', reveal: null,
       action: { label: SAVE_FAILURE.retry, run: () => {
         this.collaborators.track('roadmap_board_delete', { step: 'retry', view: surface });
         this.delete(held.ids, door);
@@ -362,9 +358,6 @@ export function useBoardActs(collaborators) {
     if (previous.session !== collaborators.session || previous.version == null || collaborators.receiptVersion <= previous.version) return;
     acts.collaborators.dismissInvalidatedToast?.();
   }, [acts, collaborators.session, collaborators.receiptVersion]);
-  useEffect(() => {
-    if (collaborators.session?.ready && acts.pending?.releaseVia) acts.release(acts.pending.releaseVia);
-  }, [acts, collaborators.session, collaborators.syncReady]);
   useEffect(() => {
     const surface = collaborators.active ? 'board' : collaborators.graphActive ? 'graph' : null;
     if (collaborators.owner && surface && (!acts.pending || acts.pending.surface === surface)) {

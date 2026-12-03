@@ -39,46 +39,6 @@ for (const engine of [chromium, webkit]) {
     } finally { await page.close(); }
   });
 
-  test(`${engine.name()}: unknown parent status reads a stable viewer, keeps own text and offers Add only to the owner`, async () => {
-    for (const own of [false, true]) for (const owner of [false, true]) {
-      const page = await open({ guide: own ? GUIDE : '', aboveUnread: true, guideOwner: owner, band: own ? 'desktop' : 'tablet' },
-        { engine, width: own ? 1440 : 744, height: 960, reducedMotion: 'reduce' });
-      try {
-        if (!own) await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
-        await titleMenu(page).focus();
-        await page.keyboard.press('Enter');
-        const row = page.getByRole('menuitem', { name: 'Guide · parent status unknown', exact: true });
-        await row.focus();
-        await page.keyboard.press('Enter');
-        const note = page.getByRole('dialog', { name: owner ? 'Guide' : 'Author’s note', exact: true });
-        await note.waitFor();
-        assert.equal(await page.getByRole('status').textContent(), 'Parent Guide status has not been confirmed.');
-        assert.equal(await field(page).count(), 0);
-        assert.deepEqual(await page.locator('.st-guide-prose').allTextContents(), own ? [GUIDE] : []);
-        assert.equal(await note.getByRole('button', { name: 'Add guide' }).count(), owner && !own ? 1 : 0);
-        if (process.env.GUIDE_ARTIFACT_DIR && engine === chromium && owner) {
-          await page.screenshot({ path: `${process.env.GUIDE_ARTIFACT_DIR}/unknown-viewer-${own ? 'own-light' : 'empty-dark'}.png` });
-        }
-        if (owner && !own) {
-          assert.equal(await note.evaluate((dialog) => dialog.querySelector('.st-guide-add').getBoundingClientRect().top
-            - dialog.querySelector('.st-guide-parent-status').getBoundingClientRect().bottom), 32);
-          assert.equal(await page.locator('.st-guide-add').evaluate((button) => document.activeElement === button), true);
-          await page.keyboard.press('Enter');
-          await field(page).waitFor();
-          await page.keyboard.type('A first guide');
-          await page.keyboard.press('Control+Enter');
-          await note.waitFor();
-          assert.equal(await page.locator('.st-guide-prose').textContent(), 'A first guide');
-          assert.deepEqual(await page.evaluate(() => window.writes), ['A first guide']);
-        }
-        await page.keyboard.press('Escape');
-        await note.waitFor({ state: 'detached' });
-        await page.waitForFunction(() => document.activeElement.matches('.st-roadmap-switcher [aria-haspopup="menu"]'));
-        assert.deepEqual((await events(page))[0], { step: 'open', door: 'menu', view: 'graph', role: owner ? 'owner' : 'reader', above: 'unread' });
-      } finally { await page.close(); }
-    }
-  });
-
   test(`${engine.name()}: confirmed-empty Add guide in the title menu enters writing directly through the keyboard`, async () => {
     const page = await open({}, { engine, reducedMotion: 'reduce' });
     try {
@@ -188,37 +148,13 @@ test('a remote Guide arrival flashes the open title menu\'s guide row and a read
 });
 
 for (const engine of [chromium, webkit]) {
-  test(`${engine.name()}: a remote clear in the unknown viewer keeps keyboard focus inside the modal`, async () => {
-    for (const owner of [true, false]) for (const focusClose of [false, true]) {
-      const page = await open({ guide: GUIDE, aboveUnread: true, guideOwner: owner }, { engine, reducedMotion: 'reduce' });
-      try {
-        await titleMenu(page).focus();
-        await page.keyboard.press('Enter');
-        await page.getByRole('menuitem', { name: 'Guide · parent status unknown', exact: true }).focus();
-        await page.keyboard.press('Enter');
-        const note = page.getByRole('dialog', { name: owner ? 'Guide' : 'Author’s note', exact: true });
-        await note.waitFor();
-        assert.equal(await page.locator('.st-guide-prose').evaluate((prose) => prose === document.activeElement), true);
-        if (focusClose) await page.keyboard.press('Shift+Tab');
-        await page.evaluate(() => window.setElsewhere(''));
-        await page.locator('.st-guide-prose').waitFor({ state: 'detached' });
-        assert.equal(await note.evaluate((dialog) => dialog.contains(document.activeElement)), true);
-        const target = note.getByRole('button', { name: owner && !focusClose ? 'Add guide' : 'Close', exact: true });
-        assert.equal(await target.evaluate((button) => button === document.activeElement), true);
-        assert.equal(await page.getByRole('status').textContent(), 'Parent Guide status has not been confirmed.');
-        await page.keyboard.press('Escape');
-        await note.waitFor({ state: 'detached' });
-        await page.waitForFunction(() => document.activeElement.matches('.st-roadmap-switcher [aria-haspopup="menu"]'));
-      } finally { await page.close(); }
-    }
-  });
 
   test(`${engine.name()}: remote Guide changes preserve the active draft and its discard confirmation focus`, async () => {
-    const page = await open({ guide: GUIDE, aboveUnread: true }, { engine, reducedMotion: 'reduce' });
+    const page = await open({ guide: GUIDE }, { engine, reducedMotion: 'reduce' });
     try {
       await titleMenu(page).focus();
       await page.keyboard.press('Enter');
-      await page.getByRole('menuitem', { name: 'Guide · parent status unknown', exact: true }).focus();
+      await page.getByRole('menuitem', { name: 'Guide: One step a week.', exact: true }).focus();
       await page.keyboard.press('Enter');
       await page.getByRole('dialog', { name: 'Guide', exact: true }).waitFor();
       await page.keyboard.press('Enter');

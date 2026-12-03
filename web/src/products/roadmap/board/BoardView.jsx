@@ -16,7 +16,6 @@ import { PhoneSegments } from './PhoneSegments.jsx';
 import { BoardSkeleton, EmptyRoadmap, LoadError, RoadmapComplete, UpNextRest, boardFrame } from './BoardStates.jsx';
 import { BoardToast } from './BoardToast.jsx';
 import { DeviceLine } from '../room/DeviceLine.jsx';
-import { RefusedSync } from '../sync/SyncNotices.jsx';
 import { FORK_OFFER } from '../copy.js';
 import { Button } from '../../../design-system/core/Button.jsx';
 import { track } from '../../../telemetry/beacon.js';
@@ -32,7 +31,6 @@ function BoardView({
   selectedId,
   onSelect,
   onAnchor = () => {},
-  refusal = null,
   deviceLine = null,
   guide = null,
   onFork = null,
@@ -82,7 +80,7 @@ function BoardView({
   const consumedSelect = useRef(null);
   const revealFocus = useRef(null);
   const phone = breakpoint === 'phone';
-  const topGap = (phone && (deviceLine || guide)) || (breakpoint === 'tablet' && !refusal) ? '0px' : 'var(--space-3)';
+  const topGap = (phone && (deviceLine || guide)) || breakpoint === 'tablet' ? '0px' : 'var(--space-3)';
   const motion = useRegroup(nextBoard, { quiet, phone, root: boardRef });
   const board = motion.board;
   const canSelect = selectionOpen && nextBoard !== null && preview === null;
@@ -197,7 +195,7 @@ function BoardView({
     if (lost === null || lost.isConnected) return;
     if (document.activeElement !== null && document.activeElement !== document.body) return;
     boardFocusTarget(boardRef.current)?.focus();
-  }, [query, refusal]);
+  }, [query]);
 
   const retry = () => {
     retried.current = true;
@@ -222,28 +220,17 @@ function BoardView({
       toast={toast}
       phone={phone}
       ready={motion.phase === 'settled'}
-      blocked={phone && Boolean(refusal)}
       onToastShown={onToastShown}
       onToastReveal={onToastReveal}
       onToastUndo={onToastUndo}
     />
   );
-  const refusedNotice = refusal && (
-    <div className="st-board-refusal" data-board-refusal="">
-      <RefusedSync band={breakpoint} code={refusal.code} count={refusal.count}
-        onRetry={refusal.onRetry} onDiscard={refusal.onDiscard} />
-    </div>
-  );
-  const phoneNotices = phone && (refusal || onFork) && (
+  const phoneNotices = phone && onFork && (
     <div className="st-board-phone-notices">
-      {refusal && toastSlot}
-      {refusedNotice}
-      {onFork && (
-        <Button variant="secondary" full onClick={() => {
-          track('roadmap_verb', { verb: 'fork', door: 'offer', view: 'board', band: 'phone' });
-          onFork();
-        }}>{FORK_OFFER}</Button>
-      )}
+      <Button variant="secondary" full onClick={() => {
+        track('roadmap_verb', { verb: 'fork', door: 'offer', view: 'board', band: 'phone' });
+        onFork();
+      }}>{FORK_OFFER}</Button>
     </div>
   );
 
@@ -257,7 +244,6 @@ function BoardView({
     >
       {phone && deviceLine && <DeviceLine text={deviceLine.text} onSignIn={deviceLine.onSignIn} />}
       {phone && guide}
-      {frame !== 'columns' && !phone && refusedNotice}
       {frame === 'loading' && <BoardSkeleton band={breakpoint} />}
       {frame === 'error' && <LoadError phone={phone} onRetry={retry} />}
       {frame === 'empty' && onNewStep && <EmptyRoadmap onNewStep={() => onNewStep('empty')} />}
@@ -298,7 +284,6 @@ function BoardView({
                     <BranchScope step={board.branch} onQuery={onQuery} onAnchor={anchor} />
                   </div>
                 )}
-                {refusedNotice}
                 <BoardColumns
                   {...cards}
                   pinned={motion.pinned}
@@ -314,7 +299,7 @@ function BoardView({
         </UpNextRest.Provider>
       )}
       {frame !== 'columns' && phoneNotices}
-      {!(phone && refusal) && toastSlot}
+      {toastSlot}
     </div>
   );
 }

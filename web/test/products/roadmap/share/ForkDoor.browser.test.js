@@ -47,7 +47,7 @@ const ready = (async () => {
       resolveId(id) {
         if (id === '/fork-entry.js') return '\0fork-entry';
         if (id.endsWith('/telemetry/beacon.js')) return '\0fork-beacon';
-        if (id.endsWith('/auth/AuthClient.js') || id.endsWith('/persistence/TreeRegistry.js')) return '\0fork-transport';
+        if (id.endsWith('/auth/AuthClient.js') || id.endsWith('/share/forkTree.js') || id === './forkTree.js') return '\0fork-transport';
       },
       load(id) {
         if (id === '\0fork-entry') return entry;

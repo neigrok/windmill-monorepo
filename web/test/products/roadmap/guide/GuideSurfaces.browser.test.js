@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
 import { withBrowserErrors } from '../browserFixture.js';
 import {
-  ELSEWHERE, GUIDE, WORDS, caretState, events, field, focusedName, guideRow, hostGuideSurfaces, issues, open, origin, prose,
+  ELSEWHERE, GUIDE, WORDS, caretState, events, field, focusedName, guideRow, hostGuideSurfaces, issues, open, prose,
   settled, stepInert, titleMenu,
 } from './guideSurfacesHost.js';
 
@@ -539,40 +539,6 @@ test('Chromium: the note stays open with its draft when the window crosses 744px
       assert.equal(await (await guideRow(page)).getAttribute('aria-label'), 'Guide: One step a week.');
       assert.equal(await page.getByRole('dialog').count(), 0);
       assert.deepEqual((await events(page)).slice(2), [{ step: 'discard' }]);
-    });
-  } finally { await page.close(); }
-});
-
-test('Chromium: a save in flight holds the frame: the field is read-only, Save is busy, and nothing leaves until it settles', async () => {
-  const page = await open({ guide: GUIDE, door: 'server' });
-  try {
-    await withBrowserErrors(page, async () => {
-      const sent = [];
-      let settle;
-      const gate = new Promise((resolve) => { settle = resolve; });
-      await page.route('**/v1/trees/**', async (route) => {
-        if (route.request().method() === 'PATCH') sent.push(JSON.parse(route.request().postData()).guide);
-        await gate;
-        await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true', 'access-control-allow-methods': 'PATCH', 'access-control-allow-headers': 'content-type' }, body: '{}' });
-      });
-      await (await guideRow(page)).click();
-      await page.getByRole('button', { name: 'Edit guide' }).click();
-      await page.keyboard.type(' FIRST');
-      await page.keyboard.press('Meta+Enter');
-      await page.waitForFunction(() => document.querySelector('.st-guide-field').readOnly);
-      await page.keyboard.type(' SECOND');
-      await page.keyboard.press('Escape');
-      await page.mouse.click(1200, 600);
-      await page.getByRole('button', { name: 'Cancel' }).click();
-      assert.deepEqual({
-        field: await field(page).inputValue(),
-        busy: await page.getByRole('button', { name: 'Save' }).getAttribute('aria-busy'),
-        asked: await page.getByRole('alertdialog').count(),
-      }, { field: `${GUIDE} FIRST`, busy: 'true', asked: 0 });
-      settle();
-      await page.getByRole('dialog', { name: 'Guide', exact: true }).waitFor();
-      assert.deepEqual(sent, [`${GUIDE} FIRST`]);
-      assert.deepEqual((await events(page)).slice(2), [{ step: 'save', outcome: 'saved', length: '1-500' }]);
     });
   } finally { await page.close(); }
 });

@@ -196,7 +196,6 @@ const pluginFor = (realScene) => ({ name: 'roadmap-coach-room-host', enforce: 'p
     if (id.endsWith('/telemetry/beacon.js')) return '\0coach-room-events';
     if (id.endsWith('/telemetry/sentry.js')) return '\0coach-room-issues';
     if (id.endsWith('/platform/ai/client.js')) return '\0coach-room-ai';
-    if (id.endsWith('/replicaRoom.js')) return '\0coach-room-replica';
     if (id.endsWith('/coach/coachSwitch.js')) return '\0coach-room-switch';
   },
   load(id) {
@@ -208,7 +207,6 @@ const pluginFor = (realScene) => ({ name: 'roadmap-coach-room-host', enforce: 'p
     if (id === '\0coach-room-events') return beacon;
     if (id === '\0coach-room-issues') return 'export function captureError(product, operation) { window.issues.push(operation); }';
     if (id === '\0coach-room-ai') return playedAi;
-    if (id === '\0coach-room-replica') return 'export const ROOM_READS_REPLICA = true;';
     if (id === '\0coach-room-switch') return "export const COACH_ON = new URLSearchParams(location.search).get('coach') !== 'off';";
   },
 });

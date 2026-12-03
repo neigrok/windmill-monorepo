@@ -1,5 +1,5 @@
-// The client's half of the graph CRDT, mirroring the backend's domain/Crdt.h, LooseGraph.h and
-// Subgraph.h. A tree's truth is a lattice of stamped registers; TreeData is its present-time
+// The old web client's half of the graph CRDT as the carry-over reads it, mirroring the backend's domain/Crdt.h,
+// LooseGraph.h and Subgraph.h. A tree's truth is a lattice of stamped registers; TreeData is its present-time
 // projection. The register laws — add-biased life, last-writer-wins fields — must match the
 // backend bit-for-bit, and nothing enforces it.
 
@@ -10,29 +10,6 @@ import { UNSET, VersionVector, compareHlc, hlcIsSet, hlcText, parseHlc } from '.
 // seeds carry instead of a moment.
 function stampedMs(h) {
   return hlcIsSet(h) && hlcText(h) !== GENESIS_STAMP ? h.ms : null;
-}
-
-export class HlcClock {
-  constructor(actor) {
-    this.actor = actor;
-    this.lastMs = 0;
-    this.counter = 0;
-  }
-
-  tick(wallMs) {
-    const ms = Math.max(wallMs, this.lastMs);
-    this.counter = ms === this.lastMs ? this.counter + 1 : 0;
-    this.lastMs = ms;
-    return { ms, counter: this.counter, actor: this.actor };
-  }
-
-  observe(h) {
-    if (!hlcIsSet(h)) return;
-    if (h.ms > this.lastMs || (h.ms === this.lastMs && h.counter > this.counter)) {
-      this.lastMs = h.ms;
-      this.counter = h.counter;
-    }
-  }
 }
 
 // Present iff added and no strictly-later remove cancels it: an add that ties a remove wins.
@@ -62,10 +39,7 @@ function newNode() {
 }
 
 // A node's last-writer-wins registers, each carried on the wire as `name` beside its stamp `nameAt`.
-export const NODE_REGISTERS = Object.keys(newNode()).filter((name) => name !== 'life');
-// What each of them reads before any write.
-export const UNWRITTEN_NODE = Object.freeze(Object.fromEntries(NODE_REGISTERS.map((name) => [name, newNode()[name].v])));
-const nodeStamps = (record) => [record.life.addedAt, record.life.removedAt, ...NODE_REGISTERS.map((name) => record[name].at)];
+const NODE_REGISTERS = Object.keys(newNode()).filter((name) => name !== 'life');
 
 function newKind() {
   return {
@@ -107,26 +81,6 @@ export class TreeLattice {
 
   get title() { return this.registers.title.v; }
   get guide() { return this.registers.guide.v; }
-
-  // A fresh lattice of the same tree holding only this one's title and guide, unstamped.
-  baseline() { return new TreeLattice(this.treeId, this.title, this.guide); }
-
-  // The trees its steps open and nothing else of them, as a frame.
-  pointers() {
-    const nodes = [];
-    for (const [id, record] of this.nodes) {
-      const entry = { id };
-      emitField(entry, 'opens', 'opensAt', record.opens.v, record.opens.at);
-      if ('opensAt' in entry) nodes.push(entry);
-    }
-    return { nodes };
-  }
-
-  // The one register a lattice takes back: a step's pointer the server refused, as it stores none on a step that owns a
-  // subtree. The step holds again what the server confirmed, `register`, or no pointer at all.
-  restorePointer(id, register = null) {
-    this.nodeRecord(id).opens = register ? { v: register.v, at: { ...register.at } } : { v: '', at: { ...UNSET } };
-  }
 
   nodeRecord(id) {
     let record = this.nodes.get(id);
@@ -205,25 +159,10 @@ export class TreeLattice {
     return frontier;
   }
 
-  // Folds every stamp the lattice carries into a clock, so a fresh mint dominates them all.
-  seedClock(clock) {
-    for (const record of this.nodes.values()) for (const at of nodeStamps(record)) clock.observe(at);
-    for (const record of this.edges.values()) { clock.observe(record.addedAt); clock.observe(record.removedAt); }
-    for (const record of this.kinds.values()) {
-      for (const reg of [record.life.addedAt, record.life.removedAt, record.hue.at, record.label.at,
-        record.description.at, record.rank.at]) clock.observe(reg);
-    }
-    for (const name of TREE_REGISTERS) clock.observe(this.registers[name].at);
-  }
-
   hasNode(id) {
     const record = this.nodes.get(id);
     return !!record && lifePresent(record.life);
   }
-
-  // Every id the lattice has a record for, present and tombstoned. A `created` write re-lives a
-  // tombstone, so a graft must reserve these ids against collision, not just the present ones.
-  knownNodeIds() { return [...this.nodes.keys()]; }
 
   edgePresent(from, to) {
     const record = this.edges.get(edgeKey(from, to));
@@ -246,50 +185,6 @@ export class TreeLattice {
     return this.presentEdges().filter(({ from, to }) => from !== to && this.hasNode(from) && this.hasNode(to));
   }
 
-  presentColors() {
-    const colors = new Set();
-    for (const record of this.nodes.values()) if (lifePresent(record.life)) colors.add(record.color.v);
-    return colors;
-  }
-
-  // The ids of deleted nodes whose colour register holds `color`, written or not: a kind's recolour repaints them with
-  // the present ones, so a node brought back is under its kind (the server's deletedNodesWithColor). A record never
-  // created is not one.
-  deletedNodesWithColor(color) {
-    const ids = [];
-    for (const [id, record] of this.nodes) {
-      if (hlcIsSet(record.life.addedAt) && !lifePresent(record.life) && record.color.v === color) ids.push(id);
-    }
-    return ids;
-  }
-
-  // { id, label, children } per tombstoned node that still has present children; a fresh life.add
-  // re-connects the subtree.
-  maskedWork() {
-    const childrenOf = new Map();  // present edge `from` -> [present `to`, ...]
-    for (const [key, edge] of this.edges) {
-      if (!lifePresent(edge)) continue;
-      const [from, to] = key.split(EDGE_SEP);
-      if (!this.hasNode(to)) continue;
-      if (!childrenOf.has(from)) childrenOf.set(from, []);
-      childrenOf.get(from).push(to);
-    }
-    const masked = [];
-    for (const [id, record] of this.nodes) {
-      if (lifePresent(record.life) || !hlcIsSet(record.life.addedAt)) continue;  // present, or never created
-      const children = childrenOf.get(id);
-      if (children?.length) masked.push({ id, label: record.label.v, children });
-    }
-    return masked;
-  }
-
-  // The rank a newly-added kind takes: just past the last present one (matches Legend::nextRank).
-  nextRank() {
-    let max = -1;
-    for (const record of this.kinds.values()) if (lifePresent(record.life)) max = Math.max(max, record.rank.v);
-    return max + 1;
-  }
-
   orderedKinds() {
     const present = [];
     for (const [id, record] of this.kinds) {
@@ -297,19 +192,6 @@ export class TreeLattice {
     }
     present.sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)));
     return present.map(({ id, hue, label, description }) => ({ id, hue, label, description }));
-  }
-
-  // The frontier of everything the lattice holds.
-  frontier() {
-    const vector = new VersionVector();
-    for (const record of this.nodes.values()) for (const at of nodeStamps(record)) vector.observe(at);
-    for (const record of this.edges.values()) { vector.observe(record.addedAt); vector.observe(record.removedAt); }
-    for (const record of this.kinds.values()) {
-      for (const at of [record.life.addedAt, record.life.removedAt, record.hue.at, record.label.at,
-        record.description.at, record.rank.at]) vector.observe(at);
-    }
-    for (const name of TREE_REGISTERS) vector.observe(this.registers[name].at);
-    return vector;
   }
 
   // The whole lattice as one frame.

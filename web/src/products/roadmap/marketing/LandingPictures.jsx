@@ -72,7 +72,7 @@ export function PathCards({ stage }) {
               <b className="rmPaths-title">{quest.title}</b>
               <span className="rmPaths-readout">{t('roadmap.quests.readout', { count: quest.nodes.length, estimate: quest.estimate })}</span>
             </span>
-            <span className="rmPaths-dots">{quest.kinds.map((kind) => <i key={kind.id} style={{ background: KIND_CSS[kind.hue].base }} />)}</span>
+            <span className="rmPaths-dots">{quest.kinds.map((kind) => <i key={kind.hue} style={{ background: KIND_CSS[kind.hue].base }} />)}</span>
           </span>
         </div>
       ))}

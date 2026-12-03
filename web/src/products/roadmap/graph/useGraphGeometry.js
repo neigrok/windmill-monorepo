@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { GRAPH_CAMERA_SIZE, phoneChromeHeight } from './GraphChrome.jsx';
 import { graphToastPlacement, viewportInsets } from './viewport.js';
-import { CHOSEN_VIEW } from '../room/useRoomView.js';
 
 // The space between a measured chrome row and what sits beneath it.
 const CHROME_GAP = 8;
@@ -12,8 +11,8 @@ const ACTIVITY_PANEL_TOP = 172;
 const ACTIVITY_PANEL_GAP = 12;
 
 // Where everything over the canvas sits: what each piece of chrome measures of itself becomes the camera's insets, the
-// dock's seat, the refusal card's seat, the toast's clearance and the tablet Activity panel's seat.
-export function useGraphGeometry({ breakpoint, canvasView, dockOpen, refusal, forkPillShown, graphStepShown, scene, selectedId, renderModel, toastKey, tendOpen, activityOpen, legendShown, minimapShown, anchors, framing }) {
+// dock's seat, the toast's clearance and the tablet Activity panel's seat.
+export function useGraphGeometry({ breakpoint, canvasView, dockOpen, forkPillShown, graphStepShown, scene, selectedId, renderModel, toastKey, tendOpen, activityOpen, legendShown, minimapShown, anchors, framing }) {
   const { rootRef, identityRef, boardLayerRef, legendDockRef } = anchors;
   const { insetsRef, firstFrameRef, graphRevealRef } = framing;
   const phone = breakpoint === 'phone';
@@ -25,45 +24,17 @@ export function useGraphGeometry({ breakpoint, canvasView, dockOpen, refusal, fo
   let phoneGraphBottom = 0;
   if (phone && canvasView) phoneGraphBottom = phoneChromeHeight(forkPillShown);
   if (phone && canvasView && graphStepShown) phoneGraphBottom = graphBarBottom;
-  const graphRefusalRef = useRef(null);
-  const [graphRefusalHeight, setGraphRefusalHeight] = useState(0);
   const [legendBox, setLegendBox] = useState(null); // the legend dock's measured { width, height }, or null while it is down
-  const graphRefusalShown = Boolean(canvasView && refusal);
-  const refusalClearance = graphRefusalShown ? graphRefusalHeight + CHROME_GAP : 0;
-  const dockTop = phone ? undefined : topbarBottom + CHROME_GAP + refusalClearance;
-  const graphRefusalStyle = phone
-    ? { bottom: phoneGraphBottom + 16 }
-    : { top: topbarBottom + CHROME_GAP };
-  const attachGraphRefusal = useCallback((element) => {
-    if (!element && graphRefusalRef.current?.contains(document.activeElement)) {
-      identityRef.current?.querySelector(CHOSEN_VIEW)?.focus({ preventScroll: true });
-    }
-    graphRefusalRef.current = element;
-  }, []);
-  useLayoutEffect(() => {
-    if (!graphRefusalShown) return undefined;
-    const element = graphRefusalRef.current;
-    const measure = () => setGraphRefusalHeight(element?.offsetHeight ?? 0);
-    measure();
-    const observer = new ResizeObserver(measure);
-    if (element) observer.observe(element, { box: 'border-box' });
-    return () => observer.disconnect();
-  }, [graphRefusalShown]);
-  const refusalTopInset = graphRefusalShown && !phone ? graphRefusalHeight + CHROME_GAP : 0;
-  const refusalBottomInset = graphRefusalShown && phone ? graphRefusalHeight + phoneGraphBottom + 24 : 0;
-  const graphTop = canvasView ? Math.max(topbarBottom + refusalTopInset, graphChromeBottom) : topbarBottom;
+  const dockTop = phone ? undefined : topbarBottom + CHROME_GAP;
+  const graphTop = canvasView ? Math.max(topbarBottom, graphChromeBottom) : topbarBottom;
   const insets = useMemo(
-    () => {
-      const base = viewportInsets({
-        breakpoint, dockOpen, legendBox, minimap: minimapShown,
-        rowBottom: graphTop,
-        barBottom: phoneGraphBottom,
-        cameraBlock: canvasView && !phone ? GRAPH_CAMERA_SIZE : null,
-      });
-      if (!refusalBottomInset) return base;
-      return { ...base, bottom: Math.max(base.bottom, refusalBottomInset) };
-    },
-    [breakpoint, dockOpen, legendBox, minimapShown, graphTop, canvasView, phone, phoneGraphBottom, refusalBottomInset],
+    () => viewportInsets({
+      breakpoint, dockOpen, legendBox, minimap: minimapShown,
+      rowBottom: graphTop,
+      barBottom: phoneGraphBottom,
+      cameraBlock: canvasView && !phone ? GRAPH_CAMERA_SIZE : null,
+    }),
+    [breakpoint, dockOpen, legendBox, minimapShown, graphTop, canvasView, phone, phoneGraphBottom],
   );
   // The row and the legend publish their measured boxes after the first paint, so the first view — framed a moment
   // earlier against insets that were still guesses — is framed once more as soon as the real ones arrive.
@@ -147,7 +118,7 @@ export function useGraphGeometry({ breakpoint, canvasView, dockOpen, refusal, fo
       mounted.disconnect();
     };
   }, [canvasView, toastKey, phone, insets]);
-  const phoneToastClearance = phoneGraphBottom + 12 + (graphRefusalShown ? graphRefusalHeight + 8 : 0);
+  const phoneToastClearance = phoneGraphBottom + 12;
   const graphToastBottom = phone ? Math.max(24, phoneToastClearance) : graphToastPosition.bottom;
   const graphToastStyle = canvasView ? {
     '--graph-toast-center': graphToastPosition.center === null ? '50%' : `${graphToastPosition.center}px`,
@@ -173,12 +144,12 @@ export function useGraphGeometry({ breakpoint, canvasView, dockOpen, refusal, fo
       observer.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [phone, tendOpen, activityOpen, boardActive, topbarBottom, Boolean(refusal)]);
+  }, [phone, tendOpen, activityOpen, boardActive, topbarBottom]);
   const tendTopInset = rowChrome.bottom + 16;
-  const activityPanelTop = Math.max(ACTIVITY_PANEL_TOP, rowChrome.bottom + ACTIVITY_PANEL_GAP + refusalClearance) - rowChrome.roomTop;
+  const activityPanelTop = Math.max(ACTIVITY_PANEL_TOP, rowChrome.bottom + ACTIVITY_PANEL_GAP) - rowChrome.roomTop;
 
   return {
     topbarBottom, setTopbarBottom, setGraphChromeBottom, setGraphBarBottom, phoneGraphBottom,
-    insets, dockTop, graphRefusalShown, graphRefusalStyle, attachGraphRefusal, graphToastStyle, tendTopInset, activityPanelTop,
+    insets, dockTop, graphToastStyle, tendTopInset, activityPanelTop,
   };
 }

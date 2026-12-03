@@ -638,8 +638,8 @@ committed before its connection dropped lands once. Only a room closing — `evi
   deleted nodes whose colour register holds it, stamped or not, so a deleted node moves with its
   kind and one brought back is under it. A record never created is not repainted. The frame carries
   a deleted node's colour as that one register, with no life stamp: a replica moves the colour and
-  the node stays deleted. An import's re-hue repaints by the same rule (`repaintOf`), and so does
-  the web client's own gesture (`materialize.js`), whose frame the server joins as sent.
+  the node stays deleted. An import's re-hue repaints by the same rule (`repaintOf`), and a replica's
+  own re-hue arrives as the frame it sent, which the server joins as sent.
 - `validate(graph, legend, command)` runs at the edge. A graph command is refused only for a
   malformed or over-cap field, for a `CreateNode` that would take the tree past its node ceiling or,
   by the edges its prerequisites add, its edge ceiling (`growthWithin`, the sentence every door
@@ -1327,16 +1327,16 @@ What the counts beside `engine` do not measure, because it is not in `trees` or 
   out, in the browser's IndexedDB database `windmill-sync`, store `trees`: one record per tree with
   the structure lattice (each node's `opens` and `opensAt`), the confirmed baseline, the progress lane
   and the unsent gestures (`web/src/products/roadmap/carry/oldFormat/SyncStore.js`). The trees born signed out
-  are indexed in localStorage under `windmill:device-trees` (`persistence/LocalTreeRegistry.js`,
-  `sync/localTrees.js`) and reach the server only when claimed (`sync/claimLocalTrees.js`: `POST
-  /v1/trees`, then the lattice through the socket); `repointDeviceSteps` moves the device's steps to a
-  tree's new id when a claim mints one. Only web code running in that browser reaches this store, or
-  the server door its writes arrive at.
+  are indexed in localStorage under `windmill:device-trees` (`persistence/LocalTreeRegistry.js`). The
+  current web writes neither: its carry-over reads them and carries what they hold onto the sync engine
+  (roadmap-on-the-engine.md §8.2). Only web code running in that browser reaches this store, or the
+  server door its writes arrive at.
 - **Queued edits held in browsers.** A record's registers newer than its confirmed baseline are the
-  browser's outbox (`carry/oldFormat/pendingWrites.js`), a node's `opens` among them. They arrive as socket
-  `subgraph` frames, from whatever bundle the tab is running, and the room holds `opens` to its length
-  alone (Model). localStorage may also hold marks under `windmill:progress:<tree>`, which
-  `persistence/ProgressStore.js` drains into the progress lane; they are marks, never a pointer.
+  browser's outbox (`carry/oldFormat/pendingWrites.js`), a node's `opens` among them. An older bundle a
+  tab still runs sends them as socket `subgraph` frames, and the room holds `opens` to its length alone
+  (Model); the current web carries them over. localStorage may also hold marks under
+  `windmill:progress:<tree>` (`persistence/ProgressStore.js`), which the carry-over carries; they are
+  marks, never a pointer.
 - **Document-only records.** A browser that refuses IndexedDB keeps the same records in the tab's
   memory alone (`DocumentRecords` in `SyncStore.js`); they reach the server only as that tab's frames
   and are gone with it. On the server, `trees.document` holds the lattice of a tree whose rows were

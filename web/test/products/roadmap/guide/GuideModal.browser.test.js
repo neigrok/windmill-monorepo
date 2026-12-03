@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
-import { GUIDE, events, guideRow, hostGuideSurfaces, open, origin, settled, stepInert } from './guideSurfacesHost.js';
+import { GUIDE, events, guideRow, hostGuideSurfaces, open, sessionDoor, settled, stepInert } from './guideSurfacesHost.js';
 
 hostGuideSurfaces({ cache: 'guide-modal-window-test' });
 
@@ -107,12 +107,9 @@ for (const engine of [chromium, webkit]) {
   });
 
   test(`${engine.name()}: a short window keeps a failed save and changed-elsewhere notice reachable`, async () => {
-    const page = await open({ guide: GUIDE, band: 'tablet', door: 'server' }, { engine, width: 744, height: 280, reducedMotion: 'reduce' });
+    const page = await open({ guide: GUIDE, band: 'tablet' }, { engine, width: 744, height: 280, reducedMotion: 'reduce' });
     try {
-      await page.route('**/v1/trees/**', (route) => {
-        const headers = { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true', 'access-control-allow-methods': 'PATCH', 'access-control-allow-headers': 'content-type' };
-        return route.fulfill({ status: route.request().method() === 'PATCH' ? 503 : 204, headers });
-      });
+      await sessionDoor(page, ['untaken']);
       await (await guideRow(page)).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
       const draft = 'A long line of guide text.\n'.repeat(180);

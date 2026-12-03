@@ -12,8 +12,6 @@ test('the owner\'s guide row at the foot of the title menu says each state as I.
       ['own', { guide: GUIDE }, { label: 'Guide: One step a week.', title: 'Guide', detail: 'One step a week.', height: 48 }],
       ['parents', { above: PARENTS }, { label: 'Guide · 2 guides from above', title: 'Guide', detail: '2 guides from above', height: 48 }],
       ['both', { guide: GUIDE, above: PARENTS }, { label: 'Guide: One step a week. · 2 guides from above', title: 'Guide', detail: '+2 above · One step a week.', height: 48 }],
-      ['unknown', { aboveUnread: true }, { label: 'Guide · parent status unknown', title: 'Guide', detail: null, height: 36 }],
-      ['own-unknown', { guide: GUIDE, aboveUnread: true }, { label: 'Guide · parent status unknown', title: 'Guide', detail: '? · One step a week.', height: 48 }],
       ['empty', {}, { label: 'Add guide', title: 'Add guide', detail: null, height: 36 }],
     ]) {
       const page = await open({ ...options, band: width < 1024 ? 'tablet' : 'desktop' }, { width, height: 960, reducedMotion: 'reduce' });

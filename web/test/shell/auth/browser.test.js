@@ -40,22 +40,27 @@ const ready = (async () => {
         import { registerRoomStatus, useRoomStatus } from '/src/shell/roomStatus.js';
         import { Shell } from '/src/shell/chrome/Shell.jsx';
         import { SignInDoorProvider } from '/src/shell/auth/SignInDoor.jsx';
-        import { SyncSession as RoadmapSyncSession } from '/src/products/roadmap/sync/SyncSession.js';
         import { useRoomSaving } from '/src/products/roadmap/room/useRoomSaving.js';
         import '/src/styles/global.css';
         const nothing = () => {};
         window.verifyToken = verifyToken;
+        // A room's saving status as its reading reports it: live, nothing unsent, and online as the browser says.
+        class LiveStatus {
+          constructor() { this.treeId = 't_offline_transition'; this.handlers = new Set(); this.emit = () => this.handlers.forEach((handler) => handler(this.statusSnapshot())); }
+          statusSnapshot() { return { phase: 'live', online: navigator.onLine, structurePending: 0, progressPending: 0, structureInFlight: 0, progressInFlight: 0 }; }
+          subscribeStatus(handler) {
+            this.handlers.add(handler);
+            handler(this.statusSnapshot());
+            window.addEventListener('online', this.emit);
+            window.addEventListener('offline', this.emit);
+            return () => { this.handlers.delete(handler); window.removeEventListener('online', this.emit); window.removeEventListener('offline', this.emit); };
+          }
+        }
         function LiveRoom() {
           const { status, lapsed } = useAuth();
-          const [session, setSession] = React.useState(null);
-          React.useEffect(() => {
-            const current = new RoadmapSyncSession({ treeId: 't_offline_transition' });
-            current.connect = function () { this.phase = 'live'; this.emitStatus(); return this; };
-            current.start().then(() => setSession(current));
-            return () => current.close();
-          }, []);
+          const [session] = React.useState(() => new LiveStatus());
           const { syncSnapshot } = useRoomSaving({ treeId: 't_offline_transition', syncSession: session,
-            owner: true, status, lapsed, phone: false, openSignInDoor: nothing, setBoardQuiet: nothing });
+            owner: true, status, lapsed, phone: false, openSignInDoor: nothing });
           return React.createElement('output', { id: 'live-room', 'data-phase': syncSnapshot?.phase,
             'data-online': String(syncSnapshot?.online) }, status);
         }

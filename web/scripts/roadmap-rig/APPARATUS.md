@@ -90,19 +90,13 @@ accounts, SQL/REST readers, artifacts and Graph camera internals belong to each 
 - Install `installRoadmapObserver({ origins })` before navigation with `context.addInitScript` or
   CDP's `Page.addScriptToEvaluateOnNewDocument`. It ignores non-HTTP documents and child frames,
   preserves real WebSockets and `fetch`, and observes, on the exact supplied origins only, the
-  session of either room: the one with the switch off on `/v1/socket`, and the room on the device's
-  copy, which production's build reads, through the sync engine's `POST /v1/sync/pull` and `/v1/sync/live`.
-  `window.__roadmapProof.waitForBaseline({ treeId, reach, timeoutMs })` accepts the first of these to
-  hold. On the socket, a `subgraph` with `intent: delta` replying to the current subscribe on an open
-  socket: live frames, unrelated trees and superseded subscriptions cannot satisfy it, and replies
-  to repeated same-tree subscribes are associated in send order, since the wire has no subscription
-  request id. Through the engine, a pull that answered the roadmap's `tree/<id>` scope with its rows,
-  while an open live socket follows that scope: a `sub` of it sent, with no `unsub` and no `gone` or
-  `not-found` frame since, and no later pull answering the scope otherwise. The engine names no
-  reach; a pull served to nobody (`as: null`) can only read, so its reach is `reader`, and one
-  served to an account has none. Evidence retains tree/reach/generation and socket write kinds,
-  never node content or an account. Socket writes are observed **after transmission**; this
-  observer does not prevent them.
+  room's session through the sync engine's `POST /v1/sync/pull` and `/v1/sync/live`.
+  `window.__roadmapProof.waitForBaseline({ treeId, reach, timeoutMs })` answers once a pull has
+  answered the roadmap's `tree/<id>` scope with its rows while an open live socket follows that
+  scope: a `sub` of it sent, with no `unsub` and no `gone` or `not-found` frame since, and no later
+  pull answering the scope otherwise. The engine names no reach; a pull served to nobody (`as: null`)
+  can only read, so its reach is `reader`, and one served to an account has none. Evidence retains
+  tree, reach and generation, never node content or an account.
 - `installReadOnlyGuard(context, { origins, sentryHosts })` installs context HTTP routing before
   navigation. Exact first-party origins identify `/v1/events` (202) and `/cdn-cgi/rum` (200). Sentry hosts,
   including optional exact local fixture hostnames, and Cloudflare telemetry receive 200 without

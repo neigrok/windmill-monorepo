@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { plantedToast, welcomeBackToast } from '../copy.js';
 import { DEMO_TREE_ID } from '../demo/demoStage.js';
 import { layoutNameFrom, loadLayoutEngine } from '../layout/index.js';
-import { Opening, Openings } from '../model/Opening.js';
+import { Openings } from '../model/Opening.js';
 import { SkillTree } from '../model/SkillTree.js';
 import { domainReading } from '../model/domainReads.js';
 import { deviceOwner } from '../persistence/LocalTreeRegistry.js';
@@ -12,7 +12,6 @@ import { peekBorn, takePlantNote } from '../persistence/ViewPrefs.js';
 import { reportRoadmapFailure } from '../reportFailure.js';
 import { frontierTarget, opensOnFrontier, viewportInsets } from '../graph/viewport.js';
 import { track } from '../../../telemetry/beacon.js';
-import { LatticeReading } from './LatticeReading.js';
 import { ReplicaReading } from './ReplicaReading.js';
 
 // A saved camera the layout and its format still mean, and the step that place remembered if the tree still holds it.
@@ -23,10 +22,9 @@ function savedPlace(place, seed) {
   return { camera, selection };
 }
 
-// From the door to a live room: the reading, then domain, layout and the first view, then the reading follows each
-// change; a retry runs it again. With `replica` the room reads the device's copy through the sync engine
-// (`ReplicaReading`), the demo as a reader's; without it, through roadmap's own sync (`LatticeReading`).
-export function useRoomLoad({ treeId, accountId, demo, shared, demotion, replica = false, breakpoint, placeKept, room, scene, framing, structure, progressActs, activity, legend, workspace, selection, showToast, dismissToast, desktopEditorRef, onRemoteProgress, onLanding }) {
+// From the door to a live room: the reading of the device's copy through the sync engine (`ReplicaReading`), the demo as a
+// reader's, then domain, layout and the first view, then the reading follows each change; a retry runs it again.
+export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, placeKept, room, scene, framing, structure, progressActs, activity, legend, workspace, selection, showToast, dismissToast, desktopEditorRef, onRemoteProgress, onLanding }) {
   const { sceneRef, sessionRef, replicaRef, projectionRef, treeRef, seedRef } = room;
   const [placeStore] = useState(() => new PlaceStore());
   const [returnLedger] = useState(() => new ReturnLedger());
@@ -37,10 +35,9 @@ export function useRoomLoad({ treeId, accountId, demo, shared, demotion, replica
   const [treeMine, setTreeMine] = useState(false);
   const [treePlace, setTreePlace] = useState(null); // where the tree sits among the trees as its reading says; null where it says nothing
   const [syncSession, setSyncSession] = useState(null);
-  const [guides, setGuides] = useState(null); // the guides above the tree as the replica holds them; null where the server is asked
+  const [guides, setGuides] = useState(null); // the guides above the tree as the replica holds them; null until read
   const accountAtLoad = useRef(null);
   const plantNoteRef = useRef(null); // null until read; survives StrictMode’s double effect
-  const knownRef = useRef(new Map()); // `<step>><tree>` → what the picker knew of a tree chosen here, until the server's read
   const readingRef = useRef(null);
   const loadToldRef = useRef(false); // the visit has told why its roadmap cannot be shown (`roadmap_load`), whatever readings it runs
   const [reported] = useState(() => new Set()); // the server's reads of the roadmap that failed and reported this visit
@@ -60,13 +57,11 @@ export function useRoomLoad({ treeId, accountId, demo, shared, demotion, replica
     setTreeMine(false);
     setTreePlace(null);
     setGuides(null);
-    knownRef.current = new Map();
     framing.firstFrameRef.current = null;
     if (plantNoteRef.current === null) plantNoteRef.current = takePlantNote();
-    const reading = replica ? new ReplicaReading({ treeId, demo, room, say: showToast, toldRef: loadToldRef, reported })
-      : new LatticeReading({ treeId, demo, shared, demotion, known: knownRef, room });
+    const reading = new ReplicaReading({ treeId, demo, room, say: showToast, toldRef: loadToldRef, reported });
     readingRef.current = reading;
-    replicaRef.current = replica ? reading : null;
+    replicaRef.current = reading;
 
     async function loadTree() {
       await reading.settleHolder();
@@ -205,15 +200,11 @@ export function useRoomLoad({ treeId, accountId, demo, shared, demotion, replica
     return true;
   }, []);
 
-  // What the picker knew of a tree chosen here, so its row stands at once; the server's read replaces it.
-  const knowTree = useCallback((stepId, tree) => { knownRef.current.set(`${stepId}>${tree.id}`, Opening.chosen(tree)); }, []);
-
-  // Where the room reads the replica: the open room's switcher's list, the account's roadmaps as the replica keeps them;
-  // and the person's roadmaps as the recovery switcher and the tree picker read a list, as the server's is read
-  // (`listServerTrees`): not authoritative before the device's copy opens, when it cannot say which are theirs, the copy's
-  // failure already told. An address of one of them is read there, and any other from the copy too, by a reading of its
-  // own that subscribes the roadmap while it reads it, as a reader's room does: one reading an address at a time, whose
-  // answer every read of that address asks while it is out shares.
+  // The open room's switcher's list, the account's roadmaps as the replica keeps them; and the person's roadmaps as the
+  // recovery switcher and the tree picker read a list: not authoritative before the device's copy opens, when it cannot
+  // say which are theirs, the copy's failure already told. An address of one of them is read there, and any other from
+  // the copy too, by a reading of its own that subscribes the roadmap while it reads it, as a reader's room does: one
+  // reading an address at a time, whose answer every read of that address asks while it is out shares.
   const listTrees = useCallback(async () => readingRef.current?.list() ?? [], []);
   const card = useCallback((id) => readingRef.current?.card(id) ?? null, []);
   const heldTrees = useMemo(() => {
@@ -221,7 +212,7 @@ export function useRoomLoad({ treeId, accountId, demo, shared, demotion, replica
     return {
       list: async () => {
         const rows = readingRef.current?.list() ?? null;
-        return rows === null ? { rows: [], authoritative: false, status: 0, reported: true } : { rows, authoritative: true };
+        return rows === null ? { rows: [], authoritative: false } : { rows, authoritative: true };
       },
       read: async (id) => {
         const held = readingRef.current?.card(id) ?? null;
@@ -239,8 +230,8 @@ export function useRoomLoad({ treeId, accountId, demo, shared, demotion, replica
   }, []);
 
   return {
-    loading, loadError, reloadKey, syncSession, treeVisibility, setTreeVisibility, treeMine, treePlace, takeForkNote, knowTree, guides,
-    listTrees: replica ? listTrees : null, card: replica ? card : null, heldTrees: replica ? heldTrees : null,
+    loading, loadError, reloadKey, syncSession, treeVisibility, setTreeVisibility, treeMine, treePlace, takeForkNote, guides,
+    listTrees, card, heldTrees,
     retryLoad: useCallback(() => setReloadKey((key) => key + 1), []),
   };
 }

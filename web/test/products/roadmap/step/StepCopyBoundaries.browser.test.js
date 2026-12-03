@@ -7,7 +7,7 @@ const { start, openRoom } = host;
 after(host.close);
 
 for (const engine of ['Chromium', 'WebKit']) {
-  test(`${engine}: copy recovery keeps a nested editor, sync refusal, Coach and completion Undo intact`, async () => {
+  test(`${engine}: copy recovery keeps a nested editor, Coach and completion Undo intact`, async () => {
     await start();
     const errors = [];
     const page = await openRoom({ engine, viewport: { width: 744, height: 960 }, editingEnabled: true }, errors);
@@ -17,8 +17,6 @@ for (const engine of ['Chromium', 'WebKit']) {
       });
       await card(page, 'Read the wind').click();
       await page.getByRole('button', { name: 'Complete', exact: true }).click();
-      await page.evaluate(() => window.refuseSync());
-      await page.getByRole('alert').waitFor();
       await page.getByRole('button', { name: 'More' }).click();
       await page.getByRole('menuitem', { name: 'Copy link' }).click();
       await page.getByRole('button', { name: 'Edit name', exact: true }).focus();
@@ -32,9 +30,6 @@ for (const engine of ['Chromium', 'WebKit']) {
       await page.locator('.st-inline-field').waitFor({ state: 'detached' });
       await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'Edit name', null, { timeout: 4000 });
       assert.equal(await page.getByRole('region', { name: 'Couldn’t copy link', exact: true }).count(), 1);
-      await page.getByRole('alert').getByRole('button', { name: 'Retry', exact: true }).focus();
-      await page.keyboard.press('Enter');
-      await page.getByRole('alert').waitFor({ state: 'detached' });
       await page.locator('.st-board-toast').getByRole('button', { name: 'Undo', exact: true }).click();
       await page.locator('.st-board-step-status--upNext').waitFor();
       assert.deepEqual(await calls(page), ['complete wind', 'notify Leave the dock is up next', 'restore wind']);

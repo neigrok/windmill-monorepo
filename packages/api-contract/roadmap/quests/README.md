@@ -28,10 +28,8 @@ value is plain, so nothing a quest plants is left for its reader to work out.
   after the first it follows.
 - The size shown beside a quest is the count of `steps.steps`. The file holds no other size.
 
-A quest is planted by running `CreateRoadmap` with `plants` as it stands. The web does so where its room
-reads the device's copy (`web/src/products/roadmap/room/ReplicaBirth.js`). Its two other roads,
-`POST /v1/trees` and the device's lattice, take the same steps, links and kinds in the room's shape, each
-kind under an id the web keeps beside its reading of the file (`KIND_IDS`).
+A quest is planted by running `CreateRoadmap` with `plants` as it stands, as the web does
+(`web/src/products/roadmap/room/ReplicaBirth.js`).
 
 ## What every quest keeps
 

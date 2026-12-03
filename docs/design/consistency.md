@@ -224,12 +224,9 @@ of 2026-09-26 on its lifecycle; the entries below are where an app still differs
     haven’t been confirmed by your account yet. Keep them on this phone until you sign in again, or
     discard them from this phone.* Android signs out at once and always keeps (`plat/you/YouSheet.kt`,
     `store/GymEngineSession.kt:122`); iOS asks in these words (`AppModel.signOutMessage`).
-  - The web asks for journal and gym with the count, Keep and Discard (`SyncDecisions.jsx`), but on
-    explicit sign-out or a different account it wipes the account's roadmap trees from the browser,
-    unsynced edits included, with no warning: `accountChange.js` calls each product's
-    `forgetDevice`, and the roadmap's (`routes.js`) runs `forgetDeviceTrees` (`localTrees.js`),
-    which deletes every account-stamped registry row, sync blob and per-tree store. Session expiry
-    keeps the device copy and resumes syncing when the same account signs in.
+  - The web asks for journal and gym with the count, Keep and Discard (`SyncDecisions.jsx`), and for
+    roadmap in flow 50's words, with each roadmap the unsent changes touch. Session expiry keeps the
+    device copy and resumes syncing when the same account signs in.
   - Figma: Shell iOS 16c `2:2031` and 16e `45:3936`, Shell Android 16c `52:1053` and 16e `52:1127`;
     16d's signed-out line is *Signed out.* The first-run READ ME (`2:984`) still lists sign-out with
     unsent changes as open question 6. The web's confirmation is not drawn.
@@ -238,8 +235,6 @@ of 2026-09-26 on its lifecycle; the entries below are where an app still differs
   asks once — *Add to your account?* with real counts, **Add** · **Discard** of equal weight, no
   default and no "later". **Discard** opens a destructive second confirmation whose Cancel returns
   to the question. Another account's work never joins. The apps differ:
-  - Silent adoption where canon asks. The web roadmap adopts every signed-out tree on this device,
-    adding it beside the account's (`claimLocalTrees.js`).
   - Android uses the engine's one-time **Add** / **Discard** sign-in decision with real pinned
     counts, including retained refused workouts. Finished anonymous workouts become durable strict
     imports before adoption; an account's open workout does not block them. Unfinished workouts
@@ -759,6 +754,11 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 
 ## Roadmap
 
+- **Roadmap · the web draws no sync honesty chrome and no peer cursor.** The room reads and writes the device's copy
+  alone, so the web shows no local/synced line, no capacity or refused-save chrome, no ownership demotion and no other
+  person's cursor. Flow 02 ([47:49](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=47-49)) and flow 07's
+  peer cursor still draw them as deployed (`roadmap-web-reconciliation.md`). Designer: mark those boards superseded on
+  the web, or draw what the device's copy says instead.
 - **Roadmap · the paste sheet draws a control the web no longer has.** Compose is retired (owner, 2026-11-21): the
   paste sheet splits a paste into steps by the plain parser alone, with no *Shape this into a plan* handle, its
   *What's sent?* disclosure, its shaping, undo, stopped, failed, rate-limited or too-long states. Flow 05's boards
@@ -778,12 +778,9 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   land; sign-in's Add or Discard and sign-out's Keep or Discard; nine-second roadmap-delete Undo;
   and the room and activity without presence. Deletion is permanent after the hold. The
   [interaction handoff](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1412-1555)
-  specifies the paths. Production's web room, the one on the device's copy, is built from them; flow 43's
-  refused-change states and the Restore offer for a hidden link belong to roadmap's own sync, which serves
-  the room with the switch off, and go with it (the Roadmap on the engine tree's node
-  `m5-delete-roadmaps-own-sync`).
-- **Roadmap on the sync engine · two steps of flow 51 the boards do not draw.** Built behind the room's replica switch
-  (on in production) from [journeys 48–52](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1412-1531): the
+  specifies the paths. The web room, on the device's copy, is built from them; it draws none of flow 43's
+  refused-change states and no Restore offer for a hidden link.
+- **Roadmap on the sync engine · two steps of flow 51 the boards do not draw.** Built from [journeys 48–52](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1412-1531): the
   switcher's confirm before a roadmap's delete still says *This can't be undone*, which is untrue once the delete is held
   nine seconds with *Undo* (R-7); and *Your roadmaps* with no roadmap left shows only its heading. To draw, for the web's
   owner: the confirm's copy (or no confirm, since Undo stands for nine seconds), and the empty *Your roadmaps*. Phones

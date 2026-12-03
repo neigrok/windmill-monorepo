@@ -3,38 +3,25 @@ import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
 import { withBrowserErrors } from '../browserFixture.js';
 import {
-  GUIDE, WORDS, browserOnline, caretState, complaintsOf, events, field, focusedName, guideRow, hostGuideSurfaces, issues, open,
-  origin, prose, settled, start, stepInert,
+  GUIDE, WORDS, caretState, events, field, focusedName, guideRow, hostGuideSurfaces, open, prose, settled, start, stepInert,
 } from './guideSurfacesHost.js';
 
 hostGuideSurfaces({ cache: 'guide-above-test' });
 
-// The room of the tree's holder under the guides the server answers for it: `guides` is the route's reply, a status it
-// fails with, 'lost' for a request that never arrives, or { body } for a 200 that says that and nothing else. `asked`
-// counts the reads. It returns once the read is over: a 200 once the room has taken it, which can come after the
-// request has finished; a failure once the request has.
+// The room of the tree's holder under the guides above that the device's copy brings with the roadmap: `guides` as the
+// copy holds them, the tree's own among them. `asked` counts any read of the server's guides route, which the room never
+// makes.
 async function openHeld(guides, options = {}, browser = {}) {
   await start();
   const asked = [];
   const page = await open({ ...options, mount: false }, browser);
-  await page.route('**/v1/trees/sail/guides', async (route) => {
-    asked.push(route.request().method());
-    const headers = { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true' };
-    if (guides === 'lost') await route.abort('internetdisconnected');
-    else if (typeof guides === 'number') await route.fulfill({ status: guides, contentType: 'application/json', headers, body: JSON.stringify({ code: 'guides-unavailable', error: 'the trees above My life could not be read' }) });
-    else if (!Array.isArray(guides)) await route.fulfill({ status: 200, contentType: 'application/json', headers, body: guides.body });
-    else await route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify({ guides }) });
-  });
-  if (browser.online === false) await browserOnline(page, false);
-  const held = { holder: 'u_olya', ...options };
-  const read = held.holder ? page.waitForEvent(guides === 'lost' ? 'requestfailed' : 'requestfinished', (request) => request.url().endsWith('/guides')) : null;
+  page.on('request', (request) => { if (request.url().endsWith('/guides')) asked.push(request.method()); });
+  const held = { holder: 'u_olya', ...options, held: { guides } };
   await page.evaluate((mounted) => window.mount(mounted), held);
-  await read;
-  if (read && guides !== 'lost' && typeof guides !== 'number') await page.waitForFunction(() => window.aboveTaken);
   return { page, asked };
 }
 
-// What the server answers for Learn to sail under My life and My year: farthest first, the tree's own last when it has one.
+// The guides the copy holds for Learn to sail under My life and My year: farthest first, the tree's own last when it has one.
 const repliedGuides = (own) => [
   { treeId: 't_life', title: 'My life', text: 'Health first, then craft.', yours: true },
   { treeId: 't_year', title: 'My year', text: 'Three things this year.\nSail, run, read.', yours: true },
@@ -125,7 +112,7 @@ for (const engine of [chromium, webkit]) {
         ]);
         const sent = JSON.stringify(await page.evaluate(() => window.events));
         for (const word of [...WORDS, 'life', 'year', 'Health', 'craft', 'Three', 'Sail']) assert.equal(sent.includes(word), false, word);
-        assert.deepEqual(asked, ['GET']);
+        assert.deepEqual(asked, []);
       });
     } finally { await page.close(); }
   });
@@ -266,78 +253,6 @@ test('Chromium: the title menu’s guide row counts each parent guide; a phone r
   } finally { await page.close(); }
 });
 
-test('Chromium: a read of the guides above that fails leaves the tree’s own guide alone and marks parent status unknown; it reports once with the kind of failure, except with no connection or a refusal', async () => {
-  for (const [guides, online, reason] of [[503, true, 'unavailable'], [500, true, 'server'], ['lost', true, 'network'], ['lost', false, null], [404, true, null]]) {
-    const { page, asked } = await openHeld(guides, { guide: GUIDE }, { online });
-    try {
-      const said = complaintsOf(page);
-      await page.waitForFunction((count) => (window.issues ?? []).length === count, reason ? 1 : 0);
-      const entry = await guideRow(page);
-      assert.deepEqual([await entry.getAttribute('aria-label'), await entry.textContent()], ['Guide · parent status unknown', 'Guide? · One step a week.']);
-      await entry.click();
-      const note = page.getByRole('dialog', { name: 'Guide', exact: true });
-      await note.waitFor();
-      assert.deepEqual({
-        above: await page.locator('.st-guide-from').count(),
-        prose: await prose(page).textContent(),
-        said: await page.locator('[role="alert"], [role="status"]').count(),
-        issues: await issues(page),
-        asked,
-        events: await events(page),
-        complaints: said,
-      }, {
-        above: 0,
-        prose: GUIDE,
-        said: 1,
-        issues: reason ? [{ operation: 'roadmap-guides-load', stack: true, tags: { reason } }] : [],
-        asked: ['GET'],
-        events: [{ step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'unread' }],
-        complaints: [],
-      }, `${guides} ${online ? 'online' : 'offline'}`);
-    } finally { await page.close(); }
-  }
-});
-
-test('Chromium: a 200 that is not the contract’s shape reports once as such and marks parent status unknown; the well-formed guides in it are still shown, and the press says the guides above went unread', async () => {
-  const life = { treeId: 't_life', title: 'My life', text: 'Health first, then craft.', yours: true };
-  for (const [body, line] of [
-    ['<!doctype html><title>My life</title>Health first', null],
-    ['{"guides":[{"treeId":"t_life","title":"My life","text":"Health first, then craft', null],
-    ['null', null], ['{}', null], ['{"guides":{"treeId":"t_life"}}', null],
-    [JSON.stringify({ items: [life] }), null],
-    [JSON.stringify({ guides: [{ tree_id: 't_life', name: 'My life', guide: 'Health first' }, null, 7] }), null],
-    [JSON.stringify({ guides: [life, { treeId: '', title: 'An empty id', text: 'Words.' }] }), 'With a guide from My life'],
-  ]) {
-    const { page, asked } = await openHeld({ body }, { guide: GUIDE });
-    try {
-      const said = complaintsOf(page);
-      await page.waitForFunction(() => (window.issues ?? []).length === 1);
-      const entry = await guideRow(page);
-      assert.deepEqual([await entry.getAttribute('aria-label'), await entry.textContent()], ['Guide · parent status unknown', 'Guide? · One step a week.'], body);
-      await entry.click();
-      await page.getByRole('dialog', { name: 'Guide', exact: true }).waitFor();
-      const sent = JSON.stringify([await issues(page), await page.evaluate(() => window.events)]);
-      assert.deepEqual({
-        above: await page.locator('.st-guide-from').count(),
-        said: await page.locator('[role="alert"], [role="status"]').count(),
-        issues: await issues(page),
-        asked,
-        events: await events(page),
-        words: ['life', 'Health', 'craft'].filter((word) => sent.includes(word)),
-        complaints: said,
-      }, {
-        above: line ? 1 : 0,
-        said: 1,
-        issues: [{ operation: 'roadmap-guides-load', stack: true, tags: { reason: 'shape' } }],
-        asked: ['GET'],
-        events: [{ step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'unread' }],
-        words: [],
-        complaints: [],
-      }, body);
-    } finally { await page.close(); }
-  }
-});
-
 test('Chromium: a reader and a room with no holder ask for nothing and are shown nothing from above; a holder with nothing above keeps the own entry and note', async () => {
   for (const options of [{ guide: GUIDE, role: 'reader', holder: null }, { guide: GUIDE, holder: null }]) {
     const { page, asked } = await openHeld(repliedGuides(GUIDE), options);
@@ -368,7 +283,7 @@ test('Chromium: a reader and a room with no holder ask for nothing and are shown
       body: ['st-guide-heading flex', 'st-guide-body flex', 'st-guide-read-footer block'],
       text: 'st-guide-alone',
       stops: ['st-guide-prose'],
-      asked: ['GET'],
+      asked: [],
       events: [{ step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' }],
     });
   } finally { await page.close(); }
@@ -412,23 +327,18 @@ test('Chromium: a long stack scrolls inside the note, which stays in the window,
   } finally { await page.close(); }
 });
 
-test('Chromium: guides from above that answer while the note already reads stand over the prose, which keeps its focus, and Escape still closes', async () => {
+test('Chromium: guides from above that arrive while the note already reads stand over the prose, which keeps its focus, and Escape still closes', async () => {
   await start();
   const page = await open({ mount: false });
   try {
     await withBrowserErrors(page, async () => {
-      const answered = {};
-      await page.route('**/v1/trees/sail/guides', async (route) => {
-        await new Promise((resolve) => { answered.now = resolve; });
-        await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true' }, body: JSON.stringify({ guides: repliedGuides(GUIDE) }) });
-      });
       await page.evaluate((mounted) => window.mount(mounted), { guide: GUIDE, holder: 'u_olya' });
       await (await guideRow(page)).press('Enter');
       const note = page.getByRole('dialog', { name: 'Guide', exact: true });
       await note.waitFor();
       assert.deepEqual({ stack: await page.locator('.st-guide-stack').count(), focus: await focusedName(page) }, { stack: 0, focus: 'st-guide-prose st-guide-prose--owner is-ringed' });
 
-      answered.now();
+      await page.evaluate((guides) => window.setHeld({ guides }), repliedGuides(GUIDE));
       await page.locator('.st-guide-stack').waitFor();
       assert.deepEqual({ above: await page.locator('.st-guide-from').count(), focus: await focusedName(page) }, { above: 2, focus: 'st-guide-prose st-guide-prose--owner is-ringed' });
       await page.keyboard.press('Escape');
@@ -574,15 +484,10 @@ test('Chromium: under short guides from above a note opened by a key rests its f
   } finally { await page.close(); }
 });
 
-test('Chromium: guides from above that answer while a long note is being read move nothing: the line read stays in view with its selection, and the press before they answered said they were unread', async () => {
+test('Chromium: guides from above that arrive while a long note is being read move nothing: the line read stays in view with its selection, and the press before they arrived said there were none', async () => {
   await start();
   const page = await open({ mount: false });
   try {
-    const answered = {};
-    await page.route('**/v1/trees/sail/guides', async (route) => {
-      await new Promise((resolve) => { answered.now = resolve; });
-      await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true' }, body: JSON.stringify({ guides: [...longAbove(), { treeId: 'sail', title: 'Learn to sail', text: longOwn(), yours: true }] }) });
-    });
     await page.evaluate((mounted) => window.mount(mounted), { guide: longOwn(), holder: 'u_olya' });
     await (await guideRow(page)).click();
     await prose(page).waitFor();
@@ -601,12 +506,10 @@ test('Chromium: guides from above that answer while a long note is being read mo
     const before = await standing();
     assert.deepEqual(before, { lineFromTop: 60, selected: 'Line 030', stacked: 0 });
 
-    const read = page.waitForEvent('requestfinished', (request) => request.url().endsWith('/guides'));
-    answered.now();
-    await read;
+    await page.evaluate((guides) => window.setHeld({ guides }), [...longAbove(), { treeId: 'sail', title: 'Learn to sail', text: longOwn(), yours: true }]);
     await page.locator('.st-guide-stack').waitFor();
     assert.deepEqual(await standing(), { lineFromTop: 64, selected: 'Line 030', stacked: 2 });
-    assert.deepEqual(await events(page), [{ step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'unread' }]);
+    assert.deepEqual(await events(page), [{ step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' }]);
   } finally { await page.close(); }
 });
 

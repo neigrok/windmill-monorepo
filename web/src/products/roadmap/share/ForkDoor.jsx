@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Button, Input, Dialog } from '../../../design-system';
 import { useDialogFocus } from '../../../design-system/feedback/Dialog.jsx';
 import { requestMagicLink } from '../../../shell/auth/AuthClient.js';
-import { forkTree } from '../persistence/TreeRegistry.js';
+import { forkTree } from './forkTree.js';
 import { reportUnexpectedFailure } from '../reportFailure.js';
 import { noteForked } from '../persistence/ViewPrefs.js';
 import { prefersReducedMotion } from '../theme.js';

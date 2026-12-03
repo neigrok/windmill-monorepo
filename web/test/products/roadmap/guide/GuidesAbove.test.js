@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { guidesAbove, readFailureReason } from '../../../../src/products/roadmap/guide/GuidesAbove.js';
+import { guidesAbove } from '../../../../src/products/roadmap/guide/GuidesAbove.js';
 
 test('the guides above are the reply’s in its order, farthest first, without the tree’s own', () => {
   const reply = { guides: [
@@ -73,13 +73,4 @@ test('an entry without a tree id or a text is not the contract’s shape, and th
     assert.deepEqual(guidesAbove({ guides: [odd, life] }, options), { shaped: false, above: [life] }, JSON.stringify(odd));
   }
   assert.deepEqual(guidesAbove({ guides: [null, 7] }, options), { shaped: false, above: [] });
-});
-
-test('a failed read says in one word which kind it was', () => {
-  assert.equal(readFailureReason({ status: 503, code: 'guides-unavailable' }), 'unavailable');
-  assert.equal(readFailureReason({ status: 503 }), 'server');
-  assert.equal(readFailureReason({ status: 503, code: 'opens-unavailable' }), 'server');
-  assert.equal(readFailureReason({ status: 500, code: 'guides-unavailable' }), 'server');
-  assert.equal(readFailureReason({ status: 502 }), 'server');
-  assert.equal(readFailureReason({ status: 0, code: 'unreachable' }), 'network');
 });

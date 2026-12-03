@@ -17,10 +17,9 @@ import { CreateStep, DeleteStep, RoadmapStep } from '../../../../src/products/ro
 import { AddStepLink, AddSubtask } from '../../../../src/products/roadmap/domain/workspace.js';
 import { SkillTree } from '../../../../src/products/roadmap/model/SkillTree.js';
 import { parsePlan, serializePlan } from '../../../../src/products/roadmap/paste/planGrammar.js';
-import { LatticeReading } from '../../../../src/products/roadmap/room/LatticeReading.js';
 import { HeldRoadmap, ReplicaRoadmap } from '../../../../src/products/roadmap/room/ReplicaRoadmap.js';
 import { ReplicaReading } from '../../../../src/products/roadmap/room/ReplicaReading.js';
-import { buildExportArchive, buildRoadmapExport, readAccountRoadmaps, readReplicaRoadmaps, storeZip } from '../../../../src/products/roadmap/settings/exportArchive.js';
+import { buildExportArchive, buildRoadmapExport, readReplicaRoadmaps, storeZip } from '../../../../src/products/roadmap/settings/exportArchive.js';
 
 const HELLO = 'hello world'; // CRC32 0x0d4a1185
 const FOX = 'The quick brown fox jumps over the lazy dog'; // CRC32 0x414fa339
@@ -197,30 +196,17 @@ function filesIn({ bytes }) {
   return files;
 }
 
-// What an exported file says, field by field, as a replant reads it: its name, title and guide, the legend's kinds, and
-// each step with its mark, kind, the steps it comes after, its notes and its links.
-function fieldsOf({ name, text }) {
-  const plan = parsePlan(text);
-  const labels = new Map(plan.nodes.map((node) => [node.id, node.label]));
-  return {
-    name, title: plan.title, guide: text.split('\n').filter((line) => line.startsWith('>')),
-    kinds: plan.kinds.map(({ hue, label }) => ({ hue, label })),
-    steps: plan.nodes.map((node) => ({ label: node.label, done: node.status === 'complete', kind: node.color,
-      after: node.prerequisites.map((id) => labels.get(id)), notes: node.description ?? '', links: node.links ?? [] })),
-  };
-}
-
-test('with the switch on, Settings and the head export a roadmap with a subtree, kinds, marks, links, a guide and a workspace from the device’s copy into the document today’s export makes of it', async (t) => {
+test('Settings and the head export a roadmap with a subtree, kinds, marks, links, a guide and a workspace from the device’s copy', async (t) => {
   const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
   t.after(() => a.close());
-  const { tree: knot, steps: { bowline } } = committed(await a.runner.runAct(new CreateRoadmap('Learn to knot', {
+  const { tree: knot } = committed(await a.runner.runAct(new CreateRoadmap('Learn to knot', {
     steps: [{ key: 'bowline', label: 'Tie a bowline' }], links: [] })));
   for (const scope of [RoadmapScopes.tree(knot), RoadmapScopes.overlay(knot)]) a.observe(scope);
   await a.sync();
   a.world.now += 60_000;
   a.env.timers.time = a.world.now;
   const { tree: sail } = committed(await a.runner.runAct(new CreateRoadmap('Learn to sail')));
-  const practice = committed(await a.runner.runAct(new CreateKind(sail, { hue: 'sky', label: 'Practice', description: 'Time on the water' })));
+  committed(await a.runner.runAct(new CreateKind(sail, { hue: 'sky', label: 'Practice', description: 'Time on the water' })));
   committed(await a.runner.runAct(new CreateStep(sail, { label: 'Choose a course', links: [{ url: 'https://example.com/syllabus', label: 'Syllabus' }] }, [], 'course')));
   committed(await a.runner.runAct(new CreateStep(sail, { label: 'Tie the knots', color: 'sky', description: 'Bowline, cleat hitch.' }, ['course'], 'knots')));
   committed(await a.runner.runAct(new CreateStep(sail, { label: 'Read the wind', color: 'olive', description: 'Watch the flags.\nFeel the gusts.' }, ['course'], 'wind')));
@@ -239,57 +225,19 @@ test('with the switch on, Settings and the head export a roadmap with a subtree,
   await a.sync();
   const session = { getSnapshot: () => ({ engine: a.engine, ready: true, online: true, error: false }), subscribe: () => () => {} };
 
-  // The rooms' routes answer for the same roadmaps, as they send them: a document's steps in id order, each step's
-  // prerequisites in the order of the ids they come from, a subtree named by its owning step, and the owner's marks.
-  const genesis = [
-    { id: 'build', hue: 'terracotta', label: 'Build', description: 'Things you make' },
-    { id: 'learn', hue: 'olive', label: 'Learn', description: 'Things you figure out' },
-    { id: 'milestone', hue: 'gold', label: 'Milestone', description: 'Moments that matter' },
-  ];
-  const marked = (...steps) => ({ marks: steps.map((node, index) => ({ node, status: 'complete', at: `1800000060000:${index}:r_000000000002`, markedAt: 1_800_000_060_000 })) });
-  const answers = {
-    '/v1/me': { user: { id: 'A' } },
-    '/v1/trees': { trees: [{ id: sail, title: 'Learn to sail', updatedAt: 1_800_000_060_000 }, { id: knot, title: 'Learn to knot', updatedAt: 1_800_000_000_000 }] },
-    [`/v1/trees/${knot}`]: { data: { id: knot, title: 'Learn to knot', guide: '', kinds: genesis, nodes: [
-      { id: bowline, label: 'Tie a bowline', color: 'terracotta', prerequisites: [] },
-    ] }, root: knot, parent: null, path: [], depth: 0, mine: true, visibility: 'private' },
-    [`/v1/trees/${knot}/progress`]: { marks: [] },
-    [`/v1/trees/${sail}`]: { data: { id: sail, title: 'Learn to sail', guide: 'One step a week, on weekend sails.\n\n- Ask before changing a completed step.',
-      kinds: [...genesis, { id: practice, hue: 'sky', label: 'Practice', description: 'Time on the water' }], nodes: [
-        { id: 'course', label: 'Choose a course', color: 'terracotta', prerequisites: [], links: [{ url: 'https://example.com/syllabus', label: 'Syllabus' }] },
-        { id: 'dock', label: 'Leave the dock', color: 'sky', prerequisites: ['wind'], subtree: { id: subtree, done: 1, total: 2, state: 'open' } },
-        { id: 'knots', label: 'Tie the knots', color: 'sky', prerequisites: ['course'], description: 'Bowline, cleat hitch.' },
-        { id: 'solo', label: 'Sail solo', color: 'gold', prerequisites: ['dock', 'wind'] },
-        { id: 'wind', label: 'Read the wind', color: 'olive', prerequisites: ['course'], description: 'Watch the flags.\nFeel the gusts.' },
-      ] }, root: sail, parent: null, path: [], depth: 0, mine: true, visibility: 'private' },
-    [`/v1/trees/${sail}/progress`]: marked('course', 'knots'),
-    [`/v1/trees/${subtree}`]: { data: { id: subtree, title: 'Leave the dock', guide: '', kinds: genesis, nodes: [
-      { id: 'cast', label: 'Cast off the lines', color: 'terracotta', prerequisites: [] },
-      { id: 'coil', label: 'Coil the ropes', color: 'terracotta', prerequisites: ['cast'] },
-    ] }, root: sail, parent: { tree: sail, step: 'dock' }, path: [{ tree: sail, step: 'dock', title: 'Learn to sail' }], depth: 1, mine: true, visibility: 'private' },
-    [`/v1/trees/${subtree}/progress`]: marked('cast'),
-    [`/v1/trees/${sail}/activity`]: { events: [] },
-    [`/v1/trees/${subtree}/activity`]: { events: [] },
-  };
   const realFetch = globalThis.fetch;
   const rows = new Map();
-  globalThis.fetch = async (url) => {
-    const answer = answers[new URL(url).pathname];
-    assert.ok(answer, 'today’s export asks only what its routes answer');
-    return { ok: true, status: 200, json: async () => structuredClone(answer) };
-  };
+  globalThis.fetch = async () => assert.fail('the export asks the server nothing');
   globalThis.window = { localStorage: { getItem: (key) => rows.get(key) ?? null, setItem: (key, value) => rows.set(key, value), removeItem: (key) => rows.delete(key) } };
   t.after(() => {
     globalThis.fetch = realFetch;
     delete globalThis.window;
   });
 
-  const settings = { today: [], replica: [] };
-  assert.deepEqual(await buildExportArchive(readAccountRoadmaps, (zip) => settings.today.push(zip)), { count: 2, total: 2 });
-  assert.deepEqual(await buildExportArchive(() => readReplicaRoadmaps({ session, timers: a.env.timers }), (zip) => settings.replica.push(zip)), { count: 2, total: 2 });
-  const [today, replica] = [filesIn(settings.today[0]), filesIn(settings.replica[0])];
-  assert.deepEqual(replica.map(fieldsOf), today.map(fieldsOf));
-  assert.deepEqual(today, [
+  const archives = [];
+  assert.deepEqual(await buildExportArchive(() => readReplicaRoadmaps({ session, timers: a.env.timers }), (zip) => archives.push(zip)), { count: 2, total: 2 });
+  const exported = filesIn(archives[0]);
+  assert.deepEqual(exported, [
     { name: `learn-to-sail-${sail.slice(2, 10)}.md`, text: [
       '# Learn to sail', '<!-- windmill:roadmap 2 -->',
       '<!-- windmill:guide -->', '> One step a week, on weekend sails.', '>', '> - Ask before changing a completed step.', '<!-- /windmill:guide -->',
@@ -301,11 +249,8 @@ test('with the switch on, Settings and the head export a roadmap with a subtree,
     ].join('\n') },
     { name: `learn-to-knot-${knot.slice(2, 10)}.md`, text: '# Learn to knot\n<!-- windmill:roadmap 2 -->\n- Tie a bowline <!-- windmill:kind terracotta Build -->' },
   ]);
-  assert.deepEqual(replica, today);
-  assert.deepEqual(settings.replica[0], settings.today[0], 'the two archives are the same bytes');
 
-  // The head's Export takes the room's own picture: the reading's of roadmap's own sync, and the reading of the device's
-  // copy where the switch is on.
+  // The head's Export takes the room's own picture, the reading of the device's copy.
   const verbs = await closuresIn('room/useHeadVerbs.js');
   const exportFromHead = ({ seed, overlay }) => {
     const files = [];
@@ -314,17 +259,12 @@ test('with the switch on, Settings and the head export a roadmap with a subtree,
     return files;
   };
   for (const treeId of [sail, subtree]) {
-    const lattice = new LatticeReading({ treeId, demo: false, shared: false, demotion: false, known: { current: new Map() }, room: null });
-    const fromToday = exportFromHead(await lattice.read({ signal: new AbortController().signal }));
-    lattice.close();
     const reading = new ReplicaReading({ treeId, timers: a.env.timers, session,
       repository: { loadProgress: async () => assert.fail('an owner reads their own marks'), loadActivity: async () => [] } });
     const fromReplica = exportFromHead(await reading.read({ signal: new AbortController().signal }));
     reading.close();
-    assert.deepEqual(fromReplica.map(fieldsOf), fromToday.map(fieldsOf));
-    assert.deepEqual(fromReplica, fromToday);
-    if (treeId === sail) assert.deepEqual(fromToday, today.slice(0, 1), 'the head and Settings export the roadmap alike');
-    else assert.deepEqual(fromToday, [{ name: `leave-the-dock-${subtree.slice(2, 10)}.md`,
+    if (treeId === sail) assert.deepEqual(fromReplica, exported.slice(0, 1), 'the head and Settings export the roadmap alike');
+    else assert.deepEqual(fromReplica, [{ name: `leave-the-dock-${subtree.slice(2, 10)}.md`,
       text: '# Leave the dock\n<!-- windmill:roadmap 2 -->\n- [x] Cast off the lines <!-- windmill:kind terracotta Build -->\n  - Coil the ropes' }]);
   }
 });

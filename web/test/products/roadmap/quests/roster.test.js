@@ -73,13 +73,10 @@ for (const quest of ROSTER) {
     assert.equal(new Set(hues).size, hues.length, 'kind hues must be unique');
     for (const hue of hues) assert.ok(NODE_COLOR_NAMES.includes(hue), `"${hue}" is not a palette hue`);
     assert.equal(quest.nodes[0].color, quest.kinds[0].hue, 'kinds[0] is the root\'s kind — the card rule reads it');
-    const kindIds = quest.kinds.map((kind) => kind.id);
-    assert.equal(new Set(kindIds).size, kindIds.length, 'kind ids must be unique');
-    for (const kind of quest.kinds) assert.match(String(kind.id), kebabId, `the kind wearing "${kind.hue}" has no kebab-case id of the web's`);
 
     const worn = new Set(quest.nodes.map((node) => node.color));
     for (const node of quest.nodes) assert.ok(hues.includes(node.color), `node "${node.id}" wears a hue no kind names`);
-    for (const kind of quest.kinds) assert.ok(worn.has(kind.hue), `kind "${kind.id}" is worn by no node`);
+    for (const kind of quest.kinds) assert.ok(worn.has(kind.hue), `the kind wearing "${kind.hue}" is worn by no node`);
 
     assert.deepStrictEqual(quest.nodes.map((node) => node.icon), ['sparkles', ...quest.nodes.slice(1).map(() => undefined)],
       'the root alone wears the birth spark');

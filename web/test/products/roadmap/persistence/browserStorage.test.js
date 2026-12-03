@@ -39,7 +39,7 @@ test('every store opens where the browser refuses storage, reads nothing and kee
   const milestones = new MilestoneLedger();
   milestones.markOffered('sail', 'first');
   const registry = new LocalTreeRegistry();
-  registry.record('sail', 'Learn to sail', null);
+  registry.write({ sail: { title: 'Learn to sail', owner: null } });
   const workspaces = new WorkspaceStore();
   workspaces.save('sail', { wind: {} });
   assert.deepEqual({
@@ -48,7 +48,7 @@ test('every store opens where the browser refuses storage, reads nothing and kee
     view: prefs.lastView('sail'),
     returned: returns.load('sail'), returnTrees: returns.treeIds(),
     offered: [...milestones.load('sail')], offeredFirst: milestones.has('sail', 'first'), milestoneTrees: milestones.treeIds(),
-    trees: registry.list(null),
+    trees: registry.entries(),
     workspace: workspaces.load('sail'), workspaceTrees: workspaces.treeIds(),
     progressTrees: new ProgressStore().treeIds(),
   }, {
@@ -57,7 +57,7 @@ test('every store opens where the browser refuses storage, reads nothing and kee
     view: null,
     returned: null, returnTrees: [],
     offered: [], offeredFirst: false, milestoneTrees: [],
-    trees: [],
+    trees: {},
     workspace: null, workspaceTrees: [],
     progressTrees: [],
   });

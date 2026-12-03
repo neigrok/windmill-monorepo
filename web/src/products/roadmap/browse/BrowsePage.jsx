@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../../shell/auth/AuthProvider.jsx';
 import { useWindowBand } from '../room/useViewMode.js';
-import { forkTree } from '../persistence/TreeRegistry.js';
+import { forkTree } from '../share/forkTree.js';
 import { GalleryCard, GALLERY_CARD_CSS } from '../share/GalleryCard.jsx';
 import { ForkDoor } from '../share/ForkDoor.jsx';
 import { reportRoadmapFailure, reportUnexpectedFailure } from '../reportFailure.js';

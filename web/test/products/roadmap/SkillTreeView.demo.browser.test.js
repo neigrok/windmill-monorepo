@@ -113,7 +113,7 @@ export const useAuth = () => ({ status: account ? 'signed-in' : 'ghost', user: a
   account: account ? { id: account } : null, confirmed: true, lapsed: false, refresh: async () => null });
 `;
 
-// One build of the app's roadmap with the switch on (`VITE_ROADMAP_REPLICA_ROOM=on`, as a build sets it), served from memory.
+// One build of the app's roadmap, served from memory.
 async function bundle() {
   const plugin = { name: 'roadmap-demo-host', enforce: 'pre',
     resolveId(id) {
@@ -133,17 +133,10 @@ async function bundle() {
       if (id === '\0demo-issues') return 'export function captureError(product, operation) { window.issues.push(operation); }';
     },
   };
-  const set = process.env.VITE_ROADMAP_REPLICA_ROOM;
-  process.env.VITE_ROADMAP_REPLICA_ROOM = 'on';
-  try {
-    const { output } = await build({ configFile: false, root, logLevel: 'silent', mode: 'development', plugins: [catalogImports(), plugin],
-      build: { write: false, minify: false, sourcemap: false, cssCodeSplit: false, modulePreload: false, target: 'es2022',
-        rollupOptions: { input: '/demo-host-entry.js', output: { entryFileNames: 'host-entry.js' } } } });
-    return new Map(output.map((file) => ['/' + file.fileName, file.type === 'chunk' ? file.code : file.source]));
-  } finally {
-    if (set === undefined) delete process.env.VITE_ROADMAP_REPLICA_ROOM;
-    else process.env.VITE_ROADMAP_REPLICA_ROOM = set;
-  }
+  const { output } = await build({ configFile: false, root, logLevel: 'silent', mode: 'development', plugins: [catalogImports(), plugin],
+    build: { write: false, minify: false, sourcemap: false, cssCodeSplit: false, modulePreload: false, target: 'es2022',
+      rollupOptions: { input: '/demo-host-entry.js', output: { entryFileNames: 'host-entry.js' } } } });
+  return new Map(output.map((file) => ['/' + file.fileName, file.type === 'chunk' ? file.code : file.source]));
 }
 
 // What §7 retires: the list and the tree, its guides and diagnostics, the tree's writes and the socket.

@@ -91,11 +91,10 @@ production's do. The backend takes the web origin as the app's (`WINDMILL_APP_UR
 (`WINDMILL_ALLOWED_ORIGINS`): the pass door believes a cookie only under an allow-listed `Origin`. A suite reads the web
 origin in `WM_COACH_E2E_WEB`.
 
-Build the app from `web/` with the room reading the replica and no `VITE_API_BASE_URL`, so every request is the page's own
-origin's:
+Build the app from `web/` with no `VITE_API_BASE_URL`, so every request is the page's own origin's:
 
 ```sh
-VITE_ROADMAP_REPLICA_ROOM=on node node_modules/vite/bin/vite.js build --outDir <folder> --emptyOutDir
+node node_modules/vite/bin/vite.js build --outDir <folder> --emptyOutDir
 ```
 
 With no `--command-file` the stack runs no suite: it prints `serving` with its two origins and the session file, and stays

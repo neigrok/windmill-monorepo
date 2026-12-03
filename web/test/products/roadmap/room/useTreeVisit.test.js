@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { subscribeNavigation, registerNavigationGuard, readNavigation } from '../../../../src/shell/navigation.js';
 import { renderHook } from '../../gym/harness.mjs';
 import { TREE_DOORS, enterTree, readTreeVisit, settleTreeVisit, useTreeVisit } from '../../../../src/products/roadmap/room/useTreeVisit.js';
-import { LocalTreeRegistry } from '../../../../src/products/roadmap/persistence/LocalTreeRegistry.js';
 import { Opening, TreePlace } from '../../../../src/products/roadmap/model/Opening.js';
 import { SkillTree } from '../../../../src/products/roadmap/model/SkillTree.js';
 
@@ -55,15 +54,14 @@ const year = () => new SkillTree({ id: 't_year', title: 'My year', nodes: [
 
 const room = (view) => ({ standingTreeRef: { current: year() }, viewRef: { current: view } });
 
-// This device's index of trees: My year is Olya's, a tree planted signed out is nobody's yet.
-function deviceIndex() {
-  const disk = new Map([['windmill:device-trees', JSON.stringify({
-    t_year: { title: 'My year', updatedAt: 1, claimed: true, owner: 'u_olya' },
-    t_sail: { title: 'Learn to sail', updatedAt: 2, claimed: true, owner: 'u_olya' },
-    t_draft: { title: 'A draft', updatedAt: 3, claimed: false, owner: null },
-  })]]);
-  return new LocalTreeRegistry({ getItem: (key) => disk.get(key) ?? null, setItem: (key, value) => disk.set(key, value) });
-}
+// The holder's roadmaps as the device's copy lists them, each read as the tree picker reads an address.
+const HELD = {
+  t_year: { id: 't_year', title: 'My year', author: null, steps: 3, mine: true },
+  t_sail: { id: 't_sail', title: 'Learn to sail', author: null, steps: 8, mine: true },
+  t_draft: { id: 't_draft', title: 'A draft', author: null, steps: 1, mine: true },
+  t_road: { id: 't_road', title: 'Road', author: null, steps: 1, mine: true },
+};
+const heldCard = (id) => HELD[id] ?? null;
 
 const visitOf = ({ open, back, ...visit }) => visit;
 // What the visit keeps on an entry, beside the shell's own navigation record.
@@ -142,42 +140,19 @@ test('a chain pops one tree per press: the middle tree keeps where it was reache
 });
 
 
-test('the way back is shown to whoever holds the roadmap it leads to, under the title this device keeps for them, and to nobody else', (t) => {
+test('the way back is shown to whoever holds the roadmap it leads to, named from the holder’s list on the device’s copy, and to nobody else', (t) => {
   browser(t);
+  const listed = { ...HELD, t_untitled: { id: 't_untitled', title: '', author: null, steps: 0, mine: true } };
+  const named = (id) => listed[id] ?? null;
   enterTree('t_sail', { from: 't_year', stepId: 'sail', view: 'tree' });
   const arrival = readTreeVisit();
-  const events = [];
-  const track = (name, props) => events.push({ name, props });
-  const at = (holder, from = arrival) => renderHook(t, () => useTreeVisit({ room: room('tree'), arrival: from, holder, band: 'desktop', registry: deviceIndex(), track })).tree;
-
-  assert.deepEqual(visitOf(at({ place: 'account', account: 'u_olya' })), { from: { id: 't_year', title: 'My year' }, through: null, view: 'tree', door: 'tree' });
-  assert.equal(typeof at({ place: 'account', account: 'u_olya' }).open, 'function');
-
-  const signedOut = at(null);
+  const visit = (holder) => renderHook(t, () => useTreeVisit({ room: room('tree'), arrival, holder, heldCard: named, band: 'desktop', track: () => {} })).tree;
+  assert.deepEqual(visitOf(visit({ place: 'account', account: 'u_olya' })), { from: { id: 't_year', title: 'My year' }, through: null, view: 'tree', door: 'tree' });
+  const signedOut = visit(null);
   assert.deepEqual(visitOf(signedOut), { from: null, through: null, view: null, door: null });
   assert.equal(signedOut.open, null);
 
-  assert.deepEqual(visitOf(at({ place: 'account', account: 'u_maya' })), { from: null, through: null, view: 'tree', door: 'tree' });
-  assert.deepEqual(visitOf(at({ place: 'account', account: 'u_olya' }, { ...arrival, from: 't_draft' })).from, null);
-  assert.deepEqual(visitOf(at({ place: 'account', account: 'u_olya' }, { ...arrival, from: 't_unknown' })).from, null);
-
-  assert.deepEqual(visitOf(at({ place: 'device' }, { ...arrival, from: 't_draft' })), { from: { id: 't_draft', title: 'A draft' }, through: null, view: 'tree', door: 'tree' });
-  assert.equal(typeof at({ place: 'device' }).open, 'function');
-  assert.deepEqual(visitOf(at({ place: 'device' })).from, null);
-  assert.deepEqual(events, []);
-});
-
-test('where the room reads the device’s copy the way back is named from the holder’s list there, and going in writes nothing in the old index', (t) => {
-  browser(t);
-  const disk = new Map();
-  const registry = new LocalTreeRegistry({ getItem: (key) => disk.get(key) ?? null, setItem: (key, value) => disk.set(key, value) });
-  const listed = { t_year: { id: 't_year', title: 'My year', author: null, steps: 3, mine: true }, t_untitled: { id: 't_untitled', title: '', author: null, steps: 0, mine: true } };
-  const heldCard = (id) => listed[id] ?? null;
-  const leaving = renderHook(t, () => useTreeVisit({ room: room('board'), arrival: readTreeVisit(), holder: { place: 'device' }, heldCard, band: 'desktop', registry, track: () => {} }));
-  assert.equal(leaving.tree.open('sail', 'pill'), true);
-  assert.equal(disk.size, 0, 'the old index is the carry-over’s alone');
-
-  const at = (holder, from) => renderHook(t, () => useTreeVisit({ room: room('board'), arrival: { from, through: null, view: null, door: null }, holder, heldCard, band: 'desktop', registry, track: () => {} })).tree.from;
+  const at = (holder, from) => renderHook(t, () => useTreeVisit({ room: room('board'), arrival: { from, through: null, view: null, door: null }, holder, heldCard: named, band: 'desktop', track: () => {} })).tree.from;
   assert.deepEqual([at({ place: 'device' }, 't_year'), at({ place: 'account', account: 'u_olya' }, 't_year'), at({ place: 'device' }, 't_untitled'), at({ place: 'device' }, 't_other'), at(null, 't_year')],
     [{ id: 't_year', title: 'My year' }, { id: 't_year', title: 'My year' }, null, null, null]);
 });
@@ -185,7 +160,7 @@ test('where the room reads the device’s copy the way back is named from the ho
 test('opening a tree from a step says which door and where, and nothing of the tree, the step or their names', (t) => {
   const { entries } = browser(t);
   const events = [];
-  const hook = renderHook(t, () => useTreeVisit({ room: room('board'), arrival: readTreeVisit(), holder: { place: 'account', account: 'u_olya' }, band: 'phone', registry: deviceIndex(), track: (name, props) => events.push({ name, props }) }));
+  const hook = renderHook(t, () => useTreeVisit({ room: room('board'), arrival: readTreeVisit(), holder: { place: 'account', account: 'u_olya' }, band: 'phone', heldCard, track: (name, props) => events.push({ name, props }) }));
 
   assert.equal(hook.tree.open('bike', 'pill'), false);
   assert.equal(hook.tree.open('plan', 'pill'), false);
@@ -203,8 +178,7 @@ test('on a tree that lives only on this device its holder goes in by the same do
   const draft = new SkillTree({ id: 't_draft', title: 'A draft', nodes: [
     { id: 'sail', label: 'Learn to sail', prerequisites: [], opens: 't_sail', opening: new Opening({ treeId: 't_sail', read: true, valid: true, title: 'Learn to sail', done: 3, total: 8 }) },
   ] });
-  const registry = deviceIndex();
-  const hook = renderHook(t, () => useTreeVisit({ room: { standingTreeRef: { current: draft }, viewRef: { current: 'tree' } }, arrival: readTreeVisit(), holder: { place: 'device' }, band: 'desktop', registry, track: (name, props) => events.push({ name, props }) }));
+  const hook = renderHook(t, () => useTreeVisit({ room: { standingTreeRef: { current: draft }, viewRef: { current: 'tree' } }, arrival: readTreeVisit(), holder: { place: 'device' }, band: 'desktop', heldCard, track: (name, props) => events.push({ name, props }) }));
 
   assert.equal(hook.tree.open('sail', 'step'), true);
 
@@ -213,16 +187,13 @@ test('on a tree that lives only on this device its holder goes in by the same do
     { href: '/#/app/t_sail', kept: { roadmapCameFrom: { treeId: 't_draft', view: 'tree', subtree: false } } },
   ]);
   assert.deepEqual(events, [{ name: 'roadmap_tree_open', props: { door: 'step', view: 'graph', band: 'desktop', place: 'device' } }]);
-  const { updatedAt, ...row } = registry.onDevice('t_draft');
-  assert.deepEqual(row, { id: 't_draft', title: 'A draft', claimed: false });
 });
 
 test('the guide’s door goes up into a tree above, which no step here opens: its entry names this tree, and the one left names no step', (t) => {
   const { window, entries } = browser(t, '/#/app/t_sail');
   const events = [];
   const sail = new SkillTree({ id: 't_sail', title: 'Learn to sail', nodes: [{ id: 'rig', label: 'Rig the boat', prerequisites: [] }] });
-  const registry = deviceIndex();
-  const hook = renderHook(t, () => useTreeVisit({ room: { standingTreeRef: { current: sail }, viewRef: { current: 'tree' } }, arrival: readTreeVisit(), holder: { place: 'account', account: 'u_olya' }, band: 'desktop', registry, track: (name, props) => events.push({ name, props }) }));
+  const hook = renderHook(t, () => useTreeVisit({ room: { standingTreeRef: { current: sail }, viewRef: { current: 'tree' } }, arrival: readTreeVisit(), holder: { place: 'account', account: 'u_olya' }, band: 'desktop', heldCard, track: (name, props) => events.push({ name, props }) }));
 
   assert.equal(hook.tree.open('t_sail', 'guide'), false);
   assert.equal(hook.tree.open(undefined, 'guide'), false);
@@ -234,12 +205,12 @@ test('the guide’s door goes up into a tree above, which no step here opens: it
     { href: '/#/app/t_year', kept: { roadmapCameFrom: { treeId: 't_sail', view: 'tree', subtree: false } } },
   ]);
   assert.deepEqual(events, [{ name: 'roadmap_tree_open', props: { door: 'guide', view: 'graph', band: 'desktop', place: 'account' } }]);
-  const above = renderHook(t, () => useTreeVisit({ room: room('tree'), arrival: readTreeVisit(), holder: { place: 'account', account: 'u_olya' }, band: 'desktop', registry, track: () => {} }));
+  const above = renderHook(t, () => useTreeVisit({ room: room('tree'), arrival: readTreeVisit(), holder: { place: 'account', account: 'u_olya' }, band: 'desktop', heldCard, track: () => {} }));
   assert.deepEqual(visitOf(above.tree), { from: { id: 't_sail', title: 'Learn to sail' }, through: null, view: 'tree', door: 'tree' });
 
   window.history.back();
   assert.deepEqual(readTreeVisit(), { from: null, through: null, view: 'tree', door: 'back', downFromParent: false, upFromSubtree: false });
-  const returned = renderHook(t, () => useTreeVisit({ room: { standingTreeRef: { current: sail }, viewRef: { current: 'tree' } }, arrival: readTreeVisit(), holder: { place: 'account', account: 'u_olya' }, band: 'desktop', registry, track: (name, props) => events.push({ name, props }) }));
+  const returned = renderHook(t, () => useTreeVisit({ room: { standingTreeRef: { current: sail }, viewRef: { current: 'tree' } }, arrival: readTreeVisit(), holder: { place: 'account', account: 'u_olya' }, band: 'desktop', heldCard, track: (name, props) => events.push({ name, props }) }));
   assert.deepEqual(visitOf(returned.tree), { from: null, through: null, view: 'tree', door: 'back' });
   assert.deepEqual(events.slice(1), [{ name: 'roadmap_tree_back', props: { band: 'desktop', place: 'account' } }]);
   assert.deepEqual(kept(entries[0]), {});
@@ -252,12 +223,12 @@ test('a step that opens the tree it stands in goes nowhere: no entry, no event, 
   const self = new SkillTree({ id: 't_year', title: 'My year', nodes: [
     { id: 'again', label: 'Again', prerequisites: [], opens: 't_year', opening: Opening.fromWire({ treeId: 't_year', title: 'My year', state: 'open', done: 0, total: 1, loop: true }).inItsOwnTree() },
   ] });
-  const hook = renderHook(t, () => useTreeVisit({ room: { standingTreeRef: { current: self }, viewRef: { current: 'board' } }, arrival: readTreeVisit(), holder: { place: 'account', account: 'u_olya' }, band: 'desktop', registry: deviceIndex(), track }));
+  const hook = renderHook(t, () => useTreeVisit({ room: { standingTreeRef: { current: self }, viewRef: { current: 'board' } }, arrival: readTreeVisit(), holder: { place: 'account', account: 'u_olya' }, band: 'desktop', heldCard, track }));
 
   assert.equal(hook.tree.open('again', 'step'), false);
 
   assert.deepEqual(entries.map((entry) => ({ href: entry.href, state: kept(entry) })), [{ href: '/#/app/t_year', state: {} }]);
-  const reloaded = renderHook(t, () => useTreeVisit({ room: room('board'), arrival: readTreeVisit(), holder: { place: 'account', account: 'u_olya' }, band: 'desktop', registry: deviceIndex(), track }));
+  const reloaded = renderHook(t, () => useTreeVisit({ room: room('board'), arrival: readTreeVisit(), holder: { place: 'account', account: 'u_olya' }, band: 'desktop', heldCard, track }));
   assert.deepEqual(visitOf(reloaded.tree), { from: null, through: null, view: null, door: null });
   assert.deepEqual(events, []);
 });
@@ -271,7 +242,7 @@ test('coming back is said once the room has its holder, with the band and where 
   const who = { holder: null };
   const arrival = readTreeVisit();
 
-  const returned = renderHook(t, () => useTreeVisit({ room: room('tree'), arrival, holder: who.holder, band: 'desktop', registry: deviceIndex(), track }));
+  const returned = renderHook(t, () => useTreeVisit({ room: room('tree'), arrival, holder: who.holder, band: 'desktop', heldCard, track }));
   assert.deepEqual(visitOf(returned.tree), { from: null, through: null, view: null, door: null });
   assert.deepEqual(events, []);
 
@@ -284,7 +255,7 @@ test('coming back is said once the room has its holder, with the band and where 
   returned.redraw();
   assert.deepEqual(events, [{ name: 'roadmap_tree_back', props: { band: 'desktop', place: 'account' } }]);
 
-  const reloaded = renderHook(t, () => useTreeVisit({ room: room('tree'), arrival: readTreeVisit(), holder: { place: 'account', account: 'u_olya' }, band: 'desktop', registry: deviceIndex(), track }));
+  const reloaded = renderHook(t, () => useTreeVisit({ room: room('tree'), arrival: readTreeVisit(), holder: { place: 'account', account: 'u_olya' }, band: 'desktop', heldCard, track }));
   assert.deepEqual(visitOf(reloaded.tree), { from: null, through: null, view: null, door: null });
   assert.deepEqual(events, [{ name: 'roadmap_tree_back', props: { band: 'desktop', place: 'account' } }]);
 });
@@ -295,25 +266,10 @@ test('a return nobody holds is settled all the same: a reader who comes back, th
   window.history.back();
   const events = [];
 
-  renderHook(t, () => useTreeVisit({ room: room('tree'), arrival: readTreeVisit(), holder: null, band: 'phone', registry: deviceIndex(), track: (name, props) => events.push({ name, props }) }));
+  renderHook(t, () => useTreeVisit({ room: room('tree'), arrival: readTreeVisit(), holder: null, band: 'phone', heldCard, track: (name, props) => events.push({ name, props }) }));
 
   assert.deepEqual(kept(here()), {});
   assert.deepEqual(events, []);
-});
-
-test('going in writes the roadmap’s row in the device’s index first, as the holder’s, so the way back is there on a first visit before the session has stored anything', (t) => {
-  browser(t);
-  const disk = new Map();
-  const registry = new LocalTreeRegistry({ getItem: (key) => disk.get(key) ?? null, setItem: (key, value) => disk.set(key, value) });
-  const leaving = renderHook(t, () => useTreeVisit({ room: room('board'), arrival: readTreeVisit(), holder: { place: 'account', account: 'u_olya' }, band: 'desktop', registry, track: () => {} }));
-  assert.equal(registry.owned('t_year', 'u_olya'), null);
-
-  assert.equal(leaving.tree.open('sail', 'pill'), true);
-
-  const arrived = renderHook(t, () => useTreeVisit({ room: room('board'), arrival: readTreeVisit(), holder: { place: 'account', account: 'u_olya' }, band: 'desktop', registry, track: () => {} }));
-  assert.deepEqual(arrived.tree.from, { id: 't_year', title: 'My year' });
-  const elsewhere = renderHook(t, () => useTreeVisit({ room: room('board'), arrival: { from: 't_year', through: null, view: null, door: null }, holder: { place: 'account', account: 'u_maya' }, band: 'desktop', registry, track: () => {} }));
-  assert.equal(elsewhere.tree.from, null);
 });
 
 // My year's step Learn to sail owns its subtree t_sail; Rig the boat, inside it, owns t_rig.
@@ -328,7 +284,7 @@ test('anyone who reads a shared roadmap goes into the subtree a step owns on the
   const events = [];
   const hook = renderHook(t, () => useTreeVisit({
     room: { standingTreeRef: { current: ownedYear() }, viewRef: { current: 'tree' } }, arrival: readTreeVisit(), holder: null, visitor: true,
-    route: '#/t/', role: 'reader', band: 'phone', registry: deviceIndex(), track: (name, props) => events.push({ name, props }),
+    route: '#/t/', role: 'reader', band: 'phone', heldCard, track: (name, props) => events.push({ name, props }),
   }));
 
   assert.equal(hook.tree.open('coast', 'step'), false);
@@ -350,7 +306,7 @@ test('a subtree’s way back names its parent from where it sits: back through t
   const sail = new SkillTree({ id: 't_sail', title: 'Learn to sail', nodes: [] });
   const at = (arrival, holder = { place: 'account', account: 'u_olya' }, visitor = false) => renderHook(t, () => useTreeVisit({
     room: { standingTreeRef: { current: sail }, viewRef: { current: 'tree' } }, arrival, holder, visitor, place: sailPlace, role: 'owner',
-    band: 'desktop', registry: deviceIndex(), track,
+    band: 'desktop', heldCard, track,
   })).tree;
 
   const cameDown = at(readTreeVisit());
@@ -381,7 +337,7 @@ test('coming back up from a subtree is said once the room knows whose it is, to 
   const who = { role: null };
   const returned = renderHook(t, () => useTreeVisit({
     room: { standingTreeRef: { current: ownedYear() }, viewRef: { current: 'tree' } }, arrival, holder: null, visitor: true, route: '#/t/',
-    role: who.role, band: 'tablet', registry: deviceIndex(), track,
+    role: who.role, band: 'tablet', heldCard, track,
   }));
   assert.deepEqual({ visit: visitOf(returned.tree), events }, { visit: { from: null, through: 'sail', view: 'tree', door: 'back' }, events: [] });
   who.role = 'reader';
@@ -391,7 +347,7 @@ test('coming back up from a subtree is said once the room knows whose it is, to 
 
   const pointer = { from: null, through: 'sail', view: 'tree', door: 'back', downFromParent: false, upFromSubtree: false };
   const visited = renderHook(t, () => useTreeVisit({
-    room: room('tree'), arrival: pointer, holder: null, visitor: true, role: 'reader', band: 'tablet', registry: deviceIndex(), track,
+    room: room('tree'), arrival: pointer, holder: null, visitor: true, role: 'reader', band: 'tablet', heldCard, track,
   }));
   assert.deepEqual(visitOf(visited.tree), { from: null, through: null, view: null, door: null });
   assert.equal(events.length, 1);
@@ -399,18 +355,11 @@ test('coming back up from a subtree is said once the room knows whose it is, to 
 
 test('a root reached by a pointer keeps its way back after a trip down into one of its subtrees and up again', (t) => {
   const { window } = browser(t, '/#/app/t_road');
-  const registry = new LocalTreeRegistry((() => {
-    const disk = new Map([['windmill:device-trees', JSON.stringify({
-      t_road: { title: 'Road', updatedAt: 1, claimed: true, owner: 'u_olya' },
-      t_year: { title: 'My year', updatedAt: 2, claimed: true, owner: 'u_olya' },
-    })]]);
-    return { getItem: (key) => disk.get(key) ?? null, setItem: (key, value) => disk.set(key, value) };
-  })());
   const events = [];
   const yearRoom = () => renderHook(t, () => useTreeVisit({
     room: { standingTreeRef: { current: ownedYear() }, viewRef: { current: 'board' } }, arrival: readTreeVisit(),
     holder: { place: 'account', account: 'u_olya' }, place: TreePlace.fromWire({ root: 't_year', parent: null, path: [], depth: 0 }),
-    role: 'owner', band: 'desktop', registry, track: (name, props) => events.push({ name, props }),
+    role: 'owner', band: 'desktop', heldCard, track: (name, props) => events.push({ name, props }),
   })).tree;
 
   enterTree('t_year', { from: 't_road', stepId: 'go', view: 'board' });
@@ -437,7 +386,7 @@ test('a subtree come back to from a tree its pointer opens goes up through the h
   const sail = new SkillTree({ id: 't_sail', title: 'Learn to sail', nodes: [] });
   const visit = renderHook(t, () => useTreeVisit({
     room: { standingTreeRef: { current: sail }, viewRef: { current: 'board' } }, arrival,
-    holder: { place: 'account', account: 'u_olya' }, place: sailPlace, role: 'owner', band: 'desktop', registry: deviceIndex(), track: () => {},
+    holder: { place: 'account', account: 'u_olya' }, place: sailPlace, role: 'owner', band: 'desktop', heldCard, track: () => {},
   })).tree;
 
   assert.deepEqual(arrival, { from: 't_year', through: 'wind', view: 'board', door: 'back', downFromParent: true, upFromSubtree: false });
@@ -446,14 +395,10 @@ test('a subtree come back to from a tree its pointer opens goes up through the h
 });
 
 
-test('a guarded tree door changes no entry, registry row or event before admission and publishes complete arrival metadata', async (t) => {
+test('a guarded tree door changes no entry or event before admission and publishes complete arrival metadata', async (t) => {
   const { entries } = browser(t);
-  const registry = new LocalTreeRegistry((() => {
-    const disk = new Map();
-    return { getItem: (key) => disk.get(key) ?? null, setItem: (key, value) => disk.set(key, value) };
-  })());
   const events = [];
-  const hook = renderHook(t, () => useTreeVisit({ room: room('board'), arrival: readTreeVisit(), holder: { place: 'account', account: 'u_olya' }, band: 'desktop', registry, track: (name, props) => events.push({ name, props }) }));
+  const hook = renderHook(t, () => useTreeVisit({ room: room('board'), arrival: readTreeVisit(), holder: { place: 'account', account: 'u_olya' }, band: 'desktop', heldCard, track: (name, props) => events.push({ name, props }) }));
   const origin = readNavigation();
   const published = [];
   const stop = subscribeNavigation((entry) => published.push(readTreeVisit(entry.state)));
@@ -463,12 +408,11 @@ test('a guarded tree door changes no entry, registry row or event before admissi
   t.after(release);
   hook.tree.open('sail', 'step');
   assert.equal(readNavigation(), origin);
-  assert.deepEqual({ entries: entries.length, events, published, row: registry.owned('t_year', 'u_olya') }, { entries: 1, events: [], published: [], row: null });
+  assert.deepEqual({ entries: entries.length, events, published }, { entries: 1, events: [], published: [] });
   notice.cancel();
   hook.tree.open('sail', 'step');
   notice.proceed();
   assert.deepEqual(published, [{ from: 't_year', through: null, view: 'board', door: 'tree', downFromParent: false, upFromSubtree: false }]);
   assert.equal(entries.length, 2);
   assert.equal(events.length, 1);
-  assert.equal(registry.owned('t_year', 'u_olya').id, 't_year');
 });

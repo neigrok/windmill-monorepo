@@ -76,7 +76,7 @@ export class ReplicaReading {
   // someone else's roadmap whoever's list holds it, showing the demo's staged marks (`stagedMarks`) where a reader is shown
   // its owner's.
   constructor({ treeId, demo = false, room = null, say = () => {}, session = syncSession, timers = globalThis, report = reportRoadmapFailure, track = beacon,
-    toldRef = { current: false }, reported = new Set(), repository = treeId === null ? null : new HttpTreeRepository({ treeId, served: true,
+    toldRef = { current: false }, reported = new Set(), repository = treeId === null ? null : new HttpTreeRepository({ treeId,
       reportFailure: (operation, ...details) => {
         if (reported.has(operation)) return;
         reported.add(operation);
@@ -157,11 +157,10 @@ export class ReplicaReading {
     }
   }
 
-  // What an address comes to for the person, for the tree picker, read from the copy as the room reads its roadmap, where
-  // with the switch off the server answers `GET /v1/trees/{id}` (§7: a device computes it from its copy): its name, how
-  // many steps it holds and whether it is theirs. The copy names no author. Null where no roadmap they may read stands
-  // there; a copy that did not open, or no answer within the bound, throws as a read the server never answered does
-  // (status 0).
+  // What an address comes to for the person, for the tree picker, read from the copy as the room reads its roadmap (§7:
+  // a device computes it from its copy): its name, how many steps it holds and whether it is theirs. The copy names no
+  // author. Null where no roadmap they may read stands there; a copy that did not open, or no answer within the bound,
+  // throws as a read the server never answered does (status 0).
   async readCard() {
     const answer = await this.open(this.stopped.signal);
     if (answer?.unshown === 'missing') return null;
@@ -454,8 +453,7 @@ export class ReplicaReading {
 
   // What the room's status line reads, in the words of roadmap's own session: whether the browser reports a network and
   // whether the engine may reach the server, and the roadmap's changes the server has not taken, waiting or on their
-  // way, its own and those a command predicts into it. Nothing here is refused, rebaselined or blocked: §6 lists what
-  // cannot land in its one place.
+  // way, its own and those a command predicts into it. What cannot land waits in its one place (§6), not here.
   statusSnapshot() {
     const state = this.engine?.getSnapshot() ?? null;
     const outbox = (scope) => this.holds.get(scope)?.hold.getSnapshot().outbox ?? { ready: 0, sent: 0 };
@@ -464,7 +462,7 @@ export class ReplicaReading {
       phase: state?.connection === 'online' && !state.authPaused && !state.upgradeRequired ? 'live' : 'connecting',
       online: state === null ? this.session.getSnapshot().online : state.connection !== 'offline',
       structurePending: tree.ready, progressPending: overlay.ready, structureInFlight: tree.sent, progressInFlight: overlay.sent,
-      structureGestures: 0, progressGestures: 0, rebaselining: false, progressBlocked: false, refused: null, receiptVersion: this.writes?.receiptVersion ?? 0,
+      receiptVersion: this.writes?.receiptVersion ?? 0,
     };
     if (this.told && Object.keys(snapshot).every((key) => this.told[key] === snapshot[key])) return this.told;
     this.told = Object.freeze(snapshot);

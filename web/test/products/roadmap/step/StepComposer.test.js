@@ -31,8 +31,6 @@ const fixtureNodes = ${fixtureNodes.toString()};
 window.mount = ({ empty = false, total = 1, shell = false } = {}) => {
   function App() {
     const [open, setOpen] = useState(false);
-    const [savingBlocked, setSavingBlocked] = useState(false);
-    window.setSavingBlocked = setSavingBlocked;
     const [width, setWidth] = useState(innerWidth);
     const [nodes, setNodes] = useState(empty ? [] : fixtureNodes(total));
     const tree = useMemo(() => new SkillTree({ id: 'sail', title: 'Learn to sail', nodes }), [nodes]);
@@ -46,7 +44,7 @@ window.mount = ({ empty = false, total = 1, shell = false } = {}) => {
     return React.createElement('div', null,
       React.createElement('button', { onClick: () => setOpen(true) }, 'Open composer'),
       open && React.createElement(StepComposer, {
-        tree, completed, legend, savingBlocked,
+        tree, completed, legend,
         band: width < 744 ? 'phone' : width < 1024 ? 'tablet' : 'desktop',
         onClose: () => setOpen(false),
 
@@ -453,43 +451,6 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
       await page.getByText('Enter a name for this step.', { exact: true }).waitFor();
       assert.deepEqual(await geometry(), expected);
       assert.equal(await page.getByLabel('Name', { exact: true }).evaluate((input) => input === document.activeElement), true);
-    } finally {
-      await page.close();
-      assert.deepEqual(errors, []);
-    }
-  });
-}
-
-
-for (const width of [390, 1440]) {
-  test(`Chromium ${width}: discard rebaseline keeps the draft and waits without a save failure`, async () => {
-    const { page, errors } = await open(width);
-    try {
-      await withBrowserErrors(page, async () => {
-        await page.getByLabel('Name', { exact: true }).fill('Kept draft');
-        await page.evaluate(() => window.setSavingBlocked(true));
-        await page.waitForFunction(() => document.querySelector('button[type="submit"]').disabled);
-        assert.equal(await page.getByRole('button', { name: COMPOSER.create, exact: true }).isDisabled(), true);
-        await page.locator('form').evaluate((form) => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
-        assert.deepEqual(await page.evaluate(() => ({ requests: window.requests ?? [], events: window.events ?? [] })), { requests: [], events: [] });
-        assert.equal(await page.getByRole('alert').count(), 0);
-        assert.equal(await page.getByLabel('Name', { exact: true }).inputValue(), 'Kept draft');
-        await page.evaluate(() => window.setSavingBlocked(false));
-        await page.waitForFunction(() => !document.querySelector('button[type="submit"]').disabled);
-        await page.getByRole('button', { name: COMPOSER.create, exact: true }).click();
-        await page.getByRole('alert').waitFor();
-        assert.equal(await page.getByRole('alert').textContent(), SAVE_FAILURE.body);
-        await page.evaluate(() => window.setSavingBlocked(true));
-        await page.getByRole('alert').waitFor({ state: 'detached' });
-        assert.equal(await page.getByRole('button', { name: COMPOSER.create, exact: true }).isDisabled(), true);
-        await page.evaluate(() => { window.succeed = true; window.setSavingBlocked(false); });
-        await page.getByRole('button', { name: SAVE_FAILURE.retry, exact: true }).click();
-        await closed(page);
-        assert.deepEqual(await page.evaluate(() => window.events), [
-          { name: 'roadmap_board_create', props: { step: 'failed' } },
-          { name: 'roadmap_board_create', props: { step: 'retry' } },
-        ]);
-      });
     } finally {
       await page.close();
       assert.deepEqual(errors, []);

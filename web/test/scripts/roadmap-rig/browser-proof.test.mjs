@@ -6,14 +6,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { chromium } from 'playwright';
 import { HttpTransport } from '../../../src/platform/sync/transport.js';
-import { socketUrl } from '../../../src/shell/apiBase.js';
 import { evalJson, httpOrigin, installReadOnlyGuard, installRoadmapObserver, settleVisuals, waitForConfirmed } from '../../../scripts/roadmap-rig/browser-proof.mjs';
-
-test('roadmap socket fixtures follow the production client and backend route', { timeout: 2000 }, async () => {
-  const backend = await readFile(new URL('../../../../backend/products/roadmap/adapters/ws/TreeSocket.h', import.meta.url), 'utf8');
-  const routes = [...backend.matchAll(/WS_PATH_ADD\("([^"]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(routes, [new URL(socketUrl()).pathname]);
-});
 
 test('engine fixtures follow the browser engine\'s pull and live routes', { timeout: 2000 }, async () => {
   const sent = [];
@@ -131,7 +124,7 @@ async function fixture(t) {
     });
   }
   const upgrade = (request, socket) => {
-    if (![new URL(socketUrl()).pathname, '/other', '/v1/sync/live'].includes(new URL(request.url, 'http://fixture').pathname)) {
+    if (new URL(request.url, 'http://fixture').pathname !== '/v1/sync/live') {
       socket.end('HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n');
       return;
     }
@@ -248,87 +241,6 @@ test('browser: settlement, subscription and network guards on real local connect
     } finally { await context.close(); }
   });
 
-  await t.test('real socket baselines belong to the latest subscribe and never a live or unrelated frame', { timeout: 15000 }, async () => {
-    const context = await browser.newContext();
-    try {
-      await context.addInitScript(installRoadmapObserver, { origins: [site.origin] });
-      const page = await context.newPage();
-      assert.equal(await page.evaluate(() => window.__roadmapProof), undefined);
-      await page.goto(site.origin);
-      await page.evaluate(async (socketPath) => {
-        window.sockets = [];
-        for (const path of ['/other', socketPath]) {
-          const socket = new WebSocket(new URL(path, location.href).href.replace('http:', 'ws:'));
-          await new Promise((resolve) => socket.addEventListener('open', resolve, { once: true }));
-          window.sockets.push(socket);
-        }
-      }, new URL(socketUrl()).pathname);
-      const baseline = (reach = 'reader') => page.evaluate((reach) => window.__roadmapProof.waitForBaseline({ treeId: 'wanted', reach, timeoutMs: 80 }), reach);
-      await page.evaluate(() => window.sockets[0].send(JSON.stringify({ t: 'subscribe', treeId: 'wanted' })));
-      site.peers[0].send({ t: 'subgraph', intent: 'delta', treeId: 'wanted', reach: 'reader' });
-      site.peers[1].send({ t: 'subgraph', intent: 'delta', treeId: 'wanted', reach: 'reader' });
-      await assert.rejects(baseline(), /Timed out waiting for roadmap subscription baseline/);
-      await page.evaluate(() => window.sockets[1].send(JSON.stringify({ t: 'subscribe', treeId: 'wanted' })));
-      site.peers[1].send({ t: 'subgraph', intent: 'delta', treeId: 'wrong', reach: 'reader' });
-      site.peers[1].send({ t: 'subgraph', intent: 'live', treeId: 'wanted', reach: 'reader' });
-      await assert.rejects(baseline(), /Timed out waiting for roadmap subscription baseline/);
-      await page.evaluate(() => window.sockets[1].send(JSON.stringify({ t: 'subscribe', treeId: 'wanted' })));
-      site.peers[1].send({ t: 'subgraph', intent: 'delta', treeId: 'wanted', reach: 'reader' });
-      await assert.rejects(baseline(), /Timed out waiting for roadmap subscription baseline/);
-      site.peers[1].send({ t: 'subgraph', intent: 'delta', treeId: 'wanted', reach: 'writer' });
-      assert.deepEqual(await baseline('writer'), { treeId: 'wanted', reach: 'writer', generation: 2 });
-      await assert.rejects(baseline(), /Timed out waiting for roadmap subscription baseline/);
-      await page.evaluate(async (socketPath) => {
-        const socket = new WebSocket(new URL(socketPath, location.href).href.replace('http:', 'ws:'));
-        await new Promise((resolve) => socket.addEventListener('open', resolve, { once: true }));
-        window.sockets.push(socket);
-        socket.send(JSON.stringify({ t: 'subscribe', treeId: 'wanted' }));
-      }, new URL(socketUrl()).pathname);
-      site.peers[1].send({ t: 'subgraph', intent: 'delta', treeId: 'wanted', reach: 'reader' });
-      await assert.rejects(baseline(), /Timed out waiting for roadmap subscription baseline/);
-      site.peers[2].send({ t: 'subgraph', intent: 'delta', treeId: 'wanted', reach: 'reader', nodes: ['PRIVATE_CANARY'] });
-      assert.deepEqual(await baseline(), { treeId: 'wanted', reach: 'reader', generation: 3 });
-      await page.evaluate(() => window.sockets[2].send(JSON.stringify({ t: 'progress', value: 'PRIVATE_CANARY' })));
-      await waitForConfirmed(() => site.peers[2].frames.at(-1), (frame) => frame?.t === 'progress', { label: 'socket-write-observed' });
-      assert.deepEqual(await page.evaluate(() => ({ sockets: window.__roadmapProof.sockets, writes: window.__roadmapProof.writes })),
-        { sockets: 2, writes: [{ type: 'progress' }] });
-      await page.evaluate(async () => {
-        const socket = window.sockets[2];
-        socket.close();
-        await new Promise((resolve) => socket.addEventListener('close', resolve, { once: true }));
-      });
-      await assert.rejects(baseline(), /Timed out waiting for roadmap subscription baseline/);
-      await page.evaluate(() => { const frame = document.createElement('iframe'); frame.src = '/frame'; document.body.append(frame); });
-      await waitForConfirmed(() => page.frames().length, (count) => count === 2, { label: 'fixture-frame' });
-      assert.equal(await page.frames()[1].evaluate(() => window.__roadmapProof), undefined);
-      await page.goto('about:blank');
-      assert.equal(await page.evaluate(() => window.__roadmapProof), undefined);
-    } finally { await context.close(); }
-  });
-
-  await t.test('the production socket route works on same-origin and explicitly configured API origins', { timeout: 15000 }, async () => {
-    for (const apiOrigin of [site.origin, site.api]) {
-      const context = await browser.newContext();
-      try {
-        await context.addInitScript(installRoadmapObserver, { origins: [httpOrigin(site.origin), httpOrigin(apiOrigin)] });
-        const page = await context.newPage();
-        await page.goto(site.origin);
-        const peerIndex = site.peers.length;
-        const target = new URL(new URL(socketUrl()).pathname, apiOrigin).href.replace('http:', 'ws:');
-        await page.evaluate(async (url) => {
-          const socket = new WebSocket(url);
-          await new Promise((resolve) => socket.addEventListener('open', resolve, { once: true }));
-          socket.send(JSON.stringify({ t: 'subscribe', treeId: 'wanted' }));
-          window.socket = socket;
-        }, target);
-        assert.equal(site.peers[peerIndex].path, new URL(socketUrl()).pathname);
-        site.peers[peerIndex].send({ t: 'subgraph', intent: 'delta', treeId: 'wanted', reach: 'reader' });
-        assert.deepEqual(await page.evaluate(() => window.__roadmapProof.waitForBaseline({ treeId: 'wanted', reach: 'reader', timeoutMs: 1000 })),
-          { treeId: 'wanted', reach: 'reader', generation: 1 });
-      } finally { await context.close(); }
-    }
-  });
-
   await t.test('engine baselines need the roadmap pulled from the server and followed on an open live socket', { timeout: 15000 }, async () => {
     const context = await browser.newContext();
     try {
@@ -376,7 +288,11 @@ test('browser: settlement, subscription and network guards on real local connect
         await new Promise((resolve) => window.live.addEventListener('close', resolve, { once: true }));
       });
       await assert.rejects(baseline(), /Timed out waiting for roadmap subscription baseline/);
-      assert.deepEqual(await page.evaluate(() => ({ sockets: window.__roadmapProof.sockets, writes: window.__roadmapProof.writes })), { sockets: 0, writes: [] });
+      await page.evaluate(() => { const frame = document.createElement('iframe'); frame.src = '/frame'; document.body.append(frame); });
+      await waitForConfirmed(() => page.frames().length, (count) => count === 2, { label: 'fixture-frame' });
+      assert.equal(await page.frames()[1].evaluate(() => window.__roadmapProof), undefined);
+      await page.goto('about:blank');
+      assert.equal(await page.evaluate(() => window.__roadmapProof), undefined);
     } finally { await context.close(); }
   });
 

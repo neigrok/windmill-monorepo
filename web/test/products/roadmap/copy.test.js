@@ -37,7 +37,6 @@ import {
   FILTERED_EMPTY,
   SYNC_STATUS,
   SYNC_OFFLINE_SHORT,
-  REFUSED_SYNC,
   ANONYMOUS_OWNER,
   LAPSED_SESSION,
   FORK_OFFER,
@@ -223,7 +222,6 @@ test('copy — empty, complete, failure and recovery states', () => {
 
 test('copy — sync and session lines', () => {
   assert.deepEqual(SYNC_STATUS, { saving: 'Saving…', saved: 'Saved', offline: 'Offline · changes will sync' });
-  assert.deepEqual(REFUSED_SYNC, { body: 'Couldn’t sync this change.', retry: 'Retry', discard: 'Discard change' });
   assert.equal(ANONYMOUS_OWNER, 'Saved on this device — sign in to keep it');
   assert.equal(LAPSED_SESSION, 'Signed out — saved on this device');
 });
@@ -454,14 +452,9 @@ test('completion copy accepts a count without treating step ids as display names
     'Rig the boat yourself done · Practice tacking up next');
 });
 
-test('copy — approved capacity and plural refusal wording preserves singular copy and full counts', async () => {
-  const { REFUSED_CAPACITY, refusedSyncBody, discardChanges } = await import('../../../src/products/roadmap/copy.js');
+test('copy — approved capacity wording', async () => {
+  const { REFUSED_CAPACITY } = await import('../../../src/products/roadmap/copy.js');
   assert.deepEqual(REFUSED_CAPACITY, { title: 'This roadmap is at its limit.', body: 'This change can’t sync.' });
-  assert.deepEqual([1, 3, 1200].map((count) => ({ body: refusedSyncBody({ count }), discard: discardChanges({ count }) })), [
-    { body: 'Couldn’t sync this change.', discard: 'Discard change' },
-    { body: 'Couldn’t sync 3 changes.', discard: 'Discard 3 changes' },
-    { body: 'Couldn’t sync 1,200 changes.', discard: 'Discard 1,200 changes' },
-  ]);
 });
 
 test('copy — roadmap headings and matches use full counts', async () => {

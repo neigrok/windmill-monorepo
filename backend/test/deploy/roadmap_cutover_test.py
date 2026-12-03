@@ -302,13 +302,12 @@ class WorkflowShapeTest(unittest.TestCase):
         self.assertIn("bash roadmap-cutover.sh record $RUN", next(step for step in steps if step.get("id") == "seal")["run"])
         self.assertIn("bash roadmap-cutover.sh forget $RUN", steps[-2]["run"])
 
-    def test_the_cutover_builds_the_web_as_web_deploy_does_with_its_room_reading_the_replica(self):
+    def test_the_cutover_builds_the_web_as_web_deploy_does(self):
         jobs = mapping((REPOSITORY / ".github/workflows/web.yml").read_text().splitlines())["jobs"]
         deploy, tested = jobs["build-and-deploy"]["steps"], jobs["test"]["steps"]
         cutover = workflow()["jobs"]["web"]["steps"]
         built = lambda steps: next(step for step in steps if step.get("name") == "Build")
-        self.assertEqual({**built(deploy)["env"], "VITE_ROADMAP_REPLICA_ROOM": "on"}, built(cutover)["env"])
-        self.assertEqual(built(deploy)["env"]["VITE_ROADMAP_REPLICA_ROOM"], "${{ steps.roadmap.outputs.room || 'off' }}")
+        self.assertEqual(built(deploy)["env"], built(cutover)["env"])
         prepared = lambda steps, *actions: [step for step in steps if step.get("run") == "npm ci"
                                             or step.get("uses", "").startswith(("actions/setup-node", "actions/cache", *actions))]
         self.assertEqual(prepared(cutover), prepared(deploy))

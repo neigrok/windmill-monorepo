@@ -132,18 +132,6 @@ export class ProgressLattice {
     return frontier;
   }
 
-  // A mark made here, dated provisionally by this device. Returns the frame that carries it, or
-  // null when the stamp lost to one already held.
-  mark(nodeId, status, at, nowMs) {
-    if (!STATUSES.has(status)) throw new Error(`unknown progress status "${status}"`);
-    const record = this.markRecord(nodeId);
-    if (compareHlc(at, record.at) <= 0) return null;
-    record.status = status;
-    record.at = at;
-    record.markedAt = nowMs;
-    return { marks: [{ node: nodeId, status, at: hlcText(at) }] };
-  }
-
   // The stored replica carries `markedAt`; the transport projects marks to node, status and at.
   toFrame() {
     const marks = [];
@@ -154,10 +142,6 @@ export class ProgressLattice {
       marks.push(row);
     }
     return { marks };
-  }
-
-  seedClock(clock) {
-    for (const record of this.marks.values()) clock.observe(record.at);
   }
 
   overlay() {

@@ -16,10 +16,8 @@ import './guide.css';
 
 const COULD_NOT_SAVE = { fact: t('roadmap.guide.saveFailed'), wayOut: t('roadmap.guide.saveFailedWayOut'), act: 'retry', label: t('roadmap.common.tryAgain') };
 const RECOVERY_LINES = {
-  offline: { fact: t('roadmap.guide.saveOffline'), wayOut: t('roadmap.guide.saveOfflineWayOut'), act: 'retry', label: t('roadmap.common.tryAgain') },
   refused: { fact: t('roadmap.guide.saveRefused'), wayOut: t('roadmap.guide.saveRefusedWayOut'), act: 'copy', label: t('roadmap.guide.copyDraft') },
   'not-owner': { fact: t('roadmap.guide.saveNotOwner'), wayOut: t('roadmap.guide.saveRefusedWayOut'), act: 'copy', label: t('roadmap.guide.copyDraft'), tone: 'neutral' },
-  server: COULD_NOT_SAVE,
   device: COULD_NOT_SAVE,
   'copy-failed': { fact: t('roadmap.guide.copyFailed'), wayOut: t('roadmap.guide.copyFailedWayOut'), act: 'copy', label: t('roadmap.guide.copyDraft') },
   copied: { fact: t('roadmap.guide.draftCopied'), wayOut: t('roadmap.guide.draftCopiedNote'), act: 'done', label: t('roadmap.guide.done'), tone: 'copied' },
@@ -50,7 +48,6 @@ export function GuideNote({ guide, band }) {
   const text = withLineFeeds(guide.text);
   const written = hasGuide(guide.text);
   const stacked = above.length > 0;
-  const unknown = guide.aboveUnread;
   const openTree = useContext(TreeDoor);
   const [draft, setDraft] = useState(() => (opening ? new GuideDraft(guide.text) : null));
   const [caret, setCaret] = useState(() => (opening ? { offset: opening.offset, scroll: 0 } : null));
@@ -253,10 +250,10 @@ export function GuideNote({ guide, band }) {
   useLayoutEffect(() => coverBeneath(layer.current), []);
   useCoveredLayer(paper, discarding);
 
-  // Confirmed-empty guides close the viewer; unknown parent status remains readable.
+  // A note with no guide of its own and none above closes.
   useEffect(() => {
-    if (!writing && !written && above.length === 0 && !unknown) guide.close();
-  }, [writing, written, above, unknown]);
+    if (!writing && !written && above.length === 0) guide.close();
+  }, [writing, written, above]);
 
   // The field reserves the draft’s height; the phone page flexes it into the remaining body.
   useLayoutEffect(() => {
@@ -507,17 +504,13 @@ export function GuideNote({ guide, band }) {
     </p>
   );
 
-  const addGuide = owner && (stacked || unknown) && (
+  const addGuide = owner && stacked && (
     <button ref={add} type="button" className="st-guide-add" onClick={() => begin('add', 0)}>
       {fullScreen ? <BookOpen size={20} strokeWidth={2} aria-hidden />
-        : <Plus size={unknown && !stacked ? 20 : 18} strokeWidth={unknown && !stacked ? 2 : 1.67} aria-hidden />}
+        : <Plus size={18} strokeWidth={1.67} aria-hidden />}
       <span>{GUIDE.add}</span>
       {fullScreen && <ChevronRight size={20} strokeWidth={2} aria-hidden />}
     </button>
-  );
-
-  const parentStatus = unknown && (
-    <p className="st-guide-parent-status" role="status">{t('roadmap.guide.parentUnknownNotice')}</p>
   );
 
   const note = (
@@ -546,7 +539,7 @@ export function GuideNote({ guide, band }) {
               <p><span>{guide.roadmapTitle}</span></p>
             </>}
           </div>
-          {phone && !writing && owner && (written || (stacked && !unknown)) && (
+          {phone && !writing && owner && (written || stacked) && (
             <button type="button" className="st-guide-pencil" aria-label={written ? t('roadmap.guide.edit') : GUIDE.add}
               onClick={() => begin('pencil', text.length)}>
               <Pencil size={fullScreen ? 20 : 18} strokeWidth={1.67} aria-hidden />
@@ -567,11 +560,9 @@ export function GuideNote({ guide, band }) {
             <div ref={stack} className={stacked ? `st-guide-stack${ringed ? ' is-ringed' : ''}` : 'st-guide-alone'}
               {...(stacked ? { tabIndex: 0, role: 'region', 'aria-labelledby': titleId } : {})}
               onFocus={(event) => { if (event.target === event.currentTarget) setRinged(lastPress.current === 'key'); }}>
-              {(!written || fullScreen) && parentStatus}
               {stacked && fromAbove}
               {stacked && (written || !fullScreen) && ownName}
-              {written ? ownGuide : unknown && !stacked ? <div className="st-guide-parent-add">{addGuide}</div> : addGuide}
-              {written && !fullScreen && parentStatus}
+              {written ? ownGuide : addGuide}
             </div>
           )}
           {contextual && (

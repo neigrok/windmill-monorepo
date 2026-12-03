@@ -58,9 +58,8 @@ export async function evalJson(cdp, expression) {
   return value === undefined ? undefined : JSON.parse(value);
 }
 
-// A roadmap's session as the server answers it, on either room: the one with the switch off on its socket (`/v1/socket`),
-// and the room on the device's copy through the sync engine, which pulls the roadmap's `tree/<id>` scope and follows it
-// on `/v1/sync/live`.
+// A roadmap's session as the server answers it, through the sync engine, which pulls the roadmap's `tree/<id>` scope and
+// follows it on `/v1/sync/live`.
 export function installRoadmapObserver({ origins = [location.origin] } = {}) {
   if (!/^https?:$/.test(location.protocol) || self !== top) return;
   if (window.__roadmapProof) return;
@@ -71,12 +70,9 @@ export function installRoadmapObserver({ origins = [location.origin] } = {}) {
     return allowed.has(url.origin) && url.pathname === path;
   };
   const treeOf = (scope) => (typeof scope === 'string' && /^tree\/[^/]+$/.test(scope) ? scope.slice('tree/'.length) : null);
-  const current = new Map();
   const pulled = new Map();
   const followed = new Map();
-  const writes = [];
   let generation = 0;
-  let sockets = 0;
   const NativeFetch = window.fetch;
   window.fetch = async (resource, options) => {
     const response = await NativeFetch(resource, options);
@@ -97,67 +93,36 @@ export function installRoadmapObserver({ origins = [location.origin] } = {}) {
   window.WebSocket = class extends NativeWebSocket {
     constructor(...args) {
       super(...args);
-      this.proofPending = [];
-      this.proofRoom = observed(this.url, '/v1/socket');
       this.proofLive = observed(this.url, '/v1/sync/live');
-      if (this.proofLive) {
-        this.addEventListener('message', (event) => {
-          let frame;
-          try { frame = JSON.parse(event.data); } catch { return; }
-          const treeId = ['gone', 'not-found'].includes(frame?.op) ? treeOf(frame.scope) : null;
-          if (treeId !== null && followed.get(treeId)?.socket === this) followed.delete(treeId);
-        });
-        this.addEventListener('close', () => {
-          for (const [treeId, follow] of followed) if (follow.socket === this) followed.delete(treeId);
-        });
-      }
-      if (!this.proofRoom) return;
-      sockets += 1;
+      if (!this.proofLive) return;
       this.addEventListener('message', (event) => {
         let frame;
         try { frame = JSON.parse(event.data); } catch { return; }
-        if (frame?.t !== 'subgraph' || frame.intent !== 'delta') return;
-        const index = this.proofPending.findIndex((request) => request.treeId === frame.treeId);
-        if (index < 0) return;
-        const [request] = this.proofPending.splice(index, 1);
-        if (current.get(frame.treeId) !== request) return;
-        request.baseline = { treeId: frame.treeId, reach: frame.reach, generation: request.generation };
+        const treeId = ['gone', 'not-found'].includes(frame?.op) ? treeOf(frame.scope) : null;
+        if (treeId !== null && followed.get(treeId)?.socket === this) followed.delete(treeId);
       });
       this.addEventListener('close', () => {
-        for (const [treeId, request] of current) if (request.socket === this) current.delete(treeId);
+        for (const [treeId, follow] of followed) if (follow.socket === this) followed.delete(treeId);
       });
     }
 
     send(data) {
       super.send(data);
-      if (!this.proofRoom && !this.proofLive) return;
+      if (!this.proofLive) return;
       let frame;
       try { frame = JSON.parse(data); } catch { return; }
-      if (this.proofLive) {
-        if (!['sub', 'unsub'].includes(frame?.op) || !Array.isArray(frame.scopes)) return;
-        for (const treeId of frame.scopes.map(treeOf).filter((id) => id !== null)) {
-          if (frame.op === 'sub') followed.set(treeId, { socket: this, generation: ++generation });
-          else if (followed.get(treeId)?.socket === this) followed.delete(treeId);
-        }
-        return;
+      if (!['sub', 'unsub'].includes(frame?.op) || !Array.isArray(frame.scopes)) return;
+      for (const treeId of frame.scopes.map(treeOf).filter((id) => id !== null)) {
+        if (frame.op === 'sub') followed.set(treeId, { socket: this, generation: ++generation });
+        else if (followed.get(treeId)?.socket === this) followed.delete(treeId);
       }
-      if (frame?.t === 'subgraph' || frame?.t === 'progress') writes.push({ type: frame.t });
-      if (frame?.t !== 'subscribe' || typeof frame.treeId !== 'string') return;
-      const request = { treeId: frame.treeId, generation: ++generation, socket: this, baseline: null };
-      this.proofPending.push(request);
-      current.set(frame.treeId, request);
     }
   };
   window.__roadmapProof = {
-    writes,
-    get sockets() { return sockets; },
     async waitForBaseline({ treeId, reach, timeoutMs = 15000 }) {
       if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 120000) throw new Error('Invalid roadmap baseline timeout');
       const end = Date.now() + timeoutMs;
       do {
-        const request = current.get(treeId);
-        if (request?.socket.readyState === NativeWebSocket.OPEN && request.baseline
-          && (reach === undefined || request.baseline.reach === reach)) return request.baseline;
         const follow = followed.get(treeId);
         const copy = pulled.get(treeId);
         // The engine names no reach: a roadmap served to nobody can only be read, so its reach is a reader's.

@@ -1,12 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { track } from '../../../telemetry/beacon.js';
 import { t } from '../i18n/index.js';
-import { LocalTreeRegistry } from '../persistence/LocalTreeRegistry.js';
-import { readGuides, setGuide } from '../persistence/TreeRegistry.js';
-import { reportRoadmapFailure, reportUnexpectedFailure } from '../reportFailure.js';
-import { setLocalGuide } from '../sync/localTrees.js';
-import { guideLengthBucket, hasGuide, saveFailureReason } from './GuideDraft.js';
-import { guidesAbove, readFailureReason } from './GuidesAbove.js';
+import { BoundaryFailure, reportUnexpectedFailure } from '../reportFailure.js';
+import { InadmissibleGuide, guideLengthBucket, hasGuide } from './GuideDraft.js';
+import { guidesAbove } from './GuidesAbove.js';
 
 const NONE_ABOVE = Object.freeze([]);
 
@@ -16,11 +13,9 @@ const NONE_ABOVE = Object.freeze([]);
 // opened to read, or to write from that offset, and whether a key opened it. `entry` holds the guide's control on the
 // tree, which the note opens from and hands focus back to. `above` holds the guides of the holder's trees above this
 // one, farthest first, each { treeId, title, text }: empty where there are none and for anyone but `holder`, who holds
-// the room as its owner, where it is an account on a tree the server keeps. `aboveUnread` says a read of them was asked
-// and no answer of the contract's shape has come: it has not answered, or it failed. `replica` says the room reads the
-// device's copy, whose guides above come with its roadmap (`held`, in the shape the server's read answers, null until the
-// roadmap is read): such a room asks the server nothing, before its roadmap is read or after.
-export function useRoomGuide({ treeId, tree, who, holder, deviceLine, sessionRef, replica = false, held = null }) {
+// the room as its owner. They come with the roadmap from the device's copy (`held`, in the shape the guides' read answers,
+// null until the roadmap is read).
+export function useRoomGuide({ treeId, tree, who, holder, deviceLine, sessionRef, held = null }) {
   const text = tree?.guide ?? '';
   const { owner } = who;
   const [opened, setOpened] = useState(null);
@@ -43,10 +38,9 @@ export function useRoomGuide({ treeId, tree, who, holder, deviceLine, sessionRef
     setArrival((count) => count + 1);
   }, [tree, text]);
 
-  // The session's stamped register when it can take the write, as a rename; before its lattice loads, the device blob
-  // for a tree that lives only here and the server's PATCH for the rest. A save over a guide that changed since writing
-  // began, last writer winning, leaves a conflict beside it. It answers null once a door took the guide or nothing
-  // changed, else why none did: the reason its event carries and the note's line says.
+  // The room's session takes the guide, as a rename. A save over a guide that changed since writing began, last writer
+  // winning, leaves a conflict beside it. It answers null once the session took the guide or nothing changed, else why it
+  // did not: the reason its event carries and the note's line says.
   const save = useCallback(async (draft) => {
     const next = draft.saved;
     const length = guideLengthBucket(next ? draft.length : 0);
@@ -59,17 +53,14 @@ export function useRoomGuide({ treeId, tree, who, holder, deviceLine, sessionRef
       return null;
     }
     ownWrite.current = next;
-    let door = 'session';
     try {
       const session = sessionRef.current;
-      if (session?.treeId !== treeId || !session.setGuide(next)) {
-        door = new LocalTreeRegistry().get(treeId)?.claimed === false ? 'device' : 'server';
-        await (door === 'device' ? setLocalGuide(treeId, next) : setGuide(treeId, next));
-      }
+      if (session?.treeId !== treeId || !session.setGuide(next)) throw new BoundaryFailure('The guide was not taken');
     } catch (error) {
       ownWrite.current = null;
       reportUnexpectedFailure('roadmap-guide-save', error);
-      const reason = saveFailureReason(error, door, navigator.onLine !== false);
+      // Refused is text the session would not admit; anything else is the session failing to take the write.
+      const reason = error instanceof InadmissibleGuide ? 'refused' : 'device';
       track('roadmap_guide', { step: 'save', outcome: 'failed', length, reason });
       return reason;
     }
@@ -78,34 +69,8 @@ export function useRoomGuide({ treeId, tree, who, holder, deviceLine, sessionRef
     return null;
   }, [treeId, text, owner, sessionRef]);
 
-  // The guides above are read once each time the room opens a tree for its holder, and kept in memory alone: `read` is
-  // null until one is asked, then { treeId, holder, above }, where `above` is null until the read answers, and once it
-  // has, `shaped` says the answer was the contract's. A tree that lives only on this device has none to ask for.
-  // Leaving the tree, or the holder going, aborts the read and drops what it brought, so a return reads again. A read
-  // that failed leaves parent status unread and the tree's own guide standing; it reports once, as does an answer that is not
-  // the contract's shape, whose well-formed guides still show.
-  useEffect(() => {
-    if (!holder || replica || new LocalTreeRegistry().get(treeId)?.claimed === false) return undefined;
-    const request = new AbortController();
-    setRead({ treeId, holder, above: null });
-    readGuides(treeId, request.signal).then((reply) => {
-      if (request.signal.aborted) return;
-      const { above, shaped } = guidesAbove(reply, { treeId, untitled: t('roadmap.common.untitled') });
-      setRead({ treeId, holder, above, shaped });
-      if (!shaped) reportRoadmapFailure('roadmap-guides-load', new Error('Guides reply not the contract shape'), { reason: 'shape' });
-    }, (error) => {
-      if (!request.signal.aborted) reportUnexpectedFailure('roadmap-guides-load', error, { reason: readFailureReason(error) });
-    });
-    return () => {
-      request.abort();
-      setRead(null);
-    };
-  }, [treeId, holder, replica]);
-  const asked = holder && read?.treeId === treeId && read.holder === holder ? read : null;
-  const replicated = useMemo(() => (holder && replica && held ? guidesAbove(held, { treeId, untitled: t('roadmap.common.untitled') }).above : null),
-    [treeId, holder, replica, held]);
-  const above = replicated ?? asked?.above ?? NONE_ABOVE;
-  const aboveUnread = replicated === null && asked !== null && !asked.shaped;
+  const above = useMemo(() => (holder && held ? guidesAbove(held, { treeId, untitled: t('roadmap.common.untitled') }).above : null),
+    [treeId, holder, held]) ?? NONE_ABOVE;
 
   const shown = Boolean(tree) && !who.shared && !who.demo && (who.owner || (who.reader && (hasGuide(text) || opened !== null)));
   const roadmapTitle = tree?.title?.trim() || t('roadmap.common.untitled');
@@ -114,7 +79,6 @@ export function useRoomGuide({ treeId, tree, who, holder, deviceLine, sessionRef
   return useMemo(() => (shown ? {
     text,
     above,
-    aboveUnread,
     owner: who.owner,
     deviceOnly: Boolean(deviceLine),
     roadmapTitle,
@@ -124,7 +88,7 @@ export function useRoomGuide({ treeId, tree, who, holder, deviceLine, sessionRef
     open: (writing = null, keyboard = false) => setOpened({ writing, keyboard }),
     close: () => setOpened(null),
     save,
-  } : null), [shown, text, above, aboveUnread, who.owner, deviceLine, roadmapTitle, arrival, opened, save]);
+  } : null), [shown, text, above, who.owner, deviceLine, roadmapTitle, arrival, opened, save]);
 }
 
 // The one crossfade a guide set elsewhere earns where it is read: none on a first showing, none under reduced motion.

@@ -1,6 +1,6 @@
 // Golden-vector runner, and the honest scope of it: the semantics it checks the corpus against are
 // REIMPLEMENTED below, in this file. Nothing that ships reads these fixtures — not the C++ lattice,
-// not web/src/products/roadmap/sync/lattice.js — and no build or workflow runs this runner, so it
+// not the web's reader of the old format (carry/oldFormat/lattice.js) — and no build or workflow runs this runner, so it
 // can only fail if someone edits the runner. What it is: the convergence laws written down in
 // executable form. What it is not: a cross-language pin. SCHEMA.md says what it would take to
 // become one.

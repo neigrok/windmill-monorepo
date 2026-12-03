@@ -243,9 +243,8 @@ The size of a message on the roadmap socket, in bytes of its JSON text as UTF-8.
 the most the server takes: `kMaxSocketMessageBytes` (`backend/products/roadmap/domain/Command.h`, held
 to the file by `CommandTest`, which reads it at run time; the image copies it in `backend/Dockerfile`),
 set on the framework in `backend/platform/infra/main.cpp`, which drops the connection of a larger
-message; `WriteRoutesTest` holds that line. `maxFrameBytes` is the most the web client sends in one
-structure frame, but for a single entry that alone is larger: `MAX_FRAME_BYTES` (`web/src/products/roadmap/sync/frames.js`, held to the file and
-under `maxInboundBytes` by `web/test/products/roadmap/sync/SyncSession.test.js`).
+message; `WriteRoutesTest` holds that line. `maxFrameBytes` is the most an older web bundle sent in one structure
+frame, but for a single entry that alone is larger; `CommandTest` holds it under `maxInboundBytes`.
 
 ## `roadmap/quests/`
 

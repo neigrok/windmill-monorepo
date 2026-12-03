@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
 import { withBrowserErrors } from '../browserFixture.js';
 import {
-  ELSEWHERE, GUIDE, WORDS, browserOnline, caretState, complaintsOf, events, field, guideRow, hostGuideSurfaces, issues, open,
-  origin, prose, settled,
+  ELSEWHERE, GUIDE, WORDS, caretState, complaintsOf, events, field, guideRow, hostGuideSurfaces, issues, open, prose, sent,
+  sessionDoor, settled,
 } from './guideSurfacesHost.js';
 
 hostGuideSurfaces({ cache: 'guide-footer-test' });
@@ -28,31 +28,12 @@ const readableClipboard = (page) => page.evaluate(() => {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.copied.push(text); } } });
 });
 
-// The server's door as the browser meets it: the preflight passes, and each PATCH in turn is lost on the way, answered
-// with a status, or taken.
-async function serverDoor(page, answers) {
-  const sent = [];
-  await page.route('**/v1/trees/**', async (route) => {
-    const headers = { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true', 'access-control-allow-methods': 'PATCH', 'access-control-allow-headers': 'content-type' };
-    if (route.request().method() !== 'PATCH') {
-      await route.fulfill({ status: 204, headers });
-      return;
-    }
-    sent.push(JSON.parse(route.request().postData()).guide);
-    const answer = answers.shift() ?? 200;
-    if (answer === 'lost') await route.abort('internetdisconnected');
-    else await route.fulfill({ status: answer, contentType: 'application/json', headers, body: '{}' });
-  });
-  return sent;
-}
-
 for (const engine of [chromium, webkit]) {
-  test(`${engine.name()}: a save lost with the browser offline says so in one line with Try again, which runs the save again; the line follows the reason, and editing restores Save`, async () => {
-    const page = await open({ guide: GUIDE, door: 'server' }, { engine });
+  test(`${engine.name()}: a save the session did not take says so in one line with Try again, which runs the save again, and editing restores Save`, async () => {
+    const page = await open({ guide: GUIDE }, { engine });
     const complaints = complaintsOf(page);
     try {
-      const sent = await serverDoor(page, ['lost', 503, 200]);
-      await browserOnline(page, false);
+      await sessionDoor(page, ['untaken', 'untaken', 'taken']);
       await (await guideRow(page)).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
       await page.keyboard.type(' Written');
@@ -89,8 +70,8 @@ for (const engine of [chromium, webkit]) {
         },
         issues: await issues(page),
       }, {
-        line: 'You’re offline. Try again when you’re back online.',
-        footer: 'You’re offline. Try again when you’re back online.CancelTry again',
+        line: 'Couldn’t save just now. Try again in a moment.',
+        footer: 'Couldn’t save just now. Try again in a moment.CancelTry again',
         focus: 'Try again',
         draft: `${GUIDE} Written`,
         held: false,
@@ -108,23 +89,22 @@ for (const engine of [chromium, webkit]) {
       }
       assert.deepEqual(stops, ['Close', 'TEXTAREA', 'Cancel']);
       await page.getByRole('button', { name: 'Try again' }).focus();
-      await browserOnline(page, true);
       await page.keyboard.press('Enter');
-      await page.waitForFunction(() => document.querySelector('[role="alert"]')?.textContent === 'Couldn’t save just now. Try again in a moment.');
+      await page.waitForFunction(() => window.events.filter(({ props }) => props.outcome === 'failed').length === 2);
       assert.equal(await page.locator('.st-guide-footer').textContent(), 'Couldn’t save just now. Try again in a moment.CancelTry again');
       await field(page).fill(`${GUIDE} Rewritten`);
       assert.deepEqual({ line: await line.count(), footer: await page.locator('.st-guide-footer').textContent() },
         { line: 0, footer: 'Your agents and people you share this tree with can read the guide.CancelSave' });
       await page.keyboard.press('Meta+Enter');
       await page.getByRole('dialog', { name: 'Guide', exact: true }).waitFor();
-      assert.deepEqual(sent, [`${GUIDE} Written`, `${GUIDE} Written`, `${GUIDE} Rewritten`]);
+      assert.deepEqual(await sent(page), [`${GUIDE} Written`, `${GUIDE} Written`, `${GUIDE} Rewritten`]);
       assert.deepEqual((await events(page)).slice(2), [
-        { step: 'save', outcome: 'failed', length: '1-500', reason: 'offline' },
-        { step: 'retry', reason: 'offline' },
-        { step: 'save', outcome: 'failed', length: '1-500', reason: 'server' },
+        { step: 'save', outcome: 'failed', length: '1-500', reason: 'device' },
+        { step: 'retry', reason: 'device' },
+        { step: 'save', outcome: 'failed', length: '1-500', reason: 'device' },
         { step: 'save', outcome: 'saved', length: '1-500' },
       ]);
-      assert.deepEqual(await issues(page), [{ operation: 'roadmap-guide-save', stack: true }]);
+      assert.deepEqual(await issues(page), []);
       const told = JSON.stringify([await page.evaluate(() => window.events), await issues(page), complaints]);
       for (const word of WORDS) assert.equal(told.includes(word), false, word);
       assert.deepEqual(complaints, []);
@@ -132,11 +112,11 @@ for (const engine of [chromium, webkit]) {
   });
 
   test(`${engine.name()}: on a phone a refused save offers Copy draft, which copies the whole draft; Done returns to Copy draft with the draft kept, and leaving it still asks`, async () => {
-    const page = await open({ guide: GUIDE, band: 'phone', door: 'server' },
+    const page = await open({ guide: GUIDE, band: 'phone' },
       { engine, width: 390, height: 844, permissions: engine === chromium ? ['clipboard-read', 'clipboard-write'] : [] });
     const complaints = complaintsOf(page);
     try {
-      const sent = await serverDoor(page, [403]);
+      await sessionDoor(page, ['refused']);
       if (engine === webkit) await readableClipboard(page);
       await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
@@ -208,8 +188,8 @@ for (const engine of [chromium, webkit]) {
       await page.getByRole('alertdialog', { name: 'Discard draft?' }).waitFor();
       await page.getByRole('button', { name: 'Discard', exact: true }).click();
       await page.getByRole('dialog', { name: 'Guide', exact: true }).waitFor();
-      assert.deepEqual({ read: await prose(page).textContent(), sent, issues: await issues(page), last: (await events(page)).at(-1) },
-        { read: GUIDE, sent: [`${GUIDE} Written`], issues: [], last: { step: 'discard' } });
+      assert.deepEqual({ read: await prose(page).textContent(), sent: await sent(page), issues: await issues(page), last: (await events(page)).at(-1) },
+        { read: GUIDE, sent: [`${GUIDE} Written`], issues: [{ operation: 'roadmap-guide-save', stack: true }], last: { step: 'discard' } });
       assert.deepEqual(complaints, []);
     } finally { await page.close(); }
   });
@@ -268,10 +248,10 @@ for (const engine of [chromium, webkit]) {
   });
 
   test(`${engine.name()}: after ⌘↩ a refusal leaves focus in the field, where typing goes on and clears the line; with Copy draft or Done standing ⌘↩ sends nothing, and Escape still asks`, async () => {
-    const page = await open({ guide: GUIDE, door: 'server' }, { engine });
+    const page = await open({ guide: GUIDE }, { engine });
     const complaints = complaintsOf(page);
     try {
-      const sent = await serverDoor(page, [403, 403]);
+      await sessionDoor(page, ['refused', 'refused']);
       await readableClipboard(page);
       await (await guideRow(page)).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
@@ -301,7 +281,7 @@ for (const engine of [chromium, webkit]) {
         footer: await page.locator('.st-guide-footer').textContent(),
         draft: await field(page).inputValue(),
         copied: await page.evaluate(() => window.copied),
-        sent,
+        sent: await sent(page),
         events: (await events(page)).slice(2),
       }, {
         footer: 'Draft copied. The guide still has your last saved version.CancelDone',
@@ -319,9 +299,9 @@ for (const engine of [chromium, webkit]) {
   });
 
   test(`${engine.name()}: a held key is one press: a held ⌘↩ sends one save, a held Enter on Save under a refusal presses nothing after it, and a second press on Copy draft keeps the draft`, async () => {
-    const held = await open({ guide: GUIDE, door: 'server' }, { engine });
+    const held = await open({ guide: GUIDE }, { engine });
     try {
-      const sent = await serverDoor(held, ['lost', 'lost', 'lost', 'lost']);
+      await sessionDoor(held, ['untaken', 'untaken', 'untaken', 'untaken']);
       await (await guideRow(held)).click();
       await held.getByRole('button', { name: 'Edit guide' }).click();
       await held.keyboard.type(' Written');
@@ -334,13 +314,13 @@ for (const engine of [chromium, webkit]) {
       }
       await held.keyboard.up('Enter');
       await held.keyboard.up('Meta');
-      assert.deepEqual({ sent, draft: await field(held).inputValue(), events: (await events(held)).slice(2) },
-        { sent: [`${GUIDE} Written`], draft: `${GUIDE} Written`, events: [{ step: 'save', outcome: 'failed', length: '1-500', reason: 'server' }] });
+      assert.deepEqual({ sent: await sent(held), draft: await field(held).inputValue(), events: (await events(held)).slice(2) },
+        { sent: [`${GUIDE} Written`], draft: `${GUIDE} Written`, events: [{ step: 'save', outcome: 'failed', length: '1-500', reason: 'device' }] });
     } finally { await held.close(); }
 
-    const page = await open({ guide: GUIDE, door: 'server' }, { engine });
+    const page = await open({ guide: GUIDE }, { engine });
     try {
-      const sent = await serverDoor(page, [403, 403, 403]);
+      await sessionDoor(page, ['refused', 'refused', 'refused']);
       await readableClipboard(page);
       await (await guideRow(page)).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
@@ -358,7 +338,7 @@ for (const engine of [chromium, webkit]) {
         focus: await page.evaluate(() => document.activeElement.textContent),
         draft: await field(page).inputValue(),
         copied: await page.evaluate(() => window.copied),
-        sent,
+        sent: await sent(page),
         events: (await events(page)).slice(2),
       }, {
         footer: 'The server refused this save. Copy your draft to keep it.CancelCopy draft',
@@ -388,9 +368,9 @@ for (const engine of [chromium, webkit]) {
 
   test(`${engine.name()}: on a phone 320px wide with the keyboard's room gone, a changed-elsewhere notice and a failed save's line leave Cancel and Try again on screen, and the sheet scrolls to the line`, async () => {
     for (const height of [400, 300, 280]) {
-      const page = await open({ guide: GUIDE, band: 'phone', door: 'server' }, { engine, width: 320, height });
+      const page = await open({ guide: GUIDE, band: 'phone' }, { engine, width: 320, height });
       try {
-        await serverDoor(page, ['lost']);
+        await sessionDoor(page, ['untaken']);
         await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
         await page.getByRole('button', { name: 'Edit guide' }).click();
         await page.keyboard.type(' Written');
@@ -419,9 +399,9 @@ for (const engine of [chromium, webkit]) {
   });
 
   test(`${engine.name()}: crossing 744px while a line stands leaves focus where it was: on the line's act after a press, in the field after ⌘↩`, async () => {
-    const page = await open({ guide: GUIDE, door: 'server' }, { engine, width: 1024, height: 800 });
+    const page = await open({ guide: GUIDE }, { engine, width: 1024, height: 800 });
     try {
-      await serverDoor(page, [503, 503]);
+      await sessionDoor(page, ['untaken', 'untaken']);
       await (await guideRow(page)).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
       await page.keyboard.type(' Written');
@@ -472,9 +452,9 @@ for (const engine of [chromium, webkit]) {
   });
 
   test(`${engine.name()}: on a phone the footer's button wears no ring after a tap, and one when a key brings focus back to it or puts it there`, async () => {
-    const page = await open({ guide: GUIDE, band: 'phone', door: 'server' }, { engine, width: 390, height: 844 });
+    const page = await open({ guide: GUIDE, band: 'phone' }, { engine, width: 390, height: 844 });
     try {
-      await serverDoor(page, [503, 503]);
+      await sessionDoor(page, ['untaken', 'untaken']);
       await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
       await page.keyboard.type(' Written');
@@ -498,10 +478,10 @@ for (const engine of [chromium, webkit]) {
 }
 
 test('Chromium: a first guide the server refuses can be copied whole from the note; ⌘↩ leaves focus in the field, and after Done leaving it asks and returns to the title, whose menu still offers Add guide', async () => {
-  const page = await open({ door: 'server' }, { permissions: ['clipboard-read', 'clipboard-write'] });
+  const page = await open({}, { permissions: ['clipboard-read', 'clipboard-write'] });
   const complaints = complaintsOf(page);
   try {
-    await serverDoor(page, [401]);
+    await sessionDoor(page, ['refused']);
     await (await guideRow(page)).click();
     await page.keyboard.type('Maya and I take the dinghy out on Sundays.\nNext Sunday, practice coming alongside the dock.');
     await page.keyboard.press('Meta+Enter');
@@ -539,14 +519,15 @@ test('Chromium: a first guide the server refuses can be copied whole from the no
     ]);
     const told = JSON.stringify([await page.evaluate(() => window.events), await issues(page), complaints]);
     for (const word of ['Maya', 'dinghy', 'Sunday', 'dock']) assert.equal(told.includes(word), false, word);
-    assert.deepEqual({ issues: await issues(page), complaints }, { issues: [], complaints: [] });
+    assert.deepEqual({ issues: await issues(page), complaints }, { issues: [{ operation: 'roadmap-guide-save', stack: true }], complaints: [] });
   } finally { await page.close(); }
 });
 
-test('Chromium: a device tree whose store could not take the guide says the save failed, and each failed Try again is said anew', async () => {
-  const page = await open({ guide: GUIDE, door: 'device', device: true });
+test('Chromium: a save the session could not take says it failed, and each failed Try again is said anew', async () => {
+  const page = await open({ guide: GUIDE, device: true });
   try {
     await withBrowserErrors(page, async () => {
+      await sessionDoor(page, ['untaken', 'untaken']);
       await (await guideRow(page)).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
       await page.keyboard.type(' Written');
@@ -567,31 +548,31 @@ test('Chromium: a device tree whose store could not take the guide says the save
         { step: 'retry', reason: 'device' },
         { step: 'save', outcome: 'failed', length: '1-500', reason: 'device' },
       ]);
-      assert.deepEqual(await issues(page), [{ operation: 'roadmap-guide-save', stack: true }, { operation: 'roadmap-guide-save', stack: true }]);
+      assert.deepEqual(await issues(page), []);
     });
   } finally { await page.close(); }
 });
 
-test('Chromium: a request lost while the browser is online reads as the server\'s failure and reports, and Try again that succeeds returns to the note read', async () => {
-  const page = await open({ guide: GUIDE, door: 'server' });
+test('Chromium: a save the session could not take reads as a failed save and reports nothing, and Try again that succeeds returns to the note read', async () => {
+  const page = await open({ guide: GUIDE });
   const complaints = complaintsOf(page);
   try {
-    const sent = await serverDoor(page, ['lost', 200]);
+    await sessionDoor(page, ['untaken', 'taken']);
     await (await guideRow(page)).click();
     await page.getByRole('button', { name: 'Edit guide' }).click();
     await page.keyboard.type(' Written');
     await page.getByRole('button', { name: 'Save' }).click();
     await page.getByRole('alert').waitFor();
     assert.deepEqual({ footer: await page.locator('.st-guide-footer').textContent(), issues: await issues(page) },
-      { footer: 'Couldn’t save just now. Try again in a moment.CancelTry again', issues: [{ operation: 'roadmap-guide-save', stack: true }] });
+      { footer: 'Couldn’t save just now. Try again in a moment.CancelTry again', issues: [] });
     await page.getByRole('button', { name: 'Try again' }).click();
     await page.getByRole('dialog', { name: 'Guide', exact: true }).waitFor();
-    assert.deepEqual({ sent, asked: await page.getByRole('alertdialog').count(), events: (await events(page)).slice(2) }, {
+    assert.deepEqual({ sent: await sent(page), asked: await page.getByRole('alertdialog').count(), events: (await events(page)).slice(2) }, {
       sent: [`${GUIDE} Written`, `${GUIDE} Written`],
       asked: 0,
       events: [
-        { step: 'save', outcome: 'failed', length: '1-500', reason: 'server' },
-        { step: 'retry', reason: 'server' },
+        { step: 'save', outcome: 'failed', length: '1-500', reason: 'device' },
+        { step: 'retry', reason: 'device' },
         { step: 'save', outcome: 'saved', length: '1-500' },
       ],
     });
@@ -600,10 +581,10 @@ test('Chromium: a request lost while the browser is online reads as the server\'
 });
 
 test('Chromium: a guide changed elsewhere while a failed save\'s line stands is said above it, and Load latest clears both', async () => {
-  const page = await open({ guide: GUIDE, door: 'server' });
+  const page = await open({ guide: GUIDE });
   const complaints = complaintsOf(page);
   try {
-    await serverDoor(page, [503]);
+    await sessionDoor(page, ['untaken']);
     await (await guideRow(page)).click();
     await page.getByRole('button', { name: 'Edit guide' }).click();
     await page.keyboard.type(' Written');
@@ -617,32 +598,5 @@ test('Chromium: a guide changed elsewhere while a failed save\'s line stands is 
     assert.deepEqual({ draft: await field(page).inputValue(), footer: await page.locator('.st-guide-footer').textContent() },
       { draft: ELSEWHERE, footer: 'Your agents and people you share this tree with can read the guide.CancelSave' });
     assert.deepEqual(complaints, []);
-  } finally { await page.close(); }
-});
-
-test('Chromium: Load latest waits while a save is in flight, as Cancel does', async () => {
-  const page = await open({ guide: GUIDE, door: 'server' });
-  try {
-    await withBrowserErrors(page, async () => {
-      let settle;
-      const gate = new Promise((resolve) => { settle = resolve; });
-      await page.route('**/v1/trees/**', async (route) => {
-        await gate;
-        await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true', 'access-control-allow-methods': 'PATCH', 'access-control-allow-headers': 'content-type' }, body: '{}' });
-      });
-      await (await guideRow(page)).click();
-      await page.getByRole('button', { name: 'Edit guide' }).click();
-      await page.keyboard.type(' Written');
-      await page.evaluate((text) => window.setElsewhere(text), ELSEWHERE);
-      await page.getByRole('status').waitFor();
-      await page.keyboard.press('Meta+Enter');
-      await page.waitForFunction(() => document.querySelector('.st-guide-field').readOnly);
-      await page.getByRole('button', { name: 'Load latest' }).click();
-      assert.deepEqual({ draft: await field(page).inputValue(), busy: await page.getByRole('button', { name: 'Save' }).getAttribute('aria-busy'), events: (await events(page)).slice(2) },
-        { draft: `${GUIDE} Written`, busy: 'true', events: [] });
-      settle();
-      await page.getByRole('dialog', { name: 'Guide', exact: true }).waitFor();
-      assert.deepEqual((await events(page)).slice(2), [{ step: 'save', outcome: 'saved', length: '1-500' }, { step: 'conflict' }]);
-    });
   } finally { await page.close(); }
 });

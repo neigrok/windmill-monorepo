@@ -18,13 +18,11 @@ export function GuideEntry({ guide, band, view, door }) {
   const phone = band === 'phone';
   const written = hasGuide(guide.text);
   const above = guide.above.length;
-  const unknown = guide.aboveUnread;
-  const reads = written || above > 0 || unknown;
+  const reads = written || above > 0;
   const title = reads ? (guide.owner ? GUIDE.title : GUIDE.authorsNote) : GUIDE.add;
   const firstLine = guideExcerpt(guide.text);
   const name = written ? guideLabel({ owner: guide.owner, excerpt: firstLine }) : title;
-  const label = unknown ? t('roadmap.guide.parentUnknownLabel')
-    : above > 0 ? t('roadmap.guide.parentsLabel', { label: written ? name : GUIDE.title, count: above }) : name;
+  const label = above > 0 ? t('roadmap.guide.parentsLabel', { label: written ? name : GUIDE.title, count: above }) : name;
   const excerpt = useRef(null);
   const aboveId = useId();
   useArrivalFade(excerpt, guide.arrival);
@@ -40,7 +38,7 @@ export function GuideEntry({ guide, band, view, door }) {
   }, [guide.arrival, phone]);
   const open = (event) => {
     const keyboard = event.detail === 0;
-    track('roadmap_guide', { step: 'open', door, view, role: guide.owner ? 'owner' : 'reader', above: guide.aboveUnread ? 'unread' : above > 0 ? 'some' : 'none' });
+    track('roadmap_guide', { step: 'open', door, view, role: guide.owner ? 'owner' : 'reader', above: above > 0 ? 'some' : 'none' });
     if (reads) {
       guide.open(null, keyboard);
       return;
@@ -50,10 +48,8 @@ export function GuideEntry({ guide, band, view, door }) {
   };
 
   if (door === 'sheet') {
-    const sheetLabel = unknown ? t('roadmap.guide.parentUnknownLabel')
-      : above > 0 ? t('roadmap.guide.parentsLabel', { label: GUIDE.title, count: above }) : title;
-    const line = unknown ? t('roadmap.guide.unknownPhone')
-      : above > 0 ? t('roadmap.guide.parentsPhone', { count: above }) : title;
+    const sheetLabel = above > 0 ? t('roadmap.guide.parentsLabel', { label: GUIDE.title, count: above }) : title;
+    const line = above > 0 ? t('roadmap.guide.parentsPhone', { count: above }) : title;
     return (
       <button ref={guide.entry} type="button" className="st-guide-sheet-entry" aria-label={sheetLabel}
         aria-haspopup="dialog" aria-expanded={Boolean(guide.opened)} onClick={open}>
@@ -65,8 +61,7 @@ export function GuideEntry({ guide, band, view, door }) {
   }
 
   if (door === 'menu') {
-    const detail = unknown ? (written ? t('roadmap.guide.unknownExcerpt', { excerpt: firstLine }) : null)
-      : above > 0 ? (written ? t('roadmap.guide.parentsExcerpt', { count: above, excerpt: firstLine }) : t('roadmap.guide.parentsCount', { count: above }))
+    const detail = above > 0 ? (written ? t('roadmap.guide.parentsExcerpt', { count: above, excerpt: firstLine }) : t('roadmap.guide.parentsCount', { count: above }))
       : written ? firstLine : null;
     return (
       <button ref={guide.entry} type="button" role="menuitem" className="st-guide-menu-row" aria-label={label} aria-haspopup="dialog" onClick={open}>
@@ -82,13 +77,13 @@ export function GuideEntry({ guide, band, view, door }) {
   if (phone) {
     const Glyph = reads ? BookOpen : Plus;
     return (
-      <button ref={guide.entry} type="button" className="st-guide-row" aria-label={unknown ? label : name} aria-describedby={!unknown && above > 0 ? aboveId : undefined}
+      <button ref={guide.entry} type="button" className="st-guide-row" aria-label={name} aria-describedby={above > 0 ? aboveId : undefined}
         aria-haspopup="dialog" onClick={open}>
         <Glyph size={20} strokeWidth={1.67} aria-hidden />
         <span className="st-guide-row-text">
           <span className="st-guide-row-heading">
             <span className="st-guide-row-title">{title}</span>
-            {!unknown && above > 0 && <span id={aboveId} className="st-guide-row-above">{t('roadmap.guide.aboveCount', { count: above })}</span>}
+            {above > 0 && <span id={aboveId} className="st-guide-row-above">{t('roadmap.guide.aboveCount', { count: above })}</span>}
           </span>
           {written && <span ref={excerpt} className="st-guide-row-excerpt">{guide.text}</span>}
         </span>

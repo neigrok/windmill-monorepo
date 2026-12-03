@@ -675,8 +675,7 @@ The load vectors break one §2.4 reference rule each beside an admitted document
 
 ### `fracindex/between.json` — client
 
-`input: {a, b}` (keys or null for an open end) · `expect: {key}` or `{error: true}`: D-25 `between`,
-byte-identical to `web/src/products/roadmap/sync/fractionalIndex.js` `keyBetween` on valid keys. A
+`input: {a, b}` (keys or null for an open end) · `expect: {key}` or `{error: true}`: D-25 `between`. A
 key's digits are base 62 (`0-9A-Za-z`), its head fixes the integer part's length, and its fraction has
 no trailing `0`; equal or descending ends, and malformed keys, are errors. The `chain` vectors are one
 list growing by inserts at seeded places, in order.

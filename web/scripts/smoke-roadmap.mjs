@@ -68,19 +68,10 @@ class Visit {
     this.page.on('console', (message) => this.onConsole(message));
     this.page.on('response', (response) => this.onResponse(response));
     this.page.on('requestfailed', (request) => this.onRequestFailed(request));
-    this.page.on('websocket', (socket) => this.onSocket(socket));
     return this.page;
   }
 
-  onSocket(socket) {
-    socket.on('framesent', ({ payload }) => {
-      let frame;
-      try { frame = JSON.parse(String(payload)); } catch { return; }
-      if (['subgraph', 'progress'].includes(frame?.t)) this.problems.push('wrote over the socket');
-    });
-  }
-
-  // The reply to the session's subscribe: what takes a room from syncing to live.
+  // The engine has pulled the roadmap and follows it live: what takes a room from syncing to live.
   async sessionAnswered(treeId) {
     await this.page.evaluate((options) => window.__roadmapProof.waitForBaseline(options), { treeId, reach: 'reader', timeoutMs: WAIT_MS });
   }

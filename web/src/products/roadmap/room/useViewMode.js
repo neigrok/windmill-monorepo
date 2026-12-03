@@ -59,9 +59,9 @@ export function useViewMode(rootRef) {
 // The editor the room offers, from the window's band and who is looking: a desktop window holds the keyboard and the
 // pointer, so its room keeps the desktop editor (the chords, Delete, the Graph's letters, the selection bar, legend
 // editing) at whatever width a docked Coach leaves it, and a tablet window takes the owner's touch editing. One editor
-// at a time, or none: `demotion` is a demoted owner's notice, `knownReader` a roadmap that loaded as someone else's.
-export function editorOf(windowBand, { shared, demotion, knownReader, owner }) {
-  if (windowBand === 'desktop') return shared || demotion || knownReader ? null : 'desktop';
+// at a time, or none: `knownReader` is a roadmap that loaded as someone else's.
+export function editorOf(windowBand, { shared, knownReader, owner }) {
+  if (windowBand === 'desktop') return shared || knownReader ? null : 'desktop';
   if (windowBand === 'tablet' && owner) return 'tablet';
   return null;
 }

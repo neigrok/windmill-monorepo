@@ -14,24 +14,23 @@ point for the component showcase.
 | `i18n/`, `copy.js`, `resume.js`, `reportFailure.js` | The catalogs every visible string reads from; the words and count sentences several surfaces read; the newest roadmap as the home card and the landing offer it back, and the person's roadmaps it is read from; the static-name Sentry report |
 | `OpeningMarks.jsx` | The marks of a step that opens a tree, its subtree or the tree its pointer names: one glyph and one bar for the Board, the step, the Graph's chrome and a node's centre |
 | `markdown/` | The roadmap's Markdown (the step page's P.10): `markdown.js` reads a description, a note or a Coach answer into a tree of allowlisted blocks and inlines, into plain words (`markdownText`) and into its source cut at its marks (`sourceSegments`, for an editor that inks them lighter), and holds the rule a link's address opens by (`opensApart`); `Markdown.jsx` draws the tree with React elements only, in one root (`Markdown`) or a block in a frame of the host's (`MarkdownBlock`, read through `useMarkdownBlocks`), a web link opening apart where its address passes `opensApart` and parses, a `?step=` link through the host's `step` adapter, and reads the plain words for the Board card's excerpt and the Graph's About (`useMarkdownText`); a reading that throws shows the text as written and reports `roadmap-markdown-parse`. `md.css` gives the structure in em, the host its size. The rules and the cases every surface reproduces are `packages/api-contract/roadmap/markdown/` |
-| `room/` | What the room holds: the load and its two readings of a roadmap (roadmap's own sync with the switch off, and the device's copy with it on, with a roadmap's birth there) and where the tree sits, the view, progress, the scene, the open step, the tree a step opens and the way back, the row's reads and the verbs it publishes in the Shell's head, the band, who holds the roadmap and the lines that tell its owner a change of theirs landed |
-| `model/` | Graph validation, trunk selection, unlock rules, what a step's tree has come to and where a tree sits among the trees, the rule the device judges its own trees by, and what attaching one sets aside, legend, workspace and spatial queries, and the domain's read of what a delete or a Reset would do (`effects.js`). Independent of React and WebGL |
+| `room/` | What the room holds: the load and its reading of a roadmap on the device's copy, with a roadmap's birth there, and where the tree sits, the view, progress, the scene, the open step, the tree a step opens and the way back, the row's reads and the verbs it publishes in the Shell's head, the band, who holds the roadmap and the lines that tell its owner a change of theirs landed |
+| `model/` | Graph validation, trunk selection, unlock rules, what a step's tree has come to and where a tree sits among the trees, what attaching one sets aside, the owner's marks as the progress route answers them (`ProgressMarks.js`), legend, workspace and spatial queries, and the domain's read of what a delete or a Reset would do (`effects.js`). Independent of React and WebGL |
 | `identity/` | The row above both views: title, roadmap sheet and switcher, progress, view switch, Find and the slot Display stands in |
 | `display/`, `RoomMenu.jsx` | Display ⌄, how the room shows its roadmap: the Board's Sort and Filter by kind with its chips, the Graph's highlight, legend and minimap, and the phone dock's Display sheet; the room's menus that Display and Focus ⌄ open |
 | `guide/` | The tree's guide: its draft and bound, who sees it and where a save goes, the guides of the holder's trees above it, its entry on the tree (in an owner's title menu from 744px, in the owner’s Roadmap sheet on phones, beside a visitor's title from 744px, below the head for phone readers) and the note it opens |
 | `board/` | Query and columns, regroup, held actions, the shared toast, card gestures and selection |
 | `step/` | The step page, its fields in place, the owner's private layer and the relation line, the composer and its picker, the tree picker and its choices, and the step's address |
-| `graph/`, `graph/tree/`, `graph/tablet/` | Canvas chrome, docks, writes, selection and what a changed lattice does to the picture; the desktop step panel; the tablet's panel |
+| `graph/`, `graph/tree/`, `graph/tablet/` | Canvas chrome, docks, writes, selection and what a changed roadmap does to the picture; the desktop step panel; the tablet's panel |
 | `layout/` | Deterministic layout engines behind `index.js`, and the arithmetic the Graph's picture is computed with |
 | `scene/` | WebGL batches, camera and its framing rules, DOM overlays, picking and pointer tools |
-| `sync/` | Roadmap's own sync, the room with the switch off: its session and socket, gesture materialization, the claim of device trees and what signing out takes from the device. The lattice's read side and the old stores' format are `carry/oldFormat/`; the owner's marks as the progress route answers them, and the stamps they carry, are `model/ProgressMarks.js` |
-| `persistence/` | HTTP repository, account tree registry and device preferences and ledgers |
+| `persistence/` | The HTTP repository of what the server alone holds of a tree, device preferences and ledgers, and the old stores the carry-over reads |
 | `shortcuts/`, `input/` | The room's keys and the pure hold recognizer |
-| `activity/`, `ceremony/`, `presence/` | Activity presentation, animation sequencing and remote cursors |
+| `activity/`, `ceremony/` | Activity presentation and animation sequencing |
 | `paste/`, `quests/`, `demo/` | Import grammar and composition, the starter quests' shelf, read from the shared roster (`packages/api-contract/roadmap/quests/`), and the playable demo |
-| `share/`, `browse/` | Publishing, Fork, portraits and the public gallery |
-| `kept/` | The one list of what cannot land (§6, flow 49), where the room reads the device's copy: roadmap's notices in every scope read by the domain, but the refusals the carry-over settles (`CarriedRefusals`), and the records the carry-over set aside, each a kept change in the list's words, offered from the shell's account menu and shown as a dialog or as pages; `RoadmapSession.jsx` mounts it beside every room |
-| `carry/` | The carry-over (§8.2), where the room reads the device's copy: what the old bundle's stores hold (`OldStores.js`, the stores read through their own classes and the old format, `oldFormat/`, what each roadmap's entries come to as the domain's acts, and `CarryNotes`, what the carry-over remembers in this browser from load to load), and the run (`CarryOver.js`) that moves each roadmap only into the replica it started on and that the roadmap belongs to, under a browser lock with its ledger, and deletes each entry once carried and, for a roadmap it created, once the server took it. A roadmap whose creation the server refused is placed again in the account that added it once that refusal has settled, as changes where the account's list holds its id and under a fresh id otherwise, in an act that also writes, over its old stores, the roadmap's own records its notice holds, the edits made to it signed out among them (`domain/carry.js`'s `RefusedRoadmap` and `CarryRefusedRoadmap`), and what the device lost of the Coach records the notice holds about it (`CarriedConversations` and `CarryConversations`, over the notice's fold `NoticeRecords`), and the notice goes once they all are; `RoadmapSession.jsx` starts it on every load, again as another replica becomes active or the active one is bound to another account, and again as the connection returns to a run that left a roadmap waiting. An account's sign-out Discard takes the old roadmaps its question named (`carry/accountChange.js`) |
+| `share/`, `browse/` | Publishing, Fork (`share/forkTree.js`), portraits and the public gallery |
+| `kept/` | The one list of what cannot land (§6, flow 49): roadmap's notices in every scope read by the domain, but the refusals the carry-over settles (`CarriedRefusals`), and the records the carry-over set aside, each a kept change in the list's words, offered from the shell's account menu and shown as a dialog or as pages; `RoadmapSession.jsx` mounts it beside every room |
+| `carry/` | The carry-over (§8.2): what the old bundle's stores hold (`OldStores.js`, the stores read through their own classes and the old format, `oldFormat/`, what each roadmap's entries come to as the domain's acts, and `CarryNotes`, what the carry-over remembers in this browser from load to load), and the run (`CarryOver.js`) that moves each roadmap only into the replica it started on and that the roadmap belongs to, under a browser lock with its ledger, and deletes each entry once carried and, for a roadmap it created, once the server took it. A roadmap whose creation the server refused is placed again in the account that added it once that refusal has settled, as changes where the account's list holds its id and under a fresh id otherwise, in an act that also writes, over its old stores, the roadmap's own records its notice holds, the edits made to it signed out among them (`domain/carry.js`'s `RefusedRoadmap` and `CarryRefusedRoadmap`), and what the device lost of the Coach records the notice holds about it (`CarriedConversations` and `CarryConversations`, over the notice's fold `NoticeRecords`), and the notice goes once they all are; `RoadmapSession.jsx` starts it on every load, again as another replica becomes active or the active one is bound to another account, and again as the connection returns to a run that left a roadmap waiting. An account's sign-out Discard takes the old roadmaps its question named (`carry/accountChange.js`) |
 | `tending/`, `reminders/`, `settings/` | Ask AI, reminder preferences and account data export |
 | `marketing/` | Product landing, metadata and self-playing scenes |
 
@@ -72,7 +71,7 @@ A room in its phone band is as wide as its window, since Coach docks only where 
 | Role | Who | Can |
 |---|---|---|
 | `owner` | The account that owns the roadmap, on an app address | Everything |
-| `reader` | Anyone on a shared address, anyone an app address loaded someone else's roadmap for, or a demoted owner | Read both views and the step page; Share copies the link; Fork |
+| `reader` | Anyone on a shared address, or anyone an app address loaded someone else's roadmap for | Read both views and the step page; Share copies the link; Fork |
 | `demo` | The sample roadmap at `#/demo` | The reader's verbs, the sample byline and a coached completion |
 
 `initialView` in `persistence/ViewPrefs.js` chooses the view and returns `{ view, door }`, so the opening
@@ -86,7 +85,7 @@ event uses the same branch that chose it:
    the view they left (doors `tree` and `back`). This holds once, for the room's holder: a reload or a Forward of the
    same entry, and anyone else at it, falls to the rules below.
 4. A step link opens on the Board.
-5. Non-demo readers of a not-owned or ownership-demoted roadmap open on the Graph, whatever they last chose.
+5. Non-demo readers of a roadmap that is not theirs open on the Graph, whatever they last chose.
 6. Otherwise the saved choice stands, with owners defaulting to the Board and everyone else to the Graph. The
    demo and an owned roadmap opened through a shared address keep their saved choice. A saved `list` reads as
    `board`; `setLastView` never writes it.
@@ -137,31 +136,19 @@ composer close on their own failures.
 runs layout and installs the render model in `SkillTreeScene` when one is available, then has the reading follow each
 change. Without WebGL2 it installs the tree and model with null scene bounds, seeds activity and starts following without
 any scene or camera calls. Layout is synchronous and cached by graph structure, effective engine and, for caption-aware
-engines, labels. The reading is `room/LatticeReading.js` (`HttpTreeRepository` or the account's device fallback, then
-`SyncSession`) everywhere a build does not turn the replica on; where it does, it is `room/ReplicaReading.js` (Reading
-the device's copy, below).
+engines, labels. The reading is `room/ReplicaReading.js` (Reading the device's copy, below).
 
-The repository judges its own reads, and `BoundaryFailure` says so to any catch above it. A tree whose pointers the server
-could not follow (`503 opens-unavailable`) reports `roadmap-opens-load` and falls to the device's copy like any failed read. A server tree whose marks can't be
-read reports `roadmap-progress-load` and stops the load, so the room shows the load error and Try again rather than a false
-count. A failed activity read reports `roadmap-activity-load` and costs only the feed. A device copy's activity read reports
-nothing, as the tree's own read has already told what the server is doing, and its marks are those of the record its
-session restores (`loadDeviceMarks`: the private lane's where it holds any, else the steps' seeds), so the room opens on
-the marks it keeps and announces none of them as new.
+The repository judges its own reads, and `BoundaryFailure` says so to any catch above it. A failed activity read reports
+`roadmap-activity-load` and costs only the feed.
 
 A failed Board load at 744–1023px offers `RecoveryTreeSwitcher` to authenticated account-root navigation,
-independently of the failed tree's ownership. Shared routes never offer this door. A signed-out device route
-must first establish its unclaimed index row through `LocalTreeRegistry.readList`; a failed read grants no
-capability. Where the room reads the device's copy, that row is the anon replica's list holding the roadmap, and the
-switcher lists the person's roadmaps as the replica keeps them, the account's and the browser's alike (`listHeld`, the room's
-`heldTrees`); before the copy opens it cannot say which are the person's, so the list fails as an account list does, with
-Retry list, and reports nothing the copy's own failure has told. Recovery has no current tree, counts, checkmark or edit actions. Account lists use
-`listServerTrees` and preserve authoritative empty versus failed responses, without adding device rows.
-Device lists strictly read the anonymous index and readable local records. Index, storage and corrupt-record
-failures retain Retry list. The existing array-only registry reads retain their contracts.
+independently of the failed tree's ownership. Shared routes never offer this door. A signed-out route offers it where
+the anon replica's list holds the roadmap. The switcher lists the person's roadmaps as the replica keeps them, the
+account's and the browser's alike (`listHeld`, the room's `heldTrees`); before the copy opens it cannot say which are the
+person's, so the list fails, with Retry list, and reports nothing the copy's own failure has told. Recovery has no current
+tree, counts, checkmark or edit actions.
 
-Opening recovery reads its list with a 15-second account request limit; Retry list repeats that read, while the central Try again repeats only the
-requested roadmap load. Search matches available rows, and expand controls appear only for relationships
+Retry list reads the list again, while the central Try again repeats only the requested roadmap load. Search matches available rows, and expand controls appear only for relationships
 established by returned openers. A child shown beneath an expanded row is omitted from the flat peers; a child
 shared by several expanded rows remains under each proven relationship. Moving an expanded child into the
 one-level nested display closes its own expansion, leaving its children available through other expanded rows
@@ -171,9 +158,8 @@ or Retry list after the read; Escape restores the trigger, outside dismissal pre
 and late replies cannot reopen it. Browser history supplies Back. New roadmap and the gallery use their existing
 navigation callbacks.
 
-After a load through `LatticeReading`, `SyncSession` owns the durable lattice. Local gestures and remote frames both
-produce a projection through `graph/useGraphStructure.js` and `scene.applyModel`, and the room's `projectionRef` holds that
-projection.
+Once loaded, the reading follows the device's copy: local gestures and remote changes both produce a projection through
+`graph/useGraphStructure.js` and `scene.applyModel`, and the room's `projectionRef` holds that projection.
 
 A saved camera is scoped to its layout engine and format. Without one, an owner opens at working zoom over the
 frontier and a visitor receives the whole-tree fit and arrival ceremony. The owner's first view reframes as
@@ -185,13 +171,10 @@ have no Board presentation and are absent; their undrawn states are in the
 
 ### Reading the device's copy
 
-[Roadmap on the sync engine](../../../../docs/foundation/roadmap-on-the-engine.md) §8.4 moves the room onto the replica.
-A build that sets `VITE_ROADMAP_REPLICA_ROOM=on`, read in one place (`replicaRoom.js`), has the route table hand the room
-`replica`, and Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.jsx`). Only roadmap's cutover
-and Web Deploy set it: Web Deploy builds the room on exactly when the running server serves roadmap's scopes, as
-production's does, so production's room reads the device's copy (`test/products/roadmap/routes.test.js` holds every
-other workflow to building it off). Built off, the room and export read as above.
-With the switch on, every room reads through `ReplicaReading`, the demo's among them:
+[Roadmap on the sync engine](../../../../docs/foundation/roadmap-on-the-engine.md) §8.4 puts the room on the replica,
+which only a server that serves roadmap's scopes answers; Web Deploy holds a release where the running server does not.
+Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.jsx`). Every room reads through
+`ReplicaReading`, the demo's among them:
 
 - **Scopes.** It subscribes the roadmap's `tree/T` as the room opens (the engine subscribes the account's overlay with
   it, E-3), observes the account's list `self/roadmap` and every scope the domain reads the roadmap through: every roadmap
@@ -224,8 +207,7 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
   drawn and as stored, which keeps a step under a delete the person can still undo, and `HeldRoadmap.copy` the readers
   the domain takes them through) are read by the domain's `readRoadmap` into a `RoadmapTree` (its steps, links, meta and
   kinds, and the owner's marks and pointers, a mark dated by the server once no queued entry still changes its record,
-  the snapshot's `pending`), the domain's `RoadmapAccount` reads them, and the open roadmap comes out as the tree data
-  `LatticeReading` hands on: present steps in authored order, each following what `FollowGraph` reads it follows through
+  the snapshot's `pending`), the domain's `RoadmapAccount` reads them, and the open roadmap comes out as the room's tree data: present steps in authored order, each following what `FollowGraph` reads it follows through
   absent steps (D-5), a step's `opening` from the account's `openingsOf`, the kinds that own their hue (`LegendRead`),
   its name and `TreePlace` from where the account locates it, the owner's marks with the dates `RoadmapAccount.progress`
   reads, the owner's workspace from the overlay, the guides above from `RoadmapAccount.guides` (`useRoomGuide` asks the
@@ -255,11 +237,11 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
   subtrees, and a room that finds its roadmap gone as it opens, or sees the person's own roadmap leave their list,
   writes `ClearLanding`, which lets the whole note go where the domain reads the roadmap gone from the list.
 - **Status.** The Saving, Saved and Offline line is the room's own (`room/useRoomSaving.js`), read from the engine:
-  `ReplicaReading` answers `subscribeStatus` and `statusSnapshot` in the shape `SyncSession` does, from the engine's
+  `ReplicaReading` answers `subscribeStatus` and `statusSnapshot` from the engine's
   `connection` and its auth and upgrade stops (Offline while the browser reports no network, and after the grace while
   the server goes unanswered), and the `outbox` counts of `tree/T` and its overlay the server has not taken, ready or
   sent, those a command predicts into them included. It never says refused: what cannot land waits in Kept here.
-- **Kept here.** Roadmap's session (`RoadmapSession.jsx`, the route table's `session` where the switch is on) mounts
+- **Kept here.** Roadmap's session (`RoadmapSession.jsx`, the route table's `session`) mounts
   `kept/KeptHere.jsx` beside the step draft's provider, above every room. It reads roadmap's notices in every scope through
   the engine (`useSyncNotices`), a forgotten roadmap's `scope-dead` among them, and `kept/KeptChanges.js` reads each through
   the domain's `cannotLand` into a kept change: its reason, its title (its own words, else the name the device last read
@@ -293,7 +275,7 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
   its first words, is one change, and so is a gesture composed over several scopes; an old roadmap no server holds yet is
   one change, and each of its marks and workspace items another. Escape
   cancels either: a cancelled sign-in signs the account out and leaves the work on the browser, unsent. Each step is
-  told (`roadmap_signin`, `roadmap_signout`). `claimLocalTrees` claims nothing here. A sign-in's Discard is noted in
+  told (`roadmap_signin`, `roadmap_signout`). A sign-in's Discard is noted in
   `CarryNotes` as the person answers, before the sign-in starts, by roadmap ids and digests alone; once the sign-in
   completes bound to that account it takes the legend, the ledgers and the last place of each roadmap that work wrote and
   no replica holds any more, and the old stores of each roadmap the carry-over carried into that work whose ledger the
@@ -305,18 +287,16 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
   device row from each replica the device holds (Keep leaves the account's dormant replica with its device rows), the
   told notice ids, and the legend, the return and milestone ledgers, the last place and the share residue of every
   roadmap but the anonymous ones (the anon replica's and those it reads, and the old index's rows that name nobody,
-  `persistence/deviceResidue.js`). It leaves the stores roadmap's own sync wrote to the carry-over (INV-4), but where the
+  `persistence/deviceResidue.js`). It leaves the old stores to the carry-over (INV-4), but where the
   account's replica went with a Discard: then it takes the old roadmaps that sign-out's question named, while they hold
   what it counted (`CarryNotes.counted`, noted as the person answers Discard), or for a closure every one whose index
   row names the account. What Keep holds for the next sign-in, unsent work, kept notices and the carry-over's ledger, the
   engine keeps; Discard takes the ledger with its replica.
 - **Readers.** A roadmap not in the account's list is someone else's: the room reads it as a reader, with its owner's
   marks from `GET /v1/trees/{id}/progress` (§7, a read that stays) or the steps' seeds where that read fails, the failure
-  reported once a visit (`roadmap-progress-load`, through a repository that knows the server keeps the roadmap, `served`,
-  as the activity read's does, Following above). The replica holds none of
+  reported once a visit (`roadmap-progress-load`, as the activity read's is, Following above). The replica holds none of
   the owner's marks of a subtree, so a step that owns one stands on what that read's `subtrees` says the subtree has come
-  to (`HttpTreeRepository.loadProgress`, then `ReplicaRoadmap.seedOf`), the pill and its words as the room with the switch off
-  shows them, through every change the room follows until its next load; one the read says nothing of, or whose read fails,
+  to (`HttpTreeRepository.loadProgress`, then `ReplicaRoadmap.seedOf`), through every change the room follows until its next load; one the read says nothing of, or whose read fails,
   stands `unread`. No subtree is subscribed for it. A link to a readable roadmap opens it this way signed in or not (the
   anon replica pulls the readable trees it opens), its tree scope and each roadmap's above it subscribed as the room opens
   and dropped as it leaves; a subtree's door is a new room, so the subtree is subscribed as the person goes in. A
@@ -326,7 +306,7 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
 - **The demo.** The sample at `#/demo` is a public roadmap of the house account (§7, §8.1), and its room opens as a
   reader's does, whoever's list holds it: its tree scope subscribed as the room opens and dropped as it leaves, each
   subtree its steps own standing on what `GET /v1/trees/{id}/progress` says, and the server's activity feed. Its marks
-  are the demo's stage (`stagedMarks` in `demo/demoStage.js`) in place of its owner's, as with the switch off, so its
+  are the demo's stage (`stagedMarks` in `demo/demoStage.js`) in place of its owner's, so its
   coach finds Rig the boat yourself the one step up next, and a visitor's marks live in the room alone. It asks nothing
   of a route §7 retires.
 - **When it cannot be shown.** The room shows its load error, and the reading tells why (`roadmap_load`, `UNSHOWN`), once
@@ -339,13 +319,13 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
 - **Births.** A roadmap is born through the domain on the replica the engine holds active (`room/ReplicaBirth.js`): the
   blank birth and a pasted plan (`paste/NewTreeBirth.jsx`) and a quest (`quests/QuestShelf.jsx`) are `CreateRoadmap`, with
   a plan's legend of its own in place of the genesis kinds and the steps it brings done then marked, signed out in the
-  browser's anon replica (§5 Signed out) and signed in in the account's, which the engine sends; nothing goes to
-  `POST /v1/trees` or the old stores. A birth answers its roadmap once the creation commits, and whether it was born in
+  browser's anon replica (§5 Signed out) and signed in in the account's, which the engine sends; nothing goes to the
+  old stores. A birth answers its roadmap once the creation commits, and whether it was born in
   the anon replica as the engine stood before it: marking the done steps is a second commit, and a refusal or failure
   there reports `marks` and costs the marks alone, so a retry never makes a second roadmap. A birth that plants nothing
   throws a `BirthFailure` with a bounded reason, `unkept`, `unopened` or `refused`, which the door's
   `roadmap_board_create` carries; only `unopened` and `marks` report. A browser whose copy could not open is told before
-  anyone types, signed in or not, as the room with the switch off tells a browser that will not keep a plan. `#/app` with no roadmap named goes to
+  anyone types, signed in or not. `#/app` with no roadmap named goes to
   the newest of the person's list as the replica keeps it (`ReplicaReading.followRoadmaps`), or to the quests, once the
   device can say what each roadmap is. Where the copy does not open within `FIRST_COPY_MS` the reading tells why
   (`roadmap_load`) and the door waits, going once the copy opens, however late; where the copy cannot open at all it
@@ -353,51 +333,49 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
 - **The person's roadmaps outside the room.** The home card and the landing offer the newest of the person's roadmaps
   back through `useYourRoadmaps` (`resume.js`), which reads the copy's list (`ReplicaReading.followRoadmaps`, a reading
   of no roadmap) once the device can say what each roadmap is, and again as it changes: the account's signed in and the
-  browser's own signed out, where with the switch off they read `GET /v1/trees` signed in alone. It loads the reading with its
-  first use, so neither surface carries the room's modules where the switch is off; the landing's cache of the list
+  browser's own signed out. It loads the reading with its first use, so neither surface carries the room's modules; the
+  landing's cache of the list
   still stands for the first paint of a person signed in. A list the copy has not read is unread, not empty: the home
   card and the landing keep what they held, so the cache stands and nothing overwrites it, and the landing's chrome
-  waits on the copy as it waits on the server's list with the switch off, signed out too, until the copy lists the roadmaps, does not open within
+  waits on the copy, signed out too, until the copy lists the roadmaps, does not open within
   `FIRST_COPY_MS`, or cannot open at all; a copy that opens after its bound is listed then. The demo's coach reads the
   copy's list to know whether a person signed in owns a roadmap. Each row carries the hue most of its roadmap's steps
-  wear as `dominantKind` (the domain's `listing`, as `GET /v1/trees` names it), none while the device has not read it.
+  wear as `dominantKind` (the domain's `listing`), none while the device has not read it.
   The rows run newest first by the server's last receipt of each roadmap or, of one the server has received nothing of,
   as every one signed out, by the newest stamp the browser holds of it (`stampedAt`).
 - **Writes.** `ReplicaReading` is the room's write door: the kit's `ActionRunner` over the engine, and
-  `room/ReplicaSession.js` over it, which on the person's own roadmap stands in `sessionRef` where roadmap's own session
-  stands and takes the slice of its calls the room's write paths make. The owner's screens and events are those of the room with the
-  switch off (`SkillTreeView.replica.browser.test.js`), but for a roadmap's own deletion, held (The switcher's delete, below).
-  - *Out of the Undo stack, as with the switch off:* the owner's marks are each step's `Complete` or `Reset` (whether a step's pointer
+  `room/ReplicaSession.js` over it, which on the person's own roadmap stands in `sessionRef` and takes the room's write
+  paths' calls (`SkillTreeView.replica.browser.test.js`); a roadmap's own deletion is held (The switcher's delete, below).
+  - *Out of the Undo stack:* the owner's marks are each step's `Complete` or `Reset` (whether a step's pointer
     opens a standing roadmap read from the account, as the domain asks); a roadmap's name, from the room or a switcher's
     row, is `WriteRoadmap`, and a subtree's is its owning step's label (`ChangeStep`); the guide is `WriteRoadmap`, the
     share dialog's visibility `SetVisibility`; the workspace's edits go through `ReplicaWorkspace`, subtasks and links by
     the domain's workspace actions and the note through the kit's one draft of it, saved in place. Each such act is
     released at once, so the engine keeps no Undo of it.
-  - *Gestures:* `dispatch(gesture)` as with the switch off, each one or more of the domain's acts. They are decided first over what
+  - *Gestures:* `dispatch(gesture)`, each one or more of the domain's acts. They are decided first over what
     the replica holds (`ReplicaSession.decide`, the kit runner's `decideAct` and gone check, each act on its own, before
-    anything is written): a gesture the domain refuses is null, so the room shows what it shows with the switch off for
-    that gesture's failure, and its refusal is said in that room's words where there are some. Then they are written as one
+    anything is written): a gesture the domain refuses is null, so the room shows that gesture's failure, and its refusal
+    is said in the room's words where there are some. Then they are written as one
     composed act (`runner.runComposed`, domain-kit.md §9.7), each part reading what the parts before it plan; a part
     refused there writes nothing of the gesture. The receipt's `landed` answers the parts' results once the act was
     taken, and the room says a gesture's success (its toast, its `saved` event, its activity line) only then (`onceLanded` in
-    `board/acts.js`, at once on roadmap's own session). A paste's steps are pulsed and told under the ids the domain
+    `board/acts.js`). A paste's steps are pulsed and told under the ids the domain
     gave them, from the import's result. A new step is `CreateStep` under the id the room minted for it, so the room
-    selects and reveals it as with the switch off; a change of its words, kind or web links `ChangeStep`, a reorder `MoveStep` below the sibling
+    selects and reveals it; a change of its words, kind or web links `ChangeStep`, a reorder `MoveStep` below the sibling
     the drop names, a delete `DeleteStep`, links `ChangePrerequisites` on the step they lead to, a paste `ImportSteps`
     under the step it lands beneath and its new kinds `CreateKind` after; an edit of a step's words and prerequisites, a
     link moved to another step and a gesture on several steps are each act in turn, parts of the one act. The legend's kinds are
     `CreateKind`, `ChangeKind`, `RecolourKind` and `DeleteKind`; the tree a step opens `SetPointer` or `ClearPointer`,
     its picker listing the person's roadmaps as the replica keeps them and reading an address there too: one of theirs
     from the room's reading, and any other by a reading of its own (`ReplicaReading.readCard`), which subscribes the
-    roadmap while it reads it, as a reader's room does, where the picker with the switch off asks `GET /v1/trees/{id}` (§7 retires it);
+    roadmap while it reads it, as a reader's room does;
     reads of one address while its reading is out share that reading (`heldTrees.read` in `room/useRoomLoad.js`).
     The copy names no author, so a roadmap the person can only read is said as readable, without whose.
   - *Undo:* a receipt, on the stack or kept out of it, holds a gesture's one act and that act's Undo handle, and its Undo
     (`revert`) is that act's Undo, every part of it; ⌘Z and ⇧⌘Z walk the session's stack of receipts over `runner.undo`
     and `runner.redo`, each by the Undo handle its receipt or its Redo carries, so every Undo is asked with the checks its
-    act named (a kind brought back onto a hue another kind wears is refused), bumping `receiptVersion` as roadmap's own
-    session does. A
-    step's held delete stays the room's own hold until it is released, and an act the engine still holds is cancelled in
+    act named (a kind brought back onto a hue another kind wears is refused), bumping `receiptVersion`. A step's held
+    delete stays the room's own hold until it is released, and an act the engine still holds is cancelled in
     place. Each act leaves the engine's journal (`runner.release`) as its receipt leaves the stacks. A toast's Undo
     (`revert`) answers what it came to once the engine has settled it, and keeps the Undo's own act until then, since
     the engine forgets an Undo whose act it let go of. The signed-out browser's own copy sends nothing, so no server
@@ -405,8 +383,8 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
     until the room closes. What each Undo and Redo came to (`inverseOutcome`: `applied`,
     `skipped`, `unavailable`) is emitted as `roadmap_undo` once the engine knows: from the moment it is asked, the
     reading's every change asks the session to follow the ones the server still settles (`followInverses`).
-  - *Refusals and failures:* a write the domain refuses is said in the words of the room with the switch off where there are some (a roadmap at its
-    cap, a link that would close a loop) and emits `roadmap_write_refused`; a mark it refuses marks nothing. One the
+  - *Refusals and failures:* a write the domain refuses is said in the room's words where there are some (a roadmap at
+    its cap, a link that would close a loop) and emits `roadmap_write_refused`; a mark it refuses marks nothing. One the
     store does not take reports `roadmap-replica-write`, its one report: the doors above it (the switcher's rename and
     delete, the share dialog's visibility) hear a `BoundaryFailure` and say their own failure without reporting it. One a
     sign-in or a sign-out overtook, as one the back/forward cache held while another tab moved the seat, lands nothing
@@ -429,8 +407,7 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
     until the hold ends, and a reader's marks make the standing roadmap the host reads (`coach/roomStanding.js`), and its
     session takes the writes. `coach/README.md` says how a turn runs and what the page's Coach offers a screen. Coach
     stands behind `COACH_ON` (`coach/coachSwitch.js`), where the room draws it ([Roadmap Coach in the room](#roadmap-coach-in-the-room)).
-  - Such a room draws no presence and hands its session neither to a reconnect nor to a claim of the device's trees: the
-    engine reconnects, and its lineage rule takes what the device holds at sign-in.
+  - The room draws no presence: the engine reconnects, and its lineage rule takes what the device holds at sign-in.
 - **Export.** The head's Export writes the room's picture (below), here `ReplicaRoadmap.seed` and the owner's marks.
   Settings' export (`readReplicaRoadmaps` in `settings/exportArchive.js`) opens a reading of no roadmap, which subscribes and
   holds what it reads as any reading does and lets go when the export ends, and asks nothing of the server itself:
@@ -438,55 +415,20 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
   cannot reach the server, until the device's stored rows are loaded, while the server answers within `FIRST_COPY_MS` of
   its last answer. Each root of the list is
   then a file from `ReplicaRoadmap.seedOf` and `marksOf`, the reads the room opens a roadmap from; one the device has not
-  read stays out, and a copy that does not open is the export's error. For the same records the file is the one the
-  export with the switch off makes, but where the replica reads them otherwise: steps in their authored order (`ord`, born, id) where the
-  rooms' routes send them in id order, so siblings and a step's first prerequisite follow the roadmap's order; a step that
-  followed a step deleted elsewhere follows what that step followed (D-5) where the rooms' routes drop the link; and a step
-  is done by the owner's mark alone, as the room shows it, where that export falls back to the steps' seed `status`
-  for a roadmap the owner never marked.
+  read stays out, and a copy that does not open is the export's error. Steps stand in their authored order (`ord`, born,
+  id), so siblings and a step's first prerequisite follow the roadmap's order; a step that followed a step deleted
+  elsewhere follows what that step followed (D-5); and a step is done by the owner's mark alone, as the room shows it.
 
 ## A step that opens a tree
 
 A step opens a tree two ways: it owns a subtree (below), or it points at another tree of its owner's. The pointer is the
 node register `opens`; what either comes to is an `Opening` (`model/Opening.js`): the opened tree's title, whether it is
 complete, done of total and whether it leads back, or that nothing of the owner's stands at the other end. A step that
-owns a subtree opens it whatever its pointer holds (`Opening.owned`, `owned: true`). `GET /v1/trees/{id}` answers the openings to the owner, the
-repository builds them, and `LatticeReading` stands them on every projection it hands on (`Openings.onto`), so each such
-step carries its `opening` through every tree built from it. Only the owner's room stands pointers: a reader, a shared
-address and the demo see a step that points at a tree as an ordinary one. A tree that lives only on this device is answered by the device instead (below). Until the session has joined the server's state the load is the newer word: a step it
-named opens that tree and a step it did not opens none, whatever an older copy on the device holds. From then on the
-projection's pointer decides, and one the load read nothing of is `unread`. A pointer this device wrote and the server
-has not confirmed (`SyncSession.ownPointers`) stands over the load before the join too, as any own write does. A tree
-chosen in the picker stands at once as the picker knew it (`Opening.chosen`, `provisional`, held by the room per step
-and tree) until the server's read replaces it. Nothing pushes an opening. A pointer the room has no read facts of is
-read once the server has confirmed it, on the session's confirmation (`onConfirmed`: this device's ack, a peer's frame,
-a graft), after 600 ms and within ten seconds; a read that fails, or still says nothing of it, waits for the next
-confirmation or reconnect, and the same round asks nothing twice. A load that read none at all (the device's own copy,
-a `503`) leaves every pointer `unread` and asks nothing more.
-
-The device's copy of a server roadmap holds its pointers, the ids of the trees its steps open, in the stored lattice,
-and nothing else of those trees. Where the room reads roadmap's own sync, it goes when the account that held the device signs
-out or another signs in (`forgetDeviceTrees`), and a lapsed session keeps it.
-
-**On the device.** A tree that lives only on this device (`LocalTreeRegistry.onDevice`: a row its holder sees that no
-account has claimed) opens trees on this device. `model/OpenedTrees.js` holds the server's rule (`OpenedTrees` in
-`backend/products/roadmap/domain`, whose cases its tests run): a step that opens one of these trees is complete exactly
-when that tree is, its mark set aside, and any other step, one whose pointer names a tree not among them included,
-follows its mark; a tree is complete when it holds a step and every step is, the least the rule allows, so a loop never
-completes. The rule is the same; what it reads as marks differs. `readDeviceTrees` (`sync/localTrees.js`) reads every
-such tree from the device store with the marks its room shows: the private lane's where it holds any, else its steps'
-seeds, which the server never counts. A claim sends what the device showed (`SyncSession.adoptSeeds`): a step done by
-its seed goes up as the person's mark, stamped as any mark made here, so the account's count is the device's. The room
-works out its openings from them as it opens and whenever a pointer of its own changes, with its own steps as they
-stand; a loop is a tree that leads back to this one. Its projection is the device's own word, so its pointers always
-decide. A pointer at a tree the device does not hold this way, a server tree, someone else's or a removed one, is not
-found. A record that does not join stands `unread` and degrades only itself: it is reported once as
-`roadmap-device-opens-read` (`name: corrupt`), a pointer at it is unread, it is never complete, it opens nothing and the
-picker leaves it out, while the rest are read. A device that cannot read its trees at all (its database will not open,
-or a record cannot be read) reports the same under the name of what failed and leaves every pointer `unread` until a
-pointer changes or the room loads again. Once a claim takes the tree to the account, in this tab or another (the claims
-channel, `onTreeClaimed`), the room stops reading the device, and the facts it holds stand until the server's replace
-them.
+owns a subtree opens it whatever its pointer holds (`Opening.owned`, `owned: true`). The reading stands each step's
+`opening` from the account's `openingsOf` (Shapes, above), so each such step carries its `opening` through every tree
+built from it. Only the owner's room stands pointers: a reader, a shared address and the demo see a step that points at a
+tree as an ordinary one. A pointer at a tree the account's copy does not hold, someone else's or a removed one, is not
+found.
 
 The domain's `completedOf` (`domain/account.js`, which `model/domainReads.js` reads the room's tree through) is the one
 rule: a step that opens a tree is complete exactly when that tree is, whatever its mark and its prerequisites, and one
@@ -494,14 +436,9 @@ whose pointer leads nowhere follows its mark. No hand marks a step that opens or
 nowhere or its subtree gone or not, as the domain writes no mark on one (`takesMark`, `model/domainReads.js`, the domain's
 `EffectsRead.marks`, over the room's records, which carry the subtree a step owns as `owns`): no door
 offers Complete or Reset on it, `markDoneTargets` leaves it out, and `RoomProgress.mark` changes and sends nothing for
-one. A mark that such a step already holds, made before the pointer arrived, is set aside
-(`SyncSession.owedFrames`): it stays on the device as it is, and while the lattice record holds a pointer it is not sent
-and not counted as unsent, in the outbox, in the status the room shows or in what keeps a refusal standing. Nothing
-else changes for it: no reconnect, no rebaseline, and Discard and Undo are what they are without it. When the pointer
-goes, or once the room has found that it leads to no tree (`SyncSession.pointersLeadNowhere`, told on every projection
-it stands: the device's rule on a device tree, the server's facts on any other, and at a claim what the device found),
-the mark is an ordinary unsent one again and goes with the next flush, as the server records a mark on a step whose
-pointer is not valid. A pointer nothing was read of keeps its mark aside. The return ledger and the milestones read
+one. A mark that such a step already holds, made before the pointer arrived, stays in the person's overlay and counts
+for nothing while the pointer leads to a standing roadmap; once the pointer goes, or leads nowhere, the step follows its
+mark again. The return ledger and the milestones read
 the same completed set. A roadmap with an `unread` opening does not know that set, so it recomputes nothing: it adds
 the person's own marks to what the ledger holds, and a load in that state leaves the ledger as it was.
 
@@ -530,23 +467,13 @@ subtree gone into from a share; the entry of the tree gone into names the roadma
 they left keeps the step they went through, and whether that step owns the tree (a subtree's visit, above). Both are history state, never
 tree data, so a direct link has no way back, a chain pops one tree per press and the browser's Back reads what the chip
 reads. A history entry outlives a sign-out, so it holds ids and a view and no title. The room acts on it only for its
-holder (`useRoomHolder` in `room/useRoomAuthority.js`, the one answer to who holds the room, `{ place }`): on a tree
-that lives only on this device, whoever is at the device, signed in or not (`place: 'device'`), until a claim takes the
-tree to the account and the hook asks again; on any other, the account that holds the room as its owner, once the server
-has answered for it in this document (`confirmed` in the shell's auth context; a page that starts with no connection
-stands on the cached account, which is not one) (`place: 'account'`). Where the room reads the device's copy, the
-engine's binding answers instead (whether the active replica is bound): the owner's roadmap in the browser's anon replica is whoever's at the
-device (`place: 'device'`) until a sign-in's lineage rule takes it to an account, and one in a replica bound to the
-account is the account's, with no connection and through a lapse too, as its copy is; no index is read. The way back
-shows where this device's index keeps the roadmap it leads to for that holder, under the title the index keeps: as that
-account's (`LocalTreeRegistry.owned`), or as a tree that lives only here (`onDevice`); `open` writes that row for the
-roadmap it leaves before it navigates, as its session may not have stored anything yet. Where the room reads the
-device's copy the title is the holder's list there (`heldCard`, the reading's `card`) and `open` writes nothing, as the
-old index is the carry-over's alone (§8.2). Without a holder there is no way back, no carried view or step, no door
-into a tree by a pointer and no event; a subtree's are anyone's who reads it (A subtree, below). So on a tree the server
-keeps, a lapsed session, its copy on a device with nobody signed in and a start with no connection, and anywhere a reader,
-keep a pointer's tree mark and go nowhere; on a tree that lives only on
-this device the person at it holds it through a lapse. An arrival is settled as the room
+holder (`useRoomHolder` in `room/useRoomAuthority.js`, the one answer to who holds the room, `{ place }`), which the
+engine's binding answers (whether the active replica is bound): the owner's roadmap in the browser's anon replica is
+whoever's at the device (`place: 'device'`) until a sign-in's lineage rule takes it to an account, and one in a replica
+bound to the account is the account's (`place: 'account'`), with no connection and through a lapse too, as its copy is.
+The way back shows where the holder's list on the device's copy holds the roadmap it leads to, under its title there
+(`heldCard`, the reading's `card`). Without a holder, anywhere a reader, there is no way back, no carried view or step,
+no door into a tree by a pointer and no event; a subtree's are anyone's who reads it (A subtree, below). An arrival is settled as the room
 opens: the step and the view leave the entry, which keeps the roadmap it was reached from, so a reload shows the way
 back and is otherwise an ordinary visit. The identity row shows the way back as a chip in its first slot from 744px, and
 as a chevron with the roadmap's title over the tree's on phones. Coming back mounts the roadmap again, so it loads
@@ -563,19 +490,13 @@ return is.
 ### A subtree
 
 A subtree is a tree one step of another tree owns (`backend/SPEC.md`, Model, Subtrees). Where a tree sits is a `TreePlace`
-(`model/Opening.js`) the tree read answers anyone who may read it: its root, its parent and the step there that owns it,
-the path of steps from its root down, each with its tree's name, and its depth. `HttpTreeRepository.loadTree` refuses a
-read that does not say it, as a read that is not a tree (`roadmap-tree-load`); a copy from the device says nothing of it,
-so the room takes such a tree for a root. `useRoomLoad` hands it on as `treePlace`.
+(`model/Opening.js`), from where the account locates it (Shapes, above): its root, its parent and the step there that owns
+it, the path of steps from its root down, each with its tree's name, and its depth. `useRoomLoad` hands it on as
+`treePlace`.
 
-The subtree a step owns stands on the step for every role, owner, reader, shared address and demotion alike: the node
-read's `subtree: {id, done, total, state}` (`Openings.fromWire`), or `{id}` alone where the owner's trees could not be
-followed, which stands unread. A room that is not its owner's takes the subtrees and no pointer (`subtreesAlone`). The
-session adds what it is told since the load (`SyncSession.subtrees()`, step → `{id, depth, fresh}`): a `subtree` frame
-says a step has just come to own a new, so empty, subtree, and each subscribe answer's `subtrees` is the server's word on
-which steps own one. A subtree the load did not read stands unread until the room reads the tree again, as for a
-pointer, which only a room the server answers as the tree's writer does: what a reader is told of a subtree waits on the
-owner's trees being followed, so a reader's room waits for its next load. Such a step completes with its subtree, takes
+The subtree a step owns stands on the step for every role, owner, reader and shared address alike: from the account's
+copy for its owner, and for anyone else from what the owner's marks' read says each subtree has come to (Readers,
+above); one that read says nothing of stands unread. Such a step completes with its subtree, takes
 no hand mark and wears the tree's marks on every surface the pointer's opening does, with the subtree's own words where
 the board draws them: Open subtree for Open tree, and on the step page how far it is in the meta line (*No steps yet*,
 *1 of 1 done*) with Open subtree as its verb. A reader gets that verb too. Its ⋯ holds no tree verbs: its pointer takes
@@ -591,42 +512,33 @@ each with `role`.
 
 Inside a subtree the room offers no switcher, no roadmap sheet, no Share and no Fork, and a milestone offers no share:
 a subtree is shared and forked as its root is. Its name is its owning step's label, which only the parent's room writes:
-its session never stamps the title register (`renameTree` answers false), so a rename takes `PATCH /v1/trees/{id}`,
-and it keeps no row of the device's index, which lists roots. The share dialog of a root whose steps own subtrees says in
+a rename in its own room writes that step's label (`ChangeStep`). The share dialog of a root whose steps own subtrees says in
 each of its sentences that whoever reads the root reads them too.
 
 ### Attaching, changing and detaching
 
 The person who holds the tree makes the pointer through the step page's ⋯: the same holder a tree visit
-acts for, where the roadmap's session can take a write (loaded, and not rebaselining). The room hands the step
-`treeActs` (`{ view, trees, set, lapsed }`) for that person and null for anyone else, so a reader, and on a tree the
-server keeps its copy with nobody signed in and a lapsed session, see no control. `trees` reads the trees where the holder's lives (`place`). With it ⋯ offers Attach a tree on a
+acts for, where the roadmap's session can take a write. The room hands the step `treeActs` (`{ view, trees, set }`)
+for that person and null for anyone else, so a reader sees no control. `trees` reads the holder's trees on the device's
+copy (`place`). With it ⋯ offers Attach a tree on a
 step that opens no tree, and Change tree and Detach tree on one that does, `unread` included.
 
 Attach a tree and Change tree open `TreePicker`: a nested dialog over the step page from 744px and a full-screen page over the Shell
 on phones, with the field and the commit in the reach band. `TreeChoices` is its model: the person's roadmaps on the
-server but the one they are in (`listServerTrees`, the switcher's order; where the room reads the device's copy, the
-replica's, in the same order), one choice, the tree the step opens
-arriving chosen, and Find a tree narrowing by title as the prerequisites picker does. On a tree that lives only on this
-device the rows are this device's trees but the one they are in, newest first, done of total worked out on the device
-(`listDeviceTrees`), each tagged *on this device* as the switcher tags them; the context says how many trees are on this
-device, and with nobody signed in the closing line says what signing in adds where the fork line stands, with no line
-for a signed-in person on such a tree until its claim lands. There an address names a roadmap only where it is one of
-this device's (`readDeviceTreeCard`, no request made), and any other reads as one the picker cannot read; nothing is
-blocked or forked. A device read that fails is a list that could not be read, *Couldn’t load your trees* with Try again,
-reported once as `roadmap-device-opens-read` and not again by the picker. Attach acts only on a chosen row
+device's copy but the one they are in, in the switcher's order, one choice, the tree the step opens arriving chosen, and
+Find a tree narrowing by title as the prerequisites picker does; on the browser's anon replica each is tagged *on this
+device* as the switcher tags them, and with nobody signed in the closing line says what signing in adds where the fork
+line stands. Attach acts only on a chosen row
 on screen. Only this app's address (`pastedTreeId`: `<origin>/t/<id>` or `<origin>/#/app/<id>`, the scheme and a step
 optional) or a bare tree id (`t_` and sixteen lowercase hex characters, the id the server mints) names a roadmap; any
 other text only filters and sends nothing. One of theirs selects its row. Any other is read once it was pasted or the
-field has been still for 300 ms, and once per id (`readTreeCard`; where the room reads the device's copy, from the copy, Reading the
-device's copy): a read that answered stands for its id, and where the room reads the device's copy, an id asked again
-before its read answers shares that one reading. A roadmap they can only read is the one blocked row
+field has been still for 300 ms, and once per id, from the copy (Reading the device's copy): a read that answered stands
+for its id, and an id asked again before its read answers shares that one reading. A roadmap they can only read is the one blocked row
 and Fork tree is the only commit, and one they cannot read says so. Fork runs `ForkDoor`, which hands the copy back
 instead of opening it; the list is read again and the copy is a row to choose, so attaching stays its own act. A list
 that cannot be read says *Couldn’t load your trees* with Try again; an address whose read failed says *Couldn’t load
 this roadmap* with Try again in its place, the rest of the picker standing. Each reports `roadmap-tree-picker-load`
-with its read and reason. A 401 on either read is the room's lapse (`treeActs.lapsed`, the path a refused write takes),
-with no Try again.
+with its read and `reason: network`.
 
 One line under the rows says what happens to a hand's mark. The domain's `EffectsRead.attachRelocks` answers it
 (`readEffects` with the attach), over the tree and the marks the Board reads: null where the step holds no mark, else
@@ -637,9 +549,8 @@ Attach and Detach act at once. `BoardActs.setTree` dispatches `SetNodeTree` over
 the room's seat (*Tree attached*, *Tree detached · your mark is back*, or *Tree detached* where the step held no
 mark) whose Undo reverts the gesture's receipt; the status row adds nothing. A step that already opens the tree chosen,
 as when a peer set it while the picker stood open, closes the picker with nothing written or said; a write the session
-refuses keeps the picker and says *Couldn’t change the tree. Try again.* The mark is not written: it stays on the
-device, set aside while the pointer stands and owed again once it goes. The row stands at once from what the picker
-knew, and the server's facts replace it once the room has read the confirmed pointer. The second press of a double
+refuses keeps the picker and says *Couldn’t change the tree. Try again.* The mark is not written: it stays in the
+person's overlay, counting for nothing while the pointer stands. The second press of a double
 press on Attach lands where Attach was, on the step beneath, and the step takes no click with a count above one for
 half a second after Attach. Escape leaves the picker, the menu or the sheet
 before the step, and focus returns to ⋯.
@@ -707,57 +618,41 @@ the row's other popovers.
 receive through MCP; people see the same text. `GuideDraft` counts it in code points as the server does: the counter speaks
 from 4,500, and past 5,000 nothing is cut and Save waits. Save writes the text as it shows: a NUL a paste carried goes and a
 lone surrogate becomes the replacement glyph drawn for it, so no door sends text the server refuses, and `admitsGuide`,
-the server's admission, guards the session's and the device's doors. `useRoomGuide` decides who sees it (the owner always, a reader on
+the server's admission, guards the session's door. `useRoomGuide` decides who sees it (the owner always, a reader on
 the app route when it holds words, nobody in the shared-reader mode or the demo), holds whether its note stands open and routes a
-save: `SyncSession.setGuide` when the session can take the write, else the device store for a tree that lives only here
-(`setLocalGuide`, which refuses a tree whose record is gone), else `PATCH /v1/trees/{id}`. A save answers null once a door
-took the guide and otherwise why none did, which `saveFailureReason` reads from the error, the door and what
-`navigator.onLine` reports: `offline` for a request that never arrived while the browser reports no connection,
-`refused` for a 4xx that trying again cannot change or text a door would not admit, `server` (a 408, a 429 and a
-request lost while online among them), or `device`.
+save through the room's session (`setGuide`). A save answers null once the session took the guide and otherwise why it
+did not: `refused` for text the guide does not admit (`InadmissibleGuide`), or `device` for a
+session that could not take it.
 
 Guides add downward: an agent working a tree is given the guides of its owner's trees above it, farthest first, and
-then the tree's own, and the note shows its holder the same stack. `useRoomGuide` reads them once each time the room
-opens a tree the server keeps for its holder, the account the tree visit acts for (`GET /v1/trees/{id}/guides`,
-`readGuides`; a room on the device's copy asks nothing, its guides above coming with its roadmap), and hands them on as `above`, each `{ treeId, title, text }` (`guidesAbove` in `guide/GuidesAbove.js`):
-the reply without the tree's own entry, since the room holds that guide and a save shows at once. A reader, the
-shared-reader mode, the demo, a device with nobody signed in, a tree that lives only on this device and a lapsed session
-make no read and are shown nothing from above. The guides from above live in memory alone. Leaving the tree aborts the
-read and drops what it brought, as the holder going does, so a return reads again and nothing read earlier stands in
-the meantime. A pending or failed read keeps parent status unknown; the entry and viewer say so while retaining
-the tree's own guide and any usable inherited context. A failed read reports once as
-`roadmap-guides-load` under one tag, `reason`: `unavailable` where the server could not read the trees above, `server`
-for any other 5xx, `network` for a request lost while visible and online, and `shape` for a 200 that is not the
-contract's, one that is not JSON among them (`readFailureReason`; `guidesAbove` says whether an answer is shaped). What is well formed in such an
-answer still shows. A tree answered twice stands once, where it stood farthest, a guide a fork brought with it stands
+then the tree's own, and the note shows its holder the same stack. They come with the roadmap from the device's copy
+(`RoadmapAccount.guides`), and `useRoomGuide` hands them on as `above`, each `{ treeId, title, text }` (`guidesAbove` in
+`guide/GuidesAbove.js`): the stack without the tree's own entry, since the room holds that guide and a save shows at once.
+Anyone but the holder is shown nothing from above. A tree answered twice stands once, where it stood farthest, a guide a fork brought with it stands
 among the others, and a tree with no title takes *Untitled roadmap*. The open event says what the entry knew at the
-press: `none`, `some`, or `unread` while the read has not answered or after it failed, by its status or its shape.
+press: `none` or `some`.
 
 The guide is a note on the tree, and `GuideEntry` is its door, which `door` names, on Board and Graph alike. From 744px
 an owner's is `menu`: the last row of the title menu, after a hairline (`TreeSwitcher`'s `guide`), a 16px book beside
 Guide, or Add guide when the guide is confirmed empty, over a detail line: the first nonblank line, “2 guides from
-above” for known inherited-only guides, “+2 above ·” before its own first line, or “? ·” before it while the parents'
-read is pending or failed. Its accessible name keeps the own excerpt and the confirmed parent count, or says “Guide ·
-parent status unknown”. Choosing it closes the menu; Add guide opens writing directly and the rest open reading. A
+above” for inherited-only guides, or “+2 above ·” before its own first line. Its accessible name keeps the own excerpt
+and the parent count. Choosing it closes the menu; Add guide opens writing directly and the rest open reading. A
 visitor's is `icon`: from 744px a 32px book icon whose name and tooltip are Guide, standing only once the author wrote
 one, so a reader never gets Add. Inside a sub-roadmap, which has no title menu, an owner's is `icon` too, and stands
 always: a plus named Add guide while the guide is confirmed empty, which opens writing directly, else the book. On phones an owner opens Guide from the Roadmap sheet (`sheet`): a single 48px row
-says Add guide when confirmed empty, Guide for own text, Guide · +N from above for confirmed inheritance, or Guide · ?
-for unknown parent status. A reader's `icon` on a phone is the Author’s note row below the head, and the note a
+says Add guide when confirmed empty, Guide for own text, or Guide · +N from above for inherited guides. A reader's `icon` on a phone is the Author’s note row below the head, and the note a
 read-only bottom sheet.
 `GuideNote` opens a modal window 24px inside the viewport from 744px. The owner phone page fills the screen below
 the 52px Shell, with a 72px heading, flexible body and keyboard-aware actions. Its Roadmap sheet stays mounted,
 hidden and inert beneath it. Close returns focus to that sheet’s Guide row. If a band, view or role change removes
-the sheet, the connected door, the roadmap title or the title menu's trigger takes focus instead. The wide viewer
-keeps “Parent Guide status has not been confirmed.” visible while parent status is unknown, below the own text when
-present; on the owner phone it precedes the text. Without own text an owner may Add guide beneath the notice. Unknown
-parent status always opens reading first, with no count or retry action. A reader cannot add or edit.
+the sheet, the connected door, the roadmap title or the title menu's trigger takes focus instead. A reader cannot add
+or edit.
 Both reading and writing hold the window and make the room beneath inert. The guides from above stand first in it,
 farthest first, each under its tree's name and in the
 secondary ink, then this tree's own under its name, and the whole stack scrolls inside the note. They are plain text
 with no caret and no tint; a tree with no guide of its own has Add guide as its block. On an owner phone with confirmed inherited guides,
-the header pencil also opens the current tree’s blank editor; unknown parent status has no pencil without own text. This tree's text
-is one mounted element with or without guides above it, so guides that answer while it is read move nothing: the
+the header pencil also opens the current tree’s blank editor. This tree's text
+is one mounted element with or without guides above it, so guides that arrive while it is read move nothing: the
 line read stays where it was, with its selection. The note's focus rests on this tree's text; under guides from above
 that start that text below the fold it rests on the stack, ringed when a key brought it, which scrolls from the
 keyboard, does nothing on Enter and leads by Tab to each name and then the text. A press on the text under a stack
@@ -771,7 +666,7 @@ writes in the same frame from where the press landed
 (`caretPositionFromPoint`, or Safari's `caretRangeFromPoint`); a press outside asks to leave. The desktop field fills
 the modal's body and gives inherited guides their room while keeping the draft visible where it fits; on owner phones the
 field fills the available body and the footer rides the keyboard. Save waits for a change and a draft that fits, ⌘↩ saves, and an empty Save removes
-the guide, which closes the note unless guides from above remain to read or parent status remains unknown. While a save is in flight the frame holds:
+the guide, which closes the note unless guides from above remain to read. While a save is in flight the frame holds:
 the field is read-only and nothing leaves until it settles. A save by someone who is no longer the owner writes through
 no door and answers `not-owner`. While the note holds
 the window, Escape, ⌘↩ and Tab work wherever focus stands; ⌘↩ presses Save or Try again and no other act, and a held
@@ -781,14 +676,13 @@ a save after ownership is lost is refused. Leaving a draft returns to where writ
 entry for a guide begun from confirmed-empty Add guide), at once when nothing changed and through Discard draft?
 when something did. A first Save from direct Add returns to the entry too. Closing hands focus back to the entry, or,
 for the title menu's row, which closed with its menu, to the menu's trigger.
-A remote clear while parent status is unknown moves focus from removed prose to Add guide for the owner or Close
-for a reader. Escape dismisses a shown entry tooltip before the room handles another Escape. The
+Escape dismisses a shown entry tooltip before the room handles another Escape. The
 status line above the field on desktop and in the footer on phones: a guide changed elsewhere mid-edit says so and
 offers Load latest, which replaces the draft, so Cancel then leaves at once; on phones the line also says what Save
-replaces, and it waits while a save is in flight. A save no door took keeps the draft and leaves one line
-(`role="alert"`) where the footer says who reads the guide, and its act takes Save's place: Try again for `offline`,
-`server` and `device`, which runs the same save, and Copy draft for `refused` or `not-owner`. The local owner guard says
-“You can’t save this guide.” on a neutral surface; server refusal keeps its server wording. Copy draft copies the
+replaces, and it waits while a save is in flight. A save the session did not take keeps the draft and leaves one line
+(`role="alert"`) where the footer says who reads the guide, and its act takes Save's place: Try again for `device`,
+which runs the same save, and Copy draft for `refused` or `not-owner`. The local owner guard says
+“You can’t save this guide.” on a neutral surface. Copy draft copies the
 current whole draft; a failure says “Couldn’t copy your draft.” with Copy draft, and success says Draft copied with
 Done. Both preserve the original refusal, which Done restores without closing the draft. Changed drafts leave only
 through Cancel and Discard draft?. Every failed copy announces again. Clipboard results after editing, Load latest,
@@ -801,8 +695,8 @@ caret's line kept in view, and then scrolls under Cancel and the footer's button
 draft or Load latest clears the line and brings Save back. A guide set elsewhere replaces the entry's line and the read note's text with one
 crossfade (`useArrivalFade`), and the Guide icon, or the title menu's row while the menu stands open, wears the 700ms
 inset gold arrival ring; neither animates under
-reduced motion. The note dissolves in and out over 160ms. `useGraphGeometry` clears the measured identity row,
-refusal banner, dock, legend and camera controls; the Guide adds no canvas reservation. Opening its modal leaves
+reduced motion. The note dissolves in and out over 160ms. `useGraphGeometry` clears the measured identity row, dock,
+legend and camera controls; the Guide adds no canvas reservation. Opening its modal leaves
 that framing unchanged.
 
 **The roadmap sheet.** `RoadmapSheet` holds the roadmap's name and progress, its guide, Your roadmaps, New roadmap and
@@ -811,56 +705,39 @@ search and New roadmap footer; `roadmapSearch.js` owns the threshold, trimmed ti
 original text after Unicode lowercasing. Its current row comes from the host projection, with up next and
 locked counts from the same unfiltered Board model as Focus ⌄'s up-next steps. At 1,000 or more total steps it uses
 `exactProgress` when both state counts are supplied, otherwise the truthful done/total `progressLabel`. Other
-roadmaps come from `listAllTrees`, or where the room reads the device's copy from the copy's list. Readers never receive the owner sheet. `TreeSwitcher` is the row's
+roadmaps come from the device's copy's list. Readers never receive the owner sheet. `TreeSwitcher` is the row's
 equivalent from 744px and owns rename and delete: the title menu I.12 draws, a 320px surface of 36px rows under Yours,
 then New roadmap and Planted in public, and the guide's row last after a hairline. Its row actions appear on hover or while the row contains
 keyboard focus, and stay visible on coarse-pointer tablets at 744–1023px, with 44px targets. Rename commits on
 Enter or blur; Escape cancels and returns focus to Rename. Keep or Escape in a delete confirmation returns focus
 to Delete; the next Escape closes the menu and returns focus to its trigger. Removing another tree moves focus
 to a surviving row if focus is still in the removed row. Removing the current tree closes the same menu and follows
-the existing route resolver only while the person has stayed in that menu and route. Mutation callbacks recheck
-the current row's origin and claim state, so a device claim during an edit or confirmation cannot turn a device
-operation into a server operation. Delete completions remove from the current registry, preserving later claims,
-titles and deletions. Each tree permits one pending delete; a held Enter cannot confirm or repeat it, and a fresh
+the existing route resolver only while the person has stayed in that menu and route. Delete completions remove from
+the current list, preserving later titles and deletions. Each tree permits one pending delete; a held Enter cannot confirm or repeat it, and a fresh
 activation can retry a failed request.
 
 **The switcher's delete.** A row's trash turns the row into its confirmation: the question (*Delete Learn to sail?
-This can’t be undone*), then Delete and Keep. A server that removes, with a tree, the steps in the person's other
-trees that open it sends `openers` on every row of `GET /v1/trees`: one `{ treeId, steps }` per such tree, `[]` where
-there are none. `listAllTrees` keeps it on a server row as sent; a device row never has it. Where the confirming row's
-`openers` holds an entry, one line stands between the question and the buttons and says what goes with the tree
-(`deleteCost` in `identity/deleteCost.js`): the steps summed, the first two of those trees by title in the menu's own
-order and how many more; an opener the menu does not hold counts among the trees and is never named. The row then
-aligns to its top, the ring on the question's first line, and Delete is described by the line. A row without the
-field, or with `[]`, asks the question alone, centred. Nothing in the row is cut: the question and the line wrap. The
-numbers are those the list read when the menu opened, and no request is made for the line; a delete in the open menu
-takes the tree's row and its place among the other rows' openers, as its steps went with it. A tree that lives only on
-this device has its openers counted on the device over the other trees here (`withDeviceOpeners`,
-`OpenedTrees.openersOf`), read as the menu opens, so its row says the same line in the same sentence; a device read that
-fails leaves the row asking its question alone. Deleting such a tree (`deleteDeviceTree`) reads the device's trees first:
-a device that cannot read them refuses the delete with nothing removed, by the switcher's failed-delete path, and
-deleting again tries again, so the person is never told less than the delete does. Then the tree goes and, after it, the
-steps of the other trees here that open it, as the server's removal does (`PruneNodes`): each tombstoned with every edge
-touching it, nothing respliced, and the person's mark on it cleared, each tree its own write. A tree whose record does not
-join was not counted and is not taken from. The tree this tab has open takes it through its session
-(`SyncSession.removeSteps`), as a local write outside the undo journal saved once, so its card goes at once; every other
-tree takes it through its stored record, as any device edit, so another tab with that tree open shows it on its next
-load. A write that fails reports `roadmap-device-cascade` once, under the name of what failed, and its tree keeps its
-steps on disk: the open tab's own steps vanish from its screen and come back after a reload, each opening a tree that is
-not found and following its mark, to detach or delete by hand. Nothing on the server is touched.
+This can’t be undone*), then Delete and Keep. A list that knows which steps in the person's other trees open a tree
+carries `openers` on its row: one `{ treeId, steps }` per such tree, `[]` where there are none; the device's copy's list
+carries none. Where the confirming row's `openers` holds an entry, one line stands between the question and the buttons
+and says what goes with the tree (`deleteCost` in `identity/deleteCost.js`): the steps summed, the first two of those
+trees by title in the menu's own order and how many more; an opener the menu does not hold counts among the trees and is
+never named. The row then aligns to its top, the ring on the question's first line, and Delete is described by the line.
+A row without the field, or with `[]`, asks the question alone, centred. Nothing in the row is cut: the question and the
+line wrap. A delete in the open menu takes the tree's row and its place among the other rows' openers, as its steps went
+with it.
 
-**A held deletion on the device's copy.** Where the room reads the device's copy, the confirmed delete is the domain's
+**A held deletion on the device's copy.** The confirmed delete is the domain's
 `DeleteRoadmap` (`ReplicaSession.deleteRoadmap`), held nine seconds and permanent once the hold ends (R-7): the roadmap
 and its branch leave every list at once, and no request is made. The deletion answers itself as a `HeldDeletion`
-(`identity/HeldDeletion.js`). A row that is not the open roadmap goes as with the switch off. The open roadmap's lands the person on
+(`identity/HeldDeletion.js`). A row that is not the open roadmap leaves the menu. The open roadmap's lands the person on
 their roadmaps (`#/app/roadmaps`, `identity/YourRoadmaps.jsx`, flow 51), the deletion in that history entry: the page
 lists the person's roots as the replica keeps them (`ReplicaReading.followRoadmaps`, once the device can say what each
 is, however late its copy opens; the title alone until then), one row each leading into it (a chevron from 744px), and while the
 hold stands says *Roadmap deleted* with Undo in the room's toast, for what is left of the hold, with no countdown, its
 280 ms fade and a polite word that moves no focus. Undo is the engine's `cancelHeld` (`undeleteRoadmap`), true only
 while every entry of the deletion is still held; it returns the person to the roadmap, whose room says *Deletion undone*
-once its view stands. A page reached after the hold, or reloaded, offers no Undo. A build without the switch has no such
-page: its route table serves `#/app/roadmaps` as any roadmap address.
+once its view stands. A page reached after the hold, or reloaded, offers no Undo.
 
 **Export** builds one Markdown file through `buildRoadmapExport` in `exportArchive.js`, in the plan grammar's second
 edition (`<!-- windmill:roadmap 2 -->`, `packages/api-contract/roadmap/plan/README.md`): its title is metadata, its guide a
@@ -871,9 +748,8 @@ Indentation preserves primary prerequisites; additional prerequisites become a `
 a step no first step reaches, as on a loop, is written after the rest. Kind descriptions, link labels and the workspace
 are outside the paste format. The head's Export writes the room's
 picture of the open roadmap, a subtree included, with a step whose delete is held left out. Settings exports every roadmap
-of the person's list as a zip (`buildExportArchive`), a subtree being no row of it: from the server and this device's store
-(`readAccountRoadmaps`), or where the room reads the device's copy, from there (`readReplicaRoadmaps`, Reading the device's
-copy, above). A roadmap it can't read stays out, marks included, and the line says *Exported 1 of 2 roadmaps.*; with none
+of the person's list as a zip (`buildExportArchive`), a subtree being no row of it, from the device's copy
+(`readReplicaRoadmaps`, Reading the device's copy, above). A roadmap it can't read stays out, marks included, and the line says *Exported 1 of 2 roadmaps.*; with none
 read nothing downloads and the line is the export's error.
 
 **The device line.** The host derives an anonymous or lapsed line: the Shell carries it from 744px, and both
@@ -885,8 +761,7 @@ itself and carries no unread signal. On desktop, opening it from the Board switc
 without WebGL2 neither the head nor A offers it. The tablet panel and the phone's sheet remain available. At
 744–1023px a separate panel keeps the current view usable; its rows open step details, and X, Escape or the
 callback closes it and returns focus to the head's ⋯. It stands at 172px
-from the page top, or 12px below the measured row, the Board's branch strip or the Graph refusal banner when those
-reach lower. The room mounts it in whichever layer the view shows, so it paints beneath the row's Display ⌄. A phone owner's Activity is a sheet of its own (`ActivitySheet`), 611px tall and capped by the viewport,
+from the page top, or 12px below the measured row or the Board's branch strip when those reach lower. The room mounts it in whichever layer the view shows, so it paints beneath the row's Display ⌄. A phone owner's Activity is a sheet of its own (`ActivitySheet`), 611px tall and capped by the viewport,
 opened from the head's ⋯; Escape, the scrim and Close return focus to that ⋯, and a row closes the sheet before
 opening its step. `activity/ActivityRows.jsx` owns the shared rows, the tablet panel, the phone's sheet, the
 removed-step treatment and the empty state.
@@ -1078,13 +953,10 @@ Coach ends the line while Coach is on, and Coach docks beside the room only whil
 its own.
 
 `StepFacts` derives status, relationships, the branch and completion outcomes from the whole tree. Complete and Reset
-change the step in place, keep focus on its state, and say what moved in the room's toast with a six-second Undo. The
-page's toasts stand over a refusal, which the page shows at its top, and what the page scrolls into view stays clear of
-a standing toast. Undo
-restores the mark without ceremony or activity; the progress lattice dates the new mark. Subtasks never complete a step:
-with all of them checked, the meta line says so and Complete is the one they offer. Demotion removes write controls and
-private editing state without clearing stored workspace. Retained progress callbacks check current authority before
-writing or emitting an Undo event. ⋯ holds, by role and width, Add step and Connect (744–1023px), Copy link, Select (a
+change the step in place, keep focus on its state, and say what moved in the room's toast with a six-second Undo. What
+the page scrolls into view stays clear of a standing toast. Undo restores the mark without ceremony or activity, dated as
+it is made. Subtasks never complete a step: with all of them checked, the meta line says so and Complete is the one they
+offer. Retained progress callbacks check current authority before writing or emitting an Undo event. ⋯ holds, by role and width, Add step and Connect (744–1023px), Copy link, Select (a
 phone where Board selection is open), Attach a tree or Change tree and Detach tree, and Delete step; on a phone it is a
 bottom sheet. Newly created blank Graph nodes keep their naming handoff; bulk, aim, edge removal, paste and Activity
 retain their own surfaces.
@@ -1120,8 +992,7 @@ the description, and personal links with Add link (address and text) in place; w
 private it is three quiet Add rows. The note saves when its source closes, the page closing with it open included, and
 only when it changed from what it was as it opened. A written note still open is held with the draft provider
 (`holdDraft`): as the app navigates away it is asked about as a shared field's draft is, Keep editing returning to it and
-Discard dropping it, and as the document leaves the browser asks its own question. It syncs across the owner's devices as private records, and lives
-in this browser alone while the replica switch is off; authorized readers receive shared text, relationships and
+Discard dropping it, and as the document leaves the browser asks its own question. It syncs across the owner's devices as private records; authorized readers receive shared text, relationships and
 history. Completion snapshots name no actor; locally authored and server-authored events retain their known
 attribution. A phone's check of a subtask is said in the room's toast with a six-second Undo.
 
@@ -1132,20 +1003,14 @@ it, the domain's `EffectsRead.follow` (`readEffects`, `model/domainReads.js`). C
 `HeldDelete`, with no structural write yet. For its nine-second Undo window every Board surface reads the held
 projection: cards, counts, identity, topbar, detail and composer. A delete from the Graph's step page uses the same hold
 and projects it into the Graph. The projection is the domain's reading of the delete (`standingWithout`): the held
-steps are absent, so a step that followed one follows what it followed (D-5). Where the room reads the device's copy,
-that is how the delete reads once it is written. Where it reads roadmap's own sync (the switch off), the commit
-(`BulkDelete` in `sync/materialize.js`) re-links a step only where every step it followed goes, so a step that also
-followed another stands on it alone once the hold ends; that reading goes with roadmap's own sync.
+steps are absent, so a step that followed one follows what it followed (D-5), as the delete reads once it is written.
 
 `useBoardActs` injects session, progress, query, clock, toast and boundary collaborators. It owns one held
 delete, which releases once on toast expiry or replacement, view exit, roadmap change, owner loss, unmount or
 pagehide. The toast's Undo and ⌘Z cancel it without sending.
 
-A release while the roadmap changes reaches the server first: a closing session's socket waits for the sends already
-on their way. A release as the page goes turns the session synchronous first (`SyncSession.leavePage`): the session
-sends without its epoch read, and the store puts the whole record from the last one it saw and calls `commit()`, because
-no read or callback will run again. Only a hold does this. The record is read afresh when a hold starts, so what its put can
-overwrite is another tab's save made during those nine seconds, which that tab's next save restores unless it has closed.
+A release writes the delete on the device's copy, which the engine keeps in the device's store; nothing waits on the
+page to flush (`leavePage` does nothing).
 
 An already-absent step is a quiet no-op. A session not ready at the start says *Couldn't delete Rig the boat* with Retry
 at once and holds nothing, which logs a line and files no Issue. A release that fails on its timer brings the step back and
@@ -1204,8 +1069,7 @@ nothing. The dock previews a hovered kind on the node and adds Manage kinds besi
 From 744px the camera is I.08's bottom-right pill, zoom out and in, Focus ⌄ and All steps, whose viewport block clears the
 dock or tablet panel; on a phone it is I.10's pill of Focus ⌄ and All steps at the right thumb, above a reader's Fork pill,
 and what the phone's Graph holds at its foot (`phoneChromeHeight` in `GraphChrome.jsx`) is the camera's bottom inset and
-what its toasts and refusal card clear. The blank-step naming dock and tablet tools sit beneath the
-measured identity and any refusal banner. Ordinary node activation opens the step page. The tablet Graph
+what its toasts clear. The blank-step naming dock and tablet tools sit beneath the measured identity. Ordinary node activation opens the step page. The tablet Graph
 keeps aim, link removal and multi-select surfaces; the page's ⋯ provides Add step and Connect.
 
 A roadmap keeps a root, by one rule for every door: the domain's `EffectsRead` (`takesEveryStart`, and `deletable` in
@@ -1230,7 +1094,7 @@ The phone reader's Fork pill remains on the Graph. Explicit node activation open
 there is no intermediate selected-step bar. From 744px Fork opens the centred dialog; phones open the sheet.
 
 Graph toasts keep their intrinsic width and clear the camera, minimap, active naming or tool panel and legend.
-Phone toasts clear any refusal card. Room toasts remain outside the hidden product canvas so the step page's outcomes,
+Room toasts remain outside the hidden product canvas so the step page's outcomes,
 Copy link's and an attachment's included, stand above its reach band. Created nodes reveal only after their
 model reaches the scene. The demo coach chip mounts once the room holds its roadmap, so its arrival settle counts from
 the roadmap's arrival and it stands beside its step however long the open took; it hides with the origin while a
@@ -1257,18 +1121,16 @@ switch.
 
 **Toast Undo is targeted; ⌘Z is global.** A toast's Undo reverts its own act and later unrelated gestures stand.
 Complete restores that step's progress and a held delete cancels. Every other write holds its session receipt:
-`SyncSession.dispatch(gesture)` returns an opaque receipt or null when nothing applies, and `receiptUndo` calls
-`revert(receipt)`, which restamps that captured inverse once, leaving alone any field written since the receipt by this
-person or a peer, and removes it from the stack. A write the session refused says nothing happened. A room on the
-device's copy holds `ReplicaSession`'s receipts instead, each act's Undo the kit's (Reading the device's copy, above). Ask
+`ReplicaSession.dispatch(gesture)` returns an opaque receipt or null when nothing applies, and `receiptUndo` calls
+`revert(receipt)`, the act's Undo, which leaves alone any field written since the receipt by this person or a peer, and
+removes it from the stack (Reading the device's copy, above). A write the session refused says nothing happened. Ask
 AI wrote on the server, so its Undo deletes exactly what the run says it planted.
 
 ⌘Z and ⇧⌘Z walk the session's global structural stack across both views, refused under a covering layer and in a text
 field. A held delete is the last act though it is not on the stack: ⌘Z during a hold cancels it as the toast's Undo does,
-and touches nothing on the stack (`SyncSession.holdAct`). ⌘Z and ⇧⌘Z bump the session's `receiptVersion`, so a toast
+and touches nothing on the stack (`ReplicaSession.holdAct`). ⌘Z and ⇧⌘Z bump the session's `receiptVersion`, so a toast
 backed by a receipt leaves: no Undo offer stands once there may be nothing to undo. A later write with no toast of its own
-takes an earlier receipt's toast with it when ⌘Z undoes that write. A successful discard invalidates session Undo and Redo
-and captured receipts, and dismisses only toasts backed by those receipts.
+takes an earlier receipt's toast with it when ⌘Z undoes that write.
 
 ## Roadmap Coach in the room
 
@@ -1501,90 +1363,18 @@ needs a separate run.
 
 ## Synchronization and storage
 
-This section is roadmap's own sync, which the room reads with the switch off; production's room reads the device's
-copy (Reading the device's copy, above), and this sync goes with the Roadmap on the engine tree's node
-`m5-delete-roadmaps-own-sync`. The [graph synchronization contract](../../../../docs/GRAPH_SYNC_DESIGN.md) defines
-the wire format, coverage, acknowledgements and durability limits.
-
-**Registers.** A node's last-writer-wins registers are one list (`NODE_REGISTERS` in `carry/oldFormat/lattice.js`) that the join's
-clock, the frontier, the frame and Undo all read. `opens`, the tree a step opens, is one of them: joined by its stamp,
-stored, owed to the server until confirmed and restored by Undo like the rest. A step that owns a subtree takes none: the
-session takes a pointer out of any write on it before the write is made, Undo and Redo included
-(`withoutPointersOf`), and never owes its mark. A pointer it holds above what the server confirmed, unsent, or one an
-ack says the server refused (`subgraphAck.refused`, `owns-a-subtree`), goes back to that confirmed value, the one register
-a lattice steps back (`TreeLattice.restorePointer`), and leaves the act that wrote it. One still in flight when the step
-comes to own a subtree waits for its ack, as the server may have stored it before the subtree came. Saves join, so the
-device's record can keep the refused stamp; the next subscribe answer puts it back before anything is sent. The server
-hides the pointer from a caller who cannot write the tree, so only a writer's answer speaks for pointers: `SyncSession.reach` is the subscribe
-answer's `reach`, and a `sign-in-required` or `no-such-tree` refusal turns it to `reader`. A writer's full graft is the
-server's word on pointers, an older or empty one included. A reader's, or an answer with no `reach`, leaves confirmed the
-pointers the server confirmed before (`TreeLattice.pointers` carries them across the rebuilt baseline); while the session
-reads as a reader no pointer write leaves the device, and one it wrote stays owed until a writer answers. An answer that
-turns from reader to writer subscribes again from an empty vector, so a pointer changed meanwhile arrives.
-
-**Gestures.** Shared structure and private progress use one socket and HLC clock but separate frames. Pending
-writes are derived from lattice state. `materialize.js` turns each local gesture into stamped field writes;
-refusal handling uses machine codes rather than error sentences. `EditNode` stamps the changed name,
-description, kind and prerequisite edge additions and removals together. `SetNodeTree` stamps the tree a step opens,
-`''` for none, and writes nothing for the tree it opens already. A local write that takes a pointer away releases
-the mark set aside on its step, as a peer's frame does. `DeleteNode` and `BulkDelete` retire
-all present incident edges of their deleted steps in the same stamped gesture as their tombstones and
-respliced edges, so those edges cannot raise the masked-work Restore offer after a reload. Undo restores the
-captured node lives and edges; concurrent peer edges stamped after that gesture stay recoverable through
-masked work.
+The room reads and writes the device's copy through the sync engine (Reading the device's copy, above); the engine owns
+the wire, its durability and its refusals ([engine](../../../../docs/foundation/engine.md)).
 
 **Device storage.** The stores in `persistence/` keep what never syncs: the last place, the view and the Graph's overlays,
-the legend, workspaces and the ledgers. Each reaches the browser's storage through `browserStorage.js`, so a browser that refuses storage leaves a room
+the legend and the ledgers. Each reaches the browser's storage through `browserStorage.js`, so a browser that refuses storage leaves a room
 that opens and remembers nothing, with nothing reported.
 
-**A write acknowledged is a write kept or a write that says so.** A browser that refuses the sync database leaves the same
-records in the document's memory (`SyncStore`, one console warning, no Issue). The epoch check, saves and Discard run as ever,
-a signed-in owner's writes reach the server, an unsent write survives a roadmap switch in that document, and only offline
-durability is gone. A database that opens later in the document takes those records back. A read that fails on a database that
-opened means the send cannot be made: the bank stays, `roadmap-sync-send` reports, and the lane stands the existing refused card
-with Retry and Discard. A signed-out plant has nowhere else to stand: `bearLocalTree` and `bearImportedTree` throw a `SecurityError`
-unless the device index takes a write and the database opens, and a save that fails takes its index row back.
-The new-roadmap door asks `deviceKeepsTrees` first: short of a signed-in account, a browser that will not keep a plan says
-*Couldn't open this device's saved work* and offers no field, and holds that line from the shell's own alert so it is said once.
-
-**Local failures.** Every local structural apply, including dispatch, targeted revert, global Undo and Redo,
-tree rename and guide write, contains notification, persistence and transport failures after the lattice join. Applied
-dispatches keep their receipt, and persistence or transport failures mark durability at risk. Pre-apply
-failures still throw. A progress mark's save reports the same way. The receive path stores the lattice and its
-separate confirmed baseline. Socket send failures preserve pending writes and reconnect for a fresh graft.
-A server frame whose notification fails reports `roadmap-sync-notify`; one that cannot be parsed or joined reports
-`roadmap-sync-frame` once per session, a subscribe answer whose `subtrees` holds an entry with no step or id among them,
-and so does a `subtree` frame that names no step or subtree, or a step the tree has never held, which takes its seq and
-keeps nothing; a stored lane that cannot be read reports `roadmap-sync-restore` once, and the graft fills it. Invalid
-progress rows are skipped individually and report `roadmap-sync-progress-mark` with only the
-progress lane tag; valid marks in the same server frame, stored record or legacy drain still join. A socket with no inbound frame for ten seconds, online and in view, reports `roadmap-sync-socket` once; any frame
-clears the count, including a refusal, so a signed-out device tree stays quiet.
-
-**Status.** `SyncSession.subscribeStatus` delivers immutable snapshots of both lanes' unconfirmed user writes,
-pending gestures, unconfirmed in-flight frames, socket phase, browser connectivity and the current refusal.
-`carry/oldFormat/pendingWrites.js` owns unconfirmed-register comparisons and pending-gesture accounting for the session,
-stored lanes and device-tree renames and guides. Status and transport share the per-register outbox rule against confirmed baselines, independently of
-the subscription's actor coverage; transport excludes identical stamps already in flight. A full structure graft
-replaces its confirmed baseline; a lower room sequence triggers an empty-vector resubscribe for that full state.
-Partial grafts join structure confirmation, and every complete progress graft replaces its confirmed overlay.
-Lost server writes then become pending and replay; write replies and heartbeat pongs settle unanswered frames.
-Each local gesture contributes one HLC stamp, or one per frame when it is too large for one (`sync/frames.js`), and its written register references under its first. Pending gestures persist with each lane, survive retries and reload, and clear on confirmation of
-their fields or discard. A partial acknowledgement or a newer unrelated write cannot confirm the rest of a
-gesture. Legacy records recover distinct surviving stamps; overwritten gestures cannot be reconstructed. A stored
-gesture's reference to a register its lane's lattice does not hold — a node position a stored record still names,
-or a mark whose stamp no mark can carry — is dropped on load and save (`retainedGestures`), so it is never owed.
-
-The session keeps one refusal per lane; ownership and authentication refusals keep their existing host path.
-Reading the snapshot does not mutate those facts, and status emission does no work without subscribers. The
-drain path clears refusals whose lane has no pending writes. `subscribeRefusals` delivers refusal records
-independently of status snapshots; the host attaches one reporting callback per session, deduplicating bounded
-codes without React state updates.
-
-`room/useRoomSaving.js` derives Offline after a three-second socket grace (immediately when the browser is offline),
-Saving after 300ms pending, and Saved for two seconds after a live drain. Refusals suppress Saving and Saved.
-Discard rebaselines do not count as user writes or produce a Saved announcement, and an online rebaseline does
-not claim Offline. The host supplies the clock and publishes through the product-neutral
-`shell/roomStatus.js`. Sync status belongs to signed-in owners; readers and the demo publish none, and a
+**Status.** The reading's `subscribeStatus` delivers snapshots of the roadmap's unsent writes, waiting or on their way, in
+its tree scope and the person's overlay, the engine's connection and the browser's connectivity.
+`room/useRoomSaving.js` derives Offline after a three-second grace (immediately when the browser is offline), Saving after
+300ms pending, and Saved for two seconds after a live drain. The host supplies the clock and publishes through the
+product-neutral `shell/roomStatus.js`. Sync status belongs to signed-in owners; readers and the demo publish none, and a
 device line takes precedence.
 
 **The Shell's slot.** The room-status service separates its registration lease from the current payload. An
@@ -1608,96 +1398,20 @@ ordinary sync reading then keeps that publication.
 Below 744px Saving and Saved are announced only, and below 360px Offline uses a named icon button
 whose controlled Tooltip opens below the slot for four seconds, until another tap, an outside tap or Escape.
 
-**Refusals.** The host passes refusal code, refused-lane gesture count and stable Retry and Discard actions to
-the shared `RefusedSync` on both views and the owner's step page. While a step is open, only the page mounts
-the notice, at the top of its column above the title; a phone's page uses the stacked notice. The notice owns capacity-specific Retry suppression and uses the
-refused-lane count for its message and Discard label. The Graph measures its notice into the camera's usable
-viewport and clears an active naming dock or tablet tool from 744px; on the phone Graph the refusal card clears the
-reader's Fork pill. Retry clears the refusal and reconnects through the existing
-graft and flush path. Phone toasts wait while a refusal stands so Retry and Discard stay reachable, except a held delete and
-its failure: a hold must run and its Undo stay reachable, so that toast stands above the refused card, as the bar's stacking in
-03.13 does, with no overlap at 390 or 320.
-The step page retains the notice with disabled actions while its existing Discard callback settles, then follows
-the published refusal state. A failed replacement keeps its actions available. When an activated notice leaves,
-focus returns to the step's state in its meta line, respecting a later focus move and nested dialogs.
-The creation composer and TreePicker keep unresolved notices beneath their modal isolation. Inline shared-field
-edits keep the notice visible and retain their draft, caret and focus; while the room rebaselines their save waits and the field stays open. Recovery never clears private Workspace. This follows approved
-[flow 43](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1211-104922).
-Progress-based completion Undo stays available during a structure-only replacement and rebaseline, its durable
-save waiting for the replacement's new epoch. Structure edits stay blocked during rebaselining, a
-progress-lane replacement blocks progress editing, and the composer keeps its draft with saving disabled. An
-unsent held delete stays available.
+**Created time.** Each step carries `createdMs`, the wall time it joined this tree (`ReplicaRoadmap`, from the step's
+`born`). A genesis seed reads `null`, unknown.
 
-**Tree registers.** The title and the guide are the tree's own registers beside its graph and legend. A rename or a guide
-write stamps one register outside the undo journal and saves with the structure lane; a flush sends its writes in stamp order,
-each register in a frame of its own, so a refused register strands no step edit; a device tree's stamped guide reaches the
-server through the claim's first flush, once the tree exists there, since a planted document never sets one.
+**The old stores.** What the browser's earlier bundle kept of its roadmaps stays where it was written until the carry-over
+(§8.2, `carry/`) has carried it: each roadmap's record in the `windmill-sync` IndexedDB database, read through
+`carry/oldFormat/`, its row of the device index (`persistence/LocalTreeRegistry.js`), its workspaces
+(`persistence/WorkspaceStore.js`, which also seats the workspaces of a roadmap its read gives none) and marks left
+undrained from earlier still (`persistence/ProgressStore.js`). Nothing else writes them. `confirmDeviceOwner` stamps the
+device owner on every index row that names none, as the shell's account answer arrives, so the carry-over reads whose
+row it is.
 
-**Created time.** Each projected step carries `createdMs`, the wall time of its add stamp: when it joined this
-tree. Create stamps it, an import stamps it on a step the tree did not hold, a fork re-adds every step at the
-fork, and edits never touch it, an import's re-send of a step the tree holds included. A genesis
-seed reads `null`, unknown. A restore re-adds the step with a fresh stamp, so its `createdMs` becomes the time
-of the restore.
-
-**The store.** `SyncStore` keeps projected `frame` and `progress` lanes, `lastSeq`, per-lane `epochs`, and
-separate server-confirmed baselines in one IndexedDB record. Baselines join server grafts and live writes, or
-the exact retained sent writes after their acknowledgement; local pending writes never enter them early. A
-legacy record starts at epoch zero with unknown confirmed baselines.
-
-Every save carries the epochs its writer loaded. Its transaction joins only matching lanes and returns a typed
-stale result for any older epoch; an unaffected lane can still save. Discard atomically takes the registers its tab
-showed out of the refused lane, over the confirmed baseline, and increments only that lane's epoch; another writer's unsent
-registers stay in the record, and the discarding tab flushes them with its next graft. The current session projects the
-confirmed lane immediately, without waiting for storage or a server reply; a failed replacement restores the pending
-projection. The Board skips regroup animation for the replacement. An offline reload opens the stored
-confirmed roadmap. Discard prevents stale saves and re-sends after the atomic epoch bump; it cannot retract
-frames already sent before that commit or undo writes the server has accepted.
-
-Epoch notifications tell live tabs to adopt the stored lane and reconnect. An adopting tab keeps the writes its own
-replica stamped and the server does not hold, stores them and sends them after its graft, so a discard elsewhere takes only what
-that tab showed; it blocks new edits until the graft, as the discarding tab does. Every structure or progress write
-send checks its epoch inside an IndexedDB read transaction, and a read failure keeps the pending bank; a
-delayed epoch notification cannot bypass the check. A closing session's socket waits for sends that have begun. Epoch subscriptions close with the session. Renaming a
-device tree or writing its guide carries the loaded epochs and retries a stale result; moving one keeps its source if the
-destination rejects an epoch. Saves are serialized, expose their transaction result to the caller, and keep
-the queue usable after failure. An in-memory edit alone is not confirmed durable.
-
-A closed socket clears both lanes' in-flight bookkeeping without dropping their pending lattice writes.
-Progress rejections also clear their in-flight entry. Events from superseded sockets do nothing, reconnect
-timers are deduplicated, and closing a session sets its phase offline.
-
-**A retired build.** The server retires this build with one exact answer, `410` with the body code `client-update-required`,
-from a roadmap write route (`TreeRegistry`'s create, patch and delete) or from the socket's path; any other answer is not
-retirement. A browser cannot read why an upgrade failed, so a socket that never opened is followed by one plain `GET` of its
-path, never offline and at most once a minute for the page (`sync/retirement.js`). From then on, one fact for the page
-(`buildRetirement`), every session lets its socket go and never reconnects, keeps every unsent write in its store and saves
-each new one there, and stands offline; every write door fails as a request that never arrived, so a plant falls back to a
-device roadmap, a claim stops, and no Issue reports it. The next build carries the store over. The page reloads for it
-while a roadmap session is enlisted, once a window (ten minutes, a `sessionStorage` mark), when nothing a reload would lose
-is open — no step draft, active or retained, no text field in focus, no dialog, no held delete or Discard, no surface's
-hold (the new-roadmap page holds while it keeps a typed name or plan) — and the person is between gestures or the page is
-hidden. It first saves every session, and stays offline unless each save succeeded in a store kept on the device. A page
-that comes back to the same retired build stays offline until its window ends, then tries once more; a page that cannot
-keep the mark stays offline.
-
-**Device trees.** `LocalTreeRegistry` associates device trees with accounts, and device reads require a server
-answer or the shell's restored active bound replica. A remembered face does not authorize a store read. On a
-cold 401 or offline read, the registry bounds its wait for the engine's holder answer to two seconds, so a
-stuck engine cannot indefinitely hold public links, the demo or the roadmap list. The shell's owner rule
-refuses restoration during sign-out or pending cleanup. A session lapse keeps the device owner and pending
-work without granting session authority; the room shows the lapsed device line. The same account's sign-in
-resumes synchronization without remounting the room. When the server confirms a different account, the shell
-synchronously unmounts the previous holder's room and shows its loading state through device cleanup and
-account binding. Pending cleanup also blocks the room on reload; a failed cleanup keeps it blocked for retry.
-A fresh sign-in can retry an unavailable read; ordinary signed-in cold loads compare against
-the owner the read actually used and do not reread when the shell settles. Explicit sign-out and account
-replacement atomically record pending device cleanup with the replica transition. The shell replays it before
-engine networking on reload and clears it only after product cleanup finishes; roadmap blob deletions must
-commit before their index stamps are removed. A failed cleanup retains the marker for retry. The marker grants
-no session or device-read authority. `ProgressStore.drainInto` migrates
-older local marks into the private lane. Through this sync (`LatticeReading`), displayed completion dates use the
-server's `markedAt`; local completion clocks support only incomplete local history. The room that reads the device's
-copy dates them by the person's own time (Reading the device's copy, above).
+**The owner's marks over HTTP.** A reader's room reads the owner's marks from `GET /v1/trees/{id}/progress`
+(`persistence/HttpTreeRepository.js`), which answers them as stamped registers; `model/ProgressMarks.js` joins them, and a
+row that does not read is skipped and reports `roadmap-sync-progress-mark`, the valid ones standing.
 
 **Sharing.** `ShareDialog` waits for successful publication before copying a public `/t/:id` link. The owner
 sees that anyone can view or fork it and that it may appear in the gallery. Clipboard failure leaves the URL

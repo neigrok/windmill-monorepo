@@ -22,12 +22,3 @@ export function guidesAbove(reply, { treeId, untitled }) {
   }
   return { above: [...above.values()], shaped: entries !== null && read.length === entries.length };
 }
-
-// Why a read of the guides above failed, as its report's one tag says it: `network` for a request that never arrived,
-// `unavailable` where the server could not read the trees above, and `server` for any other failure of its own. An
-// answer that is not the contract's shape is no failure of the read, and its report says `shape`.
-export function readFailureReason(error) {
-  if (error?.status === 0) return 'network';
-  if (error?.status === 503 && error.code === 'guides-unavailable') return 'unavailable';
-  return 'server';
-}

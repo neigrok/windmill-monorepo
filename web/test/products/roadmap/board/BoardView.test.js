@@ -96,7 +96,45 @@ import { StepCard } from '/src/products/roadmap/board/StepCard.jsx';
 import { useBoardActs } from '/src/products/roadmap/board/useBoardActs.js';
 import { useStepAddress } from '/src/products/roadmap/step/stepAddress.js';
 import { useRoadmapToast } from '/src/products/roadmap/room/useRoadmapToast.js';
-import { SyncSession } from '/src/products/roadmap/sync/SyncSession.js';
+import { standingWithout } from '/src/products/roadmap/model/domainReads.js';
+
+// The room's session as the selection board writes through it: a delete leaves the steps the hold left standing, as the
+// domain reads a delete (D-5), a recolour paints its steps, and a receipt's Undo takes its gesture back while it is the
+// last one written. The replica's own writes of these gestures are pinned in room/ReplicaSession.test.js.
+class BoardSession {
+  constructor(data) {
+    this.data = data;
+    this.ready = true;
+    this.written = [];
+    this.onChange = () => {};
+  }
+
+  onTreeChanged(onChange) { this.onChange = onChange; }
+
+  holdAct() {}
+
+  endHeldAct() {}
+
+  dispatch(gesture) {
+    const tree = new SkillTree(this.data);
+    const recolored = new Set(gesture.kind === 'BulkRecolor' ? gesture.nodeIds : []);
+    const nodes = gesture.kind === 'BulkDelete' ? standingWithout(tree, gesture.nodeIds).nodes
+      : this.data.nodes.map((step) => (recolored.has(step.id) ? { ...step, color: gesture.color } : step));
+    const receipt = { before: this.data };
+    this.written.push(receipt);
+    this.data = { ...this.data, nodes };
+    this.onChange(this.data);
+    return receipt;
+  }
+
+  revert(receipt) {
+    if (this.written.at(-1) !== receipt) return false;
+    this.written.pop();
+    this.data = receipt.before;
+    this.onChange(this.data);
+    return true;
+  }
+}
 
 const legend = [
   { id: 'build', hue: 'terracotta', label: 'Build' },
@@ -196,11 +234,7 @@ window.openSelectionBoard = (nodes, options = {}) => {
   });
   function Room() {
     const [tree, setTree] = useState(() => new SkillTree({ id: 'selection', title: 'Learn to sail', nodes }));
-    const [session] = useState(() => {
-      const session = new SyncSession({ treeId: 'selection', registry: null, store: { save: () => Promise.resolve() } });
-      session.seed({ id: 'selection', title: tree.title, nodes });
-      return session;
-    });
+    const [session] = useState(() => new BoardSession({ id: 'selection', title: tree.title, nodes }));
     const [owner, setOwner] = useState(options.owner ?? true);
     const [active, setActive] = useState(true);
     const [query, setQuery] = useState(() => new BoardQuery());

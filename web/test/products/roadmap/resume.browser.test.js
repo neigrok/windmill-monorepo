@@ -1,7 +1,6 @@
-// The home card on the device's copy against the card with the switch off, in Chromium: with the room's replica switch on
-// it reads the person's roadmaps from the real browser engine, synced with the JavaScript reference server under
-// roadmap's binding, while every `/v1/trees` route answers 410 as it does in production (§7); with it off it reads the
-// server's list. Both must offer the same roadmap in the same words.
+// The home card on the device's copy, in Chromium: it reads the person's roadmaps from the real browser engine, synced with
+// the JavaScript reference server under roadmap's binding, while every `/v1/trees` route answers 410 as it does in
+// production (§7).
 
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -72,7 +71,6 @@ const plugin = { name: 'roadmap-resume-host', enforce: 'pre',
   resolveId(id, importer) {
     if (id === '/resume-host-entry.js') return '\0resume-entry';
     const file = id.startsWith('.') && importer && !importer.startsWith('\0') ? resolve(dirname(importer), id) : id;
-    if (file.endsWith('/roadmap/replicaRoom.js')) return '\0resume-switch';
     if (file.endsWith('/shell/auth/AuthProvider.jsx')) return '\0resume-auth';
     if (file.endsWith('/shell/auth/SignInDoor.jsx')) return '\0resume-signin';
     if (file.endsWith('/telemetry/beacon.js')) return '\0resume-events';
@@ -80,7 +78,6 @@ const plugin = { name: 'roadmap-resume-host', enforce: 'pre',
   },
   load(id) {
     if (id === '\0resume-entry') return entry;
-    if (id === '\0resume-switch') return `export const ROOM_READS_REPLICA = new URLSearchParams(location.search).get('replica') === 'on';`;
     if (id === '\0resume-auth') return auth;
     if (id === '\0resume-signin') return 'export const useSignInDoor = () => () => {}; export const useSignInDoorHost = () => () => {};';
     if (id === '\0resume-events') return beacon;
@@ -94,9 +91,8 @@ const { output } = await build({ configFile: false, root, logLevel: 'silent', mo
 const files = new Map(output.map((file) => ['/' + file.fileName, file.type === 'chunk' ? file.code : file.source]));
 const stylesheet = [...files.keys()].find((path) => path.endsWith('.css'));
 
-// The model server: roadmap's records as the engine's reference server keeps them, and the rooms' list of the same two
-// roadmaps for a person signed in, unless the page's cookie says the move has happened, when every `/v1/trees` route
-// answers 410 and is counted.
+// The model server: roadmap's records as the engine's reference server keeps them, and every `/v1/trees` route answering
+// 410, counted.
 let state = null;
 let refused = 0;
 const product = new RoadmapProduct();
@@ -118,14 +114,8 @@ const http = createServer(async (request, response) => {
     return json(out.response.status, out.response.body);
   }
   if (url.pathname.startsWith('/v1/trees')) {
-    if (request.headers.cookie?.includes('moved')) {
-      refused += 1;
-      return json(410, { code: 'client-update-required' });
-    }
-    if (url.pathname !== '/v1/trees') return json(404, {});
-    if (!request.headers.cookie?.includes('signed-in')) return json(401, {});
-    const now = Date.now();
-    return json(200, { trees: [{ id: ROW, title: 'Learn to row', done: 0, total: 2, updatedAt: now }, { id: SAIL, title: 'Learn to sail', done: 1, total: 3, updatedAt: now - 1000 }] });
+    refused += 1;
+    return json(410, { code: 'client-update-required' });
   }
   if (url.pathname.startsWith('/v1/')) return json(200, {});
   if (url.pathname === '/host') {
@@ -150,17 +140,15 @@ after(async () => {
 });
 
 // What the home card says once its link reads `link`, in a fresh browser: the card's link and line, with how long ago a
-// roadmap was tended said as `recently`. `account` is who is signed in, `replica` the switch, `plant` the roadmaps the
-// device's copy holds first.
-async function offered({ account = null, replica, plant = [], link }) {
+// roadmap was tended said as `recently`. `account` is who is signed in, `plant` the roadmaps the device's copy holds first.
+async function offered({ account = null, plant = [], link }) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   try {
-    await context.addCookies([{ name: 'fixture', value: `${account ? 'signed-in' : 'ghost'}${replica ? '-moved' : ''}`, url: origin }]);
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     const failures = [];
     page.on('pageerror', (error) => failures.push(error.message));
-    const params = new URLSearchParams({ replica: replica ? 'on' : 'off', plant: JSON.stringify(plant) });
+    const params = new URLSearchParams({ plant: JSON.stringify(plant) });
     if (account) params.set('account', account);
     await page.goto(`${origin}/host?${params}`);
     const recently = (text) => text.replace(/just now|\d+ minutes? ago/, 'recently');
@@ -175,28 +163,20 @@ async function offered({ account = null, replica, plant = [], link }) {
   }
 }
 
-test('signed in, the home card offers the newest of the account’s roadmaps from the device’s copy with every list route refused, as today’s list offers it', async () => {
+test('signed in, the home card offers the newest of the account’s roadmaps from the device’s copy with every list route refused', async () => {
   state = ServerState.empty({ epoch: 'ep-resume', accounts: { u_owner: { name: 'Owner' } } });
   refused = 0;
-  const copy = await offered({ account: 'u_owner', replica: true, link: 'Resume Learn to row →',
+  const copy = await offered({ account: 'u_owner', link: 'Resume Learn to row →',
     plant: [[SAIL, 'Learn to sail', ['Choose a course', 'Read the wind', 'Leave the dock'], true], [ROW, 'Learn to row', ['Grip the oars', 'Pull together'], false]] });
-  const today = await offered({ account: 'u_owner', replica: false, link: 'Resume Learn to row →' });
   assert.deepEqual({ copy, refused }, { refused: 0, copy: {
     home: ['Resume Learn to row →', 'Learn to row · 0/2 done · last tended recently'],
     failures: [],
   } });
-  assert.deepEqual(today, copy);
 });
 
-test('signed out, the device’s copy offers back the browser’s own roadmap where today’s list offers a first roadmap, and asks the server for no list', async () => {
+test('signed out, the device’s copy offers back the browser’s own roadmap, and asks the server for no list', async () => {
   state = ServerState.empty({ epoch: 'ep-resume-anon', accounts: {} });
   refused = 0;
-  const copy = await offered({ replica: true, link: 'Resume Learn to swim →', plant: [[SAIL, 'Learn to swim', ['Float on your back'], false]] });
-  const today = await offered({ replica: false, link: 'Start your tree →' });
-  const first = 'No account needed — your first tree lives in your browser.';
-  assert.deepEqual({ copy, today, refused }, {
-    copy: { home: ['Resume Learn to swim →', 'Learn to swim · 0/1 done'], failures: [] },
-    today: { home: ['Start your tree →', first], failures: [] },
-    refused: 0,
-  });
+  const copy = await offered({ link: 'Resume Learn to swim →', plant: [[SAIL, 'Learn to swim', ['Float on your back'], false]] });
+  assert.deepEqual({ copy, refused }, { copy: { home: ['Resume Learn to swim →', 'Learn to swim · 0/1 done'], failures: [] }, refused: 0 });
 });
