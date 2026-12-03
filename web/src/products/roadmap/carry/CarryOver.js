@@ -426,7 +426,7 @@ export class CarryOver {
   // What a refused creation's notice holds that the act placing its roadmap again writes too, each as its own part: the
   // roadmap's own records (`edits`), and the Coach records about it (`coach`). `settles` says whether the notice may go
   // once both are written: not while it holds a subtree made under the roadmap, which the carry-over does not place again
-  // (`subtree`), nor Coach records of another roadmap that only it holds (`otherRoadmap`); `write` reports each of those
+  // (`subtree`), nor Coach records of another roadmap that only it holds (`otherRoadmap`); `write` tells each of those
   // once, as the act that places the roadmap commits.
   noticed(engine, runner, roadmap, fate, opened) {
     const { notice: id, tree, landed } = fate.refused;
@@ -446,8 +446,9 @@ export class CarryOver {
   // the one list where its reason is one, and the rest written again; an act the engine holds is released at once, and the
   // engine keeps no Undo of it. What the notice holds never blocks the roadmap: a part of it the domain refuses, or that
   // throws as it loads or decides, is reported under its own stage and left out, the others written all the same, and
-  // the ledger then names a refusal whose notice stays, holding its records. What a part leaves in the notice is reported
-  // once the act commits. Answers what each written part counted as
+  // the ledger then names a refusal whose notice stays, holding its records. What a part leaves in the notice is told
+  // once the act commits: a subtree, which the carry-over does not place again, as an event, and Coach records of another
+  // roadmap as a failure. Answers what each written part counted as
   // (each of the roadmap's own records the notice held a change), how many records were set aside and how many
   // conversations it wrote again.
   async write(engine, runner, binding, old, parts, entry, noticed = []) {
@@ -484,7 +485,8 @@ export class CarryOver {
       for (const { stage, error } of thrown) this.report('roadmap-carry-write', error, { stage, ...failureTags(error) });
       if (outcome.kind === 'committed') {
         for (const { stage, leaves } of carrying.filter((each) => each.leaves !== null)) {
-          this.report('roadmap-carry-write', new Error('a refused creation’s notice keeps records the carry-over cannot write again'), { stage, refusal: leaves });
+          if (leaves === 'subtree') this.track('roadmap_carry', { stage: 'subtree-kept' });
+          else this.report('roadmap-carry-write', new Error('a refused creation’s notice keeps records the carry-over cannot write again'), { stage, refusal: leaves });
         }
       }
       if (outcome.kind === 'committed' && engine.activeBinding() === binding) await this.settle(engine, runner, outcome.receipt);
