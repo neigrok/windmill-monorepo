@@ -2,10 +2,12 @@
 
 Roadmap replicas exchange partial stamped state through one server. The server model, admission
 limits, routes and persistence are specified in [the backend spec](../backend/SPEC.md). This
-contract covers the shared wire format, browser coverage and offline storage. It is roadmap's own
-sync, which serves only where `ROADMAP_ENGINE_ENABLED` is unset: production serves roadmap through
-[the sync engine](foundation/roadmap-on-the-engine.md), and this sync stays only until the Roadmap on
-the engine tree's node `m5-delete-roadmaps-own-sync` deletes it.
+contract covers the wire format, a replica's coverage and the browser record the old web client kept.
+It is roadmap's own sync, which the server serves only where `ROADMAP_ENGINE_ENABLED` is unset; no
+client in this repository speaks it. Production serves roadmap through
+[the sync engine](foundation/roadmap-on-the-engine.md), the web's carry-over reads the record below
+(`carry/oldFormat/`), and the server half stays until the Roadmap on the engine tree's node
+`m5-delete-roadmaps-own-sync` deletes it.
 
 ## State and clocks
 
@@ -18,15 +20,13 @@ Registers accept strictly greater HLC stamps. Element-set add wins an exact add/
 Different values for the same register must not share a stamp, because register ties keep the
 incumbent. Stamps use `physicalMs:counter:actor`, with `0:0:` as unset.
 
-Each `SyncSession` creates a fresh replica actor and one `HlcClock` shared by structural and
-progress writes. Received stamps are observed before another local tick. The room clock uses
-actor `srv` and observes loaded and incoming stamps. The server refuses a whole frame beyond
-`now + 5 minutes`; it never restamps client content. The browser retains rejected writes and waits
-for time to catch up. LWW still favors a fast clock within that allowance.
+A replica's session holds a fresh actor and one `HlcClock` shared by structural and progress writes.
+Received stamps are observed before another local tick. The room clock uses actor `srv` and
+observes loaded and incoming stamps. The server refuses a whole frame beyond `now + 5 minutes`; it
+never restamps client content. LWW still favors a fast clock within that allowance.
 
-Compound gestures become concrete field writes at their origin: the browser's `materialize.js`
-for user edits, the backend's command planner for server and MCP edits. Commands do not cross the
-replica boundary. `seq` orders broadcasts and detects gaps; it never decides a merge.
+Compound gestures become concrete field writes at their origin: the backend's command planner for
+server and MCP edits, and a replica for its own. Commands do not cross the replica boundary. `seq` orders broadcasts and detects gaps; it never decides a merge.
 
 ## Wire format
 
@@ -56,16 +56,16 @@ Node and kind registers use flat value/stamp pairs such as `label`/`labelAt`; li
 position: every client lays the graph out itself, and a frame that still carries `position` or
 `positionAt` lands without them. Edges use `from`, `to`, `addedAt` and `removedAt`. Title and guide are
 `{v, at}`; coverage maps each actor to its greatest stamp. Omitted sections and fields never delete
-data. The browser lattice joins, stores and writes the guide as it does the title: one stamped register
+data. A replica's lattice joins, stores and writes the guide as it does the title: one stamped register
 in the structure lane, outside the undo journal. It joins `opens` by its stamp, stores it with the
 node's other registers and writes it as it writes them: the gesture `SetNodeTree` stamps the pair, the
 outbox owes it until the server confirms it, and Undo restores the tree the step opened before. A frame
 that says nothing of the pointer changes nothing. The server sends the pointer only to a caller who can
 write the tree; every other reader's frames and `GET` state carry `opens` empty and `opensAt` unset
-([the model](../backend/SPEC.md#model)). So the browser takes the server's word on pointers only from a
+([the model](../backend/SPEC.md#model)). So a replica takes the server's word on pointers only from a
 writer: the subscribe answer's `reach` (`writer` or `reader`). Under `writer` its pointers are the
 server's word, empty and older values included, as for any register. Under `reader`, or with no `reach`,
-it says nothing of them: the browser keeps the pointers it holds and keeps confirmed those the server
+it says nothing of them: the replica keeps the pointers it holds and keeps confirmed those the server
 confirmed before, sends no pointer write, and keeps one it wrote owed until a `writer` answers. A
 `reject` with `sign-in-required` or `no-such-tree` turns the session into a reader for pointers, as the
 server narrows a revoked connection without a word. An answer that turns from `reader` to `writer`
@@ -86,7 +86,7 @@ a stamp past the one the step's register holds — naming another tree than that
 with `refused: [{node, field: "opens", code: "owns-a-subtree"}]`, one per such step in the frame's order:
 that register was not stored, every other register of the frame landed, and `seq` is absent when nothing
 else did ([the model](../backend/SPEC.md#model), Legacy pointers). A retried frame is answered as the
-duplicate it is. The browser confirms the rest of such a frame and puts each refused step's pointer back to what the
+duplicate it is. A replica confirms the rest of such a frame and puts each refused step's pointer back to what the
 server confirmed; it makes no pointer write on a step it knows owns a subtree, and owes no mark there. A frame that lands nothing — a duplicate, one whose every
 stamp the server holds already, or one that carries no stamp a register keeps — is acknowledged
 without a seq, so its sender's gestures are confirmed, and is not saved, logged or broadcast. A frame
@@ -100,7 +100,7 @@ none: one that writes only a node's icon, order, status or `opens`, removes a ki
 the title or the guide.
 
 A subtree created under one of the tree's steps takes the next seq of the tree's stream, as
-`subtree {treeId, seq, step, subtree: {id, depth}}`. The browser takes that seq under the same rule as a
+`subtree {treeId, seq, step, subtree: {id, depth}}`. A replica takes that seq under the same rule as a
 live frame (an older seq was seen, a later one is a gap a fresh subscribe heals) and stands the new, empty subtree on
 its step. The subscribe answer's `subtrees: [{step, id, depth}]` is the server's word on which steps own one.
 
@@ -120,10 +120,10 @@ It changes through only two paths:
 Live broadcasts and echoes never advance this vector. On reconnect, the server computes
 `deltaBetween(state, vector)` from the room's current lattice, and adds, whole, every node, edge,
 kind and tree register that landed late on the server — under a stamp at or below one the room
-already held — past `lastSeq`, the last seq this browser applied ([SPEC, Model](../backend/SPEC.md)).
+already held — past `lastSeq`, the last seq this replica applied ([SPEC, Model](../backend/SPEC.md)).
 An empty vector gets full state. `lastSeq` is a position with
 no gap: a live frame joins only as the next seq, and the subscribe response's seq replaces it.
-The browser joins the response, adopts its coverage and seq, then flushes each register whose stamp
+A replica joins the response, adopts its coverage and seq, then flushes each register whose stamp
 is greater than its confirmed baseline's stamp, excluding the same register and stamp already in
 flight. Status counts the same unconfirmed registers. Actor frontiers cannot confirm individual
 registers: a rejected or unanswered frame can leave a gap below an accepted frame's frontier.
@@ -149,15 +149,14 @@ confirming it. Each heartbeat ping snapshots both lanes' in-flight boundaries. A
 frames through the oldest outstanding ping's boundaries, including a final unanswered write. The
 FIFO boundary queue conservatively handles rate-limited pings: a later pong cannot settle writes
 sent after the ping it is matched with. Three outstanding pings force reconnection, bounding the
-queue even while other traffic arrives. The client reports `roadmap-sync-dropped` once per session
-with only a bounded lane tag, and coalesces a resend starting at one second, doubling to eight seconds
-until the lane drains.
+queue even while other traffic arrives. A replica coalesces a resend starting at one second, doubling
+to eight seconds until the lane drains.
 No structure frame is larger than `MAX_FRAME_BYTES` of JSON text (`packages/api-contract/roadmap-socket.json`,
 under the server's inbound limit), but for a single entry that alone is. A frame holds whole stamps
-and never part of one, and a replica's frames go out in stamp order (`sync/frames.js`). A subscriber
+and never part of one, and a replica's frames go out in stamp order. A subscriber
 is answered with everything past the stamps it covers, so a stamp half-landed when a replica grafted
 would be one whose other half that replica is never sent. An act too large for one frame is therefore
-stamped once per frame where the write is made (`SyncSession.apply`, `stampedPerFrame`): the first
+stamped once per frame where the write is made: the first
 part keeps the act's stamp and each next takes the clock's next tick of the same millisecond, so the
 parts are consecutive and the lattice and the saved record hold the stamps the frames go out under; a
 reload in the middle of a send resends the same frames. A kind's own registers go in the first part.
@@ -176,8 +175,7 @@ position it reconnects with, not by its vector, which is already past the write'
 The server drops the connection of a message past its limit without a word, and so may a proxy in
 between. The judgement is of one frame, the lane's first, whatever is queued behind it: lost
 unanswered with five sockets running, and heavier than `UNSENDABLE_FROM_BYTES` (64 KiB, a size no
-healthy path refuses), it stands refused as unsendable and `roadmap-sync-unlandable` is reported
-once. Its stamps are held unsent until Retry, and with them every other part of the acts it
+healthy path refuses), it stands refused as unsendable. Its stamps are held unsent until Retry, and with them every other part of the acts it
 carries, so no part of an act lands while another is held; every other write goes on, and Retry
 sends the held frames as they were stamped. A lighter frame is sent again with every socket, without
 limit, and a frame that is acknowledged is counted afresh. A connection that dies five times running
@@ -196,23 +194,15 @@ local animation and await their acknowledgement before confirming.
 Each send mints a new frame ID. Reconnection can therefore resend the same content under a new ID;
 content convergence comes from idempotent join, not stable frame identity across restarts.
 
-## Offline storage
+## The browser record
 
-`SyncStore` keeps `{frame, progress, lastSeq, confirmed, epochs, gestures}` in one IndexedDB record
-per tree. Actor coverage is not persisted; the next subscribe reconstructs it. Saving is a read-join-put
-in one transaction, so two tabs preserve each other's writes instead of replacing the record blindly. Join and put run
-synchronously inside `get.onsuccess`, before IndexedDB can auto-commit.
-
-`SyncSession` snapshots both lanes synchronously and queues a save before sending. It requests
-persistent storage and exposes durability risk when persistence is unavailable. Corrupt stored
-structure can reset that lane on load; invalid progress rows leave the valid marks intact.
+The old web client kept `{frame, progress, lastSeq, confirmed, epochs, gestures}` in one IndexedDB
+record per tree; the web's carry-over reads it (`carry/oldFormat/SyncStore.js`) and writes nothing to
+it but its deletion. Actor coverage is not in the record. Corrupt stored structure leaves the
+roadmap unread; invalid progress rows leave the valid marks intact.
 
 Current limits:
 
-- `apply()` and `markProgress()` do not await `persistNow()` before sending, so queuing a save does
-  not establish that it committed before the socket write.
-- `SyncStore.save()` returns transaction failures to its caller. Browser eviction, denied persistence
-  and a failed local write remain loss risks.
 - The primitive [golden corpus](../backend/test/golden/SCHEMA.md) runs only against its own
   restatement of the laws, not the shipped C++ and JavaScript lattices. Native test suites exercise
   those implementations independently; the corpus does not prevent cross-language drift.
@@ -233,13 +223,13 @@ and follow persistence, so own progress echoes also confirm. Invalid progress ro
 individually in server frames, stored records and legacy drains; valid rows still join and unset
 stamps stay off the wire. Each skip invokes the static `roadmap-sync-progress-mark` report with
 only the progress lane tag. Shared Sentry deduplication and rate limits bound repeated reports.
-Both lanes are stored together in IndexedDB.
+The browser record holds both lanes together.
 
 The HLC orders marks; `markedAt` is the server receipt time displayed to readers. A device clock
 can be arbitrarily old, so its HLC physical time is not a reliable date of completion. Postgres
 progress upserts compare only numeric `(stamp_ms, stamp_counter)`; exact ties keep the stored row.
-The browser also compares actors, so a conflicting actor tie can reopen the local mark on each
-complete graft and produce one redundant resend per reconnect. Aligning this tie rule remains open.
+A replica that also compares actors lets a conflicting actor tie reopen the local mark on each complete
+graft and produce one redundant resend per reconnect.
 
 ## Implementation map
 

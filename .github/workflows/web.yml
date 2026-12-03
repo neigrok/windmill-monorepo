@@ -176,7 +176,7 @@ jobs:
           echo "Roadmap's room: $room"
           echo "room=$room" >> "$GITHUB_OUTPUT"
 
-      - name: Hold a release whose room the suite did not run
+      - name: Hold a release while the running server does not serve roadmap from the engine
         if: github.event_name != 'pull_request'
         env:
           ROADMAP_ROOM: ${{ steps.roadmap.outputs.room }}

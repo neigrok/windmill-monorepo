@@ -1265,15 +1265,15 @@ class WebCompatibilityTest(unittest.TestCase):
     def test_a_run_that_can_deploy_holds_a_release_where_the_running_server_s_switch_is_not_on(self):
         text = (SCRIPT.parents[2] / ".github/workflows/web.yml").read_text()
         after = text.split("      - name: Read roadmap's switch on the host\n", 1)[1].split("\n      - ", 2)[1]
-        self.assertTrue(after.startswith("name: Hold a release whose room the suite did not run\n"
+        self.assertTrue(after.startswith("name: Hold a release while the running server does not serve roadmap from the engine\n"
                                          "        if: github.event_name != 'pull_request'\n"
                                          "        env:\n"
                                          "          ROADMAP_ROOM: ${{ steps.roadmap.outputs.room }}\n"
                                          "        run: |\n"))
-        self.assertLess(text.index("name: Hold a release whose room the suite did not run"), text.index("      - name: Build\n"))
+        self.assertLess(text.index("name: Hold a release while the running server does not serve roadmap from the engine"), text.index("      - name: Build\n"))
         for room in ("on", "off"):
             with self.subTest(room=room):
-                result = subprocess.run(["bash", "-euc", self.block("Hold a release whose room the suite did not run")], cwd=self.web,
+                result = subprocess.run(["bash", "-euc", self.block("Hold a release while the running server does not serve roadmap from the engine")], cwd=self.web,
                                         env={**self.environment, "ROADMAP_ROOM": room}, capture_output=True, text=True)
                 held = (1, "", "HOLD web deployment: roadmap's room reads the device's copy and the running server's switch is " + room + "\n")
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", "") if room == "on" else held)

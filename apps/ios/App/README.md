@@ -189,7 +189,7 @@ roadmap starts from cannot be deleted; the steps outside them that follow one of
 step opened that stand Up next; where a paste lands (`under`); the steps a Done mark set aside while its step opens a
 roadmap holds Locked, which the step's Roadmap footer counts (`OpenRoadmap.setAside(of:)`); and the steps a new link
 of a step would close a loop with (`loops`), which the step form dims. From the domain's read of
-every roadmap: what else a roadmap's delete takes (`openers(of:)`, the web's `OpenedTrees.openersOf` and `deleteCost`),
+every roadmap: what else a roadmap's delete takes (`openers(of:)`),
 the steps of the person's other roadmaps whose pointer opens it, which the server deletes with it. And of a name: it is
 written without the blanks around it (`name(typed:)`, the web's `NewTreeBirth.plant` and `ReplicaSession.renameTree`), and a
 blank roadmap starts with one step, named as the roadmap, in the first kind's colour: the empty plan, named
