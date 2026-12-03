@@ -204,7 +204,7 @@ export class CreateRoadmap {
     const imported = new StepsImport(this.steps, new RoadmapTree({ id: String(id.record) }), null).planned(moment, ids, scope);
     const account = new Plan();
     account.create(new Valid(new RoadmapValue(id), moment));
-    account.device(RoadmapScopes.made(String(id.record)), {});
+    account.device(RoadmapScopes.made(String(id.record)), {}, { reversible: true });
     account.undoBy(UndoRecipe.command('roadmap.undoCreateRoadmap', { tree: String(id.record) },
       { unchangedCreatedRecords: [{ id, scope: null }], unchangedCreatedScopes: [scope] }));
     const opening = new Plan();
@@ -426,7 +426,8 @@ export class SetVisibility {
 }
 
 // §4 `roadmap.createSubtree`, predicted so a subtree is made with no connection: the subtree's record, its meta
-// and genesis kinds, and the step's `branch`; the device notes that it made the subtree, as it notes a roadmap. A step this device holds as deleted, or knows only by its spent id, is
+// and genesis kinds, and the step's `branch`; the device notes that it made the subtree, as it notes a roadmap, a note
+// its Undo takes back. A step this device holds as deleted, or knows only by its spent id, is
 // revived first, and noted (§6); of the latter the device knows no subtree, so the server answers any it owns.
 export class CreateSubtree {
   /**
@@ -481,7 +482,7 @@ export class CreateSubtree {
       unchangedCreatedRecords: [{ id: new Id(subtree, Roadmap), scope: null }],
       unchangedCreatedScopes: [scope],
     }));
-    command.device(RoadmapScopes.made(subtree), {});
+    command.device(RoadmapScopes.made(subtree), {}, { reversible: true });
     const connected = new ScopedPlan(RoadmapScopes.account, command);
     const created = { subtree, root: meta.root ?? this.tree, revived: held.absent };
     if (note === null) return ActDecision.write(new ActPlan([connected]), created);
@@ -493,8 +494,9 @@ export class CreateSubtree {
 
 // R-8 Redo of creating a subtree: the Undo's inverse act, its sources by ordinal, given recipes of the product's own.
 // `roadmap.redoCreateSubtree` plants a new subtree under `fresh` while the step's `branch` is still the one the Undo
-// cleared; a step the creation revived is revived again. The Undo's sources walk the creation backwards: the command's
-// inverse first, then the revival's restore.
+// cleared, and the device notes that it made `fresh`, so it reads as read while its scopes boot; a step the creation
+// revived is revived again. The Undo's sources walk the creation backwards: the command's inverse first, then the
+// revival's restore.
 /**
  * @param {{ tree: string, step: string, root: string, revived: boolean }} creation the creation's input and result
  * @param {string} fresh
@@ -504,6 +506,7 @@ export function redoCreateSubtree({ tree, step, root, revived }, fresh) {
   const planted = new Plan();
   planted.undoBy(UndoRecipe.command('roadmap.redoCreateSubtree', { tree, root, step, subtree: fresh },
     { ownedFields: [UndoTarget.field(new Id(step, RoadmapStep), 'branch', RoadmapScopes.tree(tree))] }));
+  planted.device(RoadmapScopes.made(fresh), {});
   if (!revived) return [{ index: 0, scope: RoadmapScopes.account, plan: planted }];
   const alive = new Plan();
   alive.undoBy(restoring(Restore.tree, new Id(step, RoadmapStep), [], { life: true }));
