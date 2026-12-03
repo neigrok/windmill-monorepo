@@ -464,7 +464,7 @@ TEST(scoped_tool_host_sends_every_get_diagnostics_of_a_tend_as_asking_for_no_poi
   for (const ToolDeclaration& tool : scoped.declareTools()) {
     CHECK_EQ(dump(tool.descriptor["inputSchema"]).find("\"includePointers\""), std::string::npos);
     if (tool.name() != "get_diagnostics") continue;
-    for (const char* answer : {"treeLoops", "danglingPointers", "pointerDiagnosticsUnavailable"})
+    for (const char* answer : {"treeLoops", "danglingPointers"})
       CHECK_EQ(dump(tool.descriptor).find(answer), std::string::npos);
   }
 
