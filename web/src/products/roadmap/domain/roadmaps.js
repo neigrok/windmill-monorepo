@@ -425,9 +425,72 @@ export class SetVisibility {
   }
 }
 
-// §4 `roadmap.createSubtree`, predicted so a subtree is made with no connection: the subtree's record, its meta
-// and genesis kinds, and the step's `branch`; the device notes that it made the subtree, as it notes a roadmap. A step this device holds as deleted, or knows only by its spent id, is
-// revived first, and noted (§6); of the latter the device knows no subtree, so the server answers any it owns.
+// Where a subtree is planted: under the step `step` of the roadmap `tree`, as the device holds them, with its parent's
+// meta and the step's pointer. `taken` names what keeps a subtree from being planted there without reviving the step:
+// the roadmap gone from the list, the step not present, the step owning a subtree or opening a roadmap already, or the
+// depth limit. `planting` is `roadmap.createSubtree`, predicted: the subtree's record, its meta and genesis kinds, and
+// the step's `branch`; the device notes that it made the subtree, as it notes a roadmap.
+export class SubtreePlace {
+  /**
+   * @param {{ inScope<T>(scope: string, body: (read: Reader) => T): T }} read
+   * @param {string} tree
+   * @param {string} step
+   */
+  static read(read, tree, step) {
+    const roadmap = read.inScope(RoadmapScopes.account, (account) => account.repository(Roadmap).find(new Id(tree, Roadmap), 'drawn'));
+    const { meta, held } = read.inScope(RoadmapScopes.tree(tree), (scope) => ({
+      meta: scope.repository(RoadmapMeta).find(META, 'drawn') ?? RoadmapMetaValue.blank(), held: HeldRecord.read(scope.repository(RoadmapStep), new Id(step, RoadmapStep)),
+    }));
+    const pointer = read.inScope(RoadmapScopes.overlay(tree), (overlay) => overlay.repository(StepPointer).find(new Id(step, StepPointer), 'drawn'));
+    return new SubtreePlace(tree, step, { roadmap, meta, held, pointer });
+  }
+
+  /**
+   * @param {string} tree
+   * @param {string} step
+   * @param {{ roadmap: RoadmapValue | null, meta: RoadmapMetaValue, held: HeldRecord<import('./steps.js').RoadmapStepValue>,
+   *   pointer: import('./progress.js').StepPointerValue | null }} held
+   */
+  constructor(tree, step, { roadmap, meta, held, pointer }) {
+    this.tree = tree;
+    this.step = step;
+    this.roadmap = roadmap;
+    this.meta = meta;
+    this.held = held;
+    this.pointer = pointer;
+    Object.freeze(this);
+  }
+
+  /** @returns {'roadmapGone' | 'stepGone' | 'stepTaken' | 'depthLimit' | null} */
+  get taken() {
+    if (this.roadmap === null) return 'roadmapGone';
+    if (this.held.state !== 'present') return 'stepGone';
+    if (this.held.value.branch !== null || this.pointer !== null) return 'stepTaken';
+    if (this.meta.depth + 1 > RoadmapLimits.maxDepth) return 'depthLimit';
+    return null;
+  }
+
+  get root() { return this.meta.root ?? this.tree; }
+
+  /** @param {string} subtree */
+  planting(subtree) {
+    const scope = RoadmapScopes.tree(subtree);
+    const parent = { tree: this.tree, step: this.step };
+    const command = Plan.running({ name: 'roadmap.createSubtree', specs: [], args: { tree: this.tree, root: this.root, step: this.step, subtree } }, [
+      Prediction.create(new Id(subtree, Roadmap), { parent }),
+      Prediction.write(META, { root: this.root, parent, depth: this.meta.depth + 1, reach: this.meta.reach }, {}, scope),
+      ...GENESIS_KINDS.map((kind, index) => Prediction.create(new Id(kind.id, RoadmapKind),
+        { hue: kind.hue, label: kind.label, description: kind.description, ord: `a${index}` }, scope)),
+      Prediction.update(this.held.value.id, { branch: subtree }, RoadmapScopes.tree(this.tree)),
+    ]);
+    command.device(RoadmapScopes.made(subtree), {});
+    return command;
+  }
+}
+
+// §4 `roadmap.createSubtree`, planted where `SubtreePlace` says, so a subtree is made with no connection. A step this
+// device holds as deleted, or knows only by its spent id, is revived first, and noted (§6); of the latter the device knows
+// no subtree, so the server answers any it owns.
 export class CreateSubtree {
   /**
    * @param {string} tree
@@ -442,21 +505,17 @@ export class CreateSubtree {
 
   /** @param {import('../../../platform/domain-kit/acts.js').ActReader} read */
   load(read) {
-    const roadmap = read.inScope(RoadmapScopes.account, (account) => account.repository(Roadmap).find(new Id(this.tree, Roadmap), 'drawn'));
-    const tree = read.inScope(RoadmapScopes.tree(this.tree), (scope) => {
-      const held = HeldRecord.read(scope.repository(RoadmapStep), new Id(this.step, RoadmapStep));
-      return { meta: scope.repository(RoadmapMeta).find(META, 'drawn') ?? RoadmapMetaValue.blank(), held,
-        note: held.absent ? readNote(this.tree, scope) : null, moment: scope.moment };
-    });
-    const pointer = read.inScope(RoadmapScopes.overlay(this.tree), (overlay) => overlay.repository(StepPointer).find(new Id(this.step, StepPointer), 'drawn'));
-    return { roadmap, pointer, ...tree };
+    const place = SubtreePlace.read(read, this.tree, this.step);
+    const note = place.held.absent ? read.inScope(RoadmapScopes.tree(this.tree), (scope) => readNote(this.tree, scope)) : null;
+    return { place, note, moment: read.moment };
   }
 
   /**
    * @param {ReturnType<CreateSubtree['load']>} loaded
    * @param {import('../../../platform/domain-kit/acts.js').ActIDSource} ids
    */
-  decide({ roadmap, pointer, meta, held, note, moment }, ids) {
+  decide({ place, note, moment }, ids) {
+    const { roadmap, held, pointer, meta } = place;
     if (roadmap === null) return gone(Roadmap.type, this.tree);
     if (!held.known) return gone(RoadmapStep.type, this.step);
     const step = held.value;
@@ -466,24 +525,14 @@ export class CreateSubtree {
     if (pointer !== null) return refused('step-opens-a-tree', step.id.ref);
     if (meta.depth + 1 > RoadmapLimits.maxDepth) return refused('depth-limit', roadmap.id.ref);
     const subtree = String(ids.mint(Roadmap, RoadmapScopes.account).record);
-    const scope = RoadmapScopes.tree(subtree);
-    const parent = { tree: this.tree, step: this.step };
-    const command = Plan.running({ name: 'roadmap.createSubtree', specs: [],
-      args: { tree: this.tree, root: meta.root ?? this.tree, step: this.step, subtree } }, [
-      Prediction.create(new Id(subtree, Roadmap), { parent }),
-      Prediction.write(META, { root: meta.root ?? this.tree, parent, depth: meta.depth + 1, reach: meta.reach }, {}, scope),
-      ...GENESIS_KINDS.map((kind, index) => Prediction.create(new Id(kind.id, RoadmapKind),
-        { hue: kind.hue, label: kind.label, description: kind.description, ord: `a${index}` }, scope)),
-      Prediction.update(step.id, { branch: subtree }, RoadmapScopes.tree(this.tree)),
-    ]);
+    const command = place.planting(subtree);
     command.undoBy(UndoRecipe.command('roadmap.undoCreateSubtree', { tree: this.tree, step: this.step, subtree }, {
       ownedFields: [UndoTarget.field(step.id, 'branch', RoadmapScopes.tree(this.tree))],
       unchangedCreatedRecords: [{ id: new Id(subtree, Roadmap), scope: null }],
-      unchangedCreatedScopes: [scope],
+      unchangedCreatedScopes: [RoadmapScopes.tree(subtree)],
     }));
-    command.device(RoadmapScopes.made(subtree), {});
     const connected = new ScopedPlan(RoadmapScopes.account, command);
-    const created = { subtree, root: meta.root ?? this.tree, revived: held.absent };
+    const created = { subtree, root: place.root, revived: held.absent };
     if (note === null) return ActDecision.write(new ActPlan([connected]), created);
     const revival = held.reviving(new Valid(step, moment, []), []);
     revival.device(RoadmapScopes.landing(this.tree), note.adding({ revived: [this.step] }).json);
