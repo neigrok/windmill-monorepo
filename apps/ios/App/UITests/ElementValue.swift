@@ -18,12 +18,17 @@ extension XCUIElement {
     return XCTWaiter.wait(for: [ready], timeout: timeout) == .completed
   }
 
-  // XCTest fails the test, rather than answering, when it is asked the hittability of an element the app is rebuilding,
-  // which stands in the tree for a moment without a frame; so it is asked only of one whose snapshot has its frame.
+  // XCTest fails the test, rather than answering, when it is asked the hittability of an element whose activation point
+  // lies off the screen: one the app is rebuilding, which stands in the tree for a moment without a frame, or one a sheet
+  // still carries in from below. So it is asked only of one whose snapshot has its frame's centre on the screen.
   var isReadyForTap: Bool {
-    guard let shot = try? snapshot(), shot.isEnabled, !shot.frame.isEmpty else { return false }
+    guard let shot = try? snapshot(), shot.isEnabled, !shot.frame.isEmpty,
+          XCUIElement.screen.contains(CGPoint(x: shot.frame.midX, y: shot.frame.midY)) else { return false }
     return isHittable
   }
+
+  // The screen, as the frame of SpringBoard, which covers it whatever app is in front; read once a run.
+  static let screen = XCUIApplication(bundleIdentifier: "com.apple.springboard").frame
 }
 
 extension XCUIApplication {
@@ -141,7 +146,7 @@ extension XCUIApplication {
     let answer = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Don’t Allow Paste"]
     let refusedUnasked = staticTexts["Paste not allowed"]
     let ended = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in answer.exists || refusedUnasked.exists }, object: nil)
-    XCTAssertEqual(XCTWaiter.wait(for: [ended], timeout: 10), .completed, "the system asks, or refuses unasked", file: file, line: line)
+    XCTAssertEqual(XCTWaiter.wait(for: [ended], timeout: 30), .completed, "the system asks, or refuses unasked", file: file, line: line)
     if answer.exists { answer.tap() }
   }
 

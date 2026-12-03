@@ -28,6 +28,13 @@ import XCTest
     app.buttons[item].tap()
   }
 
+  // Share's switch turned, as its value reads it: the switch shows a turn at once, while what it means for the link waits
+  // for Windmill, and a tap that lands as a sheet above it is still going is dropped and sent again.
+  func turn(_ toggle: XCUIElement, on: Bool, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    let control = toggle.switches.firstMatch
+    XCTAssertTrue(app.tap({ control.tap() }, until: { control.waitForValue(on ? "1" : "0", timeout: 5) }), file: file, line: line)
+  }
+
   // Roadmap · iOS 08.1, 08.3 and 08.5, on the account's phone: the title menu's Guide counts the guide from above and
   // opens the sheet on the roadmap's guide, who else reads it, and *Become a day skipper*'s guide under its name. Edit
   // turns the sheet into the editor with the keyboard up; Save writes once, the sheet reads the guide saved, and the
@@ -203,7 +210,7 @@ import XCTest
     XCTAssertEqual(footer.label, "Only you can view this roadmap.")
     XCTAssertFalse(copy.exists || app.buttons["roadmap-share-link"].exists)
 
-    toggle.switches.firstMatch.tap()
+    turn(toggle, on: true, in: app)
     XCTAssertTrue(footer.waitForLabel("Anyone with this link can view and fork this roadmap, and it can appear in the public gallery.", timeout: 30))
     XCTAssertTrue(copy.exists)
     // The pasteboard is asked whether it holds an address, which raises no question; reading one would.
@@ -219,8 +226,8 @@ import XCTest
     XCTAssertTrue(shareSheetCopy.waitForNonExistence(timeout: 10))
     XCTAssertTrue(UIPasteboard.general.hasURLs)
 
-    toggle.switches.firstMatch.tap()
-    XCTAssertTrue(footer.waitForLabel("Only you can view this roadmap.", timeout: 30))
+    turn(toggle, on: false, in: app)
+    XCTAssertTrue(footer.waitForLabel("Only you can view this roadmap.", timeout: 30), footer.label)
     XCTAssertTrue(copy.waitForNonExistence(timeout: 5))
     app.buttons["roadmap-share-close"].tap()
     XCTAssertTrue(toggle.waitForNonExistence(timeout: 10))
@@ -237,7 +244,7 @@ import XCTest
     titleMenu("Learn to sail", item: "Share", in: app)
     XCTAssertTrue(toggle.waitForExistence(timeout: 10) && toggle.isEnabled)
 
-    toggle.switches.firstMatch.tap()
+    turn(toggle, on: true, in: app)
     XCTAssertTrue(footer.waitForLabel("This link opens once the change reaches Windmill, when you’re online again. Then anyone with it can view and fork this roadmap, and it can appear in the public gallery.", timeout: 30))
     XCTAssertTrue(toggle.wait(for: \.isEnabled, toEqual: false, timeout: 5))
     XCTAssertTrue(copy.exists && app.buttons["roadmap-share-link"].exists)
@@ -259,9 +266,9 @@ import XCTest
     XCTAssertTrue(toggle.waitForExistence(timeout: 10) && toggle.isEnabled)
     XCTAssertEqual(footer.label, "Only you can view this roadmap.")
 
-    toggle.switches.firstMatch.tap()
+    turn(toggle, on: true, in: app)
     XCTAssertTrue(footer.waitForLabel("This link opens once the change reaches Windmill. Then anyone with it can view and fork this roadmap, and it can appear in the public gallery.", timeout: 10))
-    toggle.switches.firstMatch.tap()
+    turn(toggle, on: false, in: app)
     XCTAssertTrue(app.buttons["roadmap-share-copy"].waitForNonExistence(timeout: 10))
     XCTAssertEqual(footer.label, "The link keeps opening until the change reaches Windmill.")
   }

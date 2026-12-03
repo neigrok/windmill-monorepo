@@ -17,10 +17,11 @@ import XCTest
 
   func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)[identifier] }
 
-  // A question typed into the composer and sent from the keyboard.
+  // A question typed into the composer and sent from the keyboard; the composer's first arrival after a launch takes a
+  // loaded runner up to half a minute.
   func ask(_ question: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
     let field = element("roadmap-coach-field", in: app)
-    XCTAssertTrue(field.waitForHittable(timeout: 10), file: file, line: line)
+    XCTAssertTrue(field.waitForHittable(timeout: 30), file: file, line: line)
     field.tap()
     field.typeText(question + "\n")
   }
@@ -122,7 +123,7 @@ import XCTest
     XCTAssertTrue(app.buttons["roadmap-new-step"].waitForHittable(timeout: 10))
     app.buttons["roadmap-new-step"].tap()
     let field = element("roadmap-form-name", in: app)
-    XCTAssertTrue(field.waitForHittable(timeout: 10))
+    XCTAssertTrue(field.waitForHittable())
     guard let name else { return }
     field.tap()
     field.typeText(name + "\n")

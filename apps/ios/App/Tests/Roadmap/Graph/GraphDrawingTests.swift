@@ -36,13 +36,21 @@ import RoadmapLayout
       done: roadmap.steps.map { roadmap.done.contains($0.id) }))
   }
 
-  // One frame on the night canvas at an iPhone 17's size, three pixels a point, and the colour it holds at a point.
+  // One frame on the night canvas at an iPhone 17's size, three pixels a point, and the colour it holds at a point. A
+  // renderer that outwaits its own deadline on a loaded runner hands back a blank image, black where the canvas is never
+  // black, so a frame is rendered until its corner holds the canvas, twice at most.
   func frame(_ drawing: GraphDrawing) throws -> (CGPoint) -> String {
     let renderer = ImageRenderer(content: Canvas { context, _ in drawing.draw(in: &context) }
       .frame(width: drawing.camera.viewport.width, height: drawing.camera.viewport.height).background(RoadmapPalette.canvas)
       .environment(\.colorScheme, .dark))
     renderer.scale = 3
-    let image = try #require(renderer.cgImage)
+    var colour = try pixels(of: try #require(renderer.cgImage))
+    if colour(.zero) == "#000000" { colour = try pixels(of: try #require(renderer.cgImage)) }
+    return colour
+  }
+
+  // An image's pixels in sRGB, read as the colour at a point three pixels a point.
+  func pixels(of image: CGImage) throws -> (CGPoint) -> String {
     let colours = try #require(CGColorSpace(name: CGColorSpace.sRGB))
     let bitmap = try #require(CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
                                        space: colours, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
