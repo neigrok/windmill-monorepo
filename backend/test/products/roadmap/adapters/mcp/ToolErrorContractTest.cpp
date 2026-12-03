@@ -981,9 +981,9 @@ TEST(mcp_the_quickstart_resource_says_what_the_surface_does) {
            std::string("boolean"));
   CHECK_EQ((*toolNamed(tools, "get_diagnostics"))["inputSchema"]["properties"]["includePointers"]["type"].asString(),
            std::string("boolean"));
-  CHECK_EQ((*toolNamed(tools, "update_nodes"))["outputSchema"]["properties"]["pointerDiagnosticsUnavailable"]["type"].asString(),
-           std::string("boolean"));
-  CHECK_FALSE((*toolNamed(tools, "change_edges"))["outputSchema"]["properties"].isMember("pointerDiagnosticsUnavailable"));
+  for (const char* tool : {"get_nodes", "update_nodes", "change_edges"})
+    for (const char* unsent : {"openedTreesUnavailable", "pointerDiagnosticsUnavailable", "saved", "saveError"})
+      CHECK_FALSE((*toolNamed(tools, tool))["outputSchema"]["properties"].isMember(unsent));
 
   h.call("create_node", node("a", "A"));
   Json::Value rename(Json::objectValue);

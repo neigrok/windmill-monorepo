@@ -60,27 +60,6 @@ struct Place {
   bool operator==(const Place&) const = default;
 };
 
-// A subtree where it sits (SPEC.md, Model, Subtrees): its root, its owning step and its depth, written once when it is
-// created and never changed, and `seq`, the head of its own stream.
-struct Subtree {
-  TreeId id;
-  TreeId root;
-  OwningStep parent;
-  int depth = 0;
-  Seq seq = 0;
-  bool operator==(const Subtree&) const = default;
-};
-
-// What creating a subtree answers: whether this call made it, the subtree the step owns, and `parentSeq`, a seq of the
-// parent's stream that already holds the subtree — the seq its `subtree` event took when this call made it, the
-// parent's head when the step already owned it.
-struct SubtreeCreation {
-  bool created = false;
-  Subtree subtree;
-  Seq parentSeq = 0;
-  bool operator==(const SubtreeCreation&) const = default;
-};
-
 // A change that only a root takes — a visibility change, a removal, a fork, a create at its id — aimed at a subtree:
 // refused `not-a-root`, naming where the subtree hangs and its root.
 struct NotARoot {
@@ -89,13 +68,6 @@ struct NotARoot {
   bool operator==(const NotARoot&) const = default;
 };
 inline constexpr char kNotARoot[] = "not-a-root";
-
-// What a tree's branch holds: the standing subtrees under it, and the present steps of the tree and of those subtrees.
-struct BranchSize {
-  int subtrees = 0;
-  int steps = 0;
-  bool operator==(const BranchSize&) const = default;
-};
 
 // An owning step a write would remove without naming its subtree among the write's `branches`, so a client that never
 // saw the subtree cannot hide it: refused `branch-unconfirmed`, whatever the subtree holds.

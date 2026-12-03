@@ -37,7 +37,8 @@ let package = Package(
     .testTarget(
       name: "DomainKitTestingTests",
       dependencies: [
-        "DomainKit", "DomainKitTesting", syncCore, syncAPI, syncTesting, .product(name: "SyncModelServer", package: "Sync"),
+        "DomainKit", "DomainKitTesting", syncCore, syncAPI, syncEngine, syncTesting, .product(name: "SyncModelServer", package: "Sync"),
+        .product(name: "SyncStore", package: "Sync"),
       ]),
     .testTarget(
       name: "GymDomainTests", dependencies: ["GymDomain", "DomainKit", "DomainKitTesting", syncCore, syncAPI, syncSchema, syncTesting, .product(name: "SyncModelServer", package: "Sync")]),

@@ -195,7 +195,8 @@ final class AppModel {
       guard runtime.settings.roadmapRoom else { return nil }
       // The room holds roadmap's notices view and the engine's status, so both stay live and observed.
       let (engine, notices) = (runtime.engine, runtime.engine.notices("roadmap"))
-      let sync = RoadmapModel.Sync(online: { engine.status.online }, notices: { notices.notices }, dismiss: { try engine.dismissNotice($0) })
+      let sync = RoadmapModel.Sync(online: { engine.status.online }, notices: { notices.notices }, dismiss: { try engine.dismissNotice($0) },
+                                   binding: { _ = engine.status.account; return engine.activeBinding() })
       return RoadmapModel(records: RoadmapFixture.records(runtime), runner: runtime.roadmapRunner, phone: preferences, telemetry: telemetry,
                           wait: RoadmapFixture.wait(), graph: RoadmapFixture.graph(telemetry: telemetry), boardFrames: RoadmapFixture.boardFrames(),
                           role: .owner(RoadmapLinks(sources: RoadmapFixture.sources(runtime, telemetry: telemetry))), sync: sync,
@@ -974,7 +975,7 @@ final class AppModel {
     email = ""; code = ""; codeSentAt = nil; appleReceiptEmail = ""
     keepDismissed = false; welcome = true; preferences.set(true, forKey: "roomWelcomeRequired"); preferences.removeObject(forKey: "lastRoom"); clearAdoptionAnswers(); refresh()
     preferences.removeObject(forKey: RoadmapModel.lastOpen); preferences.removeObject(forKey: RoadmapModel.lastLens)
-    preferences.removeObject(forKey: RoadmapModel.toldNotices); roadmap?.forgetAccount()
+    preferences.removeObject(forKey: RoadmapModel.toldNotices); roadmap?.landed.forget()
     preferences.set(false, forKey: "keepDismissed")
   }
 

@@ -54,6 +54,7 @@ import works.windmill.gym.presentation.WeighIn
 import works.windmill.platform.net.WindmillApiException
 import works.windmill.platform.net.WindmillJson
 import works.windmill.platform.telemetry.Telemetry
+import works.windmill.sync.api.ActiveBinding
 import works.windmill.sync.api.CommitContext
 import works.windmill.sync.api.CommitOutcome
 import works.windmill.sync.api.CommitReceipt
@@ -122,10 +123,10 @@ class EngineTraining(val engine: Engine, private val releaseIntent: (String) -> 
         if (!writeAuthority()) throw TrainingRefused.accountChanged()
     }
     private val writable = object : Replica by engine {
-        override fun <T> commit(scope: ScopeRef, body: (CommitContext) -> Pair<Gesture?, T>): Pair<CommitOutcome?, T> =
-            engine.commit(scope) { context -> requireWriteAuthority(); body(context) }
-        override fun <T> commitAct(prepare: (ActContext) -> Pair<ActRequest?, T>, segment: (T, Int, CommitContext) -> Gesture): Pair<ActCommitOutcome?, T> =
-            engine.commitAct({ context -> requireWriteAuthority(); prepare(context) }, segment)
+        override fun <T> commit(scope: ScopeRef, planned: ActiveBinding?, body: (CommitContext) -> Pair<Gesture?, T>): Pair<CommitOutcome?, T> =
+            engine.commit(scope, planned) { context -> requireWriteAuthority(); body(context) }
+        override fun <T> commitAct(prepare: (ActContext) -> Pair<ActRequest?, T>, segment: (T, Int, CommitContext) -> Gesture, planned: ActiveBinding?): Pair<ActCommitOutcome?, T> =
+            engine.commitAct({ context -> requireWriteAuthority(); prepare(context) }, segment, planned)
         override fun cancelHeld(gestureId: String): Boolean {
             requireWriteAuthority()
             return engine.cancelHeld(gestureId)
@@ -144,13 +145,13 @@ class EngineTraining(val engine: Engine, private val releaseIntent: (String) -> 
     }
     // A turn's door: `writable`'s one rule, and the seat the turn opened under alone. Reads hold to it too, or an account's records would leave under the seat before it. A sign-in waiting on its decision closes it, since what the decision counted must hold still.
     private fun pinnedTo(pin: ReplicaPin) = object : Replica by writable {
-        override fun <T> commit(scope: ScopeRef, body: (CommitContext) -> Pair<Gesture?, T>): Pair<CommitOutcome?, T> =
-            writable.commit(scope) { context -> requireSeat(pin, context); body(context) }
-        override fun <T> commitAct(prepare: (ActContext) -> Pair<ActRequest?, T>, segment: (T, Int, CommitContext) -> Gesture): Pair<ActCommitOutcome?, T> =
+        override fun <T> commit(scope: ScopeRef, planned: ActiveBinding?, body: (CommitContext) -> Pair<Gesture?, T>): Pair<CommitOutcome?, T> =
+            writable.commit(scope, planned) { context -> requireSeat(pin, context); body(context) }
+        override fun <T> commitAct(prepare: (ActContext) -> Pair<ActRequest?, T>, segment: (T, Int, CommitContext) -> Gesture, planned: ActiveBinding?): Pair<ActCommitOutcome?, T> =
             writable.commitAct({ context ->
                 if (engine.activeReplica() != pin.replica || engine.signInAsking() || context.isAnonymous != pin.anonymous) throw TrainingRefused.accountChanged()
                 prepare(context)
-            }, segment)
+            }, segment, planned)
         override fun <T> read(scope: ScopeRef, body: (ScopeReader) -> T): T =
             writable.read(scope) { reader -> requireSeat(pin, reader); body(reader) }
     }
@@ -163,10 +164,10 @@ class EngineTraining(val engine: Engine, private val releaseIntent: (String) -> 
     suspend fun <T> pinnedOn(pin: ReplicaPin, body: (ActionRunner) -> T): T = writing(pinnedTo(pin), body)
     // A held removal lasts the window the room asked for; every other gesture keeps the engine's own.
     internal fun holding(holdMs: Long) = object : Replica by writable {
-        override fun <T> commit(scope: ScopeRef, body: (CommitContext) -> Pair<Gesture?, T>): Pair<CommitOutcome?, T> =
-            writable.commit(scope) { context -> body(context).also { (gesture, _) -> gesture?.holdMs = holdMs } }
-        override fun <T> commitAct(prepare: (ActContext) -> Pair<ActRequest?, T>, segment: (T, Int, CommitContext) -> Gesture): Pair<ActCommitOutcome?, T> =
-            writable.commitAct({ context -> prepare(context).let { (request, value) -> request?.copy(holdMs = holdMs) to value } }, segment)
+        override fun <T> commit(scope: ScopeRef, planned: ActiveBinding?, body: (CommitContext) -> Pair<Gesture?, T>): Pair<CommitOutcome?, T> =
+            writable.commit(scope, planned) { context -> body(context).also { (gesture, _) -> gesture?.holdMs = holdMs } }
+        override fun <T> commitAct(prepare: (ActContext) -> Pair<ActRequest?, T>, segment: (T, Int, CommitContext) -> Gesture, planned: ActiveBinding?): Pair<ActCommitOutcome?, T> =
+            writable.commitAct({ context -> prepare(context).let { (request, value) -> request?.copy(holdMs = holdMs) to value } }, segment, planned)
     }
     private val reader = ActionRunner(engine, engine.registry, zone, object : ActionContext { override var insideRun = false })
     val imports = WorkoutImports(engine, writeAuthority)

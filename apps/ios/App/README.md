@@ -156,6 +156,10 @@ gesture (`ActionRunner.runComposed`), each reading what the ones before it wrote
 (`ActionRunner.save`, whose receipt the door answers as an act's). It answers what the write came to
 (`RoadmapModel.Written`: committed with its receipt, unchanged, the domain's refusal, or failed), and tells it in one place
 whoever asked (`told(as:_:)`): a refusal as an event, and in the band where it is a limit, and a failed commit as a report.
+An act runs under the engine's binding the root's room last read the phone's copy under (`seat`, from `Sync.binding`, kept
+where the read lands), so a write a sign-in or a sign-out overtook before the room read again writes nothing
+(`ReplicaChanged`): the door answers `overtaken`, which is no report, and the room shows nothing of it. Coach's Apply runs
+under the binding its review was read under.
 `complete(_:by:)` and `reset(_:)` run `MarkStep`; a delete is asked first
 (`askDelete(_:by:)`, the question the model holds with what the delete costs and where it was asked) and, answered *Delete
 Step*, `delete(_:by:)` runs `DeleteStep` and leaves the room on the Board, the form that asked closed. New Roadmap's draft
@@ -409,8 +413,12 @@ their times under the step's name, and opens nothing. Opening either is told wit
 `Landing/` is what the room says of a change that met one made elsewhere and the one list of what could not land
 ([Roadmap on the sync engine](../../../docs/foundation/roadmap-on-the-engine.md) §6, boards 10.2 to 10.5c). The model
 reads sync beside its records through `RoadmapModel.Sync`: the engine's status for *Offline*, roadmap's `NoticesView`,
-which the person's own room holds so it stays live and observed, and a notice's dismissal; a reader's cover and a test
-that tells nothing of them read `Sync.none`. The root's room keeps all of it in one `RoadmapModel.Landed` (`Landed.swift`),
+which the person's own room holds so it stays live and observed, a notice's dismissal, and the engine's binding its writes
+are planned under, read beside the account the engine's status shows, so the room reads again once a sign-in or a sign-out
+has reached its views, even where nothing they hold moved; a reader's cover and a test that tells nothing of them read
+`Sync.none`. A draft's save, Undo, Redo, letting an act go and Coach's writes other than Apply run under no binding: before
+an account changes (`AppModel.beforeAccountChange`) the open note is saved and the band leaves with its Undo, and Coach
+holds while the seat changes. The root's room keeps all of it in one `RoadmapModel.Landed` (`Landed.swift`),
 which an account change empties. Each room reads the domain's `LandingRead` of the roadmap it shows, after every read,
 into lines (`Landed.Line`): a step the person made or linked that now follows something else through a step deleted
 elsewhere before their change landed, and a step their change brought back, the second once the server's revival has

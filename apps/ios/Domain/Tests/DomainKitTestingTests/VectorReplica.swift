@@ -44,7 +44,7 @@ final class VectorReplica: Replica {
 
   var gestures: [Gesture] { state.withLock(\.gestures) }
 
-  func commit<T>(_ scope: ScopeRef, _ body: (any CommitContext) throws -> (Gesture?, T)) throws -> (outcome: CommitOutcome?, value: T) {
+  func commit<T>(_ scope: ScopeRef, planned: ActiveBinding?, _ body: (any CommitContext) throws -> (Gesture?, T)) throws -> (outcome: CommitOutcome?, value: T) {
     let (gesture, value) = try body(VectorReader(records: scopes[scope] ?? records, now: now, scope: (scope, registry)))
     let (failing, answer, k) = state.withLock { state in
       defer { state.failNext = false }
@@ -57,7 +57,7 @@ final class VectorReplica: Replica {
     return (answer ?? .committed(receipt), value)
   }
 
-  func commitAct<T>(_ prepare: (any ActContext) throws -> (ActRequest?, T), segment: (T, Int, any CommitContext) throws -> Gesture) throws -> (outcome: ActCommitOutcome?, value: T) {
+  func commitAct<T>(planned: ActiveBinding?, _ prepare: (any ActContext) throws -> (ActRequest?, T), segment: (T, Int, any CommitContext) throws -> Gesture) throws -> (outcome: ActCommitOutcome?, value: T) {
     throw ContractError("act vectors use the real engine")
   }
 

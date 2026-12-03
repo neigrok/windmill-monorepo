@@ -191,7 +191,8 @@ final class NewRoadmapDraft: Identifiable {
   }
 
   // The steps the plan brings done, each completed by the id the creation gave it, as one act the engine keeps no Undo
-  // of. Answers how many were marked: none where the act was refused or failed, which reports, the roadmap standing.
+  // of. Answers how many were marked: none where the act was refused or failed, which reports, or where a sign-in or a
+  // sign-out overtook it, which does not; the roadmap stands.
   func mark(_ done: [String], of created: CreateRoadmap.Result) -> Int {
     let ids = Dictionary(created.steps.map { (Array($0.key.utf8), $0.id) }) { first, _ in first }
     let marks = done.compactMap { ids[Array($0.utf8)] }.map { AnyActAction(MarkStep.complete(tree: created.tree, step: $0)) }
@@ -201,6 +202,7 @@ final class NewRoadmapDraft: Identifiable {
       room.forget(receipt.gestureId)
       return marks.count
     case .unchanged: return marks.count
+    case .overtaken: return 0
     case .refused, .failed:
       room.telemetry.failure("roadmap_plant", kind: "marks")
       return 0

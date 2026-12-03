@@ -135,7 +135,7 @@ TEST(tree_from_json_refuses_a_non_object_root) {
   CHECK(treeFromJson(parse("{}"), TreeId{"t"}).has_value());
 }
 
-// The overlay answers as a lattice frame — one stamped register per node. `at` is the stamp the marking replica minted and decides what wins; `markedAt` is the server's receipt instant and the only one a person may be shown.
+// The overlay answers one stamped register per node. `at` is the stamp the marking replica minted and decides what wins; `markedAt` is the server's receipt instant and the only one a person may be shown.
 TEST(the_progress_overlay_answers_as_stamped_registers) {
   Progress progress;
   progress.record(nid("a"), ProgressMark{ProgressStatus::complete, at(500, "r_phone"), 1700000000000ull});

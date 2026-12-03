@@ -130,9 +130,11 @@ public struct ReplicaChanged: Error, Hashable, Sendable {
 
 public protocol Replica: Sendable {
   // §7.1 read-and-commit: the body decides a gesture from the views, or nil to write nothing and tick no clock. Throws a
-  // `CommitFailure`, or the body's own error as it threw it.
-  func commit<T>(_ scope: ScopeRef, _ body: (any CommitContext) throws -> (Gesture?, T)) throws -> (outcome: CommitOutcome?, value: T)
-  func commitAct<T>(_ prepare: (any ActContext) throws -> (ActRequest?, T),
+  // `CommitFailure`, or the body's own error as it threw it. A write `planned` under a binding that no longer stands throws
+  // `ReplicaChanged` before the body runs, and nothing is written; a nil `planned` checks the binding standing when it runs.
+  func commit<T>(_ scope: ScopeRef, planned: ActiveBinding?, _ body: (any CommitContext) throws -> (Gesture?, T)) throws
+    -> (outcome: CommitOutcome?, value: T)
+  func commitAct<T>(planned: ActiveBinding?, _ prepare: (any ActContext) throws -> (ActRequest?, T),
                     segment: (T, Int, any CommitContext) throws -> Gesture) throws -> (outcome: ActCommitOutcome?, value: T)
   // §7.3: the held-only Undo, true iff every entry of the gesture was still held, and so removed.
   func cancelHeld(_ gestureId: String) throws -> Bool
@@ -152,6 +154,15 @@ public protocol Replica: Sendable {
 }
 
 extension Replica {
+  public func commit<T>(_ scope: ScopeRef, _ body: (any CommitContext) throws -> (Gesture?, T)) throws -> (outcome: CommitOutcome?, value: T) {
+    try commit(scope, planned: nil, body)
+  }
+
+  public func commitAct<T>(_ prepare: (any ActContext) throws -> (ActRequest?, T),
+                           segment: (T, Int, any CommitContext) throws -> Gesture) throws -> (outcome: ActCommitOutcome?, value: T) {
+    try commitAct(planned: nil, prepare, segment: segment)
+  }
+
   public func commitAct(_ segments: [ScopedGesture], gestureId: String? = nil) throws -> ActCommitOutcome? {
     try commitAct({ _ in
       (ActRequest(scopes: segments.map(\.scope), hold: segments.contains { $0.gesture.hold }, gestureId: gestureId), segments)

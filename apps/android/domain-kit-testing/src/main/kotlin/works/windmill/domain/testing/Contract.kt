@@ -146,7 +146,7 @@ class VectorReplica(records: VectorRecords, val now: Long, val registry: Registr
     val gestures: List<Gesture> get() = synchronized(lock) { committedGestures.toList() }
     private var failNext = false
     fun failNextCommit() { synchronized(lock) { failNext = true } }
-    override fun <T> commit(scope: ScopeRef, body: (CommitContext) -> Pair<Gesture?, T>): Pair<CommitOutcome?, T> {
+    override fun <T> commit(scope: ScopeRef, planned: ActiveBinding?, body: (CommitContext) -> Pair<Gesture?, T>): Pair<CommitOutcome?, T> {
         val (gesture, value) = body(VectorReader(scopes[scope] ?: records, now, scope = scope, registry = registry))
         return synchronized(lock) {
             if (failNext) { failNext = false; throw CommitFailure(CommitFailure.Kind.storeFailure, "the disk is full") }
@@ -158,7 +158,7 @@ class VectorReplica(records: VectorRecords, val now: Long, val registry: Registr
             }
         }
     }
-    override fun <T> commitAct(prepare: (ActContext) -> Pair<ActRequest?, T>, segment: (T, Int, CommitContext) -> Gesture): Pair<ActCommitOutcome?, T> =
+    override fun <T> commitAct(prepare: (ActContext) -> Pair<ActRequest?, T>, segment: (T, Int, CommitContext) -> Gesture, planned: ActiveBinding?): Pair<ActCommitOutcome?, T> =
         error("act vectors use the real engine")
     override fun cancelHeld(gestureId: String) = false
     override fun requestInverse(actId: String, slots: List<UndoSegment>?): InverseResult = error("inverse vectors use the real engine")

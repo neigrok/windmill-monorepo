@@ -179,7 +179,8 @@ enum Kit {
       self.records = records
     }
 
-    func commit<T>(_ scope: ScopeRef, _ body: (any CommitContext) throws -> (Gesture?, T)) throws -> (outcome: CommitOutcome?, value: T) {
+    func commit<T>(_ scope: ScopeRef, planned: ActiveBinding?, _ body: (any CommitContext) throws -> (Gesture?, T)) throws
+      -> (outcome: CommitOutcome?, value: T) {
       if let failure = failing.withLock({ $0 }) { throw failure }
       let (gesture, value) = try body(Context(records: records))
       guard let gesture else { return (nil, value) }
@@ -187,7 +188,7 @@ enum Kit {
       return (.committed(CommitReceipt(gestureId: "g1", stamp: .unset, localIds: ["g1/0"], ids: [], releaseAt: nil, retired: [])), value)
     }
 
-    func commitAct<T>(_ prepare: (any ActContext) throws -> (ActRequest?, T), segment: (T, Int, any CommitContext) throws -> Gesture) throws -> (outcome: ActCommitOutcome?, value: T) {
+    func commitAct<T>(planned: ActiveBinding?, _ prepare: (any ActContext) throws -> (ActRequest?, T), segment: (T, Int, any CommitContext) throws -> Gesture) throws -> (outcome: ActCommitOutcome?, value: T) {
       throw CommitFailure.malformed("act vectors use the real engine")
     }
     func cancelHeld(_ gestureId: String) throws -> Bool { false }

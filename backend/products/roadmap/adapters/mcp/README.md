@@ -533,7 +533,7 @@ A node may point at another tree: `opens` holds that tree's id.
   tree without pointers answers, and nothing is read for them.
 - **The reply is bounded.** `treeLoops` lists its first 50 nodes and `danglingPointers` its first
   50; `treeLoopsOmitted` and
-  `danglingPointersOmitted` count the rest. A `path` lists at most 8 trees (`kMaxLoopPath`): a
+  `danglingPointersOmitted` count the rest. A `path` lists at most 8 trees (`kPathShown`, `domain/read/Reads.cpp`): a
   longer way is cut to its first 8, starting with the tree the node opens, so a cut path does not
   end with this tree, and `pathOmitted` counts the trees left off, this tree the last of them.
   The three counts are absent when nothing is left off.
@@ -764,9 +764,7 @@ What the door answers, each pinned by `golden/wire_corpus.json` or `DoorToolsTes
   deleted step's prerequisites, and `get_diagnostics` lists in `dangling` only links naming an id no step record holds,
   never `maskedWork`, and no loop of absent steps alone. A write's `diagnosticsClean` and `introducedDiagnostics` read
   the tree the same way, so deleting a step dangles none of its links.
-- A write is committed before it answers: no reply says `saved`, `saveError`, `unsaved` or `incomplete`, and the owner's
-  roadmaps are read in the reply's snapshot, so none says `openedTreesUnavailable`, `guidesAboveUnavailable` or
-  `pointerDiagnosticsUnavailable`.
+- A write is committed before it answers, and the owner's roadmaps are read in the reply's snapshot.
 - A step's pointer is written in the owner's overlay after the tree write, only where the call sends one: a step an
   import brings back from a delete keeps the pointer the overlay holds for it, as it keeps its links.
 - `delete_tree` answers in `removed` the steps of the owner's other roadmaps whose pointer opened it, which the engine

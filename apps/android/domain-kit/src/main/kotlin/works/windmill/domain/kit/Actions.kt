@@ -1,6 +1,7 @@
 package works.windmill.domain.kit
 
 import works.windmill.sync.api.ActCommitOutcome
+import works.windmill.sync.api.ActiveBinding
 import works.windmill.sync.api.CommitContext
 import works.windmill.sync.api.CommitFailure
 import works.windmill.sync.api.CommitOutcome
@@ -62,11 +63,12 @@ interface ActionContext {
 /** The caller injects its coroutine-context element; runners in that context share the nesting flag. */
 class ActionRunner(private val replica: Replica, val registry: Registry, private val zone: Zone,
     private val context: ActionContext) {
-    fun <L, T, R> run(action: Action<L, T, R>): Outcome<T, R> = perform(action)
+    // `binding` guards a run as `runAct`'s does (§9.5).
+    fun <L, T, R> run(action: Action<L, T, R>, binding: ActiveBinding? = null): Outcome<T, R> = perform(action, binding)
     // One decider's run: a reversible one through the one-segment act path, so its receipt's gesture id is the act an Undo names (§9.6),
     // and any other as one commit.
-    internal fun <L, T, R> perform(decider: Decider<L, T, R>): Outcome<T, R> {
-        if (!decider.reversible) return commitOne(decider)
+    internal fun <L, T, R> perform(decider: Decider<L, T, R>, binding: ActiveBinding? = null): Outcome<T, R> {
+        if (!decider.reversible) return commitOne(decider, binding)
         val scope = decider.scope
         val outcome = runAct(object : ActAction<L, T, R> {
             override val refusals = decider.refusals
@@ -76,7 +78,7 @@ class ActionRunner(private val replica: Replica, val registry: Registry, private
                 is Decision.Unchanged -> ActDecision.Unchanged(decided.result)
                 is Decision.Refuse -> ActDecision.Refuse(decided.refusal)
             }
-        })
+        }, binding)
         return when (outcome) {
             is ActOutcome.Committed -> outcome.receipt.let { receipt ->
                 val segment = receipt.segments.single()
@@ -87,7 +89,10 @@ class ActionRunner(private val replica: Replica, val registry: Registry, private
             is ActOutcome.Refused -> Outcome.Refused(outcome.refusal)
         }
     }
-    fun <L, T, R> runAct(action: ActAction<L, T, R>): ActOutcome<T, R> {
+    // §9.5 an act planned under `binding`, the engine's `activeBinding()` then, commits only while that binding stands; otherwise the
+    // engine's `ReplicaChanged` throws before the act loads, and nothing of it is written. Without one, the binding standing when the run
+    // reaches the engine is the one it writes under.
+    fun <L, T, R> runAct(action: ActAction<L, T, R>, binding: ActiveBinding? = null): ActOutcome<T, R> {
         check(!context.insideRun) { "a run cannot enter inside a run" }
         context.insideRun = true
         try {
@@ -100,7 +105,7 @@ class ActionRunner(private val replica: Replica, val registry: Registry, private
             }, { step, index, source ->
                 check(step is ActStep.Writing)
                 step.plan.segments[index].gesture(source, registry)
-            })
+            }, binding)
             return when (val step = committed.second) {
                 is ActStep.Done -> step.outcome
                 is ActStep.Writing -> when (val outcome = committed.first) {
@@ -118,8 +123,8 @@ class ActionRunner(private val replica: Replica, val registry: Registry, private
     // §9.7: several acts as one. Each part loads through the segments of the parts before it, which the engine stages on the act's tentative
     // copy, and then decides. A part's refusal, a failed check, a gone record or a segment the engine would refuse refuses the whole act, in
     // that part's words, before anything is written. The parts' segments commit as one act: one gesture id, one hold, held when any part's
-    // plan holds, and one Undo carrying every part's recipes.
-    fun <R> runComposed(parts: List<ActAction<*, *, R>>): ComposedOutcome<R> {
+    // plan holds, and one Undo carrying every part's recipes. `binding` guards the whole act as `runAct`'s does.
+    fun <R> runComposed(parts: List<ActAction<*, *, R>>, binding: ActiveBinding? = null): ComposedOutcome<R> {
         require(parts.isNotEmpty()) { "a composed act has parts" }
         check(!context.insideRun) { "a run cannot enter inside a run" }
         context.insideRun = true
@@ -150,7 +155,7 @@ class ActionRunner(private val replica: Replica, val registry: Registry, private
                 val segment = step.segments[index]
                 try { segment.scoped.gesture(source, registry) }
                 catch (prediction: ActPrediction) { throw ActPrediction(prediction.refusal, segment.part) }
-            })
+            }, binding)
             return when (val step = committed.second) {
                 is ComposedStep.Done -> step.outcome
                 is ComposedStep.Writing -> when (val outcome = committed.first) {
@@ -196,12 +201,12 @@ class ActionRunner(private val replica: Replica, val registry: Registry, private
     }
     fun moment(): Moment = Moment(Instant(replica.physNow()), zone)
 
-    private fun <L, T, R> commitOne(decider: Decider<L, T, R>): Outcome<T, R> {
+    private fun <L, T, R> commitOne(decider: Decider<L, T, R>, binding: ActiveBinding?): Outcome<T, R> {
         check(!context.insideRun) { "a run cannot enter inside a run" }
         context.insideRun = true
         try {
             val committed: Pair<CommitOutcome?, Step<T, R>> = try {
-                replica.commit(decider.scope) { context ->
+                replica.commit(decider.scope, binding) { context ->
                     val reader = Reader(context, decider.scope, Moment(Instant(context.now), zone), registry)
                     when (val decision = decider.decision(decider.load(reader), IDSource(context))) {
                         is Decision.Refuse -> null to Step.Done(Outcome.Refused(decision.refusal))

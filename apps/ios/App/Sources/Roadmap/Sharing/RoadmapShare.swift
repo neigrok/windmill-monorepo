@@ -135,7 +135,7 @@ final class ShareSheet: Identifiable {
       follow()
       room.telemetry.event("roadmap_verb", properties: ["verb": "share", "step": step, "outcome": "ok"])
     case .unchanged: turned = nil
-    case .refused, .failed:
+    case .refused, .failed, .overtaken:
       turned = nil
       room.telemetry.event("roadmap_verb", properties: ["verb": "share", "step": step, "outcome": "failed"])
     }

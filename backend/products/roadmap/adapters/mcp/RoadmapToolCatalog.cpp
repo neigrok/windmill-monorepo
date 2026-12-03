@@ -123,9 +123,8 @@ Json::Value batchReceipt() {
   Json::Value properties(Json::objectValue);
   properties["treeId"] = typed("string");
   properties["seq"] = typed("integer");
-  for (const char* flag : {"applied", "dryRun", "unchanged", "saved", "diagnosticsClean"})
+  for (const char* flag : {"applied", "dryRun", "unchanged", "diagnosticsClean"})
     properties[flag] = typed("boolean");
-  properties["saveError"] = typed("string");
   properties["introducedDiagnostics"] = listOf(typed("string"));
   return object(properties, {"treeId", "seq", "applied", "dryRun"});
 }
@@ -184,7 +183,6 @@ std::vector<ToolDeclaration> roadmapToolCatalog() {
     answered["seq"] = typed("integer");
     answered["nodes"] = listOf(typed("object"));
     answered["missingNodeIds"] = listOf(typed("string"));
-    answered["openedTreesUnavailable"] = typed("boolean");
     declaration.descriptor["outputSchema"] = object(answered, {"treeId", "seq", "nodes", "missingNodeIds"});
     tools.push_back(std::move(declaration));
   }
@@ -219,7 +217,6 @@ std::vector<ToolDeclaration> roadmapToolCatalog() {
     mark["refused"] = typed("string");
     Json::Value receipt = batchReceipt();
     Json::Value& answered = receipt["properties"];
-    answered["pointerDiagnosticsUnavailable"] = typed("boolean");
     answered["progress"] = listOf(object(mark, {"nodeId"}));
     answered["progressRefused"] = listOf(typed("string"));
     answered["progressApplied"] = typed("boolean");

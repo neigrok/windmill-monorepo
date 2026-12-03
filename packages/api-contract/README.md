@@ -158,10 +158,14 @@ the sentence beside each refusal code. The backend embeds them and the apps ship
 
 ## `genesis.js`
 
-A locally-born tree's first sync converges with the server's empty tree only while this seed is
-byte-equal to the backend's (`Legend::seededDefaults` + `Hlc{1,0,"genesis"}`). Read by
-`web/vite.config.js`, which fails the build on drift; pinned backend-side by `LegendTest`
-(`the_seeded_defaults_at_genesis_are_the_shared_contracts_seed`).
+The kinds a roadmap is born with when it is given none: build · learn · milestone. Two modules import
+them from here: the web's `model/Legend.js` and the sync reference's roadmap product
+(`sync/reference/roadmap/product.js`, whose `GENESIS_KINDS` adds each kind's `ord`). Two keep a copy
+pinned to these bytes: the web domain's `GENESIS_KINDS` (`domain/roadmapRules.js`, by `rules.test.js`)
+and the backend's `Legend::bornWith` (by `LegendTest`,
+`the_kinds_a_roadmap_is_born_with_are_the_shared_contracts_seed`); the backend's subtree births
+(`kGenesisKinds`, `sync/RoadmapRules.h`) are pinned to `Legend::bornWith`. `GENESIS_STAMP` is the stamp
+the kinds carry in a device's old local store, which the web's carry-over reads.
 
 ## `roadmap/layout/`
 

@@ -92,20 +92,8 @@ VersionVector frontier(const GraphState& graph, const LegendState& legend) {
   return vector;
 }
 
-VersionVector frontier(const Subgraph& frame) {
-  VersionVector vector = frontier(frame.graph, frame.legend);
-  if (frame.title) vector.observe(frame.title->stamp);
-  if (frame.guide) vector.observe(frame.guide->stamp);
-  return vector;
-}
-
-bool Subgraph::carriesNoStamp() const {
-  return frontier(*this).marks.empty();
-}
-
 Subgraph deltaBetween(const GraphState& graph, const LegendState& legend, const VersionVector& since) {
   Subgraph delta;
-  delta.intent = SubgraphIntent::delta;
   for (const NodeStateEntry& node : graph.nodes) {
     if (nodeUncovered(node, since)) delta.graph.nodes.push_back(maskNode(node, since));
   }
@@ -119,22 +107,7 @@ Subgraph deltaBetween(const GraphState& graph, const LegendState& legend, const 
   for (const KindStateEntry& kind : legend.kinds) {
     if (kindUncovered(kind, since)) delta.legend.kinds.push_back(maskKind(kind, since));
   }
-  delta.coverage = frontier(graph, legend);
   return delta;
-}
-
-GraphState readerView(GraphState graph) {
-  for (NodeStateEntry& node : graph.nodes) {
-    node.opens = TreeId{};
-    node.opensAt = Hlc{};
-  }
-  std::erase_if(graph.nodes, [](const NodeStateEntry& node) { return !nodeUncovered(node, VersionVector{}); });
-  return graph;
-}
-
-TreeData readerView(TreeData document) {
-  for (NodeSpec& node : document.nodes) node.opens = TreeId{};
-  return document;
 }
 
 }
