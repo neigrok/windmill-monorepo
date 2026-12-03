@@ -355,14 +355,17 @@ export class CarryLedger {
 
   // The ledger with another carry's entry added: its roadmap where it names one, and whether the carry-over made it, each
   // writer's newer stamp, its items and marks, each record it kept that this one does not hold, and the refusal it placed
-  // the roadmap after where it names one, keeping what the kept list cleared of the same notice.
+  // the roadmap after where it names one. Of the same notice it keeps every part the kept list cleared and every stage
+  // either names as unapplied, and the notice settles where either says so while no such stage is left uncleared.
   /** @param {CarryLedger} entry */
   merging(entry) {
     const frontier = { ...this.frontier };
     for (const [actor, stamp] of Object.entries(entry.frontier)) if (frontier[actor] === undefined || newer(stamp, frontier[actor] ?? '')) frontier[actor] = stamp;
     const known = new Set(this.kept.map((each) => each.id));
     const [held, given] = [this.refusal, entry.refusal];
-    const refusal = held !== null && given !== null && given.notice === held.notice ? { ...given, cleared: { ...held.cleared, ...given.cleared } } : given ?? held;
+    const refusal = held !== null && given !== null && given.notice === held.notice ? CarryLedger.settling({ notice: given.notice,
+      settles: held.settles || given.settles, cleared: { ...held.cleared, ...given.cleared }, unapplied: [...new Set([...held.unapplied ?? [], ...given.unapplied ?? []])] })
+      : given ?? held;
     return new CarryLedger({ to: entry.to ?? this.to, created: entry.to === null ? this.created : entry.created, frontier, items: { ...this.items, ...entry.items },
       marks: entry.marks ?? this.marks,
       kept: [...this.kept, ...entry.kept.filter((each) => !known.has(each.id))], refusal });
@@ -372,8 +375,14 @@ export class CarryLedger {
   // the notice may go once `left` parts of it are none.
   /** @param {string} part @param {string | null} to @param {number} left */
   clearing(part, to, left) {
-    const refusal = this.refusal === null ? null : { ...this.refusal, settles: left === 0, cleared: { ...this.refusal.cleared, [part]: to } };
+    const refusal = this.refusal === null ? null : CarryLedger.settling({ ...this.refusal, settles: left === 0, cleared: { ...this.refusal.cleared, [part]: to } });
     return new CarryLedger({ to: this.to, created: this.created, frontier: this.frontier, items: this.items, marks: this.marks, kept: this.kept, refusal });
+  }
+
+  // A refusal that settles only while every stage it names as unapplied is cleared: what could not apply is never hidden.
+  /** @param {CarryRefusal} refusal @returns {CarryRefusal} */
+  static settling(refusal) {
+    return { ...refusal, settles: refusal.settles && (refusal.unapplied ?? []).every((stage) => Object.hasOwn(refusal.cleared ?? {}, stage)) };
   }
 
   // The ledger less one record it set aside.

@@ -359,3 +359,25 @@ test('a kept sub-roadmap goes back under its step in one act, its records with i
     a.close();
   }
 });
+
+test('a carry’s entry of the same refusal keeps what the kept list cleared and every stage either names as unapplied, and settles the notice only while none of them is left uncleared', () => {
+  const ledger = (refusal) => new CarryLedger({ to: OLD, created: true, refusal: { notice: 'notice:g1/0', ...refusal } });
+  const merged = (held, given) => ledger(held).merging(ledger(given)).refusal;
+  assert.deepEqual([
+    merged({ settles: true, cleared: { t_00000000000000ee: 't_00000000000000f1' } }, { settles: false }),
+    merged({ settles: false, unapplied: ['edits'] }, { settles: false, unapplied: ['coach'] }),
+    merged({ settles: true, cleared: { edits: null } }, { settles: true, unapplied: ['edits', 'coach'] }),
+    merged({ settles: false }, { settles: true }),
+    ledger({ settles: false, unapplied: ['edits'] }).clearing('t_00000000000000ee', 't_00000000000000f1', 0).refusal,
+    ledger({ settles: false, unapplied: ['edits'] }).clearing('edits', null, 0).refusal,
+  ], [
+    { notice: 'notice:g1/0', settles: true, cleared: { t_00000000000000ee: 't_00000000000000f1' } },
+    { notice: 'notice:g1/0', settles: false, unapplied: ['edits', 'coach'] },
+    { notice: 'notice:g1/0', settles: false, cleared: { edits: null }, unapplied: ['edits', 'coach'] },
+    { notice: 'notice:g1/0', settles: true },
+    { notice: 'notice:g1/0', settles: false, cleared: { t_00000000000000ee: 't_00000000000000f1' }, unapplied: ['edits'] },
+    { notice: 'notice:g1/0', settles: true, cleared: { edits: null }, unapplied: ['edits'] },
+  ]);
+  assert.deepEqual(ledger({ settles: false }).merging(new CarryLedger({ to: OLD, created: true, refusal: { notice: 'notice:g2/0', settles: true } })).refusal,
+    { notice: 'notice:g2/0', settles: true }, 'another notice’s refusal stands whole');
+});
