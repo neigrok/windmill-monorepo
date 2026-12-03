@@ -213,6 +213,12 @@ full-width 56 dp stock pill button at their foot under a ✕ Close head, as thei
 
 Sign in, You, sign out and Delete account: Shell file, page [Android](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=1-6), section `33:1568`; deletion recovery D1–D6, section `116:754`.
 
+## Shell · Web
+
+| Flow | Boards | Entry → exit |
+|---|---|---|
+| Settings and Connect AI tools · 🚀 In production | [S.01–S.07, C.01–C.08](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=458-686), [READ ME](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=472-8879) | Account menu, a room's ⋯ or `/app/settings#<section>` → one page with a section rail (a jump menu on a phone) → Back or Escape; `/app/connect` → a client's one action and its steps in place → Settings › AI & connections. Kept differences: [consistency ledger](design/consistency.md) |
+
 ## Marketing site
 
 Figma: Marketing file, page [Site redesign · 2026-11-21](https://www.figma.com/design/uWLMdVmzTcobOh8hbeem81?node-id=260-2508).
