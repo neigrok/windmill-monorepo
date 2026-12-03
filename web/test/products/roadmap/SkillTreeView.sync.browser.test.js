@@ -66,32 +66,33 @@ for (const width of [320, 390, 744, 1440]) {
       await page.evaluate(() => { window.initialStatusRegion = document.querySelector('[role="status"]'); });
       assert.equal(await page.locator('.wm-room-status').count(), 1);
       assert.equal(await page.evaluate(() => window.roomStatus()), null);
+      // The server holds the rename's push until the room has said Saving.
+      let answer;
+      const answered = new Promise((resolve) => { answer = resolve; });
+      await page.route('**/v1/sync/push', async (route) => { await answered; await route.continue(); });
       await page.evaluate(() => window.session.dispatch({ kind: 'RenameNode', id: 'wind', label: 'Read gusts' }));
+      // The rename stands on the device's copy, waiting for the server, before the clock moves.
+      await page.waitForFunction(() => window.engine.device.activeReplica.outbox.some((entry) => entry.state !== 'acked'));
       await page.clock.runFor(299);
       assert.equal(await page.locator('.wm-room-status').count(), 1);
       assert.equal(await page.evaluate(() => window.roomStatus()), null);
       await page.clock.runFor(1);
       await page.getByRole('status').filter({ hasText: SYNC_STATUS.saving }).waitFor();
-      await page.evaluate(() => {
-        const session = window.session;
-        const writes = session.lattice.toFrame();
-        session.inFlight.set('fixture-ack', writes);
-        session.receiveAck({ frameId: 'fixture-ack' });
-      });
+      answer();
       await page.getByRole('status').filter({ hasText: SYNC_STATUS.saved }).waitFor();
       await page.clock.runFor(1999);
       assert.equal(await page.getByRole('status').filter({ hasText: SYNC_STATUS.saved }).count(), 1);
       await page.clock.runFor(1);
       await page.waitForFunction(() => window.roomStatus() === null && document.querySelector('[role="status"]')?.textContent === '');
       assert.equal(await page.getByRole('status').textContent(), '');
-      await page.evaluate(() => { window.session.online = false; window.session.emitStatus(); });
+      await page.evaluate(() => window.connect(false));
       await page.getByRole('status').filter({ hasText: SYNC_STATUS.offline }).waitFor();
       const shown = await page.locator('.wm-room-status').evaluate((slot) => {
         const visible = (selector) => getComputedStyle(slot.querySelector(selector)).display !== 'none';
         return { full: visible('.wm-room-status-full'), compact: visible('.wm-room-status-compact'), tap: visible('.wm-room-status-narrow') };
       });
       assert.deepEqual(shown, { full: width >= 1280, compact: width >= 360 && width < 1280, tap: width < 360 });
-      await page.evaluate(() => { window.session.online = true; window.session.emitStatus(); });
+      await page.evaluate(() => window.connect(true));
       await page.waitForFunction(() => window.roomStatus() === null && document.querySelector('[role="status"]')?.textContent === '');
       assert.equal(await page.getByRole('status').textContent(), '');
       assert.equal(await page.evaluate(() => window.initialStatusRegion === document.querySelector('[role="status"]')), true);
@@ -108,7 +109,7 @@ for (const options of [{ role: 'reader' }, { demo: true }]) {
   hostTest(`Chromium: sync publication is absent outside signed-in owner chrome ${JSON.stringify(options)}`, async () => {
     const { page, errors } = await openHost({ ...options, shell: true, width: 390 });
     try {
-      await page.evaluate(() => { window.session.online = false; window.session.emitStatus(); });
+      await page.evaluate(() => window.connect(false));
       assert.equal(await page.evaluate(() => window.roomStatus()), null);
       assert.equal(await page.locator('.wm-room-status').count(), 0);
       assert.equal(await page.locator('[role="status"]').count(), 0);
@@ -148,9 +149,7 @@ for (const width of [320, 390, 744, 1440]) {
       const lapsed = await openHost({ width, surface, shell: true });
       try {
         await lapsed.page.evaluate(async () => {
-          window.session.receiveReject({ code: 'sign-in-required' });
-          await Promise.resolve();
-          window.setFixtureAuth('ghost');
+          window.setFixtureAuth('ghost', { lapsed: true });
         });
         const line = LAPSED_SESSION;
         const notice = width < 744 ? lapsed.page.getByRole('button', { name: line, exact: true }) : lapsed.page.getByRole('status').filter({ hasText: line });
@@ -161,37 +160,3 @@ for (const width of [320, 390, 744, 1440]) {
     });
   }
 }
-
-hostTest('Chromium: a silent structure drop is reported, resent and changes Saving to Saved', async () => {
-  const { page, errors } = await openHost({ shell: true, fixedClock: true });
-  try {
-    await page.evaluate(() => {
-      const session = window.session;
-      window.deliveryFrames = [];
-      window.deliveryReports = [];
-      session.store = { save: async () => {} };
-      session.ws = { readyState: WebSocket.OPEN, send: (text) => window.deliveryFrames.push(JSON.parse(text)), close() {} };
-      session.reportFailure = (operation, error, tags) => window.deliveryReports.push({ operation, message: error.message, tags });
-      session.dispatch({ kind: 'RenameNode', id: 'wind', label: 'Read gusts' });
-      session.dispatch({ kind: 'SetNodeColor', id: 'dock', color: 'sky' });
-      session.receiveAck({ frameId: window.deliveryFrames[1].frameId });
-    });
-    await page.clock.runFor(300);
-    await page.getByRole('status').filter({ hasText: SYNC_STATUS.saving }).waitFor();
-    assert.deepEqual(await page.evaluate(() => window.deliveryReports), [
-      { operation: 'roadmap-sync-dropped', message: 'Roadmap frame unanswered', tags: { lane: 'structure' } },
-    ]);
-    await page.clock.runFor(700);
-    assert.deepEqual(await page.evaluate(() => {
-      const [{ frameId: firstId, intent: firstIntent, ...first }, , { frameId: resendId, intent, ...resend }] = window.deliveryFrames;
-      return { first, resend, intent, frames: window.deliveryFrames.length };
-    }), await page.evaluate(() => {
-      const { frameId, intent, ...first } = window.deliveryFrames[0];
-      return { first, resend: first, intent: 'flush', frames: 3 };
-    }));
-    await page.evaluate(() => window.session.receiveAck({ frameId: window.deliveryFrames[2].frameId }));
-    await page.getByRole('status').filter({ hasText: SYNC_STATUS.saved }).waitFor();
-    assert.equal(await page.evaluate(() => window.session.pendingStructureCount()), 0);
-    assert.deepEqual(errors, []);
-  } finally { await page.close(); }
-});

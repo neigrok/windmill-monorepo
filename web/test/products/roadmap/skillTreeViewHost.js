@@ -1,19 +1,49 @@
+// The roadmap room's browser host: `SkillTreeView` on the device's copy, the real browser engine syncing with the
+// JavaScript reference server under roadmap's binding, one server state a page. Learn to sail is planted as each page
+// opens: by another device of the account where the room is its signed-in owner's, in the browser's own copy where it is
+// a signed-out owner's, and by its owner's device for a reader or the demo. `openHost` answers that other device
+// (`device`), whose commits are the changes made elsewhere; the page's engine is `window.engine`, the room's session
+// `window.session`. HTTP but the engine's is answered by fixtures, the scene by a recording stand-in.
+
+import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { build } from 'vite';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { between } from '../../../../packages/api-contract/sync/reference/core/fracindex.js';
+import { CONSTANTS } from '../../../../packages/api-contract/sync/reference/core/constants.js';
+import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
+import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
+import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
+import { RoadmapProduct } from '../../../../packages/api-contract/sync/reference/roadmap/product.js';
+import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
+import { ActionRunner, EngineReplica } from '../../../src/platform/domain-kit/runner.js';
+import { FixedZone } from '../../../src/platform/domain-kit/time.js';
+import { CreateSubtree } from '../../../src/products/roadmap/domain/roadmaps.js';
+import { FakeLocks } from '../../platform/sync/fakes.js';
+import { roadmapRegistry } from './domain/vectors.js';
 import { beacon } from './browserFixture.js';
 import { BUILD_TARGET, catalogImports } from '../../../scripts/catalogs.js';
 
-// The real identity row exercises the host contract; HTTP and the default scene are deterministic fakes.
 const root = fileURLToPath(new URL('../../../', import.meta.url));
+const registryJson = readFileSync(new URL('../../../../packages/api-contract/sync/roadmap.registry.json', import.meta.url), 'utf8');
+
+// Learn to sail, the roadmap every page opens, and the account's other roadmaps its lists show.
+export const TREE = 't_5a11000000000001';
+const ROOT = 't_5a11000000000000';
+const OTHER = 't_0e5f000000000001';
+const OWNER = 'u_fixture';
+const ELSEWHERE = 'u_owner';
 const treeData = {
-  id: 't_sail', title: 'Learn to sail', author: 'Ada Lovelace', kinds: [], nodes: [
+  title: 'Learn to sail', kinds: [], nodes: [
     { id: 'course', label: 'Choose a course', color: 'terracotta', prerequisites: [], status: 'complete' },
     { id: 'wind', label: 'Read the wind', color: 'terracotta', prerequisites: ['course'] },
     { id: 'dock', label: 'Leave the dock', color: 'terracotta', prerequisites: ['wind'] },
@@ -35,12 +65,105 @@ const SIX_KINDS = [
   { id: 'racing', hue: 'plum', label: 'Racing tactics' },
 ];
 const SIX_KIND_NODES = SIX_KINDS.slice(1).map((kind) => ({ id: kind.id, label: `Practise ${kind.label.toLowerCase()}`, color: kind.hue, prerequisites: ['course'] }));
+
+// Order keys in the order given, as a paste plants them.
+function ordered(count) {
+  const keys = [];
+  while (keys.length < count) keys.push(between(keys.at(-1) ?? null, null));
+  return keys;
+}
+
+// The engine's changes that plant a roadmap under `tree`, scope by scope: listed in the account, its record, kinds, steps
+// and links, and its owner's marks of the steps done.
+function planted(tree, { title, kinds = [], nodes, guide = '', visibility = 'public' }, { listed = true, root = true } = {}) {
+  const kindKeys = ordered(kinds.length);
+  const stepKeys = ordered(nodes.length);
+  return [
+    ...(listed ? [['self/roadmap', [{ op: 'create', t: 'tree', id: tree }]]] : []),
+    [`tree/${tree}`, [
+      { op: 'write', t: 'meta', id: 'meta', f: { title, ...(root ? { visibility } : {}), ...(guide ? { guide } : {}) } },
+      ...kinds.map((kind, at) => ({ op: 'create', t: 'kind', id: kind.id, f: { hue: kind.hue, label: kind.label, ...(kind.description ? { description: kind.description } : {}), ord: kindKeys[at] } })),
+      ...nodes.map((node, at) => ({ op: 'create', t: 'node', id: node.id, f: { label: node.label, color: node.color ?? 'terracotta', ord: stepKeys[at],
+        ...(node.description ? { description: node.description } : {}), ...(node.status === 'complete' ? { status: 'complete' } : {}) } })),
+      ...nodes.flatMap((node) => node.prerequisites.map((from) => ({ op: 'put', t: 'edge', id: [from, node.id] }))),
+    ]],
+    ...(nodes.some((node) => node.status === 'complete') ? [[`self/overlay/${tree}`, nodes.filter((node) => node.status === 'complete')
+      .map((node) => ({ op: 'write', t: 'progress', id: node.id, f: { mark: { status: 'complete', outOfOrder: false } } }))]] : []),
+  ];
+}
+
+// One page's server: the reference model server under roadmap's binding, holding nothing as the page opens.
+class FixtureServer {
+  constructor() {
+    this.state = ServerState.empty({ epoch: 'ep-host', accounts: { [OWNER]: { name: 'Ada' }, [ELSEWHERE]: { name: 'Owner' } } });
+    this.product = new RoadmapProduct();
+  }
+
+  answer(endpoint, request, account) {
+    if (endpoint === 'hello') return hello({ state: this.state, registry: roadmapRegistry, account, serverTime: Date.now() });
+    const out = (endpoint === 'push' ? push : pull)({ state: this.state, registry: roadmapRegistry, product: this.product, account, request, serverNow: Date.now(), limits: CONSTANTS });
+    this.state = out.state;
+    return out.response;
+  }
+}
+
+// Another device of an account, with no screen: the browser engine on a store of its own over the page's server, and the
+// domain's acts on it, as a room runs them.
+class Device {
+  static async open(server, account) {
+    const transport = {
+      request: async (endpoint, request) => ({ response: server.answer(endpoint, request, account), timing: { send: engine.reading(), recv: engine.reading() } }),
+      openLive: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
+    };
+    const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, name: `device-${randomUUID()}`, registry: roadmapRegistry,
+      transport, timers: globalThis, now: Date.now, monotonic: () => Math.floor(performance.now()),
+      navigator: { onLine: true, locks: new FakeLocks(), storage: { persist: async () => true } }, document: null, window: null,
+      telemetry: { event() {}, failure(operation) { console.warn(`the other device's engine failed: ${operation}`); } } });
+    await engine.signIn(account);
+    await engine.start();
+    return new Device(engine);
+  }
+
+  constructor(engine) {
+    this.engine = engine;
+    this.runner = new ActionRunner(new EngineReplica(engine), roadmapRegistry, new FixedZone(0));
+  }
+
+  // The engine's changes, scope by scope, sent.
+  async commit(changes) {
+    for (const [scope, ops] of changes) await this.engine.commit(scope, ops, { atomic: true });
+    await this.sent();
+  }
+
+  // One of the domain's acts, which must commit, sent; its result.
+  async run(act) {
+    const outcome = await this.runner.runAct(act);
+    if (outcome.kind !== 'committed') throw new Error(`the other device refused ${act.constructor.name}: ${JSON.stringify(outcome.refusal ?? outcome.kind)}`);
+    // A deletion is held for its Undo; this device lets it go at once.
+    for (const segment of outcome.receipt?.segments ?? []) for (const localId of segment.localIds ?? []) await this.engine.release(localId);
+    await this.sent();
+    return outcome.result;
+  }
+
+  // Every write of the device's reached the server.
+  async sent() {
+    for (let turn = 0; turn < 200 && this.engine.device.activeReplica.outbox.some((entry) => entry.state !== 'acked'); turn += 1) {
+      this.engine.kick();
+      await this.engine.send();
+      await new Promise((settle) => setTimeout(settle, 10));
+    }
+    if (this.engine.device.activeReplica.outbox.some((entry) => entry.state !== 'acked')) throw new Error('the other device\'s writes never reached the server');
+  }
+
+  close() { this.engine.close(); }
+}
+
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { SyncSession } from '/src/products/roadmap/sync/SyncSession.js';
-import { SyncStore } from '/src/products/roadmap/carry/oldFormat/SyncStore.js';
-import { LocalTreeRegistry } from '/src/products/roadmap/persistence/LocalTreeRegistry.js';
+import { Registry } from '${root}../packages/api-contract/sync/reference/core/registry.js';
+import { HttpTransport } from '/src/platform/sync/transport.js';
+import { syncSession } from '/src/platform/sync/session.js';
 import { BoardQuery } from '/src/products/roadmap/board/Board.js';
 import { LABELS } from '/src/products/roadmap/copy.js';
 import { SkillTreeView } from '/src/products/roadmap/SkillTreeView.jsx';
@@ -56,25 +179,7 @@ import { ErrorBoundary } from '/src/design-system/feedback/ErrorBoundary.jsx';
 import { getRoomStatus } from '/src/shell/roomStatus.js';
 import '/src/styles/global.css';
 const params = new URLSearchParams(location.search);
-window.fixture = ${JSON.stringify(treeData)};
-if (params.has('born')) sessionStorage.setItem('windmill:born', 't_sail');
-if (params.has('longTitle')) window.fixture.title = 'Learn to sail across the whole of the North Atlantic and back again';
-if (params.has('milestone')) window.fixture.nodes[1].status = 'complete';
-if (params.has('single')) window.fixture.nodes = [{ ...window.fixture.nodes[0], status: 'none' }];
-if (params.has('large')) window.fixture.nodes.push(...Array.from({ length: 997 }, (_, index) => ({ id: 'extra-' + index, label: 'Practice ' + index, prerequisites: ['wind'], color: 'terracotta' })));
-if (params.has('empty')) window.fixture.nodes = [];
-if (params.has('legend')) {
-  window.fixture.kinds = [{ id: 'build', hue: 'terracotta', label: 'Build' }, { id: 'learn', hue: 'olive', label: 'Learn' }];
-  window.fixture.nodes[1].color = 'olive';
-}
-if (params.has('described')) window.fixture.nodes[2].description = ${JSON.stringify(DOCK_DESCRIPTION)};
-if (params.has('allDone')) for (const node of window.fixture.nodes) node.status = 'complete';
-if (params.has('broad')) window.fixture.nodes.push(...${JSON.stringify(BROAD_NODES)});
-if (params.has('coached')) window.fixture.nodes.push(${JSON.stringify(COACHED_NODE)});
-if (params.has('sixKinds')) {
-  window.fixture.kinds = ${JSON.stringify(SIX_KINDS)};
-  window.fixture.nodes.push(...${JSON.stringify(SIX_KIND_NODES)});
-}
+const { page, account, tree, deviceSeed } = window.hostFixture;
 // The Board's query throws wherever it narrows: in the Board's render and in Display's on the row.
 if (params.has('crashBoard') || params.has('runtimeBoardCrash')) {
   const among = BoardQuery.prototype.among;
@@ -88,35 +193,7 @@ if (params.has('crashBoard') || params.has('runtimeBoardCrash')) {
 if (params.has('displayCrash')) {
   Object.defineProperty(LABELS, 'sort', { get() { throw new Error('Fixture Display failure'); } });
 }
-window.startActualSyncSession = SyncSession.prototype.start;
-SyncSession.prototype.start = async function () {
-  this.store = new SyncStore();
-  this.scheduleReconnect = () => {};
-  this.forceReconnect = () => { window.reconnects = (window.reconnects ?? 0) + 1; };
-  this.registry = null;
-  this.seed(window.fixture);
-  const completed = window.fixture.nodes.filter((node) => node.status === 'complete').map((node) => node.id);
-  if (completed.length) this.markProgress(completed, 'complete');
-  this.phase = 'live';
-  this.ackedServerVector = this.lattice.frontier();
-  window.serverTree = this.lattice.toFrame();
-  window.serverProgress = this.progress.toFrame();
-  this.receiveState({ ...window.serverTree, seq: 1, reach: params.get('role') === 'owner' ? 'writer' : 'reader' });
-  this.receiveProgressGraft(window.serverProgress);
-  this.ready = false;
-  await this.persistNow();
-  this.ready = true;
-  this.emitTree();
-  this.emitStatus();
-  window.session = this;
-};
-window.events = [];
-window.issues = [];
-window.ceremonies = [];
-window.revealed = [];
-window.revealFrames = [];
-window.cameraCalls = [];
-window.copied = [];
+Object.assign(window, { events: [], issues: [], syncFailures: [], ceremonies: [], revealed: [], revealFrames: [], cameraCalls: [], copied: [] });
 Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
   writeText: async (text) => {
     if (params.has('clipboardRefused')) throw new DOMException('Fixture clipboard refusal', 'NotAllowedError');
@@ -132,8 +209,27 @@ if (params.has('crash')) {
     }
   };
 }
+// The device's connection, cut at any moment by connect(false), as the browser tells it: the engine hears the browser go
+// offline and stops its sync, and the transport answers nothing while it is cut.
+let online = true;
+Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online });
+window.connect = (state) => {
+  online = state;
+  window.dispatchEvent(new Event(state ? 'online' : 'offline'));
+};
 window.roomStatus = getRoomStatus;
-const props = { treeId: 't_sail', demo: params.has('demo') };
+const boot = crypto.randomUUID();
+const transport = new HttpTransport({ schema: 13, base: '', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
+  socket: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
+  fetch: (url, options) => (online ? fetch(url, { ...options, headers: { ...options.headers, 'x-fixture-page': page, 'x-fixture-account': account ?? '' } })
+    : Promise.reject(new TypeError('Failed to fetch'))) });
+const engine = await syncSession.open({ registry: new Registry(${registryJson}), transport, appVersion: '1',
+  credentials: { clear: async () => {} }, telemetry: { event() {}, failure(operation) { window.syncFailures.push(operation); } } });
+window.engine = engine;
+if (account && engine.device.activeReplica.meta.state !== 'bound') await engine.signIn(account);
+syncSession.publish({ signedIn: Boolean(account) });
+for (const [scope, ops] of deviceSeed) await engine.commit(scope, ops, { atomic: true });
+const props = { treeId: tree, demo: params.has('demo'), replica: true };
 const content = params.has('shell')
   ? React.createElement(Shell, { location: { pathname: '/app', hash: location.hash, search: location.search }, neutral: { Component: SkillTreeView, props } })
   : React.createElement(SkillTreeView, props);
@@ -142,33 +238,27 @@ function DraftNavigationHost() {
   if (location.pathname === '/draft-destination') return React.createElement(PageFrame, null, React.createElement('main', null, React.createElement('h1', null, 'Destination')));
   return content;
 }
-async function mount() {
-  if (params.has('deviceTrees')) {
-    const registry = new LocalTreeRegistry();
-    registry.record('t_sail', 'Unread requested title', null);
-    registry.record('t_local', 'Local practice', null);
-    registry.record('t_private', 'Another account secret', 'u_other');
-    if (params.get('auth') === 'signed-in' || (!params.has('auth') && params.get('role') === 'owner')) {
-      registry.attribute(['t_sail', 't_local'], 'u_fixture');
-    }
-    const local = new SyncSession({ treeId: 't_local', title: 'Local practice', registry: null });
-    local.seed({ id: 't_local', title: 'Local practice', kinds: [], nodes: [] });
-    await local.persistNow();
-    local.close();
+const scope = new DocumentDataScope({ invalidate: () => stepDraftSession(document, { create: false })?.invalidate() });
+scope.reconcile(engine);
+window.draftScope = scope;
+window.draftStore = stepDraftSession(document);
+window.fixtureNavigate = navigate;
+window.fixtureTheme = setAppearance;
+window.fixtureSignOut = () => requestNavigation({ key: 'fixture:signout', context: { kind: 'sign-out' }, run: () => { window.signOuts = (window.signOuts ?? 0) + 1; } });
+createRoot(document.getElementById('root')).render(React.createElement(ProductSessions, {
+  dataScope: scope.read, products: [{ session: { Provider: StepDraftProvider, Notice: StepDraftNotice } }],
+}, params.has('draftNavigation') ? React.createElement(DraftNavigationHost) : params.has('sceneFailure') ? React.createElement(ErrorBoundary, null, content) : content));
+`;
+// The room's session, kept as `window.session` as the room stands it up.
+const session = `
+import { ReplicaSession as Session } from '${root}src/products/roadmap/room/ReplicaSession.js';
+export * from '${root}src/products/roadmap/room/ReplicaSession.js';
+export class ReplicaSession extends Session {
+  constructor(...args) {
+    super(...args);
+    window.session = this;
   }
-  const scope = new DocumentDataScope({ invalidate: () => stepDraftSession(document, { create: false })?.invalidate() });
-  scope.reconcile({ device: { meta: {}, activeReplica: { meta: { state: 'bound', account: 'u_fixture' } } } });
-  window.draftScope = scope;
-  window.draftStore = stepDraftSession(document);
-  window.fixtureRegistry = new LocalTreeRegistry();
-  window.fixtureNavigate = navigate;
-  window.fixtureTheme = setAppearance;
-  window.fixtureSignOut = () => requestNavigation({ key: 'fixture:signout', context: { kind: 'sign-out' }, run: () => { window.signOuts = (window.signOuts ?? 0) + 1; } });
-  createRoot(document.getElementById('root')).render(React.createElement(ProductSessions, {
-    dataScope: scope.read, products: [{ session: { Provider: StepDraftProvider, Notice: StepDraftNotice } }],
-  }, params.has('draftNavigation') ? React.createElement(DraftNavigationHost) : params.has('sceneFailure') ? React.createElement(ErrorBoundary, null, content) : content));
 }
-mount();
 `;
 export const scene = `
 export class GraphUnavailable extends Error {}
@@ -219,13 +309,14 @@ const signedIn = params.get('auth') === 'signed-in' || (!params.has('auth') && p
 const account = { id: 'u_fixture' };
 const user = { name: 'Ada' };
 const refresh = async () => null;
-let status = signedIn ? 'signed-in' : 'ghost';
+// The seat as the shell tells it: \`lapsed\` where the session ended while the device still holds the account's copy.
+let seat = { status: signedIn ? 'signed-in' : 'ghost', lapsed: false };
 const listeners = new Set();
 const subscribe = (handler) => { listeners.add(handler); return () => listeners.delete(handler); };
-window.setFixtureAuth = (next) => { status = next; for (const listener of listeners) listener(); };
+window.setFixtureAuth = (status, { lapsed = false } = {}) => { seat = { status, lapsed }; for (const listener of listeners) listener(); };
 export const useAuth = () => {
-  const current = useSyncExternalStore(subscribe, () => status);
-  return { status: current, user: current === 'signed-in' ? user : null, account: current === 'signed-in' ? account : null, confirmed: true, refresh };
+  const { status, lapsed } = useSyncExternalStore(subscribe, () => seat);
+  return { status, lapsed, user: status === 'signed-in' ? user : null, account: status === 'signed-in' ? account : null, confirmed: true, refresh };
 };
 `;
 const HOST_PLUGIN = { name: 'roadmap-host-contract-test', enforce: 'pre',
@@ -237,10 +328,12 @@ const HOST_PLUGIN = { name: 'roadmap-host-contract-test', enforce: 'pre',
     if (file.endsWith('/shell/auth/SignInDoor.jsx')) return '\0host-signin';
     if (file.endsWith('/telemetry/beacon.js')) return '\0host-events';
     if (file.endsWith('/telemetry/sentry.js')) return '\0host-issues';
+    if (file.endsWith('/room/ReplicaSession.js') && importer !== '\0host-session') return '\0host-session';
   },
   load(id) {
     if (id === '\0host-entry') return entry;
     if (id === '\0host-scene') return scene;
+    if (id === '\0host-session') return session;
     if (id === '\0host-auth') return auth;
     if (id === '\0host-signin') return 'const open = () => { window.signInOpened = (window.signInOpened ?? 0) + 1; }; export const useSignInDoor = () => open; export const useSignInDoorHost = () => () => {};';
     if (id === '\0host-events') return beacon;
@@ -288,27 +381,49 @@ function publicFile(pathname) {
 }
 
 // The page a host opens: the view last chosen and the Graph's overlays a test turned on, on a device that keeps nothing else.
-function hostPage(view, overlays, stylesheet) {
-  const shown = overlays.map((overlay) => 'localStorage.setItem("windmill:view:' + overlay + '",JSON.stringify({t_sail:true}));').join('');
-  return '<!doctype html><meta name="viewport" content="width=device-width"><script>try{localStorage.clear();localStorage.setItem("windmill:view:last",JSON.stringify({t_sail:' + JSON.stringify(view) + '}));' + shown + 'if(window.workspaceFixture)localStorage.setItem("windmill:workspace:t_sail",JSON.stringify(window.workspaceFixture));}catch{}</script>'
+function hostPage(tree, view, overlays, stylesheet) {
+  const shown = overlays.map((overlay) => 'localStorage.setItem("windmill:view:' + overlay + '",JSON.stringify({' + tree + ':true}));').join('');
+  return '<!doctype html><meta name="viewport" content="width=device-width"><script>try{localStorage.clear();localStorage.setItem("windmill:view:last",JSON.stringify({' + tree + ':' + JSON.stringify(view) + '}));' + shown + '}catch{}</script>'
     + `<link rel="stylesheet" href="${stylesheet}"><div id="root" style="height:100vh"></div><script type="module" src="/host-entry.js"></script>`;
 }
 
 export let origin;
 let server, ready;
 const browsers = new Map();
+const servers = new Map(); // page → its server
+const devices = new Set(); // every other device a page opened, closed with the host
 let firstPage = true;
 
 export function startRoadmapHost({ browserTypes = { chromium }, realScene = false } = {}) {
   ready = (async () => {
     const files = await bundleHost(realScene);
     const stylesheet = [...files.keys()].find((path) => path.endsWith('.css'));
-    server = createServer((request, response) => {
+    server = createServer(async (request, response) => {
       const url = new URL(request.url, 'http://localhost');
-      if (url.pathname === '/roadmap-host-test' || url.pathname === '/t/t_sail') {
+      if (url.pathname.startsWith('/v1/sync/')) {
+        let text = '';
+        for await (const chunk of request) text += chunk;
+        const held = servers.get(request.headers['x-fixture-page']);
+        if (!held) {
+          response.statusCode = 404;
+          response.end();
+          return;
+        }
+        try {
+          const answer = held.answer(url.pathname.slice('/v1/sync/'.length), text ? JSON.parse(text) : null, request.headers['x-fixture-account'] || null);
+          response.writeHead(answer.status, { 'Content-Type': 'application/json' });
+          response.end(JSON.stringify(answer.body));
+        } catch (error) {
+          console.warn('the model server failed an answer', error);
+          response.writeHead(500, { 'Content-Type': 'application/json' });
+          response.end('{}');
+        }
+        return;
+      }
+      if (url.pathname === '/roadmap-host-test' || url.pathname.startsWith('/t/')) {
         response.setHeader('Content-Type', 'text/html');
         const overlays = (url.searchParams.get('overlays') ?? '').split(',').filter((overlay) => ['legend', 'minimap'].includes(overlay));
-        response.end(hostPage(url.searchParams.get('surface') ?? 'tree', overlays, stylesheet));
+        response.end(hostPage(url.searchParams.get('tree') ?? TREE, url.searchParams.get('surface') ?? 'tree', overlays, stylesheet));
         return;
       }
       const file = files.get(url.pathname) ?? publicFile(url.pathname);
@@ -330,6 +445,7 @@ export function startRoadmapHost({ browserTypes = { chromium }, realScene = fals
   after(async () => {
     try { await ready; } finally {
       for (const browser of browsers.values()) await browser.close();
+      for (const device of devices) device.close();
       server?.close();
     }
   });
@@ -344,17 +460,77 @@ export function hostTest(name, run) {
   });
 }
 
-export async function openHost({ browserName = 'chromium', width = 1440, height = 1000, role = 'owner', surface = 'tree', milestone = false, single = false, crash = false, crashBoard = false, runtimeBoardCrash = false, demo = false, clipboardRefused = false, draftNavigation = false, large = false, empty = false, shell = false, legend = false, fixedClock = false, described = false, allDone = false, broad = false, coached = false, manyTrees = false, touch = false, motion = false, appUrl = false, pathOnly = false, storageRefused = false, longTitle = false, noWebgl2 = false, born = false, sceneFailure = false, address = null, auth = null, loadFailure = false, deviceTrees = false, workspace = null, subtree = false, overlays = [], displayCrash = false, sixKinds = false } = {}) {
+// Learn to sail as an option of `openHost` draws it.
+function sailing({ milestone, single, large, empty, legend, described, allDone, broad, coached, sixKinds, longTitle }) {
+  const data = structuredClone(treeData);
+  if (longTitle) data.title = 'Learn to sail across the whole of the North Atlantic and back again';
+  if (milestone) data.nodes[1].status = 'complete';
+  if (single) data.nodes = [{ ...data.nodes[0], status: 'none' }];
+  if (large) data.nodes.push(...Array.from({ length: 997 }, (_, index) => ({ id: 'extra-' + index, label: 'Practice ' + index, prerequisites: ['wind'], color: 'terracotta' })));
+  if (empty) data.nodes = [];
+  if (legend) {
+    data.kinds = [{ id: 'build', hue: 'terracotta', label: 'Build' }, { id: 'learn', hue: 'olive', label: 'Learn' }];
+    data.nodes[1].color = 'olive';
+  }
+  if (described) data.nodes[2].description = DOCK_DESCRIPTION;
+  if (allDone) for (const node of data.nodes) node.status = 'complete';
+  if (broad) data.nodes.push(...structuredClone(BROAD_NODES));
+  if (coached) data.nodes.push(structuredClone(COACHED_NODE));
+  if (sixKinds) {
+    data.kinds = structuredClone(SIX_KINDS);
+    data.nodes.push(...structuredClone(SIX_KIND_NODES));
+  }
+  return data;
+}
+
+// The account's other roadmaps, as its lists show them: Spanish basics, twelve of its forty steps done, and with
+// `manyTrees` eleven chapters more.
+function others(manyTrees) {
+  const steps = (count, done, color) => Array.from({ length: count }, (_, index) => ({ id: `s${index}`, label: `Step ${index + 1}`, color,
+    prerequisites: [], status: index < done ? 'complete' : 'none' }));
+  return [
+    [OTHER, { title: 'Spanish basics', nodes: steps(40, 12, 'sky') }],
+    ...(manyTrees ? Array.from({ length: 11 }, (_, index) => [`t_0e5f00000000${String(index + 2).padStart(4, '0')}`, { title: `Spanish chapter ${index}`, nodes: steps(5, 0, 'olive') }]) : []),
+  ];
+}
+
+export async function openHost({ browserName = 'chromium', width = 1440, height = 1000, role = 'owner', surface = 'tree', milestone = false, single = false, crash = false, crashBoard = false, runtimeBoardCrash = false, demo = false, clipboardRefused = false, draftNavigation = false, large = false, empty = false, shell = false, legend = false, fixedClock = false, described = false, allDone = false, broad = false, coached = false, manyTrees = false, touch = false, motion = false, appUrl = false, pathOnly = false, storageRefused = false, longTitle = false, noWebgl2 = false, born = false, sceneFailure = false, address = null, auth = null, loadFailure = false, workspace = null, visibility = 'public', emptyAccount = false, subtree = false, overlays = [], displayCrash = false, sixKinds = false } = {}) {
   await ready;
   const page = await browsers.get(browserName).newPage({ viewport: { width, height }, reducedMotion: motion ? 'no-preference' : 'reduce', hasTouch: touch });
-  page.setDefaultTimeout(firstPage ? 15000 : 5000);
+  page.setDefaultTimeout(firstPage ? 15000 : 10000);
   page.setDefaultNavigationTimeout(30000);
   firstPage = false;
-  if (workspace) await page.addInitScript((value) => { window.workspaceFixture = value; }, workspace);
+
+  // Learn to sail, planted where whoever the page is would find it, on a server of the page's own.
+  const pageId = randomUUID();
+  const held = new FixtureServer();
+  servers.set(pageId, held);
+  page.on('close', () => servers.delete(pageId));
+  const signedIn = auth === 'signed-in' || (!auth && role === 'owner');
+  const account = signedIn ? OWNER : null;
+  // `ghost` is the roadmap's owner with nobody signed in, whose roadmap lives in the browser's own copy.
+  const owns = role !== 'reader' && !demo;
+  const data = sailing({ milestone, single, large, empty, legend, described, allDone, broad, coached, sixKinds, longTitle });
+  const sail = planted(TREE, { ...data, visibility });
+  const elsewhere = owns && !emptyAccount ? others(manyTrees).flatMap(([id, roadmap]) => planted(id, roadmap)) : [];
+  const theirs = [...(loadFailure ? [] : sail), ...elsewhere];
+  let deviceSeed = [];
+  const device = await Device.open(held, owns ? OWNER : ELSEWHERE);
+  let tree = TREE;
+  if (subtree) {
+    // Learn to sail as the subtree the step Learn to sail of the owner's Sailing owns.
+    await device.commit(planted(ROOT, { title: 'Sailing', nodes: [{ id: 'sail', label: 'Learn to sail', prerequisites: [] }] }));
+    tree = (await device.run(new CreateSubtree(ROOT, 'sail'))).subtree;
+    await device.commit(planted(tree, data, { listed: false, root: false }));
+  } else if (owns && !signedIn) deviceSeed = theirs;
+  else await device.commit(theirs);
+  if (workspace && owns) deviceSeed = [...deviceSeed, ...workspaceChanges(workspace)];
+  devices.add(device);
+  await page.addInitScript((fixture) => { window.hostFixture = fixture; }, { page: pageId, account, tree, deviceSeed });
 
   const errors = [];
   const requests = [];
-  page.on('request', (request) => { if (request.url().includes('/v1/')) requests.push(new URL(request.url()).pathname); });
+  page.on('request', (request) => { if (request.url().includes('/v1/') && !request.url().includes('/v1/sync/')) requests.push(new URL(request.url()).pathname); });
   const { fail } = runningTest.getStore();
   const report = (message) => {
     if (sceneFailure && (message.includes('Fixture renderer construction failure') || message.includes('The above error occurred in the <SkillTreeView> component'))) return;
@@ -368,7 +544,6 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
   };
   page.on('pageerror', (error) => report(error.stack ?? error.message));
   page.on('console', (message) => {
-    if (loadFailure && message.text().startsWith('Failed to load resource:') && message.location().url.includes('/v1/trees')) return;
     if (message.type() === 'error') report(message.text());
   });
   if (storageRefused) {
@@ -380,49 +555,24 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
   }
   await page.route('**/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path.startsWith('/v1/sync/')) return route.continue();
     let body = {};
-    if (path === '/v1/me') body = { user: (auth === 'signed-in' || (!auth && role === 'owner')) ? { id: 'u_fixture' } : null };
+    if (path === '/v1/me') body = { user: signedIn ? { id: OWNER } : null };
     if (path === '/v1/tending') body = { enabled: true, runs: [] };
-    if (path === '/v1/trees/t_sail') {
-      if (loadFailure) return route.fulfill({ status: 404, contentType: 'application/json', body: '{}' });
-      const data = structuredClone(treeData);
-      if (milestone) data.nodes[1].status = 'complete';
-      if (single) data.nodes = [{ ...data.nodes[0], status: 'none' }];
-      if (large) data.nodes.push(...Array.from({ length: 997 }, (_, index) => ({ id: 'extra-' + index, label: 'Practice ' + index, prerequisites: ['wind'], color: 'terracotta' })));
-      if (empty) data.nodes = [];
-      if (legend) {
-        data.kinds = [{ id: 'build', hue: 'terracotta', label: 'Build' }, { id: 'learn', hue: 'olive', label: 'Learn' }];
-        data.nodes[1].color = 'olive';
-      }
-      if (described) data.nodes[2].description = DOCK_DESCRIPTION;
-      if (allDone) for (const node of data.nodes) node.status = 'complete';
-      if (broad) data.nodes.push(...structuredClone(BROAD_NODES));
-      if (coached) data.nodes.push(structuredClone(COACHED_NODE));
-      if (sixKinds) {
-        data.kinds = structuredClone(SIX_KINDS);
-        data.nodes.push(...structuredClone(SIX_KIND_NODES));
-      }
-      // A sub-roadmap is the one a step of its parent owns, the place its read answers naming that step.
-      const place = subtree ? { root: 't_root', parent: { tree: 't_root', step: 'sail' }, path: [{ tree: 't_root', step: 'sail', title: 'Sailing' }], depth: 1 }
-        : { root: 't_sail', parent: null, path: [], depth: 0 };
-      body = { data, ...place, mine: role !== 'reader', visibility: 'public' };
-    }
-    if (path === '/v1/trees') {
-      const others = manyTrees ? Array.from({ length: 11 }, (_, index) => ({ id: `t_many_${index}`, title: `Spanish chapter ${index}`, done: 0, total: 5, dominantKind: 'olive' })) : [];
-      body = { trees: [{ id: 't_other', title: 'Spanish basics', done: 12, total: 40, dominantKind: 'sky' }, ...others] };
-    }
+    // What the room shows a reader of the owner's marks.
+    if (path === `/v1/trees/${TREE}/progress`) body = { marks: data.nodes.filter((node) => node.status === 'complete').map((node) => ({ node: node.id, status: 'complete', at: '1700000000000:0:srv' })), subtrees: [] };
     if (path.endsWith('/activity')) body = { events: [] };
-    if (path.endsWith('/guides')) body = { guides: [] };
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
-  const params = new URLSearchParams({ role, surface });
+  const params = new URLSearchParams({ role, surface, ...(tree === TREE ? {} : { tree }) });
   if (overlays.length > 0) params.set('overlays', overlays.join(','));
   if (auth) params.set('auth', auth);
   if (address === '?view') params.set('view', '1');
   if (role === 'reader' && !appUrl) params.set('view', '1');
-  for (const [name, enabled] of Object.entries({ milestone, single, crash, crashBoard, runtimeBoardCrash, displayCrash, demo, clipboardRefused, draftNavigation, large, empty, shell, legend, described, allDone, broad, coached, longTitle, noWebgl2, born, sceneFailure, deviceTrees, sixKinds })) {
+  for (const [name, enabled] of Object.entries({ milestone, single, crash, crashBoard, runtimeBoardCrash, displayCrash, demo, clipboardRefused, draftNavigation, large, empty, shell, legend, described, allDone, broad, coached, longTitle, noWebgl2, born, sceneFailure, sixKinds })) {
     if (enabled) params.set(name, '1');
   }
+  if (born) await page.addInitScript((tree) => sessionStorage.setItem('windmill:born', tree), TREE);
   if (noWebgl2) {
     await page.addInitScript(() => {
       window.graphIdentitySeen = false;
@@ -439,25 +589,72 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
       }).observe(document, { subtree: true, childList: true, attributes: true, attributeOldValue: true, attributeFilter: ['data-view'] });
     });
   }
-  const path = address === '/t/' ? '/t/t_sail' : '/roadmap-host-test';
-  const hash = address === '#/t/' ? '#/t/t_sail' : address === '#/demo' ? '#/demo' : pathOnly || address === '/t/' || address === '?view' ? '' : '#/app/t_sail';
+  const path = address === '/t/' ? `/t/${tree}` : '/roadmap-host-test';
+  const hash = address === '#/t/' ? `#/t/${tree}` : address === '#/demo' ? '#/demo' : pathOnly || address === '/t/' || address === '?view' ? '' : `#/app/${tree}`;
   await page.goto(`${origin}${path}?${params}${hash}`);
   if (sceneFailure) {
     await page.getByRole('button', { name: 'Reload', exact: true }).waitFor();
-    return { page, errors, requests };
+    return { page, errors, requests, device };
   }
   if (loadFailure) {
-    await page.getByRole('button', { name: 'Try again', exact: true }).waitFor();
-    return { page, errors, requests };
+    await page.getByRole('button', { name: 'Try again', exact: true }).waitFor({ timeout: 30000 });
+    // A browser that knows its account: the copy holds the account's other roadmaps before anything is asked of it.
+    if (elsewhere.length > 0 && signedIn) {
+      const ids = others(manyTrees).map(([id]) => id);
+      await page.evaluate((trees) => Promise.all(trees.map((id) => window.engine.subscribe(`tree/${id}`))), ids);
+      await pulled(page, (trees) => trees.every((id) => window.engine.device.activeReplica.confirmedRows(`tree/${id}`).length > 0), ids);
+    }
+    return { page, errors, requests, device };
   }
-  await page.waitForFunction(() => !!window.session?.ready, null, { timeout: 30000 });
-  if (!crash && !demo) await page.locator('.st-roadmap-progress').waitFor({ timeout: 30000 });
+  await page.waitForFunction(() => Boolean(window.session?.treeData()) && window.engine.getSnapshot().connection === 'online', null, { timeout: 30000 });
+  if (!crash) await page.locator(demo ? '.st-roadmap-identity' : '.st-roadmap-progress').waitFor({ timeout: 30000 });
+  // The account's copy has pulled each of its roadmaps, so nothing the test does meets a pull still arriving.
+  if (owns && signedIn && !subtree) await pulled(page, (count) => window.session.roadmap().list('account').filter((row) => row.title).length === count, 1 + others(manyTrees).length * (emptyAccount ? 0 : 1));
   if (role === 'reader' && surface === 'board' && !crash) await page.getByRole('radio', { name: 'Board', exact: true }).click();
   if (fixedClock) {
     await page.clock.install({ time: new Date('2026-11-03T11:59:00Z') });
     await page.clock.pauseAt(new Date('2026-11-03T12:00:00Z'));
   }
-  return { page, errors, requests };
+  return { page, errors, requests, device };
+}
+
+// A workspace a test gives as `{ step: { subtasks: [{ label, done }], links: [{ url, title }], note } }`, as the owner's
+// overlay holds it.
+function workspaceChanges(byStep) {
+  const ops = [];
+  let minted = 0;
+  const id = () => `fixture${String(minted += 1).padStart(4, '0')}`;
+  for (const [step, { subtasks = [], links = [], note = '' }] of Object.entries(byStep)) {
+    const subtaskKeys = ordered(subtasks.length);
+    subtasks.forEach((subtask, at) => ops.push({ op: 'create', t: 'subtask', id: id(), f: { step, label: subtask.label, done: Boolean(subtask.done), ord: subtaskKeys[at] } }));
+    const linkKeys = ordered(links.length);
+    links.forEach((link, at) => ops.push({ op: 'create', t: 'stepLink', id: id(), f: { step, url: link.url, title: link.title ?? '', ord: linkKeys[at] } }));
+    if (note) ops.push({ op: 'write', t: 'stepNote', id: step, x: { text: note } });
+  }
+  return [[`self/overlay/${TREE}`, ops]];
+}
+
+// What `read` answers in the page once the room's write has landed on the device's copy, a moment after the room
+// shows it; asserted against `expected` within the bound.
+export async function landed(page, read, expected, arg) {
+  for (let turn = 0; ; turn += 1) {
+    const value = await page.evaluate(read, arg);
+    if (isDeepStrictEqual(value, expected) || turn === 60) {
+      assert.deepEqual(value, expected);
+      return;
+    }
+    await new Promise((settle) => setTimeout(settle, 50));
+  }
+}
+
+// Until the page's engine has pulled what another device wrote and `seen` holds in the page, within the bound.
+export async function pulled(page, seen, arg) {
+  for (let turn = 0; turn < 100; turn += 1) {
+    if (await page.evaluate(seen, arg)) return;
+    await page.evaluate(() => { window.engine.kickPull(); });
+    await new Promise((settle) => setTimeout(settle, 50));
+  }
+  throw new Error('the page never pulled what another device wrote');
 }
 
 // The Shell's head over the room, in a host opened with `shell`: a verb's own control where the head shows one, and the ⋯

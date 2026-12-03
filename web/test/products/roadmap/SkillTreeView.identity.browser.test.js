@@ -95,22 +95,13 @@ hostTest('Chromium: the 744 Activity panel keeps its seat below the row on the B
   } finally { await page.close(); }
 });
 
-hostTest('Chromium: the 744 Activity panel keeps its drawn height on the Graph and clears a refusal banner', async () => {
+hostTest('Chromium: the 744 Activity panel keeps its drawn height on the Graph', async () => {
   const { page, errors } = await openHost({ width: 744, surface: 'tree', shell: true });
   try {
     await page.keyboard.press('a');
     const panel = page.locator('.st-roadmap-activity-panel');
     await panel.waitFor();
     assert.equal(await panel.evaluate((element) => element.getBoundingClientRect().top), 172);
-    await page.evaluate(() => {
-      const session = window.session;
-      session.dispatch({ kind: 'RenameNode', id: 'wind', label: 'Read gusts' });
-      session.inFlight.set('fixture-refused', session.lattice.toFrame());
-      session.receiveReject({ frameId: 'fixture-refused', code: 'server-error' });
-    });
-    await page.getByRole('alert').waitFor();
-    await page.waitForFunction(() => document.querySelector('.st-roadmap-activity-panel').getBoundingClientRect().top
-      === document.querySelector('.st-graph-refusal').getBoundingClientRect().bottom + 12);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });

@@ -48,12 +48,12 @@ for (const width of [1440, 744, 390]) {
       }
       await press(ROADMAP_VERBS.shareRoadmap);
       await page.locator('.st-board-toast-message').filter({ hasText: LINK_COPIED }).waitFor();
-      assert.deepEqual(await page.evaluate(() => window.copied), [`${origin}/t/t_sail`]);
+      assert.deepEqual(await page.evaluate(() => window.copied), [`${origin}/t/t_5a11000000000001`]);
       await row.getByRole('radio', { name: 'Board', exact: true }).click();
       assert.equal(await row.getAttribute('data-view'), 'board');
       await press(ROADMAP_VERBS.shareRoadmap);
       await page.waitForFunction(() => window.copied.length === 2);
-      assert.deepEqual(await page.evaluate(() => window.copied), [`${origin}/t/t_sail`, `${origin}/t/t_sail`]);
+      assert.deepEqual(await page.evaluate(() => window.copied), [`${origin}/t/t_5a11000000000001`, `${origin}/t/t_5a11000000000001`]);
       assert.equal(await page.locator('.st-board-toast-message').textContent(), LINK_COPIED);
       await press(ROADMAP_VERBS.fork);
       await page.getByRole('heading', { name: 'Make it yours', exact: true }).waitFor();
@@ -84,7 +84,7 @@ for (const width of [320, 390]) {
         if (close === 'Escape') await page.keyboard.press('Escape');
         if (close === 'scrim') await page.locator('.st-tend-overlay').click({ position: { x: 4, y: 4 } });
         if (close === 'submit') {
-          await page.route('**/v1/trees/t_sail/tend', (route) => route.fulfill({
+          await page.route('**/v1/trees/t_5a11000000000001/tend', (route) => route.fulfill({
             status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'done', edits: 0 }),
           }));
           await input.fill('Add a practice step');
@@ -258,8 +258,8 @@ for (const [name, pathOnly] of [['a path-only address', true], ['a hash route', 
     const { page, errors } = await openHost({ surface: 'board', pathOnly });
     try {
       const address = () => page.evaluate(() => location.pathname + location.hash);
-      const route = pathOnly ? '/roadmap-host-test' : '/roadmap-host-test#/app/t_sail';
-      const step = pathOnly ? '/roadmap-host-test#?step=wind' : '/roadmap-host-test#/app/t_sail?step=wind';
+      const route = pathOnly ? '/roadmap-host-test' : '/roadmap-host-test#/app/t_5a11000000000001';
+      const step = pathOnly ? '/roadmap-host-test#?step=wind' : '/roadmap-host-test#/app/t_5a11000000000001?step=wind';
       const dialog = page.getByRole('article', { name: 'Read the wind', exact: true });
       await page.locator('.st-board-card[data-step-id="wind"]').click();
       await dialog.waitFor();

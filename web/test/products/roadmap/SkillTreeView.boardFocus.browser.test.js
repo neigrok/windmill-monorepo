@@ -54,7 +54,7 @@ for (const [browserName, width] of [['chromium', 1440], ['webkit', 1440], ['webk
       await page.keyboard.press('c');
       await page.waitForFunction((id) => document.activeElement.dataset.stepId !== id && document.activeElement.closest('[data-column="upNext"]'), card.next);
       const second = await standing(page);
-      assert.deepEqual({ first, second: { ...second, step: null }, completed: await page.evaluate((ids) => ids.map((id) => window.session.progress.overlay().completed.has(id)), [card.id, card.next]) }, {
+      assert.deepEqual({ first, second: { ...second, step: null }, completed: await page.evaluate((ids) => ids.map((id) => window.session.roadmap().marks.completed.has(id)), [card.id, card.next]) }, {
         first: { scrollTop: 30000, step: card.next, column: 'upNext', top: card.top, inView: true },
         second: { scrollTop: 30000, step: null, column: 'upNext', top: card.top, inView: true },
         completed: [true, true],
@@ -74,7 +74,7 @@ hostTest('chromium 1440: closing a step page after completing its step there lan
     await page.locator(`.st-board-card[data-step-id="${card.id}"]`).click();
     await page.locator('.st-board-step-layer article').waitFor();
     await page.locator('.st-board-step-layer').getByRole('button', { name: 'Complete', exact: true }).click();
-    await page.waitForFunction((id) => window.session.progress.overlay().completed.has(id) && !document.querySelector(`[data-column="upNext"] .st-board-card[data-step-id="${id}"]`), card.id);
+    await page.waitForFunction((id) => window.session.roadmap().marks.completed.has(id) && !document.querySelector(`[data-column="upNext"] .st-board-card[data-step-id="${id}"]`), card.id);
     await page.keyboard.press('Escape');
     await page.locator('.st-board-step-layer article').waitFor({ state: 'detached' });
     await page.waitForFunction(() => document.activeElement.closest('[data-column="upNext"]'));

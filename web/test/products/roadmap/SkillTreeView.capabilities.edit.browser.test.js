@@ -1,7 +1,7 @@
 // §2.5 of the wave-8 architecture: every way to edit a step has its Board home.
 
 import assert from 'node:assert/strict';
-import { chooseInHead, hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
+import { chooseInHead, hostTest, landed, openHost, startRoadmapHost } from './skillTreeViewHost.js';
 import { COMPOSER, LABELS, PICKER } from '../../../src/products/roadmap/copy.js';
 
 startRoadmapHost();
@@ -23,12 +23,12 @@ async function openColumn(page, width, column) {
   await page.getByRole('tab', { name: new RegExp(`^${column},`) }).click();
 }
 
-function savedStep(page, id) {
-  return page.evaluate((id) => {
-    const { label, description, color, prerequisites } = window.session.lattice.toTreeData().nodes.find((node) => node.id === id);
-    return { label, description, color, prerequisites: [...prerequisites].sort() };
-  }, id);
-}
+// A step as the room's session holds it once its write has landed.
+const savedStep = (id) => {
+  const { label, description, color, prerequisites } = window.session.treeData().nodes.find((node) => node.id === id);
+  return { label, description, color, prerequisites: [...prerequisites].sort() };
+};
+const savedPrerequisites = (id) => [...window.session.treeData().nodes.find((node) => node.id === id).prerequisites].sort();
 
 for (const width of everyWidth) {
   hostTest(`§2.5 Rename, describe, recolor one: Edit step at ${width}px for owner`, async () => {
@@ -45,7 +45,7 @@ for (const width of everyWidth) {
       await page.getByRole('menuitemradio', { name: 'Sky', exact: true }).click();
       await page.getByRole('menu').waitFor({ state: 'detached' });
       await page.getByRole('article', { name: 'Read gusts', exact: true }).waitFor();
-      assert.deepEqual(await savedStep(page, 'wind'), { label: 'Read gusts', description: 'Watch the water.', color: 'sky', prerequisites: ['course'] });
+      await landed(page, savedStep, { label: 'Read gusts', description: 'Watch the water.', color: 'sky', prerequisites: ['course'] }, 'wind');
       assert.equal(await page.locator('.st-ticker').count(), 0);
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
@@ -70,7 +70,7 @@ for (const width of everyWidth) {
       await page.getByRole('checkbox', { name: /^Choose a course/ }).click();
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       await page.getByRole('article', { name: 'Leave the dock', exact: true }).waitFor();
-      assert.deepEqual((await savedStep(page, 'dock')).prerequisites, ['course', 'wind']);
+      await landed(page, savedPrerequisites, ['course', 'wind'], 'dock');
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });
@@ -87,8 +87,8 @@ for (const width of everyWidth) {
       await page.getByRole('button', { name: PICKER.apply, exact: true }).click();
       await page.getByRole('button', { name: COMPOSER.create, exact: true }).click();
       await page.locator('.st-board-toast-message').waitFor();
-      const created = await page.evaluate(() => window.session.lattice.toTreeData().nodes.find(({ label }) => label === 'Reef the sail').id);
-      assert.deepEqual((await savedStep(page, created)).prerequisites, ['wind']);
+      const created = await page.evaluate(() => window.session.treeData().nodes.find(({ label }) => label === 'Reef the sail').id);
+      await landed(page, savedPrerequisites, ['wind'], created);
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });
@@ -103,7 +103,7 @@ hostTest('Graph activation edits through the shared document', async () => {
     await page.getByRole('textbox', { name: COMPOSER.name, exact: true }).press('Enter');
     await page.getByRole('article', { name: 'Read gusts' }).waitFor();
     assert.equal(await page.locator('.st-detail-panel--open').count(), 0);
-    assert.deepEqual(await savedStep(page, 'wind'), { label: 'Read gusts', description: undefined, color: 'terracotta', prerequisites: ['course'] });
+    await landed(page, savedStep, { label: 'Read gusts', description: undefined, color: 'terracotta', prerequisites: ['course'] }, 'wind');
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });

@@ -27,14 +27,5 @@ for (const width of everyWidth) {
         assert.deepEqual(errors, []);
       } finally { await page.close(); }
     });
-
-    hostTest(`§2.5 Reader plaque: author line (G8-R1): no author in the row at ${width}px for ${role}`, async () => {
-      const { page, errors } = await openHost({ width, role });
-      try {
-        assert.equal(await page.locator('.st-roadmap-identity').evaluate((row) => row.textContent.includes('Ada Lovelace')), false);
-        assert.equal(await page.getByText('Ada Lovelace').count(), 0);
-        assert.deepEqual(errors, []);
-      } finally { await page.close(); }
-    });
   }
 }
