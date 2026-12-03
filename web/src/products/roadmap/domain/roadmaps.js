@@ -9,7 +9,7 @@ import { Path, Violation } from '../../../platform/domain-kit/values.js';
 import { recordKey } from '../../../../../packages/api-contract/sync/reference/core/rows.js';
 import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
 import { RoadmapKind, RoadmapKindValue } from './kinds.js';
-import { GENESIS_KINDS, HeldRecord, Restore, RoadmapChecks, RoadmapLimits, RoadmapRefusals, RoadmapScopes, RoadmapSpecs, gone, restoring, writeIn } from './roadmapRules.js';
+import { HeldRecord, Restore, RoadmapChecks, RoadmapLimits, RoadmapRefusals, RoadmapScopes, RoadmapSpecs, gone, restoring, writeIn } from './roadmapRules.js';
 import { RoadmapStep, StepsImport, readNote, readTree } from './steps.js';
 import { StepMark, StepPointer } from './progress.js';
 import { RoadmapTree } from './records.js';
@@ -198,8 +198,7 @@ export class CreateRoadmap {
     const id = ids.mint(Roadmap, RoadmapScopes.account);
     const scope = RoadmapScopes.tree(String(id.record));
     const kinds = this.kinds === null
-      ? GENESIS_KINDS.map((kind, index) => new Valid(new RoadmapKindValue(new Id(kind.id, RoadmapKind),
-        { hue: kind.hue, label: kind.label, description: kind.description, ord: `a${index}` }), moment))
+      ? RoadmapKindValue.genesis().map((kind) => new Valid(kind, moment))
       : this.kinds.map((_, index) => this.legendKind(index, ids.mint(RoadmapKind, scope), moment));
     const imported = new StepsImport(this.steps, new RoadmapTree({ id: String(id.record) }), null).planned(moment, ids, scope);
     const account = new Plan();
@@ -479,8 +478,7 @@ export class SubtreePlace {
     const command = Plan.running({ name: 'roadmap.createSubtree', specs: [], args: { tree: this.tree, root: this.root, step: this.step, subtree } }, [
       Prediction.create(new Id(subtree, Roadmap), { parent }),
       Prediction.write(META, { root: this.root, parent, depth: this.meta.depth + 1, reach: this.meta.reach }, {}, scope),
-      ...GENESIS_KINDS.map((kind, index) => Prediction.create(new Id(kind.id, RoadmapKind),
-        { hue: kind.hue, label: kind.label, description: kind.description, ord: `a${index}` }, scope)),
+      ...RoadmapKindValue.genesis().map((kind) => Prediction.create(kind.id, kind.fields(), scope)),
       Prediction.update(this.held.value.id, { branch: subtree }, RoadmapScopes.tree(this.tree)),
     ]);
     command.device(RoadmapScopes.made(subtree), {});

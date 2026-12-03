@@ -13,7 +13,7 @@ import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/
 import { CoachMessage, CoachProposal, CoachThread, CoachWriteFate } from './conversation.js';
 import { RoadmapKind, RoadmapKindValue } from './kinds.js';
 import { StepMark, StepMarkValue, StepPointer } from './progress.js';
-import { GENESIS_KINDS, HUES, HeldRecord, RoadmapRefusals, RoadmapScopes, RoadmapSpecs, gone, writeIn } from './roadmapRules.js';
+import { HUES, HeldRecord, RoadmapRefusals, RoadmapScopes, RoadmapSpecs, gone, writeIn } from './roadmapRules.js';
 import { Roadmap, RoadmapMeta, RoadmapMetaValue, RoadmapValue, SubtreePlace } from './roadmaps.js';
 import { ImportUnit, RoadmapLink, RoadmapLinkValue, RoadmapStep, RoadmapStepValue, importChunks } from './steps.js';
 import { StepLink, StepNote, StepNoteValue, Subtask } from './workspace.js';
@@ -499,7 +499,9 @@ export function carriedKept(rows) {
 // §8.2 What a refusal's notice holds, record by record, of the types asked for, read from its deltas and its predictions
 // alike, the refused entry's first and then each dependent depth first. A record's scope is the notice's for the refused
 // entry itself, a prediction's, or the one a dependent names (engine §7.7 step 4); a dependent folded before dependents
-// named their scope names one only beside predictions, and its records' scope is null. A record the notice made is
+// named their scope names one only beside predictions, and its records' scope is null. One id in two scopes is two
+// records (a sub-roadmap's genesis kinds beside its roadmap's); a sighting of unsaid scope is the record of its id seen
+// in one scope, and takes that scope. A record the notice made is
 // nowhere else, but for one in `landed`, made by an entry the refusal made an orphan and the server then took.
 // `commands` are the commands it holds.
 export class NoticeRecords {
@@ -526,14 +528,16 @@ export class NoticeRecords {
     const take = (delta, scope) => {
       const type = types.find((each) => each.type === delta.t);
       if (type === undefined) return;
-      const key = jcs([delta.t, delta.id]);
+      const sightings = [...found.entries()].filter(([, record]) => record.type === type && jcs(record.record) === jcs(delta.id));
+      const [key] = sightings.find(([, record]) => record.scope === scope)
+        ?? (sightings.length === 1 && (scope === null || sightings[0]?.[1].scope === null) ? sightings[0] ?? [] : [jcs([delta.t, delta.id, scope, found.size])]);
       const held = found.get(key) ?? { type, id: String(delta.id), record: delta.id, scope, made: false, life: null, registers: {}, texts: {} };
       const registers = { ...held.registers };
       for (const [name, register] of Object.entries(delta.f ?? {})) if (newest(registers[name]?.[1], register[1])) registers[name] = register;
       const texts = { ...held.texts };
       for (const [name, text] of Object.entries(delta.x ?? {})) texts[name] = typeof text === 'string' ? text : text.text;
       const life = delta.life !== undefined && newest(held.life?.[1], delta.life[1]) ? delta.life : held.life;
-      const making = delta.life?.[0] === 'alive' && delta.born === delta.life[1] && !took.has(key);
+      const making = delta.life?.[0] === 'alive' && delta.born === delta.life[1] && !took.has(jcs([delta.t, delta.id]));
       found.set(key, { ...held, scope: held.scope ?? scope, made: held.made || making, life, registers, texts });
     };
     /** @param {NoticeContent & { scope?: string, predictions?: { scope: string, d: NoticeDelta[] }[] }} content @param {string | null} scope */
@@ -894,10 +898,11 @@ export class KeptNotice {
     const scoped = records.every((record) => record.scope !== null);
     const made = commands.filter((command) => command.name === 'roadmap.createSubtree')
       .map(({ args }) => ({ tree: String(args.tree), step: String(args.step), subtree: String(args.subtree) }));
+    const subtrees = new Set(made.map(({ subtree }) => subtree));
     const noticedIn = (/** @type {string} */ tree, /** @type {NoticedType} */ type, /** @type {string} */ id) =>
       records.find((record) => record.type === type && record.id === id && record.scope === RoadmapScopes.tree(tree));
     const subroadmaps = made.filter(({ subtree }) => !Object.hasOwn(cleared, subtree)).map((each) => {
-      const placed = each.tree === refused ? ledger.to : made.some(({ subtree }) => subtree === each.tree) ? cleared[each.tree] ?? null : each.tree;
+      const placed = each.tree === refused ? ledger.to : subtrees.has(each.tree) ? cleared[each.tree] ?? null : each.tree;
       const place = placed === null ? null : SubtreePlace.read(read, placed, each.step);
       const step = place?.held.holdsValues ? place.held.value.label : noticed(noticedIn(each.tree, RoadmapStep, each.step), 'label');
       return new KeptSubroadmap(each, RefusedRoadmap.of(notice, each.subtree, []), CarriedConversations.of(notice, each.subtree), place, {
@@ -905,7 +910,6 @@ export class KeptNotice {
         parent: place === null || place.roadmap === null ? noticed(noticedIn(each.tree, RoadmapMeta, 'meta'), 'title') : place.meta.title,
       });
     });
-    const subtrees = new Set(made.map(({ subtree }) => subtree));
     const others = CarriedConversations.of(notice, refused).others;
     const value = (/** @type {NoticedRecord | undefined} */ record, /** @type {string} */ name) => record?.registers[name]?.[0];
     const threadOf = (/** @type {NoticedRecord} */ record) => {
@@ -921,8 +925,12 @@ export class KeptNotice {
       const about = String(value(held.find((record) => record.type === CoachThread), 'treeId') ?? value(held.find((record) => record.type === CoachProposal), 'treeId') ?? '');
       return subtrees.has(about) ? [] : [{ id: thread, about, messages: held.filter((record) => record.type === CoachMessage).length }];
     });
+    // An edit is a record the person wrote: its life, a text, or a field the client writes; a step's `branch` a
+    // sub-roadmap's planting predicted is none.
+    const edited = (/** @type {NoticedRecord} */ record) => record.life !== null || Object.keys(record.texts).length > 0
+      || Object.keys(record.registers).some((name) => Object.hasOwn(record.type.decoding(new Id(record.record, record.type), {}).fields(), name));
     const edits = RefusedRoadmap.of(notice, refused, []);
-    const counts = { edits: edits.tree.length + edits.overlay.length, coach: CarriedConversations.of(notice, refused).records.length };
+    const counts = { edits: [...edits.tree, ...edits.overlay].filter(edited).length, coach: CarriedConversations.of(notice, refused).records.length };
     const unapplied = (ledger.refusal.unapplied ?? []).filter((stage) => stage === 'edits' || stage === 'coach').filter((stage) => !Object.hasOwn(cleared, stage))
       .map((stage) => ({ id: stage, count: counts[/** @type {'edits' | 'coach'} */ (stage)] }));
     return new KeptNotice({ old, ledger, subroadmaps, chats, unapplied, opened });
@@ -996,7 +1004,7 @@ export class AddBack extends PlaceKept {
   /** @param {KeptSubroadmap} part @param {string} tree */
   planting(part, tree) {
     const place = /** @type {SubtreePlace} */ (part.place);
-    return { planting: [new ScopedPlan(RoadmapScopes.account, place.planting(tree))], standing: [RoadmapMetaValue.blank(), ...genesisKinds()] };
+    return { planting: [new ScopedPlan(RoadmapScopes.account, place.planting(tree))], standing: [RoadmapMetaValue.blank(), ...RoadmapKindValue.genesis()] };
   }
 }
 
@@ -1017,15 +1025,9 @@ export class AddAsRoadmap extends PlaceKept {
     const meta = new Valid(RoadmapMetaValue.blank().with({ title: part.title }), moment, ['title']);
     const opening = new Plan();
     opening.create(meta, { fields: ['title'] });
-    for (const kind of genesisKinds()) opening.create(new Valid(kind, moment));
-    return { planting: [new ScopedPlan(RoadmapScopes.account, account), new ScopedPlan(RoadmapScopes.tree(tree), opening)], standing: [meta.value, ...genesisKinds()] };
+    for (const kind of RoadmapKindValue.genesis()) opening.create(new Valid(kind, moment));
+    return { planting: [new ScopedPlan(RoadmapScopes.account, account), new ScopedPlan(RoadmapScopes.tree(tree), opening)], standing: [meta.value, ...RoadmapKindValue.genesis()] };
   }
-}
-
-// The genesis kinds a roadmap or a subtree is planted with.
-function genesisKinds() {
-  return GENESIS_KINDS.map((kind, index) => new RoadmapKindValue(new Id(kind.id, RoadmapKind),
-    { hue: kind.hue, label: kind.label, description: kind.description, ord: `a${index}` }));
 }
 
 // §8.2 The refusals the carry-over settles: of each creation it made, the server's refusal of that roadmap as taken or

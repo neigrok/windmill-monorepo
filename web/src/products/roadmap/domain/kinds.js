@@ -6,7 +6,7 @@ import { Plan, Prediction, UndoRecipe, UndoTarget } from '../../../platform/doma
 import { Check, Valid } from '../../../platform/domain-kit/validation.js';
 import { Path, Violation } from '../../../platform/domain-kit/values.js';
 import { between, dropKey, isOrderKey } from '../../../../../packages/api-contract/sync/reference/core/fracindex.js';
-import { HeldRecord, Restore, RoadmapChecks, RoadmapRefusals, RoadmapScopes, RoadmapSpecs, UNSET, full, gone, restoring, writeIn } from './roadmapRules.js';
+import { GENESIS_KINDS, HeldRecord, Restore, RoadmapChecks, RoadmapRefusals, RoadmapScopes, RoadmapSpecs, UNSET, full, gone, restoring, writeIn } from './roadmapRules.js';
 import { RoadmapStep } from './steps.js';
 
 /** @typedef {import('../../../platform/domain-kit/reading.js').Reader} Reader */
@@ -35,6 +35,12 @@ export class RoadmapKindValue {
   }
 
   fields() { return { hue: this.hue, label: this.label, description: this.description, ord: this.ord }; }
+
+  // The kinds a roadmap or a subtree is planted with, in their order.
+  static genesis() {
+    return GENESIS_KINDS.map((kind, index) => new RoadmapKindValue(new Id(kind.id, RoadmapKind),
+      { hue: kind.hue, label: kind.label, description: kind.description, ord: `a${index}` }));
+  }
 }
 
 /** @type {EntityType<RoadmapKindValue, null>} */
