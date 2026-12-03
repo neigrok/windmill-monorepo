@@ -98,7 +98,7 @@ that read dated it, else as any complete opening is. A roadmap the device has re
 
 `progress` dates an ordinary mark by when the person made it: its device time (`deviceAt`), falling back to the server's
 receipt (`recordedAt`) where the mark holds no device time, none or one at the epoch.
-For a complete opening it reproduces `readerView`: a stored complete mark with a non-UNSET stamp
+A complete opening is dated so: a stored complete mark with a non-UNSET stamp
 keeps its date; otherwise the later stamp of target completion and the pointer/branch register
 supplies the date. The target's latest mark is selected by full stamp, carrying that mark's date by
 the same rule; a pointer/branch stamp carries its own physical milliseconds. Unstamped evidence cannot
