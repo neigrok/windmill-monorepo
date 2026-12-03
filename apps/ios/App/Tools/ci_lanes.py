@@ -5,10 +5,10 @@ from pathlib import Path
 import re
 import sys
 
-# What each iOS CI run tests, one lane per simulator. A pull request runs the App's unit tests in one lane and the smoke methods
-# with SyncProbe's own tests in another; main and iOS nightly run every standard UI class exactly once across two lanes balanced
-# on measured class times, the unit tests in one and SyncProbe's tests in the other, and iOS nightly adds the nightly classes in
-# a third. A pull request that changes only the App's own files skips iOS CI's packages job.
+# What each iOS CI run tests, one lane per simulator. A pull request and main run the App's unit tests in one lane and the smoke
+# methods with SyncProbe's own tests in another; iOS nightly runs every standard UI class exactly once across two lanes balanced
+# on measured class times, the unit tests in one and SyncProbe's tests in the other, and the nightly classes in a third. A pull
+# request that changes only the App's own files skips iOS CI's packages job.
 
 SMOKE = {
     "OnboardingFlowTests": ["testFirstLaunchFourScreensThenWhereToStart"],
@@ -68,12 +68,10 @@ def lane(name, ui="", unit=False, probe=False, nightly=False):
 
 
 def lanes(run):
-    if run == "pull-request":
+    if run in ("pull-request", "main"):
         return [lane("unit", unit=True), lane("smoke", ui=only_testing(methods=SMOKE), probe=True)]
-    full = [lane(name, ui=only_testing(classes), unit=name == UNIT_LANE, probe=name == PROBE_LANE) for name, classes in FULL.items()]
-    if run == "main":
-        return full
     if run == "nightly":
+        full = [lane(name, ui=only_testing(classes), unit=name == UNIT_LANE, probe=name == PROBE_LANE) for name, classes in FULL.items()]
         return full + [lane("nightly", ui=only_testing(NIGHTLY), nightly=True)]
     raise SystemExit(f"Unknown run {run!r}: pull-request, main or nightly.")
 
@@ -116,7 +114,7 @@ def check(tests):
 def main():
     parser = argparse.ArgumentParser(description="The lanes of the App's iOS CI test runs, and the check that they cover every UI class.")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("check", help="Every standard UI class runs once on main, the opt-in ones keep their guards, every smoke method exists.")
+    commands.add_parser("check", help="Every standard UI class runs once each night, the opt-in ones keep their guards, every smoke method exists.")
     listing = commands.add_parser("lanes", help="The run's lanes as JSON, for a workflow matrix.")
     listing.add_argument("run", choices=["pull-request", "main", "nightly"])
     packages = commands.add_parser("packages", help="Whether a pull request needs the packages job: true or false.")
@@ -124,7 +122,7 @@ def main():
     arguments = parser.parse_args()
     if arguments.command == "check":
         check(Path(__file__).resolve().parents[1] / "UITests")
-        print(f"UI lanes: {sum(map(len, FULL.values()))} classes run once on main, {sum(map(len, SMOKE.values()))} smoke methods exist.")
+        print(f"UI lanes: {sum(map(len, FULL.values()))} classes run once each night, {sum(map(len, SMOKE.values()))} smoke methods exist.")
     elif arguments.command == "packages":
         probe_project = (Path(__file__).resolve().parents[2] / "SyncProbe/project.yml").read_text()
         changed = [line.strip() for line in sys.stdin if line.strip()]

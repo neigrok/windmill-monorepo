@@ -1,6 +1,6 @@
 name: iOS nightly
 
-# What pull requests leave out, once a day: every UI class, beside the opt-in nightly ones (layout at the edges of the screen,
+# What pull requests and main leave out, once a day: every UI class, beside the opt-in nightly ones (layout at the edges of the screen,
 # Control Center, quick actions, journal seat geometry, the largest text sizes), and a full replay fuzz of the sync engine
 # over a new window of seeds each day.
 
@@ -53,10 +53,11 @@ jobs:
     with:
       run: nightly
 
-  # A red nightly comments on the one open issue that says so, and opens it when none is open.
+  # A red nightly on main comments on the one open issue that says so, and opens it when none is open; a run dispatched on a
+  # branch reports on its own run page only.
   report:
     needs: [sync-fuzz, app]
-    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
