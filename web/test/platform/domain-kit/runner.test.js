@@ -651,6 +651,44 @@ test('a Redo answers the Undo of the act it wrote, with the checks of the act it
   } finally { phone.close(); }
 });
 
+test('a reversible device row goes with its act\'s Undo and comes back with its Redo, and a product slot writes its own instead', async () => {
+  const { phone } = await titled();
+  try {
+    const card = new Id('card0001', Probe.card);
+    /** @param {import('../../../src/platform/domain-kit/plans.js').Plan} plan */
+    const titledNew = (plan) => {
+      plan.update(new Valid(probeValue(Probe.card, 'card0001', { title: 'New', claim: '' }), phone.runner.moment(), ['title']));
+      plan.undoBy(UndoRecipe.fields('probe.restore', [UndoTarget.field(card, 'title')]));
+      return plan;
+    };
+    const rack = () => phone.runner.read(PROBE_SCOPE, (read) => read.device('rack'));
+    /** @param {import('../../../src/platform/domain-kit/plans.js').Plan} plan */
+    const act = (plan) => phone.runner.runAct({ refusals: ProbeRefusals, load: () => null,
+      decide: () => ActDecision.write(new ActPlan([new ScopedPlan(PROBE_SCOPE, plan)]), null) });
+    const racked = titledNew(new Plan());
+    racked.device('rack', { shelf: 1 }, { reversible: true });
+    const wrote = /** @type {any} */ (await act(racked));
+    const undone = /** @type {any} */ (await phone.runner.undo(wrote.receipt.undo));
+    const afterUndo = rack();
+    await phone.sync();
+    const redone = await phone.runner.redo(undone.requestId, wrote.receipt.undo);
+    const afterRedo = rack();
+    await phone.sync();
+    const again = /** @type {any} */ (await phone.runner.undo(/** @type {any} */ (redone.undo)));
+    await phone.sync();
+    const slot = new Plan();
+    slot.undoBy(UndoRecipe.fields('probe.restore', [UndoTarget.field(card, 'title')]));
+    slot.device('rack', { shelf: 2 });
+    await phone.runner.redo(again.requestId, /** @type {any} */ (redone.undo), [{ index: 0, scope: PROBE_SCOPE, plan: slot }]);
+    assert.deepEqual({ afterUndo, afterRedo, slotted: rack() }, { afterUndo: null, afterRedo: { shelf: 1 }, slotted: { shelf: 2 } });
+
+    const unopted = new Plan();
+    unopted.update(new Valid(probeValue(Probe.card, 'card0001', { title: 'Newer', claim: '' }), phone.runner.moment(), ['title']));
+    unopted.device('rack', { shelf: 3 }, { reversible: true });
+    await assert.rejects(act(unopted), /a reversible device row needs its act to opt into Undo/);
+  } finally { phone.close(); }
+});
+
 test('a plan that checks an Undo it does not opt into is a plan fault', async () => {
   const { phone, check } = await titled();
   try {
