@@ -1,10 +1,7 @@
 # MCP adapter (`adapters/mcp/`)
 
-An AI agent reads and authors Windmill roadmaps through the same application core an HTTP or
-WebSocket client drives. Where `ROADMAP_ENGINE_ENABLED` serves roadmap's scopes, as production's does, every
-edit is a call of roadmap's door into the sync engine (The door, below). Elsewhere edits route through the
-tree's `TreeRoom`, so they are merged, sequenced, logged to `tree_ops`, and persisted to the per-entry lattice
-tables (`tree_nodes` / `tree_edges` / `tree_kinds`) like any other edit.
+An AI agent reads and authors Windmill roadmaps on the sync engine: every edit is a call of roadmap's door (The door,
+below), and every read reads the engine's typed tables.
 
 ## Layout
 
@@ -33,26 +30,20 @@ platform/adapters/mcp/
   McpHttpEndpoint          the Streamable-HTTP transport: sessions, Origin checks, the three
                            verbs, and `McpAuth`.
 products/roadmap/adapters/mcp/
-  RoadmapTools             roadmap's ToolHost: catalog + dispatch into RoomRegistry / TreeRoom /
-                           ProgressService. It declares its tools and never its own gate.
-  RoadmapDoorTools         the same tools through the engine's door (The door, below), registered in
-                           RoadmapTools' place where ROADMAP_ENGINE_ENABLED serves roadmap's scopes.
-  RoadmapToolParts         what both hosts say alike: argument checks that read no tree, the marks a
-                           call carries, and the words of a refusal and a receipt.
+  RoadmapDoorTools         roadmap's ToolHost: the catalog (RoadmapToolCatalog) and its dispatch through the
+                           engine's door (The door, below). It declares its tools and never its own gate.
+  RoadmapToolParts         argument checks that read no tree, the marks a call carries, and the words of a
+                           refusal and a receipt.
   ToolArgs                 argument validation and the sentence a refusal is written in.
   ReadShape                the read projections (`fields`) and paging (`limit`/`cursor`).
   EditReceipt              what an edit answers about diagnostics.
   RoadmapResources         `roadmapInstructions()` and `roadmapResources()`.
-  golden/wire_corpus.json  a byte-compared transcript of one authoring session (WireCorpusTest), and
-  golden/wire_corpus_door.json the same session through the door.
+  golden/wire_corpus.json  a byte-compared transcript of one authoring session through the door (WireCorpusTest).
 platform/infra/
-  main.cpp                 `windmill_server`   — REST + the collab socket + MCP, one process.
-  mcp_main.cpp             `windmill_mcp`      — stdio transport (local hosts spawn it).
-  mcp_http_main.cpp        `windmill_mcp_http` — standalone HTTP transport (local/standalone).
+  main.cpp                 `windmill_server` — REST + the sync engine + MCP, one process.
 ```
 
-`windmill_server`'s `/mcp` registers roadmap and gym; `windmill_mcp_http` and the local stdio root
-register roadmap. Each uses `CompositeToolHost` and `windmillServerInfo()`. Public names are
+`windmill_server`'s `/mcp` registers roadmap and gym, through `CompositeToolHost` and `windmillServerInfo()`. Public names are
 `roadmap_<local>` and `gym_<local>`; only canonical names appear in `tools/list`. Unambiguous
 unprefixed names remain compatibility aliases and use the same permission and argument gate.
 Product-only hosts retain local names for in-process agents. Canonical descriptions and initialize
@@ -125,12 +116,9 @@ give concise shared and product guidance.
 
 ## Transports
 
-`McpServer::handle` is pure (`Json request → optional<Json> reply`). Two thin transports wrap it;
-both speak JSON-RPC 2.0, protocol version `2025-06-18`:
+`McpServer::handle` is pure (`Json request → optional<Json> reply`). One thin transport wraps it, speaking JSON-RPC
+2.0, protocol version `2025-06-18`:
 
-- **stdio** (`windmill_mcp`) — newline-delimited frames on stdin/stdout, what local hosts launch.
-  stdout is the protocol channel; logs go to stderr. No session and no bearer: it acts as
-  `WINDMILL_MCP_USER`.
 - **Streamable HTTP** (`McpHttpEndpoint`) — the remote transport, one endpoint (`/mcp` by
   default):
   - `POST` — the body is one JSON-RPC message. A *request* gets its JSON-RPC response as
@@ -140,16 +128,10 @@ both speak JSON-RPC 2.0, protocol version `2025-06-18`:
   - `GET` — would open a server→client SSE stream; there is none, so `405`.
   - `DELETE` — ends a session.
   - `POST` validates a supplied `Origin` header; requests without one pass that check.
-    `windmill_mcp_http` also serves `/healthz`; in `windmill_server`
-    the liveness probe is the app root (`deploy/docker-compose.yml`).
 
-The deployed HTTP transport is `windmill_server`: `main.cpp` registers `McpHttpEndpoint` on the
-REST host's `WINDMILL_MCP_PATH`. In production its roadmap tools are the door's, so an agent's edit reaches
-browsers through the engine's live feed as it lands; where `ROADMAP_ENGINE_ENABLED` is unset they run over the
-*same* `RoomRegistry` REST and the collab socket use, and an edit fans out through `WsPresenceBus`.
-`windmill_mcp_http` is the standalone build of that endpoint — its own process, its own
-`RoomRegistry`, a null presence bus — for local and single-purpose runs only (see *Operating
-notes*).
+`windmill_server` serves it: `main.cpp` registers `McpHttpEndpoint` on the REST host's `WINDMILL_MCP_PATH`, and its
+liveness probe is the app root (`deploy/docker-compose.yml`). An agent's edit reaches browsers through the engine's live
+feed as it lands.
 
 ## Auth
 
@@ -889,8 +871,7 @@ and none overrides another.
 
 ## The door
 
-Where `ROADMAP_ENGINE_ENABLED` serves roadmap's scopes (`platform/infra/main.cpp`), `windmill_server` registers
-`RoadmapDoorTools` and every call is roadmap's door's (`application/RoadmapDoor`, Roadmap on the sync engine §7): a write
+`windmill_server` registers `RoadmapDoorTools` (`platform/infra/main.cpp`), and every call is roadmap's door's (`application/RoadmapDoor`, Roadmap on the sync engine §7): a write
 is one call of the door, whose intents are built under their scope's lock and admitted through roadmap's binding; a
 tree's edits plan in a `TreeRoom` built from the tree scope's rows (`application/RoadmapRows`), so this file's refusals,
 receipts and planners hold, and the room's changes become the intent's deltas, a step's pointer in its owner's overlay;
@@ -901,9 +882,9 @@ cannot take now answers `busy`, nothing written. A call's admits are the same in
 writes from the call's arguments and the rows under its lock, so a call cut short after some of its writes and sent again
 under its requestId makes exactly the writes that had not landed and answers `resumed: true` with the tree's `seq`; what
 the first attempt would have answered is not told. A refusal met under a lock abandons its admit whole, so no stored
-part is ever a refusal. `windmill_mcp` and `windmill_mcp_http` keep the rooms.
+part is ever a refusal.
 
-What the door answers otherwise, each pinned by `golden/wire_corpus_door.json` or `DoorToolsTest.cpp`:
+What the door answers, each pinned by `golden/wire_corpus.json` or `DoorToolsTest.cpp`:
 
 - `seq` and `expectedSeq` are the tree scope's sequence number. A change that only moves a step's `opens` writes the
   owner's overlay and leaves `seq` where it was.
@@ -931,10 +912,8 @@ What the door answers otherwise, each pinned by `golden/wire_corpus_door.json` o
 ## Build
 
 The dependencies are in `RUNNING.md` §1 (the configure builds the patched Drogon itself), then
-`cmake -S . -B build && cmake --build build`. The MCP-carrying targets are
-`windmill_server` (REST + socket + MCP), `windmill_mcp` (stdio), `windmill_mcp_http` (standalone
-HTTP), and the `windmill_mcp_tests` suite. The Docker image builds, smoke-tests and installs
-`windmill_server` and `windmill_mcp_http`; `windmill_mcp` is a developer-machine target.
+`cmake -S . -B build && cmake --build build`. MCP is served by `windmill_server` and tested by the
+`windmill_mcp_tests` suite.
 
 ## Register — the deployed server
 
@@ -948,59 +927,35 @@ The client is challenged, discovers the authorization server from
 `/.well-known/oauth-protected-resource`, and runs OAuth against the API host. A client that
 cannot do OAuth uses a personal key from settings instead, as `Authorization: Bearer <key>`.
 
-## Run — stdio (local)
+## Run — local
 
-```bash
-claude mcp add windmill --env DATABASE_URL=postgresql://localhost/windmill \
-  --env WINDMILL_MCP_USER=<your account id> \
-  -- /ABS/PATH/windmill/backend/build/windmill_mcp
-```
-
-## Run — standalone HTTP (local)
-
-```bash
-DATABASE_URL=postgresql://…/windmill \
-PORT=8090 \
-WINDMILL_MCP_ALLOWED_ORIGINS="http://localhost:5173" \
-WINDMILL_MCP_PUBLIC_URL="http://localhost:8090" \
-WINDMILL_OAUTH_ISSUER="http://localhost:8088" \
-  ./build/windmill_mcp_http
-```
+`windmill_server` serves MCP at `WINDMILL_MCP_PATH` on its own port (`RUNNING.md` §4, §5).
 
 ### Configuration (env)
 
-Read by every root that serves MCP unless a row says otherwise.
+Read by `windmill_server`.
 
 | Var | Default | Meaning |
 | --- | --- | --- |
 | `DATABASE_URL` | `postgresql://localhost/windmill` | Postgres connection |
-| `PORT` | `8090` (`windmill_mcp_http`) | listen port |
 | `WINDMILL_HOST` | `0.0.0.0` (`windmill_server`) | shared backend bind address; use `127.0.0.1` for a local-only stack |
-| `WINDMILL_MCP_HOST` | `0.0.0.0` (`windmill_mcp_http`) | bind address |
-| `WINDMILL_MCP_THREADS` | `8` (`windmill_mcp_http`) | Drogon worker threads |
-| `WINDMILL_MCP_PATH` | `/mcp` | endpoint path (HTTP roots) |
+| `WINDMILL_MCP_PATH` | `/mcp` | endpoint path |
 | `WINDMILL_MCP_ALLOWED_ORIGINS` | *(empty)* | comma-separated browser Origin allow-list; `*` allows all. Non-browser clients send no Origin and are always allowed. |
-| `WINDMILL_MCP_PUBLIC_URL` | `windmill_server`: `WINDMILL_API_URL` · `windmill_mcp_http`: `http://localhost:8090` | the externally reachable origin. `+ WINDMILL_MCP_PATH` is the OAuth **resource** (audience) a token must be bound to, and the base of the metadata URL in the 401 challenge — get it wrong and every valid token is refused. |
-| `WINDMILL_OAUTH_ISSUER` | `http://localhost:8088` (`windmill_mcp_http`) | the authorization server advertised in the protected-resource metadata. `windmill_server` is its own issuer and advertises itself. |
+| `WINDMILL_MCP_PUBLIC_URL` | `WINDMILL_API_URL` | the externally reachable origin. `+ WINDMILL_MCP_PATH` is the OAuth **resource** (audience) a token must be bound to, and the base of the metadata URL in the 401 challenge — get it wrong and every valid token is refused. |
 | `WINDMILL_MCP_TOKEN` | *(empty)* | optional shared bearer that acts as `WINDMILL_MCP_USER`. CI and local agents only — it is a second key to every tree that user owns. |
-| `WINDMILL_MCP_USER` | `dev` | who an unauthenticated request acts as: the stdio caller, and the account `WINDMILL_MCP_TOKEN` maps to |
+| `WINDMILL_MCP_USER` | `dev` | the account `WINDMILL_MCP_TOKEN` maps to |
 
 Identity is per caller: an OAuth token acts as the account that granted it, a personal key as its
 owner. `WINDMILL_MCP_USER` is the fallback identity only.
 
 ## Operating notes
 
-- **One live room, one process holding it.** Running `windmill_mcp_http` (or `windmill_mcp`)
-  against the *same* database as `windmill_server` opens a second registry: each process reloads
-  head on open and is the authority for a tree while it holds it, so two of them writing one tree
-  can race on `(tree_id, seq)`. A local/standalone topology, never a second production writer.
 - **Blocking DB on the event loop.** Repositories are synchronous libpqxx. Each borrows a
   connection for one transaction from a bounded pool of at most 20
   (`platform/adapters/postgres/PgPool.h`), opened lazily and given a 5s statement timeout. The
   call blocks its event-loop thread for the length of the query.
-- **Clock.** An MCP write is stamped by the tree's room clock (`TreeRoom::nextStamp`, wall time
-  from the `Clock` port), the same HLC domain a socket write joins, so the two are directly
-  comparable and can never collide on a stamp.
+- **Clock.** An MCP write is stamped on the engine's store and clock (`RoadmapDoor`), the same HLC domain every
+  replica's write joins.
 
 ## Open work
 
@@ -1010,8 +965,7 @@ owner. `WINDMILL_MCP_USER` is the fallback identity only.
 - Session DELETE lacks POST's authentication and Origin checks, and session entries store expiry
   without caller ownership. These are source findings, not reproduced transport exploits.
 - Tool lists are grant-filtered; combined initialize instructions and static roadmap resources
-  are not. `windmill_server` registers roadmap and gym; `windmill_mcp_http` and stdio register
-  roadmap only.
+  are not.
 - Legacy tools do not all expose output schemas and structured results. Extend both from one
   result object. Description-bearing legacy read pages still allow 4 MiB; exact selected reads
   provide the smaller bounded path.

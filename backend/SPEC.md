@@ -1,10 +1,10 @@
 # Roadmap tree engine — spec
 
-The collaboration engine behind the roadmap product: the loose-graph domain, the CRDT lattice
-that syncs it, the HTTP and socket surfaces, and the tables underneath. Code lives in
-`products/roadmap/`. The sync engine holds roadmap's records
-([roadmap on the engine](../docs/foundation/roadmap-on-the-engine.md)), and the routes and the socket it
-retires answer `410` (HTTP surface).
+The roadmap product's tree model: the loose-graph domain and the lattice its writes are planned in, the HTTP surface
+the server keeps beside sync, and the tables underneath. Code lives in `products/roadmap/`. The sync engine holds
+roadmap's records ([roadmap on the engine](../docs/foundation/roadmap-on-the-engine.md)); every server write for a
+person is a call of roadmap's door, which plans the edit in a `TreeRoom` built from the tree scope's rows
+(`application/RoadmapRows`), and the routes and the socket of roadmap's own sync answer `410` (HTTP surface).
 
 Other references: `AUTH.md` (sign-in) · `AUTHZ.md` (authorization) · `RUNNING.md` (local run) ·
 `db/schema.sql` (schema) · `CLAUDE.md` (build, pool, CI).
@@ -467,127 +467,6 @@ Replicas never merge with each other.
   Absence at every granularity (missing entry, missing field, unset stamp) means "no information",
   so a join only ever adds. Commutative, associative, idempotent.
 
-### Subgraph frames
-
-Clients author `Subgraph` frames, not commands. A frame is a partial, stamped slice of one
-tree's lattice: `{treeId, frameId, actor, intent, title?, guide?, graph, legend, gestures[], coverage?}`.
-
-`SubgraphIntent`:
-
-| Intent | Meaning |
-| --- | --- |
-| `live` | one gesture, sent now |
-| `flush` | a coalesced offline session |
-| `delta` | anti-entropy against a stated vector — the only intent carrying `coverage` |
-| `graft` | state joined for its own sake (files, imports, device handoff); never advances coverage |
-
-A `VersionVector` is the greatest stamp seen per actor, keyed by actor string. `frontier(graph,
-legend)` folds a full state into one, and `frontier(frame)` every stamp one frame carries, its title
-and guide included; `deltaBetween(graph, legend, since)` returns the slice a peer at `since` lacks,
-with covered fields masked back to "no information", carrying the sender's full frontier as
-coverage. `TreeRoom::deltaSince(since)` adds the title and guide registers the peer does not cover.
-
-A vector describes a writer only while that writer's writes land in stamp order, and a write can
-land late: a refused or held write the web sends again keeps the stamp it was made under, which may
-be below one of its replica's the room already holds. A peer whose vector is past that stamp would
-never be sent it. A vector hides a register from a peer only when the peer's mark for the
-register's actor is at or past its stamp, and a peer's marks come from the room's coverage and its
-own acks, so they never pass what the room has held. So a register is late when it lands at or below
-what the room held for it before the write (`HeldStamps`, `domain/Subgraph.h`): the greatest stamp
-per actor, kept in the room and joined with each register as it lands — it costs what a write
-landed, never the size of the tree, and unlike the coverage a scan reports it keeps an actor's mark
-once another actor has written over the register that carried it — and, for a room opened from the
-rows, which has forgotten such marks, the greatest stamp of any actor those rows hold, its floor.
-The floor stands for everything the tree ever held because a register is replaced only by a greater
-stamp and a tombstone stays a row, so the greatest stamp in a tree never goes down.
-
-Every write the server stamps is minted by the tree's room, past every stamp the tree holds, so it
-is never late: a command, an import, and a rename or a guide, for which the room is opened when
-none is live.
-
-The node, edge, kind or tree register of a late register takes the write's seq as its land seq
-(`LandSeqs`) as its frame lands (`joinSubgraph`); a tombstone is an entry like any other, and
-everything else keeps the land seq it had. A command and an import are stamped by the server past
-everything the room holds, so they are never late — `applyCommands` only adds its stamps to what the
-room has held — and neither is a frame whose stamps are past its actor's: those take no land seq and
-are cut by the vector alone, to the registers a peer lacks. A peer that says the last seq it applied is sent, beside what its
-vector lacks, every entry and tree register whose land seq is past that seq, whole and unmasked
-(`deltaSince(since, position)`, `deltaBetween(…, late)`). Land seqs are saved with the rows
-(`land_seq` on `tree_nodes`, `tree_edges`, `tree_kinds`; `title_land_seq` and `guide_land_seq` on
-`trees`), each exactly as the room holds it, and a save never lowers one. Every other row holds 0 —
-one stored before these columns, one a tree is born or forked with, one that
-never landed late — which is past no position.
-A frame's `title` or `guide` is null or absent for no information, or `{v, at}` with a string `v` and a
-set stamp `at`; any other shape makes the frame `bad-frame`, so no value is coerced or read as a clear.
-
-`TreeRoom::joinSubgraph` dedupes on `frameId`, folds the frame's stamps into the room clock,
-joins graph + legend + title + guide, assigns the next `seq`, queues a headline deed for the op log,
-and broadcasts to subscribers. The deed, the rows marked to save and the broadcast are all read off
-what landed — each entry cut to the registers whose stamps took (`LooseGraph::join` and
-`Legend::join` answer it), the title and guide only where they took — never off the frame as sent,
-so a frame that echoes one node whole and recolours another is logged, told in the feed and sent on
-as that recolour; a frame whose every register lands reads as it was sent. One deed states more
-than landed: the one that brings a node or a kind into being — its creation stamp landed, a create
-or a revive — is logged under the name, icon and hue the room holds for it after the join, whatever
-of them the frame echoed (`headline`), so the feed still names a revived node once it is deleted
-again. The broadcast and the rows marked to save stay what landed. The sender's ack is
-unchanged: it names the `frameId` and the `seq`. A frame that sets only the title or the guide has no
-headline deed, so it leaves no `tree_ops` row and no activity entry. A frame that lands nothing — a
-duplicate `frameId`, one whose every stamp the room already holds, or one that carries no stamp, as
-when its entries hold only keys no register keeps — takes no seq and leaves the room as it was, with
-no record of an id only it named: it is not saved, logged or broadcast. Its sender is still
-answered, by a `subgraphAck` that carries no `seq`. A frame that carries no stamp
-(`Subgraph::carriesNoStamp`) asks for no write, so it meets only the read gate: whoever may read the
-tree, a reader or a visitor without a session included, gets that ack, and no room is loaded for it;
-for a tree the sender may not read it is answered as any frame is, the same for a private tree as
-for an absent one. A frame that carries a stamp meets the write gate before the room, whatever the
-room already holds. A broadcast carries the room's `seq` and always
-states `intent: live`, whatever intent the frame arrived with — echoing a `flush` would make every
-subscriber treat it as a re-baselining graft. Each subscriber is sent a tree's broadcasts in seq
-order, the writer of a frame included: every fan-out is queued on the loop the subscriber's
-connection lives on (`sendInOrder`, `adapters/ws/WsPresenceBus.h`), never sent straight from the
-writer's handler, where it would go out ahead of earlier frames still queued behind that handler.
-A reply is queued the same way, so a writer's ack follows the broadcast of its frame. A subscriber's
-first frames take their places in that queue with the join, under the tree's strand, before they
-are written out (`PlaceInOrder`, `WsPresenceBus::subscribe`): the delta's, so every broadcast made
-after the head it reports follows it, and then the progress graft's, so every echo follows the
-graft, whose marks are read after the join. No live frame goes out ahead of a subscription's first
-frame; an echo of a mark made before the graft's read repeats what the graft holds.
-
-A connection that stops taking what it is sent is dropped. A frame handed to a connection that
-cannot write it stays in the server's memory, so every frame the server sends a tree-socket
-connection is entered, with the bytes it takes on the wire, in what that connection has been handed
-(`Outbound`, `adapters/ws/WsPresenceBus.h`): a subscription's first frames, a broadcast or an echo,
-a reply, a presence frame. The bytes the connection has written to its socket (`bytesSent`, Drogon
-patch `0004`) leave it oldest frame first, so what is pending is known to the byte and by kind; the
-framework's own ping or pong, a few bytes, is not entered. Three rules drop a connection, each judged
-on what was pending before the frame being handed, so one frame alone never drops it, whatever its
-size:
-
-- `stalled` — something is pending and not one byte was written for 120 s. It is judged when a frame
-  is handed and by a timer every 5 s (`WsPresenceBus::dropStalled`), so a peer that stops reading on
-  a tree nobody writes is dropped too. Any byte written is progress, a frame half-written included.
-  The kernel takes a slow reader's bytes in bursts of about half a megabyte, so the time between two
-  writes is that over the reader's rate — measured on loopback, 104 s at 5 KB/s — and 120 s is the
-  shortest wait that never drops a reader taking 5 KB/s or more. The framework's own idle rule comes
-  first for a peer that is silent too: it closes a connection that neither takes nor sends a byte
-  for 60 s, with no line. A tab sends a ping every 20 s, so `stalled` is what reaches one that keeps
-  sending and takes nothing.
-- `behind` — more than 16 MiB of live frames, broadcasts and echoes, are pending and no first frame
-  of a subscription is. A reader that takes bytes but cannot keep up with its trees is dropped, and
-  its next subscribe is answered one delta in place of the backlog. A subscription's first frames,
-  replies and presence never count toward it, so a large delta, or two back to back, is no backlog.
-  Live frames wait behind a delta not yet written, so while a first frame is pending they are no
-  measure of the reader: one slow to take a large delta is left to finish it, and is dropped as
-  behind only if the live frames that waited are past the bound once the delta is written. A peer
-  that takes nothing of a delta is `stalled`, or reaches the `ceiling`.
-- `ceiling` — more than 320 MiB of any kind are pending: a peer that subscribes again and again
-  without reading. The delta of the largest tree of plain text, 10,000 nodes each described in
-  16,000 characters, is 156 MiB (measured), so two such deltas back to back stay under it.
-
-The frame that finds a rule broken is not handed over and the connection is closed without a word,
-which a tab reconnects on; its subscribe delta brings it level.
-
 ### Commands
 
 `Command` is the server-and-agent-side write path (MCP, tending, imports); it rides the same op
@@ -687,110 +566,6 @@ document, an MCP graft, a client lattice frame. `admit` returns `Admission{verdi
 malformed}, reason}`; an HTTP door answers 413 for `tooLarge` and 400 for `malformed`. Caps are
 asked against what the graph would **hold** once the arrival lands, joined not estimated.
 
-## Runtime
-
-One `TreeRoom` per open tree holds the lattice, the legend, the title and guide registers, the room
-clock and the head `seq`, and runs under a single strand — one thread mutates it at a time. `RoomRegistry`
-opens rooms on demand, hands out `strandFor(treeId)`, persists (`persist`) and evicts idle ones.
-
-Rules:
-
-- Hold the tree's strand across mutation, and never across a save. A write lands in the room under
-  the strand, asks for its save there (`RoomRegistry::persist`, which sends no statement and answers
-  a `PendingSave`), builds its reply, lets the strand go and only then waits (`PendingSave::wait`).
-  The save copies under the strand what the room holds unsaved — the dirty slice, both registers,
-  the head, the queued op rows — and lets go; it stores the copy and then its rows with no strand
-  and no room-map mutex held; under the strand again it clears the room's marks only if no write
-  landed meanwhile (`TreeRoom::writes`), and otherwise leaves them all for the next save, which
-  stores them again with the rest. So a store that hangs holds up the writes waiting on it and no
-  reader, of that tree or of any other.
-- One save of a room runs at a time (`SaveLine::gate`, taken before the strand and never under it):
-  two saves of one tree never pass each other, so a later snapshot is never overwritten by an
-  earlier one. A write waits for its own save: it is answered `saved` once a save that copied the
-  room at or past its seq is stored, whichever write ran it. Writes that queue behind a save that
-  fails share its answer when it covered them, with no statement of their own; one that landed
-  after its copy is tried once more.
-- Whoever writes a tree's row itself — a subtree's create — does so under the strand and
-  only over a room that is flushed (`RoomRegistry::flushed`): no write unsaved, none held, no save
-  running. Whoever waits on a save, or evicts, holds no strand at all: strands are a fixed stripe
-  array shared by unrelated tree ids, so a wait under any of them could stand in the way of the very
-  save it waits for. Never hold two strands at once, for the same reason.
-- `accessOf(treeId)` answers authorization from the stored row; ask it **before** `open()`, which
-  drags the whole lattice off disk and pins it.
-- Persist before acking, so an ack attests durability or says what it cannot. Within a save the
-  lattice is stored before the op rows are appended, so the log never runs ahead of the lattice. A
-  save onto a row that is gone or soft-deleted writes nothing, retires the room and answers `gone`,
-  as it does to a write whose room was retired before its save ran; the socket's `subgraph` frame,
-  the guide and a rename then answer as for an absent tree.
-- A save that fails undoes nothing and throws nothing (`Saved::held`): every open page has already
-  been sent the write, so the room keeps it, dirty and with its op rows queued, and the registry
-  holds the room and retries the save until the store takes it, on its own timer: 1 s after the
-  failure and then after twice the wait before, up to 60 s between tries (`kFirstRetry`,
-  `kRetryCeiling`). Only that timer and a write that changes the room try a held room's save; a
-  read, a write that changes nothing, the sweep and a subtree's create send no statement
-  for it and move no retry. The
-  op rows land only after the save does. The writer is told the change is applied and on every open
-  page, that saving it failed and is being retried, that sending it again is not needed, and that a
-  server restart before the save succeeds loses it, in its door's shape: an MCP receipt carries
-  `saved: false` and `saveError` and is not an error; the socket acks the frame with its seq and
-  `unsaved: true`; `PATCH /v1/trees/{id}` answers `202` with `{saved: false, code: "held-unsaved",
-  message}`; a removal lists the tree under `unsaved`. A call that changes nothing in a held room
-  says so too, in a sentence of its own that claims no change — this call changed nothing in the
-  tree, earlier changes are not saved yet and are being retried, a restart before the save succeeds
-  would lose them — `unchanged: true` beside `saved: false`, an ack without a seq beside `unsaved: true`
-  — since what the room holds is not saved. A held room is not closed by the sweep. Only a room with something unsaved
-  is ever held: one with nothing to save closes with no statement sent. A held write is lost only
-  when the server stops before its save lands; marks a call stored beside it — `update_nodes` rows,
-  the marks `delete_node` clears — are stored already.
-- `open()` loads the stored lattice and nothing else: a room is its snapshot, and the op log is the
-  history the Activity feed reads, never a second source of a tree's state. An op row states one
-  deed of its frame — one node of an import, one kind of a re-hue of several — so merging it back
-  could only approximate the frame, blanking fields the frame left alone or moving one kind of a
-  swap. The room's head is the later of the snapshot's head and the last row's seq, so its next
-  write collides with no row, and its clock observes the greatest stamp among the rows past the
-  snapshot (`OpLog::past`) — not the last row's, which a replica with an honest clock leaves below
-  an earlier row from one that ran ahead — so its next write is stamped after every deed those rows
-  hold. Rows land after the save,
-  so a snapshot is never behind its own rows. What is given up: a tree whose snapshot a crash left
-  behind its op rows before 2026-09-06, when the ordering took hold, and that was never opened
-  since, opens without those rows' effects; the feed still lists them. Such an open is reported
-  once, as `roadmap.room.open_behind_log` with the count of rows past the snapshot, decodable or
-  not (`OBSERVABILITY.md`), since the room's first save moves the stored head past them. Two things
-  the lost writes left behind are not recovered. A stamp no row carries — a title's, a guide's, one
-  of a frame that left no deed, any register's but the one its row is stamped with — is not
-  observed, so the server can still stamp a later write of its own below it, and a client that holds
-  the lost write then reads the server's as older. And the room has forgotten the frame ids it had
-  seen: a client frame resent after such a reopen is joined as a new frame, its registers landing
-  by their stamps over whatever the server wrote meanwhile under a lower one; only its op row is
-  absorbed, by the log's `(tree_id, op_id)` uniqueness.
-- The room clock mints a unique `(ms, counter)` per write, so writes to one tree are totally
-  ordered and the actor tiebreak is moot. It observes the loaded stamps before minting;
-  `AppliedOp.actor` records authorship independently of the clock actor `srv`.
-- Sparse persistence: `dirtyState()` exports only entries dirtied since `markClean()`, which a save
-  calls only when no write landed between its copy and the store taking it.
-- Tree content reads use the room; the registry list reads persisted rows without opening rooms.
-  A fork (`ForkService`) copies a root and its standing branch: the root, then each subtree a present
-  step of a tree already read owns, a level at a time, each read from its own room under its own
-  strand alone. Each copy snapshots its tree's graph, legend and guide, clears authored progress
-  baselines (no one's marks are copied), and starts a fresh op log; the root copy alone records
-  `forked_from`. Every copy takes a minted id, the root's the one asked for when one is, and each
-  subtree's copy hangs from the copy of its parent under the same step, so a fork never shares a child
-  with its source; a hidden branch is not copied. The copies are stored in one transaction that holds
-  the forker's account (`TreeRepository::fork`), parent first, so each takes its place from its copied
-  parent; a copy whose id is taken stores none of them. One `roadmap_tree_fork` line counts the trees a
-  fork copied. A fork of the forker's own tree keeps every `opens` as it stands; a fork of anyone
-  else's, or of nobody's, clears them all. Every present step of a tree is added to its copy afresh:
-  a stamp from that tree's room clock, one counter tick apart in creation order, so a step's
-  creation stamp is when it joined this tree and sibling ties keep their order. The root copy's title
-  and every copy's guide take the first of those stamps, so a fresh subscriber's delta carries them
-  beside the steps, and any later write of the new owner's outranks them. A subtree's copy takes no
-  title of its own — its own title register, which nothing reads, stays empty — and is named by its
-  copied step's label. A copied guide with text the forker did not
-  write — the source is someone else's or nobody's, or its own guide is still inherited — is marked
-  inherited (`trees.guide_inherited`): its author's words, which MCP `get_tree` answers `yours: false`,
-  until a guide of the new owner's lands over it through any door. A fork of the forker's own tree
-  keeps its guide theirs. A save carrying the copy's own stamp leaves the mark; a restart reads it back.
-
 ## Authorization
 
 Read: `canRead(caller, owner, visibility)` — `private` is owner-only; `public` is readable by anyone
@@ -804,231 +579,67 @@ clients branch on the code, humans read the sentence.
 `public` is consent as well as permission: it admits the tree to the gallery and lets its share page
 be indexed.
 
-A subtree's access is its root's (Model, Subtrees), read at every access: the root's owner and
-visibility, none at all while its root is deleted, and none while an owning step on its path is
-absent. Every door asks it of `RoomRegistry::accessOf` before it opens a room, or of a live room's
-`readableBy`; the tree's content (`TreeRepository::load`) answers no access question. A closed
-tree's access is read off the stored rows with its root's and its path, and whether every step on the
-path is present there, in one statement (`TreeRepository::loadAccess`). Every live room of one root's trees shares one
-`RootAccess`, holding the root's owner, visibility and standing and the owning steps under the root
-that are absent, so `accessOf`, the socket gates, the bus's read gate and the MCP reads answer a
-subtree by its root and its path, from memory alone for a live room: the socket's fan-out reads no
-store. That access is made under the root's lock from the root's row and its absent owning steps
-(`TreeRepository::absentStepsUnder`), read while no room of the root's trees is live, so the store
-then holds every write of theirs: a room's save runs off its strand (Runtime), and a room is still
-closed only once the store holds every write it took and no save of it is running
-(`RoomRegistry::flushed`). A change of the root's visibility or its removal writes the row
-under the same lock, the narrower first: making the root private shuts its open subtrees before its
-row says so, and opening it opens them after. Each owning step is recorded by its own tree's room as
-every write lands, under that tree's strand and before the write is told to anyone
-(`TreeRoom::joinSubgraph`, `applyCommands`), so a branch hides the moment its step's deletion lands
-and shows with its revive, saved or not. A room records its owning steps as it opens too: the stored
-rows may name a subtree whose create the tree's last room missed, the commit's answer lost, and that
-room recorded no write of its step. The live rooms below a step whose presence changed are told, and
-the socket drops the readers they may no longer keep. A closed subtree the stored rows admit is read
-again under its root's lock with no access live, so a parent room that saves a deletion and closes
-between the first read and that check admits nobody; one they hide is answered hidden at once, at
-worst missing a revive saved since, which is narrower, never wider.
-No tree ever admits a reader its root and its path do not. A visibility change aimed at a subtree is
-refused `not-a-root` (`PATCH /v1/trees/{id}`, `409`, naming the step it hangs from and its root).
+A subtree's access is its root's (Model, Subtrees): the root's owner and visibility, as the engine's records hold
+them, the subtree's `reach`. The door reads it from the tree scope's rows (`RoadmapDoor::accessOf`), and the read
+models from the engine's records (`EngineReadModels::open`, `access`). No tree ever admits a reader its root and its
+path do not.
 
 Absent and private-denied answer identically on every surface — no existence leak.
 
 ## HTTP surface
 
-Registered in `products/roadmap/routes.cpp`. The routes of roadmap's own sync are retired ([roadmap on the engine](../docs/foundation/roadmap-on-the-engine.md) §7, §8.3): both verbs of
-`/v1/trees`, the three of `/v1/trees/{id}`, its `/guides` and `/diagnostics`, and `PUT …/subtree` answer 410
-`client-update-required` before authentication or parsing (`WriteRoutes::retire`), and so does the socket (WebSocket
-surface).
+Registered in `products/roadmap/routes.cpp`. A roadmap is written through the sync engine and roadmap's door, not
+through these routes. The routes and the socket of roadmap's own sync are retired ([roadmap on the
+engine](../docs/foundation/roadmap-on-the-engine.md) §7, §8.3): they answer 410 `client-update-required` before
+authentication or parsing (`WriteRoutes::retire`, `retireSocket`), each logged under its static operation.
 
-| Method | Path |
-| --- | --- |
-| POST · GET | `/v1/trees` |
-| GET · PATCH · DELETE | `/v1/trees/{id}` |
-| PUT | `/v1/trees/{tree}/steps/{step}/subtree` |
-| POST | `/v1/trees/{id}/fork` |
-| GET | `/v1/trees/{id}/progress` |
-| GET | `/v1/trees/{id}/guides` |
-| GET | `/v1/trees/{id}/diagnostics` |
-| GET | `/v1/trees/{id}/activity` |
-| PUT | `/v1/trees/{id}/og-image` |
-| PUT · GET | `/v1/trees/{id}/og-video` |
-| POST | `/v1/trees/{id}/tend` |
-| GET | `/v1/tend/{runId}` |
-| GET | `/v1/tending` |
-| GET · PATCH | `/v1/reminders` |
-| POST | `/v1/reminders/pause` |
-| POST | `/v1/reminders/unsubscribe` |
-| POST | `/v1/admin/reminders/sweep` |
-| GET | `/v1/gallery` |
-| GET | `/gallery` |
-| GET | `/t/{id}` |
-| GET | `/og/{id}.png` |
+| Method | Path | |
+| --- | --- | --- |
+| POST · GET | `/v1/trees` | retired |
+| GET · PATCH · DELETE | `/v1/trees/{id}` | retired |
+| PUT | `/v1/trees/{tree}/steps/{step}/subtree` | retired |
+| GET | `/v1/trees/{id}/guides` | retired |
+| GET | `/v1/trees/{id}/diagnostics` | retired |
+| GET (and an upgrade) | `/v1/socket` | retired |
+| POST | `/v1/trees/{id}/fork` | |
+| GET | `/v1/trees/{id}/progress` | |
+| GET | `/v1/trees/{id}/activity` | |
+| PUT | `/v1/trees/{id}/og-image` | |
+| PUT · GET | `/v1/trees/{id}/og-video` | |
+| POST | `/v1/trees/{id}/tend` | |
+| GET | `/v1/tend/{runId}` | |
+| GET | `/v1/tending` | |
+| GET · PATCH | `/v1/reminders` | |
+| POST | `/v1/reminders/pause` | |
+| POST | `/v1/reminders/unsubscribe` | |
+| POST | `/v1/admin/reminders/sweep` | |
+| GET | `/v1/gallery` | |
+| GET | `/gallery` | |
+| GET | `/t/{id}` | |
+| GET | `/og/{id}.png` | |
 
-Single edits have no REST endpoint — they ride the socket. A whole document is taken by `POST
-/v1/trees` alone, which creates a tree and never writes one that stands: an id the caller already
-owns answers `existed` with its row untouched. A document is grafted into a standing tree through
-its room, by MCP `import_subgraph` or a socket frame. `PUT /v1/trees/{id}` has no handler: it is
-answered the framework's own `404 Not Found`, and writes nothing and no log line. Inbound models are
-suffixed `Request`, outbound `Response`.
+Every read route reads the engine's records (`EngineReadModels`). Inbound models are suffixed `Request`, outbound
+`Response`.
 
-`GET /v1/trees/{id}` answers `{seq, data, state, createdAt, visibility, mine, root, parent, path,
-depth}`, the last four where the tree sits and `data.title` its name (Model, Subtrees); a subtree's
-are read off the stored rows (`TreeRepository::placeOf`) after the tree's strand is released, and a
-read that fails answers the `404` an absent tree gets. Each node of `data` that owns a subtree carries
-`subtree: {id, done, total, state}`, and no other node carries one. When the caller can write the
-tree the body also carries `opens`, an object keyed by node id with one entry per node that holds a
-pointer, a step that owns a subtree among them: `{treeId, title, state, done, total, loop}` for a
-valid one, `state` being `"complete"` or `"open"` and `loop` true when the opened tree leads back to
-the tree being read, and `{treeId, missing: true}` for one that is not valid (`OpenedTrees`, Model).
-Both are computed on the read, off one follow of the stored rows made after the tree's strand is
-released, and nothing pushes them. For the tree's writer it follows every tree the steps open, and
-when it fails the writer is answered `503 opens-unavailable`, not the `404` of an absent tree; for a
-tree that holds no pointer it is not made, and `opens` is `{}`. Any other caller is never answered
-`opens`, and is followed only the subtrees the steps own, under the budget and cool-off every reader's
-follow of an owner shares (`OwnerProgress::followed`, Model, `readerView`): while the owner cannot be
-followed each such step carries `subtree: {id}` alone and the read still answers `200`, and a tree
-whose steps own none makes no follow for them.
+A tree id is `t_` plus 16 lowercase hex characters (`wellFormedTreeId`); a client-supplied id (a fork's) must match
+byte for byte.
 
-`GET /v1/trees/{id}/guides` answers `{guides}` (Model), an array of `{treeId, title, text, yours}`.
-A caller who can write the tree is answered the guides of their trees above it, farthest first,
-and the tree's own last, read off the stored rows after the tree's strand is released; when the
-trees above cannot be read they are answered `503 guides-unavailable`. Any other caller who can
-read the tree is answered its own guide alone when it has one, `yours: false`, and nothing is read
-for them but a subtree's name: a subtree's own entry is named by its owning step's label, read for
-any caller (Model, Subtrees). An absent tree and one the caller may not read answer the `404` the
-tree route gives.
-The tree route carries no guides and never makes that read.
-
-`GET /v1/trees/{id}/diagnostics` answers the graph's diagnostics, `{cycles, dangling, selfEdges,
-smells, maskedWork}` (`TreeDiagnostics`, Model), to every caller who can read the tree: `cycles` an
-array of `{count, nodes}`, `dangling` and `selfEdges` arrays of `{from, to}`, `maskedWork` an array
-of node ids, each list its first 50 with `cyclesOmitted`, `danglingOmitted`, `selfEdgesOmitted` or
-`maskedWorkOmitted` counting the rest, absent when that is nothing. A caller who
-can write it is also answered `treeLoops`, an array of `{node, path: [{treeId, title}]}`, and
-`danglingPointers`, an array of `{node, treeId}` (`PointerDiagnostics`, Model), read off the stored
-rows after the tree's strand is released; both are `[]`, with nothing read, for a tree that holds no
-pointer. When the pointers cannot be followed the owner is still answered `200` with the graph's
-diagnostics, without those two keys and with `pointerDiagnosticsUnavailable: true`, a key that is
-otherwise absent. Each list holds its first 50 nodes and a `path` its first 8 trees;
-`treeLoopsOmitted`, `danglingPointersOmitted` and a loop's `pathOmitted` count what is left off and
-are absent when that is nothing, and a path that is cut does not end with the tree being read
-(`PointerDiagnostics`, Model). Any other caller is answered the graph's diagnostics alone, the same
-bytes a tree without pointers answers, and nothing is read for them.
-
-`PATCH /v1/trees/{id}` sets one register per call — `{visibility}`, `{guide}` or `{title}` — each the
-owner's alone, and answers `204`; a guide and a title are written through the tree's room, opened for
-them when none is live, and one whose save failed answers `202` with `{saved: false, code: "held-unsaved", message}` — applied, on every open page,
-and being saved again by the server, so sending it again is not needed; a server restart before the
-save succeeds would lose it. A body naming more than one is refused `400`, and a body that is not one JSON object
-`400 invalid json body`. A guide past 5000 characters, not valid UTF-8 or carrying a NUL is refused
-`400` with the admission's sentence, and an empty one clears it, as one of only spaces, tabs and line
-breaks does (stored as `""`); a real guide keeps its leading and trailing spaces. A title carrying a
-NUL is refused `400` too. A subtree's title is its owning step's label, so `{title}` aimed at a
-subtree renames that step in its parent (Model, Subtrees). The guide's writes are this, the socket's `subgraph` frame and MCP
-`update_tree`; a posted document (`POST`)
-never sets it, and a tend is not offered `update_tree`. `GET /v1/trees/{id}` carries it as `data.guide` beside `data.title`, MCP `get_tree` as
-`tree.guide: {text, yours}` on every page and no other MCP read at all, `yours` true when the caller
-owns the tree and wrote its current guide. A fork copies it, marked inherited when it is someone
-else's words (Runtime). The share page
-and the gallery do not show it. `guides` (Model) is answered by `GET /v1/trees/{id}/guides` and by
-MCP `get_tree` as `tree.guides` on the first page alone (a call without `cursor`), unless the call
-sends `includeGuides: false`, which leaves the key out and makes no read. When the trees above
-cannot be read, `get_tree` still answers: `tree.guides` holds the tree's own guide alone and
-`tree.guidesAboveUnavailable` is `true`, a key that is otherwise absent. A tend's `get_tree`
-carries `tree.guide` and no `guides`, and reads no tree above the tended one.
+`POST /v1/trees/{id}/fork` copies a root and its standing branch into the caller's account through roadmap's door
+(`DoorForks`) and answers `201 {seq, data}`, the root copy's document. A requested `title` past 200 characters is refused
+`400` with the admission's sentence, and nothing is copied; so is a request key (`requestId`) that could name a part or
+runs past 128 characters. A source that is absent, hidden or not the caller's to read answers `404`; a subtree's id is
+refused `409` `not-a-root`. A fork the engine could not take now answers `503 busy`, and a key sent before with another
+fork `409 request-conflict`.
 
 `POST /v1/trees/{id}/tend` runs only on a tree its caller can write, since the run writes as its
 caller. A tree it cannot is a persisted refused run, answered `200` like every tend refusal and started
 on no work: `no-such-tree` for an absent tree and a private one alike, `not-yours` or `nobodys-tree`
 for one the caller may read.
 
-A tree id is `t_` plus 16 lowercase hex characters (`wellFormedTreeId`); a client-supplied id
-(claim-create, fork) must match byte for byte.
-
-`POST /v1/trees` accepts initial `TreeData` plus an optional client-minted `id` and returns
-`{treeId, existed}`. The initial steps share one stamp at the moment of creation; the legend takes
-the genesis stamp, byte-equal to a device-born tree's. Retrying an owned existing ID returns `existed: true`. Another account's ID
-returns `409 id-taken`; the caller's deleted ID returns `409 id-retired`, and the id of a subtree of
-the caller's `409 not-a-root`. A client must not retry that deleted tree under a fresh ID.
-
-`PUT /v1/trees/{tree}/steps/{step}/subtree` creates the subtree a step owns, `{proposedId?, kinds?}`, through
-`TreeRegistry::createSubtree` (Model, Subtrees), the caller's session its only credential. It answers `201` with
-`{created: true, subtree: {id, root, parent: {tree, step}, depth, seq}, parentSeq}` when it created the subtree, and `200`
-with `created: false` and the parent's head when the step already owned one, a retry after a lost answer among them,
-having written nothing. `proposedId` is kept where it is a well-formed tree id no row holds and replaced by a minted one
-otherwise; `kinds` is the legend the subtree is born with, judged as `POST /v1/trees` judges its kinds, and without it the
-subtree gets the default legend: the server never copies the parent's. A body that is not one JSON object, a
-`proposedId` that is not a string and `kinds` that is not a list of kinds whose fields are strings answer `400`; kinds the
-admission refuses answer `400` `kinds-refused` with its sentence (`413` past the count). The registry's refusals answer
-with their code and nothing written: `404 no-such-tree` (an absent, hidden or unreadable tree, alike), `403` in
-`PATCH`'s code and words (`not-yours`, or `nobodys-tree` for a tree no account owns), `409 step-gone`, `409 depth-limit`,
-`409 step-opens-a-tree` (the step's pointer is valid, Legacy pointers) and
-`503 save-pending` (the parent's save is being retried; the same request creates once it lands). No signed-out caller
-reaches the registry (`401`).
-
-`POST /v1/trees/{id}/fork` answers `201 {seq, data}`, the root copy's document (Runtime). A requested
-`title` past 200 characters is refused `400` with the admission's sentence, and nothing is copied. A source
-that is absent, hidden or not the caller's to read answers `404`; a subtree's id is refused `409`
-`not-a-root`, `{code, error, parent: {tree, step}, root}`.
-
-`GET /v1/trees` answers the caller's own standing roots, newest activity first, each row `{id, title,
-total, done, createdAt, updatedAt, dominantKind?, openers, branch}`: a subtree is no row, and counts in its
-parent as the one step that owns it, judged with every standing tree of theirs. `branch: {subtrees,
-steps}` is what the root's removal takes (Model, Subtrees). `openers` names the caller's other
-standing trees with a present step whose pointer names the row's tree, `[{treeId, steps}]` in tree id
-order, `steps` counting those steps; the tree's own pointers at itself go with it and are not among
-them, and it is `[]` when nothing opens the tree. It is what a removal would take with the tree, and
-it is judged from the trees the list already holds (`OpenedTrees::openersOf`), with no further read.
-MCP `list_trees` answers the same rows without `openers`, each with its `url`.
-
-`DELETE /v1/trees/{id}` removes a root, and with it every branch under it and the steps that open it
-in the caller's other trees: an opened tree goes as a node does. A removal is final. Aimed at a
-subtree it is refused `409` `not-a-root`, `{code, error, parent: {tree, step}, root}`, to its owner,
-and nothing is removed: a subtree goes and comes back with its owning step. What the removal took,
-`TreeRepository::branchSizes` of the removed root, is read once the removal has passed every gate —
-a refused removal reads nothing more than the gates do — and the answer carries it as `branch:
-{subtrees, steps}`, left out when that read fails, which is reported and undoes nothing. First, with no strand held, the caller's standing trees
-other than this one that hold a present step whose pointer names it are read in one statement
-(`TreeRepository::treesOpening`, keyed on the caller's own trees and reading each one's steps through
-`tree_nodes_pointers_idx`, so pointers other accounts plant at the tree are never read; for a tree
-a pointer is not valid at — one that is not the caller's, does not stand or is a subtree — it answers
-none). Each step is read by its own register, so a tree whose step owns a subtree and still names the
-removed root there is read too, and the cascade deletes no such step: in the tree's room it opens its
-subtree. When that read fails nothing is removed and the delete is
-refused `503` with code `cascade-unavailable`, which the caller may retry. Then, under the tree's
-strand, the read gate, the owner check, the soft-delete and the room's retirement run in that order;
-a step pointed at the tree between the read and the soft-delete is not among those read, and points
-nowhere. Once that strand is released, each tree read, in tree id order and under its own strand
-alone, has its steps that open the tree deleted as MCP `delete_node` with `prune: true` deletes nodes
-(`NodeEdits::deleteNodes`): one op under one seq, broadcast to its open pages, the edges they dangle
-removed with them and the caller's marks on them cleared, a closed tree opened for it and saved before
-the next. The read and every tree's statements wait for a lock at most a second, and all of it ends
-eight seconds after the read began (`StatementLimits`, `TreeRegistry::kCascadeLockWait` and
-`kCascadeTime`), so a reply never waits on a stuck tree for longer. It answers `200` with what became of
-those steps, per tree in tree id order:
-
-- `removed: [{treeId, nodeIds}]`, always present: the steps were deleted and saved.
-- `unsaved: [treeId]`, present only when it names a tree: the steps were deleted in the tree's room
-  and sent to its open pages, and the save then failed. They are gone now, and the registry retries
-  the save until it lands (a save that fails, Runtime); should the server restart before it
-  does, they come back, without the caller's marks the delete cleared.
-- `incomplete: [treeId]`, present only when it names a tree: nothing was deleted there — its room
-  could not be opened, the marks not cleared, or the eight seconds ran out before it was reached — and
-  the steps stay. Each points nowhere: it reads as an ordinary step, `get_diagnostics` lists it in
-  `danglingPointers`, and the caller can clear its pointer or delete it by hand.
-- `branch: {subtrees, steps}`, what went with the root.
-
-MCP `delete_tree` answers `{deleted, id, removed, branch}`, with `unsaved` and `incomplete` on the same
-rule, and refuses under `cascade-unavailable` with nothing removed, and a subtree's id under
-`not-a-root`, as the REST door does. Each is answered to
-the tree's owner alone and names only their trees; a refused delete edits nothing.
-
 `GET /v1/trees/{id}/progress` answers the owner's overlay, `{marks: [{node, status, at, markedAt,
-outOfOrder?}]}`, to anyone who can read the tree: the stored marks to a caller who can write it, whose
-view derives completion again from the tree's `opens`, and `readerView` of them (Model) to every other
-reader. It also answers `subtrees: [{node, tree, done, total}]`, what each standing subtree of the roadmap has come to. It answers `200` whether or not the trees could be
-followed.
+outOfOrder?}]}`, to anyone who can read the tree: the stored marks to a caller who can write it and `readerView` of them
+(Model) to every other reader. It also answers `subtrees: [{node, tree, done, total}]`, what each standing subtree of the
+roadmap has come to. An absent tree, one the caller may not read and one whose read fails answer `404` alike.
 
 `/v1/gallery` and `/gallery` are anonymous-allowed; a session only adds the two facts a row wears
 about its reader and never changes which trees are listed, the public roots alone. A card's `done` counts the owner's marks
@@ -1039,240 +650,29 @@ shown and from no mark they are not. The reminders pause POST carries no
 credential — only the secret from the recipient's own mail — and answers 204 either way. The admin
 sweep is closed unless `REMINDERS_ADMIN_TOKEN` is set.
 
-## WebSocket surface
-
-`products/roadmap/adapters/ws/`, mounted at `/v1/socket` where the rooms serve. Where the engine serves roadmap's scopes
-the path is retired (`WriteRoutes::retireSocket`): its upgrade and a plain GET of it answer 410 `client-update-required`,
-which is how an old build that cannot read a failed upgrade learns it is retired. One socket, JSON frames, `t` names
-the frame type. The
-credential is presented at the upgrade; every write re-proves the session, throttled to one lookup
-a minute, and a revoked session narrows to a guest in place. Visibility is re-asked per frame.
-
-Client → server: `ping` · `subscribe {treeId, vector, lastSeq?}` · `subgraph` (a serialized `Subgraph`, with
-`branches: [subtreeId]` naming the subtrees it takes with the owning steps it deletes) ·
-`progress {treeId, frameId, marks[{node, status, at}]}` · `presence {treeId, …}`.
-
-A subscribe's `lastSeq` is the last seq the subscriber applied. When it is a non-negative whole
-number the delta also holds, whole, everything that landed late past it (Model, land seqs); absent, or
-anything else, the vector alone cuts the delta and the subscribe is not refused for it. An empty
-vector is answered the whole state either way.
-
-Server → client: `pong` · `subgraph` (intent `delta` carrying `seq` and `reach` as the subscribe
-answer, with the title and guide registers when the vector does not cover their stamps or they
-landed late past `lastSeq`; intent
-`live` for a peer's broadcast, with no `reach`; either is the frame's `readerView` for a connection
-that cannot write the tree, and the delta's `reach` is that same verdict: `writer` for a connection
-that can, `reader` for any other) ·
-`progress` (intent `graft` on subscribe, echo otherwise) ·
-`subgraphAck {treeId, frameId, seq?, unsaved?, refused?}` · `progressAck {treeId, frameId, refused?}` ·
-`skew {treeId, frameId, serverNow}` · `reject {treeId, code, reason, frameId?}` · `presence` ·
-`peer` · `subtree {treeId, seq, step, subtree: {id, depth}}`.
-
-`subtree` says a subtree was created under `step` (Model, Subtrees). It takes the tree's next seq and
-goes to every subscriber, reader and writer alike, carrying the same bytes: whoever may read the tree
-may read its subtrees, whose access is its root's. Both doors that create a subtree, REST's and MCP's, send one for
-each subtree they create. The web client takes its seq as it takes a live frame's (`docs/GRAPH_SYNC_DESIGN.md`) and
-stands the new subtree, empty, on its step.
-
-The subscribe answer carries `subtrees: [{step, id, depth}]`, one per present step that owns a
-subtree, read under the strand with the delta, so a client that missed a `subtree` frame heals on its
-next subscribe; it goes to readers and writers alike and is absent when the steps own none. It is
-told, never a register: no client writes it and no join reads it. A subtree's own subscribe answer
-carries its name, its owning step's label under that label's stamp, as the `title` register whatever
-the vector covers; the name is read off the stored rows after the strand is released, and its stamp is
-the parent's and is never folded into the answer's coverage. The subtree's own title register is
-neither sent nor covered. A read of the name that fails is answered by a `server-error` reject, as a
-failed join is, and the client asks again.
-
-`progressAck.refused` is present only when the frame carried a mark that was refused: an array of
-`{node, code}`, one per refused mark in the frame's order. The one code is `opens-a-tree` — the node
-holds a valid pointer and the connection can write the tree, so the node is complete when the tree
-it opens is and takes no mark (`OpenedTrees`, Model). It names the node and nothing of the opened
-tree. A mark that lost to a later stored stamp is not refused and is not listed. The frame is not
-rejected: its other marks are recorded, echoed and acknowledged.
-
-`subgraphAck.refused` is present only when the frame would have changed the pointer of a step that owns
-a subtree — a stamp past the one the step's register holds, naming another tree than the subtree, an
-empty one included — and the room has not joined that frame before: an array of `{node, field, code}`,
-one per such step in the frame's order, `field` `opens` and `code` `owns-a-subtree` (Model, Legacy
-pointers). It names the step and nothing of its subtree, and goes to the frame's sender alone. That
-register was not stored and is not broadcast; every other register of the frame landed as the ack says,
-and `seq` is absent when nothing else did. An echo of the step's own subtree, a pointer the register
-holds under that stamp or loses to, and a retried frame are not refused.
-
-Reject codes are a stable wire contract — branch on `code`, never on `reason`:
-`no-such-tree` · `server-error` · `sign-in-required` · `tree-too-large` · `bad-frame` ·
-`not-yours` · `nobodys-tree` (the last two from `writeRefusalFor`, on the write lane) ·
-`branch-unconfirmed`.
-
-A `subgraph` frame that would delete a step owning a subtree its `branches` do not name is refused
-whole as `branch-unconfirmed`, with nothing of it landed (Model, Subtrees): the reject carries
-`branches: [{step, subtree, steps, subtrees}]`, one per such step in step order, and the first one's
-`subtree`, `steps` and `subtrees` beside its code, the counts left out when they could not be read.
-A frame whose `branches` is not a list of tree ids is refused as `bad-frame`. A frame's `branches`
-are never broadcast. Deleting the step hides the subtree: each page open on a tree of its branch
-whose room is live is sent the `no-such-tree` reject at once and is no longer sent its frames; one
-whose room had closed is sent nothing of it, since only a live room makes a frame, and is told within
-the 15 s re-proof of every open subscription, as a reader of a root made private is (`AUTHZ.md`). A
-subscribe that joins while an owning step above it is deleted is asked the gate again once it has
-joined, and is refused `no-such-tree` with nothing of the tree sent.
-
-Limits and rules:
-
-- Frame rate: 50/sec sustained per connection, burst 100. A flooding connection's frames are
-  dropped before parse.
-- Message size: an inbound message carries at most `kMaxSocketMessageBytes` (1 MiB,
-  `domain/Command.h`; `packages/api-contract/roadmap-socket.json` names it and the size the web
-  client packs its frames under). `main.cpp` sets it as the framework's limit, which is one limit
-  for every socket the server serves and drops the connection of a larger message before any handler
-  runs: nothing is answered and no write line is logged for it. A node entry at every field's cap
-  fits a message of its own.
-- Skew clamp: a frame stamped past `now + 5 min` is refused whole (a `skew` frame), title and guide
-  registers included — a runaway stamp must not own a name or a guide for years. Both lanes apply it.
-- A progress frame carries at most 2000 marks; a mark missing node, status or stamp refuses the
-  whole frame.
-- A progress frame is refused whole — a bad mark, a skewed stamp, a failed read gate — or applied
-  per mark: each mark is its own last-writer-wins register, so the marks that landed are echoed and
-  the ack names the ones `refused`. A replica's mark loses to a later stamp the row holds
-  (`StampedBy::replica`); a server door's mark — MCP `update_nodes`, an import's `progress[]`, the
-  clear a delete makes — always lands, at its own stamp or just after a later one it finds
-  (`StampedBy::server`). Either way one statement reads the row and writes it
-  (`ProgressRepository::setStatuses`), and what a mark did is that statement's answer
-  (`ProgressWritten`). It joins no op log and echoes only to the same account's
-  sessions — never to collaborators. The room is consulted under the tree's strand and the
-  repositories are read and written after it is released.
-- Presence is ephemeral, never persisted, flushed on a 50 ms timer (latest-wins per actor).
-- Drogon does not wrap WS callbacks: an exception escaping the frame handler aborts the process.
-  Decode failures are refused by code, never by throw.
-- A frame whose text is not one whole JSON value — a break after a complete field, a lone
-  surrogate, a second value after the first — is refused whole as `bad-frame`, carrying the
-  `treeId` and `frameId` its readable head names; no part of it is applied.
-- A guide register of only spaces, tabs and line breaks is refused as `bad-frame`: its sender
-  stamped that text, so it cannot be stored as `""`, and a client sends `""` for no guide.
-- A `subgraph` frame whose save fails is acked with its seq and `unsaved: true`: it has landed in
-  the room and been broadcast, the registry retries the save, and the sender does not send it
-  again. One whose room cannot be opened is answered `server-error` with its `frameId`, and one
-  whose tree's row went away under the live room `no-such-tree`.
-
 ## Persistence
 
-PostgreSQL; `db/schema.sql` is the one file, applied in order and idempotent.
+PostgreSQL; `db/schema.sql` is the one file, applied in order and idempotent. Roadmap's records live in the sync
+engine's `roadmap_*` tables (`products/roadmap/sync/README.md`). Beside them:
 
 | Table | Holds |
 | --- | --- |
-| `trees` | title and guide (each LWW: `<register>_hlc` plus the `<register>_ms`/`<register>_counter` numeric split), `guide_inherited`, `owner_id`, `visibility`, `head_seq`, `title_land_seq` and `guide_land_seq` (Model, land seqs), `forked_from`, `deleted_at`, `document` jsonb; the tree's place: `parent_tree`, `parent_step`, `root_tree`, `depth` |
-| `tree_nodes` | one row per node: `created_hlc`/`deleted_hlc` plus each register and its `_hlc`, `present` and `land_seq` (Model, land seqs); `tree_nodes_opens_idx` finds the present nodes that open a given tree, and `tree_nodes_pointers_idx` the trees a given tree's present nodes open, and whether they open a given one |
-| `tree_edges` | one row per `(from_id, to_id)`: `added_hlc`, `removed_hlc`, `land_seq` |
-| `tree_kinds` | one row per legend kind: hue, label, description, rank, each with its stamp, and `land_seq` |
-| `tree_ops` | append-only log — `(tree_id, seq)` pk, `unique (tree_id, op_id)` for idempotency; where the engine serves roadmap, its binding writes one row a gesture (`products/roadmap/sync/README.md`) |
-| `node_progress` | per-user private overlay — status, `out_of_order`, `hlc`, `stamp_ms`, `stamp_counter` |
-| `tree_og_images` / `tree_og_videos` | the share card PNG and loop, inline `bytea`, one row per tree |
-
-Rules:
-
-- The lattice is entry-grow-only. A save upserts only the rows it touched and deletes nothing; a
-  delete is a tombstone stamp. Stamps are canonical HLC text and are never compared in SQL —
-  `present` is computed by the writer for read-side projections.
-- `trees.document` is the whole-tree jsonb blob, read only as a fallback for trees whose per-entry
-  rows are not yet backfilled. Nothing new depends on it.
-- `tree_ops` scales with edits, not nodes. `ActivityFeed` projects it; `open()` reads only the seq
-  and stamp of the rows past the snapshot's head, none for a tree level with its log.
-- A root's deletion writes its `deleted_at` and retires its room, then tombstones the steps of the
-  owner's other trees that open it (HTTP surface, `DELETE /v1/trees/{id}`); a subtree's `deleted_at`
-  is never written. Reads exclude deleted rows and every tree under a deleted root, and save never
-  clears the tombstone. Recreating the caller's own deleted ID returns
-  `Creation::retired`, so a client can stop replaying it instead of reminting an ID.
-- An erased account's trees are deleted outright, its subtrees among them, whose rows carry their
-  root's owner, with their rows, ops and everyone's progress on them (`backend/AUTH.md`), and their
-  rooms are retired once that commits. A save lands only on a row
-  that stands: a room whose tree row is gone saves nothing and lands no op rows.
-- Progress upserts compare numeric `(stamp_ms, stamp_counter)` strictly; a tie loses without
-  consulting the actor. Clears retain a stamped `none` row.
-- The og-image and og-video rows carry no FK to `trees`: they are addressed by tree id and read
-  behind the access gate every door asks (`RoomRegistry::accessOf`), so a stray row, or a hidden
-  branch's, is simply unreachable.
-- A tree's place (Model, Subtrees) is written once, at insert, by the store. `trees_place` makes a
-  row inserted without a parent a root, `root_tree` its own id and `depth` 0, whoever inserts it, so
-  a binary that knows nothing of subtrees still writes roots, and `db/schema.sql` makes a root of
-  every row that has no `root_tree`. A row inserted with a parent takes its `root_tree`, its
-  `owner_id` and its `depth` from the parent's standing row, held against its removal, whatever the
-  insert names; a parent that does not stand is refused, and so is one at depth 8, and so is a place
-  naming a parent without a step or a step without a parent. Its `visibility`
-  column holds `private`, and no read of its access reads it. `trees_place_fixed` refuses an
-  `UPDATE` that changes any of the four. `trees_parent_step` is unique on (`parent_tree`,
-  `parent_step`) for rows with a parent, so a step owns one subtree whatever writes it.
-
-Indexes that exist because their query runs on every render: `trees_owner` (the registry list),
-`trees_forked_from` (fork lineage, asked once per share page and once per gallery card),
-`trees_public` (the listed slice of a mostly-private table).
+| `tree_ops` | append-only log of deeds, `(tree_id, seq)` pk, `unique (tree_id, op_id)`: roadmap's binding writes one row a gesture (`products/roadmap/sync/README.md`), and `ActivityFeed` projects it |
+| `tree_og_images` / `tree_og_videos` | the share card PNG and loop, inline `bytea`, one row per tree, addressed by tree id and read behind the access a door asks of the engine's records, so a stray row is unreachable |
+| `trees`, `tree_nodes`, `tree_edges`, `tree_kinds`, `node_progress` | the tables of roadmap's own sync, which production's roadmaps were adopted from (roadmap-on-the-engine.md §8.1). The server serves nothing from them; an account's erasure deletes its rows in them (`adapters/postgres/PgRoadmapErasure`) |
 
 ## Subtree inventory
 
-`windmill_subtree_inventory` (`platform/infra/subtree_inventory.cpp`) counts how the pointers between
-the stored trees meet a model in which each step owns at most one subtree and each subtree has one
-owning step, and, under `engine`, the sync engine's roadmaps by owner and visibility and its pointers
-alive with no `opens`. It reads `DATABASE_URL`, prints one JSON object of counts on stdout and nothing
-else, and never writes. A failure prints one fixed sentence on stderr and exits 2 without
-`DATABASE_URL`, 1 otherwise. Its completion is `roadmap.subtree.inventory` (`OBSERVABILITY.md`). On
-production it runs inside the live server container through the **Ops · subtree inventory** workflow,
-which seals the counts to the owner's certificate and keeps them as the run's artifact, out of the
-public job log (`deploy/README.md`).
+`windmill_subtree_inventory` (`platform/infra/subtree_inventory.cpp`) counts the sync engine's roadmaps by owner and
+visibility and its pointers alive with no `opens`. It reads `DATABASE_URL`, prints one JSON object of counts on stdout and
+nothing else, and never writes. A failure prints one fixed sentence on stderr and exits 2 without `DATABASE_URL`, 1
+otherwise. Its completion is `roadmap.subtree.inventory` (`OBSERVABILITY.md`). On production it runs inside the live server
+container through the **Ops · subtree inventory** workflow, which seals the counts to the owner's certificate and keeps them
+as the run's artifact, out of the public job log (`deploy/README.md`).
 
-The read is `PgTreeRepository::eachAccountsTrees`: one statement over `trees` and the present pointers
-in `tree_nodes`, read through `tree_nodes_pointers_idx`, in a `READ ONLY` transaction. A cursor fetches
-it a thousand rows at a time, ordered by account, so the tool holds one account at a time. A step
-counts when it is present in a standing tree of an account. Deleted steps, every step of a deleted
-tree and every tree nobody owns are left out. `inventory` (`domain/SubtreeInventory.h`) judges each
-account alone by the validity rule `OpenedTrees` holds (Model) over the pointers alone, each standing
-tree read as a root since the read takes no owning step, and the accounts' counts are summed:
-
-- `trees` — the standing trees, and the account's deleted trees a counted step still names.
-- `roots` — standing trees no valid pointer opens. Another account's step is never a valid pointer, so
-  a tree only someone else's step names is a root.
-- `owned` — standing trees on no loop that exactly one step opens, from another tree. They convert with
-  no choice.
-- `hanging` — owned trees no root reaches through owned trees alone: they hang under a tree opened twice
-  or under a loop, and `depth` leaves them out.
-- `multiOpened` — standing trees on no loop that two or more steps open, with `sameTree` (two or more
-  of those steps in one tree), `acrossTrees` (those steps in two or more trees; a tree may count in
-  both) and `maxOpeners`, the most steps opening one of them, counted up to 100.
-- `cycles` — standing trees on a loop of valid pointers, with `selfPointers`, the steps opening the tree
-  they stand in, and `loops` by how many trees each holds: `1`, `2`, `3-8` and `9+`. A loop is a set of
-  trees each of which leads to every other (`OpenedTrees::loops`), so two loops through one tree count
-  as one. `byEntries` counts the loops again by how many present steps from outside the loop open one of
-  its trees: `0` (the loop needs a root of its own), `1` (a cut that needs no choice) and `2+`.
-  `alsoMultiOpened` counts the trees on a loop that two or more steps open, the loop's own steps and the
-  tree's included; `multiOpened` does not count them.
-- `dangling` — steps whose pointer is not valid, by what it names: `missing` (no row, shaped as a tree
-  id), `deleted` (the account's own deleted tree), `foreign` (another account's tree or nobody's,
-  standing or deleted) and `notATreeId` (no row, and not shaped as a tree id).
-- `depth` — the trees a root reaches through owned trees alone, at `1`, `2`, `3` and `4+` pointers
-  down, and the `deepest`. An owned tree under a tree opened twice, or under a loop, has no depth.
-- `depthIfResolved` — every standing tree at the deepest any choice could nest it, in the same buckets,
-  and the `deepest`: an upper bound on the nesting the conversion can make. It is the longest way down
-  valid pointers, where a loop of n trees counts n deep. Whichever steps a choice keeps, a way down from a
-  root enters a loop at most once and passes each of its trees at most once, so a loop cut into a chain
-  can stack all its trees; every tree of the loop is counted at the depth of the deepest of them. A tree
-  or a loop that nothing outside it opens starts at the top.
-- `accounts` — `withPointers`, the accounts with any step that names a tree, and `needingChoice`, those
-  with a tree opened twice, a tree on a loop or a dangling step.
-
-Every standing tree is counted in exactly one of `roots`, `owned`, `multiOpened` and `cycles`. A tree
-on a loop is counted under `cycles` whatever else is true of it, since a loop has no owning step until
-one of its pointers goes. The other three are told apart by how many steps open the tree.
-
-The doors that set a pointer are `POST /v1/trees` (a posted document), the
-socket's `subgraph` frame, MCP `create_node`, `update_nodes` and `import_subgraph`, and a fork of the
-owner's own tree, which keeps its pointers. A tend cannot set one. `tree_ops` does not record which
-door set a pointer: a frame's row is its headline deed, which never carries `opens`, so a frame or an
-`import_subgraph` graft that sets only a pointer leaves no row (Convergence), and a command's row
-carries the pointer under the `srv-` op id that MCP, tending and a removal's cascade share. These
-counts name no door.
-
-`engine` is read from the tables production serves, the engine's `roadmap_*` (`products/roadmap/sync/`),
-in a second transaction, `REPEATABLE READ READ ONLY`, so its two statements read one snapshot. It is a
-hand-run read of whole tables, so it sets `statement_timeout` to 60 s for itself, past the pool's 5 s: a
-large table is counted, not cut off, and a read past a minute fails like any other.
+It reads the engine's `roadmap_*` tables (`products/roadmap/sync/`) in one transaction, `REPEATABLE READ READ ONLY`, so its
+two statements read one snapshot. It is a hand-run read of whole tables, so it sets `statement_timeout` to 60 s for itself,
+past the pool's 5 s: a large table is counted, not cut off, and a read past a minute fails like any other.
 
 - `visibility` — every roadmap whose `tree` record is alive, once, by whose it is: `house`, the roadmaps
   of the house account (`kHouseAccount`, `domain/Access.h`), which owns every roadmap nobody owned
@@ -1292,40 +692,11 @@ large table is counted, not cut off, and a read past a minute fails like any oth
   wrote the life alone leaves it, and `clientPut` for any other actor, a client's put that revived the
   pointer.
 
-What the counts beside `engine` do not measure, because it is not in `trees` or `tree_nodes`:
-
-- **The on-device store.** The web keeps each tree it holds, and the whole of every tree born signed
-  out, in the browser's IndexedDB database `windmill-sync`, store `trees`: one record per tree with
-  the structure lattice (each node's `opens` and `opensAt`), the confirmed baseline, the progress lane
-  and the unsent gestures (`web/src/products/roadmap/carry/oldFormat/SyncStore.js`). The trees born signed out
-  are indexed in localStorage under `windmill:device-trees` (`persistence/LocalTreeRegistry.js`). The
-  current web writes neither: its carry-over reads them and carries what they hold onto the sync engine
-  (roadmap-on-the-engine.md §8.2). Only web code running in that browser reaches this store, or the
-  server door its writes arrive at.
-- **Queued edits held in browsers.** A record's registers newer than its confirmed baseline are the
-  browser's outbox (`carry/oldFormat/pendingWrites.js`), a node's `opens` among them. An older bundle a
-  tab still runs sends them as socket `subgraph` frames, and the room holds `opens` to its length alone
-  (Model); the current web carries them over. localStorage may also hold marks under
-  `windmill:progress:<tree>` (`persistence/ProgressStore.js`), which the carry-over carries; they are
-  marks, never a pointer.
-- **Document-only records.** A browser that refuses IndexedDB keeps the same records in the tab's
-  memory alone (`DocumentRecords` in `SyncStore.js`); they reach the server only as that tab's frames
-  and are gone with it. On the server, `trees.document` holds the lattice of a tree whose rows were
-  never backfilled, and `load` backfills them on the tree's first open. Nothing has written the column
-  since rows replaced it, before `opens` existed, so it holds no pointer; the inventory does not read
-  it.
-
 ## Open items
 
 - A tombstoned node's edges are retained for resurrection and nothing compacts them, so the
   lattice grows monotonically.
 - `label` is LWW, so a concurrent rename drops the loser.
-- A second server process can collide on `(tree_id, seq)`; room heads and presence are local and
-  the server clock actor is not instance-qualified. Run one writer per database.
-- `TreeRoom::appliedOpIds_` grows without a bound; `tree_ops` also enforces durable op-ID uniqueness.
 - `ActivityFeed::displayActor` recognizes `dev` and guest IDs, but renders real user UUIDs as the
-  tree itself. Offline flushes retain only one coarse headline for the coalesced gestures.
+  tree itself.
 
-Cross-surface coverage and offline durability are specified in
-[graph sync](../docs/GRAPH_SYNC_DESIGN.md). The
-[golden corpus](test/golden/SCHEMA.md) does not yet test the real C++ and JavaScript implementations.

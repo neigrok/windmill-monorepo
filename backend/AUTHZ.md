@@ -1,7 +1,7 @@
 # Authz — enforcing the session on the data plane
 
 `AUTH.md` gives identity (a session behind a cookie or bearer). This is enforcement: how that
-session gates the tree, WebSocket and MCP surfaces.
+session gates the tree, sync and MCP surfaces.
 
 ## The model
 
@@ -115,22 +115,15 @@ Visibility-gated read, owner-only write, per-user progress. The two predicates a
   of that subtree to every reader, as the step's `subtree` counts do. A tend marks as the owner and is
   refused the same way, in a sentence that names the node and no tree.
 
-`owner_id` is written by exactly three statements, the `INSERT` in `create`, the `INSERT` in `fork`
-and the `INSERT` in `createSubtree` (`products/roadmap/adapters/postgres/PgTreeRepository.cpp`),
-where `trees_place` (`db/schema.sql`) writes the parent's owner whatever the statement names. There
-is no `UPDATE` of that column anywhere, so a row with `owner_id IS NULL` is unwritable through every
-surface and can be repaired only by hand in SQL.
+A roadmap's owner is the account whose product scope holds its `tree` record (`RoadmapRecords::ownerOf`). No write
+moves a record between accounts, and the house account, which owns every roadmap nobody owned before roadmap's move onto
+the engine, is signed in by nobody, so what it owns is written by nobody.
 
 **A subtree's access is its root's** (`SPEC.md`, Model, Subtrees, and Authorization): every gate
 above answers a tree with a parent from its root's row — the root's owner and visibility, and absent
 while the root is deleted — and its path: absent, to its owner and every reader alike, while an owning
-step on the way down from the root is deleted. For a live room it answers from the access every live
-room of the root's trees shares, which narrows before the root's row and widens after it, and which
-each parent room tells, as its writes land, which of its owning steps are present, so a deleted step
-hides its branch on every gate at once and its revive shows it again. A subtree's own `visibility`
-column is not read. So whoever may read a tree may read every standing subtree under it and every tree
-above it, which is why the `subtree` frame, the subscribe answer's `subtrees` and a node read's
-`subtree` — MCP's among them — go to a tree's readers with the subtrees' ids and the owner's counts,
+step on the way down from the root is deleted. So whoever may read a tree may read every standing subtree under it
+and every tree above it, which is why a node read's `subtree` — MCP's among them — goes to a tree's readers with the subtrees' ids and the owner's counts,
 and why a tree read, MCP `get_tree`'s too, answers its readers the `path` down from its root. A tend
 is answered no `path`, `parent`, `root` or `depth`: `ScopedToolHost` drops them from its replies, as
 it withholds the guides above, and it is not offered `branches`: a step's subtree is removed by its
@@ -151,7 +144,7 @@ refused `branch-unconfirmed` after the write gate. Pointers stay the writer's al
 
 `SentCaller` (`platform/adapters/http/Caller.h`) reads a request's caller by the one credential rule
 (`AUTH.md`, Native surface notes) and `AuthService::revalidate` resolves each session's digest to its
-account and rolls the session. The REST routes and both sockets reuse them, and no surface trusts a
+account and rolls the session. The REST routes and the live sync socket reuse them, and no surface trusts a
 client-supplied user or actor id.
 
 ### REST
@@ -164,60 +157,8 @@ the answer for a private one, its owner's included, and for an absent or unreada
 `private, no-store`, so no cache hands one caller's answer to another and the two read alike.
 
 Reads gate on `canRead` and answer a denial as a `404` byte-identical to absence. Writes require an
-authenticated caller (`401` for anonymous) and then gate on `canWrite`. Progress writes carry the
-resolved caller into `node_progress`. The fixed `dev` actor survives only as the default
-`WINDMILL_MCP_USER` of the two standalone MCP binaries and as `main.cpp`'s MCP fallback.
-
-`StoredTree` (`products/roadmap/ports/TreeRepository.h`) carries `owner` and `visibility` up to the
-room, so the authz decision reads loaded facts instead of issuing a second query.
-
-### WebSocket (`/v1/socket`)
-
-The upgrade is authenticated, not each frame. Its gate (`TreeUpgradeGate`, `Collab::admit`) reads the
-caller through `SentCaller` before the connection upgrades, and `Collab::onOpen` stores a `Principal`
-(`products/roadmap/adapters/ws/PresenceHub.h`) in the connection context.
-
-- An upgrade that sends no credential, or one credential no live session holds, joins as a read-only
-  guest (`u<N>`, `authenticated = false`), because a public tree has to be watchable by a stranger.
-  Credentials the rule refuses answer `401 unauthenticated`, and nothing upgrades.
-- A stated `Origin` must be allow-listed or the upgrade answers `403 untrusted-origin` — the same
-  set `main.cpp` composes for CORS, handed to `Collab` through `RoadmapDeps`. A client that sends no
-  `Origin` is untouched: only a browser sends one.
-- The `Principal` keeps the session's digest, never the secret, plus `checkedAtMs`. A socket outlives
-  the request that opened it, so both writers and readers re-prove the session (throttled to one
-  lookup a minute) and a revocation reaches a connection opened before it.
-
-**Read authorization is re-decided, not granted once.** `Collab::reachOf` is the single verdict —
-`canRead`, then `canWrite`, against the tree's *current* access facts, answering nothing, the
-reader's view or the whole frame — and four things run it: `subscribe`, which asks the room's gate
-again once the subscription has joined, so a branch hidden while its room opened refuses it; every
-fan-out on `WsPresenceBus` (a refused connection is dropped from that tree and told "no such tree");
-`RoomRegistry::setVisibility`, `RoomRegistry::retire` and an owning step's change of presence, which
-tells each live room below the step, so a share flip, a deletion and a branch's hide land on the
-event; and `Collab::reproveReaders`, a 15 s sweep over every open subscription, which is the only
-road for the revocations no event carries — a session revoked on a tree nobody is editing; presence,
-since `PresenceHub::flush` fans cursors and selections straight to its roster at 20 Hz and never
-touches the bus; and a subscription to a tree whose room had closed when its root went private or its
-branch hid. Such a reader is sent nothing of the tree meanwhile, since only a live room makes a
-frame, and is told "no such tree" within the 15 s.
-
-**`reachOf` never goes to the database.** A fan-out runs it under the tree's strand, and re-proving N
-sessions there costs one serial lookup per subscriber per minute with the strand held. The re-proof
-(`stillAuthorized`) therefore runs in exactly two places, both off every strand: on `subscribe`'s own
-thread, and on the sweeper's. `Principal::authenticated` and `checkedAtMs` are `std::atomic` because
-of that sweeper.
-
-`subscribe`, the write frame, the progress mark, `TreeApi::readRoom` and both `ForkService` entries
-(`fork`, and `describe`, the unauthenticated magic-link invite) decide on `RoomRegistry::accessOf` —
-the stored `owner` + `visibility` row and the tree's path, or a live room's shared access — **before**
-`open()` builds a room: a caller about to be
-refused must not be the reason a whole lattice is loaded, since with a bounded room table that load
-evicts a room somebody is using.
-
-The real `UserId` is the op `actor`, the `undoKey` and `progressUser_`, so undo and progress are
-per-user. It does not go on the wire: presence frames carry a per-room seat id (`p<N>`,
-`PresenceHub::Member::seat`) instead of `users.id`, because presence fans out to every co-viewer on
-any public tree. The display name is still shown.
+authenticated caller (`401` for anonymous) and then gate on `canWrite`. The fixed `dev` actor survives only as
+`main.cpp`'s MCP fallback.
 
 ### MCP-HTTP (`/mcp`)
 
@@ -227,9 +168,9 @@ access token bound to this resource, a personal MCP API key (`mcp_keys`, digest 
 shared `WINDMILL_MCP_TOKEN`. Each credential answers with its own grant, so a read-only token stays
 read-only for the rest of the request. No match is a `401` carrying the
 `WWW-Authenticate: Bearer resource_metadata=…` challenge the MCP Authorization spec requires. With
-no auth wired at all (local, stdio, tests) the default caller is used.
+no auth wired at all (local, tests) the default caller is used.
 
-Tool gating is the same predicate as REST: `RoadmapTools` runs `canRead` on every read tool and
+Tool gating is the same predicate as REST: `RoadmapDoorTools` runs `canRead` on every read tool and
 `canRead` then `canWrite` on every mutating one.
 
 The rate limiter sits in front of all of it. It is a `registerSyncAdvice`, not a Drogon filter,
@@ -245,16 +186,6 @@ wires OAuth and personal MCP keys, so an empty shared token still requires one o
 - **Rolling-session write amplification.** `AuthService::revalidate` calls `refreshSession` — a DB
   write — on every authenticated call, with no TTL throttle. That is a write per read. Roll only when
   a session is near its expiry.
-- **MCP read tools open the room before the access check.** `RoadmapTools::withRoom` builds the room,
-  then the lambda runs `canRead`; threading the caller into `withRoom` is its own change.
-- **A standing subtree's refusal takes one read longer than an absent id's.** A closed subtree whose
-  stored rows admit it is read again under its root's lock, which keeps a parent room that saved a
-  deletion and closed meanwhile from admitting anyone (`RoomRegistry::accessOf`). So a stranger's `404`
-  on a private standing subtree costs one more primary-key walk than an absent id's: measured on a
-  local Postgres at about 4.3 ms against 3.4 ms for `GET /v1/trees/{id}`, and 4.4 ms against 2.6 ms for
-  the share page, the unfurl card and a fork, enough to tell that a private id names a standing
-  subtree. A hidden subtree answers in the one statement an absent id does (3.5 ms against 3.4 ms), and
-  any tree whose root has a live room answers from memory, faster than either.
 - **No CI guard against a published port.** Nothing in `.github/workflows/` fails if `db`, `server` or
   `embedder` gains a `ports:` mapping or `network_mode: host`. Only `caddy` publishes ports
   (`deploy/docker-compose.yml`), and only convention keeps it that way.
@@ -265,6 +196,6 @@ wires OAuth and personal MCP keys, so an empty shared token still requires one o
 ## Rules that do not expire
 
 - Never read the acting user or actor from the request body or a client field — always from the
-  server-resolved session. The WS `cmd` frame carries no actor; keep it that way.
+  server-resolved session.
 - The `wm_session` cookie is `SameSite=Lax`, which blocks cross-site POST. Don't loosen it to `None`
   without CSRF tokens.
