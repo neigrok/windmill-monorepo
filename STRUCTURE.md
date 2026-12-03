@@ -10,14 +10,14 @@ backend/                    C++20 modular monolith
     infra/                  composition roots for the server and standalone MCP transports
     ai_passes/              optional Ed25519 pass issuer for the AI service
   products/
-    roadmap/                tree domain, synchronization and roadmap adapters
+    roadmap/                tree domain, its sync engine binding and roadmap adapters
     journal/                pages, nudges, voice and echoes
     gym/                    training log, routines, Coach and gym adapters
     probe/                  the sync engine's test-only product; linked into tests and
                             windmill_server_probe, never into windmill_server
   db/                       idempotent schema, the probe's test schema and analyst funnel views
   deploy/                   Docker Compose, Caddy and production configuration
-  test/                     platform/, products/, e2e/ and golden/
+  test/                     platform/, products/, e2e/ and deploy/
 web/                        Vite/React superapp for all three products
   src/
     main.jsx                entry point
@@ -32,7 +32,7 @@ web/                        Vite/React superapp for all three products
   test/                     mirrors the source
 apps/
   ios/                      App/ (the journal and gym app), Sync/ (the sync engine client), Domain/ (the
-                            domain kit, the gym and journal domains on it and roadmap's reads), Agent/
+                            domain kit, the gym, journal and roadmap domains on it), Agent/
                             (the Coach engine), WindmillKit/ (its AI client and runtime),
                             SyncTestingSurface/ and the dev-only SyncProbe/ app
   android/                  Kotlin/Compose gym app; :app, :platform, :gym (its presentation package
@@ -60,7 +60,7 @@ docs/                       product strategy, current contracts, design canon an
 
 **Platform is product-neutral. Products depend on platform, never the reverse or on each other.**
 Composition roots may import each product to assemble the application. Product-specific mechanisms
-stay in their product even when their names sound generic; roadmap owns its node-shaped sync and
+stay in their product even when their names sound generic; roadmap owns its tree domain and
 room machinery.
 
 - **Backend:** each product declares a dependency struct and `registerRoutes` in `routes.h`.
@@ -140,8 +140,7 @@ contents. Native acceptance and a same-key update check precede publication. See
   [Gym Coach on the AI service](docs/foundation/gym-coach-on-ai-service.md), which moves gym Coach onto
   that engine on every surface, is built on the web and on Android; the iPhone's turn still runs on the server.
   [Roadmap on the sync engine](docs/foundation/roadmap-on-the-engine.md), which moves roadmap's records and rules
-  onto the engine and the domain kit, is built, and production's roadmaps sync through the engine; the deletion of
-  roadmap's own sync remains. Of [Roadmap on iOS](docs/foundation/roadmap-ios.md), the iPhone's Roadmap room on
+  onto the engine and the domain kit, is built, and production's roadmaps sync through the engine. Of [Roadmap on iOS](docs/foundation/roadmap-ios.md), the iPhone's Roadmap room on
   them, the Swift domain's reads, entities, rule book and actions
   (`apps/ios/Domain/Sources/RoadmapDomain`) and the Graph's picture (`apps/ios/Domain/Sources/RoadmapLayout`) are
   built and nothing else. [Journal Talk](docs/foundation/journal-talk.md), live speech to text through the AI

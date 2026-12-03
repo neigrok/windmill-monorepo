@@ -874,9 +874,9 @@ that switch on for such an image, and no deploy writes either:
   backend's image ([What a deploy replaces](#what-a-deploy-replaces)) runs every check here as one that replaces it: the
   floor is checked against the `image_tag` dispatched, whose backend inputs the kept image was built from, and the kept
   server's switch and `410` are checked after `up` like a new one's.
-- **The web**: every build's room reads the device's copy, which only a server with the switch on answers. Web Deploy
-  reads the running server's switch before it builds and holds its release unless it reads `on`; its preflight holds
-  any release the running server's switch does not serve.
+- **The web**: every build's room reads the device's copy, which an image built before the server stopped reading the
+  switch answers only with the switch on. Web Deploy reads the running server's switch before it builds and holds its
+  release unless it reads `on`; its preflight holds any release the running server's switch does not serve.
 
 No GitHub variable names the switch, and `deploy.yml` never renders or ships either file.
 `test/deploy/deploy_production_test.py` pins all three.

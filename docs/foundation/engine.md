@@ -8,14 +8,13 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. Sections, 
 **Status:** The C++ server (`backend/platform/**/sync*`) carries the engine, with clients in JS
 (`packages/api-contract/sync/reference/core` and `client`, shared with the JS reference, with browser
 I/O in `web/src/platform/sync`), Swift (`apps/ios/Sync`) and Kotlin (`apps/android/sync-*`).
-`windmill_server` serves gym and journal
-on `/v1/sync`, and the engine is the only writer of their records: web (gym,
-journal), iOS (journal, gym) and Android (gym) write through replicas, a phone's Coach among them, and MCP,
-the web's Coach and gym's import door admit as the server (A.2). Production's gym and journal rows were adopted in place
-(Appendices C and D). `windmill_server_probe` carries the test-only contract. The source composition also
-names roadmap (A.1), whose rules the JS reference model server and the C++ binding carry; `windmill_server` binds
-roadmap and withholds its scopes (§9.2) unless its deployment serves them, as production's does. Production's roadmaps
-were adopted by [Roadmap on the sync engine](roadmap-on-the-engine.md) §8.1.
+`windmill_server` serves gym, journal
+and roadmap on `/v1/sync`, and the engine is the only writer of their records: web (gym, journal, roadmap), iOS
+(journal, gym) and Android (gym) write through replicas, a phone's Coach among them, and MCP, the web's Coach, gym's
+import door and roadmap's doors (A.1) admit as the server (A.2). Production's gym and journal rows were adopted in place
+(Appendices C and D), and its roadmaps by [Roadmap on the sync engine](roadmap-on-the-engine.md) §8.1.
+`windmill_server_probe` carries the test-only contract. Roadmap's rules (A.1) are carried by the JS reference model
+server and the C++ binding.
 
 **Registry contract:** The composed source registry is version 16 with minimum version 16. Gym's
 finite normalized loads have no fixed kg bounds; exact zero is a load and an absent target remains

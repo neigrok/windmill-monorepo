@@ -1,10 +1,9 @@
-// The private lane's replica: one last-writer-wins register per node over `complete | none`. `none` is a value, not a deletion, so a step cleared elsewhere converges instead of being
-// resurrected by an older `complete`.
+// One account's marks on a roadmap: one last-writer-wins register per node over `complete | none`, as the old bundle's
+// stores hold them for the carry-over (`carry/`) and as the server's `/progress` answers them (`HttpTreeRepository`).
+// `none` is a value, not a deletion, so a step cleared elsewhere stays cleared instead of being resurrected by an older
+// `complete`.
 // Two clocks: `at` is the stamp and decides what wins; `markedAt` is when the mark was recorded,
 // the server's instant, and the only one that may be shown to a person.
-// Keep this lane separate from TreeLattice: the structure is shared with everyone who can read the
-// tree and this is one account's private overlay. They share a socket, a clock and a stored blob —
-// never a frame.
 
 // The stamps the old sync wrote and the owner's marks still arrive in: `<ms>:<counter>:<actor>`, a hybrid logical clock.
 export const UNSET = { ms: 0, counter: 0, actor: '' };

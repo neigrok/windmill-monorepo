@@ -5,9 +5,7 @@
 // step owns the tree. So a chain pops one tree per press, and the browser's Back reads what the chip reads. A pointer's
 // way back is that history alone, so a direct link has none; a subtree's is where it sits, so even a link to it leads up
 // to its owning step. An entry outlives a sign-out, so it holds ids alone: a pointer's way back is shown only to whoever
-// holds the tree it leads to, under the title the device keeps for them: where the room reads the device's copy, the
-// holder's list in the replica; elsewhere this device's index, the account's own row or the row of a tree that lives only
-// here. A subtree's is named by the tree read itself.
+// holds the tree it leads to, under the title the holder's list in the replica keeps. A subtree's is named by the tree read itself.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import { readNavigation, requestNavigation, updateNavigationState } from '../../../shell/navigation.js';

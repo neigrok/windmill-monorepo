@@ -1421,7 +1421,7 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   tab it vanishes at once and comes back so after a reload). The guides above a device
   tree are not drawn and not built.
 - **Section 28 · deleting a tree that steps open (28.50–28.52), against the boards.** The steps a deleted tree takes
-  from the person's other trees go through those trees' rooms, so a roadmap open in another window loses them live, as
+  from the person's other trees are deleted by the server (Roadmap on the sync engine §4), so a roadmap open in another window loses them live, as
   it loses any step deleted elsewhere, and a step page open on one closes as it does for any such step; NOTE 28.50 says
   such a tree does not move until it loads again. That leaves 28.38 (the tree was removed between loads) no moment to
   show, and it is not built. Built and not drawn: an opener tree the menu does not hold is counted and never named, and

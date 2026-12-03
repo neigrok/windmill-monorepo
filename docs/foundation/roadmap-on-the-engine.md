@@ -11,15 +11,15 @@ so reviews, code and roadmap nodes can cite them.
 (`packages/api-contract/sync/roadmap.registry.json`, composed beside gym's and journal's), the
 engine's JavaScript reference model server carries its rules ([engine](engine.md) Appendix A.1), the
 C++ server binds roadmap (`backend/products/roadmap/sync/`) and serves its scopes, and the web's room
-reads the device's copy (§8.4). Production's roadmaps were adopted by §8.1's cutover. Roadmap's own sync, a
-lattice and a socket, is deleted from the web and the server: the web keeps the old stores' reader the carry-over
-uses (§8.2), and the server keeps its old tables, which only an account's erasure touches, and the 410s its retired
-routes and socket answer (§8.3). The build order lives in the Roadmap on the engine roadmap tree, which the dogfood
+reads the device's copy (§8.4). Production's roadmaps are in the engine, adopted by §8.1's rules. No change of a
+roadmap travels any other way (P-1): of roadmap's own sync the web keeps only the old stores' reader the carry-over
+uses (§8.2), and the server its old tables, which the demo seeder reads and an account's erasure clears, and the 410s
+its retired routes and socket answer (§8.3). The build order lives in the Roadmap on the engine roadmap tree, which the dogfood
 tree (`t_9362d9bc883e0a1e`) opens from the node `roadmap-on-the-engine`.
 
 **Scope:** Roadmap's move onto the sync engine and the [domain kit](domain-kit.md): the registry,
 the rules every surface shares, what the engine and the kit must gain first, the server's side, the
-move of production's roadmaps, the web's move, and what retires.
+move of production's roadmaps, the web's move, and what retired.
 
 **Out of scope:** The iPhone's Roadmap room ([Roadmap on iOS](roadmap-ios.md)), which is built on
 what this document specifies. [Roadmap Coach](roadmap-coach.md). The Graph's renderer and layout,
@@ -29,8 +29,9 @@ which do not change. Android, which carries no roadmap.
 
 ## §1 Principles
 
-- **P-1 One sync.** Roadmap's records are records of the sync engine. Nothing of roadmap's own sync
-  remains: no lattice, no room, no socket, no store of its own. (R-1)
+- **P-1 One sync.** Roadmap's records are records of the sync engine, and the engine alone carries a
+  change between devices and the server: roadmap has no socket, no server room and no synced store of its own.
+  (R-1)
 - **P-2 The device's copy is the roadmap.** Every surface reads and changes a roadmap in its replica
   and syncs. A roadmap opens from the device's copy, and works with no connection.
 - **P-3 One set of rules.** What a gesture writes, what it refuses and what a reader derives are
@@ -247,7 +248,7 @@ Every gesture is an action on the domain kit, the same in each language.
 - **Signed out**, a roadmap a person makes lives in the device's `anon` replica. At sign-in the
   engine's lineage rule decides: added without asking to an account that holds no roadmaps, and
   otherwise by the person's Add or Discard. At sign-out it asks Keep or Discard for what is unsent.
-  The silent adoption and the silent wipe the web does today both end. A Discard covers exactly the
+  Nothing is adopted or wiped without asking. A Discard covers exactly the
   work its question names or counts (engine §7.10). Where the work holds no conversation, the sign-in
   question names every roadmap the signed-out work changes: the browser's own by name, and another's
   by its changes ("{roadmap} · N changes"), each by the name the browser showed it signed out and
@@ -330,14 +331,14 @@ What a device tells a person when a change of theirs met one made elsewhere.
   takes its key from the sign-up. A root stands only once its tree scope holds its `meta`, which a fork writes last: a
   fork cut short — like a creation cut short — is listed, counted and opened nowhere until its resend finishes it.
 - **The activity feed** keeps `tree_ops`. The binding writes one row for each gesture that leaves a
-  deed, with who made it. Until now it was one row a frame.
+  deed, with who made it.
 - **Other read models** are fed from the typed tables: the gallery and the share page; the owner's
   progress shown to readers, which also answers what each subtree has come to; reminders'
   readiness. None answers admission.
 - **Account emptiness and erasure** count and remove roadmap's new tables with its old ones.
 - **The public demo** is owned by a house account, seeded in the engine's shape when absent and
   never rewritten by a deploy.
-- **Presence and remote cursors end.** (R-6)
+- **No presence and no remote cursors.** (R-6)
 
 **Routes**
 
@@ -347,7 +348,7 @@ What a device tells a person when a change of theirs met one made elsewhere.
 | `POST /v1/trees/{id}/fork` | stays, through the door |
 | `GET /v1/trees/{id}/activity`, `GET /v1/trees/{id}/progress` | stay as reads |
 | The share page, the gallery, the cards and their uploads, reminders, tending | stay |
-| `GET /v1/trees`, `GET /v1/trees/{id}`, `GET /v1/trees/{id}/guides`, `GET /v1/trees/{id}/diagnostics` | answer `410` (§8.3): a device computes each from its copy, and the old tables stop changing at the move |
+| `GET /v1/trees`, `GET /v1/trees/{id}`, `GET /v1/trees/{id}/guides`, `GET /v1/trees/{id}/diagnostics` | answer `410` (§8.3): a device computes each from its copy, and the old tables do not change |
 | `POST /v1/trees`, `PATCH /v1/trees/{id}`, `DELETE /v1/trees/{id}`, `PUT /v1/trees/{tree}/steps/{step}/subtree` | answer `410` (§8.3); MCP reaches the same acts through the door |
 | `/v1/socket` | answers its upgrade and a plain `GET` `410` (§8.3) |
 
@@ -355,10 +356,10 @@ What a device tells a person when a change of theirs met one made elsewhere.
 
 ### §8.1 Production's roadmaps
 
-The data moved in one planned cutover, rehearsed against a copy of production, with the site in
-maintenance for its length and a verified backup to return to (R-5). Its rules stand below; the demo seeder
-(`windmill_roadmap_seed_demo`, [its README](../../backend/products/roadmap/adoption/README.md)) keeps them, adopting the
-public demo on a database that does not hold it, and the host's switch and floor the move left are in
+Production's roadmaps moved in one planned cutover with a verified backup (R-5). The rules below turn roadmap's own
+tables into the engine's records; the demo seeder (`windmill_roadmap_seed_demo`,
+[its README](../../backend/products/roadmap/adoption/README.md)) keeps them, adopting the public demo on a database
+that does not hold it. The host's switch and floor, kept for images older than the floor, are in
 [the deploy runbook](../../backend/deploy/README.md#roadmaps-switch-onto-the-sync-engine).
 
 - Roadmap's tables take the engine's envelope: scope, `seq`, `rc`, `ru`, `born`, life and a stamp
@@ -368,12 +369,12 @@ public demo on a database that does not hold it, and the host's switch and floor
   server stamp, `0:0:srv`, so nothing made later loses to it.
 - An unset register stays unset while it holds its field's default. One holding another value, as
   the title every roadmap was created with, takes the lowest server stamp; so do a root's
-  `visibility` and a true `guideInherited`, which today hold no stamp, every register the move
+  `visibility` and a true `guideInherited`, which the old tables hold with no stamp, every register the move
   computes (`reach`, `root`, `parent`, `depth`, `forkedFrom`, `branch`), and each `tree` record's
   born and life.
 - **Life.** A step, link or kind is alive when its add stamp is set and not older than its remove
-  stamp, and dead when the remove stamp is the newer, decided on the two as the old server reads
-  them, a future one included, so each keeps the life a person sees today; only then is a stamp
+  stamp, and dead when the remove stamp is the newer, decided on the two as the old server read
+  them, a future one included, so each keeps the life the old server read; only then is a stamp
   replaced. Its life's stamp is the greater of the two as kept or replaced, and it is born at its add
   stamp, or at the lowest server stamp where only the remove stamp is set. Every life stamp is
   counted by what became of it. A row with neither set is not adopted.
@@ -383,51 +384,35 @@ public demo on a database that does not hold it, and the host's switch and floor
 - **Times.** A mark's `rc` and `ru` are its recorded time. A step's, link's and kind's `rc` is its
   add stamp's time, and `ru` its newest stamp's; a pointer's are both its stamp's. Each is kept
   between the roadmap's own creation and last change.
-- An empty or malformed `ord` becomes a key in its place in today's order, `(ord, created, id)` over
+- An empty or malformed `ord` becomes a key in its place in the old server's order, `(ord, created, id)` over
   the whole roadmap. A kind's `rank` becomes an `ord`, `a0`, `a1`, … by `(rank, id)`, under the
   rank's stamp, or the lowest server stamp where the rank holds none.
-- A step's `status` keeps `none` and `complete`; `active` and `inProgress` become `none`, as today,
-  and so does a mark's. The audit counts every other value, and the move stops on any.
-- Every value is stored as the old server reads it: a colour or hue it does not know as terracotta,
+- A step's `status` keeps `none` and `complete`; `active` and `inProgress` become `none`, as the old
+  server read them, and so does a mark's. Every other value is counted and stops the move.
+- Every value is stored as the old server read it: a colour or hue it does not know as terracotta,
   a link as its lenient reading of it. Each such value is counted. The adoption reads an old root's
-  visibility `unlisted` as private, as the old server does; production holds no `unlisted` roadmap.
+  visibility `unlisted` as private, as the old server did; production holds no `unlisted` roadmap.
 - A pointer moves from its step to a `pointer` record in its owner's overlay; a cleared one becomes
   none. A subtree's place becomes `tree.parent`, `meta.root`, `meta.parent`, `meta.depth` and
   `node.branch`, and every `reach` is computed.
-- A roadmap stored only as a whole document is unfolded into rows first, by the old server's own
-  reading as it opens the roadmap; the time each roadmap last changed is kept as it was before the
-  move. One whose stamps it cannot read is unfolded by the move, each stamp's text kept for the rules
-  above; a step or kind in it repeating an id stops the move.
+- A roadmap stored only as a whole document is unfolded into rows first, by the old server's reading of it
+  (`PgAdoption`), each stamp's text kept for the rules above; the time each roadmap last changed is kept as it was
+  before the move. A step or kind in it repeating an id stops the move.
 - Marks move to their owners' overlays, a row each, a cleared `none` among them.
-- **What is not adopted,** each counted by the audit: a step, link, kind or mark of a roadmap no row
+- **What is not adopted,** each counted: a step, link, kind or mark of a roadmap no row
   holds; a mark whose owner is no account; a link to or from an id no adopted step holds, and a link
   from a step to itself; the rows of a deleted roadmap and of every roadmap under it, whose `tree`
   record is adopted dead and without fields, so its id is spent, its tree scope dead since the
   deletion. A roadmap with no owner goes to the house account, and the move stops on any other it was
   not told to expect.
 - **The move also stops,** writing nothing, on any value it would write outside its field's domain, as
-  admission holds a write (past a bound, or a reference outside its type's pattern), counted by field,
-  so a rehearsal surfaces each for the owner to decide; on a roadmap id outside `tree`'s pattern, a
+  admission holds a write (past a bound, or a reference outside its type's pattern), counted by field;
+  on a roadmap id outside `tree`'s pattern, a
   step, kind or marked step id outside its domain, a subtree whose place does not follow from its
   parent's (no parent row, a loop, another root, depth or owner, past `MAX_DEPTH`, no owning step
   row), a root that names another root or a depth, a visibility outside the three, a whole document
   the old server's reading refuses, and a scope the engine already holds for a roadmap the move would
-  create. A move that stops or fails short of its end says at which owner and roadmap, and why.
-- **The audit.** Before the move, the old server writes one document a roadmap, read through its
-  own repositories and its own reading of a record's life, never the move's rules: title, guide,
-  place, steps with fields and life, links, kinds, every account's marks with their times,
-  visibility, and who may read each subtree. After it, the new server's tables must give the same
-  document, and the MCP read tools, the owner's progress, the share page, the gallery, reminders'
-  readiness and the tail of the activity feed must answer as before, but for four changes made by
-  design: MCP's `seq`, which continues above the old one; a step's order key, the order itself being
-  compared (MCP's steps by id, its edges and each step's prerequisites without their order); a
-  mark's stamp, its time being compared; and what each subtree has come to, which the engine's
-  progress answer adds. A roadmap holding a stamp the old server cannot parse is unreadable to it
-  today: it has no document, and its answers are counted apart. Every scope's digest sums, every
-  tree's `open` matches its `reach`, and a second run changes nothing. What browsers hold is not
-  proven by it.
-- Writes resume once the cutover writes the switch that serves roadmap's scopes and starts the server on it. A
-  failure before then restores the backup and returns the site as it was; after it the move goes forward only.
+  create. The demo seeder prints each stop as a count (`stop.*`).
 
 ### §8.2 What a browser holds
 
@@ -515,8 +500,8 @@ items it carried, and each record it set aside for §6's one list.
 
 ### §8.3 Old bundles
 
-- The roadmap room knows what a retired build is told, and saves what it holds and reloads when it
-  is. Production served the release that taught it this before the cutover.
+- An old bundle's roadmap room, from the release production served before the cutover on, knows what a retired build
+  is told: it saves what it holds and reloads.
 - In production `/v1/socket` answers both its upgrade and a plain `GET` with `410` and the JSON
   body code `client-update-required`, and so do the reads and writes §7's table retires, all before
   authentication or parsing. A browser cannot read why an upgrade failed, so a room whose socket
@@ -533,10 +518,10 @@ items it carried, and each record it set aside for §6's one list.
 - A roadmap opens from the device's copy; the network is not waited on. The line that says Saving,
   Saved and Offline stays, read from the engine.
 - Export reads the replica.
-- `web/src/products/roadmap/sync/`, the stores under `persistence/` that exist for it, and their
-  tests are deleted.
-- The screens that showed a refused change with Retry and Discard, the Restore offer for a hidden
-  link, and presence are redrawn or removed on boards the owner approves (§9).
+- The web holds no roadmap sync of its own. Of the old sync's stores only the carry-over's reader stays
+  (`carry/oldFormat/`, §8.2).
+- The room draws no presence, none of flow 43's refused-change states and no Restore offer for a hidden link; what it
+  draws in their place is built from §9's boards.
 
 ## §9 What a person sees
 
@@ -563,8 +548,8 @@ What changes is built only from boards marked ✅ Ready for dev:
   one roadmap of 10,000 steps and 20,000 links; an account of several hundred roadmaps and
   subtrees; and a signed-out roadmap held wholly as unsent entries. For each: first pull, opening
   from the device's copy, one gesture, and sign-in. A budget it misses is fixed in the engine first.
-- **The move** runs against a copy of production in rehearsal, with fixtures for an interrupted run
-  and a corrupted row, and the audit of §8.1.
+- **The move's rules** (§8.1) are tested on the server's adoption domain
+  (`backend/test/products/roadmap/adoption/`), and the demo seeder runs them on every local stack it seeds.
 - **The browser's carry-over** is tested from stores the old bundle's own code wrote, roadmap's own
   sync, captured once from it into fixtures (`web/test/products/roadmap/carry/fixtures/`), as a
   browser that last loaded before the cutover holds them: a claim cut short, two tabs at once, a tab
@@ -584,7 +569,7 @@ What changes is built only from boards marked ✅ Ready for dev:
 
 - The backend's rooms, the roadmap socket, presence and the routes §7's table retires, which answer 410 (§8.3). The
   lattice stays as the domain the door plans an edit in (`TreeRoom`, built from a tree scope's rows); the old tables
-  and their land-sequence columns stay, served by nothing.
+  and their land-sequence columns stay, served by nothing, read by the demo seeder and cleared by an account's erasure.
 - The web's roadmap sync and its stores, but for the reader the carry-over uses (§8.2).
 - The graph sync document and `backend/test/golden`.
 
@@ -597,18 +582,7 @@ What changes is built only from boards marked ✅ Ready for dev:
 | `IMPORT_CHUNK` | 500 records an intent | the domain's |
 | Hold on a delete | 9 s, as today | the product's |
 
-## §14 Gaps this build closes
-
-- No vector holds roadmap's rules across two languages; the server and the web each test their own.
-- A signed-in roadmap opens from the server and falls back to the device's copy only when that
-  fails.
-- The web adopts signed-out roadmaps without asking and wipes unsent work at sign-out without
-  warning, both against canon.
-- The server and the browser break a tie between two marks differently.
-- A step's workspace lives in one browser.
-- Roadmap's MCP write tools take no `requestId`.
-
-## §15 Rulings
+## §14 Rulings
 
 | | Question | Ruling |
 |---|---|---|

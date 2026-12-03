@@ -294,8 +294,8 @@ ToolResult resumedReceipt(const TreeId& tree, Seq seq) {
   return ToolResult::json(out);
 }
 
-// The tree-scope write of a tool: the room built from the tree's rows under the scope's lock, `edit` run in it as the
-// tool's room function runs over rooms, and what the room then holds written as the intent's deltas. A refusal of
+// The tree-scope write of a tool: the room built from the tree's rows under the scope's lock, `edit` run in it, and
+// what the room then holds written as the intent's deltas. A refusal of
 // `edit`'s abandons the admit. A reply's `seq` is the tree scope's once the write has landed.
 using RoomEdit = std::function<ToolResult(TreeRoom&, const TreeRows&, const AccountRows&, sync::SyncTxn&)>;
 
