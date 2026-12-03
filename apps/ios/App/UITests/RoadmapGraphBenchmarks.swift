@@ -30,7 +30,7 @@ import XCTest
     app.launchArguments = ["-model-server", "-board", "roadmap-handbook", "-graph-measures", file.path]
     app.launch()
     // The board plants the handbook's 5,000 steps through the domain before its Board stands, in about half a minute.
-    XCTAssertTrue(app.staticTexts["120 of 5000 done"].waitForExistence(timeout: 120))
+    XCTAssertTrue(app.staticTexts["120 of 5,000 done"].waitForExistence(timeout: 120))
 
     app.segmentedControls.buttons["Graph"].tap()
     let canvas = app.descendants(matching: .any)["roadmap-graph"]
