@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { DeleteStep } from '../../../../src/products/roadmap/domain/steps.js';
-import { TREE, hostTest, openHost, pulled, startRoadmapHost } from '../skillTreeViewHost.js';
+import { TREE, hostTest, landed, openHost, pulled, startRoadmapHost } from '../skillTreeViewHost.js';
 
 startRoadmapHost();
 
@@ -53,6 +53,8 @@ hostTest('retained draft blocks collisions and voluntary sign-out; forced owner 
     assert.equal(await page.evaluate(() => window.signOuts ?? 0), 0);
     await page.evaluate((route) => { window.previousScene = window.scene; window.fixtureNavigate(route); }, route);
     await page.waitForFunction(() => !window.session?.closed && window.session?.ready && window.scene !== window.previousScene);
+    // The room holds its roadmap again before a step of it is asked to open.
+    await page.locator('.st-roadmap-progress').waitFor();
     await page.evaluate(() => window.scene.activate('wind'));
     await page.getByRole('button', { name: 'Edit name', exact: true }).click();
     await page.getByRole('dialog', { name: 'Roadmap draft', exact: true }).waitFor();
@@ -323,7 +325,8 @@ for (const width of [640, 744]) {
       assert.equal(await page.getByRole('textbox', { name: 'Name', exact: true }).evaluate((node) => node.getBoundingClientRect().bottom <= visualViewport.height), true);
       await page.evaluate(() => window.session.dispatch({ kind: 'BulkDelete', nodeIds: ['wind'] }));
       await page.getByText('Editing is unavailable. Copy your draft or discard it.', { exact: true }).waitFor();
-      assert.equal(await page.locator('.st-unavailable-draft footer').evaluate((node) => node.getBoundingClientRect().bottom <= visualViewport.height), width < 744);
+      // The recovery takes the keyboard's viewport a render after it stands.
+      await landed(page, () => document.querySelector('.st-unavailable-draft footer').getBoundingClientRect().bottom <= visualViewport.height, width < 744);
       if (process.env.WM_INLINE_SCREENSHOTS && width === 640) await page.screenshot({ path: `${process.env.WM_INLINE_SCREENSHOTS}/transition-unavailable-640.png` });
       await page.evaluate(() => {
         Object.defineProperty(visualViewport, 'scale', { configurable: true, get: () => 2 });

@@ -36,6 +36,7 @@ hostTest('Chromium: Enter belongs to the selected Graph canvas; the Shell keeps 
   const { page, errors } = await openHost({ width: 1440, shell: true });
   try {
     await page.evaluate(() => window.scene.select('wind'));
+    await page.waitForFunction(() => window.sceneSelection === 'wind');
     await page.locator('canvas[data-graph-focus]').focus();
     await page.keyboard.press('Enter');
     const step = page.getByRole('article', { name: 'Read the wind', exact: true });
