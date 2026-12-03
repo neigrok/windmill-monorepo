@@ -90,8 +90,8 @@ enum Schema {
     // `reversible_act` and each of its preimages, by record, in `act_preimage`, so an ACK steps one preimage without reading
     // or writing its act, and `act_source` finds the act of an entry. `journal_act` stays, for a build of v6 to read and
     // write: such a build sees no act this one journaled, and what it writes there, its acts whole and its entries without
-    // guard rows (each one the outbox triggers name in `outbox_reindex`), the next open takes in (`BatchWriter.reindex`),
-    // which here takes in every act and entry the store holds.
+    // guard rows (each one the outbox triggers name in `outbox_reindex`, which keeps the name after the entry is gone), the
+    // next open takes in (`BatchWriter.reindex`), which here takes in every act and entry the store holds.
     migrator.registerMigration("v7") { db in
       try db.execute(sql: v7)
       try crashPoints.hit(.open("v7"))
@@ -135,7 +135,7 @@ enum Schema {
     CREATE INDEX act_preimage_record ON act_preimage(scope, type, id);
 
     CREATE TABLE outbox_reindex (
-      local_id TEXT PRIMARY KEY REFERENCES outbox ON DELETE CASCADE
+      local_id TEXT PRIMARY KEY
     ) WITHOUT ROWID;
     CREATE TRIGGER outbox_written AFTER INSERT ON outbox
       BEGIN INSERT OR IGNORE INTO outbox_reindex (local_id) VALUES (new.local_id); END;

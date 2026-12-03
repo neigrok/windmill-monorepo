@@ -13,6 +13,8 @@ public final class Store: Sendable {
   public let limits: Limits
   let crashPoints: CrashPoints
   let planners: Planners
+  // The records the open's reindex could not decode, left as they stand (`BatchWriter.reindex`); the engine reports them.
+  public let unreadAtOpen: Int
 
   // Classifies the boundary without exposing SQLite messages, SQL arguments, paths or corrupted column values.
   public static func failureKind(_ error: any Error) -> String? {
@@ -51,12 +53,13 @@ public final class Store: Sendable {
     planners = Planners(registry: registry, limits: limits, rewriteDeviceValue: rewriteDeviceValue, commandResultWrites: commandResultWrites,
                         pendingDeviceWork: pendingDeviceWork)
     try Schema.migrator(crashPoints: crashPoints).migrate(writer)
-    try writer.write { db in
+    unreadAtOpen = try writer.write { db in
       let batchWriter = BatchWriter(StoreTransaction(db: db, registry: registry))
-      try batchWriter.reindex()
+      let unread = try batchWriter.reindex()
       let built = try Int.fetchOne(db, sql: "SELECT ref_index_version FROM device")
       if let built, built != registry.version { try batchWriter.rebuildDerivedColumns() }
       try crashPoints.hit(.open("reindex"))
+      return unread
     }
   }
 

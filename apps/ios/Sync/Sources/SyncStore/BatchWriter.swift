@@ -208,21 +208,56 @@ struct BatchWriter {
     }
   }
 
-  // §2.5 at each open, what a build of v6 left takes the indexes of v7: each act it journaled whole in `journal_act` is
-  // split into `reversible_act`, `act_source` and `act_preimage`; each entry it wrote, which the outbox triggers name in
-  // `outbox_reindex`, gets its guard rows; and every replica's journal flag is read again, which such a build computes
-  // without `reversible_act`. With nothing left by one, it reads two empty tables and the replica rows.
-  func reindex() throws {
-    for record in try GRDB.Row.fetchAll(db, sql: "SELECT replica, act FROM journal_act ORDER BY act_id") {
-      try put(try ReversibleAct(json: Blob.json(record["act"]), unknown: .ignored), in: ReplicaHandle(value: record["replica"]))
+  // §2.5 at each open, what a build of v6 left takes the indexes of v7. Such a build reads no act of v7, so an entry it
+  // answered or removed (one the outbox triggers name in `outbox_reindex`, gone or acked) that is the source of an act of
+  // v7 with no attempt in its replica's epoch has a history this build cannot prove: the source is marked unavailable,
+  // and its Undo skips `history-changed` (§7.3). Then each act it journaled whole in `journal_act` is split into
+  // `reversible_act`, `act_source` and `act_preimage`; each entry it wrote gets its guard rows; and every replica's journal
+  // flag is read again, which such a build computes without `reversible_act`. A record that does not decode is left as
+  // it stands, marked or in `journal_act`, and counted, so the rest is taken in and the store opens. With nothing left by
+  // such a build, it reads three empty tables and the replica rows. The records it could not read, by count.
+  func reindex() throws -> Int {
+    var unread = 0
+    let answered = Set(try String.fetchAll(db, sql: """
+      SELECT outbox_reindex.local_id FROM outbox_reindex LEFT JOIN outbox USING (local_id) WHERE outbox.local_id IS NULL OR outbox.state = 'acked'
+      """))
+    for record in try GRDB.Row.fetchAll(db, sql: """
+      SELECT reversible_act.act_id, reversible_act.act, replica.server_epoch FROM reversible_act JOIN replica ON replica.handle = reversible_act.replica
+      WHERE reversible_act.act_id IN (
+        SELECT act_source.act_id FROM act_source JOIN outbox_reindex USING (local_id) LEFT JOIN outbox USING (local_id)
+        WHERE outbox.local_id IS NULL OR outbox.state = 'acked')
+      """) {
+      guard var head = try? ReversibleAct(json: Blob.json(record["act"]), unknown: .ignored) else {
+        unread += 1
+        continue
+      }
+      let epoch: String? = record["server_epoch"]
+      for index in head.sourceEntries.indices where answered.contains(head.sourceEntries[index].localId) {
+        guard !head.sourceEntries[index].attempts.contains(where: { $0.epoch.isSameID(as: epoch) }) else { continue }
+        head.sourceEntries[index].unavailable = true
+      }
+      try db.cachedStatement(sql: "UPDATE reversible_act SET act = ? WHERE act_id = ?").execute(arguments: [Blob.of(head.json), head.actId])
     }
-    try db.execute(sql: "DELETE FROM journal_act")
+    for record in try GRDB.Row.fetchAll(db, sql: "SELECT act_id, replica, act FROM journal_act ORDER BY act_id") {
+      guard let act = try? ReversibleAct(json: Blob.json(record["act"]), unknown: .ignored) else {
+        unread += 1
+        continue
+      }
+      try put(act, in: ReplicaHandle(value: record["replica"]))
+      try db.cachedStatement(sql: "DELETE FROM journal_act WHERE act_id = ?").execute(arguments: [record["act_id"] as String])
+    }
     for record in try GRDB.Row.fetchAll(db, sql: "SELECT outbox.local_id, outbox.scope, outbox.intent FROM outbox_reindex JOIN outbox USING (local_id)") {
-      try putGuards(of: record["local_id"], in: try ScopeRef(record["scope"] as String), Intent(json: Blob.json(record["intent"])).guards)
+      guard let scope = try? ScopeRef(record["scope"] as String), let intent = try? Intent(json: Blob.json(record["intent"])) else {
+        unread += 1
+        continue
+      }
+      try putGuards(of: record["local_id"], in: scope, intent.guards)
     }
-    try db.execute(sql: "DELETE FROM outbox_reindex")
+    try db.execute(sql: "DELETE FROM outbox_reindex WHERE local_id NOT IN (SELECT local_id FROM outbox)")
     for handle in try Int64.fetchAll(db, sql: "SELECT handle FROM replica") { try noteJournal(of: ReplicaHandle(value: handle)) }
+    return unread
   }
+
 
   // A notice keeps its replica: the same id under another replica is refused, as a local id is.
   func put(_ notice: Notice, in replica: ReplicaHandle) throws {

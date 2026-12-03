@@ -91,12 +91,40 @@ struct MigrationTests {
     }
   }
 
+  // One record the open cannot decode, here an entry and an act of v6 in the dormant replica, is left as it stands and
+  // counted: the store opens, every other entry gets its guard rows, and the next open finds the same two again.
+  @Test func aRecordTheOpenCannotDecodeIsLeftAndTheRestTakenIn() throws {
+    try StoreTests.inFreshDirectory { path in
+      _ = try Self.restore("v6/dormant-replica", to: path)
+      let queue = try DatabaseQueue(path: path)
+      try queue.write { db in
+        try db.execute(sql: "UPDATE outbox SET intent = X'7B' WHERE local_id = 'before-B/0'")
+        try db.execute(sql: "INSERT INTO journal_act (act_id, replica, act) VALUES ('broken', 2, X'7B')")
+      }
+      try queue.close()
+      let store = try Store(path: path, registry: Self.probe)
+      #expect(store.unreadAtOpen == 2)
+      let left = try store.writer.read { db in
+        (marked: try String.fetchAll(db, sql: "SELECT local_id FROM outbox_reindex"), acts: try String.fetchAll(db, sql: "SELECT act_id FROM journal_act"),
+         guarded: try String.fetchAll(db, sql: "SELECT DISTINCT local_id FROM outbox_guard ORDER BY local_id"),
+         expected: try GRDB.Row.fetchAll(db, sql: "SELECT local_id, intent FROM outbox WHERE local_id <> 'before-B/0' ORDER BY local_id").filter { row in
+           try !Intent(json: Blob.json(row["intent"])).guards.isEmpty
+         }.map { $0["local_id"] as String })
+      }
+      #expect(left.marked == ["before-B/0"])
+      #expect(left.acts == ["broken"])
+      #expect(!left.expected.isEmpty && left.guarded == left.expected)
+      #expect(try Store(path: path, registry: Self.probe).unreadAtOpen == 2)
+    }
+  }
+
   // A build of v6 over a v7 store and back. At v7 the phone journals act `kept` and commits a guarded edit; then a v6
   // build journals act `old` and writes the guarded entry again, as v6 writes them: the act whole in journal_act, which
   // is all a v6 build reads of the journal, the entry with no guard rows, and the journal flag over journal_act alone. A
   // v6 build cannot Undo `kept`, since it reads no act of v7: the planner over what it reads answers unavailable. Back
   // at v7 the open takes in what v6 wrote, every act, preimage and guard reads whole, and the Undo of each act answers as
-  // it does on a phone that never left v7.
+  // it does on a phone that never left v7. That holds because v6 sends nothing here: an act's source that v6 answers has
+  // a history v7 cannot prove, and its Undo skips (`DowngradeTests`).
   @Test func aStoreOpenedByABuildOfV6AndBackReadsEveryActPreimageAndGuardWhole() throws {
     let scope = ScopeRef.product("probe")
     let stamp = try Stamp("1000:0:r_aaaaaaaaaaaa")
