@@ -34,49 +34,6 @@ TEST(frontier_folds_every_stamp_a_state_carries) {
   CHECK_FALSE(front.covers(Hlc{8, 0, "b"}));
 }
 
-TEST(a_frames_frontier_folds_its_title_and_guide_beside_its_graph_and_legend) {
-  LooseGraph graph;
-  graph.createNode(nid("a"), "A", "x", NodeColor::sky, at(4));
-  Subgraph frame;
-  frame.graph = graph.exportState();
-  frame.legend = Legend::seededDefaults(at(2, "c")).exportState();
-  frame.title = Lww<std::string>{"Sailing", at(6, "b")};
-  frame.guide = Lww<std::string>{"Rig before you sail", at(9)};
-
-  VersionVector expected;
-  expected.marks = {{"a", at(9)}, {"b", at(6, "b")}, {"c", at(2, "c")}};
-  CHECK(frontier(frame) == expected);
-}
-
-// A frame carries no stamp while no node, edge or kind entry of it and neither tree register holds a set one: an
-// entry's id and its unstamped values count for nothing. One set stamp anywhere is a write the frame asks for.
-TEST(a_frame_carries_no_stamp_until_one_entry_or_tree_register_holds_a_set_one) {
-  Subgraph bare;
-  bare.graph.nodes = {NodeStateEntry{.id = nid("a"), .label = "Unstamped"}};
-  bare.graph.edges = {EdgeStateEntry{Edge{nid("a"), nid("b")}, {}, {}}};
-  KindStateEntry kind;
-  kind.id = KindId{"k"};
-  bare.legend.kinds = {kind};
-  Subgraph ordered = bare;
-  ordered.graph.nodes[0].orderAt = at(1);
-  Subgraph unlinked = bare;
-  unlinked.graph.edges[0].removedAt = at(1);
-  Subgraph ranked = bare;
-  ranked.legend.kinds[0].rankAt = at(1);
-  Subgraph titled = bare;
-  titled.title = Lww<std::string>{"Title", at(1)};
-  Subgraph guided = bare;
-  guided.guide = Lww<std::string>{"Guide", at(1)};
-
-  CHECK(Subgraph{}.carriesNoStamp());
-  CHECK(bare.carriesNoStamp());
-  CHECK_FALSE(ordered.carriesNoStamp());
-  CHECK_FALSE(unlinked.carriesNoStamp());
-  CHECK_FALSE(ranked.carriesNoStamp());
-  CHECK_FALSE(titled.carriesNoStamp());
-  CHECK_FALSE(guided.carriesNoStamp());
-}
-
 TEST(delta_against_empty_reconstructs_the_whole_state) {
   LooseGraph source;
   source.createNode(nid("a"), "A", "x", NodeColor::sky, at(1));
@@ -85,8 +42,6 @@ TEST(delta_against_empty_reconstructs_the_whole_state) {
   Legend legend = Legend::seededDefaults(at(1));
 
   Subgraph delta = deltaBetween(source.exportState(), legend.exportState(), VersionVector{});
-  CHECK(delta.intent == SubgraphIntent::delta);
-  CHECK(delta.coverage.has_value());
 
   LooseGraph rebuilt;
   rebuilt.join(delta.graph);
@@ -148,7 +103,7 @@ TEST(delta_carries_an_order_write_the_peer_has_not_yet_seen) {
   CHECK_EQ(node.colorAt, Hlc{});           // covered → masked
   CHECK_EQ(node.orderAt, at(5));           // uncovered → carried on the delta
   CHECK_EQ(node.order, std::string("a5"));
-  CHECK(delta.coverage->covers(at(5)));    // frontier folded the order stamp into coverage
+  CHECK(frontier(source.exportState(), Legend{}.exportState()).covers(at(5)));  // the frontier folds the order stamp
 
   LooseGraph target;                        // a peer holding only the create reconciles in one join
   target.createNode(nid("a"), "A", "x", NodeColor::sky, at(1));
@@ -169,7 +124,7 @@ TEST(delta_carries_opens_to_a_peer_that_has_not_seen_the_write_and_masks_it_once
   pointerOnly.opens = TreeId{"t_sailing"};
   pointerOnly.opensAt = at(5);
   CHECK(delta.graph == (GraphState{{pointerOnly}, {}}));
-  CHECK(delta.coverage->covers(at(5)));  // the frontier folded the pointer's stamp into coverage
+  CHECK(frontier(source.exportState(), Legend{}.exportState()).covers(at(5)));  // the frontier folds the pointer's stamp
 
   LooseGraph target;  // a peer holding only the create reconciles in one join
   target.createNode(nid("a"), "A", "x", NodeColor::sky, at(1));
@@ -186,40 +141,6 @@ TEST(delta_carries_opens_to_a_peer_that_has_not_seen_the_write_and_masks_it_once
   renameOnly.label = "A, renamed";
   renameOnly.labelAt = at(7);
   CHECK(deltaBetween(source.exportState(), Legend{}.exportState(), caughtUp).graph == (GraphState{{renameOnly}, {}}));
-}
-
-TEST(a_readers_view_says_which_tree_no_node_opens_and_drops_an_entry_left_with_nothing_to_say) {
-  NodeStateEntry door;
-  door.id = nid("door");
-  door.label = "Door";
-  door.createdAt = door.labelAt = at(1);
-  door.opens = TreeId{"t_sailing"};
-  door.opensAt = at(5);
-  NodeStateEntry pointerOnly;  // what a delta or a live frame carries when only the pointer moved
-  pointerOnly.id = nid("gate");
-  pointerOnly.opens = TreeId{"t_rowing"};
-  pointerOnly.opensAt = at(6);
-  const EdgeStateEntry edge{Edge{nid("door"), nid("gate")}, at(2), Hlc{}};
-
-  NodeStateEntry withheld = door;
-  withheld.opens = TreeId{};
-  withheld.opensAt = Hlc{};
-  CHECK(readerView(GraphState{{door, pointerOnly}, {edge}}) == (GraphState{{withheld}, {edge}}));
-
-  TreeData document;
-  document.id = TreeId{"t"};
-  document.title = "T";
-  NodeSpec spec;
-  spec.id = nid("door");
-  spec.label = "Door";
-  spec.opens = TreeId{"t_sailing"};
-  document.nodes = {spec};
-  const TreeData read = readerView(document);
-  REQUIRE_EQ(read.nodes.size(), 1u);
-  CHECK_EQ(read.nodes[0].id, nid("door"));
-  CHECK_EQ(read.nodes[0].label, std::string("Door"));
-  CHECK_EQ(read.nodes[0].opens, TreeId{});
-  CHECK_EQ(read.title, std::string("T"));
 }
 
 TEST(two_divergent_replicas_reconcile_to_the_full_join_in_one_exchange) {
@@ -280,6 +201,5 @@ TEST(joining_a_delta_advances_the_receiver_to_cover_it) {
   peerLegend.join(delta.legend);
 
   VersionVector after = frontier(peer.exportState(), peerLegend.exportState());
-  CHECK(after.covers(Hlc{5, 0, "s"}));                 // the receiver now covers the source's writes
-  CHECK(delta.coverage->covers(Hlc{5, 0, "s"}));       // and the delta's stated coverage matches
+  CHECK(after.covers(Hlc{5, 0, "s"}));  // the receiver now covers the source's writes
 }

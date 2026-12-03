@@ -21,6 +21,7 @@ on:
       - 'packages/api-contract/gym/abilities-3/**'
       - 'packages/api-contract/gym/coach/**'
       - 'packages/api-contract/roadmap/domain/**'
+      - 'packages/api-contract/genesis.js'
       - 'packages/api-contract/roadmap-addresses.json'
       - 'packages/api-contract/roadmap-link-urls.json'
       - 'packages/api-contract/subscriptions/*.json'
@@ -34,8 +35,8 @@ on:
       - '!services/subscriptions/**/*.md'
       - '!services/ai/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
-  # A pull request runs here too when it changes the web sync engine, which the restore proof drives, or the roadmap
-  # copy, the roadmap cutover or its doors, whose tests run here.
+  # A pull request runs here too when it changes the web sync engine, which the restore proof drives, or a contract
+  # file the backend's tests read.
   pull_request:
     paths:
       - 'backend/**'
@@ -52,6 +53,7 @@ on:
       - 'packages/api-contract/gym/abilities-3/**'
       - 'packages/api-contract/gym/coach/**'
       - 'packages/api-contract/roadmap/domain/**'
+      - 'packages/api-contract/genesis.js'
       - 'packages/api-contract/roadmap-addresses.json'
       - 'packages/api-contract/roadmap-link-urls.json'
       - 'packages/api-contract/subscriptions/*.json'

@@ -6,8 +6,6 @@
 #include "products/roadmap/adapters/json/TreeJson.h"
 #include "products/roadmap/application/ActivityFeed.h"
 #include "products/roadmap/domain/Access.h"
-#include "products/roadmap/domain/Guides.h"
-#include "products/roadmap/domain/OpenedTrees.h"
 
 #include <algorithm>
 #include <mutex>

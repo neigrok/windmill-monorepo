@@ -8,8 +8,6 @@ import { GENESIS_STAMP, DEFAULT_KINDS } from '../../../../../packages/api-contra
 const LABEL_MAX = 24;
 const DESCRIPTION_MAX = 80;
 
-// A local-born tree's claim converges only while web and backend seed byte-equal legends at
-// the same stamp.
 export { GENESIS_STAMP, DEFAULT_KINDS };
 
 // The room's legend: the kinds it was given, in their order, then each hue a step wears that none claims, as the domain

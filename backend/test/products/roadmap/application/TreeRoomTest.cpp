@@ -69,17 +69,6 @@ TEST(room_never_rejects_and_surfaces_cycle) {
   CHECK_EQ(report.cycles[0].members.size(), 2u);
 }
 
-// A frame of replica `r_a`'s: the registers given, as its lattice sends a write.
-static Subgraph frameOf(const char* frameId, GraphState graph, LegendState legend = {}) {
-  Subgraph frame;
-  frame.treeId = tid();
-  frame.frameId = frameId;
-  frame.actor = "r_a";
-  frame.graph = std::move(graph);
-  frame.legend = std::move(legend);
-  return frame;
-}
-
 TEST(room_snapshot_carries_the_legend) {
   TreeRoom room = makeRoom();
 

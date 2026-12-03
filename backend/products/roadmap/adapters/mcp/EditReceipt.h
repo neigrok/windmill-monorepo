@@ -1,6 +1,5 @@
 #pragma once
 
-#include "products/roadmap/domain/OpenedTrees.h"
 #include "products/roadmap/domain/TreeDiagnostics.h"
 
 #include <json/json.h>

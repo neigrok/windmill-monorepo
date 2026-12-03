@@ -13,8 +13,7 @@
 #include "products/roadmap/adapters/mcp/RoadmapToolParts.h"
 #include "products/roadmap/adapters/mcp/ToolArgs.h"
 #include "products/roadmap/domain/Command.h"
-#include "products/roadmap/domain/Guides.h"
-#include "products/roadmap/domain/OpenedTrees.h"
+#include "products/roadmap/domain/Openings.h"
 #include "products/roadmap/domain/TreeSummary.h"
 #include "products/roadmap/domain/WebAddress.h"
 #include "products/roadmap/domain/read/Reads.h"
@@ -705,7 +704,7 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
           for (const sync::Row& row : *rowsOf) updated = std::max(updated, row.ru);
         if (tree.meta) updated = std::max(updated, tree.meta->ru);
         TreeSummary summary{TreeId{id}, location.title.value_or(""), record.rc, updated,
-                            treeStats(roadmap::documentOf(tree, ""), roadmap::progressOf(tree)), {}, {}};
+                            treeStats(roadmap::documentOf(tree, ""), roadmap::progressOf(tree))};
         summary.stats.total = static_cast<int>(counts->total);
         summary.stats.done = static_cast<int>(counts->done);
         Json::Value row = toJson(summary);
@@ -761,14 +760,19 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
       for (const std::string& key : where.getMemberNames()) document[key] = where[key];
       document["guide"] = guide;
       if (page->begin == 0 && (arguments["includeGuides"].isNull() || arguments["includeGuides"].asBool())) {
-        std::vector<Guide> guides;
-        if (reading->writer) {
-          for (const read::Guide& above : reading->owner.guides(tree.str()))
-            guides.push_back(Guide{TreeId{above.tree}, above.title, above.text, above.own});
-        } else if (!data.guide.empty()) {
-          guides.push_back(Guide{tree, data.title, data.guide, false});
+        std::vector<read::Guide> guides;
+        if (reading->writer) guides = reading->owner.guides(tree.str());
+        else if (!data.guide.empty()) guides.push_back(read::Guide{tree.str(), data.title, data.guide, false});
+        // In the order given: one {treeId, title, text, yours} each.
+        document["guides"] = Json::Value(Json::arrayValue);
+        for (const read::Guide& each : guides) {
+          Json::Value entry(Json::objectValue);
+          entry["treeId"] = each.tree;
+          entry["title"] = each.title;
+          entry["text"] = each.text;
+          entry["yours"] = each.own;
+          document["guides"].append(entry);
         }
-        document["guides"] = toJson(guides);
       }
       document["nodes"] = std::move(projected.nodes);
       document["kinds"] = kinds;

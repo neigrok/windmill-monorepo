@@ -24,55 +24,24 @@ struct VersionVector {
   bool operator==(const VersionVector&) const = default;
 };
 
-// Why a subgraph is on the wire. `live` = one gesture, sent now; `flush` = a coalesced offline
-// session; `delta` = an anti-entropy payload computed against a stated vector, the only intent that
-// carries coverage; `graft` = state joined for its own sake, never advancing coverage.
-enum class SubgraphIntent { live, flush, delta, graft };
-
-// Descriptive metadata carried alongside the writes it produced; never re-executed on a peer.
-struct Gesture {
-  std::string id;
-  std::string kind;
-  std::string label;
-  bool operator==(const Gesture&) const = default;
-};
-
-// The one envelope every sync scenario shares: a partial, stamped slice of a tree's lattice.
-// Absent sections/entries/fields mean "no information". `coverage` is present only on a `delta`.
-// `title` and `guide` are the tree's own registers, beside its graph and legend. `branches` names the subtrees the frame
-// knowingly takes with the owning steps it deletes: a confirmation for the server alone, never a register, never joined
-// and never sent on.
+// A partial, stamped slice of a tree's lattice: what one write of a TreeRoom lands. Absent sections, entries and fields
+// mean "no information". `title` and `guide` are the tree's own registers, beside its graph and legend. `branches` names
+// the subtrees the write knowingly takes with the owning steps it deletes: a confirmation, never a register, never
+// joined.
 struct Subgraph {
-  TreeId treeId;
-  std::string frameId;
-  std::string actor;
-  SubgraphIntent intent = SubgraphIntent::live;
   std::optional<Lww<std::string>> title;
   std::optional<Lww<std::string>> guide;
   GraphState graph;
   LegendState legend;
-  std::vector<Gesture> gestures;
-  std::optional<VersionVector> coverage;
   std::set<TreeId> branches;
   bool operator==(const Subgraph&) const = default;
-
-  // Whether no entry and no tree register of this frame carries a set stamp. Such a frame can land nothing in any
-  // room, whatever the room holds, so it asks for no write.
-  bool carriesNoStamp() const;
 };
 
 // Every stamp a full serialized state carries, folded together.
 VersionVector frontier(const GraphState& graph, const LegendState& legend);
-// Every stamp one frame carries: its graph, its legend and the tree registers it sets.
-VersionVector frontier(const Subgraph& frame);
 
 // What `graph` and `legend` hold beyond `since`: every entry stamped beyond the vector, with already-covered fields
-// masked back to "no information". Its coverage is the full frontier.
+// masked back to "no information".
 Subgraph deltaBetween(const GraphState& graph, const LegendState& legend, const VersionVector& since);
-
-// What a caller who cannot write a tree receives of its nodes: none says which tree it opens, because
-// the tree it opens may be private. A lattice entry left without a stamp is dropped.
-GraphState readerView(GraphState graph);
-TreeData readerView(TreeData document);
 
 }
