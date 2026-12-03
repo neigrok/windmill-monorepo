@@ -23,7 +23,7 @@ const GymSettingsSection = lazy(() => import('./settings/GymSettingsSection.jsx'
 // Whether the account's replica holds a row of Coach's the sign-out must act on; with none, Coach's module stays unloaded.
 // What Coach keeps only in the page leaves with the seat itself (`CoachTurns.leaveSeat`).
 function coachKeeps(engine, matches) {
-  return Object.keys(engine.device?.activeReplica?.deviceRows?.('gym') ?? {}).some(matches);
+  return Object.keys(engine.device ? engine.readDeviceRows('gym') : {}).some(matches);
 }
 
 // Whether the replica a sign-in would bind is the anon one and holds gym's work, a signed-out workout among it; with none,

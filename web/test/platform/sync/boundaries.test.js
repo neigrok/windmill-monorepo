@@ -33,7 +33,7 @@ test('no shell file writes the engine\'s state: it asks the engine', () => {
 });
 
 test('products reach device rows and replicas only through the engine', () => {
-  assert.deepEqual(linesMatching(path.join(SRC, 'products'), [/\.deviceRows\(/, /\bdevice\.replicas\b/]), []);
+  assert.deepEqual(linesMatching(path.join(SRC, 'products'), [/\.deviceRows\??\.?\(/, /\bdevice\.replicas\b/]), []);
 });
 
 // A product writes the device through its domain's actions and the engine's own calls. The one raw write left is the
