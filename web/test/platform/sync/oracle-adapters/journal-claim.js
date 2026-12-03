@@ -8,7 +8,7 @@ import { onPullResponse, pullRequest } from "../../../../../packages/api-contrac
 import { nextPush, onPushResponse } from "../../../../../packages/api-contract/sync/reference/client/sender.js";
 import {
   editPendingClaim, onClaimPushResponse, pendingClaimKey, pendingClaimWork, queueClaim, reconcilePendingClaim,
-} from "../../../../src/products/journal/claims.js";
+} from "../../../../../packages/api-contract/sync/reference/journal/client.js";
 import { nextDocumentStamp } from "../../../../src/platform/sync/core/content.js";
 import { pull } from "../../../../../packages/api-contract/sync/reference/server/pull.js";
 import { push } from "../../../../../packages/api-contract/sync/reference/server/push.js";

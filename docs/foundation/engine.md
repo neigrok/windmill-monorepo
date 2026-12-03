@@ -632,7 +632,9 @@ type VersionReference = { kind: 'accepted', epoch: string | null, version: E7Ver
   engine answers the active replica's rows of a product (`readDeviceRows(product)`, frozen, the same
   object while they stand), and drops one kind of them, the registry's device row `row` matched by
   its `keyPattern`, from every replica, a dormant one's included, in one transaction
-  (`dropDeviceRows(product, row)`). A product reaches its rows through these, never into a replica.
+  (`dropDeviceRows(product, row)`). Inside the transaction that applies a push result, a product's
+  `onPushResult` gets that result's `PushAnswer`, whose `editDeviceRows(product, edit)` changes the
+  sending replica's rows of the product. A product reaches its rows through these, never into a replica.
 - `liveHint` (§7.4) is not stored: the product's view rule computes it when the sender backs off
   (Appendix A).
 - `ReversibleAct`: the journal of an act opted into Undo (§7.3 Undo of an act), in its replica's

@@ -1116,13 +1116,13 @@ test('changed-epoch successes and product receipts commit together, survive relo
   ] } };
   const before = engine.device.activeReplica.toJSON();
   const timing = { send: { wall: 1000, mono: 1000, boot: 'test' }, recv: { wall: 1000, mono: 1000, boot: 'test' } };
-  const receipt = (replica, _ctx, result, body) => {
-    replica.deviceRows('probe')[`receipt${result.n}`] = { state: result.s, epoch: body.epoch };
-  };
+  const receipt = (answer) => answer.editDeviceRows('probe', (rows) => {
+    rows[`receipt${answer.result.n}`] = { state: answer.result.s, epoch: answer.epoch, command: answer.command };
+  });
   const crash = new Error('recovery transaction failed');
-  engine.onPushResult = (...args) => {
-    receipt(...args);
-    if (args[2].n === 3) throw crash;
+  engine.onPushResult = (answer) => {
+    receipt(answer);
+    if (answer.result.n === 3) throw crash;
   };
   await assert.rejects(engine.pushResults(handle, request, response, timing), (error) => error === crash);
   const rolledBack = (await engine.store.read()).device.activeReplica.toJSON();
@@ -1138,7 +1138,7 @@ test('changed-epoch successes and product receipts commit together, survive relo
   assert.deepEqual(engine.device.activeReplica.entries().map(({ state, resultEpoch }) => [state, resultEpoch]),
     [['acked', 'ep-2'], ['ready', undefined], ['acked', 'ep-2']]);
   assert.deepEqual(engine.device.activeReplica.deviceRows('probe'), {
-    receipt1: { state: 'ok', epoch: 'ep-2' }, receipt3: { state: 'ok', epoch: 'ep-2' },
+    receipt1: { state: 'ok', epoch: 'ep-2', command: null }, receipt3: { state: 'ok', epoch: 'ep-2', command: null },
   });
   assert.equal(engine.device.activeReplica.meta.ackThrough, 0);
   assert.equal(engine.device.activeReplica.meta.nextN, 1);

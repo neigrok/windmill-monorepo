@@ -4,7 +4,7 @@ import { GymProduct } from '../../../../packages/api-contract/sync/reference/gym
 import { Refusal } from '../../../../packages/api-contract/sync/reference/server/admit.js';
 import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
-import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
+import { BrowserSyncEngine, PushAnswer } from '../../../src/platform/sync/engine.js';
 import { steadyTiming } from '../../../../packages/api-contract/sync/reference/core/clock.js';
 import { nextPush, onPushResponse } from '../../../../packages/api-contract/sync/reference/client/sender.js';
 import { onPullResponse, pullRequest } from '../../../../packages/api-contract/sync/reference/client/puller.js';
@@ -250,8 +250,8 @@ test('transient clock and base refusals leave the sent workout receipt pending',
   const request = await h.next();
   assert.equal(typeof gymRuntime.gymWorkoutResult, 'function');
   for (const code of ['clock-skew', 'base-unknown']) {
-    await h.engine.write(null, (device, context) => gymRuntime.gymWorkoutResult(device.activeReplica, context,
-      { n: request.intents[0].n, s: 'refused', code }, { epoch: 'ep-1', serverTime: NOW }), [SCOPE]);
+    await h.engine.write(null, (device, context) => gymRuntime.gymWorkoutResult(new PushAnswer(device.activeReplica,
+      { n: request.intents[0].n, s: 'refused', code }, 'ep-1')), [SCOPE]);
     assert.deepEqual(savedReceipt(h.api), before);
   }
   await h.sync();

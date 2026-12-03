@@ -148,20 +148,21 @@ export async function retireInvitation(engine, field, binding = engine.activeBin
   return outcome;
 }
 
-export function onSyncResult(replica, _ctx, result, body) {
-  const entry = replica.entries(SCOPE).find((entry) => entry.state === 'sent' && entry.n === result.n);
-  if (entry?.intent.cmd?.name === 'journal.savePage' && result.s === 'ok') {
-    for (const notice of replica.notices) {
-      const cmd = notice.content.cmd;
-      if (cmd?.name === 'journal.savePage' && cmd.args.day === entry.intent.cmd.args.day
-          && compareDocumentStamps(cmd.args.stamp, entry.intent.cmd.args.stamp) <= 0) notice.dismissed = true;
-    }
+// The account's answer to a save dismisses its day's refusal notices it outdates, and its answer to a claim is kept on
+// the claim's pending row, in the transaction that applies it.
+export function onSyncResult(answer) {
+  const { command, result } = answer;
+  if (command?.name === 'journal.savePage' && result.s === 'ok') {
+    answer.dismissNotices(({ cmd }) => cmd?.name === 'journal.savePage' && cmd.args.day === command.args.day
+      && compareDocumentStamps(cmd.args.stamp, command.args.stamp) <= 0);
   }
-  if (entry?.intent.cmd?.name !== 'journal.claimPage') return;
-  const pending = replica.deviceRows('journal')[pendingClaimKey(entry.intent.cmd.args.claimId)];
-  if (!pending) return;
-  if (result.s === 'ok') pending.claimResult = { seq: result.seq, epoch: body.epoch };
-  if (result.s === 'refused' && !['clock-skew', 'base-unknown'].includes(result.code)) pending.refusal = result.code;
+  if (command?.name !== 'journal.claimPage') return;
+  answer.editDeviceRows('journal', (rows) => {
+    const pending = rows[pendingClaimKey(command.args.claimId)];
+    if (!pending) return;
+    if (result.s === 'ok') pending.claimResult = { seq: result.seq, epoch: answer.epoch };
+    if (result.s === 'refused' && !['clock-skew', 'base-unknown'].includes(result.code)) pending.refusal = result.code;
+  });
 }
 
 // Each claim the account answered is reconciled into its day's page. A pass a sign-in or a sign-out overtakes is refused
