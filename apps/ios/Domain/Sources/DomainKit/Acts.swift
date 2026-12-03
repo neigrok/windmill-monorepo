@@ -103,11 +103,14 @@ public enum ComposedOutcome<Refusal> {
 extension ComposedOutcome: Sendable where Refusal: Sendable {}
 
 extension ActionRunner {
-  public func runAct<A: ActAction>(_ action: A) throws -> ActOutcome<A.Result, A.Refusal> {
+  // §9.5 an act planned under `binding`, the engine's `activeBinding()` then, commits only while that binding stands;
+  // otherwise the engine's `ReplicaChanged` throws before the act loads, and nothing of it is written. Without one, the
+  // binding standing when the run reaches the engine is the one it writes under.
+  public func runAct<A: ActAction>(_ action: A, binding: ActiveBinding? = nil) throws -> ActOutcome<A.Result, A.Refusal> {
     precondition(!ActionRunner.isRunning, "a run cannot enter inside a run")
     return try ActionRunner.$isRunning.withValue(true) {
       do {
-        let committed = try replica.commitAct({ context -> (ActRequest?, ActStep<A.Result, A.Refusal>) in
+        let committed = try replica.commitAct(planned: binding, { context -> (ActRequest?, ActStep<A.Result, A.Refusal>) in
           switch try decide(action, in: context, moment: Moment(now: Instant(ms: context.now), zone: zone)) {
           case .refuse(let refusal): return (nil, .done(.refused(refusal)))
           case .unchanged(let result): return (nil, .done(.unchanged(result)))
@@ -135,13 +138,15 @@ extension ActionRunner {
   // act's tentative copy, and then decides; the last part's segments, which no part reads through, are not staged, and
   // are checked and refused as they commit. A refusal of any part, a failed check, a gone record or a segment the engine
   // refuses locally refuses the whole act before anything is written. The parts' segments then commit as one act: one
-  // gesture id, one hold (held when any part's plan holds) and one Undo carrying every part's recipes.
-  public func runComposed<Refusal: ProductRefusal>(_ parts: [AnyActAction<Refusal>]) throws -> ComposedOutcome<Refusal> {
+  // gesture id, one hold (held when any part's plan holds) and one Undo carrying every part's recipes. `binding` guards
+  // the whole act as `runAct`'s does.
+  public func runComposed<Refusal: ProductRefusal>(_ parts: [AnyActAction<Refusal>], binding: ActiveBinding? = nil) throws
+    -> ComposedOutcome<Refusal> {
     precondition(!ActionRunner.isRunning, "a run cannot enter inside a run")
     precondition(!parts.isEmpty, "a composed act has parts")
     return try ActionRunner.$isRunning.withValue(true) {
       do {
-        let committed = try replica.commitAct({ context -> (ActRequest?, ComposedStep<Refusal>) in
+        let committed = try replica.commitAct(planned: binding, { context -> (ActRequest?, ComposedStep<Refusal>) in
           let moment = Moment(now: Instant(ms: context.now), zone: zone)
           var results: [any Sendable] = []
           var segments: [PartSegment] = []

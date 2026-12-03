@@ -157,10 +157,10 @@ public final class ActionRunner: Sendable {
   }
 
   // A reversible action runs the one-segment act path (§9.6), its loads, decision, gone check and result as a run's, its
-  // receipt the one segment's.
-  public func run<A: Action>(_ action: A) throws -> Outcome<A.Result, A.Refusal> {
-    guard action.reversible else { return try perform(action) }
-    switch try runAct(ReversibleAct(action: action)) {
+  // receipt the one segment's. `binding` guards the run as `runAct`'s does (§9.5).
+  public func run<A: Action>(_ action: A, binding: ActiveBinding? = nil) throws -> Outcome<A.Result, A.Refusal> {
+    guard action.reversible else { return try perform(action, binding: binding) }
+    switch try runAct(ReversibleAct(action: action), binding: binding) {
     case .committed(let result, let receipt):
       precondition(receipt.segments.count == 1, "a reversible action commits one segment")
       let segment = receipt.segments[0]
@@ -247,13 +247,13 @@ public final class ActionRunner: Sendable {
 
   // §9.2 one ordered, fail-fast pipeline: no nesting, one local transaction, load, decide, the gone check, translate,
   // then the engine's outcome mapped, a refusal the commit wrote into a notice delivered by the outcome alone.
-  func perform<D: Decider>(_ decider: D) throws -> Outcome<D.Result, D.Refusal> {
+  func perform<D: Decider>(_ decider: D, binding: ActiveBinding? = nil) throws -> Outcome<D.Result, D.Refusal> {
     precondition(!ActionRunner.isRunning, "a run entered inside a run: a run commits one gesture (§9.2 step 1)")
     let scope = decider.scope
     return try ActionRunner.$isRunning.withValue(true) {
       let committed: (outcome: CommitOutcome?, value: Step<D.Result, D.Refusal>)
       do {
-        committed = try replica.commit(scope) { context in
+        committed = try replica.commit(scope, planned: binding) { context in
           let reader = Reader(context, scope: scope, moment: Moment(now: Instant(ms: context.now), zone: zone), registry: registry)
           switch decider.decision(try decider.load(reader), ids: IDSource(context: context)) {
           case .refuse(let refusal): return (nil, .done(.refused(refusal)))
