@@ -88,6 +88,24 @@ export function invalidateEpochs(replica, epoch) {
   }
 }
 
+// §7.3 Device rows: writes device rows `{product, key, value}`, a null value deleting one, and answers them as an inverse
+// journals them, each with what it read before, so that inverse's own inverse puts them back.
+export function writeRows(replica, rows) {
+  return rows.map(({ product, key, value }) => {
+    const before = structuredClone(replica.device[product]?.[key] ?? null);
+    if (value === null) delete replica.deviceRows(product)[key];
+    else replica.deviceRows(product)[key] = structuredClone(value);
+    return { product, key, before, written: structuredClone(value) };
+  });
+}
+
+// §7.3 Device rows: puts each journaled row back to what it read before its act, only where it still reads what the act
+// left, and answers the rows it put back as an inverse journals them.
+export function putBackRows(replica, journaled) {
+  return writeRows(replica, journaled.filter(({ product, key, written }) => sameJson(replica.device[product]?.[key] ?? null, written))
+    .map(({ product, key, before }) => ({ product, key, value: before })));
+}
+
 // §7.10: a Discard of a product's work removes the journal's whole source entries of that product, values
 // included, and its cancellations' units and inverse requests; a record left with nothing of its own goes. The
 // discarded slots settle skipped first.

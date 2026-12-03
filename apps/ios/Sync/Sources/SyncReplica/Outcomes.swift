@@ -956,11 +956,27 @@ public struct PushPlanner: Sendable {
     for e in entry.acceptedEffects?.indices ?? 0..<0 { entry.acceptedEffects![e].scope = map.scope(entry.acceptedEffects![e].scope) }
   }
 
+  // A write map's joined id in the product's device rows, through the product's hook, and alike in the values the journal
+  // keeps of them, so an Undo still finds the row it takes back (§7.3 Device rows).
   func rewriteDeviceRows(of commandId: String, type: String, from: RecordID, to: RecordID, in replica: inout LoadedReplica) {
     guard let scope = replica.entry(commandId)?.scope, let product = registry.product(of: scope) else { return }
     for (key, value) in replica.deviceRows[product]?.members ?? [] {
       let rewritten = rewriteDeviceValue(product, key, value, type, from, to)
       if rewritten != value { replica.apply(.putDeviceRow(product: product, key: key, rewritten)) }
+    }
+    let rewritten = { (key: String, value: JSON) -> JSON in value == .null ? value : rewriteDeviceValue(product, key, value, type, from, to) }
+    let journaled = { (rows: [JournaledRow]) -> [JournaledRow] in
+      rows.map { row in
+        row.product.isSameID(as: product)
+          ? JournaledRow(product: row.product, key: row.key, before: rewritten(row.key, row.before), written: rewritten(row.key, row.written)) : row
+      }
+    }
+    let named = replica.journal.acts.contains { $0.local.contains { $0.product.isSameID(as: product) } }
+      || replica.journal.cancellations.contains { $0.local.contains { $0.product.isSameID(as: product) } }
+    guard named else { return }
+    replica.updateJournal { journal in
+      for index in journal.acts.indices { journal.acts[index].local = journaled(journal.acts[index].local) }
+      for index in journal.cancellations.indices { journal.cancellations[index].local = journaled(journal.cancellations[index].local) }
     }
   }
 }

@@ -263,6 +263,33 @@ public struct JournaledRow: Sendable, Hashable {
   }
 
   public var json: JSON { ["product": .string(product), "key": .string(key), "before": before, "written": written] }
+
+  // A device row an inverse writes; a `.null` value deletes it.
+  struct Planned {
+    let product: String
+    let key: String
+    let value: JSON
+  }
+}
+
+extension LoadedReplica {
+  // §7.3 Device rows: writes device rows, and answers them as an inverse journals them, each with what it read before, so
+  // that inverse's own inverse puts them back.
+  mutating func write(rows: [JournaledRow.Planned]) -> [JournaledRow] {
+    rows.map { (row: JournaledRow.Planned) -> JournaledRow in
+      let before = deviceRows[row.product]?[row.key] ?? .null
+      if row.value == .null { apply(.deleteDeviceRow(product: row.product, key: row.key)) }
+      else { apply(.putDeviceRow(product: row.product, key: row.key, row.value)) }
+      return JournaledRow(product: row.product, key: row.key, before: before, written: row.value)
+    }
+  }
+
+  // §7.3 Device rows: puts each journaled row back to what it read before its act, only where it still reads what the act
+  // left, and answers the rows put back as an inverse journals them.
+  mutating func putBack(_ journaled: [JournaledRow]) -> [JournaledRow] {
+    write(rows: journaled.filter { (deviceRows[$0.product]?[$0.key] ?? .null) == $0.written }
+      .map { JournaledRow.Planned(product: $0.product, key: $0.key, value: $0.before) })
+  }
 }
 
 // MARK: - Version references and cancellations
@@ -1322,7 +1349,7 @@ extension CommitPlanner {
                      in replica: inout LoadedReplica) throws {
     guard let plan else { return }
     let local = try plan.local.map { (key: String) throws -> JournaledRow in
-      guard let product = wroteRows[key] else { throw CommitFailure.malformed("an act undo names device row \(key), which the act does not write") }
+      guard let product = wroteRows[key] else { throw CommitFailure.malformed("an act undo names a device row the act does not write") }
       return JournaledRow(product: product, key: key, before: plan.rowsBefore[product]?[key] ?? .null,
                           written: replica.deviceRows[product]?[key] ?? .null)
     }

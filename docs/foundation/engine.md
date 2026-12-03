@@ -1848,7 +1848,8 @@ create neither entries nor a hold of their own.
 ```
 release(entry): tx: if entry.state = held → state := ready; kick the sender
 undo(gestureId): tx: if every entry of the gesture is held → delete them, fold their dependents
-                 silently (below), return true; else return false
+                 silently (below), put back the device rows its act journaled (Undo of an act,
+                 Device rows), return true; else return false
 ```
 
 **Silent fold.** An undo, retire and supersede (§7.1 step 4) fold the dependents (§7.7 step 3) of the entries
@@ -1936,9 +1937,12 @@ type UndoRecipe =
 - **Device rows.** `local`, a list of device row keys, names rows the act writes (§7.1 step 10) that its Undo
   takes back; a key the act does not write throws malformed before the act changes anything. The act's record
   journals each in `local` as `{product, key, before, written}`: the row as it read before the act (null where
-  absent) and as the act left it. An Undo, a Held cancel or a Reserve, puts each row back to `before` in the
-  request's transaction, but only where the row still reads `written`: a row changed since keeps the change, as a
-  field a later edit masks does. The inverse act journals each row it put back with `before` and `written`
+  absent) and as the act left it. An Undo puts each row back to `before` in its transaction, but only where the row
+  still reads `written`: a row changed since keeps the change, as a field a later edit masks does. Every Undo does: a
+  Reserve, a Held cancel, and `undo(gestureId)` of an act still wholly held. Where a write map's join renames an id in
+  a device row's value through the product's hook (§7.7 write map, step 1), the journaled `before` and `written` of
+  that product's rows are renamed alike, so the row still reads what the act left and its Undo puts it back; a client
+  with no such hook, the web, renames neither. The inverse act journals each row it put back with `before` and `written`
   exchanged, and a cancellation's receipt keeps them alike, so a Redo writes the act's rows again, under the same
   condition. A request answered `unavailable` writes no row. Rows move at the request, with the optimistic
   projection, and stay where a slot later skips: they are the device's notes, which no server checks, and one

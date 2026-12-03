@@ -62,6 +62,24 @@ internal class SourceEntry(val localId: String, var originScope: ScopeRef, var r
     fun accepted(epoch: String?): List<EffectReceipt>? = attempts.firstOrNull { it.ok && it.epoch == epoch }?.let { it.acceptedEffects.orEmpty() }
 }
 
+// A device row an inverse writes; Json.Null deletes it.
+internal class PlannedRow(val product: String, val key: String, val value: Json)
+
+// §7.3 Device rows: writes device rows, and answers them as an inverse journals them, each with what it read before, so that inverse's own
+// inverse puts them back.
+internal fun ReplicaState.writeRows(rows: List<PlannedRow>): List<JournaledRow> = rows.map { row ->
+    val values = device[row.product]?.obj()?.toMutableMap() ?: mutableMapOf()
+    val before = values[row.key] ?: Json.Null
+    if (row.value == Json.Null) values.remove(row.key) else values[row.key] = row.value
+    if (values.isEmpty()) device.remove(row.product) else device[row.product] = Json.Obj(values.toList())
+    JournaledRow(row.product, row.key, before, row.value)
+}
+
+// §7.3 Device rows: puts each journaled row back to what it read before its act, only where it still reads what the act left, and answers
+// the rows put back as an inverse journals them.
+internal fun ReplicaState.putBackRows(journaled: List<JournaledRow>): List<JournaledRow> =
+    writeRows(journaled.filter { (device[it.product]?.obj()?.get(it.key) ?: Json.Null) == it.written }.map { PlannedRow(it.product, it.key, it.before) })
+
 // The journal of one act opted into Undo, by its gesture id; `retained` while the product's stack still holds it, and `local` the device
 // rows its inverse takes back.
 internal class ReversibleAct(val actId: String, var retained: Boolean, var sourceEntries: List<SourceEntry>, var local: List<JournaledRow> = emptyList()) {

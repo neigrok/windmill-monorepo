@@ -291,8 +291,10 @@ class Engine internal constructor(val registry: Registry, internal val store: En
         undoHeld(replica, entries)
         true
     }
-    // A wholly held gesture never reached the server: its entries end undone, their dependents folded silently.
+    // A wholly held gesture never reached the server: its entries end undone, their dependents folded silently, and the device rows an act's
+    // Undo names go back with it (§7.3 Device rows); a cancel through requestInverse has put them back already, which leaves none here.
     internal fun undoHeld(replica: ReplicaState, entries: List<Entry>) {
+        replica.journal.firstOrNull { it.actId == entries.first().gestureId }?.let { replica.putBackRows(it.local) }
         val folded = silentFold(replica, entries)
         entries.forEach { replica.move(it, "undo", ended) }
         applySilentFold(replica, folded)

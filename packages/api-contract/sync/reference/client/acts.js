@@ -265,7 +265,7 @@ export class ActCommit {
     if (!this.wrote) return { outcome: null, value };
     const local = (request.undo?.local ?? []).map((key) => {
       const product = this.wroteRows.get(key);
-      if (product === undefined) throw new CommitError(`an act undo names device row ${key}, which the act does not write`);
+      if (product === undefined) throw new CommitError('an act undo names a device row the act does not write');
       return { product, key, before: structuredClone(replica.deviceRows(product)[key] ?? null), written: structuredClone(working.deviceRows(product)[key] ?? null) };
     });
     recordAct(working, ctx, this.gestureId, this.undoPlan, this.receipts, local);

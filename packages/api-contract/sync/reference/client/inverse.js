@@ -15,7 +15,7 @@ import { recordKey } from '../core/rows.js';
 import { CommitError } from './commit.js';
 import { ownCommandOf } from './dependents.js';
 import { undo } from './hold.js';
-import { ordinalOf, settleRequest, settleSlot } from './journal.js';
+import { ordinalOf, putBackRows, settleRequest, settleSlot, writeRows } from './journal.js';
 import { effectsOf } from './projections.js';
 import { drawn } from './views.js';
 
@@ -185,33 +185,17 @@ function forwardOfCancellation(cancellation) {
     .map((unit) => [jcs(unit.target), unit.restoredValue]));
 }
 
-// The device rows an inverse writes, each `{product, key, value}`: the journaled rows put back, each only where it
-// still reads what the inverted act left (`written`), or, given inverse slots, the rows the slots carry instead, each
-// a row of its source scope's product. Planned before anything moves, so a malformed slot changes nothing.
-function deviceRowsOf(replica, registry, journaled, sourceEntries, replacement) {
-  if (!replacement) {
-    return journaled.filter(({ product, key, written }) => sameJson(replica.device[product]?.[key] ?? null, written))
-      .map(({ product, key, before }) => ({ product, key, value: before }));
-  }
+// The device rows inverse slots carry in place of the journaled ones, each `{product, key, value}`, a row of its source
+// scope's product. Planned before anything moves, so a malformed slot changes nothing.
+function slotRowsOf(registry, sourceEntries, replacement) {
   return replacement.flatMap(({ index, local }) => {
     const source = sourceEntries.find(({ localId }) => ordinalOf(localId) === index);
     const product = registry.productOfRef(source.originScope);
     return Object.entries(local ?? {}).map(([key, value]) => {
       const rows = Object.values(registry.products[product]?.device ?? {});
-      if (!rows.some((row) => new RegExp(row.keyPattern, 'u').test(key))) throw new CommitError(`device row ${key} matches no row of ${product}`);
+      if (!rows.some((row) => new RegExp(row.keyPattern, 'u').test(key))) throw new CommitError('an inverse slot names a device row its product does not have');
       return { product, key, value: structuredClone(value) };
     });
-  });
-}
-
-// Writes an inverse's device rows and answers them as its own journal keeps them, so its own inverse puts back what
-// each row read before.
-function writeRows(replica, rows) {
-  return rows.map(({ product, key, value }) => {
-    const before = structuredClone(replica.device[product]?.[key] ?? null);
-    if (value === null) delete replica.deviceRows(product)[key];
-    else replica.deviceRows(product)[key] = structuredClone(value);
-    return { product, key, before, written: structuredClone(value) };
   });
 }
 
@@ -239,7 +223,7 @@ export function requestInverse(replica, ctx, sourceActId, replacement) {
       : redoSlots(registry, cancellation))
     .map(({ scope, recipe }) => ({ scope, recipe: declaredRecipe(registry, recipe) }))
     .filter(({ recipe }) => recipe.kind !== 'restore' || recipe.operations.length > 0);
-  const rows = deviceRowsOf(replica, registry, (act ?? cancellation).local ?? [], (act ?? cancellation).sourceEntries, replacement);
+  const slotRows = replacement ? slotRowsOf(registry, (act ?? cancellation).sourceEntries, replacement) : null;
   const inverseActId = ctx.nextGestureId();
   const requestId = ctx.nextGestureId();
   const physNow = ctx.deviceNow + replica.meta.serverOffsetMs;
@@ -251,7 +235,7 @@ export function requestInverse(replica, ctx, sourceActId, replacement) {
   const slots = planned.map(({ scope, recipe }, k) => ({ localId: `${inverseActId}/${k}`, commitOrder: firstOrder + k, scope, recipe, state: 'waiting' }));
   const before = new Map(slots.map(({ scope }) => [scope, drawn(replica, registry, scope)]));
   const journal = inverseJournal(registry, inverseActId, slots, act ? forwardOfAct(act) : forwardOfCancellation(cancellation), before);
-  const local = writeRows(replica, rows);
+  const local = slotRows ? writeRows(replica, slotRows) : putBackRows(replica, (act ?? cancellation).local ?? []);
   if (local.length) journal.local = local;
   for (const slot of slots) {
     const d = slot.recipe.kind === 'restore' ? projectionOf(registry, before.get(slot.scope), slot.recipe.operations, stamp) : [];
@@ -281,7 +265,7 @@ function cancelHeld(replica, ctx, act, entries) {
   const scopes = [...new Set(entries.flatMap((entry) => effectsOf(entry).map(({ scope }) => scope)))];
   const before = new Map(scopes.map((scope) => [scope, drawn(replica, registry, scope)]));
   const written = entries.filter(ordinary).flatMap((entry) => (entry.intent.d ?? []).map((delta) => ({ entry, scope: entry.scope, delta })));
-  const local = writeRows(replica, deviceRowsOf(replica, registry, act.local ?? [], act.sourceEntries, null));
+  const local = putBackRows(replica, act.local ?? []);
   undo(replica, registry, ctx.ended, act.actId);
   const after = new Map(scopes.map((scope) => [scope, drawn(replica, registry, scope)]));
   const changed = scopes.some((scope) => !sameJson([...before.get(scope)], [...after.get(scope)]));

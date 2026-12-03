@@ -13819,5 +13819,191 @@
       },
       "ended": []
     }
+  },
+  {
+    "name": "a Discard takes the device rows an act's Undo names out of the journal with the product's work",
+    "input": {
+      "device": {
+        "active": "rp_00000000000000000000000000000009",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000009",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          }
+        ]
+      },
+      "ids": [
+        "rp_00000000000000000000000000000002"
+      ],
+      "steps": [
+        {
+          "op": "commitAct",
+          "deviceNow": 5000,
+          "segments": [
+            {
+              "scope": "self/probe",
+              "changes": [
+                {
+                  "op": "create",
+                  "t": "card",
+                  "id": "cardAAAA0001",
+                  "f": {
+                    "title": "Anon"
+                  }
+                }
+              ],
+              "opts": {
+                "local": {
+                  "rack": {
+                    "shelf": 1
+                  }
+                }
+              }
+            }
+          ],
+          "opts": {
+            "undo": {
+              "version": 1,
+              "local": [
+                "rack"
+              ],
+              "segments": [
+                {
+                  "index": 0,
+                  "recipes": [
+                    {
+                      "kind": "createdRecord",
+                      "restoreCommand": "probe.restore",
+                      "record": {
+                        "scope": "self/probe",
+                        "t": "card",
+                        "id": "cardAAAA0001"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "op": "signIn",
+          "account": "A",
+          "holdsRecords": {
+            "probe": true
+          },
+          "decisions": {
+            "probe": "discard"
+          }
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        {
+          "gestureId": "g1",
+          "segments": [
+            {
+              "scope": "self/probe",
+              "stamp": "5000:0:r_aaaaaaaaaaaa",
+              "localIds": [
+                "g1/0"
+              ],
+              "ids": [
+                "cardAAAA0001"
+              ]
+            }
+          ],
+          "retired": [],
+          "superseded": [],
+          "releaseAt": null
+        },
+        {
+          "complete": true,
+          "due": [
+            {
+              "kind": "signed-out",
+              "product": "probe",
+              "count": {
+                "card": 1
+              },
+              "counted": [
+                "g1/0"
+              ]
+            }
+          ]
+        }
+      ],
+      "device": {
+        "active": "rp_00000000000000000000000000000002",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000002",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            }
+          },
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000009",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 5000,
+                "counter": 0
+              },
+              "hlcHigh": "5000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          }
+        ]
+      },
+      "ended": [
+        {
+          "localId": "g1/0",
+          "outcome": "discarded",
+          "event": "discard"
+        }
+      ],
+      "events": [
+        {
+          "event": "activeReplicaChanged",
+          "previous": "rp_00000000000000000000000000000009",
+          "replica": "rp_00000000000000000000000000000002"
+        }
+      ]
+    }
   }
 ]

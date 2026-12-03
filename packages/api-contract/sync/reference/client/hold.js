@@ -3,7 +3,7 @@
 
 import { moveEntry } from '../core/machines.js';
 import { deltasOf, foldSilently, silentFoldOf } from './dependents.js';
-import { settleEnded } from './journal.js';
+import { putBackRows, settleEnded } from './journal.js';
 import { effectsOf } from './projections.js';
 
 export function release(replica, registry, ended, entry) {
@@ -22,10 +22,12 @@ export function releaseDue(replica, registry, ended, deviceNow) {
   }
 }
 
-// The silent fold of the gesture's dependents is planned before its entries end.
+// The silent fold of the gesture's dependents is planned before its entries end. The device rows an act's Undo names go
+// back with it (§7.3 Device rows); a cancel through requestInverse has put them back already, which leaves none here.
 export function undo(replica, registry, ended, gestureId) {
   const gesture = replica.entries().filter((entry) => entry.gestureId === gestureId);
   if (gesture.length === 0 || gesture.some((entry) => entry.state !== 'held')) return false;
+  putBackRows(replica, replica.journal.find((act) => act.actId === gestureId)?.local ?? []);
   const parts = silentFoldOf(replica, registry, gesture.map((entry) => ({ entry, deltas: deltasOf(entry) })));
   for (const entry of gesture) moveEntry(replica, ended, entry, 'undo');
   foldSilently(replica, registry, ended, parts);

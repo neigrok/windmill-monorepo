@@ -287,11 +287,18 @@ internal fun Engine.recoverWriteTargets(command: Entry) {
     command.json = command.json.with("writeTargets" to Json.Arr(targets))
 }
 
+// A write map's joined id in the product's device rows, through the product's hook, and alike in the values the journal keeps of them, so
+// an Undo still finds the row it takes back (§7.3 Device rows).
 private fun Engine.rewriteDeviceValues(replica: ReplicaState, command: Entry, mappings: List<Mapping>) {
     val product = registry.product(command.scope) ?: return
     for (mapping in mappings.filter { it.from != it.id }) {
-        val rows = replica.device[product] ?: return
-        replica.device[product] = Json.Obj(rows.obj().map { (key, value) -> key to rewriteDeviceValue(product, key, value, mapping.type, mapping.from, mapping.id) })
+        fun rewritten(key: String, value: Json) = if (value == Json.Null) value else rewriteDeviceValue(product, key, value, mapping.type, mapping.from, mapping.id)
+        fun journaled(rows: List<JournaledRow>) = rows.map { row ->
+            if (row.product != product) row else JournaledRow(row.product, row.key, rewritten(row.key, row.before), rewritten(row.key, row.written))
+        }
+        replica.device[product]?.let { rows -> replica.device[product] = Json.Obj(rows.obj().map { (key, value) -> key to rewritten(key, value) }) }
+        for (act in replica.journal) act.local = journaled(act.local)
+        for (cancellation in replica.cancellations) cancellation.local = journaled(cancellation.local)
     }
 }
 
