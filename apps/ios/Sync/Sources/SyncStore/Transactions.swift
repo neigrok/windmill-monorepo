@@ -242,14 +242,17 @@ extension Store {
     try onActive(.release) { replica in try planners.hold.release(localId, in: &replica) }
   }
 
-  // The release timer: every held entry whose `releaseAt` has come.
+  // The release timer: every held entry whose `releaseAt` has come, found through the state index.
   public func releaseDue(at deviceNow: Int64) throws -> Written<Void> {
-    try onActive(.release) { replica in try planners.hold.releaseDue(at: deviceNow, in: &replica) }
+    try onActive(.release, entries: EntrySelection(heldGestures: true), journal: .unread) { replica in
+      try planners.hold.releaseDue(at: deviceNow, in: &replica)
+    }
   }
 
-  // Leaving the app, and sign-out's first step: every held entry released. True iff there was one.
+  // Leaving the app, and sign-out's first step: every held entry released, found through the state index, so no other
+  // entry is decoded whatever the outbox holds. True iff there was one.
   public func releaseAll(_ tx: TxName = .release) throws -> Written<Bool> {
-    try onActive(tx) { replica in try planners.hold.releaseAll(in: &replica) }
+    try onActive(tx, entries: EntrySelection(heldGestures: true), journal: .unread) { replica in try planners.hold.releaseAll(in: &replica) }
   }
 
   // §7.3 and §7.11 at engine start: holds released, a new actor, and the fork guard checked.

@@ -916,9 +916,7 @@ package final class Releaser: Sendable {
   package func step() -> ReleaserStep {
     do {
       let deviceNow = core.clock.wall.nowMs()
-      let due = try core.storageRead { tx in
-        try tx.replica(tx.activeReplica(), journal: .unread)?.outbox.filter { $0.state == .held }.map(\.releaseAt).min()
-      }
+      let due = try core.storageRead { tx in try tx.nextRelease(of: tx.activeReplica()) }
       guard let due else { return .idle }
       guard due <= deviceNow else { return .wait(ms: due - deviceNow) }
       try core.write { store, instance in try store.releaseDue(at: instance.deviceNow) }

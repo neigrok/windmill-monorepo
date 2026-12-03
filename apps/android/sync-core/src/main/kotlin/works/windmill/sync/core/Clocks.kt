@@ -64,7 +64,7 @@ class Hlc(ms: Long = 0, counter: Long = 0) {
 
 data class ClockReading(val wall: Long, val mono: Long, val boot: String) {
     constructor(json: Json) : this(json.member("wall").long(), json.member("mono").long(), json.member("boot").str()) {
-        json.expectKeys(listOf("wall", "mono", "boot"))
+        json.expectKeys(listOf("wall", "mono", "boot"), unknown = UnknownKeys.ignored)
     }
     fun jumped(since: ClockReading): Boolean = boot != since.boot ||
         kotlin.math.abs((wall - since.wall) - (mono - since.mono)) > Constants.CLOCK_JUMP_MS

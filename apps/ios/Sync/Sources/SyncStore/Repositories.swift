@@ -97,13 +97,13 @@ public struct StoreTransaction {
       try GRDB.Row.fetchAll(db.cachedStatement(sql: "SELECT \(column) FROM \(table) WHERE replica = ? ORDER BY \(id)"), arguments: [handle.value])
         .map { (record: GRDB.Row) throws -> JSON in try Blob.json(record[column]) }
     }
-    let inverses = try records("inverse_request", "request", "request_id").map { (json: JSON) throws -> InverseRequest in try InverseRequest(json: json) }
+    let inverses = try records("inverse_request", "request", "request_id").map { (json: JSON) throws -> InverseRequest in try InverseRequest(json: json, unknown: .ignored) }
     if selection == .whereUnsettled && inverses.allSatisfy({ $0.state == .settled }) { return .settled }
     return .whole(Journal(
-      acts: try records("journal_act", "act", "act_id").map { (json: JSON) throws -> ReversibleAct in try ReversibleAct(json: json) },
+      acts: try records("journal_act", "act", "act_id").map { (json: JSON) throws -> ReversibleAct in try ReversibleAct(json: json, unknown: .ignored) },
       inverses: inverses,
       cancellations: try records("cancellation", "receipt", "inverse_act_id").map { (json: JSON) throws -> CancellationReceipt in
-        try CancellationReceipt(json: json)
+        try CancellationReceipt(json: json, unknown: .ignored)
       }))
   }
 
@@ -165,6 +165,14 @@ public struct StoreTransaction {
     return OutboxTally(held: counts[.held] ?? 0, ready: counts[.ready] ?? 0, sent: counts[.sent] ?? 0, acked: counts[.acked] ?? 0)
   }
 
+  // When the replica's next held entry is due for release, nil while none is held: the release timer's wait, found through
+  // the outbox's state index, no entry decoded.
+  public func nextRelease(of id: String) throws -> Int64? {
+    try Int64.fetchOne(db.cachedStatement(sql: """
+      SELECT MIN(release_at) FROM outbox WHERE replica = (SELECT handle FROM replica WHERE id = ?) AND state = 'held'
+      """), arguments: [id])
+  }
+
   // How many gestures the replica's unsent entries, ready or sent, belong to: each one found through the state index, and
   // its gesture id read from its row, no entry decoded.
   public func unsentGestures(of id: String) throws -> Int {
@@ -194,8 +202,8 @@ public struct StoreTransaction {
     meta.admittedHigh = try Stamp(record["admitted_high"] as String)
     meta.serverOffsetMs = record["server_offset_ms"]
     meta.offset = ServerOffset(
-      samples: try Blob.json(record["offset_samples"]).asArray().map { try ServerOffset.Sample(json: $0) },
-      clockReading: try (record["clock_reading"] as Data?).map { try ClockReading(json: Blob.json($0)) })
+      samples: try Blob.json(record["offset_samples"]).asArray().map { try ServerOffset.Sample(json: $0, unknown: .ignored) },
+      clockReading: try (record["clock_reading"] as Data?).map { try ClockReading(json: Blob.json($0), unknown: .ignored) })
     meta.serverEpoch = record["server_epoch"]
     meta.ackThrough = record["ack_through"]
     meta.authPaused = record["auth_paused"]
@@ -338,7 +346,7 @@ public struct StoreTransaction {
       scope: try ScopeRef(record["scope"] as String), state: state, commitOrder: record["commit_order"],
       releaseAt: record["release_at"], stamp: try Stamp(record["stamp"] as String), intent: try Intent(json: Blob.json(record["intent"])),
       predict: try (record["predict"] as Data?).map { try Blob.json($0).asArray().map { try Delta(json: $0) } } ?? [],
-      predictions: try (record["predictions"] as Data?).map { try Blob.json($0).asArray().map { try Projection(json: $0) } },
+      predictions: try (record["predictions"] as Data?).map { try Blob.json($0).asArray().map { try Projection(json: $0, unknown: .ignored) } },
       baseTexts: Dictionary(uniqueKeysWithValues: try baseTexts.map { (try TextRef(text: $0.key), try $0.value.asString()) }))
     entry.acceptedEffects = try (record["accepted_effects"] as Data?).map { try Blob.json($0).asArray().map { try EffectReceipt(json: $0) } }
     entry.digest = (record["digest"] as Data?).map(Blob.hex)

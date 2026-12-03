@@ -135,6 +135,80 @@ extension Benchmarks {
   }
 }
 
+extension Benchmarks {
+  // §7.4 a signed-in flush as an account's roadmaps grow: the account holds 1, 10 or 50 boards, each governing a tree and
+  // its overlay that the phone follows, synced, on disk. Each round changes a tag in one tree and marks it done in that
+  // tree's overlay, then leaves the app and flushes, as the app does once it leaves the front: the sender's rounds until
+  // nothing is left to send, each transaction of the flush timed apart. Each measure beside 10 and 50 boards is held to
+  // the same measure beside one.
+  @Suite struct AccountRoadmaps {
+    static let warmUp = 5
+    static let rounds = 20
+    static let growth = 2.0
+    static let slackMs = 0.5
+
+    @Test func aFlushBesideTheAccountsRoadmaps() async throws {
+      let registry = try Corpus.probeRegistry()
+      var besideOne: [String: Samples] = [:]
+      for boards in [1, 10, 50] {
+        try await Bench.inDirectory { directory in
+          let network = SimNetwork(server: ModelServer(registry: registry, rules: ProbeServerRules(), state: ServerState(epoch: "ep-1")),
+                                   clock: SystemClock())
+          let times = TransactionTimes()
+          let phone = try Phone.onDisk(directory.appending(path: "sync.sqlite"), registry: registry, transport: network,
+                                       crashPoints: times.crashPoints)
+          try await phone.signIn("writer", token: network.server.token(for: "writer"))
+          let trees: [String] = (1...boards).map { String(format: "b_%08x", $0) }
+          try phone.commit(Gesture(changes: trees.map { .create("board", id: .given(RecordID($0))) }, atomic: true), in: .product("probe"))
+          for tree in trees { try phone.commit(Gesture(changes: [.create("tag", id: .given("step"), ["label": "Step"])]), in: .tree(tree)) }
+          await phone.sync()
+          await phone.sync()
+          for tree in trees {
+            guard try phone.firstPullComplete(.tree(tree)), try phone.firstPullComplete(.overlay(tree)),
+                  try phone.engine.read(.tree(tree), { try $0.confirmed("tag", "step") != nil }) else {
+              throw BenchError("the phone does not follow \(tree) and its overlay with its step confirmed")
+            }
+          }
+
+          let beside = "beside \(boards) roadmaps"
+          var flush = Samples("flush · a change and a mark, sent · \(beside)")
+          var transactions: [TxName: Samples] = [:]
+          for round in 0..<(Self.warmUp + Self.rounds) {
+            let tree = trees[round % trees.count]
+            try phone.commit(Gesture(changes: [.update("tag", "step", ["label": .string("Round \(round)")])]), in: .tree(tree))
+            try phone.commit(Gesture(changes: [.write("mark", "step", ["done": .bool(round % 2 == 0)])]), in: .overlay(tree))
+            times.reset()
+            try await flush.time {
+              try phone.engine.leave()
+              await phone.engine.flushOnLeave()
+            }
+            guard try phone.store.read({ tx in try tx.outboxTally(of: tx.activeReplica()) }).ready == 0 else {
+              throw BenchError("the flush left an entry unsent")
+            }
+            if round >= Self.warmUp {
+              for tx in TxName.allCases where tx != .commit {
+                transactions[tx, default: Samples("flush · transaction \(tx.rawValue) · \(beside)")].add(contentsOf: times.durations(of: tx, as: ""))
+              }
+            }
+            phone.engine.foreground()
+            await phone.pull()
+          }
+          let measures = [("flush", flush.afterWarmUp(Self.warmUp))]
+            + transactions.sorted { $0.key.rawValue < $1.key.rawValue }.filter { !$0.value.ms.isEmpty }.map { ($0.key.rawValue, $0.value) }
+          for (name, measure) in measures {
+            guard let still = besideOne[name] else {
+              besideOne[name] = measure
+              measure.report()
+              continue
+            }
+            #expect(!measure.report(growthBudget: Self.growth, slackMs: Self.slackMs, from: still), "\(measure.measure) grows with the account's roadmaps")
+          }
+        }
+      }
+    }
+  }
+}
+
 final class ScaleWriterSamples: Sendable {
   struct State {
     var phase = "initialOpen"

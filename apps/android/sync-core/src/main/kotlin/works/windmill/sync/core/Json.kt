@@ -2,6 +2,10 @@ package works.windmill.sync.core
 
 class JsonError(val code: String) : IllegalArgumentException(code)
 
+// How a decoder meets a key it does not know (engine.md §7.8 Downgrades): a wire record refuses it; a record that never leaves the
+// device ignores it, so a build rolled back reads what a newer build wrote.
+enum class UnknownKeys { refused, ignored }
+
 // Values and object keys retain their spelling; equality is equality of JCS bytes.
 sealed class Json {
     data object Null : Json()
@@ -42,9 +46,12 @@ sealed class Json {
     }
     fun arr(): List<Json> = (this as? Arr)?.values ?: throw JsonError("array")
     fun obj(): Map<String, Json> = (this as? Obj)?.members ?: throw JsonError("object")
-    fun expectKeys(required: List<String>, optional: List<String> = emptyList()) {
+    // Every required key present; a key neither required nor optional is refused, or, in a record that never leaves the device,
+    // ignored (engine.md §7.8 Downgrades).
+    fun expectKeys(required: List<String>, optional: List<String> = emptyList(), unknown: UnknownKeys = UnknownKeys.refused) {
         val keys = obj().keys
-        if (!keys.containsAll(required) || keys.any { it !in required && it !in optional }) throw JsonError("keys")
+        if (!keys.containsAll(required)) throw JsonError("keys")
+        if (unknown == UnknownKeys.refused && keys.any { it !in required && it !in optional }) throw JsonError("keys")
     }
     fun orNull(): Json? = if (this === Null) null else this
     // This object with `members` set, a null member removed.

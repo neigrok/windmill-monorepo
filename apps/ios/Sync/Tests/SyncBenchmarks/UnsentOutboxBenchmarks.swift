@@ -207,6 +207,86 @@ extension Benchmarks {
       }
     }
 
+    // Beside 0, 1,000 and 10,000 separate unsent entries, each a change of one of 1,000 confirmed tags no measure names, on
+    // disk: a commit of a change to one confirmed tag, a held delete of one, a create of a tag, and leaving the app with a
+    // held delete, which releases it (§7.3). Each measure beside 1,000 and 10,000 is held to the same measure beside none,
+    // but the create: step 8 counts the capped type, so it reads every tag and every entry that touches one, and grows with
+    // them. It is reported alone.
+    @Test func aWriteBesideManySeparateEntries() async throws {
+      let registry = try Self.registry()
+      try await Bench.inDirectory { directory in
+        let network = SimNetwork(server: ModelServer(registry: registry, rules: ProbeServerRules(), state: ServerState(epoch: "ep-1")),
+                                 clock: SystemClock())
+        let phone = try Phone.onDisk(directory.appending(path: "sync.sqlite"), registry: registry, transport: network)
+        try await phone.signIn("writer", token: network.server.token(for: "writer"))
+
+        // The tags the measures name, and the tags the planted entries change, confirmed before anything is planted.
+        let standing: [RecordID] = (0..<Self.standing).map { RecordID(String(format: "s%05d", $0)) }
+        let changed: [RecordID] = (0..<1_000).map { RecordID(String(format: "r%05d", $0)) }
+        try phone.commit(Gesture(changes: [.create("board", id: .given(Self.board))]), in: .product("probe"))
+        try phone.commit(Gesture(changes: (standing + changed).map { .create("tag", id: .given($0), ["label": .string("Standing \($0)")]) },
+                                 atomic: true), in: Self.tree)
+        await phone.sync()
+        let confirmed = try phone.engine.read(Self.tree) { try $0.drawn("tag").count == standing.count + changed.count }
+        guard confirmed else { throw BenchError("the standing tags are not confirmed") }
+
+        var besideNone: [String: Samples] = [:]
+        var planted = 0
+        var next = 0
+        var round = 0
+        for unsent in [0, 1_000, 10_000] {
+          while planted < unsent {
+            try phone.commit(Self.change(changed[planted % changed.count], to: "Planted \(planted)").gesture, in: Self.tree)
+            planted += 1
+          }
+          let queued = try phone.store.read { tx in try tx.outboxTally(of: tx.activeReplica()) }
+          guard queued.ready >= unsent else { throw BenchError("the outbox does not hold \(unsent) unsent entries") }
+          let beside = "disk, beside \(unsent) separate unsent"
+          var change = Samples("commit · a change to one record · \(beside)")
+          var delete = Samples("commit · a held delete of one record · \(beside)")
+          var create = Samples("commit · a create of a capped record · \(beside)")
+          var leave = Samples("leave · release a held delete · \(beside)")
+          for _ in 0..<(Self.warmUp + Self.rounds) {
+            round += 1
+            let (first, second) = (standing[next], standing[next + 1])
+            next += 2
+            try change.time {
+              _ = try phone.engine.commit(Self.tree) { (context: any CommitContext) throws -> (Gesture?, Void) in
+                _ = try context.drawn("tag", first)
+                return (Self.change(first, to: "Changed \(round)").gesture, ())
+              }
+            }
+            let held = try delete.time {
+              try phone.engine.commit(Self.tree) { (context: any CommitContext) throws -> (Gesture?, Void) in
+                _ = try context.drawn("tag", first)
+                return (Self.delete(first).gesture, ())
+              }
+            }
+            guard case .committed(let receipt)? = held.outcome, try phone.engine.cancelHeld(receipt.gestureId) else {
+              throw BenchError("a held delete did not commit and undo")
+            }
+            try create.time {
+              try phone.commit(Gesture(changes: [.create("tag", id: .given(RecordID(String(format: "c%05d", round))), ["label": "Created"])]),
+                               in: Self.tree)
+            }
+            try phone.commit(Self.delete(second).gesture, in: Self.tree)
+            try leave.time { try phone.engine.leave() }
+            phone.engine.foreground()
+          }
+          create.afterWarmUp(Self.warmUp).report()
+          for (name, taken) in [("change", change), ("delete", delete), ("leave", leave)] {
+            let measure = taken.afterWarmUp(Self.warmUp)
+            guard let still = besideNone[name] else {
+              besideNone[name] = measure
+              measure.report()
+              continue
+            }
+            #expect(!measure.report(growthBudget: Self.growth, slackMs: Self.slackMs, from: still), "\(measure.measure) grows with the unsent outbox")
+          }
+        }
+      }
+    }
+
     // `shape`-`count`: `plant` births `count` records in one entry, `births` in `count` entries of one.
     @Test(arguments: ["plant-1000", "plant-5000", "births-1000"])
     func theAckOfALargePushWithAnActJournaled(_ name: String) async throws {
