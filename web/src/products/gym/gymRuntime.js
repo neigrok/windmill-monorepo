@@ -340,7 +340,7 @@ export function gymProposalResult(answer) {
 
 export function gymWorkoutResult(answer) {
   const { command, result } = answer;
-  if (!command) return;
+  if (!['gym.importSession', 'gym.correctSession'].includes(command?.name)) return;
   answer.editDeviceRows('gym', (rows) => {
     for (const receipt of Object.values(rows[WORKOUT_DRAFTS] ?? {}))
       if (receipt.status === 'pending' && sameWorkoutCommand(receipt.command, command)) settleReceipt(receipt, result, 'accepted');
