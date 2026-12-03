@@ -216,7 +216,7 @@ public struct Projection: Sendable, Hashable {
 
   public init(json: JSON) throws {
     let object = try json.asObject()
-    try object.expectKeys(required: ["scope", "d"], optional: ["resultSeq", "covered"])
+    try object.expectKeys(required: ["scope", "d"], optional: ["resultSeq", "covered"], unknown: .ignored)
     self.init(
       scope: try ScopeRef(json: object.member("scope")), deltas: try object.member("d").asArray().map { try Delta(json: $0) },
       resultSeq: try object["resultSeq"]?.asInteger(), covered: try object["covered"]?.asBool() ?? false)

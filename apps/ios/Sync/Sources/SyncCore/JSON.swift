@@ -104,13 +104,23 @@ extension JSON {
       return value
     }
 
-    public func expectKeys(required: [String], optional: [String] = []) throws(JSONError) {
+    // Every required key present; a key neither required nor optional is refused, or, in a record that never leaves the
+    // device, ignored (§7.8 Downgrades).
+    public func expectKeys(required: [String], optional: [String] = [], unknown: UnknownKeys = .refused) throws(JSONError) {
       for key in required where self[key] == nil { throw .shape("missing key \(JSON.string(key).jcsText)") }
+      guard unknown == .refused else { return }
       for key in keys where !(required + optional).contains(where: { $0.utf8.elementsEqual(key.utf8) }) {
         throw .shape("unexpected key \(JSON.string(key).jcsText)")
       }
     }
   }
+}
+
+// How a decoder meets a key it does not know (§7.8 Downgrades): a wire record refuses it; a record that never leaves the
+// device ignores it, so a build rolled back reads what a newer build wrote.
+public enum UnknownKeys: Sendable {
+  case refused
+  case ignored
 }
 
 // MARK: - Equality: two values are equal iff their JCS bytes are
