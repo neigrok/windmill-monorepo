@@ -239,7 +239,7 @@ import XCTest
     question.tap(); question.typeText("A separate draft")
     XCTAssertFalse(app.buttons["coach-send"].isEnabled)
     app.buttons["coach-keyboard-done"].tap()
-    app.buttons["coach-view-answer"].tap()
+    XCTAssertTrue(app.buttons["coach-view-answer"].waitForExistence(timeout: 10)); app.buttons["coach-view-answer"].tap()
     XCTAssertTrue(app.buttons["coach-stop"].waitForExistence(timeout: 5))
     app.buttons["coach-stop"].tap()
     XCTAssertTrue(app.buttons["coach-stop"].waitForNonExistence(timeout: 10))
