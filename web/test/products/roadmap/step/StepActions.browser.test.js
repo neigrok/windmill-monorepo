@@ -28,6 +28,7 @@ for (const engine of ['Chromium', 'WebKit']) {
       page.setDefaultTimeout(10000);
       try {
         await page.evaluate(() => document.fonts.ready);
+        await page.waitForFunction(() => document.activeElement?.matches('article'));
         assert.deepEqual(await meta(page), { line: 'Up next · Sky', verbs: ['Complete'], focus: 'article' });
         await page.getByRole('button', { name: 'Complete', exact: true }).focus();
         await page.keyboard.press('Enter');
@@ -106,8 +107,11 @@ test('Chromium: an Undo that throws reports its static operation, and no event c
 test('Chromium: the Undo lasts six seconds; the step stays Done with Reset after it leaves', async () => {
   await host.start();
   const errors = [];
-  const page = await host.openRoom({ viewport: { width: 1440, height: 960 }, clock: true, start: '#/app/sail?step=wind' }, errors);
+  const time = new Date('2026-11-02T12:00:00Z');
+  const page = await host.openRoom({ viewport: { width: 1440, height: 960 }, clock: time.getTime() - 60000, start: '#/app/sail?step=wind' }, errors);
   try {
+    // The clock moves only as the test runs it, so the six seconds are the toast's alone.
+    await page.clock.pauseAt(time);
     await page.getByRole('button', { name: 'Complete', exact: true }).click();
     await page.clock.runFor(200);
     await toast(page).waitFor();
@@ -145,6 +149,7 @@ test('Chromium: a locked step has no verb; its "to go" opens Requires below, whe
   const page = await host.openRoom({ viewport: { width: 1440, height: 960 }, start: '#/app/sail?step=dock' }, errors);
   try {
     await page.getByRole('article', { name: 'Leave the dock' }).waitFor();
+    await page.waitForFunction(() => document.activeElement?.matches('article'));
     const toGo = page.getByRole('button', { name: '1 step to go', exact: true });
     assert.deepEqual([await meta(page), await toGo.getAttribute('aria-expanded')], [{ line: 'Locked · Terracotta · 1 to go', verbs: [], focus: 'article' }, 'false']);
     await toGo.click();
@@ -214,6 +219,7 @@ test('Chromium: a step that owns a subtree gives its owner and a reader Open sub
     const page = await host.openRoom({ viewport: { width: 1440, height: 960 }, nodes, editable, start: '#/app/sail?step=wind' }, errors);
     try {
       await page.getByRole('article', { name: 'Read the wind' }).waitFor();
+      await page.waitForFunction(() => document.activeElement?.matches('article'));
       assert.deepEqual(await meta(page), { line: 'Up next · Sky · No steps yet', verbs: ['Open subtree'], focus: 'article' });
       await page.getByRole('button', { name: 'Open subtree', exact: true }).click();
       await page.evaluate(() => { location.hash = '#/app/sail?step=rig'; });
