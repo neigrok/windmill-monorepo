@@ -810,6 +810,7 @@ export class CarryConversations {
 
 /** @typedef {{ inScope<T>(scope: string, body: (read: import('../../../platform/domain-kit/reading.js').Reader) => T): T }} ScopesReader */
 /** @typedef {'roadmapGone' | 'stepGone' | 'stepTaken' | 'depthLimit'} TakenReason */
+/** @typedef {'unscoped' | 'parentKept'} HeldBack */
 
 // A register's value as a notice holds it, a text one where it holds the field as text.
 /** @param {NoticedRecord | undefined} record @param {string} name */
@@ -823,31 +824,32 @@ function noticed(record, name) {
 // tree scope and its owner's overlay; `conversations` the Coach records about it, which go wherever it goes. `place` is
 // the step it was made under, as the account holds it now, null where that roadmap is not in the account (it was never
 // placed, or was discarded). It goes back under that step where nothing takes the step (`act` `addBack`), and else
-// becomes a roadmap of its own (`addAsRoadmap`, `why` naming what took it); a notice that does not say each record's
-// scope cannot tell its records from its roadmap's, so neither act is offered (`unscoped`).
+// becomes a roadmap of its own (`addAsRoadmap`, `why` naming what took it). Neither act is offered for one made under a
+// sub-roadmap the notice still keeps (`parentKept`, until that one is placed), nor of a notice that does not say each
+// record's scope, which cannot tell its records from its roadmap's (`unscoped`).
 export class KeptSubroadmap {
   /**
    * @param {{ tree: string, step: string, subtree: string }} made
    * @param {RefusedRoadmap} records
    * @param {CarriedConversations} conversations
    * @param {SubtreePlace | null} place
-   * @param {{ scoped: boolean, title: string, parent: string }} said
+   * @param {{ scoped: boolean, waiting: boolean, title: string, parent: string }} said
    */
-  constructor(made, records, conversations, place, { scoped, title, parent }) {
+  constructor(made, records, conversations, place, { scoped, waiting, title, parent }) {
     this.id = made.subtree;
     this.made = made;
     this.records = records;
     this.conversations = conversations;
     this.place = place;
-    /** @type {TakenReason | 'unscoped' | null} */
-    this.why = !scoped ? 'unscoped' : place === null ? 'roadmapGone' : place.taken;
+    /** @type {TakenReason | HeldBack | null} */
+    this.why = !scoped ? 'unscoped' : waiting ? 'parentKept' : place === null ? 'roadmapGone' : place.taken;
     this.title = title;
     this.parent = parent;
     Object.freeze(this);
   }
 
   get act() {
-    if (this.why === 'unscoped') return null;
+    if (this.why === 'unscoped' || this.why === 'parentKept') return null;
     return this.why === null ? 'addBack' : 'addAsRoadmap';
   }
 
@@ -911,14 +913,22 @@ export class KeptNotice {
     const subtrees = new Set(made.map(({ subtree }) => subtree));
     const noticedIn = (/** @type {string} */ tree, /** @type {NoticedType} */ type, /** @type {string} */ id) =>
       records.find((record) => record.type === type && record.id === id && record.scope === RoadmapScopes.tree(tree));
+    // A roadmap's title as the account holds it: its own, else, for a subtree, its step's label.
+    const titleOf = (/** @type {SubtreePlace} */ place) => place.meta.title || (place.meta.parent === null ? ''
+      : read.inScope(RoadmapScopes.tree(place.meta.parent.tree), (scope) => scope.repository(RoadmapStep).find(new Id(place.meta.parent?.step ?? '', RoadmapStep), 'drawn')?.label ?? ''));
+    /** @type {Map<string, string>} */
+    const titles = new Map();
     const subroadmaps = made.filter(({ subtree }) => !Object.hasOwn(cleared, subtree)).map((each) => {
+      const waiting = subtrees.has(each.tree) && !Object.hasOwn(cleared, each.tree);
       const placed = each.tree === refused ? ledger.to : subtrees.has(each.tree) ? cleared[each.tree] ?? null : each.tree;
-      const place = placed === null ? null : SubtreePlace.read(read, placed, each.step);
+      const place = waiting || placed === null ? null : SubtreePlace.read(read, placed, each.step);
       const step = place?.held.holdsValues ? place.held.value.label : noticed(noticedIn(each.tree, RoadmapStep, each.step), 'label');
-      return new KeptSubroadmap(each, RefusedRoadmap.of(notice, each.subtree, []), CarriedConversations.of(notice, each.subtree), place, {
-        scoped, title: noticed(noticedIn(each.subtree, RoadmapMeta, 'meta'), 'title') || step,
-        parent: place === null || place.roadmap === null ? noticed(noticedIn(each.tree, RoadmapMeta, 'meta'), 'title') : place.meta.title,
-      });
+      const title = noticed(noticedIn(each.subtree, RoadmapMeta, 'meta'), 'title') || step;
+      titles.set(each.subtree, title);
+      const parent = waiting ? titles.get(each.tree) ?? ''
+        : place === null || place.roadmap === null ? noticed(noticedIn(each.tree, RoadmapMeta, 'meta'), 'title') : titleOf(place);
+      return new KeptSubroadmap(each, RefusedRoadmap.of(notice, each.subtree, []), CarriedConversations.of(notice, each.subtree), place,
+        { scoped, waiting, title, parent });
     });
     const others = CarriedConversations.of(notice, refused).others;
     const value = (/** @type {NoticedRecord | undefined} */ record, /** @type {string} */ name) => record?.registers[name]?.[0];
@@ -953,8 +963,8 @@ export class KeptNotice {
 // cleared from its notice in the carry ledger, which says the notice may go once nothing is left. Add back plants it
 // under the step it was made under (`SubtreePlace`); Add as roadmap makes it a roadmap of its own, titled as the list
 // shows it. A part the notice no longer holds, or that the act cannot place, writes nothing and answers why: `cleared`,
-// `unscoped`, or for Add back what took its step. It answers the roadmap it became and how many parts are left. Like
-// the carry-over's acts it keeps no Undo: the sub-roadmap is the person's to change or delete.
+// `unscoped`, `parentKept`, or for Add back what took its step. It answers the roadmap it became and how many parts are
+// left. Like the carry-over's acts it keeps no Undo: the sub-roadmap is the person's to change or delete.
 class PlaceKept {
   /**
    * @param {import('../../../platform/domain-kit/refusals.js').Notice} notice
@@ -967,7 +977,7 @@ class PlaceKept {
   }
 
   // What keeps this act from placing the part, null where nothing does.
-  /** @param {KeptSubroadmap} part @returns {TakenReason | 'unscoped' | null} */
+  /** @param {KeptSubroadmap} part @returns {TakenReason | HeldBack | null} */
   refusing(part) { throw new Error(`${part.id}: each placing says what refuses it`); }
 
   // The segments that plant the roadmap `tree` the part becomes, and what they leave standing in its tree scope.
@@ -1025,7 +1035,7 @@ export class AddAsRoadmap extends PlaceKept {
   }
 
   /** @param {KeptSubroadmap} part */
-  refusing(part) { return part.why === 'unscoped' ? part.why : null; }
+  refusing(part) { return part.act === null ? part.why : null; }
 
   /** @param {KeptSubroadmap} part @param {string} tree @param {Moment} moment */
   planting(part, tree, moment) {
