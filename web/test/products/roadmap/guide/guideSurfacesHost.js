@@ -63,8 +63,8 @@ window.mount = (options = {}) => {
     const [held, setHeld] = useState(options.held ?? null);
     window.setHeld = setHeld;
     const heldGuide = useRoomGuide({ treeId: 'sail', tree, who, holder, deviceLine: options.device ? { text: 'device' } : null, sessionRef, held });
-    const guide = heldGuide && (options.above === undefined && options.aboveUnread === undefined && options.guideOwner === undefined ? heldGuide
-      : { ...heldGuide, owner: options.guideOwner ?? heldGuide.owner, above: options.above ?? heldGuide.above, aboveUnread: options.aboveUnread ?? heldGuide.aboveUnread });
+    const guide = heldGuide && (options.above === undefined && options.guideOwner === undefined ? heldGuide
+      : { ...heldGuide, owner: options.guideOwner ?? heldGuide.owner, above: options.above ?? heldGuide.above });
     // Once committed, whether the room has taken an answer of the guides above: what it holds from above is no longer
     // what it held as it mounted.
     const mountedAbove = useRef(guide?.above);

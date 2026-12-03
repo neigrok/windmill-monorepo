@@ -1,12 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ProgressLattice, parseHlc } from '../../../../src/products/roadmap/model/ProgressMarks.js';
-import { HlcClock } from '../../../../src/products/roadmap/carry/oldFormat/lattice.js';
-import { outboxWrites } from '../../../../src/products/roadmap/carry/oldFormat/pendingWrites.js';
+import { ProgressLattice } from '../../../../src/products/roadmap/model/ProgressMarks.js';
 import { ProgressStore } from '../../../../src/products/roadmap/persistence/ProgressStore.js';
 
-const stamp = (ms, actor = 'r_a') => ({ ms, counter: 0, actor });
 const frame = (...rows) => ({ marks: rows });
 const row = (node, status, at, markedAt) => (markedAt === undefined
   ? { node, status, at }
@@ -73,35 +70,6 @@ test('two replicas that see the same frames in opposite orders agree', () => {
   assert.deepEqual(backward.toFrame(), forward.toFrame());
 });
 
-test('the outbox retains marks absent from the confirmed baseline', () => {
-  const lattice = new ProgressLattice();
-  lattice.join(frame(row('known', 'complete', '500:0:r_server', 1000), row('offline', 'complete', '900:0:r_me', 2000)));
-  const confirmed = frame(row('known', 'complete', '500:0:r_server', 1000));
-
-  assert.deepEqual(outboxWrites(lattice.toFrame(), confirmed), {
-    marks: [{ node: 'offline', status: 'complete', at: '900:0:r_me', markedAt: 2000 }],
-  });
-});
-
-test('a local mark is dated by this device until the server echo replaces the instant', () => {
-  const lattice = new ProgressLattice();
-  const clock = new HlcClock('r_me');
-
-  lattice.mark('a', 'complete', clock.tick(1000), 1000);
-  assert.deepEqual(lattice.overlay().completedAt, { a: 1000 });
-
-  lattice.join(frame(row('a', 'complete', '2000:0:r_me', 1234)));
-  assert.deepEqual(lattice.overlay().completedAt, { a: 1234 });
-});
-
-test('a local mark that loses to a stamp already held is not sent', () => {
-  const lattice = new ProgressLattice();
-  lattice.join(frame(row('a', 'complete', '900:0:r_desk', 2000)));
-
-  assert.equal(lattice.mark('a', 'none', parseHlc('500:0:r_me'), 500), null);
-  assert.deepEqual(lattice.overlay().completed, new Set(['a']));
-});
-
 test('legacy active marks become not started while completed dates remain intact', () => {
   const lattice = new ProgressLattice();
 
@@ -147,27 +115,6 @@ test('malformed progress rows leave valid rows before and after them intact', ()
   assert.deepEqual(skipped, [[], []]);
 });
 
-test('the clock is seeded past every stamp held, so the next mark dominates them', () => {
-  const lattice = new ProgressLattice();
-  lattice.join(frame(row('a', 'complete', '9000:0:r_elsewhere', 1)));
-  const clock = new HlcClock('r_me');
-
-  lattice.seedClock(clock);
-
-  assert.equal(clock.tick(1000).ms, 9000); // not the wall clock's 1000 — a mark must not tie backwards
-});
-
-test('an echo of our own mark replaces the provisional instant with the server\'s', () => {
-  const lattice = new ProgressLattice();
-  const clock = new HlcClock('r_me');
-  const at = clock.tick(5000);
-
-  lattice.mark('a', 'complete', at, 5000);          // this device's guess
-  lattice.join(frame(row('a', 'complete', `${at.ms}:0:r_me`, 4321)));  // the server's receipt
-
-  assert.deepEqual(lattice.overlay().completedAt, { a: 4321 });
-});
-
 test('an equal-stamp frame with no instant leaves the one already held alone', () => {
   const lattice = new ProgressLattice();
   lattice.join(frame(row('a', 'complete', '900:0:r_a', 4321)));
@@ -177,7 +124,7 @@ test('an equal-stamp frame with no instant leaves the one already held alone', (
   assert.deepEqual(lattice.overlay().completedAt, { a: 4321 });
 });
 
-test('legacy progress aliases serialize and replay as none, including the offline outbox', () => {
+test('legacy progress aliases serialize and replay as none', () => {
   const lattice = new ProgressLattice();
   lattice.join({ marks: [
     { node: 'done', status: 'complete', at: '600:0:r_a', markedAt: 1100 },
@@ -188,13 +135,11 @@ test('legacy progress aliases serialize and replay as none, including the offlin
   copy.join(lattice.toFrame());
 
   assert.deepEqual(copy.overlay(), { completed: new Set(['done']), completedAt: { done: 1100 } });
-  assert.deepEqual(outboxWrites(copy.toFrame(), {}), { marks: [
+  assert.deepEqual(copy.toFrame(), { marks: [
     { node: 'done', status: 'complete', at: '600:0:r_a', markedAt: 1100 },
     { node: 'old-active', status: 'none', at: '500:0:r_a', markedAt: 1000 },
     { node: 'old-inProgress', status: 'none', at: '550:0:r_a', markedAt: 1050 },
   ] });
-  assert.throws(() => copy.mark('old-active', 'active', parseHlc('900:0:r_a'), 900), /unknown progress status/);
-  assert.throws(() => copy.mark('old-inProgress', 'inProgress', parseHlc('950:0:r_a'), 950), /unknown progress status/);
 });
 
 test('an Undo of Reset is a fresh mark: the step completes at the Undo’s time and heads Done', async () => {
@@ -206,14 +151,14 @@ test('an Undo of Reset is a fresh mark: the step completes at the Undo’s time 
     { id: 'rig', label: 'Rig the boat', prerequisites: ['parts'] },
   ] });
   const lattice = new ProgressLattice();
-  lattice.mark('course', 'complete', stamp(100), 100);
-  lattice.mark('parts', 'complete', stamp(200), 200);
-  lattice.mark('rig', 'complete', stamp(300), 300);
+  lattice.join(frame(row('course', 'complete', '100:0:r_a', 100)));
+  lattice.join(frame(row('parts', 'complete', '200:0:r_a', 200)));
+  lattice.join(frame(row('rig', 'complete', '300:0:r_a', 300)));
   const doneOrder = () => new Board(tree, lattice.overlay()).done.cards.map((card) => card.id);
   assert.deepEqual(doneOrder(), ['rig', 'parts', 'course']);
 
-  lattice.mark('parts', 'none', stamp(400), 400);
-  lattice.mark('parts', 'complete', stamp(500), 500);
+  lattice.join(frame(row('parts', 'none', '400:0:r_a', 400)));
+  lattice.join(frame(row('parts', 'complete', '500:0:r_a', 500)));
   assert.deepEqual([doneOrder(), lattice.overlay().completedAt.parts], [['parts', 'rig', 'course'], 500]);
 });
 

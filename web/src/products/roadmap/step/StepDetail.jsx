@@ -367,7 +367,6 @@ export function StepDetail({
         closePicker();
         return true;
       }}
-      onLapse={treeActs.lapsed}
       onCancel={closePicker}
     />
   ) : null;

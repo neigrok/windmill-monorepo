@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { track } from '../../../telemetry/beacon.js';
 import { t } from '../i18n/index.js';
 import { BoundaryFailure, reportUnexpectedFailure } from '../reportFailure.js';
-import { guideLengthBucket, hasGuide, saveFailureReason } from './GuideDraft.js';
+import { InadmissibleGuide, guideLengthBucket, hasGuide } from './GuideDraft.js';
 import { guidesAbove } from './GuidesAbove.js';
 
 const NONE_ABOVE = Object.freeze([]);
@@ -59,7 +59,8 @@ export function useRoomGuide({ treeId, tree, who, holder, deviceLine, sessionRef
     } catch (error) {
       ownWrite.current = null;
       reportUnexpectedFailure('roadmap-guide-save', error);
-      const reason = saveFailureReason(error, 'session', navigator.onLine !== false);
+      // Refused is text the session would not admit; anything else is the session failing to take the write.
+      const reason = error instanceof InadmissibleGuide ? 'refused' : 'device';
       track('roadmap_guide', { step: 'save', outcome: 'failed', length, reason });
       return reason;
     }
@@ -70,8 +71,6 @@ export function useRoomGuide({ treeId, tree, who, holder, deviceLine, sessionRef
 
   const above = useMemo(() => (holder && held ? guidesAbove(held, { treeId, untitled: t('roadmap.common.untitled') }).above : null),
     [treeId, holder, held]) ?? NONE_ABOVE;
-  // The guides above come with the roadmap from the device's copy, so the room never waits on a read of them.
-  const aboveUnread = false;
 
   const shown = Boolean(tree) && !who.shared && !who.demo && (who.owner || (who.reader && (hasGuide(text) || opened !== null)));
   const roadmapTitle = tree?.title?.trim() || t('roadmap.common.untitled');
@@ -80,7 +79,6 @@ export function useRoomGuide({ treeId, tree, who, holder, deviceLine, sessionRef
   return useMemo(() => (shown ? {
     text,
     above,
-    aboveUnread,
     owner: who.owner,
     deviceOnly: Boolean(deviceLine),
     roadmapTitle,
@@ -90,7 +88,7 @@ export function useRoomGuide({ treeId, tree, who, holder, deviceLine, sessionRef
     open: (writing = null, keyboard = false) => setOpened({ writing, keyboard }),
     close: () => setOpened(null),
     save,
-  } : null), [shown, text, above, aboveUnread, who.owner, deviceLine, roadmapTitle, arrival, opened, save]);
+  } : null), [shown, text, above, who.owner, deviceLine, roadmapTitle, arrival, opened, save]);
 }
 
 // The one crossfade a guide set elsewhere earns where it is read: none on a first showing, none under reduced motion.

@@ -23,13 +23,13 @@ test('A test run holds no production DSN, so a failure a test provokes never rea
 
 test('Sentry preserves its legacy envelope and static operation when no labels are passed', () => {
   const { capture, sent, events } = reporter();
-  capture('roadmap', 'roadmap-sync-refused', stack, '#/app');
+  capture('roadmap', 'roadmap-kept-unexpected', stack, '#/app');
   const event = events()[0];
   assert.deepEqual(event, {
     event_id: '00000000000000000000000000000001', timestamp: event.timestamp,
     platform: 'javascript', level: 'error', logger: 'windmill-web', environment: 'production',
     tags: { kind: 'roadmap' }, request: { url: '#/app' },
-    exception: { values: [{ type: 'roadmap', value: 'roadmap-sync-refused', stacktrace: { frames: [
+    exception: { values: [{ type: 'roadmap', value: 'roadmap-kept-unexpected', stacktrace: { frames: [
       { filename: 'https://windmill.works/assets/app.js', lineno: 12, colno: 4, function: 'save', in_app: true },
     ] } }] },
   });
@@ -38,10 +38,10 @@ test('Sentry preserves its legacy envelope and static operation when no labels a
 
 test('Sentry serializes bounded code labels and deduplicates distinct codes independently', () => {
   const { capture, events } = reporter();
-  for (const code of ['bad-frame', 'server-error', 'bad-frame']) capture('roadmap', 'roadmap-sync-refused', stack, '#/app', { code });
+  for (const code of ['taken', 'other', 'taken']) capture('roadmap', 'roadmap-kept-unexpected', stack, '#/app', { code });
   assert.deepEqual(events().map(({ tags, exception }) => ({ tags, operation: exception.values[0].value })), [
-    { tags: { code: 'bad-frame', kind: 'roadmap' }, operation: 'roadmap-sync-refused' },
-    { tags: { code: 'server-error', kind: 'roadmap' }, operation: 'roadmap-sync-refused' },
+    { tags: { code: 'taken', kind: 'roadmap' }, operation: 'roadmap-kept-unexpected' },
+    { tags: { code: 'other', kind: 'roadmap' }, operation: 'roadmap-kept-unexpected' },
   ]);
 });
 

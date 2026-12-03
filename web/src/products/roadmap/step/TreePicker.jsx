@@ -9,7 +9,7 @@ import { track } from '../../../telemetry/beacon.js';
 import { handleMenuKey } from '../board/BoardControls.jsx';
 import { boardKey } from '../shortcuts/shortcutMap.js';
 import { ForkDoor } from '../share/ForkDoor.jsx';
-import { reportRoadmapFailure, reportUnexpectedFailure } from '../reportFailure.js';
+import { reportUnexpectedFailure } from '../reportFailure.js';
 import { PickerSearch } from './PrerequisitePicker.jsx';
 import { TreeChoices } from './TreeChoices.js';
 import { coverBeneath, coverLayer, useComposerFocus, useComposerViewport } from './composerFocus.js';
@@ -20,20 +20,11 @@ import './composer.css';
 // An address in the field is read once it has been still this long, or at once when it was pasted.
 const ADDRESS_STILL_MS = 300;
 
-// Why a read failed, by what the server answered: 0 for no answer, and 200 for an answer that is not what was asked for.
-function failureOf(status) {
-  if (status === 0) return 'network';
-  if (status === 401) return 'unauthenticated';
-  if (status === 200) return 'shape';
-  return status >= 500 ? 'server' : 'refused';
-}
-
 // `trees` reads the person's roadmaps (`list`) and the roadmap an address names (`read`) where they live (`place`:
-// 'account' on the server, 'device' on this device, and then `signedIn`). A list that fails may name its `failure`,
-// judged and reported where it was read. `attachment(complete)` says what attaching a tree, complete or not, does to a
-// hand's mark on the step: the steps it returns to Locked, or null where the step holds no mark. `onAttach(row)` sets the tree and answers whether the picker is done; `onLapse` tells the room
-// a read was refused for want of a session.
-export function TreePicker({ step, treeId, standing, attachment, trees, layout, headingId, band, view, onAttach, onLapse, onCancel }) {
+// 'account' on the server, 'device' on this device, and then `signedIn`), from the device's copy: a read that fails is
+// one the copy could not answer. `attachment(complete)` says what attaching a tree, complete or not, does to a
+// hand's mark on the step: the steps it returns to Locked, or null where the step holds no mark. `onAttach(row)` sets the tree and answers whether the picker is done.
+export function TreePicker({ step, treeId, standing, attachment, trees, layout, headingId, band, view, onAttach, onCancel }) {
   const phone = layout === 'phone';
   const { place } = trees;
   const onDevice = place === 'device';
@@ -47,7 +38,7 @@ export function TreePicker({ step, treeId, standing, attachment, trees, layout, 
   const pasting = useRef(false);
   const committed = useRef(false);
   const [choices, setChoices] = useState(null);
-  const [listFailure, setListFailure] = useState(null);
+  const [listFailed, setListFailed] = useState(false);
   const [listAttempt, setListAttempt] = useState(0);
   const [settled, setSettled] = useState(null);
   const [addressAttempt, setAddressAttempt] = useState(0);
@@ -72,17 +63,12 @@ export function TreePicker({ step, treeId, standing, attachment, trees, layout, 
     if (!phone) search.current.focus({ preventScroll: true });
   }, [phone]);
 
-  // A read refused for want of a session is the room's lapse. Anything else is handed on once per read and reason, under
-  // the tags `read` and `reason`, as the guides' read hands on its own: an answer that is not the contract's shape always
-  // reports, and any other failure reports where `reportUnexpectedFailure` finds it unexpected.
+  // A read the copy could not answer is handed on once per read, under the tags `read` and `reason: network`, where
+  // `reportUnexpectedFailure` finds it unexpected.
   const readFailed = (read, error) => {
-    const reason = failureOf(error?.status ?? 0);
-    if (reason === 'unauthenticated') return onLapse?.();
-    const key = `${read} ${reason}`;
-    if (reported.current.has(key)) return undefined;
-    reported.current.add(key);
-    if (reason === 'shape') return reportRoadmapFailure('roadmap-tree-picker-load', error, { read, reason });
-    return reportUnexpectedFailure('roadmap-tree-picker-load', error, { read, reason });
+    if (reported.current.has(read)) return;
+    reported.current.add(read);
+    reportUnexpectedFailure('roadmap-tree-picker-load', error, { read, reason: 'network' });
   };
   // One `paste` event for each roadmap an address resolved to.
   const countPaste = (id, outcome) => {
@@ -91,19 +77,19 @@ export function TreePicker({ step, treeId, standing, attachment, trees, layout, 
     track('roadmap_tree_attach', { step: 'paste', outcome, band, view, place });
   };
 
-  // The list is read as the picker opens, again on Try again, and again when the trees it reads move, as a claim takes this
-  // device's trees to the account: what an address was read to answer then answers nothing.
+  // The list is read as the picker opens, again on Try again, and again when the trees it reads move from the device to
+  // the account: what an address was read to answer then answers nothing.
   useEffect(() => {
     let wanted = true;
     resolutions.current = new Map();
-    trees.list().then(({ rows, authoritative, status, failure }) => {
+    trees.list().then(({ rows, authoritative }) => {
       if (!wanted) return;
       if (!authoritative) {
-        readFailed('list', failure ?? Object.assign(new Error('Roadmap list not read'), { status }));
-        setListFailure(failureOf(status));
+        readFailed('list', Object.assign(new Error('Roadmap list not read'), { status: 0 }));
+        setListFailed(true);
         return;
       }
-      setListFailure(null);
+      setListFailed(false);
       const others = rows.filter((row) => row.id !== treeId)
         .map((row) => ({ id: row.id, title: row.title?.trim() || t('roadmap.common.untitled'), done: row.done ?? 0, total: row.total ?? 0 }));
       setChoices((current) => (current ? current.listed(others) : new TreeChoices({ rows: others, standing })));
@@ -136,7 +122,7 @@ export function TreePicker({ step, treeId, standing, attachment, trees, layout, 
       return undefined;
     }
     let wanted = true;
-    trees.read(settled).then((card) => ({ id: settled, card }), (error) => ({ id: settled, failed: true, error, reason: failureOf(error?.status ?? 0) }))
+    trees.read(settled).then((card) => ({ id: settled, card }), (error) => ({ id: settled, failed: true, error }))
       .then(({ error, ...pasted }) => {
         if (!pasted.failed) resolutions.current.set(settled, pasted);
         if (!wanted) return;
@@ -148,7 +134,7 @@ export function TreePicker({ step, treeId, standing, attachment, trees, layout, 
   }, [settled, addressAttempt]);
 
   const blocked = choices?.blocked ?? null;
-  const listed = choices !== null && listFailure === null;
+  const listed = choices !== null && !listFailed;
   const addressFailed = listed && choices.failed;
   const mark = listed && !blocked && !addressFailed && choices.rows.length > 0
     ? attachment(Boolean(choices.chosenRow) && choices.chosenRow.total > 0 && choices.chosenRow.done === choices.chosenRow.total)
@@ -236,16 +222,16 @@ export function TreePicker({ step, treeId, standing, attachment, trees, layout, 
       </header>
       {phone ? <p className="st-board-picker-context">{context}</p> : searchField}
       <div className="st-board-picker-results" tabIndex={-1}>
-        {listFailure !== null && (
+        {listFailed && (
           <div className="st-board-tree-picker-unread" role="alert">
             <p>{t('roadmap.treePicker.loadFailed')}</p>
-            {listFailure !== 'unauthenticated' && <Button variant="secondary" onClick={() => retry('list')}>{LOAD_ERROR.action}</Button>}
+            <Button variant="secondary" onClick={() => retry('list')}>{LOAD_ERROR.action}</Button>
           </div>
         )}
         {addressFailed && (
           <div className="st-board-tree-picker-unread" role="alert">
             <p>{LOAD_ERROR.title}</p>
-            {choices.pasted.reason !== 'unauthenticated' && <Button variant="secondary" onClick={() => retry('paste')}>{LOAD_ERROR.action}</Button>}
+            <Button variant="secondary" onClick={() => retry('paste')}>{LOAD_ERROR.action}</Button>
           </div>
         )}
         {listed && choices.shown.length > 0 && (

@@ -1,15 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { confirmDeviceOwner } from '../persistence/LocalTreeRegistry.js';
 import { syncSession } from '../../../platform/sync/session.js';
 
-// Who holds this room: the session's lapse, and the holder the room acts for. Signing in on a roadmap that loaded as
-// someone else's loads it again: it may be theirs. The engine reconnects at a sign-in or a sign-out, and its lineage rule
-// takes what the device holds at sign-in. `lapse` is told when a read was refused for want of a session: the account is
-// asked again, and a sign-out that follows is the session's lapse, not the person's choice.
-export function useRoomAuthority({ status, account, refresh, knownReaderRef }) {
-  const [lapsed, setLapsed] = useState(false);
+// Who holds this room, as the shell's account says: the device owner it confirms, and a sign-in on a roadmap that loaded as
+// someone else's, which loads it again since it may be theirs. The engine reconnects at a sign-in or a sign-out, and its
+// lineage rule takes what the device holds at sign-in.
+export function useRoomAuthority({ status, account, knownReaderRef }) {
   const prevAuthRef = useRef(status);
-  const suspectRef = useRef(false);
 
   // Account authority comes from the shell; a lapse retains this document's device owner.
   useEffect(() => { if (account) confirmDeviceOwner(account.id); }, [account]);
@@ -17,27 +14,8 @@ export function useRoomAuthority({ status, account, refresh, knownReaderRef }) {
   useEffect(() => {
     const prev = prevAuthRef.current;
     prevAuthRef.current = status;
-    if (prev === status) return;
-    if (status === 'signed-in') {
-      if (prev === 'ghost' && knownReaderRef.current) { window.location.reload(); return; }
-      setLapsed(false);
-    }
-    if (prev === 'signed-in' && suspectRef.current) {
-      suspectRef.current = false;
-      setLapsed(true);
-    }
+    if (prev === 'ghost' && status === 'signed-in' && knownReaderRef.current) window.location.reload();
   }, [status]);
-
-  const lapse = useCallback(() => {
-    if (suspectRef.current) return;
-    suspectRef.current = true;
-    refresh().then((me) => {
-      const stillSignedIn = me !== undefined ? !!me : prevAuthRef.current === 'signed-in';
-      if (stillSignedIn) suspectRef.current = false;
-    });
-  }, [refresh]);
-
-  return { lapsed, lapse };
 }
 
 const quiet = () => () => {};

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderHook } from '../../gym/harness.mjs';
-import { GuideDraft, InadmissibleGuide, guideLengthBucket, saveFailureReason } from '../../../../src/products/roadmap/guide/GuideDraft.js';
+import { GuideDraft, InadmissibleGuide, guideLengthBucket } from '../../../../src/products/roadmap/guide/GuideDraft.js';
 import { useRoomGuide } from '../../../../src/products/roadmap/guide/useGuide.js';
 import { SkillTree } from '../../../../src/products/roadmap/model/SkillTree.js';
 import { BoundaryFailure } from '../../../../src/products/roadmap/reportFailure.js';
@@ -11,7 +11,7 @@ const guide = await closuresIn('guide/useGuide.js');
 
 // The save as written, its collaborators recorded: what the session took, what reported and what was told. It answers
 // null once the session took the guide, else why it did not.
-function saveWith({ ready = true, sessionTree = 'sail', owner = true, online = true } = {}) {
+function saveWith({ ready = true, sessionTree = 'sail', owner = true } = {}) {
   const calls = [];
   const save = guide.callback('save', {
     treeId: 'sail',
@@ -27,8 +27,7 @@ function saveWith({ ready = true, sessionTree = 'sail', owner = true, online = t
     reportUnexpectedFailure: (operation, error) => calls.push(['report', operation, error.status]),
     track: (name, props) => calls.push(['event', name, { ...props }]),
     guideLengthBucket,
-    saveFailureReason,
-    navigator: { onLine: online },
+    InadmissibleGuide,
   });
   return { save, calls };
 }
@@ -83,7 +82,7 @@ test('a save by someone who is not the owner writes nothing and distinguishes th
 });
 
 const turn = () => new Promise((resolve) => setImmediate(resolve));
-const aboveOf = ({ above, aboveUnread }) => ({ above, aboveUnread });
+const aboveOf = ({ above }) => ({ above });
 
 test('the room’s guide shows its holder the guides above that the roadmap brings from the device’s copy, asks the server for none, and shows a reader none', async (t) => {
   const asked = [];
@@ -108,9 +107,9 @@ test('the room’s guide shows its holder the guides above that the roadmap brin
   hook.redraw();
   await turn();
   assert.deepEqual({ ...aboveOf(hook.tree), text: hook.tree.text, asked },
-    { above: [{ treeId: 't_year', title: 'My year', text: 'Three things this year.' }], aboveUnread: false, text: 'Sundays on the water.', asked: [] });
+    { above: [{ treeId: 't_year', title: 'My year', text: 'Three things this year.' }], text: 'Sundays on the water.', asked: [] });
 
   Object.assign(room, { holder: null, owner: false });
   hook.redraw();
-  assert.deepEqual({ ...aboveOf(hook.tree), text: hook.tree.text, asked }, { above: [], aboveUnread: false, text: 'Sundays on the water.', asked: [] });
+  assert.deepEqual({ ...aboveOf(hook.tree), text: hook.tree.text, asked }, { above: [], text: 'Sundays on the water.', asked: [] });
 });

@@ -70,7 +70,7 @@ test('a room on the device’s copy tells once a visit why it cannot show its ro
   await until(() => readings.mock.callCount() === 2 && view.tree.loadError);
   await settle();
   assert.deepEqual({ reloads: view.tree.reloadKey, readings: readings.mock.callCount(), events, list: await view.tree.heldTrees.list() }, {
-    reloads: 1, readings: 2, events: [['roadmap_load', { outcome: 'unkept' }]], list: { rows: [], authoritative: false, status: 0, reported: true },
+    reloads: 1, readings: 2, events: [['roadmap_load', { outcome: 'unkept' }]], list: { rows: [], authoritative: false },
   });
   const addresses = await Promise.all(['t_00000000000000aa', 't_00000000000000aa'].map((id) => view.tree.heldTrees.read(id).then(() => 'read', (error) => error.status)));
   assert.deepEqual({ addresses, readings: readings.mock.callCount(), asked: asked.mock.callCount(), events: events.length },

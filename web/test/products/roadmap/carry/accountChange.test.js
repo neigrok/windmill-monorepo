@@ -366,7 +366,7 @@ function plantedSignedOut(title = 'Learn to sail') {
 }
 
 // The old sync database's roadmaps.
-const oldRecords = async () => (await new SyncStore().treeIds({ durable: true })).sort();
+const oldRecords = async () => (await new SyncStore().treeIds()).sort();
 
 // What the browser keeps beside each roadmap's records, planted for `trees`: the legend and both ledgers.
 function plantResidue(trees) {

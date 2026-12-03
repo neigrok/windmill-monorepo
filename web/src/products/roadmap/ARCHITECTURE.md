@@ -518,7 +518,7 @@ each of its sentences that whoever reads the root reads them too.
 ### Attaching, changing and detaching
 
 The person who holds the tree makes the pointer through the step page's ⋯: the same holder a tree visit
-acts for, where the roadmap's session can take a write. The room hands the step `treeActs` (`{ view, trees, set, lapsed }`)
+acts for, where the roadmap's session can take a write. The room hands the step `treeActs` (`{ view, trees, set }`)
 for that person and null for anyone else, so a reader sees no control. `trees` reads the holder's trees on the device's
 copy (`place`). With it ⋯ offers Attach a tree on a
 step that opens no tree, and Change tree and Detach tree on one that does, `unread` included.
@@ -538,8 +538,7 @@ and Fork tree is the only commit, and one they cannot read says so. Fork runs `F
 instead of opening it; the list is read again and the copy is a row to choose, so attaching stays its own act. A list
 that cannot be read says *Couldn’t load your trees* with Try again; an address whose read failed says *Couldn’t load
 this roadmap* with Try again in its place, the rest of the picker standing. Each reports `roadmap-tree-picker-load`
-with its read and reason. A 401 on either read is the room's lapse (`treeActs.lapsed`, the path a refused write takes),
-with no Try again.
+with its read and `reason: network`.
 
 One line under the rows says what happens to a hand's mark. The domain's `EffectsRead.attachRelocks` answers it
 (`readEffects` with the attach), over the tree and the marks the Board reads: null where the step holds no mark, else
@@ -622,7 +621,7 @@ lone surrogate becomes the replacement glyph drawn for it, so no door sends text
 the server's admission, guards the session's door. `useRoomGuide` decides who sees it (the owner always, a reader on
 the app route when it holds words, nobody in the shared-reader mode or the demo), holds whether its note stands open and routes a
 save through the room's session (`setGuide`). A save answers null once the session took the guide and otherwise why it
-did not, which `saveFailureReason` reads from the error: `refused` for text the guide does not admit, or `device` for a
+did not: `refused` for text the guide does not admit (`InadmissibleGuide`), or `device` for a
 session that could not take it.
 
 Guides add downward: an agent working a tree is given the guides of its owner's trees above it, farthest first, and
@@ -636,28 +635,24 @@ press: `none` or `some`.
 The guide is a note on the tree, and `GuideEntry` is its door, which `door` names, on Board and Graph alike. From 744px
 an owner's is `menu`: the last row of the title menu, after a hairline (`TreeSwitcher`'s `guide`), a 16px book beside
 Guide, or Add guide when the guide is confirmed empty, over a detail line: the first nonblank line, “2 guides from
-above” for known inherited-only guides, “+2 above ·” before its own first line, or “? ·” before it while the parents'
-read is pending or failed. Its accessible name keeps the own excerpt and the confirmed parent count, or says “Guide ·
-parent status unknown”. Choosing it closes the menu; Add guide opens writing directly and the rest open reading. A
+above” for inherited-only guides, or “+2 above ·” before its own first line. Its accessible name keeps the own excerpt
+and the parent count. Choosing it closes the menu; Add guide opens writing directly and the rest open reading. A
 visitor's is `icon`: from 744px a 32px book icon whose name and tooltip are Guide, standing only once the author wrote
 one, so a reader never gets Add. Inside a sub-roadmap, which has no title menu, an owner's is `icon` too, and stands
 always: a plus named Add guide while the guide is confirmed empty, which opens writing directly, else the book. On phones an owner opens Guide from the Roadmap sheet (`sheet`): a single 48px row
-says Add guide when confirmed empty, Guide for own text, Guide · +N from above for confirmed inheritance, or Guide · ?
-for unknown parent status. A reader's `icon` on a phone is the Author’s note row below the head, and the note a
+says Add guide when confirmed empty, Guide for own text, or Guide · +N from above for inherited guides. A reader's `icon` on a phone is the Author’s note row below the head, and the note a
 read-only bottom sheet.
 `GuideNote` opens a modal window 24px inside the viewport from 744px. The owner phone page fills the screen below
 the 52px Shell, with a 72px heading, flexible body and keyboard-aware actions. Its Roadmap sheet stays mounted,
 hidden and inert beneath it. Close returns focus to that sheet’s Guide row. If a band, view or role change removes
-the sheet, the connected door, the roadmap title or the title menu's trigger takes focus instead. The wide viewer
-keeps “Parent Guide status has not been confirmed.” visible while parent status is unknown, below the own text when
-present; on the owner phone it precedes the text. Without own text an owner may Add guide beneath the notice. Unknown
-parent status always opens reading first, with no count or retry action. A reader cannot add or edit.
+the sheet, the connected door, the roadmap title or the title menu's trigger takes focus instead. A reader cannot add
+or edit.
 Both reading and writing hold the window and make the room beneath inert. The guides from above stand first in it,
 farthest first, each under its tree's name and in the
 secondary ink, then this tree's own under its name, and the whole stack scrolls inside the note. They are plain text
 with no caret and no tint; a tree with no guide of its own has Add guide as its block. On an owner phone with confirmed inherited guides,
-the header pencil also opens the current tree’s blank editor; unknown parent status has no pencil without own text. This tree's text
-is one mounted element with or without guides above it, so guides that answer while it is read move nothing: the
+the header pencil also opens the current tree’s blank editor. This tree's text
+is one mounted element with or without guides above it, so guides that arrive while it is read move nothing: the
 line read stays where it was, with its selection. The note's focus rests on this tree's text; under guides from above
 that start that text below the fold it rests on the stack, ringed when a key brought it, which scrolls from the
 keyboard, does nothing on Enter and leads by Tab to each name and then the text. A press on the text under a stack
@@ -671,7 +666,7 @@ writes in the same frame from where the press landed
 (`caretPositionFromPoint`, or Safari's `caretRangeFromPoint`); a press outside asks to leave. The desktop field fills
 the modal's body and gives inherited guides their room while keeping the draft visible where it fits; on owner phones the
 field fills the available body and the footer rides the keyboard. Save waits for a change and a draft that fits, ⌘↩ saves, and an empty Save removes
-the guide, which closes the note unless guides from above remain to read or parent status remains unknown. While a save is in flight the frame holds:
+the guide, which closes the note unless guides from above remain to read. While a save is in flight the frame holds:
 the field is read-only and nothing leaves until it settles. A save by someone who is no longer the owner writes through
 no door and answers `not-owner`. While the note holds
 the window, Escape, ⌘↩ and Tab work wherever focus stands; ⌘↩ presses Save or Try again and no other act, and a held
@@ -681,8 +676,7 @@ a save after ownership is lost is refused. Leaving a draft returns to where writ
 entry for a guide begun from confirmed-empty Add guide), at once when nothing changed and through Discard draft?
 when something did. A first Save from direct Add returns to the entry too. Closing hands focus back to the entry, or,
 for the title menu's row, which closed with its menu, to the menu's trigger.
-A remote clear while parent status is unknown moves focus from removed prose to Add guide for the owner or Close
-for a reader. Escape dismisses a shown entry tooltip before the room handles another Escape. The
+Escape dismisses a shown entry tooltip before the room handles another Escape. The
 status line above the field on desktop and in the footer on phones: a guide changed elsewhere mid-edit says so and
 offers Load latest, which replaces the draft, so Cancel then leaves at once; on phones the line also says what Save
 replaces, and it waits while a save is in flight. A save the session did not take keeps the draft and leaves one line

@@ -212,7 +212,7 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
     return {
       list: async () => {
         const rows = readingRef.current?.list() ?? null;
-        return rows === null ? { rows: [], authoritative: false, status: 0, reported: true } : { rows, authoritative: true };
+        return rows === null ? { rows: [], authoritative: false } : { rows, authoritative: true };
       },
       read: async (id) => {
         const held = readingRef.current?.card(id) ?? null;

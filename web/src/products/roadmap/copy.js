@@ -82,7 +82,6 @@ export const DISCARD_DRAFT = {
 export const FILTERED_EMPTY = { title: t('roadmap.filteredEmpty.title'), action: t('roadmap.filteredEmpty.action') };
 export const SYNC_STATUS = { saving: t('roadmap.sync.saving'), saved: t('roadmap.sync.saved'), offline: t('roadmap.sync.offline') };
 export const SYNC_OFFLINE_SHORT = t('roadmap.sync.offlineShort');
-export const REFUSED_SYNC = { body: t('roadmap.refusedSync.body'), retry: t('roadmap.common.retry'), discard: t('roadmap.refusedSync.discard') };
 export const ANONYMOUS_OWNER = t('roadmap.sync.anonymousOwner');
 export const ANONYMOUS_OWNER_SHORT = t('roadmap.sync.anonymousOwnerShort');
 // The tag of a tree that lives only on this device, wherever trees are listed.
@@ -544,15 +543,6 @@ export const WORKSPACE_EMPTY = { addNote: t('roadmap.workspace.addNote') };
 
 export const REFUSED_CAPACITY = { title: t('roadmap.refusedCapacity.title'), body: t('roadmap.refusedCapacity.body') };
 
-export function refusedSyncBody({ count }) {
-  if (count > 1) return t('roadmap.refusedSync.bodyMany', { count, shown: formatCount(count) });
-  return REFUSED_SYNC.body;
-}
-
-export function discardChanges({ count }) {
-  if (count > 1) return t('roadmap.refusedSync.discardMany', { count, shown: formatCount(count) });
-  return REFUSED_SYNC.discard;
-}
 
 export function roadmapsHeading({ count }) {
   return t('roadmap.sheet.yourRoadmapsCount', { count: formatCount(count) });

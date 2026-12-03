@@ -26,7 +26,6 @@ import { StepLink, StepNote, Subtask } from '../../../../src/products/roadmap/do
 import { CarryOver } from '../../../../src/products/roadmap/carry/CarryOver.js';
 import { OldStores } from '../../../../src/products/roadmap/carry/OldStores.js';
 import { DEFAULT_KINDS } from '../../../../src/products/roadmap/model/Legend.js';
-import { addSubtask, emptyWorkspace } from '../../../../src/products/roadmap/model/NodeWorkspace.js';
 import { LocalTreeRegistry } from '../../../../src/products/roadmap/persistence/LocalTreeRegistry.js';
 import { ProgressStore } from '../../../../src/products/roadmap/persistence/ProgressStore.js';
 import { WorkspaceStore } from '../../../../src/products/roadmap/persistence/WorkspaceStore.js';
@@ -160,7 +159,7 @@ function holding(engine, tree) {
 // What the old bundle's stores still hold, by store.
 async function oldStores() {
   return {
-    sync: (await new SyncStore().treeIds({ durable: true })).sort(),
+    sync: (await new SyncStore().treeIds()).sort(),
     index: Object.keys(new LocalTreeRegistry().entries()).sort(),
     workspaces: new WorkspaceStore().treeIds().sort(),
     marks: new ProgressStore().treeIds().sort(),
@@ -1043,9 +1042,9 @@ test('a roadmap with many steps and many workspace items past their bound is car
   const server = new Server();
   globalThis.window.wmDeviceConfirmation = { owner: null };
   const id = await plantOldStores('big');
-  let workspace = emptyWorkspace();
-  for (let index = 0; index < 200; index += 1) workspace = addSubtask(workspace, `${'x'.repeat(250)}${index}`);
-  new WorkspaceStore().save(id, { s0: addSubtask(workspace, 'Count the steps') });
+  const subtasks = [...Array.from({ length: 200 }, (_, index) => `${'x'.repeat(250)}${index}`), 'Count the steps']
+    .map((label, index) => ({ id: `task-${index}`, label, done: false }));
+  new WorkspaceStore().save(id, { s0: { subtasks, note: '', links: [] } });
   const engine = await tab(t, disk, server);
   const commitAct = engine.commitAct.bind(engine);
   let commits = 0;
@@ -1080,7 +1079,7 @@ test('an index row whose record the old bundle has not written yet waits a load;
   const disk = browser(t);
   const server = new Server();
   const id = await plantedSignedOut();
-  await new SyncStore().clear(id, { durable: true });
+  await new SyncStore().clear(id);
   globalThis.window.wmDeviceConfirmation = { owner: null };
   const index = new LocalTreeRegistry();
   index.write({ ...index.entries(), t_00000000000000b2: { title: 'Never written', updatedAt: Date.now(), claimed: false, owner: null } });

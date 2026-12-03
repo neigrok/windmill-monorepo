@@ -94,7 +94,7 @@ const leavesWithItsView = (toast) => toast.surface === 'board' || toast.surface 
 export function SkillTreeView({ treeId, demo = false }) {
   const openSignInDoor = useSignInDoor();
   const draftHost = useStepDraft();
-  const { status, refresh, account, lapsed: sessionLapsed } = useAuth();
+  const { status, account, lapsed: sessionLapsed } = useAuth();
   const [room] = useState(roomHandles);
   const [anchors] = useState(chromeAnchors);
   const [framing] = useState(cameraFraming);
@@ -106,7 +106,7 @@ export function SkillTreeView({ treeId, demo = false }) {
 
   // Who is looking, and what this device keeps for them.
   const knownReaderRef = useRef(false);
-  const { lapsed, lapse } = useRoomAuthority({ status, account, refresh, knownReaderRef });
+  useRoomAuthority({ status, account, knownReaderRef });
   const placeKept = !shared && breakpoint === 'desktop';
   const desktopEditorRef = useRef(false);
   const phone = breakpoint === 'phone';
@@ -244,7 +244,7 @@ export function SkillTreeView({ treeId, demo = false }) {
   const boardSelectionOpen = phone && boardActive && owner;
   const [boardOverall, setBoardOverall] = useState(null);
   useEffect(() => { setBoardComposer(null); setBoardOverall(null); setBoardReveal(null); setBoardSelect(null); }, [treeId, load.reloadKey]);
-  const { syncSnapshot, deviceLine } = useRoomSaving({ treeId, syncSession, owner, status, lapsed: sessionLapsed || lapsed, phone, openSignInDoor });
+  const { syncSnapshot, deviceLine } = useRoomSaving({ treeId, syncSession, owner, status, lapsed: sessionLapsed, phone, openSignInDoor });
   const guide = useRoomGuide({ treeId, tree, who, holder, deviceLine, sessionRef, held: load.guides });
   // The guide's door: an owner's title menu from 744px and roadmap sheet on a phone; a visitor's icon by the title from 744px
   // and row below the head on a phone.
@@ -287,12 +287,11 @@ export function SkillTreeView({ treeId, demo = false }) {
     track, emit, report: reportRoadmapFailure,
   });
   // Attaching, changing and detaching the tree a step opens: the holder's, while the session can take a write, among the
-  // holder's trees on the device's copy. A read refused for want of a session is the room's lapse.
+  // holder's trees on the device's copy.
   const treeActs = holder !== null && syncSession?.ready ? {
     view: boardActive ? 'board' : 'graph',
     trees: holder.place === 'device' ? { place: 'device', signedIn: status === 'signed-in', ...load.heldTrees } : { place: 'account', ...load.heldTrees },
     set: (id, chosen) => boardActs.setTree(id, chosen?.id ?? ''),
-    lapsed: lapse,
   } : null;
   // Coming back from a step's tree lands on that step once the roadmap and its view stand: selected and in view on either one.
   const landedRef = useRef(false);
@@ -520,7 +519,7 @@ export function SkillTreeView({ treeId, demo = false }) {
             loading={boardAwaitsRoadmap && !loadError}
             back={treeVisit.from === null ? null : { title: treeVisit.from.title, onBack: treeVisit.back }}
             switcher={switcherShown ? <TreeSwitcher {...verbs.switcher} guide={guideEntry} /> : null}
-            recovery={recovery?.place && <RecoveryTreeSwitcher key={`${account?.id ?? 'device'}:${treeId}`} place={recovery.place} listHeld={load.heldTrees?.list ?? null}
+            recovery={recovery?.place && <RecoveryTreeSwitcher key={`${account?.id ?? 'device'}:${treeId}`} place={recovery.place} listHeld={load.heldTrees.list}
               onPickTree={verbs.identitySheet.onPickTree} onNew={verbs.identitySheet.onNewRoadmap} onBrowse={verbs.identitySheet.onBrowse} />}
             progress={boardAwaitsRoadmap || !shownStats ? null : { done: shownStats.done, total: shownStats.total }}
             onSwitchView={onSwitchView}

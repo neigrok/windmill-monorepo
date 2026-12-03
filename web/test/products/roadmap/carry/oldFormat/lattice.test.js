@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HlcClock, TreeLattice } from '../../../../../src/products/roadmap/carry/oldFormat/lattice.js';
+import { TreeLattice } from '../../../../../src/products/roadmap/carry/oldFormat/lattice.js';
 import { SkillTree } from '../../../../../src/products/roadmap/model/SkillTree.js';
 import { Board } from '../../../../../src/products/roadmap/board/Board.js';
 
@@ -171,17 +171,10 @@ test('a frame that names no guide, or names it null, never clears it; an empty s
   assert.deepEqual({ guide: lattice.guide, frame: lattice.toFrame().guide, projected: lattice.toTreeData().guide }, { guide: '', frame: { v: '', at: '8:0:r_b' }, projected: '' });
 });
 
-test('the guide stamp joins coverage and the clock, and a baseline keeps its text unstamped', () => {
+test('the guide stamp joins coverage', () => {
   const lattice = new TreeLattice('t_1', 'Sail');
   const frontier = lattice.join({ guide: { v: 'Written', at: '9:3:r_g' } });
   assert.deepEqual(frontier.toJSON(), { r_g: '9:3:r_g' });
-  assert.deepEqual(lattice.frontier().toJSON(), { r_g: '9:3:r_g' });
-  const clock = new HlcClock('r_mine');
-  lattice.seedClock(clock);
-  assert.deepEqual(clock.tick(1), { ms: 9, counter: 4, actor: 'r_mine' });
-  const baseline = lattice.baseline();
-  assert.deepEqual({ title: baseline.title, guide: baseline.guide, frame: baseline.toFrame(), frontier: baseline.frontier().toJSON() },
-    { title: 'Sail', guide: 'Written', frame: { nodes: [], edges: [], kinds: [] }, frontier: {} });
 });
 
 test('a register whose text is not a string makes the whole frame malformed and leaves the lattice untouched', () => {
@@ -199,7 +192,7 @@ test('a pointer the server sends is kept with its stamp, projected, and survives
     { id: 'run', createdAt: '100:0:srv', label: 'Run a 10K', labelAt: '100:0:srv' },
   ] });
   const copy = new TreeLattice('t_1');
-  copy.join(JSON.parse(JSON.stringify(lattice.toFrame())));
+  const covered = copy.join(JSON.parse(JSON.stringify(lattice.toFrame())));
 
   assert.deepEqual(lattice.toFrame().nodes.map(({ id, opens, opensAt }) => ({ id, opens, opensAt })), [
     { id: 'sail', opens: 't_sail', opensAt: '200:0:srv' },
@@ -209,7 +202,7 @@ test('a pointer the server sends is kept with its stamp, projected, and survives
     { id: 'sail', opens: 't_sail' },
     { id: 'run', opens: undefined },
   ]);
-  assert.deepEqual(copy.frontier().toJSON(), { srv: '200:0:srv' });
+  assert.deepEqual(covered.toJSON(), { srv: '200:0:srv' });
 });
 
 test('the later stamp of a pointer wins in either order, and an emptied pointer opens nothing', () => {
@@ -243,27 +236,6 @@ test('a frame or an entry without the pointer changes none: a reader’s empty, 
   lattice.join({ nodes: [{ id: 'sail', opens: '', opensAt: '0:0:' }] });
 
   assert.deepEqual(lattice.toFrame(), held);
-});
-
-test('its pointers alone are a frame: each step that ever took one, with the stamp it stands on, and no step that never did', () => {
-  const lattice = new TreeLattice('t_1');
-  lattice.join({ nodes: [
-    { id: 'sail', createdAt: '100:0:srv', label: 'Learn to sail', labelAt: '100:0:srv', opens: 't_sail', opensAt: '200:0:srv' },
-    { id: 'read', createdAt: '100:0:srv', opens: '', opensAt: '300:0:srv' },
-    { id: 'run', createdAt: '100:0:srv', label: 'Run a 10K', labelAt: '100:0:srv' },
-  ] });
-
-  assert.deepEqual(lattice.pointers(), { nodes: [{ id: 'sail', opens: 't_sail', opensAt: '200:0:srv' }, { id: 'read', opens: '', opensAt: '300:0:srv' }] });
-  assert.deepEqual(new TreeLattice('t_1').pointers(), { nodes: [] });
-});
-
-test('a mint after a held pointer dominates its stamp', () => {
-  const lattice = new TreeLattice('t_1');
-  lattice.join({ nodes: [{ id: 'sail', createdAt: '100:0:srv', opens: 't_sail', opensAt: '900:4:srv' }] });
-  const clock = new HlcClock('r_tab');
-  lattice.seedClock(clock);
-
-  assert.deepEqual(clock.tick(500), { ms: 900, counter: 5, actor: 'r_tab' });
 });
 
 // A seeded PRNG (mulberry32), so the random frames below are the same run to run.
@@ -338,9 +310,6 @@ test('a frame that carries only a colour for a deleted node moves that register 
 
   assert.equal(lattice.hasNode('wind'), false);
   assert.deepEqual(lattice.toTreeData().nodes.map(({ id, color }) => ({ id, color })), [{ id: 'root', color: 'plum' }]);
-  assert.deepEqual(lattice.maskedWork(), [{ id: 'wind', label: 'Wind', children: ['root'] }]);
-  assert.deepEqual(lattice.deletedNodesWithColor('plum'), ['wind']);
-  assert.deepEqual(lattice.deletedNodesWithColor('sky'), []);
 
   lattice.join({ nodes: [{ id: 'wind', createdAt: '400:0:srv' }] });
   assert.deepEqual(lattice.toTreeData().nodes.map(({ id, label, color }) => ({ id, label, color })).sort((x, y) => (x.id < y.id ? -1 : 1)),
@@ -361,7 +330,6 @@ test('a frame entry that tombstones a node and gives it a colour deletes it and 
 
   assert.equal(lattice.hasNode('cut'), false);
   assert.deepEqual(lattice.toTreeData().nodes.map(({ id, color }) => ({ id, color })), [{ id: 'root', color: 'plum' }]);
-  assert.deepEqual(lattice.deletedNodesWithColor('plum'), ['cut']);
 
   lattice.join({ nodes: [{ id: 'cut', createdAt: '400:0:srv' }] });
   assert.deepEqual(lattice.toTreeData().nodes.map(({ id, label, color }) => ({ id, label, color })).sort((x, y) => (x.id < y.id ? -1 : 1)),

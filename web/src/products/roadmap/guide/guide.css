@@ -492,30 +492,6 @@ button.st-guide-from-name {
   cursor: pointer;
 }
 
-.st-guide-parent-status {
-  flex-shrink: 0;
-  box-sizing: border-box;
-  width: min(592px, 100%);
-  margin: 0;
-  padding: 4px 16px;
-  border-radius: var(--radius-surface);
-  background: var(--surface-sunken);
-  color: var(--text-primary);
-  font: 600 14px/20px var(--font-text);
-}
-.st-guide-parent-add {
-  width: min(592px, 100%);
-  margin-top: 20px;
-}
-.st-guide-layer:not(.st-guide-layer--phone) .st-guide-parent-add .st-guide-add {
-  width: auto;
-  min-height: 44px;
-  padding: 0 14px 0 12px;
-  border: 1.5px dashed var(--border-strong);
-  border-radius: var(--radius-pill);
-  color: var(--text-secondary);
-  font: 600 14px/20px var(--font-text);
-}
 
 /* While the guide is written the guides from above stay over the field, dimmed, and scroll by themselves; this tree's
    name stays on the field. Where the window is short they give up their height before the field gives up any, and
@@ -950,13 +926,6 @@ button.st-guide-from-name {
 .st-guide-paper--owner-phone .st-guide-stack > .st-guide-prose {
   margin: 0;
   padding: 0;
-}
-.st-guide-paper--owner-phone .st-guide-parent-status {
-  padding: 4px 4px 4px 16px;
-  overflow-wrap: anywhere;
-}
-.st-guide-paper--owner-phone .st-guide-parent-add {
-  margin: 0;
 }
 .st-guide-paper--owner-phone .st-guide-add {
   flex-shrink: 0;

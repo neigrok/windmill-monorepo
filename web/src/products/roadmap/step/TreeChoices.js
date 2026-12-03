@@ -24,7 +24,7 @@ export function pastedTreeId(text, origin = globalThis.location?.origin ?? '') {
 
 export class TreeChoices {
   // `rows` are `{ id, title, done, total }` in the switcher's order. `pasted` is what the read of an address answered:
-  // `{ id, card }` with the roadmap's card or null where none can be read, or `{ id, failed: true, reason }`. `origin` is
+  // `{ id, card }` with the roadmap's card or null where none can be read, or `{ id, failed: true }`. `origin` is
   // this app's, whose addresses name roadmaps.
   constructor({ rows, standing = '', chosen = standing, query = '', pasted = null, origin = globalThis.location?.origin ?? '' }) {
     this.rows = rows;

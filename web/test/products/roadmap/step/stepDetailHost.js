@@ -24,7 +24,20 @@ import { Openings } from '/src/products/roadmap/model/Opening.js';
 import { TreeDoor } from '/src/products/roadmap/room/useTreeVisit.js';
 import { BoardQuery } from '/src/products/roadmap/board/Board.js';
 import { advanceProgress } from '/src/products/roadmap/model/progress.js';
-import * as workspace from '/src/products/roadmap/model/NodeWorkspace.js';
+import { emptyWorkspace, workspaceLink } from '/src/products/roadmap/model/NodeWorkspace.js';
+
+// The room's session as a step's workspace meets it: each act makes a new workspace, as the device's copy answers it.
+const workspaceActs = {
+  toggleSubtask: (ws, id) => ({ ...ws, subtasks: ws.subtasks.map((task) => (task.id === id ? { ...task, done: !task.done } : task)) }),
+  addSubtask: (ws, label) => (label.trim() ? { ...ws, subtasks: [...ws.subtasks, { id: crypto.randomUUID(), label: label.trim(), done: false }] } : ws),
+  deleteSubtask: (ws, id) => ({ ...ws, subtasks: ws.subtasks.filter((task) => task.id !== id) }),
+  setNote: (ws, note) => ({ ...ws, note }),
+  addLink: (ws, value) => {
+    const link = workspaceLink(value);
+    return link ? { ...ws, links: [...ws.links, { id: crypto.randomUUID(), url: link.url, title: link.title || link.domain, domain: link.domain }] } : ws;
+  },
+  deleteLink: (ws, id) => ({ ...ws, links: ws.links.filter((link) => link.id !== id) }),
+};
 import { BoardToast } from '/src/products/roadmap/board/BoardToast.jsx';
 import { useRoadmapToast } from '/src/products/roadmap/room/useRoadmapToast.js';
 
@@ -98,7 +111,7 @@ window.openRoom = ({ nodes, completed, editable = true, workspaces = {}, kinds =
         workspaceActions: Object.fromEntries(Object.entries({ onToggleSubtask: 'toggleSubtask', onAddSubtask: 'addSubtask', onDeleteSubtask: 'deleteSubtask', onSetNote: 'setNote', onAddLink: 'addLink', onDeleteLink: 'deleteLink' })
           .map(([action, operation]) => [action, (nodeId, value) => {
             (window.writes ??= []).push({ action, nodeId, value });
-            setSpaces((current) => ({ ...current, [nodeId]: workspace[operation](current[nodeId] ?? workspace.emptyWorkspace(), value) }));
+            setSpaces((current) => ({ ...current, [nodeId]: workspaceActs[operation](current[nodeId] ?? emptyWorkspace(), value) }));
           }])),
         history, kindLabel: kindNames[tree.nodesById.get(address.id).color],
         inlineEditor: editingEnabled ? inlineEditor : null,
