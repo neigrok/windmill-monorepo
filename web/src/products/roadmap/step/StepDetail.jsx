@@ -288,11 +288,12 @@ export function StepDetail({
       }
     } } });
   };
+  // A render judges only the offer standing when it was drawn: its effect can run after a press has made a newer one.
+  const standing = offered.current;
   useEffect(() => {
-    const offer = offered.current;
-    if (!offer || offer.id !== id || offer.marked === facts.marked) return;
+    if (!standing || offered.current !== standing || standing.id !== id || standing.marked === facts.marked) return;
     offered.current = null;
-    onWithdraw?.((toast) => toast.offer === offer);
+    onWithdraw?.((toast) => toast.offer === standing);
   }, [facts.marked, id]);
   const complete = () => {
     if (!authority.current.editable || progressBlocked || currentStep.current !== id) return;
