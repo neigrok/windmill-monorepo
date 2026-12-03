@@ -104,10 +104,6 @@ its own guide alone.
 
 Derived read models of one graph:
 
-- `UnlockRules::derive(nodes|tree, progress) → map<NodeId, NodeState>` where `NodeState ∈
-  {locked, available, complete}`, which reminders' readiness reads (`domain/Reminders`). It reads only nodes and
-  prerequisites, so it also runs over a graph `SkillTree` would refuse: a prerequisite naming no node locks its
-  dependant, and a cycle locks every member.
 - `TrunkTree`, which the activity feed reads — elects one trunk parent per node (same-kind parents win, then shallowest, then
   smallest id) and derives branch root, trunk depth, leaf weight, and `EdgeKind ∈ {trunk,
   in_branch, cross_branch}`.
@@ -293,14 +289,13 @@ on no work: `no-such-tree` for an absent tree and a private one alike, `not-your
 for one the caller may read.
 
 `GET /v1/trees/{id}/progress` answers the owner's overlay, `{marks: [{node, status, at, markedAt,
-outOfOrder?}]}`, to anyone who can read the tree: the stored marks to a caller who can write it and `readerView` of them
-(Model) to every other reader. It also answers `subtrees: [{node, tree, done, total}]`, what each standing subtree of the
+outOfOrder?}]}`, to anyone who can read the tree: the stored marks to a caller who can write it and, to every other
+reader, the marks as a reader is shown them (Model, Reading). It also answers `subtrees: [{node, tree, done, total}]`, what each standing subtree of the
 roadmap has come to. An absent tree, one the caller may not read and one whose read fails answer `404` alike.
 
 `/v1/gallery` and `/gallery` are anonymous-allowed; a session only adds the two facts a row wears
 about its reader and never changes which trees are listed, the public roots alone. A card's `done` counts the owner's marks
-as `readerView` shows them, in at most one follow per owner whose listed trees hold a pointer
-(Model, Reading), and its time (`updatedAt`) is the later of the tree's own last edit and the
+as a reader is shown them (Model, Reading), in at most one follow per owner whose listed trees hold a pointer, and its time (`updatedAt`) is the later of the tree's own last edit and the
 latest `markedAt` among those rows, so a card's time and place on the wall come from what a reader is
 shown and from no mark they are not. The reminders pause POST carries no
 credential — only the secret from the recipient's own mail — and answers 204 either way. The admin

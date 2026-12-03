@@ -6,7 +6,6 @@
 #include "products/roadmap/domain/Ids.h"
 #include "products/roadmap/domain/Legend.h"
 #include "products/roadmap/domain/LooseGraph.h"
-#include "products/roadmap/domain/OpenedTrees.h"
 #include "products/roadmap/domain/Subgraph.h"
 #include "products/roadmap/domain/Subtree.h"
 #include "products/roadmap/domain/Tree.h"

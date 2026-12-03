@@ -36,8 +36,8 @@ struct ReminderSettings {
 // whose process died between the claim and the mail.
 enum class WeekOutcome { held, delivered, refused };
 
-// What a person's roadmaps have ready, one row per standing root with their own marks. Readiness is computed by running
-// the real UnlockRules over the real graph, never by a bespoke "is available" query.
+// What a person's roadmaps have ready, one row per standing root with their own marks. Readiness is read by the read
+// domain over the real graph (FollowGraph's `available`), never by a bespoke "is available" query.
 struct RoadmapReadiness {
   virtual ~RoadmapReadiness() = default;
   virtual std::vector<TreeReadiness> readiness(const UserId& owner) = 0;

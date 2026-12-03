@@ -105,14 +105,6 @@ Json::Value toJson(const OwnedSubtree& owned) {
   return subtree;
 }
 
-Json::Value toJson(const TreeData& data, const std::map<NodeId, OwnedSubtree>& subtrees) {
-  Json::Value root = toJson(data);
-  for (Json::ArrayIndex i = 0; i < data.nodes.size(); ++i)
-    if (const auto owned = subtrees.find(data.nodes[i].id); owned != subtrees.end())
-      root["nodes"][i]["subtree"] = toJson(owned->second);
-  return root;
-}
-
 Json::Value toJson(const Place& place) {
   Json::Value where(Json::objectValue);
   where["root"] = place.root.str();
@@ -133,20 +125,6 @@ Json::Value toJson(const Place& place) {
   return where;
 }
 
-Json::Value toJson(const SubtreeCreation& creation) {
-  Json::Value body(Json::objectValue);
-  body["created"] = creation.created;
-  Json::Value& subtree = body["subtree"];
-  subtree["id"] = creation.subtree.id.str();
-  subtree["root"] = creation.subtree.root.str();
-  subtree["parent"]["tree"] = creation.subtree.parent.tree.str();
-  subtree["parent"]["step"] = creation.subtree.parent.step.str();
-  subtree["depth"] = creation.subtree.depth;
-  subtree["seq"] = static_cast<Json::Int64>(creation.subtree.seq);
-  body["parentSeq"] = static_cast<Json::Int64>(creation.parentSeq);
-  return body;
-}
-
 Json::Value toJson(const TreeSummary& summary) {
   Json::Value row(Json::objectValue);
   row["id"] = summary.id.str();
@@ -159,52 +137,6 @@ Json::Value toJson(const TreeSummary& summary) {
   return row;
 }
 
-Json::Value toJson(const std::vector<OpeningSteps>& openers) {
-  Json::Value rows(Json::arrayValue);
-  for (const OpeningSteps& opener : openers) {
-    Json::Value row(Json::objectValue);
-    row["treeId"] = opener.tree.str();
-    row["steps"] = opener.steps;
-    rows.append(row);
-  }
-  return rows;
-}
-
-Json::Value toJson(const Cascade& cascade) {
-  Json::Value body(Json::objectValue);
-  body["removed"] = Json::Value(Json::arrayValue);
-  for (const auto& [tree, nodes] : cascade.removed) {
-    Json::Value row(Json::objectValue);
-    row["treeId"] = tree.str();
-    row["nodeIds"] = Json::Value(Json::arrayValue);
-    for (const NodeId& node : nodes) row["nodeIds"].append(node.str());
-    body["removed"].append(row);
-  }
-  const auto listed = [&](const char* key, const std::vector<TreeId>& trees) {
-    for (const TreeId& tree : trees) body[key].append(tree.str());
-  };
-  listed("unsaved", cascade.unsaved);
-  listed("incomplete", cascade.incomplete);
-  return body;
-}
-
-Json::Value toJson(const BranchSize& branch) {
-  Json::Value body(Json::objectValue);
-  body["subtrees"] = branch.subtrees;
-  body["steps"] = branch.steps;
-  return body;
-}
-
-Json::Value toJson(const UnconfirmedBranch& branch, const std::optional<BranchSize>& size) {
-  Json::Value body(Json::objectValue);
-  body["step"] = branch.step.str();
-  body["subtree"] = branch.subtree.str();
-  if (!size) return body;
-  body["steps"] = size->steps;
-  body["subtrees"] = size->subtrees;
-  return body;
-}
-
 Json::Value toJson(const NotARoot& refusal, const std::string& remedy) {
   Json::Value body(Json::objectValue);
   body["code"] = kNotARoot;
@@ -214,37 +146,6 @@ Json::Value toJson(const NotARoot& refusal, const std::string& remedy) {
   body["parent"]["step"] = refusal.owningStep.step.str();
   body["root"] = refusal.root.str();
   return body;
-}
-
-Json::Value toJson(const std::map<NodeId, Opening>& openings, const std::set<TreeId>& leadingBack) {
-  Json::Value opens(Json::objectValue);
-  for (const auto& [node, opening] : openings) {
-    Json::Value& entry = opens[node.str()];
-    entry["treeId"] = opening.tree.str();
-    if (opening.missing) {
-      entry["missing"] = true;
-      continue;
-    }
-    entry["title"] = opening.title;
-    entry["state"] = opening.complete ? "complete" : "open";
-    entry["done"] = opening.done;
-    entry["total"] = opening.total;
-    entry["loop"] = leadingBack.count(opening.tree) > 0;
-  }
-  return opens;
-}
-
-Json::Value toJson(const std::vector<Guide>& guides) {
-  Json::Value list(Json::arrayValue);
-  for (const Guide& guide : guides) {
-    Json::Value entry(Json::objectValue);
-    entry["treeId"] = guide.tree.str();
-    entry["title"] = guide.title;
-    entry["text"] = guide.text;
-    entry["yours"] = guide.yours;
-    list.append(entry);
-  }
-  return list;
 }
 
 Json::Value toJson(const GalleryEntry& entry) {

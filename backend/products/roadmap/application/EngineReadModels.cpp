@@ -53,8 +53,9 @@ ProgressMark markOf(const read::Mark& mark) {
                       mark.outOfOrder};
 }
 
-// readerView's answer over the read domain: the owner's marks, but on a step that opens a roadmap still read (its
-// opening not dangling), which is complete exactly when the roadmap it opens is, dated as the read domain dates it.
+// The owner's marks as a reader who cannot write the roadmap is shown them: each stored mark, but on a step that opens a
+// roadmap still read (its opening not dangling), which is complete exactly when the roadmap it opens is, dated as the
+// read domain dates it.
 Progress shownToReaders(const read::RoadmapAccount& account, const std::string& id) {
   const read::RoadmapTree& tree = *account.tree(id);
   std::set<std::string> opening;

@@ -42,7 +42,7 @@ struct Cycle {
 };
 
 // What a reply carries of a list of errors: its first `cap` entries, in the list's order, and the count of the rest, as
-// PointerDiagnostics cuts the pointer lists. The assessment itself keeps every entry: an edit's receipt names the
+// the read domain cuts the pointer lists. The assessment itself keeps every entry: an edit's receipt names the
 // errors it introduced by comparing the one before it with the one after.
 template <typename Entry>
 struct Listed {
@@ -94,6 +94,39 @@ struct TreeDiagnostics {
 
   static constexpr std::size_t maxLabel = 256;
   static constexpr std::size_t inDegreeSmell = 4;
+};
+
+// One tree on the way from the tree a node opens back to the node's own tree.
+struct TreeOnLoop {
+  TreeId tree;
+  std::string title;
+  bool operator==(const TreeOnLoop&) const = default;
+};
+
+// A node whose pointer leads back to its own tree, which is why that tree never completes. `path` is a shortest way
+// back, the tree the node opens first and the node's own tree last; `pathOmitted` counts the trees a cut path left off.
+struct TreeLoop {
+  NodeId node;
+  std::vector<TreeOnLoop> path;
+  std::size_t pathOmitted = 0;
+  bool operator==(const TreeLoop&) const = default;
+};
+
+// A node whose pointer is not valid, with the pointer as it is stored: such a node is an ordinary node.
+struct DanglingPointer {
+  NodeId node;
+  TreeId tree;
+  bool operator==(const DanglingPointer&) const = default;
+};
+
+// How one tree's pointers depart from the rule in SPEC.md (Model, Reading), as the read domain finds and caps them
+// (read/Reads.h), with the entries past each cap counted beside it.
+struct PointerDiagnostics {
+  std::vector<TreeLoop> treeLoops;
+  std::size_t treeLoopsOmitted = 0;
+  std::vector<DanglingPointer> danglingPointers;
+  std::size_t danglingPointersOmitted = 0;
+  bool operator==(const PointerDiagnostics&) const = default;
 };
 
 }

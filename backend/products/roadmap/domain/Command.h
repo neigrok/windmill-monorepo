@@ -237,8 +237,6 @@ std::optional<Admission> admit(const TreeData& document);
 std::optional<Admission> admit(const LooseGraph& graph, const Graft& incoming);
 // A document alone is a merge graft that tombstones nothing.
 std::optional<Admission> admit(const LooseGraph& graph, const TreeData& incoming);
-std::optional<Admission> admit(const LooseGraph& graph, const GraphState& incoming);
-std::optional<Admission> admit(const Legend& legend, const LegendState& incoming);
 // The kinds a new tree is sent to be born with (Legend::bornWith), in the words create_tree answers: at least one when
 // sent, at most kMaxKinds, each id non-empty and every field within its cap, an id and a hue once each.
 std::optional<Admission> admitBornKinds(const std::vector<Kind>& kinds);

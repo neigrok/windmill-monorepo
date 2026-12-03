@@ -533,7 +533,7 @@ A node may point at another tree: `opens` holds that tree's id.
   tree without pointers answers, and nothing is read for them.
 - **The reply is bounded.** `treeLoops` lists its first 50 nodes and `danglingPointers` its first
   50; `treeLoopsOmitted` and
-  `danglingPointersOmitted` count the rest. A `path` lists at most 8 trees (`kMaxLoopPath`): a
+  `danglingPointersOmitted` count the rest. A `path` lists at most 8 trees (`kPathShown`, `domain/read/Reads.cpp`): a
   longer way is cut to its first 8, starting with the tree the node opens, so a cut path does not
   end with this tree, and `pathOmitted` counts the trees left off, this tree the last of them.
   The three counts are absent when nothing is left off.

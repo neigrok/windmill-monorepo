@@ -1,6 +1,6 @@
 #pragma once
 
-#include "products/roadmap/domain/OpenedTrees.h"
+#include "products/roadmap/domain/Openings.h"
 #include "products/roadmap/domain/Tree.h"
 #include "products/roadmap/domain/WebAddress.h"
 
@@ -120,10 +120,9 @@ const Vocabulary<ProgressField>& progressVocabulary();
 // Each part is filled only when a field or a filter asks for it, and stays empty otherwise.
 // The states are derived over EVERY node the tree holds, since a prerequisite may sit off the page;
 // `kindByHue` is the legend's hue -> kind id join, one entry per kind; `openings` holds what each
-// node's pointer comes to (domain/OpenedTrees.h), and stays empty for a caller who cannot write the
+// node's pointer comes to (domain/Openings.h), and stays empty for a caller who cannot write the
 // tree; `subtrees` what each step that owns a subtree says of it; `web` is the tree as the caller
-// opens it, which each node's `url` is built on. `openedTreesUnread` says the trees the steps open
-// were due a follow that was not made in time, so the parts above that read them say nothing of them.
+// opens it, which each node's `url` is built on.
 struct NodeReadContext {
   Progress marks;
   std::map<NodeId, NodeState> states;
@@ -131,7 +130,6 @@ struct NodeReadContext {
   std::map<NodeId, Opening> openings;
   std::map<NodeId, OwnedSubtree> subtrees;
   std::optional<WebTree> web;
-  bool openedTreesUnread = false;
 };
 
 // Field semantics are TreeJson's: empty and absent values are omitted as the document omits

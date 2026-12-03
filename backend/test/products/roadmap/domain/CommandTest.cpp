@@ -315,44 +315,6 @@ TEST(admit_of_a_graft_counts_the_resulting_tree_not_the_batch) {
                        "or delete what it has outgrown"));
 }
 
-// A frame's own tombstone lowers the count it is judged against, so an account at the ceiling can trade a node for a node.
-TEST(admit_of_a_frame_lets_a_tombstone_pay_for_a_new_node) {
-  LooseGraph graph;
-  for (std::size_t i = 0; i < kMaxNodes; ++i)
-    graph.createNode(nid(("n" + std::to_string(i)).c_str()), "N", "", NodeColor::sky, at(1));
-
-  GraphState frame;
-  NodeStateEntry born;
-  born.id = nid("fresh");
-  born.createdAt = at(9);
-  frame.nodes.push_back(born);
-  std::optional<Admission> refusal = admit(graph, frame);
-  REQUIRE(refusal.has_value());
-  CHECK(refusal->verdict == Admission::Verdict::tooLarge);
-
-  NodeStateEntry buried;
-  buried.id = nid("n0");
-  buried.createdAt = at(1);
-  buried.deletedAt = at(9);
-  frame.nodes.push_back(buried);
-  CHECK_FALSE(admit(graph, frame).has_value());
-}
-
-TEST(admit_of_a_frame_refuses_a_node_field_over_its_cap) {
-  LooseGraph graph;
-  GraphState frame;
-  NodeStateEntry entry;
-  entry.id = nid("hull");
-  entry.createdAt = at(1);
-  entry.label = std::string(kMaxNodeLabelLength + 1, 'x');
-  frame.nodes.push_back(std::move(entry));
-
-  std::optional<Admission> refusal = admit(graph, frame);
-  REQUIRE(refusal.has_value());
-  CHECK(refusal->verdict == Admission::Verdict::malformed);
-  CHECK_EQ(refusal->reason, std::string("node \"hull\": label would be 201 characters, 1 over the 200 cap"));
-}
-
 TEST(admit_refuses_an_oversized_id_without_quoting_it_back) {
   TreeData data;
   NodeSpec node;
@@ -370,77 +332,20 @@ TEST(admit_still_lets_an_over_cap_tree_be_edited_and_thinned) {
   for (std::size_t i = 0; i <= kMaxNodes; ++i)  // 10001 present nodes: already past the ceiling
     graph.createNode(nid(("n" + std::to_string(i)).c_str()), "N", "", NodeColor::sky, at(1));
 
-  GraphState rename;
-  NodeStateEntry renamed;
+  TreeData rename;
+  NodeSpec renamed;
   renamed.id = nid("n0");
-  renamed.createdAt = at(1);
   renamed.label = "Renamed";
-  renamed.labelAt = at(9);
   rename.nodes.push_back(renamed);
   CHECK_FALSE(admit(graph, rename).has_value());  // adds nothing: still admissible
 
-  GraphState grow;
-  NodeStateEntry born;
+  TreeData grow;
+  NodeSpec born;
   born.id = nid("one-more");
-  born.createdAt = at(9);
   grow.nodes.push_back(born);
   REQUIRE(admit(graph, grow).has_value());  // one more node is growth, and growth is refused
   CHECK_EQ(admit(graph, grow)->reason,
            std::string("this tree would hold 10002 nodes, max 10000 — split it across roadmaps, "
-                       "or delete what it has outgrown"));
-}
-
-// The join is PERFORMED, not estimated: a frame entry whose deletedAt beats its own createdAt still loses to the stamp the graph holds, so it lowers nothing.
-TEST(admit_does_not_let_a_losing_tombstone_buy_headroom) {
-  LooseGraph graph;
-  for (std::size_t i = 0; i < kMaxNodes; ++i)
-    graph.createNode(nid(("n" + std::to_string(i)).c_str()), "N", "", NodeColor::sky,
-                     Hlc{1, 0, "genesis"});
-
-  GraphState frame;
-  NodeStateEntry forged;
-  forged.id = nid("n0");
-  forged.createdAt = Hlc{1, 0, "A"};
-  forged.deletedAt = Hlc{1, 0, "a"};
-  frame.nodes.push_back(forged);
-  NodeStateEntry born;
-  born.id = nid("fresh");
-  born.createdAt = Hlc{9, 0, "client"};
-  frame.nodes.push_back(born);
-
-  std::optional<Admission> refusal = admit(graph, frame);
-  REQUIRE(refusal.has_value());
-  CHECK(refusal->verdict == Admission::Verdict::tooLarge);
-  CHECK_EQ(refusal->reason,
-           std::string("this tree would hold 10001 nodes, max 10000 — split it across roadmaps, "
-                       "or delete what it has outgrown"));
-}
-
-// One key moves the count by at most one, however many times the frame names it.
-TEST(admit_counts_a_repeated_id_once_however_often_a_frame_names_it) {
-  LooseGraph graph;
-  for (std::size_t i = 0; i < kMaxNodes; ++i)
-    graph.createNode(nid(("n" + std::to_string(i)).c_str()), "N", "", NodeColor::sky, at(1));
-
-  GraphState frame;
-  for (int repeat = 0; repeat < 500; ++repeat) {  // the same real deletion, 500 times over
-    NodeStateEntry buried;
-    buried.id = nid("n0");
-    buried.createdAt = at(1);
-    buried.deletedAt = at(9);
-    frame.nodes.push_back(buried);
-  }
-  for (int i = 0; i < 2; ++i) {  // one node paid for by the deletion, one over the top
-    NodeStateEntry born;
-    born.id = nid(("fresh" + std::to_string(i)).c_str());
-    born.createdAt = at(9);
-    frame.nodes.push_back(born);
-  }
-
-  std::optional<Admission> refusal = admit(graph, frame);
-  REQUIRE(refusal.has_value());
-  CHECK_EQ(refusal->reason,
-           std::string("this tree would hold 10001 nodes, max 10000 — split it across roadmaps, "
                        "or delete what it has outgrown"));
 }
 
@@ -457,46 +362,6 @@ TEST(admit_counts_a_repeated_prerequisite_once) {
   batch.nodes.push_back(child);
 
   CHECK_FALSE(admit(graph, batch).has_value());  // 30001 prerequisites, one edge
-}
-
-// The legend rides the same frame the graph does, under the same growth rule.
-TEST(admit_bounds_the_legend_a_frame_would_leave_behind) {
-  Legend legend = Legend::seededDefaults(at(1));
-  LegendState arriving;
-  for (int i = 0; i < 200; ++i) {
-    KindStateEntry kind;
-    kind.id = kid(("k" + std::to_string(i)).c_str());
-    kind.createdAt = at(9);
-    arriving.kinds.push_back(std::move(kind));
-  }
-
-  std::optional<Admission> refusal = admit(legend, arriving);
-  REQUIRE(refusal.has_value());
-  CHECK(refusal->verdict == Admission::Verdict::tooLarge);
-  CHECK_EQ(refusal->reason,
-           std::string("this legend would hold 203 kinds, max 6 — remove a kind before adding another"));
-
-  LegendState oneMore;
-  KindStateEntry kind;
-  kind.id = kid("craft");
-  kind.createdAt = at(9);
-  kind.label = "Craft";
-  oneMore.kinds.push_back(kind);
-  CHECK_FALSE(admit(legend, oneMore).has_value());  // 3 seeded + 1 is still under six
-}
-
-TEST(admit_names_the_kind_whose_field_is_over_its_cap) {
-  LegendState arriving;
-  KindStateEntry kind;
-  kind.id = kid("craft");
-  kind.createdAt = at(9);
-  kind.label = std::string(kMaxKindLabelLength + 1, 'x');
-  arriving.kinds.push_back(std::move(kind));
-
-  std::optional<Admission> refusal = admit(Legend{}, arriving);
-  REQUIRE(refusal.has_value());
-  CHECK(refusal->verdict == Admission::Verdict::malformed);
-  CHECK_EQ(refusal->reason, std::string("kind \"craft\": label would be 25 characters, 1 over the 24 cap"));
 }
 
 TEST(admit_title_bounds_the_register_a_frame_would_set) {
@@ -737,27 +602,13 @@ TEST(malformed_utf8_is_refused_at_every_door_before_any_cap_is_counted) {
   document.kinds.push_back(kind);
   CHECK_EQ(admit(document)->reason, std::string("kind \"k\": description is not valid UTF-8"));
 
-  // The socket door: a client lattice frame, whose edges name ids no node in the frame carries.
-  LooseGraph client;
-  client.createNode(nid("hull"), "hull", "", NodeColor::sky, at(100, "client"));
-  client.setDescription(nid("hull"), continuation, at(101, "client"));
-  std::optional<Admission> frame = admit(g, client.exportState());
-  REQUIRE(frame.has_value());
-  CHECK(frame->verdict == Admission::Verdict::malformed);
-  CHECK_EQ(frame->reason, std::string("node \"hull\": description is not valid UTF-8"));
-  LooseGraph dangling;
-  dangling.addEdge(NodeId{"\x80\x80"}, nid("a"), at(100, "client"));
-  CHECK_EQ(admit(g, dangling.exportState())->reason, std::string("an edge endpoint is not valid UTF-8"));
-  LooseGraph longEdge;
-  longEdge.addEdge(nid("a"), NodeId{std::string(129, 'e')}, at(100, "client"));
-  CHECK_EQ(admit(g, longEdge.exportState())->reason,
+  // change_edges: an endpoint is bounded before any edge is planned.
+  const auto endpointRefusal = [&](const NodeId& endpoint) {
+    return std::get<std::string>(planEdgeChanges(g, EdgeChanges{{Edge{endpoint, nid("a")}}, {}}));
+  };
+  CHECK_EQ(endpointRefusal(NodeId{"\x80\x80"}), std::string("an edge endpoint is not valid UTF-8"));
+  CHECK_EQ(endpointRefusal(NodeId{std::string(129, 'e')}),
            std::string("an edge endpoint would be 129 characters, 1 over the 128 cap"));
-  LegendState legendFrame;
-  KindStateEntry entry;
-  entry.id = kid("k");
-  entry.label = "\xC3";
-  legendFrame.kinds.push_back(entry);
-  CHECK_EQ(admit(legend, legendFrame)->reason, std::string("kind \"k\": label is not valid UTF-8"));
 
   // Valid four-byte text is still counted by code point, at the cap and one over it.
   std::string grins;
@@ -831,23 +682,9 @@ TEST(a_nul_character_is_refused_in_every_capped_field_because_a_row_keeps_only_t
   document.kinds[0].label = nul;
   CHECK_EQ(admit(document)->reason, std::string("kind \"k\": label contains a NUL character"));
 
-  // The socket door: a client lattice frame.
-  LooseGraph client;
-  client.createNode(nid("hull"), "hull", "", NodeColor::sky, at(100, "client"));
-  client.setDescription(nid("hull"), nul, at(101, "client"));
-  const std::optional<Admission> frame = admit(g, client.exportState());
-  REQUIRE(frame.has_value());
-  CHECK(frame->verdict == Admission::Verdict::malformed);
-  CHECK_EQ(frame->reason, std::string("node \"hull\": description contains a NUL character"));
-  LooseGraph dangling;
-  dangling.addEdge(NodeId{nul}, nid("a"), at(100, "client"));
-  CHECK_EQ(admit(g, dangling.exportState())->reason, std::string("an edge endpoint contains a NUL character"));
-  LegendState legendFrame;
-  KindStateEntry entry;
-  entry.id = kid("k");
-  entry.description = nul;
-  legendFrame.kinds.push_back(entry);
-  CHECK_EQ(admit(empty, legendFrame)->reason, std::string("kind \"k\": description contains a NUL character"));
+  // change_edges: an endpoint is bounded before any edge is planned.
+  CHECK_EQ(std::get<std::string>(planEdgeChanges(g, EdgeChanges{{Edge{NodeId{nul}, nid("a")}}, {}})),
+           std::string("an edge endpoint contains a NUL character"));
 }
 
 TEST(a_node_edit_naming_no_present_node_is_refused_before_it_can_plant_a_phantom) {
@@ -1313,7 +1150,6 @@ TEST(kind_update_plan_refuses_nothing_sent_an_unknown_kind_and_a_taken_hue) {
   CHECK_EQ(planned(g, legend, KindUpdate{kid("k"), std::string("Kay"), std::nullopt, NodeColor::gold}),
            std::string("refused: hue \"gold\" already belongs to kind \"j\" — a hue names one kind, so pick a free one"));
 }
-
 
 // The plan of an edge change that moves one edge — removing it and adding one that keeps its source or its target —
 // is the one ReconnectEdge; any other removal beside an addition is the Batch of the two.
