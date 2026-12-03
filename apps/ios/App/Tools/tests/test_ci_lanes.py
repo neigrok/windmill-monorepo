@@ -66,14 +66,14 @@ class CILaneChecks(unittest.TestCase):
         self.assertEqual((False, True), (smoke[1]["unit"], smoke[1]["probe"]))
         self.assertIn("-only-testing:WindmillUITests/ShellFlowTests/testRoomsSwitchAndTheLastRoomPersistsAcrossRelaunch", smoke[1]["ui"])
         self.assertEqual(sum(map(len, ci_lanes.SMOKE.values())), smoke[1]["ui"].count("-only-testing:"))
-        main = ci_lanes.lanes("main")
-        self.assertEqual(list(ci_lanes.FULL), [lane["lane"] for lane in main])
-        self.assertEqual([ci_lanes.UNIT_LANE], [lane["lane"] for lane in main if lane["unit"]])
-        self.assertEqual([ci_lanes.PROBE_LANE], [lane["lane"] for lane in main if lane["probe"]])
-        selected = Counter(test.rsplit("/", 1)[1] for lane in main for test in lane["ui"].split())
-        self.assertEqual(Counter(name for classes in ci_lanes.FULL.values() for name in classes), selected)
+        self.assertEqual(smoke, ci_lanes.lanes("main"))
         nightly = ci_lanes.lanes("nightly")
-        self.assertEqual(main, nightly[:-1])
+        full = nightly[:-1]
+        self.assertEqual(list(ci_lanes.FULL), [lane["lane"] for lane in full])
+        self.assertEqual([ci_lanes.UNIT_LANE], [lane["lane"] for lane in full if lane["unit"]])
+        self.assertEqual([ci_lanes.PROBE_LANE], [lane["lane"] for lane in full if lane["probe"]])
+        selected = Counter(test.rsplit("/", 1)[1] for lane in full for test in lane["ui"].split())
+        self.assertEqual(Counter(name for classes in ci_lanes.FULL.values() for name in classes), selected)
         self.assertEqual({"lane": "nightly", "ui": "-only-testing:WindmillUITests/NightlyFlowTests "
                           "-only-testing:WindmillUITests/GymNightlyFlowTests", "unit": False, "probe": False, "nightly": True},
                          nightly[-1])

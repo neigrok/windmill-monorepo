@@ -3,7 +3,7 @@ name: iOS CI
 # Tests the Swift packages under apps/ios — the sync engine (Sync), the domain kit (Domain), Coach (Agent and WindmillKit) and the engine's
 # public-surface test (SyncTestingSurface) — and builds the dev-only SyncProbe app and, on main, the product app in
 # Release for the simulator; a pull request that changes only the App's own files skips them. Beside it the App's tests and SyncProbe's run in lanes (ios-app-tests.yml): a pull request runs the unit
-# tests and the UI smoke methods, main runs the unit tests and every UI class; ships nothing. The corpus runners read
+# tests and the UI smoke methods, and main the same over one build; iOS nightly runs every UI class. Ships nothing. The corpus runners read
 # packages/api-contract/{sync,domain-kit,catalog,gym,journal,agent,ai}, roadmap's domain, layout and plan and its Coach's catalog, abilities and limits, roadmap-addresses.json and roadmap-link-urls.json by walking up from #filePath, and the
 # SyncSchema target is generated from the registries there, so the whole repository is checked out and a
 # change to any of those contracts runs this workflow too.
@@ -60,7 +60,7 @@ on:
       - '!apps/ios/**/*.md'
   workflow_dispatch:
 
-# A newer push to a pull request cancels its running checks. On main a running full suite finishes, and the newest push
+# A newer push to a pull request cancels its running checks. On main a running suite finishes, and the newest push
 # waits in its place.
 concurrency:
   group: ios-ci-${{ github.ref }}

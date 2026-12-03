@@ -196,19 +196,20 @@ each; `App/Tools/ci_lanes.py` says what each lane runs:
 
 | Run | Lanes |
 |---|---|
-| Pull request | `unit`, the App's unit tests; `smoke`, twelve UI methods across the rooms, then SyncProbe's tests |
-| Main and dispatch | `gym-journal`, the unit tests, then the gym, workout and journal classes; `roadmap-shell`, the shell, offline, onboarding and roadmap classes, then SyncProbe's tests |
-| iOS nightly | main's two lanes, and `nightly`: `NightlyFlowTests` and `GymNightlyFlowTests` with `WM_NIGHTLY_UI=1` |
+| Pull request, main and dispatch | `unit`, the App's unit tests; `smoke`, twelve UI methods across the rooms, then SyncProbe's tests |
+| iOS nightly | `gym-journal`, the unit tests, then the gym, workout and journal classes; `roadmap-shell`, the shell, offline, onboarding and roadmap classes, then SyncProbe's tests; and `nightly`: `NightlyFlowTests` and `GymNightlyFlowTests` with `WM_NIGHTLY_UI=1` |
 
 A pull request's lanes each build the App's tests. On main and nightly one job builds them and hands the products and
 their `.xctestrun` to every lane, which runs them with `test-without-building` once its fresh simulator's first-boot
 work has settled (the runner's load under 100, at most 25 minutes). A pull request's run and main's hold at
 most three macOS runners at once; nightly's replay fuzz can overlap its three lanes, four at once for a few minutes. A
-newer push cancels a pull request's run; on main a running full suite finishes, and the newest push waits in its place.
-Nothing gates a merge on the full suite, so whoever merged fixes a red main lane forward or reverts it: a red run on main
-or a branch comments its failing jobs on the pull requests its commit belongs to, and a red nightly on the one open issue
-"iOS nightly is red". `gh workflow run ios.yml --ref <branch>` runs main's lanes on a branch before merging. Before any lane starts, the lanes' check requires every standard `WindmillUITests` class in exactly one of
-main's lanes, every smoke method in its class, and the opt-in classes behind their guards: the design capture suite in
+newer push cancels a pull request's run; on main a running suite finishes, and the newest push waits in its place.
+Every UI class outside the smoke set runs only at night, so a regression there shows up the next morning, and whoever
+merged it fixes it forward or reverts it: a red run on main or a branch comments its failing jobs on the pull requests its
+commit belongs to, and a red nightly on the one open issue "iOS nightly is red".
+`gh workflow run ios-nightly.yml --ref <branch>` runs the nightly suite on a branch before merging, and reports only on
+its run page. Before any lane starts, the lanes' check requires every
+standard `WindmillUITests` class in exactly one of nightly's full lanes, every smoke method in its class, and the opt-in classes behind their guards: the design capture suite in
 `App/UITests/DesignCapture/` (how to run and export it is in [the App README](App/README.md#design-captures)), and
 `NightlyFlowTests` and `GymNightlyFlowTests`, which [iOS nightly](../../.github/workflows/ios-nightly.yml) runs once a
 day, beside a replay fuzz of 128 seeds that starts each day where the day before ended. The same check requires every
@@ -227,8 +228,8 @@ minutes. The lane turns off Spotlight indexing on the runner and logs the runner
 seconds. The unit tests run first, with the app as their host on the fresh device; the UI tests then start from a new
 install and run serially on that UUID, and a result check requires every selected UI test, each smoke method included,
 to run exactly once and pass, or skip for its one reason in `App/Tools/check_ui_results.py`'s `EXPECTED_SKIPS`, a
-fixture the lane does not run. A lane's budget is 60 minutes on a pull request and 135 on main; inside it the unit tests
-stop at 30 and the UI tests at 20 on a pull request and 75 on main, so a stalled run still reports. A failed lane names
+fixture the lane does not run. A lane's budget is 60 minutes on a pull request, 75 on main and 135 at night; inside it the unit
+tests stop at 30 and the UI tests at 20, or 75 at night, so a stalled run still reports. A failed lane names
 each failed unit and UI test as an error on the run page, prints each failed UI test's app hierarchy at its failure, and
 retains its result bundles and logs, the unit tests' among them, for three days as the run's artifact
 `ios-<lane>-results-<attempt>`. Cleanup deletes the device even after

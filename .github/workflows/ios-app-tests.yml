@@ -18,7 +18,7 @@ env:
   TZ: UTC
 
 jobs:
-  # The lanes' selection, checked before any simulator starts: every standard UI class runs once on main, the opt-in ones
+  # The lanes' selection, checked before any simulator starts: every standard UI class runs once each night, the opt-in ones
   # keep their guards, and every smoke method exists in its class; and every string of the App's catalogs is translated.
   plan:
     runs-on: ubuntu-latest
@@ -153,7 +153,7 @@ jobs:
     needs: [plan, build]
     if: ${{ !failure() && !cancelled() }}
     runs-on: xcode-27
-    timeout-minutes: ${{ inputs.run == 'pull-request' && 60 || 135 }}
+    timeout-minutes: ${{ inputs.run == 'nightly' && 135 || inputs.run == 'main' && 75 || 60 }}
     strategy:
       fail-fast: false
       matrix:
@@ -306,7 +306,7 @@ jobs:
       - name: Run the UI tests
         id: ui
         if: ${{ matrix.ui != '' && !cancelled() && steps.simulator.outcome == 'success' }}
-        timeout-minutes: ${{ inputs.run == 'pull-request' && 20 || 75 }}
+        timeout-minutes: ${{ inputs.run == 'nightly' && 75 || 20 }}
         shell: bash
         env:
           TEST_RUNNER_WM_NIGHTLY_UI: ${{ matrix.nightly && '1' || '' }}
