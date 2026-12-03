@@ -433,6 +433,65 @@ import Synchronization
     #expect(try [read(try made(again) > 0), read(true)] == [.unread, .loaded])
   }
 
+  // The room follows the replica the engine has active: through a sign-out with Keep and a sign-in back as the same
+  // account, its tree scopes landing before their overlays, every view the room reads holds at each step what a read of
+  // the engine finds, and the room lists the roadmaps the engine holds.
+  @Test func theRoomReadsWhatTheEngineHoldsThroughAKeptSignOutAndASignInBack() async throws {
+    let server = JournalModelTransport()
+    let gate = GatedPulls(server)
+    let telemetry = TelemetryRecorder()
+    let app = try LineageFlowTests().fixture(server, syncTransport: gate, telemetry: telemetry)
+    defer { app.gym.stop() }
+    let email = "roadmap-follows@example.com"
+    try await app.signIn(server.identity(email: email))
+    let model = try #require(app.roadmap)
+    let runner = try #require(app.runtime).roadmapRunner
+    let sail = try RoadmapFixture.plantLearnToSail(runner)
+    await app.runtime?.engine.start()
+    model.roomOpened()
+    app.runtime?.engine.foreground()
+    let holds = { (room: RoadmapModel) -> Bool in
+      !room.views.isEmpty && room.views.allSatisfy { key, view in
+        let held = try? runner.read(key.scope) { scope in
+          RecordsView.Snapshot(records: try scope.records(in: .drawn).filter { $0.type == key.type }, firstPullComplete: try scope.firstPullComplete())
+        }
+        return held.map { view.state == .loaded($0) } ?? false
+      }
+    }
+    let marks = { (room: RoadmapModel) -> Int? in
+      guard case .loaded(let held)? = room.views[RoadmapModel.ViewKey(scope: sail.tree.overlay, type: StepMark.type)]?.state else { return nil }
+      return held.records.count
+    }
+    try await settle(model) { $0.roadmaps.first?.counts?.done == 3 && holds($0) }
+    #expect(marks(model) == 3)
+
+    // Until it reads again the room still shows the account's roadmap: Complete there was planned under the account's
+    // seat, so it writes nothing in the phone's own copy, and the room shows and tells nothing of it: no refusal of the
+    // domain's, no failure.
+    let next = try #require(model.shown?.rows.values.first { $0.completes })
+    await app.beginSignOut()
+    await app.finishSignOut(.keep)
+    #expect(model.shown?.listed.title == "Learn to sail")
+    let before = telemetry.entries.withLock(\.count)
+    model.complete(next, by: .page)
+    #expect(model.band == nil)
+    #expect(try runner.read(sail.tree.overlay) { try $0.records(in: .drawn) }.isEmpty)
+    #expect(telemetry.entries.withLock { $0.dropFirst(before).map(\.name).filter { $0.hasPrefix("roadmap_") || $0 == "client_error" } } == [])
+    try await settle(model) { $0.roadmaps.isEmpty && holds($0) }
+    #expect(marks(model) == nil)
+
+    gate.passes.withLock { $0 = .trees }
+    try await app.signIn(server.identity(email: email))
+    app.runtime?.engine.foreground()
+    try await settle(model) { room in (try? runner.read(sail.tree.tree) { try $0.firstPullComplete() }) == true && marks(room) != nil && holds(room) }
+    #expect(marks(model) == 0)
+
+    gate.passes.withLock { $0 = .all }
+    app.runtime?.engine.foreground()
+    try await settle(model) { $0.roadmaps.first?.counts?.done == 3 && holds($0) }
+    #expect(marks(model) == 3)
+  }
+
   @Test func attachingChangingAndDetachingEachTakeUndoAndADoneMarkIsSetAsideNotLost() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }

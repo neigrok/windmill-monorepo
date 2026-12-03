@@ -26,7 +26,8 @@ import SyncTesting
   // standing before the person; a band's time never ends unless a test ends it.
   func room(_ engine: SteppedEngine, _ runner: ActionRunner, _ memory: UserDefaults, telemetry: any Telemetry = NoopTelemetry(),
             copied: TelemetryBuffer<[String]>? = nil) -> RoadmapModel {
-    let sync = RoadmapModel.Sync(online: { true }, notices: { (try? engine.notices("roadmap")) ?? [] }, dismiss: { try engine.replica.dismissNotice($0) })
+    let sync = RoadmapModel.Sync(online: { true }, notices: { (try? engine.notices("roadmap")) ?? [] }, dismiss: { try engine.replica.dismissNotice($0) },
+                                 binding: { nil })
     let model = RoadmapModel(records: { scope, type in try engine.records(scope, type, .drawn, visibleOnly: false) }, runner: runner, phone: memory,
                              telemetry: telemetry, wait: { _ in try await Task.sleep(for: .seconds(3_600)) }, sync: sync,
                              clipboard: Clipboard(holdsText: { false }, text: { nil }, copy: { text in copied?.withLock { $0.append(text) } }))
