@@ -283,7 +283,8 @@ A browser test that fails only on CI read something before it landed. Run it her
 `WM_SCHEDULER_DELAY=50 NODE_OPTIONS=--import=./scripts/busy-runner.mjs node --test <file>`. The preload delivers every
 page's `MessageChannel` messages 50 ms late, so React's scheduled renders, and the effects of renders no click or key
 started, land after a test that does not wait for them reads; `WM_CPU_THROTTLE=n` also slows Chromium n times. The fix
-waits for the condition the test reads, never for time.
+waits for the condition the test reads, never for time. Run the whole file rather than one test by name: a race can need
+the tests before it to show.
 
 The runner makes one directory for the run, names it to the test files in `WM_TEST_RUN_DIR` and removes it when it exits.
 The roadmap test host (`test/products/roadmap/skillTreeViewHost.js`) leaves each of its two bundles there for the files
