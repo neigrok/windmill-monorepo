@@ -312,7 +312,6 @@ using SentPointers = std::function<std::vector<roadmap::Opens>(const TreeRows&, 
 TreeEdit editTree(Call& call, const TreeId& tree, const UserId& caller, const RoomEdit& edit, const SentPointers& sent = nullptr) {
   TreeEdit edited{noSuchTree(tree)};
   Seq before = 0;
-  NullPresenceBus bus;
   Json::Value landed;
   try {
     landed = call.admitBuilt(roadmap::treePlaceholder(tree.str()), [&](sync::SyncTxn& txn) -> std::optional<Json::Value> {
@@ -321,7 +320,7 @@ TreeEdit editTree(Call& call, const TreeId& tree, const UserId& caller, const Ro
       const AccountRows account = call.rows().account(txn, rows.owner());
       edited.planned = true;
       before = rows.seq();
-      const std::unique_ptr<TreeRoom> room = roadmap::roomOf(rows, account, bus);
+      const std::unique_ptr<TreeRoom> room = roadmap::roomOf(rows, account);
       edited.answer = edit(*room, rows, account, txn);
       if (edited.answer.isError) refuse(edited.answer);
       const Json::Value writes = roadmap::writesOf(rows, *room);
@@ -1501,8 +1500,7 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
         cleared = clearMarks(call, tree, caller, targets, [&](sync::SyncTxn& txn, const TreeRows& rows) {
           if (!rows.exists()) refuse(noSuchTree(tree));
           const AccountRows account = door_.rows().account(txn, rows.owner());
-          NullPresenceBus bus;
-          const std::unique_ptr<TreeRoom> room = roadmap::roomOf(rows, account, bus);
+          const std::unique_ptr<TreeRoom> room = roadmap::roomOf(rows, account);
           if (!room->readableBy(caller)) refuse(noSuchTree(tree));
           if (std::optional<WriteRefusal> refusal = writeRefusalFor(caller, room->owner()))
             refuse(ToolResult::failure(writeRefusalSentence(*refusal)));

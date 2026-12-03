@@ -48,15 +48,13 @@ their small engine binding together in `sync/`: rules, product registry/binding 
 gym's and journal's state ports, gym's server write door and journal's change feed. Each builds into its
 product library.
 
-Composition roots: `platform/infra/main.cpp` (REST, the collab socket, MCP and the sync engine in one
-process; it builds `windmill_server`, the harness-clocked `windmill_server_test_clock` and the probe's
-`windmill_server_probe`), `mcp_main.cpp` (stdio transport) and `mcp_http_main.cpp` (standalone HTTP
-transport, for local runs). `rotate_sync_epoch.cpp` is the offline restore tool; its saved epoch
+Composition roots: `platform/infra/main.cpp` (REST, MCP and the sync engine in one process; it builds
+`windmill_server`, the harness-clocked `windmill_server_test_clock` and the probe's `windmill_server_probe`).
+`rotate_sync_epoch.cpp` is the offline restore tool; its saved epoch
 pair makes a repeated rotation idempotent, `resum_sync_digests.cpp` is the offline tool that rewrites
 every alive scope's digest from its feed after a registry change (`deploy/README.md`),
-`subtree_inventory.cpp` counts how the roadmap's pointers between trees meet one owned subtree per step, and the
-engine's roadmaps by owner and visibility and its pointers alive with no `opens`, reading only (`SPEC.md`, Subtree
-inventory), and `roadmap_seed_demo.cpp` seeds the public demo into the engine on a database that does not hold it
+`subtree_inventory.cpp` counts the engine's roadmaps by owner and visibility and its pointers alive with no `opens`,
+reading only (`SPEC.md`, Subtree inventory), and `roadmap_seed_demo.cpp` seeds the public demo into the engine on a database that does not hold it
 (`products/roadmap/adoption/README.md`).
 
 ## How a product plugs in
@@ -149,8 +147,8 @@ and every gym case that writes through `GymDoor` use (`RUNNING.md` §7).
 `products/probe/` is the engine's test and dev product (`probe.registry.json`, `db/probe.sql`) and the
 worked example of a product on the engine. Only the test binaries and `windmill_server_probe` link it:
 that server mounts the engine over the probe instead of the product composition and refuses to start where
-`WINDMILL_APP_URL` is https, and the Dockerfile fails the image if a probe symbol reaches
-`windmill_server` or `windmill_mcp_http`.
+`WINDMILL_APP_URL` is https, and the Dockerfile fails the image if a probe symbol reaches a shipped binary that
+binds the engine.
 
 `RUNNING.md` is the local walkthrough, `deploy/README.md` the production runbook. `SPEC.md` is the
 roadmap tree engine: the loose-graph model, the sync contract, the socket frames and the tables.
@@ -190,7 +188,7 @@ on the other:
 
 - **libpqxx** names a result row `pqxx::row_ref` on macOS and `pqxx::row` on Linux. Read rows through
   `pqxx::result`, or take the row as a template parameter — never bind a `pqxx::row`
-  (`PgTreeRepository.cpp`, `PgTendRunRepository.cpp`).
+  (`PgTendRunRepository.cpp`).
 - **jsoncpp** writes a non-finite double as a token no parser reads back, and older builds throw
   instead, so the two toolchains can disagree on the same value (`ToolArgs.cpp` names such a value
   rather than rendering it).

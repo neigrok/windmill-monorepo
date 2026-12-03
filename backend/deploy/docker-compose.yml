@@ -245,9 +245,7 @@ services:
       retries: 6
       start_period: 10s
 
-  # The standalone `mcp` service is retired: windmill_server now serves REST, the collab socket,
-  # and MCP from one process against a single RoomRegistry, so an agent's edits and the web reader
-  # share the same live room. (The windmill_mcp_http binary still builds for local/standalone use.)
+  # windmill_server serves REST, the sync engine and MCP from one process: no other service serves MCP.
 
   # The journal echo embedder. Runs the SAME bge-small weights the browser downloads — the model
   # is bind-mounted from ./web, the built site Caddy already serves, so the sidecar reads the exact

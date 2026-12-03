@@ -505,7 +505,7 @@ TEST(write_http_inventory_covers_every_registered_mutating_route) {
     CHECK(source.find("METHOD_ADD(") == std::string::npos);
     CHECK(source.find("ADD_METHOD_TO(") == std::string::npos);
     CHECK(source.find("registerHandlerViaRegex(") == std::string::npos);
-    if (relative != "platform/adapters/ws/SyncSocket.cpp" && relative != "products/roadmap/adapters/ws/TreeSocket.cpp")
+    if (relative != "platform/adapters/ws/SyncSocket.cpp")
       CHECK(source.find("registerController(") == std::string::npos);
     for (auto match = std::sregex_iterator(source.begin(), source.end(), call);
          match != std::sregex_iterator(); ++match) {

@@ -1,10 +1,8 @@
 #include "products/roadmap/application/TendingService.h"
 
 #include "platform/application/Entitlements.h"
-#include "products/roadmap/domain/LooseGraph.h"
 #include "test/platform/Fakes.h"
 #include "test/products/roadmap/Fakes.h"
-#include "test/products/roadmap/adapters/mcp/ToolsHarness.h"
 #include "test/products/roadmap/adapters/mcp/DoorHarness.h"
 #include "test/testing.h"
 
@@ -24,11 +22,6 @@ using namespace wm;
 using namespace wm::fake;
 
 namespace {
-
-// A tend reads who may write a tree from roadmap's rooms here.
-TendingService::AccessOf accessThrough(RoomRegistry& rooms) {
-  return [&rooms](const TreeId& tree) { return rooms.accessOf(tree); };
-}
 
 // Thread-safe: start() writes the `running` row on the calling thread and the worker writes the terminal row on its own.
 struct FakeTendRunRepository : TendRunRepository {
@@ -117,14 +110,12 @@ struct FakePlanAgent : PlanAgent {
   }
 };
 
-// Tree "t" is u's own, the tree every case tends unless it is about whose tree it is.
+// Tree "t" is u's own, the tree every case tends unless it is about whose tree it is. Who may write each tree is read
+// from `trees`, as a tend reads it from the engine's tables.
 struct Harness {
   FakeTendRunRepository runs;
   FakeToolHost tools;
-  FakeTreeRepository trees;
-  FakeOpLog ops;
-  FakeBus bus;
-  RoomRegistry rooms{trees, ops, bus};
+  std::map<std::string, TreeAccess> trees;
   FakePlanAgent agent;
   FakeClock clock;
   FakeTokens tokens;
@@ -135,8 +126,20 @@ struct Harness {
   Harness() { plant("t", UserId{"u"}, Visibility::private_); }
 
   void plant(const std::string& tree, const std::optional<UserId>& owner, Visibility visibility) {
-    trees.byId[tree] = StoredTree{LooseGraph().exportState(), LegendState{}, {"Tree", {}}, 0, owner, visibility};
+    std::lock_guard<std::mutex> lock(planting);
+    trees[tree] = TreeAccess{owner, visibility, TreeId{tree}, {}};
   }
+
+  TendingService::AccessOf access() {
+    return [this](const TreeId& tree) -> std::optional<TreeAccess> {
+      std::lock_guard<std::mutex> lock(planting);
+      const auto found = trees.find(tree.str());
+      if (found == trees.end()) return std::nullopt;
+      return found->second;
+    };
+  }
+
+  std::mutex planting;
 };
 
 TendRun awaitTerminal(FakeTendRunRepository& runs, const std::string& id) {
@@ -174,7 +177,7 @@ void seedDoneRuns(FakeTendRunRepository& runs, const UserId& user, int count, st
 
 TEST(a_refusal_never_starts_work_and_is_persisted) {
   Harness h;
-  TendingService service(h.runs, h.agent, h.tools, accessThrough(h.rooms), h.clock, h.tokens, h.entitlements, /*enabled=*/false);
+  TendingService service(h.runs, h.agent, h.tools, h.access(), h.clock, h.tokens, h.entitlements, /*enabled=*/false);
 
   TendRun run = service.start(TreeId{"t"}, UserId{"u"}, "u@example.com","add a testing branch under backend");
 
@@ -190,7 +193,7 @@ TEST(a_refusal_never_starts_work_and_is_persisted) {
 
 TEST(an_empty_prompt_refuses_without_work) {
   Harness h;
-  TendingService service(h.runs, h.agent, h.tools, accessThrough(h.rooms), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
+  TendingService service(h.runs, h.agent, h.tools, h.access(), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
 
   TendRun blank = service.start(TreeId{"t"}, UserId{"u"}, "u@example.com","");
   CHECK_EQ(blank.status, TendStatus::refused);
@@ -205,7 +208,7 @@ TEST(an_empty_prompt_refuses_without_work) {
 
 TEST(an_over_length_prompt_refuses_without_work) {
   Harness h;
-  TendingService service(h.runs, h.agent, h.tools, accessThrough(h.rooms), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
+  TendingService service(h.runs, h.agent, h.tools, h.access(), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
 
   const std::string tooLong(kMaxTendPromptBytes + 1, 'x');
   TendRun run = service.start(TreeId{"t"}, UserId{"u"}, "u@example.com",tooLong);
@@ -218,7 +221,7 @@ TEST(an_over_length_prompt_refuses_without_work) {
 TEST(a_spent_free_allowance_refuses_without_work) {
   Harness h;
   seedDoneRuns(h.runs, UserId{"u"}, kFreeMonthlyTendings, h.clock.now);
-  TendingService service(h.runs, h.agent, h.tools, accessThrough(h.rooms), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
+  TendingService service(h.runs, h.agent, h.tools, h.access(), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
 
   TendRun run = service.start(TreeId{"t"}, UserId{"u"}, "u@example.com", "one more please");
 
@@ -232,7 +235,7 @@ TEST(pro_gets_a_larger_allowance_than_free) {
   h.subs.subscribe(UserId{"u"});
   h.agent.outcome = ok("grew it", 1);
   seedDoneRuns(h.runs, UserId{"u"}, kFreeMonthlyTendings, h.clock.now);
-  TendingService service(h.runs, h.agent, h.tools, accessThrough(h.rooms), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
+  TendingService service(h.runs, h.agent, h.tools, h.access(), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
 
   TendRun allowed = service.start(TreeId{"t"}, UserId{"u"}, "u@example.com", "one more please");
   CHECK_EQ(allowed.status, TendStatus::running);
@@ -253,7 +256,7 @@ TEST(the_summary_reports_the_plan_budget_reset_and_recent_receipts) {
   refused.status = TendStatus::refused;
   refused.startedAtMs = h.clock.now + 100;
   h.runs.save(refused);
-  TendingService service(h.runs, h.agent, h.tools, accessThrough(h.rooms), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
+  TendingService service(h.runs, h.agent, h.tools, h.access(), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
 
   const TendingSummary free = service.summaryFor(UserId{"u"}, "u@example.com");
   CHECK(free.enabled);
@@ -275,7 +278,7 @@ TEST(the_summary_reports_the_plan_budget_reset_and_recent_receipts) {
 TEST(a_successful_run_persists_done_summary_and_edits) {
   Harness h;
   h.agent.outcome = ok("Added 3 steps under Backend", 3);
-  TendingService service(h.runs, h.agent, h.tools, accessThrough(h.rooms), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
+  TendingService service(h.runs, h.agent, h.tools, h.access(), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
 
   TendRun started = service.start(TreeId{"t"}, UserId{"u"}, "u@example.com","add a testing branch under backend");
   CHECK_EQ(started.status, TendStatus::running);
@@ -294,7 +297,7 @@ TEST(a_throwing_agent_yields_failed_not_a_crash) {
   Harness h;
   h.agent.shouldThrow = true;
   h.agent.throwWhat = "the model would not settle";
-  TendingService service(h.runs, h.agent, h.tools, accessThrough(h.rooms), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
+  TendingService service(h.runs, h.agent, h.tools, h.access(), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
 
   TendRun started = service.start(TreeId{"t"}, UserId{"u"}, "u@example.com","reshape the whole thing");
   TendRun failed = awaitTerminal(h.runs, started.id);
@@ -310,7 +313,7 @@ TEST(the_seq_range_is_recorded) {
   h.tools.seq = 10;                                  // the head before the agent writes anything
   h.agent.onRun = [&h] { h.tools.seq = 13; };        // the agent advances the head by three ops
   h.agent.outcome = ok("Grew the tree", 3);
-  TendingService service(h.runs, h.agent, h.tools, accessThrough(h.rooms), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
+  TendingService service(h.runs, h.agent, h.tools, h.access(), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
 
   TendRun started = service.start(TreeId{"t"}, UserId{"u"}, "u@example.com","grow it");
   TendRun done = awaitTerminal(h.runs, started.id);
@@ -322,8 +325,7 @@ TEST(the_seq_range_is_recorded) {
            (std::vector<Json::Value>(2, parse(R"({"treeId":"t","includeGuides":false})"))));
 }
 
-// A run reads the tended tree alone: neither its two reads of the seq nor the agent's own get_tree walks to the
-// trees above, over the real tools.
+// A run reads the tended tree alone: the agent's own get_tree answers no guide of the trees above, over the real tools.
 TEST(a_run_reads_no_tree_above_the_tended_one) {
   struct ReadingAgent : PlanAgent {
     Json::Value read;
@@ -334,21 +336,30 @@ TEST(a_run_reads_no_tree_above_the_tended_one) {
       return ok("Read the tree", 0);
     }
   } agent;
-  test::Harness tended;
-  tended.plant("t_root", tended.caller, "The method of every tree under this one.", {"t"});
+  test::DoorHarness tended;
+  const std::string root = tended.plant(tended.caller, "Tree above");
+  Json::Value guided = test::with("guide", "The method of every tree under this one.");
+  guided["treeId"] = root;
+  REQUIRE(!tended.tools.callTool("update_tree", guided, tended.actor).isError);
+  Json::Value pointer = test::node("down", "Down");
+  pointer["treeId"] = root;
+  pointer["opens"] = tended.tree;
+  REQUIRE(!tended.tools.callTool("create_node", pointer, tended.actor).isError);
   CHECK_FALSE(tended.call("update_tree", test::with("guide", "Rig first, then sail.")).isError);
   Harness h;
-  TendingService service(h.runs, agent, tended.tools, accessThrough(tended.registry), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
+  TendingService service(h.runs, agent, tended.tools, [&](const TreeId& tree) { return tended.door.accessOf(tree); },
+                         h.clock, h.tokens, h.entitlements, /*enabled=*/true);
+  const Seq seq = tended.seqOf(tended.tree);
 
-  const TendRun started = service.start(TreeId{"t"}, tended.caller, "u@example.com", "read it");
+  const TendRun started = service.start(TreeId{tended.tree}, tended.caller, "u@example.com", "read it");
   const TendRun done = awaitTerminal(h.runs, started.id);
 
   CHECK_EQ(done.status, TendStatus::done);
-  CHECK_EQ(done.seqFrom, static_cast<std::uint64_t>(1));
-  CHECK_EQ(done.seqTo, static_cast<std::uint64_t>(1));
-  CHECK_EQ(agent.read["tree"], parse(R"({"guide":{"text":"Rig first, then sail.","yours":true},"id":"t","kinds":[],
-                                         "nodes":[],"title":"Test Roadmap","url":"https://app.example/#/app/t"})"));
-  CHECK(tended.trees.aboveReads.empty());
+  CHECK_EQ(done.seqFrom, seq);
+  CHECK_EQ(done.seqTo, seq);
+  CHECK_EQ(agent.read["tree"], parse(R"({"guide":{"text":"Rig first, then sail.","yours":true},"id":")" + tended.tree +
+                                     R"(","kinds":[],"nodes":[],"title":"Test Roadmap","url":"https://app.example/#/app/)" +
+                                     tended.tree + R"("})"));
 }
 
 TEST(fail_orphaned_runs_settles_running_rows_and_leaves_finished_ones_alone) {
@@ -379,7 +390,7 @@ TEST(fail_orphaned_runs_settles_running_rows_and_leaves_finished_ones_alone) {
 TEST(the_worker_pool_completes_more_runs_than_it_has_threads) {
   Harness h;
   h.agent.outcome = ok("grew it", 1);
-  TendingService service(h.runs, h.agent, h.tools, accessThrough(h.rooms), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
+  TendingService service(h.runs, h.agent, h.tools, h.access(), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
 
   // Eight runs against a four-thread pool: the excess must queue and still finish. Distinct users so the per-account allowance never trips.
   std::vector<std::string> ids;
@@ -397,7 +408,7 @@ TEST(the_worker_pool_completes_more_runs_than_it_has_threads) {
 TEST(an_account_over_its_ai_budget_refuses_without_work) {
   Harness h;
   h.usage.spentByProduct[""] = kFreeMonthlyAiNanos;  // runs to spare, money gone
-  TendingService service(h.runs, h.agent, h.tools, accessThrough(h.rooms), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
+  TendingService service(h.runs, h.agent, h.tools, h.access(), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
 
   TendRun run = service.start(TreeId{"t"}, UserId{"u"}, "u@example.com", "grow the tree");
 
@@ -411,7 +422,7 @@ TEST(the_run_allowance_is_still_its_own_ceiling_and_answers_first) {
   Harness h;
   seedDoneRuns(h.runs, UserId{"u"}, kFreeMonthlyTendings, h.clock.now);
   h.usage.spentByProduct[""] = kFreeMonthlyAiNanos;
-  TendingService service(h.runs, h.agent, h.tools, accessThrough(h.rooms), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
+  TendingService service(h.runs, h.agent, h.tools, h.access(), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
 
   TendRun run = service.start(TreeId{"t"}, UserId{"u"}, "u@example.com", "grow the tree");
 
@@ -423,7 +434,7 @@ TEST(a_budget_under_the_ceiling_lets_the_run_start) {
   Harness h;
   h.agent.outcome = ok("grew it", 1);
   h.usage.spentByProduct[""] = kFreeMonthlyAiNanos - 1;  // one nano left is still room
-  TendingService service(h.runs, h.agent, h.tools, accessThrough(h.rooms), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
+  TendingService service(h.runs, h.agent, h.tools, h.access(), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
 
   TendRun run = service.start(TreeId{"t"}, UserId{"u"}, "u@example.com", "grow the tree");
 
@@ -439,7 +450,7 @@ TEST(a_tend_runs_only_on_a_tree_its_caller_can_write) {
   h.plant("t_public", UserId{"someone"}, Visibility::public_);
   h.plant("t_private", UserId{"someone"}, Visibility::private_);
   h.plant("t_demo", std::nullopt, Visibility::public_);
-  TendingService service(h.runs, h.agent, h.tools, accessThrough(h.rooms), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
+  TendingService service(h.runs, h.agent, h.tools, h.access(), h.clock, h.tokens, h.entitlements, /*enabled=*/true);
   std::vector<WriteCompletion> lines;
   installWriteSink([&](const WriteCompletion& line) { lines.push_back(line); });
 
@@ -459,7 +470,6 @@ TEST(a_tend_runs_only_on_a_tree_its_caller_can_write) {
   CHECK_EQ(h.agent.calls.load(), 0);
   CHECK(lines.empty());
   CHECK_EQ(h.runs.countForUser(UserId{"u"}, 0), 0);
-  CHECK_FALSE(h.rooms.isOpen(TreeId{"t_public"}));
 }
 
 namespace {
@@ -481,7 +491,7 @@ struct StepAddingAgent : PlanAgent {
 
 }
 
-TEST(a_tend_where_the_engine_serves_roadmap_reads_its_gate_from_the_engine_and_writes_through_the_door) {
+TEST(a_tend_reads_its_gate_from_the_engine_and_writes_through_the_door) {
   test::DoorHarness door;
   Harness h;
   StepAddingAgent agent;

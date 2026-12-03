@@ -69,7 +69,7 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 | VPS runtime topology | `deploy/docker-compose.yml` |
 | Promote the candidate files, prove Caddy loaded them, verify both ledger databases and start their services (runs on the VPS) | `deploy/deploy-production.sh` |
 | Disk report, and by choice a clean of unused images, build cache and the journal beyond 200 MB (by hand) | `/.github/workflows/ops-disk.yml` |
-| Count how the roadmap's pointers between trees meet one owned subtree per step, its roadmaps by owner and visibility and its pointers alive with no `opens` (by hand, never during a deploy; reads only) | `/.github/workflows/ops-subtree-inventory.yml` |
+| Count the roadmaps by owner and visibility and the pointers alive with no `opens` (by hand, never during a deploy; reads only) | `/.github/workflows/ops-subtree-inventory.yml` |
 | Pause the site or lift the pause (by hand) | `/.github/workflows/ops-maintenance.yml` |
 | Generate image metadata, guard the cutoff and verify sync admission | `deploy/sync_compatibility.py` |
 | What each unit's images are built from, and its fingerprint at a commit, which the deploy renders | `deploy/image_inputs.py` |
@@ -799,14 +799,11 @@ joined session, and checks successful callbacks, receipt replay and durable relo
 
 ## Count the roadmap's pointers and visibility
 
-The inventory counts how the roadmap's pointers between trees meet one owned subtree per step, and,
-under `engine`, every alive roadmap of the sync engine by the visibility it reads as, the house's and
+The inventory counts every alive roadmap of the sync engine by the visibility it reads as, the house's and
 people's apart and roots and subtrees apart, with the pointers alive with no `opens` by the door that
 left them: an Undo's restore or a client's put ([SPEC.md](../SPEC.md#subtree-inventory)).
 
-Dispatch **Ops · subtree inventory** (`ops-subtree-inventory.yml`), never during a deploy: a deploy's
-migration alters `trees`, would wait behind the inventory's read, and would hold every roadmap read
-behind it. Its first step refuses to start while any workflow whose concurrency can take the
+Dispatch **Ops · subtree inventory** (`ops-subtree-inventory.yml`), never during a deploy. Its first step refuses to start while any workflow whose concurrency can take the
 `deploy-vps` lock (Deploy to VPS, Web Deploy, the production backup, the digest resum) has a run queued
 or running, a pull request's run aside, since it takes no lock and reaches no server. It then runs
 `windmill_subtree_inventory` inside the live `server` container, which already holds `DATABASE_URL`;

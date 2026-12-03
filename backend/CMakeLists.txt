@@ -134,7 +134,6 @@ add_library(windmill_roadmap
   products/roadmap/domain/UnlockRules.cpp
   products/roadmap/domain/Guides.cpp
   products/roadmap/domain/OpenedTrees.cpp
-  products/roadmap/domain/SubtreeInventory.cpp
   products/roadmap/domain/WebAddress.cpp
   products/roadmap/domain/TreeSummary.cpp
   products/roadmap/domain/Gallery.cpp
@@ -146,20 +145,14 @@ add_library(windmill_roadmap
   products/roadmap/domain/read/Reads.cpp
   products/roadmap/adoption/Adoption.cpp
   products/roadmap/application/TreeRoom.cpp
-  products/roadmap/application/RoomRegistry.cpp
-  products/roadmap/application/OwnerProgress.cpp
   products/roadmap/application/OwnerFollows.cpp
-  products/roadmap/application/ProgressService.cpp
-  products/roadmap/application/NodeEdits.cpp
   products/roadmap/application/ActivityFeed.cpp
   products/roadmap/application/EngineReadModels.cpp
-  products/roadmap/application/ForkService.cpp
   products/roadmap/application/RoadmapRows.cpp
   products/roadmap/application/RoadmapDoor.cpp
   products/roadmap/application/DoorForks.cpp
   products/roadmap/application/ScopedToolHost.cpp
   products/roadmap/application/TendingService.cpp
-  products/roadmap/application/TreeRegistry.cpp
   products/roadmap/application/ReminderSweep.cpp
   products/roadmap/sync/RoadmapRules.cpp
   products/roadmap/sync/RoadmapProduct.cpp
@@ -333,7 +326,6 @@ add_executable(windmill_domain_tests
   test/products/roadmap/domain/UnlockRulesTest.cpp
   test/products/roadmap/domain/GuidesTest.cpp
   test/products/roadmap/domain/OpenedTreesTest.cpp
-  test/products/roadmap/domain/SubtreeInventoryTest.cpp
   test/products/roadmap/domain/SubtreeTest.cpp
   test/products/roadmap/domain/TreeSummaryTest.cpp
   test/products/roadmap/adoption/AdoptionTest.cpp
@@ -342,12 +334,7 @@ add_executable(windmill_domain_tests
   test/products/roadmap/domain/TreeTest.cpp
   test/products/roadmap/domain/RemindersTest.cpp
   test/products/roadmap/domain/read/ReadVectorsTest.cpp
-  test/products/roadmap/application/TreeRegistryTest.cpp
-  test/products/roadmap/application/ForkServiceTest.cpp
   test/products/roadmap/application/TreeRoomTest.cpp
-  test/products/roadmap/application/RoomRegistryTest.cpp
-  test/products/roadmap/application/ProgressServiceTest.cpp
-  test/products/roadmap/application/OwnerProgressTest.cpp
   test/products/roadmap/application/ActivityFeedTest.cpp
   test/products/roadmap/application/EngineReadModelsTest.cpp
   test/products/roadmap/application/ScopedToolHostTest.cpp
@@ -477,8 +464,7 @@ target_sources(windmill_roadmap PRIVATE
   products/roadmap/adapters/json/TreeJson.cpp
   products/roadmap/adapters/json/SubgraphJson.cpp
   products/roadmap/adapters/json/CommandJson.cpp
-  products/roadmap/adapters/postgres/PgTreeRepository.cpp
-  products/roadmap/adapters/postgres/PgProgressRepository.cpp
+  products/roadmap/adapters/postgres/PgRoadmapErasure.cpp
   products/roadmap/adapters/postgres/PgOpLog.cpp
   products/roadmap/adapters/postgres/PgRoadmapRecords.cpp
   products/roadmap/adapters/postgres/PgOgImageRepository.cpp
@@ -494,11 +480,6 @@ target_sources(windmill_roadmap PRIVATE
   products/roadmap/adapters/http/TendingApi.cpp
   products/roadmap/adapters/http/RemindersApi.cpp
   products/roadmap/adapters/llm/AnthropicAgent.cpp
-  products/roadmap/adapters/ws/WsPresenceBus.cpp
-  products/roadmap/adapters/ws/PresenceHub.cpp
-  products/roadmap/adapters/ws/Collab.cpp
-  products/roadmap/adapters/ws/TreeSocket.cpp
-  products/roadmap/adapters/mcp/RoadmapTools.cpp
   products/roadmap/adapters/mcp/RoadmapToolCatalog.cpp
   products/roadmap/adapters/mcp/RoadmapResources.cpp
   products/roadmap/adapters/mcp/ReadShape.cpp
@@ -638,14 +619,11 @@ add_executable(windmill_server_probe platform/infra/main.cpp)
 target_compile_definitions(windmill_server_probe PRIVATE WM_SYNC_PROBE=1)
 target_link_libraries(windmill_server_probe PRIVATE windmill_roadmap windmill_probe windmill_product_sync)
 
-add_executable(windmill_mcp platform/infra/mcp_main.cpp)            # stdio transport (local hosts)
-target_link_libraries(windmill_mcp PRIVATE windmill_roadmap)
-
-add_executable(windmill_mcp_http platform/infra/mcp_http_main.cpp)  # standalone HTTP transport: windmill_server serves MCP in prod, and this still ships in the image for local/single-purpose runs (Dockerfile builds, smoke-tests and installs it)
-target_link_libraries(windmill_mcp_http PRIVATE windmill_roadmap)
-
+# A process that logs as a tool process does, for the log's lifecycle at stdin's end, a fatal signal and a stalled stderr.
+add_executable(windmill_log_lifecycle_probe test/platform/adapters/sentry/log_lifecycle_probe.cpp)
+target_link_libraries(windmill_log_lifecycle_probe PRIVATE windmill_platform)
 add_test(NAME log_lifecycle COMMAND ${Python3_EXECUTABLE}
-  ${CMAKE_SOURCE_DIR}/test/platform/adapters/sentry/log_lifecycle_test.py $<TARGET_FILE:windmill_mcp>)
+  ${CMAKE_SOURCE_DIR}/test/platform/adapters/sentry/log_lifecycle_test.py $<TARGET_FILE:windmill_log_lifecycle_probe>)
 
 add_executable(windmill_mcp_tests
   test/http_main.cpp
@@ -653,7 +631,6 @@ add_executable(windmill_mcp_tests
   test/platform/adapters/mcp/McpHttpEndpointTest.cpp
   test/platform/adapters/mcp/CompositeToolHostTest.cpp
   test/platform/adapters/mcp/ToolAnnotationsTest.cpp
-  test/products/roadmap/adapters/mcp/RoadmapToolsTest.cpp
   test/products/roadmap/adapters/mcp/ToolErrorContractTest.cpp
   test/products/roadmap/adapters/mcp/WireCorpusTest.cpp
   test/products/roadmap/adapters/mcp/DoorToolsTest.cpp
@@ -668,7 +645,6 @@ target_link_libraries(windmill_mcp_tests PRIVATE windmill_roadmap windmill_produ
 # a fresh transcript; the source path is handed in so the check finds it from any build tree.
 target_compile_definitions(windmill_mcp_tests PRIVATE
   WM_WIRE_CORPUS_PATH="${CMAKE_SOURCE_DIR}/products/roadmap/adapters/mcp/golden/wire_corpus.json"
-  WM_DOOR_WIRE_CORPUS_PATH="${CMAKE_SOURCE_DIR}/products/roadmap/adapters/mcp/golden/wire_corpus_door.json"
   WM_SCHEMA_SQL="${CMAKE_SOURCE_DIR}/db/schema.sql"
   WM_GYM_ABILITIES_DIR="${WM_API_CONTRACT_DIR}/gym/abilities"
   WM_GYM_ABILITIES_3_DIR="${WM_API_CONTRACT_DIR}/gym/abilities-3")
@@ -764,9 +740,7 @@ add_executable(windmill_adapters_tests
   test/products/roadmap/adapters/json/SubgraphJsonTest.cpp
   test/products/roadmap/adapters/json/TreeJsonTest.cpp
   test/products/roadmap/adapters/json/CommandJsonTest.cpp
-  test/products/roadmap/adapters/postgres/PgProgressRepositoryTest.cpp
   test/products/roadmap/adapters/postgres/PgOpLogTest.cpp
-  test/products/roadmap/adapters/postgres/PgTreeRepositoryTest.cpp
   test/products/roadmap/adapters/postgres/PgReminderRepositoryTest.cpp
   test/products/roadmap/adapters/http/TreeApiTest.cpp
   test/products/roadmap/adapters/http/SharePageApiTest.cpp
@@ -775,7 +749,6 @@ add_executable(windmill_adapters_tests
   test/products/roadmap/adapters/http/OgImageApiTest.cpp
   test/products/roadmap/adapters/http/OgVideoApiTest.cpp
   test/products/roadmap/adapters/http/RemindersApiTest.cpp
-  test/products/roadmap/adapters/ws/CollabTest.cpp
   test/products/roadmap/RoutesTest.cpp
   test/platform/adapters/llm/AiCallBudgetTest.cpp
   test/platform/adapters/llm/AgentLoopTest.cpp

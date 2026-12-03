@@ -5,7 +5,6 @@
 #include <future>
 #include <chrono>
 #include <thread>
-#include "products/roadmap/adapters/postgres/PgProgressRepository.h"
 
 using namespace wm;
 
@@ -432,29 +431,4 @@ TEST(pg_apple_takeover_waits_for_a_first_progress_write_then_rechecks_the_commit
   CHECK(!takeover.get());
   CHECK(f.repo.findUserById(f.other.id));
   CHECK_EQ(f.repo.findIdentity(Provider::apple, f.identity.subject), std::optional<UserId>{f.other.id});
-}
-
-TEST(pg_apple_takeover_blocks_a_late_progress_write_and_deletion_prevents_an_orphan) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  Fixture f;
-  CHECK(f.repo.tryBindIdentity(f.identity, f.other.id));
-  std::future<bool> writer;
-  {
-    PgLease lease{*pgTestPool()}; pqxx::work txn{*lease};
-    txn.exec_params("SELECT id FROM users WHERE id=$1::uuid FOR UPDATE", f.other.id.str());
-    writer = std::async(std::launch::async, [&] {
-      PgProgressRepository progress{pgTestPool()};
-      try {
-        progress.setStatuses(TreeId{"public-tree"}, f.other.id, {{NodeId{"node"}, ProgressStatus::complete, false, Hlc{1,0,"actor"}}}, StampedBy::replica, 1);
-        return false;
-      } catch (const std::runtime_error&) { return true; }
-    });
-    CHECK(writer.wait_for(std::chrono::milliseconds(100)) == std::future_status::timeout);
-    txn.exec_params("UPDATE user_identities SET user_id=$2::uuid WHERE user_id=$1::uuid", f.other.id.str(), f.mine.id.str());
-    txn.exec_params("DELETE FROM users WHERE id=$1::uuid", f.other.id.str());
-    txn.commit();
-  }
-  CHECK(writer.get());
-  PgProgressRepository progress{pgTestPool()};
-  CHECK(progress.load(TreeId{"public-tree"}, f.other.id).marks.empty());
 }

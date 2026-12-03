@@ -61,11 +61,10 @@ TreeRoom::~TreeRoom() {
 
 TreeRoom::TreeRoom(TreeId id, Lww<std::string> title, Lww<std::string> guide, bool guideInherited, LooseGraph graph,
                    Legend legend, Seq head, TreeId root, std::vector<OwningStep> path,
-                   std::map<NodeId, TreeId> subtrees, std::shared_ptr<RootAccess> access, std::uint64_t createdAt,
-                   PresenceBus& bus)
+                   std::map<NodeId, TreeId> subtrees, std::shared_ptr<RootAccess> access, std::uint64_t createdAt)
     : id_(std::move(id)), title_(std::move(title)), guide_(std::move(guide)), guideInherited_(guideInherited),
       graph_(std::move(graph)), legend_(std::move(legend)), head_(head), root_(std::move(root)), path_(std::move(path)),
-      subtrees_(std::move(subtrees)), access_(std::move(access)), createdAt_(createdAt), bus_(bus),
+      subtrees_(std::move(subtrees)), access_(std::move(access)), createdAt_(createdAt),
       clock_(std::string{kServerActor}) {
   // Fold every stamp the loaded document already carries — the graph frontier and the title and guide
   // registers — so a fresh mint after restart is always ahead of anything persisted.
@@ -132,7 +131,6 @@ std::optional<Seq> TreeRoom::joinSubgraph(const Subgraph& incoming, const UserId
   if (std::optional<Command> deed = headline(landed.graph, landed.legend, graph_, legend_))
     pendingOps_.push_back(AppliedOp{head_, incoming.frameId, *deed, stamp, actor});
   recordOwningSteps();
-  bus_.broadcastSubgraph(id_, head_, landed);
   return head_;
 }
 
@@ -179,7 +177,6 @@ Seq TreeRoom::applyCommands(const std::vector<Command>& commands, std::uint64_t 
   markDirty(produced.graph, produced.legend);  // the broadcast delta is exactly the write's footprint
   held_.marks.join(frontier(produced));  // minted past everything held, so nothing of it is late
   recordOwningSteps();
-  bus_.broadcastSubgraph(id_, head_, produced);
   return head_;
 }
 
@@ -246,7 +243,6 @@ void TreeRoom::ownSubtree(const NodeId& step, const TreeId& subtree) {
 void TreeRoom::appendSubtree(const NodeId& step, const Subtree& subtree) {
   ++head_;
   ownSubtree(step, subtree.id);
-  bus_.broadcastSubtree(id_, head_, step, subtree);
 }
 
 void TreeRoom::dropLandedOps(std::size_t landed) {

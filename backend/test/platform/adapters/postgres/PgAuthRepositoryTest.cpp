@@ -1,6 +1,6 @@
 #include "platform/adapters/postgres/PgAuthRepository.h"
 #include "platform/subscriptions/PgOwedUnbinds.h"
-#include "products/roadmap/adapters/postgres/PgTreeRepository.h"
+#include "products/roadmap/adapters/postgres/PgRoadmapErasure.h"
 
 #include "test/PgTestPool.h"
 #include "test/testing.h"

@@ -88,7 +88,7 @@ Progress progressOf(const TreeRows& rows);
 
 // The room a server write plans in: the tree's registers, graph and legend at their engine stamps, each step's pointer
 // read from the owner's overlay, at the scope's seq. It is built inside a builder, under the scope lock.
-std::unique_ptr<TreeRoom> roomOf(const TreeRows& rows, const AccountRows& account, PresenceBus& bus);
+std::unique_ptr<TreeRoom> roomOf(const TreeRows& rows, const AccountRows& account);
 
 // What a room's writes come to in its tree scope: an intent's `d`, empty when nothing changed there. A created step or
 // kind takes an order key after every one the roadmap holds; one that exists carries its born, so a revival revives.

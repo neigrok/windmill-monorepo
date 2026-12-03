@@ -283,7 +283,7 @@ Progress progressOf(const TreeRows& rows) {
   return progress;
 }
 
-std::unique_ptr<TreeRoom> roomOf(const TreeRows& rows, const AccountRows& account, PresenceBus& bus) {
+std::unique_ptr<TreeRoom> roomOf(const TreeRows& rows, const AccountRows& account) {
   const std::map<std::string, const sync::Row*> pointers = byId(rows.pointers);
   GraphState graph;
   std::map<NodeId, TreeId> subtrees;
@@ -317,7 +317,7 @@ std::unique_ptr<TreeRoom> roomOf(const TreeRows& rows, const AccountRows& accoun
   auto access = std::make_shared<RootAccess>(std::optional<UserId>(rows.owner()), rows.reach());
   return std::make_unique<TreeRoom>(TreeId{rows.tree}, title, guide, guideInherited, LooseGraph(graph), Legend(legend),
                                     rows.seq(), TreeId{account.rootOf(rows.tree)}, account.pathOf(rows.tree),
-                                    std::move(subtrees), std::move(access), meta ? meta->rc : 0, bus);
+                                    std::move(subtrees), std::move(access), meta ? meta->rc : 0);
 }
 
 Json::Value writesOf(const TreeRows& before, const TreeRoom& room) {

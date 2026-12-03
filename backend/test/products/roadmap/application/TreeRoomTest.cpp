@@ -12,9 +12,9 @@ using namespace wm::fake;
 
 namespace {
 
-TreeRoom makeRoom(FakeBus& bus) {
+TreeRoom makeRoom() {
   return TreeRoom(tid(), {"Title", {}}, {}, false, LooseGraph{}, Legend{}, 0, tid(), {}, {},
-                  std::make_shared<RootAccess>(std::nullopt, Visibility::private_), 0, bus);
+                  std::make_shared<RootAccess>(std::nullopt, Visibility::private_), 0);
 }
 
 Seq apply(TreeRoom& room, Command command, std::uint64_t ms) {
@@ -23,21 +23,18 @@ Seq apply(TreeRoom& room, Command command, std::uint64_t ms) {
 
 }
 
-TEST(room_applies_command_assigns_seq_queues_its_op_row_and_broadcasts) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+TEST(room_applies_command_assigns_seq_and_queues_its_op_row) {
+  TreeRoom room = makeRoom();
 
   Seq seq = apply(room, createNode("a"), 1);
   CHECK_EQ(seq, static_cast<Seq>(1));
   CHECK_EQ(room.head(), static_cast<Seq>(1));
   CHECK_EQ(room.pendingOps().size(), 1u);
-  CHECK_EQ(bus.subgraphBroadcasts.size(), 1u);
   CHECK_EQ(room.snapshot().nodes.size(), 1u);
 }
 
 TEST(room_next_stamp_is_monotone_and_server_actored) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
 
   Hlc first = room.nextStamp(100);
   Hlc second = room.nextStamp(100);  // same wall ms → counter advances
@@ -51,9 +48,8 @@ TEST(room_next_stamp_dominates_the_loaded_document_state) {
   LooseGraph loaded;
   Hlc old{8000, 2, "old"};
   loaded.createNode(nid("seed"), "S", "i", NodeColor::sky, old);
-  FakeBus bus;
   TreeRoom room(tid(), {"T", {}}, {}, false, std::move(loaded), Legend{}, 0, tid(), {}, {},
-                std::make_shared<RootAccess>(std::nullopt, Visibility::private_), 0, bus);
+                std::make_shared<RootAccess>(std::nullopt, Visibility::private_), 0);
 
   Hlc next = room.nextStamp(10);  // wall clock behind the persisted stamp
   CHECK(next > old);              // the constructor folded the loaded document's frontier
@@ -73,16 +69,13 @@ Subgraph frameWith(const char* frameId, const NodeId& node, const Hlc& stamp) {
 }
 
 TEST(room_join_subgraph_folds_assigns_seq_and_broadcasts) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
 
   std::optional<Seq> seq = room.joinSubgraph(frameWith("f1", nid("a"), at(7)), uid());
   REQUIRE(seq.has_value());
   CHECK_EQ(*seq, static_cast<Seq>(1));
   CHECK_EQ(room.head(), static_cast<Seq>(1));
   CHECK_EQ(room.snapshot().nodes.size(), 1u);
-  REQUIRE_EQ(bus.subgraphBroadcasts.size(), 1u);
-  CHECK_EQ(bus.subgraphBroadcasts[0].seq, static_cast<Seq>(1));
 }
 
 // A frame is logged, told in the feed and broadcast as the registers that landed, not as it was sent. One that echoes
@@ -90,8 +83,7 @@ TEST(room_join_subgraph_folds_assigns_seq_and_broadcasts) {
 // nothing, so they name no deed, mark no row to save and are not sent on. A frame whose every register lands reads as
 // it was sent.
 TEST(room_a_frame_is_logged_fed_and_broadcast_as_the_registers_that_landed) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
   apply(room, CreateNode{nid("root"), "Root", "i", NodeColor::sky}, 1);
   apply(room, CreateNode{nid("b"), "B", "i", NodeColor::sky}, 2);
   apply(room, CreateNode{nid("c"), "C", "i", NodeColor::sky}, 3);
@@ -115,8 +107,6 @@ TEST(room_a_frame_is_logged_fed_and_broadcast_as_the_registers_that_landed) {
   REQUIRE_EQ(room.pendingOps().size(), 4u);
   REQUIRE(std::holds_alternative<SetNodeColor>(room.pendingOps().back().command));
   CHECK(std::get<SetNodeColor>(room.pendingOps().back().command).id == nid("c"));
-  CHECK(bus.subgraphBroadcasts.back().subgraph.graph == recolour);
-  CHECK_EQ(bus.subgraphBroadcasts.back().subgraph.frameId, std::string("mixed"));
   NodeStateEntry recoloured = entryOf("c");
   recoloured.color = NodeColor::plum;
   recoloured.colorAt = fresh;
@@ -131,7 +121,6 @@ TEST(room_a_frame_is_logged_fed_and_broadcast_as_the_registers_that_landed) {
   whole.graph.nodes = {NodeStateEntry{.id = nid("d"), .createdAt = Hlc{51, 0, "phone"}, .label = "D", .labelAt = Hlc{51, 0, "phone"}}};
   whole.graph.edges = {EdgeStateEntry{Edge{nid("root"), nid("d")}, Hlc{51, 0, "phone"}, {}}};
   REQUIRE(room.joinSubgraph(whole, uid()) == std::optional<Seq>(5));
-  CHECK(bus.subgraphBroadcasts.back().subgraph.graph == whole.graph);
   REQUIRE(std::holds_alternative<CreateNode>(room.pendingOps().back().command));
   CHECK(std::get<CreateNode>(room.pendingOps().back().command).id == nid("d"));
 }
@@ -141,8 +130,7 @@ TEST(room_a_frame_is_logged_fed_and_broadcast_as_the_registers_that_landed) {
 // hue. A title or a guide the frame carries rides the broadcast only where it took: sent beside a change with the
 // stamp the room already holds, it is left out.
 TEST(room_a_frame_is_broadcast_as_the_part_of_each_entry_and_tree_register_that_landed) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
   apply(room, AddKind{KindId{"k"}, NodeColor::sky, "K"}, 1);
   apply(room, CreateNode{nid("a"), "A", "i", NodeColor::sky}, 2);
   apply(room, CreateNode{nid("b"), "B", "i", NodeColor::sky}, 3);
@@ -179,7 +167,6 @@ TEST(room_a_frame_is_broadcast_as_the_part_of_each_entry_and_tree_register_that_
   landed.graph = GraphState{{NodeStateEntry{.id = renamed.id, .label = "A2", .labelAt = fresh}},
                             {EdgeStateEntry{cut.edge, {}, fresh}}};
   landed.legend = LegendState{{KindStateEntry{.id = KindId{"k"}, .label = "Kay", .labelAt = fresh}}};
-  CHECK(bus.subgraphBroadcasts.back().subgraph == landed);
 
   Subgraph echoedTitle;
   echoedTitle.treeId = tid();
@@ -189,9 +176,6 @@ TEST(room_a_frame_is_broadcast_as_the_part_of_each_entry_and_tree_register_that_
   echoedTitle.guide = room.guide();
   echoedTitle.graph.nodes = {NodeStateEntry{.id = nid("b"), .label = "B2", .labelAt = Hlc{51, 0, "phone"}}};
   REQUIRE(room.joinSubgraph(echoedTitle, uid()).has_value());
-  CHECK_FALSE(bus.subgraphBroadcasts.back().subgraph.title.has_value());
-  CHECK_FALSE(bus.subgraphBroadcasts.back().subgraph.guide.has_value());
-  CHECK(bus.subgraphBroadcasts.back().subgraph.graph == echoedTitle.graph);
 }
 
 // A deed that brings a node or a kind into being is logged under the name, icon and hue the room holds for it after
@@ -199,8 +183,7 @@ TEST(room_a_frame_is_broadcast_as_the_part_of_each_entry_and_tree_register_that_
 // and logged as CreateNode with the label, icon and hue the node kept, so the feed reads "added Bee" while the node
 // stands and after it is deleted again; a kind revived the same way is AddKind with the hue and label it kept.
 TEST(room_a_frame_that_revives_a_node_or_a_kind_is_logged_under_the_name_icon_and_hue_the_room_holds) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
   apply(room, AddKind{KindId{"k"}, NodeColor::plum, "Kay"}, 1);
   apply(room, CreateNode{nid("bee"), "Bee", "hive", NodeColor::plum}, 2);
   apply(room, DeleteNode{nid("bee")}, 3);
@@ -214,7 +197,6 @@ TEST(room_a_frame_that_revives_a_node_or_a_kind_is_logged_under_the_name_icon_an
   revivedNode.graph.nodes = room.exportState().nodes;
   revivedNode.graph.nodes.front().createdAt = fresh;
   REQUIRE(room.joinSubgraph(revivedNode, uid()).has_value());
-  CHECK((bus.subgraphBroadcasts.back().subgraph.graph == GraphState{{NodeStateEntry{.id = nid("bee"), .createdAt = fresh}}, {}}));
   REQUIRE(std::holds_alternative<CreateNode>(room.pendingOps().back().command));
   const CreateNode logged = std::get<CreateNode>(room.pendingOps().back().command);
   CHECK_EQ(logged.label, std::string("Bee"));
@@ -231,8 +213,6 @@ TEST(room_a_frame_that_revives_a_node_or_a_kind_is_logged_under_the_name_icon_an
   revivedKind.legend.kinds = room.exportLegend().kinds;
   revivedKind.legend.kinds.front().createdAt = Hlc{70, 0, "phone"};
   REQUIRE(room.joinSubgraph(revivedKind, uid()).has_value());
-  CHECK((bus.subgraphBroadcasts.back().subgraph.legend ==
-         LegendState{{KindStateEntry{.id = KindId{"k"}, .createdAt = Hlc{70, 0, "phone"}}}}));
   REQUIRE(std::holds_alternative<AddKind>(room.pendingOps().back().command));
   const AddKind added = std::get<AddKind>(room.pendingOps().back().command);
   CHECK(added.hue == NodeColor::plum);
@@ -241,8 +221,7 @@ TEST(room_a_frame_that_revives_a_node_or_a_kind_is_logged_under_the_name_icon_an
 }
 
 TEST(room_join_subgraph_queues_its_headline_for_the_feed) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
 
   Seq seq = *room.joinSubgraph(frameWith("f1", nid("a"), at(7)), uid());
   REQUIRE_EQ(room.pendingOps().size(), 1u);
@@ -259,8 +238,7 @@ TEST(room_join_subgraph_queues_its_headline_for_the_feed) {
 // carried only keys no register keeps arrives, or one with no entry at all — takes no seq, queues no op, is told to no
 // one and leaves the room as it was, the ids it named unrecorded.
 TEST(room_join_subgraph_a_frame_that_lands_nothing_takes_no_seq_is_told_to_no_one_and_leaves_the_room_as_it_was) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
 
   Subgraph created;
   created.treeId = tid();
@@ -291,13 +269,11 @@ TEST(room_join_subgraph_a_frame_that_lands_nothing_takes_no_seq_is_told_to_no_on
   CHECK(room.exportState() == landed);
   CHECK(room.exportLegend() == legend);
   CHECK(room.dirtyState() == (std::pair<GraphState, LegendState>{}));
-  CHECK_EQ(bus.subgraphBroadcasts.size(), 1u);
   CHECK_EQ(room.pendingOps().size(), 1u);
 }
 
 TEST(room_join_subgraph_edge_frame_queues_a_link) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
 
   Subgraph frame;
   frame.treeId = tid();
@@ -316,20 +292,17 @@ TEST(room_join_subgraph_edge_frame_queues_a_link) {
 }
 
 TEST(room_join_subgraph_dedupes_on_frame_id) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
 
   CHECK(room.joinSubgraph(frameWith("f1", nid("a"), at(7)), uid()).has_value());
   CHECK_FALSE(room.joinSubgraph(frameWith("f1", nid("b"), at(8)), uid()).has_value());  // same frameId
   CHECK_EQ(room.head(), static_cast<Seq>(1));
-  CHECK_EQ(bus.subgraphBroadcasts.size(), 1u);
   CHECK_EQ(room.pendingOps().size(), 1u);
   CHECK_FALSE(room.snapshot().nodes.size() == 2u);
 }
 
 TEST(room_join_subgraph_observes_client_stamps) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
 
   Hlc clientStamp{9000, 5, "u_9#r_z"};
   room.joinSubgraph(frameWith("f1", nid("a"), clientStamp), uid());
@@ -338,8 +311,7 @@ TEST(room_join_subgraph_observes_client_stamps) {
 }
 
 TEST(room_never_rejects_and_surfaces_cycle) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
 
   apply(room, createNode("a"), 1);
   apply(room, createNode("b"), 2);
@@ -356,8 +328,7 @@ TEST(room_never_rejects_and_surfaces_cycle) {
 }
 
 TEST(room_queues_its_op_rows_in_seq_order_and_the_ones_that_landed_leave_from_the_front) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
 
   apply(room, createNode("a"), 1);
   apply(room, createNode("b"), 2);
@@ -395,8 +366,7 @@ static Subgraph frameOf(const char* frameId, GraphState graph, LegendState legen
 // field does: each tombstone is a row with a land seq of its own. The subscriber's vector is past every stamp of the
 // late frame, so the vector alone sends none of them; its position sends all three whole, and nothing else.
 TEST(a_late_delete_reaches_a_subscriber_that_was_away) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
   const Hlc early{100, 0, "r_a"};
   const Hlc late{200, 0, "r_a"};
   const Hlc later{300, 0, "r_a"};
@@ -434,8 +404,7 @@ TEST(a_late_delete_reaches_a_subscriber_that_was_away) {
 // subscriber's vector is past, is sent to one that was away, and the register that did not land late is not.
 TEST(a_title_or_a_guide_that_lands_late_reaches_a_subscriber_that_was_away) {
   for (const bool lateTitle : {true, false}) {
-    FakeBus bus;
-    TreeRoom room = makeRoom(bus);
+    TreeRoom room = makeRoom();
     const Lww<std::string> first{"first", Hlc{100, 0, "r_a"}};
     const Lww<std::string> late{"late", Hlc{200, 0, "r_a"}};
     Subgraph born = frameOf("f-born", {});
@@ -464,8 +433,7 @@ TEST(a_title_or_a_guide_that_lands_late_reaches_a_subscriber_that_was_away) {
 // and a command, which the server stamps past everything, take none: a subscriber at any position is sent what its
 // vector lacks, cut to the registers it lacks, and nothing whole.
 TEST(an_ordinary_frame_and_an_ordinary_command_record_no_land_seq) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
   REQUIRE(room.joinSubgraph(frameOf("f-a", GraphState{{NodeStateEntry{.id = nid("a"), .createdAt = Hlc{100, 0, "r_a"}}}, {}}), uid()) ==
           std::optional<Seq>(1));
   apply(room, createNode("b"), 2'000);
@@ -485,8 +453,7 @@ TEST(an_ordinary_frame_and_an_ordinary_command_record_no_land_seq) {
 // A frame that carries a late register beside an ordinary one records a land seq for the late entry alone: the
 // subscriber that was away is sent that entry whole and the other cut to what its vector lacks.
 TEST(a_frame_with_a_late_register_and_an_ordinary_one_records_a_land_seq_for_the_late_entry_alone) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
   NodeStateEntry n{.id = nid("n"), .createdAt = Hlc{100, 0, "r_a"}};
   NodeStateEntry m{.id = nid("m"), .createdAt = Hlc{300, 0, "r_a"}};
   REQUIRE(room.joinSubgraph(frameOf("f-n", GraphState{{n}, {}}), uid()) == std::optional<Seq>(1));
@@ -512,8 +479,7 @@ TEST(a_frame_with_a_late_register_and_an_ordinary_one_records_a_land_seq_for_the
 // that actor's below it is still late. A room rebuilt from the same state starts from the scan again, with the
 // greatest stamp of all as its floor.
 TEST(what_a_room_has_held_is_never_below_a_scan_of_its_state_and_the_same_until_an_actors_greatest_stamp_is_overwritten) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
   const auto scanned = [](const TreeRoom& of) { return *of.deltaSince(VersionVector{}).coverage; };
   const NodeStateEntry n{.id = nid("n"), .createdAt = Hlc{100, 0, "r_a"}};
   const EdgeStateEntry edge{Edge{nid("n"), nid("p")}, Hlc{120, 0, "r_a"}, {}};
@@ -542,7 +508,7 @@ TEST(what_a_room_has_held_is_never_below_a_scan_of_its_state_and_the_same_until_
 
   // The same state in a room built from it: the scan again, and the floor at the greatest stamp of all.
   TreeRoom rebuilt(tid(), room.title(), room.guide(), false, LooseGraph(room.exportState()), Legend(room.exportLegend()), room.head(),
-                   tid(), {}, {}, std::make_shared<RootAccess>(std::nullopt, Visibility::private_), 0, bus);
+                   tid(), {}, {}, std::make_shared<RootAccess>(std::nullopt, Visibility::private_), 0);
   CHECK(rebuilt.held().marks == scan);
   CHECK(rebuilt.held().floor == (Hlc{3'200, 0, "r_b"}));
   CHECK(rebuilt.held().holds(Hlc{3'100, 0, "r_c"}));  // at or below the floor, though no mark of r_c's is left
@@ -550,8 +516,7 @@ TEST(what_a_room_has_held_is_never_below_a_scan_of_its_state_and_the_same_until_
 }
 
 TEST(room_snapshot_carries_the_legend) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
 
   apply(room, AddKind{KindId{"sky"}, NodeColor::sky}, 1);
   apply(room, RenameKind{KindId{"sky"}, "Infra"}, 2);
@@ -564,8 +529,7 @@ TEST(room_snapshot_carries_the_legend) {
 }
 
 TEST(room_validate_speaks_for_the_live_state) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
 
   apply(room, AddKind{KindId{"sky"}, NodeColor::sky}, 1);
   CHECK(room.validate(AddKind{KindId{"dupe"}, NodeColor::sky}).has_value());
@@ -577,8 +541,7 @@ TEST(room_validate_speaks_for_the_live_state) {
 }
 
 TEST(room_recoloring_a_kind_repaints_nodes) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
 
   apply(room, CreateNode{nid("a"), "A", "i", NodeColor::olive}, 1);
   apply(room, AddKind{KindId{"learn"}, NodeColor::olive}, 2);
@@ -590,33 +553,8 @@ TEST(room_recoloring_a_kind_repaints_nodes) {
   CHECK_EQ(snapshot.kinds[0].hue, NodeColor::brick);
 }
 
-// The frame a kind's re-hue broadcasts carries a deleted wearer's new colour as that one register, with no life stamp:
-// a replica that joins it moves the colour and the node stays deleted, here and there.
-TEST(room_recoloring_a_kind_broadcasts_a_deleted_wearers_colour_and_no_life_stamp) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
-  apply(room, AddKind{KindId{"k"}, NodeColor::sky}, 1);
-  apply(room, CreateNode{nid("a"), "A", "i", NodeColor::sky}, 2);
-  apply(room, CreateNode{nid("b"), "B", "i", NodeColor::sky}, 3);
-  apply(room, DeleteNode{nid("b")}, 4);
-
-  apply(room, RecolorKind{KindId{"k"}, NodeColor::plum}, 5);
-
-  const Subgraph& frame = bus.subgraphBroadcasts.back().subgraph;
-  REQUIRE_EQ(frame.legend.kinds.size(), 1u);
-  const Hlc stamp = frame.legend.kinds[0].hueAt;
-  CHECK((frame.graph.nodes ==
-         std::vector<NodeStateEntry>{{.id = nid("a"), .color = NodeColor::plum, .colorAt = stamp},
-                                     {.id = nid("b"), .color = NodeColor::plum, .colorAt = stamp}}));
-  CHECK_FALSE(room.hasNode(nid("b")));
-  LooseGraph replica{room.exportState()};
-  CHECK_FALSE(replica.hasNode(nid("b")));
-  CHECK(replica.exportNode(nid("b"))->color == NodeColor::plum);
-}
-
 TEST(room_tracks_exactly_the_dirty_entries_and_cleans_after_save) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
   apply(room, createNode("a"), 1);
   apply(room, createNode("b"), 2);
   room.markClean();
@@ -644,8 +582,7 @@ TEST(room_tracks_exactly_the_dirty_entries_and_cleans_after_save) {
 }
 
 TEST(room_applies_a_batch_as_one_frame_under_one_seq_with_one_op_row_holding_every_member) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
   apply(room, createNode("a"), 1);
   apply(room, createNode("b"), 2);
   apply(room, AddEdge{nid("a"), nid("b")}, 3);
@@ -668,16 +605,10 @@ TEST(room_applies_a_batch_as_one_frame_under_one_seq_with_one_op_row_holding_eve
   CHECK_EQ(std::get<DeleteNode>(logged[1]).id, nid("b"));
   CHECK_EQ(std::get<RemoveEdge>(logged[2]).from, nid("a"));
   CHECK_EQ(std::get<RemoveEdge>(logged[2]).to, nid("b"));
-  REQUIRE_EQ(bus.subgraphBroadcasts.size(), 4u);
-  CHECK_EQ(bus.subgraphBroadcasts.back().seq, static_cast<Seq>(4));
-  CHECK_EQ(bus.subgraphBroadcasts.back().subgraph.graph.nodes.size(), 2u);
-  CHECK_EQ(bus.subgraphBroadcasts.back().subgraph.graph.edges.size(), 1u);
-  CHECK_EQ(bus.subgraphBroadcasts.back().subgraph.frameId, room.pendingOps().back().opId);
 }
 
 TEST(room_edges_touching_reads_the_live_graph) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
   apply(room, createNode("a"), 1);
   apply(room, createNode("b"), 2);
   apply(room, createNode("c"), 3);
@@ -691,8 +622,7 @@ TEST(room_edges_touching_reads_the_live_graph) {
 }
 
 TEST(room_import_tree_lands_the_upsert_the_replacements_and_the_tombstones_at_one_seq) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
   for (const char* id : {"a", "b", "c", "n"}) apply(room, createNode(id), 1);
   apply(room, AddEdge{nid("a"), nid("n")}, 2);
   apply(room, AddEdge{nid("c"), nid("n")}, 3);
@@ -740,8 +670,7 @@ TEST(room_import_tree_lands_the_upsert_the_replacements_and_the_tombstones_at_on
 // wins as it would over a rename: the legend loses the kind, the label the import changed waits on its
 // record, and the node wearing its hue keeps that hue with no kind claiming it.
 TEST(room_import_loses_a_re_sent_kind_to_a_remove_stamped_before_it_that_arrives_after_it) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
   apply(room, AddKind{KindId{"backend"}, NodeColor::sky, "Backend"}, 10);
   apply(room, CreateNode{nid("review"), "Review", "", NodeColor::sky}, 20);
 
@@ -769,29 +698,26 @@ TEST(room_import_loses_a_re_sent_kind_to_a_remove_stamped_before_it_that_arrives
 }
 
 TEST(room_applies_an_empty_batch_as_a_no_op_that_mints_no_seq) {
-  FakeBus bus;
-  TreeRoom room = makeRoom(bus);
+  TreeRoom room = makeRoom();
   apply(room, createNode("a"), 1);
 
   CHECK_EQ(room.applyCommands({}, 2, uid()), static_cast<Seq>(1));
   CHECK_EQ(room.head(), static_cast<Seq>(1));
   CHECK_EQ(room.pendingOps().size(), 1u);
-  CHECK_EQ(bus.subgraphBroadcasts.size(), 1u);
 }
 
 // The tree a node opens goes only to a caller who can write the tree, so a room judges nobody else's marks by its
 // pointers: only by the steps that own a subtree, which take no mark from anyone.
 TEST(room_judges_its_writers_marks_by_its_pointers_and_anyone_elses_by_its_owning_steps_alone) {
-  FakeBus bus;
   LooseGraph graph;
   graph.createNode(nid("idea"), "Idea", "", NodeColor::sky, at(1));
   graph.createNode(nid("plain"), "Plain", "", NodeColor::sky, at(2));
   graph.setOpens(nid("idea"), tid("t_sub"), at(3));
   graph.createNode(nid("sail"), "Sail", "", NodeColor::sky, at(4));
   const TreeRoom owned(tid(), {"Title", {}}, {}, false, graph, Legend{}, 0, tid(), {}, {{nid("sail"), tid("t_s")}},
-                       std::make_shared<RootAccess>(uid("owner"), Visibility::public_), 0, bus);
+                       std::make_shared<RootAccess>(uid("owner"), Visibility::public_), 0);
   const TreeRoom nobodys(tid(), {"Title", {}}, {}, false, graph, Legend{}, 0, tid(), {}, {},
-                         std::make_shared<RootAccess>(std::nullopt, Visibility::public_), 0, bus);
+                         std::make_shared<RootAccess>(std::nullopt, Visibility::public_), 0);
 
   const FollowedSteps owning{uid("owner"), {{nid("sail"), tid("t_s")}}};
   CHECK(owned.followedStepsFor(uid("owner")) ==
@@ -805,7 +731,6 @@ TEST(room_judges_its_writers_marks_by_its_pointers_and_anyone_elses_by_its_ownin
 // A step that owns a subtree opens it in every projection the room makes, whatever its pointer holds, and under no stamp;
 // a step deleted from the tree owns nothing the room tells, and a subtree created under a step is owned from its seq on.
 TEST(room_reads_the_subtree_a_step_owns_as_the_tree_it_opens_whatever_its_pointer_holds) {
-  FakeBus bus;
   LooseGraph graph;
   graph.createNode(nid("sail"), "Sail", "", NodeColor::sky, at(1));
   graph.createNode(nid("rig"), "Rig", "", NodeColor::sky, at(2));
@@ -816,7 +741,7 @@ TEST(room_reads_the_subtree_a_step_owns_as_the_tree_it_opens_whatever_its_pointe
   graph.deleteNode(nid("gone"), at(7));
   TreeRoom room(tid(), {"Title", {}}, {}, false, graph, Legend{}, 0, tid(), {},
                 {{nid("sail"), tid("t_s")}, {nid("gone"), tid("t_g")}},
-                std::make_shared<RootAccess>(uid("owner"), Visibility::public_), 0, bus);
+                std::make_shared<RootAccess>(uid("owner"), Visibility::public_), 0);
 
   CHECK(room.subtrees() == (std::map<NodeId, TreeId>{{nid("sail"), tid("t_s")}}));
   CHECK(room.pointers() == (std::map<NodeId, TreeId>{{nid("idea"), tid("t_other")}, {nid("sail"), tid("t_s")}}));
@@ -833,33 +758,15 @@ TEST(room_reads_the_subtree_a_step_owns_as_the_tree_it_opens_whatever_its_pointe
   CHECK(room.pointers().at(nid("rig")) == tid("t_r"));
 }
 
-// A subtree is named by its owning step's label, which a subscriber is sent beside the delta: its own title register,
-// which the socket and a posted document still write, is never sent nor counted in the delta's coverage. A root's is.
-TEST(room_sends_a_subtree_no_title_register_of_its_own_and_a_root_its_own) {
-  FakeBus bus;
-  const auto roomWith = [&bus](const std::optional<OwningStep>& parent) {
-    return TreeRoom(tid("t_s"), {"Its own register", at(9, "r_old")}, {}, false, LooseGraph{}, Legend{}, 0, tid("t_a"),
-                    parent ? std::vector<OwningStep>{*parent} : std::vector<OwningStep>{}, {},
-                    std::make_shared<RootAccess>(uid("owner"), Visibility::private_), 0, bus);
-  };
-  const Subgraph subtree = roomWith(OwningStep{tid("t_a"), nid("sail")}).deltaSince(VersionVector{});
-  CHECK_FALSE(subtree.title.has_value());
-  CHECK_FALSE(subtree.coverage->marks.count("r_old"));
-  const Subgraph root = roomWith(std::nullopt).deltaSince(VersionVector{});
-  CHECK(root.title == (std::optional<Lww<std::string>>(Lww<std::string>{"Its own register", at(9, "r_old")})));
-  CHECK(root.coverage->marks.count("r_old"));
-}
-
 // A deletion of an owning step names its subtree, whatever door it comes through: the room tells each door which steps
 // a write would take unnamed — a frame by what its join deletes, a graft by its tombstones, a deletion by the steps it
 // names — and a write that would land one anyway is a fault, refused with nothing landed and nobody told.
 TEST(room_names_the_owning_steps_a_write_would_remove_unconfirmed_and_never_lands_one) {
-  FakeBus bus;
   LooseGraph graph;
   graph.createNode(nid("sail"), "Sail", "", NodeColor::sky, at(1));
   graph.createNode(nid("plain"), "Plain", "", NodeColor::sky, at(1));
   TreeRoom room(tid(), {"Title", {}}, {}, false, graph, Legend{}, 0, tid(), {}, {{nid("sail"), tid("t_s")}},
-                std::make_shared<RootAccess>(uid("owner"), Visibility::private_), 0, bus);
+                std::make_shared<RootAccess>(uid("owner"), Visibility::private_), 0);
 
   Subgraph frame;
   frame.frameId = "f1";
@@ -886,7 +793,6 @@ TEST(room_names_the_owning_steps_a_write_would_remove_unconfirmed_and_never_land
   CHECK(room.hasNode(nid("sail")));
   CHECK(room.hasNode(nid("plain")));
   CHECK_EQ(room.head(), Seq{0});
-  CHECK(bus.subgraphBroadcasts.empty());
 
   frame.branches = {tid("t_s")};
   graft.branches = {tid("t_s")};
@@ -894,21 +800,18 @@ TEST(room_names_the_owning_steps_a_write_would_remove_unconfirmed_and_never_land
   CHECK(room.unconfirmedBranches(graft).empty());
   CHECK(room.joinSubgraph(frame, uid("owner")) == std::optional<Seq>(1));
   CHECK_FALSE(room.hasNode(nid("sail")));
-  CHECK(bus.subgraphBroadcasts.back().subgraph.branches.empty());  // a confirmation, never sent on
 }
 
 // Every write records the room's owning steps in the root's access before it is told, so the access answers a deleted
 // step's branch as absent before any subscriber hears of the delete, and a revive's as standing; each change is told
 // once.
 TEST(room_records_its_owning_steps_in_the_roots_access_before_the_write_is_told) {
-  FakeBus bus;
   LooseGraph graph;
   graph.createNode(nid("sail"), "Sail", "", NodeColor::sky, at(1));
   std::vector<OwningStep> moved;
   const auto access = std::make_shared<RootAccess>(uid("owner"), Visibility::private_, std::set<OwningStep>{},
                                                    [&moved](const OwningStep& step) { moved.push_back(step); });
-  TreeRoom room(tid(), {"Title", {}}, {}, false, graph, Legend{}, 0, tid(), {}, {{nid("sail"), tid("t_s")}}, access, 0,
-                bus);
+  TreeRoom room(tid(), {"Title", {}}, {}, false, graph, Legend{}, 0, tid(), {}, {{nid("sail"), tid("t_s")}}, access, 0);
   const std::vector<OwningStep> below{OwningStep{tid(), nid("sail")}};
   CHECK(access->admits(below));
 
@@ -928,7 +831,6 @@ TEST(room_records_its_owning_steps_in_the_roots_access_before_the_write_is_told)
 // an echo of its subtree included, while every other register the write carries lands. The room names the pointers a
 // write sent that it refuses, and a write whose whole word was such a pointer lands nothing and takes no seq.
 TEST(room_lands_no_pointer_on_a_step_that_owns_a_subtree_on_any_write_path_and_names_the_ones_it_refuses) {
-  FakeBus bus;
   LooseGraph graph;
   graph.createNode(nid("sail"), "Sail", "", NodeColor::sky, at(1));
   graph.createNode(nid("idea"), "Idea", "", NodeColor::sky, at(1));
@@ -937,7 +839,7 @@ TEST(room_lands_no_pointer_on_a_step_that_owns_a_subtree_on_any_write_path_and_n
   graph.deleteNode(nid("gone"), at(3));
   TreeRoom room(tid(), {"Title", {}}, {}, false, graph, Legend{}, 0, tid(), {},
                 {{nid("sail"), tid("t_s")}, {nid("gone"), tid("t_g")}},
-                std::make_shared<RootAccess>(uid("owner"), Visibility::private_), 0, bus);
+                std::make_shared<RootAccess>(uid("owner"), Visibility::private_), 0);
   const auto registerOf = [&room](const char* step) {
     const LooseGraph held(room.exportState());
     const std::optional<NodeStateEntry> entry = held.exportNode(nid(step));
@@ -967,9 +869,6 @@ TEST(room_lands_no_pointer_on_a_step_that_owns_a_subtree_on_any_write_path_and_n
   CHECK(registerOf("sail") == stale);
   CHECK(registerOf("idea") == (std::pair<TreeId, Hlc>{tid("t_x"), at(10, "web")}));
   CHECK_EQ(*room.labelOf(nid("sail")), std::string("Sail on"));
-  CHECK(bus.subgraphBroadcasts.back().subgraph.graph.nodes ==
-        (std::vector<NodeStateEntry>{NodeStateEntry{.id = nid("sail"), .label = "Sail on", .labelAt = at(10, "web")},
-                                     NodeStateEntry{.id = nid("idea"), .opens = tid("t_x"), .opensAt = at(10, "web")}}));
 
   Subgraph echo;
   echo.frameId = "f2";

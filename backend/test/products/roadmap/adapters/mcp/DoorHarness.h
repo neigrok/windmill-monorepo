@@ -3,15 +3,24 @@
 #include "products/roadmap/adapters/mcp/RoadmapDoorTools.h"
 #include "products/roadmap/application/RoadmapDoor.h"
 
+#include "platform/application/WriteObservation.h"
 #include "platform/domain/sync/Jcs.h"
 #include "test/platform/adapters/mcp/OutputSchema.h"
 #include "test/platform/application/sync/SyncWorld.h"
-#include "test/products/roadmap/adapters/mcp/ToolsHarness.h"
+#include "test/platform/Fakes.h"
+#include "test/products/roadmap/Fakes.h"
 
 #include <cstdio>
 #include <string>
+#include <vector>
 
 namespace wm::test {
+
+// A strictly-increasing clock so every stamp is fresh and later edits win.
+struct StepClock : Clock {
+  std::uint64_t ms = 1000;
+  std::uint64_t nowMs() override { return ms++; }
+};
 
 // Tokens whose digests are 16 hexadecimal digits, as a roadmap id is minted from: the first is ...0001.
 struct HexTokens : TokenGenerator {
@@ -28,7 +37,7 @@ struct HexTokens : TokenGenerator {
 
 // Roadmap's tools through the door, over the engine's store in `World` bound to roadmap's registry — in memory, or over
 // Postgres (PgSyncWorld) — : accounts A and B, and A's roadmap "Test Roadmap", created as create_tree creates one but
-// with no legend, so a session starts where the rooms' harness does.
+// with no legend.
 template <typename World>
 struct DoorOver {
   BlockingThread::Mark blocking;
@@ -39,12 +48,14 @@ struct DoorOver {
   RoadmapDoorTools tools{door, tokens, clock, "https://app.example"};
   UserId caller;
   UserId reader;
+  ToolCaller actor;
   std::string tree;
 
   DoorOver() {
     world.seed(sync::parseJson(R"({"epoch":"ep-1","clock":{"ms":0,"counter":0},"accounts":{"A":{"name":"Ann"},"B":{"name":"Bo"}}})"));
     caller = world.account("A");
     reader = world.account("B");
+    actor = ToolCaller{caller, ToolScope::everything()};
     tree = plant(caller, "Test Roadmap");
   }
 
@@ -69,7 +80,7 @@ struct DoorOver {
     return args;
   }
 
-  // A call on the harness's roadmap, as the rooms' harness makes one, held to the tool's outputSchema.
+  // A call on the harness's roadmap, held to the tool's outputSchema.
   ToolResult call(const char* name, Json::Value args) {
     if (!args.isMember("treeId")) args["treeId"] = tree;
     ToolResult result = tools.callTool(name, args, ToolCaller{caller, ToolScope::everything()});
@@ -89,5 +100,54 @@ struct DoorOver {
 };
 
 using DoorHarness = DoorOver<sync::test::FakeWorld>;
+
+// Every successful result speaks through content[0].text, and a tool that declares an outputSchema says it again as
+// structuredContent.
+inline Json::Value body(const ToolResult& result) { return parse(result.content[0]["text"].asString()); }
+
+inline std::string message(const ToolResult& result) { return result.content[0]["text"].asString(); }
+
+// The update_nodes call that carries this one row.
+inline Json::Value asUpdate(const Json::Value& row) {
+  Json::Value call(Json::objectValue);
+  call["updates"] = Json::Value(Json::arrayValue);
+  call["updates"].append(row);
+  return call;
+}
+
+inline std::vector<std::string> keys(const Json::Value& value) { return value.getMemberNames(); }
+
+inline Json::Value with(const char* key, const char* value) {
+  Json::Value args(Json::objectValue);
+  args[key] = value;
+  return args;
+}
+
+inline Json::Value node(const char* id, const char* label) {
+  Json::Value n(Json::objectValue);
+  n["id"] = id;
+  n["label"] = label;
+  return n;
+}
+
+inline Json::Value mark(const char* nodeId, const char* status) {
+  Json::Value m(Json::objectValue);
+  m["nodeId"] = nodeId;
+  m["status"] = status;
+  return m;
+}
+
+inline Json::Value list(std::vector<const char*> values) {
+  Json::Value array(Json::arrayValue);
+  for (const char* value : values) array.append(value);
+  return array;
+}
+
+inline const Json::Value kNoArgs(Json::objectValue);
+
+// Whether a write line is a roadmap tool's own completion, and not one of the door's or the engine's under it.
+inline bool isToolLine(const WriteCompletion& line) {
+  return line.operation.rfind("roadmap.", 0) == 0 && line.operation != "roadmap.server_call";
+}
 
 }

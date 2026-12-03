@@ -10,8 +10,7 @@
 #include "platform/ports/FailureReporter.h"
 #include "platform/ports/SyncStore.h"
 #include "products/roadmap/application/RoadmapRows.h"
-#include "products/roadmap/ports/TreeRepository.h"
-#include "products/roadmap/ports/TreeRepository.h"
+#include "products/roadmap/domain/Subtree.h"
 
 #include <json/json.h>
 

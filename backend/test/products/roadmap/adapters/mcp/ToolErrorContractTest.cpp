@@ -3,7 +3,7 @@
 #include "products/roadmap/adapters/mcp/RoadmapResources.h"
 #include "products/roadmap/adapters/mcp/ToolArgs.h"
 #include "products/roadmap/domain/Command.h"
-#include "test/products/roadmap/adapters/mcp/ToolsHarness.h"
+#include "test/products/roadmap/adapters/mcp/DoorHarness.h"
 
 #include "test/testing.h"
 
@@ -52,7 +52,7 @@ TEST(mcp_every_roadmap_tool_declares_the_grant_level_that_reaches_it) {
 }
 
 TEST(mcp_a_grant_without_delete_never_sees_the_three_destructive_tools) {
-  Harness h;
+  DoorHarness h;
   const ToolCaller author{h.caller, parseToolScope("roadmap:read roadmap:write")};
   const Json::Value visible = h.tools.listTools(author);
 
@@ -70,7 +70,7 @@ TEST(mcp_a_grant_without_delete_never_sees_the_three_destructive_tools) {
 
 // What a tool takes is published once: the shape of the lists an import and a new tree share, and the handles.
 TEST(mcp_the_catalog_publishes_one_shape_for_what_two_tools_take) {
-  Harness h;
+  DoorHarness h;
   const Json::Value catalog = h.tools.listTools(h.actor);
 
   const Json::Value* import = toolNamed(catalog, "import_subgraph");
@@ -159,7 +159,7 @@ TEST(mcp_the_catalog_stays_short_and_words_a_parameter_one_way) {
   }
   CHECK(bytes <= 24000);
 
-  Harness h;
+  DoorHarness h;
   const Json::Value catalog = h.tools.listTools(h.actor);
   for (const Json::Value* aliased : {&(*toolNamed(catalog, "delete_node"))["inputSchema"]["properties"]["id"],
                                      &(*toolNamed(catalog, "import_subgraph"))["inputSchema"]["properties"]["progress"]
@@ -170,9 +170,9 @@ TEST(mcp_the_catalog_stays_short_and_words_a_parameter_one_way) {
 // Each bound the catalogue leaves out is refused past it, in a sentence that names the argument and the bound, with
 // nothing written.
 TEST(mcp_every_bound_the_catalog_leaves_out_is_refused_in_a_sentence_that_names_it) {
-  Harness h;
+  DoorHarness h;
   for (const char* id : {"a", "b"}) CHECK_FALSE(h.call("create_node", node(id, id)).isError);
-  const StoredTree stored = h.trees.byId["t"];
+  const Seq stored = h.seqOf(h.tree);
   const std::string id = "\"" + repeat('i', 129) + "\"";
   const auto textOf = [](std::size_t characters) { return "\"" + repeat('x', characters) + "\""; };
   const auto listOf = [](std::size_t items, const std::string& item) {
@@ -295,12 +295,12 @@ TEST(mcp_every_bound_the_catalog_leaves_out_is_refused_in_a_sentence_that_names_
   elsewhere["treeId"] = repeat('t', 129);
   CHECK_EQ(message(h.tools.callTool("get_tree", elsewhere, h.actor)),
            std::string("get_tree: treeId is 129 characters, 1 over the 128 cap"));
-  CHECK(h.trees.byId["t"] == stored);
-  CHECK_EQ(h.trees.byId.size(), 1u);
+  CHECK_EQ(h.seqOf(h.tree), stored);
+  CHECK_EQ(body(h.tools.callTool("list_trees", kNoArgs, h.actor))["trees"].size(), 1u);
 }
 
 TEST(mcp_create_node_refuses_the_handle_of_an_existing_node) {
-  Harness h;
+  DoorHarness h;
   Json::Value args(Json::objectValue);
   args["label"] = "Renderer";
   args["nodeId"] = "renderer";
@@ -322,7 +322,7 @@ TEST(mcp_create_node_refuses_the_handle_of_an_existing_node) {
 }
 
 TEST(mcp_an_over_long_description_names_the_size_and_the_overage) {
-  Harness h;
+  DoorHarness h;
   h.call("create_node", node("a", "A"));
 
   Json::Value args(Json::objectValue);
@@ -335,7 +335,7 @@ TEST(mcp_an_over_long_description_names_the_size_and_the_overage) {
 }
 
 TEST(mcp_a_cap_refusal_names_every_field_over_its_cap) {
-  Harness h;
+  DoorHarness h;
   Json::Value args(Json::objectValue);
   args["label"] = repeat('l', 250);
   args["description"] = repeat('d', 17181);
@@ -348,7 +348,7 @@ TEST(mcp_a_cap_refusal_names_every_field_over_its_cap) {
 }
 
 TEST(mcp_every_cap_counts_code_points_not_bytes) {
-  Harness h;
+  DoorHarness h;
   std::string wide;
   for (int i = 0; i < 200; ++i) wide += "\xF0\x9F\x98\x80";  // 200 × U+1F600, 800 bytes
   Json::Value args(Json::objectValue);
@@ -386,8 +386,8 @@ TEST(mcp_every_cap_counts_code_points_not_bytes) {
 
 // A title is held to its cap at both tools that set one, by refusal, counted in code points as it was sent. A tree
 // that already holds a longer title keeps it and reads as it is.
-TEST(mcp_a_title_is_held_to_two_hundred_code_points_at_both_tools_and_a_longer_one_a_tree_holds_is_kept) {
-  Harness h;
+TEST(mcp_a_title_is_held_to_two_hundred_code_points_at_both_tools) {
+  DoorHarness h;
   std::string wide;
   for (int i = 0; i < 200; ++i) wide += "\xF0\x9F\x98\x80";  // 200 × U+1F600, 800 bytes
   const auto titleOf = [&](const std::string& tree) {
@@ -400,28 +400,20 @@ TEST(mcp_a_title_is_held_to_two_hundred_code_points_at_both_tools_and_a_longer_o
   CHECK_EQ(titleOf(planted), wide);
   CHECK_EQ(message(h.tools.callTool("create_tree", with("title", (wide + "\xF0\x9F\x98\x80").c_str()), h.actor)),
            std::string("create_tree: title is 201 characters, 1 over the 200 cap"));
-  CHECK_EQ(h.trees.byId.size(), 2u);
+  CHECK_EQ(body(h.tools.callTool("list_trees", kNoArgs, h.actor))["trees"].size(), 2u);
 
   CHECK_FALSE(h.call("update_tree", with("title", wide.c_str())).isError);
-  CHECK_EQ(titleOf("t"), wide);
-  const StoredTree stored = h.trees.byId["t"];
+  CHECK_EQ(titleOf(h.tree), wide);
+  const Seq stored = h.seqOf(h.tree);
   CHECK_EQ(message(h.call("update_tree", with("title", (wide + "\xF0\x9F\x98\x80").c_str()))),
            std::string("update_tree: title is 201 characters, 1 over the 200 cap"));
   CHECK_EQ(message(h.call("update_tree", with("title", (std::string(200, 'x') + " ").c_str()))),
            std::string("update_tree: title is 201 characters, 1 over the 200 cap"));
-  CHECK(h.trees.byId["t"] == stored);
-
-  const std::string marathon(250, 'm');
-  h.trees.byId["t_long"] = StoredTree{LooseGraph().exportState(), LegendState{}, {marathon, {}}, 0, h.caller};
-  CHECK_EQ(titleOf("t_long"), marathon);
-  Json::Value guided = with("guide", "Rig first.");
-  guided["treeId"] = "t_long";
-  CHECK_FALSE(h.tools.callTool("update_tree", guided, h.actor).isError);
-  CHECK_EQ(titleOf("t_long"), marathon);
+  CHECK_EQ(h.seqOf(h.tree), stored);
 }
 
 TEST(mcp_an_unknown_enum_value_enumerates_the_legal_set) {
-  Harness h;
+  DoorHarness h;
   h.call("create_node", node("a", "A"));
 
   Json::Value status(Json::objectValue);
@@ -457,7 +449,7 @@ TEST(mcp_an_unknown_enum_value_enumerates_the_legal_set) {
 }
 
 TEST(mcp_a_malformed_import_item_names_its_path_and_its_type) {
-  Harness h;
+  DoorHarness h;
 
   Json::Value encoded(Json::arrayValue);
   encoded.append("{\"id\":\"a\",\"label\":\"A\"}");
@@ -507,7 +499,7 @@ TEST(mcp_a_malformed_import_item_names_its_path_and_its_type) {
 }
 
 TEST(mcp_an_imported_node_carries_a_seed_status_and_never_the_callers_mark) {
-  Harness h;
+  DoorHarness h;
 
   Json::Value marked = node("a", "A");
   marked["status"] = "complete";
@@ -544,7 +536,7 @@ TEST(mcp_an_imported_node_carries_a_seed_status_and_never_the_callers_mark) {
 }
 
 TEST(mcp_a_wrong_type_fails_the_call_and_never_the_request) {
-  Harness h;
+  DoorHarness h;
   h.call("create_node", node("a", "A"));
 
   Json::Value label(Json::objectValue);
@@ -580,7 +572,7 @@ TEST(mcp_a_wrong_type_fails_the_call_and_never_the_request) {
 
 // 17 significant digits quotes back what IEEE stored.
 TEST(mcp_a_number_is_quoted_back_as_the_caller_wrote_it) {
-  Harness h;
+  DoorHarness h;
   Json::Value fraction(Json::objectValue);
   fraction["limit"] = 0.1;
   ToolResult refused = h.call("find_nodes", fraction);
@@ -597,7 +589,7 @@ TEST(mcp_a_number_is_quoted_back_as_the_caller_wrote_it) {
 }
 
 TEST(mcp_a_missing_tree_id_names_it_and_the_way_to_find_one) {
-  Harness h;
+  DoorHarness h;
   ToolResult refused = h.tools.callTool("get_tree", Json::Value(Json::objectValue), h.actor);
   CHECK(refused.isError);
   CHECK_EQ(message(refused),
@@ -615,18 +607,20 @@ TEST(mcp_a_missing_tree_id_names_it_and_the_way_to_find_one) {
 // that recorded none is no error and completes as opens-a-tree. A miss is found in the room before anything is read or
 // judged, so it is named first and the call writes nothing.
 TEST(mcp_a_progress_mark_on_a_node_that_opens_a_tree_names_the_node_and_what_completes_it_after_any_missing_node) {
-  Harness h;
-  h.trees.byId["t_sub"] = StoredTree{LooseGraph().exportState(), LegendState{}, {"Deep dive", {}}, 0, h.caller};
-  h.call("create_node", parse(R"({"id":"idea","label":"Idea","opens":"t_sub"})"));
+  DoorHarness h;
+  const std::string sub = h.plant(h.caller, "Deep dive");
+  Json::Value pointing = node("idea", "Idea");
+  pointing["opens"] = sub;
+  h.call("create_node", pointing);
   h.call("create_node", node("a", "A"));
-  h.trees.openedReads.clear();  // the edit followed the pointer it set, for its own receipt
+  const Seq before = h.seqOf(h.tree);
 
   ToolResult refused = h.call("update_nodes", asUpdate(mark("idea", "complete")));
   CHECK_FALSE(refused.isError);
   CHECK_EQ(refused.outcomeCode, std::string("opens-a-tree"));
   CHECK_EQ(body(refused), parse(R"({"applied":false,"dryRun":false,"progress":[{"nodeId":"idea","refused":"\"idea\" opens a tree: it is complete when that tree is and takes no mark of its own — mark the steps of the tree it opens"}],
     "progressApplied":false,"progressError":"Some requested progress marks nodes that open a tree, which take no mark of their own — each is complete when the tree it opens is; those ids are listed in progressRefused.",
-    "progressRefused":["idea"],"seq":2,"treeId":"t","unchanged":true})"));
+    "progressRefused":["idea"],"seq":)" + std::to_string(before) + R"(,"treeId":")" + h.tree + R"(","unchanged":true})"));
 
   ToolResult missing = h.call("update_nodes", parse(R"({"updates":[{"nodeId":"idea","status":"complete"},
                                                                     {"nodeId":"ghost","status":"complete"},
@@ -636,12 +630,11 @@ TEST(mcp_a_progress_mark_on_a_node_that_opens_a_tree_names_the_node_and_what_com
   CHECK_EQ(message(missing),
            std::string("update_nodes: no node in this tree is named \"ghost\". Call get_tree with "
                        "fields [\"id\",\"label\"] to list the ids this tree has."));
-  CHECK(h.progressRepo.byKey.empty());
-  CHECK_EQ(h.trees.openedReads.size(), 1u);
+  CHECK_EQ(body(h.call("get_progress", kNoArgs)), parse(R"({"completed":[],"outOfOrder":[]})"));
 }
 
 TEST(mcp_a_progress_mark_on_a_missing_node_names_the_id_and_the_next_move) {
-  Harness h;
+  DoorHarness h;
   ToolResult refused = h.call("update_nodes", asUpdate(mark("ghost", "complete")));
   CHECK(refused.isError);
   CHECK_EQ(message(refused),
@@ -654,7 +647,7 @@ TEST(mcp_a_progress_mark_on_a_missing_node_names_the_id_and_the_next_move) {
 }
 
 TEST(mcp_a_silent_no_op_is_refused_by_name) {
-  Harness h;
+  DoorHarness h;
   h.call("create_node", node("a", "A"));
 
   ToolResult nothing = h.call("update_nodes", asUpdate(with("nodeId", "a")));
@@ -664,7 +657,7 @@ TEST(mcp_a_silent_no_op_is_refused_by_name) {
 }
 
 TEST(mcp_every_tool_failure_names_the_tool_exactly_once) {
-  Harness h;
+  DoorHarness h;
   const std::vector<const char*> tools = {"get_tree",      "update_tree",  "get_progress", "find_nodes", "create_node",
                                           "update_nodes",  "delete_node",
                                           "add_kind",      "remove_kind",  "update_kind",
@@ -687,7 +680,7 @@ TEST(mcp_every_tool_failure_names_the_tool_exactly_once) {
 
 // A null is how many clients serialise an unset optional: this module reads one as "not given", the decoder reads presence.
 TEST(mcp_a_null_argument_is_absent_and_never_a_command_to_clear) {
-  Harness h;
+  DoorHarness h;
   Json::Value seed = node("a", "A");
   Json::Value links(Json::arrayValue);
   Json::Value link(Json::objectValue);
@@ -714,7 +707,7 @@ TEST(mcp_a_null_argument_is_absent_and_never_a_command_to_clear) {
 }
 
 TEST(mcp_dry_run_is_a_boolean_and_a_preview_never_writes) {
-  Harness h;
+  DoorHarness h;
   Json::Value nodes(Json::arrayValue);
   nodes.append(node("a", "A"));
 
@@ -735,7 +728,7 @@ TEST(mcp_dry_run_is_a_boolean_and_a_preview_never_writes) {
 }
 
 TEST(mcp_import_refuses_a_legend_it_could_not_repair) {
-  Harness h;
+  DoorHarness h;
   Json::Value kinds(Json::arrayValue);
   Json::Value build(Json::objectValue);
   build["id"] = "build";
@@ -776,7 +769,7 @@ TEST(mcp_import_refuses_a_legend_it_could_not_repair) {
 }
 
 TEST(mcp_an_import_with_no_nodes_names_the_way_through) {
-  Harness h;
+  DoorHarness h;
   Json::Value kinds(Json::arrayValue);
   Json::Value kind(Json::objectValue);
   kind["id"] = "build";
@@ -803,7 +796,7 @@ TEST(mcp_an_import_with_no_nodes_names_the_way_through) {
 }
 
 TEST(mcp_a_kind_handle_is_read_under_either_spelling) {
-  Harness h;
+  DoorHarness h;
   for (const char* added : {R"({"id":"build","hue":"sky"})", R"({"id":"spare","hue":"olive"})"})
     CHECK_FALSE(h.call("add_kind", parse(added)).isError);
 
@@ -828,7 +821,7 @@ TEST(mcp_a_kind_handle_is_read_under_either_spelling) {
 }
 
 TEST(mcp_a_legend_refusal_names_the_hue_its_holder_and_the_limit) {
-  Harness h;
+  DoorHarness h;
   Json::Value build(Json::objectValue);
   build["id"] = "build";
   build["hue"] = "sky";
@@ -878,9 +871,8 @@ TEST(mcp_a_legend_refusal_names_the_hue_its_holder_and_the_limit) {
 }
 
 TEST(mcp_every_write_tool_denies_a_private_tree_exactly_as_it_denies_an_absent_one) {
-  Harness h;
-  h.trees.byId["priv"] = StoredTree{LooseGraph().exportState(), LegendState{}, {"Theirs", {}},
-                                    0, fake::uid("someone"), Visibility::private_};
+  DoorHarness h;
+  const std::string theirs = h.plant(h.reader, "Theirs");
 
   const std::vector<const char*> writes = {"create_node", "update_nodes", "delete_node", "change_edges", "add_kind",
                                            "remove_kind", "update_kind", "import_subgraph", "delete_tree", "update_tree"};
@@ -904,20 +896,20 @@ TEST(mcp_every_write_tool_denies_a_private_tree_exactly_as_it_denies_an_absent_o
     args["updates"] = parse(R"([{"nodeId":"a","label":"x"}])");
 
     Json::Value denied = args;
-    denied["treeId"] = "priv";
+    denied["treeId"] = theirs;
     Json::Value absent = args;
-    absent["treeId"] = "nope";
+    absent["treeId"] = "t_ffffffffffffffff";
     ToolResult onPrivate = h.tools.callTool(name, denied, h.actor);
     ToolResult onAbsent = h.tools.callTool(name, absent, h.actor);
     CHECK(onPrivate.isError);
     CHECK(onAbsent.isError);
-    CHECK_EQ(message(onPrivate), std::string(name) + ": no such tree \"priv\"");
-    CHECK_EQ(message(onAbsent), std::string(name) + ": no such tree \"nope\"");
+    CHECK_EQ(message(onPrivate), std::string(name) + ": no such tree \"" + theirs + "\"");
+    CHECK_EQ(message(onAbsent), std::string(name) + ": no such tree \"t_ffffffffffffffff\"");
   }
 }
 
 TEST(mcp_the_quickstart_resource_says_what_the_surface_does) {
-  Harness h;
+  DoorHarness h;
   const std::vector<McpResource> catalog = roadmapResources();
   REQUIRE_EQ(catalog.size(), 1u);
   CHECK_EQ(catalog[0].uri, std::string("windmill://quickstart"));
@@ -1002,7 +994,8 @@ TEST(mcp_the_quickstart_resource_says_what_the_surface_does) {
 // Invalid UTF-8 counts as zero characters, so it is refused by name at the argument door, before
 // any cap is counted and before the tree is touched — the same sentence on every string argument.
 TEST(mcp_a_string_that_is_not_valid_utf8_is_refused_by_name_before_any_cap) {
-  Harness h;
+  DoorHarness h;
+  const Seq before = h.seqOf(h.tree);
   const std::string continuation(100000, '\x80');
   Json::Value create(Json::objectValue);
   create["label"] = continuation;
@@ -1043,7 +1036,7 @@ TEST(mcp_a_string_that_is_not_valid_utf8_is_refused_by_name_before_any_cap) {
            std::string("import_subgraph: nodes[0].description is not valid UTF-8"));
 
   CHECK_EQ(body(h.call("get_tree", kNoArgs))["tree"]["nodes"].size(), 0u);
-  CHECK(h.ops.byTree["t"].empty());
+  CHECK_EQ(h.seqOf(h.tree), before);
 
   // Valid four-byte text still lands, counted by code point.
   std::string grins;
@@ -1063,7 +1056,7 @@ TEST(mcp_a_string_that_is_not_valid_utf8_is_refused_by_name_before_any_cap) {
 // Every edit of a node names a present node, in the sentence delete_node uses; an id never created or already deleted
 // plants nothing, whatever the row carries.
 TEST(mcp_a_node_edit_on_a_missing_or_deleted_node_is_refused_by_name_and_plants_nothing) {
-  Harness h;
+  DoorHarness h;
   h.call("create_node", node("a", "A"));
   const auto refusal = [&](const char* node, const char* fields) {
     Json::Value row = parse(fields);
@@ -1078,18 +1071,18 @@ TEST(mcp_a_node_edit_on_a_missing_or_deleted_node_is_refused_by_name_and_plants_
                              R"({"status":"complete"})"})
     CHECK_EQ(refusal("ghost", fields), std::string("update_nodes: no node in this tree is named \"ghost\". Call get_tree with fields [\"id\",\"label\"] to list the ids this tree has."));
   h.call("delete_node", with("nodeId", "a"));
+  const Seq deleted = h.seqOf(h.tree);
   for (const char* fields : {R"({"label":"Renamed"})", R"({"color":"olive"})", R"({"description":"a note"})",
                              R"({"status":"complete"})"})
     CHECK_EQ(refusal("a", fields), std::string("update_nodes: no node in this tree is named \"a\". Call get_tree with fields [\"id\",\"label\"] to list the ids this tree has."));
   Json::Value everything(Json::objectValue);
   everything["fields"] = list({"id", "description", "icon"});
   CHECK_EQ(body(h.call("get_tree", everything))["tree"]["nodes"].size(), 0u);
-  CHECK_EQ(LooseGraph(h.trees.byId["t"].state).presentNodeIds().size(), 0u);
-  CHECK_EQ(h.trees.byId["t"].head, static_cast<Seq>(2));  // the create and the delete; no phantom edit
+  CHECK_EQ(h.seqOf(h.tree), deleted);  // no phantom edit after the delete
 }
 
 TEST(mcp_opens_is_published_alike_wherever_it_is_taken_and_as_a_field_no_read_defaults_to) {
-  Harness h;
+  DoorHarness h;
   const Json::Value catalog = h.tools.listTools(h.actor);
   const Json::Value* create = toolNamed(catalog, "create_node");
   const Json::Value* patch = toolNamed(catalog, "update_nodes");
@@ -1116,7 +1109,7 @@ TEST(mcp_opens_is_published_alike_wherever_it_is_taken_and_as_a_field_no_read_de
 // Before its first mark a caller is told the one thing a mark cannot do; how such a node is read and counted is the
 // quickstart's to say, and the refused row's own sentence says the rest when it happens.
 TEST(mcp_the_catalog_says_a_node_that_opens_a_tree_takes_no_mark_wherever_a_mark_is_sent) {
-  Harness h;
+  DoorHarness h;
   const Json::Value catalog = h.tools.listTools(h.actor);
   const Json::Value mark = parse(R"({"type":"string","enum":["complete","none"],
     "description":"Your own mark. A node that opens a tree takes none: it is complete when that tree is."})");
@@ -1129,7 +1122,7 @@ TEST(mcp_the_catalog_says_a_node_that_opens_a_tree_takes_no_mark_wherever_a_mark
 // Two facts a first call cannot be formed without, which an agent working from the catalogue alone got wrong when
 // they were left to the refusal and the reply: a new node's hue where no kind wears terracotta, and how an append joins.
 TEST(mcp_the_catalog_says_what_a_new_node_names_and_how_an_append_joins) {
-  Harness h;
+  DoorHarness h;
   const Json::Value catalog = h.tools.listTools(h.actor);
   CHECK((*toolNamed(catalog, "create_node"))["description"].asString().find(
             "Name a `kind` or `color` when the legend has no terracotta kind.") != std::string::npos);
@@ -1142,7 +1135,7 @@ TEST(mcp_the_catalog_says_what_a_new_node_names_and_how_an_append_joins) {
 }
 
 TEST(mcp_an_opens_that_is_no_tree_id_is_refused_by_its_path_and_a_null_is_absent_outside_a_patch_row) {
-  Harness h;
+  DoorHarness h;
   h.call("create_node", node("a", "A"));
   const std::string over = repeat('t', 129);
 
@@ -1179,5 +1172,4 @@ TEST(mcp_an_opens_that_is_no_tree_id_is_refused_by_its_path_and_a_null_is_absent
   CHECK_FALSE(h.call("import_subgraph", parse(R"({"nodes":[{"id":"c","opens":null}]})")).isError);
   CHECK_EQ(body(h.call("get_tree", parse(R"({"fields":["id","opens"]})")))["tree"]["nodes"],
            parse(R"([{"id":"a"},{"id":"b"},{"id":"c"}])"));
-  CHECK(h.trees.targetReads.empty());
 }

@@ -61,7 +61,7 @@
 #include "platform/adapters/postgres/PgServerErrorRepository.h"
 #include "platform/adapters/postgres/PgSweepMutex.h"
 #include "products/roadmap/adapters/postgres/PgTendRunRepository.h"
-#include "products/roadmap/adapters/postgres/PgTreeRepository.h"
+#include "products/roadmap/adapters/postgres/PgRoadmapErasure.h"
 #include "platform/adapters/postgres/PgPool.h"
 #include "platform/application/AuthService.h"
 #include "platform/application/Entitlements.h"

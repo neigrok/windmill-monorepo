@@ -1,6 +1,6 @@
 #pragma once
 
-#include "products/roadmap/ports/TreeRepository.h"
+#include "products/roadmap/domain/Subtree.h"
 #include "products/roadmap/domain/Ids.h"
 #include "products/roadmap/domain/Tending.h"
 #include "platform/ports/Clock.h"

@@ -12,7 +12,6 @@
 #include "products/roadmap/domain/Tree.h"
 #include "products/roadmap/domain/TreeDiagnostics.h"
 #include "products/roadmap/ports/OpLog.h"
-#include "products/roadmap/ports/PresenceBus.h"
 
 #include <algorithm>
 #include <atomic>
@@ -32,10 +31,9 @@
 namespace wm {
 
 // What every tree under one root is read by: the root's owner, its visibility, whether it stands, and the owning steps
-// under it that are absent. A subtree has no access of its own (SPEC.md, Authorization), so each live room of the root's
-// trees shares this one, which RoomRegistry keeps beside the root: it is made from the stored rows under the root's
-// lock, its owner, visibility and standing change there as the root's row does, and each owning step is recorded by
-// the room of the tree that holds it, under that tree's strand, as every write lands. It is read without a strand.
+// under it that are absent. A subtree has no access of its own (SPEC.md, Authorization), so a room reads its root's: the
+// door makes it from the tree scope's rows (roadmap::roomOf), and each owning step is recorded by the room as every
+// write lands.
 class RootAccess {
 public:
   // Told each owning step whose presence a record changed.
@@ -74,7 +72,7 @@ public:
   // tree's owning steps from the root down, empty for a root, and `subtrees` the subtree each step owns, by step.
   TreeRoom(TreeId id, Lww<std::string> title, Lww<std::string> guide, bool guideInherited, LooseGraph graph,
            Legend legend, Seq head, TreeId root, std::vector<OwningStep> path, std::map<NodeId, TreeId> subtrees,
-           std::shared_ptr<RootAccess> access, std::uint64_t createdAt, PresenceBus& bus);
+           std::shared_ptr<RootAccess> access, std::uint64_t createdAt);
 
   // Dedupe on the frame's id, fold its stamps into the clock, join graph + legend + title + guide,
   // assign the next seq, and queue its headline deed under `actor` for the op log, mark the rows to save and
@@ -211,11 +209,8 @@ public:
   // missed the subtree's creation takes. It takes no seq and tells no one.
   void ownSubtree(const NodeId& step, const TreeId& subtree);
 
-  // The op rows this room's writes minted and no save has yet landed, in seq order. RoomRegistry copies them with the
-  // slice it saves and appends them AFTER the lattice is saved at the head they carry — so the log can never run ahead
-  // of the lattice — and the ones that landed leave the queue through dropLandedOps: the first `landed` of it, which
-  // are the rows copied, since a write queues its row at the back. An append that throws leaves its row and the rest
-  // queued for the next save, and the log's `(tree_id, op_id)` uniqueness absorbs the retry.
+  // The op rows this room's writes minted, in seq order. The door records no row of them: the binding records the
+  // intent's deed as it admits it (RoadmapDeeds), and the door drops them through dropLandedOps.
   const std::vector<AppliedOp>& pendingOps() const { return pendingOps_; }
   void dropLandedOps(std::size_t landed);
 
@@ -323,7 +318,6 @@ private:
   std::uint64_t createdAt_;
   std::set<std::string> appliedOpIds_;
   std::vector<AppliedOp> pendingOps_;
-  PresenceBus& bus_;
   HlcClock clock_;
   LandSeqs landSeqs_;
   HeldStamps held_;

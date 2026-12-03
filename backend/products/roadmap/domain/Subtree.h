@@ -21,6 +21,21 @@ struct OwningStep {
   auto operator<=>(const OwningStep&) const = default;
 };
 
+// Who may write and read a tree: its root's owner and visibility, for a tree of any depth, the root they were read from,
+// and the tree's path of owning steps, empty for a root.
+struct TreeAccess {
+  std::optional<UserId> owner;
+  Visibility visibility = Visibility::private_;
+  TreeId root;
+  std::vector<OwningStep> path;
+  // The step the tree hangs from, none for a root.
+  std::optional<OwningStep> parent() const {
+    if (path.empty()) return std::nullopt;
+    return path.back();
+  }
+  bool operator==(const TreeAccess&) const = default;
+};
+
 // How deep a subtree may sit: a root is at 0, a subtree of it at 1.
 constexpr int kMaxTreeDepth = 8;
 

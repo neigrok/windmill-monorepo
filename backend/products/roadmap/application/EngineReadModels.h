@@ -12,7 +12,6 @@
 #include "products/roadmap/ports/OpLog.h"
 #include "products/roadmap/ports/RoadmapRecords.h"
 #include "products/roadmap/ports/ReminderRepository.h"
-#include "products/roadmap/ports/TreeRepository.h"
 
 #include <chrono>
 #include <cstddef>
@@ -72,7 +71,7 @@ public:
   std::optional<ReadableRoadmap> open(const TreeId& tree, const std::optional<UserId>& caller);
 
   // The roadmap's access as a door that reads no more than its owner and who may read it checks it (the share card and
-  // video): what open() reads, as the rooms' accessOf answers it.
+  // video): what open() reads.
   std::optional<TreeAccess> access(const TreeId& tree, const std::optional<UserId>& caller);
 
   // The activity feed's events after `since`, the latest `limit` of them, named by the roadmap's present steps.
@@ -85,8 +84,8 @@ public:
 
   SharedRoadmap shared(const ReadableRoadmap& roadmap);
 
-  // Every alive public root a person owns, read alone, as the rooms' gallery lists every owned public tree. Its owner's
-  // other roadmaps, which its steps may open, are followed as the rooms' follows are (OwnerFollows): only for an owner
+  // Every alive public root a person owns, read alone. Its owner's other roadmaps, which its steps may open, are
+  // followed under OwnerFollows' bounds: only for an owner
   // whose roots on the wall open one, in the order the wall shows their cards before their marks are known, within `cap`
   // in all; an owner left unread is shown with the steps that open a roadmap set aside.
   EngineWall wall(std::chrono::milliseconds cap);
