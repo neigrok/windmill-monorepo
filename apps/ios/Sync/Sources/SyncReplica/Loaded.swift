@@ -16,6 +16,9 @@ public struct LoadedReplica: Sendable {
   // The scopes uncovered projections target as the load found them, which a partial load cannot read off its entries.
   let loadedProjectionTargets: [ScopeRef]
   public private(set) var confirmed: [ScopeRef: Rows]
+  // By scope, an upper bound of the visible records of each type the load counted (`RowSelection.counts`) as the store
+  // found them: its visible confirmed rows and every record an entry touches, together.
+  public let visibleBounds: [ScopeRef: [String: Int]]
   public private(set) var staging: [ScopeRef: Staging]
   public private(set) var spent: [ScopeRef: [RecordKey: SpentID]]
   public private(set) var cursors: [ScopeRef: CursorRecord]
@@ -37,8 +40,8 @@ public struct LoadedReplica: Sendable {
   // Cursors, known scopes and staging digests are always loaded whole; rows, outbox entries, notices and the journal as a
   // planner needs, `notices` nil when they were not loaded. Device rows are keyed by product, then by their key's bytes.
   public init(meta: ReplicaMeta, outbox: [IndexedEntry] = [], entries: EntrySelection = .every, unreadCommitOrder: Int64 = 0,
-              projectionTargets: [ScopeRef] = [], confirmed: [ScopeRef: Rows] = [:], staging: [ScopeRef: Staging] = [:],
-              spent: [ScopeRef: [RecordKey: SpentID]] = [:], cursors: [ScopeRef: CursorRecord] = [:],
+              projectionTargets: [ScopeRef] = [], confirmed: [ScopeRef: Rows] = [:], visibleBounds: [ScopeRef: [String: Int]] = [:],
+              staging: [ScopeRef: Staging] = [:], spent: [ScopeRef: [RecordKey: SpentID]] = [:], cursors: [ScopeRef: CursorRecord] = [:],
               known: [ScopeRef: KnownKind] = [:], notices: [Notice]? = [], deviceRows: [String: JSON.Object] = [:],
               journal: LoadedJournal = .whole(Journal()), wholeScopes: Bool, isActive: Bool = false) {
     self.meta = meta
@@ -47,6 +50,7 @@ public struct LoadedReplica: Sendable {
     self.unreadCommitOrder = unreadCommitOrder
     loadedProjectionTargets = projectionTargets
     self.confirmed = confirmed
+    self.visibleBounds = visibleBounds
     self.staging = staging
     self.spent = spent
     self.cursors = cursors

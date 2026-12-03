@@ -210,8 +210,9 @@ extension Benchmarks {
     // Beside 0, 1,000 and 10,000 separate unsent entries, each a change of one of 1,000 confirmed tags no measure names, on
     // disk: a commit of a change to one confirmed tag, a held delete of one, a create of a tag, and leaving the app with a
     // held delete, which releases it (§7.3). Each measure beside 1,000 and 10,000 is held to the same measure beside none,
-    // but the create: step 8 counts the capped type, so it reads every tag and every entry that touches one, and grows with
-    // them. It is reported alone.
+    // but the create, which is held to a commit's budget (`CommitLatency.uncontendedBudgetMs`) at every size: step 8
+    // counts the capped type by a bound from the store's indexes, far under the cap here, so it reads no other tag and
+    // decodes no entry, but the bound steps once over each index row of a tag an entry touches, and so grows with them.
     @Test func aWriteBesideManySeparateEntries() async throws {
       let registry = try Self.registry()
       try await Bench.inDirectory { directory in
@@ -273,7 +274,9 @@ extension Benchmarks {
             try leave.time { try phone.engine.leave() }
             phone.engine.foreground()
           }
-          create.afterWarmUp(Self.warmUp).report()
+          let created = create.afterWarmUp(Self.warmUp)
+          created.report(p95Budget: CommitLatency.uncontendedBudgetMs)
+          #expect(created.percentile(95) <= CommitLatency.uncontendedBudgetMs, "\(created.measure) passes a commit's budget")
           for (name, taken) in [("change", change), ("delete", delete), ("leave", leave)] {
             let measure = taken.afterWarmUp(Self.warmUp)
             guard let still = besideNone[name] else {

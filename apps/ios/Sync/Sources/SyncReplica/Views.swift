@@ -41,6 +41,8 @@ public struct ScopeView: Sendable {
   public let mode: ViewMode
   let registry: Registry
   let coverage: Rows
+  // An upper bound of the visible records of each type the load counted rather than read (`LoadedReplica.visibleBounds`).
+  let visibleBounds: [String: Int]
   // The types this view holds whole as an act's earlier segment left them (`ActViews`), beside what its load read.
   let carriedTypes: Set<String>
   public private(set) var loaded: [RecordKey: ViewRecord]
@@ -54,6 +56,7 @@ public struct ScopeView: Sendable {
     self.mode = mode
     self.registry = registry
     coverage = replica.rows(scope)
+    visibleBounds = replica.visibleBounds[scope] ?? [:]
     let carriedTypes = carried?.wholeTypes ?? []
     self.carriedTypes = carriedTypes
     loaded = carried?.loaded.filter { carriedTypes.contains($0.key.type) } ?? [:]

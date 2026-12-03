@@ -102,6 +102,16 @@ public final class ScriptedTransport: SyncTransport {
     calls.compactMap { if case .pull(let request, _) = $0 { request } else { nil } }
   }
 
+  // Whether a push has reached the transport within `limit` of real time, looked for each millisecond: a test's bounded
+  // wait for the push its engine sends from another task, however loaded the machine.
+  public func pushArrives(within limit: Duration = .seconds(30)) async -> Bool {
+    let deadline = ContinuousClock.now.advanced(by: limit)
+    while pushes.isEmpty, ContinuousClock.now < deadline {
+      guard (try? await Task.sleep(for: .milliseconds(1))) != nil else { break }
+    }
+    return !pushes.isEmpty
+  }
+
   // The most pushes that were ever in flight at once.
   public var mostPushesInFlight: Int { state.withLock(\.mostPushesInFlight) }
 

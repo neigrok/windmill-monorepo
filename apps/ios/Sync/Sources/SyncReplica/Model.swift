@@ -616,21 +616,24 @@ public struct Rows: Sendable, Hashable {
 }
 
 // What a planner reads of one scope's rows, so its Action loads exactly that: some records and some whole types, or
-// every row. The outbox entries that touch the records it covers load with them (`EntrySelection`).
+// every row. The outbox entries that touch the records it covers load with them (`EntrySelection`). `counts` names the
+// types whose visible records the load bounds from the store's indexes (`LoadedReplica.visibleBounds`), reading none.
 public struct RowSelection: Sendable, Hashable {
   public var keys: Set<RecordKey>
   public var types: Set<String>
+  public var counts: Set<String>
   public var all: Bool
 
-  public init(keys: Set<RecordKey> = [], types: Set<String> = [], all: Bool = false) {
+  public init(keys: Set<RecordKey> = [], types: Set<String> = [], counts: Set<String> = [], all: Bool = false) {
     self.keys = keys
     self.types = types
+    self.counts = counts
     self.all = all
   }
 
   // What either selection reads.
   public func union(_ other: RowSelection) -> RowSelection {
-    RowSelection(keys: keys.union(other.keys), types: types.union(other.types), all: all || other.all)
+    RowSelection(keys: keys.union(other.keys), types: types.union(other.types), counts: counts.union(other.counts), all: all || other.all)
   }
 }
 
@@ -643,7 +646,8 @@ public struct EntrySelection: Sendable, Hashable {
   public var scopes: Set<ScopeRef>
   // The scopes uncovered projections target, which a subscription set read in the transaction joins (§7.9).
   public var projectionTargets: Bool
-  // Entries by local id: those the journal names, loaded with it where a load reads the journal (§7.3 Undo of an act).
+  // Entries by local id: one a planner names, and those the journal names, loaded with it where a load reads the journal
+  // (§7.3 Undo of an act).
   public var localIds: Set<String>
 
   public init(all: Bool = false, heldGestures: Bool = false, numbered: Set<Int64> = [], covered: CoveredEntries? = nil,

@@ -278,6 +278,80 @@ struct TransactionsTests {
     return [noneDue, noneHeld, oneDue, oneHeld]
   }
 
+  // §7.1 step 8: a create of a capped type bounds the type's visible records from the indexes and reads no other record of
+  // it while the bound and the create stay within the cap, the same beside 0 or 10,000 unsent entries that each change a
+  // confirmed card, and the bound searches indexes alone; one the bound would take past the cap reads the type whole, and
+  // is refused as before.
+  @Test func aCappedCreateCountsTheTypeWithoutReadingIt() throws {
+    let runs = try [0, 10_000].map { try Self.readsOfACappedCreate(besideEntriesOf: ["card0001"], unsent: $0) }
+    let replica = #"SELECT * FROM replica WHERE id = 'rp_1'"#
+    let cursors = "SELECT * FROM cursor WHERE replica = 1"
+    let confirmed = #"SELECT id FROM row_set WHERE replica = 1 AND scope = 'self/probe' AND role = 'confirmed'"#
+    let created = #"SELECT row FROM set_row WHERE row_set = 1 AND type = 'card' AND id = '"card0009"'"#
+    let anyRow = "SELECT EXISTS (SELECT 1 FROM set_row WHERE row_set = 1)"
+    let bound = """
+      SELECT COUNT(*) FROM (
+        SELECT set_row.id FROM row_set JOIN set_row ON set_row.row_set = row_set.id
+        WHERE row_set.replica = 1 AND row_set.scope = 'self/probe' AND row_set.role = 'confirmed' AND set_row.type = 'card' AND set_row.visible
+        UNION
+        SELECT id FROM outbox_touch WHERE scope = 'self/probe' AND type = 'card')
+      """
+    let spent = #"SELECT type, id, born, seq FROM spent WHERE replica = 1 AND scope = 'self/probe'"#
+    let touchingCreated = "SELECT outbox.local_id FROM outbox_touch JOIN outbox USING (local_id)\n"
+      + #"WHERE outbox_touch.scope = 'self/probe' AND outbox_touch.type = 'card' AND outbox_touch.id = '"card0009"' AND outbox.replica = 1"#
+    let above = { (count: Int) in "SELECT local_id, commit_order FROM outbox WHERE replica = 1 ORDER BY commit_order DESC LIMIT \(count)" }
+    let known = "SELECT scope, kind FROM known_scope WHERE replica = 1"
+    let active = "SELECT active_replica FROM device WHERE id = 1"
+    let carried = [
+      "SELECT EXISTS (SELECT 1 FROM outbox WHERE gesture_id = 'made')", "SELECT id FROM notice WHERE id >= 'notice:made/' AND id < 'notice:made0'",
+      """
+      SELECT EXISTS (SELECT 1 FROM journal_act WHERE act_id = 'made') OR EXISTS (SELECT 1 FROM inverse_request WHERE request_id = 'made')
+        OR EXISTS (SELECT 1 FROM inverse_request WHERE inverse_act_id = 'made') OR EXISTS (SELECT 1 FROM cancellation WHERE inverse_act_id = 'made')
+      """,
+    ]
+    let load = [replica, cursors, confirmed, created, anyRow, bound, spent, touchingCreated, above(1), known]
+    let withinCap = ["SELECT fork_guard, pending_sign_in, replica.id AS active FROM device JOIN replica ON replica.handle = device.active_replica",
+                     replica] + carried + load + ["SELECT product, key, value FROM device_row WHERE replica = 1", active,
+                     #"SELECT handle FROM replica WHERE id = 'rp_1'"#]
+    #expect(runs.map(\.reads) == [withinCap, withinCap])
+    #expect(runs.map(\.scans) == [[], []])
+    let atCap = try Self.readsOfACappedCreate(besideEntriesOf: ["card0002", "card0003"], unsent: 2)
+    #expect(atCap.outcome == .refused(.cap, detail: ["type": "card", "cap": 3]))
+    let whole = [replica, cursors, confirmed, created, "SELECT row FROM set_row WHERE row_set = 1 AND type = 'card'", anyRow, spent,
+                 touchingCreated, "SELECT DISTINCT outbox.local_id FROM outbox_touch JOIN outbox USING (local_id)\n"
+                   + "WHERE outbox_touch.scope = 'self/probe' AND outbox_touch.type = 'card' AND outbox.replica = 1",
+                 above(3), "SELECT * FROM outbox WHERE local_id IN ('u0/0', 'u1/0')", known, active]
+    #expect(Array(atCap.reads.suffix(whole.count)) == whole)
+    #expect(atCap.reads.filter { $0 == bound }.count == 1)
+  }
+
+  // The statements that read, of a create of a card given its id, in a bound replica that holds one confirmed card and
+  // `unsent` ready entries, each a live write of the next card `touched` names; the table scans their query plans hold
+  // but the one device row's, the bound's merged ids being no table; and the create's outcome.
+  static func readsOfACappedCreate(besideEntriesOf touched: [String], unsent: Int) throws -> (reads: [String], scans: [String], outcome: CommitOutcome) {
+    let scope = ScopeRef.product("probe")
+    let stamp = try Stamp("1000:0:r_aaaaaaaaaaaa")
+    let life = Lattice(life: Life(.alive, stamp), born: stamp)
+    var meta = ReplicaMeta(replica: "rp_1", state: .bound, account: "A")
+    meta.serverEpoch = "ep-1"
+    let ready = (0..<unsent).map { index in
+      OutboxEntry(localId: "u\(index)/0", gestureId: "u\(index)", lineage: "A", scope: scope, state: .ready, commitOrder: Int64(index + 1),
+                  releaseAt: 0, stamp: stamp,
+                  intent: Intent(scope: scope, deltas: [Delta(key: RecordKey("card", RecordID(touched[index % touched.count])), lattice: life)]))
+    }
+    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+      LoadedReplica(meta: meta, outbox: ready.map(IndexedEntry.init), confirmed: [scope: Rows([Row(key: RecordKey("card", "card0001"), lattice: life, seq: 1)])],
+                    wholeScopes: true),
+    ]), registry: Self.probe)
+    let taken = try Self.readsRecorded(by: store)
+    let outcome = try store.commit(Gesture(changes: [.create("card", id: .given("card0009"), ["title": "Nine"])], gestureId: "made"), in: scope,
+                                   instance: Instance(actor: try Stamp.Actor(ClientSteps.actor), deviceNow: 5000, appVersion: "1"),
+                                   identities: try QueuedIdentities([:]))
+    let reads = taken()
+    let plans = try store.read { tx in try reads.flatMap(tx.queryPlan) }
+    return (reads, plans.filter { $0.hasPrefix("SCAN") && !["SCAN CONSTANT ROW", "SCAN device", "SCAN (subquery-2)"].contains($0) }, outcome.value)
+  }
+
   // The SELECTs `store` runs from now on, with their arguments, each handed over once by the function this answers.
   static func readsRecorded(by store: Store) throws -> () -> [String] {
     let statements = Mutex<[String]>([])

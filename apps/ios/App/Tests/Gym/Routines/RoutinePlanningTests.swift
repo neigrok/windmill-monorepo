@@ -477,24 +477,41 @@ import UIKit
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
     let window = UIWindow(windowScene: scene)
-    // Without animations a push or pop lands within a run-loop turn, so a short settle shows any second event it records.
     UIView.setAnimationsEnabled(false)
     window.rootViewController = UIHostingController(rootView: RoutineEditor(gym: gym, editing: editing) { _ in })
     window.makeKeyAndVisible()
     defer { window.isHidden = true; window.rootViewController = nil; previousKeyWindow?.makeKeyAndVisible(); UIView.setAnimationsEnabled(true) }
     let screens = { telemetry.entries.withLock { $0.filter { $0.name == "gym_screen_viewed" }.compactMap { $0.properties["screen"] } } }
-    func settle(_ count: Int) async throws {
-      for _ in 0..<100 where screens().count < count { try await Task.sleep(for: .milliseconds(20)) }
-      try await Task.sleep(for: .milliseconds(100))
+    let sheet = { window.rootViewController?.presentedViewController }
+    let stack = { () -> UINavigationController? in
+      var pending = [window.rootViewController].compactMap { $0 }
+      while let next = pending.popLast() {
+        if let found = next as? UINavigationController { return found }
+        pending += next.children
+      }
+      return nil
     }
-    try await settle(1)
+    // Each step waits, for at most ten seconds, until its screens stand still and their events are in: the form asked for
+    // while the last one is still sliding away is never shown.
+    func reach(_ count: Int, sheetShown: Bool, pushed: Int) async throws {
+      let reached = {
+        screens().count == count && (sheet() != nil) == sheetShown && sheet()?.transitionCoordinator == nil
+          && stack()?.viewControllers.count == 1 + pushed && stack()?.transitionCoordinator == nil
+      }
+      let deadline = ContinuousClock.now + .seconds(10)
+      while !reached(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+      #expect(reached(), "screens \(screens()), sheet \(sheet() != nil), pushed \((stack()?.viewControllers.count ?? 0) - 1)")
+    }
+    try await reach(1, sheetShown: false, pushed: 0)
     for visit in 1...2 {
-      editing.editMovement(ID("bench-press"), gym: gym); try await settle(1 + visit)
-      editing.cancelMovement(); try await settle(1 + visit)
+      editing.editMovement(ID("bench-press"), gym: gym); try await reach(1 + visit, sheetShown: true, pushed: 0)
+      editing.cancelMovement(); try await reach(1 + visit, sheetShown: false, pushed: 0)
     }
-    editing.pickMovement(); try await settle(4)
-    editing.createMovement(named: "Made here", gym: gym); try await settle(5)
-    editing.cancelMovement(); editing.picking = false; try await settle(5)
+    editing.pickMovement(); try await reach(4, sheetShown: false, pushed: 1)
+    editing.createMovement(named: "Made here", gym: gym); try await reach(5, sheetShown: true, pushed: 1)
+    // The made movement opens on its focused name, and its Cancel lets go of the field before it closes; so does this.
+    window.endEditing(true); editing.cancelMovement(); try await reach(5, sheetShown: false, pushed: 1)
+    editing.picking = false; try await reach(5, sheetShown: false, pushed: 0)
     #expect(screens() == ["routine_editor", "routine_movement_editor", "routine_movement_editor", "routine_movement", "routine_movement_editor"])
   }
 
