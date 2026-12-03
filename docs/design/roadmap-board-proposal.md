@@ -257,12 +257,11 @@ never sits above eight-step columns.
 
 ## Data prerequisites
 
-- **Created sort** reads `createdMs` on each step (`carry/oldFormat/lattice.js`): the step's first addition to
-  this roadmap. Create, import and fork stamp it; rename, edit, completion and reset never touch it.
-  Restore re-stamps it, because a restored step's add-life must beat its removal; keeping the first
-  addition through restore needs a first-addition register on the wire (dogfood node
-  `rb-created-restore-born-at`). Genesis-stamped and legacy steps read as unknown. Unknown dates
-  sort last in both directions; ties keep stable order. Never infer a date.
+- **Created sort** reads each step's `createdAt` (`web/src/products/roadmap/domain/records.js`): the time of its
+  birth stamp, or, where its birth holds no time, the server's receipt of its create. Create, import and fork give a
+  step its birth; rename, edit, completion and reset never touch it, and a restore revives the step under the birth
+  it had. A step with neither reads as unknown. Unknown dates sort last in both directions; ties keep stable order.
+  Never infer a date.
 - **Unlocked sort** stays out until `unlockedAt` persists. The domain's graph derives present
   eligibility only.
 - **Done order** reads `completedAt`, which `model/progress.js` records per step.

@@ -19,8 +19,8 @@ and Android: §3–§15 and the layering tests of §2. It provides base interfac
 each product declares its own entities, value objects, aggregates, repositories, rules and actions. The
 kit names no product concept. Appendices A–C illustrate it; they are not kit content.
 
-**Consumers.** Gym (iOS, Android) and journal (iOS), with the phone Coach, and roadmap (iOS), whose
-`RoadmapDomain` declares its entities in tree and overlay scopes and its actions as acts (§9.5). An entity can bind to a
+**Consumers.** Gym (iOS, Android, web), journal (iOS, web), with the phone Coach, and roadmap (iOS, web), whose
+domain (`RoadmapDomain`, `web/src/products/roadmap/domain`) declares its entities in tree and overlay scopes and its actions as acts (§9.5). An entity can bind to a
 product, tree or overlay scope (engine D-4). An ordinary
 reader, action and plan addresses one scope; an act composes ordered scoped plans in one local transaction (§9.5).
 

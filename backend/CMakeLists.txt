@@ -44,7 +44,7 @@ endfunction()
 
 # Windmill is one modular-monolith backend behind a brand of products. `windmill_platform` is
 # the product-neutral core (auth, oauth, subscriptions, the MCP transport engine, the vendor edges);
-# `windmill_roadmap` is the skill-tree product (trees, the sync/room cluster, the roadmap tools)
+# `windmill_roadmap` is the skill-tree product (trees, its sync engine binding, the roadmap tools)
 # and depends on the platform, never the other way round. `windmill_journal` and `windmill_gym`
 # mirror that seam — one products/<name> library each, beside roadmap and linked into the server.
 
@@ -456,9 +456,8 @@ target_sources(windmill_platform PRIVATE
   platform/adapters/ws/SyncSocket.cpp)
 target_link_libraries(windmill_platform PUBLIC Drogon::Drogon libpqxx::pqxx OpenSSL::Crypto CURL::libcurl)
 
-# Roadmap adapters: the roadmap tools an AI agent drives (RoadmapTools), the sync/room socket,
-# the LLM edges, the JSON boundary, and the roadmap postgres/http surfaces. They reach the vendor
-# deps through windmill_platform (linked PUBLIC above).
+# Roadmap adapters: the roadmap tools an AI agent drives (RoadmapDoorTools), the LLM edges, the JSON boundary,
+# and the roadmap postgres/http surfaces. They reach the vendor deps through windmill_platform (linked PUBLIC above).
 target_sources(windmill_roadmap PRIVATE
   products/roadmap/adapters/auth/ForkSignup.cpp
   products/roadmap/adapters/email/ResendReminderSender.cpp

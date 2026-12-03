@@ -1279,8 +1279,8 @@ creation-stamp order.
 The domain's graph (`domainReading` in `model/domainReads.js`, one `FollowGraph` for each tree and set of marks) is the
 authority for locked, available and complete, and for what a step still owes (`owed`, and `owedIndex` for every step in
 one pass) and what completing it opens (`unlocks`); the Board is the domain's `BoardRead`. An edge inherits its source
-node's state. Legend order lives in the lattice and is written by
-`ReorderKinds`; `Legend`'s array operations also serve import drafts. Genesis kinds and stamps come from
+node's state. Legend order is each kind's `ord` (`domain/kinds.js`), which the room never reorders and the carry-over
+writes by `MoveKind`; `model/Legend.js`'s array operations serve the room's legend and import drafts. Genesis kinds and stamps come from
 `packages/api-contract/genesis.js`, checked by `vite.config.js`.
 
 `theme.js` supplies WebGL's resolved light and dark palettes, shared geometry and the DOM kind-hue fallback.

@@ -7,8 +7,7 @@
 // kept beside the roadmaps a sign-in's Discard takes, and the old stores the carry-over carried into them; and what an
 // explicit sign-out, an account replacement and an account closure take from the browser: every replica's landing notes,
 // a dormant one's included, the told notice ids, what the browser kept of every roadmap but the anonymous ones, and, where
-// the account's replica went with a Discard, the old stores its question named. The route table hands these to the shell
-// only where the room reads the copy.
+// the account's replica went with a Discard, the old stores its question named. The route table hands these to the shell.
 
 import { effectsOf } from '../../../../../packages/api-contract/sync/reference/client/projections.js';
 import { Id } from '../../../platform/domain-kit/entities.js';

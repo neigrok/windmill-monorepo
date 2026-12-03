@@ -14,7 +14,7 @@ namespace wm {
 //     <argument or JSON path> <what was wrong>, <what was given>, <what is legal>
 //
 // A message names the argument by its PUBLISHED spelling. The TOOL name is stamped once by
-// RoadmapTools::callTool, so no message here repeats it. Every check answers nullopt when the
+// RoadmapDoorTools::callTool, so no message here repeats it. Every check answers nullopt when the
 // argument is fine and the whole sentence when it is not.
 
 // Whether "" is a legal value for a required string.

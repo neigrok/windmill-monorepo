@@ -1,4 +1,4 @@
-// A roadmap's birth where the room reads the device's copy (roadmap-on-the-engine.md §5 Create a roadmap, Signed out): the
+// A roadmap's birth (roadmap-on-the-engine.md §5 Create a roadmap, Signed out): the
 // domain's `CreateRoadmap` on the replica the engine holds active, so a roadmap made signed out lives in the browser's
 // anon replica until a sign-in's lineage rule takes it to an account, and one made signed in in the account's replica,
 // which the engine sends. A plan's legend of its own takes the genesis kinds' place, and the steps it brings done are

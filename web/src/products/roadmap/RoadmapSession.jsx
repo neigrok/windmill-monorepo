@@ -1,4 +1,4 @@
-// Roadmap's session where the room reads the device's copy (routes.session): above every room, the step draft that outlives
+// Roadmap's session (routes.session): above every room, the step draft that outlives
 // its view, and beside every room the one list of what cannot land, which the account menu opens (§6, flow 49). On every
 // load it carries what roadmap's old bundle kept in this browser into the replica (§8.2).
 

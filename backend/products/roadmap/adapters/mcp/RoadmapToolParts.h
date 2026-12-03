@@ -18,9 +18,8 @@
 #include <variant>
 #include <vector>
 
-// What roadmap's two tool hosts say alike, the one over rooms (RoadmapTools) and the one through the engine's door
-// (RoadmapDoorTools): the checks of a call's arguments that read no tree, the marks a call carries, and the words a
-// refusal and a receipt are written in.
+// What roadmap's tool host through the engine's door (RoadmapDoorTools) says: the checks of a call's arguments that
+// read no tree, the marks a call carries, and the words a refusal and a receipt are written in.
 
 namespace wm {
 
