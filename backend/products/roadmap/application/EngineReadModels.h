@@ -11,6 +11,7 @@
 #include "products/roadmap/domain/read/RoadmapAccount.h"
 #include "products/roadmap/ports/OpLog.h"
 #include "products/roadmap/ports/RoadmapRecords.h"
+#include "products/roadmap/ports/ReminderRepository.h"
 #include "products/roadmap/ports/TreeRepository.h"
 
 #include <chrono>
@@ -63,7 +64,7 @@ struct SharedRoadmap {
 // Roadmap's read models over its engine records (roadmap-on-the-engine.md §7), which the routes answer while the engine
 // serves roadmap: each is the read domain's answer (domain/read) over the owner's roadmaps, told in the words the routes
 // answered before. A roadmap that does not stand is hidden from everyone, its owner included (§5 Hidden).
-class EngineReadModels {
+class EngineReadModels : public RoadmapReadiness {
 public:
   EngineReadModels(RoadmapRecords& records, OpLog& activity, Clock& clock);
 
@@ -93,7 +94,7 @@ public:
 
   // One row per standing root of `owner`'s, with their own marks: the steps whose prerequisites are met and that are
   // not complete, in id order.
-  std::vector<TreeReadiness> readiness(const UserId& owner);
+  std::vector<TreeReadiness> readiness(const UserId& owner) override;
 
 private:
   RoadmapRecords& records_;

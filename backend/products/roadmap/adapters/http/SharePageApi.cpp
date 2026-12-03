@@ -4,23 +4,19 @@
 #include "platform/adapters/http/PageShell.h"
 #include "platform/application/WriteObservation.h"
 #include "platform/domain/Origin.h"
-#include "products/roadmap/application/TreeRoom.h"
 #include "products/roadmap/domain/Tree.h"
 #include "products/roadmap/domain/WebAddress.h"
 
 #include <exception>
-#include <mutex>
 #include <optional>
 
 namespace wm {
 
-SharePageApi::SharePageApi(std::shared_ptr<RoomRegistry> registry, std::shared_ptr<TreeRepository> trees,
-                           std::shared_ptr<AuthService> auth, std::shared_ptr<OgVideoRepository> videos,
-                           std::string webRoot, std::string appOrigin, std::shared_ptr<EngineReadModels> engine,
+SharePageApi::SharePageApi(std::shared_ptr<AuthService> auth, std::shared_ptr<OgVideoRepository> videos, std::string webRoot,
+                           std::string appOrigin, std::shared_ptr<EngineReadModels> engine,
                            std::shared_ptr<FailureReporter> failures)
-    : registry_(std::move(registry)), trees_(std::move(trees)), auth_(std::move(auth)),
-      videos_(std::move(videos)), webRoot_(std::move(webRoot)), appOrigin_(std::move(appOrigin)), engine_(std::move(engine)),
-      failures_(std::move(failures)) {}
+    : auth_(std::move(auth)), videos_(std::move(videos)), webRoot_(std::move(webRoot)), appOrigin_(std::move(appOrigin)),
+      engine_(std::move(engine)), failures_(std::move(failures)) {}
 
 std::string SharePageApi::renderShell(const std::string& shell, const std::string& origin, const std::string& title,
                                       std::size_t steps, Visibility visibility, const std::string& id,
@@ -74,69 +70,18 @@ std::string SharePageApi::renderShell(const std::string& shell, const std::strin
 }
 
 std::optional<SharedRoadmap> SharePageApi::sharedOf(const std::string& id, const std::optional<UserId>& caller) {
-  if (engine_) {
-    WriteObservation observation{"roadmap.share.read", "roadmap", "share", "", failures_.get()};
-    WriteContext context{observation};
-    try {
-      std::optional<SharedRoadmap> shared;
-      if (const std::optional<ReadableRoadmap> roadmap = engine_->open(TreeId{id}, caller)) shared = engine_->shared(*roadmap);
-      observation.skip();
-      return shared;
-    } catch (const std::exception& failure) {
-      // An infrastructure failure leaves it unreadable, so the shell is served verbatim, and is reported.
-      observation.fail(failure);
-      return std::nullopt;
-    }
-  }
-  {
-    bool readable = false;
-    bool subtree = false;
-    std::string title;
-    std::size_t steps = 0;
-    Visibility visibility = Visibility::private_;
-    {
-      std::lock_guard<std::mutex> lock(registry_->strandFor(TreeId{id}));
-      WriteObservation observation{"roadmap.share.read", "roadmap", "share", "", failures_.get()};
-      // The reads made for it are of its request: a failure one of them reports is the request's one Issue.
-      WriteContext context{observation};
-      try {
-        // Authorize on the stored row BEFORE opening: this door is anonymous, so opening first would
-        // let a stranger pull the lattice of any id they guess off disk and into memory.
-        const std::optional<TreeAccess> access = registry_->accessOf(TreeId{id});
-        if (access && canRead(caller, access->owner, access->visibility)) {
-          TreeRoom* room = registry_->open(TreeId{id});
-          if (room) {
-            readable = true;
-            subtree = room->parent().has_value();
-            if (!subtree) title = room->title().value;  // a subtree's own register is read by nothing
-            steps = room->snapshot().nodes.size();
-            visibility = room->visibility();
-          }
-        }
-        observation.skip();  // a read that does not fail leaves no completion line
-      } catch (const std::exception& failure) {
-        // An infrastructure failure leaves it unreadable, so the shell is served verbatim, and is reported.
-        observation.fail(failure);
-      }
-    }
-
-    // Taken OUTSIDE the room strand, and only for a readable tree. A subtree is named by its owning step's label, read
-    // through its parent; a tree that went away meanwhile, or a read that failed, leaves the shell verbatim, the failure
-    // reported as the place read's.
-    if (readable && subtree) {
-      WriteObservation observation{"roadmap.tree.place", "roadmap", "share", "", failures_.get()};
-      try {
-        const std::optional<Place> place = trees_->placeOf(TreeId{id});
-        readable = place.has_value();
-        if (place) title = place->title;
-        observation.skip();
-      } catch (const std::exception& failure) {
-        observation.fail(failure);
-        readable = false;
-      }
-    }
-    if (!readable) return std::nullopt;
-    return SharedRoadmap{title, steps, visibility, trees_->loadForkLineage(TreeId{id})};
+  WriteObservation observation{"roadmap.share.read", "roadmap", "share", "", failures_.get()};
+  // The reads made for it are of its request: a failure one of them reports is the request's one Issue.
+  WriteContext context{observation};
+  try {
+    std::optional<SharedRoadmap> shared;
+    if (const std::optional<ReadableRoadmap> roadmap = engine_->open(TreeId{id}, caller)) shared = engine_->shared(*roadmap);
+    observation.skip();
+    return shared;
+  } catch (const std::exception& failure) {
+    // An infrastructure failure leaves it unreadable, so the shell is served verbatim, and is reported.
+    observation.fail(failure);
+    return std::nullopt;
   }
 }
 

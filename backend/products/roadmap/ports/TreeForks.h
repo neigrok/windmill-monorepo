@@ -12,8 +12,8 @@
 namespace wm {
 
 // The fork of a roadmap (Roadmap on the sync engine §7, Fork is the server's): a readable root's branch copied into a
-// person's account under new ids, `POST /v1/trees/{id}/fork` and the fork a sign-up plants. ForkService copies through
-// roadmap's rooms; DoorForks through the engine's door, where ROADMAP_ENGINE_ENABLED serves roadmap's scopes.
+// person's account under new ids, `POST /v1/trees/{id}/fork` and the fork a sign-up plants, through the engine's door
+// (DoorForks).
 class TreeForks {
 public:
   // `busy`: the engine could not take the fork now, nothing new written; `requestConflict`: its request key was sent

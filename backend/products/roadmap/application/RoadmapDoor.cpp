@@ -26,8 +26,6 @@ RoadmapDoor::~RoadmapDoor() { stop(); }
 
 void RoadmapDoor::stop() { workers_.stopAndJoin(); }
 
-bool RoadmapDoor::serving() const { return catalog_.serves("roadmap"); }
-
 Json::Value RoadmapDoor::run(const UserId& account, const std::optional<std::string>& requestId, const std::string& operation,
                              const Json::Value& args, const std::function<Json::Value(Call&)>& body) {
   const std::string door = currentWriteDoor();

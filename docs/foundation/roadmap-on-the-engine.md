@@ -10,13 +10,12 @@ so reviews, code and roadmap nodes can cite them.
 [sync engine](engine.md), beside gym and journal: the registry is pinned
 (`packages/api-contract/sync/roadmap.registry.json`, composed beside gym's and journal's), the
 engine's JavaScript reference model server carries its rules ([engine](engine.md) Appendix A.1), the
-C++ server binds roadmap (`backend/products/roadmap/sync/`) and serves its scopes where
-`ROADMAP_ENGINE_ENABLED` is set, as production's host sets it, and the web's room reads the device's
-copy (§8.4). Production's roadmaps were adopted by §8.1's cutover. Roadmap's
-own sync, a lattice and a socket described in [graph sync](../GRAPH_SYNC_DESIGN.md) and
-[the roadmap tree engine](../../backend/SPEC.md), serves only where the switch is unset; the web holds
-none of it but the old stores' reader the carry-over uses (§8.2), and the server's code and tables
-remain until their deletion (§12). The build order, that deletion included, lives in the
+C++ server binds roadmap (`backend/products/roadmap/sync/`) and serves its scopes, and the web's room
+reads the device's copy (§8.4). Production's roadmaps were adopted by §8.1's cutover. Roadmap's own sync,
+a lattice and a socket described in [graph sync](../GRAPH_SYNC_DESIGN.md) and
+[the roadmap tree engine](../../backend/SPEC.md), serves nowhere; the web holds none of it but the old
+stores' reader the carry-over uses (§8.2), and the server's code and tables remain until their deletion
+(§12). The build order, that deletion included, lives in the
 Roadmap on the engine roadmap tree, which the dogfood tree (`t_9362d9bc883e0a1e`) opens from the node
 `roadmap-on-the-engine`; the deletion is its node `m5-delete-roadmaps-own-sync`.
 
@@ -524,7 +523,7 @@ items it carried, and each record it set aside for §6's one list.
   body code `client-update-required`, and so do the reads and writes §7's table retires, all before
   authentication or parsing. A browser cannot read why an upgrade failed, so a room whose socket
   never opens reads the plain `GET`: that answer is how it learns its build is retired. The server
-  answers so wherever `ROADMAP_ENGINE_ENABLED` serves roadmap's scopes, and logs each refusal as one
+  answers so, and logs each refusal as one
   line under the route's static operation, never as an Issue.
 - A tab older than that release stays offline and keeps what it writes in the old store, which the
   next load of the new bundle carries over (§8.2).

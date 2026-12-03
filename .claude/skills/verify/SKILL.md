@@ -490,7 +490,7 @@ dark on a local server, so the echo sheet is driven by the in-process `journal-e
 `apps/ios/App/UITests/RoadmapIntegrationFlowTests.swift` reads the server origin from `WM_ROADMAP_E2E_SERVER`, two
 signed-in sessions from the JSON files at `WM_ROADMAP_E2E_OWNER` and `WM_ROADMAP_E2E_READER` (minted like the gym's
 `signed` identity above) and the title of a roadmap the owner holds from `WM_ROADMAP_E2E_ROADMAP`; pass each prefixed
-`TEST_RUNNER_`, or the test skips. The server runs with `ROADMAP_ENGINE_ENABLED=1`, and the owner's roadmap is planted
+`TEST_RUNNER_`, or the test skips. The owner's roadmap is planted
 through MCP (`roadmap_create_tree`, then `roadmap_import_subgraph` with steps, links and `progress`). Signed in as the
 owner, the test makes the roadmap public in Share, copies its link, exports it (the launch's `-roadmap-export
 roadmap-e2e.md` writes the file to the app's temporary folder, `xcrun simctl get_app_container <simulator>

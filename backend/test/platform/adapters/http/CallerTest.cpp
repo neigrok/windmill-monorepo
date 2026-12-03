@@ -16,7 +16,7 @@
 #include "products/roadmap/adapters/http/OgVideoApi.h"
 #include "products/roadmap/adapters/http/SharePageApi.h"
 #include "products/roadmap/adapters/http/TreeApi.h"
-#include "products/roadmap/application/ForkService.h"
+#include "products/roadmap/application/EngineReadModels.h"
 #include "products/roadmap/domain/LooseGraph.h"
 #include "test/DrogonLoopback.h"
 #include "test/platform/Fakes.h"
@@ -204,40 +204,38 @@ std::string webRoot() {
   return dir.string();
 }
 
-// Behind the roadmap's REST reads and pages over its rooms: Ann's private roadmap t_mine with its card and video, her
-// public one t_open with its card, and another account's public one to fork, t_src.
+// Behind the roadmap's REST reads and pages over the engine's records: Ann's private roadmap t_mine with its card and
+// video, her public one t_open with its card, and another account's public one to fork, t_src.
 struct Roadmaps {
+  // A fork that copies whatever it is asked to: these doors read the credentials before anything is copied.
+  struct Forks final : TreeForks {
+    Result fork(const TreeId&, const std::string&, const std::string&, const UserId&, const std::optional<std::string>&) override {
+      TreeData copy;
+      copy.id = TreeId{"t_copy"};
+      return Result{.outcome = Outcome::forked, .data = copy};
+    }
+    std::optional<Description> describe(const TreeId&) override { return std::nullopt; }
+  };
+
   Accounts& accounts;
-  std::shared_ptr<FakeProgressRepository> progress = std::make_shared<FakeProgressRepository>();
-  std::shared_ptr<FakeTreeRepository> trees = std::make_shared<FakeTreeRepository>(*progress);
-  std::shared_ptr<FakeOpLog> ops = std::make_shared<FakeOpLog>();
-  FakeBus bus;
-  FakeTokens tokens;
-  HeldRetries retries;
-  std::shared_ptr<RoomRegistry> rooms = std::make_shared<RoomRegistry>(*trees, *ops, bus, retries.timer());
-  std::shared_ptr<ForkService> fork = std::make_shared<ForkService>(*rooms, *trees, tokens, *accounts.clock);
-  std::shared_ptr<OwnerProgress> ownerProgress = std::make_shared<OwnerProgress>(*progress, *trees, *accounts.clock);
+  FakeRoadmapRecords records;
+  FakeOpLog activity;
+  std::shared_ptr<EngineReadModels> reads = std::make_shared<EngineReadModels>(records, activity, *accounts.clock);
   std::shared_ptr<ShareCards> cards = std::make_shared<ShareCards>();
   std::shared_ptr<FakeOgVideoRepository> videos = std::make_shared<FakeOgVideoRepository>();
-  TreeApi api{rooms, trees, ownerProgress, ops, accounts.auth, fork, nullptr, nullptr};
-  SharePageApi share{rooms, trees, accounts.auth, videos, webRoot(), "https://share.example", nullptr, nullptr};
-  OgImageApi card{cards, rooms, accounts.auth, nullptr};
-  OgVideoApi video{videos, rooms, accounts.auth, nullptr};
+  TreeApi api{accounts.auth, std::make_shared<Forks>(), reads, nullptr};
+  SharePageApi share{accounts.auth, videos, webRoot(), "https://share.example", reads, nullptr};
+  OgImageApi card{cards, accounts.auth, reads};
+  OgVideoApi video{videos, accounts.auth, reads};
 
   explicit Roadmaps(Accounts& seated) : accounts(seated) {
-    plant("t_mine", "Mine", accounts.ann, Visibility::private_);
-    plant("t_open", "Open", accounts.ann, Visibility::public_);
-    plant("t_src", "Source", UserId{"owner"}, Visibility::public_);
+    records.plant(accounts.ann, "t_mine", "Mine", "private");
+    records.plant(accounts.ann, "t_open", "Open", "public");
+    records.plant(UserId{"owner"}, "t_src", "Source", "public");
     const std::string png = std::string("\x89PNG\r\n\x1a\n", 8) + "card";
     cards->byId["t_mine"] = png;
     cards->byId["t_open"] = png;
     videos->byId["t_mine"] = StoredVideo{"video-bytes", "video/mp4"};
-  }
-
-  void plant(const char* id, const char* title, const UserId& owner, Visibility visibility) {
-    LooseGraph graph;
-    graph.createNode(NodeId{"sail"}, "Learn to sail", "", NodeColor::sky, Hlc{1, 0, "seed"});
-    trees->byId[id] = StoredTree{graph.exportState(), LegendState{}, {title, {}}, 0, owner, visibility};
   }
 
   // The share page's status, whether it shows the roadmap's title or the bare shell, and whom a cache may keep it for.
@@ -336,11 +334,11 @@ std::vector<Door> doors() {
          return statusOf(answerOf([&](HttpCallback&& reply) { api.preferences(req, std::move(reply)); }));
        },
        accountDoor("200 rolled s-ann")},
-      {"GET /v1/trees/{Ann's private roadmap}",
+      {"GET /v1/trees/{Ann's private roadmap}/progress",
        [](Accounts& accounts, const sync::HeaderOccurrences& lines) {
          Roadmaps roadmaps{accounts};
-         const drogon::HttpRequestPtr req = received("GET", "/v1/trees/t_mine", lines);
-         return statusOf(answerOf([&](HttpCallback&& reply) { roadmaps.api.getTree(req, std::move(reply), "t_mine"); }));
+         const drogon::HttpRequestPtr req = received("GET", "/v1/trees/t_mine/progress", lines);
+         return statusOf(answerOf([&](HttpCallback&& reply) { roadmaps.api.getProgress(req, std::move(reply), "t_mine"); }));
        },
        openDoor("200 rolled s-ann", "404")},
       {"POST /v1/trees/{id}/fork",

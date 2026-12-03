@@ -16,7 +16,7 @@
 namespace wm::fake {
 
 // Records what was asked of it in the order it was asked: DECIDE → CLAIM → SEND is an ordering guarantee.
-struct FakeReminders : ReminderRepository {
+struct FakeReminders : ReminderRepository, RoadmapReadiness {
   struct Claim {
     UserId user;
     std::string slotDate;
@@ -33,7 +33,7 @@ struct FakeReminders : ReminderRepository {
   int locksReleased = 0;
   int askedLimit = 0;
   std::vector<DueUser> due;
-  std::map<std::string, std::vector<TreeReadiness>> readiness;
+  std::map<std::string, std::vector<TreeReadiness>> ready;
   std::map<std::string, std::uint64_t> lastActive;
   std::map<std::string, std::uint64_t> born;
   std::set<std::string> weeksOwnedElsewhere;  // users whose claim must lose the race
@@ -63,9 +63,9 @@ struct FakeReminders : ReminderRepository {
     askedLimit = limit;
     return due;
   }
-  std::vector<TreeReadiness> readinessFor(const UserId& user) override {
+  std::vector<TreeReadiness> readiness(const UserId& user) override {
     if (unreadable.count(user.str())) throw std::runtime_error("tree_nodes is on fire");
-    return readiness[user.str()];
+    return ready[user.str()];
   }
   std::uint64_t lastActiveAtMs(const UserId& user) override { return lastActive[user.str()]; }
   std::uint64_t accountCreatedAtMs(const UserId& user) override { return born[user.str()]; }

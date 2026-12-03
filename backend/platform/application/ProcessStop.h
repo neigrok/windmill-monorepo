@@ -24,6 +24,8 @@ public:
     std::function<void()> closeDoors;
     std::function<void()> giveUp;
   };
+  // The server's deadline for everything still running at the signal, counted from it.
+  static constexpr std::chrono::milliseconds kStopBudget{5000};
   // What `giveUp` may take to flush the log and the failure reports before it ends the process: the deploy gives a
   // container its budget and this, and a little more, to stop (deploy/README.md).
   static constexpr std::chrono::milliseconds kExitFlushLimit{3000};

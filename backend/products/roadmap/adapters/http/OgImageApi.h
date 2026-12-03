@@ -3,7 +3,6 @@
 #include "platform/application/AuthService.h"
 #include "products/roadmap/ports/OgImageRepository.h"
 #include "products/roadmap/application/EngineReadModels.h"
-#include "products/roadmap/application/RoomRegistry.h"
 
 #include <drogon/HttpRequest.h>
 #include <drogon/HttpResponse.h>
@@ -20,7 +19,7 @@ using HttpCallback = std::function<void(const drogon::HttpResponsePtr&)>;
 // redirects to the generic card rather than 404.
 class OgImageApi {
 public:
-  OgImageApi(std::shared_ptr<OgImageRepository> images, std::shared_ptr<RoomRegistry> rooms,
+  OgImageApi(std::shared_ptr<OgImageRepository> images,
              std::shared_ptr<AuthService> auth, std::shared_ptr<EngineReadModels> engine);
 
   void putImage(const drogon::HttpRequestPtr& req, HttpCallback&& callback, const std::string& id);
@@ -28,9 +27,8 @@ public:
 
 private:
   std::shared_ptr<OgImageRepository> images_;
-  std::shared_ptr<RoomRegistry> rooms_;
   std::shared_ptr<AuthService> auth_;
-  // Set where the engine serves roadmap: the tree's access is read from its records instead of its room.
+  // The tree's access, read from the engine's records.
   std::shared_ptr<EngineReadModels> engine_;
 };
 

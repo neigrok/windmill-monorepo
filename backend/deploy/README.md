@@ -370,21 +370,22 @@ they are kept together:
 
 | What | Value | Where |
 | --- | --- | --- |
-| The server's deadline for everything still running after the signal | 5 s | `RoomRegistry::kShutdownSaveBudget` |
+| The server's deadline for everything still running after the signal | 5 s | `ProcessStop::kStopBudget` |
 | The time Docker gives the container to stop | 10 s | `stop_grace_period` of `server` in `docker-compose.yml` |
 
 At the signal the server takes no new write on any door: a new connection is refused, an open one
 is closed once the request on it has been answered, and a request that still reaches it is answered
-a bare `503`. It saves what is in flight and what its rooms still hold. A stop that is over inside
-the 5 s ends by itself. One that is not is cut there, whatever is still running: the server logs
-`server_stop outcome=cut-at-deadline`, then `roadmap_tree_save outcome=lost-at-shutdown rooms=N` for
-the rooms that hold a write the store does not. Either way it writes out its log and its failure
-reports within 3 s more (`ProcessStop::kExitFlushLimit`), leaving reports it cannot send by then,
-and exits 0 (`SPEC.md`, "The server stops in one order").
+a bare `503`, with no body. A request being served at the signal is answered as it would be. A stop
+that is over inside the 5 s ends by itself. One that is not is cut there, whatever is still running —
+a request, a worker of the sync engine, a statement: the server logs
+`server_stop outcome=cut-at-deadline budget_ms=5000`, and a request cut there was never answered, while what it had
+already stored is stored. Either way it writes out its log and its failure reports within 3 s more
+(`ProcessStop::kExitFlushLimit`), leaving reports it cannot send by then, and exits 0
+(`platform/application/ProcessStop.h`, `platform/infra/main.cpp`).
 The 10 s is that deadline, the 3 s, and room to spare, rounded up; a stop cut at the deadline
 with no report left to send measures 5.0 to 5.1 s. Compose's own default, were the line removed, is also 10 s, and stating it
-is what keeps the two numbers together: a server killed at the end of the grace period loses what it
-had acked and not stored without the `lost-at-shutdown` line, so the deadline may be raised only
+is what keeps the two numbers together: a server killed at the end of the grace period ends without
+its log and its failure reports, so the deadline may be raised only
 with the grace period, and the `deploy_stop_grace` check in ctest fails when the grace no longer
 covers both. The first deploy that carries a new `stop_grace_period` stops the old container under
 the grace that container was created with, so a changed value holds from the deploy after.
@@ -441,12 +442,9 @@ the promotion rule below admits a schema 14 web against a schema 13 server; a cl
 hello served as its account advertises 14, and to an older server the life alone, which it admits.
 
 Schema 13 composes roadmap's registry beside gym's and journal's, and the server binds it
-(`products/roadmap/sync/`). The server reads `ROADMAP_ENGINE_ENABLED` only from the host's `roadmap-engine.env`, which
-holds `ROADMAP_ENGINE_ENABLED=1` ([below](#roadmaps-switch-onto-the-sync-engine)), so production serves roadmap's
-scopes from the `roadmap_*` tables `db/schema.sql` creates, which hold production's roadmaps, and the
-rooms' routes and `/v1/socket` answer 410 `client-update-required` (`SPEC.md`, HTTP surface). Roadmap's own tables
-stay beside them, served by nothing, until the Roadmap on the engine tree's node `m5-delete-roadmaps-own-sync` deletes
-them with roadmap's own sync.
+(`products/roadmap/sync/`). Production serves roadmap's scopes from the `roadmap_*` tables `db/schema.sql` creates,
+which hold production's roadmaps, and the routes of roadmap's own sync and `/v1/socket` answer 410
+`client-update-required` (`SPEC.md`, HTTP surface). Roadmap's own tables stay beside them, served by nothing.
 
 A change of the registry's minimum ships in these steps. The old minimum is the live hello's `minSchema` and the new
 one the composed registries' `minVersion`; for schema 16 they are 15 and 16, so schema 15 is refused.
@@ -861,7 +859,9 @@ no designed pause page exists.
 ## Roadmap's switch onto the sync engine
 
 Production serves roadmap through the sync engine ([roadmap on the engine](../../docs/foundation/roadmap-on-the-engine.md)).
-Two host files hold that, and no deploy writes either:
+The server serves roadmap on the engine whatever the switch says, and reads no `ROADMAP_ENGINE_ENABLED`; an image
+built before it stopped reading the switch serves roadmap on the engine only with the switch on. Two host files keep
+that switch on for such an image, and no deploy writes either:
 
 - **The server**: `~/windmill/roadmap-engine.env`, which compose reads into the server alone (`env_file`), holds
   `ROADMAP_ENGINE_ENABLED=1`. No deploy renders, ships or changes it. `deploy-production.sh` creates it empty where it

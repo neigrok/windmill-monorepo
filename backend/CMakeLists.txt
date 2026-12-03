@@ -408,9 +408,8 @@ add_test(NAME deploy COMMAND ${CMAKE_COMMAND} -DCADDYFILE=${CMAKE_SOURCE_DIR}/de
                              -P ${CMAKE_SOURCE_DIR}/test/deploy/caddyfile_forwards_credentials.cmake)
 # The time a deploy gives the server to stop is longer than the server may take (deploy/README.md).
 add_test(NAME deploy_stop_grace COMMAND ${CMAKE_COMMAND} -DCOMPOSE=${CMAKE_SOURCE_DIR}/deploy/docker-compose.yml
-                                        -DREGISTRY=${CMAKE_SOURCE_DIR}/products/roadmap/application/RoomRegistry.h
                                         -DSTOP=${CMAKE_SOURCE_DIR}/platform/application/ProcessStop.h
-                                        -P ${CMAKE_SOURCE_DIR}/test/deploy/server_stop_grace_covers_the_save_budget.cmake)
+                                        -P ${CMAKE_SOURCE_DIR}/test/deploy/server_stop_grace_covers_the_stop_budget.cmake)
 
 # The adapters, folded straight into windmill_platform / windmill_roadmap / windmill_journal / windmill_gym, so a
 # product is one library with its vendor edges in it.
@@ -492,7 +491,6 @@ target_sources(windmill_roadmap PRIVATE
   products/roadmap/adapters/http/GalleryApi.cpp
   products/roadmap/adapters/http/OgImageApi.cpp
   products/roadmap/adapters/http/OgVideoApi.cpp
-  products/roadmap/adapters/http/TreeRegistryApi.cpp
   products/roadmap/adapters/http/TendingApi.cpp
   products/roadmap/adapters/http/RemindersApi.cpp
   products/roadmap/adapters/llm/AnthropicAgent.cpp
@@ -614,12 +612,12 @@ add_test(NAME roadmap_seed_demo COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_SOURCE_DIR}/db/schema.sql)
 set_tests_properties(roadmap_seed_demo PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
 # The real server told to stop, under WM_PG_TEST: its exit code, the deadline it exits by, and what it took after the
-# signal (SPEC.md, "The server stops in one order").
+# signal (deploy/README.md, "What a deploy does to the running server").
 add_test(NAME server_stop COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_SOURCE_DIR}/test/platform/infra/server_stop_test.py $<TARGET_FILE:windmill_server>)
 set_tests_properties(server_stop PROPERTIES TIMEOUT 900 RUN_SERIAL TRUE)
-# The real server under each state of ROADMAP_ENGINE_ENABLED, under WM_PG_TEST: the rooms' routes and socket answer through
-# their handlers, or 410 `client-update-required` where the engine serves roadmap's scopes (roadmap-on-the-engine.md §8.3).
+# The real server, under WM_PG_TEST: the routes and the socket roadmap's own sync served answer 410
+# `client-update-required` (roadmap-on-the-engine.md §8.3), and the routes the move keeps do not.
 add_test(NAME roadmap_routes COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_SOURCE_DIR}/test/platform/infra/roadmap_routes_test.py $<TARGET_FILE:windmill_server>)
 set_tests_properties(roadmap_routes PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
@@ -776,7 +774,6 @@ add_executable(windmill_adapters_tests
   test/products/roadmap/adapters/http/EngineReadsApiTest.cpp
   test/products/roadmap/adapters/http/OgImageApiTest.cpp
   test/products/roadmap/adapters/http/OgVideoApiTest.cpp
-  test/products/roadmap/adapters/http/TreeRegistryApiTest.cpp
   test/products/roadmap/adapters/http/RemindersApiTest.cpp
   test/products/roadmap/adapters/ws/CollabTest.cpp
   test/products/roadmap/RoutesTest.cpp

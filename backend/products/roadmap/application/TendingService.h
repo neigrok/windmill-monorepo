@@ -27,8 +27,7 @@ namespace wm {
 // never a drogon request loop; an exception escaping a worker becomes a `failed` run.
 class TendingService {
 public:
-  // Who may write a tree, as the store its records live in holds it: roadmap's rooms, or the engine's tables where
-  // ROADMAP_ENGINE_ENABLED serves them. Nothing for a tree that is not there.
+  // Who may write a tree, as the engine's tables hold it. Nothing for a tree that is not there.
   using AccessOf = std::function<std::optional<TreeAccess>(const TreeId&)>;
 
   TendingService(TendRunRepository& runs, PlanAgent& agent, ToolHost& tools, AccessOf accessOf, Clock& clock,

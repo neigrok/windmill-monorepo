@@ -42,7 +42,7 @@ void planOneSendableUser(FakeReminders& reminders) {
   reminders.due = {due("u1", "sailor@example.com")};
   reminders.lastActive["u1"] = kNow - 14 * kDay;
   reminders.born["u1"] = kNow - 90 * kDay;
-  reminders.readiness["u1"] = {
+  reminders.ready["u1"] = {
       readyTree("t_a", "Learn to sail",
                 {ReadyStep{NodeId{"rigging"}, "Rig the boat yourself", NodeColor::olive},
                  ReadyStep{NodeId{"tacking"}, "Tacking", NodeColor::gold}})};
@@ -58,7 +58,7 @@ TEST(a_sweep_decides_claims_and_only_then_mails) {
   FakeClock clock;
 
   ReminderSweep sweep(reminders, email, tokens, clock, MailArming(true, "u1"),
-                      "https://windmill.works", nullptr);
+                      "https://windmill.works", reminders);
   const MailSweepReport report = sweep.run(kNow, false);
 
   CHECK(report.ran);
@@ -96,7 +96,7 @@ TEST(the_mail_carries_the_links_the_counters_and_the_coloured_slots) {
   FakeClock clock;
 
   ReminderSweep sweep(reminders, email, tokens, clock, MailArming(true, "u1"),
-                      "https://windmill.works", nullptr);
+                      "https://windmill.works", reminders);
   sweep.run(kNow, false);
 
   REQUIRE_EQ(email.sent.size(), std::size_t{1});
@@ -127,7 +127,7 @@ TEST(the_mail_carries_the_links_the_counters_and_the_coloured_slots) {
 TEST(the_mail_names_the_in_tree_remainder_and_the_other_trees_separately) {
   FakeReminders reminders;
   planOneSendableUser(reminders);
-  reminders.readiness["u1"] = {
+  reminders.ready["u1"] = {
       readyTree("t_a", "Learn to sail",
                 {ReadyStep{NodeId{"a"}, "A", NodeColor::olive},
                  ReadyStep{NodeId{"b"}, "B", NodeColor::gold},
@@ -140,7 +140,7 @@ TEST(the_mail_names_the_in_tree_remainder_and_the_other_trees_separately) {
   FakeClock clock;
 
   ReminderSweep sweep(reminders, email, tokens, clock, MailArming(true, "u1"),
-                      "https://windmill.works", nullptr);
+                      "https://windmill.works", reminders);
   sweep.run(kNow, false);
 
   REQUIRE_EQ(email.sent.size(), std::size_t{1});
@@ -158,7 +158,7 @@ TEST(a_rehearsal_decides_everything_and_commits_nothing) {
   FakeClock clock;
 
   ReminderSweep sweep(reminders, email, tokens, clock, MailArming(true, "u1"),
-                      "https://windmill.works", nullptr);
+                      "https://windmill.works", reminders);
   const MailSweepReport report = sweep.run(kNow, true);
 
   CHECK(report.ran);
@@ -182,7 +182,7 @@ TEST(a_week_another_sweep_already_owns_is_dropped_in_silence) {
   FakeClock clock;
 
   ReminderSweep sweep(reminders, email, tokens, clock, MailArming(true, "u1"),
-                      "https://windmill.works", nullptr);
+                      "https://windmill.works", reminders);
   const MailSweepReport report = sweep.run(kNow, false);
 
   CHECK_EQ(report.due, 1);
@@ -197,13 +197,13 @@ TEST(a_week_another_sweep_already_owns_is_dropped_in_silence) {
 TEST(a_skip_still_claims_its_week_so_the_ledger_stays_complete) {
   FakeReminders reminders;
   planOneSendableUser(reminders);
-  reminders.readiness["u1"] = {readyTree("t_a", "Learn to sail", {})};
+  reminders.ready["u1"] = {readyTree("t_a", "Learn to sail", {})};
   FakeReminderMail email;
   FakeTokens tokens;
   FakeClock clock;
 
   ReminderSweep sweep(reminders, email, tokens, clock, MailArming(true, "u1"),
-                      "https://windmill.works", nullptr);
+                      "https://windmill.works", reminders);
   const MailSweepReport report = sweep.run(kNow, false);
 
   CHECK_EQ(report.skipped, 1);
@@ -224,7 +224,7 @@ TEST(a_dark_engine_records_an_honest_send_holds_it_and_delivers_nothing) {
   FakeClock clock;
 
   ReminderSweep sweep(reminders, email, tokens, clock, MailArming(false, "u1"),
-                      "https://windmill.works", nullptr);
+                      "https://windmill.works", reminders);
   const MailSweepReport report = sweep.run(kNow, false);
 
   CHECK_FALSE(sweep.arming().enabled);
@@ -246,14 +246,14 @@ TEST(an_armed_engine_still_mails_only_the_allowlist) {
   reminders.due.push_back(due("u2", "other@example.com"));
   reminders.lastActive["u2"] = kNow - 14 * kDay;
   reminders.born["u2"] = kNow - 90 * kDay;
-  reminders.readiness["u2"] = {
+  reminders.ready["u2"] = {
       readyTree("t_b", "Ship it", {ReadyStep{NodeId{"one"}, "One", NodeColor::sky}})};
   FakeReminderMail email;
   FakeTokens tokens;
   FakeClock clock;
 
   ReminderSweep sweep(reminders, email, tokens, clock, MailArming(true, "u1"),
-                      "https://windmill.works", nullptr);
+                      "https://windmill.works", reminders);
   const MailSweepReport report = sweep.run(kNow, false);
 
   CHECK_EQ(report.due, 2);
@@ -274,7 +274,7 @@ TEST(a_refused_send_is_recorded_never_retried_and_leaves_the_old_pause_link_aliv
   FakeClock clock;
 
   ReminderSweep sweep(reminders, email, tokens, clock, MailArming(true, "u1"),
-                      "https://windmill.works", nullptr);
+                      "https://windmill.works", reminders);
   const MailSweepReport report = sweep.run(kNow, false);
 
   CHECK_EQ(report.claimed, 1);
@@ -296,7 +296,7 @@ TEST(a_sweep_that_cannot_take_the_fleet_lock_touches_nothing) {
   FakeClock clock;
 
   ReminderSweep sweep(reminders, email, tokens, clock, MailArming(true, "u1"),
-                      "https://windmill.works", nullptr);
+                      "https://windmill.works", reminders);
   const MailSweepReport report = sweep.run(kNow, false);
 
   CHECK_FALSE(report.ran);
@@ -317,7 +317,7 @@ TEST(a_user_whose_facts_cannot_be_read_still_claims_the_week_and_moves_on) {
   FakeClock clock;
 
   ReminderSweep sweep(reminders, email, tokens, clock, MailArming(true, "u0,u1"),
-                      "https://windmill.works", nullptr);
+                      "https://windmill.works", reminders);
   const MailSweepReport report = sweep.run(kNow, false);
 
   CHECK_EQ(report.due, 2);
@@ -348,7 +348,7 @@ TEST(an_unreadable_user_in_a_rehearsal_commits_nothing_either) {
   FakeClock clock;
 
   ReminderSweep sweep(reminders, email, tokens, clock, MailArming(true, "u0,u1"),
-                      "https://windmill.works", nullptr);
+                      "https://windmill.works", reminders);
   const MailSweepReport report = sweep.run(kNow, true);
 
   CHECK_EQ(report.due, 2);

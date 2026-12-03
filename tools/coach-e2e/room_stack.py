@@ -112,7 +112,7 @@ class RoomStack(LocalStack):
         self.serve(Provider, self.provider_port)
         self.serve(Origin, self.origin_port)
         self.start_backend(self.backend_port, self.web_origin or origin, [self.account.email], ["gym.coach", "roadmap.coach"],
-                           {"ROADMAP_ENGINE_ENABLED": "1", "WINDMILL_ALLOWED_ORIGINS": ",".join(filter(None, [self.web_origin, origin]))})
+                           {"WINDMILL_ALLOWED_ORIGINS": ",".join(filter(None, [self.web_origin, origin]))})
         self.sign_in(self.account)
         self.start_ai(self.ai_port, self.internal_port, {"AI_ANTHROPIC_KEY": "local-fixture",
                       "AI_ANTHROPIC_URL": "http://127.0.0.1:" + str(self.provider_port)})

@@ -32,18 +32,13 @@ Postgres. `roadmap/client.json` belongs to the client role.
   whose seq did not continue above its old head, keeps its deed and the intent lands; the lost deed is reported as
   `roadmap.activity.record` `seq-taken`.
 
-`platform/infra/SyncProducts` composes roadmap beside gym and journal at schema 16 / minimum 16. `windmill_server`
-serves roadmap's scopes only where `ROADMAP_ENGINE_ENABLED` is `true` or `1`; otherwise the catalog withholds the
-product (`SyncCatalog::withhold`): hello says it holds nothing, `self/roadmap` pulls empty, its trees and overlays are
-not found, and an intent is refused `forbidden` in `self/roadmap` and `not-found` elsewhere. Production reads it only from
-the host's `roadmap-engine.env`, which holds `ROADMAP_ENGINE_ENABLED=1` and every deploy keeps, so production serves
-roadmap's scopes (`backend/deploy/README.md`; `test/deploy/deploy_production_test.py` holds deploys to it).
+`platform/infra/SyncProducts` composes roadmap beside gym and journal at schema 16 / minimum 16, and `windmill_server`
+serves roadmap's scopes.
 
 Every admission logs its one `sync.admit` line and each command its `sync.command.<name>` line, with product
 `roadmap`, door, outcome or refusal code and duration, and reports an unexpected failure to Sentry under those static
 names (`platform/application/WriteObservation`). Neither names an id or a text.
 
-Where `ROADMAP_ENGINE_ENABLED` serves roadmap's scopes, every server write for a person goes through roadmap's door
-(`application/RoadmapDoor`) into this binding as server-origin intents: MCP's write tools (`adapters/mcp/RoadmapDoorTools`),
-tending through them, the fork and the fork at sign-up (`application/DoorForks`). Elsewhere they write through roadmap's
-own sync.
+Every server write for a person goes through roadmap's door (`application/RoadmapDoor`) into this binding as
+server-origin intents: MCP's write tools (`adapters/mcp/RoadmapDoorTools`), tending through them, the fork and the fork
+at sign-up (`application/DoorForks`).

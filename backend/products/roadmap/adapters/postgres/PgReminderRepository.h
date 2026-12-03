@@ -17,20 +17,14 @@ namespace wm {
 // database, so a slot resolves identically on macOS and on CI's Linux. No mktime, timegm,
 // localtime_r or chrono time zone here, ever.
 //
-// Where a person's roadmap edits are read from: roadmap's own trees, or the engine's records where the engine serves
-// roadmap (ROADMAP_ENGINE_ENABLED, roadmap-on-the-engine.md §7).
-enum class RoadmapEdits { trees, engine };
-
-// `readinessFor` loads every tree the person owns with their marks; the domain derives what is ready. `lastActiveAtMs`
-// reads the edits `edits` names.
+// `lastActiveAtMs` reads a person's roadmap edits from the engine's records (roadmap-on-the-engine.md §7).
 class PgReminderRepository : public ReminderRepository {
 public:
-  PgReminderRepository(std::shared_ptr<PgPool> pool, RoadmapEdits edits);
+  explicit PgReminderRepository(std::shared_ptr<PgPool> pool);
 
   bool underSweepLock(const std::function<void()>& pass) override;
 
   std::vector<DueUser> dueNow(std::uint64_t nowMs, int limit) override;
-  std::vector<TreeReadiness> readinessFor(const UserId& user) override;
   std::uint64_t lastActiveAtMs(const UserId& user) override;
   std::uint64_t accountCreatedAtMs(const UserId& user) override;
 
@@ -50,7 +44,6 @@ public:
 private:
   std::shared_ptr<PgPool> pool_;
   PgSweepMutex sweepLock_;
-  RoadmapEdits edits_;
 };
 
 }

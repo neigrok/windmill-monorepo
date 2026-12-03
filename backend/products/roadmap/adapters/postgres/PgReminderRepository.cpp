@@ -2,10 +2,6 @@
 #include "platform/application/WriteObservation.h"
 
 #include "platform/adapters/postgres/PgPool.h"
-#include "products/roadmap/adapters/postgres/PgTreeRepository.h"
-#include "products/roadmap/domain/GraphState.h"
-#include "products/roadmap/domain/LooseGraph.h"
-#include "products/roadmap/domain/TreeSummary.h"
 
 #include <pqxx/pqxx>
 
@@ -55,25 +51,10 @@ constexpr std::string_view kAdvanceNextSlot =
     "FROM served s WHERE r.user_id = s.user_id";
 
 
-template <typename Row>
-NodeStateEntry nodeFromRow(const Row& row) {
-  NodeStateEntry node;
-  node.id = NodeId{row["node_id"].template as<std::string>()};
-  node.createdAt = roadmapStamp(row["created_hlc"].template as<std::string>());
-  node.deletedAt = roadmapStamp(row["deleted_hlc"].template as<std::string>());
-  node.label = row["label"].template as<std::string>();
-  node.labelAt = roadmapStamp(row["label_hlc"].template as<std::string>());
-  node.color = parseColor(row["color"].template as<std::string>()).value_or(NodeColor::terracotta);
-  node.colorAt = roadmapStamp(row["color_hlc"].template as<std::string>());
-  node.opens = TreeId{row["opens"].template as<std::string>()};
-  node.opensAt = roadmapStamp(row["opens_hlc"].template as<std::string>());
-  return node;
 }
 
-}
-
-PgReminderRepository::PgReminderRepository(std::shared_ptr<PgPool> pool, RoadmapEdits edits)
-    : pool_(pool), sweepLock_(pool, std::string(kSweepLock), "reminders"), edits_(edits) {}
+PgReminderRepository::PgReminderRepository(std::shared_ptr<PgPool> pool)
+    : pool_(pool), sweepLock_(pool, std::string(kSweepLock), "reminders") {}
 
 bool PgReminderRepository::underSweepLock(const std::function<void()>& pass) {
   return sweepLock_.underSweepLock(pass);
@@ -106,80 +87,15 @@ std::vector<DueUser> PgReminderRepository::dueNow(std::uint64_t nowMs, int limit
   return due;
 }
 
-std::vector<TreeReadiness> PgReminderRepository::readinessFor(const UserId& user) {
-  PgLease conn{*pool_};
-  pqxx::work txn{*conn};
-  // Every standing tree of theirs, each subtree with the step it hangs from; a subtree stands while its branch does.
-  pqxx::result trees = txn.exec_params(
-      "SELECT t.id, t.title, t.parent_tree, t.parent_step, (extract(epoch from t.updated_at) * 1000)::bigint AS updated_ms "
-      "FROM trees t WHERE t.owner_id = $1::uuid AND t.deleted_at IS NULL AND " + branchStandsCondition("t") + " ORDER BY t.id",
-      user.str());
-  // A step that owns a standing subtree opens it, whatever its pointer holds.
-  const std::string steps =
-      "SELECT n.node_id, n.label, n.label_hlc, n.color, n.color_hlc, " + stepOpensColumn("n") + " AS opens, n.opens_hlc, "
-      "n.created_hlc, n.deleted_hlc FROM tree_nodes n " + ownedSubtreeJoin("n") +
-      " WHERE n.tree_id = $1 AND n.present ORDER BY n.node_id";
-
-  // Joined through their own trees so it rides the node_progress primary key rather than scanning by user.
-  std::map<TreeId, Progress> overlays;
-  std::map<TreeId, std::uint64_t> markedAt;
-  pqxx::result marks = txn.exec_params(
-      "SELECT p.tree_id, p.node_id, p.status, "
-      "(extract(epoch from p.updated_at) * 1000)::bigint AS marked_ms "
-      "FROM node_progress p JOIN trees t ON t.id = p.tree_id "
-      // node_progress.user_id is text while trees.owner_id is uuid, so each side is cast.
-      "WHERE t.owner_id = $1::uuid AND t.deleted_at IS NULL AND p.user_id = $1::text",
-      user.str());
-  for (const auto& row : marks) {
-    const TreeId tree{row["tree_id"].as<std::string>()};
-    const NodeId node{row["node_id"].as<std::string>()};
-    const std::string status = row["status"].as<std::string>();
-    if (status == "complete") overlays[tree].completed.insert(node);
-    const auto marked = static_cast<std::uint64_t>(row["marked_ms"].as<long long>());
-    markedAt[tree] = std::max(markedAt[tree], marked);
-  }
-
-  std::vector<LoadedTree> loaded;
-  loaded.reserve(trees.size());
-  for (const auto& row : trees) {
-    const TreeId id{row["id"].as<std::string>()};
-
-    GraphState state;
-    pqxx::result nodes = txn.exec_params(steps, id.str());
-    for (const auto& node : nodes) state.nodes.push_back(nodeFromRow(node));
-    pqxx::result edges = txn.exec_params(
-        "SELECT from_id, to_id, added_hlc, removed_hlc FROM tree_edges WHERE tree_id = $1", id.str());
-    for (const auto& edge : edges) {
-      state.edges.push_back(EdgeStateEntry{
-          Edge{NodeId{edge["from_id"].as<std::string>()}, NodeId{edge["to_id"].as<std::string>()}},
-          roadmapStamp(edge["added_hlc"].as<std::string>()),
-          roadmapStamp(edge["removed_hlc"].as<std::string>())});
-    }
-
-    LoadedTree tree;
-    tree.data = LooseGraph(state).toTreeData(id, row["title"].as<std::string>());
-    tree.updatedAt = static_cast<std::uint64_t>(row["updated_ms"].as<long long>());
-    tree.progress = overlays[id];
-    tree.lastMarkedAt = markedAt[id];
-    if (!row["parent_tree"].is_null())
-      tree.parent = OwningStep{TreeId{row["parent_tree"].as<std::string>()}, NodeId{row["parent_step"].as<std::string>()}};
-    loaded.push_back(std::move(tree));
-  }
-  return readinessOf(loaded);
-}
-
 std::uint64_t PgReminderRepository::lastActiveAtMs(const UserId& user) {
-  // Their freshest session use, or their freshest tree edit: a tree row's last structural write, or the latest time the
-  // server wrote a record of one of their alive roadmaps on the engine, its marks left out as a tree row leaves them.
+  // Their freshest session use, or their freshest roadmap edit: the latest time the server wrote a record of one of their
+  // alive roadmaps, its marks left out.
   const std::string roadmaps =
       "scope_key IN (SELECT 'tree:' || id FROM roadmap_trees WHERE scope_key = 'acct:' || $1::uuid::text || '/roadmap' "
       "AND life = 'alive')";
   const std::string edited =
-      edits_ == RoadmapEdits::engine
-          ? "greatest((SELECT max(ru) FROM roadmap_metas WHERE " + roadmaps + "), (SELECT max(ru) FROM roadmap_nodes WHERE " +
-                roadmaps + "), (SELECT max(ru) FROM roadmap_edges WHERE " + roadmaps + "), (SELECT max(ru) FROM roadmap_kinds WHERE " +
-                roadmaps + "))"
-          : "(SELECT (extract(epoch from max(updated_at)) * 1000)::bigint FROM trees WHERE owner_id = $1::uuid AND deleted_at IS NULL)";
+      "greatest((SELECT max(ru) FROM roadmap_metas WHERE " + roadmaps + "), (SELECT max(ru) FROM roadmap_nodes WHERE " + roadmaps +
+      "), (SELECT max(ru) FROM roadmap_edges WHERE " + roadmaps + "), (SELECT max(ru) FROM roadmap_kinds WHERE " + roadmaps + "))";
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   pqxx::result rows = txn.exec_params(

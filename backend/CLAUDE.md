@@ -116,10 +116,8 @@ skipped case, and a file nobody claims fails. They also load every product regis
 journal's `page` and `journalState` and its two commands, `journal.savePage` and `journal.claimPage`, and
 `products/roadmap/sync/` binds roadmap's fourteen types and five product commands on `roadmap_*` tables of
 their own (its `README.md`). `platform/infra/SyncProducts` seals the three into the v16/minimum-16 catalog.
-`windmill_server` serves it at `/v1/sync/hello`, `push`, `pull` and `/v1/sync/live`, roadmap's scopes only
-where `ROADMAP_ENGINE_ENABLED` is `true` or `1`, and elsewhere withholds them, so they read as absent and admit
-nothing. Production reads it only from the host's `roadmap-engine.env`, which holds `ROADMAP_ENGINE_ENABLED=1`
-(`deploy/README.md`), so production serves them. The engine is the only writer of gym and journal client data.
+`windmill_server` serves it at `/v1/sync/hello`, `push`, `pull` and `/v1/sync/live`. The engine is the only writer of
+gym, journal and roadmap client data.
 Every gym write the server makes for a lifter — the MCP gym
 tools, Coach, `POST /v1/gym/sessions/import`, the lazy close of a workout walked away from, the
 proposal unlink a Coach conversation's delete makes, and the `interrupted` a dropped phone Coach turn
@@ -128,14 +126,14 @@ admission stack and four-thread worker pool beside the engine's. `GymTools` and 
 the door directly; `TrainingService` uses it for stale closes, `ThreadService` for proposal unlinking and
 `coach::TurnService` for a dropped turn's message. Catalog, program, notes, settings and
 weigh-in reads use repository ports directly. The gym repositories only read, but for shares and
-Coach threads. Where `ROADMAP_ENGINE_ENABLED` serves roadmap's scopes, every roadmap write the server makes for a person — the MCP
+Coach threads. Every roadmap write the server makes for a person — the MCP
 roadmap tools (`RoadmapDoorTools`), tending through them, `POST /v1/trees/{id}/fork` and the fork at sign-up (`DoorForks`)
 — is a call of `RoadmapDoor`, on the engine's store and clock, its intents built under their scope's lock; MCP's roadmap
 reads read the typed tables through the read domain (`products/roadmap/domain/read/`), which claims the shared read
-vectors. There the rooms' socket and routes are retired (`products/roadmap/routes.cpp`): `/v1/socket`'s upgrade and a plain
-GET of it, `POST`/`GET /v1/trees`, `GET`/`PATCH`/`DELETE /v1/trees/{id}`, its `/guides` and `/diagnostics` and
-`PUT …/subtree` answer 410 `client-update-required` before authentication (`WriteRoutes::retire`, `retireSocket`).
-Elsewhere they keep roadmap's rooms. No server door writes a journal page: `JournalRepository` only reads, and `JournalFeed` hands each committed page to the
+vectors. The routes and the socket roadmap's own sync served are retired (`products/roadmap/routes.cpp`): `/v1/socket`'s
+upgrade and a plain GET of it, `POST`/`GET /v1/trees`, `GET`/`PATCH`/`DELETE /v1/trees/{id}`, its `/guides` and
+`/diagnostics` and `PUT …/subtree` answer 410 `client-update-required` before authentication (`WriteRoutes::retire`,
+`retireSocket`). No server door writes a journal page: `JournalRepository` only reads, and `JournalFeed` hands each committed page to the
 `PageWatcher` (echo derivation) after the live feed, reporting a failure of either after the commit.
 
 The admission corpus of gym, journal and roadmap runs over fakes and over Postgres, and so do journal's

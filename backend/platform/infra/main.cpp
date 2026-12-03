@@ -24,7 +24,6 @@
 #include "platform/application/WriteObservation.h"
 #include "platform/adapters/sentry/LogTee.h"
 #include "platform/adapters/sentry/ObservedTool.h"
-#include "products/roadmap/adapters/ws/Collab.h"
 #include "platform/adapters/sentry/SentryClient.h"
 #include "platform/adapters/http/AuthApi.h"
 #include "products/roadmap/adapters/auth/ForkSignup.h"
@@ -42,7 +41,6 @@
 #include "platform/adapters/mcp/McpServer.h"
 #include "products/roadmap/adapters/mcp/RoadmapResources.h"
 #include "products/roadmap/adapters/mcp/RoadmapDoorTools.h"
-#include "products/roadmap/adapters/mcp/RoadmapTools.h"
 #include "platform/adapters/postgres/PgAuthRepository.h"
 #include "platform/adapters/amplitude/AmplitudeUsageSink.h"
 #include "platform/adapters/postgres/PgAiUsageRepository.h"
@@ -57,32 +55,23 @@
 #include "products/roadmap/adapters/postgres/PgOgVideoRepository.h"
 #include "products/roadmap/adapters/postgres/PgOpLog.h"
 #include "products/roadmap/adapters/postgres/PgRoadmapRecords.h"
-#include "products/roadmap/adapters/postgres/PgProgressRepository.h"
 #include "products/roadmap/adapters/email/ResendReminderSender.h"
 #include "products/roadmap/adapters/postgres/PgReminderRepository.h"
 #include "platform/adapters/postgres/PgRetentionStore.h"
 #include "platform/adapters/postgres/PgServerErrorRepository.h"
 #include "platform/adapters/postgres/PgSweepMutex.h"
 #include "products/roadmap/adapters/postgres/PgTendRunRepository.h"
-#include "platform/adapters/postgres/PgPool.h"
 #include "products/roadmap/adapters/postgres/PgTreeRepository.h"
-#include "products/roadmap/adapters/ws/PresenceHub.h"
-#include "products/roadmap/adapters/ws/WsPresenceBus.h"
+#include "platform/adapters/postgres/PgPool.h"
 #include "platform/application/AuthService.h"
 #include "platform/application/Entitlements.h"
 #include "platform/application/LiveSessions.h"
 #include "platform/domain/AiFuse.h"
 #include "platform/domain/MailArming.h"
 #include "products/roadmap/application/DoorForks.h"
-#include "products/roadmap/application/ForkService.h"
 #include "platform/application/McpKeyService.h"
 #include "platform/application/OAuthService.h"
-#include "products/roadmap/application/OwnerProgress.h"
-#include "products/roadmap/application/NodeEdits.h"
-#include "products/roadmap/application/ProgressService.h"
-#include "products/roadmap/application/RoomRegistry.h"
 #include "products/roadmap/application/TendingService.h"
-#include "products/roadmap/application/TreeRegistry.h"
 #include "platform/application/ClosedAccountSweep.h"
 #include "platform/application/RetentionSweep.h"
 #include "platform/application/ServerEventResender.h"
@@ -254,22 +243,9 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   std::string connString = url ? url : "postgresql://localhost/windmill";
   auto pool = std::make_shared<PgPool>(
       connString, std::min(PgPool::kMaxConnections, ioThreads + kSyncWorkers + PgPool::kReservedConnections));
-  const Hlc genesis{1, 0, "genesis"};
 
-  auto trees = std::make_shared<PgTreeRepository>(pool);
-  auto progress = std::make_shared<PgProgressRepository>(pool);
-  auto progressService = std::make_shared<ProgressService>(*progress, *trees);
 
   auto oplog = std::make_shared<PgOpLog>(pool);
-  auto bus = std::make_shared<WsPresenceBus>();
-  auto registry = std::make_shared<RoomRegistry>(*trees, *oplog, *bus);
-  lifetime.onStop([registry, bus] {
-    registry->whenAccessChanges({});
-    bus->setReadGate({});
-    setCollab(nullptr);
-  }, trees, oplog);
-  lifetime.watch(registry, trees, oplog, bus);
-  auto presence = std::make_shared<PresenceHub>(*bus);
 
   // The session rides in an HttpOnly cookie whose Secure flag and scopes follow the deployment: the live Domain, and
   // every Domain it was set in before (engine.md §9.1 Session cookie scopes).
@@ -295,7 +271,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   auto emailSender = std::make_shared<ResendEmailSender>(*resendClient);
   auto tokens = std::make_shared<OpenSslTokenGenerator>();
   auto systemClock = std::make_shared<SystemClock>();
-  auto ownerProgress = std::make_shared<OwnerProgress>(*progress, *trees, *systemClock);
 
   // Built before PgAuthRepository, which revokes an account's tools and keys through them when it closes.
   const char* apiUrlEnv = std::getenv("WINDMILL_API_URL");
@@ -399,11 +374,9 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   }
 
   // Erasing a closed account takes, beside the platform's own rows, every product row that no foreign
-  // key to users cascades from. Gym and journal rows all cascade; roadmap's trees do not, and their
-  // live rooms are retired once the erasure commits, so no reader is served one and no save brings
-  // one back. Once an erasure commits, the unbind it owes the subscription service is tried at once.
+  // key to users cascades from. Gym and journal rows all cascade; roadmap's trees do not. Once an erasure commits, the
+  // unbind it owes the subscription service is tried at once.
   AccountErasure roadmapErasure = roadmapAccountErasure();
-  roadmapErasure.committed = [registry](const std::vector<std::string>& trees) { registry->retireErased(trees); };
   AccountErasure subscriptionErasure = subscriptions::unbindOnErasure([unbindSweep] {
     if (unbindSweep) {
       unbindSweep->soon();
@@ -418,7 +391,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   auto liveSessions = std::make_shared<LiveSessions>();
   auto authService = std::make_shared<AuthService>(*authRepo, *emailSender, *tokens, *systemClock, *accountFootprint,
                                                    *liveSessions, appBaseUrl);
-  auto forkService = std::make_shared<ForkService>(*registry, *trees, *tokens, *systemClock);
   // Empty client id/secret leaves configured() false and the routes bounce to the app. The redirect
   // URI must be registered verbatim in the Google Cloud console.
   const char* googleClientId = std::getenv("GOOGLE_CLIENT_ID");
@@ -472,11 +444,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   // verbatim, so the two stay indistinguishable.
   const char* webRootEnv = std::getenv("WINDMILL_WEB_ROOT");
 
-  // Rename goes through RoomRegistry so a live room's title stays coherent with the column. A removal takes the steps
-  // that open the tree from the owner's other trees through NodeEdits, the path MCP deletes nodes by.
-  auto nodeEdits = std::make_shared<NodeEdits>(*registry, *progressService, *bus, *systemClock);
-  auto treeRegistry =
-      std::make_shared<TreeRegistry>(*trees, *progress, *tokens, genesis, *registry, *nodeEdits, *systemClock);
   // The spend ledger the ceilings read back; the Amplitude mirror below is only the eyes.
   auto aiUsageRepo = std::make_shared<PgAiUsageRepository>(pool);
   const char* aiAllowanceFlag = std::getenv("AI_ALLOWANCES_ENABLED");
@@ -646,20 +613,11 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
 
   lifetime.onStop([] {}, aiCallBudget, aiBudgets, aiBudgetRepo, entitlements, authRepo, sentry);
 
-  // Roadmap's scopes are served through the engine only where ROADMAP_ENGINE_ENABLED is "true"/"1". Production reads it
-  // from the host's roadmap-engine.env, which holds ROADMAP_ENGINE_ENABLED=1 (roadmap-on-the-engine.md §8.1).
-  const char* roadmapEngineEnv = std::getenv("ROADMAP_ENGINE_ENABLED");
-  const std::string roadmapEngineFlag = roadmapEngineEnv ? roadmapEngineEnv : "";
-  const bool roadmapEngine = roadmapEngineFlag == "true" || roadmapEngineFlag == "1";
-  auto productsCatalog = sync::productCatalog(roadmapEngine ? sync::RoadmapServing::served : sync::RoadmapServing::withheld);
-  // Where the engine serves roadmap, its read models (the activity, the progress, the share page, the gallery and
-  // reminders' readiness) read its records (roadmap-on-the-engine.md §7); elsewhere the rooms and roadmap's own tables.
-  std::shared_ptr<RoadmapRecords> roadmapRecords;
-  std::shared_ptr<EngineReadModels> engineReads;
-  if (roadmapEngine) {
-    roadmapRecords = std::make_shared<PgRoadmapRecords>(pool);
-    engineReads = std::make_shared<EngineReadModels>(*roadmapRecords, *oplog, *systemClock);
-  }
+  auto productsCatalog = sync::productCatalog();
+  // Roadmap's read models (the activity, the progress, the share page, the gallery and reminders' readiness) read the
+  // engine's records (roadmap-on-the-engine.md §7).
+  auto roadmapRecords = std::make_shared<PgRoadmapRecords>(pool);
+  auto engineReads = std::make_shared<EngineReadModels>(*roadmapRecords, *oplog, *systemClock);
 #ifdef WM_SYNC_PROBE
   auto syncCatalog = std::make_shared<sync::SyncCatalog>(probe::registry());
   probe::PgProbe probeTables(probe::registry());
@@ -671,15 +629,12 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   auto syncEngine = std::make_shared<SyncEngine>(syncCatalog, pool, *systemClock, *sentry, authRepo, kSyncWorkers, kSyncQueueCeiling);
   lifetime.watch(syncEngine, systemClock, sentry);
 
-  // Every server write for a person goes through roadmap's door where the engine serves roadmap's scopes (Roadmap on the
-  // sync engine §7): MCP's tools, tending, the fork and the fork at sign-up, beside the engine's own admissions on its
-  // store and clock. Elsewhere they write through roadmap's rooms.
-  const bool roadmapOnEngine = productsCatalog->serves("roadmap");
+  // Every roadmap write the server makes for a person goes through roadmap's door (Roadmap on the sync engine §7): MCP's
+  // tools, tending, the fork and the fork at sign-up, beside the engine's own admissions on its store and clock.
   auto roadmapDoor = std::make_shared<roadmap::RoadmapDoor>(*productsCatalog, syncEngine->store, *syncEngine->live,
                                                            syncEngine->serverClock, *systemClock, *sentry);
   lifetime.watch(roadmapDoor, syncEngine, systemClock, sentry);
-  std::shared_ptr<TreeForks> forks = forkService;
-  if (roadmapOnEngine) forks = std::make_shared<DoorForks>(*roadmapDoor, *tokens);
+  auto forks = std::make_shared<DoorForks>(*roadmapDoor, *tokens);
   auto forkSignup = std::make_shared<ForkSignup>(*forks);
   auto authApi = std::make_shared<AuthApi>(authService, forkSignup, secureCookies, *cookieScopes,
                                            googleClient, appBaseUrl, appleClient, appleNativeVerifier, allowedOrigins);
@@ -777,8 +732,8 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   lifetime.watch(closedAccountSweep, authService, authRepo, systemClock);
   closedAccountSweep->start();
 
-  // MCP runs in this process, so agent edits go through the same RoomRegistry as REST and the
-  // socket. Tokens are audience-bound to the MCP resource URL, which defaults to this host.
+  // MCP runs in this process, so agent edits go through roadmap's door as every other server write does. Tokens are
+  // audience-bound to the MCP resource URL, which defaults to this host.
   const char* mcpPathEnv = std::getenv("WINDMILL_MCP_PATH");
   const std::string mcpPath = mcpPathEnv ? mcpPathEnv : "/mcp";
   const char* mcpUserEnv = std::getenv("WINDMILL_MCP_USER");
@@ -792,13 +747,9 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   const char* mcpOriginsEnv = std::getenv("WINDMILL_MCP_ALLOWED_ORIGINS");
   const std::set<std::string> mcpOrigins = parseOriginList(mcpOriginsEnv ? mcpOriginsEnv : "");
 
-  std::shared_ptr<ToolHost> mcpTools;
-  if (roadmapOnEngine) mcpTools = std::make_shared<RoadmapDoorTools>(*roadmapDoor, *tokens, *systemClock, appBaseUrl);
-  else mcpTools = std::make_shared<RoadmapTools>(*registry, *progressService, *ownerProgress, *systemClock, *treeRegistry,
-                                                 *nodeEdits, appBaseUrl);
-  // Who may write a tree, for a tend: from the engine's tables where it serves roadmap, from the rooms otherwise.
-  TendingService::AccessOf treeAccess = [registry](const TreeId& tree) { return registry->accessOf(tree); };
-  if (roadmapOnEngine) treeAccess = [roadmapDoor](const TreeId& tree) { return roadmapDoor->accessOf(tree); };
+  std::shared_ptr<ToolHost> mcpTools = std::make_shared<RoadmapDoorTools>(*roadmapDoor, *tokens, *systemClock, appBaseUrl);
+  // Who may write a tree, for a tend: from the engine's tables.
+  TendingService::AccessOf treeAccess = [roadmapDoor](const TreeId& tree) { return roadmapDoor->accessOf(tree); };
 
   // Tending runs a server-side agent over the same tools MCP drives, on ANTHROPIC_API_KEY.
   // TENDING_ENABLED must be "true"/"1" AND the agent configured to arm it.
@@ -834,7 +785,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
                                                          *systemClock, *tokens, *entitlements,
                                                          tendingEnabled);
   lifetime.watch(tendingService, tendRuns, tendingAgent, mcpTools, systemClock, tokens, entitlements,
-                 entitlementCopy, aiUsageRepo, registry, progressService, progress, treeRegistry, trees, bus);
+                 entitlementCopy, aiUsageRepo, roadmapDoor);
 
   // Weekly reminders, on a dedicated thread — never a drogon request loop, which must not block on
   // libpqxx. Dark twice over: REMINDERS_ENABLED must say so AND the user be named in
@@ -843,12 +794,12 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   const std::string remindersEnabledFlag = remindersEnabledEnv ? remindersEnabledEnv : "";
   const char* remindersAllowlistEnv = std::getenv("REMINDERS_ALLOWLIST");
   const char* remindersAdminEnv = std::getenv("REMINDERS_ADMIN_TOKEN");
-  auto reminderRepo = std::make_shared<PgReminderRepository>(pool, roadmapEngine ? RoadmapEdits::engine : RoadmapEdits::trees);
+  auto reminderRepo = std::make_shared<PgReminderRepository>(pool);
   MailArming reminderArming(remindersEnabledFlag == "true" || remindersEnabledFlag == "1",
                             remindersAllowlistEnv ? remindersAllowlistEnv : "");
   auto reminderMail = std::make_shared<ResendReminderSender>(*resendClient);
   auto reminderSweep = std::make_shared<ReminderSweep>(*reminderRepo, *reminderMail, *tokens,
-                                                       *systemClock, reminderArming, appBaseUrl, engineReads.get());
+                                                       *systemClock, reminderArming, appBaseUrl, *engineReads);
   lifetime.watch(reminderSweep, reminderRepo, reminderMail, tokens, systemClock, resendClient, engineReads, roadmapRecords);
   reminderSweep->start();
 
@@ -930,24 +881,15 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
 
   WriteRoutes routes(app, "platform");
   WriteRoutes mcpRoutes(app, "platform", "mcp");
-  // The stop of the process (ProcessStop), in this order. At the signal every door stops taking writes: the registry's
-  // one budget for every save still to run begins, the tree socket takes no frame and opens no connection (Collab asks
-  // the registry), every tree socket is closed, so a tab keeps what it was not acked for the next server, and the
-  // framework closes its listener and its connections and stops its loops, each once the request it is serving has
-  // been answered. The rest follows as this function ends. When the budget passes with any of that still running —
-  // a request, a worker, a join — the process stops waiting: it says what is lost as the rooms stand, writes out its
-  // log and its failure reports within kExitFlushLimit, and ends. A request cut there was never answered.
-  ProcessStop stop{RoomRegistry::kShutdownSaveBudget, {
-      .closeDoors = [registry, bus] {
-        registry->beginStopping();
-        drogon::app().getLoop()->queueInLoop([bus] {
-          bus->closeEvery();
-          drogon::app().quit();
-        });
-      },
-      .giveUp = [registry, &reporter] {
-        LOG_WARN << "server_stop outcome=cut-at-deadline budget_ms=" << RoomRegistry::kShutdownSaveBudget.count();
-        registry->reportLost();
+  // The stop of the process (ProcessStop), in this order. At the signal every door stops taking writes: the framework
+  // closes its listener and its connections and stops its loops, each once the request it is serving has been answered.
+  // The rest follows as this function ends. When the budget passes with any of that still running — a request, a worker,
+  // a join — the process stops waiting: it writes out its log and its failure reports within kExitFlushLimit, and ends.
+  // A request cut there was never answered.
+  ProcessStop stop{ProcessStop::kStopBudget, {
+      .closeDoors = [] { drogon::app().getLoop()->queueInLoop([] { drogon::app().quit(); }); },
+      .giveUp = [&reporter] {
+        LOG_WARN << "server_stop outcome=cut-at-deadline budget_ms=" << ProcessStop::kStopBudget.count();
         drainLogTee(kLogFlushLimit);
         reportsSentWithin(reporter, kReportsFlushLimit);
         std::_Exit(0);
@@ -1322,16 +1264,13 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   routes.registerHandler("/.well-known/oauth-protected-resource/mcp", protectedResourceMetadata, {drogon::Get});
 
   RoadmapDeps roadmapDeps{
-      .registry = registry, .trees = trees, .progressService = progressService, .ownerProgress = ownerProgress,
-      .oplog = oplog, .bus = bus, .presence = presence,
-      .authService = authService, .forkService = forks, .treeRegistry = treeRegistry,
+      .authService = authService, .forkService = forks,
       .ogImages = ogImages, .ogVideos = ogVideos, .webRoot = webRootEnv ? webRootEnv : "", .appBaseUrl = appBaseUrl,
       .tendingService = tendingService, .reminderSweep = reminderSweep, .reminderRepo = reminderRepo,
       .tokens = tokens, .clock = systemClock,
       .remindersAdminToken = remindersAdminEnv ? remindersAdminEnv : "",
-      .engineReads = engineReads, .allowedOrigins = allowedOrigins};
-  lifetime.onStop([] { stopCollab(); }, registry, oplog, bus, progressService, ownerProgress, progress, authService,
-                  presence, systemClock, authRepo, emailSender, resendClient, tokens, oauthService, oauthRepo,
+      .engineReads = engineReads};
+  lifetime.onStop([] {}, oplog, authService, systemClock, authRepo, emailSender, resendClient, tokens, oauthService, oauthRepo,
                   accountFootprint, liveSessions, engineReads, roadmapRecords);
   registerRoutes(app, roadmapDeps);
 
@@ -1492,9 +1431,8 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   app.setThreadNum(ioThreads).run();
   app.setTermSignalHandler([] {});
   app.setIntSignalHandler([] {});
-  // The rest of the stop in order, inside the deadline's watch: the registry's last tries and its count of what was
-  // lost among it. The watch ends as the stops do, before the log and the reports are written out, so a stop is cut
-  // only while the log still takes its line.
+  // The rest of the stop in order, inside the deadline's watch. The watch ends as the stops do, before the log and the
+  // reports are written out, so a stop is cut only while the log still takes its line.
   lifetime.stop([&stop] { stop.finished(); });
   return 0;
 }

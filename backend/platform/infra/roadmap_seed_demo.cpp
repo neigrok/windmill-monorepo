@@ -73,7 +73,7 @@ int main(int argc, char**) {
   WriteObservation observation("roadmap.seed-demo", "roadmap", "tool");
   try {
     const auto pool = std::make_shared<PgPool>(url, 2);
-    const std::shared_ptr<sync::SyncCatalog> catalog = sync::productCatalog(sync::RoadmapServing::served);
+    const std::shared_ptr<sync::SyncCatalog> catalog = sync::productCatalog();
     sync::PgSyncStore store(pool, sync::Limits{}.lockTimeoutMs);
     PgAdoption adoption(pool, *catalog, store);
     const Seeding seeding = seed(adoption);

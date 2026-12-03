@@ -8,6 +8,7 @@
 #include "products/roadmap/ports/OpLog.h"
 #include "products/roadmap/ports/PresenceBus.h"
 #include "products/roadmap/ports/ProgressRepository.h"
+#include "products/roadmap/ports/RoadmapRecords.h"
 #include "products/roadmap/ports/TreeRepository.h"
 
 #include <algorithm>
@@ -694,6 +695,75 @@ struct FakeTreeRepository : TreeRepository {
 
 private:
   FakeProgressRepository* marks_ = nullptr;
+};
+
+// Roadmap's records as the engine holds them, in memory: each account's roadmaps, which account owns each id, the public
+// roots the gallery may list with their lineage, and the sources each account copied. `failing` makes every read throw,
+// as a store that cannot be reached does.
+struct FakeRoadmapRecords : RoadmapRecords {
+  std::map<std::string, UserId> owners;
+  std::map<std::string, std::vector<roadmap::read::TreeRecords>> byOwner;
+  std::map<std::string, std::uint64_t> editedAt;
+  std::vector<ListedRoot> roots;
+  std::map<std::string, ForkLineage> lineages;
+  std::map<std::string, std::set<TreeId>> forked;
+  bool failing = false;
+
+  // A standing root of `owner`'s named `title`, read by whom `visibility` lets, its steps labelled `steps` in order.
+  roadmap::read::TreeRecords plant(const UserId& owner, const std::string& id, const std::string& title,
+                                   const std::string& visibility, const std::vector<std::string>& steps = {"Learn to sail"}) {
+    roadmap::read::TreeRecords tree;
+    tree.id = id;
+    tree.meta = roadmap::read::Meta{.title = title, .visibility = visibility, .reach = visibility};
+    for (std::size_t i = 0; i < steps.size(); ++i)
+      tree.nodes.push_back(roadmap::read::Step{.id = "s" + std::to_string(i), .label = steps[i], .ord = "a" + std::to_string(i)});
+    put(owner, tree);
+    return tree;
+  }
+
+  // `tree` among `owner`'s roadmaps, last written at `edited`.
+  void put(const UserId& owner, roadmap::read::TreeRecords tree, std::uint64_t edited = 0) {
+    owners.insert_or_assign(tree.id, owner);
+    editedAt[tree.id] = edited;
+    std::vector<roadmap::read::TreeRecords>& held = byOwner[owner.str()];
+    std::erase_if(held, [&](const roadmap::read::TreeRecords& each) { return each.id == tree.id; });
+    held.push_back(std::move(tree));
+  }
+
+  std::optional<UserId> ownerOf(const TreeId& tree) override {
+    refuseIfFailing();
+    const auto found = owners.find(tree.str());
+    return found == owners.end() ? std::nullopt : std::optional<UserId>(found->second);
+  }
+  AccountRoadmaps roadmapsOf(const UserId& owner, const std::optional<std::set<TreeId>>& only,
+                             std::optional<std::chrono::milliseconds>) override {
+    refuseIfFailing();
+    AccountRoadmaps held;
+    for (const roadmap::read::TreeRecords& tree : byOwner[owner.str()]) {
+      if (only && !only->contains(TreeId{tree.id})) continue;
+      held.editedAt[tree.id] = editedAt[tree.id];
+      held.trees.push_back(tree);
+    }
+    return held;
+  }
+  std::vector<ListedRoot> publicRoots() override {
+    refuseIfFailing();
+    return roots;
+  }
+  ForkLineage lineageOf(const TreeId& tree) override {
+    refuseIfFailing();
+    const auto found = lineages.find(tree.str());
+    return found == lineages.end() ? ForkLineage{} : found->second;
+  }
+  std::set<TreeId> forkedSources(const UserId& viewer) override {
+    refuseIfFailing();
+    return forked[viewer.str()];
+  }
+
+private:
+  void refuseIfFailing() const {
+    if (failing) throw std::runtime_error("the roadmap records could not be read");
+  }
 };
 
 struct FakeOgVideoRepository : OgVideoRepository {

@@ -36,6 +36,13 @@ struct ReminderSettings {
 // whose process died between the claim and the mail.
 enum class WeekOutcome { held, delivered, refused };
 
+// What a person's roadmaps have ready, one row per standing root with their own marks. Readiness is computed by running
+// the real UnlockRules over the real graph, never by a bespoke "is available" query.
+struct RoadmapReadiness {
+  virtual ~RoadmapReadiness() = default;
+  virtual std::vector<TreeReadiness> readiness(const UserId& owner) = 0;
+};
+
 // Ordering the implementation must honour: DECIDE → CLAIM → SEND. Only a claim that returned true
 // may be followed by a mail. The inherited SweepMutex is a fleet-wide work lock, not the correctness
 // mechanism — the claim is.
@@ -43,9 +50,6 @@ struct ReminderRepository : MailSuppression, SweepMutex {
   // Whose slot has arrived, oldest first, capped. One indexed range scan on `next_due_at <= now`.
   virtual std::vector<DueUser> dueNow(std::uint64_t nowMs, int limit) = 0;
 
-  // Readiness is computed by running the real UnlockRules over the real graph, never by a bespoke
-  // "is available" query.
-  virtual std::vector<TreeReadiness> readinessFor(const UserId& user) = 0;
   virtual std::uint64_t lastActiveAtMs(const UserId& user) = 0;
   virtual std::uint64_t accountCreatedAtMs(const UserId& user) = 0;
 

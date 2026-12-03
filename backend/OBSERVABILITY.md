@@ -70,8 +70,8 @@ retention is counted in `platform.retention`. No account/operation id, proof, di
 enters these observations. OAuth admission races return the existing `login_required` or
 `invalid_grant` refusal on their existing route completion, without an Issue.
 `WriteRoutes::retire` registers the 20 retired gym write paths listed in `products/gym/routes.cpp`,
-and, where `ROADMAP_ENGINE_ENABLED` serves roadmap's scopes, the rooms' four writes and four reads listed in
-`products/roadmap/routes.cpp`; `WriteRoutes::retireSocket` retires `/v1/socket` there, its upgrade refused by a gate and a
+and the four writes and four reads of roadmap's own sync listed in
+`products/roadmap/routes.cpp`; `WriteRoutes::retireSocket` retires `/v1/socket`, its upgrade refused by a gate and a
 plain GET of it answered as a retired read, both under `roadmap.GET.v1.socket`. Each answers 410
 `client-update-required` before authentication with nothing behind it and emits one WARN completion with outcome
 `client-update-required`, without an Issue, and the rate limiter skips it (`retiredRoute`). MCP's `CompositeToolHost`, Coach's `AskTools` and roadmap's `ScopedToolHost`
@@ -211,19 +211,17 @@ transport 4. Excluding the two dev routes and two
 standalone transport duplicates leaves 89 production HTTP operations. MCP has one write operation
 per write tool in the tables below, and a compatibility alias shares its canonical operation. Coach
 has ask's operations and one per gym ability and per roadmap ability a tend is offered, each in the
-tables below. The catalogs have twenty-two production commands (gym 9, journal 2, roadmap 11 where
-`ROADMAP_ENGINE_ENABLED` serves roadmap: five of its own and the engine's three captures and three restores), plus
+tables below. The catalogs have twenty-two production commands (gym 9, journal 2, roadmap 11: five of its own and
+the engine's three captures and three restores), plus
 fourteen probe commands. Background coverage includes 26 scheduled/stage
 operations plus sync publication, Amplitude forwarding, server-event forwarding confirmation and the AI usage ledger
 (30 background operations). Server-origin entry points include the gym door, ServerCall metadata, session refresh,
-signup fork and the erasure of an account a sign-in finds past its grace. Where the rooms serve roadmap, the roadmap socket
-has two write frame kinds plus rate refusal.
+signup fork and the erasure of an account a sign-in finds past its grace.
 
 The HTTP coverage test enumerates every source registration, rejects alternate registration APIs,
 and requires the shared registrar, including handlers in headers and computed method lists; a second
 case requires the registered retired paths to equal the Retire rows of gym's route ledger, and roadmap's routes case
-(`test/products/roadmap/RoutesTest.cpp`) every route its registration declares under each state of
-`ROADMAP_ENGINE_ENABLED`, with its static operation. `roadmap_routes` asks the real server each of them, and reads its
+(`test/products/roadmap/RoutesTest.cpp`) every route its registration declares, with its static operation. `roadmap_routes` asks the real server each of them, and reads its
 refusal lines back. MCP,
 Coach and command tests enumerate the real catalogs and exercise each write through the dispatcher
 or admission. Failure, refusal, asynchronous correlation, exact JSON preservation and callback
@@ -400,11 +398,11 @@ listed separately because their only server writes are authentication refresh or
 | `probe` registry command `probe.end` | `sync.command.probe.end` | completion; command result | unexpected |
 | `probe` registry command `probe.copy` | `sync.command.probe.copy` | completion; command result | unexpected |
 | `probe` registry command `probe.tick` | `sync.command.probe.tick` | completion; command result | unexpected |
-| `Admission::admit` / `admitBuilt` (replica and server-origin intents; gym 13 types, journal 2 types, roadmap 14 types where `ROADMAP_ENGINE_ENABLED` serves roadmap, probe 10 types) | `sync.admit` | completion; bounded refusal or result | unexpected |
+| `Admission::admit` / `admitBuilt` (replica and server-origin intents; gym 13 types, journal 2 types, roadmap 14 types, probe 10 types) | `sync.admit` | completion; bounded refusal or result | unexpected |
 | Roadmap's binding recording a deed in `tree_ops` inside an admission (`products/roadmap/sync/PgRoadmap`, `PgDeeds`) | `roadmap.activity.record` | ERROR report `seq-taken` only, at the admission's door and request: a row already holds the roadmap's seq, so the deed is lost and the intent still lands. A deed that writes leaves no line of its own; its admission's `sync.admit` line is the write's. No report carries a tree id, a gesture id or a label | the `seq-taken` report |
 | `Admission::commitAndPublish` committed change publication | `sync.publish` | completion; bounded refusal or result | unexpected |
 | `GymDoor::execute` (engine writes from MCP, Coach, `POST /v1/gym/sessions/import`, Coach conversation deletion, a dropped Coach turn's message and the lazy close of a stale workout; `proposeWorkout`, which only the ability corpus calls, included) | `gym.server_call` | completion; actual call result, expected training refusal, and a door's refusal before admitting: `append` (`load-floor`, `clock-ahead`), `appendSets` and an entered `importSession` (`load-floor`), `finish` (`unknown-record`, `bad-instant`), `createRoutine` (`id-taken`, `unknown-exercise`, `load-floor`), `propose` and `proposeRemoval` (`unknown-record`, `no-change`, `id-taken`, `id-reused`, `unknown-exercise`, `load-floor`), `proposeWorkout` (`unknown-record`, `no-plan`, `id-reused`, `no-change`, `id-taken`, `load-floor`) | unexpected |
-| `RoadmapDoor::run` (roadmap's engine writes where `ROADMAP_ENGINE_ENABLED` serves roadmap: the MCP roadmap tools, tending through them, `POST /v1/trees/{id}/fork` and the fork at sign-up) | `roadmap.server_call` | completion at the calling door (`mcp`, `rest`, `background`); `unchanged` for a call answered its stored reply under its requestId; `busy` when the door's queue is full, a scope stayed locked or the call is still running, nothing written; an engine refusal is the `sync.admit` line's | unexpected |
+| `RoadmapDoor::run` (roadmap's engine writes: the MCP roadmap tools, tending through them, `POST /v1/trees/{id}/fork` and the fork at sign-up) | `roadmap.server_call` | completion at the calling door (`mcp`, `rest`, `background`); `unchanged` for a call answered its stored reply under its requestId; `busy` when the door's queue is full, a scope stayed locked or the call is still running, nothing written; an engine refusal is the `sync.admit` line's | unexpected |
 | `ServerCall::admit` / `admitBuilt` invalid dedupe id | `sync.server_call.admit` | completion; bounded refusal or result | log only |
 | `ServerCall::finish` dedupe metadata write | `sync.server_call.finish` | completion; bounded refusal or result | unexpected |
 | `Admission::storedAnswer` / `callAnswer` call digest disagreement | `sync.call.digest` | completion; expected digest conflict | log only |

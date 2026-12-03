@@ -2,11 +2,9 @@
 
 The collaboration engine behind the roadmap product: the loose-graph domain, the CRDT lattice
 that syncs it, the HTTP and socket surfaces, and the tables underneath. Code lives in
-`products/roadmap/`. The lattice, the rooms and the socket serve where `ROADMAP_ENGINE_ENABLED` is
-unset. Production sets it: there the sync engine holds roadmap's records
-([roadmap on the engine](../docs/foundation/roadmap-on-the-engine.md)), the routes and the socket it
-retires answer `410` (HTTP surface), and roadmap's own sync and its tables stay only until the
-Roadmap on the engine tree's node `m5-delete-roadmaps-own-sync` deletes them.
+`products/roadmap/`. The sync engine holds roadmap's records
+([roadmap on the engine](../docs/foundation/roadmap-on-the-engine.md)), and the routes and the socket it
+retires answer `410` (HTTP surface).
 
 Other references: `AUTH.md` (sign-in) · `AUTHZ.md` (authorization) · `RUNNING.md` (local run) ·
 `db/schema.sql` (schema) · `CLAUDE.md` (build, pool, CI).
@@ -744,31 +742,6 @@ Rules:
   is ever held: one with nothing to save closes with no statement sent. A held write is lost only
   when the server stops before its save lands; marks a call stored beside it — `update_nodes` rows,
   the marks `delete_node` clears — are stored already.
-- The server stops in one order and by one deadline (`ProcessStop`, `platform/infra/main.cpp`). At the signal
-  (`SIGTERM`, `SIGINT`) every door stops taking writes: the tree socket takes no frame, the ones a
-  connection had already sent among them, answers none and opens no connection, and every tree
-  socket is closed as a server going away (close code 1001), so a tab keeps what it was not acked
-  and sends it to the next server; the framework closes its listener and every connection once the
-  request on it has been answered, so a new connection is refused. A request that still reaches
-  the server — read together with one being served, or before its connection was closed — is not
-  served, on any door of the listener, REST, MCP or `/v1/sync/*`: it is answered a bare `503` with
-  no body, what an edge with no upstream answers. A request being served at the signal is answered
-  as it would be, its save included; a frame being saved at the signal is saved and its ack not
-  delivered. The deadline is `kShutdownSaveBudget` (5 s) from the signal, and it is one for
-  everything. Every save from the signal on shares it (`RoomRegistry::beginStopping`,
-  `StatementLimits`): the ones a write still waits for, and the last try `RoomRegistry::stop`
-  gives each room that holds a write the store does not, held or not — and a registry that simply
-  goes away has stopped (`~RoomRegistry`). When it passes with anything still running — a
-  request, a worker of the sync engine, a statement — the process stops waiting: it says what is
-  lost as the rooms stand (`RoomRegistry::reportLost`, one line of the number of rooms that hold a
-  write the store does not, a room whose write was still being served among them) and exits 0. A
-  request cut there was never answered: its caller reads a connection closed with no response,
-  and what the request had already stored is stored. The watch for the deadline ends as the stop's
-  own work does, before anything is torn down, so a stop is cut only while the log still takes its
-  line. However the stop ends, the log and then the failure reports are written out within
-  `ProcessStop::kExitFlushLimit` (3 s): reports a reporter cannot send in that time are left, and
-  the process exits without them. The deploy gives the server longer than the two together to stop
-  (`deploy/README.md`).
 - `open()` loads the stored lattice and nothing else: a room is its snapshot, and the op log is the
   history the Activity feed reads, never a second source of a tree's state. An op row states one
   deed of its frame — one node of an import, one kind of a re-hue of several — so merging it back
@@ -863,8 +836,7 @@ Absent and private-denied answer identically on every surface — no existence l
 
 ## HTTP surface
 
-Registered in `products/roadmap/routes.cpp`. Where the engine serves roadmap's scopes (`ROADMAP_ENGINE_ENABLED`), the
-rooms' routes are retired ([roadmap on the engine](../docs/foundation/roadmap-on-the-engine.md) §7, §8.3): both verbs of
+Registered in `products/roadmap/routes.cpp`. The routes of roadmap's own sync are retired ([roadmap on the engine](../docs/foundation/roadmap-on-the-engine.md) §7, §8.3): both verbs of
 `/v1/trees`, the three of `/v1/trees/{id}`, its `/guides` and `/diagnostics`, and `PUT …/subtree` answer 410
 `client-update-required` before authentication or parsing (`WriteRoutes::retire`), and so does the socket (WebSocket
 surface).
@@ -1055,8 +1027,7 @@ the tree's owner alone and names only their trees; a refused delete edits nothin
 `GET /v1/trees/{id}/progress` answers the owner's overlay, `{marks: [{node, status, at, markedAt,
 outOfOrder?}]}`, to anyone who can read the tree: the stored marks to a caller who can write it, whose
 view derives completion again from the tree's `opens`, and `readerView` of them (Model) to every other
-reader. Where the engine serves roadmaps (`ROADMAP_ENGINE_ENABLED`), it also answers `subtrees: [{node, tree, done,
-total}]`, what each standing subtree of the roadmap has come to. It answers `200` whether or not the trees could be
+reader. It also answers `subtrees: [{node, tree, done, total}]`, what each standing subtree of the roadmap has come to. It answers `200` whether or not the trees could be
 followed.
 
 `/v1/gallery` and `/gallery` are anonymous-allowed; a session only adds the two facts a row wears

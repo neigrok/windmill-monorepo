@@ -5,7 +5,6 @@
 #include "products/roadmap/adapters/postgres/PgOpLog.h"
 #include "products/roadmap/adapters/postgres/PgRoadmapRecords.h"
 #include "products/roadmap/application/EngineReadModels.h"
-#include "products/roadmap/application/ForkService.h"
 
 #include "platform/adapters/json/JsonText.h"
 #include "platform/adapters/postgres/PgSyncStore.h"
@@ -28,10 +27,9 @@
 #include <string>
 #include <vector>
 
-// The read models while the engine serves roadmap (roadmap-on-the-engine.md §7): every route below is handed the engine
+// The read models over Postgres (roadmap-on-the-engine.md §7): every route below is handed the engine
 // reads, and the roadmaps are made by a person's gestures admitted through the engine over Postgres, so each answer
-// comes from the typed tables and the activity the binding kept. The same routes handed none answer from the rooms, as
-// their own suites hold them.
+// comes from the typed tables and the activity the binding kept.
 
 using namespace wm;
 using namespace wm::fake;
@@ -73,7 +71,7 @@ struct Cards : OgImageRepository {
 struct Engine {
   const UserId ann{"00000000-0000-4000-8000-0000000000a1"};
   const UserId bea{"00000000-0000-4000-8000-0000000000b2"};
-  std::shared_ptr<sync::SyncCatalog> catalog = sync::productCatalog(sync::RoadmapServing::served);
+  std::shared_ptr<sync::SyncCatalog> catalog = sync::productCatalog();
   sync::PgSyncStore store{pgTestPool(), sync::Limits{}.lockTimeoutMs};
   sync::fake::RecordingChangeFeed feed;
   sync::fake::RecordingFailures failures;
@@ -87,27 +85,19 @@ struct Engine {
   std::shared_ptr<PgOpLog> activity = std::make_shared<PgOpLog>(pgTestPool());
   std::shared_ptr<EngineReadModels> reads = std::make_shared<EngineReadModels>(*records, *activity, clock);
 
-  std::shared_ptr<FakeProgressRepository> progress = std::make_shared<FakeProgressRepository>();
-  std::shared_ptr<FakeTreeRepository> trees = std::make_shared<FakeTreeRepository>(*progress);
-  std::shared_ptr<FakeOpLog> ops = std::make_shared<FakeOpLog>();
-  FakeBus bus;
   FakeTokens tokens;
   FakeAuthRepository authRepo;
   FakeEmail email;
-  HeldRetries retries;
-  std::shared_ptr<RoomRegistry> rooms = std::make_shared<RoomRegistry>(*trees, *ops, bus, retries.timer());
   FakeAccountFootprint footprint;
   FakeSessionRevocations revocations;
   std::shared_ptr<AuthService> auth =
       std::make_shared<AuthService>(authRepo, email, tokens, clock, footprint, revocations, "https://windmill.works");
-  std::shared_ptr<ForkService> fork = std::make_shared<ForkService>(*rooms, *trees, tokens, clock);
-  std::shared_ptr<OwnerProgress> ownerProgress = std::make_shared<OwnerProgress>(*progress, *trees, clock);
   std::shared_ptr<FakeOgVideoRepository> videos = std::make_shared<FakeOgVideoRepository>();
-  TreeApi treeApi{rooms, trees, ownerProgress, ops, auth, fork, reads, nullptr};
-  SharePageApi sharePage{rooms, trees, auth, videos, webRootHolding(kShell), "https://share.example", reads, nullptr};
-  GalleryApi gallery{trees, ownerProgress, auth, "", reads};
+  TreeApi treeApi{auth, nullptr, reads, nullptr};
+  SharePageApi sharePage{auth, videos, webRootHolding(kShell), "https://share.example", reads, nullptr};
+  GalleryApi gallery{auth, "", reads};
   std::shared_ptr<Cards> images = std::make_shared<Cards>();
-  OgImageApi cards{images, rooms, auth, reads};
+  OgImageApi cards{images, auth, reads};
 
   Engine() {
     PgLease conn{*pgTestPool()};

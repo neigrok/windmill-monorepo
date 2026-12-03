@@ -14,15 +14,14 @@
 #include <string>
 #include <vector>
 
-// Roadmap in the production composition over Postgres (roadmap-on-the-engine.md §7, §8.1): withheld, as a deployment
-// that leaves ROADMAP_ENGINE_ENABLED unset runs it, the account's roadmap reads as holding nothing and takes no write;
-// served, as production runs it, the same tables answer what they hold and admit a person's roadmap. Gym's and
-// journal's answers are their own suites': this database keeps what those wrote.
+// Roadmap in the production composition over Postgres (roadmap-on-the-engine.md §7): its tables answer what they hold
+// and admit a person's roadmap. Gym's and journal's answers are their own suites': this database keeps what those
+// wrote.
 
 using namespace wm;
 using namespace wm::sync;
 
-TEST(the_production_composition_serves_roadmap_only_where_a_deployment_says_so) {
+TEST(the_production_composition_serves_roadmaps_scopes) {
   if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
   BlockingThread::Mark blocking;
   test::PgWorld world(test::WorldProduct::roadmap);
@@ -36,7 +35,6 @@ TEST(the_production_composition_serves_roadmap_only_where_a_deployment_says_so) 
   state["rows"]["acct:A/roadmap"].append(root);
   state["scopes"]["acct:A/roadmap"]["digest"] = scopeDigest({root}).hex();
   world.seed(state);
-  const Json::Value seeded = world.dump();
   wm::fake::FakeClock clock;
   clock.now = 1'000'000;
   const Credential owner = Credential::sent(world.account("A"));
@@ -58,24 +56,7 @@ TEST(the_production_composition_serves_roadmap_only_where_a_deployment_says_so) 
     return jcs(kinds);
   };
 
-  const auto withheld = productCatalog(RoadmapServing::withheld);
-  Admission withholding(*withheld, world.store(), world.feed, world.clock(), world.failures);
-  SyncService closed(*withheld, world.store(), withholding, clock);
-  TimeBudget refusedBudget(60'000);
-  const SyncReply closedHello = closed.hello(owner);
-  const SyncReply closedPull = closed.pull(owner, pull);
-  const SyncReply closedPush = closed.push(owner, pushOf("rp_0000000000000000000000000000000a"), refusedBudget);
-
-  CHECK_EQ(closedHello.body["holdsRecords"].getMemberNames(), (std::vector<std::string>{"gym", "journal", "roadmap"}));
-  CHECK_EQ(jcs(closedHello.body["holdsRecords"]["roadmap"]), "false");
-  CHECK_EQ(closedHello.body["schema"].asInt(), 16);
-  CHECK_EQ(closedHello.body["minSchema"].asInt(), 16);
-  CHECK_EQ(kindsOf(closedPull), jcs(parseJson(R"(["rows 0", "not-found 0"])")));
-  CHECK_EQ(jcs(closedPush.body["results"]), jcs(parseJson(R"([{"n": 1, "s": "refused", "code": "forbidden"}, {"n": 2, "s": "refused", "code": "not-found"}])")));
-  CHECK_EQ(jcs(world.dump()["scopes"]), jcs(seeded["scopes"]));
-  CHECK_EQ(jcs(world.dump()["rows"]), jcs(seeded["rows"]));
-
-  const auto served = productCatalog(RoadmapServing::served);
+  const auto served = productCatalog();
   Admission admission(*served, world.store(), world.feed, world.clock(), world.failures);
   SyncService open(*served, world.store(), admission, clock);
   TimeBudget budget(60'000);
@@ -116,7 +97,7 @@ TEST(a_roadmaps_activity_keeps_one_row_a_gesture_that_leaves_a_deed_with_who_mad
     sql.commit();
   }
 
-  const auto served = productCatalog(RoadmapServing::served);
+  const auto served = productCatalog();
   Admission admission(*served, world.store(), world.feed, world.clock(), world.failures);
   wm::fake::FakeClock clock;
   clock.now = 1'000'000;
@@ -202,7 +183,7 @@ TEST(a_coach_conversation_reaches_every_replica_of_its_account_and_no_other_and_
   state["rows"]["acct:A/roadmap"].append(root);
   state["scopes"]["acct:A/roadmap"]["digest"] = scopeDigest({root}).hex();
   world.seed(state);
-  const auto served = productCatalog(RoadmapServing::served);
+  const auto served = productCatalog();
   Admission admission(*served, world.store(), world.feed, world.clock(), world.failures);
   wm::fake::FakeClock clock;
   clock.now = 1'000'000;

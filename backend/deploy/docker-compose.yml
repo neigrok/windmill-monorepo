@@ -101,7 +101,8 @@ services:
         condition: service_started
     # Roadmap's switch onto the sync engine, ROADMAP_ENGINE_ENABLED, lives in a host file of its own that no deploy
     # renders: deploy-production.sh keeps it as it finds it, creating it empty where it is missing (README.md,
-    # "Roadmap's switch onto the sync engine"). Empty → roadmap's scopes are withheld.
+    # "Roadmap's switch onto the sync engine"). The server no longer reads it; an older image withholds roadmap's
+    # scopes where it is empty.
     env_file:
       - roadmap-engine.env
     environment:
