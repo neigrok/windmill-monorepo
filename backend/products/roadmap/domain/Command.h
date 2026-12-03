@@ -40,9 +40,8 @@ constexpr std::size_t kMaxKindDescriptionLength = 80;    // a kind's sorting bri
 // npos when the text holds no more than `index` of them — the cut a truncation makes. Both count
 // only valid text: every door that holds a cap refuses malformed UTF-8 first (isValidUtf8 — no
 // overlong form, no surrogate, nothing past U+10FFFF, no lone or missing continuation byte), with
-// the clause `<field> is not valid UTF-8`, so a byte sequence Postgres would reject never reaches
-// a live room. It then refuses a NUL, which a Postgres text value ends at, with the clause
-// `<field> contains a NUL character`, so a room never holds text its row would cut short.
+// the clause `<field> is not valid UTF-8`, so a byte sequence Postgres would reject is never written. It
+// then refuses a NUL, which a Postgres text value ends at, with the clause `<field> contains a NUL character`.
 bool isValidUtf8(const std::string& bytes);
 std::size_t codePointCount(const std::string& utf8);
 std::size_t byteOffsetOfCodePoint(const std::string& utf8, std::size_t index);
@@ -161,7 +160,7 @@ std::optional<Command> changedPart(const NodeSpec& node, const Command& command)
 
 // A refusal is its sentence, or the KindRefusal of the row whose `kind` refused the batch. A row's links are judged
 // against the ones its node holds (shownLinks). A row's `opens` on a step of `owned`, the subtree each step owns, plans
-// nothing: such a step's pointer takes no write (SPEC.md, Model, Legacy pointers).
+// nothing: such a step's pointer takes no write (SPEC.md, Model, Subtrees).
 std::variant<NodePatchPlan, std::string, KindRefusal> planNodePatches(
     const LooseGraph& graph, const Legend& legend, const std::vector<NodePatch>& updates,
     const std::map<NodeId, TreeId>& owned);

@@ -21,7 +21,7 @@ std::vector<NodeId> deletedBy(const std::vector<Command>& commands, const LooseG
 }
 
 // `commands` with no pointer written on a step of `owned`, the subtree each step owns, a batch's members among them: such
-// a step's pointer takes no write (SPEC.md, Model, Legacy pointers).
+// a step's pointer takes no write (SPEC.md, Model, Subtrees).
 std::vector<Command> withoutOwnedPointers(std::vector<Command> commands, const std::map<NodeId, TreeId>& owned) {
   for (Command& command : commands) {
     if (CreateNode* created = std::get_if<CreateNode>(&command); created && owned.count(created->id))

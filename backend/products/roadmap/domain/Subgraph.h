@@ -61,7 +61,7 @@ struct Subgraph {
   bool carriesNoStamp() const;
 };
 
-// Every stamp a full serialized state carries, folded together; a live room keeps this incrementally.
+// Every stamp a full serialized state carries, folded together.
 VersionVector frontier(const GraphState& graph, const LegendState& legend);
 // Every stamp one frame carries: its graph, its legend and the tree registers it sets.
 VersionVector frontier(const Subgraph& frame);

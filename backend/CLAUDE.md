@@ -151,7 +151,7 @@ that server mounts the engine over the probe instead of the product composition 
 binds the engine.
 
 `RUNNING.md` is the local walkthrough, `deploy/README.md` the production runbook. `SPEC.md` is the
-roadmap tree engine: the loose-graph model, the sync contract, the socket frames and the tables.
+roadmap tree model: the loose-graph domain the door plans in, the HTTP surface beside sync and the tables.
 
 ## Every Postgres connection comes from the pool
 
@@ -173,8 +173,8 @@ That order and that ceiling are both load-bearing: a closed loopback connection 
   about a second per call. The local Homebrew Postgres has no JIT, so only production shows it.
 - Work that must answer in bounded time opens `StatementLimits` (`platform/application/StatementLimits.h`)
   around its statements: every lease borrowed on that thread meanwhile waits for a lock at most their
-  wait and runs nothing past their deadline, and goes back to the pool under its own settings. A tree
-  removal's cascade opens one, and so does every save of a room once the server is told to stop.
+  wait and runs nothing past their deadline, and goes back to the pool under its own settings. The mark of a
+  forwarded event opens one (`PgEventRepository`).
 - Tests borrow from `test/PgTestPool.h`, one pool per binary — never a connection per case.
 - Local `DATABASE_URL` is the unix socket (`postgresql:///windmill?host=/tmp`), which costs no
   ephemeral port. Production keeps TCP.

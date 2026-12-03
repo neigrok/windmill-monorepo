@@ -178,7 +178,7 @@ public:
   // Whether the tree stands: its root stands and every owning step on its path is present, as the root's access holds
   // them.
   bool stands() const { return access_->admits(path_); }
-  // The read gate a door asks of a live room: the tree stands and `caller` may read its root.
+  // The read gate a door asks of the room: the tree stands and `caller` may read its root.
   bool readableBy(const std::optional<UserId>& caller) const {
     return stands() && canRead(caller, access_->owner(), access_->visibility());
   }

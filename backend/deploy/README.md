@@ -1006,8 +1006,7 @@ web deploy first** — the backend comes up either way, but the embedder's mount
 ## Notes
 
 - The image carries every service binary; `command:` in compose selects one. Only `windmill_server`
-  is run — one process serves REST, `/v1/sync` and MCP; roadmap's collab socket answers `410` there, roadmap
-  being on the sync engine (Roadmap's switch onto the sync engine, above).
+  is run — one process serves REST, `/v1/sync` and MCP; roadmap's retired socket answers `410` there.
 - `windmill_server` has no health route, so its container health check only confirms the port answers
   HTTP.
 

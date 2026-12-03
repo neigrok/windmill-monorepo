@@ -36,7 +36,7 @@ struct Guide {
 // smaller tree ids are kept, in byte order.
 std::map<TreeId, TreeAbove> nearestGuided(const std::map<TreeId, TreeAbove>& above, std::size_t room);
 
-// The guides a reading of `own`'s tree answers, by the rule in SPEC.md (Model, `guides`): they add, farthest first.
+// The guides a reading of `own`'s tree answers, by the rule in SPEC.md (Model, Reading): they add, farthest first.
 std::vector<Guide> guidesFor(const std::map<TreeId, TreeAbove>& above, const Guide& own);
 
 }
