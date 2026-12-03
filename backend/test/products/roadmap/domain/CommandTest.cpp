@@ -259,7 +259,7 @@ TEST(admit_refuses_a_document_past_the_node_ceiling) {
     data.nodes.push_back(std::move(node));
   }
 
-  std::optional<Admission> refusal = admit(data);
+  std::optional<Admission> refusal = admit(LooseGraph{}, Graft{data});
   REQUIRE(refusal.has_value());
   CHECK(refusal->verdict == Admission::Verdict::tooLarge);
   CHECK_EQ(refusal->reason,
@@ -274,7 +274,7 @@ TEST(admit_names_the_node_whose_field_is_over_its_cap) {
   node.description = std::string(kMaxNodeDescriptionLength + 1, 'x');
   data.nodes.push_back(std::move(node));
 
-  std::optional<Admission> refusal = admit(data);
+  std::optional<Admission> refusal = admit(LooseGraph{}, Graft{data});
   REQUIRE(refusal.has_value());
   CHECK(refusal->verdict == Admission::Verdict::malformed);
   CHECK_EQ(refusal->reason, std::string("node \"hull\": description would be 16001 characters, 1 over the 16000 cap"));
@@ -284,11 +284,11 @@ TEST(admit_names_the_node_whose_field_is_over_its_cap) {
 TEST(admit_counts_a_title_in_codepoints_not_bytes) {
   TreeData wide;
   for (std::size_t i = 0; i < kMaxTitleChars; ++i) wide.title += "学";  // 200 characters, 600 bytes
-  CHECK_FALSE(admit(wide).has_value());
+  CHECK_FALSE(admitTitle(wide.title).has_value());
 
   TreeData over = wide;
   over.title += "学";
-  std::optional<Admission> refusal = admit(over);
+  std::optional<Admission> refusal = admitTitle(over.title);
   REQUIRE(refusal.has_value());
   CHECK_EQ(refusal->reason, std::string("the title would be 201 characters, 1 over the 200 cap"));
 }
@@ -303,12 +303,12 @@ TEST(admit_of_a_graft_counts_the_resulting_tree_not_the_batch) {
     node.id = nid(("n" + std::to_string(i)).c_str());
     batch.nodes.push_back(std::move(node));
   }
-  CHECK_FALSE(admit(graph, batch).has_value());  // a full-tree upsert adds nothing
+  CHECK_FALSE(admit(graph, Graft{batch}).has_value());  // a full-tree upsert adds nothing
 
   NodeSpec extra;
   extra.id = nid("one-more");
   batch.nodes.push_back(std::move(extra));
-  std::optional<Admission> refusal = admit(graph, batch);
+  std::optional<Admission> refusal = admit(graph, Graft{batch});
   REQUIRE(refusal.has_value());
   CHECK_EQ(refusal->reason,
            std::string("this tree would hold 10001 nodes, max 10000 — split it across roadmaps, "
@@ -321,7 +321,7 @@ TEST(admit_refuses_an_oversized_id_without_quoting_it_back) {
   node.id = nid(std::string(20000, 'x').c_str());
   data.nodes.push_back(std::move(node));
 
-  std::optional<Admission> refusal = admit(data);
+  std::optional<Admission> refusal = admit(LooseGraph{}, Graft{data});
   REQUIRE(refusal.has_value());
   CHECK_EQ(refusal->reason, std::string("a node id would be 20000 characters, 19872 over the 128 cap"));
 }
@@ -337,14 +337,14 @@ TEST(admit_still_lets_an_over_cap_tree_be_edited_and_thinned) {
   renamed.id = nid("n0");
   renamed.label = "Renamed";
   rename.nodes.push_back(renamed);
-  CHECK_FALSE(admit(graph, rename).has_value());  // adds nothing: still admissible
+  CHECK_FALSE(admit(graph, Graft{rename}).has_value());  // adds nothing: still admissible
 
   TreeData grow;
   NodeSpec born;
   born.id = nid("one-more");
   grow.nodes.push_back(born);
-  REQUIRE(admit(graph, grow).has_value());  // one more node is growth, and growth is refused
-  CHECK_EQ(admit(graph, grow)->reason,
+  REQUIRE(admit(graph, Graft{grow}).has_value());  // one more node is growth, and growth is refused
+  CHECK_EQ(admit(graph, Graft{grow})->reason,
            std::string("this tree would hold 10002 nodes, max 10000 — split it across roadmaps, "
                        "or delete what it has outgrown"));
 }
@@ -361,7 +361,7 @@ TEST(admit_counts_a_repeated_prerequisite_once) {
   for (std::size_t i = 0; i <= kMaxEdges + 10000; ++i) child.prerequisites.push_back(nid("hub"));
   batch.nodes.push_back(child);
 
-  CHECK_FALSE(admit(graph, batch).has_value());  // 30001 prerequisites, one edge
+  CHECK_FALSE(admit(graph, Graft{batch}).has_value());  // 30001 prerequisites, one edge
 }
 
 TEST(admit_title_bounds_the_register_a_frame_would_set) {
@@ -530,7 +530,7 @@ TEST(every_cap_counts_code_points_not_bytes) {
   node.id = nid("hull");
   node.label = grins;
   document.nodes.push_back(std::move(node));
-  CHECK_FALSE(admit(document).has_value());
+  CHECK_FALSE(admit(LooseGraph{}, Graft{document}).has_value());
 
   std::string cjkTitle;
   for (std::size_t i = 0; i < kMaxTitleChars; ++i) cjkTitle += "\xE5\xAD\x97";
@@ -575,32 +575,31 @@ TEST(malformed_utf8_is_refused_at_every_door_before_any_cap_is_counted) {
   CHECK_EQ(validate(g, legend, Command{AddKind{kid("k"), NodeColor::sky, "\xF5\x80\x80\x80", ""}}),
            std::optional<std::string>("label is not valid UTF-8"));
 
-  // The HTTP save door: a posted document.
-  TreeData document;
-  document.title = "Mine";
+  // import_subgraph: a graft's document.
+  Graft graft;
   NodeSpec hull;
   hull.id = nid("hull");
   hull.label = "hull";
   hull.description = continuation;
-  document.nodes.push_back(hull);
-  std::optional<Admission> posted = admit(document);
-  REQUIRE(posted.has_value());
-  CHECK(posted->verdict == Admission::Verdict::malformed);
-  CHECK_EQ(posted->reason, std::string("node \"hull\": description is not valid UTF-8"));
-  document.nodes[0].description = "";
-  document.nodes[0].id = NodeId{std::string(5000, '\x80')};
-  CHECK_EQ(admit(document)->reason, std::string("a node id is not valid UTF-8"));
-  document.nodes[0].id = nid("hull");
-  document.title = "\xE2\x82";
-  CHECK_EQ(admit(document)->reason, std::string("the title is not valid UTF-8"));
+  graft.document.nodes.push_back(hull);
+  std::optional<Admission> imported = admit(g, graft);
+  REQUIRE(imported.has_value());
+  CHECK(imported->verdict == Admission::Verdict::malformed);
+  CHECK_EQ(imported->reason, std::string("node \"hull\": description is not valid UTF-8"));
+  graft.document.nodes[0].description = "";
+  graft.document.nodes[0].id = NodeId{std::string(5000, '\x80')};
+  CHECK_EQ(admit(g, graft)->reason, std::string("a node id is not valid UTF-8"));
+
+  // update_tree and a fork: the title.
+  CHECK_EQ(admitTitle("\xE2\x82")->reason, std::string("the title is not valid UTF-8"));
   CHECK_EQ(admitTitle(std::string(300, '\x80'))->reason, std::string("the title is not valid UTF-8"));
-  document.title = "Mine";
+
+  // create_tree and create_subtree: the kinds a tree is born with.
   Kind kind;
   kind.id = kid("k");
   kind.hue = NodeColor::sky;
   kind.description = "\xFF";
-  document.kinds.push_back(kind);
-  CHECK_EQ(admit(document)->reason, std::string("kind \"k\": description is not valid UTF-8"));
+  CHECK_EQ(admitBornKinds({kind})->reason, std::string("kinds[0].description is not valid UTF-8"));
 
   // change_edges: an endpoint is bounded before any edge is planned.
   const auto endpointRefusal = [&](const NodeId& endpoint) {
@@ -659,28 +658,19 @@ TEST(a_nul_character_is_refused_in_every_capped_field_because_a_row_keeps_only_t
   CHECK_EQ(validate(g, defaults, Command{DescribeKind{kid("build"), nul}}),
            std::optional<std::string>("description contains a NUL character"));
 
-  // The HTTP save door: a posted document.
-  TreeData document;
-  document.title = nul;
-  CHECK_EQ(admit(document)->reason, std::string("the title contains a NUL character"));
-  document.title = "Mine";
+  // update_tree and a fork: the title.
+  CHECK_EQ(admitTitle(nul)->reason, std::string("the title contains a NUL character"));
+
+  // import_subgraph: a graft's document.
+  Graft graft;
   NodeSpec hull;
   hull.id = nid("hull");
   hull.label = nul;
-  document.nodes.push_back(hull);
-  CHECK_EQ(admit(document)->reason, std::string("node \"hull\": label contains a NUL character"));
-  document.nodes[0].label = "hull";
-  document.nodes[0].id = NodeId{nul};
-  CHECK_EQ(admit(document)->reason, std::string("a node id contains a NUL character"));
-  document.nodes.clear();
-  Kind kind;
-  kind.id = KindId{nul};
-  kind.hue = NodeColor::sky;
-  document.kinds.push_back(kind);
-  CHECK_EQ(admit(document)->reason, std::string("a kind id contains a NUL character"));
-  document.kinds[0].id = kid("k");
-  document.kinds[0].label = nul;
-  CHECK_EQ(admit(document)->reason, std::string("kind \"k\": label contains a NUL character"));
+  graft.document.nodes.push_back(hull);
+  CHECK_EQ(admit(g, graft)->reason, std::string("node \"hull\": label contains a NUL character"));
+  graft.document.nodes[0].label = "hull";
+  graft.document.nodes[0].id = NodeId{nul};
+  CHECK_EQ(admit(g, graft)->reason, std::string("a node id contains a NUL character"));
 
   // change_edges: an endpoint is bounded before any edge is planned.
   CHECK_EQ(std::get<std::string>(planEdgeChanges(g, EdgeChanges{{Edge{NodeId{nul}, nid("a")}}, {}})),

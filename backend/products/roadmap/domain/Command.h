@@ -16,8 +16,8 @@
 
 namespace wm {
 
-// Admission bounds, enforced by validate() for a single command and admit() for a graph that
-// arrives whole, and told by the refusal past each: the MCP catalogue publishes none in a schema
+// Admission bounds, enforced by validate() for a single command, admit() for a graft, and admitTitle(), admitGuide()
+// and admitBornKinds() for a tree's own registers, and told by the refusal past each: the MCP catalogue publishes none in a schema
 // (adapters/mcp/README.md, What the catalogue says). Every length is
 // counted in characters — Unicode code points, by codePointCount() — never bytes.
 constexpr std::size_t kMaxIdLength = 128;                // node / tree id
@@ -230,13 +230,10 @@ struct Admission {
   std::string reason;
   bool operator==(const Admission&) const = default;
 };
-std::optional<Admission> admit(const TreeData& document);
 // A join: the caps are read off what the graph would HOLD once the arrival lands. The join is
 // performed, never estimated from the arriving stamps alone. A graft's tombstones and replaced
 // edges count against its growth.
 std::optional<Admission> admit(const LooseGraph& graph, const Graft& incoming);
-// A document alone is a merge graft that tombstones nothing.
-std::optional<Admission> admit(const LooseGraph& graph, const TreeData& incoming);
 // The kinds a new tree is sent to be born with (Legend::bornWith), in the words create_tree answers: at least one when
 // sent, at most kMaxKinds, each id non-empty and every field within its cap, an id and a hue once each.
 std::optional<Admission> admitBornKinds(const std::vector<Kind>& kinds);

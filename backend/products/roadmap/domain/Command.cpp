@@ -60,7 +60,7 @@ struct Overages {
   }
 };
 
-// Every per-node bound admit() enforces, wherever the node arrived from. An over-long id is never
+// Every per-node bound a graft's admit() enforces. An over-long id is never
 // quoted back: echoing it would make the refusal as expensive as the request.
 std::optional<std::string> nodeFieldBounds(const NodeId& id, const std::string& label, const std::string& icon,
                                            const std::string& description, const std::vector<Link>& links,
@@ -89,21 +89,6 @@ std::optional<std::string> edgeEndpointBounds(const Edge& edge) {
     over.note("an edge endpoint", endpoint->str(), kMaxIdLength);
     if (std::optional<std::string> bad = over.sentence()) return bad;
   }
-  return std::nullopt;
-}
-
-// Every per-kind bound admit() enforces, wherever the kind arrived from.
-std::optional<std::string> kindFieldBounds(const KindId& id, const std::string& label,
-                                           const std::string& description) {
-  if (id.empty()) return "a kind has an empty id";
-  Overages idOver;
-  idOver.note("a kind id", id.str(), kMaxIdLength);
-  if (std::optional<std::string> bad = idOver.sentence()) return bad;
-  const std::string named = "kind " + quoted(id.str()) + ": ";
-  Overages over;
-  over.note("label", label, kMaxKindLabelLength);
-  over.note("description", description, kMaxKindDescriptionLength);
-  if (std::optional<std::string> bad = over.sentence()) return named + *bad;
   return std::nullopt;
 }
 
@@ -664,21 +649,6 @@ std::optional<Admission> admitStampedGuide(const std::string& guide) {
   return Admission{Admission::Verdict::malformed, "the guide is only whitespace — send \"\" for no guide"};
 }
 
-std::optional<Admission> admit(const TreeData& document) {
-  if (std::optional<Admission> refusal = admitTitle(document.title)) return refusal;
-  // A document's kinds REPLACE the legend rather than joining it, so the count is the list's length.
-  if (document.kinds.size() > kMaxKinds)
-    return Admission{Admission::Verdict::tooLarge,
-                     "this legend would hold " + std::to_string(document.kinds.size()) +
-                         " kinds, max " + std::to_string(kMaxKinds) + " — remove a kind before adding another"};
-  for (const Kind& kind : document.kinds)
-    if (std::optional<std::string> bad = kindFieldBounds(kind.id, kind.label, kind.description))
-      return Admission{Admission::Verdict::malformed, *bad};
-  // A posted document is judged as a graft into an empty tree; the tree it lands on is judged
-  // separately by the caller holding that graph. A save grows a lattice rather than replacing it.
-  return admit(LooseGraph{}, document);
-}
-
 std::optional<Admission> admit(const LooseGraph& graph, const Graft& incoming) {
   // The ids and edges the batch would ADD, as sets: a document may name the same id — or the same
   // prerequisite — many times, and each must count once. What the graft removes is subtracted, so
@@ -699,10 +669,6 @@ std::optional<Admission> admit(const LooseGraph& graph, const Graft& incoming) {
   const std::size_t leavingEdges = footprint.replacedEdges.size() + footprint.tombstonedEdges.size();
   return growthWithin(nodesBefore, nodesBefore + arrivingNodes.size() - footprint.tombstonedNodes.size(),
                       edgesBefore, edgesBefore + arrivingEdges.size() - leavingEdges);
-}
-
-std::optional<Admission> admit(const LooseGraph& graph, const TreeData& incoming) {
-  return admit(graph, Graft{incoming});
 }
 
 }
