@@ -180,6 +180,7 @@ hostTest('§2.5 Delete: the desktop Graph delete gesture removes a step the road
   const { page, errors } = await openHost({ width: 1440 });
   try {
     await page.evaluate(() => window.scene.select('dock'));
+    await page.waitForFunction(() => window.sceneSelection === 'dock');
     await page.locator('canvas[data-graph-focus]').focus();
     await page.keyboard.press('Delete');
     await page.waitForFunction(() => window.session.treeData().nodes.length === 2);

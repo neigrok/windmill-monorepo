@@ -418,7 +418,8 @@ hostTest('the kinds menu opens on the kind the step holds, wherever it stands in
       window.session.dispatch({ kind: 'EditNode', id: 'wind', color: 'plum' });
       window.scene.activate('wind');
     });
-    await page.getByRole('button', { name: /^Kind: / }).click();
+    // Named for the kind the write gives the step, the control is pressed once that write has landed.
+    await page.getByRole('button', { name: 'Kind: Plum', exact: true }).click();
     await page.getByRole('menu').waitFor();
     assert.deepEqual(await page.evaluate(() => {
       const items = [...document.querySelectorAll('[role="menuitemradio"]')];

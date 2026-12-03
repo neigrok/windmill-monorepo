@@ -348,11 +348,7 @@ for (const browserName of ['chromium', 'webkit']) {
       const icon = page.locator('.st-guide-icon');
       await page.evaluate(() => window.session.setGuide('One step a week.'));
       await icon.waitFor();
-      // What the room tells the scene it has selected, the one trace a reader's selection leaves.
-      await page.evaluate(() => {
-        window.scene.setSelection = (id) => { window.sceneSelection = id; };
-        window.scene.select('wind');
-      });
+      await page.evaluate(() => window.scene.select('wind'));
       await page.waitForFunction(() => window.sceneSelection === 'wind');
       for (let press = 0; press < 20 && !await icon.evaluate((entry) => entry === document.activeElement); press += 1) {
         await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');

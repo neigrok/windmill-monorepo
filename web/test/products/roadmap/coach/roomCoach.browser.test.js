@@ -218,6 +218,7 @@ test('an owner asks what to do next and reads the answer as it streams, with Sto
   const streaming = { log: await log(page), field: await panel.locator('.st-coach-input').getAttribute('placeholder'), stop: await panel.getByRole('button', { name: 'Stop', exact: true }).count(),
     send: await panel.getByRole('button', { name: 'Ask Coach', exact: true }).count(), offered: await page.evaluate(() => window.aiAsked[0].tools) };
   await page.evaluate(() => window.aiResume());
+  await answered(page, 'It unlocks Leave the dock.');
   await panel.locator('.st-coach-read').waitFor();
   const read = { log: await log(page), field: await panel.locator('.st-coach-input').getAttribute('placeholder'), stop: await panel.getByRole('button', { name: 'Stop', exact: true }).count() };
 
