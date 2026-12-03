@@ -1507,6 +1507,16 @@ the work by less than one run differs from the next; at zoom 0.011, where some 2
 `coarse` draw every frame as `live` does; and one pinch under `coarse` lost 13 frames to a single stall of a quarter
 of a second, as a frame or two stall now and then under any way.
 
+Those runs drew the bare surface under a copy of the Graph's camera and frame counter. The bench now drives the room's
+own `RoadmapGraph` and `RoadmapGraphCanvas`, and on the same simulator, `live`, two runs at each size, it gives what the
+copy gave within one run's spread of the next: the first frame 127 to 133 ms at 5,000 steps (129 to 137 under the
+copy) and 37 to 44 ms at 1,000 (34 to 35); a pan or pinch of the whole 5,000 steps a median of 8.0 to 10.3 ms of the
+main actor's work in a frame (8.8 to 10.3), with one late frame at most; and the closer cameras 2.8 to 5.0 ms (2.9 to
+7.1), with one late frame in one pinch. The Graph counts a gesture's gaps from its own link's first frame to the last
+before the fingers leave, so a three-second gesture there is given 177 or 178 frames where the copy counted 178 to 180.
+The room's canvas, its body run again at every camera, costs the main actor nothing on the simulator that the copy
+missed; no phone has run it.
+
 In `graph_bench.sh` each measure prints one `bench` line beside its budget with the share of the budget it used, and a
 measure over its budget fails the run. The budgets are §5's own: a second for the first frame and for each part of it, a frame at 60 a
 second for the room's part of a frame and for the median of the main actor's work in a gesture's frames, and no more
