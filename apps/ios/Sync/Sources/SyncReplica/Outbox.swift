@@ -167,17 +167,18 @@ public struct Hold: Sendable {
     return true
   }
 
-  // Leaving the app, engine start, sign-in and sign-out release every held entry. True iff there was one.
+  // Leaving the app, engine start, sign-in and sign-out release every held entry. True iff there was one. It reads the held
+  // gestures alone, so a load of those is enough.
   @discardableResult
   public func releaseAll(in replica: inout LoadedReplica) throws -> Bool {
-    let held = replica.outbox.filter { $0.state == .held }
+    let held = replica.heldGestures.filter { $0.state == .held }
     for entry in held { try release(entry.localId, in: &replica) }
     return !held.isEmpty
   }
 
   // The in-process timer: every held entry whose `releaseAt` has come.
   public func releaseDue(at deviceNow: Int64, in replica: inout LoadedReplica) throws {
-    for entry in replica.outbox where entry.state == .held && entry.releaseAt <= deviceNow {
+    for entry in replica.heldGestures where entry.state == .held && entry.releaseAt <= deviceNow {
       try release(entry.localId, in: &replica)
     }
   }

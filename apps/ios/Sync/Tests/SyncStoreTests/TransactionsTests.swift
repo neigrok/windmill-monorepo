@@ -226,6 +226,52 @@ struct TransactionsTests {
     return (reads, plans.filter { $0.hasPrefix("SCAN") && $0 != "SCAN CONSTANT ROW" })
   }
 
+  // §7.3 leaving the app releases every hold through the outbox's state index: it decodes the held gestures' entries alone,
+  // none where nothing is held, and reads the same beside 0 or 10,000 unsent entries.
+  @Test func releasingEveryHoldReadsTheHeldEntriesAlone() throws {
+    let runs = try [0, 10_000].map(Self.readsOfReleasingEveryHold)
+    #expect(runs[0] == runs[1])
+    let device = "SELECT fork_guard, pending_sign_in, replica.id AS active FROM device JOIN replica ON replica.handle = device.active_replica"
+    let load = [device, #"SELECT * FROM replica WHERE id = 'rp_1'"#, "SELECT * FROM cursor WHERE replica = 1",
+                "SELECT gesture.local_id FROM outbox AS held JOIN outbox AS gesture USING (gesture_id)\n"
+                  + "WHERE held.replica = 1 AND held.state = 'held' AND gesture.replica = 1"]
+    let above = { (count: Int) in "SELECT local_id, commit_order FROM outbox WHERE replica = 1 ORDER BY commit_order DESC LIMIT \(count)" }
+    let rest = ["SELECT scope, kind FROM known_scope WHERE replica = 1", "SELECT product, key, value FROM device_row WHERE replica = 1",
+                "SELECT active_replica FROM device WHERE id = 1"]
+    #expect(runs[0] == [load + [above(1)] + rest,
+                        load + [above(2), "SELECT * FROM outbox WHERE local_id IN ('held/0')"] + rest + [#"SELECT handle FROM replica WHERE id = 'rp_1'"#]])
+  }
+
+  // The statements that read, of releasing every hold with none held and then with one held delete, in a bound replica
+  // that holds a card and `unsent` ready entries.
+  static func readsOfReleasingEveryHold(_ unsent: Int) throws -> [[String]] {
+    let scope = ScopeRef.product("probe")
+    let stamp = try Stamp("1000:0:r_aaaaaaaaaaaa")
+    let life = Lattice(life: Life(.alive, stamp), born: stamp)
+    var meta = ReplicaMeta(replica: "rp_1", state: .bound, account: "A")
+    meta.serverEpoch = "ep-1"
+    let ready = (0..<unsent).map { index in
+      OutboxEntry(localId: "u\(index)/0", gestureId: "u\(index)", lineage: "A", scope: scope, state: .ready, commitOrder: Int64(index + 1),
+                  releaseAt: 0, stamp: stamp,
+                  intent: Intent(scope: scope, deltas: [Delta(key: RecordKey("lap", RecordID("lap\(10_000 + index)")), lattice: life)]))
+    }
+    let card = Row(key: RecordKey("card", "card0001"), lattice: life, seq: 1)
+    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+      LoadedReplica(meta: meta, outbox: ready.map(IndexedEntry.init), confirmed: [scope: Rows([card])], wholeScopes: true),
+    ]), registry: Self.probe)
+    let instance = Instance(actor: try Stamp.Actor(ClientSteps.actor), deviceNow: 5000, appVersion: "1")
+    let taken = try Self.readsRecorded(by: store)
+    #expect(try store.releaseAll().value == false)
+    let noneHeld = taken()
+    _ = try store.commit(Gesture(changes: [.delete("card", "card0001")], hold: true, gestureId: "held"), in: scope, instance: instance,
+                         identities: try QueuedIdentities([:]))
+    _ = taken()
+    #expect(try store.releaseAll().value)
+    let oneHeld = taken()
+    #expect(try store.read { tx in try tx.outboxTally(of: "rp_1") } == OutboxTally(ready: unsent + 1))
+    return [noneHeld, oneHeld]
+  }
+
   // The SELECTs `store` runs from now on, with their arguments, each handed over once by the function this answers.
   static func readsRecorded(by store: Store) throws -> () -> [String] {
     let statements = Mutex<[String]>([])
