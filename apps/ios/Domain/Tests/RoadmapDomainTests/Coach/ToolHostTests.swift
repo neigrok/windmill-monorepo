@@ -391,14 +391,15 @@ final class NotedReplica: Replica {
     try noted.withLock { $0.journaled }.dropFirst(start).filter { try base.releaseReversibleAct($0) }
   }
 
-  func commit<T>(_ scope: ScopeRef, _ body: (any CommitContext) throws -> (Gesture?, T)) throws -> (outcome: CommitOutcome?, value: T) {
-    try base.commit(scope, body)
+  func commit<T>(_ scope: ScopeRef, planned: ActiveBinding?, _ body: (any CommitContext) throws -> (Gesture?, T)) throws
+    -> (outcome: CommitOutcome?, value: T) {
+    try base.commit(scope, planned: planned, body)
   }
 
-  func commitAct<T>(_ prepare: (any ActContext) throws -> (ActRequest?, T),
+  func commitAct<T>(planned: ActiveBinding?, _ prepare: (any ActContext) throws -> (ActRequest?, T),
                     segment: (T, Int, any CommitContext) throws -> Gesture) throws -> (outcome: ActCommitOutcome?, value: T) {
     var undoable = false
-    let committed = try base.commitAct({ (context: any ActContext) throws -> (ActRequest?, T) in
+    let committed = try base.commitAct(planned: planned, { (context: any ActContext) throws -> (ActRequest?, T) in
       let prepared = try prepare(context)
       undoable = prepared.0?.undo != nil
       return prepared

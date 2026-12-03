@@ -56,9 +56,22 @@ class CommitFailure(val kind: Kind, val description: String) : Exception(descrip
     companion object { fun malformed(description: String): CommitFailure = CommitFailure(Kind.malformed, description) }
 }
 
+// §7.12 the seat a write is planned under: the active replica and the account it is bound to. A switch of replica, a sign-in (one that
+// binds the anon replica in place included) and a sign-out change it; a re-identify does not. It is good only to the engine instance
+// that answered it.
+class ActiveBinding(private val instance: Long, private val seat: Long, private val account: String?) {
+    override fun equals(other: Any?) = other is ActiveBinding && instance == other.instance && seat == other.seat && account == other.account
+    override fun hashCode() = 31 * (31 * instance.hashCode() + seat.hashCode()) + account.hashCode()
+}
+// §7.1 a commit planned under a binding that no longer stands when its transaction runs: nothing is written.
+class ReplicaChanged : RuntimeException("the active binding changed since the write was planned")
+
 interface Replica {
-    fun <T> commit(scope: ScopeRef, body: (CommitContext) -> Pair<Gesture?, T>): Pair<CommitOutcome?, T>
-    fun <T> commitAct(prepare: (ActContext) -> Pair<ActRequest?, T>, segment: (T, Int, CommitContext) -> Gesture): Pair<ActCommitOutcome?, T>
+    // §7.1 read-and-commit. A write `planned` under a binding that no longer stands throws `ReplicaChanged` before the body runs, and
+    // nothing is written; without one, the binding standing when it runs is the one it writes under.
+    fun <T> commit(scope: ScopeRef, planned: ActiveBinding? = null, body: (CommitContext) -> Pair<Gesture?, T>): Pair<CommitOutcome?, T>
+    fun <T> commitAct(prepare: (ActContext) -> Pair<ActRequest?, T>, segment: (T, Int, CommitContext) -> Gesture,
+        planned: ActiveBinding? = null): Pair<ActCommitOutcome?, T>
     // Engine §7.3: cancels a gesture while every entry of it is still held; true iff it did.
     fun cancelHeld(gestureId: String): Boolean
     // K-3, engine §7.3 Undo of an act: the inverse of an act opted into Undo or of a held cancellation, its answer by request, and the

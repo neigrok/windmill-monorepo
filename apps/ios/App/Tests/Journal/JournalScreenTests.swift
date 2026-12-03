@@ -17,9 +17,11 @@ nonisolated final class ClockCountingReplica: Replica {
   let base: any Replica
   let clockReads = Mutex(0)
   init(_ base: any Replica) { self.base = base }
-  func commit<T>(_ scope: ScopeRef, _ body: (any CommitContext) throws -> (SyncAPI.Gesture?, T)) throws -> (outcome: CommitOutcome?, value: T) { try base.commit(scope, body) }
-  func commitAct<T>(_ prepare: (any ActContext) throws -> (ActRequest?, T), segment: (T, Int, any CommitContext) throws -> SyncAPI.Gesture) throws -> (outcome: ActCommitOutcome?, value: T) {
-    try base.commitAct(prepare, segment: segment)
+  func commit<T>(_ scope: ScopeRef, planned: ActiveBinding?, _ body: (any CommitContext) throws -> (SyncAPI.Gesture?, T)) throws -> (outcome: CommitOutcome?, value: T) {
+    try base.commit(scope, planned: planned, body)
+  }
+  func commitAct<T>(planned: ActiveBinding?, _ prepare: (any ActContext) throws -> (ActRequest?, T), segment: (T, Int, any CommitContext) throws -> SyncAPI.Gesture) throws -> (outcome: ActCommitOutcome?, value: T) {
+    try base.commitAct(planned: planned, prepare, segment: segment)
   }
   func cancelHeld(_ gestureId: String) throws -> Bool { try base.cancelHeld(gestureId) }
   func requestInverse(_ actId: String, slots: [ActUndo.Segment]?) throws -> InverseResult { try base.requestInverse(actId, slots: slots) }

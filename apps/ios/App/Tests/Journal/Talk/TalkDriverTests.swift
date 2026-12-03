@@ -32,15 +32,16 @@ final class InterleavedReplica: Replica {
 
   init(_ base: any Replica) { self.base = base }
 
-  func commit<T>(_ scope: ScopeRef, _ body: (any CommitContext) throws -> (Gesture?, T)) throws -> (outcome: CommitOutcome?, value: T) {
+  func commit<T>(_ scope: ScopeRef, planned: ActiveBinding?, _ body: (any CommitContext) throws -> (Gesture?, T)) throws
+    -> (outcome: CommitOutcome?, value: T) {
     if refusing.withLock({ $0 }) { throw Refused() }
-    return try base.commit(scope, body)
+    return try base.commit(scope, planned: planned, body)
   }
 
-  func commitAct<T>(_ prepare: (any ActContext) throws -> (ActRequest?, T),
+  func commitAct<T>(planned: ActiveBinding?, _ prepare: (any ActContext) throws -> (ActRequest?, T),
                     segment: (T, Int, any CommitContext) throws -> Gesture) throws -> (outcome: ActCommitOutcome?, value: T) {
     if refusing.withLock({ $0 }) { throw Refused() }
-    return try base.commitAct(prepare, segment: segment)
+    return try base.commitAct(planned: planned, prepare, segment: segment)
   }
 
   func cancelHeld(_ gestureId: String) throws -> Bool { try base.cancelHeld(gestureId) }
