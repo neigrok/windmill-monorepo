@@ -279,6 +279,12 @@ each file runs in exactly one shard of a total, and the run says first how many 
 The setting is `shard/total` with 1 ≤ shard ≤ total; empty or invalid values fail before any tests run, and omitting it
 runs every file.
 
+A browser test that fails only on CI read something before it landed. Run it here as a busy runner does, from `web/`:
+`WM_SCHEDULER_DELAY=50 NODE_OPTIONS=--import=./scripts/busy-runner.mjs node --test <file>`. The preload delivers every
+page's `MessageChannel` messages 50 ms late, so React's scheduled renders, and the effects of renders no click or key
+started, land after a test that does not wait for them reads; `WM_CPU_THROTTLE=n` also slows Chromium n times. The fix
+waits for the condition the test reads, never for time.
+
 The runner makes one directory for the run, names it to the test files in `WM_TEST_RUN_DIR` and removes it when it exits.
 The roadmap test host (`test/products/roadmap/skillTreeViewHost.js`) leaves each of its two bundles there for the files
 that start after it; a file run directly with `node --test` builds its own.

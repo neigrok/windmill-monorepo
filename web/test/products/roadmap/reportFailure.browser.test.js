@@ -291,7 +291,8 @@ async function exportAll(page) {
     HTMLAnchorElement.prototype.click = function clicked() { if (this.download) window.downloads.push(this.download); else click.call(this); };
   });
   await page.getByRole('button', { name: 'Export trees' }).click();
-  await page.waitForFunction(() => window.events.length > 0);
+  // The export tells its outcome before it draws its line, so the read waits for both.
+  await page.waitForFunction(() => window.events.length > 0 && document.querySelector('#fixture .wm-settings-note'));
   return page.evaluate(() => ({
     note: document.querySelector('#fixture .wm-settings-note')?.textContent, downloads: window.downloads, issues: window.issues, events: window.events,
   }));
