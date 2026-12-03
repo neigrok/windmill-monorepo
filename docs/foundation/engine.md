@@ -1816,12 +1816,13 @@ an earlier admitted intent.
 
 A write takes the `activeBinding()` (§7.12) its caller planned it under, outside the transaction and
 across awaits, as a product's multi-step write does: the browser engine's `commitAct(prepare, segment,
-{binding})`, Swift's `commit(_:planned:_:)` and `commitAct(planned:_:segment:)`, and Kotlin's
-`Engine.commit(scope, planned, body)` and `Engine.commitAct(prepare, segment, planned)`. Without one, the
+{binding})`, and the native `Replica` port's: Swift's `commit(_:planned:_:)` and `commitAct(planned:_:segment:)`,
+Kotlin's `commit(scope, planned, body)` and `commitAct(prepare, segment, planned)`. Without one, the
 browser engine takes the binding standing when the call is made, for `commitAct` and every `commit`, so a
 write the page's back/forward cache held while another tab moved the seat is guarded too; a native write
 without one is not guarded, since it plans and commits under the one lock. Holding the writer, before any
-callback runs, a binding that no longer stands throws `ReplicaChanged`, exported beside the engine, and
+callback runs, a binding that no longer stands throws `ReplicaChanged`, exported beside the engine (on
+native, beside the port: Swift's SyncAPI, Kotlin's sync-api), and
 the write lands nothing: a sign-in or a sign-out in between, in this tab or another, the sign-in that binds
 the anon replica in place included. The caller handles it, and the engine reports it as no failure and
 tells its commit's step `not-writable`.

@@ -433,6 +433,84 @@ import Synchronization
     #expect(try [read(try made(again) > 0), read(true)] == [.unread, .loaded])
   }
 
+  // The room follows the replica the engine has active: through a sign-out with Keep and a sign-in back as the same
+  // account, its tree scopes landing before their overlays, every view the room reads holds at each step what a read of
+  // the engine finds, and the room lists the roadmaps the engine holds.
+  @Test func theRoomReadsWhatTheEngineHoldsThroughAKeptSignOutAndASignInBack() async throws {
+    let server = JournalModelTransport()
+    let gate = GatedPulls(server)
+    let telemetry = TelemetryRecorder()
+    let app = try LineageFlowTests().fixture(server, syncTransport: gate, telemetry: telemetry)
+    defer { app.gym.stop() }
+    let email = "roadmap-follows@example.com"
+    try await app.signIn(server.identity(email: email))
+    let model = try #require(app.roadmap)
+    let runner = try #require(app.runtime).roadmapRunner
+    let sail = try RoadmapFixture.plantLearnToSail(runner)
+    await app.runtime?.engine.start()
+    model.roomOpened()
+    app.runtime?.engine.foreground()
+    let holds = { (room: RoadmapModel) -> Bool in
+      !room.views.isEmpty && room.views.allSatisfy { key, view in
+        let held = try? runner.read(key.scope) { scope in
+          RecordsView.Snapshot(records: try scope.records(in: .drawn).filter { $0.type == key.type }, firstPullComplete: try scope.firstPullComplete())
+        }
+        return held.map { view.state == .loaded($0) } ?? false
+      }
+    }
+    let marks = { (room: RoadmapModel) -> Int? in
+      guard case .loaded(let held)? = room.views[RoadmapModel.ViewKey(scope: sail.tree.overlay, type: StepMark.type)]?.state else { return nil }
+      return held.records.count
+    }
+    try await settle(model) { $0.roadmaps.first?.counts?.done == 3 && holds($0) }
+    #expect(marks(model) == 3)
+
+    // Until it reads again the room still shows the account's roadmap: Complete there was planned under the account's
+    // seat, so it writes nothing in the phone's own copy, the engine tells its refused commit, and the room shows and tells
+    // nothing of it: no refusal of the domain's, no failure.
+    let next = try #require(model.shown?.rows.values.first { $0.completes })
+    await app.beginSignOut()
+    await app.finishSignOut(.keep)
+    #expect(model.shown?.listed.title == "Learn to sail")
+    try await overtaken(telemetry) { model.complete(next, by: .page) }
+    #expect(model.band == nil)
+    #expect(try runner.read(sail.tree.overlay) { try $0.records(in: .drawn) }.isEmpty)
+    try await settle(model) { $0.roadmaps.isEmpty && holds($0) }
+    #expect(marks(model) == nil)
+
+    // Signed in again, before the room reads the account's copy: New Roadmap on the signed-out screen it still shows was
+    // planned under the signed-out seat, so it writes nothing in the account's copy and the sheet stays.
+    gate.passes.withLock { $0 = .trees }
+    try await app.signIn(server.identity(email: email))
+    #expect(model.roadmaps.isEmpty)
+    model.nameRoadmap(from: .empty)
+    let late = try #require(model.newRoadmap)
+    late.name = "Learn to cook"
+    try await overtaken(telemetry) { late.create() }
+    #expect(model.newRoadmap === late && model.band == nil)
+    #expect(try runner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).all(in: .drawn) }.allSatisfy { $0.id == sail.tree })
+    late.cancel()
+    app.runtime?.engine.foreground()
+    try await settle(model) { room in (try? runner.read(sail.tree.tree) { try $0.firstPullComplete() }) == true && marks(room) != nil && holds(room) }
+    #expect(marks(model) == 0)
+
+    gate.passes.withLock { $0 = .all }
+    app.runtime?.engine.foreground()
+    try await settle(model) { $0.roadmaps.first?.counts?.done == 3 && holds($0) }
+    #expect(marks(model) == 3)
+  }
+
+  // A write a sign-in or a sign-out overtook: nothing of the room's tells it, no refusal and no failure, and the engine's
+  // refused commit arrives through its telemetry's queue.
+  func overtaken(_ telemetry: TelemetryRecorder, _ write: () -> Void) async throws {
+    let before = telemetry.entries.withLock(\.count)
+    let since = { telemetry.entries.withLock { Array($0.dropFirst(before)) } }
+    write()
+    for _ in 0..<500 where !since().contains(where: { $0.name == "sync_commit" }) { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(since().filter { $0.name == "sync_commit" }.map(\.properties) == [["outcome": "refused", "code": "not-writable"]])
+    #expect(since().map(\.name).filter { $0.hasPrefix("roadmap_") || $0 == "client_error" } == [])
+  }
+
   @Test func attachingChangingAndDetachingEachTakeUndoAndADoneMarkIsSetAsideNotLost() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }

@@ -33,13 +33,13 @@ class ReplicaTests {
         override fun mintID(type: String) = RecordID("minted")
     }
     fun replica(outcome: CommitOutcome?, failure: Exception? = null): Replica = object : Replica {
-        override fun <T> commit(scope: ScopeRef, body: (CommitContext) -> Pair<Gesture?, T>): Pair<CommitOutcome?, T> {
+        override fun <T> commit(scope: ScopeRef, planned: ActiveBinding?, body: (CommitContext) -> Pair<Gesture?, T>): Pair<CommitOutcome?, T> {
             assertEquals(this@ReplicaTests.scope, scope)
             failure?.let { throw it }
             val (gesture, value) = body(context)
             return (if (gesture == null) null else outcome) to value
         }
-            override fun <T> commitAct(prepare: (ActContext) -> Pair<ActRequest?, T>, segment: (T, Int, CommitContext) -> Gesture): Pair<ActCommitOutcome?, T> =
+            override fun <T> commitAct(prepare: (ActContext) -> Pair<ActRequest?, T>, segment: (T, Int, CommitContext) -> Gesture, planned: ActiveBinding?): Pair<ActCommitOutcome?, T> =
             error("act vectors use the real engine")
         override fun cancelHeld(gestureId: String) = true
         override fun requestInverse(actId: String, slots: List<UndoSegment>?): InverseResult = error("inverse vectors use the real engine")

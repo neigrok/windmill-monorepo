@@ -49,7 +49,7 @@ final class PastedSteps: Identifiable {
     case .refused(let refusal):
       self.refusal = refusal
       room.telemetry.event("roadmap_board_create", properties: ["step": "refused", "door": "paste", "refusal": refusal.label])
-    case .unchanged, .failed:
+    case .unchanged, .failed, .overtaken:
       room.pasting = nil
     }
   }

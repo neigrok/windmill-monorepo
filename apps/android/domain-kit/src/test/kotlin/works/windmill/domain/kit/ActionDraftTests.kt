@@ -89,7 +89,7 @@ class ActionDraftTests {
         var bodyCalls = 0
         var response: CommitOutcome = CommitOutcome.Committed(CommitReceipt("gesture", Stamp("5000:0:r_aaaaaaaaaaaa"),
             listOf("gesture/0"), emptyList(), null, emptyList()))
-        override fun <T> commit(scope: ScopeRef, body: (CommitContext) -> Pair<Gesture?, T>): Pair<CommitOutcome?, T> {
+        override fun <T> commit(scope: ScopeRef, planned: ActiveBinding?, body: (CommitContext) -> Pair<Gesture?, T>): Pair<CommitOutcome?, T> {
             bodyCalls++
             val (written, result) = body(context)
             failure?.let { throw it }
@@ -97,7 +97,7 @@ class ActionDraftTests {
             return (if (written == null) null else response) to result
         }
         override fun <T> read(scope: ScopeRef, body: (ScopeReader) -> T): T = body(context)
-            override fun <T> commitAct(prepare: (ActContext) -> Pair<ActRequest?, T>, segment: (T, Int, CommitContext) -> Gesture): Pair<ActCommitOutcome?, T> =
+            override fun <T> commitAct(prepare: (ActContext) -> Pair<ActRequest?, T>, segment: (T, Int, CommitContext) -> Gesture, planned: ActiveBinding?): Pair<ActCommitOutcome?, T> =
             error("act vectors use the real engine")
         override fun cancelHeld(gestureId: String) = true
         override fun requestInverse(actId: String, slots: List<UndoSegment>?): InverseResult = error("inverse vectors use the real engine")

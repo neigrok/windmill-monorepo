@@ -2,7 +2,9 @@ import DomainKit
 import DomainKitTesting
 import SyncAPI
 import SyncCore
+import SyncEngine
 import SyncModelServer
+import SyncStore
 import SyncTesting
 import Testing
 
@@ -566,4 +568,51 @@ struct Scrawl: ProductEntity, Draftable {
   var fields: [String: JSON] { ["label": .of(label)] }
 
   static let checks: [Check<Scrawl>] = []
+}
+
+// §9.5 over the real engine, signed in and out: a run, an act and a composed act planned under the engine's binding
+// before a sign-in or a sign-out, and committed after it, are refused with the engine's `ReplicaChanged`, and nothing of
+// them is written in the replica that stands now. Planned again under the binding standing, each lands.
+struct PlannedBindingTests {
+  @Test func aWritePlannedBeforeASignInOrASignOutIsRefusedAndWritesNothing() async throws {
+    let registry = try Corpus.probeRegistry()
+    let transport = ScriptedTransport()
+    let connectivity = SwitchedConnectivity()
+    let engine = try SyncEngine(config: EngineConfig(appVersion: "1", surface: .ios, drivesLoops: false),
+                                store: try Store.inMemory(registry: registry), transport: transport, tokens: InMemoryTokenStore(),
+                                forkGuard: InMemoryForkGuardStore(), clock: SimClock(wallMs: Probe.start.ms).engineClock,
+                                random: SeededRandomSource(seed: 3), connectivity: connectivity)
+    let runner = ActionRunner(replica: engine, registry: registry, zone: FixedZone(offsetSeconds: 0))
+    let boards = { () throws -> [ID<Board>] in try runner.read(Probe.scope) { try $0.repository(Board.self).all(in: .drawn).map(\.id) } }
+    let refused = { (binding: ActiveBinding, board: ID<Board>) in
+      #expect(throws: ReplicaChanged.self) { try runner.run(HarnessCommandTests.CreateBoard(board: board), binding: binding) }
+      #expect(throws: ReplicaChanged.self) {
+        try runner.runAct(HarnessCommandTests.GrowBoard(board: board, title: "Late"), binding: binding)
+      }
+      #expect(throws: ReplicaChanged.self) {
+        try runner.runComposed([AnyActAction(HarnessCommandTests.GrowBoard(board: board, title: "Late"))], binding: binding)
+      }
+    }
+    #expect(try runner.run(HarnessCommandTests.CreateBoard(board: ID("b_00000001"))).receipt != nil)
+
+    let anon = engine.activeBinding()
+    transport.willAnswerHello(200, ["serverTime": JSON(Probe.start.ms), "epoch": "ep-1", "as": "A", "schema": JSON(registry.version),
+                                    "minSchema": JSON(registry.minVersion), "holdsRecords": ["probe": false]])
+    #expect(try await engine.signIn(account: "A", token: SessionToken("token-A")).isComplete)
+    refused(anon, ID("b_00000002"))
+    #expect(try boards() == [ID("b_00000001")])
+    guard case .committed = try runner.runAct(HarnessCommandTests.GrowBoard(board: ID("b_00000002"), title: "Child"), binding: engine.activeBinding()) else {
+      Issue.record("the act planned under the binding standing did not commit")
+      return
+    }
+    #expect(try boards() == [ID("b_00000001"), ID("b_00000002")])
+
+    let bound = engine.activeBinding()
+    connectivity.set(online: false)
+    _ = try await engine.signOut().finish(.keep)
+    refused(bound, ID("b_00000003"))
+    #expect(try boards() == [])
+    #expect(try runner.run(HarnessCommandTests.CreateBoard(board: ID("b_00000003")), binding: engine.activeBinding()).receipt != nil)
+    #expect(try boards() == [ID("b_00000003")])
+  }
 }

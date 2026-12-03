@@ -358,7 +358,7 @@ final class StepDraft: Identifiable {
     case .unchanged: room.draft = nil
     case .refused(.invalid(let violation)) where violation.rule == RoadmapChecks.cycle:
       if let closing = fields.step.closing(of: step.description, over: open.graph) { refusal = .loop(StepID(RecordID(closing.step)), closing.side) }
-    case .refused, .failed: break
+    case .refused, .failed, .overtaken: break
     }
   }
 

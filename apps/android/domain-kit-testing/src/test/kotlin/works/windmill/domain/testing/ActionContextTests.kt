@@ -10,6 +10,7 @@ import kotlinx.coroutines.yield
 import org.junit.Assert.*
 import org.junit.Test
 import works.windmill.domain.kit.*
+import works.windmill.sync.api.ActiveBinding
 import works.windmill.sync.api.CommitContext
 import works.windmill.sync.api.CommitFailure
 import works.windmill.sync.api.CommitOutcome
@@ -85,9 +86,9 @@ class ActionContextTests {
         val replica = VectorReplica(VectorRecords(emptyList(), emptyList()), 5000, registry)
         var innerCommits = 0
         val innerPort = object : Replica by replica {
-            override fun <T> commit(scope: ScopeRef, body: (CommitContext) -> Pair<Gesture?, T>): Pair<CommitOutcome?, T> {
+            override fun <T> commit(scope: ScopeRef, planned: ActiveBinding?, body: (CommitContext) -> Pair<Gesture?, T>): Pair<CommitOutcome?, T> {
                 innerCommits++
-                return replica.commit(scope, body)
+                return replica.commit(scope, planned, body)
             }
         }
         fun action(load: () -> Unit = {}) = object : Action<Unit, String, ProbeRefusal> {

@@ -83,4 +83,45 @@ import SyncSchema
     #expect(open.listed.id == tree.description && open.listed.title == "Learn to sail")
     #expect(open.board.overall.done == 3 && open.board.overall.total == 8)
   }
+
+  // The room follows the engine's seat with no read asked for, the engine here the app's own, which the room observes: an
+  // account that holds no roadmap reads the same empty list under every seat, so nothing its views hold moves. After a
+  // sign-out with Keep, and after a sign-in back, New Roadmap plants a roadmap.
+  @Test(.timeLimit(.minutes(1))) func anEmptyAccountsRoomPlantsAfterASignOutAndASignInBack() async throws {
+    let server = JournalModelTransport(), identity = server.identity(email: "roadmap-empty@example.com")
+    let suite = "roadmap-empty-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
+    defer { preferences.removePersistentDomain(forName: suite) }
+    let runtime = try AppRuntime(settings: debug, directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
+                                 service: "works.windmill.roadmap-tests.\(UUID())", syncTransport: server)
+    defer { try? runtime.tokens.delete(for: identity.account) }
+    let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
+    let room = try #require(model.roadmap)
+    try await model.signIn(identity)
+    await runtime.engine.start()
+    room.roomOpened()
+    let planted = { try runtime.roadmapRunner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).all(in: .drawn) }.count }
+    let follows = { () async throws in
+      for _ in 0..<500 where room.seat != runtime.engine.activeBinding() { try await Task.sleep(for: .milliseconds(10)) }
+      #expect(room.seat == runtime.engine.activeBinding())
+    }
+    let plant = { (title: String) throws in
+      let before = try planted()
+      room.nameRoadmap(from: .menu)
+      let draft = try #require(room.newRoadmap)
+      draft.name = title
+      draft.create()
+      #expect(room.newRoadmap == nil)
+      #expect(try planted() == before + 1)
+    }
+    try await follows()
+
+    await model.beginSignOut()
+    await model.finishSignOut(.keep)
+    try await follows()
+    try plant("Learn to cook")
+
+    try await model.signIn(identity)
+    try await follows()
+    try plant("Learn to sail")
+  }
 }

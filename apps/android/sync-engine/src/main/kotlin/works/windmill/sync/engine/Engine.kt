@@ -24,15 +24,6 @@ internal object ProcessClock { val boot = java.util.UUID.randomUUID().toString()
 class EngineCrash : RuntimeException("simulated-process-death")
 // §7.12: `activeReplica()` answers `replica` where it answered `previous`.
 data class ActiveReplicaChange(val previous: String?, val replica: String)
-// §7.12 the seat a write is planned under: the active replica and the account it is bound to. A switch of replica, a sign-in (one that
-// binds the anon replica in place included) and a sign-out change it; a re-identify does not. It is good only to the engine instance
-// that answered it.
-class ActiveBinding internal constructor(private val instance: Long, private val seat: Long, private val account: String?) {
-    override fun equals(other: Any?) = other is ActiveBinding && instance == other.instance && seat == other.seat && account == other.account
-    override fun hashCode() = 31 * (31 * instance.hashCode() + seat.hashCode()) + account.hashCode()
-}
-// §7.1 a commit planned under a binding that no longer stands when its transaction runs: nothing is written.
-class ReplicaChanged : RuntimeException("the active binding changed since the write was planned")
 interface IdentitySource {
     fun opaqueID(): String
     fun draw(bound: Int): Int
@@ -248,10 +239,9 @@ class Engine internal constructor(val registry: Registry, internal val store: En
             }
         }
     }
-    override fun <T> commit(scope: ScopeRef, body: (CommitContext) -> Pair<Gesture?, T>): Pair<CommitOutcome?, T> = commit(scope, null, body)
-    // The same, for a write `planned` under `activeBinding()` across suspensions outside the transaction: a binding that no longer stands
-    // throws `ReplicaChanged` before `body` runs, and nothing is written (§7.1 Ordered local acts, §7.12).
-    fun <T> commit(scope: ScopeRef, planned: ActiveBinding?, body: (CommitContext) -> Pair<Gesture?, T>): Pair<CommitOutcome?, T> = write { replica ->
+    // A write `planned` under `activeBinding()` across suspensions outside the transaction: a binding that no longer stands throws
+    // `ReplicaChanged` before `body` runs, and nothing is written (§7.1 Ordered local acts, §7.12).
+    override fun <T> commit(scope: ScopeRef, planned: ActiveBinding?, body: (CommitContext) -> Pair<Gesture?, T>): Pair<CommitOutcome?, T> = write { replica ->
         checkBinding(replica, planned)
         if (replica.state !in setOf("anon", "bound")) throw CommitFailure(CommitFailure.Kind.notWritable, replica.state)
         val context = Reader(replica, scope, now(replica))
@@ -262,10 +252,8 @@ class Engine internal constructor(val registry: Registry, internal val store: En
         }
         result to value
     }
-    override fun <T> commitAct(prepare: (ActContext) -> Pair<ActRequest?, T>,
-        segment: (T, Int, CommitContext) -> Gesture): Pair<ActCommitOutcome?, T> = commitActTransaction(prepare, segment, null)
-    // The same, for an act `planned` under `activeBinding()`: a binding that no longer stands throws `ReplicaChanged` before `prepare` runs.
-    fun <T> commitAct(prepare: (ActContext) -> Pair<ActRequest?, T>, segment: (T, Int, CommitContext) -> Gesture,
+    // An act `planned` under `activeBinding()`: a binding that no longer stands throws `ReplicaChanged` before `prepare` runs.
+    override fun <T> commitAct(prepare: (ActContext) -> Pair<ActRequest?, T>, segment: (T, Int, CommitContext) -> Gesture,
         planned: ActiveBinding?): Pair<ActCommitOutcome?, T> = commitActTransaction(prepare, segment, planned)
     override fun <T> read(scope: ScopeRef, body: (ScopeReader) -> T): T = lock.withLock {
         ensureOpen()

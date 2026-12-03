@@ -17,15 +17,18 @@ final class RoadmapModel {
   typealias Wait = @Sendable (Duration) async throws -> Void
 
   // What the room reads of sync beside the records: whether the phone has a connection, which the bar's subtitle says
-  // (10.1), roadmap's notices of the person's changes that could not land, which Set Aside lists, and the dismissal of
-  // one, which its Discard is. A room that reads none, a reader's cover or a test that tells nothing of them, stands
-  // online with no notice.
+  // (10.1), roadmap's notices of the person's changes that could not land, which Set Aside lists, the dismissal of one,
+  // which its Discard is, and the engine's binding (`activeBinding()`), which the room's writes are planned under, read
+  // beside the account the engine's status shows, so an observer of it follows a sign-in or a sign-out once the views
+  // have taken it. A room that reads none, a reader's cover or a test that tells nothing of them, stands online with no
+  // notice, and plans its writes under no binding.
   struct Sync {
     let online: @MainActor () -> Bool
     let notices: @MainActor () -> [Notice]
     let dismiss: @MainActor (String) throws -> Bool
+    let binding: @MainActor () -> ActiveBinding?
 
-    static let none = Sync(online: { true }, notices: { [] }, dismiss: { _ in false })
+    static let none = Sync(online: { true }, notices: { [] }, dismiss: { _ in false }, binding: { nil })
   }
 
   struct ViewKey: Hashable {
@@ -252,12 +255,13 @@ final class RoadmapModel {
   }
 
   // What the write door answers: what an act wrote with its receipt, nothing where it changed nothing, the domain's
-  // refusal, or a commit that failed.
+  // refusal, a commit that failed, or a write a sign-in or a sign-out overtook, which wrote nothing either.
   enum Written<Result> {
     case committed(Result, Receipt<ActReceipt>)
     case unchanged
     case refused(RoadmapRefusal)
     case failed
+    case overtaken
 
     var committed: (result: Result, receipt: Receipt<ActReceipt>)? {
       guard case .committed(let result, let receipt) = self else { return nil }
@@ -559,6 +563,9 @@ final class RoadmapModel {
   }
   // Every roadmap the phone holds as the domain last read them together, which says what opens what.
   @ObservationIgnored var account = RoadmapAccount([])
+  // The engine's binding the root's room last read the phone's copy under. Every room on its stack plans its writes from
+  // that read, so each runs under it: one a sign-in or a sign-out overtook writes nothing (`ReplicaChanged`).
+  @ObservationIgnored var seat: ActiveBinding?
   // Each listed roadmap's tree scope as the domain last read it, which a change of marks alone reads the roadmap over.
   @ObservationIgnored var treeScopes = TreeScopes()
   // A roadmap the room made, or brought back by Undo, which it opens once the list holds it.
@@ -726,7 +733,7 @@ final class RoadmapModel {
     links?.followPending(in: self)
     withObservationTracking {
       for view in views.values { _ = view.state }
-      if case .owner = role { _ = sync.notices() }
+      if case .owner = role { _ = (sync.notices(), sync.binding()) }
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in
         guard let self, self.watch == current else { return }
@@ -740,6 +747,7 @@ final class RoadmapModel {
   func read() throws {
     if case .reader(let shared) = role { return try shared.read(into: self) }
     if case .inside(let tree, _) = role { return try readInside(tree) }
+    let reading = sync.binding()
     guard let list = try snapshot(RoadmapEntry.scope, RoadmapEntry.type) else { return }
     let made = try runner.read(RoadmapEntry.scope) { try $0.devices(prefix: "made:") }
     var trees: [RoadmapTree] = []
@@ -762,6 +770,7 @@ final class RoadmapModel {
     self.overlays = overlays
     treeScopes.keep(Set(overlays.keys))
     account = RoadmapAccount(trees)
+    seat = reading
     landed.remembered.merge(trees.map { ($0.id, $0) }) { _, read in read }
     let listed = roadmaps
     roadmaps = account.list()
@@ -922,7 +931,7 @@ final class RoadmapModel {
   // The room's write door: one act of the domain, run on roadmap's runner, answering what it came to.
   func write<A: ActAction>(_ act: A, as name: String) -> Written<A.Result> where A.Refusal == RoadmapRefusal {
     told(as: name) {
-      switch try runner.runAct(act) {
+      switch try runner.runAct(act, binding: root.seat) {
       case .committed(let result, let receipt): .committed(result, receipt)
       case .unchanged: .unchanged
       case .refused(let refusal): .refused(refusal)
@@ -934,7 +943,7 @@ final class RoadmapModel {
   // receipt and one Undo, or nothing written where the domain refuses any of them.
   func write(_ acts: [AnyActAction<RoadmapRefusal>], as name: String) -> Written<[any Sendable]> {
     told(as: name) {
-      switch try runner.runComposed(acts) {
+      switch try runner.runComposed(acts, binding: root.seat) {
       case .committed(let results, let receipt): .committed(results, receipt)
       case .unchanged: .unchanged
       case .refused(_, let refusal): .refused(refusal)
@@ -956,7 +965,9 @@ final class RoadmapModel {
   }
 
   // What the door tells of a write, whoever asked for it: a refusal by its kind, said in the band where it is a limit,
-  // and a commit that failed, which is reported and shows nothing, since the phone's copy stands as it was.
+  // and a commit that failed, which is reported and shows nothing, since the phone's copy stands as it was. A write a
+  // sign-in or a sign-out overtook is no failure: it wrote nothing, the engine tells its refused commit, and the room
+  // shows nothing of it.
   func told<Result>(as name: String, _ run: () throws -> Written<Result>) -> Written<Result> {
     guard owns else { return .unchanged }
     do {
@@ -966,6 +977,8 @@ final class RoadmapModel {
         if case .full = refusal { show(Band(refused: .full)) }
       }
       return written
+    } catch is ReplicaChanged {
+      return .overtaken
     } catch {
       report(error, write: name)
       return .failed
@@ -1292,9 +1305,9 @@ final class RoadmapModel {
     root.letBandGo()
   }
 
-  // The account changes or leaves the phone: the room keeps nothing in memory of the account before, and shows each
-  // roadmap only once it reads it again, so the phone's rows saying it made a roadmap go while the account's replica is
-  // still the active one.
+  // An account change is under way: the room keeps nothing in memory of the account before, and the phone's rows saying
+  // it made a roadmap go while the account's replica is still the active one, so each roadmap shows only once it is read
+  // again.
   func forgetAccount() {
     landed.forget()
     if let written = write(ForgetMade(), as: "forgetMade").committed { forget(written.receipt.gestureId) }
