@@ -466,22 +466,30 @@ import Synchronization
     #expect(marks(model) == 3)
 
     // Until it reads again the room still shows the account's roadmap: Complete there was planned under the account's
-    // seat, so it writes nothing in the phone's own copy, and the room shows and tells nothing of it: no refusal of the
-    // domain's, no failure.
+    // seat, so it writes nothing in the phone's own copy, the engine tells its refused commit, and the room shows and tells
+    // nothing of it: no refusal of the domain's, no failure.
     let next = try #require(model.shown?.rows.values.first { $0.completes })
     await app.beginSignOut()
     await app.finishSignOut(.keep)
     #expect(model.shown?.listed.title == "Learn to sail")
-    let before = telemetry.entries.withLock(\.count)
-    model.complete(next, by: .page)
+    try await overtaken(telemetry) { model.complete(next, by: .page) }
     #expect(model.band == nil)
     #expect(try runner.read(sail.tree.overlay) { try $0.records(in: .drawn) }.isEmpty)
-    #expect(telemetry.entries.withLock { $0.dropFirst(before).map(\.name).filter { $0.hasPrefix("roadmap_") || $0 == "client_error" } } == [])
     try await settle(model) { $0.roadmaps.isEmpty && holds($0) }
     #expect(marks(model) == nil)
 
+    // Signed in again, before the room reads the account's copy: New Roadmap on the signed-out screen it still shows was
+    // planned under the signed-out seat, so it writes nothing in the account's copy and the sheet stays.
     gate.passes.withLock { $0 = .trees }
     try await app.signIn(server.identity(email: email))
+    #expect(model.roadmaps.isEmpty)
+    model.nameRoadmap(from: .empty)
+    let late = try #require(model.newRoadmap)
+    late.name = "Learn to cook"
+    try await overtaken(telemetry) { late.create() }
+    #expect(model.newRoadmap === late && model.band == nil)
+    #expect(try runner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).all(in: .drawn) }.allSatisfy { $0.id == sail.tree })
+    late.cancel()
     app.runtime?.engine.foreground()
     try await settle(model) { room in (try? runner.read(sail.tree.tree) { try $0.firstPullComplete() }) == true && marks(room) != nil && holds(room) }
     #expect(marks(model) == 0)
@@ -490,6 +498,17 @@ import Synchronization
     app.runtime?.engine.foreground()
     try await settle(model) { $0.roadmaps.first?.counts?.done == 3 && holds($0) }
     #expect(marks(model) == 3)
+  }
+
+  // A write a sign-in or a sign-out overtook: nothing of the room's tells it, no refusal and no failure, and the engine's
+  // refused commit arrives through its telemetry's queue.
+  func overtaken(_ telemetry: TelemetryRecorder, _ write: () -> Void) async throws {
+    let before = telemetry.entries.withLock(\.count)
+    let since = { telemetry.entries.withLock { Array($0.dropFirst(before)) } }
+    write()
+    for _ in 0..<500 where !since().contains(where: { $0.name == "sync_commit" }) { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(since().filter { $0.name == "sync_commit" }.map(\.properties) == [["outcome": "refused", "code": "not-writable"]])
+    #expect(since().map(\.name).filter { $0.hasPrefix("roadmap_") || $0 == "client_error" } == [])
   }
 
   @Test func attachingChangingAndDetachingEachTakeUndoAndADoneMarkIsSetAsideNotLost() async throws {

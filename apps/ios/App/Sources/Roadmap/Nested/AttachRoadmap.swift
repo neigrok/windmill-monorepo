@@ -132,7 +132,7 @@ struct AttachRoadmap: View {
     case .committed, .unchanged: dismiss()
     case .refused(.full): refused = RoadmapModel.Band.Says.refused(.full).words
     case .refused: refused = String(localized: "Your choice couldn’t be saved. Try again.")
-    case .failed: break
+    case .failed, .overtaken: break
     }
   }
 

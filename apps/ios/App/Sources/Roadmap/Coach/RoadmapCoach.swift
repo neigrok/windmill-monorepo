@@ -90,10 +90,11 @@ import WindmillPlatform
     }
   }
 
-  // The review sheet (11.10), in the conversation's place: the proposal it reviews, and why its opening or its last Apply wrote
-  // nothing (11.14b to 11.14d).
+  // The review sheet (11.10), in the conversation's place: the proposal it reviews, the engine's binding it was read under,
+  // which its Apply runs under, and why its opening or its last Apply wrote nothing (11.14b to 11.14d).
   struct Review: Equatable {
     let proposal: ID<CoachProposal>
+    let seat: ActiveBinding?
     var refused: ProposalWords.Refused?
   }
 
@@ -665,7 +666,7 @@ import WindmillPlatform
   func review(_ proposal: CoachProposal) {
     guard let treeId = proposal.treeId else { return }
     room?.bringUp(treeId)
-    reviewing = Review(proposal: proposal.id)
+    reviewing = Review(proposal: proposal.id, seat: room?.sync.binding())
     reviewOpening(proposal.id)
     telemetry.event("roadmap_proposal_review_opened")
   }
@@ -696,9 +697,10 @@ import WindmillPlatform
     reviewing = nil
   }
 
-  // Apply (11.12): only in the review, after the changes were shown. The act lands and settles, the review gives way to the
-  // conversation, and the room's band offers Undo; out of date or replaced, the card says so; refused, nothing was written,
-  // and the review says why (11.14b to 11.14d).
+  // Apply (11.12): only in the review, after the changes were shown, and under the binding the review was read under. The
+  // act lands and settles, the review gives way to the conversation, and the room's band offers Undo; out of date or
+  // replaced, the card says so; refused, nothing was written, and the review says why (11.14b to 11.14d). One a sign-in or
+  // a sign-out overtook writes nothing and is no failure: the engine tells it, and the seat's change closes the review.
   func apply(_ id: ID<CoachProposal>) {
     #if DEBUG && targetEnvironment(simulator)
     if let refused = PlayedAiService.refused() {
@@ -708,7 +710,9 @@ import WindmillPlatform
     #endif
     let read = reviewed()
     let outcome: ActOutcome<CoachProposalState, RoadmapRefusal>
-    do { outcome = try runner.runAct(ApplyProposal(id)) } catch {
+    do { outcome = try runner.runAct(ApplyProposal(id), binding: reviewing?.seat) } catch is ReplicaChanged {
+      return
+    } catch {
       return telemetry.failure("roadmap-coach-apply", kind: Self.kind(error))
     }
     switch outcome {
