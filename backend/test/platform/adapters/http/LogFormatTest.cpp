@@ -43,9 +43,7 @@ TEST(log_privacy_keeps_audited_write_vendor_and_database_completion_lines) {
   CHECK_EQ(privacySafeLogBody(recovered, "OwnerFollows.cpp:45"), recovered);
   const std::string fork = "roadmap_tree_fork trees=100 duration_ms=179 request_id=0123456789abcdef0123456789abcdef";
   CHECK_EQ(privacySafeLogBody(fork, "DoorForks.cpp:280"), fork);
-  const std::string lateLanding = "roadmap_late_landing door=mcp registers=2";
-  CHECK_EQ(privacySafeLogBody(lateLanding, "TreeRoom.cpp:121"), lateLanding);
-  CHECK_EQ(privacySafeLogBody(lateLanding, "Unaudited.cpp:243"), std::string("framework diagnostic suppressed"));
+  CHECK_EQ(privacySafeLogBody(fork, "Unaudited.cpp:243"), std::string("framework diagnostic suppressed"));
 }
 
 TEST(log_privacy_redacts_capabilities_and_secret_query_strings_in_full) {

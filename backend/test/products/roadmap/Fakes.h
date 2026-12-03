@@ -23,16 +23,10 @@
 
 namespace wm::fake {
 
+// The log as `byTree` holds it, each tree's deeds in the order they were put.
 struct FakeOpLog : OpLog {
   std::map<std::string, std::vector<AppliedOp>> byTree;
-  int failNextAppends = 0;  // the next N appends throw before recording, the way a dropped connection does
-  void append(const TreeId& tree, const AppliedOp& op) override {
-    if (failNextAppends > 0) {
-      --failNextAppends;
-      throw std::runtime_error("connection reset before the row landed");
-    }
-    byTree[tree.str()].push_back(op);
-  }
+  void put(const TreeId& tree, const AppliedOp& op) { byTree[tree.str()].push_back(op); }
   std::vector<AppliedOp> since(const TreeId& tree, Seq afterSeq) const override {
     std::vector<AppliedOp> out;
     auto it = byTree.find(tree.str());
@@ -41,15 +35,6 @@ struct FakeOpLog : OpLog {
       if (op.seq > afterSeq) out.push_back(op);
     }
     return out;
-  }
-  LogPast past(const TreeId& tree, Seq head) const override {
-    LogPast past;
-    for (const AppliedOp& op : since(tree, head)) {
-      ++past.rows;
-      past.lastSeq = std::max(past.lastSeq, op.seq);
-      past.greatestStamp = std::max(past.greatestStamp, op.hlc);
-    }
-    return past;
   }
 };
 

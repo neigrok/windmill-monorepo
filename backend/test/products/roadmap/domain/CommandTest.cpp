@@ -189,88 +189,6 @@ NodeStateEntry nodeWrite(const char* id) { NodeStateEntry n; n.id = nid(id); ret
 KindStateEntry kindWrite(const char* id) { KindStateEntry k; k.id = kid(id); return k; }
 }
 
-TEST(headline_create_wins_over_the_parent_edge_it_drags_in) {
-  GraphState g;
-  NodeStateEntry n = nodeWrite("a");
-  n.label = "A"; n.createdAt = at(1); n.color = NodeColor::sky; n.colorAt = at(1);
-  g.nodes.push_back(n);
-  EdgeStateEntry e; e.edge = Edge{nid("p"), nid("a")}; e.addedAt = at(1);
-  g.edges.push_back(e);
-
-  std::optional<Command> deed = headline(g, LegendState{}, LooseGraph(g), Legend{});
-  const CreateNode* c = deed ? std::get_if<CreateNode>(&*deed) : nullptr;
-  REQUIRE(c != nullptr);
-  CHECK_EQ(c->id, nid("a"));
-  CHECK_EQ(c->label, std::string("A"));
-}
-
-TEST(headline_delete_wins_over_the_spliced_edges) {
-  GraphState g;
-  NodeStateEntry n = nodeWrite("a");
-  n.deletedAt = at(2);
-  g.nodes.push_back(n);
-  EdgeStateEntry gone; gone.edge = Edge{nid("p"), nid("a")}; gone.removedAt = at(2);
-  EdgeStateEntry bypass; bypass.edge = Edge{nid("p"), nid("c")}; bypass.addedAt = at(2);
-  g.edges.push_back(gone);
-  g.edges.push_back(bypass);
-
-  std::optional<Command> deed = headline(g, LegendState{}, LooseGraph{}, Legend{});
-  const DeleteNode* c = deed ? std::get_if<DeleteNode>(&*deed) : nullptr;
-  REQUIRE(c != nullptr);
-  CHECK_EQ(c->id, nid("a"));
-}
-
-TEST(headline_a_kind_recolor_wins_over_the_node_colors_it_fans_out) {
-  GraphState g;
-  NodeStateEntry n = nodeWrite("a");
-  n.color = NodeColor::sky; n.colorAt = at(3);
-  g.nodes.push_back(n);
-  LegendState legend;
-  KindStateEntry k = kindWrite("learn");
-  k.hue = NodeColor::sky; k.hueAt = at(3);
-  legend.kinds.push_back(k);
-
-  std::optional<Command> deed = headline(g, legend, LooseGraph{}, Legend{});
-  const RecolorKind* c = deed ? std::get_if<RecolorKind>(&*deed) : nullptr;
-  REQUIRE(c != nullptr);
-  CHECK_EQ(c->id, kid("learn"));
-  CHECK_EQ(c->hue, NodeColor::sky);
-}
-
-TEST(headline_reads_rename_relabel_and_edges) {
-  GraphState rename;
-  NodeStateEntry r = nodeWrite("a"); r.label = "New"; r.labelAt = at(4);
-  rename.nodes.push_back(r);
-  std::optional<Command> renameDeed = headline(rename, LegendState{}, LooseGraph{}, Legend{});
-  const RenameNode* renamed = renameDeed ? std::get_if<RenameNode>(&*renameDeed) : nullptr;
-  REQUIRE(renamed != nullptr);
-  CHECK_EQ(renamed->label, std::string("New"));
-
-  GraphState link;
-  EdgeStateEntry added; added.edge = Edge{nid("a"), nid("b")}; added.addedAt = at(4);
-  link.edges.push_back(added);
-  std::optional<Command> linkDeed = headline(link, LegendState{}, LooseGraph{}, Legend{});
-  const AddEdge* linked = linkDeed ? std::get_if<AddEdge>(&*linkDeed) : nullptr;
-  REQUIRE(linked != nullptr);
-  CHECK_EQ(linked->from, nid("a"));
-  CHECK_EQ(linked->to, nid("b"));
-
-  GraphState unlink;
-  EdgeStateEntry removed; removed.edge = Edge{nid("a"), nid("b")}; removed.removedAt = at(4);
-  unlink.edges.push_back(removed);
-  std::optional<Command> unlinkDeed = headline(unlink, LegendState{}, LooseGraph{}, Legend{});
-  REQUIRE(unlinkDeed.has_value());
-  CHECK(std::get_if<RemoveEdge>(&*unlinkDeed) != nullptr);
-}
-
-TEST(headline_is_empty_for_a_reorder_or_an_empty_frame) {
-  GraphState reordered;
-  NodeStateEntry m = nodeWrite("a"); m.order = "a1"; m.orderAt = at(5);
-  reordered.nodes.push_back(m);
-  CHECK_FALSE(headline(reordered, LegendState{}, LooseGraph{}, Legend{}).has_value());  // a sibling reorder is not feed-worthy
-  CHECK_FALSE(headline(GraphState{}, LegendState{}, LooseGraph{}, Legend{}).has_value());
-}
-
 TEST(create_node_wires_every_prerequisite_and_seeds_annotation) {
   LooseGraph g;
   Legend legend;
@@ -330,20 +248,6 @@ TEST(add_kind_seeds_label_and_description_inline) {
 
   CHECK_EQ(validate(g, legend, Command{AddKind{kid("x"), NodeColor::gold, std::string(25, 'x'), ""}}),
            std::optional<std::string>("label would be 25 characters, 1 over the 24 cap"));
-}
-
-TEST(headline_reads_an_annotation_frame) {
-  GraphState g;
-  NodeStateEntry n = nodeWrite("a");
-  n.description = "hello"; n.descriptionAt = at(4);
-  g.nodes.push_back(n);
-
-  std::optional<Command> deed = headline(g, LegendState{}, LooseGraph{}, Legend{});
-  const AnnotateNode* c = deed ? std::get_if<AnnotateNode>(&*deed) : nullptr;
-  REQUIRE(c != nullptr);
-  REQUIRE(c->description.has_value());
-  CHECK_EQ(*c->description, std::string("hello"));
-  CHECK_FALSE(c->links.has_value());
 }
 
 TEST(admit_refuses_a_document_past_the_node_ceiling) {
@@ -1309,15 +1213,6 @@ TEST(an_opens_past_the_id_cap_is_refused_naming_the_field_and_one_at_the_cap_pas
   CHECK_EQ(std::get<std::string>(nul), std::string("node \"a\": opens cannot contain a NUL character"));
   annotated.opens = TreeId{std::string("t\0x", 3)};
   CHECK_EQ(validate(g, legend, Command{annotated}), std::optional<std::string>("opens contains a NUL character"));
-}
-
-TEST(headline_is_empty_for_a_frame_that_sets_only_the_tree_a_node_opens) {
-  GraphState pointed;
-  NodeStateEntry n = nodeWrite("a");
-  n.opens = tid("t_sub");
-  n.opensAt = at(5);
-  pointed.nodes.push_back(n);
-  CHECK_FALSE(headline(pointed, LegendState{}, LooseGraph{}, Legend{}).has_value());
 }
 
 // A tombstoned record keeps its registers, so a create that names no tree writes the empty pointer

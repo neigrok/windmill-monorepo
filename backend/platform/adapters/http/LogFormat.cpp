@@ -78,7 +78,7 @@ std::string privacySafeLogBody(const std::string& body, const std::string& sourc
   if (body.empty()) return {};
   static const std::set<std::string> ownedSources{
       "WriteObservation.cpp", "WriteRoutes.cpp", "AccessLog.cpp", "VendorCall.cpp", "SentryClient.cpp",
-      "main.cpp", "TreeRoom.cpp", "HttpEmbedder.cpp",
+      "main.cpp", "HttpEmbedder.cpp",
       "OpenAiTranscriber.cpp", "ReminderSweep.cpp", "SyncSocket.cpp", "AuthService.cpp",
       "RetentionSweep.h", "ClosedAccountSweep.h", "ResendWebhookApi.cpp", "PgSweepMutex.h", "EventsApi.cpp",
       "FeedbackApi.cpp", "OAuthApi.cpp", "ForkSignup.cpp", "EchoSweep.cpp", "NudgeSweep.cpp",
