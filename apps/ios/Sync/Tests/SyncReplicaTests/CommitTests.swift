@@ -219,6 +219,7 @@ struct CommitTests {
                             as instance: Instance, views: ActViews? = nil) throws -> (replica: LoadedReplica, outcome: CommitOutcome) {
     var reads = planner.reads(of: gesture, in: scope)
     reads[scope]?.types.subtract(views?.types(in: scope) ?? [])
+    reads[scope]?.counts.subtract(views?.types(in: scope) ?? [])
     var draws: [Draw] = []
     while true {
       var partial = try Self.partial(whole, reads: reads)
@@ -229,16 +230,17 @@ struct CommitTests {
       } catch let unread as UnreadRows {
         reads[scope, default: RowSelection()].keys.formUnion(unread.keys)
         reads[scope, default: RowSelection()].types.formUnion(unread.types)
+        reads[scope, default: RowSelection()].counts.subtract(unread.types)
         draws = unread.draws
       }
     }
   }
 
   // A change of one record of a capped type reads that record alone, so its commit loads the same rows however many the
-  // type holds; a create reads the whole type, which the cap counts, and any other change reads it only once its delta
-  // shows one more record than `stored` does. A command's predicted create reads its record alone: the cap counts no
-  // prediction. A revive of a live card commits over its one row; one of the dead card, which the three live ones fill
-  // the cap without, stops for the type and is refused once it is read.
+  // type holds; a create reads a bound of the type, and any change reads the type whole only once the bound would pass
+  // the cap or, without one, its delta shows one more record than `stored` does. A command's predicted create reads its
+  // record alone: the cap counts no prediction. A revive of a live card commits over its one row; one of the dead card,
+  // and a create, which the three live ones fill the cap without, stop for the type and are refused once it is read.
   @Test func aCappedTypeIsReadWholeOnlyByAChangeThatShowsOneMoreRecord() throws {
     let planner = CommitPlanner(registry: Self.probe)
     let card = RecordKey("card", "card0001"), dead = RecordKey("card", "card0004")
@@ -247,7 +249,7 @@ struct CommitTests {
     #expect(reads(.delete("card", card.id)) == [Self.product: RowSelection(keys: [card])])
     #expect(reads(.revive("card", card.id)) == [Self.product: RowSelection(keys: [card])])
     #expect(reads(.put("day", "2026-09-01", present: false)) == [Self.product: RowSelection(keys: [RecordKey("day", "2026-09-01")])])
-    #expect(reads(.create("card")) == [Self.product: RowSelection(types: ["card"])])
+    #expect(reads(.create("card")) == [Self.product: RowSelection(counts: ["card"])])
     let predicted = Gesture(changes: [], command: Command(name: "probe.copy", args: ["src": "b_00000001", "dst": "b_00000002"]),
                             predict: [.create("card", id: .given("card0009"), ["title": "Nine"])])
     #expect(planner.reads(of: predicted, in: Self.product) == [Self.product: RowSelection(keys: [RecordKey("card", "card0009")])])
@@ -270,21 +272,37 @@ struct CommitTests {
     }
     let planned = try Self.planOverReads(revival, in: Self.product, over: whole, by: planner, as: Self.instance(6000))
     #expect(planned.outcome == .refused(.cap, detail: ["type": "card", "cap": 3]))
+
+    let create = Gesture(changes: [.create("card", id: .given("card0009"), ["title": "Nine"])], gestureId: "create")
+    var bounded = try Self.partial(whole, reads: planner.reads(of: create, in: Self.product))
+    #expect(bounded.visibleBounds == [Self.product: ["card": 3]])
+    #expect(throws: UnreadRows.self) {
+      try planner.commit(create, in: Self.product, to: &bounded, as: Self.instance(6000), identities: try QueuedIdentities([:]), gestureIdTaken: false)
+    }
+    let created = try Self.planOverReads(create, in: Self.product, over: whole, by: planner, as: Self.instance(6000))
+    #expect(created.outcome == .refused(.cap, detail: ["type": "card", "cap": 3]))
   }
 
-  // The same replica as a store would load it: every table whole but the rows, which only `reads` names.
+  // The same replica as a store would load it: every table whole but the rows, which only `reads` names, and the bound of
+  // each type it counts, its visible confirmed rows and the records an entry touches.
   static func partial(_ replica: LoadedReplica, reads: [ScopeRef: RowSelection]) throws -> LoadedReplica {
     var rows: [ScopeRef: Rows] = [:]
+    var bounds: [ScopeRef: [String: Int]] = [:]
     var spent: [ScopeRef: [RecordKey: SpentID]] = [:]
     for (scope, selection) in reads {
       let every = replica.rows(scope).all
       let named = every.filter { selection.keys.contains($0.key) || selection.types.contains($0.key.type) }
       rows[scope] = Rows(loaded: named, keys: selection.keys, types: selection.types, empty: every.isEmpty)
+      let touched = replica.outbox.flatMap { $0.effects() }.filter { $0.scope == scope }.flatMap { $0.deltas.map(\.key) }
+      for type in selection.counts {
+        let visible = every.filter { Visibility.of($0, registry: probe) }.map(\.key)
+        bounds[scope, default: [:]][type] = Set((visible + touched).filter { $0.type == type }).count
+      }
       spent[scope] = replica.spentIDs(scope)
     }
     return LoadedReplica(
-      meta: replica.meta, outbox: replica.outbox.map(IndexedEntry.init), confirmed: rows, spent: spent, cursors: replica.cursors, known: replica.known,
-      deviceRows: replica.deviceRows, wholeScopes: false)
+      meta: replica.meta, outbox: replica.outbox.map(IndexedEntry.init), confirmed: rows, visibleBounds: bounds, spent: spent,
+      cursors: replica.cursors, known: replica.known, deviceRows: replica.deviceRows, wholeScopes: false)
   }
 
   // Gesture ids that differ only by canonical equivalence are two gestures: both commit, and Undo of one leaves the other.

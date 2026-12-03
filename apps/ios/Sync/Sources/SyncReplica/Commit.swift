@@ -29,14 +29,18 @@ public struct CommitPlanner: Sendable {
 
   // The rows a commit of `gesture` reads, for its Action to load first with the entries that touch them: the records its
   // changes, predictions, guards and retire name, an opted command's predictions in their own scopes; whole types where
-  // an intent's change derives an id from a label, places by an anchor, or creates a record of a capped type, which the
-  // cap counts; and for each tree or overlay scope, the governing record the scope check reads. A prediction names its
-  // record and the cap counts none (§7.1 step 8), so it reads its record alone. What a plan finds it needs beyond them is
-  // read once found (`UnreadRows`): the ids minted creates draw, by their keys; a capped type any other change shows one
-  // more record of, whole; and every entry, where a retire's or a supersede's silent fold reaches past the entries the
-  // load read. So a change of one record of a capped type reads that record alone unless it may grow the type.
+  // an intent's change derives an id from a label or places by an anchor; a bound of each capped type an intent's change
+  // creates a record of, which the cap counts; and for each tree or overlay scope, the governing record the scope check
+  // reads. A prediction names its record and the cap counts none (§7.1 step 8), so it reads its record alone. What a plan
+  // finds it needs beyond them is read once found (`UnreadRows`): the ids minted creates draw, by their keys; a capped
+  // type whole, where its bound and the records the deltas show reach the cap, or any other change shows one more record
+  // of it; and every entry, where a retire's or a supersede's silent fold reaches past the entries the load read. So a
+  // create of a capped type reads no other record of it while the type stays clear of its cap, and a change of one record
+  // reads that record alone unless it may grow the type.
   public func reads(of gesture: Gesture, in scope: ScopeRef) -> [ScopeRef: RowSelection] {
-    var origin = RowSelection(keys: keys(namedBy: gesture.changes + gesture.predict), types: types(readBy: gesture.changes))
+    let read = types(readBy: gesture.changes)
+    var origin = RowSelection(keys: keys(namedBy: gesture.changes + gesture.predict), types: read.whole,
+                              counts: read.counted.subtracting(read.whole))
     origin.keys.formUnion(gesture.guards.map(\.key))
     origin.keys.formUnion(gesture.retire.map(\.key))
     var reads = [scope: origin]
@@ -65,15 +69,16 @@ public struct CommitPlanner: Sendable {
     return keys
   }
 
-  // The types an intent's changes read whole: a derived id reads every id of its type, an anchor its type's order, and a
-  // create of a capped type the count.
-  func types(readBy changes: [Change]) -> Set<String> {
-    var types: Set<String> = []
+  // The types an intent's changes read: whole where a derived id reads every id of its type or an anchor its type's order,
+  // and counted where a create of a capped type needs a bound of its count.
+  func types(readBy changes: [Change]) -> (whole: Set<String>, counted: Set<String>) {
+    var types: (whole: Set<String>, counted: Set<String>) = ([], [])
     for change in changes {
       guard let type = registry.type(change.type) else { continue }
       let creates: Bool = if case .create = change.operation { true } else { false }
       let derives: Bool = if case .create(.derived) = change.operation { true } else { false }
-      if derives || change.anchor != nil || (type.cap != nil && creates) { types.insert(type.name) }
+      if derives || change.anchor != nil { types.whole.insert(type.name) }
+      if type.cap != nil && creates { types.counted.insert(type.name) }
     }
     return types
   }
@@ -366,9 +371,10 @@ public struct CommitPlanner: Sendable {
     case uncounted([String])
   }
 
-  // A type grows only where a delta shows a record `stored` does not, so only such a type is counted; one the load did not
-  // read whole is uncounted. The deltas change only the records they name, so a type's count after them is its count in
-  // `stored` and the difference those records make.
+  // A type grows only where a delta shows a record `stored` does not, so only such a type is counted. The deltas change
+  // only the records they name, so a type's count after them is its count in `stored` and the difference those records
+  // make. A type the load did not read whole is within its cap where the load's bound of its visible records, with that
+  // difference, stays within it; otherwise it is uncounted, and read whole.
   func capCount(_ deltas: [Delta], stored: ScopeView) throws -> CapCount {
     var after: [RecordKey: ViewRecord] = [:]
     for delta in deltas { after[delta.key] = try stored.folding(delta, into: after[delta.key] ?? stored.loaded[delta.key]) }
@@ -377,22 +383,28 @@ public struct CommitPlanner: Sendable {
     let shown = { (key: RecordKey) -> (before: Bool, after: Bool) in
       (stored.loaded[key].map(stored.isVisible) == true, after[key].map(stored.isVisible) == true)
     }
+    let difference = { (type: String) -> Int in
+      after.keys.filter { $0.type.utf8.elementsEqual(type.utf8) }.reduce(0) { difference, key in
+        switch shown(key) {
+        case (false, true): difference + 1
+        case (true, false): difference - 1
+        default: difference
+        }
+      }
+    }
     let grown = types.compactMap { (type: String) -> (name: String, cap: Int)? in
       guard let cap = registry.type(type)?.cap else { return nil }
       let shows = after.keys.contains { $0.type.utf8.elementsEqual(type.utf8) && shown($0) == (false, true) }
       return shows ? (type, cap) : nil
     }
-    let uncounted = grown.map(\.name).filter { !stored.covers(type: $0) }
-    guard uncounted.isEmpty else { return .uncounted(uncounted) }
+    let uncounted = grown.filter { (type: (name: String, cap: Int)) -> Bool in
+      !stored.covers(type: type.name) && stored.visibleBounds[type.name].map { $0 + difference(type.name) <= type.cap } != true
+    }
+    guard uncounted.isEmpty else { return .uncounted(uncounted.map(\.name)) }
     let over = grown.first { (type: (name: String, cap: Int)) -> Bool in
+      guard stored.covers(type: type.name) else { return false }
       let before = stored.visibleCount(type.name)
-      let count = after.keys.filter { $0.type.utf8.elementsEqual(type.name.utf8) }.reduce(before) { count, key in
-        switch shown(key) {
-        case (false, true): count + 1
-        case (true, false): count - 1
-        default: count
-        }
-      }
+      let count = before + difference(type.name)
       return count > type.cap && count > before
     }
     return over.map { .over($0.name, cap: $0.cap) } ?? .within
@@ -406,10 +418,10 @@ public struct Draw: Sendable, Hashable {
 }
 
 // What a plan needed of the replica that its load did not read, so it decided nothing: the keys of the minted ids it drew,
-// the capped types whose count a change that shows one more of their records needs, and every entry, where a silent fold
-// reaches past the entries the load read. The Action reads them, with the entries that touch the rows, and plans the
-// commit again, which takes `draws`, every id drawn so far in order, before it draws another, so it draws and decides as
-// one plan over every row and entry would.
+// the capped types whose exact count a change that shows one more of their records needs, and every entry, where a
+// silent fold reaches past the entries the load read. The Action reads them, with the entries that touch the rows, and
+// plans the commit again, which takes `draws`, every id drawn so far in order, before it draws another, so it draws and
+// decides as one plan over every row and entry would.
 public struct UnreadRows: Error, Sendable {
   public let keys: [RecordKey]
   public let types: [String]

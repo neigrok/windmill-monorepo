@@ -70,9 +70,11 @@ public struct StoreTransaction {
     entries.localIds.formUnion(journal.namedLocalIds)
     let cursors = try cursors(of: handle)
     var confirmed: [ScopeRef: Rows] = [:]
+    var visibleBounds: [ScopeRef: [String: Int]] = [:]
     var spent: [ScopeRef: [RecordKey: SpentID]] = [:]
     for (scope, selection) in reads {
       confirmed[scope] = try rows(.confirmed, of: handle, in: scope, selection)
+      for type in selection.counts { visibleBounds[scope, default: [:]][type] = try visibleBound(of: type, of: handle, in: scope) }
       spent[scope] = try spentIDs(of: handle, in: scope)
     }
     var staging: [ScopeRef: Staging] = [:]
@@ -83,7 +85,7 @@ public struct StoreTransaction {
     return LoadedReplica(
       meta: meta, outbox: outbox.read, entries: entries, unreadCommitOrder: outbox.unreadCommitOrder,
       projectionTargets: entries.projectionTargets ? try projectionTargets(of: handle) : [], confirmed: confirmed,
-      staging: staging, spent: spent, cursors: cursors.records, known: try known(of: handle),
+      visibleBounds: visibleBounds, staging: staging, spent: spent, cursors: cursors.records, known: try known(of: handle),
       notices: notices ? try self.notices(of: handle) : nil, deviceRows: try deviceRows(of: handle), journal: journal, wholeScopes: false,
       isActive: try isActive(handle))
   }
@@ -451,6 +453,20 @@ public struct StoreTransaction {
   }
 
   // MARK: Rows
+
+  // An upper bound of the records of `type` a view of `scope` shows, from the indexes alone, no row or entry read: a record
+  // a view shows is a visible confirmed row or one an entry touches, since a record no entry touches is its confirmed row.
+  // The entries are every replica's, which only loosens the bound, so the count reads `outbox_touch`'s key and no entry:
+  // a merge of two ordered index ranges that steps once over each touch of the type, and decodes nothing.
+  func visibleBound(of type: String, of handle: ReplicaHandle, in scope: ScopeRef) throws -> Int {
+    try Int.fetchOne(db.cachedStatement(sql: """
+      SELECT COUNT(*) FROM (
+        SELECT set_row.id FROM row_set JOIN set_row ON set_row.row_set = row_set.id
+        WHERE row_set.replica = ?1 AND row_set.scope = ?2 AND row_set.role = 'confirmed' AND set_row.type = ?3 AND set_row.visible
+        UNION
+        SELECT id FROM outbox_touch WHERE scope = ?2 AND type = ?3)
+      """), arguments: [handle.value, scope.text, type])!
+  }
 
   // The row set of `role` of a scope, nil when the scope holds none.
   func rowSet(_ role: RowRole, of handle: ReplicaHandle, in scope: ScopeRef) throws -> RowSetID? {
