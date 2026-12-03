@@ -46,7 +46,7 @@ the tree scope's rows (`application/RoadmapRows`) and writes what the edit touch
   `InvalidTree` on a duplicate id, a dangling prerequisite or a cycle. Indexes the DAG, the topo
   order, ancestry and the render model.
 - `Legend` — up to 6 kinds per tree, one per hue, sorted by `rank` then id. A tree created with no
-  kinds is seeded with three: build · learn · milestone, every register at `Hlc{1,0,"genesis"}`, byte-equal to
+  kinds is born with three: build · learn · milestone (`Legend::bornWith`), byte-equal to
   `packages/api-contract/genesis.js` (`LegendTest`).
 - `title` and `guide` — the tree's own LWW text registers, in its meta. The title names the tree. The guide is
   one plain-text note the owner writes on what the tree is and how to work it, for agents and for people; an empty

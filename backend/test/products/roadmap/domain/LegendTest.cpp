@@ -24,23 +24,17 @@ TEST(seeded_defaults_are_three_kinds_in_order) {
   CHECK_EQ(kinds[2].hue, NodeColor::gold);
 }
 
-// packages/api-contract/genesis.js is the seed a tree born on a device starts from: its first sync converges with the
-// server's empty tree only while the backend plants the same three kinds, every register of them at Hlc{1,0,"genesis"}.
-TEST(the_seeded_defaults_at_genesis_are_the_shared_contracts_seed) {
+// packages/api-contract/genesis.js is the one source of the kinds a roadmap is born with when it is given none: the web
+// plants them from there, and the backend's are the same bytes.
+TEST(the_kinds_a_roadmap_is_born_with_are_the_shared_contracts_seed) {
   std::ifstream stream(WM_GENESIS_JS);
   std::stringstream text;
   text << stream.rdbuf();
-  const std::string genesis = text.str();
-  const Hlc stamp{1, 0, "genesis"};
-  CHECK(genesis.find("export const GENESIS_STAMP = '" + toString(stamp) + "';") != std::string::npos);
   std::string kinds;
-  for (const KindStateEntry& kind : Legend::seededDefaults(stamp).exportState().kinds) {
-    CHECK(kind.createdAt == stamp && kind.hueAt == stamp && kind.labelAt == stamp && kind.descriptionAt == stamp &&
-          kind.rankAt == stamp && !kind.deletedAt.isSet());
+  for (const Kind& kind : Legend::bornWith({}))
     kinds += "  { id: '" + kind.id.str() + "', hue: '" + std::string(toString(kind.hue)) + "', label: '" + kind.label +
              "', description: '" + kind.description + "' },\n";
-  }
-  CHECK(genesis.find("export const DEFAULT_KINDS = [\n" + kinds + "];") != std::string::npos);
+  CHECK(text.str().find("export const DEFAULT_KINDS = [\n" + kinds + "];") != std::string::npos);
 }
 
 TEST(add_kind_appends_at_end_and_owns_its_hue) {
