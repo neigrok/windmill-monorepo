@@ -239,9 +239,11 @@ struct BatchWriter {
   // MARK: The outbox
 
   // An entry keeps its replica and its commit order: a put that would replace another replica's entry, or another entry
-  // of the same local id, is refused. Every put replaces the records the entry touches in any scope in `outbox_touch`, and
-  // an opted entry's projections in `outbox_projection`; a delete takes them along.
+  // of the same local id, is refused. A put replaces the records the entry touches in any scope in `outbox_touch` and the
+  // records its guards name in `outbox_guard`, each only where they differ from the copy the transaction read of it as
+  // stored, and an opted entry's projections in `outbox_projection`; a delete takes them along.
   func put(_ entry: OutboxEntry, in replica: ReplicaHandle) throws {
+    let stored = decodedEntries.held(Array(entry.localId.utf8))?.entry
     decodedEntries.wrote(Array(entry.localId.utf8))
     let baseTexts = JSON.object(from: Dictionary(uniqueKeysWithValues: entry.baseTexts.map { ($0.key.text, $0.value) })) { .string($0) }
     try db.cachedStatement(sql: """
@@ -264,14 +266,20 @@ struct BatchWriter {
         entry.orphanOf, entry.writeTargets.map { Blob.of(.array($0.map(\.json))) }, entry.inverseOf,
       ])
     guard db.changesCount == 1 else { throw StoreError.localIdTaken(entry.localId) }
-    try db.cachedStatement(sql: "DELETE FROM outbox_touch WHERE local_id = ?").execute(arguments: [entry.localId])
-    for effect in entry.effects() {
-      for key in Set(effect.deltas.map(\.key)) {
+    let touched = { (entry: OutboxEntry) in Set(entry.effects().flatMap { effect in effect.deltas.map { RecordAddress(scope: effect.scope, key: $0.key) } }) }
+    let touches = touched(entry)
+    if stored.map(touched) != touches {
+      try db.cachedStatement(sql: "DELETE FROM outbox_touch WHERE local_id = ?").execute(arguments: [entry.localId])
+      for touch in touches {
         try db.cachedStatement(sql: "INSERT INTO outbox_touch (local_id, scope, type, id) VALUES (?, ?, ?, ?)")
-          .execute(arguments: [entry.localId, effect.scope.text, key.type, key.id.text])
+          .execute(arguments: [entry.localId, touch.scope.text, touch.key.type, touch.key.id.text])
       }
     }
-    try putGuards(of: entry.localId, in: entry.scope, entry.intent.guards)
+    if stored.map({ Set($0.intent.guards.map(\.key)) }) != Set(entry.intent.guards.map(\.key)) {
+      try putGuards(of: entry.localId, in: entry.scope, entry.intent.guards)
+    } else {
+      try db.cachedStatement(sql: "DELETE FROM outbox_reindex WHERE local_id = ?").execute(arguments: [entry.localId])
+    }
     try db.cachedStatement(sql: "DELETE FROM outbox_projection WHERE local_id = ?").execute(arguments: [entry.localId])
     for projection in entry.predictions ?? [] {
       try db.cachedStatement(sql: "INSERT INTO outbox_projection (local_id, scope, result_seq, covered) VALUES (?, ?, ?, ?)")

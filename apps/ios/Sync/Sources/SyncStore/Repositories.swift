@@ -85,11 +85,13 @@ public struct StoreTransaction {
     var outbox = try self.outbox(of: handle, entries, touching: reads)
     var loadedJournal = journal
     if let answering {
-      let acts = try self.acts(of: handle, sourcing: outbox.read.map(\.entry.localId))
+      let answered = outbox.read.map(\.entry).filter { $0.state == .sent && $0.n.map(entries.numbered.contains) == true }
+      let acts = try self.acts(of: handle, sourcing: answered.map(\.localId))
       let read = Journal(acts: acts)
       entries.localIds.formUnion(read.namedLocalIds)
       outbox = try self.outbox(of: handle, entries, touching: reads)
-      loadedJournal = .answering(read, preimages: try preimages(of: handle, at: answering, besides: Set(acts.map(\.actId))))
+      let rows = try preimages(of: handle, at: answering, besides: Set(acts.map(\.actId)))
+      loadedJournal = .answering(read, preimages: Dictionary(rows.map { ($0.place, $0) }) { first, _ in first })
     }
     return LoadedReplica(
       meta: meta, outbox: outbox.read, entries: entries, unreadCommitOrder: outbox.unreadCommitOrder, leftReadyUnread: outbox.leftReadyUnread,

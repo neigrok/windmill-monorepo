@@ -23,8 +23,9 @@ import Testing
 // Beside them, the ACK of a large push with an act journaled behind it (§7.4): N opted births, as one entry of 1,000 or
 // 5,000 records or as 1,000 or 5,000 entries of one, then one Delete of all N opted into Undo, which journals N
 // preimages, and the push that acknowledges them all. Each of the ACK's transactions holds the store's writer; the
-// longest of the entries of one is held to WRITER_SLICE_MS (§2.5), since each result batch reads what its receipts name,
-// never the outbox or the act whole. One entry's own ACK is one transaction, which grows with the entry, and is reported.
+// longest of the births' transactions, the Delete still unsent beside them, is held to WRITER_SLICE_MS (§2.5) for the
+// entries of one, since each result batch reads what its receipts name, never the outbox or the act whole. One entry's own
+// ACK, a plant's or the Delete's, is one transaction, which grows with that entry, and is reported.
 // And the open of a store of the schema before, v6, holding 10,000 such entries and the Delete's act of 5,000
 // preimages: its migration and the reindex that takes the act in.
 extension Benchmarks {
@@ -333,25 +334,36 @@ extension Benchmarks {
           throw BenchError("the outbox does not hold the births and the Delete with its \(count) preimages journaled")
         }
 
+        // The births' ACKs first, the sender stepped until the Delete alone is unsent; then the Delete's own.
         _ = writers.take()
         let began = ContinuousClock.now
+        sending: while true {
+          let unsent = try phone.store.read { tx in try tx.outboxTally(of: tx.activeReplica()) }
+          guard unsent.ready + unsent.sent > 1 else { break }
+          switch await phone.engine.sender.step() {
+          case .again: continue
+          case .wait(let ms): try await Task.sleep(for: .milliseconds(ms))
+          case .idle, .paused, .stopped, .backoff: break sending
+          }
+        }
+        let births = writers.take()
         await phone.push()
         let took = ContinuousClock.now - began
-        let holds = writers.take()
+        let deleteHolds = writers.take()
         let landed = try phone.store.read { tx in try tx.replica(tx.activeReplica()) }
         let preimages = landed?.journal.acts.flatMap(\.sourceEntries).flatMap(\.preimages) ?? []
         guard landed?.outbox.allSatisfy({ $0.state == .acked }) == true, preimages.count == count else {
           throw BenchError("the push did not acknowledge every entry with the Delete still journaled")
         }
-        let longest = holds.max() ?? .zero
-        let slice = Double(Constants.writerSliceMs)
+        let (longest, slice) = (births.max() ?? .zero, Double(Constants.writerSliceMs))
         let held = shape == "births"
-        Bench.report("ack · \(held ? "\(count) entries of one birth" : "one entry of \(count) births"), a Delete of \(count) journaled",
-                     [("ackMs", Bench.format(Bench.ms(took))), ("transactions", "\(holds.count)"),
-                      ("longestHoldMs", Bench.format(Bench.ms(longest))),
-                      ("overSlice", "\(holds.filter { Bench.ms($0) > slice }.count)"),
+        Bench.report("ack · \(held ? "\(count) entries of one birth" : "one entry of \(count) births"), then the Delete of \(count) journaled",
+                     [("ackMs", Bench.format(Bench.ms(took))), ("birthTransactions", "\(births.count)"),
+                      ("birthsLongestHoldMs", Bench.format(Bench.ms(longest))),
+                      ("birthsOverSlice", "\(births.filter { Bench.ms($0) > slice }.count)"),
+                      ("deleteLongestHoldMs", Bench.format(Bench.ms(deleteHolds.max() ?? .zero))),
                       ("preimagesStepped", "\(preimages.filter { $0.rowSeq != nil }.count)/\(preimages.count)")],
-                     budget: held ? "longest hold ≤ \(Bench.format(slice))" : nil, over: held ? Bench.ms(longest) > slice : nil)
+                     budget: held ? "births' longest hold ≤ \(Bench.format(slice))" : nil, over: held ? Bench.ms(longest) > slice : nil)
       }
     }
   }
@@ -392,7 +404,9 @@ extension Benchmarks.UnsentOutbox {
         return held?.journal.acts.map(\.json) ?? []
       }()
 
-      let queue = try DatabaseQueue(path: path.path)
+      var configuration = Configuration()
+      configuration.busyMode = .timeout(30)
+      let queue = try DatabaseQueue(path: path.path, configuration: configuration)
       try queue.write { db in
         for act in acts { try db.execute(sql: "INSERT INTO journal_act (act_id, replica, act) VALUES (?, 1, ?)", arguments: [try act.member("actId").asString(), Data(act.jcs)]) }
         try db.execute(sql: """

@@ -78,6 +78,11 @@ public struct LoadedReplica: Sendable {
   // Whether the load read every entry, or what its entry selection names.
   var holdsEveryEntry: Bool { entrySelection.all }
 
+  // A step that reads the whole queue over a load of part of it asks its Action to load every entry and plan again.
+  func requireEveryEntry() throws(LoadShort) {
+    guard holdsEveryEntry else { throw LoadShort() }
+  }
+
   // Whether the load read every entry that touches `key` in `scope`: every entry, or those its read of the record loaded.
   func holdsEntries(touching key: RecordKey, in scope: ScopeRef) -> Bool {
     entrySelection.all || confirmed[scope]?.wasRead(key) == true
@@ -183,9 +188,13 @@ public struct LoadedReplica: Sendable {
   // entries an ACK's accepted versions move (§7.7). A load of part of the outbox reads them by `EntrySelection.records`.
   public func queued(after commitOrder: Int64, naming records: Set<RecordAddress>) -> [OutboxEntry] {
     precondition(entrySelection.all || records.isSubset(of: entrySelection.records), "the entries naming an answer's records were read but not loaded")
-    return loadedEntries.map(\.entry).filter { entry in
-      entry.commitOrder > commitOrder && entry.isQueued && !entry.records.isDisjoint(with: records)
-    }
+    return loadedEntries.filter { indexed in
+      let entry = indexed.entry
+      guard entry.commitOrder > commitOrder, entry.isQueued else { return false }
+      return records.contains { record in
+        indexed.every[record.scope]?[record.key] != nil || record.scope == entry.scope && entry.intent.guards.contains { $0.key == record.key }
+      }
+    }.map(\.entry)
   }
 
   // The sent entry numbered `n`, which a push result answers.
@@ -270,10 +279,10 @@ public struct LoadedReplica: Sendable {
     }
   }
 
-  // The preimages a push answer's load read apart from their acts, as this transaction has stepped them.
+  // The preimages a push answer's load read apart from their acts, as this transaction has stepped them, by place.
   var answeredPreimages: [ActPreimage] {
     guard case .answering(_, let preimages) = loadedJournal else { return [] }
-    return preimages
+    return preimages.values.sorted { $0.place < $1.place }
   }
 
   // Whether an inverse request of the journal is unsettled, which a load that found none answers without reading the rest.
@@ -344,10 +353,11 @@ public struct LoadedReplica: Sendable {
       journal.acts.append(act)
     case .deleteAct(let id): journal.acts.removeAll { $0.actId.isSameID(as: id) }
     case .putPreimage(let stored):
-      guard case .answering(let read, var preimages) = loadedJournal,
-            let index = preimages.firstIndex(where: { $0.actId.isSameID(as: stored.actId) && $0.localId.isSameID(as: stored.localId) && $0.ordinal == stored.ordinal })
-      else { preconditionFailure("a preimage was written apart from its act but not read so") }
-      preimages[index] = stored
+      guard case .answering(let read, var preimages) = loadedJournal, preimages[stored.place] != nil else {
+        preconditionFailure("a preimage was written apart from its act but not read so")
+      }
+      loadedJournal = .unread  // the journal lets go of its copy, so the write changes the preimages in place
+      preimages[stored.place] = stored
       loadedJournal = .answering(read, preimages: preimages)
     case .putInverse(let request):
       if let index = journal.inverses.firstIndex(where: { $0.requestId.isSameID(as: request.requestId) }) {

@@ -300,14 +300,6 @@ public struct OutboxEntry: Sendable, Hashable {
   // Everything the entry holds, scope by scope: its intent's deltas and its predictions, the stored effects dependents,
   // identity recovery and notices read. `active` keeps only the projections no cursor covers yet, the ones views draw
   // (§7.6): an opted entry's ordinary deltas draw while its origin projection is uncovered, at their accepted versions.
-  // Every record the entry's deltas, predictions or guards name, each in its scope: what a write or a receipt of the record
-  // may move in the entry (§7.7).
-  public var records: Set<RecordAddress> {
-    var named = Set(effects().flatMap { effect in effect.deltas.map { RecordAddress(scope: effect.scope, key: $0.key) } })
-    for guarded in intent.guards { named.insert(RecordAddress(scope: scope, key: guarded.key)) }
-    return named
-  }
-
   public func effects(active: Bool = false) -> [ScopedDeltas] {
     guard let predictions else { return [ScopedDeltas(scope: scope, deltas: intent.deltas + predict)] }
     let ordinary = active ? acceptedDeltas : intent.deltas
@@ -321,8 +313,9 @@ public struct OutboxEntry: Sendable, Hashable {
   // intent never changes.
   var acceptedDeltas: [Delta] {
     let rows = acceptedEffects?.first { $0.scope == scope }?.rows ?? []
+    let slotsByRecord = Dictionary(rows.map { ($0.key, $0.slots) }) { first, _ in first }
     return intent.deltas.map { delta in
-      guard let slots = rows.first(where: { $0.key == delta.key })?.slots else { return delta }
+      guard let slots = slotsByRecord[delta.key] else { return delta }
       var accepted = delta
       for slot in slots {
         guard case .stamp(let stamp) = slot.version else { continue }
@@ -682,9 +675,9 @@ public struct EntrySelection: Sendable, Hashable {
 
 // What a planner reads of one replica's journal (§7.3 Undo of an act): none of it, as a reader's load, whose cost does not
 // follow what the journal holds; every act, request and cancellation, with the entries it names; its requests, and the
-// rest only where one is unsettled, which is all a commit settles; or what a push answer reads: the acts of the entries the
-// load reads, and of every other act only its preimages of `records`. A journal holding any request or cancellation is
-// read whole for an answer, since settling one may collect any act.
+// rest only where one is unsettled, which is all a commit settles; or what a push answer reads: the acts of the entries it
+// answers (`EntrySelection.numbered`), and of every other act only its preimages of `records`. A journal holding any
+// request or cancellation is read whole for an answer, since settling one may collect any act.
 public enum JournalSelection: Sendable, Hashable {
   case unread
   case whole

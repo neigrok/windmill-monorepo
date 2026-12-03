@@ -663,9 +663,13 @@ latency intent, not a conformance item (§11):
   cursor covers settle in slices (§7.5 step 2), and a push answer's results apply in batches (§7.4).
   A batch's hold follows what its results name, never what the outbox or the journal holds besides:
   a result reads its own entry, the queued entries whose deltas, predictions or guards name a record
-  its receipt names, and the preimages of those records, so many entries each acknowledge within
-  `WRITER_SLICE_MS`. One entry's own ACK is never split: its result is one transaction, whose hold
-  grows linearly with that entry's own deltas and MAY pass `WRITER_SLICE_MS`.
+  its receipt names, and the preimages of those records. A queued entry its receipt's versions move
+  is read and rewritten whole, so a result beside a large later entry that writes the same record
+  holds the writer for that entry's size: each of 1,000 entries of one birth beside a Delete of all
+  1,000 about 20 ms at most on the M3 Pro Mac, beside a Delete of 5,000 about 50 to 75 ms. One
+  entry's own ACK is never split: its result is one transaction, whose hold grows linearly with that
+  entry's own deltas and MAY pass `WRITER_SLICE_MS`: one entry of 5,000 opted births holds it about
+  0.8 s on the M3 Pro Mac, and of 1,000 about 0.17 s.
   Every other step stays one transaction, an epoch change (§7.5 step 1), a staging swap and the
   transactions of §7.10 and §7.11 among them. The rule bounds a transaction's time, not its rows: how
   many rows a chunk takes, or entries a slice or batch, is the implementation's.

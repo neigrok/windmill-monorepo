@@ -870,13 +870,13 @@ public struct Journal: Sendable, Hashable {
 
 // What a load read of one replica's journal: none of it; only that no inverse request is unsettled, for a commit, which
 // reads the journal only to settle the slots of the entries it ends; every act, request and cancellation, with the
-// entries it names; or, for a push answer (`JournalSelection.answering`), the acts of the entries it reads whole and of the
-// other acts only their preimages of the records the answer names.
+// entries it names; or, for a push answer (`JournalSelection.answering`), the acts of the entries it answers whole and of
+// the other acts only their preimages of the records the answer names.
 public enum LoadedJournal: Sendable {
   case unread
   case settled
   case whole(Journal)
-  case answering(Journal, preimages: [ActPreimage])
+  case answering(Journal, preimages: [ActPreimage.Place: ActPreimage])
 
   // The journal the load read: every record, or for an answer the acts of its entries.
   var readJournal: Journal? {
@@ -893,11 +893,26 @@ public enum LoadedJournal: Sendable {
 // One preimage of an act a push answer read without its act (§2.5 the journal's preimages, stored by record): where it
 // stands in the act, and the commit order of its source entry while that entry is in the outbox.
 public struct ActPreimage: Sendable, Hashable {
+  // Where a preimage stands: its act, its source entry and its index among that source's preimages.
+  public struct Place: Sendable, Hashable, Comparable {
+    public let actId: String
+    public let localId: String
+    public let ordinal: Int
+
+    public static func < (lhs: Place, rhs: Place) -> Bool {
+      if lhs.actId != rhs.actId { return lhs.actId.utf8.lexicographicallyPrecedes(rhs.actId.utf8) }
+      if lhs.localId != rhs.localId { return lhs.localId.utf8.lexicographicallyPrecedes(rhs.localId.utf8) }
+      return lhs.ordinal < rhs.ordinal
+    }
+  }
+
   public let actId: String
   public let localId: String
   public let ordinal: Int
   public let sourceCommitOrder: Int64?
   public var preimage: Preimage
+
+  public var place: Place { Place(actId: actId, localId: localId, ordinal: ordinal) }
 
   public init(actId: String, localId: String, ordinal: Int, sourceCommitOrder: Int64?, preimage: Preimage) {
     self.actId = actId

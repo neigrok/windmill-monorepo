@@ -306,15 +306,25 @@ extension Store {
   static let numberingSlack = 16
 
   // One step of a push answer, for the replica the request was numbered in; a replica gone since drops it. The
-  // replica's id after the step, which a re-identify changes.
+  // replica's id after the step, which a re-identify changes. It reads what the step names; a plan that finds that
+  // short (`LoadShort`) plans again over every entry and the whole journal.
   public func apply(_ step: PushStep, replica id: String, instance: inout Instance, timing: Timing,
                     identities: IdentitySource) throws -> Written<String?> {
     try write(step.transaction) { tx in
-      guard let meta = try tx.meta(of: id),
-            var replica = try tx.replica(id, entries: step.entries(of: meta), notices: step.readsNotices, journal: step.journal(of: meta))
-      else { return Planned(nil, ReplicaBatch()) }
-      try planners.pushes.apply(step, to: &replica, instance: &instance, timing: timing, identities: identities)
-      return Planned(replica.id, replica.batch)
+      guard let meta = try tx.meta(of: id) else { return Planned(nil, ReplicaBatch()) }
+      let plan = { (entries: EntrySelection, journal: JournalSelection, instance: inout Instance) throws -> Planned<String?> in
+        guard var replica = try tx.replica(id, entries: entries, notices: step.readsNotices, journal: journal) else { return Planned(nil, ReplicaBatch()) }
+        try self.planners.pushes.apply(step, to: &replica, instance: &instance, timing: timing, identities: identities)
+        return Planned(replica.id, replica.batch)
+      }
+      var planning = instance
+      do {
+        let planned = try plan(step.entries(of: meta), step.journal(of: meta), &planning)
+        instance = planning
+        return planned
+      } catch is LoadShort {
+        return try plan(.every, .whole, &instance)
+      }
     }
   }
 
