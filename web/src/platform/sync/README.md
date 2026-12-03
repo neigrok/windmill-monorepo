@@ -236,7 +236,7 @@ while its binding stands; null while the engine is not open, and while the shell
 scope for the document, and the placeholder while `useSyncReplica` draws none, so no room draws another seat's records) and
 `useSyncNotices(product)` (the product's notices the same way). Records can observe the anonymous replica; only the session owner opens
 and starts the engine. Each product's route table carries a `sync` group — `prepare(engine)`,
-`onPushResult`, `pendingDeviceWork`, `adoptDeviceRows`, `liveHint(engine, replica)`, `adoptionAnswer(engine, due)` for a
+`onPushResult(answer)`, `pendingDeviceWork`, `adoptDeviceRows`, `liveHint(engine, replica)`, `adoptionAnswer(engine, due)` for a
 sign-in decision the product answers itself, what a sign-in question in the shell's words counts — `signInWork(engine,
 due)`, its work kind by kind (`{ items: [{ label, detail? }], total, held, onStep }`), or `signedOutWork`, the record type
 it counts with the product's own words for it (`counted(n)`, `many`), and `adoptionCount(engine)` —,
@@ -253,7 +253,10 @@ when unhandled. A differing pending-work collision without a merge fails the tra
 both replicas intact; ordinary device settings retain the destination value on a shared key.
 A product reads its rows with `readDeviceRows(product)` (the active replica's, frozen) and drops one kind of them from
 every replica, a dormant one's included, with `dropDeviceRows(product, row)`, the registry's device row matched by its
-`keyPattern`. A sweep after a sign-out reads `hasReplicaOf(account)` and `anonymousRecords()` (the anon replica's scopes
+`keyPattern`. Inside the transaction that applies one push result, `onPushResult` gets a `PushAnswer`: the
+`command` the result answers (null where it names none), the `result` and its `epoch`, `editDeviceRows(product, edit)`,
+which hands `edit` a copy of the sending replica's rows of `product` that then stand in their place, and
+`dismissNotices(matches)`. A sweep after a sign-out reads `hasReplicaOf(account)` and `anonymousRecords()` (the anon replica's scopes
 and the records its entries write) rather than the device's replicas (engine.md §2.5, §7.10).
 
 Command predictions may include local deaths and serial values; only the command arguments go on

@@ -55,10 +55,10 @@ both sides of a draft collision. Displaced drafts live in the reserved device ro
 they never overlay the current page. A recovered editor follows peer corrections, while locally
 typed input remains available. Notice-cleanup failure reports separately from the committed save.
 
-`claims.js` remains the engine-level binding checked against
-`packages/api-contract/sync/reference/journal/client.js` by the sync corpus. Production page
-editing and reconciliation use the domain actions. The route table hands the engine the domain's
-pending-work and adoption hooks and records claim receipts in the same transaction as result processing.
+The claim binding at the replica's level is the reference's (`packages/api-contract/sync/reference/journal/client.js`),
+which the web's sync corpus runs. Production page editing and reconciliation use the domain actions. The route table
+hands the engine the domain's pending-work and adoption hooks and `onSyncResult`, which keeps an answered claim on its
+pending row through the engine's `editDeviceRows` in the same transaction as result processing.
 
 `carry.js` carries what the journal's bundle before the engine kept in this browser's storage, a store a key, into
 the replica (web-device-parity §5), through the domain's actions (`domain/carry.js`). A seat's pages go only into

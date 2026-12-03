@@ -57,6 +57,33 @@ export class ReplicaChanged extends Error {
   }
 }
 
+// One result the account answered, as each product's `onPushResult` reads it inside the transaction that applies it
+// (engine.md §2.5): the command it answers, null where the result names none, and the sending replica's device rows and
+// notices reached only through these calls, so what a product records lands in that transaction and in that replica.
+export class PushAnswer {
+  #replica;
+
+  constructor(replica, result, epoch) {
+    this.#replica = replica;
+    const entry = replica.entries().find((candidate) => candidate.state === 'sent' && candidate.n === result.n);
+    this.command = frozen(structuredClone(entry?.intent.cmd ?? null));
+    this.result = frozen(structuredClone(result));
+    this.epoch = epoch;
+  }
+
+  // `edit` changes a copy of the replica's rows of `product`, which then stand in their place.
+  editDeviceRows(product, edit) {
+    const rows = structuredClone(this.#replica.deviceRows(product));
+    edit(rows);
+    this.#replica.device[product] = rows;
+  }
+
+  // Each notice whose content `matches` is dismissed.
+  dismissNotices(matches) {
+    for (const notice of this.#replica.notices) if (!notice.dismissed && matches(frozen(structuredClone(notice.content)))) notice.dismissed = true;
+  }
+}
+
 export class BrowserSyncEngine {
   constructor({ store, registry = composedRegistry, transport, telemetry, leadership, navigator = globalThis.navigator,
     document = globalThis.document, window = globalThis.window, timers = globalThis, now = Date.now,
@@ -910,7 +937,7 @@ export class BrowserSyncEngine {
           if (!replica.entries().some((entry) => entry.state === 'acked' && entry.resultEpoch !== response.body.epoch)) {
             for (const result of results) {
               if (result.s !== 'ok') continue;
-              this.onPushResult(replica, ctx, result, response.body);
+              this.onPushResult(new PushAnswer(replica, result, response.body.epoch));
               applyPushResult(replica, ctx, result, response.body, unreadable);
             }
           }
@@ -918,7 +945,7 @@ export class BrowserSyncEngine {
           return;
         }
         if (results[index]) {
-          this.onPushResult(replica, ctx, results[index], response.body);
+          this.onPushResult(new PushAnswer(replica, results[index], response.body.epoch));
           applyPushResult(replica, ctx, results[index], response.body, unreadable);
         }
         if (index === results.length - 1 || results.length === 0) {

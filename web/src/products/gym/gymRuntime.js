@@ -328,33 +328,36 @@ export function routineDocument(value) {
   return { id: value.id.record, ...value.fields() };
 }
 
-// Command results and the snapshot commit together, before the engine retires the queued command.
-export function gymProposalResult(replica, context, result) {
-  const entry = replica.entries(SCOPE).find((entry) => entry.state === 'sent' && entry.n === result.n);
-  if (entry?.intent.cmd?.name !== 'gym.applyProposal') return;
-  const receipt = replica.deviceRows('gym')[REMOVAL_RECEIPTS]?.[entry.intent.cmd.args.proposalId];
-  if (!receipt) return;
-  if (result.s === 'ok') receipt.status = 'applied';
+// The account's answer to a command is kept on the receipt that waits for it, in the transaction that applies the answer.
+export function gymProposalResult(answer) {
+  const { command, result } = answer;
+  if (command?.name !== 'gym.applyProposal') return;
+  answer.editDeviceRows('gym', (rows) => {
+    const receipt = rows[REMOVAL_RECEIPTS]?.[command.args.proposalId];
+    if (receipt) settleReceipt(receipt, result, 'applied');
+  });
+}
+
+export function gymWorkoutResult(answer) {
+  const { command, result } = answer;
+  if (!['gym.importSession', 'gym.correctSession'].includes(command?.name)) return;
+  answer.editDeviceRows('gym', (rows) => {
+    for (const receipt of Object.values(rows[WORKOUT_DRAFTS] ?? {}))
+      if (receipt.status === 'pending' && sameWorkoutCommand(receipt.command, command)) settleReceipt(receipt, result, 'accepted');
+  });
+}
+
+// A receipt takes the answer's outcome; a refusal the engine recovers from itself (a skewed clock, an unknown base) leaves it waiting.
+function settleReceipt(receipt, result, accepted) {
+  if (result.s === 'ok') receipt.status = accepted;
   if (result.s === 'refused' && !['clock-skew', 'base-unknown'].includes(result.code)) {
     receipt.status = 'refused'; receipt.code = result.code; receipt.detail = result.detail ?? null;
   }
 }
 
-export function gymWorkoutResult(replica, context, result) {
-  const entry = replica.entries(SCOPE).find((entry) => entry.state === 'sent' && entry.n === result.n);
-  if (!entry?.intent.cmd) return;
-  for (const receipt of Object.values(replica.deviceRows('gym')[WORKOUT_DRAFTS] ?? {})) {
-    if (receipt.status !== 'pending' || !sameWorkoutCommand(receipt.command, entry.intent.cmd)) continue;
-    if (result.s === 'ok') receipt.status = 'accepted';
-    if (result.s === 'refused' && !['clock-skew', 'base-unknown'].includes(result.code)) {
-      receipt.status = 'refused'; receipt.code = result.code; receipt.detail = result.detail ?? null;
-    }
-  }
-}
-
-export function gymCommandResult(replica, context, result) {
-  gymProposalResult(replica, context, result);
-  gymWorkoutResult(replica, context, result);
+export function gymCommandResult(answer) {
+  gymProposalResult(answer);
+  gymWorkoutResult(answer);
 }
 
 export function routineFromWorkout({ id, ...workout }) {

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { gymReadView } from '../../../../src/products/gym/gymRuntime.js';
 import * as gymRuntime from '../../../../src/products/gym/gymRuntime.js';
 import { applyPushResult, nextPush } from '../../../../../packages/api-contract/sync/reference/client/sender.js';
+import { PushAnswer } from '../../../../src/platform/sync/engine.js';
 const readView = (rows) => gymReadView({ drawn: rows, stored: rows });
 import {
   browserWith, confirmed, elementsOf, findByClass, gymAccount, loadScreen, renderHook, roomLog, settle, textOf,
@@ -92,7 +93,7 @@ async function answerWorkout(gym, refusal = null) {
     assert.ok(request);
     const result = refusal ? { n: request.intents[0].n, s: 'refused', ...refusal } : { n: request.intents[0].n, s: 'ok', seq: 100 };
     const body = { epoch: replica.meta.serverEpoch, serverTime: Date.now(), lastN: result.n, results: [result] };
-    gymRuntime.gymWorkoutResult(replica, context, result, body);
+    gymRuntime.gymWorkoutResult(new PushAnswer(replica, result, body.epoch));
     applyPushResult(replica, context, result, body);
   }, ['self/gym']);
   await settle();

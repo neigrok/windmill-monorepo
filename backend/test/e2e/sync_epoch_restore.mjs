@@ -199,7 +199,7 @@ async function prove(order, clocked = false) {
         failures.push(operation);
         failureDetails.push({ client: name, operation, stack: new Error().stack });
       } },
-      onPushResult: (_replica, _command, result) => callbacks.push({ client: name, result }),
+      onPushResult: ({ result }) => callbacks.push({ client: name, result }),
     });
     engine.observe(scope);
   }
