@@ -386,7 +386,7 @@ TEST(mcp_every_cap_counts_code_points_not_bytes) {
 
 // A title is held to its cap at both tools that set one, by refusal, counted in code points as it was sent. A tree
 // that already holds a longer title keeps it and reads as it is.
-TEST(mcp_a_title_is_held_to_two_hundred_code_points_at_both_tools) {
+TEST(mcp_a_title_is_held_to_two_hundred_code_points_at_both_tools_and_a_longer_one_a_tree_holds_is_kept) {
   DoorHarness h;
   std::string wide;
   for (int i = 0; i < 200; ++i) wide += "\xF0\x9F\x98\x80";  // 200 × U+1F600, 800 bytes
@@ -410,6 +410,17 @@ TEST(mcp_a_title_is_held_to_two_hundred_code_points_at_both_tools) {
   CHECK_EQ(message(h.call("update_tree", with("title", (std::string(200, 'x') + " ").c_str()))),
            std::string("update_tree: title is 201 characters, 1 over the 200 cap"));
   CHECK_EQ(h.seqOf(h.tree), stored);
+
+  // A title past the cap a roadmap already holds, as one stored before the cap was, stays as it is through a guide.
+  const std::string marathon(250, 'm');
+  const std::string held = h.plant(h.caller, "Long");
+  for (auto& [ref, row] : h.world.db().rows)
+    if (row.t == "meta" && ref.scope == sync::ScopeKey::tree(held)) row.lattice.f.at("title").value = marathon;
+  CHECK_EQ(titleOf(held), marathon);
+  Json::Value guided = with("guide", "Rig first.");
+  guided["treeId"] = held;
+  CHECK_FALSE(h.tools.callTool("update_tree", guided, h.actor).isError);
+  CHECK_EQ(titleOf(held), marathon);
 }
 
 TEST(mcp_an_unknown_enum_value_enumerates_the_legal_set) {
@@ -933,7 +944,6 @@ TEST(mcp_the_quickstart_resource_says_what_the_surface_does) {
                             "the trees whose nodes open it, and the trees above those — farthest first",
                             "where they disagree, what to follow is your call", "`guides` is its own guide alone",
                             "the smaller tree ids kept where the cut falls inside one distance",
-                            "`tree.guidesAboveUnavailable: true` says the trees above could not",
                             "`includeGuides: false` leaves `guides`",
                             "A node can point at another of your trees",
                             "Reads that ask for the `opens` field answer the tree's id, title and `state`",
@@ -955,7 +965,6 @@ TEST(mcp_the_quickstart_resource_says_what_the_surface_does) {
                             "Neither list changes\n`diagnosticsClean`",
                             "An edit that sets `opens` and closes a loop of\ntrees names it in "
                             "`introducedDiagnostics` after the graph's errors, within that list's five lines",
-                            "`pointerDiagnosticsUnavailable: true` says the opened trees could not be read in time",
                             "`includePointers: false` leaves both lists out",
                             "A deleted node it brings back opens the tree the\nbatch names for it, or none",
                             "send the parent tree's `kinds` to inherit it, or the subtree gets\nthe default legend",

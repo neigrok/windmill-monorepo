@@ -6,7 +6,7 @@
 # Single origin: the app and its own backend share $DOMAIN_APP —
 # the SPA is served statically, store and AI doors go to their services' public ports, and
 # the rest of /v1, /mcp, /oauth and the OAuth well-knowns are path-routed to windmill_server
-# (REST + collab socket + MCP, one process). $DOMAIN_API is kept as a transitional alias while the
+# (REST + the sync engine + MCP, one process). $DOMAIN_API is kept as a transitional alias while the
 # deployed frontend build is flipped to same-origin; retire it once nothing points at it.
 # test/deploy/caddyfile_routes_test.py drives this file against stand-ins for each upstream.
 {
@@ -141,7 +141,7 @@
 	import store_doors
 	import ai_doors
 
-	# The app's own backend: REST + /v1/socket (WebSocket), MCP, the OAuth authorization-server
+	# The app's own backend: REST, the sync engine and its live WebSocket, MCP, the OAuth authorization-server
 	# endpoints, the OAuth discovery documents, the /t/:id share pages (served with per-tree
 	# unfurl meta), the /gallery public wall (gallery.html with the card grid spliced in), and the
 	# /og/:id.png unfurl cards the og:image tags point at. Hash-routed SPA otherwise (try_files is

@@ -120,7 +120,7 @@ inline std::vector<UnconfirmedBranch> unconfirmedBranches(const std::vector<Node
   return named;
 }
 
-// The legacy pointer (SPEC.md, Model, Legacy pointers). A step that owns a subtree opens it whatever its pointer holds, and
+// The legacy pointer (SPEC.md, Model, Subtrees). A step that owns a subtree opens it whatever its pointer holds, and
 // its pointer takes no write. A pointer write a caller sent such a step is refused `owns-a-subtree`, the rest of the
 // write applied, unless it is an echo of the step's own subtree. A new pointer at a subtree, which leads nowhere, is
 // refused `opens-a-subtree` at the door that judges pointer targets (MCP).
@@ -155,10 +155,8 @@ inline void withoutOwnedPointers(GraphState& graph, const std::map<NodeId, TreeI
 }
 
 // Why a subtree was not created. Each is expected: a line, never an Issue. notYours and nobodysTree are every write
-// door's refusal of a caller who may read the parent but not write it (`WriteRefusal`). savePending: the parent's room
-// holds a write its store has not taken, and the create would move the stored head past it; it lifts when that save
-// lands.
-enum class SubtreeRefusal { noSuchTree, notYours, nobodysTree, stepGone, depthLimit, stepOpensATree, savePending };
+// door's refusal of a caller who may read the parent but not write it (`WriteRefusal`).
+enum class SubtreeRefusal { noSuchTree, notYours, nobodysTree, stepGone, depthLimit, stepOpensATree };
 
 inline const char* codeOf(SubtreeRefusal refusal) {
   switch (refusal) {
@@ -168,7 +166,6 @@ inline const char* codeOf(SubtreeRefusal refusal) {
     case SubtreeRefusal::stepGone: return "step-gone";
     case SubtreeRefusal::depthLimit: return "depth-limit";
     case SubtreeRefusal::stepOpensATree: return "step-opens-a-tree";
-    case SubtreeRefusal::savePending: return "save-pending";
   }
   return "no-such-tree";
 }

@@ -19,6 +19,8 @@ SERVER = sys.argv.pop(1)
 BUDGET = 5.0
 EXIT_FLUSH = 3.0
 ORIGIN = "http://localhost:5173"
+# A reporter that cannot reach its host: an unroutable address.
+UNREACHABLE_REPORTS = {"SENTRY_DSN": "https://k@10.255.255.1/1"}
 CRASHED = re.compile(r"Segmentation|Abort trap|terminate called|libc\+\+abi|pure virtual|CRASHED")
 
 
@@ -42,6 +44,9 @@ class ServerStopTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr[:300])
         return result.stdout.strip()
 
+    # What a case's server is started with beside the usual.
+    ENVIRONMENT = {"test_a_stop_whose_reports_cannot_be_sent_ends_inside_the_deadline_uncut": UNREACHABLE_REPORTS}
+
     def setUp(self):
         self.database = os.environ.get("DATABASE_URL")
         self.assertTrue(self.database, "WM_PG_TEST requires DATABASE_URL")
@@ -61,7 +66,8 @@ class ServerStopTest(unittest.TestCase):
             [SERVER], stdout=self.log, stderr=subprocess.STDOUT,
             env={"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/"), "DATABASE_URL": self.database,
                  "PORT": str(self.port), "WINDMILL_HOST": "127.0.0.1", "WINDMILL_ALLOWED_ORIGINS": ORIGIN,
-                 "WINDMILL_MCP_TOKEN": "stop-test-token", "WINDMILL_MCP_USER": self.user})
+                 "WINDMILL_MCP_TOKEN": "stop-test-token", "WINDMILL_MCP_USER": self.user,
+                 **self.ENVIRONMENT.get(self._testMethodName, {})})
         until = time.time() + 120
         while time.time() < until:
             try:
@@ -116,12 +122,15 @@ class ServerStopTest(unittest.TestCase):
         return json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                            "params": {"name": "roadmap_" + name, "arguments": arguments}})
 
-    def tool(self, name, arguments, timeout=30):
+    # The tool call's MCP result, an error result among them.
+    def tool_result(self, name, arguments, timeout=30):
         conn = self.connection(timeout)
         conn.request("POST", "/mcp", self.tool_body(name, arguments), {**self.mcp_headers(), "Mcp-Session-Id": self.session})
         response = conn.getresponse()
-        body = json.loads(response.read())
-        return json.loads(body["result"]["content"][0]["text"])
+        return json.loads(response.read())["result"]
+
+    def tool(self, name, arguments, timeout=30):
+        return json.loads(self.tool_result(name, arguments, timeout)["content"][0]["text"])
 
     def tree(self, steps):
         tree = self.tool("create_tree", {"title": "Stop"})["treeId"]
@@ -145,6 +154,12 @@ class ServerStopTest(unittest.TestCase):
         self.sql(f"create function {name}() returns trigger language plpgsql as $$ begin perform pg_sleep({seconds}); "
                  f"return new; end $$; create trigger {name} before {event} on {table} for each row when ({when}) "
                  f"execute function {name}()")
+
+    def refuse(self, table, when):
+        name = f"wm_stop_{self.tag}_{len(self.triggers)}"
+        self.triggers.append((table, name))
+        self.sql(f"create function {name}() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$; "
+                 f"create trigger {name} before insert or update on {table} for each row when ({when}) execute function {name}()")
 
     def backends(self, state):
         return int(self.sql(f"select count(*) from pg_stat_activity where datname = current_database() and {state}"))
@@ -207,6 +222,22 @@ class ServerStopTest(unittest.TestCase):
         self.assertNotIn("\x00", log)
 
     # ---- the cases
+
+    def test_a_stop_whose_reports_cannot_be_sent_ends_inside_the_deadline_uncut(self):
+        # A write that failed before the stop leaves a report the reporter cannot send. The stop itself is over at once;
+        # the watch on it ends before the report is tried, so it is not cut while it writes it out, and the report is
+        # waited for no longer than its limit.
+        tree = self.tree(["a"])
+        self.refuse("roadmap_nodes", f"new.scope_key = 'tree:{tree}'")
+        failed = self.tool_result("update_nodes", {"treeId": tree, "updates": [{"nodeId": "a", "label": "held"}]})
+        self.assertIs(failed.get("isError"), True)
+
+        code, took = self.stop(BUDGET + EXIT_FLUSH)
+
+        self.assert_clean_exit(code, took, BUDGET + 1.0)
+        log = self.logged()
+        self.assertIn('"operation":"sync.admit","outcome":"failed"', log)  # the failure a report is owed for
+        self.assertNotIn("cut-at-deadline", log)
 
     def test_a_stop_with_a_request_still_running_exits_by_the_deadline_and_that_request_is_not_answered(self):
         tree = self.tree(["a", "b", "c"])

@@ -576,7 +576,7 @@ What changes is built only from boards marked ✅ Ready for dev:
   failures to Sentry under static names.
 - Clients emit an event when a change of theirs landed by §6's rules and when one cannot land, with
   the rule or the refusal's code and no text of the person's.
-- The cutover reports each stage, and its audit's counts.
+- The demo seeder (`windmill_roadmap_seed_demo`) logs its one completion and prints its counts.
 - The browser's carry-over emits how much it carried, as counts, and reports a store it could not
   read.
 

@@ -3,7 +3,6 @@
 #include "platform/adapters/http/Caller.h"
 #include "platform/adapters/http/JsonReply.h"
 #include "platform/application/WriteObservation.h"
-#include "products/roadmap/adapters/json/SubgraphJson.h"
 #include "products/roadmap/adapters/json/TreeJson.h"
 #include "products/roadmap/application/ActivityFeed.h"
 #include "products/roadmap/domain/Access.h"

@@ -58,8 +58,7 @@ a multi-variable incantation onto the command line.
   directory (`pgrep -f "$PWD/build-x/windmill_adapters_tests"`). Never by its name alone: other sessions run the same
   suites, and `pgrep -f windmill_adapters_tests | xargs kill` kills their runs and the shells that hold them.
 - **Pin the two ports: backend 8088, vite 5173.** Outside a production build
-  `web/src/shell/apiBase.js` falls back to `http://localhost:8088` (and
-  `ws://localhost:8088/v1/socket`) unless `VITE_API_BASE_URL` is set, and the server's own origin
+  `web/src/shell/apiBase.js` falls back to `http://localhost:8088` unless `VITE_API_BASE_URL` is set, and the server's own origin
   for the app — `WINDMILL_APP_URL`, `http://localhost:5173` when unset — is what lets the page's
   credentialed fetches through CORS and what every link it hands out starts with (a magic link, a
   tree's `url`). Either one wrong and the page renders chrome and says *"Couldn't load this

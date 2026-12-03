@@ -52,7 +52,7 @@ public:
   LegendState join(const LegendState& state);
 
   // The kinds a tree is born with: those it is sent, in their order, or the three defaults when it is
-  // sent none. TreeRegistry plants them and create_tree answers them, so the two cannot disagree.
+  // sent none. create_tree plants them and answers them, so the two cannot disagree.
   static std::vector<Kind> bornWith(const std::vector<Kind>& sent);
   // The three default kinds, stamped `at`: bornWith({}).
   static Legend seededDefaults(const Hlc& at);

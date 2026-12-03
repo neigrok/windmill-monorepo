@@ -302,8 +302,6 @@ std::string subtreeRefusalSentence(SubtreeRefusal refusal, const TreeId& tree, c
     case SubtreeRefusal::stepOpensATree:
       return "step " + quotedList({step.str()}) + " opens a roadmap of yours: clear its opens with update_nodes "
              "before it holds a subtree";
-    case SubtreeRefusal::savePending:
-      return "this roadmap's last change is still being saved: try again. Nothing was created.";
   }
   throw std::logic_error("an unknown subtree refusal");
 }

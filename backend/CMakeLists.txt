@@ -339,6 +339,7 @@ add_executable(windmill_domain_tests
   test/products/roadmap/application/EngineReadModelsTest.cpp
   test/products/roadmap/application/ScopedToolHostTest.cpp
   test/products/roadmap/application/TendingServiceTest.cpp
+  test/products/roadmap/application/DoorForksTest.cpp
   test/products/roadmap/application/ReminderSweepTest.cpp
   test/products/roadmap/sync/RoadmapDeedsTest.cpp
   test/products/journal/domain/PageTest.cpp
@@ -385,6 +386,7 @@ target_compile_definitions(windmill_domain_tests PRIVATE WM_SYNC_CONTRACT_DIR="$
   WM_ROADMAP_ADDRESSES="${WM_API_CONTRACT_DIR}/roadmap-addresses.json"
   WM_ROADMAP_DOMAIN_DIR="${WM_API_CONTRACT_DIR}/roadmap/domain"
   WM_ROADMAP_LINK_URLS="${WM_API_CONTRACT_DIR}/roadmap-link-urls.json"
+  WM_GENESIS_JS="${WM_API_CONTRACT_DIR}/genesis.js"
   WM_SUBSCRIPTIONS_CONTRACT_DIR="${WM_API_CONTRACT_DIR}/subscriptions")
 
 enable_testing()
@@ -461,7 +463,6 @@ target_sources(windmill_roadmap PRIVATE
   products/roadmap/adapters/auth/ForkSignup.cpp
   products/roadmap/adapters/email/ResendReminderSender.cpp
   products/roadmap/adapters/json/TreeJson.cpp
-  products/roadmap/adapters/json/SubgraphJson.cpp
   products/roadmap/adapters/json/CommandJson.cpp
   products/roadmap/adapters/postgres/PgRoadmapErasure.cpp
   products/roadmap/adapters/postgres/PgOpLog.cpp
@@ -546,7 +547,7 @@ target_sources(windmill_gym PRIVATE
   products/gym/coach/TurnApi.cpp
   products/gym/routes.cpp)
 
-# One process serves REST, the collab socket, AND MCP over the same rooms. main.cpp is the
+# One process serves REST, the sync engine and MCP. main.cpp is the
 # composition root: it builds platform + roadmap singletons, mounts the shared MCP endpoint, and
 # calls roadmap::registerRoutes for the product half (products/roadmap/routes.h).
 add_executable(windmill_server platform/infra/main.cpp)
@@ -736,7 +737,6 @@ add_executable(windmill_adapters_tests
   test/platform/adapters/postgres/PgOAuthRepositoryTest.cpp
   test/platform/adapters/postgres/PgAppleLinkingTest.cpp
   test/platform/adapters/postgres/PgPoolTest.cpp
-  test/products/roadmap/adapters/json/SubgraphJsonTest.cpp
   test/products/roadmap/adapters/json/TreeJsonTest.cpp
   test/products/roadmap/adapters/json/CommandJsonTest.cpp
   test/products/roadmap/adapters/postgres/PgOpLogTest.cpp
