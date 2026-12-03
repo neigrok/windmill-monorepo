@@ -60,7 +60,7 @@ struct MigrationTests {
   }
 
   // v7 killed before it commits leaves the store at v6, its acts whole in journal_act; the next open runs it again.
-  @Test(arguments: ["v6/redo-of-a-cancellation", "v6/capture-guards", "v2/held-back-edit"])
+  @Test(arguments: ["v6/redo-of-a-cancellation", "v6/capture-guards", "v6/unsent-acts-in-two-replicas", "v2/held-back-edit"])
   func aMigrationKilledBeforeItCommitsRunsAgainAtTheNextOpen(_ fixture: String) throws {
     try StoreTests.inFreshDirectory { path in
       let read = try Self.restore(fixture, to: path)
@@ -73,7 +73,7 @@ struct MigrationTests {
 
   // The reindex killed before it commits leaves v7 applied with every act still in journal_act and every entry named in
   // outbox_reindex; the next open takes them in.
-  @Test(arguments: ["v6/redo-of-a-cancellation", "v6/capture-guards", "v2/held-back-edit"])
+  @Test(arguments: ["v6/redo-of-a-cancellation", "v6/capture-guards", "v6/unsent-acts-in-two-replicas", "v2/held-back-edit"])
   func aReindexKilledBeforeItCommitsTakesEverythingInAtTheNextOpen(_ fixture: String) throws {
     try StoreTests.inFreshDirectory { path in
       let read = try Self.restore(fixture, to: path)
