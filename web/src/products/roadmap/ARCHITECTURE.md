@@ -1403,7 +1403,9 @@ whose controlled Tooltip opens below the slot for four seconds, until another ta
 
 **The old stores.** What the browser's earlier bundle kept of its roadmaps stays where it was written until the carry-over
 (§8.2, `carry/`) has carried it: each roadmap's record in the `windmill-sync` IndexedDB database, read through
-`carry/oldFormat/`, its row of the device index (`persistence/LocalTreeRegistry.js`), its workspaces
+`carry/oldFormat/` (`{frame, progress, lastSeq, confirmed, epochs, gestures}`, the stamped lattice of the old bundle's
+sync, `carry/oldFormat/lattice.js`; corrupt stored structure leaves the roadmap unread, and invalid progress rows leave
+the valid marks intact), its row of the device index (`persistence/LocalTreeRegistry.js`), its workspaces
 (`persistence/WorkspaceStore.js`, which also seats the workspaces of a roadmap its read gives none) and marks left
 undrained from earlier still (`persistence/ProgressStore.js`). Nothing else writes them. `confirmDeviceOwner` stamps the
 device owner on every index row that names none, as the shell's account answer arrives, so the carry-over reads whose

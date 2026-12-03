@@ -1506,7 +1506,7 @@ class DeployWorkflowTest(unittest.TestCase):
                    "services/subscriptions/src/main.rs", "services/subscriptions/ARCHITECTURE.md", "services/ai/src/main.rs",
                    "packages/api-contract/sync/gym.registry.json", "packages/api-contract/sync/corpus/case.json",
                    "packages/api-contract/sync/reference/core/merge.js", "packages/api-contract/gym/catalog.json",
-                   "packages/api-contract/roadmap-socket.json", "packages/api-contract/subscriptions/feed.json",
+                   "packages/api-contract/roadmap-addresses.json", "packages/api-contract/subscriptions/feed.json",
                    "packages/api-contract/ai/wire/call.json", "packages/api-contract/domain-kit/vector.json",
                    "web/src/main.js", ".github/workflows/backend.yml", ".github/workflows/deploy.yml",
                    ".github/workflows/ai.yml")
@@ -1530,7 +1530,7 @@ class DeployWorkflowTest(unittest.TestCase):
             ("packages/api-contract/sync/gym.registry.json", {"BACKEND"}),
             ("packages/api-contract/sync/corpus/case.json", {"BACKEND"}),
             ("packages/api-contract/gym/catalog.json", {"BACKEND"}),
-            ("packages/api-contract/roadmap-socket.json", {"BACKEND"}),
+            ("packages/api-contract/roadmap-addresses.json", {"BACKEND"}),
             ("packages/api-contract/subscriptions/feed.json", {"BACKEND"}),
             (".github/workflows/backend.yml", {"BACKEND", "SUBSCRIPTIONS", "AI"}),
             ("backend/README.md", set()), ("services/subscriptions/ARCHITECTURE.md", set()),

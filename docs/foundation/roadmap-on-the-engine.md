@@ -11,13 +11,11 @@ so reviews, code and roadmap nodes can cite them.
 (`packages/api-contract/sync/roadmap.registry.json`, composed beside gym's and journal's), the
 engine's JavaScript reference model server carries its rules ([engine](engine.md) Appendix A.1), the
 C++ server binds roadmap (`backend/products/roadmap/sync/`) and serves its scopes, and the web's room
-reads the device's copy (§8.4). Production's roadmaps were adopted by §8.1's cutover. Roadmap's own sync,
-a lattice and a socket described in [graph sync](../GRAPH_SYNC_DESIGN.md) and
-[the roadmap tree engine](../../backend/SPEC.md), serves nowhere; the web holds none of it but the old
-stores' reader the carry-over uses (§8.2), and the server's code and tables remain until their deletion
-(§12). The build order, that deletion included, lives in the
-Roadmap on the engine roadmap tree, which the dogfood tree (`t_9362d9bc883e0a1e`) opens from the node
-`roadmap-on-the-engine`; the deletion is its node `m5-delete-roadmaps-own-sync`.
+reads the device's copy (§8.4). Production's roadmaps were adopted by §8.1's cutover. Roadmap's own sync, a
+lattice and a socket, is deleted from the web and the server: the web keeps the old stores' reader the carry-over
+uses (§8.2), and the server keeps its old tables, which only an account's erasure touches, and the 410s its retired
+routes and socket answer (§8.3). The build order lives in the Roadmap on the engine roadmap tree, which the dogfood
+tree (`t_9362d9bc883e0a1e`) opens from the node `roadmap-on-the-engine`.
 
 **Scope:** Roadmap's move onto the sync engine and the [domain kit](domain-kit.md): the registry,
 the rules every surface shares, what the engine and the kit must gain first, the server's side, the
@@ -582,15 +580,13 @@ What changes is built only from boards marked ✅ Ready for dev:
 - The browser's carry-over emits how much it carried, as counts, and reports a store it could not
   read.
 
-## §12 What retires
+## §12 What retired
 
-- The backend's rooms, the roadmap socket, presence, the lattice and its JSON, the land-sequence
-  columns on roadmap's tables and the routes §7's table retires.
-- The web's roadmap sync and its stores.
-- [Graph sync](../GRAPH_SYNC_DESIGN.md), and the parts of
-  [the roadmap tree engine](../../backend/SPEC.md) and the web's roadmap architecture that describe
-  them, rewritten in the change that removes each.
-- `backend/test/golden`, which gates nothing.
+- The backend's rooms, the roadmap socket, presence and the routes §7's table retires, which answer 410 (§8.3). The
+  lattice stays as the domain the door plans an edit in (`TreeRoom`, built from a tree scope's rows); the old tables
+  and their land-sequence columns stay, served by nothing.
+- The web's roadmap sync and its stores, but for the reader the carry-over uses (§8.2).
+- The graph sync document and `backend/test/golden`.
 
 ## §13 Values
 
