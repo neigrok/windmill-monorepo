@@ -7,9 +7,6 @@
 #include "products/roadmap/adapters/http/RemindersApi.h"
 #include "products/roadmap/adapters/http/SharePageApi.h"
 #include "products/roadmap/adapters/http/TendingApi.h"
-#include "products/roadmap/adapters/http/TreeRegistryApi.h"
-#include "products/roadmap/adapters/ws/Collab.h"
-#include "products/roadmap/adapters/ws/TreeSocket.h"
 
 #include "platform/adapters/http/WriteRoutes.h"
 
@@ -21,78 +18,30 @@
 
 namespace wm {
 
-// Mount the roadmap HTTP and WebSocket routes with the collaborators built in main.cpp.
+// Mount the roadmap HTTP routes with the collaborators built in main.cpp.
 void registerRoutes(drogon::HttpAppFramework& app, const RoadmapDeps& deps) {
   WriteRoutes routes(app, "roadmap");
-  auto api = std::make_shared<TreeApi>(deps.registry, deps.trees, deps.ownerProgress, deps.oplog, deps.authService,
-                                       deps.forkService, deps.engineReads, nullptr);
-  auto ogImageApi = std::make_shared<OgImageApi>(deps.ogImages, deps.registry, deps.authService, deps.engineReads);
-  auto ogVideoApi = std::make_shared<OgVideoApi>(deps.ogVideos, deps.registry, deps.authService, deps.engineReads);
-  auto sharePageApi =
-      std::make_shared<SharePageApi>(deps.registry, deps.trees, deps.authService, deps.ogVideos, deps.webRoot,
-                                     deps.appBaseUrl, deps.engineReads, nullptr);
-  auto galleryApi = std::make_shared<GalleryApi>(deps.trees, deps.ownerProgress, deps.authService, deps.webRoot, deps.engineReads);
-  auto registryApi = std::make_shared<TreeRegistryApi>(deps.treeRegistry, deps.authService);
+  auto api = std::make_shared<TreeApi>(deps.authService, deps.forkService, deps.engineReads, nullptr);
+  auto ogImageApi = std::make_shared<OgImageApi>(deps.ogImages, deps.authService, deps.engineReads);
+  auto ogVideoApi = std::make_shared<OgVideoApi>(deps.ogVideos, deps.authService, deps.engineReads);
+  auto sharePageApi = std::make_shared<SharePageApi>(deps.authService, deps.ogVideos, deps.webRoot, deps.appBaseUrl,
+                                                     deps.engineReads, nullptr);
+  auto galleryApi = std::make_shared<GalleryApi>(deps.authService, deps.webRoot, deps.engineReads);
   auto tendingApi = std::make_shared<TendingApi>(deps.tendingService, deps.authService);
   auto remindersApi = std::make_shared<RemindersApi>(deps.reminderSweep, deps.reminderRepo, deps.authService,
                                                      deps.tokens, deps.clock, deps.remindersAdminToken);
 
-  // The rooms' doors: the collab socket and the routes that read or write a roadmap through its room. Where the engine
-  // serves roadmap's scopes each is retired, answering 410 `client-update-required` before authentication or parsing, so
-  // a build from before the move learns it is (roadmap-on-the-engine.md §7, §8.3).
-  const bool roomsRetired = deps.engineReads != nullptr;
-  const auto roomRoute = [&routes, roomsRetired](drogon::HttpMethod method, const std::string& path, auto handler) {
-    if (roomsRetired) return routes.retire(method, path);
-    routes.registerHandler(path, std::move(handler), {method});
-  };
-  if (roomsRetired) {
-    routes.retireSocket("/v1/socket");
-  } else {
-    // The socket authenticates each connection at its upgrade and writes progress as that
-    // user; anonymous connections may view but not edit.
-    setCollab(std::make_shared<Collab>(*deps.registry, *deps.trees, *deps.oplog, *deps.bus, *deps.progressService,
-                                       *deps.authService, *deps.presence, *deps.clock,
-                                       deps.allowedOrigins));
-    installTreeSocket();
-    // Presence coalescing: flush buffered cursors/selections to subscribers at 20 Hz (§12),
-    // once the event loop is up. One timer drains every tree, latest-wins per actor. A second judges every open
-    // tree-socket connection for one that has stopped taking what it is sent.
-    auto presence = deps.presence;
-    auto bus = deps.bus;
-    app.registerBeginningAdvice([presence, bus]() {
-      drogon::app().getLoop()->runEvery(0.05, [presence]() { presence->flush(); });
-      drogon::app().getLoop()->runEvery(WsPresenceBus::kJudgeEverySeconds, [bus]() { bus->dropStalled(); });
-    });
-  }
-
-  roomRoute(drogon::Post, "/v1/trees", [registryApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb) {
-    registryApi->createTree(req, std::move(cb));
-  });
-  roomRoute(drogon::Get, "/v1/trees", [registryApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb) {
-    registryApi->listTrees(req, std::move(cb));
-  });
-  roomRoute(drogon::Patch, "/v1/trees/{id}",
-            [registryApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb, const std::string& id) {
-              registryApi->patchTree(req, std::move(cb), id);
-            });
-  roomRoute(drogon::Delete, "/v1/trees/{id}",
-            [registryApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb, const std::string& id) {
-              registryApi->deleteTree(req, std::move(cb), id);
-            });
-  roomRoute(drogon::Get, "/v1/trees/{id}", [api](const drogon::HttpRequestPtr& req, HttpCallback&& cb, const std::string& id) {
-    api->getTree(req, std::move(cb), id);
-  });
-  roomRoute(drogon::Put, "/v1/trees/{tree}/steps/{step}/subtree",
-            [registryApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb, const std::string& tree,
-                          const std::string& step) { registryApi->createSubtree(req, std::move(cb), tree, step); });
-  roomRoute(drogon::Get, "/v1/trees/{id}/guides",
-            [api](const drogon::HttpRequestPtr& req, HttpCallback&& cb, const std::string& id) {
-              api->getGuides(req, std::move(cb), id);
-            });
-  roomRoute(drogon::Get, "/v1/trees/{id}/diagnostics",
-            [api](const drogon::HttpRequestPtr& req, HttpCallback&& cb, const std::string& id) {
-              api->getDiagnostics(req, std::move(cb), id);
-            });
+  // The routes and the socket roadmap's own sync served answer 410 `client-update-required` before authentication or
+  // parsing, so a build from before the move learns it is (roadmap-on-the-engine.md §7, §8.3).
+  routes.retireSocket("/v1/socket");
+  routes.retire(drogon::Post, "/v1/trees");
+  routes.retire(drogon::Get, "/v1/trees");
+  routes.retire(drogon::Patch, "/v1/trees/{id}");
+  routes.retire(drogon::Delete, "/v1/trees/{id}");
+  routes.retire(drogon::Get, "/v1/trees/{id}");
+  routes.retire(drogon::Put, "/v1/trees/{tree}/steps/{step}/subtree");
+  routes.retire(drogon::Get, "/v1/trees/{id}/guides");
+  routes.retire(drogon::Get, "/v1/trees/{id}/diagnostics");
 
   routes.registerHandler(
       "/v1/trees/{id}/fork",

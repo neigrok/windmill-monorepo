@@ -14,8 +14,8 @@ binary. A missing manifest or unreadable live hello stops deployment before migr
 promotion or container replacement. Any change to the minimum accepted schema needs the manual
 acknowledgement described below; ordinary backend batches cannot make that cutoff.
 
-Deploys, Web Deploy's `build-and-deploy` job, the production backup, the digest resum, the roadmap copy, roadmap's
-cutover and its restore door run one at a time under the `deploy-vps` lock. A pull request's runs never take it, and
+Deploys, Web Deploy's `build-and-deploy` job, the production backup and the digest resum
+run one at a time under the `deploy-vps` lock. A pull request's runs never take it, and
 neither does a `build-and-deploy` job whose type check or suite did not pass. GitHub keeps one waiting run or job per
 lock and cancels it when another arrives, in both directions: a `build-and-deploy` job arriving to wait cancels a
 waiting backend deploy or backup, as one of those arriving cancels a waiting `build-and-deploy`. A newer backend deploy
@@ -69,11 +69,8 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 | VPS runtime topology | `deploy/docker-compose.yml` |
 | Promote the candidate files, prove Caddy loaded them, verify both ledger databases and start their services (runs on the VPS) | `deploy/deploy-production.sh` |
 | Disk report, and by choice a clean of unused images, build cache and the journal beyond 200 MB (by hand) | `/.github/workflows/ops-disk.yml` |
-| Count how the roadmap's pointers between trees meet one owned subtree per step, its roadmaps by owner and visibility and its pointers alive with no `opens` (by hand, never during a deploy; reads only) | `/.github/workflows/ops-subtree-inventory.yml` |
-| Copy roadmap's rows for a rehearsal of its cutover, encrypted to the owner (by hand, with the owner's approval, never during a deploy; reads only), and its test | `/.github/workflows/ops-roadmap-copy.yml`, `test/deploy/ops_roadmap_copy_test.py` |
-| Roadmap's cutover onto the sync engine (by hand; it moved production in run 44846026848 and refuses there now), its host stages and their test, which also drives it against a local stack | `/.github/workflows/roadmap-cutover.yml`, `deploy/roadmap-cutover.sh`, `test/deploy/roadmap_cutover_test.py` |
+| Count the roadmaps by owner and visibility and the pointers alive with no `opens` (by hand, never during a deploy; reads only) | `/.github/workflows/ops-subtree-inventory.yml` |
 | Pause the site or lift the pause (by hand) | `/.github/workflows/ops-maintenance.yml` |
-| Run a cutover's restore again where it stopped (by hand, with the owner's word; production's host refuses it, its floor written) | `/.github/workflows/ops-roadmap-restore.yml` |
 | Generate image metadata, guard the cutoff and verify sync admission | `deploy/sync_compatibility.py` |
 | What each unit's images are built from, and its fingerprint at a commit, which the deploy renders | `deploy/image_inputs.py` |
 | TLS + reverse proxy, and the test that drives it against stand-ins for all public upstreams | `deploy/Caddyfile`, `test/deploy/caddyfile_routes_test.py` |
@@ -201,10 +198,10 @@ must be public.
   selected image's own `db/schema.sql`.
   A lower minimum is a compatibility change too and requires exact manual acknowledgement. That
   acknowledgement does not make old binaries safe for data written under newer rules.
-- **Rollback floor**: the oldest image that is safe to run is `c0b57e16f`, the commit roadmap's
-  cutover onto the sync engine ran from: `roadmap-engine.floor` on the host names it, and the deploy
+- **Rollback floor**: the oldest image that is safe to run is `c0b57e16f`, the first commit whose
+  server serves roadmap on the sync engine: `roadmap-engine.floor` on the host names it, and the deploy
   refuses an image that does not descend from it, since an older image ignores roadmap's switch
-  ([below](#roadmaps-cutover-onto-the-sync-engine)). It descends from the two floors before it: the
+  ([below](#roadmaps-switch-onto-the-sync-engine)). It descends from the two floors before it: the
   commit `backend · purge the retired gym and journal cutover copies`, below which an image's schema
   recreates retired cutover storage its binary depends on, and `0255cb907`, below which an image
   writes `tree_nodes`' `pos_x`, `pos_y` and `pos_hlc` on every tree save, columns no image's schema
@@ -373,21 +370,22 @@ they are kept together:
 
 | What | Value | Where |
 | --- | --- | --- |
-| The server's deadline for everything still running after the signal | 5 s | `RoomRegistry::kShutdownSaveBudget` |
+| The server's deadline for everything still running after the signal | 5 s | `ProcessStop::kStopBudget` |
 | The time Docker gives the container to stop | 10 s | `stop_grace_period` of `server` in `docker-compose.yml` |
 
 At the signal the server takes no new write on any door: a new connection is refused, an open one
 is closed once the request on it has been answered, and a request that still reaches it is answered
-a bare `503`. It saves what is in flight and what its rooms still hold. A stop that is over inside
-the 5 s ends by itself. One that is not is cut there, whatever is still running: the server logs
-`server_stop outcome=cut-at-deadline`, then `roadmap_tree_save outcome=lost-at-shutdown rooms=N` for
-the rooms that hold a write the store does not. Either way it writes out its log and its failure
-reports within 3 s more (`ProcessStop::kExitFlushLimit`), leaving reports it cannot send by then,
-and exits 0 (`SPEC.md`, "The server stops in one order").
+a bare `503`, with no body. A request being served at the signal is answered as it would be. A stop
+that is over inside the 5 s ends by itself. One that is not is cut there, whatever is still running —
+a request, a worker of the sync engine, a statement: the server logs
+`server_stop outcome=cut-at-deadline budget_ms=5000`, and a request cut there was never answered, while what it had
+already stored is stored. Either way it writes out its log and its failure reports within 3 s more
+(`ProcessStop::kExitFlushLimit`), leaving reports it cannot send by then, and exits 0
+(`platform/application/ProcessStop.h`, `platform/infra/main.cpp`).
 The 10 s is that deadline, the 3 s, and room to spare, rounded up; a stop cut at the deadline
 with no report left to send measures 5.0 to 5.1 s. Compose's own default, were the line removed, is also 10 s, and stating it
-is what keeps the two numbers together: a server killed at the end of the grace period loses what it
-had acked and not stored without the `lost-at-shutdown` line, so the deadline may be raised only
+is what keeps the two numbers together: a server killed at the end of the grace period ends without
+its log and its failure reports, so the deadline may be raised only
 with the grace period, and the `deploy_stop_grace` check in ctest fails when the grace no longer
 covers both. The first deploy that carries a new `stop_grace_period` stops the old container under
 the grace that container was created with, so a changed value holds from the deploy after.
@@ -444,13 +442,9 @@ the promotion rule below admits a schema 14 web against a schema 13 server; a cl
 hello served as its account advertises 14, and to an older server the life alone, which it admits.
 
 Schema 13 composes roadmap's registry beside gym's and journal's, and the server binds it
-(`products/roadmap/sync/`). The server reads `ROADMAP_ENGINE_ENABLED` only from the host's `roadmap-engine.env`, which
-holds `ROADMAP_ENGINE_ENABLED=1` ([below](#roadmaps-cutover-onto-the-sync-engine)), so production serves roadmap's
-scopes from the `roadmap_*` tables `db/schema.sql` creates, into which the cutover
-([roadmap on the engine](../../docs/foundation/roadmap-on-the-engine.md) §8.1) adopted production's roadmaps, and the
-rooms' routes and `/v1/socket` answer 410 `client-update-required` (`SPEC.md`, HTTP surface). Roadmap's own tables
-stay beside them, served by nothing, until the Roadmap on the engine tree's node `m5-delete-roadmaps-own-sync` deletes
-them with roadmap's own sync.
+(`products/roadmap/sync/`). Production serves roadmap's scopes from the `roadmap_*` tables `db/schema.sql` creates,
+which hold production's roadmaps, and the routes of roadmap's own sync and `/v1/socket` answer 410
+`client-update-required` (`SPEC.md`, HTTP surface). Roadmap's own tables stay beside them, served by nothing.
 
 A change of the registry's minimum ships in these steps. The old minimum is the live hello's `minSchema` and the new
 one the composed registries' `minVersion`; for schema 16 they are 15 and 16, so schema 15 is refused.
@@ -805,14 +799,11 @@ joined session, and checks successful callbacks, receipt replay and durable relo
 
 ## Count the roadmap's pointers and visibility
 
-The inventory counts how the roadmap's pointers between trees meet one owned subtree per step, and,
-under `engine`, every alive roadmap of the sync engine by the visibility it reads as, the house's and
+The inventory counts every alive roadmap of the sync engine by the visibility it reads as, the house's and
 people's apart and roots and subtrees apart, with the pointers alive with no `opens` by the door that
 left them: an Undo's restore or a client's put ([SPEC.md](../SPEC.md#subtree-inventory)).
 
-Dispatch **Ops · subtree inventory** (`ops-subtree-inventory.yml`), never during a deploy: a deploy's
-migration alters `trees`, would wait behind the inventory's read, and would hold every roadmap read
-behind it. Its first step refuses to start while any workflow whose concurrency can take the
+Dispatch **Ops · subtree inventory** (`ops-subtree-inventory.yml`), never during a deploy. Its first step refuses to start while any workflow whose concurrency can take the
 `deploy-vps` lock (Deploy to VPS, Web Deploy, the production backup, the digest resum) has a run queued
 or running, a pull request's run aside, since it takes no lock and reaches no server. It then runs
 `windmill_subtree_inventory` inside the live `server` container, which already holds `DATABASE_URL`;
@@ -844,49 +835,6 @@ docker compose exec -T server windmill_subtree_inventory
 Exit 0 means the counts were printed, 2 means `DATABASE_URL` is unset, and 1 means the read failed or
 stdout did not take the counts.
 
-## Copy production's roadmaps for a rehearsal
-
-Dispatch **Ops · roadmap copy** (`ops-roadmap-copy.yml`) only with the owner's approval of that copy. It copies what
-`windmill_roadmap_adopt`, the tool of roadmap's cutover onto the sync engine, reads, for the cutover's rehearsal against a
-copy of production ([§8.1](../../docs/foundation/roadmap-on-the-engine.md)). Those are roadmap's own tables, which
-serve nothing in production since the cutover ([below](#roadmaps-cutover-onto-the-sync-engine)): a copy holds the
-roadmaps as those tables hold them, not as the engine does. Its first job refuses while any workflow
-whose concurrency takes the `deploy-vps` lock has a run queued or running, as the subtree inventory's does, because a run
-waiting for the lock is cancelled by the next one to wait; only then does the copy job queue for the lock, so no deploy
-runs beside it. It only reads: both of its sessions run with `default_transaction_read_only`.
-
-- `tables.dump.enc`: a custom-format `pg_dump --strict-names` of `trees`, `tree_nodes`, `tree_edges`, `tree_kinds`,
-  `node_progress` and `tree_ops`.
-- `ids.tsv.enc`: one `copy` of the id of every account that owns a roadmap, a mark or a roadmap scope, of each roadmap
-  with a share card or a share video, and the key of every roadmap scope `sync_scopes` holds, a label and an id a line.
-  The move reads only that these exist, so no address, name, card or video leaves the host. It is read after the dump: an
-  account erased between the two leaves its roadmaps ownerless in the copy.
-- `key.pem`: a key made for the run, sealed to `.github/ops/inventory-recipient.pem`. The runner encrypts both files
-  with it as they arrive from ssh (`openssl enc -aes-256-cbc -pbkdf2`), so no plaintext reaches its disk or the log.
-
-Beside the step's script and ssh's own notices, the job log shows each file's size and sha256. The artifact
-`roadmap-copy-<run id>` keeps the three files for a day, and this repository's artifacts are public: download it into a
-new folder and delete it at once (`gh api -X DELETE repos/<owner>/<repo>/actions/artifacts/<artifact id>`). The
-digests in the log are the copy's only proof of where it came from, so check all three before opening anything. The log
-masks every secret's value wherever it appears, a digest included: mask your digest the same way before comparing it.
-Open it outside any checkout, so no plaintext can be committed, with the private key that belongs to the certificate:
-
-```sh
-umask 077
-plain=$(mktemp -d)
-ROADMAP_COPY_KEY=$(openssl smime -decrypt -inform PEM -inkey <key> -in key.pem)
-export ROADMAP_COPY_KEY
-openssl enc -d -aes-256-cbc -pbkdf2 -pass env:ROADMAP_COPY_KEY -in tables.dump.enc -out "$plain/tables.dump"
-openssl enc -d -aes-256-cbc -pbkdf2 -pass env:ROADMAP_COPY_KEY -in ids.tsv.enc -out "$plain/ids.tsv"
-unset ROADMAP_COPY_KEY
-```
-
-Then delete the downloaded files. The dump is Postgres 16's, so it restores with `pg_restore` 16 or later. It carries
-the six tables' rows and none of `trees`' trigger functions: restore it with `--data-only --disable-triggers` into a
-throwaway database that `db/schema.sql` built, after emptying those six tables of the demo rows the schema seeds, and
-give `users` one row an account id. The copy is private data: it lives only in that database and folder, and both are
-deleted when the rehearsal ends.
-
 ## Pause the site
 
 While `~/windmill/maintenance/on` exists, Caddy answers every request on both hosts, but an ACME challenge and
@@ -900,139 +848,38 @@ reload, and a deploy that recreates Caddy finds the pause as it was. `deploy-pro
 the file. `test/deploy/caddyfile_routes_test.py` drives both states.
 
 **Ops · maintenance** (`ops-maintenance.yml`) is the door by hand, from `main`: `pause` writes the file and `lift`
-removes it, each proven through the public page (`503` paused, anything else lifted). It refuses while a cutover or its restore has a run queued or running. While paused, every sync engine
+removes it, each proven through the public page (`503` paused, anything else lifted). While paused, every sync engine
 backs off from the bare `503`, a foreign one in [engine](../../docs/foundation/engine.md) §9.6's words, which files its
 Sentry issue once per outage, and a browser tab keeps what it writes in its own store. The sentence is the whole page:
 no designed pause page exists.
 
-## Roadmap's cutover onto the sync engine
+## Roadmap's switch onto the sync engine
 
-**Roadmap cutover** (`roadmap-cutover.yml`) moved production's roadmaps onto the sync engine
-([roadmap on the engine](../../docs/foundation/roadmap-on-the-engine.md) §8.1) in
-[run 44846026848](https://github.com/neigrok/windmill-monorepo/actions/runs/44846026848), attempt 1, dispatched from
-`main` at `c9184bdc1` with the server image `c0b57e16f`. Its host stages live in `deploy/roadmap-cutover.sh`, which a
-run ships to `~/windmill` and calls one stage a step. Every stage prints counts and verdicts alone. What a run keeps in
-its folder on the host, `roadmap-cutover/<run>-<attempt>` (the move's private record and what Postgres says of a failed
-restore), leaves the host only sealed to `.github/ops/inventory-recipient.pem`.
-
-### What the cutover left
-
-- **Its record.** Every stage passed. The move adopted 80 roadmaps, 23 standing and 57 deleted with their ids spent; the
-  audit found the 23 the same after the move as before it, and 48 of 48 scope digests summed. The site was paused for
-  about 54 s, from **Pause the site** to **Lift the pause**. The run's log keeps each stage's line, read by the table
-  below. The dispatch before it, 44834992098, stopped at its web build and reached no host.
-- **The host's switch and floor.** `~/windmill/roadmap-engine.env` holds `ROADMAP_ENGINE_ENABLED=1`, and
-  `~/windmill/roadmap-engine.floor` names `c0b57e16f28ac38ca23d77cff82bc7be9d44e945`, the commit the cutover ran from.
-  Every deploy keeps both and refuses an emptied or missing switch (How the switches persist, below): each
-  **Deploy to VPS** run prints `PASS roadmap: the server runs with ROADMAP_ENGINE_ENABLED=1, kept from
-  roadmap-engine.env`, each **Web Deploy** run on `main` prints `Roadmap's room: on`, and a deploy of an image that does
-  not descend from the floor stops with `Refusing deploy: roadmap is on the sync engine, and the selected image is older
-  than the commit its cutover ran from.`
-- **Doors that refuse.** **Roadmap cutover**, dispatched again, refuses at its check before anything pauses: given the
-  live `image_tag`, because `roadmap is on the sync engine here already`. **Ops · roadmap restore** refuses on the host:
-  for `44846026848-1` because `roadmap's floor is written, so the server may have served on the engine and the cutover
-  goes forward only`, and for any other run because `this run holds no verified backup`. Production goes forward only:
-  a failure is fixed forward through **Deploy to VPS** and **Web Deploy**, which keep roadmap on the engine, and a pause
-  left on is lifted by **Ops · maintenance**.
-- **The sealed record.** The run sealed its folder into the artifact `roadmap-cutover-record-44846026848-1`, which
-  GitHub keeps for a day, until 2026-11-22 01:05 UTC, and holds no copy of after that (Opening a sealed record, below).
-  On the host the run's folder holds the backup's path alone.
-- **The backup.** `~/windmill/backups/roadmap-cutover-44846026848-1-20261121T010440Z.dump`, 6,248,894 bytes, sha256
-  `44196934acb8fb6b16255fe38e2148fa60cfcda9abf3c02ed2ecb654635889e3`: the database as it stood before the move,
-  private data the owner removes once the cutover is settled. The run restored nothing, so it left no
-  `windmill_cutover_<run>_<attempt>` database.
-
-### The stages
-
-A run's jobs, in order, and what each prints; run 44846026848's log reads by this table:
-
-| Job · step | Host stage | What it does | What it prints |
-| --- | --- | --- | --- |
-| `web` · Confirm the backup, Build | — | Refuses a run from anything but `main`, another `backup` text or a short `image_tag`; builds the web as Web Deploy does, before anything pauses; keeps it as the run's artifact | the build's own output |
-| `guard` | — | Refuses while any workflow naming the `deploy-vps` lock, another cutover and the restore door among them, has a run queued or running | which one is busy |
-| `cutover` · Check the host is ready | `check` | Refuses unless `.env` names `image_tag`, the server runs its pinned image carrying the tool, `roadmap-engine.env` is empty, compose reads it, Caddy mounts the pause, the site is not paused and the disk holds three times the database and a GiB more; then starts the pinned image once outside compose, with no setting but a throwaway database of its own schema, its port and `ROADMAP_ENGINE_ENABLED=1`, and refuses unless it answers `GET /v1/socket` and `POST /v1/trees` `410 client-update-required`, keeping a probe that does not answer so its last 200 log lines go to the run's folder | the database's size and the free disk in MB; the probe's two answers; `PASS check`, or the probe's container state |
-| Pause the site | `pause` | Writes `maintenance/on`, then waits for the public page and API to answer `503` | `PASS pause`, `PASS site … 503` |
-| Stop the server | `stop` | `docker compose stop server`, then waits up to 30 s for no client session on `windmill` | `PASS stop`, or the sessions by application name |
-| Back up the database | `backup` | A custom-format `pg_dump` of `windmill` to `backups/roadmap-cutover-<run>-<attempt>-<stamp>.dump`, read back by `pg_restore --list`, with its sha256 | the file, its bytes and sha256 |
-| Adopt roadmap's rows and check every digest | `adopt` | `windmill_roadmap_adopt all` in a one-off container of the live image, its private record in the run's folder; `all` ends in its `digests` stage | the count of expected ownerless roadmaps; each stage's line, only in its own shape; `PASS adopt`, `STOP adopt` (exit 3), or that the tool exited before any stage answered |
-| Start the server on the sync engine | `start` | Writes `ROADMAP_ENGINE_ENABLED=1` to `roadmap-engine.env`, then the image's commit to `roadmap-engine.floor`, and recreates the server; writes resume here | `PASS start` with hello's schema and minimum, or the server's container state |
-| Promote the web whose room reads the replica | — | The web preflight, which also holds a release whose room the running server's is not, then the rsync, the IndexNow proof kept | the preflight's verdict; the count of files |
-| Walk the stack | `smoke` | Inside the server's container: hello `200`, `GET /v1/socket` and `POST /v1/trees` `410 client-update-required`, the public demo's progress and activity, its share page and the gallery `200` | one line a check, and after a failed one the server's container state |
-| Lift the pause | `lift` | Removes `maintenance/on`, then waits for the public page and API to answer `200` | `PASS lift`, `PASS site … 200` |
-| Seal what the run kept on the host | `record` | Removes a tool container still running, then streams the run's folder into an encryption under a run key sealed to the owner; after a failure too, from a failed check on | the two files' sizes and sha256 |
-| Keep the sealed record for a day, Forget what the run kept | `forget` | The artifact `roadmap-cutover-record-<run>-<attempt>`; once it is kept, the run's folder is emptied but for the backup's path | `PASS forget` |
-| `walk` | — | Web Smoke's read-only walk of the live site | its checks |
-
-A cancel does not cut the cutover job short: it re-evaluates a running job's condition, and the job's `always()` holds
-it, so each stage runs on within its own deadline. A failure before the start stage writes the floor puts the site back:
-**Restore the backup** (`restore`) restores a verified backup into `windmill_restore`, renames `windmill` to
-`windmill_cutover_<run>_<attempt>` and the restored database to `windmill`, applies the schema, starts the server off the
-engine and lifts the pause; with no backup taken yet, **Return the site as it was** (`undo`) starts the server and lifts
-the pause. **Ops · roadmap restore** (`ops-roadmap-restore.yml`, from `main` with the run's `<run id>-<attempt>` and
-`confirm` typed as `restore the backup`) runs a restore that did not finish again where it stopped, beside no other
-workflow that reaches the host, and the host refuses it unless the site is paused, the server stopped, no floor written
-and the run not yet `restored`. From the moment the start stage writes the floor, a run goes forward only. **A stop** is
-a stage whose verdict does not pass: its line names the verdict and counts, and the sealed record names the roadmaps.
-
-### Opening a sealed record
-
-Download the artifact into a new folder outside any checkout and delete it at once, as the copy's: this repository's
-artifacts are public, and it is kept for a day.
-
-```sh
-umask 077
-ROADMAP_CUTOVER_KEY=$(openssl smime -decrypt -inform PEM -inkey <key> -in key.pem)
-export ROADMAP_CUTOVER_KEY
-openssl enc -d -aes-256-cbc -pbkdf2 -pass env:ROADMAP_CUTOVER_KEY -in record.tar.enc | tar -xf -
-unset ROADMAP_CUTOVER_KEY
-```
-
-It holds `record/`, the tool's files (`products/roadmap/adoption/README.md`) and its `tool.stderr`, after a restore
-`restore.log` and `migrate.log`, and the last 200 lines of a server that did not serve: `probe.log` from a failed check,
-`server.log` from a failed start, walk or restore. Its access lines name the accounts it served, which is why they are
-sealed and never printed. Where a seal fails, the run's folder keeps the record and the logs on the host until a run of
-the restore door seals them.
-
-### How the switches persist
+Production serves roadmap through the sync engine ([roadmap on the engine](../../docs/foundation/roadmap-on-the-engine.md)).
+The server serves roadmap on the engine whatever the switch says, and reads no `ROADMAP_ENGINE_ENABLED`; an image
+built before it stopped reading the switch serves roadmap on the engine only with the switch on. Two host files keep
+that switch on for such an image, and no deploy writes either:
 
 - **The server**: `~/windmill/roadmap-engine.env`, which compose reads into the server alone (`env_file`), holds
-  `ROADMAP_ENGINE_ENABLED=1`. Only the cutover writes it; no deploy renders, ships or changes it. `deploy-production.sh`
-  creates it empty where it is missing and refuses any other content before anything changes. While
-  `roadmap-engine.floor` names a commit, or the database holds any of roadmap's scopes on the engine (a database that is
-  down is started, as it stands, to be asked), it refuses the file empty or missing too, so a switch lost on the host
-  stops a deploy rather than turning roadmap back to its own sync. After the server starts, it checks the running server
-  holds exactly what the file says and, while it is on, that the server answers `GET /v1/socket` `410`; it prints
-  `PASS roadmap: …`.
-- **The image**: `~/windmill/roadmap-engine.floor` names the commit the cutover ran from. While that file names a
-  commit, **Deploy to VPS** refuses, before anything reaches the host, an `image_tag` that does not descend from it, a
-  rollback among them: an older image ignores the switch. A deploy that keeps the backend's image
-  ([What a deploy replaces](#what-a-deploy-replaces)) runs every check here as one that replaces it: the floor is
-  checked against the `image_tag` dispatched, whose backend inputs the kept image was built from, and the kept server's
-  switch and `410` are checked after `up` like a new one's.
+  `ROADMAP_ENGINE_ENABLED=1`. No deploy renders, ships or changes it. `deploy-production.sh` creates it empty where it
+  is missing and refuses any other content before anything changes. While `roadmap-engine.floor` names a commit, or the
+  database holds any of roadmap's scopes on the engine (a database that is down is started, as it stands, to be asked),
+  it refuses the file empty or missing too, so a switch lost on the host stops a deploy rather than turning roadmap back
+  to its own sync. After the server starts, it checks the running server holds exactly what the file says and, while it
+  is on, that the server answers `GET /v1/socket` `410`; it prints `PASS roadmap: the server runs with
+  ROADMAP_ENGINE_ENABLED=1, kept from roadmap-engine.env`.
+- **The image**: `~/windmill/roadmap-engine.floor` names `c0b57e16f28ac38ca23d77cff82bc7be9d44e945`, the first commit
+  whose server serves roadmap on the engine. **Deploy to VPS** refuses, before anything reaches the host, an `image_tag`
+  that does not descend from it, a rollback among them: an older image ignores the switch. A deploy that keeps the
+  backend's image ([What a deploy replaces](#what-a-deploy-replaces)) runs every check here as one that replaces it: the
+  floor is checked against the `image_tag` dispatched, whose backend inputs the kept image was built from, and the kept
+  server's switch and `410` are checked after `up` like a new one's.
 - **The web**: every build's room reads the device's copy, which only a server with the switch on answers. Web Deploy
   reads the running server's switch before it builds and holds its release unless it reads `on`; its preflight holds
-  any release the running server's switch does not serve, the cutover's own among them.
+  any release the running server's switch does not serve.
 
-No GitHub variable names the switch, and `deploy.yml` never renders or ships either file. `test/deploy/deploy_production_test.py`
-pins all three, and `test/deploy/roadmap_cutover_test.py` the cutover: the order of its stages, the probe of the image,
-the restore before writes resume and the forward-only path after, a connection lost mid-move and at the start, a start
-cut short between the switch and the floor, the restore door beside a floor or a switch the server holds, a server that
-does not serve, whose log reaches the record alone, that only a stage's own line in its own shape reaches the log, and
-that what the run kept reaches the artifact only encrypted.
-
-### Run it locally
-
-From `backend/`, with the built tool and server and a local Postgres, the same test drives the cutover job step by step
-against a local stack in the VPS's place: Postgres databases named `wm_roadmap_cutover_*` seeded with
-`test/platform/infra/roadmap_adopt_fixture.sql`, the server on port 5426, its probe on 5427, and the production Caddyfile
-in Caddy's image in front of the server, needing Docker. It moves the fixture through every stage, runs the tool again to
-show the second run changes nothing, and stops a move to show the restore returns the database exactly as the backup
-holds it:
-
-```sh
-WM_CUTOVER_TOOL=build/windmill_roadmap_adopt WM_CUTOVER_SERVER=build/windmill_server \
-  DATABASE_URL='postgresql:///postgres?host=/tmp' python3 test/deploy/roadmap_cutover_test.py -v CutoverOnALocalStackTest
-```
+No GitHub variable names the switch, and `deploy.yml` never renders or ships either file.
+`test/deploy/deploy_production_test.py` pins all three.
 
 ## Windmill One: the entitlement copy
 
@@ -1159,8 +1006,7 @@ web deploy first** — the backend comes up either way, but the embedder's mount
 ## Notes
 
 - The image carries every service binary; `command:` in compose selects one. Only `windmill_server`
-  is run — one process serves REST, `/v1/sync` and MCP; roadmap's collab socket answers `410` there, roadmap
-  being on the sync engine (Roadmap's cutover onto the sync engine, above).
+  is run — one process serves REST, `/v1/sync` and MCP; roadmap's retired socket answers `410` there.
 - `windmill_server` has no health route, so its container health check only confirms the port answers
   HTTP.
 

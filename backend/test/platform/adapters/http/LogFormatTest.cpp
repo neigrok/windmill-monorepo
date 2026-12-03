@@ -27,8 +27,6 @@ TEST(log_privacy_keeps_audited_write_vendor_and_database_completion_lines) {
   CHECK_EQ(privacySafeLogBody(completion, "WriteObservation.cpp:115"), completion);
   CHECK_EQ(privacySafeLogBody("vendor openai transcribe 200 10.5ms", "VendorCall.cpp:91"),
            std::string("vendor openai transcribe 200 10.5ms"));
-  CHECK_EQ(privacySafeLogBody("roadmap_ws_subscriber_dropped door=websocket rule=behind queued=under-64m idle_ms=0", "WsPresenceBus.cpp:20"),
-           std::string("roadmap_ws_subscriber_dropped door=websocket rule=behind queued=under-64m idle_ms=0"));
   CHECK_EQ(privacySafeLogBody("closed accounts: erased 2 past their grace", "ClosedAccountSweep.h:29"),
            std::string("closed accounts: erased 2 past their grace"));
   CHECK_EQ(privacySafeLogBody("subscription follow: the cursor has stalled (cause=behind behind=20)", "FeedFollower.cpp:137"),
@@ -43,16 +41,9 @@ TEST(log_privacy_keeps_audited_write_vendor_and_database_completion_lines) {
   CHECK_EQ(privacySafeLogBody(follows, "GalleryApi.cpp:54"), follows);
   const std::string recovered = "roadmap_progress_follow_recovered door=rest degraded_replies=7";
   CHECK_EQ(privacySafeLogBody(recovered, "OwnerFollows.cpp:45"), recovered);
-  const std::string cascade = "roadmap_tree_remove_cascade door=rest trees=4 steps=3 edges=1 marks=1 removed=2 unsaved=1 "
-      "incomplete=1 duration_ms=1203 request_id=0123456789abcdef0123456789abcdef";
-  CHECK_EQ(privacySafeLogBody(cascade, "TreeRegistry.cpp:161"), cascade);
   const std::string fork = "roadmap_tree_fork trees=100 duration_ms=179 request_id=0123456789abcdef0123456789abcdef";
-  CHECK_EQ(privacySafeLogBody(fork, "ForkService.cpp:85"), fork);
   CHECK_EQ(privacySafeLogBody(fork, "DoorForks.cpp:280"), fork);
-  const std::string lateLanding = "roadmap_late_landing door=websocket registers=2";
-  CHECK_EQ(privacySafeLogBody(lateLanding, "TreeRoom.cpp:121"), lateLanding);
-  const std::string lateEntries = "roadmap_subscribe_late_entries entries=3";
-  CHECK_EQ(privacySafeLogBody(lateEntries, "Collab.cpp:243"), lateEntries);
+  CHECK_EQ(privacySafeLogBody(fork, "Unaudited.cpp:243"), std::string("framework diagnostic suppressed"));
 }
 
 TEST(log_privacy_redacts_capabilities_and_secret_query_strings_in_full) {

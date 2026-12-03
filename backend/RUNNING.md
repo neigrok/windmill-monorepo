@@ -1,6 +1,6 @@
 # Running the Windmill backend locally
 
-One binary — `windmill_server` — serves every product: the REST API, the collab WebSocket and MCP,
+One binary — `windmill_server` — serves every product: the REST API, the sync engine and MCP,
 all from one process against one Postgres. Every write is behind a session, so a signed-out caller
 can read a public tree and nothing else. `CLAUDE.md` in this directory is the map of the tree;
 `deploy/README.md` is the production runbook.
@@ -98,16 +98,12 @@ finds it with no configuration. The default is `:8080`, which Docker Desktop usu
 Everything else is optional and each feature stays dark without its key — copy `.env.example` to
 `.env` and `set -a; source .env; set +a` before the binary.
 
-`ROADMAP_ENGINE_ENABLED=1`, which production's host sets (`deploy/README.md`, "Roadmap's cutover onto the sync
-engine"), serves roadmap's scopes through the sync engine (`products/roadmap/sync/`), on the
-`roadmap_*` tables `db/schema.sql` builds, and feeds roadmap's read models from them: the activity feed, the owner's
-progress, the share page with its card and video, the gallery and reminders' readiness (`application/EngineReadModels`).
-It also retires the rooms' socket and routes (`products/roadmap/routes.cpp`): `/v1/socket`, `GET`/`POST /v1/trees`,
+The server serves roadmap's scopes through the sync engine (`products/roadmap/sync/`), on the `roadmap_*` tables
+`db/schema.sql` builds, and feeds roadmap's read models from them: the activity feed, the owner's progress, the share
+page with its card and video, the gallery and reminders' readiness (`application/EngineReadModels`). The socket and
+routes of roadmap's own sync are retired (`products/roadmap/routes.cpp`): `/v1/socket`, `GET`/`POST /v1/trees`,
 `GET`/`PATCH`/`DELETE /v1/trees/{id}`, its `/guides` and `/diagnostics` and `PUT …/subtree` answer 410
-`client-update-required` before authentication. Without it the server
-composes and binds roadmap but withholds its scopes: hello says roadmap
-holds nothing, `self/roadmap` pulls empty, its trees are not found, every roadmap intent is refused, and the read
-models read the rooms and roadmap's own tables.
+`client-update-required` before authentication.
 
 ### The subscription service
 
@@ -368,27 +364,22 @@ HASH=$(printf %s localdev | shasum -a 256 | cut -d' ' -f1)
 psql windmill -c "insert into sessions (token_hash, user_id, expires_ms) select '$HASH', id, 99999999999999 from users where email='you@example.com'"
 ```
 
-Then every call carries `-b wm_session=localdev`:
+Then every call carries `-b wm_session=localdev`. A roadmap is planted through the sync engine, as the web app plants
+one, or through MCP, as an agent does (`WINDMILL_MCP_TOKEN` acts as `WINDMILL_MCP_USER`, `.env.example`):
 
 ```sh
-# plant a tree — the server mints the id
-curl -b wm_session=localdev -X POST localhost:8088/v1/trees \
-  -H 'content-type: application/json' -d '{
-  "title": "Demo",
-  "nodes": [
-    { "id": "product", "label": "Windmill", "icon": "sprout", "color": "gold", "prerequisites": [] },
-    { "id": "renderer", "label": "WebGL2 renderer", "icon": "zap", "color": "sky", "prerequisites": ["product"] }
-  ]
-}'                                                        # -> { "treeId": "t_…", "existed": false }
-
-TREE=t_…                                                  # the id it just answered with
-curl -b wm_session=localdev localhost:8088/v1/me           # -> { "user": { … } }
-curl -b wm_session=localdev localhost:8088/v1/trees        # -> { "trees": [ … ] }
-curl -b wm_session=localdev localhost:8088/v1/trees/$TREE  # -> { "seq", "data", "state", … }
+curl -b wm_session=localdev localhost:8088/v1/me                    # -> { "user": { … } }
+SESSION=$(curl -si localhost:8088/mcp -H 'Authorization: Bearer devtoken' -H 'content-type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"curl","version":"0"}}}' \
+  | awk -F': ' 'tolower($1)=="mcp-session-id" {print $2}' | tr -d '\r')
+curl -s localhost:8088/mcp -H 'Authorization: Bearer devtoken' -H 'content-type: application/json' -H "Mcp-Session-Id: $SESSION" \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"roadmap_create_tree","arguments":{"title":"Demo"}}}'
+                                                                     # -> … "treeId": "t_…" …
+curl -b wm_session=localdev localhost:8088/v1/trees/$TREE/progress  # $TREE the id it answered -> { "marks": [], "subtrees": [] }
 ```
 
-A new tree is `private`, so the same reads without the cookie answer `404 no such tree` — byte-
-identical to a tree that does not exist, deliberately.
+A new roadmap is `private`, so the same read without the cookie answers `404 no such tree` — byte-identical to a
+roadmap that does not exist, deliberately.
 
 ### Manual live Coach verification
 
@@ -439,27 +430,23 @@ file gives the server to stop covers the server's own deadline and exit flush, `
 `deploy/deploy-production.sh` against a modeled Docker host, `auth_differential` tests the
 authentication differential's comparator (`test/e2e/README.md`), `anonymous_coach` runs the unit
 tests of the Coach end-to-end helpers (`anonymous_coach_test.py`, `gym_http_test.py`), and
-`log_lifecycle` drives `windmill_mcp`'s log shutdown at stdin EOF, on a fatal signal and with stalled
+`log_lifecycle` drives the log shutdown of a process that logs as a tool process does (`windmill_log_lifecycle_probe`,
+an MCP stdio loop whose one tool refuses) at stdin EOF, on a fatal signal and with stalled
 stderr. `sync_epoch` checks the restore tool's refusals and bounded logging; under `WM_PG_TEST` it also
 checks committed rotation, concurrent retries, rollback and lock timeouts using `psql`.
 `server_stop` runs only under `WM_PG_TEST`: it starts `windmill_server` on a free port over
-`DATABASE_URL` and tells it to stop — with a room it cannot save, with a request still running, in
-the middle of a burst of socket frames, with a second request read behind one being served and with
-a sync pull a worker answers late — and checks its exit code, the deadline it exits by, what landed
+`DATABASE_URL` and tells it to stop — with a write of roadmap's door still running, with a second request read
+behind one being served and with a sync pull a worker answers late — and checks its exit code, the deadline it exits by, what landed
 after the signal and its log. `roadmap_routes` runs only under `WM_PG_TEST`: it starts `windmill_server` over
-`DATABASE_URL` with `ROADMAP_ENGINE_ENABLED` unset and set, and asks every route of roadmap's rooms, `/v1/socket`'s upgrade
-and a plain GET of it, and the routes the move keeps, signed out and signed in, with a body none can parse: unset, each
-answers through its handler, as roadmap's rooms serve it; set, each of the rooms' answers 410 `client-update-required`
-with the CORS headers an allow-listed origin reads, logged once under its static operation in a line that names no tree, session
-or body, and the kept routes answer as they do unset. `subtree_inventory` checks the subtree inventory tool's refusals; under `WM_PG_TEST` it builds
+`DATABASE_URL` and asks every route of roadmap's own sync, `/v1/socket`'s upgrade and a plain GET of it, and the
+routes the move keeps, with a body none can parse: each of the former, signed out and signed in, answers 410
+`client-update-required` with the CORS headers an allow-listed origin reads, logged once under its static operation in a
+line that names no tree, session or body, and none of the kept routes answers 410. `subtree_inventory` checks the subtree inventory tool's refusals; under `WM_PG_TEST` it builds
 databases of its own beside `DATABASE_URL`'s, which the role must be allowed to create, and checks the
-counts the tool prints, that they name no tree, account or title, that the tool writes nothing, and that
-it counts a chain of 200,001 trees to its end. `roadmap_adopt` checks the roadmap adoption tool's refusals; under `WM_PG_TEST`
-it builds databases of its own beside `DATABASE_URL`'s from `db/schema.sql` and `test/platform/infra/roadmap_adopt_fixture.sql`
-and runs every stage on them: their counts, a second run that writes nothing, a run killed between stages and in the middle
-of its adoption, a stage refused beside another client, which it watches for from `DATABASE_URL`'s database, the rows
-that stop it, and that nothing it prints names a record
-(`products/roadmap/adoption/README.md`).
+counts the tool prints, that they name no roadmap or account, that the tool writes nothing, and that it fails saying so
+when stdout takes nothing. `roadmap_seed_demo` checks the demo seeder's refusals; under `WM_PG_TEST`
+it builds databases of its own beside `DATABASE_URL`'s from `db/schema.sql` and seeds the demo on them: what it adopts, a
+second run that writes nothing, and a database with no demo rows (`products/roadmap/adoption/README.md`).
 
 Each binary ends with one line — `N/M cases passed, X stopped before the end, Y skipped, Z
 assertion(s) failed`. *Stopped before the end* counts cases a failing `REQUIRE` cut short; *skipped*
@@ -482,7 +469,7 @@ psql -h /tmp -d wm_rest_test -v ON_ERROR_STOP=1 -f db/schema.sql
 psql -h /tmp -d wm_sync_test -v ON_ERROR_STOP=1 -f db/schema.sql -f db/probe.sql
 WM_PG_TEST=1 DATABASE_URL="postgresql:///wm_rest_test?host=/tmp" \
   WM_SYNC_DATABASE_URL="postgresql:///wm_sync_test?host=/tmp" \
-  ctest --test-dir build -R '^(domain|sync|adapters|mcp|sync_epoch|subtree_inventory|roadmap_adopt|server_stop|roadmap_routes)$' -V
+  ctest --test-dir build -R '^(domain|sync|adapters|mcp|sync_epoch|subtree_inventory|roadmap_seed_demo|server_stop|roadmap_routes)$' -V
 ```
 
 `windmill_server_probe` is `windmill_server` with the sync engine mounted over the probe product
@@ -539,14 +526,13 @@ dropdb -h /tmp wm_sync_test
 
 The Docker build's `test` stage runs `ctest` with no database beside it, so its Postgres cases skip. Backend CI's
 `postgres` job runs them over the builder stage the `build` job compiled: the `domain`, `mcp`, `sync`, `adapters`,
-`sync_epoch`, `subtree_inventory`, `roadmap_adopt`, `roadmap_routes` and `server_stop` tests under `WM_PG_TEST`, dealt
+`sync_epoch`, `subtree_inventory`, `roadmap_seed_demo`, `roadmap_routes` and `server_stop` tests under `WM_PG_TEST`, dealt
 over three runners because the suites share tables, each against a Postgres 16 service of its own with the same
 two-database setup above (`windmill_test` for `DATABASE_URL`, `windmill_sync_test` for `WM_SYNC_DATABASE_URL`). Its
 `e2e` job serves the stage's own `windmill_server_probe` on a sync database and runs
 `test/e2e/deployment_conformance.mjs` against it, and serves `windmill_server` on a third database holding
 `db/schema.sql` alone, where `WM_E2E_CATALOG=products` runs the same direct and edge suite over the product
-composition's catalog, roadmap's scopes withheld there with `ROADMAP_ENGINE_ENABLED` unset, and its three product
-scopes. On that runner itself, `test/deploy/schema_reapplication_test.py` checks that re-applying `db/schema.sql`, as
+composition's catalog and its three product scopes. On that runner itself, `test/deploy/schema_reapplication_test.py` checks that re-applying `db/schema.sql`, as
 every deploy does, changes nothing, and that repeated application removes retired cutover storage and the retired tree
 columns while preserving live rows.
 
@@ -591,7 +577,7 @@ zero observed tokens on an interrupted call do not prove that the provider bille
 
 ## API contracts
 
-[The roadmap spec](SPEC.md) documents the tree HTTP and WebSocket surfaces. Journal and gym keep
+[The roadmap spec](SPEC.md) documents the tree HTTP surface. Journal and gym keep
 contracts in their [journal](products/journal/ARCHITECTURE.md) and
 [gym](products/gym/ARCHITECTURE.md) architecture documents; each product's `routes.cpp` registers its
 current endpoints.

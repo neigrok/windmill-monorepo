@@ -122,7 +122,7 @@ struct DanglingPointer {
   bool operator==(const DanglingPointer&) const = default;
 };
 
-// How one tree's pointers depart from the rule in SPEC.md (Model, `OpenedTrees`), each list in node id order and cut
+// How one tree's pointers depart from the rule in SPEC.md (Model, Reading), each list in node id order and cut
 // at its cap, with the entries past the cap counted beside it.
 struct PointerDiagnostics {
   std::vector<TreeLoop> treeLoops;
@@ -155,14 +155,14 @@ std::map<NodeId, TreeId> pointersSetSince(const std::map<NodeId, TreeId>& before
 // The code a mark on a node that holds a valid pointer is refused under; a client branches on it and it never changes.
 inline constexpr char kOpensATree[] = "opens-a-tree";
 
-// One owner's standing trees under the owner's marks, judged once by the rule in SPEC.md (Model, `OpenedTrees`).
+// One owner's standing trees under the owner's marks, judged once by the rule in SPEC.md (Model, Reading).
 class OpenedTrees {
 public:
   // A step opens the subtree it owns while it is among `standing`, and a pointer leads where pointsAt says.
   explicit OpenedTrees(std::map<TreeId, OpenedTree> standing);
 
   // Whether a pointer at `target` is valid: it names one of the owner's standing trees that has no parent. A subtree is
-  // opened by its owning step alone (SPEC.md, Model, Legacy pointers).
+  // opened by its owning step alone (SPEC.md, Model, Subtrees).
   bool pointsAt(const TreeId& target) const;
   // Whether `step` opens `target`: the step owns that subtree, or its pointer is valid.
   bool opens(const OwningStep& step, const TreeId& target) const;

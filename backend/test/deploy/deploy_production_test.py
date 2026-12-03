@@ -1238,9 +1238,8 @@ class WebCompatibilityTest(unittest.TestCase):
         self.assertEqual({name: set(re.findall(r"^(?:      - |        )([\w-]+):", listed, re.M)) for name, listed in steps.items()},
                          {"check": {"uses", "name", "run", "with"}, "test": {"uses", "name", "run", "with", "env"}})
         self.assertEqual({name: re.findall(r"^(?:      - |        )run: (.+)$", listed, re.M) for name, listed in steps.items()}, {
-            "check": ["python3 ../backend/test/deploy/deploy_production_test.py WebCompatibilityTest -v",
-                      "python3 ../backend/test/deploy/roadmap_cutover_test.py WorkflowShapeTest -v",
-                      "python3 ../backend/test/deploy/ops_roadmap_copy_test.py -v", "npm ci", "npm run check:domain"],
+            "check": ["python3 ../backend/test/deploy/deploy_production_test.py WebCompatibilityTest -v", "npm ci",
+                      "npm run check:domain"],
             "test": ["npm ci", "node scripts/fetch-model.mjs", "npm test"]})
         self.assertEqual(re.search(r"^    strategy:\n((?:      .*\n)+)", jobs["test"], re.M).group(1),
                          "      fail-fast: false\n"
@@ -1375,7 +1374,7 @@ class DeployWorkflowTest(unittest.TestCase):
 
     def test_once_roadmap_is_on_the_engine_a_deploy_refuses_an_image_older_than_its_cutover_before_anything_reaches_the_host(self):
         text = (SCRIPT.parents[2] / ".github/workflows/deploy.yml").read_text()
-        start = text.index("          # Roadmap on the sync engine runs only on the commit its cutover ran from")
+        start = text.index("          # Roadmap on the sync engine runs only on the first commit that serves it there")
         block = text[start:text.index("\n\n", start)]
         self.assertLess(start, text.index("$SSH \"$SSH_USER@$SSH_HOST\" 'mkdir -p ~/windmill"))
         self.assertGreater(start, text.index('SSH="ssh -i deploy_key -p ${PORT} -o StrictHostKeyChecking=accept-new"'))
@@ -1507,7 +1506,7 @@ class DeployWorkflowTest(unittest.TestCase):
                    "services/subscriptions/src/main.rs", "services/subscriptions/ARCHITECTURE.md", "services/ai/src/main.rs",
                    "packages/api-contract/sync/gym.registry.json", "packages/api-contract/sync/corpus/case.json",
                    "packages/api-contract/sync/reference/core/merge.js", "packages/api-contract/gym/catalog.json",
-                   "packages/api-contract/roadmap-socket.json", "packages/api-contract/subscriptions/feed.json",
+                   "packages/api-contract/roadmap-addresses.json", "packages/api-contract/subscriptions/feed.json",
                    "packages/api-contract/ai/wire/call.json", "packages/api-contract/domain-kit/vector.json",
                    "web/src/main.js", ".github/workflows/backend.yml", ".github/workflows/deploy.yml",
                    ".github/workflows/ai.yml")
@@ -1531,7 +1530,7 @@ class DeployWorkflowTest(unittest.TestCase):
             ("packages/api-contract/sync/gym.registry.json", {"BACKEND"}),
             ("packages/api-contract/sync/corpus/case.json", {"BACKEND"}),
             ("packages/api-contract/gym/catalog.json", {"BACKEND"}),
-            ("packages/api-contract/roadmap-socket.json", {"BACKEND"}),
+            ("packages/api-contract/roadmap-addresses.json", {"BACKEND"}),
             ("packages/api-contract/subscriptions/feed.json", {"BACKEND"}),
             (".github/workflows/backend.yml", {"BACKEND", "SUBSCRIPTIONS", "AI"}),
             ("backend/README.md", set()), ("services/subscriptions/ARCHITECTURE.md", set()),

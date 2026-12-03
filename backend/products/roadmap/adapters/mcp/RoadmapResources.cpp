@@ -23,8 +23,7 @@ tree's own, each as `{treeId, title, text, yours}`. One tree can hold the method
 under it what is particular to it. A tree with no guide is left out, and past 8 the farthest are,
 the smaller tree ids kept where the cut falls inside one distance. None overrides another:
 where they disagree, what to follow is your call. On a tree you do not own,
-`guides` is its own guide alone. `tree.guidesAboveUnavailable: true` says the trees above could not
-be read just now and `guides` holds this tree's own alone. `includeGuides: false` leaves `guides`
+`guides` is its own guide alone. `includeGuides: false` leaves `guides`
 out. Read them before working a tree.
 
 ## Edges and diagnostics
@@ -45,8 +44,7 @@ what is left off, and a `path` that is cut does not end with this tree. Neither 
 `diagnosticsClean`, which is about the graph alone. An edit that sets `opens` and closes a loop of
 trees names it in `introducedDiagnostics` after the graph's errors, within that list's five lines.
 Repair either by re-pointing the node's `opens` or clearing it with `""`.
-`pointerDiagnosticsUnavailable: true` says the opened trees could not be read in time: read
-`roadmap_get_diagnostics`. `includePointers: false` leaves both lists out.
+`includePointers: false` leaves both lists out.
 
 ## Progress
 
@@ -90,8 +88,6 @@ true}` finds the steps that own one. Deleting such a step hides its subtree with
 The `subtree` counts are the owner's progress, and so is the step's completion: on a roadmap
 someone shared with you, such a step's `state` follows the owner's work on its subtree, not your
 marks, and it takes no mark from you either. Your own marks on every other step are yours.
-`openedTreesUnavailable: true` says the trees the steps open could not be read just now: `subtree`
-answers its id alone and each step that follows a tree reads as not complete; read again later.
 
 ## Reads and edits
 

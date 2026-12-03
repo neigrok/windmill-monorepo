@@ -12,6 +12,7 @@
 #include <drogon/HttpFilter.h>
 #include <drogon/WebSocketController.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -19,6 +20,10 @@
 #include <string>
 
 namespace wm::sync {
+
+// The most bytes one inbound message on the live channel carries. The framework holds one inbound limit for every socket
+// and drops the connection of a larger message with no word to the handler, and main.cpp sets it to this.
+constexpr std::size_t kMaxLiveMessageBytes = 1024 * 1024;
 
 struct SyncSocketDeps {
   std::shared_ptr<SyncLive> live;

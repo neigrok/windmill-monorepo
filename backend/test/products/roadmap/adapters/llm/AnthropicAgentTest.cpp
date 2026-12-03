@@ -2,7 +2,7 @@
 
 #include "products/roadmap/application/ScopedToolHost.h"
 #include "platform/application/WriteObservation.h"
-#include "test/products/roadmap/adapters/mcp/ToolsHarness.h"
+#include "test/products/roadmap/adapters/mcp/DoorHarness.h"
 #include "test/testing.h"
 
 #include <optional>
@@ -272,9 +272,9 @@ TEST(drive_agent_counts_only_successful_mutations_as_edits) {
 // progress row answers for its own mark. update_nodes is counted by the same read, so a mark it repeats is no edit
 // either.
 TEST(drive_agent_counts_an_echoed_import_as_no_edit_unless_it_sets_a_new_mark) {
-  test::Harness h;
+  test::DoorHarness h;
   CHECK_FALSE(h.call("import_subgraph", parse(R"({"nodes":[{"id":"a","label":"A"}]})")).isError);
-  ScopedToolHost scoped(h.tools, TreeId{"t"});
+  ScopedToolHost scoped(h.tools, TreeId{h.tree});
   const auto editsOf = [&](const char* tool, const char* input) {
     Json::Value call = toolUseReply(tool, "toolu_1");
     call["content"][0]["input"] = parse(input);
@@ -282,7 +282,7 @@ TEST(drive_agent_counts_an_echoed_import_as_no_edit_unless_it_sets_a_new_mark) {
     model.replies.push_back(call);
     model.replies.push_back(textReply("end_turn", "Done"));
     Recorder rec;
-    return driveAgent("tend it", TreeId{"t"}, h.caller, scoped, model.asCall(), rec.onStep(), rec.report()).edits;
+    return driveAgent("tend it", TreeId{h.tree}, h.caller, scoped, model.asCall(), rec.onStep(), rec.report()).edits;
   };
   const char* marked = R"({"nodes":[{"id":"a","label":"A"}],"progress":[{"nodeId":"a","status":"complete"}]})";
 
@@ -298,65 +298,17 @@ TEST(drive_agent_counts_an_echoed_import_as_no_edit_unless_it_sets_a_new_mark) {
   CHECK_EQ(editsOf("update_nodes", R"({"updates":[{"nodeId":"a","label":"Alpha","status":"none"}]})"), 1);
 }
 
-// Under a tend, update_nodes marks that are the whole call fail the step with them; marks that fail after a tree op
-// landed leave the step done and are told under their own name, at the tend's door — as are an import's cleared marks
-// and, by the same two branches, its progress rows.
-TEST(drive_agent_fails_a_step_whose_marks_are_the_call_and_reports_late_marks_at_its_door) {
-  test::Harness h;
-  CHECK_FALSE(h.call("import_subgraph", parse(R"({"nodes":[{"id":"a","label":"A"},{"id":"b","label":"B"}]})")).isError);
-  CHECK_FALSE(h.call("update_nodes", test::asUpdate(parse(R"({"nodeId":"b","status":"complete"})"))).isError);
-  ScopedToolHost scoped(h.tools, TreeId{"t"});
-  std::vector<std::string> lines;
-  installWriteSink([&](const WriteCompletion& line) {
-    lines.push_back(line.operation + " " + line.product + " " + line.door + " " + line.outcome);
-  });
-  const auto stepOf = [&](const char* tool, const char* input) {
-    Json::Value call = toolUseReply(tool, "toolu_1");
-    call["content"][0]["input"] = parse(input);
-    FakeModel model;
-    model.replies.push_back(call);
-    model.replies.push_back(textReply("end_turn", "Done"));
-    Recorder rec;
-    const AgentOutcome outcome =
-        driveAgent("tend it", TreeId{"t"}, h.caller, scoped, model.asCall(), rec.onStep(), rec.report());
-    return std::to_string(outcome.edits) + " edits, failed " + std::to_string(rec.steps.at(0).failed);
-  };
-
-  h.progressRepo.writesFail = true;
-  CHECK_EQ(stepOf("update_nodes", R"({"updates":[{"nodeId":"a","status":"complete"}]})"), std::string("0 edits, failed 1"));
-  CHECK_EQ(stepOf("update_nodes", R"({"updates":[{"nodeId":"a","label":"Alpha","status":"complete"}]})"),
-           std::string("1 edits, failed 0"));
-  CHECK_EQ(stepOf("import_subgraph", R"({"nodes":[],"tombstone":["b"]})"), std::string("1 edits, failed 0"));
-  CHECK_EQ(stepOf("import_subgraph", R"({"nodes":[{"id":"c","label":"C"}],"progress":[{"nodeId":"a","status":"complete"}]})"),
-           std::string("1 edits, failed 0"));
-  CHECK_EQ(stepOf("import_subgraph", R"({"nodes":[],"progress":[{"nodeId":"a","status":"complete"}]})"),
-           std::string("0 edits, failed 1"));
-  h.progressRepo.writesFail = false;
-  installWriteSink({});
-
-  CHECK_EQ(lines, (std::vector<std::string>{
-                      "roadmap.update_nodes roadmap Coach failed",
-                      "roadmap.update_nodes.marks roadmap Coach failed",
-                      "roadmap.update_nodes roadmap Coach ok",
-                      "roadmap.import.clear_marks roadmap Coach failed",
-                      "roadmap.import_subgraph roadmap Coach ok",
-                      "roadmap.import.marks roadmap Coach failed",
-                      "roadmap.import_subgraph roadmap Coach ok",
-                      "roadmap.import_subgraph roadmap Coach failed",
-                  }));
-}
-
 // A tend links and unlinks nodes through change_edges, the one edge tool: a call that changes an edge is one edit of
 // the run, and one naming only an edge the tree holds, or one it does not, is none. Each call writes its line as
 // roadmap.change_edges, door Coach, and the tree holds what the run left.
 TEST(drive_agent_links_and_unlinks_through_change_edges_and_counts_what_changed) {
-  test::Harness h;
+  test::DoorHarness h;
   CHECK_FALSE(h.call("import_subgraph", parse(R"({"nodes":[{"id":"a","label":"A"},{"id":"b","label":"B"},
     {"id":"c","label":"C"}]})")).isError);
-  ScopedToolHost scoped(h.tools, TreeId{"t"});
+  ScopedToolHost scoped(h.tools, TreeId{h.tree});
   std::vector<std::string> lines;
   installWriteSink([&](const WriteCompletion& line) {
-    lines.push_back(line.operation + " " + line.product + " " + line.door + " " + line.outcome);
+    if (test::isToolLine(line)) lines.push_back(line.operation + " " + line.product + " " + line.door + " " + line.outcome);
   });
   const auto editsOf = [&](const char* input) {
     Json::Value call = toolUseReply("change_edges", "toolu_1");
@@ -365,7 +317,7 @@ TEST(drive_agent_links_and_unlinks_through_change_edges_and_counts_what_changed)
     model.replies.push_back(call);
     model.replies.push_back(textReply("end_turn", "Done"));
     Recorder rec;
-    return driveAgent("tend it", TreeId{"t"}, h.caller, scoped, model.asCall(), rec.onStep(), rec.report()).edits;
+    return driveAgent("tend it", TreeId{h.tree}, h.caller, scoped, model.asCall(), rec.onStep(), rec.report()).edits;
   };
 
   CHECK_EQ(editsOf(R"({"add":[{"from":"a","to":"b"},{"from":"b","to":"c"}]})"), 1);
@@ -384,13 +336,13 @@ TEST(drive_agent_links_and_unlinks_through_change_edges_and_counts_what_changed)
 // A tend renames, rebriefs and re-hues a kind through update_kind: each call that changes the kind is one edit of the
 // run, one that sends what the kind holds is none, and each writes its line as roadmap.update_kind, door Coach.
 TEST(drive_agent_changes_a_kind_through_update_kind_and_counts_what_changed) {
-  test::Harness h;
+  test::DoorHarness h;
   CHECK_FALSE(h.call("add_kind", parse(R"({"id":"k","hue":"sky","label":"K","description":"Brief."})")).isError);
   CHECK_FALSE(h.call("import_subgraph", parse(R"({"nodes":[{"id":"a","label":"A","kind":"k"}]})")).isError);
-  ScopedToolHost scoped(h.tools, TreeId{"t"});
+  ScopedToolHost scoped(h.tools, TreeId{h.tree});
   std::vector<std::string> lines;
   installWriteSink([&](const WriteCompletion& line) {
-    lines.push_back(line.operation + " " + line.product + " " + line.door + " " + line.outcome);
+    if (test::isToolLine(line)) lines.push_back(line.operation + " " + line.product + " " + line.door + " " + line.outcome);
   });
   const auto editsOf = [&](const char* input) {
     Json::Value call = toolUseReply("update_kind", "toolu_1");
@@ -399,7 +351,7 @@ TEST(drive_agent_changes_a_kind_through_update_kind_and_counts_what_changed) {
     model.replies.push_back(call);
     model.replies.push_back(textReply("end_turn", "Done"));
     Recorder rec;
-    return driveAgent("tend it", TreeId{"t"}, h.caller, scoped, model.asCall(), rec.onStep(), rec.report()).edits;
+    return driveAgent("tend it", TreeId{h.tree}, h.caller, scoped, model.asCall(), rec.onStep(), rec.report()).edits;
   };
 
   CHECK_EQ(editsOf(R"({"id":"k","label":"Kay"})"), 1);
@@ -420,14 +372,14 @@ TEST(drive_agent_changes_a_kind_through_update_kind_and_counts_what_changed) {
 // A tend whose model adds a node without naming its kind, on a tree where no kind wears terracotta, is answered the
 // refusal as a failed step and has made no edit; the sentence it is handed lists the legend, so its next call can name one.
 TEST(drive_agent_fails_the_step_that_creates_a_node_naming_no_kind_where_no_kind_wears_terracotta) {
-  test::Harness h;
-  h.trees.byId["t"].legend =
-      Legend({{KindId{"read"}, NodeColor::sky, "Reading"}, {KindId{"ship"}, NodeColor::plum, "Shipping"}}, Hlc{1, 0, "seed"})
-          .exportState();
-  ScopedToolHost scoped(h.tools, TreeId{"t"});
+  test::DoorHarness h;
+  REQUIRE(!h.call("add_kind", parse(R"({"id":"read","hue":"sky","label":"Reading"})")).isError);
+  REQUIRE(!h.call("add_kind", parse(R"({"id":"ship","hue":"plum","label":"Shipping"})")).isError);
+  ScopedToolHost scoped(h.tools, TreeId{h.tree});
   std::vector<std::string> lines;
   installWriteSink([&](const WriteCompletion& line) {
-    if (line.operation != "roadmap.get_tree") lines.push_back(line.operation + " " + line.door + " " + line.outcome);
+    if (test::isToolLine(line) && line.operation != "roadmap.get_tree")
+      lines.push_back(line.operation + " " + line.door + " " + line.outcome);
   });
   const auto stepOf = [&](const char* tool, const char* input) {
     Json::Value call = toolUseReply(tool, "toolu_1");
@@ -437,7 +389,7 @@ TEST(drive_agent_fails_the_step_that_creates_a_node_naming_no_kind_where_no_kind
     model.replies.push_back(textReply("end_turn", "Done"));
     Recorder rec;
     const AgentOutcome outcome =
-        driveAgent("tend it", TreeId{"t"}, h.caller, scoped, model.asCall(), rec.onStep(), rec.report());
+        driveAgent("tend it", TreeId{h.tree}, h.caller, scoped, model.asCall(), rec.onStep(), rec.report());
     const Json::Value answered = model.requests.at(1)["messages"][model.requests.at(1)["messages"].size() - 1]["content"][0];
     return std::to_string(outcome.edits) + " edits, changed " + std::to_string(rec.steps.at(0).changedTree) +
            ", failed " + std::to_string(rec.steps.at(0).failed) + " | " + answered["content"].asString();
@@ -451,7 +403,7 @@ TEST(drive_agent_fails_the_step_that_creates_a_node_naming_no_kind_where_no_kind
            std::string("0 edits, changed 0, failed 1 | import_subgraph: nodes[0] \"mast\" names neither \"kind\" nor "
                        "\"color\", and no kind of this tree wears terracotta, the hue a new node takes without them — "
                        "name one of the legend's kinds: \"read\" (Reading), \"ship\" (Shipping)"));
-  CHECK(h.trees.byId["t"].state == GraphState{});
+  CHECK_EQ(test::body(h.call("get_tree", test::kNoArgs))["tree"]["nodes"].size(), 0u);
   CHECK(stepOf("create_node", R"({"label":"Hull","kind":"ship"})").rfind("1 edits, changed 1, failed 0 | ", 0) == 0);
   installWriteSink({});
   CHECK_EQ(lines, (std::vector<std::string>{"roadmap.create_node Coach kind-unnamed",
@@ -463,12 +415,12 @@ TEST(drive_agent_fails_the_step_that_creates_a_node_naming_no_kind_where_no_kind
 // and is not offered `opens`: each call that changes the node is one edit of the run, one that sends what the node
 // holds is none, and each writes its line as roadmap.update_nodes, door Coach.
 TEST(drive_agent_edits_and_marks_a_node_through_update_nodes_and_counts_what_changed) {
-  test::Harness h;
+  test::DoorHarness h;
   CHECK_FALSE(h.call("import_subgraph", parse(R"({"nodes":[{"id":"a","label":"A"}]})")).isError);
-  ScopedToolHost scoped(h.tools, TreeId{"t"});
+  ScopedToolHost scoped(h.tools, TreeId{h.tree});
   std::vector<std::string> lines;
   installWriteSink([&](const WriteCompletion& line) {
-    lines.push_back(line.operation + " " + line.product + " " + line.door + " " + line.outcome);
+    if (test::isToolLine(line)) lines.push_back(line.operation + " " + line.product + " " + line.door + " " + line.outcome);
   });
   std::vector<std::string> offeredRow;
   const auto editsOf = [&](const char* input) {
@@ -479,7 +431,7 @@ TEST(drive_agent_edits_and_marks_a_node_through_update_nodes_and_counts_what_cha
     model.replies.push_back(textReply("end_turn", "Done"));
     Recorder rec;
     const int edits =
-        driveAgent("tend it", TreeId{"t"}, h.caller, scoped, model.asCall(), rec.onStep(), rec.report()).edits;
+        driveAgent("tend it", TreeId{h.tree}, h.caller, scoped, model.asCall(), rec.onStep(), rec.report()).edits;
     for (const Json::Value& tool : model.requests.at(0)["tools"])
       if (tool["name"].asString() == "update_nodes")
         offeredRow = tool["input_schema"]["properties"]["updates"]["items"]["properties"].getMemberNames();
@@ -507,16 +459,16 @@ TEST(drive_agent_edits_and_marks_a_node_through_update_nodes_and_counts_what_cha
 // A tend is offered no get_health, tidy or prune, which the server no longer has, and still reads the tree's diagnostics:
 // a read that changes nothing and is no edit of the run.
 TEST(drive_agent_is_offered_no_health_tidy_or_prune_and_still_reads_diagnostics) {
-  test::Harness h;
+  test::DoorHarness h;
   CHECK_FALSE(h.call("import_subgraph", parse(R"({"nodes":[{"id":"a","label":"A","prerequisites":["ghost"]}]})")).isError);
-  ScopedToolHost scoped(h.tools, TreeId{"t"});
+  ScopedToolHost scoped(h.tools, TreeId{h.tree});
   FakeModel model;
   model.replies.push_back(toolUseReply("get_diagnostics", "toolu_1"));
   model.replies.push_back(textReply("end_turn", "Read the tree"));
 
   Recorder rec;
   const AgentOutcome outcome =
-      driveAgent("check it", TreeId{"t"}, h.caller, scoped, model.asCall(), rec.onStep(), rec.report());
+      driveAgent("check it", TreeId{h.tree}, h.caller, scoped, model.asCall(), rec.onStep(), rec.report());
 
   std::vector<std::string> offered;
   for (const Json::Value& tool : model.requests.at(0)["tools"]) offered.push_back(tool["name"].asString());
@@ -534,9 +486,9 @@ TEST(drive_agent_is_offered_no_health_tidy_or_prune_and_still_reads_diagnostics)
 // A dry run writes nothing, so it is no edit of the run, for every tool that takes `dryRun`, though its preview says the
 // tree would change; the same call sent for real is one edit.
 TEST(drive_agent_counts_no_edit_for_a_dry_run) {
-  test::Harness h;
+  test::DoorHarness h;
   CHECK_FALSE(h.call("import_subgraph", parse(R"({"nodes":[{"id":"a","label":"A"},{"id":"b","label":"B"}]})")).isError);
-  ScopedToolHost scoped(h.tools, TreeId{"t"});
+  ScopedToolHost scoped(h.tools, TreeId{h.tree});
   const auto stepOf = [&](const char* tool, const std::string& input) {
     Json::Value call = toolUseReply(tool, "toolu_1");
     call["content"][0]["input"] = parse(input);
@@ -545,7 +497,7 @@ TEST(drive_agent_counts_no_edit_for_a_dry_run) {
     model.replies.push_back(textReply("end_turn", "Done"));
     Recorder rec;
     const AgentOutcome outcome =
-        driveAgent("tend it", TreeId{"t"}, h.caller, scoped, model.asCall(), rec.onStep(), rec.report());
+        driveAgent("tend it", TreeId{h.tree}, h.caller, scoped, model.asCall(), rec.onStep(), rec.report());
     return std::to_string(outcome.edits) + " edits, changed " + std::to_string(rec.steps.at(0).changedTree) +
            ", failed " + std::to_string(rec.steps.at(0).failed);
   };
@@ -574,11 +526,11 @@ TEST(drive_agent_counts_no_edit_for_a_dry_run) {
 // landed, is no edit of the run: a mark alone, a mark beside an echoed label, and an import that grafts nothing. Beside a
 // mark that lands, the same refusal is one edit.
 TEST(drive_agent_counts_no_edit_for_a_write_whose_every_mark_was_refused) {
-  test::Harness h;
-  h.trees.byId["t_sub"] = StoredTree{LooseGraph().exportState(), LegendState{}, {"Deep dive", {}}, 0, h.caller};
-  CHECK_FALSE(h.call("import_subgraph", parse(R"({"nodes":[{"id":"idea","label":"Idea","opens":"t_sub"},
-      {"id":"a","label":"A"}]})")).isError);
-  ScopedToolHost scoped(h.tools, TreeId{"t"});
+  test::DoorHarness h;
+  Json::Value planted = parse(R"({"nodes":[{"id":"idea","label":"Idea"},{"id":"a","label":"A"}]})");
+  planted["nodes"][0]["opens"] = h.plant(h.caller, "Deep dive");
+  CHECK_FALSE(h.call("import_subgraph", planted).isError);
+  ScopedToolHost scoped(h.tools, TreeId{h.tree});
   const auto stepOf = [&](const char* tool, const char* input) {
     Json::Value call = toolUseReply(tool, "toolu_1");
     call["content"][0]["input"] = parse(input);
@@ -587,11 +539,11 @@ TEST(drive_agent_counts_no_edit_for_a_write_whose_every_mark_was_refused) {
     model.replies.push_back(textReply("end_turn", "Done"));
     Recorder rec;
     const AgentOutcome outcome =
-        driveAgent("tend it", TreeId{"t"}, h.caller, scoped, model.asCall(), rec.onStep(), rec.report());
+        driveAgent("tend it", TreeId{h.tree}, h.caller, scoped, model.asCall(), rec.onStep(), rec.report());
     return std::to_string(outcome.edits) + " edits, changed " + std::to_string(rec.steps.at(0).changedTree) +
            ", failed " + std::to_string(rec.steps.at(0).failed);
   };
-  const Seq head = h.trees.byId["t"].head;
+  const Seq head = h.seqOf(h.tree);
 
   CHECK_EQ(stepOf("update_nodes", R"({"updates":[{"nodeId":"idea","status":"complete"}]})"),
            std::string("0 edits, changed 0, failed 0"));
@@ -599,21 +551,21 @@ TEST(drive_agent_counts_no_edit_for_a_write_whose_every_mark_was_refused) {
            std::string("0 edits, changed 0, failed 0"));
   CHECK_EQ(stepOf("import_subgraph", R"({"nodes":[],"progress":[{"nodeId":"idea","status":"complete"}]})"),
            std::string("0 edits, changed 0, failed 0"));
-  CHECK_EQ(h.trees.byId["t"].head, head);
-  CHECK(h.progressRepo.byKey.empty());
+  CHECK_EQ(h.seqOf(h.tree), head);
+  CHECK_EQ(test::body(h.call("get_progress", test::kNoArgs)), parse(R"({"completed":[],"outOfOrder":[]})"));
 
   CHECK_EQ(stepOf("update_nodes", R"({"updates":[{"nodeId":"idea","status":"complete"},{"nodeId":"a","status":"complete"}]})"),
            std::string("1 edits, changed 1, failed 0"));
-  CHECK_EQ(h.progressRepo.byKey.size(), 1u);
+  CHECK_EQ(test::body(h.call("get_progress", test::kNoArgs)), parse(R"({"completed":["a"],"outOfOrder":[]})"));
 }
 
 // Through a tend's scoped host over the real tools, every write that changes nothing answers `unchanged` and is no edit
 // of the run: an update_nodes and an edge batch that change nothing and an echoed import, beside one real rename.
 TEST(drive_agent_counts_one_edit_among_writes_that_changed_nothing) {
-  test::Harness h;
+  test::DoorHarness h;
   CHECK_FALSE(h.call("import_subgraph", parse(R"({"nodes":[{"id":"a","label":"A"},{"id":"b","label":"B",
     "prerequisites":["a"]}]})")).isError);
-  ScopedToolHost scoped(h.tools, TreeId{"t"});
+  ScopedToolHost scoped(h.tools, TreeId{h.tree});
   FakeModel model;
   int id = 0;
   for (const auto& [tool, input] : std::vector<std::pair<const char*, const char*>>{
@@ -629,7 +581,7 @@ TEST(drive_agent_counts_one_edit_among_writes_that_changed_nothing) {
 
   Recorder rec;
   const AgentOutcome outcome =
-      driveAgent("tidy it", TreeId{"t"}, h.caller, scoped, model.asCall(), rec.onStep(), rec.report());
+      driveAgent("tidy it", TreeId{h.tree}, h.caller, scoped, model.asCall(), rec.onStep(), rec.report());
   CHECK_EQ(outcome.edits, 1);
   std::vector<bool> changed;
   for (const AgentStep& step : rec.steps) changed.push_back(step.changedTree);
@@ -967,42 +919,3 @@ TEST(metered_denial_signal_names_each_invocation_and_clears_on_recovery) {
   CHECK_EQ(reports, 1);
 }
 
-// A tend that deletes a marked node clears its owner's mark and nobody else's; with the progress store down the step
-// fails and deletes nothing, so the run counts no edit and the node is still there for the next run.
-TEST(drive_agent_deletes_a_marked_node_through_the_progress_store_or_not_at_all) {
-  for (const bool storeDown : {true, false}) {
-    test::Harness h;
-    h.trees.byId["t"].visibility = Visibility::public_;
-    CHECK_FALSE(h.call("import_subgraph", parse(R"({"nodes":[{"id":"a","label":"A"}]})")).isError);
-    CHECK_FALSE(h.call("update_nodes", test::asUpdate(parse(R"({"nodeId":"a","status":"complete"})"))).isError);
-    const ToolCaller stranger{fake::uid("stranger"), ToolScope::everything()};
-    CHECK_FALSE(h.tools.callTool("update_nodes", parse(R"({"treeId":"t","updates":[{"nodeId":"a","status":"complete"}]})"), stranger)
-                    .isError);
-    ScopedToolHost scoped(h.tools, TreeId{"t"});
-    Json::Value call = toolUseReply("delete_node", "toolu_1");
-    call["content"][0]["input"] = parse(R"({"nodeId":"a"})");
-    FakeModel model;
-    model.replies.push_back(call);
-    model.replies.push_back(textReply("end_turn", "Removed 1 step"));
-    Recorder rec;
-
-    h.progressRepo.writesFail = storeDown;
-    const AgentOutcome outcome =
-        driveAgent("remove A", TreeId{"t"}, h.caller, scoped, model.asCall(), rec.onStep(), rec.report());
-    h.progressRepo.writesFail = false;
-    const auto progressOf = [&](const ToolCaller& who) {  // as the store holds it: get_progress hides a deleted node's
-      const Progress stored = h.progress.progressOf(TreeId{"t"}, who.user);
-      Json::Value marks = parse(R"({"completed":[],"cleared":[]})");
-      for (const NodeId& node : stored.completed) marks["completed"].append(node.str());
-      for (const NodeId& node : stored.cleared) marks["cleared"].append(node.str());
-      return marks;
-    };
-    REQUIRE_EQ(rec.steps.size(), 1u);
-    CHECK_EQ(outcome.edits, storeDown ? 0 : 1);
-    CHECK_EQ(rec.steps[0].failed, storeDown);
-    CHECK_EQ(h.registry.open(TreeId{"t"})->hasNode(NodeId{"a"}), storeDown);
-    CHECK_EQ(progressOf(h.actor), parse(storeDown ? R"({"completed":["a"],"cleared":[]})"
-                                                  : R"({"completed":[],"cleared":["a"]})"));
-    CHECK_EQ(progressOf(stranger), parse(R"({"completed":["a"],"cleared":[]})"));
-  }
-}

@@ -13,7 +13,7 @@
 // The output names checks only, never a record id or a title.
 //
 // Prereqs: npm ci --prefix web, psql "$WM_E2E_DB" -f db/schema.sql, and the server serving roadmap on it:
-//   DATABASE_URL="postgresql:///$WM_E2E_DB?host=/tmp" PORT=8090 ROADMAP_ENGINE_ENABLED=1 ./build/windmill_server
+//   DATABASE_URL="postgresql:///$WM_E2E_DB?host=/tmp" PORT=8090 ./build/windmill_server
 // Run:  WM_E2E_DB=<database name or postgresql:// URL> PORT=8090 node test/e2e/sync_roadmap.mjs
 
 import { execFileSync } from 'node:child_process';

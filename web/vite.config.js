@@ -10,7 +10,7 @@ import { GENESIS_GOLDEN } from '../packages/api-contract/genesis.js';
 
 // anon-first-tree: a local-born tree's claim converges with the server's empty tree
 // ONLY while the frontend's genesis seed is byte-equal to the backend's
-// (Legend::seededDefaults + Hlc{1,0,"genesis"} — pinned there by TreeRegistryTest).
+// (Legend::seededDefaults + Hlc{1,0,"genesis"} — pinned there by LegendTest).
 // The golden now lives once in packages/api-contract/genesis.js (shared with the backend);
 // this build re-asserts the roadmap model still consumes exactly it, so a drift refuses.
 if (JSON.stringify({ stamp: GENESIS_STAMP, kinds: DEFAULT_KINDS }) !== GENESIS_GOLDEN) {
@@ -18,7 +18,7 @@ if (JSON.stringify({ stamp: GENESIS_STAMP, kinds: DEFAULT_KINDS }) !== GENESIS_G
     "roadmap's DEFAULT_KINDS/GENESIS_STAMP no longer match packages/api-contract/genesis.js — " +
       'src/products/roadmap/model/Legend.js must re-export that golden, never define its own seed. ' +
       'The backend plants from the same bytes (Legend::seededDefaults at Hlc{1,0,"genesis"}, pinned ' +
-      'by TreeRegistryTest), so a local seed makes a tree born offline diverge from the server\'s ' +
+      'by LegendTest), so a local seed makes a tree born offline diverge from the server\'s ' +
       'empty tree the moment it is claimed — silently, and only for that user.',
   );
 }

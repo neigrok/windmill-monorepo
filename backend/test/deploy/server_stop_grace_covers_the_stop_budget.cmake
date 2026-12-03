@@ -2,20 +2,18 @@
 # server stops by its own deadline for everything still running at the signal, and takes no longer than its exit flush
 # limit to write out its log and reports after it, so the grace period must be longer than both together with a second
 # to spare (deploy/README.md).
-# Run: cmake -DCOMPOSE=<docker-compose.yml> -DREGISTRY=<RoomRegistry.h> -DSTOP=<ProcessStop.h> -P <this file>.
-foreach(input COMPOSE REGISTRY STOP)
+# Run: cmake -DCOMPOSE=<docker-compose.yml> -DSTOP=<ProcessStop.h> -P <this file>.
+foreach(input COMPOSE STOP)
   if(NOT EXISTS "${${input}}")
     message(FATAL_ERROR "No file at ${${input}}")
   endif()
 endforeach()
 
-file(READ "${REGISTRY}" registry)
-if(NOT registry MATCHES "kShutdownSaveBudget{([0-9]+)}")
-  message(FATAL_ERROR "RoomRegistry.h no longer states kShutdownSaveBudget in milliseconds")
+file(READ "${STOP}" stop)
+if(NOT stop MATCHES "kStopBudget{([0-9]+)}")
+  message(FATAL_ERROR "ProcessStop.h no longer states kStopBudget in milliseconds")
 endif()
 set(budget_ms "${CMAKE_MATCH_1}")
-
-file(READ "${STOP}" stop)
 if(NOT stop MATCHES "kExitFlushLimit{([0-9]+)}")
   message(FATAL_ERROR "ProcessStop.h no longer states kExitFlushLimit in milliseconds")
 endif()

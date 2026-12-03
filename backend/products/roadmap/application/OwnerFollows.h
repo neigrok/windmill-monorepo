@@ -3,7 +3,7 @@
 #include "platform/application/WriteObservation.h"
 #include "platform/domain/Ids.h"
 #include "platform/ports/Clock.h"
-#include "products/roadmap/ports/TreeRepository.h"
+#include "products/roadmap/ports/RoadmapRecords.h"
 
 #include <algorithm>
 #include <chrono>
@@ -37,8 +37,7 @@ struct FollowTally {
   bool operator==(const FollowTally&) const = default;
 };
 
-// The bounds a reader's follow of one owner's roadmaps keeps, whatever store it reads: the rooms' trees
-// (OwnerProgress) or the engine's records (EngineReadModels). Shared by every request of the process, which is what
+// The bounds a reader's follow of one owner's roadmaps keeps, as the engine's records are read (EngineReadModels). Shared by every request of the process, which is what
 // holds the cool-off.
 class OwnerFollows {
 public:

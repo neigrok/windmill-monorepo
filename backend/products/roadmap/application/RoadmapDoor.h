@@ -10,7 +10,7 @@
 #include "platform/ports/FailureReporter.h"
 #include "platform/ports/SyncStore.h"
 #include "products/roadmap/application/RoadmapRows.h"
-#include "products/roadmap/ports/TreeRepository.h"
+#include "products/roadmap/domain/Subtree.h"
 
 #include <json/json.h>
 
@@ -42,8 +42,6 @@ public:
   // Takes no more calls, runs the ones already queued and joins its workers.
   void stop();
 
-  // Whether the engine serves roadmap's scopes here (ROADMAP_ENGINE_ENABLED): the door writes nothing where it does not.
-  bool serving() const;
   const RoadmapRows& rows() const { return rows_; }
 
   class Call;

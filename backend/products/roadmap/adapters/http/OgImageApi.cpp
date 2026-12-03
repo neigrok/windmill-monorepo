@@ -23,9 +23,9 @@ drogon::HttpResponsePtr genericCard(Audience audience) {
 }
 }
 
-OgImageApi::OgImageApi(std::shared_ptr<OgImageRepository> images, std::shared_ptr<RoomRegistry> rooms,
+OgImageApi::OgImageApi(std::shared_ptr<OgImageRepository> images,
                        std::shared_ptr<AuthService> auth, std::shared_ptr<EngineReadModels> engine)
-    : images_(std::move(images)), rooms_(std::move(rooms)), auth_(std::move(auth)), engine_(std::move(engine)) {}
+    : images_(std::move(images)), auth_(std::move(auth)), engine_(std::move(engine)) {}
 
 void OgImageApi::putImage(const drogon::HttpRequestPtr& req, HttpCallback&& callback, const std::string& id) {
   const std::optional<UserId> caller = SentCaller::of(req, *auth_).account();
@@ -34,7 +34,7 @@ void OgImageApi::putImage(const drogon::HttpRequestPtr& req, HttpCallback&& call
     return;
   }
   // The access gate every door shares: an absent tree, one the caller may not read and a hidden branch's answer alike.
-  const std::optional<TreeAccess> tree = engine_ ? engine_->access(TreeId{id}, caller) : rooms_->accessOf(TreeId{id});
+  const std::optional<TreeAccess> tree = engine_->access(TreeId{id}, caller);
   if (!tree || !canRead(caller, tree->owner, tree->visibility)) {
     callback(error(drogon::k404NotFound, "no such tree"));
     return;
@@ -66,7 +66,7 @@ void OgImageApi::getImage(const drogon::HttpRequestPtr& req, HttpCallback&& call
   // Anyone may request an unfurl card: ask the access gate, never the whole lattice. A card shows an anonymous caller
   // public content alone, so credentials that serve no account read as anonymous.
   const std::optional<UserId> caller = SentCaller::of(req, *auth_).account();
-  const std::optional<TreeAccess> tree = engine_ ? engine_->access(TreeId{id}, caller) : rooms_->accessOf(TreeId{id});
+  const std::optional<TreeAccess> tree = engine_->access(TreeId{id}, caller);
   if (!tree || !canRead(caller, tree->owner, tree->visibility)) {
     callback(genericCard(Audience::caller));  // absent and private-denied are indistinguishable from having no card
     return;

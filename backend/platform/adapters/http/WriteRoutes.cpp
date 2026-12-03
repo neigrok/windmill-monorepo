@@ -56,12 +56,12 @@ const std::set<std::string> refusalCodes{
     "ask-daily-limit", "ask-generation-active", "ask-image-busy", "ask-image-limit",
     "ask-not-configured", "ask-out-of-budget", "ask-request-conflict", "ask-request-malformed",
     "ask-session-open", "ask-thread-taken", "bad-id", "bad_request", "client-update-required",
-    "cascade-unavailable", "clock-ahead", "coach-bad-request", "coach-busy", "coach-draft-invalid", "coach-draft-not-found",
+    "clock-ahead", "coach-bad-request", "coach-busy", "coach-draft-invalid", "coach-draft-not-found",
     "coach-rate-limited", "coach-turn-conflict", "coach-turn-order", "coach-turn-stopped", "coach-turn-unknown", "coach-update-required",
-    "save-pending", "kinds-refused", "no-such-tree", "step-gone", "depth-limit", "step-opens-a-tree",
+    "no-such-tree",
     "concurrency_exhausted", "debt_outstanding",
     "device_bound", "device_verification_required", "expired", "free_day_exhausted", "free_month_exhausted",
-    "funding_required", "gym-engine-busy", "gym-engine-unavailable", "id-retired", "id-taken",
+    "funding_required", "gym-engine-busy", "gym-engine-unavailable", "id-taken",
     "identity-taken", "invalid_client", "invalid_client_metadata", "invalid_email", "invalid_grant",
     "invalid_redirect_uri", "invalid_request", "login_required", "malformed", "not-a-root",
     "rate_limited", "untrusted-origin", "unsupported-media-type",
@@ -232,8 +232,6 @@ std::string writeHttpOutcome(const drogon::HttpResponsePtr& response, const std:
   const bool aiRequest = coachTurn || operation == "gym.POST.v1.gym.ask" || operation == "roadmap.POST.v1.trees.id.tend" ||
       operation == "journal.POST.v1.journal.transcribe";
   if (aiRequest && aiAllowanceRefusalCodes.count(code)) return code;
-  if (operation == "roadmap.DELETE.v1.trees.id" && code == "cascade-unavailable") return code;
-  if (operation == "roadmap.PUT.v1.trees.tree.steps.step.subtree" && code == "save-pending") return code;
   if (operation == "journal.POST.v1.journal.transcribe" &&
       (code == "voice_busy" || code == "voice_unavailable")) return code;
   if (operation == "subscription.claim" && code == "subscriptions_unavailable") return code;

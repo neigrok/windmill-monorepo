@@ -3,9 +3,6 @@
 #include "platform/adapters/json/JsonText.h"
 #include "platform/adapters/postgres/PgSyncStore.h"
 #include "products/roadmap/adapters/json/TreeJson.h"
-#include "products/roadmap/adapters/postgres/PgProgressRepository.h"
-#include "products/roadmap/adapters/postgres/PgTreeRepository.h"
-#include "products/roadmap/application/RoadmapRows.h"
 
 #include <pqxx/pqxx>
 
@@ -136,8 +133,8 @@ sync::RowWrite rowWrite(const sync::TypeDef& type, Row row) {
 AdoptionFailure::AdoptionFailure(std::string code, std::string roadmap, bool stops)
     : std::runtime_error("the adoption of an owner's roadmaps stopped short"), code(std::move(code)), roadmap(std::move(roadmap)), stops(stops) {}
 
-PgAdoption::PgAdoption(std::shared_ptr<PgPool> pool, const sync::SyncCatalog& catalog, sync::SyncStore& store, std::string ownSessions)
-    : pool_(std::move(pool)), catalog_(catalog), store_(store), ownSessions_(std::move(ownSessions)) {}
+PgAdoption::PgAdoption(std::shared_ptr<PgPool> pool, const sync::SyncCatalog& catalog, sync::SyncStore& store)
+    : pool_(std::move(pool)), catalog_(catalog), store_(store) {}
 
 namespace {
 
@@ -260,86 +257,6 @@ OldDatabase PgAdoption::oldTables() {
   return database;
 }
 
-std::uint64_t PgAdoption::otherSessions() {
-  PgLease conn{*pool_};
-  pqxx::read_transaction txn{*conn};
-  return txn.exec("select count(*) from pg_stat_activity where datname = current_database() and backend_type = 'client backend' "
-                  "and pid <> pg_backend_pid() and application_name is distinct from $1",
-                  pqxx::params{ownSessions_})[0][0].as<std::uint64_t>();
-}
-
-std::map<std::string, std::string> PgAdoption::lastChanges() {
-  PgLease conn{*pool_};
-  pqxx::read_transaction txn{*conn};
-  std::map<std::string, std::string> changed;
-  for (const auto& row : txn.exec("select id, updated_at::text from trees")) changed.emplace(row[0].as<std::string>(), row[1].as<std::string>());
-  return changed;
-}
-
-std::size_t PgAdoption::keepLastChanges(const std::map<std::string, std::string>& changed) {
-  Json::Value times(Json::objectValue);
-  for (const auto& [id, at] : changed) times[id] = at;
-  PgLease conn{*pool_};
-  pqxx::work txn{*conn};
-  const pqxx::result kept = txn.exec(
-      "update trees t set updated_at = v.value::timestamptz from jsonb_each_text($1::jsonb) v "
-      "where t.id = v.key and t.updated_at is distinct from v.value::timestamptz returning t.id",
-      pqxx::params{dump(times)});
-  txn.commit();
-  return kept.size();
-}
-
-OldReadings PgAdoption::oldReadings(const Survey& survey) {
-  PgTreeRepository trees(pool_);
-  PgProgressRepository progress(pool_);
-  OldReadings read;
-  for (const auto& [id, surveyed] : survey.roadmaps()) {
-    try {
-      const std::optional<StoredTree> stored = trees.load(TreeId{id});
-      const std::optional<StoredAccess> access = trees.loadAccess(TreeId{id});
-      if (!stored || !access) continue;
-      OldReading reading{.id = id, .stored = *stored, .access = *access, .forkedFrom = surveyed.roadmap->forkedFrom};
-      for (const OldMark& mark : surveyed.roadmap->marks) {
-        if (survey.accounts().contains(mark.account) && !reading.marks.contains(mark.account))
-          reading.marks.emplace(mark.account, progress.load(TreeId{id}, UserId{mark.account}));
-      }
-      read.readings.push_back(std::move(reading));
-    } catch (const std::invalid_argument&) {
-      read.unreadable.insert(id);
-    }
-  }
-  return read;
-}
-
-std::vector<std::string> PgAdoption::scopesInTheWay(const Plan& plan) {
-  std::map<std::string, std::string> roadmapOf;
-  Json::Value ids(Json::arrayValue);
-  Json::Value keys(Json::arrayValue);
-  for (const OwnerPlan& owner : plan.owners) {
-    for (const RoadmapPlan& roadmap : owner.roadmaps) {
-      ids.append(roadmap.id);
-      const auto planned = [&](const ScopePlan& scope) {
-        roadmapOf.emplace(scope.key.text(), roadmap.id);
-        keys.append(scope.key.text());
-      };
-      planned(roadmap.tree);
-      for (const ScopePlan& overlay : roadmap.overlays) planned(overlay);
-    }
-  }
-  PgLease conn{*pool_};
-  pqxx::read_transaction txn{*conn};
-  txn.exec("set local statement_timeout = 0");
-  std::set<std::string> adopted;
-  for (const auto& row : txn.exec("select id from roadmap_trees where id in (select jsonb_array_elements_text($1::jsonb))", pqxx::params{dump(ids)}))
-    adopted.insert(row[0].as<std::string>());
-  std::set<std::string> inTheWay;
-  for (const auto& row : txn.exec("select key from sync_scopes where key in (select jsonb_array_elements_text($1::jsonb))", pqxx::params{dump(keys)})) {
-    const std::string& roadmap = roadmapOf.at(row[0].as<std::string>());
-    if (!adopted.contains(roadmap)) inTheWay.insert(roadmap);
-  }
-  return {inTheWay.begin(), inTheWay.end()};
-}
-
 bool PgAdoption::houseStands() {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
@@ -417,78 +334,10 @@ Written PgAdoption::write(const OwnerPlan& owner) {
   return written;
 }
 
-std::vector<UserId> PgAdoption::owners() {
-  PgLease conn{*pool_};
-  pqxx::read_transaction txn{*conn};
-  std::vector<UserId> owners;
-  for (const auto& row : txn.exec("select distinct s.owner::text from roadmap_trees t join sync_scopes s on s.key = t.scope_key order by 1"))
-    owners.push_back(UserId{row[0].as<std::string>()});
-  return owners;
-}
-
 bool PgAdoption::adopted(const std::string& tree) {
   PgLease conn{*pool_};
   pqxx::read_transaction txn{*conn};
   return !txn.exec("select 1 from roadmap_trees where id = $1", pqxx::params{tree}).empty();
-}
-
-std::vector<EngineRoadmap> PgAdoption::roadmapsOf(const UserId& owner) {
-  const std::unique_ptr<sync::SyncTxn> txn = store_.begin(sync::TxnMode::snapshot);
-  const RoadmapRows rows(catalog_, store_);
-  const AccountRows account = rows.account(*txn, owner);
-  std::vector<EngineRoadmap> roadmaps;
-  for (const auto& [id, record] : account.trees) {
-    const TreeRows tree = rows.tree(*txn, id, owner);
-    EngineRoadmap roadmap{.records = recordsOf(tree, account), .owner = tree.exists() ? tree.owner().str() : owner.str()};
-    if (tree.meta) {
-      const auto forked = tree.meta->lattice.f.find("forkedFrom");
-      if (forked != tree.meta->lattice.f.end() && forked->second.value.isString()) roadmap.forkedFrom = forked->second.value.asString();
-    }
-    const pqxx::result overlays = sync::sqlOf(*txn).exec(
-        "select owner::text from sync_scopes where kind = 'overlay' and governed_by = $1 and owner <> $2::uuid order by 1",
-        pqxx::params{ScopeKey::tree(id).text(), owner.str()});
-    for (std::size_t i = 0; i < overlays.size(); ++i) {
-      const UserId reader{overlays[i][0].as<std::string>()};
-      std::vector<read::Mark>& marks = roadmap.otherMarks[reader.str()];
-      for (const Row& row : catalog_.store("progress").feed(*txn, ScopeKey::overlay(reader, id), sync::FeedQuery{})) {
-        const auto mark = row.lattice.f.find("mark");
-        const Json::Value value = mark == row.lattice.f.end() ? Json::Value(Json::objectValue) : mark->second.value;
-        marks.push_back(read::Mark{row.id.column(), value.get("status", "none").asString(), value.get("outOfOrder", false).asBool(),
-                                   static_cast<std::int64_t>(row.ru), std::nullopt,
-                                   mark == row.lattice.f.end() ? Hlc{} : mark->second.stamp});
-      }
-    }
-    roadmaps.push_back(std::move(roadmap));
-  }
-  return roadmaps;
-}
-
-std::vector<Summed> PgAdoption::sums() {
-  const std::unique_ptr<sync::SyncTxn> txn = store_.begin(sync::TxnMode::snapshot);
-  sync::sqlOf(*txn).exec("set local statement_timeout = 0");
-  const pqxx::result keys = sync::sqlOf(*txn).exec("select key from sync_scopes where state = 'alive' order by key collate \"C\"");
-  std::vector<Summed> sums;
-  for (std::size_t i = 0; i < keys.size(); ++i) {
-    const std::optional<ScopeKey> key = ScopeKey::parse(keys[i][0].as<std::string>());
-    if (!key) throw std::runtime_error("sync_scopes holds a key no scope kind parses");
-    const std::vector<const sync::TypeDef*> types = catalog_.typesIn(key->registryScope());
-    if (types.empty()) continue;
-    const sync::ScopeRow scope = *store_.scope(*txn, *key, sync::RowLock::none);
-    std::vector<Json::Value> rows;
-    Seq highest = 0;
-    bool opens = false;
-    const std::optional<sync::Opening>& opening = catalog_.opening();
-    for (const sync::TypeDef* type : types) {
-      for (const Row& row : catalog_.store(type->name).feed(*txn, *key, sync::FeedQuery{})) {
-        highest = std::max(highest, row.seq);
-        rows.push_back(row.toJson());
-        if (opening && row.t == opening->type) opens = opening->opens(row);
-      }
-    }
-    sums.push_back(Summed{*key, sync::scopeDigest(rows) == scope.digest, scope.seq >= highest,
-                          key->kind() != sync::ScopeKind::tree || scope.open == opens});
-  }
-  return sums;
 }
 
 }

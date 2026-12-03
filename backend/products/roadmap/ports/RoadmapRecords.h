@@ -2,10 +2,11 @@
 
 #include "products/roadmap/domain/Ids.h"
 #include "products/roadmap/domain/read/RoadmapTree.h"
-#include "products/roadmap/ports/TreeRepository.h"
+#include "products/roadmap/domain/Subtree.h"
 
 #include <chrono>
 #include <cstdint>
+#include <exception>
 #include <map>
 #include <optional>
 #include <set>
@@ -13,6 +14,19 @@
 #include <vector>
 
 namespace wm {
+
+// A read that was given a budget ran past it.
+struct FollowTimedOut : std::exception {
+  const char* what() const noexcept override { return "the trees a tree opens were not read within the budget"; }
+};
+
+// Whether a roadmap is a copy, the name of its source while that source is an alive public root (empty otherwise), and
+// how many alive roots copy it.
+struct ForkLineage {
+  bool isFork = false;
+  std::string sourceTitle;
+  int forkCount = 0;
+};
 
 // One account's roadmaps as the engine holds them: every roadmap its `tree` records name, a dead one with no records,
 // each other loaded with its own records and the owner's marks and pointers; and when the server last wrote a record of

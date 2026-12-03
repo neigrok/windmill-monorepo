@@ -1,4 +1,5 @@
 #include "products/roadmap/adapters/http/OgVideoApi.h"
+#include "products/roadmap/application/EngineReadModels.h"
 
 #include "platform/adapters/json/JsonText.h"
 #include "test/platform/Fakes.h"
@@ -20,14 +21,13 @@ const std::string MP4 = std::string("\x00\x00\x00\x18", 4) + "ftypisommp42" + "f
 const std::string WEBM = std::string("\x1a\x45\xdf\xa3", 4) + "fake-webm-loop-bytes";
 
 struct Harness {
-  std::shared_ptr<FakeTreeRepository> trees = std::make_shared<FakeTreeRepository>();
-  FakeOpLog ops;
-  FakeBus bus;
-  // The gate both doors ask, over the trees above.
-  std::shared_ptr<RoomRegistry> rooms = std::make_shared<RoomRegistry>(*trees, ops, bus);
   std::shared_ptr<FakeOgVideoRepository> videos = std::make_shared<FakeOgVideoRepository>();
   FakeTokens tokens;
   FakeClock clock;
+  // The gate both doors ask: the engine's records of each roadmap.
+  FakeRoadmapRecords records;
+  FakeOpLog activity;
+  std::shared_ptr<EngineReadModels> reads = std::make_shared<EngineReadModels>(records, activity, clock);
   FakeAuthRepository authRepo;
   FakeEmail email;
   FakeAccountFootprint footprint;
@@ -35,7 +35,7 @@ struct Harness {
   std::shared_ptr<AuthService> auth =
       std::make_shared<AuthService>(authRepo, email, tokens, clock, footprint, revocations, "https://windmill.works");
 
-  OgVideoApi make() { return OgVideoApi{videos, rooms, auth, nullptr}; }
+  OgVideoApi make() { return OgVideoApi{videos, auth, reads}; }
 
   UserId signIn(const std::string& sessionSecret, const std::string& emailAddr = "sam@example.com") {
     User user = authRepo.createUser(Email{emailAddr}, "sam");
@@ -43,8 +43,8 @@ struct Harness {
     return user.id;
   }
 
-  void seed(const char* id, const std::optional<UserId>& owner, Visibility visibility) {
-    trees->byId[id] = StoredTree{GraphState{}, LegendState{}, {"Tree", {}}, 0, owner, visibility};
+  void seed(const char* id, const UserId& owner, Visibility visibility) {
+    records.plant(owner, id, "Tree", visibility == Visibility::public_ ? "public" : "private");
   }
 };
 
@@ -131,21 +131,6 @@ TEST(put_by_a_signed_in_non_owner_is_403_and_stores_nothing) {
   CHECK_EQ(dump(*resp->getJsonObject()),
            std::string(R"({"code":"not-yours","error":"this tree belongs to another account"})"));
   CHECK_EQ(h.videos->byId.count("t_mine"), std::size_t{0});
-}
-
-TEST(put_to_an_unclaimed_tree_is_403) {
-  Harness h;
-  h.signIn("s-me");
-  h.seed("t_orphan", std::nullopt, Visibility::public_);  // no owner — nobody equals it
-  OgVideoApi api = h.make();
-
-  drogon::HttpResponsePtr resp = sendPut(api, "s-me", "t_orphan", MP4);
-
-  CHECK_EQ(resp->getStatusCode(), drogon::k403Forbidden);
-  CHECK_EQ((*resp->getJsonObject())["code"].asString(), std::string("nobodys-tree"));
-  CHECK_EQ((*resp->getJsonObject())["error"].asString(),
-           std::string("no account owns this tree, so it cannot be edited — you can still read it, or fork it into a roadmap of your own"));
-  CHECK_EQ(h.videos->byId.count("t_orphan"), std::size_t{0});
 }
 
 TEST(put_to_an_absent_tree_is_404) {

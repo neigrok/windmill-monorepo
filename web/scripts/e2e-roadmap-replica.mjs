@@ -19,7 +19,7 @@
 // an account that holds none. The home card and the room's switcher list the person's roadmaps from the
 // device's copy: the account's signed in and the browser's own signed out. The public demo, opened signed out and signed
 // in as a stranger, its coach played and its Board and step read, shows the same both ways, from the engine's copy the
-// cutover's `demo` stage adopted before the server started. Every page meets the server as the move leaves it (§7,
+// demo seeder adopted before the server started. Every page meets the server as the move leaves it (§7,
 // §8.3): the server answers each route the move retires 410 and the old socket refuses, and the run holds, from the
 // server's own refusal lines, that no page asked for one. Last, every person leaves the app, and the run waits, within
 // its bound, until the local intake holds the room's events. The run has its own database, server and built app on the
@@ -1130,7 +1130,7 @@ async function readersAndBirths(browser, { session, stranger, climber }, account
 
 // §7 The public demo, the house account's sample: opened at #/demo by a browser signed out and by one signed in as a
 // stranger, its coach played and its Board and coached step read, the two shown alike. Its room reads the engine's copy,
-// which the cutover's `demo` stage adopted, and its pages meet the server's refusals with the rest of the run. Its coach
+// which the demo seeder adopted, and its pages meet the server's refusals with the rest of the run. Its coach
 // stands on the Graph, so the visits run in a browser that draws WebGL2.
 async function demoVisits({ session, demoer }, check) {
   const drawing = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
@@ -1343,13 +1343,12 @@ async function run(browser) {
     const dist = resolve(scratch, 'dist');
     execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error'],
       { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 });
-    // With the engine on, the public demo in the engine's shape under the house account, as the cutover's `demo` stage
-    // adopts it from the rows db/schema.sql seeds, while no server holds the database.
-    log.write(execFileSync(resolve(binaries, 'windmill_roadmap_adopt'), ['demo'], { env: { ...process.env, DATABASE_URL: url, SENTRY_DSN: '' },
+    // The public demo in the engine's shape under the house account, which the demo seeder adopts from the rows
+    // db/schema.sql seeds, while no server holds the database.
+    log.write(execFileSync(resolve(binaries, 'windmill_roadmap_seed_demo'), [], { env: { ...process.env, DATABASE_URL: url, SENTRY_DSN: '' },
       stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 }));
     server = launch(resolve(binaries, 'windmill_server'), [], { cwd: resolve(repo, 'backend'), env: { ...process.env, DATABASE_URL: url,
       PORT: String(backendPort), WINDMILL_HOST: '127.0.0.1', WINDMILL_APP_URL: origin, WINDMILL_ALLOWED_ORIGINS: origin,
-      ROADMAP_ENGINE_ENABLED: '1',
       RESEND_API_KEY: '', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', JOURNAL_EMBEDDER_URL: '', SENTRY_DSN: '', AMPLITUDE_API_KEY: '' } });
     for (const output of [server.stdout, server.stderr]) createInterface({ input: output }).on('line', countRefusal);
     web = launch(process.execPath, ['scripts/serve-built.mjs', '--root', dist, '--port', String(webPort), '--backend', backend, '--duration', '1200'], { cwd: process.cwd() });

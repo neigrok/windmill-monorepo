@@ -23,21 +23,20 @@ const Registry& productRegistry() {
   return registry;
 }
 
-std::shared_ptr<SyncCatalog> productCatalog(RoadmapServing serving) {
+std::shared_ptr<SyncCatalog> productCatalog() {
   struct Products {
     SyncCatalog catalog{productRegistry()};
     gym::engine::PgGym gym{productRegistry()};
     journal::engine::PgJournal journal{productRegistry()};
     roadmap::engine::PgRoadmap roadmap{productRegistry()};
-    explicit Products(RoadmapServing roadmapServing) {
+    Products() {
       gym.bindTo(catalog);
       journal.bindTo(catalog);
       roadmap.bindTo(catalog);
-      if (roadmapServing == RoadmapServing::withheld) catalog.withhold("roadmap");
       catalog.seal();
     }
   };
-  auto products = std::make_shared<Products>(serving);
+  auto products = std::make_shared<Products>();
   return std::shared_ptr<SyncCatalog>(products, &products->catalog);
 }
 

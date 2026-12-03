@@ -58,8 +58,7 @@ a multi-variable incantation onto the command line.
   directory (`pgrep -f "$PWD/build-x/windmill_adapters_tests"`). Never by its name alone: other sessions run the same
   suites, and `pgrep -f windmill_adapters_tests | xargs kill` kills their runs and the shells that hold them.
 - **Pin the two ports: backend 8088, vite 5173.** Outside a production build
-  `web/src/shell/apiBase.js` falls back to `http://localhost:8088` (and
-  `ws://localhost:8088/v1/socket`) unless `VITE_API_BASE_URL` is set, and the server's own origin
+  `web/src/shell/apiBase.js` falls back to `http://localhost:8088` unless `VITE_API_BASE_URL` is set, and the server's own origin
   for the app — `WINDMILL_APP_URL`, `http://localhost:5173` when unset — is what lets the page's
   credentialed fetches through CORS and what every link it hands out starts with (a magic link, a
   tree's `url`). Either one wrong and the page renders chrome and says *"Couldn't load this
@@ -197,7 +196,7 @@ sentence naming the next call, with no machine code.
 ### Scratch trees
 
 Make scratch trees with `roadmap_create_tree`, never raw SQL. Open at `localhost:5173/#/app/<treeId>`.
-Clean up afterwards: rows in `trees`, `tree_nodes`, `tree_edges`, `tree_kinds`, `tree_ops`.
+Clean up afterwards with `roadmap_delete_tree`.
 
 A tree belongs to the account MCP acts as, and the page must be that same user or the tree reports
 "Couldn't load this roadmap". Act as the browser's user rather than doing ownership surgery in SQL:
@@ -219,10 +218,6 @@ A tree belongs to the account MCP acts as, and the page must be that same user o
 3. Set the cookie before navigating — over CDP that is `Network.setCookie {name:'wm_session',
    value:…, domain:'localhost', path:'/'}`.
 
-**Rooms are cached in the running server.** A `psql` change to a tree's `visibility` or `owner_id`
-is invisible until restart once the server has opened that room. Arrange ownership before the room
-is first opened rather than editing rows and restarting.
-
 ## Browser checks
 
 Use the [roadmap capture rig](../../../web/scripts/roadmap-rig/APPARATUS.md) for authenticated
@@ -230,8 +225,7 @@ desktop/phone screenshots, selection checks and caption measurements. It waits f
 settlement; the canvas's continuous animation loop makes page-idle checks unsuitable.
 Use its [shared browser proof contract](../../../web/scripts/roadmap-rig/APPARATUS.md#shared-browser-proof)
 for visible-font/finite-animation settlement, current-subscribe baselines, live HTTP read-only
-guards and bounded confirmation polls. Socket write observation detects transmission; it does
-not prevent it. Confirm the requested theme/view before settling pixels.
+guards and bounded confirmation polls. Confirm the requested theme/view before settling pixels.
 
 The rig uses SwiftShader and cannot establish hardware frame rate. Use a hardware-backed browser
 for timing and native interactions. Check the reduced-motion preference before judging animation.
@@ -490,7 +484,7 @@ dark on a local server, so the echo sheet is driven by the in-process `journal-e
 `apps/ios/App/UITests/RoadmapIntegrationFlowTests.swift` reads the server origin from `WM_ROADMAP_E2E_SERVER`, two
 signed-in sessions from the JSON files at `WM_ROADMAP_E2E_OWNER` and `WM_ROADMAP_E2E_READER` (minted like the gym's
 `signed` identity above) and the title of a roadmap the owner holds from `WM_ROADMAP_E2E_ROADMAP`; pass each prefixed
-`TEST_RUNNER_`, or the test skips. The server runs with `ROADMAP_ENGINE_ENABLED=1`, and the owner's roadmap is planted
+`TEST_RUNNER_`, or the test skips. The owner's roadmap is planted
 through MCP (`roadmap_create_tree`, then `roadmap_import_subgraph` with steps, links and `progress`). Signed in as the
 owner, the test makes the roadmap public in Share, copies its link, exports it (the launch's `-roadmap-export
 roadmap-e2e.md` writes the file to the app's temporary folder, `xcrun simctl get_app_container <simulator>

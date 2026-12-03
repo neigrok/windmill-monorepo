@@ -19,7 +19,8 @@ ORIGIN = "http://localhost:5173"
 TREE = "t_0123456789abcdef"
 PRIVATE = "PRIVATE-ROADMAP-TEXT"
 RETIRED_BODY = {"code": "client-update-required", "error": "This version of the app can no longer save; update it."}
-# The rooms' routes (roadmap-on-the-engine.md §7): each by its method, a path it matches and the operation it is logged under.
+# The routes roadmap's own sync served (roadmap-on-the-engine.md §7): each by its method, a path it matches and the
+# operation it is logged under.
 ROOM_ROUTES = [
     ("GET", "/v1/trees", "roadmap.GET.v1.trees"),
     ("POST", "/v1/trees", "roadmap.POST.v1.trees"),
@@ -51,7 +52,7 @@ def free_port():
 
 @unittest.skipUnless(os.environ.get("WM_PG_TEST"), "SKIP: set WM_PG_TEST and DATABASE_URL for Postgres cases")
 class RoadmapRoutesTest(unittest.TestCase):
-    # The real server under each state of ROADMAP_ENGINE_ENABLED, asked roadmap's routes with a body none can parse.
+    # The real server, asked roadmap's routes with a body none can parse.
 
     def sql(self, statement):
         result = subprocess.run(["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c", statement],
@@ -83,13 +84,11 @@ class RoadmapRoutesTest(unittest.TestCase):
         self.sql(f"delete from sessions where user_id = '{self.user}'")
         self.sql(f"delete from users where id = '{self.user}'")
 
-    def start(self, engine):
+    def start(self):
         port = free_port()
         log = tempfile.NamedTemporaryFile(prefix="roadmap-routes-", suffix=".log", delete=False)
         environment = {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/"), "DATABASE_URL": self.database,
                        "PORT": str(port), "WINDMILL_HOST": "127.0.0.1", "WINDMILL_ALLOWED_ORIGINS": ORIGIN}
-        if engine:
-            environment["ROADMAP_ENGINE_ENABLED"] = "1"
         server = subprocess.Popen([SERVER], stdout=log, stderr=subprocess.STDOUT, env=environment)
         self.servers.append((server, port, log))
         until = time.time() + 120
@@ -146,23 +145,8 @@ class RoadmapRoutesTest(unittest.TestCase):
                 body += chunk
             return lines[0], headers, body[:length]
 
-    def test_with_the_switch_unset_the_rooms_routes_and_socket_answer_through_their_handlers_as_before_the_move(self):
-        port = self.start(engine=False)
-        today = {("GET", "/v1/trees"): (401, 200), ("POST", "/v1/trees"): (401, 200), ("GET", f"/v1/trees/{TREE}"): (404, 404),
-                 ("PATCH", f"/v1/trees/{TREE}"): (401, 400), ("DELETE", f"/v1/trees/{TREE}"): (401, 404),
-                 ("PUT", f"/v1/trees/{TREE}/steps/s_bow/subtree"): (401, 400),
-                 ("GET", f"/v1/trees/{TREE}/guides"): (404, 404), ("GET", f"/v1/trees/{TREE}/diagnostics"): (404, 404),
-                 ("GET", "/v1/socket"): (404, 404)}
-        answered = {(method, path): tuple(self.ask(port, method, path, signed)[0] for signed in (False, True))
-                    for method, path in today}
-        self.assertEqual(answered, today)
-        self.assertEqual([self.upgrade(port, signed)[0] for signed in (False, True)],
-                         ["HTTP/1.1 101 Switching Protocols", "HTTP/1.1 101 Switching Protocols"])
-        _, lines = self.stopped()
-        self.assertEqual([line for line in lines if line["outcome"] == "client-update-required"], [])
-
-    def test_with_the_engine_serving_roadmap_every_room_route_and_the_old_socket_answer_410_before_authentication(self):
-        port = self.start(engine=True)
+    def test_every_route_and_the_socket_roadmaps_own_sync_served_answer_410_before_authentication(self):
+        port = self.start()
         for method, path, _ in ROOM_ROUTES + [("GET", "/v1/socket", "roadmap.GET.v1.socket")]:
             for signed in (False, True):
                 status, headers, body = self.ask(port, method, path, signed)
@@ -183,18 +167,11 @@ class RoadmapRoutesTest(unittest.TestCase):
         self.assertEqual([marker for marker in (TREE, PRIVATE, self.secret, self.user) if marker in text], [])
         self.assertEqual(self.sql(f"select count(*) from trees where owner_id = '{self.user}'"), "0")
 
-    def test_the_routes_the_move_keeps_answer_alike_under_both_switch_states_and_none_as_retired(self):
-        answers = []
-        for engine in (False, True):
-            port = self.start(engine=engine)
-            answered = {}
-            for method, path in KEPT_ROUTES:
-                status, _, body = self.ask(port, method, path, signed=False)
-                answered[(method, path)] = (status, body.decode(errors="replace") if status == 410 else "")
-            answers.append(answered)
-            self.stopped()
-        self.assertEqual(answers[1], answers[0])
-        self.assertEqual([route for route, (status, _) in answers[1].items() if status == 410], [])
+    def test_no_route_the_move_keeps_answers_as_retired(self):
+        port = self.start()
+        retired = [(method, path) for method, path in KEPT_ROUTES if self.ask(port, method, path, signed=False)[0] == 410]
+        self.stopped()
+        self.assertEqual(retired, [])
 
 
 if __name__ == "__main__":

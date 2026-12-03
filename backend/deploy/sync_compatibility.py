@@ -53,7 +53,7 @@ def sync_reply(schema, path="hello"):
     return int(status), json.loads(body)
 
 
-# Whether the running server serves roadmap's scopes (README.md, "Roadmap's cutover onto the sync engine"): the roadmap
+# Whether the running server serves roadmap's scopes (README.md, "Roadmap's switch onto the sync engine"): the roadmap
 # room a web build may read through the replica.
 ROADMAP_ROOM = ["docker", "compose", "exec", "-T", "server", "sh", "-c",
                 "if grep -Fzxq ROADMAP_ENGINE_ENABLED=1 /proc/1/environ; then echo on; else echo off; fi"]

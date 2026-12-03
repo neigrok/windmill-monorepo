@@ -1,7 +1,6 @@
 #include "products/roadmap/routes.h"
 
 #include "platform/adapters/http/WriteRoutes.h"
-#include "products/roadmap/adapters/ws/Collab.h"
 #include "test/platform/Fakes.h"
 #include "test/products/roadmap/Fakes.h"
 #include "test/testing.h"
@@ -51,79 +50,10 @@ Mounted mount(const RoadmapDeps& deps) {
 
 }
 
-TEST(roadmap_routes_where_the_rooms_serve_mount_every_room_route_and_the_collab_socket_as_before_the_move) {
-  // Drogon keeps every handler a registration makes until the process ends, so what it is handed shares one lifetime.
-  struct Rooms {
-    FakeProgressRepository progressRepo;
-    FakeTreeRepository trees{progressRepo};
-    FakeOpLog ops;
-    WsPresenceBus bus;
-    HeldRetries retries;
-    RoomRegistry registry{trees, ops, bus, retries.timer()};
-    ProgressService progress{progressRepo, trees};
-    FakeAuthRepository authRepo;
-    FakeEmail email;
-    FakeTokens tokens;
-    FakeClock clock;
-    FakeAccountFootprint footprint;
-    FakeSessionRevocations revocations;
-    AuthService auth{authRepo, email, tokens, clock, footprint, revocations, "https://windmill.works"};
-    PresenceHub presence{bus};
-  };
-  const auto rooms = std::make_shared<Rooms>();
-  const Mounted mounted = mount(RoadmapDeps{.registry = std::shared_ptr<RoomRegistry>(rooms, &rooms->registry),
-                                            .trees = std::shared_ptr<TreeRepository>(rooms, &rooms->trees),
-                                            .progressService = std::shared_ptr<ProgressService>(rooms, &rooms->progress),
-                                            .oplog = std::shared_ptr<OpLog>(rooms, &rooms->ops),
-                                            .bus = std::shared_ptr<WsPresenceBus>(rooms, &rooms->bus),
-                                            .presence = std::shared_ptr<PresenceHub>(rooms, &rooms->presence),
-                                            .authService = std::shared_ptr<AuthService>(rooms, &rooms->auth),
-                                            .clock = std::shared_ptr<Clock>(rooms, &rooms->clock)});
-  setCollab(nullptr);
-
-  CHECK_EQ(mounted.routes, (std::set<Declared>{
-      {"POST", "/v1/trees", "write", "roadmap.POST.v1.trees"},
-      {"GET", "/v1/trees", "read", "roadmap.GET.v1.trees"},
-      {"GET", "/v1/trees/{id}", "read", "roadmap.GET.v1.trees.id"},
-      {"PATCH", "/v1/trees/{id}", "write", "roadmap.PATCH.v1.trees.id"},
-      {"DELETE", "/v1/trees/{id}", "write", "roadmap.DELETE.v1.trees.id"},
-      {"PUT", "/v1/trees/{tree}/steps/{step}/subtree", "write", "roadmap.PUT.v1.trees.tree.steps.step.subtree"},
-      {"GET", "/v1/trees/{id}/guides", "read", "roadmap.GET.v1.trees.id.guides"},
-      {"GET", "/v1/trees/{id}/diagnostics", "read", "roadmap.GET.v1.trees.id.diagnostics"},
-      {"POST", "/v1/trees/{id}/fork", "write", "roadmap.POST.v1.trees.id.fork"},
-      {"GET", "/v1/trees/{id}/progress", "read", "roadmap.GET.v1.trees.id.progress"},
-      {"GET", "/v1/trees/{id}/activity", "read", "roadmap.GET.v1.trees.id.activity"},
-      {"PUT", "/v1/trees/{id}/og-image", "write", "roadmap.PUT.v1.trees.id.og.image"},
-      {"PUT", "/v1/trees/{id}/og-video", "write", "roadmap.PUT.v1.trees.id.og.video"},
-      {"GET", "/v1/trees/{id}/og-video", "read", "roadmap.GET.v1.trees.id.og.video"},
-      {"POST", "/v1/trees/{id}/tend", "write", "roadmap.POST.v1.trees.id.tend"},
-      {"GET", "/v1/tend/{runId}", "read", "roadmap.GET.v1.tend.runid"},
-      {"GET", "/v1/tending", "read", "roadmap.GET.v1.tending"},
-      {"GET", "/v1/reminders", "read", "roadmap.GET.v1.reminders"},
-      {"PATCH", "/v1/reminders", "write", "roadmap.PATCH.v1.reminders"},
-      {"POST", "/v1/reminders/pause", "write", "roadmap.POST.v1.reminders.pause"},
-      {"POST", "/v1/reminders/unsubscribe", "write", "roadmap.POST.v1.reminders.unsubscribe"},
-      {"POST", "/v1/admin/reminders/sweep", "write", "roadmap.POST.v1.admin.reminders.sweep"},
-      {"GET", "/t/{id}", "read", "roadmap.GET.t.id"},
-      {"GET", "/gallery", "read", "roadmap.GET.gallery"},
-      {"GET", "/v1/gallery", "read", "roadmap.GET.v1.gallery"},
-      {"GET", "/og/{id}.png", "read", "roadmap.GET.og.id.png"}}));
-  CHECK_EQ(mounted.socket, (std::set<std::string>{"WebsocketController: wm::TreeSocket"}));
-}
-
-TEST(roadmap_routes_where_the_engine_serves_roadmap_retire_every_room_route_and_the_socket_and_keep_the_rest) {
+TEST(roadmap_routes_retire_every_route_and_the_socket_roadmaps_own_sync_served_and_keep_the_rest) {
   // Drogon keeps every handler a registration makes until the process ends, so what it is handed shares one lifetime.
   struct Engine {
-    struct NoRecords final : RoadmapRecords {
-      std::optional<UserId> ownerOf(const TreeId&) override { return std::nullopt; }
-      AccountRoadmaps roadmapsOf(const UserId&, const std::optional<std::set<TreeId>>&, std::optional<std::chrono::milliseconds>) override {
-        return {};
-      }
-      std::vector<ListedRoot> publicRoots() override { return {}; }
-      ForkLineage lineageOf(const TreeId&) override { return {}; }
-      std::set<TreeId> forkedSources(const UserId&) override { return {}; }
-    };
-    NoRecords records;
+    FakeRoadmapRecords records;
     FakeOpLog activity;
     FakeClock clock;
     EngineReadModels reads{records, activity, clock};

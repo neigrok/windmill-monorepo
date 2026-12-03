@@ -15,7 +15,7 @@
 //
 // Prereqs: npm ci --prefix web, psql "$WM_E2E_DB" -f db/schema.sql, and the server serving roadmap on it with the web
 // shell beside it:
-//   DATABASE_URL="postgresql:///$WM_E2E_DB?host=/tmp" PORT=8090 ROADMAP_ENGINE_ENABLED=1 WINDMILL_WEB_ROOT=../web \
+//   DATABASE_URL="postgresql:///$WM_E2E_DB?host=/tmp" PORT=8090 WINDMILL_WEB_ROOT=../web \
 //     ./build/windmill_server
 // Run:  WM_E2E_DB=<database name or postgresql:// URL> PORT=8090 node test/e2e/roadmap_read_models.mjs
 

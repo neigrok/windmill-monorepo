@@ -23,7 +23,6 @@ on:
       - 'packages/api-contract/roadmap/domain/**'
       - 'packages/api-contract/roadmap-addresses.json'
       - 'packages/api-contract/roadmap-link-urls.json'
-      - 'packages/api-contract/roadmap-socket.json'
       - 'packages/api-contract/subscriptions/*.json'
       - 'packages/api-contract/sync/reference/core/**'
       - '.github/workflows/backend.yml'
@@ -55,16 +54,12 @@ on:
       - 'packages/api-contract/roadmap/domain/**'
       - 'packages/api-contract/roadmap-addresses.json'
       - 'packages/api-contract/roadmap-link-urls.json'
-      - 'packages/api-contract/roadmap-socket.json'
       - 'packages/api-contract/subscriptions/*.json'
       - 'packages/api-contract/sync/reference/core/**'
       - 'packages/api-contract/sync/reference/client/**'
       - 'web/src/platform/sync/**'
       - '.github/workflows/backend.yml'
-      - '.github/workflows/ops-roadmap-copy.yml'
-      - '.github/workflows/roadmap-cutover.yml'
       - '.github/workflows/ops-maintenance.yml'
-      - '.github/workflows/ops-roadmap-restore.yml'
       - '.github/workflows/deploy.yml'
       - '.github/workflows/subscriptions.yml'
       - '.github/workflows/ai.yml'
@@ -102,15 +97,9 @@ jobs:
       - uses: actions/checkout@v5
       - name: Verify deployment workflow and image context
         run: python3 backend/test/deploy/deploy_production_test.py DeployWorkflowTest -v
-      - name: The roadmap copy leaves production only encrypted and prints only sizes and digests
-        timeout-minutes: 5
-        run: python3 backend/test/deploy/ops_roadmap_copy_test.py -v
       - name: The production Caddyfile sends each path to its service
         timeout-minutes: 5
         run: python3 backend/test/deploy/caddyfile_routes_test.py -v
-      - name: Roadmap's cutover runs its stages in order, restores before writes resume and prints only counts
-        timeout-minutes: 10
-        run: python3 backend/test/deploy/roadmap_cutover_test.py -v
       - name: deploy.yml forwards the native-auth settings
         run: python3 backend/test/e2e/deploy_auth_env_test.py
 
@@ -200,7 +189,7 @@ jobs:
         suites:
           - adapters
           - sync|mcp
-          - domain|sync_epoch|subtree_inventory|roadmap_adopt|roadmap_routes|server_stop
+          - domain|sync_epoch|subtree_inventory|roadmap_seed_demo|roadmap_routes|server_stop
     services:
       postgres:
         image: postgres:16

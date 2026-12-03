@@ -1,8 +1,6 @@
-# By hand only, and never during a deploy: counts how the roadmap's pointers between trees meet one owned subtree
-# per step, the engine's roadmaps by owner and visibility, and its pointers alive with no `opens` (backend/SPEC.md,
-# Subtree inventory). The tool runs inside the live server container, reads the database that container already knows
-# and never writes. Where few accounts hold pointers its counts are one person's private structure, and the visibility
-# counts are one person's private facts even with no pointers. This repository's logs are public, so the counts are
+# By hand only, and never during a deploy: counts the engine's roadmaps by owner and visibility, and its pointers alive
+# with no `opens` (backend/SPEC.md, Subtree inventory). The tool runs inside the live server container, reads the database that container already knows
+# and never writes. Where few accounts hold roadmaps its counts are one person's private facts. This repository's logs are public, so the counts are
 # sealed on the runner to the owner's certificate, .github/ops/inventory-recipient.pem, and leave the runner only as
 # the run's artifact, never in the log, where GitHub would mask any stretch of the block that matches a secret.
 # Opening them is in backend/deploy/README.md.
@@ -33,8 +31,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # A deploy's migration alters `trees`; it would wait behind the inventory's read, and the roadmap's reads
-          # behind it. A deploy is a run of a workflow whose concurrency can take the deploy-vps lock, read from the
+          # A deploy is a run of a workflow whose concurrency can take the deploy-vps lock, read from the
           # workflows themselves; a pull request's run takes no lock and reaches no server, so it is not one.
           deploys=$(awk '/^concurrency:/ { inside = 1; next } /^[^ ]/ { inside = 0 } inside && /deploy-vps/ { print FILENAME }' \
             .github/workflows/*.yml | sort -u)

@@ -225,6 +225,26 @@ TEST(door_delete_node_refuses_a_step_that_owns_a_subtree_its_branches_do_not_nam
   CHECK_EQ(message(hidden), "get_tree: no such tree \"" + subtree + "\"");
 }
 
+// A step's pointer lives in its owner's overlay, apart from the step, so a step an import brings back from a delete opens
+// the tree it opened before, as it keeps its links: the import sends no `opens` and writes none.
+TEST(door_a_step_an_import_brings_back_keeps_the_pointer_its_overlay_holds) {
+  DoorHarness h;
+  const std::string other = h.plant(h.caller, "Other");
+  Json::Value pointing = step("a", "A");
+  pointing["opens"] = other;
+  REQUIRE(!h.call("create_node", pointing).isError);
+  REQUIRE(!h.call("delete_node", with("nodeId", "a")).isError);
+
+  REQUIRE(!h.call("import_subgraph", parse(R"({"nodes":[{"id":"a","label":"A back"}]})")).isError);
+
+  Json::Value read(Json::objectValue);
+  read["fields"] = fields({"id", "label", "opens"});
+  const Json::Value nodes = body(h.call("get_tree", read))["tree"]["nodes"];
+  REQUIRE_EQ(nodes.size(), 1u);
+  CHECK_EQ(nodes[0]["label"].asString(), std::string("A back"));
+  CHECK_EQ(nodes[0]["opens"]["treeId"].asString(), other);
+}
+
 TEST(door_another_persons_roadmap_is_absent_to_its_writes) {
   DoorHarness h;
   chain(h);

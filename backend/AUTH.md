@@ -231,8 +231,7 @@ the account's own, plus feedback left signed out with its address; an open accou
 stays whatever address it typed) and, per product, in the `AccountErasure` list `main.cpp` passes
 it. Roadmap's takes the account's trees, in its own tables and as the sync engine's `tree` records, and everything
 keyed to them, other people's progress on those trees included (the overlays other accounts keep of them), since the
-trees are gone; its hook then retires their live rooms, so no
-reader is served one, no fork copies one, and no save writes one back. The delete of the `users` row,
+trees are gone, so no reader is served one and no fork copies one. The delete of the `users` row,
 here or when an empty account is folded into another, records the unbind the account owes the
 subscription service through a trigger, and the subscriptions share wakes the service's sweep once the
 erasure commits ([subscriptions.md](../docs/foundation/subscriptions.md) §6.4). Four kinds of row stay: the
@@ -461,8 +460,8 @@ its session secret; an insert failure rolls back the binding and revival.
 - A session is sent as the `wm_session` cookie or as `Authorization: Bearer <session-secret>`, and
   `AuthService` keys every session by its token's digest, whichever carried it. The sync engine's iOS
   client keeps each account's secret in the Keychain (`KeychainTokenStore`).
-- Every door that reads a session — the sync endpoints and the live upgrade, every REST route, the
-  collab socket and every door that admits an AI principal — reads credentials as sent
+- Every door that reads a session — the sync endpoints and the live upgrade, every REST route and
+  every door that admits an AI principal — reads credentials as sent
   (`docs/foundation/engine.md` §9.1), from every header line the request was received with: the patched Drogon's
   `HttpRequest::headerOccurrences()` (`third_party/drogon`), read by `SentCredentials::fromOccurrences`
   (`platform/domain/sync/Credentials.h`) and resolved by `SentCaller` (`Caller.cpp`). Every
@@ -472,8 +471,7 @@ its session secret; an insert failure rolls back the binding and revival.
   secret. They resolve only as at most one `Authorization: Bearer <token>` (the scheme in any case) and
   at most one `wm_session=<token>` (the token verbatim), each held by a live session, naming one
   account. A door that serves an account alone answers anything else `401`. A JSON door that serves
-  anonymous callers too (Apple sign-in, feedback, events, the gallery, the roadmap's reads, the
-  collab socket's upgrade) serves one credential no live session holds as anonymous, as a browser
+  anonymous callers too (Apple sign-in, feedback, events, the gallery, the roadmap's reads) serves one credential no live session holds as anonymous, as a browser
   sends once its session is revoked or expires, and answers every other credential that fails
   `401 unauthenticated`. A page (the share page `/t/{id}`, its card and its video), which shows an
   anonymous caller public content alone, serves every credential that fails as anonymous. The sync

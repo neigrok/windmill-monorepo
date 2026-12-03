@@ -27,8 +27,7 @@ The cookie must belong to that same user. `seed.mjs` defaults to the committed f
 `get_tree` reply. The default MCP bearer is `devtoken`; `--mcpToken` overrides it.
 
 Seeding plants the roadmap through MCP (`planter.mjs`, which `web/scripts/benchmark-board.mjs` plants with too): MCP is
-the door every server write for a person takes with roadmap's switch on, as production's is, or off, so the seed runs
-against a backend with or without `ROADMAP_ENGINE_ENABLED`. `create_tree` makes it with the fixture's legend, `import_subgraph`
+the door every server write for a person takes. `create_tree` makes it with the fixture's legend, `import_subgraph`
 plants its steps under their own ids, so `--select` names a fixture step, and `update_nodes` writes the private progress.
 The server mints the roadmap's id, which the seed prints; capture takes it as `--tree`. The seed then reads the copy back,
 its steps, links and legend through MCP `get_tree` and its marks through `GET /v1/trees/{id}/progress`, and checks the

@@ -34,22 +34,14 @@ constexpr std::size_t kMaxGuideChars = 5000;             // a roadmap's guide: w
 constexpr std::size_t kMaxKinds = 6;                     // legend kinds per tree (one per hue)
 constexpr std::size_t kMaxKindLabelLength = 24;          // a legend kind's label
 constexpr std::size_t kMaxKindDescriptionLength = 80;    // a kind's sorting brief
-// The most bytes one message on the tree socket carries. packages/api-contract/roadmap-socket.json names it, the
-// server sets the framework's inbound limit to it (platform/infra/main.cpp), and the web client packs its frames
-// under it. A node entry always fits a message of its own: every capped text at six bytes a character, the most JSON
-// spends on one, with room for its keys and stamps.
-constexpr std::size_t kMaxSocketMessageBytes = 1024 * 1024;
-static_assert(6 * (2 * kMaxIdLength + kMaxNodeLabelLength + kMaxIconLength + kMaxNodeDescriptionLength +
-                   kMaxNodeLinks * (kMaxLinkLabelLength + kMaxLinkUrlLength)) + 4096 < kMaxSocketMessageBytes);
 
 // The one reading of "characters" every cap is held to: UTF-8 code points, so a CJK character or
 // an emoji counts once. byteOffsetOfCodePoint is where code point `index` (zero-based) starts, or
 // npos when the text holds no more than `index` of them — the cut a truncation makes. Both count
 // only valid text: every door that holds a cap refuses malformed UTF-8 first (isValidUtf8 — no
 // overlong form, no surrogate, nothing past U+10FFFF, no lone or missing continuation byte), with
-// the clause `<field> is not valid UTF-8`, so a byte sequence Postgres would reject never reaches
-// a live room. It then refuses a NUL, which a Postgres text value ends at, with the clause
-// `<field> contains a NUL character`, so a room never holds text its row would cut short.
+// the clause `<field> is not valid UTF-8`, so a byte sequence Postgres would reject is never written. It
+// then refuses a NUL, which a Postgres text value ends at, with the clause `<field> contains a NUL character`.
 bool isValidUtf8(const std::string& bytes);
 std::size_t codePointCount(const std::string& utf8);
 std::size_t byteOffsetOfCodePoint(const std::string& utf8, std::size_t index);
@@ -168,7 +160,7 @@ std::optional<Command> changedPart(const NodeSpec& node, const Command& command)
 
 // A refusal is its sentence, or the KindRefusal of the row whose `kind` refused the batch. A row's links are judged
 // against the ones its node holds (shownLinks). A row's `opens` on a step of `owned`, the subtree each step owns, plans
-// nothing: such a step's pointer takes no write (SPEC.md, Model, Legacy pointers).
+// nothing: such a step's pointer takes no write (SPEC.md, Model, Subtrees).
 std::variant<NodePatchPlan, std::string, KindRefusal> planNodePatches(
     const LooseGraph& graph, const Legend& legend, const std::vector<NodePatch>& updates,
     const std::map<NodeId, TreeId>& owned);
@@ -262,13 +254,5 @@ std::optional<Admission> admitGuide(const std::string& guide);
 bool isBlankGuide(const std::string& guide);
 std::optional<Admission> admitStampedGuide(const std::string& guide);
 
-// The single feed-worthy deed a subgraph delta represents, read off which lattice fields it sets: a room hands it what
-// landed of a frame, so an echoed register names nothing. Salience order: a node's own life, then legend deeds, then a
-// node's fields, then edges. A frame that sets none of these is nullopt. A deed states the registers that landed, but
-// for the one that brings a node or a kind into being — its creation stamp landed, a create or a revive: that deed
-// carries the name, icon and hue `graph` and `legend`, which have joined the delta, hold for it, whatever of them the
-// frame echoed, since the feed reads a node that is gone again by the name its row kept.
-std::optional<Command> headline(const GraphState& landed, const LegendState& landedLegend, const LooseGraph& graph,
-                                const Legend& legend);
 
 }

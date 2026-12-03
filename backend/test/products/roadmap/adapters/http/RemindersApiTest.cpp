@@ -36,7 +36,7 @@ struct Harness {
 
   explicit Harness(MailArming arming = MailArming(), std::string adminToken = "")
       : sweep(std::make_shared<ReminderSweep>(*reminders, reminderMail, *tokens, *clock,
-                                              std::move(arming), "https://windmill.works", nullptr)),
+                                              std::move(arming), "https://windmill.works", *reminders)),
         api(std::make_shared<RemindersApi>(sweep, reminders, auth, tokens, clock,
                                            std::move(adminToken))) {}
 
@@ -64,7 +64,7 @@ struct Harness {
     tree.total = 12;
     tree.done = 5;
     tree.ready = {ReadyStep{NodeId{"rigging"}, "Rig the boat", NodeColor::olive}};
-    reminders->readiness["u1"] = {tree};
+    reminders->ready["u1"] = {tree};
   }
 };
 

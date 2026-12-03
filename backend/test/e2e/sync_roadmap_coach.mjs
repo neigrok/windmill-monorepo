@@ -15,7 +15,7 @@
 // The output names checks only, never a record id, a question or an answer.
 //
 // Prereqs: npm ci --prefix web, psql "$WM_E2E_DB" -f db/schema.sql, and the server serving roadmap on it:
-//   DATABASE_URL="postgresql:///$WM_E2E_DB?host=/tmp" PORT=8295 ROADMAP_ENGINE_ENABLED=1 \
+//   DATABASE_URL="postgresql:///$WM_E2E_DB?host=/tmp" PORT=8295 \
 //     WINDMILL_MCP_TOKEN=<token> WINDMILL_MCP_USER=<uuid> ./build/windmill_server
 // Run:  WM_E2E_DB=<database> PORT=8295 WM_E2E_MCP_TOKEN=<token> WM_E2E_MCP_USER=<uuid> node test/e2e/sync_roadmap_coach.mjs
 

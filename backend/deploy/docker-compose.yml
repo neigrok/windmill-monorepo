@@ -100,8 +100,9 @@ services:
       embedder:
         condition: service_started
     # Roadmap's switch onto the sync engine, ROADMAP_ENGINE_ENABLED, lives in a host file of its own that no deploy
-    # renders: deploy-production.sh keeps it as it finds it, creating it empty where it is missing, and only roadmap's
-    # cutover writes it (README.md, "Roadmap's cutover onto the sync engine"). Empty → roadmap's scopes are withheld.
+    # renders: deploy-production.sh keeps it as it finds it, creating it empty where it is missing (README.md,
+    # "Roadmap's switch onto the sync engine"). The server no longer reads it; an older image withholds roadmap's
+    # scopes where it is empty.
     env_file:
       - roadmap-engine.env
     environment:
@@ -244,9 +245,7 @@ services:
       retries: 6
       start_period: 10s
 
-  # The standalone `mcp` service is retired: windmill_server now serves REST, the collab socket,
-  # and MCP from one process against a single RoomRegistry, so an agent's edits and the web reader
-  # share the same live room. (The windmill_mcp_http binary still builds for local/standalone use.)
+  # windmill_server serves REST, the sync engine and MCP from one process: no other service serves MCP.
 
   # The journal echo embedder. Runs the SAME bge-small weights the browser downloads — the model
   # is bind-mounted from ./web, the built site Caddy already serves, so the sidecar reads the exact

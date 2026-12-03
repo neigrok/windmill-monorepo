@@ -1,9 +1,7 @@
 # syntax=docker/dockerfile:1.7
 #
 # Windmill backend image. windmill_server (:8080) is the only service the compose file starts — it
-# serves REST, the collab socket and MCP from one process. windmill_mcp_http (:8090) is the
-# standalone MCP transport, carried here so a local or single-purpose run has it
-# (deploy/docker-compose.yml, where the retired `mcp` service is noted).
+# serves REST, the sync engine and MCP from one process.
 #
 # The build boundary lives here: Drogon and libpqxx are the messy vendor deps, so we
 # resolve them once in a fat builder and ship a slim runtime that carries the
@@ -63,11 +61,11 @@ RUN --mount=type=cache,id=backend-ccache,target=/root/.cache/ccache \
 RUN python3 deploy/sync_compatibility.py metadata /contract/sync build/sync-compatibility.json
 
 # Belt and braces: prove the binaries exist before we carry them to the runtime stage.
-RUN test -x build/windmill_server && test -x build/windmill_mcp_http
+RUN test -x build/windmill_server
 
 # The probe is the sync engine's test and dev product: it must never ship. No shipped binary that binds the
 # engine links probe code, and the runtime stage carries schema.sql, never probe.sql.
-RUN ! nm -C build/windmill_server build/windmill_mcp_http build/windmill_resum_sync_digests build/windmill_roadmap_adopt \
+RUN ! nm -C build/windmill_server build/windmill_resum_sync_digests build/windmill_roadmap_seed_demo \
   | grep -q 'wm::probe::'
 
 ########################  test  ########################
@@ -99,16 +97,15 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=test /src/build/windmill_server   /usr/local/bin/windmill_server
-COPY --from=test /src/build/windmill_mcp_http  /usr/local/bin/windmill_mcp_http
 COPY --from=test /src/build/windmill_rotate_sync_epoch /usr/local/bin/windmill_rotate_sync_epoch
 COPY --from=test /src/build/windmill_resum_sync_digests /usr/local/bin/windmill_resum_sync_digests
 COPY --from=test /src/build/windmill_subtree_inventory /usr/local/bin/windmill_subtree_inventory
-COPY --from=test /src/build/windmill_roadmap_adopt /usr/local/bin/windmill_roadmap_adopt
+COPY --from=test /src/build/windmill_roadmap_seed_demo /usr/local/bin/windmill_roadmap_seed_demo
 COPY --from=test /src/db/schema.sql            /app/db/schema.sql
 COPY --from=test /src/build/sync-compatibility.json /app/sync-compatibility.json
 
 WORKDIR /app
-EXPOSE 8080 8090
+EXPOSE 8080
 
 # Drop root: the binaries and schema are world-readable/executable, curl (healthcheck)
 # needs no privilege, and psql runs in the separate migrate service — nothing here does.
@@ -120,5 +117,5 @@ RUN useradd --system --uid 10001 --user-group windmill
 RUN mkdir -p /app/uploads && chown -R windmill:windmill /app/uploads
 USER windmill
 
-# The web server; a standalone MCP run names windmill_mcp_http as its command instead.
+# The web server.
 CMD ["windmill_server"]

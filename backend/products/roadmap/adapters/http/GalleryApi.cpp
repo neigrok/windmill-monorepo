@@ -27,51 +27,13 @@ void tellDegraded(const FollowTally& tally) {
 
 }
 
-GalleryApi::GalleryApi(std::shared_ptr<TreeRepository> trees, std::shared_ptr<OwnerProgress> progress,
-                       std::shared_ptr<AuthService> auth, std::string webRoot, std::shared_ptr<EngineReadModels> engine)
-    : trees_(std::move(trees)), progress_(std::move(progress)), auth_(std::move(auth)),
-      webRoot_(std::move(webRoot)), engine_(std::move(engine)) {}
+GalleryApi::GalleryApi(std::shared_ptr<AuthService> auth, std::string webRoot, std::shared_ptr<EngineReadModels> engine)
+    : auth_(std::move(auth)), webRoot_(std::move(webRoot)), engine_(std::move(engine)) {}
 
 std::vector<WallCandidate> GalleryApi::candidates() {
-  if (engine_) {
-    EngineWall wall = engine_->wall(kFollowCap);
-    tellDegraded(wall.tally);
-    return std::move(wall.candidates);
-  }
-  std::vector<ListedTree> listed = trees_->listPublic();
-  std::vector<WallCandidate> candidates;
-  candidates.reserve(listed.size());
-  for (ListedTree& tree : listed) {
-    WallCandidate candidate;
-    candidate.owner = tree.owner;
-    candidate.data = std::move(tree.data);
-    candidate.updatedAt = tree.updatedAt;
-    candidate.forks = tree.forks;
-    candidate.sourceTitle = std::move(tree.sourceTitle);
-    candidates.push_back(std::move(candidate));
-  }
-
-  // A shared tree shows the OWNER's journey, so each card carries the owner's marks as a reader is shown them. Owners
-  // are followed in the order the wall shows their cards as far as it is known before their marks are: by forks, then
-  // by the tree's own last edit, so no account comes first by the id it holds. A tree off the wall is followed for no one.
-  std::map<TreeId, std::size_t> at;
-  for (std::size_t i = 0; i < candidates.size(); ++i) at.emplace(candidates[i].data.id, i);
-  std::vector<OwnersTrees> owners;
-  std::map<UserId, std::size_t> ownerAt;
-  for (const GalleryEntry& entry : publicWall(candidates, Viewer{})) {
-    const std::size_t i = at.at(entry.id);
-    const auto [slot, fresh] = ownerAt.emplace(candidates[i].owner, owners.size());
-    if (fresh) owners.push_back(OwnersTrees{candidates[i].owner, {}});
-    owners[slot->second].trees.emplace(entry.id, std::move(listed[i].pointers));
-  }
-  ShownToReaders shown = progress_->shownToReaders(owners, kFollowCap, "gallery");
-  tellDegraded(shown.tally);
-
-  for (WallCandidate& candidate : candidates) {
-    const auto marks = shown.progress.find(candidate.data.id);
-    if (marks != shown.progress.end()) candidate.ownerProgress = std::move(marks->second);
-  }
-  return candidates;
+  EngineWall wall = engine_->wall(kFollowCap);
+  tellDegraded(wall.tally);
+  return std::move(wall.candidates);
 }
 
 std::vector<GalleryEntry> GalleryApi::wall(const Viewer& viewer) { return publicWall(candidates(), viewer); }
@@ -148,7 +110,7 @@ void GalleryApi::index(const drogon::HttpRequestPtr& req, HttpCallback&& callbac
   Viewer viewer;
   if (caller) {
     viewer.user = caller;
-    viewer.forked = engine_ ? engine_->forkedSources(*caller) : trees_->listForkedSources(*caller);
+    viewer.forked = engine_->forkedSources(*caller);
   }
 
   const std::vector<GalleryEntry> wall = this->wall(viewer);

@@ -224,17 +224,8 @@ TEST(write_http_expected_refusals_never_create_issues_and_unsafe_codes_are_disca
   CHECK_EQ(writeHttpOutcome(error(drogon::k503ServiceUnavailable, "private", "subscriptions_unavailable"), "gym.write"),
            std::string("failed"));
   CHECK_EQ(writeHttpOutcome(error(drogon::k502BadGateway, "private"), "gym.write"), std::string("failed"));
-  CHECK_EQ(writeHttpOutcome(error(drogon::k503ServiceUnavailable, "private", "cascade-unavailable"),
-                            "roadmap.DELETE.v1.trees.id"), std::string("cascade-unavailable"));
-  CHECK_EQ(writeHttpOutcome(error(drogon::k503ServiceUnavailable, "private", "cascade-unavailable"), "gym.write"),
-           std::string("failed"));
-  CHECK_EQ(writeHttpOutcome(error(drogon::k409Conflict, "private", "not-a-root"), "roadmap.DELETE.v1.trees.id"),
+  CHECK_EQ(writeHttpOutcome(error(drogon::k409Conflict, "private", "not-a-root"), "roadmap.POST.v1.trees.id.fork"),
            std::string("not-a-root"));
-  const std::string subtree = "roadmap.PUT.v1.trees.tree.steps.step.subtree";
-  CHECK_EQ(writeHttpOutcome(error(drogon::k503ServiceUnavailable, "private", "save-pending"), subtree),
-           std::string("save-pending"));
-  for (const char* code : {"kinds-refused", "no-such-tree", "step-gone", "depth-limit", "step-opens-a-tree"})
-    CHECK_EQ(writeHttpOutcome(error(drogon::k409Conflict, "private", code), subtree), std::string(code));
 }
 
 TEST(write_http_coach_routine_confirmation_refusals_log_their_codes) {
@@ -505,7 +496,7 @@ TEST(write_http_inventory_covers_every_registered_mutating_route) {
     CHECK(source.find("METHOD_ADD(") == std::string::npos);
     CHECK(source.find("ADD_METHOD_TO(") == std::string::npos);
     CHECK(source.find("registerHandlerViaRegex(") == std::string::npos);
-    if (relative != "platform/adapters/ws/SyncSocket.cpp" && relative != "products/roadmap/adapters/ws/TreeSocket.cpp")
+    if (relative != "platform/adapters/ws/SyncSocket.cpp")
       CHECK(source.find("registerController(") == std::string::npos);
     for (auto match = std::sregex_iterator(source.begin(), source.end(), call);
          match != std::sregex_iterator(); ++match) {
@@ -545,11 +536,10 @@ TEST(write_http_inventory_covers_every_registered_mutating_route) {
 }
 
 // The framework drops the connection of a socket message past its inbound limit with no word to any handler and offers
-// no way to read the limit back, so the line that sets it is held here: main takes it from the constant the shared
-// contract file is held to (the_socket_takes_a_message_of_the_size_the_shared_contract_names).
-TEST(main_sets_the_socket_message_limit_from_the_roadmap_contracts_constant) {
+// no way to read the limit back, so the line that sets it is held here: main takes it from the live channel's constant.
+TEST(main_sets_the_socket_message_limit_from_the_live_channels_constant) {
   const std::string main = sourceText(backendPath() / "platform/infra/main.cpp");
-  CHECK(std::regex_search(main, std::regex(R"(app\.setClientMaxWebSocketMessageSize\s*\(\s*kMaxSocketMessageBytes\s*\))")));
+  CHECK(std::regex_search(main, std::regex(R"(app\.setClientMaxWebSocketMessageSize\s*\(\s*sync::kMaxLiveMessageBytes\s*\))")));
 }
 
 TEST(write_http_registered_retired_routes_equal_the_gym_retirement_ledger) {

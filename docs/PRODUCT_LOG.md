@@ -41,7 +41,8 @@ The product measures activation as a tree with at least three nodes and a first 
 claimed forks form the distribution loop. Numeric targets require real funnel data.
 
 Current system contracts are in [roadmap backend](../backend/SPEC.md),
-[graph sync](GRAPH_SYNC_DESIGN.md) and [roadmap architecture](../web/src/products/roadmap/ARCHITECTURE.md).
+[roadmap on the engine](foundation/roadmap-on-the-engine.md) and
+[roadmap architecture](../web/src/products/roadmap/ARCHITECTURE.md).
 
 ## Journal
 

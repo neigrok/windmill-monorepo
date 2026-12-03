@@ -1,5 +1,4 @@
 #include "test/products/roadmap/adapters/mcp/DoorHarness.h"
-#include "test/products/roadmap/adapters/mcp/ToolsHarness.h"
 
 #include "test/testing.h"
 
@@ -193,9 +192,8 @@ Json::Value envelope(const ToolResult& result) {
 }
 
 // Record the transcript as { schemaVersion, steps: [ { step, tool, result } ] }. jsoncpp sorts object keys, so the rendering is canonical.
-template <typename Session>
 Json::Value transcribe() {
-  Session harness;
+  DoorHarness harness;
   Json::Value document(Json::objectValue);
   document["schemaVersion"] = kWireCorpusVersion;
   Json::Value steps(Json::arrayValue);
@@ -251,12 +249,14 @@ void reportFirstDifference(const std::string& expected, const std::string& actua
   }
 }
 
-// The MCP wire of one session, byte-pinned: two independent runs must be byte-identical, then the transcript is compared
-// to the committed golden at `path`. Regenerate with WM_REGEN_WIRE_CORPUS=1 and bump kWireCorpusVersion.
-template <typename Session>
-void pinWire(const std::string& path) {
-  const std::string actual = render(transcribe<Session>());
-  const std::string again = render(transcribe<Session>());
+}
+
+// The MCP wire of one session through roadmap's door, byte-pinned: two independent runs must be byte-identical, then the
+// transcript is compared to the committed golden. Regenerate with WM_REGEN_WIRE_CORPUS=1 and bump kWireCorpusVersion.
+TEST(mcp_wire_corpus_through_the_door_is_deterministic_and_matches_its_golden) {
+  const std::string path = WM_WIRE_CORPUS_PATH;
+  const std::string actual = render(transcribe());
+  const std::string again = render(transcribe());
   if (actual != again) {
     reportFirstDifference(again, actual);
     ::testing::fail("MCP wire is non-deterministic across runs (an unordered iteration reached it)",
@@ -285,20 +285,4 @@ void pinWire(const std::string& path) {
                     "WM_REGEN_WIRE_CORPUS=1",
                     __FILE__, __LINE__);
   }
-}
-
-// The rooms' harness keeps one roadmap, "t".
-struct RoomSession : Harness {
-  std::string tree = "t";
-};
-
-}
-
-// The session through roadmap's rooms, the tools ROADMAP_ENGINE_ENABLED off serves.
-TEST(mcp_wire_corpus_is_deterministic_and_matches_the_golden) { pinWire<RoomSession>(WM_WIRE_CORPUS_PATH); }
-
-// The same session through the engine's door, the tools ROADMAP_ENGINE_ENABLED on serves, pinned in a golden of its own
-// beside the rooms' one: where the two differ is what the door answers otherwise (adapters/mcp/README.md, The door).
-TEST(mcp_wire_corpus_through_the_door_is_deterministic_and_matches_its_golden) {
-  pinWire<DoorHarness>(WM_DOOR_WIRE_CORPUS_PATH);
 }

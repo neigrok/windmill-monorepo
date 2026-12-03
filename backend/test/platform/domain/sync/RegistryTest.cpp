@@ -622,17 +622,10 @@ TEST(the_deployment_composition_embeds_every_manifest_member_in_order) {
   CHECK(catalog->registry().command("journal.claimPage") != nullptr);
   CHECK(catalog->registry().command("roadmap.createSubtree") != nullptr);
   for (const auto& type : catalog->registry().types()) CHECK_EQ(catalog->store(type.name).def().name, type.name);
-  // The default catalog withholds roadmap's scopes, as a deployment that leaves ROADMAP_ENGINE_ENABLED unset does; a
-  // served one, as production's is, serves them.
-  const auto served = productCatalog(RoadmapServing::served);
-  for (const char* product : {"gym", "journal"}) {
-    CHECK(catalog->serves(std::string(product)));
-    CHECK(served->serves(std::string(product)));
-  }
-  CHECK_FALSE(catalog->serves(std::string("roadmap")));
-  CHECK_FALSE(catalog->serves(RegistryScope{ScopeKind::tree, ""}));
-  CHECK(served->serves(std::string("roadmap")));
-  CHECK(served->serves(RegistryScope{ScopeKind::overlay, ""}));
+  // The catalog serves every product's scopes, roadmap's among them.
+  for (const char* product : {"gym", "journal", "roadmap"}) CHECK(catalog->serves(std::string(product)));
+  CHECK(catalog->serves(RegistryScope{ScopeKind::tree, ""}));
+  CHECK(catalog->serves(RegistryScope{ScopeKind::overlay, ""}));
   std::set<std::pair<std::int64_t, std::int64_t>> versions;
   std::vector<std::string> declared;
   for (const Registry& registry : registries) {

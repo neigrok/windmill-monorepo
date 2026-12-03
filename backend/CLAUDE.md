@@ -48,16 +48,14 @@ their small engine binding together in `sync/`: rules, product registry/binding 
 gym's and journal's state ports, gym's server write door and journal's change feed. Each builds into its
 product library.
 
-Composition roots: `platform/infra/main.cpp` (REST, the collab socket, MCP and the sync engine in one
-process; it builds `windmill_server`, the harness-clocked `windmill_server_test_clock` and the probe's
-`windmill_server_probe`), `mcp_main.cpp` (stdio transport) and `mcp_http_main.cpp` (standalone HTTP
-transport, for local runs). `rotate_sync_epoch.cpp` is the offline restore tool; its saved epoch
+Composition roots: `platform/infra/main.cpp` (REST, MCP and the sync engine in one process; it builds
+`windmill_server`, the harness-clocked `windmill_server_test_clock` and the probe's `windmill_server_probe`).
+`rotate_sync_epoch.cpp` is the offline restore tool; its saved epoch
 pair makes a repeated rotation idempotent, `resum_sync_digests.cpp` is the offline tool that rewrites
 every alive scope's digest from its feed after a registry change (`deploy/README.md`),
-`subtree_inventory.cpp` counts how the roadmap's pointers between trees meet one owned subtree per step, and the
-engine's roadmaps by owner and visibility and its pointers alive with no `opens`, reading only (`SPEC.md`, Subtree
-inventory), and `roadmap_adopt.cpp` runs roadmap's cutover onto the sync engine stage by
-stage, printing counts and verdicts alone (`products/roadmap/adoption/README.md`).
+`subtree_inventory.cpp` counts the engine's roadmaps by owner and visibility and its pointers alive with no `opens`,
+reading only (`SPEC.md`, Subtree inventory), and `roadmap_seed_demo.cpp` seeds the public demo into the engine on a database that does not hold it
+(`products/roadmap/adoption/README.md`).
 
 ## How a product plugs in
 
@@ -116,10 +114,8 @@ skipped case, and a file nobody claims fails. They also load every product regis
 journal's `page` and `journalState` and its two commands, `journal.savePage` and `journal.claimPage`, and
 `products/roadmap/sync/` binds roadmap's fourteen types and five product commands on `roadmap_*` tables of
 their own (its `README.md`). `platform/infra/SyncProducts` seals the three into the v16/minimum-16 catalog.
-`windmill_server` serves it at `/v1/sync/hello`, `push`, `pull` and `/v1/sync/live`, roadmap's scopes only
-where `ROADMAP_ENGINE_ENABLED` is `true` or `1`, and elsewhere withholds them, so they read as absent and admit
-nothing. Production reads it only from the host's `roadmap-engine.env`, which holds `ROADMAP_ENGINE_ENABLED=1`
-(`deploy/README.md`), so production serves them. The engine is the only writer of gym and journal client data.
+`windmill_server` serves it at `/v1/sync/hello`, `push`, `pull` and `/v1/sync/live`. The engine is the only writer of
+gym, journal and roadmap client data.
 Every gym write the server makes for a lifter — the MCP gym
 tools, Coach, `POST /v1/gym/sessions/import`, the lazy close of a workout walked away from, the
 proposal unlink a Coach conversation's delete makes, and the `interrupted` a dropped phone Coach turn
@@ -128,14 +124,14 @@ admission stack and four-thread worker pool beside the engine's. `GymTools` and 
 the door directly; `TrainingService` uses it for stale closes, `ThreadService` for proposal unlinking and
 `coach::TurnService` for a dropped turn's message. Catalog, program, notes, settings and
 weigh-in reads use repository ports directly. The gym repositories only read, but for shares and
-Coach threads. Where `ROADMAP_ENGINE_ENABLED` serves roadmap's scopes, every roadmap write the server makes for a person — the MCP
+Coach threads. Every roadmap write the server makes for a person — the MCP
 roadmap tools (`RoadmapDoorTools`), tending through them, `POST /v1/trees/{id}/fork` and the fork at sign-up (`DoorForks`)
 — is a call of `RoadmapDoor`, on the engine's store and clock, its intents built under their scope's lock; MCP's roadmap
 reads read the typed tables through the read domain (`products/roadmap/domain/read/`), which claims the shared read
-vectors. There the rooms' socket and routes are retired (`products/roadmap/routes.cpp`): `/v1/socket`'s upgrade and a plain
-GET of it, `POST`/`GET /v1/trees`, `GET`/`PATCH`/`DELETE /v1/trees/{id}`, its `/guides` and `/diagnostics` and
-`PUT …/subtree` answer 410 `client-update-required` before authentication (`WriteRoutes::retire`, `retireSocket`).
-Elsewhere they keep roadmap's rooms. No server door writes a journal page: `JournalRepository` only reads, and `JournalFeed` hands each committed page to the
+vectors. The routes and the socket roadmap's own sync served are retired (`products/roadmap/routes.cpp`): `/v1/socket`'s
+upgrade and a plain GET of it, `POST`/`GET /v1/trees`, `GET`/`PATCH`/`DELETE /v1/trees/{id}`, its `/guides` and
+`/diagnostics` and `PUT …/subtree` answer 410 `client-update-required` before authentication (`WriteRoutes::retire`,
+`retireSocket`). No server door writes a journal page: `JournalRepository` only reads, and `JournalFeed` hands each committed page to the
 `PageWatcher` (echo derivation) after the live feed, reporting a failure of either after the commit.
 
 The admission corpus of gym, journal and roadmap runs over fakes and over Postgres, and so do journal's
@@ -151,11 +147,11 @@ and every gym case that writes through `GymDoor` use (`RUNNING.md` §7).
 `products/probe/` is the engine's test and dev product (`probe.registry.json`, `db/probe.sql`) and the
 worked example of a product on the engine. Only the test binaries and `windmill_server_probe` link it:
 that server mounts the engine over the probe instead of the product composition and refuses to start where
-`WINDMILL_APP_URL` is https, and the Dockerfile fails the image if a probe symbol reaches
-`windmill_server` or `windmill_mcp_http`.
+`WINDMILL_APP_URL` is https, and the Dockerfile fails the image if a probe symbol reaches a shipped binary that
+binds the engine.
 
 `RUNNING.md` is the local walkthrough, `deploy/README.md` the production runbook. `SPEC.md` is the
-roadmap tree engine: the loose-graph model, the sync contract, the socket frames and the tables.
+roadmap tree model: the loose-graph domain the door plans in, the HTTP surface beside sync and the tables.
 
 ## Every Postgres connection comes from the pool
 
@@ -177,8 +173,8 @@ That order and that ceiling are both load-bearing: a closed loopback connection 
   about a second per call. The local Homebrew Postgres has no JIT, so only production shows it.
 - Work that must answer in bounded time opens `StatementLimits` (`platform/application/StatementLimits.h`)
   around its statements: every lease borrowed on that thread meanwhile waits for a lock at most their
-  wait and runs nothing past their deadline, and goes back to the pool under its own settings. A tree
-  removal's cascade opens one, and so does every save of a room once the server is told to stop.
+  wait and runs nothing past their deadline, and goes back to the pool under its own settings. The mark of a
+  forwarded event opens one (`PgEventRepository`).
 - Tests borrow from `test/PgTestPool.h`, one pool per binary — never a connection per case.
 - Local `DATABASE_URL` is the unix socket (`postgresql:///windmill?host=/tmp`), which costs no
   ephemeral port. Production keeps TCP.
@@ -192,7 +188,7 @@ on the other:
 
 - **libpqxx** names a result row `pqxx::row_ref` on macOS and `pqxx::row` on Linux. Read rows through
   `pqxx::result`, or take the row as a template parameter — never bind a `pqxx::row`
-  (`PgTreeRepository.cpp`, `PgTendRunRepository.cpp`).
+  (`PgTendRunRepository.cpp`).
 - **jsoncpp** writes a non-finite double as a token no parser reads back, and older builds throw
   instead, so the two toolchains can disagree on the same value (`ToolArgs.cpp` names such a value
   rather than rendering it).

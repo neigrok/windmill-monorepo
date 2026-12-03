@@ -895,7 +895,7 @@ TEST(a_reader_is_shown_no_row_for_a_node_that_holds_a_pointer_when_the_owners_tr
   CHECK(readerView(tid("root"), stored, pointers, std::nullopt) == shown);
 }
 
-// A tree that has a parent is never a valid pointer's target (SPEC.md, Model, Legacy pointers): its owning step alone opens
+// A tree that has a parent is never a valid pointer's target (SPEC.md, Model, Subtrees): its owning step alone opens
 // it. A sibling step of the same parent, and a step of another root, pointing at it are ordinary steps whose marks count,
 // whose pointer is answered missing and listed dangling, and which the completeness pass does not follow. A pointer at a
 // root stays valid.

@@ -2,7 +2,7 @@
 
 #include "platform/application/WriteObservation.h"
 #include "platform/ports/FailureReporter.h"
-#include "products/roadmap/domain/LooseGraph.h"
+#include "products/roadmap/application/EngineReadModels.h"
 #include "test/platform/Fakes.h"
 #include "test/products/roadmap/Fakes.h"
 #include "test/testing.h"
@@ -43,23 +43,22 @@ std::string makeWebRoot(const std::string& shell) {
 }
 
 struct Harness {
-  std::shared_ptr<FakeTreeRepository> trees = std::make_shared<FakeTreeRepository>();
   std::shared_ptr<FakeOgVideoRepository> videos = std::make_shared<FakeOgVideoRepository>();
-  std::shared_ptr<FakeOpLog> ops = std::make_shared<FakeOpLog>();
-  FakeBus bus;
   FakeTokens tokens;
   FakeClock clock;
   FakeAuthRepository authRepo;
   FakeEmail email;
-  std::shared_ptr<RoomRegistry> rooms = std::make_shared<RoomRegistry>(*trees, *ops, bus);
+  FakeRoadmapRecords records;
+  FakeOpLog activity;
+  std::shared_ptr<EngineReadModels> reads = std::make_shared<EngineReadModels>(records, activity, clock);
   FakeAccountFootprint footprint;
   FakeSessionRevocations revocations;
   std::shared_ptr<AuthService> auth =
       std::make_shared<AuthService>(authRepo, email, tokens, clock, footprint, revocations, "https://windmill.works");
 
-  SharePageApi make(const std::string& webRoot) { return SharePageApi{rooms, trees, auth, videos, webRoot, "https://share.example", nullptr, nullptr}; }
-
-  void seedFork(const char* forkId, const char* sourceId) { trees->forkedFrom[forkId] = sourceId; }
+  SharePageApi make(const std::string& webRoot, std::shared_ptr<FailureReporter> failures = nullptr) {
+    return SharePageApi{auth, videos, webRoot, "https://share.example", reads, std::move(failures)};
+  }
 
   UserId signIn(const std::string& sessionSecret, const std::string& emailAddr = "sam@example.com") {
     User user = authRepo.createUser(Email{emailAddr}, "sam");
@@ -68,17 +67,37 @@ struct Harness {
   }
 
   void seed(const char* id, const char* title, const UserId& owner, Visibility visibility, int steps) {
-    TreeData data;
-    data.id = TreeId{std::string(id)};
-    data.title = title;
-    for (int i = 0; i < steps; ++i) {
-      NodeSpec node;
-      node.id = NodeId{"n" + std::to_string(i)};
-      node.label = "Step " + std::to_string(i);
-      data.nodes.push_back(node);
-    }
-    GraphState state = LooseGraph(data, Hlc{1, 0, "seed"}).exportState();
-    trees->byId[id] = StoredTree{state, LegendState{}, {title, {}}, 0, owner, visibility};
+    std::vector<std::string> labels;
+    for (int i = 0; i < steps; ++i) labels.push_back("Step " + std::to_string(i));
+    records.plant(owner, id, title, visibility == Visibility::public_ ? "public" : "private", labels);
+  }
+
+  // `subtree`, owned by `root`'s step `step`, read by whom its root's visibility lets, its steps labelled in order.
+  void seedSubtree(const char* subtree, const char* root, const char* step, const UserId& owner, int steps) {
+    std::vector<std::string> labels;
+    for (int i = 0; i < steps; ++i) labels.push_back("Step " + std::to_string(i));
+    roadmap::read::TreeRecords branch = records.plant(owner, subtree, "", "public", labels);
+    branch.parent = roadmap::read::Parent{root, step};
+    branch.meta->root = root;
+    branch.meta->depth = 1;
+    branch.meta->reach = rootReach(root, owner);
+    records.put(owner, branch);
+    for (roadmap::read::TreeRecords& tree : records.byOwner[owner.str()])
+      if (tree.id == root)
+        for (roadmap::read::Step& owning : tree.nodes)
+          if (owning.id == step) owning.branch = subtree;
+  }
+
+  // Who may read `root`'s roadmaps: its visibility, as the binding carries it down to each subtree's reach.
+  std::string rootReach(const char* root, const UserId& owner) {
+    for (const roadmap::read::TreeRecords& tree : records.byOwner[owner.str()])
+      if (tree.id == root) return tree.meta->reach;
+    return "private";
+  }
+
+  // `root` and every subtree of it turned to `visibility`.
+  void turn(const UserId& owner, const std::string& visibility) {
+    for (roadmap::read::TreeRecords& tree : records.byOwner[owner.str()]) tree.meta->reach = visibility;
   }
 };
 
@@ -232,11 +251,8 @@ TEST(page_serves_a_public_tree_with_its_meta_and_cache_headers) {
 
 TEST(page_of_a_fork_names_its_public_source_and_counts_its_own_forks) {
   Harness h;
-  h.seed("t_src", "Learn to sail", UserId{"owner"}, Visibility::public_, 4);   // the public origin
-  h.seed("t_fork", "My voyage", UserId{"me"}, Visibility::public_, 5);         // a public fork of it
-  h.seedFork("t_fork", "t_src");
-  h.seed("t_grandchild", "Their voyage", UserId{"other"}, Visibility::public_, 3);
-  h.seedFork("t_grandchild", "t_fork");                                        // one fork OF the fork
+  h.seed("t_fork", "My voyage", UserId{"me"}, Visibility::public_, 5);  // a public fork of a public source, forked once
+  h.records.lineages["t_fork"] = ForkLineage{.isFork = true, .sourceTitle = "Learn to sail", .forkCount = 1};
   SharePageApi api = h.make(makeWebRoot(SHELL));
 
   std::string body{sendPage(api, "", "t_fork")->getBody()};
@@ -245,9 +261,8 @@ TEST(page_of_a_fork_names_its_public_source_and_counts_its_own_forks) {
 
 TEST(page_of_a_fork_hides_a_private_source_title) {
   Harness h;
-  h.seed("t_src", "Someone's private plan", UserId{"owner"}, Visibility::private_, 4);  // not public
   h.seed("t_fork", "My copy", UserId{"me"}, Visibility::public_, 2);
-  h.seedFork("t_fork", "t_src");
+  h.records.lineages["t_fork"] = ForkLineage{.isFork = true};  // a source that is not public is not named
   SharePageApi api = h.make(makeWebRoot(SHELL));
 
   std::string body{sendPage(api, "", "t_fork")->getBody()};
@@ -318,9 +333,7 @@ TEST(page_falls_back_to_a_hash_redirect_when_the_web_root_is_missing) {
 TEST(page_of_a_subtree_names_it_by_its_owning_step_and_follows_its_roots_visibility) {
   Harness h;
   h.seed("t_root", "My year", UserId{"owner"}, Visibility::public_, 2);
-  h.seed("t_sail", "", UserId{"owner"}, Visibility::private_, 3);
-  h.trees->subtrees["t_sail"] =
-      Subtree{TreeId{"t_sail"}, TreeId{"t_root"}, OwningStep{TreeId{"t_root"}, NodeId{"n1"}}, 1, 0};
+  h.seedSubtree("t_sail", "t_root", "s1", UserId{"owner"}, 3);
   SharePageApi api = h.make(makeWebRoot(SHELL));
 
   const drogon::HttpResponsePtr shared = sendPage(api, "", "t_sail");
@@ -328,48 +341,13 @@ TEST(page_of_a_subtree_names_it_by_its_owning_step_and_follows_its_roots_visibil
   CHECK(has(shared->getBody(), "A Windmill skill tree \xE2\x80\x94 3 steps."));
   CHECK(has(shared->getBody(), "content=\"index, follow, max-image-preview:large\""));
 
-  h.rooms->sweep(std::chrono::steady_clock::duration::zero());
-  h.trees->byId["t_root"].visibility = Visibility::private_;
+  h.turn(UserId{"owner"}, "private");
   CHECK_EQ(std::string(sendPage(api, "", "t_sail")->getBody()), SHELL);
 }
 
-// The share page's reads report what fails, each under its own operation at door `share`: the tree's access and room
-// under `roadmap.share.read`, a subtree's name under `roadmap.tree.place`. Either way the page is the shell, verbatim,
-// and never a subtree's own title register.
-TEST(page_whose_reads_fail_serves_the_shell_and_reports_each_failure_under_its_own_operation) {
-  struct Failures : FailureReporter {
-    std::vector<std::string> reports;
-    void report(const std::string&, const std::string&, const std::string&) override {}
-    void reportWrite(const std::string& operation, const std::string&, const std::string& door, const std::string& outcome,
-                     const std::string&, const std::string&) override {
-      reports.push_back(operation + " " + door + " " + outcome);
-    }
-  };
-  std::shared_ptr<Failures> failures = std::make_shared<Failures>();
-  installWriteReporter(failures);
-  Harness h;
-  h.seed("t_root", "My year", UserId{"owner"}, Visibility::public_, 2);
-  h.seed("t_sail", "Its own register", UserId{"owner"}, Visibility::private_, 3);
-  h.trees->subtrees["t_sail"] =
-      Subtree{TreeId{"t_sail"}, TreeId{"t_root"}, OwningStep{TreeId{"t_root"}, NodeId{"n1"}}, 1, 0};
-  SharePageApi api = h.make(makeWebRoot(SHELL));
-
-  h.trees->accessReadsFail = true;
-  const std::string unreadAccess{sendPage(api, "", "t_root")->getBody()};
-  h.trees->accessReadsFail = false;
-  h.trees->placeReadsFail = true;
-  const drogon::HttpResponsePtr unnamed = sendPage(api, "", "t_sail");
-  installWriteReporter(nullptr);
-
-  CHECK_EQ(unreadAccess, SHELL);
-  CHECK_EQ(unnamed->getStatusCode(), drogon::k200OK);
-  CHECK_EQ(std::string(unnamed->getBody()), SHELL);
-  CHECK_EQ(failures->reports, (std::vector<std::string>{"roadmap.share.read share failed", "roadmap.tree.place share failed"}));
-}
-
-// The adoption's audit asks the old server about roadmaps it cannot read today: its routes take a reporter that counts
-// each failure, and the one installed for the process hears none.
-TEST(page_whose_reads_fail_reports_each_failure_to_the_reporter_it_was_given_and_none_to_the_installed_one) {
+// The share page's read reports what fails under `roadmap.share.read` at door `share`, to the reporter it was given
+// where it was given one and to the one installed for the process otherwise. Either way the page is the shell, verbatim.
+TEST(page_whose_read_fails_serves_the_shell_and_reports_the_failure_where_it_was_told_to) {
   struct Failures : FailureReporter {
     std::vector<std::string> reports;
     void report(const std::string&, const std::string&, const std::string&) override {}
@@ -383,18 +361,15 @@ TEST(page_whose_reads_fail_reports_each_failure_to_the_reporter_it_was_given_and
   installWriteReporter(installed);
   Harness h;
   h.seed("t_root", "My year", UserId{"owner"}, Visibility::public_, 2);
-  h.seed("t_sail", "Its own register", UserId{"owner"}, Visibility::private_, 3);
-  h.trees->subtrees["t_sail"] =
-      Subtree{TreeId{"t_sail"}, TreeId{"t_root"}, OwningStep{TreeId{"t_root"}, NodeId{"n1"}}, 1, 0};
-  SharePageApi api{h.rooms, h.trees, h.auth, h.videos, makeWebRoot(SHELL), "https://share.example", nullptr, given};
+  SharePageApi toInstalled = h.make(makeWebRoot(SHELL));
+  SharePageApi toGiven = h.make(makeWebRoot(SHELL), given);
 
-  h.trees->accessReadsFail = true;
-  sendPage(api, "", "t_root");
-  h.trees->accessReadsFail = false;
-  h.trees->placeReadsFail = true;
-  sendPage(api, "", "t_sail");
+  h.records.failing = true;
+  const std::string unread{sendPage(toInstalled, "", "t_root")->getBody()};
+  sendPage(toGiven, "", "t_root");
   installWriteReporter(nullptr);
 
-  CHECK(installed->reports.empty());
-  CHECK_EQ(given->reports, (std::vector<std::string>{"roadmap.share.read share failed", "roadmap.tree.place share failed"}));
+  CHECK_EQ(unread, SHELL);
+  CHECK_EQ(installed->reports, (std::vector<std::string>{"roadmap.share.read share failed"}));
+  CHECK_EQ(given->reports, (std::vector<std::string>{"roadmap.share.read share failed"}));
 }

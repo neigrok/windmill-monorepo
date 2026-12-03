@@ -134,7 +134,6 @@ add_library(windmill_roadmap
   products/roadmap/domain/UnlockRules.cpp
   products/roadmap/domain/Guides.cpp
   products/roadmap/domain/OpenedTrees.cpp
-  products/roadmap/domain/SubtreeInventory.cpp
   products/roadmap/domain/WebAddress.cpp
   products/roadmap/domain/TreeSummary.cpp
   products/roadmap/domain/Gallery.cpp
@@ -145,22 +144,15 @@ add_library(windmill_roadmap
   products/roadmap/domain/read/RoadmapAccount.cpp
   products/roadmap/domain/read/Reads.cpp
   products/roadmap/adoption/Adoption.cpp
-  products/roadmap/adoption/Audit.cpp
   products/roadmap/application/TreeRoom.cpp
-  products/roadmap/application/RoomRegistry.cpp
-  products/roadmap/application/OwnerProgress.cpp
   products/roadmap/application/OwnerFollows.cpp
-  products/roadmap/application/ProgressService.cpp
-  products/roadmap/application/NodeEdits.cpp
   products/roadmap/application/ActivityFeed.cpp
   products/roadmap/application/EngineReadModels.cpp
-  products/roadmap/application/ForkService.cpp
   products/roadmap/application/RoadmapRows.cpp
   products/roadmap/application/RoadmapDoor.cpp
   products/roadmap/application/DoorForks.cpp
   products/roadmap/application/ScopedToolHost.cpp
   products/roadmap/application/TendingService.cpp
-  products/roadmap/application/TreeRegistry.cpp
   products/roadmap/application/ReminderSweep.cpp
   products/roadmap/sync/RoadmapRules.cpp
   products/roadmap/sync/RoadmapProduct.cpp
@@ -334,26 +326,20 @@ add_executable(windmill_domain_tests
   test/products/roadmap/domain/UnlockRulesTest.cpp
   test/products/roadmap/domain/GuidesTest.cpp
   test/products/roadmap/domain/OpenedTreesTest.cpp
-  test/products/roadmap/domain/SubtreeInventoryTest.cpp
   test/products/roadmap/domain/SubtreeTest.cpp
   test/products/roadmap/domain/TreeSummaryTest.cpp
   test/products/roadmap/adoption/AdoptionTest.cpp
-  test/products/roadmap/adoption/ReadModelsTest.cpp
   test/products/roadmap/domain/GalleryTest.cpp
   test/products/roadmap/domain/TendingTest.cpp
   test/products/roadmap/domain/TreeTest.cpp
   test/products/roadmap/domain/RemindersTest.cpp
   test/products/roadmap/domain/read/ReadVectorsTest.cpp
-  test/products/roadmap/application/TreeRegistryTest.cpp
-  test/products/roadmap/application/ForkServiceTest.cpp
   test/products/roadmap/application/TreeRoomTest.cpp
-  test/products/roadmap/application/RoomRegistryTest.cpp
-  test/products/roadmap/application/ProgressServiceTest.cpp
-  test/products/roadmap/application/OwnerProgressTest.cpp
   test/products/roadmap/application/ActivityFeedTest.cpp
   test/products/roadmap/application/EngineReadModelsTest.cpp
   test/products/roadmap/application/ScopedToolHostTest.cpp
   test/products/roadmap/application/TendingServiceTest.cpp
+  test/products/roadmap/application/DoorForksTest.cpp
   test/products/roadmap/application/ReminderSweepTest.cpp
   test/products/roadmap/sync/RoadmapDeedsTest.cpp
   test/products/journal/domain/PageTest.cpp
@@ -392,15 +378,15 @@ add_executable(windmill_domain_tests
 target_link_libraries(windmill_domain_tests PRIVATE windmill_roadmap windmill_probe windmill_product_sync)
 # The corpus and the product registries are read from the contract at run time, so the tests see every file the
 # contract holds; the gym turn exchanges (gym/turns), the gym domain vectors (gym/domain), roadmap's read vectors
-# (roadmap/domain) and the roadmap's web addresses (roadmap-addresses.json), the link urls a person is shown (roadmap-link-urls.json) and the tree socket's
-# message sizes (roadmap-socket.json) the same way.
+# (roadmap/domain), the roadmap's web addresses (roadmap-addresses.json) and the link urls a person is shown
+# (roadmap-link-urls.json) the same way.
 target_compile_definitions(windmill_domain_tests PRIVATE WM_SYNC_CONTRACT_DIR="${WM_API_CONTRACT_DIR}/sync"
   WM_GYM_TURNS_DIR="${WM_API_CONTRACT_DIR}/gym/turns" WM_GYM_DOMAIN_DIR="${WM_API_CONTRACT_DIR}/gym/domain"
   WM_GYM_RELEASED_TURN_TOOLS="${CMAKE_SOURCE_DIR}/test/products/gym/coach/released-turn-tools.json"
   WM_ROADMAP_ADDRESSES="${WM_API_CONTRACT_DIR}/roadmap-addresses.json"
   WM_ROADMAP_DOMAIN_DIR="${WM_API_CONTRACT_DIR}/roadmap/domain"
   WM_ROADMAP_LINK_URLS="${WM_API_CONTRACT_DIR}/roadmap-link-urls.json"
-  WM_ROADMAP_SOCKET="${WM_API_CONTRACT_DIR}/roadmap-socket.json"
+  WM_GENESIS_JS="${WM_API_CONTRACT_DIR}/genesis.js"
   WM_SUBSCRIPTIONS_CONTRACT_DIR="${WM_API_CONTRACT_DIR}/subscriptions")
 
 enable_testing()
@@ -410,9 +396,8 @@ add_test(NAME deploy COMMAND ${CMAKE_COMMAND} -DCADDYFILE=${CMAKE_SOURCE_DIR}/de
                              -P ${CMAKE_SOURCE_DIR}/test/deploy/caddyfile_forwards_credentials.cmake)
 # The time a deploy gives the server to stop is longer than the server may take (deploy/README.md).
 add_test(NAME deploy_stop_grace COMMAND ${CMAKE_COMMAND} -DCOMPOSE=${CMAKE_SOURCE_DIR}/deploy/docker-compose.yml
-                                        -DREGISTRY=${CMAKE_SOURCE_DIR}/products/roadmap/application/RoomRegistry.h
                                         -DSTOP=${CMAKE_SOURCE_DIR}/platform/application/ProcessStop.h
-                                        -P ${CMAKE_SOURCE_DIR}/test/deploy/server_stop_grace_covers_the_save_budget.cmake)
+                                        -P ${CMAKE_SOURCE_DIR}/test/deploy/server_stop_grace_covers_the_stop_budget.cmake)
 
 # The adapters, folded straight into windmill_platform / windmill_roadmap / windmill_journal / windmill_gym, so a
 # product is one library with its vendor edges in it.
@@ -478,33 +463,23 @@ target_sources(windmill_roadmap PRIVATE
   products/roadmap/adapters/auth/ForkSignup.cpp
   products/roadmap/adapters/email/ResendReminderSender.cpp
   products/roadmap/adapters/json/TreeJson.cpp
-  products/roadmap/adapters/json/SubgraphJson.cpp
   products/roadmap/adapters/json/CommandJson.cpp
-  products/roadmap/adapters/postgres/PgTreeRepository.cpp
-  products/roadmap/adapters/postgres/PgProgressRepository.cpp
+  products/roadmap/adapters/postgres/PgRoadmapErasure.cpp
   products/roadmap/adapters/postgres/PgOpLog.cpp
   products/roadmap/adapters/postgres/PgRoadmapRecords.cpp
   products/roadmap/adapters/postgres/PgOgImageRepository.cpp
   products/roadmap/adapters/postgres/PgOgVideoRepository.cpp
   products/roadmap/adapters/postgres/PgReminderRepository.cpp
   products/roadmap/adoption/PgAdoption.cpp
-  products/roadmap/adoption/Cutover.cpp
-  products/roadmap/adoption/ReadModels.cpp
   products/roadmap/adapters/postgres/PgTendRunRepository.cpp
   products/roadmap/adapters/http/TreeApi.cpp
   products/roadmap/adapters/http/SharePageApi.cpp
   products/roadmap/adapters/http/GalleryApi.cpp
   products/roadmap/adapters/http/OgImageApi.cpp
   products/roadmap/adapters/http/OgVideoApi.cpp
-  products/roadmap/adapters/http/TreeRegistryApi.cpp
   products/roadmap/adapters/http/TendingApi.cpp
   products/roadmap/adapters/http/RemindersApi.cpp
   products/roadmap/adapters/llm/AnthropicAgent.cpp
-  products/roadmap/adapters/ws/WsPresenceBus.cpp
-  products/roadmap/adapters/ws/PresenceHub.cpp
-  products/roadmap/adapters/ws/Collab.cpp
-  products/roadmap/adapters/ws/TreeSocket.cpp
-  products/roadmap/adapters/mcp/RoadmapTools.cpp
   products/roadmap/adapters/mcp/RoadmapToolCatalog.cpp
   products/roadmap/adapters/mcp/RoadmapResources.cpp
   products/roadmap/adapters/mcp/ReadShape.cpp
@@ -572,7 +547,7 @@ target_sources(windmill_gym PRIVATE
   products/gym/coach/TurnApi.cpp
   products/gym/routes.cpp)
 
-# One process serves REST, the collab socket, AND MCP over the same rooms. main.cpp is the
+# One process serves REST, the sync engine and MCP. main.cpp is the
 # composition root: it builds platform + roadmap singletons, mounts the shared MCP endpoint, and
 # calls roadmap::registerRoutes for the product half (products/roadmap/routes.h).
 add_executable(windmill_server platform/infra/main.cpp)
@@ -590,9 +565,9 @@ target_link_libraries(windmill_resum_sync_digests PRIVATE windmill_product_sync)
 add_executable(windmill_subtree_inventory platform/infra/subtree_inventory.cpp)
 target_link_libraries(windmill_subtree_inventory PRIVATE windmill_roadmap)
 
-# Roadmap's cutover onto the sync engine, stage by stage (products/roadmap/adoption/README.md).
-add_executable(windmill_roadmap_adopt platform/infra/roadmap_adopt.cpp)
-target_link_libraries(windmill_roadmap_adopt PRIVATE windmill_product_sync)
+# Seeds the public demo into the engine on a database that does not hold it (products/roadmap/adoption/README.md).
+add_executable(windmill_roadmap_seed_demo platform/infra/roadmap_seed_demo.cpp)
+target_link_libraries(windmill_roadmap_seed_demo PRIVATE windmill_product_sync)
 
 # The real composition with a harness-controlled clock; never copied to the runtime image.
 add_executable(windmill_server_test_clock platform/infra/main.cpp)
@@ -611,19 +586,19 @@ add_test(NAME subtree_inventory COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_SOURCE_DIR}/test/platform/infra/subtree_inventory_test.py $<TARGET_FILE:windmill_subtree_inventory>
   ${CMAKE_SOURCE_DIR}/db/schema.sql)
 set_tests_properties(subtree_inventory PROPERTIES TIMEOUT 120)
-# Roadmap's adoption onto the sync engine, stage by stage (products/roadmap/adoption/README.md); its Postgres cases build
-# databases of their own beside DATABASE_URL's, under WM_PG_TEST.
-add_test(NAME roadmap_adopt COMMAND ${Python3_EXECUTABLE}
-  ${CMAKE_SOURCE_DIR}/test/platform/infra/roadmap_adopt_test.py $<TARGET_FILE:windmill_roadmap_adopt>
-  ${CMAKE_SOURCE_DIR}/db/schema.sql ${CMAKE_SOURCE_DIR}/test/platform/infra/roadmap_adopt_fixture.sql)
-set_tests_properties(roadmap_adopt PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
+# The demo seeder (products/roadmap/adoption/README.md); its Postgres cases build databases of their own beside
+# DATABASE_URL's, under WM_PG_TEST.
+add_test(NAME roadmap_seed_demo COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_SOURCE_DIR}/test/platform/infra/roadmap_seed_demo_test.py $<TARGET_FILE:windmill_roadmap_seed_demo>
+  ${CMAKE_SOURCE_DIR}/db/schema.sql)
+set_tests_properties(roadmap_seed_demo PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
 # The real server told to stop, under WM_PG_TEST: its exit code, the deadline it exits by, and what it took after the
-# signal (SPEC.md, "The server stops in one order").
+# signal (deploy/README.md, "What a deploy does to the running server").
 add_test(NAME server_stop COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_SOURCE_DIR}/test/platform/infra/server_stop_test.py $<TARGET_FILE:windmill_server>)
 set_tests_properties(server_stop PROPERTIES TIMEOUT 900 RUN_SERIAL TRUE)
-# The real server under each state of ROADMAP_ENGINE_ENABLED, under WM_PG_TEST: the rooms' routes and socket answer through
-# their handlers, or 410 `client-update-required` where the engine serves roadmap's scopes (roadmap-on-the-engine.md §8.3).
+# The real server, under WM_PG_TEST: the routes and the socket roadmap's own sync served answer 410
+# `client-update-required` (roadmap-on-the-engine.md §8.3), and the routes the move keeps do not.
 add_test(NAME roadmap_routes COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_SOURCE_DIR}/test/platform/infra/roadmap_routes_test.py $<TARGET_FILE:windmill_server>)
 set_tests_properties(roadmap_routes PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
@@ -644,14 +619,11 @@ add_executable(windmill_server_probe platform/infra/main.cpp)
 target_compile_definitions(windmill_server_probe PRIVATE WM_SYNC_PROBE=1)
 target_link_libraries(windmill_server_probe PRIVATE windmill_roadmap windmill_probe windmill_product_sync)
 
-add_executable(windmill_mcp platform/infra/mcp_main.cpp)            # stdio transport (local hosts)
-target_link_libraries(windmill_mcp PRIVATE windmill_roadmap)
-
-add_executable(windmill_mcp_http platform/infra/mcp_http_main.cpp)  # standalone HTTP transport: windmill_server serves MCP in prod, and this still ships in the image for local/single-purpose runs (Dockerfile builds, smoke-tests and installs it)
-target_link_libraries(windmill_mcp_http PRIVATE windmill_roadmap)
-
+# A process that logs as a tool process does, for the log's lifecycle at stdin's end, a fatal signal and a stalled stderr.
+add_executable(windmill_log_lifecycle_probe test/platform/adapters/sentry/log_lifecycle_probe.cpp)
+target_link_libraries(windmill_log_lifecycle_probe PRIVATE windmill_platform)
 add_test(NAME log_lifecycle COMMAND ${Python3_EXECUTABLE}
-  ${CMAKE_SOURCE_DIR}/test/platform/adapters/sentry/log_lifecycle_test.py $<TARGET_FILE:windmill_mcp>)
+  ${CMAKE_SOURCE_DIR}/test/platform/adapters/sentry/log_lifecycle_test.py $<TARGET_FILE:windmill_log_lifecycle_probe>)
 
 add_executable(windmill_mcp_tests
   test/http_main.cpp
@@ -659,7 +631,6 @@ add_executable(windmill_mcp_tests
   test/platform/adapters/mcp/McpHttpEndpointTest.cpp
   test/platform/adapters/mcp/CompositeToolHostTest.cpp
   test/platform/adapters/mcp/ToolAnnotationsTest.cpp
-  test/products/roadmap/adapters/mcp/RoadmapToolsTest.cpp
   test/products/roadmap/adapters/mcp/ToolErrorContractTest.cpp
   test/products/roadmap/adapters/mcp/WireCorpusTest.cpp
   test/products/roadmap/adapters/mcp/DoorToolsTest.cpp
@@ -674,7 +645,6 @@ target_link_libraries(windmill_mcp_tests PRIVATE windmill_roadmap windmill_produ
 # a fresh transcript; the source path is handed in so the check finds it from any build tree.
 target_compile_definitions(windmill_mcp_tests PRIVATE
   WM_WIRE_CORPUS_PATH="${CMAKE_SOURCE_DIR}/products/roadmap/adapters/mcp/golden/wire_corpus.json"
-  WM_DOOR_WIRE_CORPUS_PATH="${CMAKE_SOURCE_DIR}/products/roadmap/adapters/mcp/golden/wire_corpus_door.json"
   WM_SCHEMA_SQL="${CMAKE_SOURCE_DIR}/db/schema.sql"
   WM_GYM_ABILITIES_DIR="${WM_API_CONTRACT_DIR}/gym/abilities"
   WM_GYM_ABILITIES_3_DIR="${WM_API_CONTRACT_DIR}/gym/abilities-3")
@@ -767,12 +737,9 @@ add_executable(windmill_adapters_tests
   test/platform/adapters/postgres/PgOAuthRepositoryTest.cpp
   test/platform/adapters/postgres/PgAppleLinkingTest.cpp
   test/platform/adapters/postgres/PgPoolTest.cpp
-  test/products/roadmap/adapters/json/SubgraphJsonTest.cpp
   test/products/roadmap/adapters/json/TreeJsonTest.cpp
   test/products/roadmap/adapters/json/CommandJsonTest.cpp
-  test/products/roadmap/adapters/postgres/PgProgressRepositoryTest.cpp
   test/products/roadmap/adapters/postgres/PgOpLogTest.cpp
-  test/products/roadmap/adapters/postgres/PgTreeRepositoryTest.cpp
   test/products/roadmap/adapters/postgres/PgReminderRepositoryTest.cpp
   test/products/roadmap/adapters/http/TreeApiTest.cpp
   test/products/roadmap/adapters/http/SharePageApiTest.cpp
@@ -780,9 +747,7 @@ add_executable(windmill_adapters_tests
   test/products/roadmap/adapters/http/EngineReadsApiTest.cpp
   test/products/roadmap/adapters/http/OgImageApiTest.cpp
   test/products/roadmap/adapters/http/OgVideoApiTest.cpp
-  test/products/roadmap/adapters/http/TreeRegistryApiTest.cpp
   test/products/roadmap/adapters/http/RemindersApiTest.cpp
-  test/products/roadmap/adapters/ws/CollabTest.cpp
   test/products/roadmap/RoutesTest.cpp
   test/platform/adapters/llm/AiCallBudgetTest.cpp
   test/platform/adapters/llm/AgentLoopTest.cpp

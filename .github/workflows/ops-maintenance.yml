@@ -1,5 +1,5 @@
 # By hand only, from main: pause the whole site for a planned maintenance, or lift the pause (backend/deploy/README.md,
-# "Pause the site"). It refuses while a roadmap cutover or its restore runs.
+# "Pause the site").
 name: Ops · maintenance
 
 on:
@@ -13,31 +13,18 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
   maintenance:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Refuse beside a cutover or its restore
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Refuse from anything but main
         run: |
-          set -euo pipefail
           if [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "Refusing: the pause is switched from main alone." >&2
             exit 1
           fi
-          for workflow in roadmap-cutover.yml ops-roadmap-restore.yml; do
-            for status in queued in_progress waiting requested pending; do
-              runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --status "$status" --json databaseId --jq length)
-              if [ "$runs" -ne 0 ]; then
-                echo "Not now: $workflow has a run $status, and it pauses and lifts the site itself." >&2
-                exit 1
-              fi
-            done
-          done
 
       - name: Pause or lift the site
         env:

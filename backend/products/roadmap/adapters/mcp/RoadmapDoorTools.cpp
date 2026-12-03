@@ -312,7 +312,6 @@ using SentPointers = std::function<std::vector<roadmap::Opens>(const TreeRows&, 
 TreeEdit editTree(Call& call, const TreeId& tree, const UserId& caller, const RoomEdit& edit, const SentPointers& sent = nullptr) {
   TreeEdit edited{noSuchTree(tree)};
   Seq before = 0;
-  NullPresenceBus bus;
   Json::Value landed;
   try {
     landed = call.admitBuilt(roadmap::treePlaceholder(tree.str()), [&](sync::SyncTxn& txn) -> std::optional<Json::Value> {
@@ -321,12 +320,10 @@ TreeEdit editTree(Call& call, const TreeId& tree, const UserId& caller, const Ro
       const AccountRows account = call.rows().account(txn, rows.owner());
       edited.planned = true;
       before = rows.seq();
-      const std::unique_ptr<TreeRoom> room = roadmap::roomOf(rows, account, bus);
+      const std::unique_ptr<TreeRoom> room = roadmap::roomOf(rows, account);
       edited.answer = edit(*room, rows, account, txn);
       if (edited.answer.isError) refuse(edited.answer);
       const Json::Value writes = roadmap::writesOf(rows, *room);
-      // The binding records the intent's deed as it admits it (RoadmapDeeds): the room's own op rows go nowhere.
-      room->dropLandedOps(room->pendingOps().size());
       if (writes.empty()) return std::nullopt;
       return roadmap::intentIn("tree/" + tree.str(), writes);
     });
@@ -952,7 +949,7 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
         const TreeEdit renamed = editTree(call, owning->tree, caller, [&](TreeRoom& room, const TreeRows&, const AccountRows&, sync::SyncTxn& txn) -> ToolResult {
           if (!room.readableBy(caller)) return noSuchTree(tree);
           if (std::optional<WriteRefusal> refusal = writeRefusalFor(caller, room.owner())) return ToolResult::failure(writeRefusalSentence(*refusal));
-          if (room.labelOf(owning->step) != title.asString()) room.applyCommand(RenameNode{owning->step, title.asString()}, clock_.nowMs(), caller);
+          if (room.labelOf(owning->step) != title.asString()) room.applyCommand(RenameNode{owning->step, title.asString()}, clock_.nowMs());
           return ToolResult::json(Json::Value(Json::objectValue));
         });
         if (renamed.answer.isError) return renamed.answer;
@@ -1217,7 +1214,7 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
         const std::vector<NodeId> refused = refusedPointersOf(room, opened);
         countCurrentWriteRefused(refused.size());
         const TreeDiagnostics before = followedDiagnostics(room);
-        const Seq seq = room.applyCommand(*decoded, clock_.nowMs(), caller);
+        const Seq seq = room.applyCommand(*decoded, clock_.nowMs());
         Json::Value out(Json::objectValue);
         out["applied"] = true;
         out["seq"] = static_cast<Json::Int64>(seq);
@@ -1255,7 +1252,7 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
         const KindUpdatePlan& plan = std::get<KindUpdatePlan>(planned);
         const TreeDiagnostics before = followedDiagnostics(room);
         Seq seq = room.head();
-        if (!plan.landsNothing()) seq = room.applyCommands(plan.commands, clock_.nowMs(), caller);
+        if (!plan.landsNothing()) seq = room.applyCommands(plan.commands, clock_.nowMs());
         Json::Value out(Json::objectValue);
         out["applied"] = true;
         out["seq"] = static_cast<Json::Int64>(seq);
@@ -1428,7 +1425,7 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
             countCurrentWriteRefused(refused.size());
             const std::map<NodeId, TreeId> pointersBefore = room.pointers();
             before = followedDiagnostics(room);
-            if (!landsNothing) out["seq"] = static_cast<Json::Int64>(room.applyCommands(batch.commands, clock_.nowMs(), caller));
+            if (!landsNothing) out["seq"] = static_cast<Json::Int64>(room.applyCommands(batch.commands, clock_.nowMs()));
             after = followedDiagnostics(room);
             pointersMoved = !pointersSetSince(pointersBefore, room.pointers()).empty();
             answerDiagnostics(before, after, out);
@@ -1458,7 +1455,7 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
         if (plan.landsNothing()) out["unchanged"] = true;
         if (dryRun) return ToolResult::json(out);
         before = followedDiagnostics(room);
-        if (!plan.landsNothing()) out["seq"] = static_cast<Json::Int64>(room.applyCommands(plan.batch.commands, clock_.nowMs(), caller));
+        if (!plan.landsNothing()) out["seq"] = static_cast<Json::Int64>(room.applyCommands(plan.batch.commands, clock_.nowMs()));
         after = followedDiagnostics(room);
         answerDiagnostics(before, after, out);
         return ToolResult::json(out);
@@ -1501,8 +1498,7 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
         cleared = clearMarks(call, tree, caller, targets, [&](sync::SyncTxn& txn, const TreeRows& rows) {
           if (!rows.exists()) refuse(noSuchTree(tree));
           const AccountRows account = door_.rows().account(txn, rows.owner());
-          NullPresenceBus bus;
-          const std::unique_ptr<TreeRoom> room = roadmap::roomOf(rows, account, bus);
+          const std::unique_ptr<TreeRoom> room = roadmap::roomOf(rows, account);
           if (!room->readableBy(caller)) refuse(noSuchTree(tree));
           if (std::optional<WriteRefusal> refusal = writeRefusalFor(caller, room->owner()))
             refuse(ToolResult::failure(writeRefusalSentence(*refusal)));
@@ -1525,7 +1521,7 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
         for (const Command& command : commands)
           if (std::optional<std::string> reason = room.validate(command)) return ToolResult::failure(*reason);
         const TreeDiagnostics before = followedDiagnostics(room);
-        const Seq seq = room.applyCommands(commands, clock_.nowMs(), caller, branches);
+        const Seq seq = room.applyCommands(commands, clock_.nowMs(), branches);
         Json::Value ids(Json::arrayValue);
         for (const NodeId& node : targets) ids.append(node.str());
         Json::Value pruned(Json::objectValue);
@@ -1677,7 +1673,7 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
           countCurrentWriteRefused(refused.size());
           const std::map<NodeId, TreeId> pointersBefore = room.pointers();
           before = followedDiagnostics(room);
-          const std::optional<Seq> landed = room.importTree(landing, clock_.nowMs(), caller);
+          const std::optional<Seq> landed = room.importTree(landing, clock_.nowMs());
           out["graphApplied"] = true;
           out["progressApplied"] = true;
           out["imported"] = true;

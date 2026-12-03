@@ -11,7 +11,7 @@
             "text" : 
             {
               "count" : 0,
-              "seq" : 0,
+              "seq" : 4,
               "tree" : 
               {
                 "depth" : 0,
@@ -21,14 +21,14 @@
                   "yours" : true
                 },
                 "guides" : [],
-                "id" : "t",
+                "id" : "t_0000000000000001",
                 "kinds" : [],
                 "nodes" : [],
                 "parent" : null,
                 "path" : [],
-                "root" : "t",
+                "root" : "t_0000000000000001",
                 "title" : "Test Roadmap",
-                "url" : "https://app.example/#/app/t"
+                "url" : "https://app.example/#/app/t_0000000000000001"
               }
             },
             "type" : "text"
@@ -49,7 +49,7 @@
             "text" : 
             {
               "applied" : true,
-              "seq" : 1
+              "seq" : 5
             },
             "type" : "text"
           }
@@ -72,7 +72,7 @@
               "diagnosticsClean" : true,
               "id" : "infra",
               "introducedDiagnostics" : [],
-              "seq" : 2
+              "seq" : 6
             },
             "type" : "text"
           }
@@ -95,7 +95,7 @@
               "diagnosticsClean" : true,
               "id" : "root",
               "introducedDiagnostics" : [],
-              "seq" : 3
+              "seq" : 7
             },
             "type" : "text"
           }
@@ -118,7 +118,7 @@
               "diagnosticsClean" : true,
               "id" : "render",
               "introducedDiagnostics" : [],
-              "seq" : 4
+              "seq" : 8
             },
             "type" : "text"
           }
@@ -141,7 +141,7 @@
               "diagnosticsClean" : true,
               "id" : "sync",
               "introducedDiagnostics" : [],
-              "seq" : 5
+              "seq" : 9
             },
             "type" : "text"
           }
@@ -172,8 +172,8 @@
               "dryRun" : false,
               "introducedDiagnostics" : [],
               "removedEdges" : [],
-              "seq" : 6,
-              "treeId" : "t",
+              "seq" : 10,
+              "treeId" : "t_0000000000000001",
               "unchangedEdges" : 0
             },
             "type" : "text"
@@ -194,8 +194,8 @@
           "dryRun" : false,
           "introducedDiagnostics" : [],
           "removedEdges" : [],
-          "seq" : 6,
-          "treeId" : "t",
+          "seq" : 10,
+          "treeId" : "t_0000000000000001",
           "unchangedEdges" : 0
         }
       },
@@ -220,8 +220,8 @@
               "diagnosticsClean" : true,
               "dryRun" : false,
               "introducedDiagnostics" : [],
-              "seq" : 7,
-              "treeId" : "t",
+              "seq" : 11,
+              "treeId" : "t_0000000000000001",
               "unchangedNodeIds" : []
             },
             "type" : "text"
@@ -240,8 +240,8 @@
           "diagnosticsClean" : true,
           "dryRun" : false,
           "introducedDiagnostics" : [],
-          "seq" : 7,
-          "treeId" : "t",
+          "seq" : 11,
+          "treeId" : "t_0000000000000001",
           "unchangedNodeIds" : []
         }
       },
@@ -264,8 +264,8 @@
               "diagnosticsClean" : true,
               "dryRun" : false,
               "introducedDiagnostics" : [],
-              "seq" : 8,
-              "treeId" : "t",
+              "seq" : 12,
+              "treeId" : "t_0000000000000001",
               "unchangedNodeIds" : []
             },
             "type" : "text"
@@ -282,8 +282,8 @@
           "diagnosticsClean" : true,
           "dryRun" : false,
           "introducedDiagnostics" : [],
-          "seq" : 8,
-          "treeId" : "t",
+          "seq" : 12,
+          "treeId" : "t_0000000000000001",
           "unchangedNodeIds" : []
         }
       },
@@ -319,8 +319,8 @@
                   "status" : "complete"
                 }
               ],
-              "seq" : 8,
-              "treeId" : "t"
+              "seq" : 12,
+              "treeId" : "t_0000000000000001"
             },
             "type" : "text"
           }
@@ -349,8 +349,8 @@
               "status" : "complete"
             }
           ],
-          "seq" : 8,
-          "treeId" : "t"
+          "seq" : 12,
+          "treeId" : "t_0000000000000001"
         }
       },
       "step" : 9,
@@ -379,7 +379,7 @@
               "nodes" : 2,
               "prerequisiteMode" : "merge",
               "progressApplied" : true,
-              "seq" : 9,
+              "seq" : 13,
               "tombstoned" : 
               {
                 "edges" : 0,
@@ -470,7 +470,7 @@
               [
                 "ghost"
               ],
-              "seq" : 9,
+              "seq" : 13,
               "tombstoned" : 
               {
                 "edges" : 0,
@@ -504,10 +504,10 @@
               "dryRun" : false,
               "introducedDiagnostics" : 
               [
-                "loop of trees from \"docs\" through \"t\""
+                "loop of trees from \"docs\" through \"t_0000000000000001\""
               ],
-              "seq" : 10,
-              "treeId" : "t",
+              "seq" : 13,
+              "treeId" : "t_0000000000000001",
               "unchangedNodeIds" : []
             },
             "type" : "text"
@@ -525,10 +525,10 @@
           "dryRun" : false,
           "introducedDiagnostics" : 
           [
-            "loop of trees from \"docs\" through \"t\""
+            "loop of trees from \"docs\" through \"t_0000000000000001\""
           ],
-          "seq" : 10,
-          "treeId" : "t",
+          "seq" : 13,
+          "treeId" : "t_0000000000000001",
           "unchangedNodeIds" : []
         }
       },
@@ -608,7 +608,7 @@
             "text" : 
             {
               "count" : 5,
-              "seq" : 10,
+              "seq" : 13,
               "tree" : 
               {
                 "depth" : 0,
@@ -622,11 +622,11 @@
                   {
                     "text" : "Ship the root first; render and sync follow it.",
                     "title" : "Test Roadmap",
-                    "treeId" : "t",
+                    "treeId" : "t_0000000000000001",
                     "yours" : true
                   }
                 ],
-                "id" : "t",
+                "id" : "t_0000000000000001",
                 "kinds" : 
                 [
                   {
@@ -637,49 +637,6 @@
                 ],
                 "nodes" : 
                 [
-                  {
-                    "color" : "olive",
-                    "icon" : "",
-                    "id" : "docs",
-                    "label" : "Docs",
-                    "opens" : 
-                    {
-                      "state" : "open",
-                      "title" : "Test Roadmap",
-                      "treeId" : "t"
-                    },
-                    "prerequisites" : 
-                    [
-                      "render"
-                    ],
-                    "state" : "locked",
-                    "status" : "none"
-                  },
-                  {
-                    "color" : "terracotta",
-                    "icon" : "",
-                    "id" : "launch",
-                    "label" : "Launch",
-                    "prerequisites" : 
-                    [
-                      "docs",
-                      "sync"
-                    ],
-                    "state" : "locked",
-                    "status" : "none"
-                  },
-                  {
-                    "color" : "sky",
-                    "icon" : "",
-                    "id" : "render",
-                    "label" : "Renderer Core",
-                    "prerequisites" : 
-                    [
-                      "root"
-                    ],
-                    "state" : "available",
-                    "status" : "none"
-                  },
                   {
                     "color" : "gold",
                     "description" : "the crown of the tree\n\nshipped when render and sync are done",
@@ -693,29 +650,77 @@
                         "url" : "https://windmill.works"
                       }
                     ],
+                    "order" : "a0",
                     "prerequisites" : [],
                     "state" : "complete",
                     "status" : "complete",
                     "summary" : "the crown of the tree\n\nshipped when render and sync are done"
                   },
                   {
+                    "color" : "sky",
+                    "icon" : "",
+                    "id" : "render",
+                    "label" : "Renderer Core",
+                    "order" : "a1",
+                    "prerequisites" : 
+                    [
+                      "root"
+                    ],
+                    "state" : "available",
+                    "status" : "none"
+                  },
+                  {
                     "color" : "plum",
                     "icon" : "",
                     "id" : "sync",
                     "label" : "Sync",
+                    "order" : "a2",
                     "prerequisites" : 
                     [
                       "root"
                     ],
                     "state" : "complete",
                     "status" : "complete"
+                  },
+                  {
+                    "color" : "olive",
+                    "icon" : "",
+                    "id" : "docs",
+                    "label" : "Docs",
+                    "opens" : 
+                    {
+                      "state" : "open",
+                      "title" : "Test Roadmap",
+                      "treeId" : "t_0000000000000001"
+                    },
+                    "order" : "a3",
+                    "prerequisites" : 
+                    [
+                      "render"
+                    ],
+                    "state" : "locked",
+                    "status" : "none"
+                  },
+                  {
+                    "color" : "terracotta",
+                    "icon" : "",
+                    "id" : "launch",
+                    "label" : "Launch",
+                    "order" : "a4",
+                    "prerequisites" : 
+                    [
+                      "sync",
+                      "docs"
+                    ],
+                    "state" : "locked",
+                    "status" : "none"
                   }
                 ],
                 "parent" : null,
                 "path" : [],
-                "root" : "t",
+                "root" : "t_0000000000000001",
                 "title" : "Test Roadmap",
-                "url" : "https://app.example/#/app/t"
+                "url" : "https://app.example/#/app/t_0000000000000001"
               }
             },
             "type" : "text"
@@ -798,7 +803,7 @@
                   [
                     {
                       "title" : "Test Roadmap",
-                      "treeId" : "t"
+                      "treeId" : "t_0000000000000001"
                     }
                   ]
                 }
@@ -871,8 +876,8 @@
               [
                 "docs"
               ],
-              "seq" : 10,
-              "treeId" : "t"
+              "seq" : 13,
+              "treeId" : "t_0000000000000001"
             },
             "type" : "text"
           }
@@ -906,8 +911,8 @@
           [
             "docs"
           ],
-          "seq" : 10,
-          "treeId" : "t"
+          "seq" : 13,
+          "treeId" : "t_0000000000000001"
         }
       },
       "step" : 19,
@@ -960,7 +965,7 @@
               [
                 "docs"
               ],
-              "seq" : 10,
+              "seq" : 13,
               "tombstoned" : 
               {
                 "edges" : 0,
@@ -1010,8 +1015,8 @@
               [
                 "docs"
               ],
-              "seq" : 11,
-              "treeId" : "t",
+              "seq" : 14,
+              "treeId" : "t_0000000000000001",
               "unchangedNodeIds" : []
             },
             "type" : "text"
@@ -1046,8 +1051,8 @@
           [
             "docs"
           ],
-          "seq" : 11,
-          "treeId" : "t",
+          "seq" : 14,
+          "treeId" : "t_0000000000000001",
           "unchangedNodeIds" : []
         }
       },
@@ -1077,8 +1082,8 @@
               [
                 "docs"
               ],
-              "seq" : 11,
-              "treeId" : "t",
+              "seq" : 14,
+              "treeId" : "t_0000000000000001",
               "unchanged" : true
             },
             "type" : "text"
@@ -1102,8 +1107,8 @@
           [
             "docs"
           ],
-          "seq" : 11,
-          "treeId" : "t",
+          "seq" : 14,
+          "treeId" : "t_0000000000000001",
           "unchanged" : true
         }
       },
@@ -1119,17 +1124,17 @@
             "text" : 
             {
               "created" : true,
-              "parentSeq" : 12,
+              "parentSeq" : 15,
               "subtree" : 
               {
                 "depth" : 1,
-                "id" : "t_d1",
+                "id" : "t_0000000000000002",
                 "parent" : 
                 {
                   "step" : "sync",
-                  "tree" : "t"
+                  "tree" : "t_0000000000000001"
                 },
-                "root" : "t"
+                "root" : "t_0000000000000001"
               }
             },
             "type" : "text"
@@ -1150,17 +1155,17 @@
             "text" : 
             {
               "created" : false,
-              "parentSeq" : 12,
+              "parentSeq" : 15,
               "subtree" : 
               {
                 "depth" : 1,
-                "id" : "t_d1",
+                "id" : "t_0000000000000002",
                 "parent" : 
                 {
                   "step" : "sync",
-                  "tree" : "t"
+                  "tree" : "t_0000000000000001"
                 },
-                "root" : "t"
+                "root" : "t_0000000000000001"
               }
             },
             "type" : "text"
@@ -1188,7 +1193,7 @@
                   "subtree" : 
                   {
                     "done" : 0,
-                    "id" : "t_d1",
+                    "id" : "t_0000000000000002",
                     "state" : "open",
                     "total" : 0
                   }

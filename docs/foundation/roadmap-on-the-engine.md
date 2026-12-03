@@ -10,16 +10,12 @@ so reviews, code and roadmap nodes can cite them.
 [sync engine](engine.md), beside gym and journal: the registry is pinned
 (`packages/api-contract/sync/roadmap.registry.json`, composed beside gym's and journal's), the
 engine's JavaScript reference model server carries its rules ([engine](engine.md) Appendix A.1), the
-C++ server binds roadmap (`backend/products/roadmap/sync/`) and serves its scopes where
-`ROADMAP_ENGINE_ENABLED` is set, as production's host sets it, and the web's room reads the device's
-copy (§8.4). Production's roadmaps were adopted by §8.1's cutover, whose record is in
-[the deploy runbook](../../backend/deploy/README.md#roadmaps-cutover-onto-the-sync-engine). Roadmap's
-own sync, a lattice and a socket described in [graph sync](../GRAPH_SYNC_DESIGN.md) and
-[the roadmap tree engine](../../backend/SPEC.md), serves only where the switch is unset; the web holds
-none of it but the old stores' reader the carry-over uses (§8.2), and the server's code and tables
-remain until their deletion (§12). The build order, that deletion included, lives in the
-Roadmap on the engine roadmap tree, which the dogfood tree (`t_9362d9bc883e0a1e`) opens from the node
-`roadmap-on-the-engine`; the deletion is its node `m5-delete-roadmaps-own-sync`.
+C++ server binds roadmap (`backend/products/roadmap/sync/`) and serves its scopes, and the web's room
+reads the device's copy (§8.4). Production's roadmaps were adopted by §8.1's cutover. Roadmap's own sync, a
+lattice and a socket, is deleted from the web and the server: the web keeps the old stores' reader the carry-over
+uses (§8.2), and the server keeps its old tables, which only an account's erasure touches, and the 410s its retired
+routes and socket answer (§8.3). The build order lives in the Roadmap on the engine roadmap tree, which the dogfood
+tree (`t_9362d9bc883e0a1e`) opens from the node `roadmap-on-the-engine`.
 
 **Scope:** Roadmap's move onto the sync engine and the [domain kit](domain-kit.md): the registry,
 the rules every surface shares, what the engine and the kit must gain first, the server's side, the
@@ -359,16 +355,11 @@ What a device tells a person when a change of theirs met one made elsewhere.
 
 ### §8.1 Production's roadmaps
 
-The data moves in one planned cutover, rehearsed against a copy of production, with the site in
-maintenance for its length and a verified backup to return to. (R-5) `windmill_roadmap_adopt` runs it
-stage by stage, printing counts and verdicts alone
-([its README](../../backend/products/roadmap/adoption/README.md)), inside the Roadmap cutover workflow
-([the deploy runbook](../../backend/deploy/README.md#roadmaps-cutover-onto-the-sync-engine)), which pauses the site,
-stops the server, takes and verifies the backup, runs the move, starts the server serving roadmap's scopes,
-promotes the web whose room reads the replica (§8.4), walks the stack and lifts the pause. The server is stopped for the move,
-and the tool checks it: a stage refuses to start while any other client is connected to the database,
-and each owner's adoption reads their rows again under a lock that holds every writer off roadmap's
-tables, stopping where they differ from those it planned from.
+The data moved in one planned cutover, rehearsed against a copy of production, with the site in
+maintenance for its length and a verified backup to return to (R-5). Its rules stand below; the demo seeder
+(`windmill_roadmap_seed_demo`, [its README](../../backend/products/roadmap/adoption/README.md)) keeps them, adopting the
+public demo on a database that does not hold it, and the host's switch and floor the move left are in
+[the deploy runbook](../../backend/deploy/README.md#roadmaps-switch-onto-the-sync-engine).
 
 - Roadmap's tables take the engine's envelope: scope, `seq`, `rc`, `ru`, `born`, life and a stamp
   for each field.
@@ -530,7 +521,7 @@ items it carried, and each record it set aside for §6's one list.
   body code `client-update-required`, and so do the reads and writes §7's table retires, all before
   authentication or parsing. A browser cannot read why an upgrade failed, so a room whose socket
   never opens reads the plain `GET`: that answer is how it learns its build is retired. The server
-  answers so wherever `ROADMAP_ENGINE_ENABLED` serves roadmap's scopes, and logs each refusal as one
+  answers so, and logs each refusal as one
   line under the route's static operation, never as an Issue.
 - A tab older than that release stays offline and keeps what it writes in the old store, which the
   next load of the new bundle carries over (§8.2).
@@ -585,19 +576,17 @@ What changes is built only from boards marked ✅ Ready for dev:
   failures to Sentry under static names.
 - Clients emit an event when a change of theirs landed by §6's rules and when one cannot land, with
   the rule or the refusal's code and no text of the person's.
-- The cutover reports each stage, and its audit's counts.
+- The demo seeder (`windmill_roadmap_seed_demo`) logs its one completion and prints its counts.
 - The browser's carry-over emits how much it carried, as counts, and reports a store it could not
   read.
 
-## §12 What retires
+## §12 What retired
 
-- The backend's rooms, the roadmap socket, presence, the lattice and its JSON, the land-sequence
-  columns on roadmap's tables and the routes §7's table retires.
-- The web's roadmap sync and its stores.
-- [Graph sync](../GRAPH_SYNC_DESIGN.md), and the parts of
-  [the roadmap tree engine](../../backend/SPEC.md) and the web's roadmap architecture that describe
-  them, rewritten in the change that removes each.
-- `backend/test/golden`, which gates nothing.
+- The backend's rooms, the roadmap socket, presence and the routes §7's table retires, which answer 410 (§8.3). The
+  lattice stays as the domain the door plans an edit in (`TreeRoom`, built from a tree scope's rows); the old tables
+  and their land-sequence columns stay, served by nothing.
+- The web's roadmap sync and its stores, but for the reader the carry-over uses (§8.2).
+- The graph sync document and `backend/test/golden`.
 
 ## §13 Values
 
