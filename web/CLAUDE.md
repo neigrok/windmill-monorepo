@@ -284,9 +284,6 @@ The runner makes one directory for the run, names it to the test files in `WM_TE
 The roadmap test host (`test/products/roadmap/skillTreeViewHost.js`) leaves each of its two bundles there for the files
 that start after it; a file run directly with `node --test` builds its own.
 
-`vite.config.js` checks that roadmap's `DEFAULT_KINDS` and `GENESIS_STAMP` match
-`packages/api-contract/genesis.js`, preserving agreement between device and server trees.
-
 Verify an existing build against a running local backend from the repository root:
 
 ```sh

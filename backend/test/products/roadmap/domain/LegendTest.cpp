@@ -1,4 +1,6 @@
+#include "platform/domain/sync/FractionalIndex.h"
 #include "products/roadmap/domain/Legend.h"
+#include "products/roadmap/sync/RoadmapRules.h"
 #include "test/testing.h"
 
 #include <fstream>
@@ -35,6 +37,23 @@ TEST(the_kinds_a_roadmap_is_born_with_are_the_shared_contracts_seed) {
     kinds += "  { id: '" + kind.id.str() + "', hue: '" + std::string(toString(kind.hue)) + "', label: '" + kind.label +
              "', description: '" + kind.description + "' },\n";
   CHECK(text.str().find("export const DEFAULT_KINDS = [\n" + kinds + "];") != std::string::npos);
+}
+
+// A subtree is born with the kinds create_tree plants for a roadmap given none, each at the order key create_tree
+// writes it under, so the seed's chain reaches from genesis.js through Legend::bornWith to every subtree birth.
+TEST(a_subtree_is_born_with_the_kinds_a_roadmap_is_born_with_in_their_order) {
+  const std::vector<Kind> born = Legend::bornWith({});
+  REQUIRE_EQ(roadmap::engine::kGenesisKinds.size(), born.size());
+  std::optional<std::string> ord;
+  for (std::size_t i = 0; i < born.size(); ++i) {
+    const roadmap::engine::GenesisKind& genesis = roadmap::engine::kGenesisKinds[i];
+    ord = sync::between(ord, std::nullopt);
+    CHECK_EQ(std::string(genesis.id), born[i].id.str());
+    CHECK_EQ(std::string(genesis.hue), std::string(toString(born[i].hue)));
+    CHECK_EQ(std::string(genesis.label), born[i].label);
+    CHECK_EQ(std::string(genesis.description), born[i].description);
+    CHECK_EQ(std::string(genesis.ord), *ord);
+  }
 }
 
 TEST(add_kind_appends_at_end_and_owns_its_hue) {

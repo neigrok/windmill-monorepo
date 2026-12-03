@@ -158,11 +158,14 @@ the sentence beside each refusal code. The backend embeds them and the apps ship
 
 ## `genesis.js`
 
-The kinds a roadmap is born with when it is given none: build · learn · milestone. The web plants
-them from here (`model/Legend.js`, the sync reference's `GENESIS_KINDS`), and the backend's
-`Legend::bornWith` is pinned to these bytes by `LegendTest`
-(`the_kinds_a_roadmap_is_born_with_are_the_shared_contracts_seed`). `GENESIS_STAMP` is the stamp the
-kinds carry in a device's old local store, which the carry-over reads.
+The kinds a roadmap is born with when it is given none: build · learn · milestone. Two modules import
+them from here: the web's `model/Legend.js` and the sync reference's roadmap product
+(`sync/reference/roadmap/product.js`, whose `GENESIS_KINDS` adds each kind's `ord`). Two keep a copy
+pinned to these bytes: the web domain's `GENESIS_KINDS` (`domain/roadmapRules.js`, by `rules.test.js`)
+and the backend's `Legend::bornWith` (by `LegendTest`,
+`the_kinds_a_roadmap_is_born_with_are_the_shared_contracts_seed`); the backend's subtree births
+(`kGenesisKinds`, `sync/RoadmapRules.h`) are pinned to `Legend::bornWith`. `GENESIS_STAMP` is the stamp
+the kinds carry in a device's old local store, which the web's carry-over reads.
 
 ## `roadmap/layout/`
 

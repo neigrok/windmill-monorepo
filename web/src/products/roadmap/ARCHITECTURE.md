@@ -1280,8 +1280,9 @@ The domain's graph (`domainReading` in `model/domainReads.js`, one `FollowGraph`
 authority for locked, available and complete, and for what a step still owes (`owed`, and `owedIndex` for every step in
 one pass) and what completing it opens (`unlocks`); the Board is the domain's `BoardRead`. An edge inherits its source
 node's state. Legend order is each kind's `ord` (`domain/kinds.js`), which the room never reorders and the carry-over
-writes by `MoveKind`; `model/Legend.js`'s array operations serve the room's legend and import drafts. Genesis kinds and stamps come from
-`packages/api-contract/genesis.js`, checked by `vite.config.js`.
+writes by `MoveKind`; `model/Legend.js`'s array operations serve the room's legend and import drafts. `model/Legend.js` takes the genesis
+kinds and stamp from `packages/api-contract/genesis.js`; the domain's `GENESIS_KINDS` (`domain/roadmapRules.js`) is a
+copy that `rules.test.js` pins to it.
 
 `theme.js` supplies WebGL's resolved light and dark palettes, shared geometry and the DOM kind-hue fallback.
 Kind chooses hue; progress chooses tier; structural form distinguishes linked, unnamed and unlinked nodes; a node that
