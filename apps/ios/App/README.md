@@ -1455,10 +1455,11 @@ the whole roadmap, five pinches in with a pan after each, and five pinches out. 
 that draws the picture, with the layout's share of it, and for each gesture the gaps between the frames a display link
 on the main actor sees and how long the main actor worked in each, its commit to the screen included (`GraphFrames`).
 
-`apps/ios/GraphBench` puts the same Graph on a device's own screen, in an app of its own that compiles `GraphPicture`,
-`GraphCamera`, `GraphDrawing` and `GraphSurface` from here and draws the handbook on the room's own surface, alone on
-the screen ([its README](../GraphBench/README.md)). One command builds it, runs it on a phone or on a simulator and
-removes it: a script pans and pinches at five cameras, at 5,000 steps and at the first 1,000, under each of the four
+`apps/ios/GraphBench` puts the same Graph on a device's own screen, in an app of its own that compiles `RoadmapGraph`
+and `RoadmapGraphCanvas`, with what they draw with, from here and shows the handbook on the room's own canvas, alone on
+the screen, the canvas standing in the bench where it stands in the room (`GraphRoom`) ([its
+README](../GraphBench/README.md)). One command builds it, runs it on a phone or on a simulator and removes it: a
+script's finger pans and pinches the Graph at five cameras, the Graph measuring its frames as it does in the room, at 5,000 steps and at the first 1,000, under each of the four
 ways the surface can keep a pinch's frames (`GraphPinch`). `SHORT=1` runs the 5,000 steps at the whole roadmap and at
 zoom 0.011 alone, every way three times. It judges a pan or a pinch over its budget when more than a tenth of its
 frames are later than a frame and a half, or when it is given fewer than nine tenths of the 180 frames its three
