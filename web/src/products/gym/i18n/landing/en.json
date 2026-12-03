@@ -87,7 +87,7 @@
   "gym.landing.questions.changeQuestion": "Will the AI coach change my program by itself?",
   "gym.landing.questions.changeAnswer": "No. A change to a routine you already have is a proposal that waits for your Apply.",
   "gym.landing.questions.assistantQuestion": "Can Claude or another assistant read my workout log?",
-  "gym.landing.questions.assistantAnswer": "Yes. An assistant you connect reads your workouts with the access you grant it. The connect page names Claude Desktop, Claude Code, Cursor and Codex.",
+  "gym.landing.questions.assistantAnswer": "Yes. An assistant you connect reads your workouts with the access you grant it. The connect page names Claude, ChatGPT, Cursor, VS Code, Claude Code and Codex, and any other MCP client.",
   "gym.landing.questions.e1rmQuestion": "Is an estimated 1RM accurate?",
   "gym.landing.questions.e1rmAnswer": "It is an estimate worked out from the weight and reps you logged. Read the line over weeks, not one number.",
   "gym.landing.questions.browserQuestion": "Can I log a workout in the browser?",

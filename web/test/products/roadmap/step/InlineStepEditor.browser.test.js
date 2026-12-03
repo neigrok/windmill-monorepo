@@ -197,7 +197,7 @@ for (const action of ['Add step', 'Connect']) {
       assert.equal(await page.evaluate(() => window.draftStore.getSnapshot()), null);
       await page.getByRole('menuitem', { name: action, exact: true }).click();
       await page.getByRole('article').waitFor({ state: 'detached' });
-      if (action === 'Add step') assert.equal(await page.evaluate(() => window.session.treeData().nodes.length), before + 1);
+      if (action === 'Add step') await page.waitForFunction((count) => window.session.treeData().nodes.length === count, before + 1, { timeout: 5000 });
       else await page.getByRole('group', { name: 'Choose a step to connect', exact: true }).waitFor();
       assert.equal(await page.locator('.st-draft-decision').count(), 0);
       assert.deepEqual(errors, []);

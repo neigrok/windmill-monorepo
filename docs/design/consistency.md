@@ -153,6 +153,44 @@ matching the container does not establish that its inherited text is current.
   - The confirm's Cancel takes the focus as it opens and shows its focus ring, which S.04c and S.05b/c do not draw.
   For the designer: draw the narrow head with one verb, the outcome line, the reminder row's privacy line, a key's reach
   and the close's two lines above.
+- **Connect against the Instrument boards.** The web (`web/src/shell/connect/`) differs from C.01–C.08 (Shell file,
+  section `458:686`) in these places:
+  - A row's Copy reads *Copy URL* or *Copy command* from 744px; the boards' Regular client row draws an 86px pill with the
+    glyph alone and no text layer.
+  - The lede says *With the access you allow, they can read and change your roadmaps and training log, deleting
+    included. You can set your tool to ask before each change.*, where the boards say *you approve each change in the
+    tool*: Windmill holds no tool to asking, and a script with a key asks nothing.
+  - The steps are the vendors' guides as read on 2026-12-03 (`clients.js` names each guide). Claude's third and fourth
+    steps read *Name it Windmill, paste the URL and choose Continue twice.* and *Choose Sign in now and Register
+    automatically, then Add.* (*Allow in the browser* in its detail), where C.02 draws *Choose Connect, then Allow*: the
+    guide's flow for individual plans has no Connect, and Windmill registers clients itself and publishes no client
+    metadata document. ChatGPT's second step keeps a description's example in its detail. Claude Code's line says
+    *select windmill and sign in from its menu*, where C.04 draws *choose Authenticate*, a label the guide does not use.
+    VS Code's install line says *Review it in VS Code and choose Install, then Allow in the browser.*, as its install link
+    opens the server for review, and its hand-added file is `~/.copilot/mcp-config.json` with `mcpServers`, `type`, `url`
+    and `tools`, where C.03 draws `.vscode/mcp.json` with `servers`, the Local harness's file, which VS Code removes in
+    February 2027. Cursor's hand-added file has a line under it, *Then turn Windmill on under Customize, and Allow in the
+    browser.* Codex, which no board opens, opens to its command, *codex mcp login*, *run /mcp to see that Windmill is
+    connected* and its `config.toml` by hand; its guide signs a server in with *codex mcp login* and names no
+    *Authenticate* in Codex's settings. Other ends on *Allow access in the browser when your client asks.*
+  - Each vendor client's steps end in a link to its guide (*Claude setup guide*); no board draws one.
+  - For clients without sign-in leads with the key's reach as Settings says it, *Keep it private, like a password.* and
+    *Use one only when your tool can’t sign in.* Signed out the form keeps its name field, where C.07 draws Create key
+    alone, and Create key opens the sign-in door, where C.07's NOTE says the create resumes after sign-in: a sign-in
+    through the door hands the form back with the name kept and the focus on its button, and only a press creates the
+    key, so none is made after a door the person closed, in another tab, or for an account they did not see. Signed in,
+    the button names the account (*Create key for sam@example.com*), which no board draws. *Manage keys in Settings*
+    stands under the shown key, where C.05 draws it beside Done; a key stays shown until Done, whatever the disclosure's
+    Hide does, and a key created while the area is hidden opens it; and a hairline stays between the open key area and
+    Trouble connecting, which C.05 and C.07 leave out.
+  - C.01's NOTE names the create's event `key_created`; the page tells `api_key_mint` with `door: connect`, the event
+    Settings tells for the same act.
+  - A connected row's facts read the time as Settings writes it (*used 2h ago*), where the boards draw *2 h ago*.
+  - On a phone Back stays at the head of the page, its Esc hidden on a touch screen, where C.08 starts at the title.
+  - The page keeps the name Cursor while cursor.com/docs redirects to docs.grok.com, which calls the product Grok Build;
+    the app's own name is unchecked.
+  For the designer: draw the row's worded Copy, the lede, the steps as the guides give them, the guide link, the key
+  area's lines and its account button, and Back on a phone.
 
 ### Sync engine
 

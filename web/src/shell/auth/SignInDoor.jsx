@@ -16,7 +16,7 @@ const SIGN_IN_PARAM = 'signin';
 const DoorContext = createContext(null);
 
 // open() shows the door, open({ resume }) reopens it on its wait panel, open({ onSent }) tells the
-// caller a link went out.
+// caller a link went out, and open({ onDismissed }) tells it the person closed the door without signing in.
 export function useSignInDoor() {
   return useContext(DoorContext).open;
 }
@@ -34,12 +34,12 @@ export function useSignInDoorHost() {
 
 export function SignInDoorProvider({ children }) {
   const { status } = useAuth();
-  const [request, setRequest] = useState(null); // null while shut; { resume, onSent } while open
+  const [request, setRequest] = useState(null); // null while shut; { resume, onSent, onDismissed } while open
   const [hosts, setHosts] = useState([]);
   const [urlAsked, setUrlAsked] = useState(false);
 
   const open = useCallback((options = {}) => {
-    setRequest({ resume: options.resume ?? null, onSent: options.onSent ?? null });
+    setRequest({ resume: options.resume ?? null, onSent: options.onSent ?? null, onDismissed: options.onDismissed ?? null });
   }, []);
 
   const lendHost = useCallback((element, lending) => {
@@ -107,7 +107,7 @@ export function SignInDoorProvider({ children }) {
     <DoorContext.Provider value={value}>
       {children}
       {request && createPortal(
-        <SignInDialog open resume={request.resume} onClose={() => setRequest(null)} onSend={send} onGoogle={google} />,
+        <SignInDialog open resume={request.resume} onClose={() => { request.onDismissed?.(); setRequest(null); }} onSend={send} onGoogle={google} />,
         host ?? document.body,
       )}
     </DoorContext.Provider>

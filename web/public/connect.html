@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Windmill Roadmap &amp; Gym MCP server | Connect your AI assistant</title>
-    <meta name="description" content="Connect Claude, Cursor or Codex to Windmill to build a personal skill tree or read your workout log. Review the access your assistant requests before you approve the connection." />
+    <meta name="description" content="Connect Claude, ChatGPT, Cursor, VS Code or Codex to Windmill to build a personal skill tree or read your workout log. Review the access your assistant requests before you approve the connection." />
     <link rel="canonical" href="https://windmill.works/connect.html" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
 
@@ -12,7 +12,7 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Windmill" />
     <meta property="og:title" content="Windmill Roadmap &amp; Gym MCP server | Connect your AI assistant" />
-    <meta property="og:description" content="Connect Claude, Cursor or Codex to Windmill to build a personal skill tree or read your workout log. Review the access your assistant requests before you approve the connection." />
+    <meta property="og:description" content="Connect Claude, ChatGPT, Cursor, VS Code or Codex to Windmill to build a personal skill tree or read your workout log. Review the access your assistant requests before you approve the connection." />
     <meta property="og:url" content="https://windmill.works/connect.html" />
     <meta property="og:image" content="https://windmill.works/og-image.png" />
     <meta property="og:image:type" content="image/png" />
@@ -22,7 +22,7 @@
     <meta property="og:locale" content="en_US" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Windmill Roadmap &amp; Gym MCP server | Connect your AI assistant" />
-    <meta name="twitter:description" content="Connect Claude, Cursor or Codex to Windmill to build a personal skill tree or read your workout log. Review the access your assistant requests before you approve the connection." />
+    <meta name="twitter:description" content="Connect Claude, ChatGPT, Cursor, VS Code or Codex to Windmill to build a personal skill tree or read your workout log. Review the access your assistant requests before you approve the connection." />
     <meta name="twitter:image" content="https://windmill.works/og-image.png" />
     <meta name="twitter:image:alt" content="The Windmill share card — a hand-drawn skill tree on a cream background with terracotta, gold, and sky nodes, and the Windmill wordmark." />
 
@@ -93,13 +93,15 @@
     <main class="wrap" id="content">
       <article class="doc">
         <h1>Build Windmill with your AI tools</h1>
-        <div class="upd">Updated August 2026</div>
-        <p class="lede">Windmill speaks MCP. Point Claude, Cursor, or Codex at one hosted URL and your agent can build your roadmaps and keep your workout log with you. The snippet carries no secret — your browser handles the sign-in.</p>
+        <div class="upd">Updated December 2026</div>
+        <p class="lede">Windmill speaks MCP. Point Claude, ChatGPT, Cursor, VS Code or Codex at one hosted URL and your agent can build your roadmaps and keep your workout log with you. The snippet carries no secret — your browser handles the sign-in.</p>
 
         <div class="clients">
-          <span class="client">Claude Desktop</span>
-          <span class="client">Claude Code</span>
+          <span class="client">Claude</span>
+          <span class="client">ChatGPT</span>
           <span class="client">Cursor</span>
+          <span class="client">VS Code</span>
+          <span class="client">Claude Code</span>
           <span class="client">Codex</span>
           <span class="client">any MCP client</span>
         </div>
@@ -116,11 +118,11 @@
 
         <h2>One exchange, end to end</h2>
         <p>The workout log is the clearest thing this URL is for, so here is the whole of it. <strong>Sunday, in your own tool:</strong> &ldquo;Look at my last twelve weeks of bench. Write me a four-week block — heavier triples, and swap the flies for incline work.&rdquo; <strong>Monday, in gym:</strong> a proposal waiting on Push&nbsp;A. You read the diff, you tap Apply, you train.</p>
-        <p>It needs an AI tool of your own that speaks MCP — Claude Desktop, Claude Code, Cursor, Codex, or any other MCP client. If you haven't got one, this is not for you yet, and the log stays free regardless: <strong>connecting your log costs nothing, and there is nothing here to buy.</strong> No plan gates the workout log or these tools, and no checkout in Windmill can complete today.</p>
+        <p>It needs an AI tool of your own that speaks MCP — Claude, ChatGPT, Cursor, VS Code, Claude Code, Codex, or any other MCP client. If you haven't got one, this is not for you yet, and the log stays free regardless: <strong>connecting your log costs nothing, and there is nothing here to buy.</strong> No plan gates the workout log or these tools, and no checkout in Windmill can complete today.</p>
 
         <h2>No keys to paste</h2>
         <p>First connect opens your browser to approve — no keys to paste. The screen lists exactly what the tool asked for: product by product, and level by level — read, write, delete. A level you didn't grant is a tool it can never see. None of them sees your chats. A tool that asks for nothing in particular is asking for your whole account, deleting included; the screen says so in those words.</p>
-        <p>Need a static token for a client that can't do OAuth? Sign in, then <a href="/app/connect">Connect &rarr; API keys</a> to mint one. A minted key has no levels to pick: it reaches your roadmaps and training log through MCP, every level, deleting included, until you revoke it — so guard it like a password and revoke it in Settings the moment you don't need it.</p>
+        <p>Need a static token for a client that can't sign in? Sign in, then <a href="/app/connect">Connect AI tools &rarr; For clients without sign-in</a> to create one. A minted key has no levels to pick: it reaches your roadmaps and training log through MCP, every level, deleting included, until you revoke it — so guard it like a password and revoke it in Settings the moment you don't need it.</p>
 
         <h2>Quickstart</h2>
         <p>Any MCP client — drop this in your config, pointed at <a href="https://windmill.works/mcp">https://windmill.works/mcp</a>:</p>
@@ -133,29 +135,37 @@
 }</pre>
         </div>
 
-        <p class="tool"><strong>Claude Desktop</strong> — Settings &rarr; Connectors &rarr; Add custom connector, name it Windmill, paste the URL:</p>
+        <p class="tool"><strong>Claude</strong> — on the web or in the desktop app, Customize &rarr; Connectors &rarr; + Add &rarr; Add custom connector. Name it Windmill, paste the URL, choose Continue twice, then Sign in now and Register automatically, Add, and Allow in the browser:</p>
         <div class="well">
-          <div class="wl">CONNECTOR URL</div>
+          <div class="wl">SERVER URL</div>
           <pre class="pre"><span class="hl">https://windmill.works/mcp</span></pre>
         </div>
 
-        <p class="tool"><strong>Claude Code</strong> — one line in the terminal:</p>
+        <p class="tool"><strong>ChatGPT</strong> — at chatgpt.com/plugins, + &rarr; Add custom MCP server. Name it Windmill, paste the same URL under Connection, choose OAuth, accept the warning and Create as a plugin; install it, Allow in the browser, then type @ in a new chat. Your account and workspace settings decide whether you can.</p>
+
+        <p class="tool"><strong>Cursor</strong> — <a href="cursor://anysphere.cursor-deeplink/mcp/install?name=windmill&amp;config=eyJ1cmwiOiJodHRwczovL3dpbmRtaWxsLndvcmtzL21jcCJ9">install it in one click</a>, or add it to <code>~/.cursor/mcp.json</code> and turn it on under Customize:</p>
+        <div class="well">
+          <div class="wl">~/.cursor/mcp.json</div>
+          <pre class="pre">{ "mcpServers": { "windmill": { "url": "<span class="hl">https://windmill.works/mcp</span>" } } }</pre>
+        </div>
+
+        <p class="tool"><strong>VS Code</strong> — <a href="vscode:mcp/install?%7B%22name%22%3A%22windmill%22%2C%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fwindmill.works%2Fmcp%22%7D">install it in one click</a>, or add it to the Copilot user file:</p>
+        <div class="well">
+          <div class="wl">~/.copilot/mcp-config.json</div>
+          <pre class="pre">{ "mcpServers": { "windmill": { "type": "http", "url": "<span class="hl">https://windmill.works/mcp</span>", "tools": ["*"] } } }</pre>
+        </div>
+
+        <p class="tool"><strong>Claude Code</strong> — one line in the terminal, then run <code>/mcp</code>, select windmill and sign in:</p>
         <div class="well">
           <div class="wl">TERMINAL — ONE LINE</div>
           <pre class="pre">claude mcp add --transport http windmill <span class="hl">https://windmill.works/mcp</span></pre>
         </div>
 
-        <p class="tool"><strong>Cursor</strong> — add to <code>~/.cursor/mcp.json</code>, then switch it on under Cursor settings &rarr; MCP:</p>
+        <p class="tool"><strong>Codex</strong> — one line, then <code>codex mcp login windmill</code>. The ChatGPT desktop app, the Codex CLI and the IDE extension share <code>~/.codex/config.toml</code>, which you can edit by hand instead:</p>
         <div class="well">
-          <div class="wl">~/.cursor/mcp.json</div>
-          <pre class="pre">{
-  "mcpServers": {
-    "windmill": { "url": "<span class="hl">https://windmill.works/mcp</span>" }
-  }
-}</pre>
+          <div class="wl">TERMINAL — ONE LINE</div>
+          <pre class="pre">codex mcp add windmill --url <span class="hl">https://windmill.works/mcp</span></pre>
         </div>
-
-        <p class="tool"><strong>Codex</strong> — add to <code>~/.codex/config.toml</code> and restart:</p>
         <div class="well">
           <div class="wl">~/.codex/config.toml</div>
           <pre class="pre">[mcp_servers.windmill]
@@ -164,7 +174,7 @@ url = "<span class="hl">https://windmill.works/mcp</span>"</pre>
 
         <p>Streamable HTTP (MCP 2025-06-18) + OAuth 2.1. There is no SSE transport: a client that speaks only the older SSE protocol can't connect yet.</p>
 
-        <a class="setup" href="/#/connect">Set it up at windmill.works &rarr;</a>
+        <a class="setup" href="/app/connect">Set it up at windmill.works &rarr;</a>
 
         <h2>README</h2>
         <p>Copy this into your own project so anyone can connect:</p>
@@ -177,7 +187,7 @@ One hosted URL, OAuth in the browser — no keys to paste.
 Your agent can: plant a roadmap · add &amp; connect steps · paint with the legend · mark progress · read roadmaps · keep a workout log.
 You approve what it may do — read, write, delete, per product — on the browser screen. It never sees your chats.
 
-Set it up &rarr; <span class="hl">https://windmill.works/#/connect</span></pre>
+Set it up &rarr; <span class="hl">https://windmill.works/app/connect</span></pre>
         </div>
       </article>
     </main>
