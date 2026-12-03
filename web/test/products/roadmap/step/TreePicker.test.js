@@ -693,6 +693,8 @@ test('a picker open as the room’s trees move from the device to the account re
 
   await page.evaluate((rows) => { window.rows = rows; window.setPlace('account'); }, ownTrees());
   await page.waitForFunction(() => document.querySelector('.st-board-tree-picker-fork')?.textContent.startsWith('Someone else'));
+  // The account's list, read again, is drawn: its untitled roadmap is none of this device's.
+  await page.locator('.st-board-tree-picker [role="radio"]', { hasText: 'Untitled roadmap' }).waitFor();
   assert.deepEqual((await picker(page)).rows, SAIL_ROWS);
   await page.getByLabel('Find a tree').fill(`${origin}/t/t_7ead000000000002`);
   await page.waitForFunction(() => (window.events ?? []).some((line) => line.includes('"outcome":"own"')));

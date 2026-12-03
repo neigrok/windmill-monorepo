@@ -1,6 +1,7 @@
 // Creating a personal MCP key, the one flow both account pages run: a form that names the key and says plainly what it
 // reaches, then the key shown once, since the server keeps only its hash. `door` is the page it stands on, settings or
-// connect. Settings lays the two parts out in its keys group itself; Connect shows them in one place through KeyCreate.
+// connect. Settings lays the two parts out in its keys group itself; Connect shows them in one place through KeyCreate,
+// under what a key reaches.
 
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Button, Input } from '../../design-system';
@@ -8,26 +9,46 @@ import { track } from '../../telemetry/beacon.js';
 import { createMcpKey } from '../auth/McpKeyClient.js';
 import { writeFailure } from '../settings/writeFailure.js';
 import { CodeBlock } from './Copy.jsx';
+import { MCP_URL } from './mcpServer.js';
 import { t } from '../i18n/settings/index.js';
 import './connect.css';
 
-const MCP_URL = 'https://windmill.works/mcp';
-
-// The form: one name, Create key and, where the page can close it, Cancel. `autoFocus` puts the focus in the name where the
-// form takes the place of what opened it. Signed out it opens the sign-in door instead; a session that lapsed meanwhile does
-// the same where the page names a door, else says so. A failure's line scrolls into view.
-export function KeyForm({ door, signedIn, autoFocus = false, onRequireSignIn = null, onCreated, onCancel = null }) {
+// The form: one name, Create key and, where the page can close it, Cancel, then what a key reaches unless the page says it
+// above (`reach`). With `account` the button names the account the key is for. `autoFocus` puts the focus in the name where
+// the form takes the place of what opened it. Signed out, Create key opens the sign-in door instead and keeps the name; a
+// sign-in through that door hands the button the focus, so one press of the person's own creates the key. Nothing creates
+// a key the person did not press for, and a door closed without signing in leaves the form be. A session that lapsed
+// meanwhile opens the door the same way where the page names one, else says so; a page that cannot open one (its session
+// still answers) makes it a failure. A failure's line scrolls into view.
+export function KeyForm({ door, signedIn, account = null, autoFocus = false, reach = true, onRequireSignIn = null, onCreated, onCancel = null }) {
   const field = useId();
+  const form = useRef(null);
   const line = useRef(null);
+  const waiting = useRef(false); // the door is open for this form's press: its sign-in hands the form the focus
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState(null);
   useEffect(() => { if (failure) line.current?.scrollIntoView({ block: 'nearest' }); }, [failure]);
+  useEffect(() => {
+    if (!signedIn || !waiting.current) return;
+    waiting.current = false;
+    form.current?.querySelector('button[type="submit"]')?.focus();
+  }, [signedIn]);
 
-  const create = async (event) => {
-    event.preventDefault();
+  const askSignIn = async () => {
+    waiting.current = true;
+    const opened = await onRequireSignIn({ onDismissed: () => { waiting.current = false; } });
+    if (opened !== false) return;
+    waiting.current = false;
+    setFailure(t('shell.mcpKey.createFailed'));
+  };
+
+  const create = async () => {
     if (busy) return;
-    if (!signedIn) { onRequireSignIn?.(); return; }
+    if (!signedIn) {
+      if (onRequireSignIn) askSignIn();
+      return;
+    }
     setBusy(true);
     setFailure(null);
     try {
@@ -37,15 +58,16 @@ export function KeyForm({ door, signedIn, autoFocus = false, onRequireSignIn = n
     } catch (error) {
       const outcome = writeFailure('account-key-mint', error?.status);
       track('api_key_mint', { outcome, door });
-      if (outcome === 'lapsed' && onRequireSignIn) onRequireSignIn();
+      if (outcome === 'lapsed' && onRequireSignIn) askSignIn();
       else setFailure(outcome === 'lapsed' ? t('shell.mcpKey.sessionExpired') : t('shell.mcpKey.createFailed'));
     } finally {
       setBusy(false);
     }
   };
 
+  const verb = account ? t('shell.mcpKey.createFor', { account }) : t('shell.mcpKey.create');
   return (
-    <form className="wm-key-form" onSubmit={create}>
+    <form ref={form} className="wm-key-form" onSubmit={(event) => { event.preventDefault(); create(); }}>
       <label htmlFor={field}>{t('shell.mcpKey.nameLabel')}</label>
       <div className="wm-key-form-line">
         <span className="wm-key-form-field">
@@ -53,12 +75,12 @@ export function KeyForm({ door, signedIn, autoFocus = false, onRequireSignIn = n
             onChange={(event) => { setName(event.target.value); if (failure) setFailure(null); }} />
         </span>
         <Button type="submit" variant="primary" size="sm" ariaBusy={busy}>
-          {busy ? t('shell.mcpKey.creating') : t('shell.mcpKey.create')}
+          {busy ? t('shell.mcpKey.creating') : verb}
         </Button>
         {onCancel && <Button variant="ghost" size="sm" held={busy} onClick={onCancel}>{t('shell.common.cancel')}</Button>}
       </div>
       {failure && <p ref={line} className="wm-key-failed" role="alert">{failure}</p>}
-      <p className="wm-key-line">{t('shell.mcpKey.reach')}</p>
+      {reach && <p className="wm-key-line">{t('shell.mcpKey.reach')}</p>}
     </form>
   );
 }
@@ -80,13 +102,25 @@ export function ShownOnce({ minted, onDone }) {
   );
 }
 
-// The form opens beside what opened it, which keeps the focus; after Done the form takes the shown key's place, and its name
-// the focus.
-export function KeyCreate({ door, signedIn, onRequireSignIn }) {
+// What a key reaches, how to keep it and when to use one, then the form, which opens beside what opened it and so keeps the
+// focus, its button naming the signed-in `account`; after Done the form takes the shown key's place, and its name the
+// focus. `onShown` hears that a key stands shown, so the page keeps it in view until Done.
+export function KeyCreate({ door, signedIn, account, onRequireSignIn, onShown }) {
   const [minted, setMinted] = useState(null); // { id, name, token, createdMs } until Done
   const [again, setAgain] = useState(false);
-  if (minted) return <ShownOnce minted={minted} onDone={() => { setMinted(null); setAgain(true); }} />;
-  return <KeyForm door={door} signedIn={signedIn} autoFocus={again} onRequireSignIn={onRequireSignIn} onCreated={setMinted} />;
+  const created = (key) => {
+    setMinted(key);
+    onShown();
+  };
+  return (
+    <div className="wm-key-create">
+      <p className="wm-key-line">{t('shell.mcpKey.reach')} {t('shell.mcpKey.private')} {t('shell.mcpKey.withoutSignIn')}</p>
+      {minted
+        ? <ShownOnce minted={minted} onDone={() => { setMinted(null); setAgain(true); }} />
+        : <KeyForm door={door} signedIn={signedIn} account={signedIn ? account : null} autoFocus={again} reach={false}
+          onRequireSignIn={onRequireSignIn} onCreated={created} />}
+    </div>
+  );
 }
 
 export default KeyCreate;

@@ -1,5 +1,5 @@
-// The way back out of the account pages, /settings and /connect: one link and the Escape key that does the same, and the
-// card /connect stands in.
+// The way back out of the account pages, /settings and /connect: one link and the Escape key that does the same; and a card
+// to stand an account section in, which only gym's settings section's browser test draws.
 
 import React from 'react';
 import { ArrowLeft } from 'lucide-react';

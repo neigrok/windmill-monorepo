@@ -87,7 +87,7 @@
   "gym.landing.questions.changeQuestion": "ИИ-тренер сам поменяет мою программу?",
   "gym.landing.questions.changeAnswer": "Нет. Изменение в существующем комплексе — это предложение, которое ждёт, пока ты нажмёшь «Применить».",
   "gym.landing.questions.assistantQuestion": "Может ли Claude или другой ассистент читать мой журнал тренировок?",
-  "gym.landing.questions.assistantAnswer": "Да. Подключённый ассистент читает твои тренировки с тем доступом, который ты ему дашь. На странице подключения указаны Claude Desktop, Claude Code, Cursor и Codex.",
+  "gym.landing.questions.assistantAnswer": "Да. Подключённый ассистент читает твои тренировки с тем доступом, который ты ему дашь. На странице подключения указаны Claude, ChatGPT, Cursor, VS Code, Claude Code и Codex, а также любой другой MCP-клиент.",
   "gym.landing.questions.e1rmQuestion": "Насколько точен расчётный 1ПМ?",
   "gym.landing.questions.e1rmAnswer": "Это оценка по записанным весу и повторениям. Смотри на линию за несколько недель, а не на одно число.",
   "gym.landing.questions.browserQuestion": "Можно ли записывать тренировки в браузере?",

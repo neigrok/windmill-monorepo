@@ -11,10 +11,11 @@
 # Windmill is a single-page app plus static pages: the product landings
 # (/roadmap, /journal and /gym — each a static shell that boots the SPA) and the shelf
 # (connect, privacy, terms, changelog). connect.html is the crawlable MCP
-# works-with page; the interactive workbench lives at the #/connect hash
-# route. Hash routes (#/app, #/t/:id, #/connect, #/showcase, #/welcome) are
-# URL fragments, never sent to the server, so there is nothing per-route to
-# allow or block. The old /products/<name> URLs 301 to /<name>.
+# works-with page, and the app's /app/connect is where a tool is set up.
+# Hash routes (#/app, #/t/:id, #/showcase, #/welcome, and the
+# old #/connect door, which the app sends on to /app/connect) are URL
+# fragments, never sent to the server, so there is nothing per-route to allow
+# or block. The old /products/<name> URLs 301 to /<name>.
 #
 # /gallery and /t/:id are server-rendered, not static files: the gallery lists
 # every tree its owner chose to list (as real anchors, which is how a crawler

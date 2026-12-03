@@ -9,6 +9,7 @@ import { catalogImports } from '../../../../scripts/catalogs.js';
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
 import React, { startTransition, useEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import '/src/styles/global.css';
 import '/src/products/roadmap/skilltree.css';
@@ -45,6 +46,8 @@ const noop = () => {};
 const call = (line) => (window.calls ??= []).push(line);
 const bandOf = (width) => (width < 744 ? 'phone' : width < 1024 ? 'tablet' : 'desktop');
 const without = (steps, id) => steps.filter((step) => step.id !== id).map((step) => ({ ...step, prerequisites: step.prerequisites.filter((need) => need !== id) }));
+// A change the room makes at a test's asking lands, effects and all, before the test's call returns.
+const atOnce = (change) => (...args) => flushSync(() => change(...args));
 
 // Like the shell: the route follows the URL in a transition, and each roadmap is its own view, keyed by its id, that
 // loads its tree a beat after it mounts.
@@ -72,8 +75,8 @@ window.openRoom = ({ nodes, completed, editable = true, workspaces = {}, kinds =
     const [selectedId, setSelectedId] = useState(null);
     const [spaces, setSpaces] = useState(workspaces);
     const [linkPrefix, setLinkPrefix] = useState(linked ? 'https://windmill.test/t/sail#?step=' : null);
-    window.setLinkPrefix = setLinkPrefix;
-    window.setWorkspace = (nodeId, space) => setSpaces((current) => ({ ...current, [nodeId]: space }));
+    window.setLinkPrefix = atOnce(setLinkPrefix);
+    window.setWorkspace = atOnce((nodeId, space) => setSpaces((current) => ({ ...current, [nodeId]: space })));
     const [query, setQuery] = useState(() => new BoardQuery({ kinds }));
     const [quiet, setQuiet] = useState(0);
     const [breakpoint, setBreakpoint] = useState(() => bandOf(window.innerWidth));
@@ -87,7 +90,7 @@ window.openRoom = ({ nodes, completed, editable = true, workspaces = {}, kinds =
     const stale = stepIsStale({ loading: tree === null, tree, treeId, stepId: address.id });
     useEffect(() => { if (stale) address.drop(); }, [stale]);
     const mark = (id, target) => setProgress((current) => advanceProgress(current, [id], target, Date.now()));
-    window.restoreSteps = () => setSteps(trees[treeId]);
+    window.restoreSteps = atOnce(() => setSteps(trees[treeId]));
     const inlineEditor = useInlineStepEditor({ treeId, tree, owner: editable, loading: tree === null,
       readAuthority: () => ({ tree, ready: tree !== null, editable }), legend: [], completed: progress.completed, stepId: address.id,
       acts: { edit: (request) => {
@@ -186,7 +189,7 @@ export function createStepDetailHost(name) {
               response.end('<!doctype html><meta name="viewport" content="width=device-width"><title>Step detail test</title>' + roomPage + '<div id="root"></div><script type="module" src="/step-detail-entry.js"></script>');
             });
           },
-        }], optimizeDeps: { include: ['react', 'react-dom/client', 'lucide-react'] },
+        }], optimizeDeps: { include: ['react', 'react-dom', 'react-dom/client', 'lucide-react'] },
         server: { host: '127.0.0.1', port: 0, fs: { allow: [fileURLToPath(new URL('../../../../../', import.meta.url))] } } });
       const serverReady = once(server.httpServer, 'listening');
       server.httpServer.listen(0, '127.0.0.1');
@@ -202,7 +205,7 @@ export function createStepDetailHost(name) {
     const context = await (engine === 'WebKit' ? webkitBrowser : browser).newContext({ viewport, permissions });
     const page = await context.newPage();
     page.on('pageerror', (error) => errors.push(error.message));
-    if (clock) await page.clock.install(clock === true ? undefined : { time: clock });
+    if (clock) await page.clock.install({ time: clock });
     await page.goto(`${origin}/step-detail-test${start}`);
     await page.waitForFunction(() => window.entryReady);
     await page.evaluate((options) => openRoom(options), { nodes, completed: ['course', 'parts', 'rig'], editable, workspaces, kinds, kindNames, linked, others, editingEnabled, opens, history, coach });

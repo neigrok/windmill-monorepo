@@ -791,8 +791,11 @@ independently. Both re-read on window focus. Unexpected read failures report to 
 ## Settings and Connect
 
 Settings' account sections and Connect's API key tell each write a person makes through `track` (`POST /v1/events`):
-which act, on which page where two pages make it, and how it ended. No key, tool, device, name or email enters an
-event. `shell/settings/writeFailure.js` says how a write that did not land ended: `lapsed` where the session had ended (a
+which act, on which page where two pages make it, and how it ended. Connect also tells each step of setting a tool up:
+a client's steps opened, something copied, an install link followed, each naming the page's own row for the client (one
+of its seven), never a connected tool's name. No key, device, name, email or copied text enters an event. Connect's read
+of the connected tools reports nothing when it fails: its rows then say what kind of tool each is, and Settings says the
+list did not load. `shell/settings/writeFailure.js` says how a write that did not land ended: `lapsed` where the session had ended (a
 401), and the page says to sign in again, never to try again; `failed` otherwise. A write the server fails with a 5xx also
 reports to Sentry there, once, under its static `account-*` operation in the technical failures table above: kind
 `account`, the page's route family and the tag `status`, with no stack and no exception text. A refusal (a 4xx: a name not
@@ -807,7 +810,7 @@ its row in the failures table.
 | Step | Event | Allowlisted props |
 |---|---|---|
 | Account's name saved: `refused` where the server would not take it (a 400), `lapsed` where the session had ended, `failed` where the save did not land otherwise | `profile_save` | `outcome: saved/refused/lapsed/failed` |
-| An API key created in Settings' AI & connections or Connect's key form: `lapsed` where the session had ended, after which Settings reloads and Connect opens the sign-in door. Pressed signed out, Connect opens the door and tells nothing | `api_key_mint` | `outcome: minted/lapsed/failed`, `door: settings/connect` |
+| An API key created in Settings' AI & connections or Connect's key form: `lapsed` where the session had ended, after which Settings reloads and Connect opens the sign-in door. Pressed signed out, Connect opens the sign-in door and tells nothing; a sign-in through it hands the form back, its button naming the account, and only the person's next press creates the key. On Connect a `lapsed` create reads the account again and opens the door, or says the create failed where the session still answers | `api_key_mint` | `outcome: minted/lapsed/failed`, `door: settings/connect` |
 | An API key's Revoke confirmed: `lapsed` where the session had ended | `api_key_revoke` | `outcome: revoked/lapsed/failed` |
 | A connected tool's Revoke confirmed: `lapsed` where the session had ended | `connected_tool_disconnect` | `outcome: disconnected/lapsed/failed` |
 | Another session's Sign out confirmed: `revoked` (a session already gone among them), `lapsed` where this session had ended, or `failed`, which keeps its row and says so on it. This browser's session has no Sign out: the account menu's Sign out ends it | `session_revoke` | `session: other`, `outcome: revoked/lapsed/failed` |
@@ -817,3 +820,6 @@ its row in the failures table.
 | A section chosen from the rail (`rail`) or the phone's jump menu (`menu`), which scrolls the page to it | `settings_jump` | `section: account/roadmap/journal/gym/ai/danger`, `door: rail/menu` |
 | Appearance chosen in Account's row (the account menu's own control tells nothing) | `settings_appearance` | `choice: light/dark/system` |
 | Something on the page opened in place: Sessions under Account, the key form under API keys, or Send feedback from the head | `settings_opened` | `what: sessions/key_form/feedback` |
+| A client's steps opened on Connect, its row pressed open; an address that names a client (`/app/connect#codex`) opens it and tells nothing | `connect_client_opened` | `client: claude/chatgpt/cursor/vscode/claude-code/codex/other` |
+| Something copied on Connect reached the clipboard: a client's server address, command or configuration, from its row or its steps, or a prompt to try, which names no client. A clipboard that refuses tells nothing and reports nothing: a row opens its steps and the block there that holds its text offers it by hand, and a block or a prompt offers its own: the text selected and a line that says so | `connect_copied` | `client?: claude/chatgpt/cursor/vscode/claude-code/codex/other`, `what: url/command/config/prompt` |
+| A client's install link followed on Connect, from its row or its steps; the link carries the server address alone | `connect_install_opened` | `client: cursor/vscode` |

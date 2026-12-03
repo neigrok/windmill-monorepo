@@ -197,7 +197,7 @@ for (const action of ['Add step', 'Connect']) {
       assert.equal(await page.evaluate(() => window.draftStore.getSnapshot()), null);
       await page.getByRole('menuitem', { name: action, exact: true }).click();
       await page.getByRole('article').waitFor({ state: 'detached' });
-      if (action === 'Add step') assert.equal(await page.evaluate(() => window.session.treeData().nodes.length), before + 1);
+      if (action === 'Add step') await page.waitForFunction((count) => window.session.treeData().nodes.length === count, before + 1, { timeout: 5000 });
       else await page.getByRole('group', { name: 'Choose a step to connect', exact: true }).waitFor();
       assert.equal(await page.locator('.st-draft-decision').count(), 0);
       assert.deepEqual(errors, []);
@@ -418,7 +418,8 @@ hostTest('the kinds menu opens on the kind the step holds, wherever it stands in
       window.session.dispatch({ kind: 'EditNode', id: 'wind', color: 'plum' });
       window.scene.activate('wind');
     });
-    await page.getByRole('button', { name: /^Kind: / }).click();
+    // Named for the kind the write gives the step, the control is pressed once that write has landed.
+    await page.getByRole('button', { name: 'Kind: Plum', exact: true }).click();
     await page.getByRole('menu').waitFor();
     assert.deepEqual(await page.evaluate(() => {
       const items = [...document.querySelectorAll('[role="menuitemradio"]')];

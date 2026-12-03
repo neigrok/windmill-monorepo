@@ -173,7 +173,7 @@ function AppRoutes() {
     const neutral = pathname.startsWith('/app/settings')
       ? { Component: SettingsPage }
       : pathname.startsWith('/app/connect')
-        ? { Component: ConnectPage, props: { inShell: true } }
+        ? { Component: ConnectPage }
         : null;
     return (
       <Suspense fallback={<RouteFallback mark={false} />}>

@@ -287,6 +287,8 @@ export class SkillTreeScene {
       window.revealFrames.push({ id, insets: window.cameraInsets, installed: this.nodesById.has(id) });
     };
     this.announceCeremony = (message, options) => { window.ceremonies.push({ message, action: options?.action?.label ?? null }); };
+    // The step the room tells the scene it has selected, once that selection has landed.
+    this.setSelection = (id) => { window.sceneSelection = id; };
     this.select = (id) => options.onNodePick(id);
     this.activate = (id) => { options.onNodePick(id); options.onNodeActivate?.(id); };
     this.setArrivalSummary = (summary) => { window.arrivalSummary = summary; };
@@ -607,7 +609,8 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
     return { page, errors, requests, device };
   }
   await page.waitForFunction(() => Boolean(window.session?.treeData()) && window.engine.getSnapshot().connection === 'online', null, { timeout: 30000 });
-  if (!crash) await page.locator(demo ? '.st-roadmap-identity' : '.st-roadmap-progress').waitFor({ timeout: 30000 });
+  // The room holds its roadmap, the demo's too: the identity draws a roadmap's progress only once it does.
+  if (!crash) await page.locator('.st-roadmap-progress').waitFor({ timeout: 30000 });
   // The account's copy has pulled each of its roadmaps, so nothing the test does meets a pull still arriving.
   if (owns && signedIn && !subtree) await pulled(page, (count) => window.session.roadmap().list('account').filter((row) => row.title).length === count, 1 + others(manyTrees).length * (emptyAccount ? 0 : 1));
   if (role === 'reader' && surface === 'board' && !crash) await page.getByRole('radio', { name: 'Board', exact: true }).click();

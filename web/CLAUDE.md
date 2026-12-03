@@ -77,7 +77,7 @@ classic History API cannot preserve the original position for an unindexed entry
 enters through admission before any sync cleanup; forced account replacement remains outside it.
 
 The navigation contract gate includes direct adapters and the feature wrappers that execute them.
-Run it from `web/` before the full build, with a 180-second process limit and the 120-second file limit:
+Run it from `web/` before the full build, with a 300-second process limit and the 120-second file limit:
 
 ```sh
 node --test --test-concurrency=1 --test-timeout=120000 \
