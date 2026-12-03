@@ -226,8 +226,9 @@ struct TransactionsTests {
     return (reads, plans.filter { $0.hasPrefix("SCAN") && $0 != "SCAN CONSTANT ROW" })
   }
 
-  // §7.3 leaving the app releases every hold through the outbox's state index: it decodes the held gestures' entries alone,
-  // none where nothing is held, and reads the same beside 0 or 10,000 unsent entries.
+  // §7.3 the release timer finds when the next hold is due, and leaving the app releases every hold, through the outbox's
+  // state index: the timer decodes no entry, the release the held gestures' entries alone, and each reads the same beside
+  // 0 or 10,000 unsent entries.
   @Test func releasingEveryHoldReadsTheHeldEntriesAlone() throws {
     let runs = try [0, 10_000].map(Self.readsOfReleasingEveryHold)
     #expect(runs[0] == runs[1])
@@ -238,12 +239,13 @@ struct TransactionsTests {
     let above = { (count: Int) in "SELECT local_id, commit_order FROM outbox WHERE replica = 1 ORDER BY commit_order DESC LIMIT \(count)" }
     let rest = ["SELECT scope, kind FROM known_scope WHERE replica = 1", "SELECT product, key, value FROM device_row WHERE replica = 1",
                 "SELECT active_replica FROM device WHERE id = 1"]
-    #expect(runs[0] == [load + [above(1)] + rest,
+    let due = #"SELECT MIN(release_at) FROM outbox WHERE replica = (SELECT handle FROM replica WHERE id = 'rp_1') AND state = 'held'"#
+    #expect(runs[0] == [[due], load + [above(1)] + rest, [due],
                         load + [above(2), "SELECT * FROM outbox WHERE local_id IN ('held/0')"] + rest + [#"SELECT handle FROM replica WHERE id = 'rp_1'"#]])
   }
 
-  // The statements that read, of releasing every hold with none held and then with one held delete, in a bound replica
-  // that holds a card and `unsent` ready entries.
+  // The statements that read, of the release timer's wait and of releasing every hold, with none held and then with one
+  // held delete, in a bound replica that holds a card and `unsent` ready entries.
   static func readsOfReleasingEveryHold(_ unsent: Int) throws -> [[String]] {
     let scope = ScopeRef.product("probe")
     let stamp = try Stamp("1000:0:r_aaaaaaaaaaaa")
@@ -261,15 +263,19 @@ struct TransactionsTests {
     ]), registry: Self.probe)
     let instance = Instance(actor: try Stamp.Actor(ClientSteps.actor), deviceNow: 5000, appVersion: "1")
     let taken = try Self.readsRecorded(by: store)
+    #expect(try store.read { tx in try tx.nextRelease(of: "rp_1") } == nil)
+    let noneDue = taken()
     #expect(try store.releaseAll().value == false)
     let noneHeld = taken()
     _ = try store.commit(Gesture(changes: [.delete("card", "card0001")], hold: true, gestureId: "held"), in: scope, instance: instance,
                          identities: try QueuedIdentities([:]))
     _ = taken()
+    #expect(try store.read { tx in try tx.nextRelease(of: "rp_1") } == 5000 + Limits().holdMs)
+    let oneDue = taken()
     #expect(try store.releaseAll().value)
     let oneHeld = taken()
     #expect(try store.read { tx in try tx.outboxTally(of: "rp_1") } == OutboxTally(ready: unsent + 1))
-    return [noneHeld, oneHeld]
+    return [noneDue, noneHeld, oneDue, oneHeld]
   }
 
   // The SELECTs `store` runs from now on, with their arguments, each handed over once by the function this answers.

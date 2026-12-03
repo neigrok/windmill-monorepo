@@ -20,9 +20,9 @@ public struct RecordValues: Sendable, Hashable {
     texts = record.texts
   }
 
-  init(json: JSON) throws {
+  init(json: JSON, unknown: UnknownKeys = .refused) throws {
     let object = try json.asObject()
-    try object.expectKeys(required: [], optional: ["born", "f", "x"], unknown: .ignored)
+    try object.expectKeys(required: [], optional: ["born", "f", "x"], unknown: unknown)
     var registers = object
     registers["x"] = nil
     let lattice = try Lattice(json: .object(registers))
@@ -58,13 +58,13 @@ public struct Preimage: Sendable, Hashable {
     self.record = record
   }
 
-  init(json: JSON) throws {
+  init(json: JSON, unknown: UnknownKeys = .refused) throws {
     let object = try json.asObject()
-    try object.expectKeys(required: ["target", "value"], optional: ["rowSeq", "epoch", "record"], unknown: .ignored)
+    try object.expectKeys(required: ["target", "value"], optional: ["rowSeq", "epoch", "record"], unknown: unknown)
     self.init(target: try Target(json: object.member("target")), value: try object.member("value"),
               rowSeq: try object["rowSeq"]?.nullable { (seq: JSON) throws -> Int64 in try seq.asInteger() },
               epoch: try object["epoch"]?.nullable { (epoch: JSON) throws -> String in try epoch.asString() },
-              record: try object["record"].map { (record: JSON) throws -> RecordValues in try RecordValues(json: record) })
+              record: try object["record"].map { (record: JSON) throws -> RecordValues in try RecordValues(json: record, unknown: unknown) })
   }
 
   var json: JSON {
@@ -118,9 +118,9 @@ public struct WrittenValue: Sendable, Hashable {
     self.value = value
   }
 
-  init(json: JSON) throws {
+  init(json: JSON, unknown: UnknownKeys = .refused) throws {
     let object = try json.asObject()
-    try object.expectKeys(required: ["target", "value"], unknown: .ignored)
+    try object.expectKeys(required: ["target", "value"], unknown: unknown)
     self.init(target: try Target(json: object.member("target")), value: try object.member("value"))
   }
 
@@ -141,9 +141,9 @@ public struct Attempt: Sendable, Hashable {
     self.acceptedEffects = acceptedEffects
   }
 
-  init(json: JSON) throws {
+  init(json: JSON, unknown: UnknownKeys = .refused) throws {
     let object = try json.asObject()
-    try object.expectKeys(required: ["epoch", "n", "outcome"], optional: ["acceptedEffects"], unknown: .ignored)
+    try object.expectKeys(required: ["epoch", "n", "outcome"], optional: ["acceptedEffects"], unknown: unknown)
     self.init(epoch: try object.member("epoch").asString(), n: try object.member("n").asInteger(),
               ok: try object.member("outcome").asString() == "ok",
               acceptedEffects: try object["acceptedEffects"]?.asArray().map { (effect: JSON) throws -> EffectReceipt in try EffectReceipt(json: effect) })
@@ -178,15 +178,15 @@ public struct JournalSource: Sendable, Hashable {
     self.unavailable = unavailable
   }
 
-  init(json: JSON) throws {
+  init(json: JSON, unknown: UnknownKeys = .refused) throws {
     let object = try json.asObject()
-    try object.expectKeys(required: ["localId", "originScope", "recipes", "preimages", "attempts"], optional: ["written", "unavailable"], unknown: .ignored)
+    try object.expectKeys(required: ["localId", "originScope", "recipes", "preimages", "attempts"], optional: ["written", "unavailable"], unknown: unknown)
     self.init(
       localId: try object.member("localId").asString(), originScope: try ScopeRef(json: object.member("originScope")),
       recipes: try object.member("recipes").asArray().map { (recipe: JSON) throws -> ActUndoRecipe in try ActUndoRecipe(json: recipe) },
-      preimages: try object.member("preimages").asArray().map { (preimage: JSON) throws -> Preimage in try Preimage(json: preimage) },
-      written: try (object["written"]?.asArray() ?? []).map { (written: JSON) throws -> WrittenValue in try WrittenValue(json: written) },
-      attempts: try object.member("attempts").asArray().map { (attempt: JSON) throws -> Attempt in try Attempt(json: attempt) },
+      preimages: try object.member("preimages").asArray().map { (preimage: JSON) throws -> Preimage in try Preimage(json: preimage, unknown: unknown) },
+      written: try (object["written"]?.asArray() ?? []).map { (written: JSON) throws -> WrittenValue in try WrittenValue(json: written, unknown: unknown) },
+      attempts: try object.member("attempts").asArray().map { (attempt: JSON) throws -> Attempt in try Attempt(json: attempt, unknown: unknown) },
       unavailable: try object["unavailable"]?.asBool() ?? false)
   }
 
@@ -220,13 +220,13 @@ public struct ReversibleAct: Sendable, Hashable {
     self.local = local
   }
 
-  public init(json: JSON) throws {
+  public init(json: JSON, unknown: UnknownKeys = .refused) throws {
     let object = try json.asObject()
-    try object.expectKeys(required: ["version", "actId", "retained", "sourceEntries"], optional: ["local"], unknown: .ignored)
+    try object.expectKeys(required: ["version", "actId", "retained", "sourceEntries"], optional: ["local"], unknown: unknown)
     guard try object.member("version").asInteger() == 1 else { throw JSONError.shape("a reversible act is version 1") }
     self.init(actId: try object.member("actId").asString(), retained: try object.member("retained").asBool(),
-              sourceEntries: try object.member("sourceEntries").asArray().map { (source: JSON) throws -> JournalSource in try JournalSource(json: source) },
-              local: try JournaledRow.list(object["local"]))
+              sourceEntries: try object.member("sourceEntries").asArray().map { (source: JSON) throws -> JournalSource in try JournalSource(json: source, unknown: unknown) },
+              local: try JournaledRow.list(object["local"], unknown: unknown))
   }
 
   public var json: JSON {
@@ -251,15 +251,15 @@ public struct JournaledRow: Sendable, Hashable {
     self.written = written
   }
 
-  init(json: JSON) throws {
+  init(json: JSON, unknown: UnknownKeys = .refused) throws {
     let object = try json.asObject()
-    try object.expectKeys(required: ["product", "key", "before", "written"], unknown: .ignored)
+    try object.expectKeys(required: ["product", "key", "before", "written"], unknown: unknown)
     self.init(product: try object.member("product").asString(), key: try object.member("key").asString(),
               before: try object.member("before"), written: try object.member("written"))
   }
 
-  static func list(_ json: JSON?) throws -> [JournaledRow] {
-    try json?.asArray().map { (row: JSON) throws -> JournaledRow in try JournaledRow(json: row) } ?? []
+  static func list(_ json: JSON?, unknown: UnknownKeys) throws -> [JournaledRow] {
+    try json?.asArray().map { (row: JSON) throws -> JournaledRow in try JournaledRow(json: row, unknown: unknown) } ?? []
   }
 
   public var json: JSON { ["product": .string(product), "key": .string(key), "before": before, "written": written] }
@@ -452,9 +452,9 @@ public struct CancellationReceipt: Sendable, Hashable {
       self.command = command
     }
 
-    init(json: JSON) throws {
+    init(json: JSON, unknown: UnknownKeys = .refused) throws {
       let object = try json.asObject()
-      try object.expectKeys(required: ["localId", "originScope"], optional: ["command"], unknown: .ignored)
+      try object.expectKeys(required: ["localId", "originScope"], optional: ["command"], unknown: unknown)
       self.init(localId: try object.member("localId").asString(), originScope: try ScopeRef(json: object.member("originScope")),
                 command: try object["command"]?.asBool() ?? false)
     }
@@ -484,13 +484,14 @@ public struct CancellationReceipt: Sendable, Hashable {
     self.local = local
   }
 
-  public init(json: JSON) throws {
+  public init(json: JSON, unknown: UnknownKeys = .refused) throws {
     let object = try json.asObject()
-    try object.expectKeys(required: ["version", "inverseActId", "cancelledActId", "sourceEntries", "units"], optional: ["retained", "local"], unknown: .ignored)
+    try object.expectKeys(required: ["version", "inverseActId", "cancelledActId", "sourceEntries", "units"], optional: ["retained", "local"], unknown: unknown)
+    guard try object.member("version").asInteger() == 1 else { throw JSONError.shape("a cancellation receipt is version 1") }
     self.init(inverseActId: try object.member("inverseActId").asString(), cancelledActId: try object.member("cancelledActId").asString(),
-              sourceEntries: try object.member("sourceEntries").asArray().map { (source: JSON) throws -> Source in try Source(json: source) },
+              sourceEntries: try object.member("sourceEntries").asArray().map { (source: JSON) throws -> Source in try Source(json: source, unknown: unknown) },
               units: try object.member("units").asArray().map { (unit: JSON) throws -> CancellationUnit in try CancellationUnit(json: unit) },
-              retained: try object["retained"]?.asBool() ?? true, local: try JournaledRow.list(object["local"]))
+              retained: try object["retained"]?.asBool() ?? true, local: try JournaledRow.list(object["local"], unknown: unknown))
   }
 
   public var json: JSON {
@@ -511,13 +512,13 @@ public enum PlannedOperation: Sendable, Hashable {
   case createdRecord(RecordAddress)
   case createRecord(RecordAddress, values: JSON.Object, reference: VersionReference)
 
-  init(json: JSON) throws {
+  init(json: JSON, unknown: UnknownKeys = .refused) throws {
     let object = try json.asObject()
     switch try object.member("kind").asString() {
     case "field":
       self = .field(try Target(json: object.member("target")), before: object["before"],
                     reference: try object["reference"].map { (reference: JSON) throws -> VersionReference in try VersionReference(json: reference) },
-                    record: try object["record"].map { (record: JSON) throws -> RecordValues in try RecordValues(json: record) })
+                    record: try object["record"].map { (record: JSON) throws -> RecordValues in try RecordValues(json: record, unknown: unknown) })
     case "createdRecord": self = .createdRecord(try RecordAddress(json: object.member("record")))
     case "createRecord":
       self = .createRecord(try RecordAddress(json: object.member("record")), values: try object.member("values").asObject(),
@@ -580,12 +581,12 @@ public enum SlotRecipe: Sendable, Hashable {
   case command(String, input: JSON, evidence: EvidenceSelection)
   case withdrawn(command: String)
 
-  init(json: JSON) throws {
+  init(json: JSON, unknown: UnknownKeys = .refused) throws {
     let object = try json.asObject()
     switch try object.member("kind").asString() {
     case "restore":
       self = .restore(command: try object.member("command").asString(),
-                      operations: try object.member("operations").asArray().map { (operation: JSON) throws -> PlannedOperation in try PlannedOperation(json: operation) })
+                      operations: try object.member("operations").asArray().map { (operation: JSON) throws -> PlannedOperation in try PlannedOperation(json: operation, unknown: unknown) })
     case "command":
       self = .command(try object.member("command").asString(), input: try object.member("input"),
                       evidence: try EvidenceSelection(json: object.member("evidence")))
@@ -639,14 +640,14 @@ public struct InverseSlot: Sendable, Hashable {
     state = .waiting
   }
 
-  init(json: JSON) throws {
+  init(json: JSON, unknown: UnknownKeys = .refused) throws {
     let object = try json.asObject()
-    try object.expectKeys(required: ["localId", "commitOrder", "originScope", "recipe", "state"], optional: ["skipped", "outcomes", "changed"], unknown: .ignored)
+    try object.expectKeys(required: ["localId", "commitOrder", "originScope", "recipe", "state"], optional: ["skipped", "outcomes", "changed"], unknown: unknown)
     guard let state = InverseState(rawValue: try object.member("state").asString()) else { throw JSONError.shape("a slot state") }
     localId = try object.member("localId").asString()
     commitOrder = try object.member("commitOrder").asInteger()
     originScope = try ScopeRef(json: object.member("originScope"))
-    recipe = try SlotRecipe(json: object.member("recipe"))
+    recipe = try SlotRecipe(json: object.member("recipe"), unknown: unknown)
     self.state = state
     skipped = try object["skipped"]?.asArray().map { (skip: JSON) throws -> String in try skip.asObject().member("code").asString() }
     outcomes = try object["outcomes"]?.asArray().map { (outcome: JSON) throws -> InverseOutcome in
@@ -691,16 +692,17 @@ public struct InverseRequest: Sendable, Hashable {
     self.result = result
   }
 
-  public init(json: JSON) throws {
+  public init(json: JSON, unknown: UnknownKeys = .refused) throws {
     let object = try json.asObject()
     try object.expectKeys(required: ["version", "requestId", "sourceActId", "inverseActId", "state", "requestedAt", "slots"],
-                          optional: ["localChanged", "result"], unknown: .ignored)
+                          optional: ["localChanged", "result"], unknown: unknown)
+    guard try object.member("version").asInteger() == 1 else { throw JSONError.shape("an inverse request is version 1") }
     guard let state = InverseState(rawValue: try object.member("state").asString()) else { throw JSONError.shape("a request state") }
     self.init(
       requestId: try object.member("requestId").asString(), sourceActId: try object.member("sourceActId").asString(),
       inverseActId: try object.member("inverseActId").asString(), state: state, requestedAt: try object.member("requestedAt").asInteger(),
       localChanged: try object["localChanged"]?.asBool(),
-      slots: try object.member("slots").asArray().map { (slot: JSON) throws -> InverseSlot in try InverseSlot(json: slot) },
+      slots: try object.member("slots").asArray().map { (slot: JSON) throws -> InverseSlot in try InverseSlot(json: slot, unknown: unknown) },
       result: try object["result"].map { (result: JSON) throws -> InverseResult in try InverseResult(json: result) })
   }
 

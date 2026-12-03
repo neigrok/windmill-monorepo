@@ -70,9 +70,9 @@ public struct ServerOffset: Sendable, Hashable {
       self.init(offset: serverTime - ((send.wall + recv.wall) >> 1), rtt: recv.mono - send.mono)
     }
 
-    public init(json: JSON) throws {
+    public init(json: JSON, unknown: UnknownKeys = .refused) throws {
       let sample = try json.asObject()
-      try sample.expectKeys(required: ["offset", "rtt"], unknown: .ignored)
+      try sample.expectKeys(required: ["offset", "rtt"], unknown: unknown)
       self.init(offset: try sample.member("offset").asInteger(), rtt: try sample.member("rtt").asInteger())
     }
 
@@ -117,9 +117,9 @@ public struct ClockReading: Sendable, Hashable {
     self.boot = boot
   }
 
-  public init(json: JSON) throws {
+  public init(json: JSON, unknown: UnknownKeys = .refused) throws {
     let reading = try json.asObject()
-    try reading.expectKeys(required: ["wall", "mono", "boot"], unknown: .ignored)
+    try reading.expectKeys(required: ["wall", "mono", "boot"], unknown: unknown)
     self.init(
       wall: try reading.member("wall").asInteger(), mono: try reading.member("mono").asInteger(),
       boot: try reading.member("boot").asString())

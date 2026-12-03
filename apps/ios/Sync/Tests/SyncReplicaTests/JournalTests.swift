@@ -77,8 +77,8 @@ struct JournalTests {
     #expect(units == expected)
   }
 
-  // §7.8 Downgrades: a record that never leaves the device is read with unknown keys ignored, so a build rolled back reads
-  // the journal a newer build wrote; a wire record stays strict, and one carrying an unknown key is refused.
+  // §7.8 Downgrades: a record that never leaves the device is read from the store with unknown keys ignored, so a build
+  // rolled back reads the journal a newer build wrote; a wire record stays strict, and one carrying an unknown key is refused.
   @Test func aJournaledActAndACancellationReceiptCarryingUnknownKeysDecodeAsWithoutThem() throws {
     let target: JSON = ["scope": "self/probe", "t": "card", "id": "card0001", "slot": ["kind": "field", "name": "title"]]
     let later: (JSON) -> JSON = { json in
@@ -112,9 +112,22 @@ struct JournalTests {
         ])],
       ])
     }
-    #expect(try ReversibleAct(json: act(later)) == ReversibleAct(json: act { $0 }))
-    #expect(try CancellationReceipt(json: receipt(later)) == CancellationReceipt(json: receipt { $0 }))
-    #expect(try InverseRequest(json: request(later)) == InverseRequest(json: request { $0 }))
+    #expect(try ReversibleAct(json: act(later), unknown: .ignored) == ReversibleAct(json: act { $0 }))
+    #expect(try CancellationReceipt(json: receipt(later), unknown: .ignored) == CancellationReceipt(json: receipt { $0 }))
+    #expect(try InverseRequest(json: request(later), unknown: .ignored) == InverseRequest(json: request { $0 }))
+    // A corpus vector or a harness step reads them strictly, so a misspelt key in one fails it.
+    #expect(throws: JSONError.self) { try ReversibleAct(json: act(later)) }
+    #expect(throws: JSONError.self) { try CancellationReceipt(json: receipt(later)) }
+    #expect(throws: JSONError.self) { try InverseRequest(json: request(later)) }
+    // A key that changes what a record means raises its version, which an older build refuses.
+    let newer: (JSON) -> JSON = { json in
+      guard case .object(var object) = json else { return json }
+      object["version"] = 2
+      return .object(object)
+    }
+    #expect(throws: JSONError.self) { try ReversibleAct(json: act(newer), unknown: .ignored) }
+    #expect(throws: JSONError.self) { try CancellationReceipt(json: receipt(newer), unknown: .ignored) }
+    #expect(throws: JSONError.self) { try InverseRequest(json: request(newer), unknown: .ignored) }
   }
 
   @Test func aScopedReceiptOnTheWireCarryingAnUnknownKeyIsRefused() throws {

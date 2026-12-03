@@ -7,7 +7,8 @@ import org.junit.Test
 import works.windmill.sync.core.*
 
 // engine.md §7.8 Downgrades: a record that never leaves the device is read with unknown keys ignored, so a build rolled back
-// reads the journal a newer one wrote; a wire record stays strict, and one carrying an unknown key is refused.
+// reads the journal a newer one wrote, but not one of another version; a wire record stays strict, and one carrying an
+// unknown key is refused.
 class JournalTests {
     @Test fun aJournaledActAndACancellationReceiptCarryingUnknownKeysDecodeAsWithoutThem() {
         val target = """{"scope": "self/probe", "t": "card", "id": "card0001", "slot": {"kind": "field", "name": "title"}}"""
@@ -26,6 +27,9 @@ class JournalTests {
         val later = """, "later": {"from": "a newer build"}"""
         assertEquals(ReversibleAct(Json.parse(act(""))).json, ReversibleAct(Json.parse(act(later))).json)
         assertEquals(CancellationReceipt(Json.parse(receipt(""))).json, CancellationReceipt(Json.parse(receipt(later))).json)
+        val newer = { record: String -> Json.parse(record.replaceFirst(""""version": 1""", """"version": 2""")) }
+        assertThrows(JsonError::class.java) { ReversibleAct(newer(act(""))) }
+        assertThrows(JsonError::class.java) { CancellationReceipt(newer(receipt(""))) }
     }
 
     @Test fun aScopedReceiptOnTheWireCarryingAnUnknownKeyIsRefused() {

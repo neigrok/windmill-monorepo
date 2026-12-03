@@ -84,7 +84,9 @@ internal fun ReplicaState.putBackRows(journaled: List<JournaledRow>): List<Journ
 // rows its inverse takes back.
 internal class ReversibleAct(val actId: String, var retained: Boolean, var sourceEntries: List<SourceEntry>, var local: List<JournaledRow> = emptyList()) {
     constructor(json: Json) : this(json.member("actId").str(), json.member("retained").bool(), json.items("sourceEntries").map(::SourceEntry),
-        json.items("local").map(::JournaledRow))
+        json.items("local").map(::JournaledRow)) {
+        if (json.member("version") != Json.of(1)) throw JsonError("journal-version")
+    }
     val json: Json get() = Json.objectOf("version" to Json.of(1), "actId" to Json.of(actId), "retained" to Json.of(retained),
         "sourceEntries" to Json.Arr(sourceEntries.map(SourceEntry::json))).with("local" to Json.Arr(local.map(JournaledRow::json)).takeIf { local.isNotEmpty() })
 }
@@ -233,7 +235,9 @@ internal class InverseSlot(val localId: String, val commitOrder: Long, var origi
 internal class InverseRequest(val requestId: String, val sourceActId: String, val inverseActId: String, var state: String, val requestedAt: Long,
     val localChanged: Boolean?, var slots: List<InverseSlot>, var result: InverseResult? = null) {
     constructor(json: Json) : this(json.member("requestId").str(), json.member("sourceActId").str(), json.member("inverseActId").str(), json.member("state").str(),
-        json.member("requestedAt").long(0), json["localChanged"]?.bool(), json.items("slots").map(::InverseSlot), json["result"]?.let { InverseResult(it) })
+        json.member("requestedAt").long(0), json["localChanged"]?.bool(), json.items("slots").map(::InverseSlot), json["result"]?.let { InverseResult(it) }) {
+        if (json.member("version") != Json.of(1)) throw JsonError("journal-version")
+    }
     val json: Json get() = Json.objectOf("version" to Json.of(1), "requestId" to Json.of(requestId), "sourceActId" to Json.of(sourceActId),
         "inverseActId" to Json.of(inverseActId), "state" to Json.of(state), "requestedAt" to Json.of(requestedAt), "slots" to Json.Arr(slots.map(InverseSlot::json)))
         .with("localChanged" to localChanged?.let(Json::of), "result" to result?.json)
@@ -275,7 +279,9 @@ internal data class CancelledEntry(val localId: String, val originScope: ScopeRe
 internal class CancellationReceipt(val inverseActId: String, val cancelledActId: String, var sourceEntries: List<CancelledEntry>, var units: List<CancellationUnit>,
     var retained: Boolean = true, var local: List<JournaledRow> = emptyList()) {
     constructor(json: Json) : this(json.member("inverseActId").str(), json.member("cancelledActId").str(), json.items("sourceEntries").map(::CancelledEntry),
-        json.items("units").map { CancellationUnit(it) }, json["retained"]?.bool() ?: true, json.items("local").map(::JournaledRow))
+        json.items("units").map { CancellationUnit(it) }, json["retained"]?.bool() ?: true, json.items("local").map(::JournaledRow)) {
+        if (json.member("version") != Json.of(1)) throw JsonError("journal-version")
+    }
     val json: Json get() = Json.objectOf("version" to Json.of(1), "inverseActId" to Json.of(inverseActId), "cancelledActId" to Json.of(cancelledActId),
         "sourceEntries" to Json.Arr(sourceEntries.map(CancelledEntry::json)), "units" to Json.Arr(units.map(CancellationUnit::json))).with("retained" to Json.of(false).takeIf { !retained })
         .with("local" to Json.Arr(local.map(JournaledRow::json)).takeIf { local.isNotEmpty() })

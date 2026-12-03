@@ -2650,17 +2650,21 @@ before its own result is recorded; its resend then carries another digest, the s
 
 A native build can run over a store a newer build wrote, as a build rolled back on TestFlight does.
 
-- A record that never leaves the device is read by every native engine with unknown keys ignored, so an older build
-  reads what a newer build wrote as it would without the keys it does not know. These are the journal's records
-  (§7.3 Undo of an act: a reversible act and its source entries, preimages, attempts, written values and device rows; an
-  inverse request and its slots; a cancellation receipt and its entries), an opted entry's projections, and the
-  replica's clock reading and offset samples.
+- A record that never leaves the device is read from the store by every native engine with unknown keys ignored, so an
+  older build reads what a newer build wrote as it would without the keys it does not know. These are the journal's
+  records (§7.3 Undo of an act: a reversible act and its source entries, preimages, attempts, written values and device
+  rows; an inverse request and its slots; a cancellation receipt and its entries), an opted entry's projections, and the
+  replica's clock reading and offset samples. The Swift engine's corpus runner and test harness read the same records strictly.
+- A newer build adds to such a record only a key an older build may ignore. A key that changes what the record means is
+  never added beside the keys it has: the record's `version` rises instead, and an older build refuses that version. A
+  projection, a clock reading and an offset sample carry no version, so they only ever gain keys an older build can
+  ignore.
 - A shape such a record carries that the engine API or the wire also carries (a target, a record address, an Undo
   recipe, a slot or its version, a delta, a receipt) is read as the wire reads it.
 - Wire records stay strict: a scoped receipt (§7.4) carrying a key its version does not name is refused.
 - `JournalTests` holds the rule on Swift and on Kotlin: a journaled act and a cancellation receipt carrying an unknown
-  key decode as they do without it, and a scoped receipt carrying one is refused. The golden corpus holds no vector for
-  it.
+  key decode as they do without it, one of another version is refused, and a scoped receipt carrying an unknown key is
+  refused. The golden corpus holds no vector for it.
 
 ### §7.9 Subscriptions
 
