@@ -290,8 +290,10 @@ extension Benchmarks {
       }
     }
 
-    // `shape`-`count`: `plant` births `count` records in one entry, `births` in `count` entries of one.
-    @Test(arguments: ["plant-1000", "plant-5000", "births-1000"])
+    // `shape`-`count`: `plant` births `count` records in one entry, `births` in `count` entries of one. Each of many
+    // entries' ACK holds the writer within WRITER_SLICE_MS; one entry's own ACK may pass it, growing with its deltas alone
+    // (engine.md §2.5 The writer), so a plant is reported beside no budget.
+    @Test(arguments: ["plant-1000", "plant-5000", "births-1000", "births-5000"])
     func theAckOfALargePushWithAnActJournaled(_ name: String) async throws {
       let parts = name.split(separator: "-")
       let (shape, count) = (String(parts[0]), Int(parts[1])!)
@@ -340,12 +342,13 @@ extension Benchmarks {
         }
         let longest = holds.max() ?? .zero
         let slice = Double(Constants.writerSliceMs)
-        Bench.report("ack · \(shape == "plant" ? "one entry of \(count) births" : "\(count) entries of one birth"), a Delete of \(count) journaled",
+        let held = shape == "births"
+        Bench.report("ack · \(held ? "\(count) entries of one birth" : "one entry of \(count) births"), a Delete of \(count) journaled",
                      [("ackMs", Bench.format(Bench.ms(took))), ("transactions", "\(holds.count)"),
                       ("longestHoldMs", Bench.format(Bench.ms(longest))),
                       ("overSlice", "\(holds.filter { Bench.ms($0) > slice }.count)"),
                       ("preimagesStepped", "\(preimages.filter { $0.rowSeq != nil }.count)/\(preimages.count)")],
-                     budget: "longest hold ≤ \(Bench.format(slice))", over: Bench.ms(longest) > slice)
+                     budget: held ? "longest hold ≤ \(Bench.format(slice))" : nil, over: held ? Bench.ms(longest) > slice : nil)
       }
     }
   }
