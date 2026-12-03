@@ -151,8 +151,8 @@ private fun contentOf(entry: Entry): Json = Json.Obj(buildList {
     entry.predictions?.let { add("predictions" to Json.Arr(it.map(Projection::json))) }
 })
 
-// §7.7 step 3: a refused source's dependents fold into `origin`'s notice. Once a scoped command is on either side, each folded part names
-// the scope it came from, so the notice keeps every scope's content.
+// §7.7 steps 3-4: a refused source's dependents fold into `origin`'s notice, each folded part naming the scope its entry was committed
+// in, so the notice keeps every scope's content.
 private fun Engine.foldDependents(replica: ReplicaState, source: Entry, origin: String): List<Json> {
     val dependents = Dependents(registry)
     dependents.absorb(source)
@@ -160,8 +160,7 @@ private fun Engine.foldDependents(replica: ReplicaState, source: Entry, origin: 
         for (entry in replica.entries().filter { it.order > source.order }) {
             val part = dependents.of(entry)
             if (!part.any) continue
-            val scoped = source.predictions != null || entry.predictions != null
-            fun placed(content: Json) = if (scoped) content.with("scope" to entry.scope.json) else content
+            fun placed(content: Json) = content.with("scope" to entry.scope.json)
             if (entry.state == "sent") {
                 add(placed(contentOf(entry))); entry.json = entry.json.with("orphanOf" to Json.of(origin)); continue
             }

@@ -555,8 +555,8 @@ type OutboxEntry = { localId, replica, gestureId, lineage: string /* account id 
                      resultSeq?: number, resultEpoch?: string, orphanOf?: string,
                      writeTargets?: {t, from: Id, id: Id, born?: Stamp}[] }
 type ScopedPrediction = { scope: ScopeRef, d: Delta[], resultSeq?: number, covered?: true }
-type NoticeContent = { scope?: ScopeRef, d?: Delta[], cmd?: Cmd, predictions?: ScopedPrediction[],
-                       dependents?: NoticeContent[] }
+type NoticeContent = { scope?: ScopeRef /* a dependent's: the scope its entry was committed in */, d?: Delta[],
+                       cmd?: Cmd, predictions?: ScopedPrediction[], dependents?: NoticeContent[] }
 type Notice = { id, replica, scope, code: RefusalCode, detail?, content: NoticeContent, at,
                 dismissed?: true }
 type DeviceRow = { replica, product, key, value: Json }  // device/<product>
@@ -2498,8 +2498,8 @@ notice of its own, as step 3 states):
      back (§7.4) until its result: on `ok` they are numbered as usual; on a refusal they fold by this
      step into `e`'s notice, and a sent one becomes an orphan of `e`.
 4. **Notice.** Write the notice `notice:<localId of e>` with `e`'s content, and in `dependents` each
-   dependent entry's removed or orphaned content (INV-3). A notice's content is a snapshot: no later
-   recovery, restamp or write map changes it.
+   dependent entry's removed or orphaned content (INV-3), each naming in `scope` the scope its entry was
+   committed in. A notice's content is a snapshot: no later recovery, restamp or write map changes it.
 5. **Redraw.** Recompute the touched views. This is the whole rebase; clients re-execute no
    business logic.
 

@@ -550,7 +550,7 @@ public struct Record: Hashable, Sendable {
 // MARK: - Notices and Undo
 
 // What a refused intent held, and each dependent folded into its refusal (§7.7 step 4). An opted command's predictions
-// keep their scopes, and where a refusal crossed scopes each dependent names the scope it was committed in.
+// keep their scopes, and each dependent names the scope it was committed in.
 public struct NoticeContent: Hashable, Sendable {
   public var scope: ScopeRef?
   public var deltas: [Delta]

@@ -126,10 +126,11 @@ function recoverBase(replica, ctx, refused) {
   moveEntry(replica, ctx.ended, refused, 'recover');
 }
 
-// §7.7 step 3: the dependents of a refused `source` fold into the notice of `origin`, the refused entry
-// itself or the one whose notice an orphan's content rides. A queued dependent part is removed; a
-// sent entry with any dependent part is an orphan, whole in the notice. An orphan is no source here:
-// its own dependents are held back (§7.4) until its result, and fold only when it is refused.
+// §7.7 steps 3-4: the dependents of a refused `source` fold into the notice of `origin`, the refused entry
+// itself or the one whose notice an orphan's content rides, each naming the scope its entry was committed in.
+// A queued dependent part is removed; a sent entry with any dependent part is an orphan, whole in the notice.
+// An orphan is no source here: its own dependents are held back (§7.4) until its result, and fold only when
+// it is refused.
 function foldDependents(replica, ctx, source, origin) {
   const dependents = new Dependents(ctx.registry);
   dependents.absorbEntry(source);
@@ -138,14 +139,13 @@ function foldDependents(replica, ctx, source, origin) {
     const part = dependents.of(entry);
     if (!part.any) continue;
     if (entry.state === 'sent') {
-      folded.push({ ...contentOf(entry), ...(source.predictions || entry.predictions ? { scope: entry.scope } : {}) });
+      folded.push({ ...contentOf(entry), scope: entry.scope });
       entry.orphanOf = origin;
       continue;
     }
     if (!isQueued(entry)) continue;
     dependents.absorbPart(entry, part);
-    const scoped = source.predictions || entry.predictions;
-    folded.push({ ...removeDependent(entry, part), ...(scoped ? { scope: entry.scope } : {}) });
+    folded.push({ ...removeDependent(entry, part), scope: entry.scope });
     if (isEmpty(ctx.registry, entry)) {
       entry.orphanOf = origin;
       moveEntry(replica, ctx.ended, entry, 'fold');
@@ -204,7 +204,8 @@ export function noticesOfProduct(replica, registry, product) {
   return replica.notices.filter((notice) => !notice.dismissed && registry.productOfRef(notice.scope) === product);
 }
 
-// Observed-scope copy only; the durable notice retains its origin and complete content for discard/copy.
+// Observed-scope copy only; the durable notice retains its origin and complete content for discard/copy. A
+// dependent folded before dependents named their scope reads as its origin's.
 export function noticesInScope(replica, scope) {
   const project = (content, origin) => {
     const here = content.scope ?? origin;
@@ -219,8 +220,9 @@ export function noticesInScope(replica, scope) {
     return out;
   };
   return replica.notices.flatMap((notice) => {
-    const scoped = notice.content.predictions || notice.content.dependents?.some((content) => content.scope || content.predictions);
-    if (!scoped) return notice.scope === scope ? [notice] : [];
+    const crossing = notice.content.predictions
+      || notice.content.dependents?.some((content) => content.predictions || (content.scope ?? notice.scope) !== notice.scope);
+    if (!crossing) return notice.scope === scope ? [notice] : [];
     const content = project(notice.content, notice.scope);
     return content ? [{ ...notice, content }] : [];
   });

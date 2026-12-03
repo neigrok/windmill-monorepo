@@ -223,7 +223,7 @@ function folds() {
       .add(commitStep(TREE, [{ op: 'put', t: 'link', id: ['elm', 'ash'] }], undefined, 5002))
       .add(commitStep(OVERLAY, [{ op: 'write', t: 'mark', id: 'oak', f: { done: true } }], undefined, 5003))
       .respond({ serverNow: 5004 })
-      .vector('a refused tag create folds a link keyed by it and a mark in another scope keyed by it'),
+      .vector('a refused tag create folds a link keyed by it and a mark in another scope keyed by it, each naming the scope it was committed in'),
     script()
       .add(commitStep('self/probe', [{ op: 'create', t: 'board', id: FOREIGN_BOARD }], { atomic: true }, 5000))
       .push(5000)

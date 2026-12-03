@@ -840,14 +840,18 @@ test('signed out, a roadmap made here whose id another account holds privately i
   assert.deepEqual({ title: holding(theirs, id).title, steps: holding(theirs, id).steps }, { title: 'Someone’s', steps: [] }, 'the other account’s roadmap is untouched');
 });
 
-test('signed out, a subtree made under a roadmap the account already holds: refused as taken at sign-in, the roadmap is placed again, the notice that holds the subtree stays, and the carry-over reports it once', async (t) => {
-  const subtree = async (engine, id) => { committedOf(await runner(engine).runAct(new CreateSubtree(id, 'solo'))); };
+test('signed out, a subtree made under a roadmap the account already holds and a step of the roadmap renamed after it: refused as taken at sign-in, the roadmap is placed again with the rename, the notice that holds the subtree stays, and the carry-over reports it once', async (t) => {
+  const subtree = async (engine, id) => {
+    committedOf(await runner(engine).runAct(new CreateSubtree(id, 'solo')));
+    committedOf(await runner(engine).runAct(new ChangeStep(id, 'dock', { label: 'Leave the dock at slack water' })));
+  };
   const { engine, id, carry, reported } = await refusedAtSignIn(t, { before: subtree });
   await signedInAdding(engine, carry);
   await sent(engine);
   await settled(carry, engine);
   assert.deepEqual({ steps: holding(engine, id).steps, notices: noticeCodes(engine), reported },
-    { steps: SAILED.steps, notices: ['id-taken'], reported: [{ operation: 'roadmap-carry-write', tags: { stage: 'edits', refusal: 'subtree' } }] });
+    { steps: [['dock', 'Leave the dock at slack water'], ...SAILED.steps.slice(1)], notices: ['id-taken'],
+      reported: [{ operation: 'roadmap-carry-write', tags: { stage: 'edits', refusal: 'subtree' } }] });
 });
 
 test('a refusal’s notice that also holds a Coach record about another roadmap, which only it holds, stays: the records about the placed roadmap are written again, and the carry-over reports it once', async (t) => {

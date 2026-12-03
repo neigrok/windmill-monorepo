@@ -385,8 +385,8 @@ struct OutcomesTests {
       ["id": "notice:g1/0", "scope": "self/probe", "code": "invalid", "at": 5004, "content": [
         "d": [card("card0009", "5000:0", "Thirteen char", "5000:0", true)],
         "dependents": [
-          ["d": [card("card0009", "5000:0", "Fixed", "5001:0", false), card("card0010", "5001:0", "Fourth", "5001:0", true)]],
-          ["d": [card("card0010", "5001:0", "Edited", "5003:0", false)]],
+          ["d": [card("card0009", "5000:0", "Fixed", "5001:0", false), card("card0010", "5001:0", "Fourth", "5001:0", true)], "scope": "self/probe"],
+          ["d": [card("card0010", "5001:0", "Edited", "5003:0", false)], "scope": "self/probe"],
         ],
       ]],
       ["id": "notice:g2/0", "scope": "self/probe", "code": "invalid", "at": 5004, "content": [
@@ -455,7 +455,8 @@ struct OutcomesTests {
         "notices": [[
           "id": "notice:g1/0", "scope": "self/probe", "code": "invalid", "at": 5002,
           "content": ["d": [created("card0009", "One", "5000")], "dependents": [
-            ["d": [created("card0010", "Two", "5001")]], ["d": [edited("Edited", "5003")]], ["d": [edited("Again", "5004")]],
+            ["d": [created("card0010", "Two", "5001")]], ["d": [edited("Edited", "5003")], "scope": "self/probe"],
+            ["d": [edited("Again", "5004")], "scope": "self/probe"],
           ]],
         ]],
       ]]],

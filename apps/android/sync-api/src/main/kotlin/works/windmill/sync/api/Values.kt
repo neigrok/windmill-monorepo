@@ -111,7 +111,7 @@ data class TextValue(val text: String, val merged: Boolean, val pending: Boolean
 data class Record(val type: String, val id: RecordID, val life: Life?, val born: Stamp?, val values: Map<String, Json>,
     val texts: Map<String, TextValue>, val serials: Map<String, Json>, val rc: Long?, val ru: Long?,
     val isVisible: Boolean, val isPending: Boolean, val isHeld: Boolean)
-// A refused entry's content, kept whole: an opted command's projections by scope, and, beside them, the scope each dependent part came from.
+// A refused entry's content, kept whole: an opted command's projections by scope, and the scope each dependent part was committed in.
 data class NoticeContent(var deltas: List<Delta> = emptyList(), var command: Command? = null, var dependents: List<NoticeContent> = emptyList(),
     var predictions: List<ScopedDeltas>? = null, var scope: ScopeRef? = null)
 data class Notice(val id: String, val product: String, val scope: ScopeRef, val code: RefusalCode, val detail: Json?,

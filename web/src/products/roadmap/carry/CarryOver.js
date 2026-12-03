@@ -425,9 +425,9 @@ export class CarryOver {
 
   // What a refused creation's notice holds that the act placing its roadmap again writes too, each as its own part: the
   // roadmap's own records (`edits`), and the Coach records about it (`coach`). `settles` says whether the notice may go
-  // once both are written: not while it holds records of the roadmap it cannot tell from a subtree's (`subtree`), nor
-  // Coach records of another roadmap that only it holds (`otherRoadmap`); `write` reports each of those once, as the act
-  // that places the roadmap commits.
+  // once both are written: not while it holds a subtree made under the roadmap, which the carry-over does not place again
+  // (`subtree`), nor Coach records of another roadmap that only it holds (`otherRoadmap`); `write` reports each of those
+  // once, as the act that places the roadmap commits.
   noticed(engine, runner, roadmap, fate, opened) {
     const { notice: id, tree, landed } = fate.refused;
     const notice = engine.device.activeReplica.notices.find((each) => each.id === id);
@@ -435,8 +435,8 @@ export class CarryOver {
     const refused = RefusedRoadmap.of(notice, tree, roadmap.roadmap().steps.map((step) => step.id), landed);
     const carried = CarriedConversations.of(notice, tree, landed);
     const unheld = runner.read(RoadmapScopes.account, (read) => carried.unheld(read));
-    return { settles: unheld === 0 && !refused.unscoped, acts: [
-      new NoticedPart('edits', new CarryRefusedRoadmap(refused, fate.to, opened), refused.unscoped ? 'subtree' : null),
+    return { settles: unheld === 0 && !refused.subtree, acts: [
+      new NoticedPart('edits', new CarryRefusedRoadmap(refused, fate.to, opened), refused.subtree ? 'subtree' : null),
       new NoticedPart('coach', new CarryConversations(carried, tree, fate.to), unheld > 0 ? 'otherRoadmap' : null),
     ] };
   }

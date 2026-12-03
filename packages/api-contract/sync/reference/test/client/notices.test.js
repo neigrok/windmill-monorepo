@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Device, freshMeta } from '../../client/replica.js';
-import { noticesOfProduct } from '../../client/refusal.js';
+import { noticesInScope, noticesOfProduct } from '../../client/refusal.js';
 import { composeRegistry } from '../../core/composition.js';
 import { Registry } from '../../core/registry.js';
 import { pull } from '../../server/pull.js';
@@ -81,4 +81,16 @@ test('in the composition a product reads the notices of its own scopes, its tree
     gym: ['notice:g1/0'],
     journal: ['notice:g3/0'],
   });
+});
+
+test('each folded dependent names the scope it was committed in, and a scope reads the dependents committed in it', () => {
+  const fold = corpus('refusal/fold.json').find((vector) => vector.name.startsWith('a refused tag create folds a link keyed by it and a mark in another scope'));
+  const replica = replicaOf(runSteps(fold.input));
+  const [notice] = replica.notices;
+  const keys = (content) => (content?.d ?? []).map(({ t, id }) => [t, id]);
+  assert.deepEqual(notice.content.dependents.map((dependent) => [dependent.scope, keys(dependent)]),
+    [[TREE, [['link', ['oak', 'elm']]]], [OVERLAY, [['mark', 'oak']]]]);
+  const projected = (scope) => noticesInScope(replica, scope).map(({ id, content }) => [id, keys(content), content.dependents?.map(keys) ?? []]);
+  assert.deepEqual(projected(TREE), [['notice:g1/0', [['tag', 'oak']], [[['link', ['oak', 'elm']]]]]]);
+  assert.deepEqual(projected(OVERLAY), [['notice:g1/0', [], [[['mark', 'oak']]]]]);
 });
