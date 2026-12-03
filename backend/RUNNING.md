@@ -98,7 +98,7 @@ finds it with no configuration. The default is `:8080`, which Docker Desktop usu
 Everything else is optional and each feature stays dark without its key — copy `.env.example` to
 `.env` and `set -a; source .env; set +a` before the binary.
 
-`ROADMAP_ENGINE_ENABLED=1`, which production's host sets (`deploy/README.md`, "Roadmap's cutover onto the sync
+`ROADMAP_ENGINE_ENABLED=1`, which production's host sets (`deploy/README.md`, "Roadmap's switch onto the sync
 engine"), serves roadmap's scopes through the sync engine (`products/roadmap/sync/`), on the
 `roadmap_*` tables `db/schema.sql` builds, and feeds roadmap's read models from them: the activity feed, the owner's
 progress, the share page with its card and video, the gallery and reminders' readiness (`application/EngineReadModels`).
@@ -454,12 +454,9 @@ with the CORS headers an allow-listed origin reads, logged once under its static
 or body, and the kept routes answer as they do unset. `subtree_inventory` checks the subtree inventory tool's refusals; under `WM_PG_TEST` it builds
 databases of its own beside `DATABASE_URL`'s, which the role must be allowed to create, and checks the
 counts the tool prints, that they name no tree, account or title, that the tool writes nothing, and that
-it counts a chain of 200,001 trees to its end. `roadmap_adopt` checks the roadmap adoption tool's refusals; under `WM_PG_TEST`
-it builds databases of its own beside `DATABASE_URL`'s from `db/schema.sql` and `test/platform/infra/roadmap_adopt_fixture.sql`
-and runs every stage on them: their counts, a second run that writes nothing, a run killed between stages and in the middle
-of its adoption, a stage refused beside another client, which it watches for from `DATABASE_URL`'s database, the rows
-that stop it, and that nothing it prints names a record
-(`products/roadmap/adoption/README.md`).
+it counts a chain of 200,001 trees to its end. `roadmap_seed_demo` checks the demo seeder's refusals; under `WM_PG_TEST`
+it builds databases of its own beside `DATABASE_URL`'s from `db/schema.sql` and seeds the demo on them: what it adopts, a
+second run that writes nothing, and a database with no demo rows (`products/roadmap/adoption/README.md`).
 
 Each binary ends with one line — `N/M cases passed, X stopped before the end, Y skipped, Z
 assertion(s) failed`. *Stopped before the end* counts cases a failing `REQUIRE` cut short; *skipped*
@@ -482,7 +479,7 @@ psql -h /tmp -d wm_rest_test -v ON_ERROR_STOP=1 -f db/schema.sql
 psql -h /tmp -d wm_sync_test -v ON_ERROR_STOP=1 -f db/schema.sql -f db/probe.sql
 WM_PG_TEST=1 DATABASE_URL="postgresql:///wm_rest_test?host=/tmp" \
   WM_SYNC_DATABASE_URL="postgresql:///wm_sync_test?host=/tmp" \
-  ctest --test-dir build -R '^(domain|sync|adapters|mcp|sync_epoch|subtree_inventory|roadmap_adopt|server_stop|roadmap_routes)$' -V
+  ctest --test-dir build -R '^(domain|sync|adapters|mcp|sync_epoch|subtree_inventory|roadmap_seed_demo|server_stop|roadmap_routes)$' -V
 ```
 
 `windmill_server_probe` is `windmill_server` with the sync engine mounted over the probe product
@@ -539,7 +536,7 @@ dropdb -h /tmp wm_sync_test
 
 The Docker build's `test` stage runs `ctest` with no database beside it, so its Postgres cases skip. Backend CI's
 `postgres` job runs them over the builder stage the `build` job compiled: the `domain`, `mcp`, `sync`, `adapters`,
-`sync_epoch`, `subtree_inventory`, `roadmap_adopt`, `roadmap_routes` and `server_stop` tests under `WM_PG_TEST`, dealt
+`sync_epoch`, `subtree_inventory`, `roadmap_seed_demo`, `roadmap_routes` and `server_stop` tests under `WM_PG_TEST`, dealt
 over three runners because the suites share tables, each against a Postgres 16 service of its own with the same
 two-database setup above (`windmill_test` for `DATABASE_URL`, `windmill_sync_test` for `WM_SYNC_DATABASE_URL`). Its
 `e2e` job serves the stage's own `windmill_server_probe` on a sync database and runs

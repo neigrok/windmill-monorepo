@@ -100,8 +100,8 @@ services:
       embedder:
         condition: service_started
     # Roadmap's switch onto the sync engine, ROADMAP_ENGINE_ENABLED, lives in a host file of its own that no deploy
-    # renders: deploy-production.sh keeps it as it finds it, creating it empty where it is missing, and only roadmap's
-    # cutover writes it (README.md, "Roadmap's cutover onto the sync engine"). Empty → roadmap's scopes are withheld.
+    # renders: deploy-production.sh keeps it as it finds it, creating it empty where it is missing (README.md,
+    # "Roadmap's switch onto the sync engine"). Empty → roadmap's scopes are withheld.
     env_file:
       - roadmap-engine.env
     environment:

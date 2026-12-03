@@ -67,7 +67,7 @@ RUN test -x build/windmill_server && test -x build/windmill_mcp_http
 
 # The probe is the sync engine's test and dev product: it must never ship. No shipped binary that binds the
 # engine links probe code, and the runtime stage carries schema.sql, never probe.sql.
-RUN ! nm -C build/windmill_server build/windmill_mcp_http build/windmill_resum_sync_digests build/windmill_roadmap_adopt \
+RUN ! nm -C build/windmill_server build/windmill_mcp_http build/windmill_resum_sync_digests build/windmill_roadmap_seed_demo \
   | grep -q 'wm::probe::'
 
 ########################  test  ########################
@@ -103,7 +103,7 @@ COPY --from=test /src/build/windmill_mcp_http  /usr/local/bin/windmill_mcp_http
 COPY --from=test /src/build/windmill_rotate_sync_epoch /usr/local/bin/windmill_rotate_sync_epoch
 COPY --from=test /src/build/windmill_resum_sync_digests /usr/local/bin/windmill_resum_sync_digests
 COPY --from=test /src/build/windmill_subtree_inventory /usr/local/bin/windmill_subtree_inventory
-COPY --from=test /src/build/windmill_roadmap_adopt /usr/local/bin/windmill_roadmap_adopt
+COPY --from=test /src/build/windmill_roadmap_seed_demo /usr/local/bin/windmill_roadmap_seed_demo
 COPY --from=test /src/db/schema.sql            /app/db/schema.sql
 COPY --from=test /src/build/sync-compatibility.json /app/sync-compatibility.json
 

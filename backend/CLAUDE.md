@@ -56,8 +56,8 @@ pair makes a repeated rotation idempotent, `resum_sync_digests.cpp` is the offli
 every alive scope's digest from its feed after a registry change (`deploy/README.md`),
 `subtree_inventory.cpp` counts how the roadmap's pointers between trees meet one owned subtree per step, and the
 engine's roadmaps by owner and visibility and its pointers alive with no `opens`, reading only (`SPEC.md`, Subtree
-inventory), and `roadmap_adopt.cpp` runs roadmap's cutover onto the sync engine stage by
-stage, printing counts and verdicts alone (`products/roadmap/adoption/README.md`).
+inventory), and `roadmap_seed_demo.cpp` seeds the public demo into the engine on a database that does not hold it
+(`products/roadmap/adoption/README.md`).
 
 ## How a product plugs in
 

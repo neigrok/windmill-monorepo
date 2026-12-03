@@ -20,7 +20,7 @@ if [[ ! -d ai-db.next ]]; then
   printf 'FAIL candidate ai-db folder is missing\n' >&2
   exit 1
 fi
-# Roadmap's switch onto the sync engine is the host's own (README.md, "Roadmap's cutover onto the sync engine"): no
+# Roadmap's switch onto the sync engine is the host's own (README.md, "Roadmap's switch onto the sync engine"): no
 # deploy renders or changes roadmap-engine.env, so none can turn roadmap back to its own sync. Compose reads it into
 # the server; once nothing below refuses, a missing one is created empty, which keeps roadmap's scopes withheld.
 roadmap_switch=

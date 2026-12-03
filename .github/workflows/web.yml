@@ -44,8 +44,8 @@ permissions:
 # Runs that can reach the VPS go one at a time in the order they began to wait, which for pushes that are not
 # simultaneous is the order they were pushed; a waiting run is replaced by the next to wait, and a later push carries its
 # commits. Nothing holds a re-run of an older run behind a newer release. A pull request's runs only replace each other.
-# The group's name keeps this workflow among those the ops guards read as deploys: ops-roadmap-copy.yml and
-# ops-subtree-inventory.yml look for `deploy-vps` in a top-level concurrency block.
+# The group's name keeps this workflow among those the ops guards read as deploys: ops-subtree-inventory.yml looks for
+# `deploy-vps` in a top-level concurrency block.
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('web-pr-{0}', github.ref) || 'deploy-vps-web' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -65,12 +65,6 @@ jobs:
 
       - name: Verify web sync deployment guard
         run: python3 ../backend/test/deploy/deploy_production_test.py WebCompatibilityTest -v
-
-      - name: Verify the cutover builds the web as this workflow does
-        run: python3 ../backend/test/deploy/roadmap_cutover_test.py WorkflowShapeTest -v
-
-      - name: Verify the roadmap copy's guard reads this workflow as a deploy
-        run: python3 ../backend/test/deploy/ops_roadmap_copy_test.py -v
 
       - uses: actions/setup-node@v5
         with:
@@ -150,7 +144,7 @@ jobs:
           key: models-${{ hashFiles('web/scripts/fetch-model.mjs') }}
 
       # The roadmap room reads the device's copy, which only a server that serves roadmap's scopes answers, so a build that
-      # can reach the host reads the running server's switch (backend/deploy/README.md, "Roadmap's cutover onto the sync
+      # can reach the host reads the running server's switch (backend/deploy/README.md, "Roadmap's switch onto the sync
       # engine"), and the release is held, here and by the preflight below, where it is not on.
       - name: Read roadmap's switch on the host
         id: roadmap

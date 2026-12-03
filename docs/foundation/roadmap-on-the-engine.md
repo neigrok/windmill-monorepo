@@ -12,8 +12,7 @@ so reviews, code and roadmap nodes can cite them.
 engine's JavaScript reference model server carries its rules ([engine](engine.md) Appendix A.1), the
 C++ server binds roadmap (`backend/products/roadmap/sync/`) and serves its scopes where
 `ROADMAP_ENGINE_ENABLED` is set, as production's host sets it, and the web's room reads the device's
-copy (§8.4). Production's roadmaps were adopted by §8.1's cutover, whose record is in
-[the deploy runbook](../../backend/deploy/README.md#roadmaps-cutover-onto-the-sync-engine). Roadmap's
+copy (§8.4). Production's roadmaps were adopted by §8.1's cutover. Roadmap's
 own sync, a lattice and a socket described in [graph sync](../GRAPH_SYNC_DESIGN.md) and
 [the roadmap tree engine](../../backend/SPEC.md), serves only where the switch is unset; the web holds
 none of it but the old stores' reader the carry-over uses (§8.2), and the server's code and tables
@@ -359,16 +358,11 @@ What a device tells a person when a change of theirs met one made elsewhere.
 
 ### §8.1 Production's roadmaps
 
-The data moves in one planned cutover, rehearsed against a copy of production, with the site in
-maintenance for its length and a verified backup to return to. (R-5) `windmill_roadmap_adopt` runs it
-stage by stage, printing counts and verdicts alone
-([its README](../../backend/products/roadmap/adoption/README.md)), inside the Roadmap cutover workflow
-([the deploy runbook](../../backend/deploy/README.md#roadmaps-cutover-onto-the-sync-engine)), which pauses the site,
-stops the server, takes and verifies the backup, runs the move, starts the server serving roadmap's scopes,
-promotes the web whose room reads the replica (§8.4), walks the stack and lifts the pause. The server is stopped for the move,
-and the tool checks it: a stage refuses to start while any other client is connected to the database,
-and each owner's adoption reads their rows again under a lock that holds every writer off roadmap's
-tables, stopping where they differ from those it planned from.
+The data moved in one planned cutover, rehearsed against a copy of production, with the site in
+maintenance for its length and a verified backup to return to (R-5). Its rules stand below; the demo seeder
+(`windmill_roadmap_seed_demo`, [its README](../../backend/products/roadmap/adoption/README.md)) keeps them, adopting the
+public demo on a database that does not hold it, and the host's switch and floor the move left are in
+[the deploy runbook](../../backend/deploy/README.md#roadmaps-switch-onto-the-sync-engine).
 
 - Roadmap's tables take the engine's envelope: scope, `seq`, `rc`, `ru`, `born`, life and a stamp
   for each field.
