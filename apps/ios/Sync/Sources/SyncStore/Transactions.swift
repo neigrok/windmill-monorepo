@@ -181,6 +181,7 @@ extension Store {
                      _ commit: (inout LoadedReplica, [Draw]) throws -> CommitOutcome) throws -> (outcome: CommitOutcome, batch: ReplicaBatch) {
     var reads = planners.commits.reads(of: gesture, in: scope)
     reads[scope]?.types.subtract(carried)
+    reads[scope]?.counts.subtract(carried)
     var entries = planners.commits.entryReads(of: gesture)
     var draws: [Draw] = []
     while true {
@@ -190,7 +191,8 @@ extension Store {
         return (outcome, replica.batch)
       } catch let unread as UnreadRows {
         let read = reads[scope, default: RowSelection()]
-        let next = RowSelection(keys: read.keys.union(unread.keys), types: read.types.union(unread.types), all: read.all)
+        var next = read.union(RowSelection(keys: Set(unread.keys), types: Set(unread.types)))
+        next.counts.subtract(next.types)
         precondition(next != read || unread.everyEntry && !entries.all,
                      "a commit's plan asked again for what it read: keys \(unread.keys), types \(unread.types), every entry \(unread.everyEntry)")
         reads[scope] = next
@@ -238,8 +240,11 @@ extension Store {
     try onActive(.undo) { replica in try planners.hold.undo(gestureId, in: &replica) }
   }
 
+  // One held entry released, read by its local id alone.
   public func release(_ localId: String) throws -> Written<Bool> {
-    try onActive(.release) { replica in try planners.hold.release(localId, in: &replica) }
+    try onActive(.release, entries: EntrySelection(localIds: [localId]), journal: .unread) { replica in
+      try planners.hold.release(localId, in: &replica)
+    }
   }
 
   // The release timer: every held entry whose `releaseAt` has come, found through the state index.
