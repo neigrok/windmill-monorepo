@@ -335,7 +335,8 @@ async function engineActVector(input) {
         if (ran.kind === 'committed') act = ran.receipt.undo;
       }
     } catch (error) {
-      if (error instanceof PlanError || error instanceof Fault) return { error: true };
+      if (error instanceof PlanError) return { error: true, planRule: error.rule };
+      if (error instanceof Fault) return { error: true };
       throw error;
     }
     const results = [];
@@ -350,8 +351,13 @@ async function engineActVector(input) {
       else if (step === 'read') results.push(inverseForm(phone.runner.inverseResult(/** @type {string} */ (requestId))));
       else {
         /** @type {import('../../../src/platform/domain-kit/runner.js').InverseResult} */
-        const result = step === 'undo' ? await phone.runner.undo(/** @type {UndoHandle} */ (act))
-          : (await phone.runner.redo(/** @type {string} */ (requestId), /** @type {UndoHandle} */ (act), redoSlots)).result;
+        let result;
+        if (step === 'undo') result = await phone.runner.undo(/** @type {UndoHandle} */ (act));
+        else {
+          const redone = await phone.runner.redo(/** @type {string} */ (requestId), /** @type {UndoHandle} */ (act), redoSlots);
+          result = redone.result;
+          if (redone.undo !== null) act = redone.undo;
+        }
         if (result.kind !== 'unavailable') requestId = result.requestId;
         results.push(inverseForm(result));
       }

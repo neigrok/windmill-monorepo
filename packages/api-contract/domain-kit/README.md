@@ -292,5 +292,6 @@ replaces `segments`: the phone opens the record's draft, edits `current` over it
 plan, undo}]`, are the product's slots a `redo` passes, each plan's device rows written in place of those the Undo took
 back. The output names the act's outcome, each
 step's `InverseResult` without its engine-drawn ids, and inspected records as `{id, <field>}`, `field` an
-inspect item's (default `title`). A plan that opts into Undo outside a reversible action is a programming fault,
-`{error: true}`.
+inspect item's (default `title`). An `undo` after a `redo` takes back that Redo, by the handle the Redo answered. A plan
+the kit refuses expects `{error: true, planRule}`, the §8.3 rule its `PlanError` names: one that opts into Undo outside a
+reversible action is rule 10, and a reversible device row in an act that does not opt into Undo is rule 12.

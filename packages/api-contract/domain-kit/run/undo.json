@@ -508,7 +508,7 @@
     }
   },
   {
-    "name": "a plan opting into Undo outside a reversible action is a programming fault",
+    "name": "a plan opting into Undo outside a reversible action is plan rule 10",
     "input": {
       "before": [
         [
@@ -568,7 +568,8 @@
       "inspect": []
     },
     "expect": {
-      "error": true
+      "error": true,
+      "planRule": 10
     }
   },
   {
@@ -1238,7 +1239,7 @@
     }
   },
   {
-    "name": "a reversible device row in an act that does not opt into Undo is a programming fault",
+    "name": "a reversible device row in an act that does not opt into Undo is plan rule 12",
     "input": {
       "before": [
         [
@@ -1289,7 +1290,269 @@
       "inspect": []
     },
     "expect": {
-      "error": true
+      "error": true,
+      "planRule": 12
+    }
+  },
+  {
+    "name": "an act writing a reversible device row and a plain one: its Undo takes back the reversible row and leaves the plain one",
+    "input": {
+      "before": [
+        [
+          {
+            "scope": "self/probe",
+            "plan": [
+              {
+                "op": "insert",
+                "t": "card",
+                "id": "card0001",
+                "f": {
+                  "title": "Old",
+                  "claim": ""
+                },
+                "below": null
+              }
+            ]
+          }
+        ]
+      ],
+      "segments": [
+        {
+          "scope": "self/probe",
+          "plan": [
+            {
+              "op": "update",
+              "t": "card",
+              "id": "card0001",
+              "f": {
+                "title": "New"
+              },
+              "fields": [
+                "title"
+              ]
+            },
+            {
+              "op": "device",
+              "key": "rack",
+              "value": {
+                "shelf": 1
+              },
+              "reversible": true
+            },
+            {
+              "op": "device",
+              "key": "picture:shelf001",
+              "value": {
+                "n": 1
+              }
+            }
+          ],
+          "undo": [
+            {
+              "kind": "fields",
+              "restoreCommand": "probe.restore",
+              "targets": [
+                {
+                  "t": "card",
+                  "id": "card0001",
+                  "slot": {
+                    "kind": "field",
+                    "name": "title"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "devices": [
+        "rack",
+        "picture:shelf001"
+      ],
+      "steps": [
+        "sync",
+        "undo",
+        "devices"
+      ],
+      "inspect": []
+    },
+    "expect": {
+      "outcome": {
+        "kind": "committed",
+        "counts": [
+          1
+        ],
+        "held": false
+      },
+      "results": [
+        {
+          "kind": "pending",
+          "localChanged": true
+        },
+        {
+          "devices": {
+            "rack": null,
+            "picture:shelf001": {
+              "n": 1
+            }
+          }
+        }
+      ],
+      "records": []
+    }
+  },
+  {
+    "name": "a Redo slot that writes one device row twice writes its last value, and the Undo of that Redo takes the row back",
+    "input": {
+      "before": [
+        [
+          {
+            "scope": "self/probe",
+            "plan": [
+              {
+                "op": "insert",
+                "t": "card",
+                "id": "card0001",
+                "f": {
+                  "title": "Old",
+                  "claim": ""
+                },
+                "below": null
+              }
+            ]
+          }
+        ]
+      ],
+      "segments": [
+        {
+          "scope": "self/probe",
+          "plan": [
+            {
+              "op": "update",
+              "t": "card",
+              "id": "card0001",
+              "f": {
+                "title": "New"
+              },
+              "fields": [
+                "title"
+              ]
+            },
+            {
+              "op": "device",
+              "key": "rack",
+              "value": {
+                "shelf": 1
+              },
+              "reversible": true
+            }
+          ],
+          "undo": [
+            {
+              "kind": "fields",
+              "restoreCommand": "probe.restore",
+              "targets": [
+                {
+                  "t": "card",
+                  "id": "card0001",
+                  "slot": {
+                    "kind": "field",
+                    "name": "title"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "redoSlots": [
+        {
+          "index": 0,
+          "scope": "self/probe",
+          "plan": [
+            {
+              "op": "device",
+              "key": "rack",
+              "value": {
+                "shelf": 2
+              }
+            },
+            {
+              "op": "device",
+              "key": "rack",
+              "value": {
+                "shelf": 3
+              }
+            }
+          ],
+          "undo": [
+            {
+              "kind": "fields",
+              "restoreCommand": "probe.restore",
+              "targets": [
+                {
+                  "t": "card",
+                  "id": "card0001",
+                  "slot": {
+                    "kind": "field",
+                    "name": "title"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "devices": [
+        "rack"
+      ],
+      "steps": [
+        "sync",
+        "undo",
+        "sync",
+        "redo",
+        "devices",
+        "sync",
+        "undo",
+        "devices"
+      ],
+      "inspect": []
+    },
+    "expect": {
+      "outcome": {
+        "kind": "committed",
+        "counts": [
+          1
+        ],
+        "held": false
+      },
+      "results": [
+        {
+          "kind": "pending",
+          "localChanged": true
+        },
+        {
+          "kind": "pending",
+          "localChanged": true
+        },
+        {
+          "devices": {
+            "rack": {
+              "shelf": 3
+            }
+          }
+        },
+        {
+          "kind": "pending",
+          "localChanged": true
+        },
+        {
+          "devices": {
+            "rack": null
+          }
+        }
+      ],
+      "records": []
     }
   }
 ]

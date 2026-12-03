@@ -181,7 +181,7 @@ enum Plans {
       guard case .committed = try phone.runner.runAct(PlannedAct(plans: try plans(setup))) else { throw ContractError("\(vector) set up no act") }
       phone.sync()
     }
-    let act: UndoHandle?
+    var act: UndoHandle?
     let outcome: JSON
     do {
       if let parts = vector.input["parts"] {
@@ -215,8 +215,8 @@ enum Plans {
         act = receipt.undo
         outcome = Plans.form(receipt)
       }
-    } catch is PlanError {
-      return ["error": true]
+    } catch let error as PlanError {
+      return ["error": true, "planRule": JSON(error.rule)]
     }
     var results: [JSON] = []
     var requestId: String?
@@ -240,8 +240,13 @@ enum Plans {
       case "read": results.append(Plans.form(try phone.runner.inverseResult(requestId ?? "")))
       case "cancel": results.append(["cancelled": .bool(try phone.runner.cancelHeld(act?.actId ?? ""))])
       case let undoOrRedo:
-        guard let act else { throw ContractError("\(vector) committed no act to undo") }
-        let result = undoOrRedo == "undo" ? try phone.runner.undo(act) : try phone.runner.redo(requestId ?? "", of: act, productSlots: redoSlots).result
+        guard let current = act else { throw ContractError("\(vector) committed no act to undo") }
+        let result: InverseResult
+        if undoOrRedo == "undo" { result = try phone.runner.undo(current) } else {
+          let redone = try phone.runner.redo(requestId ?? "", of: current, productSlots: redoSlots)
+          result = redone.result
+          if let undo = redone.undo { act = undo }
+        }
         if case .unavailable = result {} else { requestId = Plans.requestId(of: result) }
         results.append(Plans.form(result))
       }

@@ -17,7 +17,7 @@ import { ActDecision, ActPlan, ScopedPlan } from '../../../src/platform/domain-k
 import { Decision } from '../../../src/platform/domain-kit/actions.js';
 import { Draft } from '../../../src/platform/domain-kit/drafts.js';
 import { Id } from '../../../src/platform/domain-kit/entities.js';
-import { Plan, Prediction, UndoRecipe, UndoTarget } from '../../../src/platform/domain-kit/plans.js';
+import { Plan, PlanError, Prediction, UndoRecipe, UndoTarget } from '../../../src/platform/domain-kit/plans.js';
 import { Placement, Reader, Views } from '../../../src/platform/domain-kit/reading.js';
 import { ActionRunner, EngineReplica } from '../../../src/platform/domain-kit/runner.js';
 import { Remove } from '../../../src/platform/domain-kit/standardActions.js';
@@ -685,7 +685,7 @@ test('a reversible device row goes with its act\'s Undo and comes back with its 
     const unopted = new Plan();
     unopted.update(new Valid(probeValue(Probe.card, 'card0001', { title: 'Newer', claim: '' }), phone.runner.moment(), ['title']));
     unopted.device('rack', { shelf: 3 }, { reversible: true });
-    await assert.rejects(act(unopted), /a reversible device row needs its act to opt into Undo/);
+    await assert.rejects(act(unopted), (error) => error instanceof PlanError && error.rule === 12);
   } finally { phone.close(); }
 });
 

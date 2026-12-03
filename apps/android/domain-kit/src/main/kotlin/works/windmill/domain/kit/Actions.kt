@@ -181,7 +181,7 @@ class ActionRunner(private val replica: Replica, val registry: Registry, private
     // settles as its sources do.
     fun undo(actId: String): InverseResult = replica.requestInverse(actId)
     // The inverse of an Undo, restoring only what it applied, or what `productSlots` name instead (a product's Redo of a terminal creation),
-    // each slot's plan writing its device rows in place of those the act's Undo took back.
+    // each slot's plan writing its device rows, a key's last write standing, in place of those the act's Undo took back.
     fun redo(requestId: String, productSlots: List<ProductSlot>? = null): InverseResult {
         val inverseActId = when (val undone = inverseResult(requestId)) {
             is InverseResult.Unavailable -> return undone
@@ -190,7 +190,7 @@ class ActionRunner(private val replica: Replica, val registry: Registry, private
             is InverseResult.Settled -> undone.inverseActId
         }
         return replica.requestInverse(inverseActId, productSlots?.map { slot ->
-            UndoSegment(slot.index, slot.plan.undoSegment(slot.index, slot.scope)?.recipes.orEmpty(), slot.plan.deviceWrites.toList())
+            UndoSegment(slot.index, slot.plan.undoSegment(slot.index, slot.scope)?.recipes.orEmpty(), slot.plan.deviceWrites.associateBy { it.key }.values.toList())
         })
     }
     fun inverseResult(requestId: String): InverseResult = replica.readInverseResult(requestId)

@@ -219,7 +219,7 @@ internal object WriteVectors {
                 check(runner.runAct(writing(setup)) is ActOutcome.Committed) { "a setup act commits" }
                 phone.sync()
             }
-            val (outcome, actId) = try {
+            val (outcome, committedAct) = try {
                 val declared = input["reversible"]?.bool()
                 val save = input["save"]
                 val parts = input["parts"]
@@ -261,8 +261,9 @@ internal object WriteVectors {
                         is ActOutcome.Refused -> Json.objectOf("kind" to Json.of("refused")) to null
                     }
                 }
-            } catch (_: PlanError) { return@use Json.objectOf("error" to Json.of(true)) }
+            } catch (error: PlanError) { return@use Json.objectOf("error" to Json.of(true), "planRule" to Json.of(error.rule)) }
               catch (_: ProgrammingFault) { return@use Json.objectOf("error" to Json.of(true)) }
+            var actId = committedAct
             var requestId: String? = null
             val redoSlots = input["redoSlots"]?.arr()?.map { slot ->
                 val scope = ScopeRef(slot.member("scope"))
@@ -276,7 +277,14 @@ internal object WriteVectors {
                     "read" -> runner.inverseResult(checkNotNull(requestId)).form
                     "cancel" -> Json.objectOf("cancelled" to Json.of(runner.cancelHeld(checkNotNull(actId))))
                     else -> {
-                        val result = if (step.str() == "undo") runner.undo(checkNotNull(actId)) else runner.redo(checkNotNull(requestId), redoSlots)
+                        val result = if (step.str() == "undo") runner.undo(checkNotNull(actId)) else runner.redo(checkNotNull(requestId), redoSlots).also { redone ->
+                            when (redone) {
+                                is InverseResult.Cancelled -> actId = redone.inverseActId
+                                is InverseResult.Pending -> actId = redone.inverseActId
+                                is InverseResult.Settled -> actId = redone.inverseActId
+                                is InverseResult.Unavailable -> {}
+                            }
+                        }
                         result.form.also { (result.json["requestId"] as? Json.Str)?.let { requestId = it.value } }
                     }
                 }
