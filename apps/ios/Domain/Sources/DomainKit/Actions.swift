@@ -198,7 +198,7 @@ public final class ActionRunner: Sendable {
   }
 
   // The inverse of the Undo `requestId` of `act`: the values the act wrote, only where the Undo applied, or what
-  // `productSlots` name instead. A held act cancelled in place whose act ran a product command is unavailable without
+  // `productSlots` name instead, each slot's plan writing its device rows in place of those the act's Undo took back. A held act cancelled in place whose act ran a product command is unavailable without
   // `productSlots`. It answers the Redo's result and the Undo of the act the Redo wrote, checked as `act`'s was; none where
   // the Redo is unavailable.
   public func redo(_ requestId: String, of act: UndoHandle, productSlots: [ProductSlot]? = nil) throws -> (result: InverseResult, undo: UndoHandle?) {
@@ -209,7 +209,10 @@ public final class ActionRunner: Sendable {
     case .unavailable: return (undone, nil)
     }
     let slots = productSlots?.map { (slot: ProductSlot) -> ActUndo.Segment in
-      ActUndo.Segment(index: slot.index, recipes: slot.plan.undoRecipes(in: slot.scope) ?? [])
+      var local = JSON.Object()
+      for write in slot.plan.deviceWrites { local[write.key] = write.value ?? .null }
+      return ActUndo.Segment(index: slot.index, recipes: slot.plan.undoRecipes(in: slot.scope) ?? [],
+                             local: slot.plan.deviceWrites.isEmpty ? nil : local)
     }
     let redone = try replica.requestInverse(inverseActId, slots: slots)
     switch redone {

@@ -290,7 +290,7 @@ export class ActionRunner {
       return recipes === null ? [] : [{ index, recipes }];
     });
     const local = [...new Set(segments.flatMap(({ plan }) => plan.deviceWrites.filter((write) => write.reversible).map((write) => write.key)))];
-    precondition(local.length === 0 || opted.length > 0, 'a reversible device row needs its act to opt into Undo');
+    if (local.length > 0 && opted.length === 0) throw new PlanError(12, 'a reversible device row needs its act to opt into Undo');
     return { scopes: segments.map((item) => item.scope), hold: segments.some((item) => item.plan.isHeld),
       ...(opted.length ? { undo: { version: /** @type {const} */ (1), segments: opted, ...(local.length ? { local } : {}) } } : {}) };
   }

@@ -220,14 +220,28 @@ enum Plans {
     }
     var results: [JSON] = []
     var requestId: String?
+    let redoSlots = try vector.input["redoSlots"].map { (slots: JSON) throws -> [ProductSlot] in
+      let moment = try phone.runner.moment()
+      return try slots.asArray().map { (slot: JSON) throws -> ProductSlot in
+        let scoped = try Plans.scoped(slot, of: vector, at: moment)
+        return ProductSlot(index: Int(try slot.member("index").asInteger()), scope: scoped.scope, plan: scoped.plan)
+      }
+    }
     for step in try vector.input.member("steps").asArray() {
       switch try step.asString() {
       case "sync": phone.sync()
+      case "devices":
+        var rows = JSON.Object()
+        for key in try vector.input.member("devices").asArray() {
+          let name = try key.asString()
+          rows[name] = try phone.runner.read(Probe.scope) { (read: Reader) throws -> JSON in try read.device(name) ?? .null }
+        }
+        results.append(["devices": .object(rows)])
       case "read": results.append(Plans.form(try phone.runner.inverseResult(requestId ?? "")))
       case "cancel": results.append(["cancelled": .bool(try phone.runner.cancelHeld(act?.actId ?? ""))])
       case let undoOrRedo:
         guard let act else { throw ContractError("\(vector) committed no act to undo") }
-        let result = undoOrRedo == "undo" ? try phone.runner.undo(act) : try phone.runner.redo(requestId ?? "", of: act).result
+        let result = undoOrRedo == "undo" ? try phone.runner.undo(act) : try phone.runner.redo(requestId ?? "", of: act, productSlots: redoSlots).result
         if case .unavailable = result {} else { requestId = Plans.requestId(of: result) }
         results.append(Plans.form(result))
       }
@@ -421,7 +435,7 @@ enum Plans {
       let op = try operation.member("op").asString()
       guard op != "device" else {
         let value = try operation.member("value")
-        plan.device(try operation.member("key").asString(), value.isNull ? nil : value)
+        plan.device(try operation.member("key").asString(), value.isNull ? nil : value, reversible: operation["reversible"] == true)
         continue
       }
       try apply(try probeEntity(operation.member("t").asString()), op, operation, to: &plan, at: moment)

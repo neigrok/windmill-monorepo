@@ -50,7 +50,7 @@ internal object WriteVectors {
         val plan = command?.let { Plan(it, predictions) } ?: Plan()
         for (operation in input.member("plan").arr()) {
             val op = operation.member("op").str()
-            if (op == "device") { plan.device(operation.member("key").str(), operation.member("value").orNull()); continue }
+            if (op == "device") { plan.device(operation.member("key").str(), operation.member("value").orNull(), operation["reversible"] == Json.of(true)); continue }
             val type = Probe.entity(operation.member("t").str())
             val record = RecordID(operation.member("id"))
             val id = Id(record, type)
@@ -264,13 +264,19 @@ internal object WriteVectors {
             } catch (_: PlanError) { return@use Json.objectOf("error" to Json.of(true)) }
               catch (_: ProgrammingFault) { return@use Json.objectOf("error" to Json.of(true)) }
             var requestId: String? = null
+            val redoSlots = input["redoSlots"]?.arr()?.map { slot ->
+                val scope = ScopeRef(slot.member("scope"))
+                ProductSlot(slot.member("index").long().toInt(), scope, plans(Json.array(slot)).single().plan)
+            }
             val results = input.member("steps").arr().mapNotNull { step ->
                 when (step.str()) {
                     "sync" -> { phone.sync(); null }
+                    "devices" -> Json.objectOf("devices" to Json.Obj(input.member("devices").arr().map { key ->
+                        key.str() to (runner.read(Probe.scope) { it.device(key.str()) } ?: Json.Null) }))
                     "read" -> runner.inverseResult(checkNotNull(requestId)).form
                     "cancel" -> Json.objectOf("cancelled" to Json.of(runner.cancelHeld(checkNotNull(actId))))
                     else -> {
-                        val result = if (step.str() == "undo") runner.undo(checkNotNull(actId)) else runner.redo(checkNotNull(requestId))
+                        val result = if (step.str() == "undo") runner.undo(checkNotNull(actId)) else runner.redo(checkNotNull(requestId), redoSlots)
                         result.form.also { (result.json["requestId"] as? Json.Str)?.let { requestId = it.value } }
                     }
                 }
