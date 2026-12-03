@@ -237,7 +237,7 @@ test('a subtree made with no connection lands as the server plants it, and a vis
   }
 });
 
-test('a subtree\'s Undo lets go of the note that the device made it as it is asked, and its Redo under a fresh id notes the fresh one as it is asked, before the server plants it', async () => {
+test('a subtree\'s Undo keeps the note that the device made it, so it never reads unread while drawn, and its Redo under a fresh id notes the fresh one as it is asked, before the server plants it', async () => {
   const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
   try {
     const tree = committed(await a.runner.runAct(new CreateRoadmap('Learn Rust'))).result.tree;
@@ -259,7 +259,8 @@ test('a subtree\'s Undo lets go of the note that the device made it as it is ask
     for (const scope of [RoadmapScopes.tree(fresh), RoadmapScopes.overlay(fresh)]) a.observe(scope);
     await a.sync();
     assert.deepEqual({ afterUndo, afterRedo, planted: roadmaps(), made: made() },
-      { afterUndo: [tree], afterRedo: [fresh, tree].sort(), planted: [fresh, tree].sort(), made: [fresh, tree].sort() });
+      { afterUndo: [created.result.subtree, tree].sort(), afterRedo: [created.result.subtree, fresh, tree].sort(), planted: [fresh, tree].sort(),
+        made: [created.result.subtree, fresh, tree].sort() });
   } finally {
     a.close();
   }

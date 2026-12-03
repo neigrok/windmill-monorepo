@@ -204,7 +204,7 @@ export class CreateRoadmap {
     const imported = new StepsImport(this.steps, new RoadmapTree({ id: String(id.record) }), null).planned(moment, ids, scope);
     const account = new Plan();
     account.create(new Valid(new RoadmapValue(id), moment));
-    account.device(RoadmapScopes.made(String(id.record)), {}, { reversible: true });
+    account.device(RoadmapScopes.made(String(id.record)), {});
     account.undoBy(UndoRecipe.command('roadmap.undoCreateRoadmap', { tree: String(id.record) },
       { unchangedCreatedRecords: [{ id, scope: null }], unchangedCreatedScopes: [scope] }));
     const opening = new Plan();
@@ -426,8 +426,7 @@ export class SetVisibility {
 }
 
 // §4 `roadmap.createSubtree`, predicted so a subtree is made with no connection: the subtree's record, its meta
-// and genesis kinds, and the step's `branch`; the device notes that it made the subtree, as it notes a roadmap, a note
-// its Undo takes back. A step this device holds as deleted, or knows only by its spent id, is
+// and genesis kinds, and the step's `branch`; the device notes that it made the subtree, as it notes a roadmap. A step this device holds as deleted, or knows only by its spent id, is
 // revived first, and noted (§6); of the latter the device knows no subtree, so the server answers any it owns.
 export class CreateSubtree {
   /**
@@ -482,7 +481,7 @@ export class CreateSubtree {
       unchangedCreatedRecords: [{ id: new Id(subtree, Roadmap), scope: null }],
       unchangedCreatedScopes: [scope],
     }));
-    command.device(RoadmapScopes.made(subtree), {}, { reversible: true });
+    command.device(RoadmapScopes.made(subtree), {});
     const connected = new ScopedPlan(RoadmapScopes.account, command);
     const created = { subtree, root: meta.root ?? this.tree, revived: held.absent };
     if (note === null) return ActDecision.write(new ActPlan([connected]), created);

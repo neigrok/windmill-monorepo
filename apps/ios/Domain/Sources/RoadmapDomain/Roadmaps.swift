@@ -268,7 +268,7 @@ extension RoadmapTree {
 // §5 Create a roadmap: its entry, then its tree scope with the title, its kinds and the first steps, in chunks when the
 // steps are many. Its kinds are the genesis kinds, or a legend of its own in its order, each checked as a kind made is
 // and none wearing a hue a kind before it wears. The device notes that it made the roadmap in its `made:<tree>` row, which
-// `RoadmapTree` reads and the creation's Undo takes back. The engine drops the tree's intents when the entry is refused. Its Undo
+// `RoadmapTree` reads. The engine drops the tree's intents when the entry is refused. Its Undo
 // is `roadmap.undoCreateRoadmap`, while the entry, the tree and the owner's overlay of it are as it left them; each tree
 // segment is journaled as that Undo's evidence, so its receipts prove the tree unchanged.
 public struct CreateRoadmap: ActAction {
@@ -316,7 +316,7 @@ public struct CreateRoadmap: ActAction {
     let imported = try StepsImport(steps, into: RoadmapTree(id: tree.description, meta: nil), under: nil, in: tree.tree, at: moment, ids: ids)
     var entry = Plan()
     entry.create(try Valid(RoadmapEntry(id: tree), at: moment))
-    entry.device(tree.made, [:], reversible: true)
+    entry.device(tree.made, [:])
     entry.undoBy(.command(Roadmap.Commands.undoCreateRoadmap, input: ["tree": tree.json], unchangedCreatedRecords: [.of(tree)],
                           unchangedCreatedScopes: [tree.tree]))
     var segments = [ScopedPlan(RoadmapEntry.scope, entry)]
@@ -531,9 +531,9 @@ struct CreateSubtreeCommand: ServerCommand {
 }
 
 // §4 `roadmap.createSubtree`, predicted so a subtree is made with no connection: the subtree's entry, its meta and genesis
-// kinds, and the step's `branch`; the device notes that it made the subtree, as it notes a roadmap, a note its Undo
-// takes back. A step this device holds as deleted, or knows only by its spent id, is revived first, and noted (§6); of
-// the latter the device knows no subtree, so the server answers any it owns.
+// kinds, and the step's `branch`; the device notes that it made the subtree, as it notes a roadmap. A step this device
+// holds as deleted, or knows only by its spent id, is revived first, and noted (§6); of the latter the device knows no
+// subtree, so the server answers any it owns.
 public struct CreateSubtree: ActAction {
   public struct Result: Sendable {
     public let subtree: ID<RoadmapEntry>
@@ -592,7 +592,7 @@ public struct CreateSubtree: ActAction {
     connection.undoBy(.command(Roadmap.Commands.undoCreateSubtree, input: ["tree": tree.json, "step": step.json, "subtree": subtree.json],
                                ownedFields: [.field(step, "branch", in: tree.tree)], unchangedCreatedRecords: [.of(subtree)],
                                unchangedCreatedScopes: [subtree.tree]))
-    connection.device(subtree.made, [:], reversible: true)
+    connection.device(subtree.made, [:])
     let connected = ScopedPlan(RoadmapEntry.scope, connection)
     let result = Result(subtree: subtree, creation: (root, held.isAbsent))
     guard held.isAbsent else { return .write(ActPlan([connected]), result) }

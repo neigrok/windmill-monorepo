@@ -192,7 +192,7 @@ Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.j
   the device holds, asking nothing of the network first, once the scopes' stored rows are `loaded`, but only from a
   whole copy: the server's, the first pull of the roadmap's tree scope and, for the person's own, of their overlay of
   it having ended (`firstPullComplete`), or one the device made: it holds the `made:<tree>` row its create wrote, which
-  every account change lets go (`forgetReplicaRoom`), and so does the creation's Undo (`HeldRoadmap.made`), or the server has sent nothing of it (the domain's `readRoadmap`; signed out, or made offline),
+  every account change lets go (`forgetReplicaRoom`), and which the creation's Undo keeps, so a roadmap an Undo has not yet taken away never reads unread (`HeldRoadmap.made`), or the server has sent nothing of it (the domain's `readRoadmap`; signed out, or made offline),
   so a roadmap made here stays read while its scopes boot in any order. Until then the room shows its loading skeleton, so its first view, its
   counts and its Board are decided on the whole roadmap, never on the rows a pull under way has brought. The person's
   own roadmap also waits, while the server answers, for every roadmap its counts read through
