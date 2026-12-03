@@ -340,7 +340,7 @@ async function engineActVector(input) {
     }
     const results = [];
     let requestId = null;
-    const redoSlots = input.redoSlots?.map((/** @type {any} */ slot) => ({ index: slot.index, scope: slot.scope, plan: plans([slot])[0].plan }));
+    const redoSlots = input.redoSlots?.map((/** @type {any} */ slot) => ({ index: slot.index, scope: slot.scope, plan: /** @type {ScopedPlan} */ (plans([slot])[0]).plan }));
     for (const step of input.steps) {
       if (step === 'sync') await phone.sync();
       else if (step === 'devices') {
