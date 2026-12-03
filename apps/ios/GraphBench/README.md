@@ -20,43 +20,46 @@ README, [The Graph's benchmark](../App/README.md#the-graphs-benchmark).
 
 ## What it draws
 
-The app compiles the room's own Graph from where it lives, `GraphPicture`, `GraphCamera`, `GraphDrawing` and
-`GraphSurface` of `../App/Sources/Roadmap/Graph/` with the room's colours (`Palettes.swift`, `Theme.xcassets`), over
-`RoadmapLayout`, `RoadmapDomain` and `SyncCore`, and bundles the layout's 5,000-step fixture,
-`packages/api-contract/roadmap/layout/handbook.json`. `GraphBench` holds the picture, the camera, the captions and the
-pinch under way as the room's `RoadmapGraph` does: the picture made off the main actor, the camera where the layout
-frames the roadmap, the captions placed again at every move of the camera and when the next of them is due.
-`GraphBenchScreen` gives them to `GraphSurface`, the view the room's `RoadmapGraphCanvas` draws the picture with, so
-what is measured is the room's own canvas, drawing and way of keeping a pinch's frames.
+The app compiles the room's own Graph from where it lives in `../App/Sources/Roadmap/Graph/`: `RoadmapGraph`, which
+holds the picture, the camera, the captions and the pinch under way and measures its own frames (`GraphFrames`), and
+`RoadmapGraphCanvas`, the view the room shows it in, with `GraphPicture`, `GraphCamera`, `GraphDrawing` and
+`GraphSurface` beneath them and the room's colours and spacing (`Palettes.swift`, `TypeScale.swift`,
+`Theme.xcassets`), over `RoadmapLayout`, `RoadmapDomain`, `SyncCore` and `SyncEngine`. It bundles the layout's
+5,000-step fixture, `packages/api-contract/roadmap/layout/handbook.json`, and shows it as the room shows a proposal's
+steps, `RoadmapGraph.show(.steps(…))`. `GraphBench` is what the canvas stands in (`GraphRoom`) where the room is the
+Roadmap room's model: no step is selected and Fit never stands. So what is measured is the room's own Graph, canvas,
+drawing and way of keeping a pinch's frames, the canvas's body run again at every camera as it is in the room.
 
-It differs from the room in two ways. The surface stands alone, so what covers it is the screen's own edges where
-the room has its bars, and the layout frames the whole roadmap a little closer. And a script moves the camera where
-the room has gestures: its pinch is under way from its first move to its last, as a finger's is from its first
-report to its leaving.
+It differs from the room in three ways. The canvas stands alone, so what covers it is the screen's own edges where
+the room has its bars and band, and none of the room's screen around the canvas is drawn. The layout frames the whole
+roadmap a little closer. And a script's finger moves the camera where the room has a person's: from a display link it
+calls the Graph's `pan` and `zoom` each frame, and `rest` as the fingers leave: the entry points the canvas's gestures
+call, without the touches, the gesture recognizers or their `@GestureState` writes, which are not measured.
 
 ## What it measures
 
-A launch waits a second, makes the picture, and then runs five cameras in turn: the whole roadmap as the layout frames
-it, then the step in the middle of the roadmap's order under the centre of the canvas at zooms 0.011, 0.085 and 0.65
-and at the pinch ceiling, 2.5. A short launch runs the first two. At each, a display link moves the camera every
-frame to where a finger would have brought it by then: three seconds of a pan in a circle of 60 pt, then three of a
-pinch to twice the zoom and back, which at the ceiling is a pinch out and back. Connectors are first drawn just above
-zoom 0.085, so the pinch from there draws them and the pan does not. With the whole 5,000 steps in view a way of
-keeping a pinch's frames acts; at zoom 0.011 some 280 steps are in view, fewer than the 500 from which one does, so
-every way draws there as `live` does.
+A launch waits a second, opens the Graph and shows it the handbook, and then runs five cameras in turn: the whole
+roadmap as the layout frames it, then the step in the middle of the roadmap's order under the centre of the canvas at
+zooms 0.011, 0.085 and 0.65 and at the pinch ceiling, 2.5. The finger brings the camera to each at once, a drag and a
+pinch within one frame. A short launch runs the first two. At each, the finger moves the camera every frame to where it
+would have brought it by then: three seconds of a pan in a circle of 60 pt, then three of a pinch to twice the zoom and
+back, which at the ceiling is a pinch out and back. Connectors are first drawn just above zoom 0.085, so the pinch from
+there draws them and the pan does not. With the whole 5,000 steps in view a way of keeping a pinch's frames acts; at
+zoom 0.011 some 280 steps are in view, fewer than the 500 from which one does, so every way draws there as `live` does.
 
-Every line begins `bench [<model>] graph · steps=<count> pinch=<way> · `, the model a phone's own identifier or
+The Graph measures itself as it does in the room (`RoadmapGraph.Measure`), and the bench reads its measures. Every line
+begins `bench [<model>] graph · steps=<count> pinch=<way> · `, the model a phone's own identifier or
 `simulator <identifier>`:
 
 | Line | Says |
 |---|---|
 | `the run` | The system's version, the screen's size, scale and highest refresh rate, Low Power Mode and the thermal state as the run begins. |
-| `the picture` | The time `GraphPicture` took to seat the steps and wrap their captions, and the layout that seated them. |
-| `the first frame` | The time from the start of the picture's making to the canvas's first draw of it, as the room times it from the tap that shows the Graph, beside §5's second. |
+| `the picture` | The time the Graph took to lay the steps out off the main actor, the captions wrapped, and the layout that seated them. |
+| `the first frame` | The time from the Graph's opening to the canvas's first draw of its picture, as the room times it from the tap that shows the Graph, beside §5's second. |
 | `the canvas` | The canvas's size and what the screen's edges cover of it. |
 | `<camera>` | The camera's zoom, the steps and the drawn links it holds, and the captions shown. |
-| `<camera> · <pan or pinch> · frame gaps` | The gaps between the frames the display link gave the main actor: how many of the 180 that three seconds at 60 a second owe, the median, the 95th and 99th of a hundred, the longest, how many were later than a frame and a half at 60 a second, and the rate the link ticked at. More than a tenth late is over the budget, by the rule the room reports a missed budget by; so is fewer than nine tenths of the frames owed, since a link that fires less often hides the frames that would have been late. |
-| `<camera> · <pan or pinch> · main actor` | Three times for each frame. `work` is the main actor's whole work in it, from its run loop waking to its resting again, its commit to the screen included, beside §5's frame; `tick` is the script's handler, the camera moved and the captions placed; `draw` is the canvas's draw closure, with how often it ran: under `held` a few times in a pinch of a crowd, at its stops, where every other way draws each frame. |
+| `<camera> · <pan or pinch> · frame gaps` | The gaps between the frames the Graph's display link gave the main actor: how many of the 180 that three seconds at 60 a second owe, the median, the 95th and 99th of a hundred, the longest, how many were later than a frame and a half at 60 a second, and the rate the finger's link ticked at. More than a tenth late is over the budget, by the rule the room reports a missed budget by (`RoadmapGraph.misses`); so is fewer than nine tenths of the frames owed, since a link that fires less often hides the frames that would have been late. |
+| `<camera> · <pan or pinch> · main actor` | `work` is the main actor's whole work in each frame as the Graph measures it, from its run loop waking to its resting again, the canvas's body, its draw and its commit to the screen included, beside §5's frame; `move` is the finger's handler, the Graph's camera moved and its captions placed. |
 | `done` | Low Power Mode and the thermal state as the run ends, and whether the app was still in front. |
 
 The screen shows the same lines once the run is done. A display link sees the frames the main actor was given, not
@@ -67,7 +70,7 @@ what the screen composited after them.
 | Argument | Does |
 |---|---|
 | `-steps <count>` | Takes the first steps of the handbook's order, each following what it follows among them. Without it the roadmap is the whole 5,000. |
-| `-pinch <way>` | How the surface keeps a pinch's frames: `live`, `held`, `coarse` or `layered` (`GraphPinch` in `GraphSurface.swift`). Without it the way is the room's own, `GraphPinch.room`. A word that names none of the four ends the run with `failed: noSuchPinch`. |
+| `-pinch <way>` | How the canvas keeps a pinch's frames: `live`, `held`, `coarse` or `layered` (`GraphPinch` in `GraphSurface.swift`). Without it the way is the room's own, `GraphPinch.room`. A word that names none of the four ends the run with `failed: noSuchPinch`. |
 | `-short YES` | Runs the first two cameras alone: the whole roadmap and zoom 0.011. |
 | `-quits YES` | Ends the process a second after the run has said it is done, which a launch that waits on the console needs. |
 
@@ -88,7 +91,8 @@ again.
 
 An iPhone 13 mini has run it under `live`, three runs at 5,000 steps and three at 1,000; its numbers are in
 [the app's README](../App/README.md), under The Graph's benchmark. No phone has run `held`, `coarse` or `layered`.
-One session settles which of them the room takes:
+The bench counts no draws and times no draw closure, so a session compares the four by frame gaps and main-actor
+work alone; one session settles which of them the room takes:
 
 ```sh
 SHORT=1 MEASURES=<folder> bash apps/ios/GraphBench/bench.sh <device>

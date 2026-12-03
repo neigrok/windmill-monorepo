@@ -1370,3 +1370,5 @@ nonisolated final class NotificationWatch {
 
   deinit { NotificationCenter.default.removeObserver(token) }
 }
+
+extension RoadmapModel: GraphRoom {}

@@ -14,7 +14,12 @@ targets:
     platform: iOS
     sources:
       - path: Sources
-      # The Roadmap room's own Graph, its colours and the layout's 5,000-step fixture, each compiled or bundled from where it lives.
+      # The Roadmap room's own Graph and its canvas, its colours and spacing and the layout's 5,000-step fixture, each
+      # compiled or bundled from where it lives.
+      - path: ../App/Sources/Roadmap/Graph/RoadmapGraph.swift
+        group: Room
+      - path: ../App/Sources/Roadmap/Graph/RoadmapGraphCanvas.swift
+        group: Room
       - path: ../App/Sources/Roadmap/Graph/GraphPicture.swift
         group: Room
       - path: ../App/Sources/Roadmap/Graph/GraphCamera.swift
@@ -25,6 +30,8 @@ targets:
         group: Room
       - path: ../App/Sources/Theme/Palettes.swift
         group: Room
+      - path: ../App/Sources/Theme/TypeScale.swift
+        group: Room
       - path: ../App/Sources/Theme/Theme.xcassets
         group: Room
       - path: ../../../packages/api-contract/roadmap/layout/handbook.json
@@ -33,6 +40,8 @@ targets:
     dependencies:
       - package: WindmillSync
         product: SyncCore
+      - package: WindmillSync
+        product: SyncEngine
       - package: WindmillDomain
         product: RoadmapDomain
       - package: WindmillDomain
