@@ -1,7 +1,5 @@
 import SwiftUI
 
-extension RoadmapModel: GraphRoom {}
-
 // The Graph's band slot holding the selected step (Roadmap · iOS 04.2; the kit's Step bar, Selected): the step's state
 // symbol in its kind's colour, its name, and the way to its page.
 struct GraphStepBar: View {

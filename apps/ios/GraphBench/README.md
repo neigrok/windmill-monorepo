@@ -33,7 +33,8 @@ drawing and way of keeping a pinch's frames, the canvas's body run again at ever
 It differs from the room in three ways. The canvas stands alone, so what covers it is the screen's own edges where
 the room has its bars and band, and none of the room's screen around the canvas is drawn. The layout frames the whole
 roadmap a little closer. And a script's finger moves the camera where the room has a person's: from a display link it
-calls the Graph's `pan` and `zoom` each frame, and `rest` as the fingers leave, as the canvas's gestures do.
+calls the Graph's `pan` and `zoom` each frame, and `rest` as the fingers leave: the entry points the canvas's gestures
+call, without the touches, the gesture recognizers or their `@GestureState` writes, which are not measured.
 
 ## What it measures
 
@@ -90,7 +91,8 @@ again.
 
 An iPhone 13 mini has run it under `live`, three runs at 5,000 steps and three at 1,000; its numbers are in
 [the app's README](../App/README.md), under The Graph's benchmark. No phone has run `held`, `coarse` or `layered`.
-One session settles which of them the room takes:
+The bench counts no draws and times no draw closure, so a session compares the four by frame gaps and main-actor
+work alone; one session settles which of them the room takes:
 
 ```sh
 SHORT=1 MEASURES=<folder> bash apps/ios/GraphBench/bench.sh <device>
