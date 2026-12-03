@@ -176,7 +176,7 @@ struct SenderTests {
     let unanswered = { await MainActor.run { rig.engine.status.unansweredPushes } }
     rig.transport.willNotAnswerPush()
     async let stepping = rig.engine.sender.step()
-    for _ in 0..<1_000 where rig.transport.pushes.isEmpty { await Task.yield() }
+    #expect(await rig.transport.pushArrives())
     #expect(rig.transport.pushes.count == 1)
     await rig.clock.asleep(until: Constants.requestTimeoutMs)
     rig.clock.advance(ms: Constants.requestTimeoutMs)
@@ -207,7 +207,7 @@ struct SenderTests {
     try rig.commit(Self.card1)
     rig.transport.willNotAnswerPush()
     let sending = Task { await rig.engine.sender.step() }
-    for _ in 0..<1_000 where rig.transport.pushes.isEmpty { await Task.yield() }
+    #expect(await rig.transport.pushArrives())
     #expect(rig.transport.pushes.count == 1)
     sending.cancel(); _ = await sending.value
     await rig.engine.settle()
@@ -314,7 +314,7 @@ struct SenderTests {
     try rig.commit(Self.card1)
     rig.transport.willNotAnswerPush()
     async let stepping = rig.engine.sender.step()
-    for _ in 0..<1_000 where rig.transport.pushes.isEmpty { await Task.yield() }
+    #expect(await rig.transport.pushArrives())
     #expect(rig.transport.pushes.count == 1)
     await rig.clock.asleep(until: Constants.requestTimeoutMs)
     rig.clock.advance(ms: Constants.requestTimeoutMs)
