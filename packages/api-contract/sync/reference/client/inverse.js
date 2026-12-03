@@ -190,7 +190,7 @@ function forwardOfCancellation(cancellation) {
 // a row of its source scope's product. Planned before anything moves, so a malformed slot changes nothing.
 function deviceRowsOf(replica, registry, journaled, sourceEntries, replacement) {
   if (!replacement) {
-    return journaled.filter(({ product, key, written }) => sameJson(replica.deviceRows(product)[key] ?? null, written))
+    return journaled.filter(({ product, key, written }) => sameJson(replica.device[product]?.[key] ?? null, written))
       .map(({ product, key, before }) => ({ product, key, value: before }));
   }
   return replacement.flatMap(({ index, local }) => {
@@ -208,7 +208,7 @@ function deviceRowsOf(replica, registry, journaled, sourceEntries, replacement) 
 // each row read before.
 function writeRows(replica, rows) {
   return rows.map(({ product, key, value }) => {
-    const before = structuredClone(replica.deviceRows(product)[key] ?? null);
+    const before = structuredClone(replica.device[product]?.[key] ?? null);
     if (value === null) delete replica.deviceRows(product)[key];
     else replica.deviceRows(product)[key] = structuredClone(value);
     return { product, key, before, written: structuredClone(value) };
@@ -234,12 +234,12 @@ export function requestInverse(replica, ctx, sourceActId, replacement) {
     return { kind: 'unavailable', requestId: null, reason: 'product-redo-required' };
   }
 
-  const rows = deviceRowsOf(replica, registry, (act ?? cancellation).local ?? [], (act ?? cancellation).sourceEntries, replacement);
   const planned = (act ? plannedSlots(sourcesOf(registry, act.sourceEntries, replacement))
     : replacement ? plannedSlots(sourcesOf(registry, cancellation.sourceEntries.map((source) => ({ ...source, preimages: [] })), replacement))
       : redoSlots(registry, cancellation))
     .map(({ scope, recipe }) => ({ scope, recipe: declaredRecipe(registry, recipe) }))
     .filter(({ recipe }) => recipe.kind !== 'restore' || recipe.operations.length > 0);
+  const rows = deviceRowsOf(replica, registry, (act ?? cancellation).local ?? [], (act ?? cancellation).sourceEntries, replacement);
   const inverseActId = ctx.nextGestureId();
   const requestId = ctx.nextGestureId();
   const physNow = ctx.deviceNow + replica.meta.serverOffsetMs;
