@@ -210,24 +210,59 @@ public struct ReversibleAct: Sendable, Hashable {
   public let actId: String
   public var retained: Bool
   public var sourceEntries: [JournalSource]
+  // The device rows its inverse takes back (§7.3 Device rows).
+  public var local: [JournaledRow]
 
-  public init(actId: String, retained: Bool = true, sourceEntries: [JournalSource]) {
+  public init(actId: String, retained: Bool = true, sourceEntries: [JournalSource], local: [JournaledRow] = []) {
     self.actId = actId
     self.retained = retained
     self.sourceEntries = sourceEntries
+    self.local = local
   }
 
   public init(json: JSON) throws {
     let object = try json.asObject()
-    try object.expectKeys(required: ["version", "actId", "retained", "sourceEntries"])
+    try object.expectKeys(required: ["version", "actId", "retained", "sourceEntries"], optional: ["local"])
     guard try object.member("version").asInteger() == 1 else { throw JSONError.shape("a reversible act is version 1") }
     self.init(actId: try object.member("actId").asString(), retained: try object.member("retained").asBool(),
-              sourceEntries: try object.member("sourceEntries").asArray().map { (source: JSON) throws -> JournalSource in try JournalSource(json: source) })
+              sourceEntries: try object.member("sourceEntries").asArray().map { (source: JSON) throws -> JournalSource in try JournalSource(json: source) },
+              local: try JournaledRow.list(object["local"]))
   }
 
   public var json: JSON {
-    ["version": 1, "actId": .string(actId), "retained": .bool(retained), "sourceEntries": .array(sourceEntries.map(\.json))]
+    var object: JSON.Object = ["version": 1, "actId": .string(actId), "retained": .bool(retained), "sourceEntries": .array(sourceEntries.map(\.json))]
+    object["local"] = local.isEmpty ? nil : .array(local.map(\.json))
+    return .object(object)
   }
+}
+
+// §7.3 Device rows: a device row an act wrote that its inverse takes back, as it read before the act and as the act left
+// it, `.null` where absent. An inverse puts `before` back only where the row still reads `written`.
+public struct JournaledRow: Sendable, Hashable {
+  public let product: String
+  public let key: String
+  public let before: JSON
+  public let written: JSON
+
+  public init(product: String, key: String, before: JSON, written: JSON) {
+    self.product = product
+    self.key = key
+    self.before = before
+    self.written = written
+  }
+
+  init(json: JSON) throws {
+    let object = try json.asObject()
+    try object.expectKeys(required: ["product", "key", "before", "written"])
+    self.init(product: try object.member("product").asString(), key: try object.member("key").asString(),
+              before: try object.member("before"), written: try object.member("written"))
+  }
+
+  static func list(_ json: JSON?) throws -> [JournaledRow] {
+    try json?.asArray().map { (row: JSON) throws -> JournaledRow in try JournaledRow(json: row) } ?? []
+  }
+
+  public var json: JSON { ["product": .string(product), "key": .string(key), "before": before, "written": written] }
 }
 
 // MARK: - Version references and cancellations
@@ -409,28 +444,33 @@ public struct CancellationReceipt: Sendable, Hashable {
   public var sourceEntries: [Source]
   public var units: [CancellationUnit]
   public var retained: Bool
+  // The device rows the cancellation put back, as its Redo writes them again.
+  public var local: [JournaledRow]
 
-  public init(inverseActId: String, cancelledActId: String, sourceEntries: [Source], units: [CancellationUnit], retained: Bool = true) {
+  public init(inverseActId: String, cancelledActId: String, sourceEntries: [Source], units: [CancellationUnit], retained: Bool = true,
+              local: [JournaledRow] = []) {
     self.inverseActId = inverseActId
     self.cancelledActId = cancelledActId
     self.sourceEntries = sourceEntries
     self.units = units
     self.retained = retained
+    self.local = local
   }
 
   public init(json: JSON) throws {
     let object = try json.asObject()
-    try object.expectKeys(required: ["version", "inverseActId", "cancelledActId", "sourceEntries", "units"], optional: ["retained"])
+    try object.expectKeys(required: ["version", "inverseActId", "cancelledActId", "sourceEntries", "units"], optional: ["retained", "local"])
     self.init(inverseActId: try object.member("inverseActId").asString(), cancelledActId: try object.member("cancelledActId").asString(),
               sourceEntries: try object.member("sourceEntries").asArray().map { (source: JSON) throws -> Source in try Source(json: source) },
               units: try object.member("units").asArray().map { (unit: JSON) throws -> CancellationUnit in try CancellationUnit(json: unit) },
-              retained: try object["retained"]?.asBool() ?? true)
+              retained: try object["retained"]?.asBool() ?? true, local: try JournaledRow.list(object["local"]))
   }
 
   public var json: JSON {
     var object: JSON.Object = ["version": 1, "inverseActId": .string(inverseActId), "cancelledActId": .string(cancelledActId),
                                "sourceEntries": .array(sourceEntries.map(\.json)), "units": .array(units.map(\.json))]
     object["retained"] = retained ? nil : false
+    object["local"] = local.isEmpty ? nil : .array(local.map(\.json))
     return .object(object)
   }
 }
@@ -897,7 +937,10 @@ extension LoadedReplica {
   public mutating func discardJournal(of product: String, registry: Registry) {
     let theirs = { (scope: ScopeRef) -> Bool in registry.product(of: scope)?.isSameID(as: product) == true }
     updateJournal { journal in
-      for act in journal.acts.indices { journal.acts[act].sourceEntries.removeAll { theirs($0.originScope) } }
+      for act in journal.acts.indices {
+        journal.acts[act].sourceEntries.removeAll { theirs($0.originScope) }
+        journal.acts[act].local.removeAll { $0.product.isSameID(as: product) }
+      }
       journal.acts.removeAll { $0.sourceEntries.isEmpty }
     }
     settleEnded(code: "discarded")
@@ -906,6 +949,7 @@ extension LoadedReplica {
         journal.cancellations[index].sourceEntries.removeAll { theirs($0.originScope) }
         let kept = Set(journal.cancellations[index].sourceEntries.map(\.localId))
         journal.cancellations[index].units.removeAll { !kept.contains($0.ownerLocalId) }
+        journal.cancellations[index].local.removeAll { $0.product.isSameID(as: product) }
       }
       let gone = journal.cancellations.filter(\.sourceEntries.isEmpty).map(\.inverseActId)
       journal.cancellations.removeAll(where: \.sourceEntries.isEmpty)
@@ -1165,6 +1209,9 @@ public struct UndoPlan: Sendable {
   }
 
   let segments: [Int: Segment]
+  // The device rows the act's Undo takes back, by key, and every row of the act's products as it read before the act.
+  let local: [String]
+  let rowsBefore: [String: JSON.Object]
 
   public func opts(_ index: Int) -> Bool { segments[index] != nil }
 
@@ -1241,7 +1288,9 @@ extension CommitPlanner {
       segments[segment.index] = UndoPlan.Segment(scope: scope, recipes: segment.recipes, preimages: preimages)
     }
     guard undo.segments.contains(where: { !$0.recipes.isEmpty }) else { throw CommitFailure.malformed("an act opts into Undo with at least one recipe") }
-    return UndoPlan(segments: segments)
+    var rowsBefore: [String: JSON.Object] = [:]
+    for scope in scopes { let product = try product(of: scope); rowsBefore[product] = replica.deviceRows[product] ?? [:] }
+    return UndoPlan(segments: segments, local: undo.local, rowsBefore: rowsBefore)
   }
 
   // An opted segment runs its own scoped-effects command, or else its scope kind's one capture command, which joins
@@ -1263,12 +1312,20 @@ extension CommitPlanner {
   }
 
   // §7.3 record: the act's journal record, one source entry per named segment that left an entry, in commit order, with
-  // the value the act left in each target, which a Redo writes back. A segment that writes nothing leaves none, and an
-  // act left with none records nothing. Each ordinary entry still queued that a journaled preimage read over takes its
+  // the value the act left in each target, which a Redo writes back, and the device rows its Undo takes back, each as it
+  // read before the act and as the act left it; `wroteRows` are the rows the act's segments wrote, each with its product,
+  // and a row the Undo names that the act did not write throws. A segment that writes nothing leaves none, and an act
+  // left with none records nothing. Each ordinary entry still queued that a journaled preimage read over takes its
   // scope kind's capture command, so its ACK carries the receipt a restore's walk steps over; an entry already sent keeps
   // its intent, and so does one the command would carry past a push alone.
-  public func record(act actId: String, plan: UndoPlan?, receipts: [ActSegmentReceipt], in replica: inout LoadedReplica) throws {
+  public func record(act actId: String, plan: UndoPlan?, receipts: [ActSegmentReceipt], wroteRows: [String: String],
+                     in replica: inout LoadedReplica) throws {
     guard let plan else { return }
+    let local = try plan.local.map { (key: String) throws -> JournaledRow in
+      guard let product = wroteRows[key] else { throw CommitFailure.malformed("an act undo names device row \(key), which the act does not write") }
+      return JournaledRow(product: product, key: key, before: plan.rowsBefore[product]?[key] ?? .null,
+                          written: replica.deviceRows[product]?[key] ?? .null)
+    }
     var sources: [JournalSource] = []
     // One view a scope, read once for every segment the act wrote there.
     var views: [ScopeRef: ScopeView] = [:]
@@ -1285,7 +1342,7 @@ extension CommitPlanner {
                                    written: written))
     }
     guard !sources.isEmpty else { return }
-    replica.updateJournal { $0.acts.append(ReversibleAct(actId: actId, sourceEntries: sources)) }
+    replica.updateJournal { $0.acts.append(ReversibleAct(actId: actId, sourceEntries: sources, local: local)) }
     let targets = sources.flatMap(\.preimages).map(\.target.address)
     let named = Dictionary(grouping: targets, by: \.scope).mapValues { Set($0.map(\.key)) }
     for entry in replica.entries(touching: targets)

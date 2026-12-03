@@ -112,17 +112,19 @@ object ClientCorpus {
         val opts = step["opts"] ?: Json.objectOf()
         opts.expectKeys(emptyList(), listOf("undo"))
         val undo = opts["undo"]?.let { undo ->
-            undo.expectKeys(listOf("version", "segments"))
+            undo.expectKeys(listOf("version", "segments"), listOf("local"))
             if (undo.member("version") != Json.of(1)) throw CommitFailure.malformed("undo-version")
             undoSegments(undo.member("segments"))
         }
-        return engine.commitAct({ segments?.let { ActRequest(it.map { item -> item.scope }, it.any { item -> item.gesture.hold }, undo = undo) } to segments },
+        val undoLocal = opts["undo"]?.get("local")?.arr()?.map { it.str() }.orEmpty()
+        return engine.commitAct({ segments?.let { ActRequest(it.map { item -> item.scope }, it.any { item -> item.gesture.hold }, undo = undo, undoLocal = undoLocal) } to segments },
             { values, index, _ -> values!![index].gesture }).first
     }
-    // `[{index, recipes}]`: an act's Undo segments, or a Redo's explicit slots by source ordinal.
+    // `[{index, recipes, local?}]`: an act's Undo segments, or a Redo's explicit slots by source ordinal with the device rows they write.
     fun undoSegments(json: Json): List<UndoSegment> = json.arr().map { segment ->
-        segment.expectKeys(listOf("index", "recipes"))
-        UndoSegment(segment.member("index").long(0).toInt(), segment.member("recipes").arr().map(UndoRecipe::read))
+        segment.expectKeys(listOf("index", "recipes"), listOf("local"))
+        UndoSegment(segment.member("index").long(0).toInt(), segment.member("recipes").arr().map(UndoRecipe::read),
+            segment["local"]?.obj()?.map { (key, value) -> DeviceWrite(key, value.takeIf { it != Json.Null }) }.orEmpty())
     }
     fun handlers(probe: Registry): Map<String, Handler> {
         val paths = listOf("commit/acts.json", "commit/ids.json", "commit/guards.json", "commit/supersede.json")

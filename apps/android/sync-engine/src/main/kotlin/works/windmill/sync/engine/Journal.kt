@@ -62,11 +62,20 @@ internal class SourceEntry(val localId: String, var originScope: ScopeRef, var r
     fun accepted(epoch: String?): List<EffectReceipt>? = attempts.firstOrNull { it.ok && it.epoch == epoch }?.let { it.acceptedEffects.orEmpty() }
 }
 
-// The journal of one act opted into Undo, by its gesture id; `retained` while the product's stack still holds it.
-internal class ReversibleAct(val actId: String, var retained: Boolean, var sourceEntries: List<SourceEntry>) {
-    constructor(json: Json) : this(json.member("actId").str(), json.member("retained").bool(), json.items("sourceEntries").map(::SourceEntry))
+// The journal of one act opted into Undo, by its gesture id; `retained` while the product's stack still holds it, and `local` the device
+// rows its inverse takes back.
+internal class ReversibleAct(val actId: String, var retained: Boolean, var sourceEntries: List<SourceEntry>, var local: List<JournaledRow> = emptyList()) {
+    constructor(json: Json) : this(json.member("actId").str(), json.member("retained").bool(), json.items("sourceEntries").map(::SourceEntry),
+        json.items("local").map(::JournaledRow))
     val json: Json get() = Json.objectOf("version" to Json.of(1), "actId" to Json.of(actId), "retained" to Json.of(retained),
-        "sourceEntries" to Json.Arr(sourceEntries.map(SourceEntry::json)))
+        "sourceEntries" to Json.Arr(sourceEntries.map(SourceEntry::json))).with("local" to Json.Arr(local.map(JournaledRow::json)).takeIf { local.isNotEmpty() })
+}
+
+// §7.3 Device rows: a device row an act wrote that its inverse takes back, as it read before the act and as the act left it, Json.Null where
+// absent. An inverse puts `before` back only where the row still reads `written`.
+internal class JournaledRow(val product: String, val key: String, val before: Json, val written: Json) {
+    constructor(json: Json) : this(json.member("product").str(), json.member("key").str(), json.member("before"), json.member("written"))
+    val json: Json get() = Json.objectOf("product" to Json.of(product), "key" to Json.of(key), "before" to before, "written" to written)
 }
 
 // Where the value a cancellation took out of `drawn` came from, which its Redo expects to find: a version accepted in an epoch, a
@@ -246,11 +255,12 @@ internal data class CancelledEntry(val localId: String, val originScope: ScopeRe
 
 // A held cancellation's receipt, by the inverse act a Redo names it with: the entries it took out and what they took out of `drawn`.
 internal class CancellationReceipt(val inverseActId: String, val cancelledActId: String, var sourceEntries: List<CancelledEntry>, var units: List<CancellationUnit>,
-    var retained: Boolean = true) {
+    var retained: Boolean = true, var local: List<JournaledRow> = emptyList()) {
     constructor(json: Json) : this(json.member("inverseActId").str(), json.member("cancelledActId").str(), json.items("sourceEntries").map(::CancelledEntry),
-        json.items("units").map { CancellationUnit(it) }, json["retained"]?.bool() ?: true)
+        json.items("units").map { CancellationUnit(it) }, json["retained"]?.bool() ?: true, json.items("local").map(::JournaledRow))
     val json: Json get() = Json.objectOf("version" to Json.of(1), "inverseActId" to Json.of(inverseActId), "cancelledActId" to Json.of(cancelledActId),
         "sourceEntries" to Json.Arr(sourceEntries.map(CancelledEntry::json)), "units" to Json.Arr(units.map(CancellationUnit::json))).with("retained" to Json.of(false).takeIf { !retained })
+        .with("local" to Json.Arr(local.map(JournaledRow::json)).takeIf { local.isNotEmpty() })
 }
 
 internal fun ReplicaState.sourceOf(localId: String): Pair<ReversibleAct, SourceEntry>? =
@@ -301,13 +311,17 @@ internal fun ReplicaState.invalidateEpochs(epoch: String) {
 // units and inverse requests; a record left with nothing of its own goes. The discarded slots settle skipped first.
 internal fun ReplicaState.discardJournal(registry: Registry, product: String) {
     fun theirs(scope: ScopeRef) = registry.product(scope) == product
-    for (act in journal) act.sourceEntries = act.sourceEntries.filter { !theirs(it.originScope) }
+    for (act in journal) {
+        act.sourceEntries = act.sourceEntries.filter { !theirs(it.originScope) }
+        act.local = act.local.filter { it.product != product }
+    }
     journal.removeAll { it.sourceEntries.isEmpty() }
     settleEnded("discarded")
     for (cancellation in cancellations) {
         cancellation.sourceEntries = cancellation.sourceEntries.filter { !theirs(it.originScope) }
         val kept = cancellation.sourceEntries.map { it.localId }.toSet()
         cancellation.units = cancellation.units.filter { it.ownerLocalId in kept }
+        cancellation.local = cancellation.local.filter { it.product != product }
     }
     val gone = cancellations.filter { it.sourceEntries.isEmpty() }.map { it.inverseActId }.toSet()
     cancellations.removeAll { it.inverseActId in gone }

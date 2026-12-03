@@ -89,7 +89,8 @@ function plannedSlots(sources) {
 function sourcesOf(registry, sourceEntries, replacement) {
   if (!replacement) return sourceEntries;
   const ordinals = sourceEntries.map(({ localId }) => ordinalOf(localId));
-  if (!Array.isArray(replacement) || replacement.some((item) => !ordinals.includes(item?.index) || !Array.isArray(item.recipes))
+  if (!Array.isArray(replacement) || replacement.some((item) => !ordinals.includes(item?.index) || !Array.isArray(item.recipes)
+    || (item.local !== undefined && (item.local === null || typeof item.local !== 'object' || Array.isArray(item.local))))
     || new Set(replacement.map(({ index }) => index)).size !== replacement.length) throw new CommitError('inverse slots name sources by ordinal, once each');
   return sourceEntries.map((source) => {
     const recipes = structuredClone(replacement.find((item) => item.index === ordinalOf(source.localId))?.recipes ?? []);
@@ -184,11 +185,42 @@ function forwardOfCancellation(cancellation) {
     .map((unit) => [jcs(unit.target), unit.restoredValue]));
 }
 
+// The device rows an inverse writes, each `{product, key, value}`: the journaled rows put back, each only where it
+// still reads what the inverted act left (`written`), or, given inverse slots, the rows the slots carry instead, each
+// a row of its source scope's product. Planned before anything moves, so a malformed slot changes nothing.
+function deviceRowsOf(replica, registry, journaled, sourceEntries, replacement) {
+  if (!replacement) {
+    return journaled.filter(({ product, key, written }) => sameJson(replica.deviceRows(product)[key] ?? null, written))
+      .map(({ product, key, before }) => ({ product, key, value: before }));
+  }
+  return replacement.flatMap(({ index, local }) => {
+    const source = sourceEntries.find(({ localId }) => ordinalOf(localId) === index);
+    const product = registry.productOfRef(source.originScope);
+    return Object.entries(local ?? {}).map(([key, value]) => {
+      const rows = Object.values(registry.products[product]?.device ?? {});
+      if (!rows.some((row) => new RegExp(row.keyPattern, 'u').test(key))) throw new CommitError(`device row ${key} matches no row of ${product}`);
+      return { product, key, value: structuredClone(value) };
+    });
+  });
+}
+
+// Writes an inverse's device rows and answers them as its own journal keeps them, so its own inverse puts back what
+// each row read before.
+function writeRows(replica, rows) {
+  return rows.map(({ product, key, value }) => {
+    const before = structuredClone(replica.deviceRows(product)[key] ?? null);
+    if (value === null) delete replica.deviceRows(product)[key];
+    else replica.deviceRows(product)[key] = structuredClone(value);
+    return { product, key, before, written: structuredClone(value) };
+  });
+}
+
 // requestInverse(sourceActId, inverseSlots?): Undo of an opted act, or Redo of an inverse act or a cancellation.
 // An act whose entries are all still held is cancelled at once, as `undo` cancels it. Otherwise the slots are
 // reserved, projected and, where every source is already authoritative, materialized, all in this transaction.
-// `replacement`, a complete list [{index, recipes}] by source ordinal, stands in for the stored recipes. A
-// cancelled product command has no generic Redo: its Redo needs the product's replacement.
+// `replacement`, a complete list [{index, recipes, local?}] by source ordinal, stands in for the stored recipes and
+// device rows. A cancelled product command has no generic Redo: its Redo needs the product's replacement. The device
+// rows move here, with the projection, and stay where a slot later skips.
 export function requestInverse(replica, ctx, sourceActId, replacement) {
   const { registry } = ctx;
   const existing = replica.inverses.find((request) => request.sourceActId === sourceActId);
@@ -202,6 +234,7 @@ export function requestInverse(replica, ctx, sourceActId, replacement) {
     return { kind: 'unavailable', requestId: null, reason: 'product-redo-required' };
   }
 
+  const rows = deviceRowsOf(replica, registry, (act ?? cancellation).local ?? [], (act ?? cancellation).sourceEntries, replacement);
   const planned = (act ? plannedSlots(sourcesOf(registry, act.sourceEntries, replacement))
     : replacement ? plannedSlots(sourcesOf(registry, cancellation.sourceEntries.map((source) => ({ ...source, preimages: [] })), replacement))
       : redoSlots(registry, cancellation))
@@ -218,6 +251,8 @@ export function requestInverse(replica, ctx, sourceActId, replacement) {
   const slots = planned.map(({ scope, recipe }, k) => ({ localId: `${inverseActId}/${k}`, commitOrder: firstOrder + k, scope, recipe, state: 'waiting' }));
   const before = new Map(slots.map(({ scope }) => [scope, drawn(replica, registry, scope)]));
   const journal = inverseJournal(registry, inverseActId, slots, act ? forwardOfAct(act) : forwardOfCancellation(cancellation), before);
+  const local = writeRows(replica, rows);
+  if (local.length) journal.local = local;
   for (const slot of slots) {
     const d = slot.recipe.kind === 'restore' ? projectionOf(registry, before.get(slot.scope), slot.recipe.operations, stamp) : [];
     for (const delta of d) touched.set(`${slot.scope}|${recordKey(delta.t, delta.id)}`, { scope: slot.scope, key: recordKey(delta.t, delta.id) });
@@ -246,6 +281,7 @@ function cancelHeld(replica, ctx, act, entries) {
   const scopes = [...new Set(entries.flatMap((entry) => effectsOf(entry).map(({ scope }) => scope)))];
   const before = new Map(scopes.map((scope) => [scope, drawn(replica, registry, scope)]));
   const written = entries.filter(ordinary).flatMap((entry) => (entry.intent.d ?? []).map((delta) => ({ entry, scope: entry.scope, delta })));
+  const local = writeRows(replica, deviceRowsOf(replica, registry, act.local ?? [], act.sourceEntries, null));
   undo(replica, registry, ctx.ended, act.actId);
   const after = new Map(scopes.map((scope) => [scope, drawn(replica, registry, scope)]));
   const changed = scopes.some((scope) => !sameJson([...before.get(scope)], [...after.get(scope)]));
@@ -254,7 +290,7 @@ function cancelHeld(replica, ctx, act, entries) {
   replica.journal = replica.journal.filter((candidate) => candidate !== act);
   replica.cancellations.push({ version: 1, inverseActId, cancelledActId: act.actId,
     sourceEntries: entries.map((entry) => ({ localId: entry.localId, originScope: entry.scope, ...(ordinary(entry) ? {} : { command: true }) })),
-    units: cancellationUnits(replica, registry, written, before, after) });
+    units: cancellationUnits(replica, registry, written, before, after), ...(local.length ? { local } : {}) });
   replica.inverses.push({ version: 1, requestId, sourceActId: act.actId, inverseActId, state: 'settled', requestedAt: ctx.deviceNow, slots: [],
     result: { kind: 'cancelled', requestId, inverseActId, changed } });
   return readInverseResult(replica, requestId);

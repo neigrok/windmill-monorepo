@@ -93,13 +93,18 @@ export function invalidateEpochs(replica, epoch) {
 // discarded slots settle skipped first.
 export function discardJournal(replica, registry, product) {
   const theirs = (scope) => registry.productOfRef(scope) === product;
-  for (const act of replica.journal) act.sourceEntries = act.sourceEntries.filter((source) => !theirs(source.originScope));
+  const others = (row) => row.product !== product;
+  for (const act of replica.journal) {
+    act.sourceEntries = act.sourceEntries.filter((source) => !theirs(source.originScope));
+    if (act.local) act.local = act.local.filter(others);
+  }
   replica.journal = replica.journal.filter((act) => act.sourceEntries.length > 0);
   settleEnded(replica, 'discarded');
   for (const cancellation of replica.cancellations) {
     const kept = new Set(cancellation.sourceEntries.filter((source) => !theirs(source.originScope)).map(({ localId }) => localId));
     cancellation.sourceEntries = cancellation.sourceEntries.filter(({ localId }) => kept.has(localId));
     cancellation.units = cancellation.units.filter((unit) => kept.has(unit.ownerLocalId));
+    if (cancellation.local) cancellation.local = cancellation.local.filter(others);
   }
   const gone = new Set(replica.cancellations.filter((cancellation) => cancellation.sourceEntries.length === 0).map(({ inverseActId }) => inverseActId));
   replica.cancellations = replica.cancellations.filter((cancellation) => !gone.has(cancellation.inverseActId));

@@ -22,8 +22,8 @@ public struct Inverses: Sendable {
 
   // requestInverse(sourceActId, inverseSlots?): an Undo of an opted act, or a Redo of an inverse act or a cancellation.
   // Asking again answers the act's existing request. `replacement`, a complete list by source ordinal, stands in for the
-  // stored recipes (a product's Redo). A cancelled product command has no generic Redo: its Redo needs the product's
-  // replacement.
+  // stored recipes and device rows (a product's Redo). A cancelled product command has no generic Redo: its Redo needs the
+  // product's replacement. The device rows move here, with the projection, and stay where a slot later skips.
   public func request(_ sourceActId: String, replacing replacement: [ActUndo.Segment]? = nil, in replica: inout LoadedReplica,
                       as instance: Instance, identities: IdentitySource) throws -> InverseResult {
     if let existing = replica.journal.inverses.first(where: { $0.sourceActId.isSameID(as: sourceActId) }) { return existing.current }
@@ -35,20 +35,24 @@ public struct Inverses: Sendable {
     }
     let forward: [Target: JSON]
     var planned: [(scope: ScopeRef, recipe: SlotRecipe)]
+    let rows: [PlannedRow]
     switch (act, cancellation, replacement) {
     case (let act?, _, _):
       forward = Inverses.forward(of: act)
       planned = plannedSlots(of: try sources(act.sourceEntries, replacing: replacement))
+      rows = try self.rows(act.local, origins: act.sourceEntries.map { ($0.localId, $0.originScope) }, replacing: replacement, in: replica)
     case (nil, let cancellation?, let replacement?):
       let cancelled = cancellation.sourceEntries.map { (source: CancellationReceipt.Source) -> JournalSource in
         JournalSource(localId: source.localId, originScope: source.originScope, recipes: [], preimages: [])
       }
       forward = Inverses.forward(of: cancellation)
       planned = plannedSlots(of: try sources(cancelled, replacing: replacement))
+      rows = try self.rows(cancellation.local, origins: cancelled.map { ($0.localId, $0.originScope) }, replacing: replacement, in: replica)
     case (nil, let cancellation?, nil):
       guard !cancellation.sourceEntries.contains(where: \.command) else { return .unavailable(requestId: nil, reason: "product-redo-required") }
       forward = Inverses.forward(of: cancellation)
       planned = redoSlots(of: cancellation)
+      rows = try self.rows(cancellation.local, origins: [], replacing: nil, in: replica)
     case (nil, nil, _):
       return .unavailable(requestId: nil, reason: "not-reversible")
     }
@@ -70,7 +74,8 @@ public struct Inverses: Sendable {
     for slot in slots where before[slot.originScope] == nil {
       before[slot.originScope] = try ScopeView(replica, slot.originScope, .drawn, registry: registry)
     }
-    let journal = inverseJournal(inverseActId, slots: slots, forward: forward, drawn: before)
+    var journal = inverseJournal(inverseActId, slots: slots, forward: forward, drawn: before)
+    journal.local = write(rows, in: &replica)
     var touched: [ScopedKey] = []
     for slot in slots {
       let scope = slot.originScope
@@ -160,6 +165,7 @@ public struct Inverses: Sendable {
     let sources = entries.map { (entry: OutboxEntry) -> CancellationReceipt.Source in
       CancellationReceipt.Source(localId: entry.localId, originScope: entry.scope, command: !ordinary(entry))
     }
+    let local = write(try rows(act.local, origins: [], replacing: nil, in: replica), in: &replica)
     _ = try hold.undo(act.actId, in: &replica)
     let after = try views(of: scopes, in: replica)
     let changed = scopes.contains { scope in keys[scope]!.contains { before[scope]!.record($0) != after[scope]!.record($0) } }
@@ -168,7 +174,8 @@ public struct Inverses: Sendable {
     let units = cancellationUnits(written, before: before, after: after, in: replica)
     replica.updateJournal { journal in
       journal.acts.removeAll { $0.actId.isSameID(as: act.actId) }
-      journal.cancellations.append(CancellationReceipt(inverseActId: inverseActId, cancelledActId: act.actId, sourceEntries: sources, units: units))
+      journal.cancellations.append(CancellationReceipt(inverseActId: inverseActId, cancelledActId: act.actId, sourceEntries: sources, units: units,
+                                                       local: local))
       journal.inverses.append(InverseRequest(
         requestId: requestId, sourceActId: act.actId, inverseActId: inverseActId, state: .settled, requestedAt: deviceNow, localChanged: nil,
         slots: [], result: .cancelled(requestId: requestId, inverseActId: inverseActId, changed: changed)))
@@ -285,6 +292,47 @@ public struct Inverses: Sendable {
         if let fault { throw CommitFailure.malformed("an inverse slot recipe is malformed: \(fault)") }
       }
       return replaced
+    }
+  }
+
+  // MARK: Device rows
+
+  // A device row an inverse writes; a `.null` value deletes it.
+  struct PlannedRow {
+    let product: String
+    let key: String
+    let value: JSON
+  }
+
+  // §7.3 Device rows: the journaled rows put back, each only where it still reads what the inverted act left, or, given
+  // inverse slots, the rows the slots carry instead, each a row of its source scope's product. Planned before anything
+  // moves, so a malformed slot changes nothing.
+  func rows(_ journaled: [JournaledRow], origins: [(localId: String, scope: ScopeRef)], replacing replacement: [ActUndo.Segment]?,
+            in replica: LoadedReplica) throws -> [PlannedRow] {
+    guard let replacement else {
+      return journaled.filter { (replica.deviceRows[$0.product]?[$0.key] ?? .null) == $0.written }
+        .map { PlannedRow(product: $0.product, key: $0.key, value: $0.before) }
+    }
+    return try replacement.flatMap { (slot: ActUndo.Segment) throws -> [PlannedRow] in
+      guard let scope = origins.first(where: { Inverses.ordinal(of: $0.localId) == slot.index })?.scope,
+            let product = registry.product(of: scope) else { throw CommitFailure.malformed("inverse slots name sources by ordinal, once each") }
+      return try (slot.local ?? [:]).members.map { (key: String, value: JSON) throws -> PlannedRow in
+        guard registry.product(product)?.device.contains(where: { $0.keyPattern.matches(key) }) == true else {
+          throw CommitFailure.malformed("\(key) is not a device row of \(product)")
+        }
+        return PlannedRow(product: product, key: key, value: value)
+      }
+    }
+  }
+
+  // Writes an inverse's device rows and answers them as its own journal keeps them, so its own inverse puts back what each
+  // row read before.
+  func write(_ rows: [PlannedRow], in replica: inout LoadedReplica) -> [JournaledRow] {
+    rows.map { (row: PlannedRow) -> JournaledRow in
+      let before = replica.deviceRows[row.product]?[row.key] ?? .null
+      if row.value == .null { replica.apply(.deleteDeviceRow(product: row.product, key: row.key)) }
+      else { replica.apply(.putDeviceRow(product: row.product, key: row.key, row.value)) }
+      return JournaledRow(product: row.product, key: row.key, before: before, written: row.value)
     }
   }
 

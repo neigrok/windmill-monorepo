@@ -291,35 +291,44 @@ public enum CommitOutcome: Hashable, Sendable {
   case refused(RefusalCode, detail: JSON?, notice: String? = nil)
 }
 
-// §7.3 an act's opt-in to Undo: each named segment's recipes, by its index in the act.
+// §7.3 an act's opt-in to Undo: each named segment's recipes, by its index in the act, and the device rows the act writes
+// that its Undo takes back (`local`, by key). As a Redo's inverse slots, a segment's `local` carries the device rows the
+// Redo writes in place of the journaled ones.
 public struct ActUndo: Sendable, Hashable {
   public struct Segment: Sendable, Hashable {
     public let index: Int
     public let recipes: [ActUndoRecipe]
+    public let local: JSON.Object?
 
-    public init(index: Int, recipes: [ActUndoRecipe]) {
+    public init(index: Int, recipes: [ActUndoRecipe], local: JSON.Object? = nil) {
       self.index = index
       self.recipes = recipes
+      self.local = local
     }
   }
 
   public let segments: [Segment]
+  public let local: [String]
 
-  public init(segments: [Segment]) {
+  public init(segments: [Segment], local: [String] = []) {
     self.segments = segments
+    self.local = local
   }
 
-  // `{version: 1, segments: [{index, recipes}]}`.
+  // `{version: 1, segments: [{index, recipes, local?}], local?}`.
   public init(json: JSON) throws {
     let object = try json.asObject()
-    try object.expectKeys(required: ["version", "segments"])
+    try object.expectKeys(required: ["version", "segments"], optional: ["local"])
     guard try object.member("version").asInteger() == 1 else { throw JSONError.shape("an act undo is version 1") }
     segments = try object.member("segments").asArray().map { (segment: JSON) throws -> Segment in
       let fields = try segment.asObject()
-      try fields.expectKeys(required: ["index", "recipes"])
+      try fields.expectKeys(required: ["index", "recipes"], optional: ["local"])
       return Segment(index: Int(try fields.member("index").asInteger()),
-                     recipes: try fields.member("recipes").asArray().map { (recipe: JSON) throws -> ActUndoRecipe in try ActUndoRecipe(json: recipe) })
+                     recipes: try fields.member("recipes").asArray().map { (recipe: JSON) throws -> ActUndoRecipe in try ActUndoRecipe(json: recipe) },
+                     local: try fields["local"]?.asObject())
     }
+    local = try object["local"]?.asArray().map { (key: JSON) throws -> String in try key.asString() } ?? []
+    guard Set(local).count == local.count else { throw JSONError.shape("an act undo names its device rows by key, once each") }
   }
 }
 

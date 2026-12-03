@@ -140,10 +140,40 @@ private fun ReversibleAct.forward(): Map<RecordSlot, Json> =
 private fun CancellationReceipt.forward(): Map<RecordSlot, Json> =
     units.filterIsInstance<CancellationUnit.Field>().mapNotNull { unit -> unit.restoredValue?.let { unit.target to it } }.toMap()
 
+// A device row an inverse writes; Json.Null deletes it.
+private class PlannedRow(val product: String, val key: String, val value: Json)
+
+// §7.3 Device rows: the journaled rows put back, each only where it still reads what the inverted act left, or, given inverse slots, the rows
+// the slots carry instead, each a row of its source scope's product. Planned before anything moves, so a malformed slot changes nothing.
+private fun Engine.plannedRows(replica: ReplicaState, journaled: List<JournaledRow>, origins: List<Pair<String, ScopeRef>>,
+    replacement: List<UndoSegment>?): List<PlannedRow> {
+    if (replacement == null) return journaled.filter { (replica.device[it.product]?.obj()?.get(it.key) ?: Json.Null) == it.written }
+        .map { PlannedRow(it.product, it.key, it.before) }
+    return replacement.flatMap { slot ->
+        val scope = origins.firstOrNull { ordinalOf(it.first) == slot.index }?.second ?: throw CommitFailure.malformed("inverse-slots")
+        val product = registry.product(scope) ?: throw CommitFailure.malformed("inverse-slots")
+        slot.local.map { write ->
+            if (registry.products[product]?.get("device")?.obj()?.values?.none { Pattern(it.member("keyPattern").str()).matches(write.key) } != false)
+                throw CommitFailure.malformed("device-key")
+            PlannedRow(product, write.key, write.value ?: Json.Null)
+        }
+    }
+}
+
+// Writes an inverse's device rows and answers them as its own journal keeps them, so its own inverse puts back what each row read before.
+private fun writeRows(replica: ReplicaState, rows: List<PlannedRow>): List<JournaledRow> = rows.map { row ->
+    val values = replica.device[row.product]?.obj()?.toMutableMap() ?: mutableMapOf()
+    val before = values[row.key] ?: Json.Null
+    if (row.value == Json.Null) values.remove(row.key) else values[row.key] = row.value
+    if (values.isEmpty()) replica.device.remove(row.product) else replica.device[row.product] = Json.Obj(values.toList())
+    JournaledRow(row.product, row.key, before, row.value)
+}
+
 // requestInverse(sourceActId, inverseSlots?): Undo of an opted act, or Redo of an inverse act or a cancellation. An act whose entries are all
 // still held is cancelled at once, as `undo` cancels it. Otherwise the slots are reserved, projected and, where every source is already
 // authoritative, materialized, all in this transaction. Asking again for the same act answers its existing request. A cancelled product
-// command has no generic Redo: its Redo needs the product's replacement.
+// command has no generic Redo: its Redo needs the product's replacement, which replaces the journaled device rows too. The device rows move
+// here, with the projection, and stay where a slot later skips.
 internal fun Engine.requestInverse(replica: ReplicaState, sourceActId: String, replacement: List<UndoSegment>?): InverseResult {
     replica.inverses.firstOrNull { it.sourceActId == sourceActId }?.let { return it.answer }
     val act = replica.journal.firstOrNull { it.actId == sourceActId }
@@ -153,6 +183,10 @@ internal fun Engine.requestInverse(replica: ReplicaState, sourceActId: String, r
     if (act != null && entries.isNotEmpty() && entries.all { it.state == "held" }) return cancelHeld(replica, act, entries)
     if (cancellation != null && replacement == null && cancellation.sourceEntries.any { it.command }) return InverseResult.Unavailable(null, "product-redo-required")
 
+    val rows = when {
+        act != null -> plannedRows(replica, act.local, act.sourceEntries.map { it.localId to it.originScope }, replacement)
+        else -> plannedRows(replica, cancellation!!.local, cancellation.sourceEntries.map { it.localId to it.originScope }, replacement)
+    }
     val planned = when {
         act != null -> plannedSlots(registry.sourcesOf(act.sourceEntries, replacement))
         replacement != null -> plannedSlots(registry.sourcesOf(cancellation!!.sourceEntries.map { SourceEntry(it.localId, it.originScope, emptyList(), emptyList()) }, replacement))
@@ -167,6 +201,7 @@ internal fun Engine.requestInverse(replica: ReplicaState, sourceActId: String, r
     val slots = planned.mapIndexed { k, slot -> "$inverseActId/$k" to slot }
     val before = planned.map { it.scope }.distinct().associateWith { drawn(replica, it) }
     val journal = inverseJournal(inverseActId, slots, act?.forward() ?: cancellation!!.forward(), before)
+    journal.local = writeRows(replica, rows)
     val touched = mutableSetOf<Pair<ScopeRef, RecordKey>>()
     for ((k, pair) in slots.withIndex()) {
         val (localId, slot) = pair
@@ -194,13 +229,14 @@ private fun Engine.cancelHeld(replica: ReplicaState, act: ReversibleAct, entries
     val scopes = entries.flatMap { entry -> entry.effects.map { it.scope } }.distinct()
     val before = scopes.associateWith { drawn(replica, it) }
     val written = entries.filter(ordinary).flatMap { entry -> entry.intent.deltas.map { Triple(entry, entry.scope, it) } }
+    val local = writeRows(replica, plannedRows(replica, act.local, emptyList(), null))
     undoHeld(replica, entries)
     val after = scopes.associateWith { drawn(replica, it) }
     val inverseActId = freshGestureId()
     val requestId = freshGestureId()
     replica.journal.remove(act)
     replica.cancellations.add(CancellationReceipt(inverseActId, act.actId, entries.map { CancelledEntry(it.id, it.scope, !ordinary(it)) },
-        cancellationUnits(replica, written, before, after)))
+        cancellationUnits(replica, written, before, after), local = local))
     val result = InverseResult.Cancelled(requestId, inverseActId, scopes.any { before[it] != after[it] })
     replica.inverses.add(InverseRequest(requestId, act.actId, inverseActId, "settled", clock.now(), null, emptyList(), result))
     return result

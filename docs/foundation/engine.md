@@ -560,7 +560,8 @@ type NoticeContent = { scope?: ScopeRef /* a dependent's: the scope its entry wa
 type Notice = { id, replica, scope, code: RefusalCode, detail?, content: NoticeContent, at,
                 dismissed?: true }
 type DeviceRow = { replica, product, key, value: Json }  // device/<product>
-type ReversibleAct = { version: 1, replica, actId: string /* its gesture id */, retained: boolean,
+type JournaledRow = { product, key, before: Json | null, written: Json | null }   // §7.3 Device rows
+type ReversibleAct = { version: 1, replica, actId: string /* its gesture id */, retained: boolean, local?: JournaledRow[],
                        sourceEntries: { localId, originScope: ScopeRef, recipes: UndoRecipe[],
                                         preimages: { target: Target, value: Json, rowSeq: number | null,
                                                      epoch: string | null, record?: { born?, f?, x? } }[],
@@ -583,7 +584,7 @@ type SlotRecipe = { kind: 'restore', command, operations: (
                           reference: { kind: 'recordAbsent', epoch: string | null } })[] }
                 | { kind: 'command', command, input: Json, evidence: EvidenceSelection }
                 | { kind: 'withdrawn', command }
-type CancellationReceipt = { version: 1, replica, inverseActId, cancelledActId, retained?: false,
+type CancellationReceipt = { version: 1, replica, inverseActId, cancelledActId, retained?: false, local?: JournaledRow[],
   sourceEntries: { localId, originScope: ScopeRef, command?: true }[], units: (
   | { kind: 'field', ownerLocalId, target: Target, redoValue: Json, restored: VersionReference,
       restoredValue?: Json }
@@ -1883,7 +1884,7 @@ and likewise have never been sent.
 #### Undo of an act (K-3)
 
 `undo(gestureId)` above stays the held-only Undo. An act MAY also opt into Undo after its hold, by its
-`ActRequest.undo = {version: 1, segments: [{index, recipes}]}`: each named segment's recipes, a closed union
+`ActRequest.undo = {version: 1, segments: [{index, recipes}], local?}`: each named segment's recipes, a closed union
 over `Target = {scope, t, id, slot}` (`slot` in §6.4's encoding) and `RecordAddress = {scope, t, id}`:
 
 ```ts
@@ -1932,6 +1933,17 @@ type UndoRecipe =
   entry per named segment that left an entry, with its recipes, its preimages and the value the act left in
   each target (`written`). A segment that writes nothing leaves none, and an act left with none records
   nothing.
+- **Device rows.** `local`, a list of device row keys, names rows the act writes (§7.1 step 10) that its Undo
+  takes back; a key the act does not write throws malformed before the act changes anything. The act's record
+  journals each in `local` as `{product, key, before, written}`: the row as it read before the act (null where
+  absent) and as the act left it. An Undo, a Held cancel or a Reserve, puts each row back to `before` in the
+  request's transaction, but only where the row still reads `written`: a row changed since keeps the change, as a
+  field a later edit masks does. The inverse act journals each row it put back with `before` and `written`
+  exchanged, and a cancellation's receipt keeps them alike, so a Redo writes the act's rows again, under the same
+  condition. A request answered `unavailable` writes no row. Rows move at the request, with the optimistic
+  projection, and stay where a slot later skips: they are the device's notes, which no server checks, and one
+  that waited for the slot's result would leave the device without them until the server answered, a roadmap a
+  Redo plants reading as unread while its scopes boot.
 - **Retention.** A source entry's `ok` stores `{epoch, n, outcome: 'ok', acceptedEffects}`, its receipt
   after the result's maps, and a terminal refusal `{epoch, n, outcome: 'refused'}`, in the result's
   transaction (§7.4), before the entry can settle or be collected. One attempt an epoch: a replayed answer
@@ -1960,8 +1972,11 @@ type UndoRecipe =
   `scope-gone`. A release (§7.9) is no end: the values stay the person's.
 
 `requestInverse(sourceActId, inverseSlots?)` asks for the inverse of a journaled act, in one transaction.
-`inverseSlots`, a complete `[{index, recipes}]` by source ordinal, replaces the stored recipes (a product's
-Redo); there are no callbacks. Each recipe is checked as at the act, and a field target must be one the act
+`inverseSlots`, a complete `[{index, recipes, local?}]` by source ordinal, replaces the stored recipes (a product's
+Redo); there are no callbacks. A slot's `local` holds device rows `{key: value}`, as `commit`'s `opts.local` takes
+them, each a row of its source scope's product (§7.1 step 10): given `inverseSlots`, they are written in the
+request's transaction in place of the journaled rows, and the inverse act journals each with `before` the value it
+read, so the Undo of that Redo takes them back. Each recipe is checked as at the act, and a field target must be one the act
 journaled a preimage of; anything else throws malformed. A cancellation journals none, so its replacement
 holds no field recipe. Asking again for the same act answers its existing request.
 1. **Held cancel.** An act every entry of which is still held is cancelled at once, as `undo` cancels it,

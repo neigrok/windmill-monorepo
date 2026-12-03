@@ -59,11 +59,13 @@ sealed interface CommitOutcome {
     data class Refused(val code: RefusalCode, val detail: Json?, val notice: String? = null) : CommitOutcome
 }
 
-// An act's request; `undo` opts named segments into Undo after the hold (K-3), each by its index among `scopes`.
+// An act's request; `undo` opts named segments into Undo after the hold (K-3), each by its index among `scopes`, and `undoLocal` names
+// the device rows the act writes that its Undo takes back.
 data class ActRequest(val scopes: List<ScopeRef>, val hold: Boolean = false, val gestureId: String? = null,
-    val holdMs: Long = works.windmill.sync.core.Constants.HOLD_MS, val undo: List<UndoSegment>? = null)
-// One act segment's Undo recipes, by the segment's index; a Redo's explicit slots replace a source's recipes by the same index.
-data class UndoSegment(val index: Int, val recipes: List<UndoRecipe>)
+    val holdMs: Long = works.windmill.sync.core.Constants.HOLD_MS, val undo: List<UndoSegment>? = null, val undoLocal: List<String> = emptyList())
+// One act segment's Undo recipes, by the segment's index; a Redo's explicit slots replace a source's recipes by the same index, and its
+// `local` device rows replace the rows the inverted act journaled.
+data class UndoSegment(val index: Int, val recipes: List<UndoRecipe>, val local: List<DeviceWrite> = emptyList())
 // What an Undo or Redo of an act has come to (§7.3 Undo of an act).
 sealed interface InverseResult {
     val json: Json

@@ -31,6 +31,8 @@ internal fun <T> Engine.commitActTransaction(prepare: (ActContext) -> Pair<ActRe
             val superseded = mutableSetOf<String>()
             var localCount = 0
             var wrote = false
+            val wroteRows = mutableMapOf<String, String>()
+            val rowsBefore = request.scopes.mapNotNull { registry.product(it) }.distinct().associateWith { replica.device[it]?.obj().orEmpty() }
             for ((index, scope) in request.scopes.withIndex()) {
                 if (scope in context.newMints) {
                     val (key, governingScope) = registry.governingRecord(scope)!!
@@ -57,12 +59,19 @@ internal fun <T> Engine.commitActTransaction(prepare: (ActContext) -> Pair<ActRe
                         val changed = receipt.localIds.isNotEmpty() || receipt.retired.isNotEmpty() || receipt.superseded.isNotEmpty() || gesture.local.isNotEmpty()
                         receipts.add(ActSegmentReceipt(scope, if (changed) receipt.stamp else null, receipt.localIds, receipt.ids))
                         if (changed) wrote = true else replica.meta = before
+                        registry.product(scope)?.let { product -> for (write in gesture.local) wroteRows[write.key] = product }
                         localCount += receipt.localIds.size
                         retired.addAll(receipt.retired); superseded.addAll(receipt.superseded)
                     }
                 }
             }
-            if (wrote && undo != null) recordAct(replica, gestureId, undo, receipts)
+            if (wrote && undo != null) {
+                val local = request.undoLocal.map { key ->
+                    val product = wroteRows[key] ?: throw CommitFailure.malformed("undo-local-unwritten")
+                    JournaledRow(product, key, rowsBefore[product]?.get(key) ?: Json.Null, replica.device[product]?.obj()?.get(key) ?: Json.Null)
+                }
+                recordAct(replica, gestureId, undo, receipts, local)
+            }
             val receipt = ActReceipt(gestureId, receipts, retired.toList(), superseded.toList(),
                 if (request.hold && localCount > 0) at - replica.meta.member("serverOffsetMs").long() + request.holdMs else null)
             (if (wrote) ActCommitOutcome.Committed(receipt) else null) to value
@@ -83,6 +92,7 @@ private class UndoPlan(val scope: ScopeRef, val recipes: List<UndoRecipe>, val p
 // A segment named with no recipes is journaled for its receipts alone, as evidence, and an act names at least one recipe. By segment index.
 private fun Engine.planUndo(replica: ReplicaState, request: ActRequest): Map<Int, UndoPlan>? {
     val segments = request.undo ?: return null
+    if (request.undoLocal.toSet().size != request.undoLocal.size) throw CommitFailure.malformed("undo-local")
     val plan = linkedMapOf<Int, UndoPlan>()
     val acknowledged = replica.acknowledgedWrites()
     for (segment in segments) {
@@ -112,10 +122,10 @@ private fun Engine.captureCommand(scope: ScopeRef): String = registry.commands.m
     .singleOrNull { it.engine == "capture" && it.scope == registry.scopeKind(scope) }?.name ?: throw CommitFailure.malformed("undo-capture-command")
 
 // The act's journal record, from the segments that left an entry: one source entry each, in commit order, with the value the act left in
-// each target, which a Redo writes back. An act that left none records nothing. Each ordinary entry still held or ready that a journaled
+// each target, which a Redo writes back, and the device rows its Undo takes back (`local`). An act that left none records nothing. Each ordinary entry still held or ready that a journaled
 // preimage read over takes its scope kind's capture command, so its ACK carries the receipt a restore's walk steps over; an entry already
 // sent keeps its intent, and so does one the command would carry past a push alone.
-private fun Engine.recordAct(replica: ReplicaState, actId: String, plan: Map<Int, UndoPlan>, receipts: List<ActSegmentReceipt>) {
+private fun Engine.recordAct(replica: ReplicaState, actId: String, plan: Map<Int, UndoPlan>, receipts: List<ActSegmentReceipt>, local: List<JournaledRow>) {
     val sources = plan.toSortedMap().mapNotNull { (index, segment) ->
         val localIds = receipts[index].localIds
         if (localIds.size > 1) throw CommitFailure.malformed("undo-segment-intents")
@@ -124,7 +134,7 @@ private fun Engine.recordAct(replica: ReplicaState, actId: String, plan: Map<Int
         localIds.singleOrNull()?.let { SourceEntry(it, segment.scope, segment.recipes, segment.preimages, written) }
     }
     if (sources.isEmpty()) return
-    replica.journal.add(ReversibleAct(actId, true, sources))
+    replica.journal.add(ReversibleAct(actId, true, sources, local))
     for ((target) in sources.flatMap { it.preimages }) {
         for (entry in replica.entries()) {
             val queued = entry.gestureId != actId && entry.state in setOf("held", "ready") && entry.intent.command == null

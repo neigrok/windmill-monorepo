@@ -1194,7 +1194,7 @@ Expect: `{returns, device, ended, telemetry?, events?}`.
 | `subscriptions` | | resolves the replica's product, owner-derived and explicit scopes, including bound trees' own overlays | the scope list |
 | `dismiss` | `id` | D-17: the notice `id` of the active replica takes `dismissed: true` | `null` |
 | `releaseReversibleAct` | `actId` | §7.3 Undo of an act: the act's journal record goes | `true` if the replica held it |
-| `requestInverse` | `actId`, `slots?` | §7.3 Undo of an act: cancels a wholly held act, or reserves, projects and, when its sources are authoritative, materializes its inverse slots | an `InverseResult` |
+| `requestInverse` | `actId`, `slots?` (`[{index, recipes, local?}]`) | §7.3 Undo of an act: cancels a wholly held act, or reserves, projects and, when its sources are authoritative, materializes its inverse slots; puts back the device rows the act journaled, or writes the slots' `local` rows in their place | an `InverseResult` |
 | `readInverseResult` | `requestId` | §7.3 Undo of an act | an `InverseResult` |
 | `push` | `limit?` | §7.4 numbering; with `limit`, at most that many sent entries, numbering none beyond them | the PushRequest, or `null` |
 | `pushResponse` | `response`, `dieAfter?` | §7.4, for the last `push`; a 401, a 409 `account-mismatch`, or a 200 or 409 whose `as` is not the replica's account, sets `authPaused` and applies nothing (§9.1); a malformed authenticated conflict throws | `{throws: true}` for a malformed conflict; `{limit}` after a 400 or 413 on several intents, `limit` = ⌈count/2⌉ (the next `push` passes it, resending the first half by `n`), else `null` |
