@@ -19,10 +19,17 @@ struct TransactionsTests {
 
   @Test(arguments: vectors)
   func everyClientStepVectorHoldsThroughTheStore(_ vector: CorpusVector) throws {
+    var stored: StoredDevice?
     let answer = try ClientSteps.run(vector.input, registry: Self.probe) { device, limits in
-      try StoredDevice(seeding: device, registry: Self.probe, limits: limits)
+      stored = try StoredDevice(seeding: device, registry: Self.probe, limits: limits)
+      return stored!
     }
     #expect(answer == vector.expect, "\(vector)")
+    let store = try #require(stored).store
+    let touches = try store.read { try $0.touchIndex() }
+    #expect(touches.stored == touches.expected, "\(vector)")
+    let acts = try store.read { try $0.actIndex() }
+    #expect(acts.stored == acts.expected && acts.untaken == 0, "\(vector)")
   }
 
   // Steps beyond the corpus, each run through the planners and through the store: the two must agree exactly, and

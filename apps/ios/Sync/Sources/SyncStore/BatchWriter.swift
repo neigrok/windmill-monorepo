@@ -275,7 +275,8 @@ struct BatchWriter {
           .execute(arguments: [entry.localId, touch.scope.text, touch.key.type, touch.key.id.text])
       }
     }
-    if stored.map({ Set($0.intent.guards.map(\.key)) }) != Set(entry.intent.guards.map(\.key)) {
+    let guarded = { (entry: OutboxEntry) in Set(entry.intent.guards.map { RecordAddress(scope: entry.scope, key: $0.key) }) }
+    if stored.map(guarded) != guarded(entry) {
       try putGuards(of: entry.localId, in: entry.scope, entry.intent.guards)
     } else {
       try db.cachedStatement(sql: "DELETE FROM outbox_reindex WHERE local_id = ?").execute(arguments: [entry.localId])
