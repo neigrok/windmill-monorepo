@@ -325,7 +325,8 @@ export class CarryLedger {
     // The refusal of a creation the carry-over made, after which it placed the roadmap again: its notice, whether the
     // notice may go, every Coach record it holds written again, and what of it the kept list has cleared.
     this.refusal = refusal === null ? null : Object.freeze({ notice: refusal.notice, settles: refusal.settles,
-      cleared: Object.freeze({ ...refusal.cleared }), unapplied: Object.freeze([...refusal.unapplied ?? []]) });
+      ...(Object.keys(refusal.cleared ?? {}).length === 0 ? {} : { cleared: Object.freeze({ ...refusal.cleared }) }),
+      ...(refusal.unapplied?.length ? { unapplied: Object.freeze([...refusal.unapplied]) } : {}) });
     Object.freeze(this);
   }
 
@@ -395,8 +396,8 @@ export class CarryLedger {
     const json = { to: this.to, created: this.created, frontier: { ...this.frontier }, items: { ...this.items }, marks: this.marks,
       kept: this.kept.map((each) => ({ id: each.id, reason: each.reason, subject: { ...each.subject }, values: each.values, named: each.named })),
       ...(this.refusal === null ? {} : { refusal: { notice: this.refusal.notice, settles: this.refusal.settles,
-        ...(Object.keys(this.refusal.cleared ?? {}).length === 0 ? {} : { cleared: { ...this.refusal.cleared } }),
-        ...(this.refusal.unapplied?.length ? { unapplied: [...this.refusal.unapplied] } : {}) } }) };
+        ...(this.refusal.cleared === undefined ? {} : { cleared: { ...this.refusal.cleared } }),
+        ...(this.refusal.unapplied === undefined ? {} : { unapplied: [...this.refusal.unapplied] }) } }) };
     return json;
   }
 }

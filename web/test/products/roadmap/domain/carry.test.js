@@ -340,7 +340,7 @@ test('a kept sub-roadmap goes back under its step in one act, its records with i
     assert.deepEqual({ here: held(a), there: held(b) }, { here: expected, there: expected });
     assert.equal(KeptNotice.read(reading, notice), null, 'with nothing left, the notice settles and is kept no more');
     assert.deepEqual(a.runner.read(RoadmapScopes.account, (read) => carryLedgerOf(read, OLD)).refusal,
-      { notice: 'notice:g1/0', settles: true, cleared: { t_00000000000000ee: back.tree }, unapplied: [] });
+      { notice: 'notice:g1/0', settles: true, cleared: { t_00000000000000ee: back.tree } });
 
     committed(await a.runner.runAct(new RecordCarry('t_00000000000000ab', new CarryLedger({ to: tree, created: true, refusal: { notice: 'notice:g2/0', settles: false } }))));
     const later = keptSubroadmap(steps.dock, 't_00000000000000ef', { notice: 'notice:g2/0', from: 1000 });
