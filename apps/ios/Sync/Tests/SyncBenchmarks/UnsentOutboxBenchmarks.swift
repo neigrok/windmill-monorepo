@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import SyncAPI
 import SyncCore
 import SyncEngine
@@ -20,10 +21,12 @@ import Testing
 // record does not grow with entries that never touch it.
 //
 // Beside them, the ACK of a large push with an act journaled behind it (§7.4): N opted births, as one entry of 1,000 or
-// 5,000 records or as 1,000 entries of one, then one Delete of all N opted into Undo, which journals N preimages, and the
-// push that acknowledges them all. Each of the ACK's transactions holds the store's writer; the longest is reported
-// against WRITER_SLICE_MS (§2.5). Every result transaction of the entries of one reads each queued entry, whose guards no
-// index names, and the act whole, so that shape costs the outbox and the act once a result.
+// 5,000 records or as 1,000 or 5,000 entries of one, then one Delete of all N opted into Undo, which journals N
+// preimages, and the push that acknowledges them all. Each of the ACK's transactions holds the store's writer; the
+// longest of the entries of one is held to WRITER_SLICE_MS (§2.5), since each result batch reads what its receipts name,
+// never the outbox or the act whole. One entry's own ACK is one transaction, which grows with the entry, and is reported.
+// And the open of a store of the schema before, v6, holding 10,000 such entries and the Delete's act of 5,000
+// preimages: its migration and the reindex that takes the act in.
 extension Benchmarks {
   @Suite struct UnsentOutbox {
     static let tree = ScopeRef.tree("b_00000001")
@@ -350,6 +353,60 @@ extension Benchmarks {
                       ("preimagesStepped", "\(preimages.filter { $0.rowSeq != nil }.count)/\(preimages.count)")],
                      budget: held ? "longest hold ≤ \(Bench.format(slice))" : nil, over: held ? Bench.ms(longest) > slice : nil)
       }
+    }
+  }
+}
+
+extension Benchmarks.UnsentOutbox {
+  @Test func theOpenOfAStoreOfTheSchemaBefore() async throws {
+    let (entries, preimages) = (10_000, 5_000)
+    let registry = try Corpus.probeRegistry()
+    let scope = ScopeRef.product("probe")
+    try await Bench.inDirectory { directory in
+      let path = directory.appending(path: "sync.sqlite")
+      let network = SimNetwork(server: ModelServer(registry: registry, rules: ProbeServerRules(), state: ServerState(epoch: "ep-1")),
+                               clock: SystemClock())
+      let days: [RecordID] = (0..<entries).map { RecordID(String(format: "%04d-%02d-%02d", 3000 + $0 / 100, 1 + $0 / 10 % 10, 1 + $0 % 10)) }
+      let address = { (day: RecordID) in RecordAddress(scope: scope, key: RecordKey("day", day)) }
+      let acts: [JSON] = try {
+        let phone = try Phone.onDisk(path, registry: registry, transport: network)
+        for day in days {
+          let act = try phone.engine.commitAct({ _ in
+            (ActRequest(scopes: [scope], undo: ActUndo(segments: [ActUndo.Segment(index: 0, recipes: [.createdRecord(restoreCommand: "probe.restore", record: address(day))])])), ())
+          }, segment: { _, _, _ in Gesture(changes: [.put("day", day, present: true, ["score": 1])]) })
+          guard case .committed(let receipt)? = act.outcome, try phone.engine.releaseReversibleAct(receipt.gestureId) else {
+            throw BenchError("a birth did not commit and release")
+          }
+        }
+        let removed = Array(days.prefix(preimages))
+        let removal = try phone.engine.commitAct({ _ in
+          (ActRequest(scopes: [scope], undo: ActUndo(segments: [ActUndo.Segment(index: 0, recipes: [
+            .fields(restoreCommand: "probe.restore", targets: removed.map { RestoreTarget(target: Target(address($0), .life)) }),
+          ])])), ())
+        }, segment: { _, _, _ in Gesture(changes: removed.map { .delete("day", $0) }) })
+        guard case .committed? = removal.outcome else { throw BenchError("the Delete did not commit") }
+        let held = try phone.store.read { tx in try tx.replica(tx.activeReplica()) }
+        guard held?.outbox.count == entries + 1, held?.journal.acts.flatMap(\.sourceEntries).flatMap(\.preimages).count == preimages else {
+          throw BenchError("the store does not hold \(entries) entries beside an act of \(preimages) preimages")
+        }
+        return held?.journal.acts.map(\.json) ?? []
+      }()
+
+      let queue = try DatabaseQueue(path: path.path)
+      try queue.write { db in
+        for act in acts { try db.execute(sql: "INSERT INTO journal_act (act_id, replica, act) VALUES (?, 1, ?)", arguments: [try act.member("actId").asString(), Data(act.jcs)]) }
+        try db.execute(sql: """
+          DROP TRIGGER outbox_written; DROP TRIGGER outbox_rewritten; DROP TABLE outbox_reindex; DROP TABLE act_preimage;
+          DROP TABLE act_source; DROP TABLE reversible_act; DROP TABLE outbox_guard; DROP INDEX outbox_orphan;
+          DELETE FROM grdb_migrations WHERE identifier = 'v7';
+          """)
+      }
+      try queue.close()
+      var opened = Samples("open · a store of v6 with \(entries) entries and an act of \(preimages) preimages, migrated and reindexed")
+      let store = try opened.time { try Store(path: path.path, registry: registry) }
+      let index = try store.read { try $0.actIndex() }
+      guard index.untaken == 0, index.stored.count == preimages + 1 else { throw BenchError("the open did not take the act in") }
+      opened.report()
     }
   }
 }

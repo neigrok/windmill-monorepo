@@ -8,7 +8,8 @@ import SyncReplica
 // the writer turns into the replica's handle once per batch; a re-identify changes the one `replica` row (§7.11). It is
 // the only writer of rows, so it keeps `set_ref` (ER-12) a function of `set_row`: every row it puts replaces its record's
 // ref rows, and every delete takes them along. Rows taken out of every view go with the row set that held them, which
-// the sweep deletes afterwards, a slice a transaction (§2.5 the writer). It writes for one transaction, whose decoded
+// the sweep deletes afterwards, a slice a transaction (§2.5 the writer). It keeps `outbox_touch`, `outbox_guard`,
+// `act_source` and the records of `act_preimage` functions of the entries and acts it writes. It writes for one transaction, whose decoded
 // entries and device rows it keeps true: each entry, and each replica's device rows, it writes are marked written there.
 
 struct BatchWriter {
@@ -107,12 +108,15 @@ struct BatchWriter {
     case .deleteKnown(let scope):
       try db.execute(sql: "DELETE FROM known_scope WHERE replica = ? AND scope = ?", arguments: [replica.value, scope.text])
     case .putAct(let act):
-      try db.cachedStatement(sql: "INSERT OR REPLACE INTO journal_act (act_id, replica, act) VALUES (?, ?, ?)")
-        .execute(arguments: [act.actId, replica.value, Blob.of(act.json)])
+      try put(act, in: replica)
       try noteJournal(of: replica)
     case .deleteAct(let id):
-      try db.cachedStatement(sql: "DELETE FROM journal_act WHERE act_id = ? AND replica = ?").execute(arguments: [id, replica.value])
+      try db.cachedStatement(sql: "DELETE FROM reversible_act WHERE act_id = ? AND replica = ?").execute(arguments: [id, replica.value])
       try noteJournal(of: replica)
+    case .putPreimage(let stored):
+      try db.cachedStatement(sql: "UPDATE act_preimage SET preimage = ? WHERE act_id = ? AND local_id = ? AND ordinal = ?")
+        .execute(arguments: [Blob.of(stored.preimage.json), stored.actId, stored.localId, stored.ordinal])
+      guard db.changesCount == 1 else { throw StoreError.corrupt("act preimage") }
     case .putInverse(let request):
       try db.cachedStatement(sql: "INSERT OR REPLACE INTO inverse_request (request_id, replica, inverse_act_id, request) VALUES (?, ?, ?, ?)")
         .execute(arguments: [request.requestId, replica.value, request.inverseActId, Blob.of(request.json)])
@@ -172,10 +176,52 @@ struct BatchWriter {
   // Whether the replica's journal holds anything now, which its loads read with its row.
   func noteJournal(of replica: ReplicaHandle) throws {
     try db.cachedStatement(sql: """
-      UPDATE replica SET journaled = (EXISTS (SELECT 1 FROM journal_act WHERE replica = ?1)
+      UPDATE replica SET journaled = (EXISTS (SELECT 1 FROM reversible_act WHERE replica = ?1)
         OR EXISTS (SELECT 1 FROM inverse_request WHERE replica = ?1) OR EXISTS (SELECT 1 FROM cancellation WHERE replica = ?1))
       WHERE handle = ?1
       """).execute(arguments: [replica.value])
+  }
+
+  // MARK: The journal's acts
+
+  // §2.5 an act as v7 stores it: its head, every source with no preimage, in `reversible_act`; each source's local id in
+  // `act_source`; and each preimage, by the record it reads, in `act_preimage`, at its place in its source. A put
+  // replaces all three.
+  func put(_ act: ReversibleAct, in replica: ReplicaHandle) throws {
+    var head = act
+    for index in head.sourceEntries.indices { head.sourceEntries[index].preimages = [] }
+    try db.cachedStatement(sql: """
+      INSERT INTO reversible_act (act_id, replica, act) VALUES (?, ?, ?)
+      ON CONFLICT (act_id) DO UPDATE SET replica = excluded.replica, act = excluded.act
+      """).execute(arguments: [act.actId, replica.value, Blob.of(head.json)])
+    try db.cachedStatement(sql: "DELETE FROM act_source WHERE act_id = ?").execute(arguments: [act.actId])
+    try db.cachedStatement(sql: "DELETE FROM act_preimage WHERE act_id = ?").execute(arguments: [act.actId])
+    for source in act.sourceEntries {
+      try db.cachedStatement(sql: "INSERT OR IGNORE INTO act_source (act_id, local_id) VALUES (?, ?)").execute(arguments: [act.actId, source.localId])
+      for (ordinal, preimage) in source.preimages.enumerated() {
+        let address = preimage.target.address
+        try db.cachedStatement(sql: """
+          INSERT INTO act_preimage (act_id, local_id, ordinal, scope, type, id, preimage) VALUES (?, ?, ?, ?, ?, ?, ?)
+          """).execute(arguments: [act.actId, source.localId, ordinal, address.scope.text, address.key.type, address.key.id.text,
+                                   Blob.of(preimage.json)])
+      }
+    }
+  }
+
+  // §2.5 at each open, what a build of v6 left takes the indexes of v7: each act it journaled whole in `journal_act` is
+  // split into `reversible_act`, `act_source` and `act_preimage`; each entry it wrote, which the outbox triggers name in
+  // `outbox_reindex`, gets its guard rows; and every replica's journal flag is read again, which such a build computes
+  // without `reversible_act`. With nothing left by one, it reads two empty tables and the replica rows.
+  func reindex() throws {
+    for record in try GRDB.Row.fetchAll(db, sql: "SELECT replica, act FROM journal_act ORDER BY act_id") {
+      try put(try ReversibleAct(json: Blob.json(record["act"]), unknown: .ignored), in: ReplicaHandle(value: record["replica"]))
+    }
+    try db.execute(sql: "DELETE FROM journal_act")
+    for record in try GRDB.Row.fetchAll(db, sql: "SELECT outbox.local_id, outbox.scope, outbox.intent FROM outbox_reindex JOIN outbox USING (local_id)") {
+      try putGuards(of: record["local_id"], in: try ScopeRef(record["scope"] as String), Intent(json: Blob.json(record["intent"])).guards)
+    }
+    try db.execute(sql: "DELETE FROM outbox_reindex")
+    for handle in try Int64.fetchAll(db, sql: "SELECT handle FROM replica") { try noteJournal(of: ReplicaHandle(value: handle)) }
   }
 
   // A notice keeps its replica: the same id under another replica is refused, as a local id is.
@@ -225,11 +271,22 @@ struct BatchWriter {
           .execute(arguments: [entry.localId, effect.scope.text, key.type, key.id.text])
       }
     }
+    try putGuards(of: entry.localId, in: entry.scope, entry.intent.guards)
     try db.cachedStatement(sql: "DELETE FROM outbox_projection WHERE local_id = ?").execute(arguments: [entry.localId])
     for projection in entry.predictions ?? [] {
       try db.cachedStatement(sql: "INSERT INTO outbox_projection (local_id, scope, result_seq, covered) VALUES (?, ?, ?, ?)")
         .execute(arguments: [entry.localId, projection.scope.text, projection.resultSeq, projection.covered])
     }
+  }
+
+  // The records an entry's guards name, in its scope, in `outbox_guard`; written, the entry leaves `outbox_reindex`.
+  func putGuards(of localId: String, in scope: ScopeRef, _ guards: [Guard]) throws {
+    try db.cachedStatement(sql: "DELETE FROM outbox_guard WHERE local_id = ?").execute(arguments: [localId])
+    for key in Set(guards.map(\.key)) {
+      try db.cachedStatement(sql: "INSERT INTO outbox_guard (local_id, scope, type, id) VALUES (?, ?, ?, ?)")
+        .execute(arguments: [localId, scope.text, key.type, key.id.text])
+    }
+    try db.cachedStatement(sql: "DELETE FROM outbox_reindex WHERE local_id = ?").execute(arguments: [localId])
   }
 
   // MARK: Row sets, their rows and their ref index

@@ -661,6 +661,11 @@ latency intent, not a conformance item (§11):
   a commit waiting for the writer SHOULD take it before the engine's next transaction.
 - Three steps may take several transactions for this: a pull page applies in chunks, the entries its
   cursor covers settle in slices (§7.5 step 2), and a push answer's results apply in batches (§7.4).
+  A batch's hold follows what its results name, never what the outbox or the journal holds besides:
+  a result reads its own entry, the queued entries whose deltas, predictions or guards name a record
+  its receipt names, and the preimages of those records, so many entries each acknowledge within
+  `WRITER_SLICE_MS`. One entry's own ACK is never split: its result is one transaction, whose hold
+  grows linearly with that entry's own deltas and MAY pass `WRITER_SLICE_MS`.
   Every other step stays one transaction, an epoch change (§7.5 step 1), a staging swap and the
   transactions of §7.10 and §7.11 among them. The rule bounds a transaction's time, not its rows: how
   many rows a chunk takes, or entries a slice or batch, is the implementation's.
@@ -2667,6 +2672,18 @@ A native build can run over a store a newer build wrote, as a build rolled back 
 - `JournalTests` holds the rule on Swift and on Kotlin: a journaled act and a cancellation receipt carrying an unknown
   key decode as they do without it, one of another version is refused, and a scoped receipt carrying an unknown key is
   refused. The golden corpus holds no vector for it.
+- The schema too: an older build opens a store a newer build migrated, since GRDB passes over a migration it does not
+  know, and reads and writes the tables it knows. So a newer Swift schema keeps every table an older released one
+  reads, and takes in at each open what an older build wrote there. The Swift store's v7 keeps acts apart from their
+  preimages (`reversible_act`, `act_preimage`) and the records an entry's guards name (`outbox_guard`); `journal_act`,
+  which v6 reads and writes, stays and holds nothing v7 wrote. A build of v6 over it reads no act a newer build
+  journaled, so its Undo of such an act is unavailable, never a restore from an act it misreads; the acts it journals
+  itself go to `journal_act` whole, and the entries it writes, which hold no guard rows, are marked by triggers on the
+  outbox. The next open of v7, in one transaction after its migrations, splits each such act into its head and
+  preimages, writes each marked entry's guard rows, and reads every replica's journal flag again, which v6 computes
+  without `reversible_act`. `MigrationTests` holds it: a store opened by v6 and back reads every act, preimage and guard
+  whole, and each act's Undo answers as on a phone that never left v7. Kotlin's store keeps an act as one record, and
+  changes no schema here.
 
 ### §7.9 Subscriptions
 

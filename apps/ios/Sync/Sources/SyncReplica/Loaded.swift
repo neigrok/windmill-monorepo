@@ -13,6 +13,8 @@ public struct LoadedReplica: Sendable {
   private(set) var loadedEntries: [IndexedEntry]
   let entrySelection: EntrySelection
   let unreadCommitOrder: Int64
+  // A numbering load left ready entries unread past the ones it read.
+  let leftReadyUnread: Bool
   // The scopes uncovered projections target as the load found them, which a partial load cannot read off its entries.
   let loadedProjectionTargets: [ScopeRef]
   public private(set) var confirmed: [ScopeRef: Rows]
@@ -39,7 +41,7 @@ public struct LoadedReplica: Sendable {
 
   // Cursors, known scopes and staging digests are always loaded whole; rows, outbox entries, notices and the journal as a
   // planner needs, `notices` nil when they were not loaded. Device rows are keyed by product, then by their key's bytes.
-  public init(meta: ReplicaMeta, outbox: [IndexedEntry] = [], entries: EntrySelection = .every, unreadCommitOrder: Int64 = 0,
+  public init(meta: ReplicaMeta, outbox: [IndexedEntry] = [], entries: EntrySelection = .every, unreadCommitOrder: Int64 = 0, leftReadyUnread: Bool = false,
               projectionTargets: [ScopeRef] = [], confirmed: [ScopeRef: Rows] = [:], visibleBounds: [ScopeRef: [String: Int]] = [:],
               staging: [ScopeRef: Staging] = [:], spent: [ScopeRef: [RecordKey: SpentID]] = [:], cursors: [ScopeRef: CursorRecord] = [:],
               known: [ScopeRef: KnownKind] = [:], notices: [Notice]? = [], deviceRows: [String: JSON.Object] = [:],
@@ -48,6 +50,7 @@ public struct LoadedReplica: Sendable {
     loadedEntries = outbox.sorted { $0.entry.commitOrder < $1.entry.commitOrder }
     entrySelection = entries
     self.unreadCommitOrder = unreadCommitOrder
+    self.leftReadyUnread = leftReadyUnread
     loadedProjectionTargets = projectionTargets
     self.confirmed = confirmed
     self.visibleBounds = visibleBounds
@@ -58,7 +61,7 @@ public struct LoadedReplica: Sendable {
     loadedNotices = notices
     self.deviceRows = deviceRows
     loadedJournal = journal
-    loadedUnsettledRequests = (journal.wholeJournal?.inverses ?? []).filter { $0.state != .settled }.map(\.requestId)
+    loadedUnsettledRequests = (journal.readJournal?.inverses ?? []).filter { $0.state != .settled }.map(\.requestId)
     self.wholeScopes = wholeScopes
     self.isActive = isActive
   }
@@ -170,6 +173,21 @@ public struct LoadedReplica: Sendable {
     return targets
   }
 
+  // §7.4 what numbering reads, in commit order: every entry, or the sent, held and orphan entries and the first ready ones.
+  public var numberingEntries: [OutboxEntry] {
+    precondition(entrySelection.all || entrySelection.numbering != nil, "the entries numbering reads of \(meta.replica) were read but not loaded")
+    return loadedEntries.map(\.entry)
+  }
+
+  // The queued entries after `commitOrder` whose deltas, predictions or guards name any of `records`, in commit order: the
+  // entries an ACK's accepted versions move (§7.7). A load of part of the outbox reads them by `EntrySelection.records`.
+  public func queued(after commitOrder: Int64, naming records: Set<RecordAddress>) -> [OutboxEntry] {
+    precondition(entrySelection.all || records.isSubset(of: entrySelection.records), "the entries naming an answer's records were read but not loaded")
+    return loadedEntries.map(\.entry).filter { entry in
+      entry.commitOrder > commitOrder && entry.isQueued && !entry.records.isDisjoint(with: records)
+    }
+  }
+
   // The sent entry numbered `n`, which a push result answers.
   public func sentEntry(numbered n: Int64) -> OutboxEntry? {
     precondition(entrySelection.all || entrySelection.numbered.contains(n), "the sent entry \(n) was read but not loaded")
@@ -240,19 +258,28 @@ public struct LoadedReplica: Sendable {
     return loadedNotices
   }
 
-  // Reading or writing a journal a load did not cover is a loader bug, and traps.
+  // Reading or writing a journal a load did not cover is a loader bug, and traps. A push answer's load reads the acts of
+  // its entries, and no request or cancellation, since the journal it reads this way holds none.
   public private(set) var journal: Journal {
     get {
-      guard let journal = loadedJournal.wholeJournal else { preconditionFailure("the journal of \(meta.replica) was read but not loaded") }
+      guard let journal = loadedJournal.readJournal else { preconditionFailure("the journal of \(meta.replica) was read but not loaded") }
       return journal
     }
-    set { loadedJournal = .whole(newValue) }
+    set {
+      if case .answering(_, let preimages) = loadedJournal { loadedJournal = .answering(newValue, preimages: preimages) } else { loadedJournal = .whole(newValue) }
+    }
+  }
+
+  // The preimages a push answer's load read apart from their acts, as this transaction has stepped them.
+  var answeredPreimages: [ActPreimage] {
+    guard case .answering(_, let preimages) = loadedJournal else { return [] }
+    return preimages
   }
 
   // Whether an inverse request of the journal is unsettled, which a load that found none answers without reading the rest.
   var holdsUnsettledRequest: Bool {
     switch loadedJournal {
-    case .whole(let journal): return journal.inverses.contains { $0.state != .settled }
+    case .whole(let journal), .answering(let journal, _): return journal.inverses.contains { $0.state != .settled }
     case .settled: return false
     case .unread: preconditionFailure("the journal of \(meta.replica) was read but not loaded")
     }
@@ -316,6 +343,12 @@ public struct LoadedReplica: Sendable {
       journal.acts.removeAll { $0.actId.isSameID(as: act.actId) }
       journal.acts.append(act)
     case .deleteAct(let id): journal.acts.removeAll { $0.actId.isSameID(as: id) }
+    case .putPreimage(let stored):
+      guard case .answering(let read, var preimages) = loadedJournal,
+            let index = preimages.firstIndex(where: { $0.actId.isSameID(as: stored.actId) && $0.localId.isSameID(as: stored.localId) && $0.ordinal == stored.ordinal })
+      else { preconditionFailure("a preimage was written apart from its act but not read so") }
+      preimages[index] = stored
+      loadedJournal = .answering(read, preimages: preimages)
     case .putInverse(let request):
       if let index = journal.inverses.firstIndex(where: { $0.requestId.isSameID(as: request.requestId) }) {
         journal.inverses[index] = request
@@ -485,7 +518,7 @@ public struct LoadedReplica: Sendable {
     case .beginStaging, .dropStaging: change.released = true
     case .putNotice, .moveNotice: change.notices = true
     case .putStagedRow, .deleteStagedRow, .stagingDigest, .putSpent: break
-    case .putAct, .deleteAct, .putInverse, .deleteInverse, .putCancellation, .deleteCancellation: change.outbox = true
+    case .putAct, .deleteAct, .putPreimage, .putInverse, .deleteInverse, .putCancellation, .deleteCancellation: change.outbox = true
     }
   }
 

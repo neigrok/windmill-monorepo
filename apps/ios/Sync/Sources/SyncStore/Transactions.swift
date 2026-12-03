@@ -281,12 +281,29 @@ extension Store {
 
   // Numbering: the request to send, or nil. An entry refused as it is numbered may be an orphan, whose refusal folds
   // into its origin's stored notice, so the notices are loaded.
+  // It reads what numbering selects, the sent, held and orphan entries and the ready ones a request can take, and the acts
+  // of those entries; a numbering that finds that short (`LoadShort`) plans again over every entry and the whole journal.
   public func number(limit: Int? = nil, at deviceNow: Int64, replica expected: String? = nil, account: String? = nil, epoch: String? = nil) throws -> Written<PushRequest?> {
-    try onActive(.number, notices: true) { replica in
-      if let expected, replica.id != expected || replica.meta.account != account || replica.meta.serverEpoch != epoch || replica.meta.state != .bound || replica.meta.authPaused { return nil }
-      return try planners.pushes.number(&replica, limit: limit, at: deviceNow)
+    try write(.number) { tx in
+      let id = try tx.activeReplica()
+      let plan = { (entries: EntrySelection, journal: JournalSelection) throws -> Planned<PushRequest?> in
+        var replica = try self.loaded(id, in: tx, entries: entries, notices: true, journal: journal)
+        if let expected, replica.id != expected || replica.meta.account != account || replica.meta.serverEpoch != epoch || replica.meta.state != .bound || replica.meta.authPaused {
+          return Planned(nil, replica.batch)
+        }
+        return Planned(try self.planners.pushes.number(&replica, limit: limit, at: deviceNow), replica.batch)
+      }
+      do {
+        return try plan(EntrySelection(numbering: limits.pushMaxIntents + Self.numberingSlack), .answering([]))
+      } catch is LoadShort {
+        return try plan(.every, .whole)
+      }
     }
   }
+
+  // The ready entries numbering reads past PUSH_MAX_INTENTS, for those it passes over (held back, or ended as it
+  // conforms them) before a request fills.
+  static let numberingSlack = 16
 
   // One step of a push answer, for the replica the request was numbered in; a replica gone since drops it. The
   // replica's id after the step, which a re-identify changes.
@@ -294,7 +311,8 @@ extension Store {
                     identities: IdentitySource) throws -> Written<String?> {
     try write(step.transaction) { tx in
       guard let meta = try tx.meta(of: id),
-            var replica = try tx.replica(id, entries: step.entries(of: meta), notices: step.readsNotices) else { return Planned(nil, ReplicaBatch()) }
+            var replica = try tx.replica(id, entries: step.entries(of: meta), notices: step.readsNotices, journal: step.journal(of: meta))
+      else { return Planned(nil, ReplicaBatch()) }
       try planners.pushes.apply(step, to: &replica, instance: &instance, timing: timing, identities: identities)
       return Planned(replica.id, replica.batch)
     }

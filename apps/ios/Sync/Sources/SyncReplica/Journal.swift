@@ -58,7 +58,7 @@ public struct Preimage: Sendable, Hashable {
     self.record = record
   }
 
-  init(json: JSON, unknown: UnknownKeys = .refused) throws {
+  public init(json: JSON, unknown: UnknownKeys = .refused) throws {
     let object = try json.asObject()
     try object.expectKeys(required: ["target", "value"], optional: ["rowSeq", "epoch", "record"], unknown: unknown)
     self.init(target: try Target(json: object.member("target")), value: try object.member("value"),
@@ -67,7 +67,7 @@ public struct Preimage: Sendable, Hashable {
               record: try object["record"].map { (record: JSON) throws -> RecordValues in try RecordValues(json: record, unknown: unknown) })
   }
 
-  var json: JSON {
+  public var json: JSON {
     var object: JSON.Object = ["target": target.json, "value": value, "rowSeq": rowSeq.map { JSON($0) } ?? .null,
                                "epoch": epoch.map(JSON.string) ?? .null]
     object["record"] = record?.json
@@ -869,21 +869,43 @@ public struct Journal: Sendable, Hashable {
 }
 
 // What a load read of one replica's journal: none of it; only that no inverse request is unsettled, for a commit, which
-// reads the journal only to settle the slots of the entries it ends; or every act, request and cancellation, with the
-// entries it names.
+// reads the journal only to settle the slots of the entries it ends; every act, request and cancellation, with the
+// entries it names; or, for a push answer (`JournalSelection.answering`), the acts of the entries it reads whole and of the
+// other acts only their preimages of the records the answer names.
 public enum LoadedJournal: Sendable {
   case unread
   case settled
   case whole(Journal)
+  case answering(Journal, preimages: [ActPreimage])
 
-  // The journal, where the load read it whole.
-  var wholeJournal: Journal? {
-    guard case .whole(let journal) = self else { return nil }
-    return journal
+  // The journal the load read: every record, or for an answer the acts of its entries.
+  var readJournal: Journal? {
+    switch self {
+    case .whole(let journal), .answering(let journal, _): journal
+    case .unread, .settled: nil
+    }
   }
 
   // The entries the load reads with it.
-  public var namedLocalIds: Set<String> { wholeJournal?.namedLocalIds ?? [] }
+  public var namedLocalIds: Set<String> { readJournal?.namedLocalIds ?? [] }
+}
+
+// One preimage of an act a push answer read without its act (§2.5 the journal's preimages, stored by record): where it
+// stands in the act, and the commit order of its source entry while that entry is in the outbox.
+public struct ActPreimage: Sendable, Hashable {
+  public let actId: String
+  public let localId: String
+  public let ordinal: Int
+  public let sourceCommitOrder: Int64?
+  public var preimage: Preimage
+
+  public init(actId: String, localId: String, ordinal: Int, sourceCommitOrder: Int64?, preimage: Preimage) {
+    self.actId = actId
+    self.localId = localId
+    self.ordinal = ordinal
+    self.sourceCommitOrder = sourceCommitOrder
+    self.preimage = preimage
+  }
 }
 
 extension SlotRecipe {
@@ -922,9 +944,16 @@ extension LoadedReplica {
   // after its preimages were read. Only a preimage of a record the entry's receipt names can step, and the journal is
   // written only for the acts in which one did.
   public mutating func stepPreimages(over entry: OutboxEntry) {
-    guard let effects = entry.acceptedEffects, !journal.acts.isEmpty else { return }
+    guard let effects = entry.acceptedEffects else { return }
     let written = Set(effects.flatMap { (effect: EffectReceipt) -> [RecordAddress] in effect.rows.map { RecordAddress(scope: effect.scope, key: $0.key) } })
     guard !written.isEmpty, let write = AcknowledgedWrite(entry) else { return }
+    for var stored in answeredPreimages where written.contains(stored.preimage.target.address) && !stored.actId.isSameID(as: entry.gestureId) {
+      guard let order = stored.sourceCommitOrder, order > entry.commitOrder else { continue }
+      let before = stored.preimage
+      stored.preimage.step(over: write)
+      if stored.preimage != before { apply(.putPreimage(stored)) }
+    }
+    guard !journal.acts.isEmpty else { return }
     var stepped: [(index: Int, act: ReversibleAct)] = []
     for (index, act) in journal.acts.enumerated() where !act.actId.isSameID(as: entry.gestureId) {
       var next = act

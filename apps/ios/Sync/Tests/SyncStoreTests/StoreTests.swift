@@ -240,7 +240,7 @@ extension CrashPoints {
   static func killing(at point: Int) -> CrashPoints {
     let reached = Mutex(-1)
     return CrashPoints { reachedPoint in
-      guard reachedPoint != .read else { return }
+      guard reachedPoint.isCommit else { return }
       let count = reached.withLock { count in
         count += 1
         return count
