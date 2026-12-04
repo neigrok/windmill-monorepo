@@ -15,7 +15,8 @@ import { push } from '../../../../../packages/api-contract/sync/reference/server
 import { RoadmapProduct } from '../../../../../packages/api-contract/sync/reference/roadmap/product.js';
 import { FakeChannels, FakeLocks } from '../../../platform/sync/fakes.js';
 import { roadmapRegistry } from '../domain/vectors.js';
-import { AddBack, CarriedIds, CarriedRoadmap, CarryConversations, CarryLedger, CarryRefusedRoadmap, CarryRoadmap, KeptNotice, carryLedgerOf } from '../../../../src/products/roadmap/domain/carry.js';
+import { AddBack, CarriedIds, CarriedRoadmap, CarryConversations, CarryRefusedRoadmap, CarryRoadmap, KeptNotice, carryLedgerOf } from '../../../../src/products/roadmap/domain/carry.js';
+import { CarryLedger } from '../../../../src/products/roadmap/domain/carryLedger.js';
 import { CoachMessage, CoachProposal, CoachThread, Conversation, EndTurn, MintProposal, OpenTurn, WithdrawTurn } from '../../../../src/products/roadmap/domain/conversation.js';
 import { RoadmapKind } from '../../../../src/products/roadmap/domain/kinds.js';
 import { StepMark, StepPointer } from '../../../../src/products/roadmap/domain/progress.js';

@@ -8,7 +8,8 @@
 import { hashText } from '../../../platform/sync/core/encoding.js';
 import { isOrderKey } from '../../../../../packages/api-contract/sync/reference/core/fracindex.js';
 import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
-import { CarriedIds, CarriedRoadmap, CarryLedger, CarryMark, CarryRoadmap, CarryStepNote, kept, withinBounds } from '../domain/carry.js';
+import { CarriedIds, CarriedRoadmap, CarryMark, CarryRoadmap, CarryStepNote, kept, withinBounds } from '../domain/carry.js';
+import { CarryLedger } from '../domain/carryLedger.js';
 import { ChangeKind, CreateKind, DeleteKind, MoveKind, RecolourKind } from '../domain/kinds.js';
 import { ClearPointer, Complete, Reset, SetPointer } from '../domain/progress.js';
 import { WriteRoadmap } from '../domain/roadmaps.js';

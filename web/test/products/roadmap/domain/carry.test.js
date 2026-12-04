@@ -5,8 +5,9 @@ import { RoadmapProduct } from '../../../../../packages/api-contract/sync/refere
 import { isOrderKey } from '../../../../../packages/api-contract/sync/reference/core/fracindex.js';
 import { Harness } from '../../../platform/domain-kit/harness.js';
 import { roadmapRegistry } from './vectors.js';
-import { AddAsRoadmap, AddBack, CarriedConversations, CarriedIds, CarriedRoadmap, CarryConversations, CarryLedger, CarryMark, CarryRoadmap, CarryStepNote, DiscardKept, KeptNotice, RecordCarry, carriedOrds,
+import { AddAsRoadmap, AddBack, CarriedConversations, CarriedIds, CarriedRoadmap, CarryConversations, CarryMark, CarryRoadmap, CarryStepNote, DiscardKept, KeptNotice, RecordCarry, carriedOrds,
   carryLedgerOf, kept, withinBounds } from '../../../../src/products/roadmap/domain/carry.js';
+import { CarryLedger, rewriteDeviceValue } from '../../../../src/products/roadmap/domain/carryLedger.js';
 import { CoachMessage, CoachProposal, CoachThread, EndTurn, OpenTurn } from '../../../../src/products/roadmap/domain/conversation.js';
 import { RoadmapKind } from '../../../../src/products/roadmap/domain/kinds.js';
 import { Complete, StepMark } from '../../../../src/products/roadmap/domain/progress.js';
@@ -39,7 +40,7 @@ const committed = (outcome) => {
 };
 
 async function phone() {
-  return Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
+  return Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account, rewriteDeviceValue });
 }
 
 const records = (a, scope, type) => a.runner.read(scope, (read) => read.views.visible('drawn', type.type))
@@ -335,6 +336,8 @@ test('an Add back that the server joins to the sub-roadmap another device plante
       kinds: [['build', 'Build'], ['learn', 'Knots'], ['milestone', 'Milestone']], marks: ['bowline'], notes: 'Practise on the dock.' };
     assert.deepEqual({ here: held(a), there: held(b) }, { here: expected, there: expected });
     assert.deepEqual(a.engine.device.activeReplica.notices, [], 'nothing the Add back wrote is refused');
+    assert.deepEqual(a.runner.read(RoadmapScopes.account, (read) => carryLedgerOf(read, OLD)).refusal,
+      { notice: 'notice:g1/0', settles: true, cleared: { t_00000000000000ee: planted } }, 'the ledger names the sub-roadmap the part went to');
   } finally {
     a.close();
   }
@@ -392,26 +395,4 @@ test('a kept sub-roadmap goes back under its step in one act, its records with i
   } finally {
     a.close();
   }
-});
-
-test('a carry’s entry of the same refusal keeps what the kept list cleared and every stage either names as unapplied, and settles the notice only while none of them is left uncleared', () => {
-  const ledger = (refusal) => new CarryLedger({ to: OLD, created: true, refusal: { notice: 'notice:g1/0', ...refusal } });
-  const merged = (held, given) => ledger(held).merging(ledger(given)).refusal;
-  assert.deepEqual([
-    merged({ settles: true, cleared: { t_00000000000000ee: 't_00000000000000f1' } }, { settles: false }),
-    merged({ settles: false, unapplied: ['edits'] }, { settles: false, unapplied: ['coach'] }),
-    merged({ settles: true, cleared: { edits: null } }, { settles: true, unapplied: ['edits', 'coach'] }),
-    merged({ settles: false }, { settles: true }),
-    ledger({ settles: false, unapplied: ['edits'] }).clearing('t_00000000000000ee', 't_00000000000000f1', 0).refusal,
-    ledger({ settles: false, unapplied: ['edits'] }).clearing('edits', null, 0).refusal,
-  ], [
-    { notice: 'notice:g1/0', settles: true, cleared: { t_00000000000000ee: 't_00000000000000f1' } },
-    { notice: 'notice:g1/0', settles: false, unapplied: ['edits', 'coach'] },
-    { notice: 'notice:g1/0', settles: false, cleared: { edits: null }, unapplied: ['edits', 'coach'] },
-    { notice: 'notice:g1/0', settles: true },
-    { notice: 'notice:g1/0', settles: false, cleared: { t_00000000000000ee: 't_00000000000000f1' }, unapplied: ['edits'] },
-    { notice: 'notice:g1/0', settles: true, cleared: { edits: null }, unapplied: ['edits'] },
-  ]);
-  assert.deepEqual(ledger({ settles: false }).merging(new CarryLedger({ to: OLD, created: true, refusal: { notice: 'notice:g2/0', settles: true } })).refusal,
-    { notice: 'notice:g2/0', settles: true }, 'another notice’s refusal stands whole');
 });

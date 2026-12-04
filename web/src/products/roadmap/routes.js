@@ -12,6 +12,7 @@ import { t } from './i18n/entry/index.js';
 import { YOUR_ROADMAPS } from './identity/HeldDeletion.js';
 import { roomHashOf } from './coach/coachAddress.js';
 import { COACH_ON } from './coach/coachSwitch.js';
+import { rewriteDeviceValue } from './domain/carryLedger.js';
 
 const StepDraftNotice = lazy(() => import('./step/StepDraftProvider.jsx').then((m) => ({ default: m.StepDraftNotice })));
 const RoadmapSession = lazy(() => import('./RoadmapSession.jsx').then((m) => ({ default: m.RoadmapSession })));
@@ -103,6 +104,7 @@ export const roadmapRoutes = {
     modules: ['src/products/roadmap/RoadmapSession.jsx', 'src/products/roadmap/step/StepDraftProvider.jsx'],
   },
   sync: {
+    rewriteDeviceValue,
     adoptionAnswer: async (engine, due) => (await accountChange()).adoptionAnswer(engine, due),
     signInWords: async (engine, due) => (await accountChange()).signInWords(engine, due),
     signOutWords: async (engine, question) => (await accountChange()).signOutWords(engine, question),
