@@ -1371,3 +1371,65 @@ async fn a_dispatched_request_is_never_sent_again_whatever_its_failure() {
         ]
     );
 }
+
+#[test]
+fn parts_and_fields_a_caller_might_smuggle_to_the_provider_are_refused() {
+    for body in [
+        json!({"model":"large","messages":[{"role":"user","parts":[{"document":{"mediaType":"application/pdf","data":"JVBERi0="}}]}],"output":{"maxTokens":10}}),
+        json!({"model":"large","messages":[{"role":"user","parts":[{"text":"x","cache_control":{"type":"ephemeral","ttl":"1h"}}]}],"output":{"maxTokens":10}}),
+        json!({"model":"large","tools":[{"name":"t","description":"d","input":{"type":"object"},"cache_control":{"type":"ephemeral","ttl":"1h"}}],"messages":[{"role":"user","parts":[{"text":"x"}]}],"output":{"maxTokens":10}}),
+        json!({"model":"large","messages":[{"role":"user","parts":[{"text":"x"}]}],"output":{"maxTokens":10},"metadata":{"user_id":"x"}}),
+        json!({"model":"large","messages":[{"role":"assistant","parts":[{"text":"x"}],"carry":null},{"role":"tool","results":[{"id":"a","content":[{"type":"text","text":"x","cache_control":{"type":"ephemeral","ttl":"1h"}}],"isError":false}]}],"output":{"maxTokens":10}}),
+    ] {
+        assert!(TextRequest::parse(body.to_string().as_bytes()).is_err());
+    }
+}
+
+#[tokio::test]
+async fn a_byte_ceiling_covers_every_byte_of_dense_text_in_any_script() {
+    let texts = [
+        "The quick brown fox jumps over the lazy dog. ".repeat(140),
+        "€".repeat(2000),
+        "😀".repeat(1500),
+        "👨‍👩‍👧‍👦".repeat(240),
+        "龍鷹鳳麟".repeat(500),
+        "∑∫√∂∇≈≠≤≥".repeat(200),
+        "e\u{301}\u{302}\u{303}".repeat(800),
+        "\u{1}\u{2}\u{3}".repeat(700),
+        "𝔄𝔅ℭ𝔇𝔈".repeat(300),
+    ];
+    let mut fixture = HttpFixture::new(vec![(503, "{}".into(), Duration::ZERO); texts.len()]).await;
+    let client = Anthropic::new(
+        &fixture.url,
+        Secret::new("test".into()),
+        CarryKey::new([7; 32]),
+    )
+    .unwrap();
+    for text in texts {
+        let request = TextRequest::parse(
+            json!({"model":"large","messages":[{"role":"user","parts":[{"text":text}]}],"output":{"maxTokens":2048}})
+                .to_string()
+                .as_bytes(),
+        )
+        .unwrap();
+        let count = client
+            .count(
+                &client.prepare(request, &profile()).unwrap(),
+                "account:fixture",
+            )
+            .await
+            .unwrap();
+        let (_, mut wire) = fixture.requests.recv().await.unwrap();
+        wire["max_tokens"] = json!(2048);
+        wire["stream"] = json!(true);
+        assert_eq!(
+            count.source,
+            CountSource::Fallback(CountFallback::Unavailable)
+        );
+        assert_eq!(
+            count.input_tokens,
+            serde_json::to_vec(&wire).unwrap().len() as u64
+        );
+        assert!(count.input_tokens > text.len() as u64);
+    }
+}
