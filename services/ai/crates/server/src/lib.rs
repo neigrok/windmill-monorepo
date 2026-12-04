@@ -13,7 +13,7 @@ pub mod wire;
 use admission::{Admitted, Arrived};
 use ai_domain::*;
 use ai_providers::{
-    Anthropic, Certainty, FailureCode, LiveClient, TextClass, TextEvent, TextRequest,
+    Anthropic, Certainty, CountSource, FailureCode, LiveClient, TextClass, TextEvent, TextRequest,
 };
 use ai_storage::{Cause, Ledger, LedgerError};
 use axum::{
@@ -215,6 +215,7 @@ struct RefusalLine {
     tier: Option<&'static str>,
     refusal: Option<ai_providers::RefusalReason>,
     provider_request_id: Option<String>,
+    count_door: Option<&'static str>,
 }
 #[derive(Clone)]
 struct WriteOutcome(&'static str);
@@ -296,6 +297,7 @@ async fn no_store(State(service): State<Arc<Service>>, request: Request, next: N
             tier = line.tier,
             refusal = line.refusal.map(ai_providers::RefusalReason::as_str),
             provider_request_id = line.provider_request_id.as_deref(),
+            count_door = line.count_door,
             label,
             environment = service.config.environment.label(),
             duration_ms,
@@ -528,6 +530,7 @@ pub async fn reject(
             tier: allowance.map(|value| value.tier.as_str()),
             refusal: None,
             provider_request_id: None,
+            count_door: None,
         });
     }
     response
@@ -799,6 +802,20 @@ async fn text(
     Path(id): Path<String>,
     request: Request,
 ) -> Response {
+    let mut counted = None;
+    let mut response = serve_text(service, id, request, &mut counted).await;
+    if let Some(line) = response.extensions_mut().get_mut::<RefusalLine>() {
+        line.count_door = counted.and_then(CountSource::label);
+    }
+    response
+}
+
+async fn serve_text(
+    service: Arc<Service>,
+    id: String,
+    request: Request,
+    counted: &mut Option<CountSource>,
+) -> Response {
     let identity = match authenticate(&service, request.headers()) {
         Ok(value) => value,
         Err(code) => return refusal(code, None),
@@ -867,7 +884,7 @@ async fn text(
             return reject(&service, &identity, StaticCode::InvalidRequest, "call.text").await;
         }
     };
-    let count = match adapter.count(&prepared).await {
+    let count = match adapter.count(&prepared, &rate_key(&identity)).await {
         Ok(count) => count,
         Err(failure) => {
             if failure.key_account_fault {
@@ -886,6 +903,7 @@ async fn text(
             return response;
         }
     };
+    *counted = Some(count.source);
     let reservation = Reservation::Text(TextBudget {
         input_tokens: count.input_tokens,
         max_tokens: prepared.max_tokens(),
@@ -900,6 +918,20 @@ async fn text(
     {
         Ok(Admitted::New(admitted)) => admitted,
         Ok(Admitted::Repeat(call)) => return existing_result(&service, &identity, &call, 0).await,
+        Err(
+            StaticCode::SubjectExhausted
+            | StaticCode::FreeMonthExhausted
+            | StaticCode::FreeDayExhausted
+            | StaticCode::BackgroundExhausted,
+        ) if matches!(count.source, CountSource::Fallback(_)) => {
+            return reject(
+                &service,
+                &identity,
+                StaticCode::ProviderUnavailable,
+                "call.text",
+            )
+            .await;
+        }
         Err(code) => return reject(&service, &identity, code, "call.text").await,
     };
     let (ready, answer) = oneshot::channel();
@@ -911,6 +943,7 @@ async fn text(
         prepared,
         entry: admitted.entry,
         active: admitted.active,
+        count_door: count.source.label(),
     };
     let task_service = service.clone();
     tokio::spawn(async move {
@@ -938,6 +971,7 @@ struct TextCall {
     prepared: ai_providers::PreparedText,
     entry: Arc<ResultEntry>,
     active: ActiveCall,
+    count_door: Option<&'static str>,
 }
 
 async fn text_task(
@@ -953,6 +987,7 @@ async fn text_task(
         prepared,
         entry,
         active,
+        count_door,
     } = task;
     let start = Instant::now();
     if let Err(code) = dispatch(&service, call.id).await {
@@ -967,7 +1002,10 @@ async fn text_task(
             call.clone(),
             settlement,
             active,
-            telemetry::CallSignal::new(start),
+            telemetry::CallSignal {
+                count_door,
+                ..telemetry::CallSignal::new(start)
+            },
         )
         .await;
         service.results.push(
@@ -1000,9 +1038,6 @@ async fn text_task(
             },
         )
         .await;
-    service
-        .provider_health
-        .observe(call.route.provider, outcome.http_status, service.now());
     let usage = outcome.usage.map(|usage| TokenUsage {
         input: usage.input_tokens,
         output: usage.output_tokens,
@@ -1015,6 +1050,9 @@ async fn text_task(
         FailureCode::ProviderUnavailable => StaticCode::ProviderUnavailable,
         FailureCode::ProviderFailed => StaticCode::ProviderFailed,
     });
+    service
+        .provider_health
+        .observe(call.route.provider, code, service.now());
     if outcome
         .failure
         .as_ref()
@@ -1047,6 +1085,7 @@ async fn text_task(
         usage,
         went_away: None,
         late_frames: None,
+        count_door,
     };
     let charged = settle(
         service.clone(),

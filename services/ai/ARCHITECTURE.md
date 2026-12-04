@@ -50,6 +50,15 @@ reads, the allowance among them. A request verifies its pass without the databas
 the read rate before it touches the ledger; a request that brings a call passes the principal's
 gate of `PUTS_PER_MINUTE` before it does, and its exact call-start rate is checked once the
 allowance has named its tier. `rate_limited` and `busy` answer without reading the ledger.
+The rate counters live in memory, split by a hash of their key into 64 shards, each with its own
+lock and two generations. A check locks only its key's shard, moves the counter into that shard's
+current generation and drops the counter's hits older than a minute. Once a minute the cleanup
+timer retires each shard's older generation, whose principals made no request for at least a
+minute, stamps the rotation inside the shard's lock, after every hit it retires, so a retired hit
+is a minute old before the next rotation drops it, and frees the retired generation outside the
+lock. A shard holds a 64th of the active principals, so a check
+waits on a 64th of the work when a generation grows or is replaced, and on nothing outside its
+shard.
 Statement, lock and transaction timeouts bound database work, the statement timeout and the pool's
 acquire timeout below the five-second client deadline each server database boundary has, so a slow
 statement or a full pool is reported as itself. Every writer operation ends by waiting for the
@@ -113,10 +122,19 @@ difference.
 ## Task and content lifetimes
 
 A service-owned task retains each admitted call after its HTTP reader disconnects. The provider
-adapter has no retry or redirect policy. A malformed or oversized provider stream is drained with
-content discarded, bounded by the call deadline. Only known unconsumed work releases a reservation.
+adapter follows no redirect. Its counts wait in one line that sends them a pace apart, one place to
+a principal, and turns away at once a count whose turn would leave no room for the answer; a count
+dropped while it waits gives its place back. It retries nothing but a count the provider
+rate-limited, once, when its `retry-after` leaves that room before the count's deadline (spec
+§8.1). A malformed
+or oversized provider stream is drained with content discarded, bounded by the call deadline. Only
+known unconsumed work releases a reservation.
 Live provider writes have a one-second deadline; cancellation drops the unfinished transport write.
-Attempted audio remains accounted even when that write times out. A live session hands each
+Attempted audio remains accounted even when that write times out. A ping from the provider is
+answered by the session's next read or write rather than a write of its own, so a read that loses
+its `select!` branch drops nothing. Unsent pongs are held to 1 MiB: past it, an unanswered pong is
+replaced by the newest one, so a provider that pings and does not read cannot grow the session,
+and the session's own writes stay bound by their deadline. A live session hands each
 message to its connection's writer in order and waits for room rather than dropping one; a write of
 one message to the caller that does not finish within two seconds ends the session as gone, and a
 hand-over waiting on that writer fails at once.
@@ -184,14 +202,16 @@ core dumps are disabled.
 | Unreadable threshold crossing, `ledger.drain_events` | Error |
 | Call the sweep cannot end, `sweep.end` with its code and cause | Error |
 | Invalid tier or price file at start, `policy.load` `policy_invalid` with the broken rule as `cause`; an unreadable one, `tiers_unreadable` or `prices_unreadable` with no cause | Error |
-| Provider busy for three minutes, with no gap longer than a minute | Warning once per continuous streak |
+| `provider.failing`: at least half of at least five calls to one provider that ended in five minutes failed at the provider | Warning at most once every five minutes |
 | Ordinary budget, capability, concurrency and request refusals, background work's included | Structured log only |
 
 Shared-pool crossings are recorded transactionally with an outbox and reported with the pool's kind;
 a crossing that does not read is reported and the others still are. A `paused` refusal line names
 its `ceiling`: `fuse` or `background_hour`. A live session's terminal line cut `went_away` names how
 in `went_away`: `closed`, `unread`, `unanswered` or `quiet`, and a `quiet` one counts its
-`late_frames`. A background call's terminal line and its refusal
+`late_frames`. A text call's terminal line, and a text refusal after its count, names in
+`count_door` a count the provider's first answer did not give: `retried`, `rate_limited`, `paced`,
+`deadline` or `unavailable`. A background call's terminal line and its refusal
 lines carry `client: server` and `tier: background`, except an `accounting_unavailable` refusal,
 whose line has no tier. Pre-authentication refusals, rate refusals and `busy` refusals,
 background work's included, are aggregated by code, `busy` also by its reason, with no tier or

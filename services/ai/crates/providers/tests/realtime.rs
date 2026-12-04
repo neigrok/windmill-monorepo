@@ -187,3 +187,141 @@ fn session_configuration_cannot_smuggle_a_model_or_identity_into_query() {
         );
     }
 }
+
+async fn provider_after_its_session_update(
+    listener: TcpListener,
+) -> tokio_tungstenite::WebSocketStream<tokio::net::TcpStream> {
+    let (socket, _) = listener.accept().await.unwrap();
+    let mut socket = tokio_tungstenite::accept_async(socket).await.unwrap();
+    let config: Value =
+        serde_json::from_str(socket.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+    socket
+        .send(Message::Text(
+            json!({"type":"session.updated","session":config["session"]})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    socket
+}
+
+fn live_client(listener: &TcpListener) -> LiveClient {
+    LiveClient::new(LiveConfig {
+        url: format!(
+            "ws://{}/v1/realtime?intent=transcription",
+            listener.local_addr().unwrap()
+        ),
+        key: Secret::new("test".into()),
+        model: "gpt-live-transcribe".into(),
+        delay: "low".into(),
+    })
+    .unwrap()
+}
+
+fn delta(text: &str) -> Message {
+    Message::Text(
+        json!({"type":"conversation.item.input_audio_transcription.delta","item_id":"one","delta":text})
+            .to_string()
+            .into(),
+    )
+}
+
+#[tokio::test]
+async fn pings_the_provider_is_slow_to_read_the_answers_to_leave_one_pong_for_the_newest_and_the_session_lives()
+ {
+    const PINGS: u64 = 300_000;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let client = live_client(&listener);
+    let provider = tokio::spawn(async move {
+        let mut socket = provider_after_its_session_update(listener).await;
+        for index in 0..PINGS {
+            let mut payload = index.to_be_bytes().to_vec();
+            payload.resize(125, 7);
+            socket.send(Message::Ping(payload.into())).await.unwrap();
+        }
+        socket.send(delta("after the pings")).await.unwrap();
+        let mut answered = Vec::new();
+        while answered.last() != Some(&(PINGS - 1)) {
+            match tokio::time::timeout(Duration::from_secs(30), socket.next()).await {
+                Ok(Some(Ok(Message::Pong(payload)))) => {
+                    assert_eq!(payload[8..], [7; 117]);
+                    answered.push(u64::from_be_bytes(payload[..8].try_into().unwrap()));
+                }
+                Ok(Some(Ok(_))) => {}
+                _ => return answered,
+            }
+        }
+        socket.send(delta("after the pongs")).await.unwrap();
+        answered
+    });
+    let mut session = client.open().await.unwrap();
+    let mut events = Vec::new();
+    while events.len() < 2 {
+        let event = tokio::time::timeout(Duration::from_secs(60), async {
+            loop {
+                tokio::select! {
+                    event = session.next_event() => break event,
+                    () = tokio::time::sleep(Duration::from_millis(20)) => {}
+                }
+            }
+        })
+        .await
+        .expect("the provider's event did not arrive");
+        match event {
+            Ok(LiveEvent::Text { item_id, delta }) if item_id == "one" => events.push(delta),
+            Ok(LiveEvent::Closed) => panic!("the session lost its provider: closed"),
+            Ok(_) => panic!("the session lost its provider: another event"),
+            Err(_) => panic!("the session lost its provider: failed"),
+        }
+    }
+    let answered = provider.await.unwrap();
+    println!(
+        "{PINGS} pings the provider read only after it sent them: {} pongs, the last for ping {:?}",
+        answered.len(),
+        answered.last()
+    );
+    assert_eq!(events, ["after the pings", "after the pongs"]);
+    assert!(!session.is_closed());
+    assert!(answered.windows(2).all(|pair| pair[0] < pair[1]));
+    assert_eq!(answered.last(), Some(&(PINGS - 1)));
+    assert!(
+        (answered.len() as u64) < PINGS / 2,
+        "every pong was queued, so a provider that does not read grows the session without bound"
+    );
+}
+
+#[tokio::test]
+async fn audio_the_provider_does_not_read_fails_the_session_within_its_write_deadline() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let client = live_client(&listener);
+    let (done, finished) = tokio::sync::oneshot::channel::<()>();
+    let provider = tokio::spawn(async move {
+        let socket = provider_after_its_session_update(listener).await;
+        let _ = finished.await;
+        drop(socket);
+    });
+    let mut session = client.open().await.unwrap();
+    let started = std::time::Instant::now();
+    let mut sent = 0;
+    let failure = loop {
+        match session.send_audio(&[1; 64 * 1024]).await {
+            Ok(()) => sent += 1,
+            Err(failure) => break failure,
+        }
+        assert!(
+            sent < 1_000,
+            "the session kept taking audio the provider never read"
+        );
+    };
+    println!(
+        "audio frames sent before the session failed: {sent}, after {:?}",
+        started.elapsed()
+    );
+    let _ = done.send(());
+    provider.await.unwrap();
+    assert_eq!(failure.code, FailureCode::ProviderFailed);
+    assert_eq!(failure.certainty, Certainty::Assumed);
+    assert!(session.is_closed());
+    assert!(started.elapsed() < Duration::from_secs(3));
+}

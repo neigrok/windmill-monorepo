@@ -293,6 +293,7 @@ pub struct CallSignal {
     pub usage: Option<ai_domain::TokenUsage>,
     pub went_away: Option<WentAway>,
     pub late_frames: Option<tokio::sync::oneshot::Receiver<u64>>,
+    pub count_door: Option<&'static str>,
 }
 
 impl CallSignal {
@@ -305,6 +306,7 @@ impl CallSignal {
             usage: None,
             went_away: None,
             late_frames: None,
+            count_door: None,
         }
     }
 
@@ -354,6 +356,7 @@ impl CallSignal {
             failure_kind = ?self.failure_kind,
             refusal = self.refusal.map(ai_providers::RefusalReason::as_str),
             provider_request_id = settlement.provider_request_id.as_deref(),
+            count_door = self.count_door,
             input = self.usage.map(|usage| usage.input),
             output = self.usage.map(|usage| usage.output),
             cache_write = self.usage.map(|usage| usage.cache_write),
@@ -366,67 +369,78 @@ impl CallSignal {
     }
 }
 
-#[derive(Clone, Copy)]
-struct BusyWindow {
-    first: i64,
-    last: i64,
-    reported: bool,
+#[derive(Default)]
+struct Outcomes {
+    calls: std::collections::VecDeque<(i64, bool)>,
+    failed: usize,
+    reported: Option<i64>,
 }
 
 #[derive(Default)]
 pub struct ProviderHealth {
-    busy: std::sync::Mutex<[Option<BusyWindow>; 2]>,
+    outcomes: Mutex<[Outcomes; 2]>,
 }
 
 impl ProviderHealth {
-    pub fn observe(&self, provider: ai_domain::Provider, status: Option<u16>, now: i64) -> bool {
-        use crate::config::{PROVIDER_BUSY_AFTER, PROVIDER_BUSY_GAP};
-        use ai_domain::Provider;
-        let index = match provider {
+    pub fn observe(
+        &self,
+        provider: ai_domain::Provider,
+        code: Option<ai_domain::StaticCode>,
+        now: i64,
+    ) -> bool {
+        use crate::config::{
+            PROVIDER_TROUBLE_CALLS, PROVIDER_TROUBLE_PERCENT, PROVIDER_TROUBLE_WINDOW,
+        };
+        use ai_domain::{Provider, StaticCode};
+        let failed = matches!(
+            code,
+            Some(StaticCode::ProviderUnavailable | StaticCode::ProviderFailed)
+        );
+        let mut outcomes = self
+            .outcomes
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let window = &mut outcomes[match provider {
             Provider::Anthropic => 0,
             Provider::OpenAi => 1,
-        };
-        let label = match status {
-            Some(429) => Some("rate_limited"),
-            Some(503 | 529) => Some("overloaded"),
-            _ => None,
-        };
-        let mut windows = self.busy.lock().unwrap_or_else(|error| error.into_inner());
-        let Some(label) = label else {
-            windows[index] = None;
-            return false;
-        };
-        let window = windows[index].get_or_insert(BusyWindow {
-            first: now,
-            last: now,
-            reported: false,
-        });
-        if now < window.last || now - window.last > PROVIDER_BUSY_GAP {
-            *window = BusyWindow {
-                first: now,
-                last: now,
-                reported: false,
-            };
+        }];
+        let now = window.calls.back().map_or(now, |(at, _)| now.max(*at));
+        while window
+            .calls
+            .front()
+            .is_some_and(|(at, _)| now - at >= PROVIDER_TROUBLE_WINDOW)
+        {
+            if let Some((_, failed)) = window.calls.pop_front() {
+                window.failed -= usize::from(failed);
+            }
         }
-        window.last = now;
-        if window.reported || now - window.first < PROVIDER_BUSY_AFTER {
+        window.calls.push_back((now, failed));
+        window.failed += usize::from(failed);
+        let calls = window.calls.len();
+        let failed = window.failed;
+        if calls < PROVIDER_TROUBLE_CALLS
+            || failed * 100 < calls * PROVIDER_TROUBLE_PERCENT
+            || window
+                .reported
+                .is_some_and(|at| now - at < PROVIDER_TROUBLE_WINDOW)
+        {
             return false;
         }
-        window.reported = true;
+        window.reported = Some(now);
+        drop(outcomes);
         sentry::with_scope(
             |scope| {
                 scope.set_tag("provider", provider.as_str());
-                scope.set_tag("status", label);
-                scope.set_fingerprint(Some(&["provider.busy", provider.as_str()]));
+                scope.set_fingerprint(Some(&["provider.failing", provider.as_str()]));
             },
-            || sentry::capture_message("provider.busy", sentry::Level::Warning),
+            || sentry::capture_message("provider.failing", sentry::Level::Warning),
         );
         tracing::warn!(
-            operation = "provider.busy",
+            operation = "provider.failing",
             provider = provider.as_str(),
-            status = label,
-            duration_ms = now - window.first,
-            "provider stayed busy"
+            failed,
+            calls,
+            "the provider failed at least half its calls in the window"
         );
         true
     }

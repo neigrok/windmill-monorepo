@@ -3,7 +3,8 @@ mod realtime;
 mod text;
 
 pub use anthropic::{
-    Anthropic, CarryKey, CountSource, InputCount, ModelProfile, PreparedText, Reasoning,
+    Anthropic, CarryKey, CountFallback, CountSource, InputCount, ModelProfile, PreparedText,
+    Reasoning,
 };
 pub use realtime::{LiveClient, LiveConfig, LiveEvent, LiveSession};
 pub use text::{

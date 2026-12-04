@@ -618,6 +618,356 @@ async fn unpriceable_usage_is_assumed_and_does_not_retry_forever() {
 }
 
 #[tokio::test]
+async fn a_rate_limited_count_is_named_on_the_call_line_and_on_the_refusal_its_byte_ceiling_caused()
+{
+    let logs = Captured::new(Keep::EveryLine);
+    let _capturing = logs.start();
+    let db = Database::new().await;
+    let answer = concat!(
+        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"role\":\"assistant\",\"content\":[],\"usage\":{\"input_tokens\":10}}}\n\n",
+        "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n",
+        "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+    );
+    let router = Router::new()
+        .route(
+            "/v1/messages/count_tokens",
+            post(|body: Body| async {
+                axum::body::to_bytes(body, usize::MAX).await.unwrap();
+                (
+                    axum::http::StatusCode::TOO_MANY_REQUESTS,
+                    Json(json!({"type":"error","error":{"type":"rate_limit_error"}})),
+                )
+            }),
+        )
+        .route(
+            "/v1/messages",
+            post(move || async move { ([(header::CONTENT_TYPE, "text/event-stream")], answer) }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let provider = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let service = service(&db, None, Some(format!("http://{address}"))).await;
+    let ask = |id: &str, text: String| {
+        axum::http::Request::put(format!("/v1/calls/{id}/text"))
+            .header(header::AUTHORIZATION, format!("Bearer {}", pass("ceiling")))
+            .body(Body::from(
+                json!({"model":"small","messages":[{"role":"user","parts":[{"text":text}]}],"output":{"maxTokens":10},"cache":false})
+                    .to_string(),
+            ))
+            .unwrap()
+    };
+    let small = tower::ServiceExt::oneshot(
+        public_router(service.clone()),
+        ask("ceiling_small_count_review", "hello".into()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(small.status(), 200);
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        axum::body::to_bytes(small.into_body(), 65536),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let large = tower::ServiceExt::oneshot(
+        public_router(service.clone()),
+        ask("ceiling_large_count_review", "a".repeat(7_500_000)),
+    )
+    .await
+    .unwrap();
+    let large_status = large.status();
+    let call = service
+        .ledger
+        .lookup(
+            &identity("ceiling").principal,
+            &CallerId::new("ceiling_small_count_review".into()).unwrap(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    let lines = logs.calls("call.text");
+    provider.abort();
+    drop(service);
+    db.finish().await;
+    assert_eq!(large_status, 503);
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line["message"] == "call ended")
+            .collect::<Vec<_>>(),
+        [&json!({
+            "level":"INFO", "message":"call ended", "operation":"call.text",
+            "product":"ai", "door":"public", "outcome":"settled",
+            "id":call.id, "label":"other", "client":"web", "environment":"development",
+            "tier":"one", "provider":"anthropic", "requested":"small", "served":"small",
+            "stop":"completed", "state":"settled", "reservation":call.reservation.nanos(),
+            "charged":call.charged.unwrap().nanos(), "http_status":200, "failure_kind":"None",
+            "count_door":"rate_limited",
+            "input":10, "output":1, "cache_write":0, "cache_write_1h":0, "cache_read":0
+        })]
+    );
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line["message"] == "refused")
+            .collect::<Vec<_>>(),
+        [&json!({
+            "level":"INFO", "message":"refused", "operation":"call.text", "product":"ai",
+            "door":"public", "code":"provider_unavailable", "client":"web", "tier":"one",
+            "count_door":"rate_limited", "label":"other", "environment":"development"
+        })]
+    );
+}
+
+#[tokio::test]
+async fn an_anonymous_photo_counted_by_its_byte_ceiling_is_admitted_with_its_image_at_the_models_largest_count()
+ {
+    let db = Database::new().await;
+    let answer = concat!(
+        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"role\":\"assistant\",\"content\":[],\"usage\":{\"input_tokens\":1700}}}\n\n",
+        "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n",
+        "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+    );
+    let router = Router::new()
+        .route(
+            "/v1/messages/count_tokens",
+            post(|body: Body| async {
+                axum::body::to_bytes(body, usize::MAX).await.unwrap();
+                (
+                    axum::http::StatusCode::TOO_MANY_REQUESTS,
+                    [("retry-after", "60")],
+                    Json(json!({"type":"error","error":{"type":"rate_limit_error"}})),
+                )
+            }),
+        )
+        .route(
+            "/v1/messages",
+            post(move || async move { ([(header::CONTENT_TYPE, "text/event-stream")], answer) }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let provider = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let service = service(&db, None, Some(format!("http://{address}"))).await;
+    let seed = URL_SAFE_NO_PAD
+        .decode("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
+        .unwrap();
+    let key = SigningKey::from_bytes(&seed.try_into().unwrap());
+    let payload = json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600000,"sub":{"installation":"photo-fallback"},"client":"web"});
+    let signed = format!(
+        "wm-pass.v1.test-rfc8032.{}",
+        URL_SAFE_NO_PAD.encode(payload.to_string())
+    );
+    let bearer = format!(
+        "{signed}.{}",
+        URL_SAFE_NO_PAD.encode(key.sign(signed.as_bytes()).to_bytes())
+    );
+    let mut jpeg = b"\xff\xd8\xff".to_vec();
+    jpeg.resize(200 * 1024, 0x5a);
+    let status = text_call(
+        &public_router(service.clone()),
+        &bearer,
+        "anonymous_photo_under_a_count_hold",
+        &json!({"model":"medium","messages":[{"role":"user","parts":[{"text":"what is in this photo?"},{"image":{"mediaType":"image/jpeg","data":base64::engine::general_purpose::STANDARD.encode(&jpeg)}}]}],"output":{"maxTokens":2000},"cache":false}),
+    )
+    .await;
+    let call = service
+        .ledger
+        .lookup(
+            &Principal::Installation("photo-fallback".into()),
+            &CallerId::new("anonymous_photo_under_a_count_hold".into()).unwrap(),
+        )
+        .await
+        .unwrap();
+    provider.abort();
+    drop(service);
+    db.finish().await;
+    let call = call.expect("the photo call was admitted");
+    println!(
+        "status {status}, reservation ${}, charged ${:?}",
+        call.reservation.usd(),
+        call.charged.map(NanoUsd::usd)
+    );
+    assert_eq!(status, 200);
+    assert!(call.reservation < NanoUsd::from_usd("0.05").unwrap());
+}
+
+async fn counting_provider() -> (String, tokio::task::JoinHandle<()>) {
+    let answer = concat!(
+        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"role\":\"assistant\",\"content\":[],\"usage\":{\"input_tokens\":10}}}\n\n",
+        "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n",
+        "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+    );
+    let router =
+        Router::new()
+            .route(
+                "/v1/messages/count_tokens",
+                post(|body: axum::body::Bytes| async move {
+                    Json(json!({"input_tokens": body.len() / 4}))
+                }),
+            )
+            .route(
+                "/v1/messages",
+                post(
+                    move || async move { ([(header::CONTENT_TYPE, "text/event-stream")], answer) },
+                ),
+            );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let provider = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (format!("http://{address}"), provider)
+}
+
+async fn text_call(router: &Router, bearer: &str, id: &str, body: &Value) -> u16 {
+    let response = tower::ServiceExt::oneshot(
+        router.clone(),
+        axum::http::Request::put(format!("/v1/calls/{id}/text"))
+            .header(header::AUTHORIZATION, format!("Bearer {bearer}"))
+            .body(Body::from(body.to_string()))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    let status = response.status().as_u16();
+    tokio::time::timeout(
+        Duration::from_secs(30),
+        axum::body::to_bytes(response.into_body(), 4 * 1024 * 1024),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    status
+}
+
+#[tokio::test]
+async fn many_principals_flooding_the_count_door_hold_one_place_each_and_an_honest_call_is_still_counted()
+ {
+    let logs = Captured::new(Keep::EveryLine);
+    let _capturing = logs.start();
+    let db = Database::new().await;
+    let (url, provider) = counting_provider().await;
+    let service = service(&db, None, Some(url)).await;
+    let router = public_router(service.clone());
+    let flood_start = std::time::Instant::now();
+    let flood: Vec<_> = (0..60)
+        .flat_map(|principal| (0..4).map(move |lane| (principal, lane)))
+        .map(|(principal, lane)| {
+            let router = router.clone();
+            let bearer = pass(&format!("flood_{principal}"));
+            tokio::spawn(async move {
+                for call in 0..30 {
+                    if flood_start.elapsed() > Duration::from_secs(3) {
+                        break;
+                    }
+                    text_call(
+                        &router,
+                        &bearer,
+                        &format!("flood_{principal:03}_{lane}_{call:03}_count_review"),
+                        &json!({"model":"small","messages":[{"role":"user","parts":[{"text":"flood"}]}],"output":{"maxTokens":10},"cache":false}),
+                    )
+                    .await;
+                }
+            })
+        })
+        .collect();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let honest = text_call(
+        &router,
+        &pass("honest"),
+        "honest_call_under_a_count_flood",
+        &json!({"model":"large","system":["You are a calm coach. ".repeat(500)],"messages":[{"role":"user","parts":[{"text":"How do I keep going?"}]}],"output":{"maxTokens":2000},"cache":true}),
+    )
+    .await;
+    for lane in flood {
+        lane.await.unwrap();
+    }
+    let call = service
+        .ledger
+        .lookup(
+            &identity("honest").principal,
+            &CallerId::new("honest_call_under_a_count_flood".into()).unwrap(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    let door: Vec<_> = logs
+        .calls("call.text")
+        .into_iter()
+        .filter(|line| line["message"] == "call ended" && line["id"] == json!(call.id))
+        .map(|line| line.get("count_door").cloned())
+        .collect();
+    provider.abort();
+    drop(service);
+    db.finish().await;
+    assert_eq!(honest, 200);
+    assert_eq!(door, [None], "the honest call was counted by the provider");
+}
+
+#[tokio::test]
+async fn callers_who_hang_up_while_their_count_waits_give_their_places_back() {
+    use tokio::io::AsyncWriteExt;
+    let logs = Captured::new(Keep::EveryLine);
+    let _capturing = logs.start();
+    let db = Database::new().await;
+    let (url, provider) = counting_provider().await;
+    let service = service(&db, None, Some(url)).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let served = public_router(service.clone());
+    let server = tokio::spawn(async move { axum::serve(listener, served).await.unwrap() });
+    let mut callers = Vec::new();
+    for principal in 0..50 {
+        let bearer = pass(&format!("hangup_{principal}"));
+        for lane in 0..4 {
+            let body = json!({"model":"small","messages":[{"role":"user","parts":[{"text":"x"}]}],"output":{"maxTokens":10},"cache":false}).to_string();
+            let mut socket = tokio::net::TcpStream::connect(address).await.unwrap();
+            let request = format!(
+                "PUT /v1/calls/hangup_{principal:03}_{lane}_count_review/text HTTP/1.1\r\nHost: fixture\r\nAuthorization: Bearer {bearer}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(request.as_bytes()).await.unwrap();
+            callers.push(socket);
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    drop(callers);
+    tokio::task::yield_now().await;
+    let start = std::time::Instant::now();
+    let honest = text_call(
+        &public_router(service.clone()),
+        &pass("honest"),
+        "honest_call_after_hang_ups",
+        &json!({"model":"large","system":["You are a calm coach. ".repeat(500)],"messages":[{"role":"user","parts":[{"text":"How do I keep going?"}]}],"output":{"maxTokens":2000},"cache":true}),
+    )
+    .await;
+    let waited = start.elapsed();
+    let call = service
+        .ledger
+        .lookup(
+            &identity("honest").principal,
+            &CallerId::new("honest_call_after_hang_ups".into()).unwrap(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    let door: Vec<_> = logs
+        .calls("call.text")
+        .into_iter()
+        .filter(|line| line["message"] == "call ended" && line["id"] == json!(call.id))
+        .map(|line| line.get("count_door").cloned())
+        .collect();
+    server.abort();
+    provider.abort();
+    drop(service);
+    db.finish().await;
+    println!("the honest call answered after {waited:?}");
+
+    assert_eq!(honest, 200);
+    assert_eq!(door, [None]);
+    assert!(waited < Duration::from_millis(500));
+}
+
+#[tokio::test]
 async fn unsupported_provider_content_drains_to_eof_and_charges_reservation() {
     let db = Database::new().await;
     let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -786,4 +1136,123 @@ async fn live_open_failure_and_initial_refusals_each_emit_one_static_signal() {
     provider.abort();
     drop(service);
     db.finish().await;
+}
+
+#[tokio::test]
+async fn each_failed_text_call_and_live_open_counts_once_toward_provider_failing() {
+    let logs = Captured::new(Keep::EveryLine);
+    let _capturing = logs.start();
+    let db = Database::new().await;
+    let text_router = Router::new()
+        .route(
+            "/v1/messages/count_tokens",
+            post(|body: Body| async {
+                axum::body::to_bytes(body, usize::MAX).await.unwrap();
+                Json(json!({"input_tokens":10}))
+            }),
+        )
+        .route(
+            "/v1/messages",
+            post(|| async { axum::http::StatusCode::SERVICE_UNAVAILABLE }),
+        );
+    let text_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let text_address = text_listener.local_addr().unwrap();
+    let text_provider =
+        tokio::spawn(async move { axum::serve(text_listener, text_router).await.unwrap() });
+    let live_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let live_address = live_listener.local_addr().unwrap();
+    let live_provider = tokio::spawn(async move {
+        let router =
+            Router::new().fallback(|| async { axum::http::StatusCode::SERVICE_UNAVAILABLE });
+        axum::serve(live_listener, router).await.unwrap();
+    });
+    let service = service(
+        &db,
+        Some(format!("ws://{live_address}/realtime?intent=transcription")),
+        Some(format!("http://{text_address}")),
+    )
+    .await;
+    for index in 0..6 {
+        let response = tower::ServiceExt::oneshot(
+            public_router(service.clone()),
+            axum::http::Request::put(format!("/v1/calls/review_failing_text_call_{index}/text"))
+                .header(
+                    header::AUTHORIZATION,
+                    format!("Bearer {}", pass(&format!("failing_text_{index}"))),
+                )
+                .body(Body::from(
+                    json!({"model":"small","messages":[{"role":"user","parts":[{"text":"hello"}]}],"output":{"maxTokens":10},"cache":false})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+        let status = response.status();
+        let body = tokio::time::timeout(
+            Duration::from_secs(10),
+            axum::body::to_bytes(response.into_body(), 65536),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+        assert!(String::from_utf8_lossy(&body).contains("provider_unavailable"));
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let stop = CancellationToken::new();
+    let server = tokio::spawn(ai_server::listeners::serve(
+        listener,
+        public_router(service.clone()),
+        stop.clone(),
+    ));
+    for index in 0..6 {
+        let mut request =
+            format!("ws://{address}/v1/calls/review_failing_live_call_{index}/transcription")
+                .into_client_request()
+                .unwrap();
+        request.headers_mut().insert(
+            header::AUTHORIZATION,
+            format!("Bearer {}", pass(&format!("failing_live_{index}")))
+                .parse()
+                .unwrap(),
+        );
+        request.headers_mut().insert(
+            header::SEC_WEBSOCKET_PROTOCOL,
+            "wm-live.v1".parse().unwrap(),
+        );
+        let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+        let message = tokio::time::timeout(Duration::from_secs(5), socket.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let message: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+        assert_eq!(message["code"], "provider_unavailable");
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let failing: Vec<Value> = logs
+        .text()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|line| line["operation"] == "provider.failing")
+        .map(|mut line| {
+            line.as_object_mut().unwrap().remove("timestamp");
+            line
+        })
+        .collect();
+    stop.cancel();
+    server.await.unwrap();
+    text_provider.abort();
+    live_provider.abort();
+    drop(service);
+    db.finish().await;
+    assert_eq!(
+        failing,
+        [
+            json!({"level":"WARN","message":"the provider failed at least half its calls in the window","operation":"provider.failing","provider":"anthropic","failed":5,"calls":5}),
+            json!({"level":"WARN","message":"the provider failed at least half its calls in the window","operation":"provider.failing","provider":"openai","failed":5,"calls":5}),
+        ]
+    );
 }

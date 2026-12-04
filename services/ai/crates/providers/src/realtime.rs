@@ -28,6 +28,7 @@ pub struct LiveClient {
 }
 
 pub const LIVE_WRITE_TIMEOUT: Duration = Duration::from_secs(1);
+const LIVE_WRITE_BUFFER: usize = 1024 * 1024;
 
 pub struct LiveSession {
     socket: Option<WebSocketStream<MaybeTlsStream<TcpStream>>>,
@@ -98,7 +99,8 @@ impl LiveClient {
             request.headers_mut().insert("authorization", authorization);
             let config = WebSocketConfig::default()
                 .max_message_size(Some(MAX_PROVIDER_FRAME))
-                .max_frame_size(Some(MAX_PROVIDER_FRAME));
+                .max_frame_size(Some(MAX_PROVIDER_FRAME))
+                .max_write_buffer_size(LIVE_WRITE_BUFFER);
             let (socket, response) = connect_async_with_config(request, Some(config), true)
                 .await
                 .map_err(|error| {
@@ -171,8 +173,7 @@ impl LiveClient {
                             _ => return Err(ProviderFailure::protocol()),
                         }
                     }
-                    Message::Ping(_) => session.flush().await?,
-                    Message::Pong(_) => {}
+                    Message::Ping(_) | Message::Pong(_) => {}
                     _ => return Err(ProviderFailure::protocol()),
                 }
             }
@@ -201,32 +202,6 @@ impl LiveSession {
     async fn send(&mut self, message: Message) -> Result<(), ProviderFailure> {
         let mut socket = self.socket.take().ok_or_else(ProviderFailure::protocol)?;
         match tokio::time::timeout(LIVE_WRITE_TIMEOUT, socket.send(message)).await {
-            Ok(Ok(())) => {
-                self.socket = Some(socket);
-                Ok(())
-            }
-            Ok(Err(_)) => {
-                self.closed = true;
-                Err(ProviderFailure::new(
-                    FailureCode::ProviderFailed,
-                    Certainty::Assumed,
-                    FailureKind::Transport,
-                ))
-            }
-            Err(_) => {
-                self.closed = true;
-                Err(ProviderFailure::new(
-                    FailureCode::ProviderFailed,
-                    Certainty::Assumed,
-                    FailureKind::Timeout,
-                ))
-            }
-        }
-    }
-
-    async fn flush(&mut self) -> Result<(), ProviderFailure> {
-        let mut socket = self.socket.take().ok_or_else(ProviderFailure::protocol)?;
-        match tokio::time::timeout(LIVE_WRITE_TIMEOUT, socket.flush()).await {
             Ok(Ok(())) => {
                 self.socket = Some(socket);
                 Ok(())
@@ -323,8 +298,8 @@ impl LiveSession {
                         return Ok(event);
                     }
                 }
-                Message::Ping(_) => self.flush().await?,
-                Message::Pong(_) => {}
+                // The pong waits in one slot, replaced by a newer one, and leaves with the next read or write.
+                Message::Ping(_) | Message::Pong(_) => {}
                 Message::Close(_) => {
                     self.closed = true;
                     return Ok(LiveEvent::Closed);

@@ -242,8 +242,8 @@ reserved ──► dispatched ──► settled      its cost is known
 - **INV-6.** Every request a provider bills belongs to exactly one call, which is committed as
   `dispatched` before the first byte of it is sent.
 - **INV-7.** A call is dispatched at most once. The mark is conditional on the call being `reserved`,
-  the adapter makes no transport retry and follows no redirect, and a `callId` its principal has
-  used attaches to the existing call (§6.4).
+  the adapter makes no retry of a dispatched request and follows no redirect, and a `callId` its
+  principal has used attaches to the existing call (§6.4).
 - **INV-8.** The service ends a dispatched call only at the provider's last event or at its
   `CALL_TIMEOUT`. Nothing a caller does after admission ends it sooner, since a provider bills work
   stopped part-way without stating its cost. A live session is the one exception: it is billed by
@@ -257,12 +257,15 @@ reserved ──► dispatched ──► settled      its cost is known
 A call's reservation (D-12) is computed before admission:
 
 - **Text.** The input is the provider's own count of the request exactly as the adapter will send
-  it, plus `COUNT_MARGIN`. When the provider's counting door does not answer within `COUNT_DEADLINE`,
-  the input is taken as one token for every byte of that request, plus the provider's largest count
-  for each image and its stated overhead for tools, plus `COUNT_MARGIN`. A counting door that refuses
-  the request refuses the call as `provider_rejected`. The input is priced as a cache write when the
-  call caches (§6.2) and the whole output cap as output, both at the rates that apply to a prompt of
-  that size.
+  it, plus `COUNT_MARGIN`. The adapter paces its counts and waits out a rate limit only within
+  `COUNT_DEADLINE` (§8.1). When no count arrives within it, the input is taken as one token for every
+  byte of that request other than its images' data, plus the provider's largest count for each image
+  (§8.1 shows it bounds an image whatever its encoded size) and its stated overhead for tools, plus
+  `COUNT_MARGIN`. A call that fits no budget only under that ceiling is refused as
+  `provider_unavailable`, never as an exhausted budget, since nothing showed that it does not fit. A
+  counting door that refuses the request refuses the call as `provider_rejected`. The input is
+  priced as a cache write when the call caches (§6.2) and the whole output cap as output, both at
+  the rates that apply to a prompt of that size.
 - A text request states `maxTokens` and MAY state `minTokens`, which defaults to `maxTokens`. A
   `maxTokens` above the tier's ceiling is taken as the ceiling. Admission picks the largest output
   cap between the two that every budget of the call, and for background work the background hour,
@@ -564,7 +567,8 @@ never on the status.
 | 503 | `busy`, `paused`, `accounting_unavailable`, `provider_unavailable` |
 
 The provider codes can arrive before admission when the counting door rejects the request or its
-credentials, or when the selected capability has no configured provider. Such a refusal has no
+credentials, when a text call fits no budget only under the byte ceiling of a failed count (§5.3),
+or when the selected capability has no configured provider. Such a refusal has no
 call row and spends nothing.
 
 `AllowanceResponse` is `{tier, period, limit, used, reserved, remaining, resetsAt, budgetResetsAt,
@@ -859,7 +863,39 @@ principal.
 - The adapter sends `POST /v1/messages` with a pinned API version, streaming. The input count of
   §5.3 comes from `POST /v1/messages/count_tokens` on the same request. Read on Anthropic's
   documentation on 2026-11-14: a count is not billed, has a rate limit of its own, and is an estimate
-  that can differ from the billed input by a small amount, which `COUNT_MARGIN` and §5.4 cover.
+  that can differ from the billed input by a small amount, which `COUNT_MARGIN` and §5.4 cover. Read
+  on 2026-12-04: that rate limit is the organization's, 5,000 requests a minute on the lowest
+  standard tier, and may be enforced over intervals as short as a second; a 429 may carry
+  `retry-after` in seconds.
+- Each count has `COUNT_DEADLINE` from its start, and within it the adapter, in this order:
+  - lines counts up and sends them one at a time, no closer together than `COUNT_PACE`, which keeps
+    the service under the lowest standard tier's limit. A count takes a place in the line only when
+    its turn leaves `COUNT_ROOM` before its deadline for the answer, and a principal holds one
+    place; any other count falls back at once. A count abandoned before its turn gives its place
+    back. The principal is held in memory for its place and never sent;
+  - on a 429, holds every count not yet sent until its `retry-after`, at most `COUNT_HOLD_MAX`, and
+    asks once more through the same line when that still leaves `COUNT_ROOM`;
+  - otherwise falls back to the byte ceiling of §5.3, the last resort. Text keeps one token a
+    byte; a tighter ceiling for text is used only once a proof that it holds for any UTF-8 input is
+    written here.
+- The byte ceiling leaves out an image's base64 data and adds the model's `image_token_ceiling`
+  instead, because an image's tokens are bounded whatever its encoded size. Read on Anthropic's
+  vision documentation (platform.claude.com/docs/en/build-with-claude/vision, "Resolution and token
+  cost") on 2026-12-05: an image costs ⌈width / 28⌉ × ⌈height / 28⌉ visual tokens, counted after it
+  is downscaled to fit its model's long-edge and visual-token limits, which are 2,576 px and 4,784
+  tokens for Claude 4.7 and later models and 1,568 px and 1,568 tokens for all others. The cost
+  depends on the pixels the model sees and not on the bytes that carry them, so the data adds no
+  text tokens. `claude-opus-5` and `claude-sonnet-5` are later than Claude 4.7 and their profiles
+  hold 4,784; `claude-haiku-4-5` is not and its profile holds 1,568. Read on the token-counting
+  documentation the same day: a count takes images sent as base64, the only form the adapter sends.
+  The adapter sets no `transformations` on an image and sends images only in user turns, so the
+  provider downscales an oversized image rather than rejecting it, and the image block's other
+  bytes stay counted one token a byte.
+- A count that did not come from the first answer is named on its request's line as `count_door`
+  (§10): `retried` when the second answer counted it, and for a fallback `rate_limited` (a 429 with
+  no `retry-after`, a hold that leaves no room before the deadline, or a second 429), `paced` (no
+  place in the line with room before the deadline, or a principal's second place), `deadline` (no
+  answer before the deadline) or `unavailable` (any other failure).
 - With `cache` on, it places a five-minute cache breakpoint after the tools and system prompt and one
   at the end of the conversation so far, and no other kind.
 - Each model in the tier table has a profile saying how it takes reasoning and effort; the adapter
@@ -975,6 +1011,7 @@ Configuration, with the values the service ships with:
 | `COUNT_MARGIN` | 2% and 64 tokens | `HOURLY_FUSE` | $20 a provider |
 | `CALLS_IN_FLIGHT_MAX`, `ARRIVALS_PER_PRINCIPAL` | 256, 4 | `OWNER_GRANTS_MAX` | 25 a month |
 | `CALL_RETENTION` | 90 days | `COUNT_DEADLINE` | 2 s |
+| `COUNT_PACE`, `COUNT_ROOM`, `COUNT_HOLD_MAX` | 12.5 ms, 500 ms, 60 s | | |
 | `READS_PER_MINUTE` | 120 | `LIVE_SLICE` | 60 s of audio |
 | `MAX_SESSION`, `LIVE_IDLE` | 55 min, 60 s | `MAX_TURN`, `MIN_TURN` | 60 s, 1 s of audio |
 | `LIVE_OPEN`, `LIVE_EXTEND` | 10 s, 5 s | `LIVE_CLOSE_WAIT`, `TURN_WAIT` | 10 s, 30 s |
@@ -982,6 +1019,7 @@ Configuration, with the values the service ships with:
 | `MAX_PICTURE`, `PICTURE_HOLD` | 2 MiB, 30 min | `PICTURES_PER_PRINCIPAL`, `PICTURES_TOTAL` | 8 MiB, 256 MiB |
 | `PUTS_PER_MINUTE` | the highest tier's calls a minute + `READS_PER_MINUTE` | `ARRIVING_BYTES`, `ARRIVING_SHARE` | 128 MiB, 16 MiB |
 | `WAITING_PER_PRINCIPAL`, `WAITING_BOUND` | 8, `BODY_DEADLINE` + 5 s | `SETTLE_REFUSALS` | 3 |
+| `PROVIDER_TROUBLE_WINDOW`, `PROVIDER_TROUBLE_CALLS` | 5 min, 5 | `PROVIDER_TROUBLE_PERCENT` | 50% |
 
 ## §10 Observability
 
@@ -995,9 +1033,12 @@ Configuration, with the values the service ships with:
   reason read from the provider's error body and mapped to a fixed list (`schema_too_complex`,
   `too_many_strict_tools`, `too_many_optional_parameters`, `too_many_union_parameters`,
   `schema_unsupported`, `prompt_too_long`, `max_tokens`, `invalid_request_other`,
-  `request_too_large`, `unparsed`). The provider's error text is never kept. A `paused` refusal
-  adds `ceiling`: `fuse` or `background_hour`. An `invalid_request` adds `reason` `body_broken` for
-  a body that did not arrive whole and `call_id` for a `callId` of the wrong form. A live session cut `went_away` adds `went_away`:
+  `request_too_large`, `unparsed`). The provider's error text is never kept. A text call's line,
+  and the line of a refusal that follows its count, add `count_door` when the input count did not
+  come from the provider's first answer (§8.1). A `busy` or `rate_limited` refusal after the count
+  has no line of its own, so its `count_door` is not recorded; it is counted with the others below.
+  A `paused` refusal adds `ceiling`: `fuse` or `background_hour`. An `invalid_request` adds
+  `reason` `body_broken` for a body that did not arrive whole and `call_id` for a `callId` of the wrong form. A live session cut `went_away` adds `went_away`:
   `closed` when its connection closed or dropped, `unread` when a write of one message to it did not
   finish within 2 s, `unanswered` when it answered no ping within `LIVE_PONG`, `quiet` when it sent
   nothing for `LIVE_QUIET` after its first audio frame. A `quiet` cut adds `late_frames`: the audio
@@ -1037,8 +1078,14 @@ Configuration, with the values the service ships with:
   table or price book that breaks a rule names the rule; one that cannot be read is
   `tiers_unreadable` or `prices_unreadable`, with no cause. As warnings: a
   threshold crossing, one Issue for each kind of pool, a fuse while it is open, the background hour
-  while it refuses, at most once an hour, a provider answering busy for minutes on end, and a Fund or
-  Reopen that answered `conflict`, since a paid period is then left unfunded.
+  while it refuses, at most once an hour, `provider.failing`, and a Fund or Reopen that answered
+  `conflict`, since a paid period is then left unfunded. `provider.failing` counts, for each
+  provider, the calls it was asked to serve that ended in the last `PROVIDER_TROUBLE_WINDOW`: a text
+  call when its answer ends, a live session when it ends or when its provider session does not
+  open. When at least `PROVIDER_TROUBLE_CALLS` ended and at least `PROVIDER_TROUBLE_PERCENT` of them
+  ended `provider_unavailable` or `provider_failed`, it is reported, and again at most once a window
+  while that lasts; a single success resets nothing (R-15). A call whose end is stamped before the
+  last one counted, as calls ending at once on several threads are, counts at the last one's time.
 - An expected refusal is a log line and never an Issue.
 - Nothing logs or reports content (INV-13), a pass, a principal's id, a caller's `callId`, a
   provider key, the internal doors' secrets, the key that seals `carry`, or a provider's error text,
@@ -1058,7 +1105,7 @@ Configuration, with the values the service ships with:
 | A provider, unreachable | Its calls end `unconsumed` with `provider_unavailable`; the other provider's go on. |
 | A provider, breaking answers part-way | Each such call ends `assumed` and costs its reservation; a live session costs the audio it carried. The provider's fuse may trip and pause it; the other provider's calls go on. |
 | The database | Every new call is refused as `accounting_unavailable`. A call in flight is read to its end and settled when the database returns, or ended `assumed`. |
-| The provider's counting door | Text reservations fall back to one token a byte and grow severalfold, so a call near the end of a budget is refused that would have fitted. |
+| The provider's counting door | Past what its line serves before a deadline and one wait the deadline allows, text reservations fall back to one token a byte of text and grow severalfold, so a call near the end of a budget is refused as `provider_unavailable` though it might have fitted. Each such line names its `count_door`. |
 | This service, restarted | New calls are refused as `busy` until the calls in flight finish, at most `DRAIN` (§7). Live sessions are cut. Lingering answers and held pictures are lost. |
 | This service, down | Coach and Talk stop, and Echoes derives nothing until it returns. A paid period's grant waits owed in the backend, which funds it once the service answers. Sync, the journal and the log are untouched. |
 | The network edge cutting a long answer | The call goes on; its caller asks for the `callId` again (§6.4). |
