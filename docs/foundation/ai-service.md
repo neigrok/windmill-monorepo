@@ -1008,18 +1008,18 @@ Configuration, with the values the service ships with:
   answered `accounting_unavailable` logs `call.withdraw`: `withdrawn` with the call's `id`, `none`
   when its transaction had not committed, or the code when the withdrawal failed. The sweep logs
   `sweep.end` for each call it ends, and for each call it cannot end, naming the cause.
-- Reported to Sentry under a static name, as errors: a failed admission or settlement transaction, a
-  settlement's excess, a call that ended `assumed`, a call the sweep cannot end, a provider that
-  refused the service's key or account, a binding the issuer contradicted, an owner grant refused at
-  the cap, a threshold crossing that cannot be read, and a tier table or price book that does not
-  load at start. A storage failure names its `cause`: one of `connection`, `restarting`,
-  `saturated`, `pool_timeout`, `statement_timeout`, `lock_timeout`, `serialization`, `deadlock`,
-  `read_only`, `deadline`, `lock_not_held`, `decode`, `row_not_found`, `protocol`, `configuration`,
-  `migration`, `stale_route`, `invariant` and `other`, or the database's five-character SQLSTATE for
-  any other database error. Every storage report is sent at most once a minute for each operation, code and
-  cause, so an outage does not hide a missing table. A tier table or price book that breaks a rule
-  names the rule; one that cannot be read is `tiers_unreadable` or `prices_unreadable`, with no
-  cause. As warnings: a
+- Reported to Sentry under a static name, as errors: a failed admission, withdrawal or settlement
+  transaction, a settlement's excess, a call that ended `assumed`, a call the sweep cannot end, a
+  provider that refused the service's key or account, a binding the issuer contradicted, an owner
+  grant refused at the cap, a threshold crossing that cannot be read, and a tier table or price book
+  that does not load at start. A storage failure names its `cause`: one of `connection`,
+  `restarting`, `saturated`, `pool_timeout`, `statement_timeout`, `lock_timeout`, `serialization`,
+  `deadlock`, `read_only`, `deadline`, `lock_not_held`, `decode`, `row_not_found`, `protocol`,
+  `configuration`, `migration`, `stale_route`, `invariant` and `other`, or the database's
+  five-character SQLSTATE for any other database error. Every storage report is sent at most once a
+  minute for each operation, code and cause, so an outage does not hide a missing table. A tier
+  table or price book that breaks a rule names the rule; one that cannot be read is
+  `tiers_unreadable` or `prices_unreadable`, with no cause. As warnings: a
   threshold crossing, one Issue for each kind of pool, a fuse while it is open, the background hour
   while it refuses, at most once an hour, a provider answering busy for minutes on end, and a Fund or
   Reopen that answered `conflict`, since a paid period is then left unfunded.
