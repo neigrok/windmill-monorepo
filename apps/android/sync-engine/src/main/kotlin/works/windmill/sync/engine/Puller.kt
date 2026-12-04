@@ -39,21 +39,26 @@ internal fun Engine.endScope(replica: ReplicaState, scope: ScopeRef, kind: Strin
 internal fun ReplicaState.cleanSeq(scope: ScopeRef): Long? = cursorOf(scope).cursor()?.takeIf { it.mode == "live" }?.let { it.seq - if (it.key == null) 0 else 1 }
 // Whether an acked entry of the current epoch is covered: its scope's cursor holds its seq. An opted command's projections are covered one by
 // one, each by its own scope's cursor or its scope's end, and recorded as found, so a later reset never draws one again; the command is
-// covered once every projection is.
-internal fun ReplicaState.covers(entry: Entry): Boolean {
-    if (entry.state != "acked" || entry.json["resultEpoch"] != meta["serverEpoch"]) return false
-    val predictions = entry.predictions ?: return entry.json.member("resultSeq").long().let { seq -> cleanSeq(entry.scope)?.let { seq <= it } } == true
+// covered once every projection is. A joined projection the cursor covers first rebases what later entries carry of it (§7.7).
+internal fun Engine.covers(replica: ReplicaState, entry: Entry): Boolean {
+    if (entry.state != "acked" || entry.json["resultEpoch"] != replica.meta["serverEpoch"]) return false
+    val predictions = entry.predictions ?: return entry.json.member("resultSeq").long().let { seq -> replica.cleanSeq(entry.scope)?.let { seq <= it } } == true
+    for (projection in predictions) {
+        if (projection.covered || replica.known[projection.scope.text] == Json.of("gone")) continue
+        val clean = replica.cleanSeq(projection.scope)
+        if (projection.resultSeq != null && clean != null && projection.resultSeq <= clean) rebaseJoined(replica, entry, projection.scope)
+    }
     val settled = predictions.map { projection ->
-        val clean = cleanSeq(projection.scope)
-        if (known[projection.scope.text] == Json.of("gone") || projection.resultSeq != null && clean != null && projection.resultSeq <= clean) projection.copy(covered = true) else projection
+        val clean = replica.cleanSeq(projection.scope)
+        if (replica.known[projection.scope.text] == Json.of("gone") || projection.resultSeq != null && clean != null && projection.resultSeq <= clean) projection.copy(covered = true) else projection
     }
     if (settled != predictions) entry.predictions = settled
     return settled.all { it.covered }
 }
-internal fun Engine.resolveIfCovered(replica: ReplicaState, entry: Entry) { if (replica.covers(entry)) replica.move(entry, "resolve", ended) }
+internal fun Engine.resolveIfCovered(replica: ReplicaState, entry: Entry) { if (covers(replica, entry)) replica.move(entry, "resolve", ended) }
 // One settling transaction of `scope`: the first `count` acked entries it now covers resolve, in commit order. Answers whether covered entries are left.
 internal fun Engine.settle(replica: ReplicaState, scope: ScopeRef, count: Int): Boolean {
-    val covered = replica.entries().filter { entry -> (entry.scope == scope || entry.predictions?.any { it.scope == scope } == true) && replica.covers(entry) }
+    val covered = replica.entries().filter { entry -> (entry.scope == scope || entry.predictions?.any { it.scope == scope } == true) && covers(replica, entry) }
     covered.take(count).forEach { replica.move(it, "resolve", ended) }
     return covered.size > count
 }
@@ -86,7 +91,7 @@ internal fun Engine.receiveRows(replica: ReplicaState, scope: ScopeRef, rows: Li
         val previous = if (staging) store.stagingRow(replica.id, scope, row.key) else store.row(replica.id, scope, row.key)
         if (previous != null && row.seq < previous.seq) continue
         val type = registry.type(row.key.type)
-        val governed = if (type?.json?.get("governs") == Json.of("tree")) listOf(ScopeRef.tree(row.key.id.string!!), ScopeRef.overlay(row.key.id.string!!)) else emptyList()
+        val governed = registry.governedScopes(row.key)
         if (row.lattice.life?.isAlive == false) {
             if (type?.identity == "derived") {
                 val spent = replica.spent[scope.text]?.arr().orEmpty().filter { it.recordKey != row.key }

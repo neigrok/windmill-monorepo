@@ -33,6 +33,48 @@ private fun Entry.slots(predictions: Boolean = true): List<DeltaSlot> =
 
 private data class NamedRegister(val slot: DeltaSlot, val name: String)
 
+// §7.7 joined predictions: the records an acked command predicted creating in a scope its write map joined to another governing record's
+// (a retained target of a governing type whose id moved), which no receipt stamped. The server created none of them, so their predicted
+// borns name no incarnation it holds, until a pull of that scope shows which one does. Each, while its projection is uncovered.
+internal fun Engine.joinedPredictions(command: Entry): List<Pair<ScopeRef, Delta>> {
+    if (command.state != "acked") return emptyList()
+    val predictions = command.predictions ?: return emptyList()
+    val joined = command.json.items("writeTargets").filter { it["from"] != it["id"] }
+        .flatMap { registry.governedScopes(RecordKey(it.member("t").str(), RecordID(it.member("id")))) }.toSet()
+    return predictions.filter { !it.covered && it.scope in joined }.flatMap { projection ->
+        val rows = command.acceptedEffects.firstOrNull { it.scope == projection.scope }?.rows.orEmpty()
+        projection.deltas.filter { delta -> delta.creates && rows.none { it.key == delta.key && it.slot(Slot(Slot.Kind.born)) != null } }
+            .map { projection.scope to it }
+    }
+}
+
+// §7.5 step 2: a pull covers `scope`, a joined projection of `command`. Each record the command predicted there takes, in the queued entries
+// after it that carry its predicted born, the identity the scope gives it: the born of its confirmed row, or, dead, of its spent id (which
+// then meets record-dead); with neither, the first such delta becomes the record's create at its entry's stamp, the prediction's values
+// under its own, and the later ones carry that create's born.
+internal fun Engine.rebaseJoined(replica: ReplicaState, command: Entry, scope: ScopeRef) {
+    for ((_, predicted) in joinedPredictions(command).filter { it.first == scope }) {
+        val unknown = predicted.lattice.born!!.json
+        var born = (store.row(replica.id, scope, predicted.key)?.lattice?.born ?: replica.spentBorn(scope, predicted.key))?.json
+        for (entry in replica.laterUnacked(command).filter { it.queued() }) for (slot in entry.slots().filter { it.scope == scope }) {
+            var delta = slot.delta
+            if (delta.recordKey != predicted.key || delta["born"] != unknown && delta["life"]?.arr()?.get(1) != unknown) continue
+            val known = born
+            if (known == null) {
+                val created = entry.stamp.json
+                val values = predicted.lattice.fields.mapValues { (_, register) -> Json.array(register.value, created) }
+                val own = delta["f"]?.obj().orEmpty()
+                slot.delta = delta.with("born" to created, "life" to Json.array(Json.of("alive"), created), "f" to Json.Obj((values + own).toList()))
+                born = created
+                continue
+            }
+            if (delta["born"] == unknown) delta = delta.with("born" to known)
+            delta["life"]?.arr()?.let { life -> if (life[1] == unknown) delta = delta.with("life" to Json.array(life[0], known)) }
+            slot.delta = delta
+        }
+    }
+}
+
 private fun ownRegisters(entry: Entry): List<NamedRegister> = entry.slots(false).flatMap { slot ->
     val delta = slot.delta
     buildList {

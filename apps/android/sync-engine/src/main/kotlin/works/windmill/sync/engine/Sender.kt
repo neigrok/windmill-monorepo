@@ -14,14 +14,19 @@ internal fun Engine.offset(replica: ReplicaState, serverTime: Long, timing: Requ
     val best = samples.asReversed().minBy { it.member("rtt").long() }
     replica.meta = replica.meta.with("offsetSamples" to Json.Arr(samples), "clockReading" to recv.json, "serverOffsetMs" to best.member("offset"))
 }
+// §7.4 held back: the ready entries that depend (§7.7 step 3) on a held or held-back entry or on an orphan awaiting its result, that carry
+// the born of a joined prediction (§7.7) until a pull covers its scope, or touch a record an earlier held-back entry touches.
 internal fun Engine.heldBack(replica: ReplicaState): Set<Entry> {
     val sources = Dependents(registry)
     val touched = mutableSetOf<Pair<ScopeRef, RecordKey>>()
     val back = mutableSetOf<Entry>()
+    val unknown = replica.entries().flatMap { joinedPredictions(it) }.map { (scope, delta) -> Triple(scope, delta.key, delta.lattice.born) }.toSet()
+    fun carriesUnknown(entry: Entry) = entry.effects.any { group -> group.deltas.any { delta ->
+        listOfNotNull(delta.lattice.born, delta.lattice.life?.stamp).any { Triple(group.scope, delta.key, it) in unknown } } }
     for (entry in replica.entries()) {
         if (entry.state == "ready") {
             val keys = entry.effects.flatMap { group -> group.deltas.map { group.scope to it.key } } + entry.intent.guards.map { entry.scope to it.key }
-            if (sources.of(entry).any || keys.any { it in touched }) { back.add(entry); touched.addAll(keys) }
+            if (sources.of(entry).any || carriesUnknown(entry) || keys.any { it in touched }) { back.add(entry); touched.addAll(keys) }
         }
         if (entry.state == "held" || entry in back || entry.json["orphanOf"] != null && entry.state in setOf("sent", "ready")) sources.absorb(entry)
     }
