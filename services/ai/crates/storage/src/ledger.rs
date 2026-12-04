@@ -22,8 +22,13 @@ impl Session {
     async fn alive(&mut self) -> bool {
         for _ in 0..ABANDONED_REPLIES {
             if self.connection.ping().await.is_ok() {
-                self.abandoned = false;
-                return true;
+                if self.abandoned {
+                    self.abandoned = sqlx::raw_sql("ROLLBACK")
+                        .execute(&mut *self.connection)
+                        .await
+                        .is_err();
+                }
+                return !self.abandoned;
             }
         }
         false
@@ -128,7 +133,7 @@ impl Ledger {
         }
         session.abandoned = true;
         let result = operation(&mut session.connection).await;
-        session.abandoned = false;
+        session.abandoned = session.connection.ping().await.is_err();
         result
     }
 

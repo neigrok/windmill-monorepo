@@ -2890,6 +2890,93 @@ async fn a_withdrawal_ends_only_the_call_its_own_attempt_admitted() {
 }
 
 #[tokio::test]
+async fn a_sweep_row_that_fails_leaves_the_writer_idle_and_the_row_unlocked() {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let now = 1_794_700_800_000;
+    let stuck = admitted(
+        ledger
+            .admit(text(&account("locked", Plan::None), "locked", 0, 1), now)
+            .await
+            .unwrap(),
+    );
+    ledger.dispatch(stuck.id, now).await.unwrap();
+    let control = sqlx::PgPool::connect(&database.url).await.unwrap();
+    sqlx::query("UPDATE ai_calls SET provider='azure' WHERE id=$1")
+        .bind(stuck.id)
+        .execute(&control)
+        .await
+        .unwrap();
+    let failures = ledger.sweep(&[], now + 1).await.unwrap().failures;
+    let writer: String = sqlx::query_scalar("SELECT state FROM pg_stat_activity WHERE pid=(SELECT pid FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))")
+        .fetch_one(&control)
+        .await
+        .unwrap();
+    let row: Result<i64, Option<String>> =
+        sqlx::query_scalar("SELECT id FROM ai_calls WHERE id=$1 FOR UPDATE NOWAIT")
+            .bind(stuck.id)
+            .fetch_one(&control)
+            .await
+            .map_err(|error| {
+                error
+                    .as_database_error()
+                    .and_then(|error| error.code())
+                    .map(|code| code.into_owned())
+            });
+    assert_eq!(
+        (failures.len(), writer, row),
+        (1, "idle".to_owned(), Ok(stuck.id))
+    );
+    control.close().await;
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn a_write_abandoned_while_its_transaction_opened_leaves_none_open_for_the_next() {
+    use std::future::Future;
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let now = 1_794_700_800_000;
+    let call = admitted(
+        ledger
+            .admit(text(&account("opened", Plan::None), "opened", 0, 1), now)
+            .await
+            .unwrap(),
+    );
+    let active = [call.id];
+    let abandoned = {
+        let mut sweep = std::pin::pin!(ledger.sweep(&active, now + 1));
+        sweep
+            .as_mut()
+            .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+            .is_pending()
+    };
+    ledger.dispatch(call.id, now + 2).await.unwrap();
+    let control = sqlx::PgPool::connect(&database.url).await.unwrap();
+    let state: String = sqlx::query_scalar("SELECT state FROM ai_calls WHERE id=$1")
+        .bind(call.id)
+        .fetch_one(&control)
+        .await
+        .unwrap();
+    let writer: String = sqlx::query_scalar("SELECT state FROM pg_stat_activity WHERE pid=(SELECT pid FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))")
+        .fetch_one(&control)
+        .await
+        .unwrap();
+    assert_eq!(
+        (abandoned, state, writer),
+        (true, "dispatched".to_owned(), "idle".to_owned())
+    );
+    control.close().await;
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
 async fn settlement_transaction_failure_rolls_back_money_and_retries_once() {
     let database = Database::new().await;
     let ledger = Ledger::connect(&database.url, tiers(), prices())

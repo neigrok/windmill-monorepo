@@ -52,8 +52,12 @@ gate of `PUTS_PER_MINUTE` before it does, and its exact call-start rate is check
 allowance has named its tier. `rate_limited` and `busy` answer without reading the ledger.
 Statement, lock and transaction timeouts bound database work, the statement timeout and the pool's
 acquire timeout below the five-second client deadline each server database boundary has, so a slow
-statement or a full pool is reported as itself. A writer operation abandoned at that deadline marks
-the writer session, and the next use of the session reads the abandoned reply to its end first. An
+statement or a full pool is reported as itself. Every writer operation ends by waiting for the
+session to answer, which also sends the rollback of any transaction the operation dropped on a
+failure, so the writer never sits idle in a transaction holding row locks until
+`idle_in_transaction_session_timeout` ends it and the lock with it. A writer operation abandoned at
+that deadline marks the writer session, and the next use of the session reads the abandoned reply to
+its end first and then rolls back whatever transaction the abandoned operation had opened. An
 admission abandoned there may have committed, so before it answers, the door withdraws its call on
 that session (`Ledger::withdraw`): it waits behind the admission's reply, finds the call by the
 token that attempt wrote if the commit landed, ends it unconsumed and deletes its row. The call
