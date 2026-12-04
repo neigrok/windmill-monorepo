@@ -32,7 +32,7 @@ test('telemetry drops content, ids, unknown labels and exceptions, and bounds fa
 test('a failure carries how many stored records a read could not decode as a bounded count, and nothing else', () => {
   const reported = [];
   const telemetry = syncTelemetry({ event() {}, failure: (operation, tags) => reported.push([operation, tags]) });
-  telemetry.failure('storage', { readsFailed: 3, notice: 'secret' });
+  assert.equal(telemetry.failure('storage', { readsFailed: 3, notice: 'secret' }), true);
   telemetry.failure('storage', { readsFailed: 50_000 });
   telemetry.failure('storage', { readsFailed: -1 });
   telemetry.failure('transport');

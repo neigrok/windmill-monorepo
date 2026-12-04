@@ -36,11 +36,11 @@ export function syncTelemetry({ event = (name, props) => track(name.replaceAll('
       if (Number.isSafeInteger(props.seq) && props.seq >= 0) safe.seq = props.seq;
       try { event(name, safe); } catch { /* telemetry must not stop sync */ }
     },
-    // `readsFailed`: how many stored records a read could not decode, the count alone.
+    // `readsFailed`: how many stored records a read could not decode, the count alone. True when the report went out.
     failure(operation, { readsFailed } = {}) {
-      if (!OPERATIONS.has(operation) || !failures()) return;
+      if (!OPERATIONS.has(operation) || !failures()) return false;
       const tags = Number.isSafeInteger(readsFailed) && readsFailed > 0 ? { reads_failed: String(Math.min(1_000, readsFailed)) } : {};
-      try { failure(operation, tags); } catch { /* telemetry must not stop sync */ }
+      try { failure(operation, tags); return true; } catch { return false; }
     },
   };
 }
