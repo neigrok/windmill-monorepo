@@ -276,8 +276,12 @@ export class SkillTreeScene {
     this.getViewport = this.getBounds;
     this.subscribeViewport = () => () => {};
     this.isPointerActive = () => false;
-    this.setModel = (model) => { this.nodesById = new Map(model.nodes.map((node) => [node.id, node])); };
-    this.applyModel = this.setModel;
+    this.applyModel = (model) => { this.nodesById = new Map(model.nodes.map((node) => [node.id, node])); };
+    // Each first picture the room hands the scene: its steps, and whether the Board had painted a card by then.
+    this.setModel = (model) => {
+      (window.pictures ??= []).push({ steps: model.nodes.length, boardPainted: document.querySelector('.st-board-card') !== null });
+      this.applyModel(model);
+    };
     // Roadmap Coach's Preview, as the room asks it of the scene: each preview shown, by its marks and drawn links, and each end.
     this.showPreview = (preview) => { (window.previews ??= []).push({ marks: [...preview.marks], links: preview.links.map((link) => link.from + '→' + link.to + ' ' + link.mark) }); };
     this.clearPreview = () => { if (window.previews?.at(-1) !== 'cleared' && window.previews?.length) window.previews.push('cleared'); };

@@ -17,7 +17,7 @@ function roomProps(treeId) {
   return {
     treeId, demo: false, shared: false, breakpoint: 'desktop', placeKept: false,
     room: { sceneRef: handle(scene), sessionRef: handle(), replicaRef: handle(), projectionRef: handle(), treeRef: handle(), seedRef: handle() },
-    scene: null, framing: { firstFrameRef: handle(), insetsRef: handle() }, structure: { layoutRef: handle(), layoutPositions: () => new Map(), install: nothing },
+    scene: null, framing: { firstFrameRef: handle(), insetsRef: handle() }, structure: { layoutRef: handle(), layoutPositions: () => new Map(), install: nothing, holdPicture: nothing, pictureHeld: () => false },
     progressActs: { adoptLoaded: nothing }, activity: { seedActivity: nothing, addServerActivity: nothing }, legend: { hydrateLegend: nothing },
     workspace: { hydrateWorkspaces: nothing, adoptWorkspaces: nothing, pushArcs: nothing }, selection: { selectedId: null, selectedIdRef: handle(), setSelectedId: nothing },
     dismissToast: nothing, desktopEditorRef: handle(false), onRemoteProgress: nothing,

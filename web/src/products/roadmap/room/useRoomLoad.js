@@ -12,7 +12,7 @@ import { peekBorn, takePlantNote } from '../persistence/ViewPrefs.js';
 import { reportRoadmapFailure } from '../reportFailure.js';
 import { frontierTarget, opensOnFrontier, viewportInsets } from '../graph/viewport.js';
 import { track } from '../../../telemetry/beacon.js';
-import { ReplicaReading } from './ReplicaReading.js';
+import { OPENING_MARKS, ReplicaReading } from './ReplicaReading.js';
 
 // A saved camera the layout and its format still mean, and the step that place remembered if the tree still holds it.
 function savedPlace(place, seed) {
@@ -83,36 +83,54 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
       const sits = seed.place ?? null;
       const nextTree = new SkillTree(seed);
       const { states, completed } = domainReading(nextTree, overlay);
-      const model = nextTree.toRenderModel(structure.layoutPositions(nextTree), states);
 
-      const mountedScene = sceneRef.current;
       const remembers = !demo && desktopEditorRef.current;
       const sinceIds = ReturnLedger.since(completed, remembers ? returnLedger.load(seed.id) : null, states);
-      if (sinceIds.length) mountedScene?.armReturnRecap(sinceIds, welcomeBackToast({ count: sinceIds.length }));
-
       const born = owner && peekBorn(seed.id);
       const place = savedPlace(placeKept ? placeStore.load(layoutRef.current.name) : null, seed);
       const onFrontier = opensOnFrontier({ savedCamera: place.camera, owner, born, stepCount: seed.nodes.length });
-      if (onFrontier) mountedScene?.suppressArrival();
-      if (born) {
-        const done = [...states.values()].filter((state) => state === 'complete').length;
-        mountedScene?.setArrivalSummary(plantedToast({ quest: plantNoteRef.current.quest, count: seed.nodes.length, done }));
-      }
-      mountedScene?.setModel(model);
-      if (place.camera) mountedScene?.restoreViewpoint(place.camera);
-      if (onFrontier && mountedScene) {
-        const target = frontierTarget(nextTree, overlay, { selectedId: place.selection });
-        mountedScene.setViewportInsets(framing.insetsRef.current ?? viewportInsets({ breakpoint, dockOpen: !!place.selection && placeKept }));
-        mountedScene.focusWorking(target, { instant: true });
-        framing.firstFrameRef.current = { id: target, at: Date.now(), camera: mountedScene.getViewpoint() };
-      }
+      const arrivalSummary = born
+        ? plantedToast({ quest: plantNoteRef.current.quest, count: seed.nodes.length, done: [...states.values()].filter((state) => state === 'complete').length })
+        : null;
+      // The Graph's first picture of a tree, laid out and handed to the scene with the camera the room opens it on. Drawn
+      // after the Board painted, it hands the scene again what the room told it while it held no picture: the states,
+      // the arcs and the selection.
+      const drawGraph = (shown, marks, { late }) => {
+        const shownStates = domainReading(shown, marks).states;
+        const model = shown.toRenderModel(structure.layoutPositions(shown), shownStates);
+        const mountedScene = sceneRef.current;
+        if (sinceIds.length) mountedScene?.armReturnRecap(sinceIds, welcomeBackToast({ count: sinceIds.length }));
+        if (onFrontier) mountedScene?.suppressArrival();
+        if (arrivalSummary) mountedScene?.setArrivalSummary(arrivalSummary);
+        mountedScene?.setModel(model);
+        if (place.camera) mountedScene?.restoreViewpoint(place.camera);
+        if (onFrontier && mountedScene) {
+          const target = frontierTarget(shown, marks, { selectedId: place.selection });
+          mountedScene.setViewportInsets(framing.insetsRef.current ?? viewportInsets({ breakpoint, dockOpen: !!place.selection && placeKept }));
+          mountedScene.focusWorking(target, { instant: true });
+          framing.firstFrameRef.current = { id: target, at: Date.now(), camera: mountedScene.getViewpoint() };
+        }
+        if (late && mountedScene) {
+          mountedScene.applyStates(shownStates);
+          workspace.pushArcs();
+          mountedScene.setSelection(selection.selectedIdRef.current);
+          mountedScene.setSelectedSet(selection.selectedIdsRef.current);
+          mountedScene.setSelectedEdges(selection.selectedEdgesRef.current);
+        }
+        if (placeKept && mountedScene) placeStore.save({ treeId: seed.id, layout: layoutRef.current.name, camera: mountedScene.getViewpoint(), selectedId: place.selection });
+        performance.mark(OPENING_MARKS.graphLaidOut);
+        return { model, bounds: mountedScene?.getBounds() ?? null };
+      };
+      const boardFirst = room.opensRef.current?.({ owner, reader: !demo && seed.mine !== true, empty: nextTree.nodes.length === 0 }) === 'board';
+      structure.holdPicture(boardFirst ? () => drawGraph(treeRef.current, progressActs.snapshot, { late: true }) : null);
+      const picture = boardFirst ? null : drawGraph(nextTree, overlay, { late: false });
 
       projectionRef.current = seed;
       treeRef.current = nextTree;
       seedRef.current = seed;
       progressActs.adoptLoaded(overlay);
       activity.seedActivity({ tree: nextTree, states, completedAt: overlay.completedAt, serverActivity: read.serverActivity ?? [] });
-      structure.install(nextTree, model, mountedScene?.getBounds() ?? null);
+      structure.install(nextTree, picture);
       setTreeVisibility(seed.visibility ?? null);
       setTreeMine(seed.mine ?? false);
       setTreePlace(sits);
@@ -122,7 +140,6 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
       legend.hydrateLegend(seed.id, nextTree.nodes, seed.kinds ?? null);
       workspace.pushArcs();
       if (place.selection) setSelectedId(place.selection);
-      if (placeKept && mountedScene) placeStore.save({ treeId: seed.id, layout: layoutRef.current.name, camera: mountedScene.getViewpoint(), selectedId: place.selection });
       // A load that could not read a tree one of its steps opens does not know what stands complete, so it leaves the ledger as it was.
       if (remembers && Openings.known(nextTree.nodes) !== 'unread') returnLedger.save(seed.id, { completed: [...completed], at: Date.now() });
       setLoading(false);
@@ -156,6 +173,7 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
     return () => {
       cancelled = true;
       wanted.abort();
+      structure.holdPicture(null);
       dismissToast('left');
       reading.close();
       readingRef.current = null;
@@ -181,7 +199,7 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
     const unsubscribe = scene.subscribeViewport(() => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        if (!seedRef.current) return;
+        if (!seedRef.current || structure.pictureHeld()) return;
         placeStore.save({ treeId, layout: layoutRef.current.name, camera: scene.getViewpoint(), selectedId: selectedIdRef.current });
       }, 400);
     });
@@ -189,7 +207,8 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
   }, [scene, treeId, placeKept]);
 
   useEffect(() => {
-    if (!sceneRef.current || !placeKept || loading || !seedRef.current) return;
+    // A camera the Graph has not framed yet is no place to keep: the held picture keeps its own once drawn.
+    if (!sceneRef.current || !placeKept || loading || !seedRef.current || structure.pictureHeld()) return;
     placeStore.save({ treeId, layout: layoutRef.current.name, camera: sceneRef.current?.getViewpoint?.() ?? null, selectedId });
   }, [selectedId, loading, treeId, placeKept]);
 

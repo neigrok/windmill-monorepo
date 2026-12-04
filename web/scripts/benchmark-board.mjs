@@ -11,9 +11,9 @@
 // need names, so they read n/a unless --base serves an unminified build, which needs the offline shell's precache budget off too.
 //
 // --mode opening measures only a new browser's first visit, --runs times each, and splits it by phase: the boot until the
-// first pull, the pulls (count, time, bytes), the room's wait for the whole copy (the room's `roadmap-open-whole` mark), the
-// domain's read of it (`roadmap-open-read`), the render until the first card, and the Graph's layout after it
-// (`roadmap-graph-laid-out`). --network fast4g adds 150 ms of latency and 9 Mbit/s down to every request.
+// first pull, the pulls (count, time, bytes), the room's wait for the whole copy (the room's `roadmap.open.whole` mark), the
+// domain's read of it (`roadmap.open.read`), the render until the first card, and the Graph's layout after it
+// (`roadmap.graph.laidOut`). --network fast4g adds 150 ms of latency and 9 Mbit/s down to every request.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
@@ -34,7 +34,7 @@ const NETWORKS = {
   none: null,
   fast4g: { offline: false, latency: 150, downloadThroughput: (9 * 1024 * 1024) / 8, uploadThroughput: (1.5 * 1024 * 1024) / 8 },
 };
-const OPENING_MARKS = { whole: 'roadmap-open-whole', read: 'roadmap-open-read', graph: 'roadmap-graph-laid-out' };
+const OPENING_MARKS = { whole: 'roadmap.open.whole', read: 'roadmap.open.read', graph: 'roadmap.graph.laidOut' };
 
 function argumentsOf(argv) {
   const named = new Map();
@@ -209,7 +209,7 @@ async function measureOpening({ browser, site, fixture, viewport, rate }) {
   await cdp.send('Emulation.setCPUThrottlingRate', { rate });
   await page.goto(`${site.base}/#/app/${fixture.id}`);
   await page.waitForFunction(() => window.__probe.marks.card);
-  await page.waitForFunction((name) => performance.getEntriesByName(name, 'mark').length > 0, OPENING_MARKS.graph, { timeout: 60000 }).catch(() => {});
+  await page.waitForFunction((name) => performance.getEntriesByName(name, 'mark').length > 0, OPENING_MARKS.graph, { timeout: 20000 }).catch(() => {});
   const opened = await page.evaluate((names) => {
     const at = (name) => performance.getEntriesByName(name, 'mark')[0]?.startTime ?? null;
     return { card: window.__probe.marks.card, pulls: window.__probe.pulls, whole: at(names.whole), read: at(names.read), graph: at(names.graph) };
@@ -236,7 +236,7 @@ function openingLine(result) {
   const { phases } = result;
   const shown = (value) => (value === null ? 'n/a' : `${value}ms`);
   return `${result.roadmap} · ${result.viewport} · ${result.cpuThrottle}× · ${result.network} · machine load ${result.machineLoad}
-  first card ${result.firstCard}ms: boot ${shown(phases.boot)}; ${phases.pulls} pulls, ${phases.pullMs}ms, ${Math.round(phases.pullBytes / 1024)}KB; whole copy after ${shown(phases.untilWhole)}; domain read ${shown(phases.domainRead)}; render ${shown(phases.render)}; Graph laid out ${shown(phases.graphAfterCard)} after the card`;
+  first card ${result.firstCard}ms: boot ${shown(phases.boot)}; ${phases.pulls} pulls, ${phases.pullMs}ms, ${Math.round(phases.pullBytes / 1024)}KB pulled in the visit; whole copy after ${shown(phases.untilWhole)}; domain read ${shown(phases.domainRead)}; render ${shown(phases.render)}; Graph laid out ${shown(phases.graphAfterCard)} after the card`;
 }
 
 async function measureOne({ browser, site, fixture, viewport, rate }) {

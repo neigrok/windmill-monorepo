@@ -324,3 +324,21 @@ for (const width of [1440, 390]) {
     } finally { await page.close(); }
   });
 }
+
+hostTest('Chromium: a room that opens on the Graph hands the scene its picture before anything paints, and one that opens on the Board once the Board has painted, for the Graph to show', async () => {
+  const graph = await openHost();
+  try {
+    assert.deepEqual(await graph.page.evaluate(() => window.pictures), [{ steps: 3, boardPainted: false }]);
+    assert.deepEqual(graph.errors, []);
+  } finally { await graph.page.close(); }
+  const { page, errors } = await openHost({ surface: 'board' });
+  try {
+    await page.waitForFunction(() => window.pictures?.length === 1);
+    assert.deepEqual(await page.evaluate(() => window.pictures), [{ steps: 3, boardPainted: true }]);
+    await page.getByRole('radio', { name: 'Graph', exact: true }).click();
+    await page.locator('.st-roadmap-identity[data-view="tree"]').waitFor();
+    assert.deepEqual(await page.evaluate(() => ({ pictures: window.pictures.length, steps: [...window.scene.nodesById.keys()].sort() })),
+      { pictures: 1, steps: ['course', 'dock', 'wind'] });
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});

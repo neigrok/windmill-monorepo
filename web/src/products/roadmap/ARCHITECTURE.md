@@ -134,9 +134,13 @@ composer close on their own failures.
 `room/useRoomLoad.js` loads a tree through its reading, constructs `SkillTree`, reads its steps' states from the domain
 (`model/domainReads.js`),
 runs layout and installs the render model in `SkillTreeScene` when one is available, then has the reading follow each
-change. Without WebGL2 it installs the tree and model with null scene bounds, seeds activity and starts following without
-any scene or camera calls. Layout is synchronous and cached by graph structure, effective engine and, for caption-aware
-engines, labels. The reading is `room/ReplicaReading.js` (Reading the device's copy, below).
+change. A room that opens on the Board (`useRoomView`'s `opensOn`, the view decision the tree's arrival will take) holds
+the Graph's first picture (`useGraphStructure`'s `holdPicture`) and draws it from the tree as it then stands once the
+page is idle after the Board's paint, or at once, before the Graph shows, where the person switches to it first; drawn
+late, it hands the scene again the states, arcs and selection the room told it meanwhile, and no camera is kept for the
+roadmap until it is drawn. Without WebGL2 it installs the tree and model with null scene bounds, seeds activity and
+starts following without any scene or camera calls. Layout is synchronous and cached by graph structure, effective
+engine and, for caption-aware engines, labels. The reading is `room/ReplicaReading.js` (Reading the device's copy, below).
 
 The repository judges its own reads, and `BoundaryFailure` says so to any catch above it. A failed activity read reports
 `roadmap-activity-load` and costs only the feed.
