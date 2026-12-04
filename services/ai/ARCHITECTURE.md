@@ -66,8 +66,10 @@ admission waits for that claim and then looks the ID up again, so simultaneous f
 attach to one call; at most eight wait for one principal, each for at most `WAITING_BOUND`. A
 principal holds at most four claims at once, background work's counted apart. The load, the tier,
 the call-start rate, the writer lock, the capability and the allowance's code follow. The body is
-read last, in a process-wide budget of arriving bytes that picture uploads share, and before the
-call takes a process place; a body still arriving when shutdown begins answers `busy` at once.
+read last, before the call takes a process place. Its bytes are charged as they arrive, to a
+process-wide budget that picture uploads share and to the principal's share of it, and given back
+once the body is read whole, refused or dropped; a declared length holds nothing. A body still
+arriving when shutdown begins answers `busy` at once.
 Each `busy` is counted with its reason.
 
 Settlement changes a call's state and every pinned budget together. Repeating it returns the stored

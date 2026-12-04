@@ -380,10 +380,12 @@ Binding mints no allowance and moves no cost into a grant.
   the body is read and the call takes its place at admission, so a body still arriving holds none.
   A request for a `callId` another of the principal's requests is still bringing waits for it; at
   most `WAITING_PER_PRINCIPAL` wait at once, each for at most `WAITING_BOUND`, and beyond either a
-  request is refused as `busy`. Bodies arriving across the process hold at most `ARRIVING_BYTES`:
-  each reserves its declared length, or the limit when it declares none, before a byte of it is
-  read, and is refused as `busy` when that does not fit. A picture upload takes from the same
-  bytes, and each principal brings at most `ARRIVALS_PER_PRINCIPAL` pictures at once.
+  request is refused as `busy`. Bodies arriving across the process hold at most `ARRIVING_BYTES`,
+  and one principal's arriving bodies and pictures at most `ARRIVING_SHARE` of them. A body is
+  charged as its bytes arrive, so it holds only what it has brought, and it gives them back once it
+  is read whole, refused or abandoned. A body whose next bytes do not fit is refused as `busy`. A
+  picture upload takes from the same bytes, and each principal brings at most
+  `ARRIVALS_PER_PRINCIPAL` pictures at once.
 - **Thresholds.** When a free or background pool's `spent + held` first crosses 50%, 80% and 95% of
   its limit in a period, the crossing is written in the transaction that caused it and reported once,
   naming the pool's kind (§10). (R-2)
@@ -936,7 +938,7 @@ Configuration, with the values the service ships with:
 | `LIVE_OPEN`, `LIVE_EXTEND` | 10 s, 5 s | `LIVE_CLOSE_WAIT`, `TURN_WAIT` | 10 s, 30 s |
 | `LIVE_BURST`, `LIVE_SILENT` | 10 s, 180 s | `LIVE_QUIET`, `LIVE_PONG`, `LIVE_SESSIONS_MAX` | 5 s, 20 s, 64 |
 | `MAX_PICTURE`, `PICTURE_HOLD` | 2 MiB, 30 min | `PICTURES_PER_PRINCIPAL`, `PICTURES_TOTAL` | 8 MiB, 256 MiB |
-| `PUTS_PER_MINUTE` | the highest tier's calls a minute + `READS_PER_MINUTE` | `ARRIVING_BYTES` | 128 MiB |
+| `PUTS_PER_MINUTE` | the highest tier's calls a minute + `READS_PER_MINUTE` | `ARRIVING_BYTES`, `ARRIVING_SHARE` | 128 MiB, 16 MiB |
 | `WAITING_PER_PRINCIPAL`, `WAITING_BOUND` | 8, `BODY_DEADLINE` + 5 s | `SETTLE_REFUSALS` | 3 |
 
 ## §10 Observability
@@ -966,7 +968,8 @@ Configuration, with the values the service ships with:
 - A request refused before or at the pass, and one refused as `rate_limited` or `busy`, is counted by
   code; a `busy` count adds its `reason`: `process` for the process's calls, sessions or pictures,
   `draining` when the service is stopping, `arrivals` for the principal's new calls or pictures,
-  `waiting` for requests waiting on one `callId`, and `bodies` for the arriving bytes. A line with
+  `waiting` for requests waiting on one `callId`, `bodies` for the process's arriving bytes and
+  `share` for one principal's share of them. A line with
   the counts is written at most once a second and once more as the process exits.
 - The internal doors log `grant.fund`, `grant.close`, `grant.reopen` and `call.correct` with their
   outcome. A `grant.fund` line also says what the Fund did, in fixed words with no id and no

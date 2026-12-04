@@ -153,8 +153,10 @@ A `policy.load` Issue's `cause` names the tier or price rule the configuration b
 A `request.refused` line counts refusals by code each second. A `busy` count names its `reason`:
 `process` when the process's calls, live sessions or held pictures are full, `draining` while it
 stops, `arrivals` when one principal brings too many new calls or pictures at once, `waiting` when
-too many of its requests wait on one call ID, and `bodies` when the arriving bytes are spent. A
-steady `bodies` or `arrivals` count with no matching traffic is a client holding bodies open.
+too many of its requests wait on one call ID, `bodies` when the process's arriving bytes are spent,
+and `share` when one principal's arriving bodies hold its share of them. A steady `share` or
+`arrivals` count is one client holding bodies open; a steady `bodies` count is many principals
+sending bodies at once, whether a burst of real traffic or a spread attack.
 
 A refused call has no ledger row. Investigate its bounded refusal code and time window instead.
 `subject_exhausted` names the principal's own allowance; `free_day_exhausted` and
