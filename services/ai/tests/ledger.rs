@@ -676,7 +676,7 @@ async fn every_grant_operation_answers_and_stores_what_the_shared_sequences_say(
                 }
                 _ => ledger.reopen(&reference).await,
             };
-            answers.push(answer.unwrap().as_str());
+            answers.push(answer.unwrap().answer());
         }
         type StoredRow = (String, String, Option<i64>, i64, i64, Option<i64>, i64);
         let mut stored: Vec<StoredRow> = sqlx::query_as("SELECT g.account_id,g.reference,g.requested_start,g.period_start,g.period_end,g.closed_at,b.period_start FROM ai_grants g JOIN ai_budgets b ON b.id=g.budget_id WHERE g.reference LIKE $1")
@@ -954,11 +954,11 @@ async fn rows_written_before_0004_are_in_force_from_their_stored_start_until_the
                 GrantOutcome::Conflict,
                 GrantOutcome::Conflict,
                 GrantOutcome::Conflict,
-                GrantOutcome::Replay,
+                GrantOutcome::Recorded,
                 GrantOutcome::Replay,
                 GrantOutcome::Conflict,
-                GrantOutcome::Replay,
-                GrantOutcome::Replay,
+                GrantOutcome::Recorded,
+                GrantOutcome::Recorded,
             ],
             vec![
                 StoredGrant {

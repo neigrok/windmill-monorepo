@@ -12,7 +12,8 @@ impl FundDecision {
     pub fn outcome(self) -> GrantOutcome {
         match self {
             Self::Fund => GrantOutcome::Ok,
-            Self::Replay | Self::Record { .. } => GrantOutcome::Replay,
+            Self::Replay => GrantOutcome::Replay,
+            Self::Record { .. } => GrantOutcome::Recorded,
             Self::Conflict => GrantOutcome::Conflict,
         }
     }

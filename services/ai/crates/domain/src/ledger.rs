@@ -293,8 +293,18 @@ pub enum GrantSource {
 pub enum GrantOutcome {
     Ok,
     Replay,
+    Recorded,
     Conflict,
     NotFound,
+}
+
+impl GrantOutcome {
+    pub fn answer(self) -> &'static str {
+        match self {
+            Self::Recorded => Self::Replay.as_str(),
+            _ => self.as_str(),
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AllowancePeriod {
@@ -331,7 +341,7 @@ labels!(Client, Client::Ios => "ios", Client::Android => "android", Client::Web 
 labels!(CallState, CallState::Reserved => "reserved", CallState::Dispatched => "dispatched", CallState::Settled => "settled", CallState::Unconsumed => "unconsumed", CallState::Assumed => "assumed");
 labels!(Stop, Stop::Completed => "completed", Stop::ToolCalls => "tool_calls", Stop::Truncated => "truncated", Stop::Declined => "declined", Stop::Cut => "cut");
 labels!(GrantSource, GrantSource::Subscription => "subscription", GrantSource::Owner => "owner");
-labels!(GrantOutcome, GrantOutcome::Ok => "ok", GrantOutcome::Replay => "replay", GrantOutcome::Conflict => "conflict", GrantOutcome::NotFound => "not_found");
+labels!(GrantOutcome, GrantOutcome::Ok => "ok", GrantOutcome::Replay => "replay", GrantOutcome::Recorded => "recorded_start", GrantOutcome::Conflict => "conflict", GrantOutcome::NotFound => "not_found");
 labels!(AllowancePeriod, AllowancePeriod::Lifetime => "lifetime", AllowancePeriod::CalendarMonthUtc => "calendar_month_utc", AllowancePeriod::BillingPeriod => "billing_period");
 labels!(BudgetKind, BudgetKind::Installation => "installation", BudgetKind::AccountMonth => "account_month", BudgetKind::FreeMonth => "free_month", BudgetKind::FreeDay => "free_day", BudgetKind::Grant => "grant", BudgetKind::BackgroundAccountMonth => "background_account_month", BudgetKind::BackgroundMonth => "background_month", BudgetKind::BackgroundDay => "background_day");
 

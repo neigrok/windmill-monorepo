@@ -1238,7 +1238,7 @@ fn grant_response(operation: &'static str, result: Result<GrantOutcome, StaticCo
             if outcome == GrantOutcome::Conflict {
                 sentry::capture_message(operation, sentry::Level::Warning);
             }
-            let mut response = Json(json!({"outcome":outcome.as_str()})).into_response();
+            let mut response = Json(json!({"outcome":outcome.answer()})).into_response();
             response
                 .extensions_mut()
                 .insert(WriteOutcome(outcome.as_str()));

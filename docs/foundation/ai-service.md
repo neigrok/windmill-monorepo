@@ -1059,7 +1059,8 @@ Configuration, with the values the service ships with:
   `share` for one principal's share of them. A line with
   the counts is written at most once a second and once more as the process exits.
 - The internal doors log `grant.fund`, `grant.close`, `grant.reopen` and `call.correct` with their
-  outcome. Admission logs `grant.owner` when it
+  outcome. A Fund that records the start of a grant stored before migration `0004` (§5.5) logs
+  `grant.fund` with `recorded_start` and answers `replay`. Admission logs `grant.owner` when it
   funds or refuses an owner grant and `installation.bind` when it records a binding. An admission
   whose ledger write answered `accounting_unavailable` logs `call.withdraw`: `withdrawn` with the
   call's `id`, `none` when its transaction had not committed, or the code when the withdrawal failed.

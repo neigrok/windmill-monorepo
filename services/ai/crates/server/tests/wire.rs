@@ -908,6 +908,24 @@ async fn the_grants_door_line_names_the_operation_and_its_answer_in_fixed_words(
     };
     let mut close = fixture["internalRequests"]["close"].clone();
     close["closedAt"] = json!(november_10);
+    let budget: i64 = sqlx::query_scalar("INSERT INTO ai_budgets(budget_key,kind,principal_kind,principal_id,period_start,period_end,limit_nanos) VALUES($1,'grant','account',$2,$3,$4,7000000000) RETURNING id")
+        .bind("pre-migration")
+        .bind("account-vector")
+        .bind(november_10)
+        .bind(december)
+        .fetch_one(&test.pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ai_grants(reference,account_id,source,plan,period_start,period_end,budget_id) VALUES($1,$2,'subscription','one',$3,$4,$5)")
+        .bind("pre-migration")
+        .bind("account-vector")
+        .bind(november_10)
+        .bind(december)
+        .bind(budget)
+        .execute(&test.pool)
+        .await
+        .unwrap();
+    let mut answers = Vec::new();
     for (method, path, body) in [
         (
             "PUT",
@@ -933,14 +951,26 @@ async fn the_grants_door_line_names_the_operation_and_its_answer_in_fixed_words(
         ("POST", "november/reopen", None),
         ("POST", "unknown/close", Some(close.clone())),
         ("POST", "unknown/reopen", None),
+        (
+            "PUT",
+            "pre-migration",
+            Some(fund("account-vector", november, december)),
+        ),
+        (
+            "PUT",
+            "pre-migration",
+            Some(fund("account-vector", november, december)),
+        ),
     ] {
-        test.internal(
-            method,
-            &format!("/internal/v1/grants/{path}"),
-            body.as_ref(),
-            true,
-        )
-        .await;
+        let (_, answer) = test
+            .internal(
+                method,
+                &format!("/internal/v1/grants/{path}"),
+                body.as_ref(),
+                true,
+            )
+            .await;
+        answers.push(answer["outcome"].as_str().unwrap_or_default().to_owned());
     }
     let written = logs.text();
     let lines = written
@@ -976,6 +1006,23 @@ async fn the_grants_door_line_names_the_operation_and_its_answer_in_fixed_words(
             line("grant.reopen", "ok"),
             line("grant.close", "not_found"),
             line("grant.reopen", "not_found"),
+            line("grant.fund", "recorded_start"),
+            line("grant.fund", "replay"),
+        ]
+    );
+    assert_eq!(
+        answers,
+        [
+            "ok",
+            "ok",
+            "replay",
+            "conflict",
+            "ok",
+            "ok",
+            "not_found",
+            "not_found",
+            "replay",
+            "replay"
         ]
     );
     assert_eq!(
@@ -991,8 +1038,14 @@ async fn the_grants_door_line_names_the_operation_and_its_answer_in_fixed_words(
             "timestamp"
         ]
     );
-    for private in ["account-vector", "account-other", "november", "second"] {
-        assert!(!written.contains(private));
+    for private in [
+        "account-vector",
+        "account-other",
+        "november",
+        "second",
+        "pre-migration",
+    ] {
+        assert!(!written.contains(private), "{private}");
     }
     test.finish().await;
 }

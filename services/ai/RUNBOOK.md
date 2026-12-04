@@ -238,7 +238,16 @@ start, and the refused period, are not in force until the backend's Fund of that
 replay of such a grant takes the start sent, and the refused period's Fund answers `ok`. The backend
 owes every running period's grant once more at its first deploy that carries the step, which its
 migrate log reports as `period_grants: N grants of running periods owed to the AI service again`,
-and its daily re-check sends each running period's grant again within 24 h.
+and its daily re-check sends each running period's grant again within 24 h. Each Fund that records
+such a grant's start answers `replay` and logs `grant.fund` with `recorded_start`. Count the
+subscription grants of running periods whose start is still unrecorded, read-only:
+
+```sh
+psql "$AI_DATABASE_URL" -c "SELECT count(*) FROM ai_grants WHERE source='subscription' AND requested_start IS NULL AND period_end > (extract(epoch FROM now()) * 1000)::bigint"
+```
+
+A count above 0 a day after the backend's deploy is a grant whose Fund has not arrived, or named
+another account, another end or a later start and answered `conflict`.
 
 ## Change policy or rotate credentials
 

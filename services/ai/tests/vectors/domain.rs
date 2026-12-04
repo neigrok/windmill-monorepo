@@ -381,7 +381,7 @@ fn a_reference_replays_only_the_account_and_period_it_was_first_funded_for() {
         [
             GrantOutcome::Ok,
             GrantOutcome::Replay,
-            GrantOutcome::Replay,
+            GrantOutcome::Recorded,
             GrantOutcome::Conflict
         ]
     );
