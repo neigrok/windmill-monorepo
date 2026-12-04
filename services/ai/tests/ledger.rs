@@ -2282,6 +2282,133 @@ async fn a_changed_limit_decides_at_once_reaches_the_stored_budget_at_its_next_c
 }
 
 #[tokio::test]
+async fn a_limit_lowered_below_what_a_budget_spent_refuses_at_once_reads_zero_left_and_lets_admitted_calls_settle()
+ {
+    let database = Database::new().await;
+    let control = sqlx::PgPool::connect(&database.url).await.unwrap();
+    let now = 1_794_700_800_000;
+    let device = Identity {
+        principal: Principal::Installation("spent-device".to_owned()),
+        plan: Plan::None,
+        owner_grant: false,
+        installation: None,
+        client: Client::Ios,
+    };
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let spent = admitted(
+        ledger
+            .admit(text(&device, "spent", 0, 1), now)
+            .await
+            .unwrap(),
+    );
+    ledger.dispatch(spent.id, now).await.unwrap();
+    ledger
+        .settle(spent.id, settlement(Charge::Assumed), now + 1)
+        .await
+        .unwrap();
+    let open = admitted(
+        ledger
+            .admit(
+                text(&account("open-account", Plan::None), "open", 0, 1),
+                now,
+            )
+            .await
+            .unwrap(),
+    );
+    ledger.dispatch(open.id, now).await.unwrap();
+    let mut lowered = tiers();
+    for row in &mut lowered.rows {
+        if row.tier == Tier::Anonymous {
+            row.amount = NanoUsd::new(50_000).unwrap();
+        }
+        if let Some(pool) = row.day_pool.as_mut().filter(|pool| pool.name == "free") {
+            pool.limit = NanoUsd::new(50_000).unwrap();
+        }
+    }
+    let mut ledger = ledger;
+    for (table, refused) in [(lowered, true), (tiers(), false)] {
+        sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())").execute(&control).await.unwrap();
+        drop(ledger);
+        ledger = Ledger::connect(&database.url, table, prices())
+            .await
+            .unwrap();
+        assert!(ledger.acquire_lock().await.unwrap());
+        let device_again = ledger
+            .admit(text(&device, "again", 0, 1), now + 2)
+            .await
+            .map(|_| ());
+        let fresh = ledger
+            .admit(
+                text(&account("fresh-account", Plan::None), "fresh", 0, 1),
+                now + 2,
+            )
+            .await
+            .map(|_| ());
+        if !refused {
+            assert_eq!((device_again, fresh), (Ok(()), Ok(())));
+            break;
+        }
+        assert_eq!(
+            (device_again, fresh),
+            (
+                Err(LedgerError::Refused(StaticCode::SubjectExhausted)),
+                Err(LedgerError::Refused(StaticCode::FreeDayExhausted))
+            )
+        );
+        let settled = ledger
+            .settle(open.id, settlement(Charge::Assumed), now + 3)
+            .await
+            .unwrap();
+        let mut standing = vec![];
+        for identity in [
+            device.clone(),
+            account("open-account", Plan::None),
+            account("fresh-account", Plan::None),
+        ] {
+            let allowance = ledger.allowance(&identity, now + 3).await.unwrap();
+            standing.push((
+                allowance.limit.nanos(),
+                allowance.used.nanos(),
+                allowance.reserved.nanos(),
+                allowance.remaining.nanos(),
+                allowance.code,
+            ));
+        }
+        let day = ledger
+            .shared(now + 3)
+            .await
+            .unwrap()
+            .budgets
+            .into_iter()
+            .find(|budget| budget.kind == BudgetKind::FreeDay)
+            .map(|budget| (budget.spent.nanos(), budget.held.nanos()));
+        assert_eq!(
+            ((settled.state, settled.charged.nanos()), standing, day),
+            (
+                (CallState::Assumed, 69_000),
+                vec![
+                    (50_000, 69_000, 0, 0, StaticCode::SubjectExhausted),
+                    (
+                        500_000_000,
+                        69_000,
+                        0,
+                        499_931_000,
+                        StaticCode::FreeDayExhausted
+                    ),
+                    (500_000_000, 0, 0, 500_000_000, StaticCode::FreeDayExhausted),
+                ],
+                Some((138_000, 0))
+            )
+        );
+    }
+    control.close().await;
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
 async fn an_allowance_read_writes_nothing_and_counts_a_budget_not_yet_stored_as_unused() {
     let database = Database::new().await;
     let control = sqlx::PgPool::connect(&database.url).await.unwrap();

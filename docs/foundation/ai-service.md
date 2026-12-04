@@ -208,6 +208,22 @@ A call draws on budgets, each with a limit and a period, and each holding two su
 | `one` | the grant in force |
 | `background` | the account's background month, the background month, the background day |
 
+A budget takes its limit from the tier table the running service loaded, except a grant's, which
+keeps the amount it was funded with. A changed tier amount or pool limit governs every existing
+budget the table sets from the start of the service that loads it, not from the budget's next
+period: an installation's lifetime allowance, an account's allowance for the month, its background
+month and each pool's current period among them (R-13). A budget whose new limit is below what it
+has spent and holds keeps both sums, and nothing is refunded or moved:
+
+- every new call that would draw on it is refused, with its exhaustion code where no earlier check
+  of §5.3 applies, until a raised limit leaves room for a call or, for a budget with a period, the
+  period ends;
+- an allowance (§6.3) whose principal draws on it has a `code` other than `ok`, and when the budget
+  is the principal's own, shows the new `limit`, `used` and `reserved` as they are, and `remaining`
+  `0`, never less;
+- a call it already admitted still ends and settles under §5.4, so its cost may take the budget
+  further above its limit.
+
 - **INV-4.** A call is pinned to the tier, budgets and grant it was admitted under. Its cost lands in
   those budgets whenever it ends; a later period or grant never funds it.
 - **INV-5.** A call that draws on a grant draws on nothing else, and no other tier's call draws on a
@@ -282,9 +298,9 @@ the call holds both until the sweep ends it `unconsumed` (§5.8), and its `callI
 that cannot be marked `dispatched` answers `accounting_unavailable` and ends `unconsumed`; its
 `callId` is spent.
 
-- **INV-10.** At admission, and at each further slice of a live session, `spent + held` never
-  exceeds a budget's limit. A budget ends above its
-  limit only by a settlement's excess (§5.4), which is reported.
+- **INV-10.** An admission, and each further slice of a live session, never takes a budget's
+  `spent + held` above its limit. A budget is above its limit only by a settlement's excess (§5.4),
+  which is reported, or by a limit lowered below what it had spent and held (§5.1).
 
 ### §5.4 Settlement
 
