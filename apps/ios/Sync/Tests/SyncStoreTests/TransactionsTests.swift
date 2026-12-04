@@ -1119,7 +1119,7 @@ struct StoredDevice: ClientDevice {
           try db.execute(sql: """
             INSERT INTO notice (replica, id, product, scope, code, detail, content, at, dismissed)
             VALUES ((SELECT handle FROM replica WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?)
-            """, arguments: [replica.id, notice.id, registry.product(of: try ScopeRef(scope)), scope, try stored.member("code").asString(),
+            """, arguments: [replica.id, notice.id, (try? ScopeRef(scope)).flatMap(registry.product(of:)) ?? "", scope, try stored.member("code").asString(),
                                stored["detail"].map(Blob.of), Blob.of(try stored.member("content")), try stored.member("at").asInteger(),
                                try stored["dismissed"]?.asBool() ?? false])
         }

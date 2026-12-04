@@ -135,6 +135,8 @@ struct BatchWriter {
     case .moveNotice(let notice):
       try db.execute(sql: "DELETE FROM notice WHERE id = ?", arguments: [notice.id])
       try put(notice, in: replica)
+    case .moveUnreadNotice(let notice):
+      try db.execute(sql: "UPDATE notice SET replica = ? WHERE id = ?", arguments: [replica.value, notice.id])
     case .putDeviceRow(let product, let key, let value):
       decodedDeviceRows.wrote(replica)
       try db.execute(sql: """

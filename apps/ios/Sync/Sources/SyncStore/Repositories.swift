@@ -513,15 +513,18 @@ public struct StoreTransaction {
     return known
   }
 
-  // In the order they were written. A row whose scope, detail or content does not decode is unread (engine.md §7.6): it is kept
-  // apart, with its stored form where its blobs are JSON, and nothing the store writes touches it.
+  // In the order they were written. A row whose scope, detail or content does not decode, or whose scope belongs to no product
+  // the registry declares, is unread (engine.md §7.6): it is kept apart, with its stored form where its blobs are JSON, and only
+  // a sign-in's move touches it, moving it as it is stored.
   func notices(of handle: ReplicaHandle) throws -> (read: [Notice], unread: [UnreadNotice]) {
     var read: [Notice] = [], unread: [UnreadNotice] = []
     for record in try GRDB.Row.fetchAll(db, sql: "SELECT * FROM notice WHERE replica = ? ORDER BY rowid", arguments: [handle.value]) {
       let detail = { try (record["detail"] as Data?).map(Blob.json) }, content = { try Blob.json(record["content"]) }
       do {
+        let scope = try ScopeRef(record["scope"] as String)
+        guard let product = registry.product(of: scope) else { throw StoreError.corrupt("notice of no product") }
         read.append(Notice(
-          id: record["id"], product: record["product"], scope: try ScopeRef(record["scope"] as String), code: RefusalCode(record["code"] as String),
+          id: record["id"], product: product, scope: scope, code: RefusalCode(record["code"] as String),
           detail: try detail(), content: try NoticeContent(json: content()), at: record["at"], isDismissed: record["dismissed"]))
       } catch {
         let stored = { () throws -> JSON in

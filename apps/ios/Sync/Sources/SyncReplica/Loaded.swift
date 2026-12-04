@@ -27,7 +27,7 @@ public struct LoadedReplica: Sendable {
   public private(set) var known: [ScopeRef: KnownKind]
   private(set) var loadedNotices: [Notice]?
   // The stored notices the load could not decode, which no read shows and no write touches (engine.md §7.6).
-  public let unreadNotices: [UnreadNotice]
+  public private(set) var unreadNotices: [UnreadNotice]
   public private(set) var deviceRows: [String: JSON.Object]
   // K-3 the journal (§7.3 Undo of an act) as the load read it.
   private(set) var loadedJournal: LoadedJournal
@@ -390,6 +390,7 @@ public struct LoadedReplica: Sendable {
     case .moveNotice(let notice):
       loadedNotices?.removeAll { $0.id.utf8.elementsEqual(notice.id.utf8) }
       loadedNotices?.append(notice)
+    case .moveUnreadNotice(let notice): unreadNotices.append(notice)
     case .putDeviceRow(let product, let key, let value): deviceRows[product, default: JSON.Object()][key] = value
     case .deleteDeviceRow(let product, let key): deviceRows[product]?[key] = nil
     case .deleteDeviceRows(let product): deviceRows[product] = nil
@@ -535,7 +536,7 @@ public struct LoadedReplica: Sendable {
       change.scopes.insert(scope)
       change.released = true
     case .beginStaging, .dropStaging: change.released = true
-    case .putNotice, .moveNotice: change.notices = true
+    case .putNotice, .moveNotice, .moveUnreadNotice: change.notices = true
     case .putStagedRow, .deleteStagedRow, .stagingDigest, .putSpent: break
     case .putAct, .deleteAct, .putPreimage, .putInverse, .deleteInverse, .putCancellation, .deleteCancellation: change.outbox = true
     }

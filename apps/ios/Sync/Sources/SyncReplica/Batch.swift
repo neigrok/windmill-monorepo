@@ -27,6 +27,8 @@ public enum ReplicaWrite: Sendable, Hashable {
   // their whole replica, or move, after the others, to the replica a sign-in binds (D-17).
   case putNotice(Notice)
   case moveNotice(Notice)
+  // A stored notice no read decodes moves as it is stored, byte for byte (§7.6).
+  case moveUnreadNotice(UnreadNotice)
   case putDeviceRow(product: String, key: String, JSON)
   case deleteDeviceRow(product: String, key: String)
   case deleteDeviceRows(product: String)

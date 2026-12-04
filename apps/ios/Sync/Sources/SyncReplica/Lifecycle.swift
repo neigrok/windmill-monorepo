@@ -299,6 +299,7 @@ public struct ReplicaLifecycle: Sendable {
           }
         }
         for notice in anon.notices { target.apply(.moveNotice(notice)) }
+        for notice in anon.unreadNotices { target.apply(.moveUnreadNotice(notice)) }
         target.updateJournal { journal in
           journal.acts += adopted.journal.acts
           journal.inverses += adopted.journal.inverses

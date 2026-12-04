@@ -112,8 +112,8 @@ final class ViewHub {
   var retry: Task<Void, Never>?
   // Keyed by the product's bytes, so products that differ only by canonical equivalence are two views.
   var liveNotices: [[UInt8]: Weak<NoticesView>] = [:]
-  // The replica and count of the stored notices that do not decode, last reported.
-  var reportedUnread: (replica: String, count: Int)?
+  // How many stored notices did not decode when that count was last reported.
+  var reportedUnread = 0
   var offersView: UndoOffers?
   var statusView: SyncStatus?
   // The last read of the status could not read whether a kept replica holds work.
@@ -313,14 +313,15 @@ final class ViewHub {
     return view
   }
 
-  // A notices read lands in its view; stored notices it could not decode report `storage_read` as decode with their count, once
-  // per replica and count (engine.md §7.6).
+  // A notices read lands in its view. The count of stored notices it could not decode reports `storage_read` as decode once it
+  // changes to a new non-zero value, and stands as reported once queued for the sink (engine.md §7.6).
   func show(_ loaded: LoadedNotices, in view: NoticesView) {
     view.notices = loaded.notices
     view.unread = loaded.unread
-    guard loaded.unread > 0, reportedUnread?.replica != loaded.replica || reportedUnread?.count != loaded.unread else { return }
-    reportedUnread = (loaded.replica, loaded.unread)
+    if loaded.unread == 0 { reportedUnread = 0 }
+    guard loaded.unread > 0, loaded.unread != reportedUnread else { return }
     core.telemetry.failure("storage_read", kind: "decode", properties: ["reads_failed": String(min(loaded.unread, 1_000))])
+    reportedUnread = loaded.unread
   }
 
   // MARK: Loads
@@ -347,7 +348,6 @@ final class ViewHub {
 
   // A product's notices in the active replica, and how many of its stored notices do not decode.
   struct LoadedNotices: Sendable {
-    let replica: String
     let notices: [Notice]
     let unread: Int
   }
@@ -355,7 +355,7 @@ final class ViewHub {
   nonisolated static func loadNotices(_ tx: StoreTransaction, of product: String) throws -> LoadedNotices {
     let active = try tx.activeReplica()
     let replica = try tx.replica(active, entries: EntrySelection(), notices: true, journal: .unread)
-    return LoadedNotices(replica: active, notices: replica?.notices(of: product) ?? [], unread: replica?.unreadNotices.count ?? 0)
+    return LoadedNotices(notices: replica?.notices(of: product) ?? [], unread: replica?.unreadNotices.count ?? 0)
   }
 
   // §7.3: a held gesture is offered for Undo while every entry of it is held and `releaseAt` is still ahead. Only the
