@@ -102,7 +102,9 @@ A service-owned task retains each admitted call after its HTTP reader disconnect
 adapter has no retry or redirect policy. A malformed or oversized provider stream is drained with
 content discarded, bounded by the call deadline. Only known unconsumed work releases a reservation.
 Live provider writes have a one-second deadline; cancellation drops the unfinished transport write.
-Attempted audio remains accounted even when that write times out. A live session hands each
+Attempted audio remains accounted even when that write times out. A ping from the provider is
+answered by the session's next read or write rather than a write of its own, so a read that loses
+its `select!` branch drops nothing. A live session hands each
 message to its connection's writer in order and waits for room rather than dropping one; a write of
 one message to the caller that does not finish within two seconds ends the session as gone, and a
 hand-over waiting on that writer fails at once.

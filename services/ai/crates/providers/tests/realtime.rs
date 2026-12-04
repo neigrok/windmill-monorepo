@@ -187,3 +187,86 @@ fn session_configuration_cannot_smuggle_a_model_or_identity_into_query() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_ping_the_provider_is_slow_to_take_the_answer_to_survives_a_read_another_branch_outruns()
+{
+    const PINGS: usize = 40_000;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!(
+        "ws://{}/v1/realtime?intent=transcription",
+        listener.local_addr().unwrap()
+    );
+    let provider = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut socket = tokio_tungstenite::accept_async(socket).await.unwrap();
+        let config: Value =
+            serde_json::from_str(socket.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+        socket
+            .send(Message::Text(
+                json!({"type":"session.updated","session":config["session"]})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+        for _ in 0..PINGS {
+            if socket
+                .send(Message::Ping(vec![7; 125].into()))
+                .await
+                .is_err()
+            {
+                return 0;
+            }
+        }
+        let mut pongs = 0;
+        while pongs < PINGS {
+            match socket.next().await {
+                Some(Ok(Message::Pong(payload))) => {
+                    assert_eq!(payload.as_ref(), [7; 125]);
+                    pongs += 1;
+                }
+                Some(Ok(_)) => {}
+                Some(Err(_)) | None => return pongs,
+            }
+        }
+        socket
+            .send(Message::Text(
+                json!({"type":"conversation.item.input_audio_transcription.delta","item_id":"one","delta":"after the pongs"})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+        pongs
+    });
+    let client = LiveClient::new(LiveConfig {
+        url,
+        key: Secret::new("test".into()),
+        model: "gpt-live-transcribe".into(),
+        delay: "low".into(),
+    })
+    .unwrap();
+    let mut session = client.open().await.unwrap();
+    let event = tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            tokio::select! {
+                event = session.next_event() => break event,
+                () = tokio::time::sleep(Duration::from_millis(20)) => {}
+            }
+        }
+    })
+    .await
+    .expect("the provider's event did not arrive");
+    assert!(
+        matches!(&event, Ok(LiveEvent::Text { item_id, delta }) if item_id == "one" && delta == "after the pongs"),
+        "the session lost its provider: {}",
+        match event {
+            Ok(LiveEvent::Closed) => "closed",
+            Ok(_) => "another event",
+            Err(_) => "failed",
+        }
+    );
+    assert!(!session.is_closed());
+    assert_eq!(provider.await.unwrap(), PINGS);
+}

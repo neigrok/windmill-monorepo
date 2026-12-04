@@ -171,8 +171,7 @@ impl LiveClient {
                             _ => return Err(ProviderFailure::protocol()),
                         }
                     }
-                    Message::Ping(_) => session.flush().await?,
-                    Message::Pong(_) => {}
+                    Message::Ping(_) | Message::Pong(_) => {}
                     _ => return Err(ProviderFailure::protocol()),
                 }
             }
@@ -201,32 +200,6 @@ impl LiveSession {
     async fn send(&mut self, message: Message) -> Result<(), ProviderFailure> {
         let mut socket = self.socket.take().ok_or_else(ProviderFailure::protocol)?;
         match tokio::time::timeout(LIVE_WRITE_TIMEOUT, socket.send(message)).await {
-            Ok(Ok(())) => {
-                self.socket = Some(socket);
-                Ok(())
-            }
-            Ok(Err(_)) => {
-                self.closed = true;
-                Err(ProviderFailure::new(
-                    FailureCode::ProviderFailed,
-                    Certainty::Assumed,
-                    FailureKind::Transport,
-                ))
-            }
-            Err(_) => {
-                self.closed = true;
-                Err(ProviderFailure::new(
-                    FailureCode::ProviderFailed,
-                    Certainty::Assumed,
-                    FailureKind::Timeout,
-                ))
-            }
-        }
-    }
-
-    async fn flush(&mut self) -> Result<(), ProviderFailure> {
-        let mut socket = self.socket.take().ok_or_else(ProviderFailure::protocol)?;
-        match tokio::time::timeout(LIVE_WRITE_TIMEOUT, socket.flush()).await {
             Ok(Ok(())) => {
                 self.socket = Some(socket);
                 Ok(())
@@ -323,8 +296,8 @@ impl LiveSession {
                         return Ok(event);
                     }
                 }
-                Message::Ping(_) => self.flush().await?,
-                Message::Pong(_) => {}
+                // The pong is queued and leaves with the next read or write, so a dropped read loses nothing.
+                Message::Ping(_) | Message::Pong(_) => {}
                 Message::Close(_) => {
                     self.closed = true;
                     return Ok(LiveEvent::Closed);
