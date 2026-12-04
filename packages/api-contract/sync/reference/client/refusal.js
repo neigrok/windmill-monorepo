@@ -331,8 +331,10 @@ export function applyWriteMap(replica, ctx, command, write) {
     if (mappings.length) rewriteEntry(registry, entry, new RecordMap(registry, mappings), { replayed: later.has(entry) ? replayed : [] });
   }
   if (joins.length || replayed.length) remapJournal(registry, replica, new RecordMap(registry, [...joins, ...replayed]));
-  const own = new RecordMap(registry, [...joins, ...replayed.filter(({ from, id }) => !sameJson(from, id))]);
+  const moved = [...joins, ...replayed.filter(({ from, id }) => !sameJson(from, id))];
+  const own = new RecordMap(registry, moved);
   for (const delta of command.predict ?? []) registry.references.remapRecord(command.scope, delta, own);
+  rewriteDeviceRows(replica, ctx, command, moved);
 
   for (const { w, source, previous } of items) {
     if (previous?.born !== undefined && w.born !== undefined && previous.born !== w.born) {
@@ -403,6 +405,7 @@ function applyScopedWriteMap(replica, ctx, command, write) {
     for (const entry of laterUnacked(replica, command).filter(isQueued)) rewriteEntry(registry, entry, map, { replayed });
     rewriteEntry(registry, command, map, { predictionOnly: true });
     remapJournal(registry, replica, map);
+    rewriteDeviceRows(replica, ctx, command, mappings);
   }
   for (const { item, source, previous } of items) {
     if (previous?.born !== undefined && item.born !== undefined && previous.born !== item.born) {
@@ -419,6 +422,35 @@ function applyScopedWriteMap(replica, ctx, command, write) {
     target.id = structuredClone(item.id);
     if (item.born !== undefined) target.born = item.born;
     if (!previous) targets.push(target);
+  }
+}
+
+// §7.7 write map step 1's product hook: each id a command's write map moved (`mappings`, none to itself), renamed
+// through `ctx.rewriteDeviceValue(product, key, value, type, from, to)` in the device rows of the command's product, and
+// alike in the rows its acts and cancellations journal, so an Undo still finds the row it takes back (§7.3 Device rows).
+// A context with no hook renames nothing, and a hook that answers nothing leaves the value as it was.
+function rewriteDeviceRows(replica, ctx, command, mappings) {
+  const { rewriteDeviceValue } = ctx;
+  const product = ctx.registry.productOfRef(command.scope);
+  if (!rewriteDeviceValue || !product) return;
+  for (const { t, from, id } of mappings) {
+    const rewritten = (key, value) => {
+      if (value === null || value === undefined) return value;
+      const next = rewriteDeviceValue(product, key, structuredClone(value), t, from, id);
+      return next === undefined ? value : next;
+    };
+    const rows = replica.device[product] ?? {};
+    for (const [key, value] of Object.entries(rows)) {
+      const next = rewritten(key, value);
+      if (!sameJson(next, value)) rows[key] = next;
+    }
+    for (const journaled of [...replica.journal, ...replica.cancellations]) {
+      for (const row of journaled.local ?? []) {
+        if (row.product !== product) continue;
+        row.before = rewritten(row.key, row.before);
+        row.written = rewritten(row.key, row.written);
+      }
+    }
   }
 }
 

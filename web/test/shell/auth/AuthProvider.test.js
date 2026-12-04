@@ -287,6 +287,27 @@ test('the seat-change hook runs before a sign-out finishes and before a sign-in 
       forgets: 1, status: 'signed-in', replica: 'bound' });
 });
 
+test('a write map’s joined id passes through every product’s device row hook in turn, and a hook’s throw reaches the engine as a push result hook’s does', async (t) => {
+  const state = await account(t);
+  const seen = [];
+  for (const [routes, name] of [[gymRoutes, 'gym'], [journalRoutes, 'journal']]) {
+    routes.sync.rewriteDeviceValue = (product, key, value) => { seen.push(name); return product === name ? { ...value, [name]: true } : value; };
+    t.after(() => { delete routes.sync.rewriteDeviceValue; });
+  }
+  const ledger = { to: 't_00000000000000a1', created: true, frontier: {}, items: {}, marks: null, kept: [],
+    refusal: { notice: 'notice:g1/0', settles: true, cleared: { t_00000000000000ee: 't_00000000000000b2' } } };
+  assert.deepEqual(state.opened.rewriteDeviceValue('roadmap', 'carry:t_00000000000000aa', ledger, 'tree', 't_00000000000000b2', 't_00000000000000c3'),
+    { ...ledger, refusal: { ...ledger.refusal, cleared: { t_00000000000000ee: 't_00000000000000c3' } } });
+  assert.deepEqual(state.opened.rewriteDeviceValue('gym', 'rack:coachImport', { kept: 1 }, 'routine', 'r1', 'r2'), { kept: 1, gym: true });
+  assert.deepEqual(seen, ['journal', 'gym', 'journal', 'gym'], 'each product is asked about each value, in the shell’s order');
+
+  const broken = new Error('product hook failed');
+  t.mock.method(journalRoutes.sync, 'rewriteDeviceValue', () => { throw broken; });
+  t.mock.method(journalRoutes.sync, 'onPushResult', () => { throw broken; });
+  assert.throws(() => state.opened.rewriteDeviceValue('gym', 'rack:coachImport', {}, 'routine', 'r1', 'r2'), broken);
+  assert.throws(() => state.opened.onPushResult({}), broken);
+});
+
 test('a sign-in the engine resumes as it starts runs the seat-change hook in the shell’s preparation', async (t) => {
   const state = await account(t);
   const seen = [];

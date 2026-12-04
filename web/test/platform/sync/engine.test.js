@@ -1103,6 +1103,34 @@ test('a malformed authenticated gap backs off as a transport failure without alt
   engine.close();
 });
 
+test('a join renames the id it mapped in the product\'s device rows and in the rows an act journals, through the product\'s hook, and nowhere it is not named', async () => {
+  const env = environment();
+  const rewriteDeviceValue = (product, key, value, type, from, to) => (product === 'probe' && type === 'run' && value?.run === from ? { ...value, run: to } : value);
+  env.options.rewriteDeviceValue = rewriteDeviceValue;
+  const engine = await open(env);
+  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  const start = (id) => ({ cmd: { name: 'probe.start', args: { id, startedAt: env.timers.time, join: true } },
+    predict: [{ op: 'create', t: 'run', id, f: { startedAt: env.timers.time } }] });
+  await engine.commit('self/probe', card(), start('run00001'));
+  await engine.send();
+  await engine.commitAct([
+    { scope: 'self/probe', changes: [{ op: 'update', t: 'card', id: 'card0001', f: { title: 'renamed' } }], opts: { local: { rack: { run: 'run00002' }, 'picture:other0001': { run: 'run00009' } } } },
+    { scope: 'self/probe', changes: [], opts: start('run00002') },
+  ], { undo: { version: 1, local: ['rack'], segments: [{ index: 0, recipes: [{ kind: 'fields', restoreCommand: 'probe.restore',
+    targets: [{ target: { scope: 'self/probe', t: 'card', id: 'card0001', slot: { kind: 'field', name: 'title' } } }] }] }] } });
+  await engine.send();
+  await engine.send();
+
+  const replica = engine.device.activeReplica;
+  assert.deepEqual(replica.entries().find((entry) => entry.intent.cmd?.args.id === 'run00002').writeTargets,
+    [{ t: 'run', from: 'run00002', id: 'run00001', born: replica.entries()[0].writeTargets[0].born }], 'the server joined the second start to the first run');
+  assert.deepEqual({ rows: replica.deviceRows('probe'), journaled: replica.journal.flatMap((act) => act.local ?? []) }, {
+    rows: { rack: { run: 'run00001' }, 'picture:other0001': { run: 'run00009' } },
+    journaled: [{ product: 'probe', key: 'rack', before: null, written: { run: 'run00001' } }],
+  });
+  engine.close();
+});
+
 test('changed-epoch successes and product receipts commit together, survive reload, and discard only untrusted refusals', async () => {
   const env = environment();
   let engine = await open(env);
