@@ -52,7 +52,8 @@ notices view that finds stored notices it cannot decode lists the rest and repor
 their count alone (at most 1,000), once that count changes to a new non-zero value (engine §7.6). Only a notices view's read
 reports it: notices no view reads report nothing. The report stands as sent once queued; one the bounded queue drops at
 capacity is not tried again until the count changes. A push answer to an opted entry that exceeds its byte bound reports `sync_push`
-as decode and changes nothing. An `ok` whose scoped receipt (engine E-7) or inverse outcomes (K-3) do
+as decode and changes nothing. A push result whose restamp cannot read a later entry at its receipt's records, or
+patch it in place, fails its transaction whole, as any engine write that throws, and reports `storage_write`. An `ok` whose scoped receipt (engine E-7) or inverse outcomes (K-3) do
 not decode still acknowledges its entry with no receipt, ending its predictions until the pull brings
 the rows, and reports `sync_admission` as malformed, as a 400 answer does; a receipt's ids never leave
 the phone. The status reads apart whether a replica a sign-out kept still holds work (`keptWork`): where a kept

@@ -438,6 +438,77 @@ public struct IndexedEntry: Sendable {
   }
 }
 
+// Where a delta stands in an entry: its intent's deltas, a legacy command's prediction, or an opted command's projection
+// (the projection's index, then the delta's).
+public enum DeltaPlace: Sendable, Hashable, Comparable {
+  case intent(Int)
+  case predict(Int)
+  case projection(Int, Int)
+}
+
+// A queued entry as an ACK restamps it (§7.7): its head, and of its deltas and guards only those at the records the
+// receipt names, each by its place in the entry, so a restamp rewrites those where they stand and never reads or writes
+// the rest. A push answer's load reads a queued entry only its receipt names so from the store; a load that holds an
+// entry whole cuts one from it.
+public struct EntryExcerpt: Sendable, Hashable {
+  public let localId: String
+  public let commitOrder: Int64
+  public let scope: ScopeRef
+  public let stamp: Stamp
+  // Each projection's scope, by its index: the scope its deltas write.
+  public let projectionScopes: [ScopeRef]
+  public internal(set) var deltas: [DeltaPlace: Delta]
+  // Its guards at those records, by their index in the intent.
+  public internal(set) var guards: [Int: Guard]
+
+  public init(localId: String, commitOrder: Int64, scope: ScopeRef, stamp: Stamp, projectionScopes: [ScopeRef],
+              deltas: [DeltaPlace: Delta], guards: [Int: Guard]) {
+    self.localId = localId
+    self.commitOrder = commitOrder
+    self.scope = scope
+    self.stamp = stamp
+    self.projectionScopes = projectionScopes
+    self.deltas = deltas
+    self.guards = guards
+  }
+
+  public init(of entry: OutboxEntry, at records: Set<RecordAddress>) {
+    var deltas: [DeltaPlace: Delta] = [:]
+    let take = { (place: DeltaPlace, scope: ScopeRef, delta: Delta) in
+      if records.contains(RecordAddress(scope: scope, key: delta.key)) { deltas[place] = delta }
+    }
+    for (index, delta) in entry.intent.deltas.enumerated() { take(.intent(index), entry.scope, delta) }
+    for (index, delta) in entry.predict.enumerated() { take(.predict(index), entry.scope, delta) }
+    for (p, projection) in (entry.predictions ?? []).enumerated() {
+      for (index, delta) in projection.deltas.enumerated() { take(.projection(p, index), projection.scope, delta) }
+    }
+    let guards = entry.intent.guards.enumerated().filter { records.contains(RecordAddress(scope: entry.scope, key: $0.element.key)) }
+    self.init(localId: entry.localId, commitOrder: entry.commitOrder, scope: entry.scope, stamp: entry.stamp,
+              projectionScopes: (entry.predictions ?? []).map(\.scope), deltas: deltas,
+              guards: Dictionary(uniqueKeysWithValues: guards.map { ($0.offset, $0.element) }))
+  }
+
+  // The scope a delta at `place` writes.
+  public func scope(of place: DeltaPlace) -> ScopeRef {
+    if case .projection(let p, _) = place { return projectionScopes[p] }
+    return scope
+  }
+
+  // Whether it holds a delta or a guard at any of `records`.
+  public func names(_ records: Set<RecordAddress>) -> Bool {
+    deltas.contains { records.contains(RecordAddress(scope: scope(of: $0.key), key: $0.value.key)) }
+      || guards.values.contains { records.contains(RecordAddress(scope: scope, key: $0.key)) }
+  }
+
+  // `entry` with this excerpt's deltas and guards in their places.
+  public func patched(_ entry: OutboxEntry) -> OutboxEntry {
+    var entry = entry
+    for (place, delta) in deltas { entry.replace(at: place, with: delta) }
+    for (index, guarded) in guards { entry.replace(guardAt: index, with: guarded) }
+    return entry
+  }
+}
+
 // MARK: - Scopes: cursors, staging, spent ids, known scopes
 
 public struct CursorRecord: Sendable, Hashable {

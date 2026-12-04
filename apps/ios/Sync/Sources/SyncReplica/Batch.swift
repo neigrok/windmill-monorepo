@@ -9,6 +9,9 @@ public enum ReplicaWrite: Sendable, Hashable {
   case meta(ReplicaMeta)
   case rename(to: String)
   case putEntry(OutboxEntry)
+  // A queued entry an ACK restamped at the records its receipt names (§7.7): those deltas and guards in their places, the
+  // entry's others as stored.
+  case patchEntry(EntryExcerpt)
   case deleteEntry(String)
   case putRow(ScopeRef, Row)
   case deleteRow(ScopeRef, RecordKey)
