@@ -795,9 +795,9 @@ async function scenarios(browser, { secret, second, session, intake, empty, carr
       }
       assert.ok(gone, 'the deleted roadmap left every list');
     });
-    await check('§6: a change to a roadmap another device deleted is kept here with its reason; Copy takes its words, Discard asks once and empties the list, and the account menu\'s entry leaves with it', async () => {
+    await check('§6: a change to a roadmap another device deleted is kept on this browser with its reason; Copy takes its words, Discard asks once and empties the list, and the account menu\'s entry leaves with it', async () => {
       const knotAddress = `#/app/${knot}`;
-      assert.equal((await a.accountMenu()).some((row) => row.startsWith('Kept here')), false, 'nothing is kept before');
+      assert.equal((await a.accountMenu()).some((row) => row.startsWith('Kept on this browser')), false, 'nothing is kept before');
       await a.board(knotAddress);
       await a.offline();
       await a.rename('Tie a bowline', 'Tie a running bowline');
@@ -815,15 +815,15 @@ async function scenarios(browser, { secret, second, session, intake, empty, carr
       }
       assert.ok(gone, 'the deletion reached the server');
       await a.context.setOffline(false);
-      assert.ok(await a.menuUntil((rows) => rows.includes('Kept here · 1')), 'the account menu offers Kept here with one change');
+      assert.ok(await a.menuUntil((rows) => rows.includes('Kept on this browser · 1')), 'the account menu offers Kept on this browser with one change');
 
       await a.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
       await a.page.goto(`${origin}/app`);
       await a.page.locator('.wm-head-seat button[aria-expanded]').click();
-      await a.page.getByRole('menuitem', { name: 'Kept here · 1', exact: true }).click();
-      const list = a.page.getByRole('dialog', { name: 'Changes kept here', exact: true });
+      await a.page.getByRole('menuitem', { name: 'Kept on this browser · 1', exact: true }).click();
+      const list = a.page.getByRole('dialog', { name: 'Kept on this browser', exact: true });
       await list.waitFor();
-      assert.deepEqual(await list.locator('.st-kept-row').evaluateAll((rows) => rows.map((row) => [row.querySelector('.st-kept-row-title').textContent, row.querySelector('.st-kept-reason').textContent])),
+      assert.deepEqual(await list.locator('.st-kept-row').evaluateAll((rows) => rows.map((row) => [row.querySelector('.st-kept-row-title').textContent, row.querySelector('.st-kept-row-summary').textContent])),
         [['Tie a running bowline', 'Roadmap deleted elsewhere.']], 'the list shows the change with its reason');
       await shoot(a, 'kept-1440-list');
       await list.getByRole('button', { name: 'Copy', exact: true }).click();
@@ -834,23 +834,23 @@ async function scenarios(browser, { secret, second, session, intake, empty, carr
 
       await a.page.setViewportSize({ width: 390, height: 844 });
       await a.page.locator('.wm-head-seat button[aria-expanded]').click();
-      await a.page.getByRole('menuitem', { name: 'Kept here · 1', exact: true }).click();
-      const page = a.page.getByRole('dialog', { name: 'Kept here', exact: true });
+      await a.page.getByRole('menuitem', { name: 'Kept on this browser · 1', exact: true }).click();
+      const page = a.page.locator('.st-kept-page');
       await page.locator('.st-kept-count').waitFor();
-      assert.equal(await page.locator('.st-kept-count').innerText(), '1 change', 'the list\'s page counts one change');
+      assert.equal(await page.locator('.st-kept-count').innerText(), '1 kept', 'the list\'s page counts one change');
       await shoot(a, 'kept-390-list');
       await page.locator('.st-kept-row').click();
       await page.getByRole('button', { name: 'Copy', exact: true }).click();
       await page.getByText('Copied', { exact: true }).waitFor();
       await shoot(a, 'kept-390-copied');
-      await page.getByRole('button', { name: 'Discard', exact: true }).click();
+      await page.locator('.st-kept-band').getByRole('button', { name: 'Discard', exact: true }).click();
       const ask = a.page.getByRole('alertdialog', { name: 'Discard this change?', exact: true });
       await ask.waitFor();
       await shoot(a, 'kept-390-ask');
       await ask.getByRole('button', { name: 'Discard', exact: true }).click();
       await a.page.locator('.st-kept').waitFor({ state: 'detached' });
       await a.page.setViewportSize({ width: 1440, height: 1000 });
-      assert.equal((await a.accountMenu()).some((row) => row.startsWith('Kept here')), false, 'the entry left with the last change');
+      assert.equal((await a.accountMenu()).some((row) => row.startsWith('Kept on this browser')), false, 'the entry left with the last change');
     });
     await accountChoices(browser, { session, empty }, account, check, devices);
     await readersAndBirths(browser, { session, stranger, climber }, account, check, devices);

@@ -95,7 +95,8 @@ node --test --test-concurrency=1 --test-timeout=120000 \
   test/products/roadmap/coach/coachPage.browser.test.js \
   test/products/roadmap/coach/roomCoach.corners.browser.test.js \
   test/products/roadmap/coach/roomProposals.browser.test.js \
-  test/products/roadmap/identity/doors.replica.browser.test.js
+  test/products/roadmap/identity/doors.replica.browser.test.js \
+  test/products/roadmap/kept/KeptHere.browser.test.js
 ```
 
 Keep this consumer list current when another hook, rendered door or browser host starts executing the
@@ -247,7 +248,7 @@ browser tests and include it in the final verification gates:
 `npm run test:roadmap:server -- /absolute/backend/build` drives the roadmap room's writes end to end on a local stack
 (`scripts/e2e-roadmap-replica.mjs`), the server's roadmap engine on: Undo and Redo, edits made offline syncing on
 reconnect, a change against another device's delete, a roadmap's deletion, a change to a roadmap another device deleted,
-kept in the account menu's Kept here, to copy and discard, flow 50's sign-in and sign-out questions, the carry-over of a
+kept in the account menu's Kept on this browser, to copy and discard, flow 50's sign-in and sign-out questions, the carry-over of a
 browser holding the old bundle's stores, Settings' export from the device's copy with no connection, readers and births: a
 stranger, signed out and signed in, reading a public roadmap and the subtree its step owns, each followed as it opens and
 dropped on leaving; a private roadmap the room cannot load, of which the browser keeps nothing; a browser that keeps

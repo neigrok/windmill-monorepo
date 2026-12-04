@@ -1,4 +1,4 @@
-// Kept here beside every room: roadmap's notices in every scope offered as the account menu's row while the list shows a
+// Kept on this browser beside every room: roadmap's notices in every scope offered as the account menu's row while the list shows a
 // change, the row's count the list's count, withdrawn once the last change is discarded, and each notice told once; a
 // refusal the carry-over settles is none of them.
 
@@ -8,6 +8,8 @@ import { browserWith, gymAccount, loadScreen, renderHook, settle } from '../../g
 
 const stamp = '1000:0:r_aaaaaaaaaaaa';
 const notice = (n, scope, d, code = 'scope-dead') => ({ id: `notice:g${n}/0`, scope, code, content: { d }, at: 1800000000000 });
+// The list Kept on this browser renders, null while it is closed.
+const listIn = (tree) => tree.props.children[0] && tree.props.children[0].props.children;
 
 test('the account menu is offered Kept here with the count of changes the list shows, the list opens from it, and the row leaves with the last change', async (t) => {
   browserWith();
@@ -24,13 +26,13 @@ test('the account menu is offered Kept here with the count of changes the list s
   const menu = renderHook(t, () => useOfferedAccountRows(), { live: true });
   const kept = renderHook(t, () => KeptHere(), { live: true });
   await settle();
-  assert.deepEqual(menu.tree.map(({ label, count }) => ({ label, count })), [{ label: 'Kept here', count: 1 }]);
+  assert.deepEqual(menu.tree.map(({ label, count }) => ({ label, count })), [{ label: 'Kept on this browser', count: 1 }]);
   assert.deepEqual(JSON.parse(globalThis.window.localStorage.getItem('windmill:roadmap:kept-told')), ['notice:g1/0', 'notice:g2/0', 'notice:g3/0'],
     'every notice of roadmap\'s is told or reported once, a change that cannot land whether or not the list shows it');
-  assert.equal(kept.tree, null);
+  assert.equal(listIn(kept.tree), null);
 
   menu.tree[0].onSelect();
-  const list = kept.tree.props.children;
+  const list = listIn(kept.tree);
   assert.equal(list.type.name, 'KeptList');
   assert.deepEqual(list.props.notices.map(({ id }) => id), ['notice:g1/0', 'notice:g2/0', 'notice:g3/0']);
 
@@ -56,10 +58,10 @@ test('the records the carry-over set aside in the replica’s ledger join the li
   const menu = renderHook(t, () => useOfferedAccountRows(), { live: true });
   const here = renderHook(t, () => KeptHere(), { live: true });
   await settle();
-  assert.deepEqual(menu.tree.map(({ label, count }) => ({ label, count })), [{ label: 'Kept here', count: 1 }]);
+  assert.deepEqual(menu.tree.map(({ label, count }) => ({ label, count })), [{ label: 'Kept on this browser', count: 1 }]);
   assert.deepEqual(JSON.parse(globalThis.window.localStorage.getItem('windmill:roadmap:kept-told')), ['carry:k1', 'carry:k2', 'carry:k3']);
   menu.tree[0].onSelect();
-  assert.deepEqual(here.tree.props.children.props.carried.map(({ old, id }) => [old, id]),
+  assert.deepEqual(listIn(here.tree).props.carried.map(({ old, id }) => [old, id]),
     [['t_0000000000000001', 'k1'], ['t_0000000000000001', 'k2'], ['t_0000000000000001', 'k3']]);
   await engine.write(null, (device) => {
     const row = device.activeReplica.deviceRows('roadmap')['carry:t_0000000000000001'];
@@ -91,7 +93,7 @@ test('a refusal the carry-over settles is its own: not in the list, not told and
   const kept = renderHook(t, () => KeptHere(), { live: true });
   await settle();
   assert.deepEqual(JSON.parse(globalThis.window.localStorage.getItem('windmill:roadmap:kept-told')), ['notice:g3/0']);
-  assert.deepEqual(menu.tree.map(({ label, count }) => ({ label, count })), [{ label: 'Kept here', count: 1 }]);
+  assert.deepEqual(menu.tree.map(({ label, count }) => ({ label, count })), [{ label: 'Kept on this browser', count: 1 }]);
   menu.tree[0].onSelect();
-  assert.deepEqual(kept.tree.props.children.props.notices.map(({ id }) => id), ['notice:g3/0']);
+  assert.deepEqual(listIn(kept.tree).props.notices.map(({ id }) => id), ['notice:g3/0']);
 });

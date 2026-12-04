@@ -29,7 +29,7 @@ point for the component showcase.
 | `activity/`, `ceremony/` | Activity presentation and animation sequencing |
 | `paste/`, `quests/`, `demo/` | Import grammar and composition, the starter quests' shelf, read from the shared roster (`packages/api-contract/roadmap/quests/`), and the playable demo |
 | `share/`, `browse/` | Publishing, Fork (`share/forkTree.js`), portraits and the public gallery |
-| `kept/` | The one list of what cannot land (§6, flow 49): roadmap's notices in every scope read by the domain, but the refusals the carry-over settles (`CarriedRefusals`), and the records the carry-over set aside, each a kept change in the list's words, offered from the shell's account menu and shown as a dialog or as pages; `RoadmapSession.jsx` mounts it beside every room. The domain reads a notice the carry-over keeps part by part and places a kept sub-roadmap back under its step or as a roadmap of its own (flow 56: `domain/carry.js`'s `KeptNotice`, `AddBack` and `AddAsRoadmap`), which the list does not offer yet |
+| `kept/` | Kept on this browser, the one list of what cannot land (§6, flows 49 and 56): roadmap's notices in every scope read by the domain, but the refusals the carry-over settles (`CarriedRefusals`), the records the carry-over set aside, and the parts of each refused carry's notice a ledger keeps, each in the list's words, offered from the shell's account menu and shown as a dialog or as pages, with Copy, Discard and, for a kept sub-roadmap, Add back or Add as roadmap (`domain/carry.js`'s `AddBack`, `AddAsRoadmap` and `DiscardKeptPart`); `RoadmapSession.jsx` mounts it beside every room |
 | `carry/` | The carry-over (§8.2): what the old bundle's stores hold (`OldStores.js`, the stores read through their own classes and the old format, `oldFormat/`, what each roadmap's entries come to as the domain's acts, and `CarryNotes`, what the carry-over remembers in this browser from load to load), and the run (`CarryOver.js`) that moves each roadmap only into the replica it started on and that the roadmap belongs to, under a browser lock with its ledger (`domain/carryLedger.js`, a device row that follows a sub-roadmap the server joins to another through roadmap's write map hook, `rewriteDeviceValue`, so it names where the person's work went), and deletes each entry once carried and, for a roadmap it created, once the server took it. A roadmap whose creation the server refused is placed again in the account that added it once that refusal has settled, as changes where the account's list holds its id and under a fresh id otherwise, in an act that also writes, over its old stores, the roadmap's own records its notice holds, the edits made to it signed out among them (`domain/carry.js`'s `RefusedRoadmap` and `CarryRefusedRoadmap`), and what the device lost of the Coach records the notice holds about it (`CarriedConversations` and `CarryConversations`, over the notice's fold `NoticeRecords`), and the notice goes once they all are; `RoadmapSession.jsx` starts it on every load, again as another replica becomes active or the active one is bound to another account, and again as the connection returns to a run that left a roadmap waiting. An account's sign-out Discard takes the old roadmaps its question named (`carry/accountChange.js`) |
 | `tending/`, `reminders/`, `settings/` | Ask AI, reminder preferences and account data export |
 | `marketing/` | Product landing, metadata and self-playing scenes |
@@ -60,7 +60,7 @@ container query on it. Every width in this document is the room's unless it says
 | Desktop | 1024px and up | Three columns | Step page and selection bar; camera pill |
 
 What leaves the room's box follows the window: the layers on the document's body (the step composer and its picker,
-the guide's note, the phone's roadmap sheet, a draft's recovery and its discard question, Kept here), the draft notice
+the guide's note, the phone's roadmap sheet, a draft's recovery and its discard question, Kept on this browser), the draft notice
 in the Shell's notice slot, the pages that are not the room (Your roadmaps, the birth page, the quest shelf, Browse),
 and Coach's docking, which asks whether the window leaves the room 744px. A phone card's swipe reads the window's edge.
 The editor follows the window's band too (`editorOf`): a desktop window keeps the desktop editor (⌘A, ⌘Z and ⇧⌘Z,
@@ -248,24 +248,38 @@ Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.j
   `ReplicaReading` answers `subscribeStatus` and `statusSnapshot` from the engine's
   `connection` and its auth and upgrade stops (Offline while the browser reports no network, and after the grace while
   the server goes unanswered), and the `outbox` counts of `tree/T` and its overlay the server has not taken, ready or
-  sent, those a command predicts into them included. It never says refused: what cannot land waits in Kept here.
-- **Kept here.** Roadmap's session (`RoadmapSession.jsx`, the route table's `session`) mounts
+  sent, those a command predicts into them included. It never says refused: what cannot land waits in Kept on this browser.
+- **Kept on this browser.** Roadmap's session (`RoadmapSession.jsx`, the route table's `session`) mounts
   `kept/KeptHere.jsx` beside the step draft's provider, above every room. It reads roadmap's notices in every scope through
   the engine (`useSyncNotices`), a forgotten roadmap's `scope-dead` among them, and `kept/KeptChanges.js` reads each through
-  the domain's `cannotLand` into a kept change: its reason, its title (its own words, else the name the device last read
-  of it in its roadmap) and every word it holds. After them come the records the carry-over set aside in the active
-  replica's ledger rows (the domain's `carriedKept`), each named by its own words or by the step or roadmap it belonged to. While the list shows a change, the session offers the shell's account
-  menu `Kept here · N` (flow 49.06, `useAccountRowOffer`), N the list's count. Choosing it opens `kept/KeptList.jsx`, on the document's body: in a window of
-  1024px and wider a dialog, the list beside the change it selected with Copy (49.01); below, a page of the list with its count
-  and Close (49.02), a page of a change with Copy, Copied, or Copy failed and Select text, and Discard (49.03, 49.05,
-  49.08), and Discard's one question on a page of its own (49.04). Discard dismisses the notice, or lets the ledger go of
-  a carried record (`DiscardKept`); the list closes when it holds nothing. The boards do not draw, so the list does not build: a layout for 744–1023px (the pages show there),
-  Discard and a copy's outcome in a window from 1024px, the empty list, a change with no words of its own (a mark, a pointer, a link
-  between steps) and a record the carry-over kept whole past its bound (`pastBound`, §8.2); the last two are neither
-  listed nor counted. Each change that cannot land is told once (`roadmap_write_cannot_land`), and a notice no rule lists reports
-  `roadmap-kept-unexpected` once, `kept/toldNotices.js` keeping the told ids for the page load and, where the browser
-  keeps storage, the ids of the told notices and carried records the engine still holds. A Discard the engine answers `false`, the notice no
-  longer held, closes the change quietly.
+  the domain's `cannotLand` into a kept change (flow 49): its reason, its title (its own words, else the name the device last
+  read of it in its roadmap) and every word it holds. After them come the records the carry-over set aside in the active
+  replica's ledger rows (the domain's `carriedKept`), each named by its own words or by the step or roadmap it belonged to.
+  A refused carry's notice that a ledger names and does not settle is read part by part (flow 56): `KeptPart.read`, over
+  the engine's current views at each publication and each notice on its own, turns the domain's `KeptNotice` into
+  `KeptPart`s, each a sub-roadmap made signed out with its steps, their notes and subtasks, a Coach chat about a roadmap
+  the account does not hold with its messages, or the edits or Coach messages the carry could not apply by the name each
+  took; a notice whose read throws lists nothing and reports `roadmap-kept-read`. These lead the list. While the list shows
+  anything, the session offers the shell's account menu `Kept on this browser · N` (56.18, `useAccountRowOffer`), N the
+  list's count. Choosing it opens `kept/KeptList.jsx` on the document's body, in the Instrument look the boards draw: in a
+  window of 1024px and wider a dialog below the room's head, the list beside the item it selected (56.01–56.03), Discard
+  asking in a popover anchored to it (56.04); below, a page under the shell head with the step page's bar, the list with
+  its count (56.07), a page of an item with its acts in a reach band (56.08–56.10), and Discard asking in a bottom sheet
+  (56.11). A kept sub-roadmap is added back under its step in one act (`AddBack`), or, where its roadmap is gone or its
+  step taken or past the depth limit, added as a roadmap of its own (`AddAsRoadmap`, 56.16); one made under a sub-roadmap
+  still kept offers Copy and Discard, and says to add that one first. Discard dismisses a change's notice, lets the ledger go of a carried record (`DiscardKept`),
+  or clears a part (`DiscardKeptPart`), and the notice is dismissed once its ledger says nothing is left; its question
+  goes with an item that leaves the list meanwhile. A placed
+  sub-roadmap is said by a toast whose Open closes the list and opens it (56.14, 56.19). The list closes when its last
+  item goes; opened with nothing in it, from a stale toast, it says *Nothing is kept on this browser.* (56.06, 56.13). A
+  sign-in that left work is told once by a toast whose View opens the list at it (56.05, 56.12). The boards do not draw,
+  so the list does not build: a layout for 744–1023px (the pages show there), a change with no words of its own (a mark, a
+  pointer, a link between steps) and a record the carry-over kept whole past its bound (`pastBound`, §8.2); the last two
+  are neither listed nor counted. Each change that cannot land is told once (`roadmap_write_cannot_land`), and a notice no
+  rule lists reports `roadmap-kept-unexpected` once, `kept/toldNotices.js` keeping the told ids for the page load and,
+  where the browser keeps storage, the ids of the told notices and carried records the engine still holds; the toast
+  tells a kept notice once by the same ids. A Discard the engine answers `false`, the notice no longer held, closes the
+  change quietly.
 - **Sign-in and sign-out (flow 50).** The engine's lineage rule adds the roadmaps made signed out to an account that
   holds none without asking. Where it holds some, the shell asks *Add your roadmaps?* in roadmap's words
   (`carry/accountChange.js`, through the route table's `sync` group): every roadmap the signed-out work changes, as its
