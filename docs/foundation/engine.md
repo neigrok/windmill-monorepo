@@ -2192,7 +2192,8 @@ required markers. Additional well-formed discovered scopes are accepted and pers
 empty-d markers. A response over `SCOPED_RESPONSE_MAX_BYTES` that answers a scoped entry is a transport
 failure. A rejected receipt never stops sync: its `ok` is *unreadable*, and still acknowledges its entry,
 since the server holds the write. The entry records no receipt, every projection of it ends at once (the
-pull brings its rows), its source's Undo history is `unavailable`, an inverse slot settles skipped
+pull brings its rows) but a joined one (§7.7 **Joined predictions**), which the next pull of its scope
+covers, its source's Undo history is `unavailable`, an inverse slot settles skipped
 `invalid`, and the response emits `sync-push-malformed`, with no receipt content. A continuation has positive safe-integer `n ≤ lastN + 1`, strictly after every
 returned result, and nonnegative safe-integer `retryAfterMs`; malformed metadata is a static transport
 failure with no ACK mutation. An authenticated changed-epoch `200` triggers atomic recovery before ordinary result batches.
@@ -2605,7 +2606,8 @@ predicted creating in those scopes (a subtree's genesis kinds) are not created b
 the receipt stamps none of them, so their predicted borns name no incarnation the server holds.
 While the command is acked and that projection uncovered, every held or ready entry that carries
 such a born, as a `born` or a life, is held back (§7.4), and so are the entries that depend on it,
-the marks of its steps among them. When the scope's cursor covers the projection (§7.5 step 2),
+the marks of its steps among them. When the scope's cursor covers the projection (§7.5 step 2), in
+the transaction that covers it, a push result's included when the device pulled the scope first,
 each such record takes, in the entries after the command that carry its predicted born, the born
 the scope gives it: its confirmed row's, alive, or its spent id's, dead (the write then meets
 `record-dead`, as any write to a record deleted elsewhere). With neither, the first carrying delta
@@ -2614,9 +2616,13 @@ later ones carry that born. Nothing else ends the wait than what ends the projec
 command's acknowledgement: the scope covered; the scope known gone or no longer observed (§7.9),
 which releases the entries unchanged, and a server refusal then keeps them in a notice; a sign-out,
 whose finish resolves acked entries (§7.10); an epoch change, which returns the command to replay
-(§7.4), after which a join waits again for the new answer's projection. A carried create whose
-derived id the joined scope already holds under another born is refused `id-taken` with its notice,
-as in any one scope.
+(§7.4), after which a join waits again for the new answer's projection. An unreadable receipt
+(§7.4) leaves the projection for the next pull of its scope to cover. No projection is covered
+without its rebase. A held-back command still stops numbering (§7.4), so while one waits on a joined
+scope the entries after it wait too: the wait lasts until a pull of that scope reaches its head, on
+the connection the push uses, or until one of the ends above. A carried create whose derived id
+the joined scope already holds under another born is refused `id-taken` with its notice, as in any
+one scope.
 
 **Restamp rule.** Used by `clock-skew` recovery and by the write map (steps 2 and 3). It moves only
 registers an entry wrote, which carry a stamp at or after the entry's `stamp`. A register an entry

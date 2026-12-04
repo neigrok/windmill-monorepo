@@ -15,7 +15,7 @@ import { applyInverseResult, checkInverseResult, passesBarrier, resolveReference
 import { retainOutcome, stepPreimagesOver } from './journal.js';
 import { epochChange, reidentify, renewActor } from './lifecycle.js';
 import { resolveIfCovered } from './puller.js';
-import { applyAcceptedVersions, applyWriteMap, joinedPredictions, onRefused, refuseOutgrown } from './refusal.js';
+import { applyAcceptedVersions, applyWriteMap, joinedPredictions, joinedScopes, onRefused, refuseOutgrown } from './refusal.js';
 import { effectsOf, mergePredictions } from './projections.js';
 
 // §7.4 held back: the ready entries that depend (§7.7 step 3) on a held or held-back entry or on an
@@ -275,7 +275,12 @@ function applyUnreadable(replica, ctx, entry, result, body) {
   entry.resultEpoch = body.epoch;
   replica.raiseAdmittedHigh((entry.intent.d ?? []).flatMap(stampsOf));
   if (result.write) applyWriteMap(replica, ctx, entry, result.write);
-  for (const projection of entry.predictions ?? []) projection.covered = true;
+  // A joined projection waits for the next pull of its scope, which rebases what later entries carry of it (§7.7).
+  const joined = joinedScopes(ctx.registry, entry);
+  for (const projection of entry.predictions ?? []) {
+    if (joined.has(projection.scope)) projection.resultSeq = 0;
+    else projection.covered = true;
+  }
   retainOutcome(replica, entry.localId, { epoch: body.epoch, n: result.n, outcome: 'ok' });
   resolveIfCovered(replica, ctx, entry);
   applyInverseResult(replica, entry, { s: 'refused', code: 'invalid' }, body.epoch);

@@ -422,14 +422,20 @@ function applyScopedWriteMap(replica, ctx, command, write) {
   }
 }
 
+// The scopes a command's write map joined to another governing record's: those its retained targets of a governing type
+// whose id moved govern.
+export function joinedScopes(registry, command) {
+  return new Set((command.writeTargets ?? []).filter((target) => !sameJson(target.from, target.id))
+    .flatMap((target) => registry.governedScopes(target.t, target.id)));
+}
+
 // §7.7 joined predictions: the records an acked command predicted creating in a scope its write map joined to another
 // governing record's (a retained target of a governing type whose id moved), which no receipt stamped. The server
 // created none of them, so their predicted borns name no incarnation it holds, until a pull of that scope shows which
 // one does. Answers `{scope, delta}` for each, while its projection is uncovered.
 export function joinedPredictions(registry, command) {
   if (command.state !== 'acked' || !command.predictions) return [];
-  const joined = new Set((command.writeTargets ?? []).filter((target) => !sameJson(target.from, target.id))
-    .flatMap((target) => registry.governedScopes(target.t, target.id)));
+  const joined = joinedScopes(registry, command);
   return command.predictions.filter((projection) => !projection.covered && joined.has(projection.scope)).flatMap(({ scope, d }) => {
     const rows = command.acceptedEffects?.find((effect) => effect.scope === scope)?.rows ?? [];
     const stamped = (delta) => rows.some((row) => row.t === delta.t && sameJson(row.id, delta.id) && row.slots.some(({ slot }) => slot.kind === 'born'));

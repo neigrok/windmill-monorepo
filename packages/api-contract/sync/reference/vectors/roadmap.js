@@ -578,8 +578,33 @@ function joinedVectors() {
   const epoch = stepsVector('an epoch change ends the wait with the planting\'s acknowledgement: the planting replays first, its join waits again for S\'s pull, and then everything lands',
     { ...renewed, steps: settled.steps });
 
+  // S pulled before the push: the acknowledgement finds the joined scope covered, and rebases in its own transaction.
+  const pulledFirst = (name, world) => {
+    const device = { device: deviceOf(world) };
+    const joined = exchanged(device, world, pulledSteps(world, addedBack(), scopes, 5002), 5003);
+    const landedAfter = exchanged(device, joined.state, joined.steps, 6100);
+    assert.deepEqual(landedAfter.results.map(({ s }) => s), ['ok', 'ok'], `${name}: everything lands`);
+    return { vector: stepsVector(name, { ...device, steps: landedAfter.steps }), state: landedAfter.state };
+  };
+  const coveredAlive = pulledFirst('a join whose sub-roadmap the device pulled before the push is acknowledged covered, and rebases there: the kind renames land on the kinds S holds', joinedWorld());
+  assert.deepEqual([labelOf(coveredAlive.state, 'build'), labelOf(coveredAlive.state, 'learn')], ['Make', 'Study']);
+  const coveredAbsent = pulledFirst('a join whose sub-roadmap without genesis kinds the device pulled before the push is acknowledged covered, and each renamed kind lands as its create', stateOf(world()));
+  assert.deepEqual([labelOf(coveredAbsent.state, 'build'), labelOf(coveredAbsent.state, 'learn')], ['Make', 'Study']);
+
+  const sent = runSteps({ ...device, steps: [...addedBack(), { op: 'push', deviceNow: 5003 }] }, roadmapRegistry).returns.at(-1);
+  const answered = served(joinedWorld(), sent, 6003);
+  const unreadableResponse = structuredClone(answered.response);
+  delete unreadableResponse.body.results[0].detail;
+  const unreadableSteps = [...addedBack(), { op: 'push', deviceNow: 5003 }, { op: 'pushResponse', deviceNow: 6003, response: unreadableResponse }];
+  const stillWaiting = exchanged(device, answered.state, unreadableSteps, 6100);
+  assert.equal(stillWaiting.results, null);
+  const readAfter = exchanged(device, stillWaiting.state, pulledSteps(stillWaiting.state, stillWaiting.steps, scopes, 6500), 6600);
+  assert.deepEqual(readAfter.results.map(({ s }) => s), ['ok', 'ok']);
+  const unreadable = stepsVector('a join acknowledged with an unreadable receipt waits for the next pull of the joined sub-roadmap, and then lands whole',
+    { ...device, steps: readAfter.steps });
+
   const undo = undoneJoin();
-  return [alive.vector, absent.vector, deleted.vector, released, dormant, epoch, undo];
+  return [alive.vector, absent.vector, deleted.vector, released, dormant, epoch, coveredAlive.vector, coveredAbsent.vector, unreadable, undo];
 }
 
 // Undo of a planting the server joined to S never deletes S: the engine holds no receipt that the planting created it.
