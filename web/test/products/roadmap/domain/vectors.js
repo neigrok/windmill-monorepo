@@ -20,7 +20,7 @@ import { AddStepLink, AddSubtask, ChangeStepLink, ChangeSubtask, DeleteStepLink,
 import { ClearLanding, cannotLand, landingOf } from '../../../../src/products/roadmap/domain/landing.js';
 import { RoadmapRefusals, RoadmapScopes, refusalForm } from '../../../../src/products/roadmap/domain/roadmapRules.js';
 import { Contract, VECTOR_REPLICA, momentOf, savedForm, viewRecords } from '../../../platform/domain-kit/vectors.js';
-import { CarriedRoadmap, CarryRefusedRoadmap, CarryRoadmap, RefusedRoadmap } from '../../../../src/products/roadmap/domain/carry.js';
+import { AddAsRoadmap, AddBack, CarriedRoadmap, CarryRefusedRoadmap, CarryRoadmap, KeptNotice, RefusedRoadmap } from '../../../../src/products/roadmap/domain/carry.js';
 import { CoachMessage, CoachProposal, CoachThread, Conversation, EndTurn, MintProposal, OpenTurn, CoachPicture, SweepPictures, WithdrawTurn, pendingProposal } from '../../../../src/products/roadmap/domain/conversation.js';
 import { ApplyProposal, ProposalUndone, RejectProposal, ReviewProposal, SettleApplying } from '../../../../src/products/roadmap/domain/apply.js';
 import { ActDecision } from '../../../../src/platform/domain-kit/acts.js';
@@ -66,6 +66,8 @@ function actOf(input) {
     case 'CarryRoadmap': return new CarryRoadmap(given.tree, new CarriedRoadmap(given.tree, given.roadmap, roadmapRegistry, momentOf(input)));
     case 'CarryRefusedRoadmap': return new CarryRefusedRoadmap(RefusedRoadmap.of(given.notice, given.old, given.steps, given.landed ?? []), given.to,
       (/** @type {string} */ tree) => given.opened?.[tree] ?? tree);
+    case 'AddBack': return new AddBack(given.notice, given.subtree);
+    case 'AddAsRoadmap': return new AddAsRoadmap(given.notice, given.subtree);
     case 'DeleteRoadmap': return new DeleteRoadmap(given.tree);
     case 'SetVisibility': return new SetVisibility(given.tree, given.visibility);
     case 'CreateSubtree': return new CreateSubtree(given.tree, given.step);
@@ -132,6 +134,10 @@ function noteSave(vector) {
 function readResult(vector) {
   const input = vector.input;
   if (input.read === 'cannotLand') return { result: cannotLand(input.input.notices, roadmapRegistry) };
+  if (input.read === 'keptNotice') {
+    const kept = KeptNotice.read({ inScope: (scope, body) => body(corpus.reader(vector, scope)) }, input.input.notice);
+    return { result: kept === null ? null : { rows: kept.rows, left: kept.left } };
+  }
   if (input.read === 'conversation') {
     return corpus.read(vector, RoadmapScopes.account, (read) => {
       const conversation = Conversation.read(read, new Id(input.input.thread, CoachThread));

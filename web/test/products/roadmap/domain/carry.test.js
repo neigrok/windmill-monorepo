@@ -5,7 +5,7 @@ import { RoadmapProduct } from '../../../../../packages/api-contract/sync/refere
 import { isOrderKey } from '../../../../../packages/api-contract/sync/reference/core/fracindex.js';
 import { Harness } from '../../../platform/domain-kit/harness.js';
 import { roadmapRegistry } from './vectors.js';
-import { CarriedConversations, CarriedIds, CarriedRoadmap, CarryConversations, CarryLedger, CarryMark, CarryRoadmap, CarryStepNote, DiscardKept, RecordCarry, carriedOrds,
+import { AddAsRoadmap, AddBack, CarriedConversations, CarriedIds, CarriedRoadmap, CarryConversations, CarryLedger, CarryMark, CarryRoadmap, CarryStepNote, DiscardKept, KeptNotice, RecordCarry, carriedOrds,
   carryLedgerOf, kept, withinBounds } from '../../../../src/products/roadmap/domain/carry.js';
 import { CoachMessage, CoachProposal, CoachThread, EndTurn, OpenTurn } from '../../../../src/products/roadmap/domain/conversation.js';
 import { RoadmapKind } from '../../../../src/products/roadmap/domain/kinds.js';
@@ -285,4 +285,99 @@ test('a refused creation’s Coach records are written again where the roadmap i
   } finally {
     a.close();
   }
+});
+
+// A notice that refused the creation of `REFUSED`, holding a sub-roadmap made signed out under its step `step`: its
+// planting as `roadmap.createSubtree` predicts it, then its steps, its link, a mark, a note and a Coach chat about it.
+const REFUSED = 't_00000000000000cc';
+const keptSubroadmap = (step, subtree, { notice = 'notice:g1/0', from = 0 } = {}) => ({ ...refusedOf(REFUSED, [
+  { cmd: { name: 'roadmap.createSubtree', args: { tree: REFUSED, root: REFUSED, step, subtree } }, scope: RoadmapScopes.account, predictions: [
+    { scope: RoadmapScopes.account, d: [made('tree', subtree, { parent: { tree: REFUSED, step } }, at(5100 + from))] },
+    { scope: RoadmapScopes.tree(subtree), d: [changed('meta', 'meta', { root: REFUSED, parent: { tree: REFUSED, step }, depth: 1, reach: 'private' }, at(5100 + from)),
+      made('kind', 'build', { hue: 'terracotta', label: 'Build', description: 'Things you make', ord: 'a0' }, at(5100 + from)),
+      made('kind', 'learn', { hue: 'olive', label: 'Learn', description: 'Things you figure out', ord: 'a1' }, at(5100 + from)),
+      made('kind', 'milestone', { hue: 'gold', label: 'Milestone', description: 'Moments that matter', ord: 'a2' }, at(5100 + from))] },
+    { scope: RoadmapScopes.tree(REFUSED), d: [changed('node', step, { branch: subtree }, at(5100 + from))] }] },
+  { scope: RoadmapScopes.tree(subtree), d: [made('node', 'bowline', { label: 'Tie a bowline', ord: 'a0', color: 'olive' }, at(5200 + from)),
+    made('node', 'cleat', { label: 'Tie a cleat hitch', ord: 'a1' }, at(5201 + from)), { t: 'edge', id: ['bowline', 'cleat'], life: ['alive', at(5202 + from)] },
+    changed('kind', 'learn', { label: 'Knots' }, at(5203 + from))] },
+  { scope: RoadmapScopes.overlay(subtree), d: [made('progress', 'bowline', { mark: { status: 'complete', outOfOrder: false } }, at(5300 + from)),
+    { t: 'stepNote', id: 'cleat', f: {}, x: { text: 'Practise on the dock.' } }] },
+  { scope: RoadmapScopes.account, d: [made('coachThread', `thread${subtree.slice(-4)}`, { treeId: subtree, stepId: null, title: 'Which knot first?' }, at(5400 + from))] },
+]), id: notice });
+
+test('a kept sub-roadmap goes back under its step in one act, its records with it; the notice’s ledger clears it, and a step that came to own a sub-roadmap since is taken, so the next one is added as a roadmap of its own', async () => {
+  const a = await phone();
+  try {
+    const { tree, steps } = committed(await a.runner.runAct(new CreateRoadmap('Learn to sail', { steps: [{ key: 'dock', label: 'Leave the dock' }], links: [] }))).result;
+    for (const scope of [RoadmapScopes.tree(tree), RoadmapScopes.overlay(tree)]) a.observe(scope);
+    committed(await a.runner.runAct(new RecordCarry(OLD, new CarryLedger({ to: tree, created: true, refusal: { notice: 'notice:g1/0', settles: false } }))));
+    const notice = keptSubroadmap(steps.dock, 't_00000000000000ee');
+    const reading = { inScope: (scope, body) => a.runner.read(scope, body) };
+    assert.deepEqual(KeptNotice.read(reading, notice).rows,
+      [{ part: 'subroadmap', id: 't_00000000000000ee', title: 'Leave the dock', parent: 'Learn to sail', steps: 2, act: 'addBack', why: null }]);
+
+    const back = committed(await a.runner.runAct(new AddBack(notice, 't_00000000000000ee'))).result;
+    assert.equal(back.left, 0);
+    for (const scope of [RoadmapScopes.tree(back.tree), RoadmapScopes.overlay(back.tree)]) a.observe(scope);
+    await a.sync();
+    const b = await a.device();
+    for (const scope of [RoadmapScopes.tree(back.tree), RoadmapScopes.overlay(back.tree)]) b.observe(scope);
+    await b.sync();
+    const held = (device) => ({
+      parent: device.runner.read(RoadmapScopes.account, (read) => read.repository(Roadmap).find(new Id(back.tree, Roadmap), 'drawn')?.parent ?? null),
+      branch: records(device, RoadmapScopes.tree(tree), RoadmapStep).map(({ f }) => f.branch),
+      steps: records(device, RoadmapScopes.tree(back.tree), RoadmapStep).map(({ id, f }) => [id, f.label, f.color]).sort(),
+      links: records(device, RoadmapScopes.tree(back.tree), RoadmapLink).map(({ id }) => id),
+      kinds: records(device, RoadmapScopes.tree(back.tree), RoadmapKind).map(({ id, f }) => [id, f.label]).sort(),
+      marks: records(device, RoadmapScopes.overlay(back.tree), StepMark).map(({ id, f }) => [id, f.mark]),
+      notes: device.runner.read(RoadmapScopes.overlay(back.tree), (read) => read.repository(StepNote).find(new Id('cleat', StepNote), 'drawn')?.text ?? null),
+      chats: records(device, RoadmapScopes.account, CoachThread).map(({ id, f }) => [id, f.treeId]),
+    });
+    const expected = { parent: { tree, step: steps.dock }, branch: [back.tree], steps: [['bowline', 'Tie a bowline', 'olive'], ['cleat', 'Tie a cleat hitch', 'terracotta']],
+      links: [['bowline', 'cleat']], kinds: [['build', 'Build'], ['learn', 'Knots'], ['milestone', 'Milestone']],
+      marks: [['bowline', { status: 'complete', outOfOrder: false }]], notes: 'Practise on the dock.', chats: [['thread00ee', back.tree]] };
+    assert.deepEqual({ here: held(a), there: held(b) }, { here: expected, there: expected });
+    assert.equal(KeptNotice.read(reading, notice), null, 'with nothing left, the notice settles and is kept no more');
+    assert.deepEqual(a.runner.read(RoadmapScopes.account, (read) => carryLedgerOf(read, OLD)).refusal,
+      { notice: 'notice:g1/0', settles: true, cleared: { t_00000000000000ee: back.tree } });
+
+    committed(await a.runner.runAct(new RecordCarry('t_00000000000000ab', new CarryLedger({ to: tree, created: true, refusal: { notice: 'notice:g2/0', settles: false } }))));
+    const later = keptSubroadmap(steps.dock, 't_00000000000000ef', { notice: 'notice:g2/0', from: 1000 });
+    assert.deepEqual(KeptNotice.read(reading, later).rows,
+      [{ part: 'subroadmap', id: 't_00000000000000ef', title: 'Leave the dock', parent: 'Learn to sail', steps: 2, act: 'addAsRoadmap', why: 'stepTaken' }]);
+    assert.deepEqual(await a.runner.runAct(new AddBack(later, 't_00000000000000ef')), { kind: 'unchanged', result: { tree: null, why: 'stepTaken' } });
+    const own = committed(await a.runner.runAct(new AddAsRoadmap(later, 't_00000000000000ef'))).result;
+    for (const scope of [RoadmapScopes.tree(own.tree), RoadmapScopes.overlay(own.tree)]) a.observe(scope);
+    await a.sync();
+    assert.deepEqual({ parent: held(a).parent === null, own: a.runner.read(RoadmapScopes.account, (read) => read.repository(Roadmap).find(new Id(own.tree, Roadmap), 'drawn')?.parent),
+      title: records(a, RoadmapScopes.tree(own.tree), RoadmapMeta).map(({ f }) => f.title), steps: records(a, RoadmapScopes.tree(own.tree), RoadmapStep).length,
+      marks: records(a, RoadmapScopes.overlay(own.tree), StepMark).map(({ id }) => id) },
+    { parent: false, own: null, title: ['Leave the dock'], steps: 2, marks: ['bowline'] });
+    assert.deepEqual(await a.runner.runAct(new AddAsRoadmap(later, 't_00000000000000ef')), { kind: 'unchanged', result: { tree: null, why: 'cleared' } });
+  } finally {
+    a.close();
+  }
+});
+
+test('a carry’s entry of the same refusal keeps what the kept list cleared and every stage either names as unapplied, and settles the notice only while none of them is left uncleared', () => {
+  const ledger = (refusal) => new CarryLedger({ to: OLD, created: true, refusal: { notice: 'notice:g1/0', ...refusal } });
+  const merged = (held, given) => ledger(held).merging(ledger(given)).refusal;
+  assert.deepEqual([
+    merged({ settles: true, cleared: { t_00000000000000ee: 't_00000000000000f1' } }, { settles: false }),
+    merged({ settles: false, unapplied: ['edits'] }, { settles: false, unapplied: ['coach'] }),
+    merged({ settles: true, cleared: { edits: null } }, { settles: true, unapplied: ['edits', 'coach'] }),
+    merged({ settles: false }, { settles: true }),
+    ledger({ settles: false, unapplied: ['edits'] }).clearing('t_00000000000000ee', 't_00000000000000f1', 0).refusal,
+    ledger({ settles: false, unapplied: ['edits'] }).clearing('edits', null, 0).refusal,
+  ], [
+    { notice: 'notice:g1/0', settles: true, cleared: { t_00000000000000ee: 't_00000000000000f1' } },
+    { notice: 'notice:g1/0', settles: false, unapplied: ['edits', 'coach'] },
+    { notice: 'notice:g1/0', settles: false, cleared: { edits: null }, unapplied: ['edits', 'coach'] },
+    { notice: 'notice:g1/0', settles: true },
+    { notice: 'notice:g1/0', settles: false, cleared: { t_00000000000000ee: 't_00000000000000f1' }, unapplied: ['edits'] },
+    { notice: 'notice:g1/0', settles: true, cleared: { edits: null }, unapplied: ['edits'] },
+  ]);
+  assert.deepEqual(ledger({ settles: false }).merging(new CarryLedger({ to: OLD, created: true, refusal: { notice: 'notice:g2/0', settles: true } })).refusal,
+    { notice: 'notice:g2/0', settles: true }, 'another notice’s refusal stands whole');
 });

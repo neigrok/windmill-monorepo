@@ -446,7 +446,7 @@ export class CarryOver {
   // the one list where its reason is one, and the rest written again; an act the engine holds is released at once, and the
   // engine keeps no Undo of it. What the notice holds never blocks the roadmap: a part of it the domain refuses, or that
   // throws as it loads or decides, is reported under its own stage and left out, the others written all the same, and
-  // the ledger then names a refusal whose notice stays, holding its records. What a part leaves in the notice, a known
+  // the ledger then names a refusal whose notice stays, holding its records, and names each stage left out (`unapplied`). What a part leaves in the notice, a known
   // limit and no failure, is told as an event once the act commits. Answers what each written part counted as
   // (each of the roadmap's own records the notice held a change), how many records were set aside and how many
   // conversations it wrote again.
@@ -456,7 +456,8 @@ export class CarryOver {
     const thrown = [];
     const setAside = [...entry.kept];
     for (;;) {
-      const refusal = entry.refusal === null ? null : { notice: entry.refusal.notice, settles: entry.refusal.settles && carrying.length === noticed.length };
+      const unapplied = noticed.filter((each) => !carrying.includes(each)).map((each) => each.stage);
+      const refusal = entry.refusal === null ? null : { notice: entry.refusal.notice, settles: entry.refusal.settles && unapplied.length === 0, unapplied };
       const acts = [...standing.map((each) => each.act), ...carrying.map((each) => each.act), new RecordCarry(old, new CarryLedger({ ...entry, kept: setAside, refusal }))];
       let outcome;
       try {

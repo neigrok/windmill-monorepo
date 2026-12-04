@@ -15,7 +15,7 @@ import { push } from '../../../../../packages/api-contract/sync/reference/server
 import { RoadmapProduct } from '../../../../../packages/api-contract/sync/reference/roadmap/product.js';
 import { FakeChannels, FakeLocks } from '../../../platform/sync/fakes.js';
 import { roadmapRegistry } from '../domain/vectors.js';
-import { CarriedIds, CarriedRoadmap, CarryConversations, CarryLedger, CarryRefusedRoadmap, CarryRoadmap, carryLedgerOf } from '../../../../src/products/roadmap/domain/carry.js';
+import { AddBack, CarriedIds, CarriedRoadmap, CarryConversations, CarryLedger, CarryRefusedRoadmap, CarryRoadmap, KeptNotice, carryLedgerOf } from '../../../../src/products/roadmap/domain/carry.js';
 import { CoachMessage, CoachProposal, CoachThread, Conversation, EndTurn, MintProposal, OpenTurn, WithdrawTurn } from '../../../../src/products/roadmap/domain/conversation.js';
 import { RoadmapKind } from '../../../../src/products/roadmap/domain/kinds.js';
 import { StepMark, StepPointer } from '../../../../src/products/roadmap/domain/progress.js';
@@ -929,6 +929,33 @@ test('the roadmap’s own records the refusal’s notice holds that throw never 
   await sent(engine);
   assert.deepEqual({ held: holding(engine, id), coach: coachOf(engine), notices: noticeCodes(engine), reported },
     { held: SAILED, coach: ASKED(id), notices: ['id-taken'], reported: [{ operation: 'roadmap-carry-write', tags: { stage: 'edits', name: 'other' } }] });
+});
+
+test('the roadmap’s own records a throw left in the notice are named in its ledger, so adding back the notice’s one subtree leaves it unsettled, showing the edits that could not apply', async (t) => {
+  const decide = CarryRefusedRoadmap.prototype.decide;
+  let thrown = false;
+  CarryRefusedRoadmap.prototype.decide = function (...args) {
+    if (thrown) return decide.apply(this, args);
+    thrown = true;
+    throw new Error('a fault');
+  };
+  t.after(() => { CarryRefusedRoadmap.prototype.decide = decide; });
+  let subtree = null;
+  const before = async (engine, id) => {
+    subtree = committedOf(await runner(engine).runAct(new CreateSubtree(id, 'solo'))).result.subtree;
+    committedOf(await runner(engine).runAct(new ChangeStep(id, 'dock', { label: 'Leave the dock at slack water' })));
+  };
+  const { engine, id, carry } = await refusedAtSignIn(t, { before });
+  await signedInAdding(engine, carry);
+  await sent(engine);
+  await settled(carry, engine);
+  const ledger = () => CarryLedger.of(engine.readMetadata(RoadmapScopes.account).devices[CarryLedger.key(id)]).refusal;
+  const notice = engine.device.activeReplica.notices.find((each) => each.id === ledger().notice);
+  assert.deepEqual(ledger().unapplied, ['edits']);
+  const back = committedOf(await runner(engine).runAct(new AddBack(notice, subtree))).result;
+  const reading = { inScope: (scope, body) => runner(engine).read(scope, body) };
+  assert.deepEqual({ left: back.left, settles: ledger().settles, rows: KeptNotice.read(reading, notice)?.rows.map((row) => [row.part, row.id]) },
+    { left: 1, settles: false, rows: [['notApplied', 'edits']] });
 });
 
 test('a refusal’s notice that holds a subtree and Coach records of another roadmap is told once, as the roadmap is placed, not on each run that waits for its first pull', async (t) => {

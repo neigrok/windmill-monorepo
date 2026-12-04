@@ -465,7 +465,19 @@ items it carried, and each record it set aside for §6's one list.
   again. The ledger names the refusal, and its notice goes once that act has written the roadmap's
   records and Coach's, on that run or on the next should that one end first, unless the notice also
   holds Coach records of another roadmap that only it holds, or a subtree made under the roadmap:
-  then it stays. The one list shows none of these refusals, and none is a failure: the carry-over
+  then it stays, and also when a part of that act could not be written, which the ledger names. What
+  such a notice keeps is read part by part: each subtree made under the roadmap, each Coach
+  conversation about another roadmap that only it holds, and each part of the act that could not be
+  written. A kept subtree is added back under its step in one act that plants it as
+  `roadmap.createSubtree` does, writes its records into it as a refused roadmap's are written at a
+  new id, and writes again the Coach records about it; where its roadmap or its step is gone, the step
+  owns a subtree or opens a roadmap, or the depth limit is reached, it is added as a roadmap of its
+  own instead, in the same way. A step the device holds owning a subtree is taken, so Add back never
+  writes into the subtree it owns; neither act keeps an Undo. A subtree made under a subtree the
+  notice still keeps waits, with neither act, until that one is placed. The ledger records each part
+  so placed, and the notice settles once nothing of it is left, a part that could not be written
+  included. A notice written before dependents named their scope cannot tell a subtree's records from
+  its roadmap's, so neither act is offered for it. The one list shows none of these refusals, and none is a failure: the carry-over
   reports what it cannot write again.
 - **Changes a signed-in browser had not sent** are committed to the bound replica as new gestures,
   after the roadmap's first pull. They take the time of the carry-over, so one made days ago with no
