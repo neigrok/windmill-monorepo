@@ -102,6 +102,7 @@ fn identity(name: &str) -> Identity {
 }
 fn admission(who: &Identity, id: &str, live: bool) -> Admission {
     Admission {
+        attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
         identity: who.clone(),
         caller_id: CallerId::new(id.into()).unwrap(),
         label: "other".into(),

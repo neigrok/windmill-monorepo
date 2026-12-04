@@ -72,6 +72,31 @@ impl Cause {
             Self::Other => "other",
         }
     }
+
+    pub fn ends_session(&self) -> bool {
+        match self {
+            Self::Connection
+            | Self::Restarting
+            | Self::Saturated
+            | Self::PoolTimeout
+            | Self::ReadOnly
+            | Self::Protocol
+            | Self::Configuration
+            | Self::Migration
+            | Self::LockNotHeld
+            | Self::Deadline
+            | Self::Other => true,
+            Self::StatementTimeout
+            | Self::LockTimeout
+            | Self::Serialization
+            | Self::Deadlock
+            | Self::Sqlstate(_)
+            | Self::Decode
+            | Self::RowNotFound
+            | Self::StaleRoute
+            | Self::Invariant => false,
+        }
+    }
 }
 
 impl From<Cause> for LedgerError {

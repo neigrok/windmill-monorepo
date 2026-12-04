@@ -1,8 +1,8 @@
 mod capture;
 
 use ai_domain::{
-    Admission, AdmissionOutcome, CallState, CallerId, Client, Identity, ModelClass, ModelRoute,
-    Plan, Principal, Provider, Reservation, Stop,
+    Admission, AdmissionOutcome, Attempt, CallState, CallerId, Client, Identity, ModelClass,
+    ModelRoute, Plan, Principal, Provider, Reservation, Stop,
 };
 use ai_providers::{LiveClient, LiveConfig, Secret};
 use ai_server::{
@@ -707,6 +707,7 @@ async fn a_caller_that_goes_quiet_is_cut_as_gone_after_live_quiet_and_its_place_
                 .ledger
                 .admit(
                     Admission {
+                        attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
                         expected_route: ModelRoute {
                             provider: Provider::OpenAi,
                             model: "gpt-live-transcribe".to_owned(),
@@ -1225,6 +1226,7 @@ async fn a_caller_that_stops_reading_is_cut_as_gone_unread_once_one_write_passes
                 .ledger
                 .admit(
                     Admission {
+                        attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
                         expected_route: ModelRoute {
                             provider: Provider::OpenAi,
                             model: "gpt-live-transcribe".to_owned(),
