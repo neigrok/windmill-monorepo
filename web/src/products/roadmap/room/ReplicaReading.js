@@ -25,8 +25,6 @@ import { ReplicaSession } from './ReplicaSession.js';
 // to the next, before it says it could not load the roadmap.
 export const FIRST_COPY_MS = 10_000;
 
-const same = (a, b) => a.length === b.length && a.every((item, index) => item === b[index]);
-
 const opened = (read) => {
   performance.mark(OPENING_MARKS.read);
   return read;
@@ -388,7 +386,8 @@ export class ReplicaReading {
     const rows = this.engine.readDeviceRows('roadmap');
     const held = ids.map((id) => this.holding(id, listed.get(id) ?? null, Object.hasOwn(rows, RoadmapScopes.made(id))));
     const listRead = list.firstPullComplete && list.loaded;
-    if (this.last && this.last.listRead === listRead && same(this.last.held, held)) return this.last.roadmap;
+    if (this.last && this.last.listRead === listRead && this.last.held.length === held.length
+      && this.last.held.every((roadmap, index) => roadmap === held[index])) return this.last.roadmap;
     this.last = { listRead, held, roadmap: new ReplicaRoadmap(this.engine.registry, this.treeId, held, { listRead }) };
     return this.last.roadmap;
   }
@@ -424,7 +423,8 @@ export class ReplicaReading {
     return this.subscriptions.get(scope);
   }
 
-  // What the replica holds of one roadmap, its tree scope subscribed, the same holding while its records are the same. It
+  // What the replica holds of one roadmap, its tree scope subscribed, the same holding while the engine publishes the very
+  // same lists: an observation keeps a list it left alone, so a publication costs what changed, not the roadmap's size. It
   // holds the server's whole copy once the first pull of its tree scope has ended and, for one of the person's own, of
   // their overlay of it too, where the owner's marks are. The engine pulls the person's own roadmaps for their list; any
   // other it pulls only once it has taken the reading's subscription, and reads as pulled and empty before. `made` says
@@ -436,10 +436,10 @@ export class ReplicaReading {
     const whole = (scope) => scope.firstPullComplete && scope.loaded;
     const read = record === null ? !this.subscribing.has(RoadmapScopes.tree(id)) && whole(tree) : whole(tree) && whole(overlay);
     const known = this.holdings.get(id);
-    if (known && known.record === record && known.read === read && known.made === made && same(known.tree, tree.drawn)
-      && same(known.stored, tree.stored) && same(known.overlay, overlay.drawn) && same(known.queued, overlay.pending)) return known.held;
+    if (known && known.record === record && known.read === read && known.made === made && known.records === tree.drawn
+      && known.stored === tree.stored && known.overlay === overlay.drawn && known.queued === overlay.pending) return known;
     const held = new HeldRoadmap({ id, record, tree: tree.drawn, stored: tree.stored, overlay: overlay.drawn, queued: overlay.pending, read, made });
-    this.holdings.set(id, { record, read, made, tree: tree.drawn, stored: tree.stored, overlay: overlay.drawn, queued: overlay.pending, held });
+    this.holdings.set(id, held);
     return held;
   }
 
