@@ -26,6 +26,7 @@ const doc = readFileSync(join(web, 'OBSERVABILITY.md'), 'utf8');
 const roadmap = doc.slice(doc.indexOf('## Roadmap'));
 const eventsTable = roadmap.slice(roadmap.indexOf('### Events'), roadmap.indexOf('### When an event stays silent'));
 const failuresTable = roadmap.slice(roadmap.indexOf('### Technical failures'));
+const documentedOperations = namesIn(failuresTable, /^\| `(roadmap-[a-z-]+)` \|/gm);
 
 test('every event the roadmap emits has its row in OBSERVABILITY.md, and every row still has an emitter', () => {
   const inCode = [...new Set([
@@ -267,18 +268,16 @@ function readReports(path, ast) {
   return found;
 }
 
-const parseSnippet = (text) => parse(text, { ecmaVersion: 'latest', sourceType: 'module' });
-
 test('every Sentry operation the roadmap reports has its row in OBSERVABILITY.md, and every row still reports', async () => {
   const reported = (await parsedSources).flatMap(({ path, ast }) => [...readReports(path, ast).operations]);
-  const documented = namesIn(failuresTable, /^\| `(roadmap-[a-z-]+)` \|/gm);
-  assert.deepEqual([...new Set(reported)].sort(), documented);
+  assert.deepEqual([...new Set(reported)].sort(), documentedOperations);
 });
 
 test('an operation is what a report is handed: a roadmap-* name elsewhere is none, and a report of a name the table lacks is one', () => {
-  const documented = new Set(namesIn(failuresTable, /^\| `(roadmap-[a-z-]+)` \|/gm));
-  const elsewhere = readReports('mark.js', parseSnippet("const MARK = 'roadmap-x'; performance.mark(MARK); reportRoadmapFailure('roadmap-load', error);"));
-  const unlisted = readReports('report.js', parseSnippet("this.report('roadmap-x', error); capture('issue', 'roadmap-y', [], '/app/roadmap');"));
+  const documented = new Set(documentedOperations);
+  const read = (path, text) => readReports(path, parse(text, { ecmaVersion: 'latest', sourceType: 'module' }));
+  const elsewhere = read('mark.js', "const MARK = 'roadmap-x'; performance.mark(MARK); reportRoadmapFailure('roadmap-load', error);");
+  const unlisted = read('report.js', "this.report('roadmap-x', error); capture('issue', 'roadmap-y', [], '/app/roadmap');");
   assert.deepEqual({ elsewhere: [...elsewhere.operations], unlisted: [...unlisted.operations] }, { elsewhere: ['roadmap-load'], unlisted: ['roadmap-x', 'roadmap-y'] });
   assert.deepEqual({ elsewhere: documented.has('roadmap-load'), unlisted: [...unlisted.operations].filter((name) => documented.has(name)) },
     { elsewhere: true, unlisted: [] });
