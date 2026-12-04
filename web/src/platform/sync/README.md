@@ -268,7 +268,7 @@ which hands `edit` a copy of the sending replica's rows of `product` that then s
 `dismissNotices(matches)`. `rewriteDeviceValue(product, key, value, type, from, to)` is engine.md §7.7 write map step 1's
 product hook: in the transaction that applies an `ok` result, for each id of `type` its write map moved `from` one `to`
 another (a join, or a replay that resolved elsewhere), it answers the value of each row of the command's product, and of
-each row its acts journal, with that id renamed, and the value unchanged where the row names none. A sweep after a sign-out reads `hasReplicaOf(account)` and `anonymousRecords()` (the anon replica's scopes
+each row its acts journal, with that id renamed, and the value unchanged where the row names none. A throw from either hook rolls back the transaction, so nothing of that answer is recorded; the push goes again after a backoff, and the engine reports `hook` (engine.md §7.4). A sweep after a sign-out reads `hasReplicaOf(account)` and `anonymousRecords()` (the anon replica's scopes
 and the records its entries write) rather than the device's replicas (engine.md §2.5, §7.10).
 
 Command predictions may include local deaths and serial values; only the command arguments go on

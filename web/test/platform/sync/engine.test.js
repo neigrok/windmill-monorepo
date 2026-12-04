@@ -341,6 +341,62 @@ test('a store failure while sending or pulling reports storage once and never as
   engine.close();
 });
 
+test('a product hook that throws while a push result applies reports hook, never transport, and the push goes again', async () => {
+  const env = environment(), engine = await open(env);
+  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  await engine.commit('self/probe', card());
+  engine.onPushResult = () => { throw new Error('a product bug'); };
+  await engine.send(); await until(() => !engine.sending);
+  assert.deepEqual({ failures: env.failures, states: engine.device.activeReplica.entries().map(({ state }) => state) },
+    { failures: ['hook'], states: ['sent'] });
+  engine.onPushResult = () => {};
+  const sent = () => engine.device.activeReplica.entries().filter(({ state }) => state === 'sent').length;
+  for (let attempt = 0; attempt < 3 && sent() > 0; attempt++) {
+    env.timers.advance(300_000);
+    await until(() => !engine.sending);
+    await engine.send(); await until(() => !engine.sending);
+  }
+  assert.deepEqual({ failures: env.failures, sent: sent(), pushes: env.requests.filter(({ endpoint }) => endpoint === 'push').length },
+    { failures: ['hook'], sent: 0, pushes: 2 });
+  engine.close();
+});
+
+// engine.md §7.7: an acknowledged command whose write map joined board b_00000001 to b_00000002 predicted a tag in the
+// joined board's tree that no receipt stamped, so it waits for that tree's pull. The pull keeps failing.
+test('a joined scope whose pulls the server keeps failing for JOINED_PULL_FAULT_MS is released, reported as joined', async () => {
+  const env = environment(), engine = await open(env);
+  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  const joined = 'tree/b_00000002';
+  await engine.write(null, (device) => {
+    const replica = device.activeReplica;
+    replica.meta.serverEpoch = 'ep-1';
+    replica.outbox.push({ localId: 'g9/0', gestureId: 'g9', lineage: replica.meta.lineage, scope: 'self/probe', state: 'acked',
+      commitOrder: 1, releaseAt: 0, stamp: st(100), n: 1, resultEpoch: 'ep-1',
+      intent: { scope: 'self/probe', cmd: { name: 'probe.plant', args: {} }, d: [], gestureId: 'g9' },
+      writeTargets: [{ t: 'board', from: 'b_00000001', id: 'b_00000002' }],
+      predictions: [{ scope: joined, resultSeq: 4, d: [{ t: 'tag', id: 'tag00001', born: st(100), life: ['alive', st(100)], f: {} }] }] });
+  });
+  env.transport.response = async (endpoint) => endpoint === 'hello' ? readyHello(env)
+    : ({ response: { status: 500, body: { error: 'internal' } }, timing: {} });
+  const failedPull = async () => {
+    await until(() => !engine.pulling);
+    engine.kickPull([joined]); await engine.pull();
+  };
+  await failedPull();
+  env.timers.advance(299_999);
+  await failedPull();
+  assert.deepEqual({ failures: env.failures, outbox: engine.device.activeReplica.entries().map(({ localId }) => localId) },
+    { failures: [], outbox: ['g9/0'] });
+  env.timers.advance(1);
+  await failedPull();
+  assert.deepEqual({ failures: env.failures, outbox: engine.device.activeReplica.entries().map(({ localId }) => localId) },
+    { failures: ['joined'], outbox: [] });
+  env.timers.advance(300_000);
+  await failedPull();
+  assert.deepEqual(env.failures, ['joined']);
+  engine.close();
+});
+
 test('a burst of writes in one minute never starves the transport failure that follows it', async () => {
   const env = environment(), engine = await open(env);
   env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
@@ -1152,7 +1208,7 @@ test('changed-epoch successes and product receipts commit together, survive relo
     receipt(answer);
     if (answer.result.n === 3) throw crash;
   };
-  await assert.rejects(engine.pushResults(handle, request, response, timing), (error) => error === crash);
+  await assert.rejects(engine.pushResults(handle, request, response, timing), (error) => error.cause === crash);
   const rolledBack = (await engine.store.read()).device.activeReplica.toJSON();
   assert.deepEqual(rolledBack.outbox, before.outbox, 'no success escapes the aborted recovery');
   assert.deepEqual(rolledBack.device, before.device, 'no product receipt escapes the aborted recovery');

@@ -11,7 +11,7 @@ import { CommitError, commit } from '../../../../../packages/api-contract/sync/r
 import { commitAct } from '../../../../../packages/api-contract/sync/reference/client/acts.js';
 import { release, releaseAll, releaseDue, undo } from '../../../../../packages/api-contract/sync/reference/client/hold.js';
 import { anonCount, cancelSignIn, discardUnsent, engineStart, epochChange, reidentify, renewActor, signIn, signOut } from '../../../../../packages/api-contract/sync/reference/client/lifecycle.js';
-import { onFrame, onPullResponse, pullRequest } from '../../../../../packages/api-contract/sync/reference/client/puller.js';
+import { onFrame, onPullResponse, pullRequest, releaseJoined } from '../../../../../packages/api-contract/sync/reference/client/puller.js';
 import { dismiss } from '../../../../../packages/api-contract/sync/reference/client/refusal.js';
 import { readInverseResult, requestInverse } from '../../../../../packages/api-contract/sync/reference/client/inverse.js';
 import { releaseReversibleAct } from '../../../../../packages/api-contract/sync/reference/client/journal.js';
@@ -199,6 +199,9 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
             ...(step.settle === undefined ? {} : { settle: step.settle }),
             ...(reconciled === null ? {} : { inSet: (scope) => reconciled.includes(scope) }),
           }));
+          break;
+        case 'releaseJoined':
+          answer(releaseJoined(replica, ctx, step.scope));
           break;
         case 'frame':
           answer(onFrame(replica, ctx, step.frame, reconciled === null ? undefined : (scope) => reconciled.includes(scope)));

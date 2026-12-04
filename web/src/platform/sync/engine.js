@@ -16,7 +16,7 @@ import { readInverseResult, requestInverse } from '../../../../packages/api-cont
 import { releaseReversibleAct } from '../../../../packages/api-contract/sync/reference/client/journal.js';
 import { effectsOf } from '../../../../packages/api-contract/sync/reference/client/projections.js';
 import { cancelSignIn, engineStart, epochChange, signIn, signOut } from '../../../../packages/api-contract/sync/reference/client/lifecycle.js';
-import { applyChunk, applyPage, finishPage, onFrame, onPullResponse, pullRequest, settle } from '../../../../packages/api-contract/sync/reference/client/puller.js';
+import { applyChunk, applyPage, finishPage, onFrame, onPullResponse, PullFaults, pullRequest, releaseJoined, settle } from '../../../../packages/api-contract/sync/reference/client/puller.js';
 import { dismiss } from '../../../../packages/api-contract/sync/reference/client/refusal.js';
 import { applyPushResult, hasWorkToSend, nextPush, onHello, onPushResponse, SenderWait, validatePushEnvelope, validatePushReceipts } from '../../../../packages/api-contract/sync/reference/client/sender.js';
 import { Doubts, firstPullComplete, forgetClosedTrees, reconcile, subscribe, subscriptionsOf, unsubscribe } from '../../../../packages/api-contract/sync/reference/client/subscriptions.js';
@@ -46,6 +46,19 @@ const TEXT_FIELDS = new Set(['text', 'search', 'email', 'url', 'tel', 'password'
 // What a commit, a pull or a frame lands in: the replica's storage, which a re-identify keeps, and the account it is bound
 // to. A sign-in or a sign-out changes it, the sign-in that binds the anon replica in place included (engine.md §7.12).
 const bindingOf = (replica) => JSON.stringify([replica.storageHandle, replica.meta.account ?? null]);
+
+// A product's push-result hook (`onPushResult`, `rewriteDeviceValue`) that threw inside the transaction applying a result:
+// the transaction rolls back and the push is retried after a backoff, reported as `hook`, not as the transport's failure.
+class ProductHookFailure extends Error {
+  constructor(cause) {
+    super('a product push-result hook threw', { cause });
+    this.name = 'ProductHookFailure';
+  }
+}
+
+const hooked = (hook) => (...args) => {
+  try { return hook(...args); } catch (cause) { throw new ProductHookFailure(cause); }
+};
 
 // A commit or an act issued (or planned) under one binding, landing after a sign-in or a sign-out changed it, as one the
 // back/forward cache held while another tab moved the seat does (engine.md §7.1 Ordered local acts). It writes nothing;
@@ -115,6 +128,7 @@ export class BrowserSyncEngine {
     this.openings = new Map();
     this.peerScopes = new Map();
     this.doubts = new Doubts();
+    this.pullFaults = new PullFaults(this.limits);
     this.wait = new SenderWait(this.limits);
     this.pullWait = new SenderWait(this.limits);
     this.pullDirty = new Set();
@@ -159,7 +173,7 @@ export class BrowserSyncEngine {
       device, ended: [], telemetry: [], events: [], limits: this.limits, draw: this.draw,
       newReplicaId: this.newReplicaId, newActor: this.newActor,
       nextGestureId: () => this.newGestureId(), pendingDeviceWork: this.pendingDeviceWork, adoptDeviceRows: this.adoptDeviceRows,
-      rewriteDeviceValue: this.rewriteDeviceValue };
+      rewriteDeviceValue: hooked(this.rewriteDeviceValue) };
   }
 
   // One transaction over the device. A failure of the store reports `storage` once and reaches the caller as a
@@ -230,6 +244,7 @@ export class BrowserSyncEngine {
       for (const ended of context.ended) if (ended.outcome === 'refused') this.telemetry.event('sync-refused');
       if (answer.previous !== answer.active) {
         this.doubts.clear();
+        this.pullFaults.clear();
         this.peerScopes.clear();
         this.stopNetwork();
         this.coordination?.rekey(answer.active);
@@ -261,6 +276,7 @@ export class BrowserSyncEngine {
     // before it, which opens again for the new one (engine.md §7.9, §7.12).
     if (previous && bindingOf(previous) !== bindingOf(replica)) {
       this.doubts.clear();
+      this.pullFaults.clear();
       this.live.stop({ reset: true });
     }
     // The live socket carries whatever cookie the browser holds, so none stays open while a credential's deletion is owed
@@ -426,6 +442,7 @@ export class BrowserSyncEngine {
     if (message.type === 'hello' || message.type === 'visible') this.announceScopes();
     if (message.type === 'activeReplicaChanged') {
       this.doubts.clear();
+      this.pullFaults.clear();
       this.peerScopes.clear();
       this.stopNetwork();
     }
@@ -900,7 +917,8 @@ export class BrowserSyncEngine {
       } else if (![400, 401, 409, 413].includes(response.status)) this.wait.backoff(time, this.draw, hint);
     } catch (error) {
       if (this.canSync()) {
-        if (!(error instanceof CommitError && error.kind === 'store')) this.telemetry.failure('transport');
+        if (error instanceof ProductHookFailure) this.telemetry.failure('hook');
+        else if (!(error instanceof CommitError && error.kind === 'store')) this.telemetry.failure('transport');
         this.wait.backoff(this.monotonic(), this.draw, { liveHint: this.liveHint(this.device.activeReplica) });
       }
     } finally {
@@ -939,7 +957,7 @@ export class BrowserSyncEngine {
           if (!replica.entries().some((entry) => entry.state === 'acked' && entry.resultEpoch !== response.body.epoch)) {
             for (const result of results) {
               if (result.s !== 'ok') continue;
-              this.onPushResult(new PushAnswer(replica, result, response.body.epoch));
+              hooked(this.onPushResult)(new PushAnswer(replica, result, response.body.epoch));
               applyPushResult(replica, ctx, result, response.body, unreadable);
             }
           }
@@ -947,7 +965,7 @@ export class BrowserSyncEngine {
           return;
         }
         if (results[index]) {
-          this.onPushResult(new PushAnswer(replica, results[index], response.body.epoch));
+          hooked(this.onPushResult)(new PushAnswer(replica, results[index], response.body.epoch));
           applyPushResult(replica, ctx, results[index], response.body, unreadable);
         }
         if (index === results.length - 1 || results.length === 0) {
@@ -1021,6 +1039,7 @@ export class BrowserSyncEngine {
       if (answer !== 'accepted') {
         for (const { scope } of request.scopes) this.pullDirty.add(scope);
         if (answer === 'overtaken') return;
+        await this.releaseFaultedJoins(seat, request, response);
         if (response.status === 503) this.pullWait.unavailable(this.monotonic(), Math.max(0, response.body?.retryAfterMs ?? 0), this.draw);
         else if (response.status !== 401) this.pullWait.backoff(this.monotonic(), this.draw);
         return;
@@ -1032,6 +1051,7 @@ export class BrowserSyncEngine {
       }), seat.binding);
       for (const [index, page] of response.body.pages.entries()) {
         const outcome = outcomes[index];
+        this.pullFaults.answered(page.scope);
         if (page.more || ['reset', 'stale'].includes(outcome)) this.pullDirty.add(page.scope);
         if (outcome === 'ignored') this.doubts.end(page.scope, this.monotonic(), this.draw);
         if (outcome === 'applied') this.doubts.rows(page.scope);
@@ -1059,6 +1079,22 @@ export class BrowserSyncEngine {
       if (request && this.pullDirty.size) this.schedulePull();
       this.armFallback();
     }
+  }
+
+  // engine.md §7.7: a pull the server failed extends each named scope's run of failures, and a scope whose run has lasted
+  // JOINED_PULL_FAULT_MS releases what waited on its joined projections, reported as `joined`; the sender then goes.
+  async releaseFaultedJoins(seat, request, response) {
+    const due = this.pullFaults.failed(request.scopes.map(({ scope }) => scope), response.status, this.monotonic());
+    if (!due.length) return;
+    const released = await this.write(null, (device, ctx) => {
+      const replica = device.activeReplica;
+      if (replica.id !== seat.replica || bindingOf(replica) !== seat.binding) return false;
+      return due.map((scope) => releaseJoined(replica, ctx, scope)).some(Boolean);
+    });
+    if (!released) return;
+    this.telemetry.failure('joined');
+    this.wait.kick(this.monotonic());
+    this.scheduleSender();
   }
 
   // A response's pages apply in chunks the writer slice sizes: a chunk takes the rows of one page or of
@@ -1201,6 +1237,7 @@ export class BrowserSyncEngine {
         return result;
       });
       this.doubts.clear();
+      this.pullFaults.clear();
       this.peerScopes.clear();
       this.live.stop({ reset: true });
       this.kick();
@@ -1301,6 +1338,7 @@ export class BrowserSyncEngine {
       this.releaseSignOut?.(); this.releaseSignOut = null;
       this.signingOut = false;
       this.doubts.clear();
+      this.pullFaults.clear();
       this.peerScopes.clear();
       // The read it kept was of the session this sign-out ends.
       this.sessionRead = null;
@@ -1513,6 +1551,7 @@ export class BrowserSyncEngine {
         this.online = this.navigator?.onLine !== false;
         this.peerScopes.clear();
         this.doubts.clear();
+        this.pullFaults.clear();
         await this.refresh();
         if (this.closed) return;
         await this.start();

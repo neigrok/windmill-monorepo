@@ -54,7 +54,9 @@ Failures reach Sentry with kind `sync`, route `/sync` and no stack, under these 
 | Failure | When |
 |---|---|
 | `sync-storage` | The device store did not open, commit or read; an engine step no caller hears (a release, a cleanup, a peer's refresh) failed; a persisted restore failed. A store a newer store version's upgrade closed reports nothing: that is `sync-upgrade` `superseded`, and a write the tab tries afterwards reaches its caller as a `CommitError` of kind `store` |
-| `sync-transport` | A hello, push or pull failed or answered what the engine cannot read, while the replica could sync; a store failure on the way is `sync-storage` alone |
+| `sync-transport` | A hello, push or pull failed or answered what the engine cannot read, while the replica could sync; a store failure on the way is `sync-storage` alone, and a product hook's throw is `sync-hook` |
+| `sync-hook` | A product's push-result hook (`onPushResult`, `rewriteDeviceValue`) threw inside the transaction applying a result: nothing of that answer is recorded, and the push goes again after a backoff (engine.md §7.4) |
+| `sync-joined` | A joined scope's pulls failed for `JOINED_PULL_FAULT_MS`, and the entries waiting on its joined predictions were released unchanged to meet the server's refusal (engine.md §7.7) |
 | `sync-live` | The live socket ended or failed while it was wanted |
 | `sync-leadership` | The tab lock or the channel between tabs failed |
 | `sync-observer` | A listener of the engine, of a scope's observation or of its events threw |

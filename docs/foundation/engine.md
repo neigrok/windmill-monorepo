@@ -2219,7 +2219,11 @@ between batches sees every result up to some `n` recorded and none after it. A p
 batches keeps the batches recorded and loses the rest: their entries stay `sent`, `ackThrough` has
 not moved, and the next push resends them. The server answers them from its stored results (§6.2
 step 4), or `replica-forked` for an entry an earlier batch's `clock-skew` recovery rewrote, which
-re-identifies with nothing lost (§7.7).
+re-identifies with nothing lost (§7.7). A product's push-result hook that throws (`onPushResult`, or
+`rewriteDeviceValue` in the write map, §7.7 step 1) rolls back its batch the same way: the batches before
+it stay recorded, its entries stay `sent`, and the push goes again after a backoff, which the server
+answers from its stored results. The engine reports the throw under its own static operation, never as
+a transport failure, so a broken hook shows as itself. The Swift engine's hooks cannot throw.
 
 An opted result applies global-ID remaps first, then stores scope-qualified `acceptedEffects` and
 projection watermarks in one receipt-application step within its ACK transaction, before settlement
