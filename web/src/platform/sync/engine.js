@@ -17,7 +17,7 @@ import { releaseReversibleAct } from '../../../../packages/api-contract/sync/ref
 import { effectsOf } from '../../../../packages/api-contract/sync/reference/client/projections.js';
 import { cancelSignIn, engineStart, epochChange, signIn, signOut } from '../../../../packages/api-contract/sync/reference/client/lifecycle.js';
 import { applyChunk, applyPage, finishPage, onFrame, onPullResponse, PullFaults, pullRequest, releaseJoined, settle, waitingJoins } from '../../../../packages/api-contract/sync/reference/client/puller.js';
-import { dismiss } from '../../../../packages/api-contract/sync/reference/client/refusal.js';
+import { decodesAsNotice, dismiss, unreadNotices } from '../../../../packages/api-contract/sync/reference/client/refusal.js';
 import { applyPushResult, hasWorkToSend, nextPush, onHello, onPushResponse, SenderWait, validatePushEnvelope, validatePushReceipts } from '../../../../packages/api-contract/sync/reference/client/sender.js';
 import { Doubts, firstPullComplete, forgetClosedTrees, reconcile, subscribe, subscriptionsOf, unsubscribe } from '../../../../packages/api-contract/sync/reference/client/subscriptions.js';
 import { viewRecord } from '../../../../packages/api-contract/sync/reference/client/views.js';
@@ -91,9 +91,9 @@ export class PushAnswer {
     this.#replica.device[product] = rows;
   }
 
-  // Each notice whose content `matches` is dismissed.
+  // Each notice whose content `matches` is dismissed; one that does not decode is left as stored.
   dismissNotices(matches) {
-    for (const notice of this.#replica.notices) if (!notice.dismissed && matches(frozen(structuredClone(notice.content)))) notice.dismissed = true;
+    for (const notice of this.#replica.notices.filter(decodesAsNotice)) if (!notice.dismissed && matches(frozen(structuredClone(notice.content)))) notice.dismissed = true;
   }
 }
 
@@ -123,6 +123,8 @@ export class BrowserSyncEngine {
     this.eventListeners = new Set();
     this.views = new Map();
     this.noticeViews = new Map();
+    // The replica and count of the stored notices that do not decode, last reported.
+    this.reportedUnread = { replica: null, count: 0 };
     this.openScopes = new Set();
     // Each tree a product of this tab holds open with `subscribe`: the opening its holders share, and how many they are.
     this.openings = new Map();
@@ -273,6 +275,9 @@ export class BrowserSyncEngine {
       storeCleared: replica.meta.state === 'bound' && device.meta.storeCleared?.account === replica.meta.account,
       connection: this.connection() });
     for (const observation of [...this.views.values(), ...this.noticeViews.values()]) observation.refresh(replica);
+    const unread = unreadNotices(replica);
+    if (unread > 0 && (this.reportedUnread.replica !== replica.id || this.reportedUnread.count !== unread)) this.telemetry.failure('storage', { readsFailed: unread });
+    this.reportedUnread = { replica: replica.id, count: unread };
     if (previous && previous.id !== replica.id) this.emit({ event: 'activeReplicaChanged', previous: previous.id, replica: replica.id });
     // A sign-in or a sign-out, another tab's in-place rebind included, ends every doubt and the socket opened for the binding
     // before it, which opens again for the new one (engine.md §7.9, §7.12).

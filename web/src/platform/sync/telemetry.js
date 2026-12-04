@@ -20,7 +20,8 @@ function allowance(now, limit) {
 }
 
 // Failures, step events and writer timings each spend their own allowance; writer timings sample each minute's first writes.
-export function syncTelemetry({ event = (name, props) => track(name.replaceAll('-', '_'), props), failure = (operation) => captureError('sync', `sync-${operation}`, '', '/sync'),
+export function syncTelemetry({ event = (name, props) => track(name.replaceAll('-', '_'), props),
+  failure = (operation, tags) => captureError('sync', `sync-${operation}`, '', '/sync', tags),
   now = Date.now, limit = 30, writerLimit = 10 } = {}) {
   const failures = allowance(now, limit), steps = allowance(now, limit), writers = allowance(now, writerLimit);
   return {
@@ -35,9 +36,11 @@ export function syncTelemetry({ event = (name, props) => track(name.replaceAll('
       if (Number.isSafeInteger(props.seq) && props.seq >= 0) safe.seq = props.seq;
       try { event(name, safe); } catch { /* telemetry must not stop sync */ }
     },
-    failure(operation) {
+    // `readsFailed`: how many stored records a read could not decode, the count alone.
+    failure(operation, { readsFailed } = {}) {
       if (!OPERATIONS.has(operation) || !failures()) return;
-      try { failure(operation); } catch { /* telemetry must not stop sync */ }
+      const tags = Number.isSafeInteger(readsFailed) && readsFailed > 0 ? { reads_failed: String(Math.min(1_000, readsFailed)) } : {};
+      try { failure(operation, tags); } catch { /* telemetry must not stop sync */ }
     },
   };
 }

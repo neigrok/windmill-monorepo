@@ -262,6 +262,33 @@ test('offline reload boots confirmed views and held work entirely from IndexedDB
   engine.close();
 });
 
+// engine.md §7.6: stored notices come from older builds and other devices. One the engine cannot decode hides only itself:
+// the product's notices and a scope's observation read the rest, the store keeps it as stored, and storage reports the
+// count once, with nothing of its content.
+test('a stored notice that does not decode hides only itself, stays as stored and reports storage once with its count', async () => {
+  const env = environment();
+  const reports = [];
+  env.options.telemetry = { ...env.options.telemetry, failure: (operation, tags) => reports.push([operation, tags]) };
+  const tag = { t: 'tag', id: 'oak', born: st(5000), life: ['alive', st(5000)], f: { label: ['Oak', st(5000)] } };
+  const kept = { id: 'notice:g1/0', scope: 'tree/b_00000001', code: 'scope-dead', content: { d: [tag] }, at: 5001 };
+  const stored = [kept, { ...kept, id: 'notice:g2/0', content: { d: [tag], dependents: 5 } }, null, '{"id":"notice:g3/0"'];
+  let engine = await BrowserSyncEngine.open(env.options);
+  await engine.store.transact((device) => { device.activeReplica.notices.push(...structuredClone(stored)); });
+  engine.close();
+
+  engine = await BrowserSyncEngine.open(env.options);
+  try {
+    const notices = engine.observeNotices('probe');
+    const tree = engine.observe('tree/b_00000001');
+    assert.deepEqual({ product: notices.getSnapshot().notices, tree: tree.getSnapshot().notices, reports },
+      { product: [kept], tree: [kept], reports: [['storage', { reads_failed: '3' }]] });
+    await engine.commit('self/probe', card());
+    assert.equal(await engine.dismissNotice('notice:g2/0'), false);
+    const { device } = await engine.store.read([]);
+    assert.deepEqual({ stored: device.activeReplica.notices, reports: reports.length }, { stored, reports: 1 });
+  } finally { engine.close(); }
+});
+
 test('durable commits publish stable React snapshots; exceptions publish no partial view', async () => {
   const env = environment(), engine = await BrowserSyncEngine.open(env.options);
   const observation = engine.observe('self/probe');
