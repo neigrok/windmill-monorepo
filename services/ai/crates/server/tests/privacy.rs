@@ -1,3 +1,5 @@
+mod capture;
+
 use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
@@ -21,12 +23,12 @@ use base64::{
     Engine,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
+use capture::{Captured, Keep};
 use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    io::{self, Write},
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -37,10 +39,6 @@ use tokio::sync::Semaphore;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
-use tracing_subscriber::{
-    filter::{LevelFilter, Targets},
-    prelude::*,
-};
 
 const NOW: i64 = 1_800_000_000_000;
 const PUBLIC: &str = "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo";
@@ -252,24 +250,6 @@ fn active_buffers_are_bounded_and_one_principal_cannot_evict_another() {
     assert!(!new.1);
 }
 
-#[derive(Clone)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
-impl Write for Captured {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Captured {
-    type Writer = Self;
-    fn make_writer(&'a self) -> Self {
-        self.clone()
-    }
-}
-
 fn event(name: &str, value: Value) -> String {
     format!("event: {name}\ndata: {value}\n\n")
 }
@@ -338,17 +318,9 @@ async fn call(
 fn content_stays_out_of_logs_sentry_database_and_provider_identity() {
     let source =
         std::env::var("AI_TEST_DATABASE_URL").expect("privacy review requires disposable Postgres");
-    let logs = Captured(Arc::new(Mutex::new(vec![])));
-    let subscriber = tracing_subscriber::registry()
-        .with(
-            Targets::new()
-                .with_default(LevelFilter::OFF)
-                .with_targets(telemetry::SERVICE_CRATES.map(|name| (name, LevelFilter::TRACE))),
-        )
-        .with(telemetry::json_lines(logs.clone()))
-        .with(sentry::integrations::tracing::LogLayer::new());
+    let logs = Captured::new(Keep::ServiceLinesAndSentryLogs);
     let envelopes = sentry::test::with_captured_envelopes(|| {
-        tracing::subscriber::with_default(subscriber, || {
+        logs.during(|| {
             let previous = std::panic::take_hook();
             telemetry::report_panics();
             let panic_value = MARKER.to_owned();
@@ -386,7 +358,7 @@ fn content_stays_out_of_logs_sentry_database_and_provider_identity() {
         envelope.to_writer(&mut sentry_bytes).unwrap();
     }
     let sentry_text = String::from_utf8_lossy(&sentry_bytes);
-    let logs = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+    let logs = logs.text();
     assert!(logs.contains("call.text"));
     assert!(logs.contains("call.transcription"));
     assert!(logs.contains("invalid_request"));

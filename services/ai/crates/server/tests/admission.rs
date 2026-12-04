@@ -1,3 +1,5 @@
+mod capture;
+
 use ai_providers::{Anthropic, CarryKey, Secret};
 use ai_server::{
     Service,
@@ -16,12 +18,13 @@ use axum::{
     routing::post,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use capture::{Captured, Keep};
 use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{StreamExt, stream};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
-    io::{self, Write},
+    io,
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -31,7 +34,6 @@ use std::{
 use tokio::sync::{Notify, Semaphore};
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
-use tracing_subscriber::prelude::*;
 
 const NOW: i64 = 1_800_000_000_000;
 
@@ -70,32 +72,9 @@ fn account_pass(account: &str, installation: &str) -> String {
     )
 }
 
-#[derive(Clone, Default)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
-
-impl Write for Captured {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Captured {
-    type Writer = Self;
-
-    fn make_writer(&'a self) -> Self {
-        self.clone()
-    }
-}
-
 impl Captured {
     fn lines(&self, operation: &str) -> Vec<Value> {
-        String::from_utf8(self.0.lock().unwrap().clone())
-            .unwrap()
+        self.text()
             .lines()
             .map(|line| serde_json::from_str::<Value>(line).unwrap())
             .filter(|line| line["operation"] == operation)
@@ -104,10 +83,8 @@ impl Captured {
 }
 
 fn counted_refusals(service: &Service) -> Vec<Value> {
-    let logs = Captured::default();
-    let subscriber =
-        tracing_subscriber::registry().with(ai_server::telemetry::json_lines(logs.clone()));
-    tracing::subscriber::with_default(subscriber, || service.refusals.flush());
+    let logs = Captured::new(Keep::EveryLine);
+    logs.during(|| service.refusals.flush());
     logs.lines("request.refused")
         .into_iter()
         .map(|line| json!({"code":line["code"],"reason":line["reason"],"count":line["count"]}))

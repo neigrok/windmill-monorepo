@@ -1,3 +1,5 @@
+mod capture;
+
 use ai_domain::*;
 use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret, TextRequest};
 use ai_server::{
@@ -19,6 +21,7 @@ use axum::{
     routing::post,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use capture::{Captured, Keep};
 use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -901,35 +904,13 @@ async fn the_grants_door_funds_the_rest_of_a_renewal_dated_inside_the_period_it_
     test.finish().await;
 }
 
-#[derive(Clone)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
-impl std::io::Write for Captured {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Captured {
-    type Writer = Self;
-    fn make_writer(&'a self) -> Self {
-        self.clone()
-    }
-}
-
 #[tokio::test]
 async fn the_grants_door_line_says_what_each_fund_did_in_fixed_words() {
     let Some(test) = TestService::new(None, None).await else {
         return;
     };
-    let logs = Captured(Arc::new(Mutex::new(Vec::new())));
-    let _lines = tracing::subscriber::set_default(tracing_subscriber::layer::SubscriberExt::with(
-        tracing_subscriber::registry(),
-        ai_server::telemetry::json_lines(logs.clone()),
-    ));
-    tracing::callsite::rebuild_interest_cache();
+    let logs = Captured::new(Keep::EveryLine);
+    let _capturing = logs.start();
     let fixture = fixtures();
     let (october_15, november, november_10, november_25) = (
         1_792_022_400_000_i64,
@@ -1009,7 +990,7 @@ async fn the_grants_door_line_says_what_each_fund_did_in_fixed_words() {
         )
         .await;
     }
-    let written = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+    let written = logs.text();
     let lines = written
         .lines()
         .map(|line| serde_json::from_str::<Value>(line).unwrap())

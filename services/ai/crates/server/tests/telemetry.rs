@@ -1,3 +1,5 @@
+mod capture;
+
 use ai_domain::{BudgetKind, Client, Identity, LedgerEvent, Plan, Principal, Provider, StaticCode};
 use ai_server::{
     config::{PROVIDER_BUSY_AFTER, PROVIDER_BUSY_GAP},
@@ -7,35 +9,10 @@ use ai_server::{
     telemetry::ProviderHealth,
 };
 use ai_storage::Ledger;
+use capture::{Captured, Keep};
 use serde_json::{Value, json};
-use std::{
-    io::{self, Write},
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::time::Duration;
 use tokio::{net::TcpListener, sync::oneshot, task::JoinSet};
-use tracing_subscriber::{
-    filter::{LevelFilter, Targets},
-    prelude::*,
-};
-
-#[derive(Clone)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
-impl Write for Captured {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Captured {
-    type Writer = Self;
-    fn make_writer(&'a self) -> Self {
-        self.clone()
-    }
-}
 
 #[test]
 fn provider_busy_warning_requires_a_continuous_bounded_streak() {
@@ -70,16 +47,9 @@ fn provider_busy_warning_requires_a_continuous_bounded_streak() {
 
 #[test]
 fn each_shared_budget_kind_crosses_into_its_own_issue_and_an_unreadable_crossing_is_an_error() {
-    let logs = Captured(Arc::new(Mutex::new(vec![])));
-    let subscriber = tracing_subscriber::registry()
-        .with(
-            Targets::new()
-                .with_default(LevelFilter::OFF)
-                .with_targets(telemetry::SERVICE_CRATES.map(|name| (name, LevelFilter::TRACE))),
-        )
-        .with(telemetry::json_lines(logs.clone()));
+    let logs = Captured::new(Keep::ServiceLines);
     let events = sentry::test::with_captured_events(|| {
-        tracing::subscriber::with_default(subscriber, || {
+        logs.during(|| {
             report_events(
                 vec![
                     LedgerEvent::Threshold {
@@ -129,7 +99,7 @@ fn each_shared_budget_kind_crosses_into_its_own_issue_and_an_unreadable_crossing
             ),
         ]
     );
-    let logs = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+    let logs = logs.text();
     assert_eq!(
         logs.lines()
             .map(|line| serde_json::from_str::<Value>(line).unwrap())
@@ -165,14 +135,7 @@ fn each_shared_budget_kind_crosses_into_its_own_issue_and_an_unreadable_crossing
 
 #[test]
 fn a_missing_table_and_a_lost_database_report_their_own_causes_and_no_statement_value_or_url() {
-    let logs = Captured(Arc::new(Mutex::new(vec![])));
-    let subscriber = tracing_subscriber::registry()
-        .with(
-            Targets::new()
-                .with_default(LevelFilter::OFF)
-                .with_targets(telemetry::SERVICE_CRATES.map(|name| (name, LevelFilter::TRACE))),
-        )
-        .with(telemetry::json_lines(logs.clone()));
+    let logs = Captured::new(Keep::ServiceLines);
     let source = std::env::var("AI_TEST_DATABASE_URL").expect("this review requires PostgreSQL");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -236,7 +199,7 @@ fn a_missing_table_and_a_lost_database_report_their_own_causes_and_no_statement_
         ledger
     });
     let events = sentry::test::with_captured_events(|| {
-        tracing::subscriber::with_default(subscriber, || {
+        logs.during(|| {
             runtime.block_on(async {
                 let control = sqlx::PgPool::connect(direct.as_str()).await.unwrap();
                 sqlx::query("ALTER TABLE ai_calls RENAME TO ai_calls_moved")
@@ -307,7 +270,7 @@ fn a_missing_table_and_a_lost_database_report_their_own_causes_and_no_statement_
             .collect::<Vec<_>>(),
         vec![report("42P01"), report("connection")]
     );
-    let logs = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+    let logs = logs.text();
     assert_eq!(
         logs.lines()
             .map(|line| serde_json::from_str::<Value>(line).unwrap())
@@ -350,17 +313,9 @@ fn a_missing_table_and_a_lost_database_report_their_own_causes_and_no_statement_
 
 #[test]
 fn a_ledger_report_repeated_within_a_minute_reaches_sentry_once_for_each_cause() {
-    let subscriber = tracing_subscriber::registry()
-        .with(
-            Targets::new()
-                .with_default(LevelFilter::OFF)
-                .with_targets(telemetry::SERVICE_CRATES.map(|name| (name, LevelFilter::TRACE))),
-        )
-        .with(telemetry::json_lines(Captured(Arc::new(Mutex::new(
-            vec![],
-        )))));
+    let logs = Captured::new(Keep::ServiceLines);
     let events = sentry::test::with_captured_events(|| {
-        tracing::subscriber::with_default(subscriber, || {
+        logs.during(|| {
             for _ in 0..3 {
                 telemetry::report_failure("ledger.settle", "owner_grant_cap", None);
             }
@@ -429,16 +384,8 @@ fn a_slow_statement_is_reported_by_its_own_operation_and_leaves_the_next_one_cle
         installation: Some(format!("slow-installation-{name}")),
         client: Client::Ios,
     };
-    let subscriber = tracing_subscriber::registry()
-        .with(
-            Targets::new()
-                .with_default(LevelFilter::OFF)
-                .with_targets(telemetry::SERVICE_CRATES.map(|name| (name, LevelFilter::TRACE))),
-        )
-        .with(telemetry::json_lines(Captured(Arc::new(Mutex::new(
-            vec![],
-        )))));
-    let _scope = tracing::subscriber::set_default(subscriber);
+    let logs = Captured::new(Keep::ServiceLines);
+    let _capturing = logs.start();
     let mut answers = None;
     let events = sentry::test::with_captured_events(|| {
         answers = Some(runtime.block_on(async {
