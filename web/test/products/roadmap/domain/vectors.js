@@ -136,7 +136,7 @@ function readResult(vector) {
   const input = vector.input;
   if (input.read === 'cannotLand') return { result: cannotLand(input.input.notices, roadmapRegistry) };
   if (input.read === 'keptNotice') {
-    const kept = KeptNotice.read({ inScope: (scope, body) => body(corpus.reader(vector, scope)) }, input.input.notice);
+    const kept = KeptNotice.read(scopesOf(vector), input.input.notice);
     return { result: kept === null ? null : { rows: kept.rows, left: kept.left } };
   }
   if (input.read === 'conversation') {
@@ -177,6 +177,12 @@ export function runAction(vector) {
  */
 export function readScope(vector, scope, body) {
   return /** @type {Json} */ (corpus.read(vector, scope, body));
+}
+
+// A reader of every scope of a case's records, as a read across scopes takes one.
+/** @param {Vector} vector */
+export function scopesOf(vector) {
+  return { inScope: (/** @type {string} */ scope, /** @type {(read: any) => any} */ body) => body(corpus.reader(vector, scope)) };
 }
 
 // An act's complete decision over a case's records, with each segment's Undo recipes as the engine journals them.

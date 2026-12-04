@@ -1,9 +1,19 @@
-// §6 The one list of what cannot land (flow 49, Kept here): roadmap's notices as the domain reads them (`cannotLand`),
-// and the records the carry-over set aside in its ledger (§8.2, `carriedKept`), each in the list's words. A kept change
-// names what it changed, holds the reason it cannot land and keeps every word the person wrote, which Copy takes. Every
-// other notice is no refusal a person is shown: it is handed back as `unexpected`, by its code alone.
+// §6 The one list of what cannot land (flows 49 and 56, Kept on this browser): roadmap's notices as the domain reads them
+// (`cannotLand`), the records the carry-over set aside in its ledger (§8.2, `carriedKept`), and the parts of each refused
+// carry's notice a ledger keeps (`KeptNotice`), each in the list's words. A kept change names what it changed, holds the
+// reason it cannot land and keeps every word the person wrote, which Copy takes. Every other notice is no refusal a
+// person is shown: it is handed back as `unexpected`, by its code alone.
 
+import { ActDecision } from '../../../platform/domain-kit/acts.js';
+import { Id, compareText } from '../../../platform/domain-kit/entities.js';
+import { CarriedConversations, KeptNotice, RefusedRoadmap } from '../domain/carry.js';
+import { CoachMessage, CoachProposal, CoachThread } from '../domain/conversation.js';
 import { cannotLand } from '../domain/landing.js';
+import { RoadmapRefusals, RoadmapScopes } from '../domain/roadmapRules.js';
+import { RoadmapMeta, Roadmap } from '../domain/roadmaps.js';
+import { RoadmapStep } from '../domain/steps.js';
+import { StepNote, Subtask } from '../domain/workspace.js';
+import { t } from '../i18n/index.js';
 
 // What a record's words are, by type: the field that names it, and every field the person writes words in, in reading
 // order.
@@ -42,8 +52,8 @@ export class RoadmapNames {
     return new RoadmapNames(names);
   }
 
-  static key(roadmap, t, id) {
-    return JSON.stringify([roadmap, t, id]);
+  static key(roadmap, type, id) {
+    return JSON.stringify([roadmap, type, id]);
   }
 
   // The roadmap a scope stands for: `tree/T` and `self/overlay/T` stand for T, the account's list for none.
@@ -109,4 +119,114 @@ export function keptChanges(notices, registry, names = RoadmapNames.NONE, carrie
   const scopes = new Map(notices.map((notice) => [notice.id, notice.scope]));
   const { listed, unexpected } = cannotLand(notices, registry);
   return { kept: [...listed.map((each) => KeptChange.of(each, names.of(scopes.get(each.id), each.subject))), ...carried.map(KeptChange.carried)], unexpected };
+}
+
+// One part of a refused carry's notice the list keeps (flow 56): a sub-roadmap made signed out, a Coach chat about a
+// roadmap the account does not hold, or what the carry could not apply (`kind` `subroadmap`, `coachChat`, `edits` or
+// `coach`), with the row the domain reads of it (`row`, `KeptNotice.rows`), what it is called, how many of what it holds
+// its row counts (steps, messages or edits) and the words the list shows of it, each `{name, text}`, which Copy takes.
+// `about` names the roadmap a chat is about, or the one a sub-roadmap was made under, '' where the device knows no name.
+export class KeptPart {
+  constructor({ notice, row, kind, title, about = '', count, words }) {
+    this.id = `${notice.id}|${row.id}`;
+    this.notice = notice;
+    this.row = row;
+    this.kind = kind;
+    this.title = title;
+    this.about = about;
+    this.count = count;
+    this.words = Object.freeze(words.map((each) => Object.freeze({ name: each.name, text: each.text })));
+    Object.freeze(this);
+  }
+
+  // The words block as Copy takes it: each name over its words, a blank line between them.
+  get text() {
+    return this.words.map(({ name, text }) => [name, text].filter(Boolean).join('\n')).join('\n\n');
+  }
+}
+
+// A record's value as a notice holds it, a text one where it holds the field as text.
+const said = (record, name) => {
+  const value = record?.registers[name]?.[0] ?? record?.texts[name];
+  return typeof value === 'string' ? value.trim() : '';
+};
+const born = (record) => record.life?.[1] ?? '';
+
+// A conversation's words: each message by who said it, in the order they were made, a proposal a Coach message carried
+// after it, as not applied.
+function chatWords(records) {
+  const messages = records.filter((record) => record.type === CoachMessage).sort((a, b) => compareText(born(a), born(b)) || compareText(a.id, b.id));
+  return messages.flatMap((message) => {
+    const own = { name: said(message, 'role') === 'coach' ? t('roadmap.kept.coach') : t('roadmap.kept.you'), text: said(message, 'text') };
+    const proposal = records.find((record) => record.type === CoachProposal && String(record.registers.messageId?.[0] ?? '') === message.id);
+    const changes = Array.isArray(proposal?.registers.changes?.[0]) ? proposal.registers.changes[0].length : 0;
+    return proposal === undefined ? [own] : [own, { name: t('roadmap.kept.coach'), text: t('roadmap.kept.proposal', { count: changes, shown: String(changes) }) }];
+  }).filter((each) => each.text !== '');
+}
+
+// The roadmap's own records the carry could not apply, each worded one by the name it took and what it says: a step made
+// or renamed or described, a note, a subtask. Marks, pointers and links carry no words and are not listed.
+function editWords(refused, labelOf) {
+  const noticed = new Map(refused.tree.filter((record) => record.type === RoadmapStep).map((record) => [record.id, said(record, 'label')]));
+  const label = (step) => noticed.get(step) || labelOf(step) || t('roadmap.step.untitled');
+  return [...refused.tree, ...refused.overlay].flatMap((record) => {
+    if (record.type === RoadmapStep && record.life?.[0] !== 'dead') {
+      const named = said(record, 'label') || label(record.id);
+      const described = said(record, 'description');
+      if (record.made) return [{ name: t('roadmap.kept.newStep', { step: named }), text: described }];
+      const before = labelOf(record.id);
+      if (said(record, 'label') && before && before !== named) return [{ name: named, text: t('roadmap.kept.renamedFrom', { name: before }) }];
+      return described ? [{ name: named, text: described }] : [];
+    }
+    if (record.type === StepNote && said(record, 'text')) return [{ name: t('roadmap.kept.stepNote', { step: label(record.id) }), text: said(record, 'text') }];
+    if (record.type === Subtask && said(record, 'label')) return [{ name: t('roadmap.kept.subtask', { step: label(String(record.registers.step?.[0] ?? '')) }), text: said(record, 'label') }];
+    return [];
+  });
+}
+
+// One kept notice read as the list's parts, through the engine's act path so every scope it reads is loaded: an act that
+// writes nothing and answers the parts, none where no carry ledger keeps the notice.
+export class ReadKeptNotice {
+  constructor(notice) {
+    this.notice = notice;
+    this.refusals = RoadmapRefusals;
+    Object.freeze(this);
+  }
+
+  load(read) {
+    const kept = KeptNotice.read(read, this.notice);
+    if (kept === null) return [];
+    const notice = this.notice;
+    const refused = String((notice.content?.d ?? []).find((delta) => delta.t === Roadmap.type)?.id ?? '');
+    const placed = kept.ledger.to;
+    const labelOf = (step) => (placed === null ? '' : read.inScope(RoadmapScopes.tree(placed),
+      (scope) => scope.repository(RoadmapStep).find(new Id(step, RoadmapStep), 'drawn')?.label ?? ''));
+    const roadmapTitle = placed === null ? '' : read.inScope(RoadmapScopes.tree(placed), (scope) => scope.repository(RoadmapMeta).find(new Id('meta', RoadmapMeta), 'drawn')?.title ?? '');
+    const coach = CarriedConversations.of(notice, refused);
+    const meta = (tree) => [...RefusedRoadmap.of(notice, tree, []).tree].find((record) => record.type === RoadmapMeta);
+    return kept.rows.map((row) => {
+      if (row.part === 'subroadmap') {
+        const part = kept.subroadmap(row.id);
+        const steps = part.records.tree.filter((record) => record.type === RoadmapStep && record.life?.[0] === 'alive')
+          .sort((a, b) => compareText(said(a, 'ord'), said(b, 'ord')) || compareText(a.id, b.id));
+        return new KeptPart({ notice, row, kind: 'subroadmap', title: row.title, about: row.parent, count: row.steps,
+          words: steps.map((step) => ({ name: said(step, 'label') || t('roadmap.step.untitled'), text: said(step, 'description') })) });
+      }
+      if (row.part === 'coachChat') {
+        const thread = (record) => (record.type === CoachThread ? record.id : String(record.registers.threadId?.[0] ?? ''));
+        const records = coach.others.filter((record) => thread(record) === row.id);
+        return new KeptPart({ notice, row, kind: 'coachChat', title: said(records.find((record) => record.type === CoachThread), 'title'),
+          about: said(meta(row.about), 'title'), count: row.messages, words: chatWords(records) });
+      }
+      const title = roadmapTitle || said(meta(refused), 'title');
+      if (row.id === 'coach') {
+        return new KeptPart({ notice, row, kind: 'coach', title, count: coach.records.filter((record) => record.type === CoachMessage).length, words: chatWords(coach.records) });
+      }
+      return new KeptPart({ notice, row, kind: 'edits', title, count: row.count, words: editWords(RefusedRoadmap.of(notice, refused, []), labelOf) });
+    });
+  }
+
+  decide(parts) {
+    return ActDecision.unchanged(parts);
+  }
 }
