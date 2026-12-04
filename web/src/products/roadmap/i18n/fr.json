@@ -638,6 +638,7 @@
   "roadmap.switcher.deleteTree": "Supprimer {title}",
   "roadmap.switcher.keep": "Garder",
   "roadmap.switcher.nameLabel": "Nom de l’arbre",
+  "roadmap.switcher.noRoadmapsMatch": "Aucun parcours ne correspond à « {query} »",
   "roadmap.switcher.progress": "{done} sur {total}",
   "roadmap.switcher.rename": "Renommer {title}",
   "roadmap.switcher.synced": "synchronisé",

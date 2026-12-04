@@ -149,6 +149,33 @@
   outline-offset: 2px;
 }
 
+/* The title menu's Find a roadmap: the Board's Find a step pill at the menu's width. */
+.st-board-find.st-switcher-find {
+  width: auto;
+}
+
+/* A row's end: its actions and, on the match Enter opens, the ↵ they replace on hover or focus. */
+.st-switcher-end {
+  display: grid;
+  flex: none;
+  align-items: center;
+  justify-items: end;
+}
+
+.st-switcher-end > * {
+  grid-area: 1 / 1;
+}
+
+.st-switcher-enter {
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.st-switcher-row:hover .st-switcher-enter,
+.st-switcher-row:focus-within .st-switcher-enter {
+  opacity: 0;
+}
+
 .st-switcher-actions {
   display: inline-flex;
   flex: none;
@@ -219,6 +246,10 @@
     .st-switcher-actions {
       opacity: 1;
       pointer-events: auto;
+    }
+
+    .st-switcher-enter {
+      opacity: 0;
     }
   }
 }
@@ -317,7 +348,9 @@
   flex-shrink: 0;
 }
 
-.st-roadmap-sheet-tree-name mark {
+/* The letters a roadmap's title matches the search with, in the phone's sheet and the title menu. */
+.st-roadmap-sheet-tree-name mark,
+.st-switcher-name mark {
   background: none;
   color: var(--color-brand);
 }

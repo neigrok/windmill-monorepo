@@ -638,6 +638,7 @@
   "roadmap.switcher.deleteTree": "Excluir {title}",
   "roadmap.switcher.keep": "Manter",
   "roadmap.switcher.nameLabel": "Nome da árvore",
+  "roadmap.switcher.noRoadmapsMatch": "Nenhum roteiro corresponde a “{query}”",
   "roadmap.switcher.progress": "{done} de {total}",
   "roadmap.switcher.rename": "Renomear {title}",
   "roadmap.switcher.synced": "sincronizado",

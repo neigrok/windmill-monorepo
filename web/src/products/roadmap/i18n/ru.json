@@ -638,6 +638,7 @@
   "roadmap.switcher.deleteTree": "Удалить «{title}»",
   "roadmap.switcher.keep": "Оставить",
   "roadmap.switcher.nameLabel": "Название дерева",
+  "roadmap.switcher.noRoadmapsMatch": "По запросу «{query}» карт не найдено",
   "roadmap.switcher.progress": "{done} из {total}",
   "roadmap.switcher.rename": "Переименовать «{title}»",
   "roadmap.switcher.synced": "синхронизировано",

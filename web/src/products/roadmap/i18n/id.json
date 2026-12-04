@@ -638,6 +638,7 @@
   "roadmap.switcher.deleteTree": "Hapus {title}",
   "roadmap.switcher.keep": "Simpan",
   "roadmap.switcher.nameLabel": "Nama pohon",
+  "roadmap.switcher.noRoadmapsMatch": "Tidak ada roadmap yang cocok dengan “{query}”",
   "roadmap.switcher.progress": "{done} dari {total}",
   "roadmap.switcher.rename": "Ganti nama {title}",
   "roadmap.switcher.synced": "tersinkron",
