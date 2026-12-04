@@ -215,7 +215,8 @@ private fun Engine.unreadableResults(replica: ReplicaState, body: Json): Set<Lon
 }
 
 // One `ok`'s transaction. An unreadable one still acknowledges its entry, since the server holds the write: it records no receipt, every
-// projection ends at once and the pull brings the rows, its source's history proves nothing, and an inverse slot settles skipped `invalid`.
+// projection ends at once and the pull brings the rows, but a joined one, which the next pull of its scope covers and rebases (§7.7), its
+// source's history proves nothing, and an inverse slot settles skipped `invalid`.
 private fun Engine.acceptPushResult(replica: ReplicaState, entry: Entry, result: Json, epoch: String, unreadable: Set<Long>) {
     val n = result.member("n").long()
     val effects = if (entry.predictions != null && n !in unreadable) receipts(entry, result) else null
@@ -225,7 +226,8 @@ private fun Engine.acceptPushResult(replica: ReplicaState, entry: Entry, result:
     raiseAdmittedHigh(replica, entry.intent.deltas.flatMap { it.lattice.stamps })
     result["write"]?.let { applyWriteMap(replica, entry, it.arr()) }
     if (n in unreadable) {
-        entry.predictions = entry.predictions?.map { it.copy(covered = true) }
+        val joined = joinedScopes(entry)
+        entry.predictions = entry.predictions?.map { if (it.scope in joined) it.copy(resultSeq = 0) else it.copy(covered = true) }
         replica.retainOutcome(entry.id, Attempt(epoch, n, ok = true))
         resolveIfCovered(replica, entry)
         replica.applyInverseResult(entry, Json.objectOf("s" to Json.of("refused"), "code" to Json.of("invalid")), epoch)

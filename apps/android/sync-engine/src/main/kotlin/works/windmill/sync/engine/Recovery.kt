@@ -33,14 +33,17 @@ private fun Entry.slots(predictions: Boolean = true): List<DeltaSlot> =
 
 private data class NamedRegister(val slot: DeltaSlot, val name: String)
 
+// The scopes a command's write map joined to another governing record's: those its retained targets of a governing type whose id moved govern.
+internal fun Engine.joinedScopes(command: Entry): Set<ScopeRef> = command.json.items("writeTargets").filter { it["from"] != it["id"] }
+    .flatMap { registry.governedScopes(RecordKey(it.member("t").str(), RecordID(it.member("id")))) }.toSet()
+
 // §7.7 joined predictions: the records an acked command predicted creating in a scope its write map joined to another governing record's
 // (a retained target of a governing type whose id moved), which no receipt stamped. The server created none of them, so their predicted
 // borns name no incarnation it holds, until a pull of that scope shows which one does. Each, while its projection is uncovered.
 internal fun Engine.joinedPredictions(command: Entry): List<Pair<ScopeRef, Delta>> {
     if (command.state != "acked") return emptyList()
     val predictions = command.predictions ?: return emptyList()
-    val joined = command.json.items("writeTargets").filter { it["from"] != it["id"] }
-        .flatMap { registry.governedScopes(RecordKey(it.member("t").str(), RecordID(it.member("id")))) }.toSet()
+    val joined = joinedScopes(command)
     return predictions.filter { !it.covered && it.scope in joined }.flatMap { projection ->
         val rows = command.acceptedEffects.firstOrNull { it.scope == projection.scope }?.rows.orEmpty()
         projection.deltas.filter { delta -> delta.creates && rows.none { it.key == delta.key && it.slot(Slot(Slot.Kind.born)) != null } }
