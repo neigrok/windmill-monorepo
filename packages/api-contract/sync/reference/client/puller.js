@@ -9,6 +9,7 @@ import { Cursor } from '../core/wire.js';
 import { deltasOf } from './dependents.js';
 import { forgetJournalScope } from './journal.js';
 import { epochChange } from './lifecycle.js';
+import { rebaseJoined } from './refusal.js';
 import { drawn, stored } from './views.js';
 
 // §7.9: a tree or overlay scope whose governing record's create is still in the outbox, held, ready or
@@ -55,14 +56,18 @@ export function pullRequest(replica, registry, scopes) {
 
 // §7.5 step 2: the scope's stored cursor covers an acked entry of the same epoch whose seq it has received
 // whole, cleanSeq: the cursor's seq, one less while it carries a key, and none while booting or without
-// a cursor.
-function covers(replica, entry) {
+// a cursor. A joined projection the cursor covers first rebases what later entries carry of it (§7.7).
+function covers(replica, registry, entry) {
   if (entry.predictions) {
     if (entry.state !== 'acked' || entry.resultEpoch !== replica.meta.serverEpoch) return false;
     for (const projection of entry.predictions) {
       const cursor = Cursor.decode(replica.cursorOf(projection.scope).cursor);
       const cleanSeq = cursor?.m === 'live' ? cursor.s - (cursor.k === undefined ? 0 : 1) : -1;
-      if (replica.known[projection.scope] === 'gone' || projection.resultSeq <= cleanSeq) projection.covered = true;
+      if (replica.known[projection.scope] === 'gone') projection.covered = true;
+      else if (projection.resultSeq <= cleanSeq) {
+        if (!projection.covered) rebaseJoined(replica, registry, entry, projection.scope);
+        projection.covered = true;
+      }
     }
     return entry.predictions.every((projection) => projection.covered);
   }
@@ -75,7 +80,7 @@ function covers(replica, entry) {
 // One settling transaction of `scope` (§7.5 step 2): the first `count` of the acked entries its stored
 // cursor covers now resolve, in commit order. Answers whether covered entries are left.
 export function settle(replica, ctx, scope, count) {
-  const covered = replica.entries().filter((entry) => (entry.scope === scope || entry.predictions?.some((projection) => projection.scope === scope)) && covers(replica, entry));
+  const covered = replica.entries().filter((entry) => (entry.scope === scope || entry.predictions?.some((projection) => projection.scope === scope)) && covers(replica, ctx.registry, entry));
   for (const entry of covered.slice(0, count)) moveEntry(replica, ctx.ended, entry, 'resolve');
   return covered.length > count;
 }
@@ -83,7 +88,7 @@ export function settle(replica, ctx, scope, count) {
 // An `ok` whose seq the scope's stored cursor already covers resolves in its result's batch: its own
 // entry, and no other (§7.5 step 2).
 export function resolveIfCovered(replica, ctx, entry) {
-  if (covers(replica, entry)) moveEntry(replica, ctx.ended, entry, 'resolve');
+  if (covers(replica, ctx.registry, entry)) moveEntry(replica, ctx.ended, entry, 'resolve');
 }
 
 export function endScopeProjections(replica, ctx, scope) {
@@ -149,7 +154,7 @@ function receiveRow(replica, ctx, scope, target, row) {
   const previous = target.rows[key];
   if (previous && row.seq < previous.seq) return;
   const type = ctx.registry.type(row.t);
-  const governed = type?.governs === 'tree' ? [`tree/${row.id}`, `self/overlay/${row.id}`] : [];
+  const governed = ctx.registry.governedScopes(row.t, row.id);
   if (row.life && !isAlive(row)) {
     if (type?.identity === 'derived') replica.addSpent(scope, row);
     for (const ref of governed) {

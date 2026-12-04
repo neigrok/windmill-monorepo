@@ -44,10 +44,7 @@ export class Dependents {
       if (delta.life && Stamp.compare(delta.life[1], stamp) >= 0) this.lives.add(lifeKey(scope, delta));
       if (delta.life?.[0] !== 'alive' || delta.born === undefined || delta.life[1] !== delta.born) continue;
       this.created.add(scopedKey(scope, delta.t, delta.id));
-      if (this.registry.type(delta.t)?.governs === 'tree') {
-        this.governed.add(`tree/${delta.id}`);
-        this.governed.add(`self/overlay/${delta.id}`);
-      }
+      for (const governed of this.registry.governedScopes(delta.t, delta.id)) this.governed.add(governed);
     }
   }
 

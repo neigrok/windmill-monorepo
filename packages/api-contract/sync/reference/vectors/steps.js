@@ -307,11 +307,12 @@ export function stepsVector(name, input, registryOverride = registry) {
 // Client steps paired with the reference server's answers, both under one registry: `push` and `pull` ask the device
 // for its request as the steps so far leave it, let the server answer, and append the answer.
 export class Session {
-  constructor({ device, state }, input = {}, registryOverride = registry) {
+  constructor({ device, state }, input = {}, registryOverride = registry, productOverride = product) {
     this.device = device;
     this.state = state;
     this.input = input;
     this.registry = registryOverride;
+    this.product = productOverride;
     this.steps = [];
     this.serverNow = 6000;
   }
@@ -334,7 +335,7 @@ export class Session {
     const request = this.last();
     if (!request) return null;
     this.serverNow += 1000;
-    const pushed = push({ state: this.state, registry: this.registry, product, account: 'A', request, serverNow: this.serverNow });
+    const pushed = push({ state: this.state, registry: this.registry, product: this.product, account: 'A', request, serverNow: this.serverNow });
     this.state = pushed.state;
     const response = answer(structuredClone(pushed.response));
     this.steps.push({ op: 'pushResponse', response, deviceNow, ...(dieAfter === undefined ? {} : { dieAfter }) });
@@ -353,7 +354,7 @@ export class Session {
     this.otherN = (this.otherN ?? 0) + intents.length;
     const request = { replica: 'rp_0000000000000000000000000000000b', account: 'A', ackThrough: 0,
       intents: intents.map((intent, k) => ({ n: this.otherN - intents.length + 1 + k, ...intent })) };
-    const pushed = push({ state: this.state, registry: this.registry, product, account: 'A', request, serverNow: this.serverNow });
+    const pushed = push({ state: this.state, registry: this.registry, product: this.product, account: 'A', request, serverNow: this.serverNow });
     assert.ok(pushed.response.body.results.every(({ s }) => s === 'ok'), 'a foreign write lands');
     this.state = pushed.state;
     return this;
@@ -364,7 +365,7 @@ export class Session {
     const request = this.last();
     if (!request) return null;
     this.serverNow += 1000;
-    const pulled = pull({ state: this.state, registry: this.registry, product, account: 'A', request, serverNow: this.serverNow });
+    const pulled = pull({ state: this.state, registry: this.registry, product: this.product, account: 'A', request, serverNow: this.serverNow });
     this.state = pulled.state;
     this.steps.push({ op: 'pullResponse', response: pulled.response, deviceNow,
       ...(dieAfter === undefined ? {} : { dieAfter }), ...(perSlice === undefined ? {} : { settle: perSlice }) });

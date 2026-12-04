@@ -3,6 +3,7 @@
 // the owner's workspace, Coach's records, and the caps and bounds the registry states.
 // roadmap/client.json: one device committing roadmap's commands offline and settling by the server's answers.
 
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CONSTANTS } from '../core/constants.js';
 import { ZERO_DIGEST, replaceRow } from '../core/digest.js';
@@ -16,7 +17,7 @@ import { pull } from '../server/pull.js';
 import { push } from '../server/push.js';
 import { ServerState } from '../server/state.js';
 import { OTHER, st, vector } from './fixtures.js';
-import { runSteps, settle } from './steps.js';
+import { Session, runSteps, settle } from './steps.js';
 
 export const roadmapRegistry = new Registry(JSON.parse(readFileSync(new URL('../../roadmap.registry.json', import.meta.url), 'utf8')));
 export const roadmapProduct = new RoadmapProduct();
@@ -492,6 +493,116 @@ function clientVectors() {
   return [settled, redirected, following, folded, chained];
 }
 
+// A sub-roadmap S standing under R's `ownership`, planted by another device, with its genesis kinds as the server
+// planted them; `kinds` edits them first.
+function joinedWorld(kinds = (rows) => rows) {
+  return stateWith((scopes) => scopes[`tree:${S}`].rows.push(...kinds(GENESIS_KINDS.map(({ id, ...values }) => rec('kind', id, 2, {
+    ...alive(srv(2000)), f: Object.fromEntries(Object.entries(values).map(([name, value]) => [name, [value, srv(2000)]])) })))));
+}
+
+// Flow 56's Add back as the engine sees it: a subtree planted under `ownership`, which S already holds, and in one
+// entry a step and renames of two genesis kinds in it; then a mark of that step in its overlay.
+const addedBack = (ms = 5001) => [planted('ownership', R, NEW, ms - 1),
+  { op: 'commit', scope: `tree/${NEW}`, deviceNow: ms, opts: { atomic: true }, changes: [
+    { op: 'create', t: 'node', id: 'bowline', f: { label: 'Tie a bowline', ord: 'a2', color: 'olive' } },
+    { op: 'update', t: 'kind', id: 'build', f: { label: 'Make' } },
+    { op: 'update', t: 'kind', id: 'learn', f: { label: 'Study' } }] },
+  { op: 'commit', scope: `self/overlay/${NEW}`, deviceNow: ms + 1, changes: [{ op: 'write', t: 'progress', id: 'bowline', f: { mark: MARK } }] }];
+
+// The push of the device `input` holds after `steps`, answered by the server in `state`: the steps with the request and
+// its response appended, the state after and the results.
+function exchanged(input, state, steps, deviceNow) {
+  const request = runSteps({ ...input, steps: [...steps, { op: 'push', deviceNow }] }, roadmapRegistry).returns.at(-1);
+  if (request === null) return { steps: [...steps, { op: 'push', deviceNow }], state, results: null };
+  const answer = served(state, request, deviceNow + 1000);
+  return { steps: [...steps, { op: 'push', deviceNow }, { op: 'pushResponse', deviceNow: deviceNow + 1000, response: answer.response }],
+    state: answer.state, results: answer.response.body.results };
+}
+
+function pulledSteps(state, steps, scopes, deviceNow) {
+  return [...steps, { op: 'pull', scopes, deviceNow }, { op: 'pullResponse', deviceNow, response: pulled(state, scopes, deviceNow) }];
+}
+
+// §7.7 joined predictions: what an Add back writes into a sub-roadmap the server joins to S waits for S's pull, takes
+// the identity S gives each genesis kind, and lands whole, its mark after its step; and every end of the wait.
+function joinedVectors() {
+  const scopes = [`tree/${S}`, `self/overlay/${S}`];
+  const kindsOf = (state) => state.rows[`tree:${S}`].filter((row) => row.t === 'kind');
+  const labelOf = (state, id) => kindsOf(state).find((row) => row.id === id)?.f.label[0];
+
+  const landed = (name, world) => {
+    const device = { device: deviceOf(world) };
+    const joined = exchanged(device, world, addedBack(), 5003);
+    assert.ok(runSteps({ ...device, steps: addedBack() }, roadmapRegistry).returns.every((outcome) => outcome.localIds), `${name}: every commit lands`);
+    const waiting = exchanged(device, joined.state, joined.steps, 6100);
+    assert.equal(waiting.results, null, `${name}: nothing goes before S's pull`);
+    const rebased = exchanged(device, waiting.state, pulledSteps(waiting.state, waiting.steps, scopes, 6500), 6600);
+    return { vector: stepsVector(name, { ...device, steps: rebased.steps }), results: rebased.results, state: rebased.state };
+  };
+
+  const alive = landed('an Add back into a sub-roadmap the server joins to S waits for S\'s pull, its kind renames land on the kinds S holds, and the step\'s mark goes after the step', joinedWorld());
+  assert.deepEqual(alive.results.map(({ s }) => s), ['ok', 'ok']);
+  assert.deepEqual(alive.vector.expect.returns.filter((value) => value?.intents).at(-1).intents.map(({ scope }) => scope), scopes, 'the mark goes after its step');
+  assert.deepEqual([labelOf(alive.state, 'build'), labelOf(alive.state, 'learn')], ['Make', 'Study']);
+  assert.equal(kindsOf(alive.state).find((row) => row.id === 'build').born, srv(2000));
+
+  const absent = landed('an Add back joined to an S without genesis kinds waits for its pull, and each renamed kind lands as its create, the predicted values under the rename', stateOf(world()));
+  assert.deepEqual(absent.results.map(({ s }) => s), ['ok', 'ok']);
+  assert.deepEqual([labelOf(absent.state, 'build'), labelOf(absent.state, 'learn')], ['Make', 'Study']);
+  assert.equal(kindsOf(absent.state).find((row) => row.id === 'learn').f.hue[0], 'olive');
+
+  const deleted = landed('an Add back joined to an S whose kind was deleted elsewhere meets record-dead for that entry, with its notice, and nothing else is refused',
+    joinedWorld((rows) => rows.map((row) => (row.id === 'learn' ? { ...row, life: ['dead', srv(2500)] } : row))));
+  assert.deepEqual(deleted.results.map(({ s, code }) => code ?? s), ['record-dead', 'ok']);
+
+  const device = { device: deviceOf(joinedWorld()) };
+  const joined = exchanged(device, joinedWorld(), addedBack(), 5003);
+  const unobserved = exchanged(device, joined.state, [...joined.steps, { op: 'reconcile', deviceNow: 6050, scopes: ['self/roadmap', `tree/${R}`, `self/overlay/${R}`] }], 6100);
+  assert.deepEqual(unobserved.results.map(({ s, code }) => code ?? s), ['unknown-record', 'ok']);
+  const released = stepsVector('a joined sub-roadmap the device stops observing before its pull releases what waited on it unchanged, and the server\'s refusal keeps it in a notice',
+    { ...device, steps: unobserved.steps });
+
+  const signedOut = [...joined.steps, { op: 'signOut', deviceNow: 6050, choice: 'keep' }];
+  const dormant = stepsVector('a sign-out ends the wait on a joined sub-roadmap with the acknowledged planting: its entries stay ready, unchanged, with the account\'s replica',
+    { ...device, ids: ['rp_00000000000000000000000000000009'], steps: signedOut });
+  assert.equal(dormant.expect.device.replicas.find((replica) => replica.meta.account === 'A').outbox.every(({ state }) => state === 'ready'), true);
+
+  const epochState = { ...joined.state, epoch: 'ep-2' };
+  const renewed = { ...device, ids: ['rp_00000000000000000000000000000002'], actors: ['r_bbbbbbbbbbbb'] };
+  const replayed = exchanged(renewed, epochState, [...joined.steps, { op: 'epochChange', deviceNow: 6050, epoch: 'ep-2' }], 6100);
+  assert.deepEqual(replayed.results.map(({ s }) => s), ['ok']);
+  const waitingAgain = exchanged(renewed, replayed.state, replayed.steps, 7200);
+  assert.equal(waitingAgain.results, null);
+  const settled = exchanged(renewed, waitingAgain.state, pulledSteps(waitingAgain.state, waitingAgain.steps, scopes, 7500), 7600);
+  assert.deepEqual(settled.results.map(({ s }) => s), ['ok', 'ok']);
+  const epoch = stepsVector('an epoch change ends the wait with the planting\'s acknowledgement: the planting replays first, its join waits again for S\'s pull, and then everything lands',
+    { ...renewed, steps: settled.steps });
+
+  const undo = undoneJoin();
+  return [alive.vector, absent.vector, deleted.vector, released, dormant, epoch, undo];
+}
+
+// Undo of a planting the server joined to S never deletes S: the engine holds no receipt that the planting created it.
+function undoneJoin() {
+  const world = joinedWorld();
+  const branch = { scope: `tree/${R}`, t: 'node', id: 'ownership', slot: { kind: 'field', name: 'branch' } };
+  const { scope, deviceNow, opts } = planted('ownership', R, NEW, 5000);
+  const plant = { op: 'commitAct', deviceNow, segments: [{ scope, changes: [], opts }], opts: { undo: { version: 1, segments: [{ index: 0, recipes: [
+    { kind: 'command', command: 'roadmap.undoCreateSubtree', input: { tree: R, step: 'ownership', subtree: NEW },
+      evidence: { ownedFields: [branch], unchangedCreatedRecords: [{ scope: 'self/roadmap', t: 'tree', id: NEW }], unchangedCreatedScopes: [`tree/${NEW}`] } }] }] } } };
+  const session = new Session({ device: deviceOf(world), state: new ServerState(world) }, {}, roadmapRegistry, roadmapProduct).local(plant);
+  session.flush();
+  session.pull(['self/roadmap', `tree/${R}`, `tree/${S}`, `self/overlay/${S}`]);
+  session.local({ op: 'requestInverse', actId: 'g1', deviceNow: 9000 });
+  session.flush();
+  session.local({ op: 'readInverseResult', requestId: 'g3' });
+  assert.deepEqual(session.last(), { kind: 'settled', requestId: 'g3', inverseActId: 'g2', changed: false, appliedCount: 0, skippedCount: 1 });
+  const state = session.state.toJSON();
+  assert.equal(state.rows[ACCOUNT].find((row) => row.id === S).life[0], 'alive');
+  assert.equal(state.rows[`tree:${R}`].find((row) => row.id === 'ownership').f.branch[0], S);
+  return session.vector('Undo of a planting the server joined to S never deletes S: no receipt of the planting proves S its own');
+}
+
 // A turn about `tree` as roadmap's domain writes it: the conversation with the person's question and Coach's message in
 // one act, then Coach's answer ending the turn, or a pending proposal on it in one act.
 function conversationAbout(tree, deviceNow) {
@@ -511,7 +622,7 @@ function conversationAbout(tree, deviceNow) {
 export function files() {
   return {
     'roadmap/admit.json': [...commands(), ...visibilities(), ...inverses(), ...consequences(), ...revivals(), ...access(), ...guides(), ...limits(), ...coach(), ...roadmapDeaths()],
-    'roadmap/client.json': clientVectors(),
+    'roadmap/client.json': [...clientVectors(), ...joinedVectors()],
   };
 }
 
