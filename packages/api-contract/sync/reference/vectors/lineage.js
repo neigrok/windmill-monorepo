@@ -104,6 +104,17 @@ function signIns() {
       })),
       steps: [{ op: 'signIn', account: 'A', holdsRecords: holds, decisions: { probe: 'add' }, deviceNow: 4000 }],
     }),
+    stepsVector('a sign-in moves the anon notices it cannot decode with the rest, each as stored', {
+      device: device(ANON, { ...anonWithWork(), notices: [
+        { id: 'notice:g7/0', scope: 'self/probe', code: 'invalid', content: { d: [{ t: 'card', id: 'card0007', born: st(2900), life: ['alive', st(2900)] }] }, at: 3000 },
+        { id: 'notice:g8/0', scope: 'self/probe', code: 'invalid', content: { d: [], dependents: 5 }, at: 3000 },
+        { id: 'notice:g9/0', scope: 'self/probe', code: 'invalid', content: { d: [{ t: 'card', id: 'card0009', born: 'garbage' }] }, at: 3000 },
+      ] }, dormant(DORMANT_A, 'A', { meta: { authPaused: true } })),
+      steps: [
+        { op: 'signIn', account: 'A', holdsRecords: holds, decisions: { probe: 'add' }, deviceNow: 4000 },
+        { op: 'notices', product: 'probe' },
+      ],
+    }),
     stepsVector('a dormant replica of another account is left dormant', {
       device: device(ANON, anonWithWork(), dormant(DORMANT_B, 'B')),
       steps: [{ op: 'signIn', account: 'A', holdsRecords: none, deviceNow: 4000 }],

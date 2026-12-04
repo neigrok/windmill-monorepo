@@ -2486,9 +2486,13 @@ rows the device has forgotten and which nothing the device holds still names, ke
 readable. The JS reference reads it as `noticesOfProduct`, the browser engine as `observeNotices`, Swift as
 `NoticesView` and Kotlin as `notices(product)`. A browser scope observation also carries the notices whose content
 draws in its scope, projected to it (§7.7), dismissed ones marked. Stored notices come from older builds and other
-devices, so a notice the reader cannot decode (a field of another type, a missing one, bytes that do not parse) hides
-only itself: every read and dismissal passes over it, its id still carries its gesture (§2.5), nothing rewrites or
-deletes it, and the engine reports how many it holds, the count alone, as a storage read that did not decode.
+devices. A notice decodes when each part is of its §9.1 wire type (scope refs, record ids, stamps, registers, lives,
+text writes, a command's `name` and `args`, an integer `at`) and its scope is a scope of a product the registry
+declares. One that does not decode (bytes that do not parse among them) hides only itself: every read and dismissal
+passes over it, its id still carries its gesture (§2.5), nothing rewrites or deletes it, a sign-in moves it with the
+anon replica's other notices as stored (§7.10), and the engine reports how many it holds, the count alone, as a
+storage read that did not decode, once each time that count changes to a new non-zero value. An orphan's refusal
+whose origin notice is gone or does not decode cannot fold into it: the transaction applying that answer fails.
 
 ### §7.7 Refusal, rebase, recovery and maps
 

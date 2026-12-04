@@ -1303,10 +1303,13 @@ value at any depth, holds U+0000 throws, before the cap check.
 `dependents` lists the content `{d?, cmd?}` of each dependent, folded or orphaned. The local too-large
 notice of §7.1 step 8 is `notice:<gestureId>/0`, the local id of the gesture's first intent. A
 `dismiss` step sets `dismissed: true`; content that later folds into the notice (an orphan's refusal
-folding its held-back dependents, §7.7 step 3) removes it. A stored notice of another shape (a field of
-another type, a missing one, a delta without its type) does not decode: every read passes over it and
-counts it, no read or dismissal rewrites or deletes it, and its id still carries its gesture.
-`refusal/fold.json` holds two such notices beside two that decode.
+folding its held-back dependents, §7.7 step 3) removes it. A stored notice decodes when each part is of
+its wire type (§9.1: scope refs, record ids, stamps, registers, lives, text writes, a command's `name`
+and `args`, an integer `at`) and its scope is a scope of a product the registry declares. One that does
+not decode is passed over and counted by every read, left alone by a dismissal, never rewritten or
+deleted, moved with the rest at sign-in as stored, and its id still carries its gesture.
+`refusal/fold.json` holds six such notices beside two that decode, and `lineage/signin.json` moves two
+such notices from the anon replica.
 
 **Sender.** Every valid response carrying `serverTime` yields an offset sample: every push status, every
 pull response, and hello. After a one-intent 400 or 413 the entry ends `refused` (`invalid` or

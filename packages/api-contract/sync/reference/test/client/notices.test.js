@@ -90,12 +90,12 @@ test('each folded dependent names the scope it was committed in, and a scope rea
   const keys = (content) => (content?.d ?? []).map(({ t, id }) => [t, id]);
   assert.deepEqual(notice.content.dependents.map((dependent) => [dependent.scope, keys(dependent)]),
     [[TREE, [['link', ['oak', 'elm']]]], [OVERLAY, [['mark', 'oak']]]]);
-  const projected = (scope) => noticesInScope(replica, scope).map(({ id, content }) => [id, keys(content), content.dependents?.map(keys) ?? []]);
+  const projected = (scope) => noticesInScope(replica, registry, scope).map(({ id, content }) => [id, keys(content), content.dependents?.map(keys) ?? []]);
   assert.deepEqual(projected(TREE), [['notice:g1/0', [['tag', 'oak']], [[['link', ['oak', 'elm']]]]]]);
   assert.deepEqual(projected(OVERLAY), [['notice:g1/0', [], [[['mark', 'oak']]]]]);
 });
 
-test('a stored notice that does not decode hides only itself from every read, which counts it and leaves it as stored', () => {
+test('a stored notice that does not decode, a scope of no product the registry declares among them, hides only itself from every read, which counts it and leaves it as stored', () => {
   const tag = { t: 'tag', id: 'oak', born: st(5000), life: ['alive', st(5000)], f: { label: ['Oak', st(5000)] } };
   const good = { id: 'notice:g1/0', scope: TREE, code: 'invalid', content: { d: [tag], dependents: [{ scope: OVERLAY, d: [{ t: 'mark', id: 'oak', f: { done: [true, st(5001)] } }] }] }, at: 5002 };
   const stored = [
@@ -105,14 +105,16 @@ test('a stored notice that does not decode hides only itself from every read, wh
     { ...good, id: 'notice:g4/0', content: { cmd: { args: {} } } },
     { id: 'notice:g5/0', scope: TREE, code: 'invalid', at: 5002 },
     { ...good, id: 'notice:g6/0', at: '5002' },
+    { ...good, id: 'notice:g8/0', scope: 'self/nope' },
+    { ...good, id: 'notice:g9/0', content: { d: [tag], dependents: [{ scope: 'nonsense', d: [] }] } },
     null,
     '{"id":"notice:g7/0"',
   ];
   const replica = new Device(settle({ active: REPLICA, replicas: [{ meta: freshMeta(REPLICA, 'bound', 'A'), notices: stored }] })).activeReplica;
   const ids = (notices) => notices.map(({ id }) => id);
 
-  assert.deepEqual({ product: ids(noticesOfProduct(replica, registry, 'probe')), tree: ids(noticesInScope(replica, TREE)), overlay: ids(noticesInScope(replica, OVERLAY)), unread: unreadNotices(replica) },
-    { product: ['notice:g1/0'], tree: ['notice:g1/0'], overlay: ['notice:g1/0'], unread: 7 });
-  assert.deepEqual([dismiss(replica, 'notice:g2/0'), replica.carriesGesture('g5'), replica.carriesGesture('g7')], [false, true, false]);
+  assert.deepEqual({ product: ids(noticesOfProduct(replica, registry, 'probe')), tree: ids(noticesInScope(replica, registry, TREE)), overlay: ids(noticesInScope(replica, registry, OVERLAY)), unread: unreadNotices(replica, registry) },
+    { product: ['notice:g1/0'], tree: ['notice:g1/0'], overlay: ['notice:g1/0'], unread: 9 });
+  assert.deepEqual([dismiss(replica, registry, 'notice:g2/0'), replica.carriesGesture('g5'), replica.carriesGesture('g7')], [false, true, false]);
   assert.deepEqual(replica.notices, stored);
 });

@@ -9276,6 +9276,58 @@
                   ]
                 },
                 "at": 5014
+              },
+              {
+                "id": "notice:a/0",
+                "scope": "nonsense",
+                "code": "invalid",
+                "content": {
+                  "d": []
+                },
+                "at": 1
+              },
+              {
+                "id": "notice:c/0",
+                "scope": "self/probe",
+                "code": "invalid",
+                "content": {
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "garbage",
+                      "f": {
+                        "title": 7
+                      }
+                    }
+                  ]
+                },
+                "at": 1
+              },
+              {
+                "id": "notice:d/0",
+                "scope": "self/probe",
+                "code": "invalid",
+                "content": {
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": 42
+                    }
+                  ]
+                },
+                "at": 1
+              },
+              {
+                "id": "notice:e/0",
+                "scope": "self/probe",
+                "code": "invalid",
+                "content": {
+                  "cmd": {
+                    "name": "x"
+                  }
+                },
+                "at": 1
               }
             ]
           }
@@ -9370,7 +9422,7 @@
               "at": 5012
             }
           ],
-          "unread": 2
+          "unread": 6
         },
         false,
         true,
@@ -9402,7 +9454,7 @@
               "at": 5012
             }
           ],
-          "unread": 2
+          "unread": 6
         },
         {
           "localIds": [
@@ -9634,6 +9686,58 @@
                   ]
                 },
                 "at": 5014
+              },
+              {
+                "id": "notice:a/0",
+                "scope": "nonsense",
+                "code": "invalid",
+                "content": {
+                  "d": []
+                },
+                "at": 1
+              },
+              {
+                "id": "notice:c/0",
+                "scope": "self/probe",
+                "code": "invalid",
+                "content": {
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "garbage",
+                      "f": {
+                        "title": 7
+                      }
+                    }
+                  ]
+                },
+                "at": 1
+              },
+              {
+                "id": "notice:d/0",
+                "scope": "self/probe",
+                "code": "invalid",
+                "content": {
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": 42
+                    }
+                  ]
+                },
+                "at": 1
+              },
+              {
+                "id": "notice:e/0",
+                "scope": "self/probe",
+                "code": "invalid",
+                "content": {
+                  "cmd": {
+                    "name": "x"
+                  }
+                },
+                "at": 1
               }
             ]
           }
