@@ -402,9 +402,7 @@ impl ProviderHealth {
             Provider::Anthropic => 0,
             Provider::OpenAi => 1,
         }];
-        if window.calls.back().is_some_and(|(at, _)| *at > now) {
-            *window = Outcomes::default();
-        }
+        let now = window.calls.back().map_or(now, |(at, _)| now.max(*at));
         while window
             .calls
             .front()

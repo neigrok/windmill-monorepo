@@ -1136,3 +1136,122 @@ async fn live_open_failure_and_initial_refusals_each_emit_one_static_signal() {
     drop(service);
     db.finish().await;
 }
+
+#[tokio::test]
+async fn each_failed_text_call_and_live_open_counts_once_toward_provider_failing() {
+    let logs = Captured::new(Keep::EveryLine);
+    let _capturing = logs.start();
+    let db = Database::new().await;
+    let text_router = Router::new()
+        .route(
+            "/v1/messages/count_tokens",
+            post(|body: Body| async {
+                axum::body::to_bytes(body, usize::MAX).await.unwrap();
+                Json(json!({"input_tokens":10}))
+            }),
+        )
+        .route(
+            "/v1/messages",
+            post(|| async { axum::http::StatusCode::SERVICE_UNAVAILABLE }),
+        );
+    let text_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let text_address = text_listener.local_addr().unwrap();
+    let text_provider =
+        tokio::spawn(async move { axum::serve(text_listener, text_router).await.unwrap() });
+    let live_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let live_address = live_listener.local_addr().unwrap();
+    let live_provider = tokio::spawn(async move {
+        let router =
+            Router::new().fallback(|| async { axum::http::StatusCode::SERVICE_UNAVAILABLE });
+        axum::serve(live_listener, router).await.unwrap();
+    });
+    let service = service(
+        &db,
+        Some(format!("ws://{live_address}/realtime?intent=transcription")),
+        Some(format!("http://{text_address}")),
+    )
+    .await;
+    for index in 0..6 {
+        let response = tower::ServiceExt::oneshot(
+            public_router(service.clone()),
+            axum::http::Request::put(format!("/v1/calls/review_failing_text_call_{index}/text"))
+                .header(
+                    header::AUTHORIZATION,
+                    format!("Bearer {}", pass(&format!("failing_text_{index}"))),
+                )
+                .body(Body::from(
+                    json!({"model":"small","messages":[{"role":"user","parts":[{"text":"hello"}]}],"output":{"maxTokens":10},"cache":false})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+        let status = response.status();
+        let body = tokio::time::timeout(
+            Duration::from_secs(10),
+            axum::body::to_bytes(response.into_body(), 65536),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+        assert!(String::from_utf8_lossy(&body).contains("provider_unavailable"));
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let stop = CancellationToken::new();
+    let server = tokio::spawn(ai_server::listeners::serve(
+        listener,
+        public_router(service.clone()),
+        stop.clone(),
+    ));
+    for index in 0..6 {
+        let mut request =
+            format!("ws://{address}/v1/calls/review_failing_live_call_{index}/transcription")
+                .into_client_request()
+                .unwrap();
+        request.headers_mut().insert(
+            header::AUTHORIZATION,
+            format!("Bearer {}", pass(&format!("failing_live_{index}")))
+                .parse()
+                .unwrap(),
+        );
+        request.headers_mut().insert(
+            header::SEC_WEBSOCKET_PROTOCOL,
+            "wm-live.v1".parse().unwrap(),
+        );
+        let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+        let message = tokio::time::timeout(Duration::from_secs(5), socket.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let message: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+        assert_eq!(message["code"], "provider_unavailable");
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let failing: Vec<Value> = logs
+        .text()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|line| line["operation"] == "provider.failing")
+        .map(|mut line| {
+            line.as_object_mut().unwrap().remove("timestamp");
+            line
+        })
+        .collect();
+    stop.cancel();
+    server.await.unwrap();
+    text_provider.abort();
+    live_provider.abort();
+    drop(service);
+    db.finish().await;
+    assert_eq!(
+        failing,
+        [
+            json!({"level":"WARN","message":"the provider failed at least half its calls in the window","operation":"provider.failing","provider":"anthropic","failed":5,"calls":5}),
+            json!({"level":"WARN","message":"the provider failed at least half its calls in the window","operation":"provider.failing","provider":"openai","failed":5,"calls":5}),
+        ]
+    );
+}

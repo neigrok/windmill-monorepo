@@ -51,6 +51,48 @@ fn a_provider_failing_three_calls_in_four_among_successes_warns_once_each_window
 }
 
 #[test]
+fn a_call_stamped_a_millisecond_before_the_last_counts_in_the_window_instead_of_wiping_it() {
+    let health = ProviderHealth::default();
+    let warned: Vec<bool> = [1_000, 2_000, 3_000, 4_000, 3_999, 5_000, 6_000]
+        .into_iter()
+        .map(|now| health.observe(Provider::Anthropic, Some(StaticCode::ProviderFailed), now))
+        .collect();
+    assert_eq!(warned, [false, false, false, false, true, false, false]);
+}
+
+#[test]
+fn a_late_stamp_after_a_warning_keeps_the_rest_of_the_window_quiet() {
+    let health = ProviderHealth::default();
+    let warned: Vec<i64> = [
+        1_000, 2_000, 3_000, 4_000, 5_000, 6_000, 5_999, 7_000, 8_000, 9_000, 10_000,
+    ]
+    .into_iter()
+    .filter(|now| health.observe(Provider::Anthropic, Some(StaticCode::ProviderFailed), *now))
+    .collect();
+    assert_eq!(warned, [5_000]);
+}
+
+#[test]
+fn endings_stamped_before_the_lock_on_eight_threads_warn_once() {
+    let health = ProviderHealth::default();
+    let warned = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                let started = std::time::Instant::now();
+                while started.elapsed() < Duration::from_secs(1) {
+                    if health.observe(Provider::Anthropic, Some(StaticCode::ProviderFailed), now())
+                    {
+                        warned.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                }
+            });
+        }
+    });
+    assert_eq!(warned.into_inner(), 1);
+}
+
+#[test]
 fn too_few_calls_a_refused_request_and_failures_older_than_the_window_raise_nothing() {
     let health = ProviderHealth::default();
     let mut warned = Vec::new();
