@@ -1,0 +1,5 @@
+CREATE TABLE ai_sweep_outbox (
+    call_id BIGINT PRIMARY KEY REFERENCES ai_calls(id) ON DELETE CASCADE
+);
+
+CREATE INDEX ai_spend_events_call ON ai_spend_events(call_id);

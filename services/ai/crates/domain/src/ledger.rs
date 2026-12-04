@@ -555,7 +555,7 @@ impl Grant {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum LedgerEvent {
     Threshold {
         budget_id: i64,
@@ -628,6 +628,6 @@ pub struct SharedLedger {
 }
 #[derive(Clone, Debug, Default)]
 pub struct SweepOutcome {
-    pub events: Vec<LedgerEvent>,
+    pub failures: Vec<LedgerEvent>,
     pub deleted: u64,
 }

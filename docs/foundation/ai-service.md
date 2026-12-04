@@ -420,8 +420,10 @@ One task runs at start and every `SWEEP_EVERY`:
 - a call left `dispatched` by another process instance, or by a task that is gone, ends `assumed`;
 - a call's row is deleted `CALL_RETENTION` after the call ended; the budgets keep their sums. (R-9)
 
-It ends each call in a transaction of its own. A call whose row the build cannot read, as one that
-names a provider or a label the build no longer knows, stays as it is, its reservation still held,
+It ends each call in a transaction of its own, which also writes the end to the sweep's outbox;
+the end is reported from there (§10), so an end that a sweep cut short has committed is still
+reported once. A call whose row the build cannot read, as one that names a provider or a label the
+build no longer knows, stays as it is, its reservation still held,
 and is reported under its cause (§10) at every sweep until a build that reads it ends it; the sweep
 still ends the others, and a starting process goes on to serve.
 
@@ -1007,7 +1009,8 @@ Configuration, with the values the service ships with:
   funds or refuses an owner grant and `installation.bind` when it records a binding. An admission
   answered `accounting_unavailable` logs `call.withdraw`: `withdrawn` with the call's `id`, `none`
   when its transaction had not committed, or the code when the withdrawal failed. The sweep logs
-  `sweep.end` for each call it ends, and for each call it cannot end, naming the cause.
+  `sweep.end` for each call it ends, from its outbox within a second of the end, and for each call it
+  cannot end, naming the cause.
 - Reported to Sentry under a static name, as errors: a failed admission, withdrawal or settlement
   transaction, a settlement's excess, a call that ended `assumed`, a call the sweep cannot end, a
   provider that refused the service's key or account, a binding the issuer contradicted, an owner

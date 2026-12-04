@@ -684,21 +684,33 @@ impl Ledger {
 
     pub async fn drain_events(&self) -> Result<Vec<LedgerEvent>, LedgerError> {
         self.write(async |connection| {
-            let rows = sqlx::query("DELETE FROM ai_threshold_outbox o USING ai_budgets b WHERE b.id=o.budget_id RETURNING o.budget_id,b.kind,o.percent")
-                .fetch_all(&mut **connection)
+            let mut tx = connection.begin().await?;
+            let thresholds = sqlx::query("DELETE FROM ai_threshold_outbox o USING ai_budgets b WHERE b.id=o.budget_id RETURNING o.budget_id,b.kind,o.percent")
+                .fetch_all(&mut *tx)
+                .await?;
+            let ends = sqlx::query("DELETE FROM ai_sweep_outbox o USING ai_calls c WHERE c.id=o.call_id RETURNING o.call_id,c.state")
+                .fetch_all(&mut *tx)
                 .await?;
             let threshold = |row: &PgRow| -> Result<LedgerEvent, LedgerError> {
                 Ok(LedgerEvent::Threshold {
                     budget_id: rows::value(row, "budget_id")?,
-                    kind: BudgetKind::parse(rows::value(row, "kind")?)?,
+                    kind: rows::parsed(row, "kind", BudgetKind::parse)?,
                     percent: u8::try_from(rows::value::<i16>(row, "percent")?)
                         .map_err(|_| Cause::Decode)?,
                 })
             };
-            Ok(rows
+            let mut events = thresholds
                 .iter()
                 .map(|row| threshold(row).unwrap_or(LedgerEvent::ThresholdUnreadable))
-                .collect())
+                .collect::<Vec<_>>();
+            for row in &ends {
+                events.push(LedgerEvent::SweepEnd {
+                    call_id: rows::value(row, "call_id")?,
+                    state: rows::parsed(row, "state", CallState::parse)?,
+                });
+            }
+            tx.commit().await?;
+            Ok(events)
         })
         .await
     }
@@ -722,14 +734,14 @@ impl Ledger {
                 let ended = async {
                     let mut tx = connection.begin().await?;
                     let Some(row) = sqlx::query("SELECT * FROM ai_calls WHERE id=$1 AND state IN ('reserved','dispatched') FOR UPDATE").bind(id).fetch_optional(&mut *tx).await? else {
-                        return Ok(None);
+                        return Ok(());
                     };
                     let charge = if rows::call(&row)?.state == CallState::Reserved {
                         Charge::Unconsumed
                     } else {
                         Charge::Assumed
                     };
-                    let outcome = settle(
+                    settle(
                         &mut tx,
                         &row,
                         Settlement {
@@ -741,19 +753,22 @@ impl Ledger {
                         now,
                     )
                     .await?;
+                    sqlx::query("INSERT INTO ai_sweep_outbox(call_id) VALUES($1)")
+                        .bind(id)
+                        .execute(&mut *tx)
+                        .await?;
                     tx.commit().await?;
-                    Ok::<_, LedgerError>(Some(outcome.state))
+                    Ok::<_, LedgerError>(())
                 }
                 .await;
                 match ended {
-                    Ok(Some(state)) => result.events.push(LedgerEvent::SweepEnd { call_id: id, state }),
-                    Ok(None) => {}
-                    Err(LedgerError::Refused(code)) => result.events.push(LedgerEvent::SweepFailed {
+                    Ok(()) => {}
+                    Err(LedgerError::Refused(code)) => result.failures.push(LedgerEvent::SweepFailed {
                         call_id: id,
                         code,
                         cause: None,
                     }),
-                    Err(LedgerError::Unavailable(cause)) => result.events.push(LedgerEvent::SweepFailed {
+                    Err(LedgerError::Unavailable(cause)) => result.failures.push(LedgerEvent::SweepFailed {
                         call_id: id,
                         code: StaticCode::AccountingUnavailable,
                         cause: Some(cause.as_str().to_owned()),

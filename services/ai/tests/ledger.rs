@@ -26,6 +26,23 @@ impl Database {
         }
     }
 
+    async fn conservation(&self) -> Vec<String> {
+        let control = sqlx::PgPool::connect(&self.url).await.unwrap();
+        let mut broken = vec![];
+        let budgets: Vec<(String, i64, i64, i64, i64)> = sqlx::query_as("SELECT b.budget_key, b.spent, b.held, COALESCE(s.applied,0)::bigint, COALESCE(s.held,0)::bigint FROM ai_budgets b LEFT JOIN (SELECT p.budget_id, sum(c.applied) applied, sum(c.held) held FROM ai_call_budgets p JOIN ai_calls c ON c.id=p.call_id GROUP BY p.budget_id) s ON s.budget_id=b.id WHERE b.spent<>COALESCE(s.applied,0) OR b.held<>COALESCE(s.held,0)").fetch_all(&control).await.unwrap();
+        broken.extend(budgets.iter().map(|budget| format!("budget {budget:?}")));
+        let months: Vec<(String, i64, i64, i64, i64, i64)> = sqlx::query_as("SELECT m.installation_id, m.month_start, m.spent, m.held, COALESCE(s.applied,0)::bigint, COALESCE(s.held,0)::bigint FROM ai_installation_months m LEFT JOIN (SELECT principal_id, month_start, sum(applied) applied, sum(held) held FROM ai_calls WHERE principal_kind='installation' GROUP BY 1,2) s ON s.principal_id=m.installation_id AND s.month_start=m.month_start WHERE m.spent<>COALESCE(s.applied,0) OR m.held<>COALESCE(s.held,0)").fetch_all(&control).await.unwrap();
+        broken.extend(months.iter().map(|month| format!("month {month:?}")));
+        let events: Vec<(i64, i64, i64)> = sqlx::query_as("SELECT c.id, c.applied, COALESCE(e.d,0)::bigint FROM ai_calls c LEFT JOIN (SELECT call_id, sum(delta) d FROM ai_spend_events GROUP BY call_id) e ON e.call_id=c.id WHERE COALESCE(e.d,0)<>c.applied").fetch_all(&control).await.unwrap();
+        broken.extend(events.iter().map(|event| format!("spend events {event:?}")));
+        let strays: i64 = sqlx::query_scalar("SELECT (SELECT count(*) FROM ai_spend_events WHERE call_id NOT IN (SELECT id FROM ai_calls)) + (SELECT count(*) FROM ai_call_budgets WHERE call_id NOT IN (SELECT id FROM ai_calls)) + (SELECT count(*) FROM ai_call_prices WHERE call_id NOT IN (SELECT id FROM ai_calls))").fetch_one(&control).await.unwrap();
+        if strays > 0 {
+            broken.push(format!("{strays} events or pins without a call"));
+        }
+        control.close().await;
+        broken
+    }
+
     async fn finish(self, ledger: Ledger) {
         drop(ledger);
         sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'")
@@ -2559,9 +2576,10 @@ async fn session_lock_loss_fails_closed_and_restart_sweeps_only_orphans() {
             .sweep(&[reserved.id, dispatched.id], now + 1)
             .await
             .unwrap()
-            .events
+            .failures
             .is_empty()
     );
+    assert!(ledger.drain_events().await.unwrap().is_empty());
     let control = sqlx::PgPool::connect(&database.url).await.unwrap();
     sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())").execute(&control).await.unwrap();
     assert!(!ledger.lock_alive().await);
@@ -2576,7 +2594,20 @@ async fn session_lock_loss_fails_closed_and_restart_sweeps_only_orphans() {
         .sweep(&[reserved.id, dispatched.id], now + 2)
         .await
         .unwrap();
-    assert_eq!(sweep.events.len(), 2);
+    assert!(sweep.failures.is_empty());
+    assert_eq!(
+        second.drain_events().await.unwrap().as_slice(),
+        [
+            LedgerEvent::SweepEnd {
+                call_id: reserved.id,
+                state: CallState::Unconsumed
+            },
+            LedgerEvent::SweepEnd {
+                call_id: dispatched.id,
+                state: CallState::Assumed
+            }
+        ]
+    );
     assert_eq!(
         second.call(reserved.id).await.unwrap().unwrap().state,
         CallState::Unconsumed
@@ -2625,11 +2656,15 @@ async fn the_sweep_ends_every_ownerless_call_it_can_read_and_reports_the_one_it_
         .execute(&control)
         .await
         .unwrap();
-    let events = ledger
-        .sweep(&[], now + 1)
-        .await
-        .unwrap()
-        .events
+    let mut events = ledger.sweep(&[], now + 1).await.unwrap().failures;
+    events.extend(ledger.drain_events().await.unwrap());
+    events.sort_by_key(|event| match event {
+        LedgerEvent::SweepEnd { call_id, .. } | LedgerEvent::SweepFailed { call_id, .. } => {
+            *call_id
+        }
+        _ => 0,
+    });
+    let events = events
         .into_iter()
         .map(|event| match event {
             LedgerEvent::SweepEnd { call_id, state } => (call_id, state.as_str(), None),
@@ -2673,6 +2708,71 @@ async fn the_sweep_ends_every_ownerless_call_it_can_read_and_reports_the_one_it_
             ]
         )
     );
+    control.close().await;
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn a_sweep_cut_by_its_deadline_reports_every_end_it_committed_exactly_once() {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let now = 1_794_700_800_000;
+    let mut orphans = vec![];
+    for index in 0..6 {
+        let name = format!("cut{index}");
+        let call = admitted(
+            ledger
+                .admit(text(&account(&name, Plan::None), &name, 0, 1), now)
+                .await
+                .unwrap(),
+        );
+        ledger.dispatch(call.id, now).await.unwrap();
+        orphans.push(call.id);
+    }
+    let control = sqlx::PgPool::connect(&database.url).await.unwrap();
+    sqlx::raw_sql("CREATE FUNCTION slow_end() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.4); RETURN NEW; END $$; CREATE TRIGGER slow_end BEFORE UPDATE ON ai_calls FOR EACH ROW WHEN (NEW.state='assumed') EXECUTE FUNCTION slow_end();")
+        .execute(&control)
+        .await
+        .unwrap();
+    let cut = tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        ledger.sweep(&[], now + 1),
+    )
+    .await;
+    let mut reported = ledger.drain_events().await.unwrap();
+    let committed_by_the_cut: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM ai_calls WHERE state='assumed'")
+            .fetch_one(&control)
+            .await
+            .unwrap();
+    sqlx::raw_sql("DROP TRIGGER slow_end ON ai_calls;")
+        .execute(&control)
+        .await
+        .unwrap();
+    let next = ledger.sweep(&[], now + 2).await.unwrap();
+    assert!(next.failures.is_empty());
+    reported.extend(ledger.drain_events().await.unwrap());
+    let mut ended = reported
+        .into_iter()
+        .map(|event| match event {
+            LedgerEvent::SweepEnd { call_id, state } => (call_id, state),
+            _ => panic!("sweep ends only"),
+        })
+        .collect::<Vec<_>>();
+    ended.sort_by_key(|(id, _)| *id);
+    assert!(cut.is_err());
+    assert!(committed_by_the_cut >= 1);
+    assert_eq!(
+        ended,
+        orphans
+            .iter()
+            .map(|id| (*id, CallState::Assumed))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(database.conservation().await, Vec::<String>::new());
     control.close().await;
     database.finish(ledger).await;
 }
