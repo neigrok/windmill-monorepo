@@ -118,7 +118,9 @@ known unconsumed work releases a reservation.
 Live provider writes have a one-second deadline; cancellation drops the unfinished transport write.
 Attempted audio remains accounted even when that write times out. A ping from the provider is
 answered by the session's next read or write rather than a write of its own, so a read that loses
-its `select!` branch drops nothing. A live session hands each
+its `select!` branch drops nothing. Unsent pongs are held to 1 MiB: past it, an unanswered pong is
+replaced by the newest one, so a provider that pings and does not read cannot grow the session,
+and the session's own writes stay bound by their deadline. A live session hands each
 message to its connection's writer in order and waits for room rather than dropping one; a write of
 one message to the caller that does not finish within two seconds ends the session as gone, and a
 hand-over waiting on that writer fails at once.

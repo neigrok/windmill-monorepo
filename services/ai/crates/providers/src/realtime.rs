@@ -28,6 +28,7 @@ pub struct LiveClient {
 }
 
 pub const LIVE_WRITE_TIMEOUT: Duration = Duration::from_secs(1);
+const LIVE_WRITE_BUFFER: usize = 1024 * 1024;
 
 pub struct LiveSession {
     socket: Option<WebSocketStream<MaybeTlsStream<TcpStream>>>,
@@ -98,7 +99,8 @@ impl LiveClient {
             request.headers_mut().insert("authorization", authorization);
             let config = WebSocketConfig::default()
                 .max_message_size(Some(MAX_PROVIDER_FRAME))
-                .max_frame_size(Some(MAX_PROVIDER_FRAME));
+                .max_frame_size(Some(MAX_PROVIDER_FRAME))
+                .max_write_buffer_size(LIVE_WRITE_BUFFER);
             let (socket, response) = connect_async_with_config(request, Some(config), true)
                 .await
                 .map_err(|error| {
@@ -296,7 +298,7 @@ impl LiveSession {
                         return Ok(event);
                     }
                 }
-                // The pong is queued and leaves with the next read or write, so a dropped read loses nothing.
+                // The pong waits in one slot, replaced by a newer one, and leaves with the next read or write.
                 Message::Ping(_) | Message::Pong(_) => {}
                 Message::Close(_) => {
                     self.closed = true;
