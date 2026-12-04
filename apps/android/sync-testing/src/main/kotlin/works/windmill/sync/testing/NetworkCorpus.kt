@@ -96,6 +96,7 @@ object NetworkCorpus {
                             checkNotNull(lastPull) { "response without pull" }, response(), timing,
                             PullSlicing(step["chunk"]?.long(1)?.toInt() ?: 128, step["settle"]?.long(1)?.toInt() ?: 64,
                                 step["dieAfter"]?.long(0)?.toInt() ?: Int.MAX_VALUE), appVersion))
+                        "releaseJoined" -> Json.of(engine.releaseJoined(ScopeRef(step.member("scope"))))
                         "frame" -> Json.of(engine.onFrame(step.member("frame"), appVersion))
                         "subscribe" -> engine.subscribe(ScopeRef(step.member("scope")))?.let(Json::of) ?: Json.Null
                         "unsubscribe" -> { engine.unsubscribe(ScopeRef(step.member("scope"))); Json.Null }

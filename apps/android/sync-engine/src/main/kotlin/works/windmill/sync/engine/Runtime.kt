@@ -4,7 +4,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.BufferOverflow
 
-enum class EngineOperation { commit, read, undo, release, dismiss, storage, writer, shutdown, sync, hello, push, pull, live, lifecycle, subscription }
+enum class EngineOperation { commit, read, undo, release, dismiss, storage, writer, shutdown, sync, hello, push, pull, live, lifecycle, subscription, joined, hook }
 enum class EngineOutcome { success, refused, failure, timeout }
 // A failure is a fault unless the network went away (`unreachable`) or it repeats the fault its operation last filed. Its code says why, and an HTTP answer's status which.
 data class EngineEvent(val operation: EngineOperation, val outcome: EngineOutcome, val code: String? = null, val status: Int? = null, val repeated: Boolean = false) {
@@ -15,7 +15,7 @@ object NoEngineTelemetry : EngineTelemetry { override suspend fun record(event: 
 
 internal class TelemetryQueue(private val sink: EngineTelemetry) {
     private val codes = setOf("malformed", "not-writable", "store-failure", "cap", "too-large", "scope-dead", "sync-digest-mismatch", "sync-push-malformed",
-        "unreachable", "http", "tls", "protocol", "limit", "transport")
+        "unreachable", "http", "tls", "protocol", "limit", "transport", "pull-fault")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val events = Channel<EngineEvent>(64, BufferOverflow.DROP_OLDEST)
     private val worker = if (sink === NoEngineTelemetry) null else scope.launch {

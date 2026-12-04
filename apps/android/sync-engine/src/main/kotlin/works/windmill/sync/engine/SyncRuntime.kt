@@ -546,6 +546,9 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
             engine.report(EngineOperation.push, EngineOutcome.failure, "malformed")
             engine.recordPushFailure(request, PushFailure.unanswered)
             wait.backoff(mono(), engine::draw, hint); return false
+        } catch (_: ProductHookFailure) {
+            // The transaction that reported it rolled back; the push goes again after a backoff.
+            wait.backoff(mono(), engine::draw, hint); return false
         }
         pushLimit = next?.get("limit")?.long()?.toInt() ?: Constants.PUSH_MAX_INTENTS
         val body = response.body
@@ -629,6 +632,7 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
                         val target = ScopeRef(result.member("scope"))
                         val outcome = result.member("outcome").str()
                         engine.lock.withLock {
+                            engine.pullFaults.answered(target)
                             if (outcome == "ignored") engine.doubts.end(target, mono(), engine::draw)
                             else if (outcome == "applied") engine.doubts.rows(target, mono())
                         }
@@ -641,6 +645,7 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
                         for (target in pulled) { pullWaits.getValue(target).kick(mono()); nextPull[target] = mono() + Constants.PULL_FALLBACK_MS }
                         more.forEach { pullWanted.add(ScopeRef(it.member("scope"))) }
                     } else {
+                        if (engine.releaseFaultedJoins(pulled, response.status, mono(), seat.replica)) launchWorker(EngineOperation.sync) { senderTurn.withLock { wait.kick(mono()) }; senderWake.trySend(Unit) }
                         if (response.status == 503) pullFloor = mono() + (response.body?.get("retryAfterMs")?.long() ?: 0)
                         for (target in pulled) {
                             pullWanted.add(target)
