@@ -428,13 +428,17 @@ function applyScopedWriteMap(replica, ctx, command, write) {
 // §7.7 write map step 1's product hook: each id a command's write map moved (`mappings`, none to itself), renamed
 // through `ctx.rewriteDeviceValue(product, key, value, type, from, to)` in the device rows of the command's product, and
 // alike in the rows its acts and cancellations journal, so an Undo still finds the row it takes back (§7.3 Device rows).
-// A context with no hook renames nothing.
+// A context with no hook renames nothing, and a hook that answers nothing leaves the value as it was.
 function rewriteDeviceRows(replica, ctx, command, mappings) {
   const { rewriteDeviceValue } = ctx;
   const product = ctx.registry.productOfRef(command.scope);
   if (!rewriteDeviceValue || !product) return;
   for (const { t, from, id } of mappings) {
-    const rewritten = (key, value) => (value === null ? value : rewriteDeviceValue(product, key, structuredClone(value), t, from, id));
+    const rewritten = (key, value) => {
+      if (value === null || value === undefined) return value;
+      const next = rewriteDeviceValue(product, key, structuredClone(value), t, from, id);
+      return next === undefined ? value : next;
+    };
     const rows = replica.device[product] ?? {};
     for (const [key, value] of Object.entries(rows)) {
       const next = rewritten(key, value);
