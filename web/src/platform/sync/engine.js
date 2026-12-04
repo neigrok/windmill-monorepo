@@ -755,7 +755,8 @@ export class BrowserSyncEngine {
 
   scheduleSender() {
     this.timers.clearTimeout(this.senderTimer);
-    if (!this.canSync() || this.sending || this.device.activeReplica.meta.state !== 'bound') return;
+    if (!this.canSync() || this.sending || this.device.activeReplica.meta.state !== 'bound'
+      || !hasWorkToSend(this.device.activeReplica, this.registry)) return;
     const delay = Math.max(0, this.wait.until - this.monotonic(), (this.helloRetryAt ?? 0) - this.monotonic(), (this.device.activeReplica.meta.pushRetryAt ?? 0) - this.now());
     this.senderTimer = this.timers.setTimeout(() => this.send().catch(() => {}), delay);
   }

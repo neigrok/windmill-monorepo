@@ -536,8 +536,10 @@ export class IndexedDBStore {
     });
   }
 
+  // Deletes the rows of generations no pointer names, at most `limit` of them; with none to delete it opens no transaction.
   cleanup(limit = 128) {
     if (this.closed) return Promise.reject(new Error('sync store closed'));
+    if (!this.garbage.size) return Promise.resolve(0);
     return new Promise((resolve, reject) => {
       const transaction = this.database.transaction(['records', 'rows'], 'readwrite');
       const records = transaction.objectStore('records'), rows = transaction.objectStore('rows');

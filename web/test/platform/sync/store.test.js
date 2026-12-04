@@ -245,6 +245,20 @@ test('a read right after the store\'s own commit answers what that commit wrote 
   [store, other].forEach((each) => each.close());
 });
 
+test('a cleanup with no generation to delete opens no transaction', async () => {
+  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), newReplicaId: () => id });
+  const opened = [];
+  const transaction = store.database.transaction.bind(store.database);
+  store.database.transaction = (stores, mode, options) => { opened.push(mode); return transaction(stores, mode, options); };
+  assert.equal(await store.cleanup(), 0);
+  await store.transact((device) => device.activeReplica.putConfirmed('self/probe', { t: 'card', id: 'card0001', seq: 1 }));
+  await store.transact((device) => device.activeReplica.forgetScope('self/probe'));
+  assert.equal(await store.cleanup(), 1);
+  assert.equal(await store.cleanup(), 0);
+  assert.deepEqual(opened, ['readwrite', 'readwrite', 'readwrite']);
+  store.close();
+});
+
 test('offline storage denial fails explicitly and never replaces durable work with an empty store', async () => {
   await assert.rejects(IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: null, newReplicaId: () => id }), /unavailable/);
   await assert.rejects(IndexedDBStore.open({ indexedDB: new IDBFactory(), newReplicaId: () => id }), /unavailable/);
