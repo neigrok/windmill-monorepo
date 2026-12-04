@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
-import { IndexedDBStore, WriterSlice } from '../../../src/platform/sync/store.js';
+import v8 from 'node:v8';
+import vm from 'node:vm';
+import { IndexedDBStore, WriterSlice, sharedRows } from '../../../src/platform/sync/store.js';
 import { commit } from '../../../../packages/api-contract/sync/reference/client/commit.js';
 import { reidentify } from '../../../../packages/api-contract/sync/reference/client/lifecycle.js';
 import { registry } from './oracle-adapters/fixtures.js';
@@ -94,7 +96,7 @@ test('reads share frozen rows, and a write that leaves a scope alone keeps its r
   store.close();
 });
 
-test('a read\'s rows read as a plain frozen copy of their version, keys, values, JSON and clones, after later writes too', async () => {
+test('a read\'s rows read as a plain frozen copy of their version, keys, values, JSON and clones, after later writes too, in no promised order', async () => {
   const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), newReplicaId: () => id });
   const tag = (n, label) => ({ t: 'tag', id: `tag0000${n}`, seq: n, f: { label: [label, `${n}:0:srv`] } });
   const scope = 'tree/b_00000001';
@@ -106,14 +108,14 @@ test('a read\'s rows read as a plain frozen copy of their version, keys, values,
   });
   const shape = (replica) => ({
     scopes: Object.keys(replica.confirmed), spentScopes: Object.keys(replica.spentIds),
-    keys: Object.keys(replica.confirmed[scope]), values: Object.values(replica.confirmed[scope]),
+    keys: Object.keys(replica.confirmed[scope]).sort(), values: Object.values(replica.confirmed[scope]).sort((a, b) => a.id.localeCompare(b.id)),
     frozen: [replica.confirmed[scope], replica.spentIds[scope], ...Object.values(replica.confirmed[scope])].every(Object.isFrozen),
     json: JSON.parse(JSON.stringify({ confirmed: replica.confirmed, spentIds: replica.spentIds })),
     clone: structuredClone({ ...replica.confirmed, ...replica.spentIds }),
   });
   const expected = (rows) => ({
     scopes: [scope, 'self/probe'].sort(), spentScopes: [scope],
-    keys: rows.map((row) => JSON.stringify([row.t, row.id])), values: rows,
+    keys: rows.map((row) => JSON.stringify([row.t, row.id])).sort(), values: [...rows].sort((a, b) => a.id.localeCompare(b.id)),
     frozen: true,
     json: { confirmed: { [scope]: Object.fromEntries(rows.map((row) => [JSON.stringify([row.t, row.id]), row])),
       'self/probe': { '["card","card0001"]': { t: 'card', id: 'card0001', seq: 1 } } },
@@ -138,6 +140,38 @@ test('a read\'s rows read as a plain frozen copy of their version, keys, values,
   assert.deepEqual(sorted(shape((await store.read()).device.activeReplica)), expected([tag(2, 'second'), tag(3, 'first'), tag(4, 'third'), tag(1, 'fourth')]));
   changed.confirmed[scope] = { plain: true };
   assert.deepEqual([changed.confirmed[scope], Object.keys(changed.confirmed).includes(scope)], [{ plain: true }, true]);
+  store.close();
+});
+
+test('a replica held across many writes keeps only the rows those writes replaced, never a copy of the scope per write', async () => {
+  v8.setFlagsFromString('--expose-gc');
+  const gc = vm.runInNewContext('gc');
+  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), newReplicaId: () => id });
+  const scope = 'tree/b_00000001', rows = 4000, writes = 400;
+  const tag = (n, label) => ({ t: 'tag', id: `tag${String(n).padStart(6, '0')}`, seq: n + 1, f: { label: [label, `${n + 1}:0:srv`] } });
+  const write = (change) => store.transact(change, { scopes: 'all' });
+  await write((device) => { for (let n = 0; n < rows; n++) device.activeReplica.putConfirmed(scope, tag(n, 'first')); });
+  const held = (await store.read()).device.activeReplica;
+  const settled = () => {
+    store.database._rawDatabase.transactions.length = 0;
+    gc();
+    return process.memoryUsage().heapUsed;
+  };
+  const before = settled();
+  for (let n = 0; n < writes; n++) {
+    await write((device) => {
+      if (n % 4 === 0) device.activeReplica.deleteConfirmed(scope, 'tag', tag(n).id);
+      else device.activeReplica.putConfirmed(scope, tag(n, `write ${n}`));
+    });
+    await store.read();
+    store.database._rawDatabase.transactions.length = 0;
+  }
+  const retained = settled() - before;
+  const versions = [];
+  for (let node = sharedRows(held.confirmed, scope).at; node.next !== null; node = node.next) versions.push(node.replaced.size);
+  assert.deepEqual([versions.length, versions.every((size) => size === 1)], [writes, true]);
+  assert.ok(retained < 4e6, `a held replica retained ${Math.round(retained / 1e6)} MB over ${writes} writes`);
+  assert.deepEqual([Object.keys(held.confirmed[scope]).length, held.confirmed[scope][JSON.stringify(['tag', tag(1).id])].f.label[0]], [rows, 'first']);
   store.close();
 });
 

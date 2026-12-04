@@ -47,14 +47,13 @@ class ControlRecord {
   get working() { return (this.copy ??= this.value); }
 }
 
-// One committed version of a generation's rows. Once a later commit lands, it keeps the rows that commit replaced, and
-// its whole rows when that commit deleted any, so a share of it still answers this version.
+// One committed version of a generation's rows. Once a later commit lands, it keeps the rows that commit replaced, so
+// a share of it still answers this version.
 class GenerationVersion {
   constructor(version) {
     this.version = version;
     this.next = null;
     this.replaced = null;
-    this.whole = undefined;
   }
 }
 
@@ -64,7 +63,6 @@ class Generation {
     this.rows = new Map();
     this.types = new Set();
     this.head = new GenerationVersion(version);
-    this.shareable = false;
   }
 
   get version() { return this.head.version; }
@@ -80,24 +78,22 @@ class Generation {
     else this.rows.set(id, row);
   }
 
-  // A committed write moves the generation to `version`. A delete would lose its rows' places in the version before,
-  // so a version that was shared keeps its whole rows then.
+  // A committed write moves the generation to `version`; the version before keeps the rows it replaced.
   commit(version, written) {
     const head = this.head;
     head.replaced = new Map([...written.keys()].map((id) => [id, this.rows.get(id)]));
-    if (this.shareable && [...written.values()].includes(undefined)) head.whole = this.shared;
     head.next = this.head = new GenerationVersion(version);
     for (const [id, row] of written) this.set(id, row);
   }
 
   share() {
-    this.shareable = true;
     return new RowsShare(this, this.head);
   }
 }
 
 // A generation's rows as one version holds them, as a read shares them: whole, made only when first read, and by key.
-// It answers that version after later commits too.
+// It answers that version after later commits too, its rows and values exactly; the order of its keys is unspecified,
+// as it is between tabs, and one read after later writes may list a key those writes deleted and wrote again last.
 export class RowsShare {
   constructor(generation, at) {
     this.generation = generation;
@@ -107,11 +103,9 @@ export class RowsShare {
   get whole() {
     if (this.frozen) return this.frozen;
     const later = [];
-    let node = this.at;
-    for (; node.whole === undefined && node.next !== null; node = node.next) later.push(node.replaced);
-    const base = node.whole ?? this.generation.shared;
-    if (!later.length) return (this.frozen = base);
-    const rows = { ...base };
+    for (let node = this.at; node.next !== null; node = node.next) later.push(node.replaced);
+    if (!later.length) return (this.frozen = this.generation.shared);
+    const rows = { ...this.generation.shared };
     for (const replaced of later.reverse()) for (const [id, row] of replaced) {
       if (row === undefined) delete rows[id];
       else rows[id] = row;

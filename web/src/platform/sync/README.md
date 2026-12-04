@@ -193,7 +193,9 @@ rows, a scope another tab brought to the device after this tab opened included (
 the rows of each generation it has read, and this tab's writes update them in place, so a publication reads rows
 from IndexedDB only for a generation it does not hold whole, such as one another tab's write changed.
 A read places each scope's rows as a share of its generation's version: the plain frozen object of that
-version, made when something first reads it, which still answers that version after later writes.
+version, made when something first reads it, which still answers that version's rows after later writes; it keeps
+only the rows each later write replaced, never another copy of the scope. The order of its keys is unspecified, as it
+already differs between a tab that wrote the rows and one that read them from IndexedDB.
 An observation (`observation.js`) keeps its scope's records between publications and folds again only
 the records whose confirmed row changed identity or whose queued entries changed: when the read shares the
 generation it read last, it takes only the rows written since, by key, and every row otherwise. Its `drawn`,
