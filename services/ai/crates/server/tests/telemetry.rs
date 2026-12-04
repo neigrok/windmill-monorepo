@@ -204,6 +204,62 @@ fn a_call_the_sweep_cannot_end_is_one_line_with_its_id_and_one_issue_under_its_c
 }
 
 #[test]
+fn calls_the_sweep_cannot_end_for_one_refusal_are_a_line_each_and_one_issue_a_minute() {
+    let logs = Captured::new(Keep::ServiceLines);
+    let events = sentry::test::with_captured_events(|| {
+        logs.during(|| {
+            report_events(
+                [8, 9]
+                    .into_iter()
+                    .map(|call_id| LedgerEvent::SweepFailed {
+                        call_id,
+                        code: StaticCode::Conflict,
+                        cause: None,
+                    })
+                    .collect(),
+                Duration::ZERO,
+            );
+        });
+    });
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| (
+                event.message.clone(),
+                event
+                    .fingerprint
+                    .iter()
+                    .map(|part| part.to_string())
+                    .collect::<Vec<_>>()
+            ))
+            .collect::<Vec<_>>(),
+        vec![(
+            Some("sweep.end".to_owned()),
+            vec!["sweep.end".to_owned(), "conflict".to_owned()]
+        )]
+    );
+    assert_eq!(
+        logs.text()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .map(|line| json!({
+                "message": line["message"],
+                "id": line["id"],
+                "outcome": line["outcome"],
+                "code": line["code"],
+                "reported": line["sentry_event_id"].is_string(),
+            }))
+            .collect::<Vec<_>>(),
+        vec![
+            json!({"message":"write","id":8,"outcome":"conflict","code":null,"reported":false}),
+            json!({"message":"sweep.end failed","id":null,"outcome":null,"code":"conflict","reported":true}),
+            json!({"message":"write","id":9,"outcome":"conflict","code":null,"reported":false}),
+            json!({"message":"sweep.end failed","id":null,"outcome":null,"code":"conflict","reported":false}),
+        ]
+    );
+}
+
+#[test]
 fn a_missing_table_and_a_lost_database_report_their_own_causes_and_no_statement_value_or_url() {
     let logs = Captured::new(Keep::ServiceLines);
     let source = std::env::var("AI_TEST_DATABASE_URL").expect("this review requires PostgreSQL");

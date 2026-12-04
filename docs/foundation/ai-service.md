@@ -1031,8 +1031,9 @@ Configuration, with the values the service ships with:
   `restarting`, `saturated`, `pool_timeout`, `statement_timeout`, `lock_timeout`, `serialization`,
   `deadlock`, `read_only`, `deadline`, `lock_not_held`, `decode`, `row_not_found`, `protocol`,
   `configuration`, `migration`, `stale_route`, `invariant` and `other`, or the database's
-  five-character SQLSTATE for any other database error. Every storage report is sent at most once a
-  minute for each operation, code and cause, so an outage does not hide a missing table. A tier
+  five-character SQLSTATE for any other database error. Every storage report, and every report of
+  the sweep, is sent at most once a minute for each operation, code and cause, so an outage does not
+  hide a missing table and a sweep that keeps meeting one refusal opens one report, not one a call. A tier
   table or price book that breaks a rule names the rule; one that cannot be read is
   `tiers_unreadable` or `prices_unreadable`, with no cause. As warnings: a
   threshold crossing, one Issue for each kind of pool, a fuse while it is open, the background hour
