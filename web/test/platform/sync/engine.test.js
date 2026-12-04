@@ -1935,6 +1935,32 @@ test('idle leader reconciles a committed outbox without a channel hint and honor
   successor.close();
 });
 
+test('a tab publishes its own write from what it committed, and the other tab reads the store for it', async () => {
+  const env = environment();
+  env.options.navigator.onLine = false;
+  const a = await open(env), b = await peer(env);
+  const seenByB = b.observe('self/probe'), seenByA = a.observe('self/probe');
+  for (let settled = 0; settled < 20; settled++) await tick();
+  const opened = (engine) => {
+    const modes = [];
+    const transaction = engine.store.database.transaction.bind(engine.store.database);
+    engine.store.database.transaction = (stores, mode, options) => { modes.push(mode); return transaction(stores, mode, options); };
+    return modes;
+  };
+  const [byA, byB] = [opened(a), opened(b)];
+  const titles = (hold) => hold.getSnapshot().drawn.map((record) => [record.id, record.f.title[0]]);
+  await a.commit('self/probe', card('card0001'), { hold: true });
+  await until(() => titles(seenByB).length === 1);
+  assert.deepEqual([titles(seenByA), titles(seenByB)], [[['card0001', 'secret']], [['card0001', 'secret']]]);
+  assert.deepEqual([byA, byB], [['readwrite'], ['readonly']]);
+  await b.commit('self/probe', card('card0002'), { hold: true });
+  await until(() => titles(seenByA).length === 2);
+  assert.deepEqual(titles(seenByA), titles(seenByB));
+  assert.deepEqual([byA, byB], [['readwrite', 'readonly'], ['readonly', 'readwrite']]);
+  assert.equal(a.snapshot.revision, b.snapshot.revision);
+  a.close(); b.close();
+});
+
 test('durable commit returns its IDs when publication fails, and an offline reopen recovers it', async () => {
   const env = environment(), engine = await open(env);
   const read = engine.store.read;
