@@ -693,7 +693,7 @@ impl Ledger {
             let thresholds = sqlx::query("DELETE FROM ai_threshold_outbox o USING ai_budgets b WHERE b.id=o.budget_id RETURNING o.budget_id,b.kind,o.percent")
                 .fetch_all(&mut *tx)
                 .await?;
-            let ends = sqlx::query("DELETE FROM ai_sweep_outbox o USING ai_calls c WHERE c.id=o.call_id RETURNING o.call_id,c.state")
+            let ends = sqlx::query("DELETE FROM ai_sweep_outbox RETURNING call_id,state")
                 .fetch_all(&mut *tx)
                 .await?;
             let threshold = |row: &PgRow| -> Result<LedgerEvent, LedgerError> {
@@ -746,7 +746,7 @@ impl Ledger {
                     } else {
                         Charge::Assumed
                     };
-                    settle(
+                    let outcome = settle(
                         &mut tx,
                         &row,
                         Settlement {
@@ -758,8 +758,9 @@ impl Ledger {
                         now,
                     )
                     .await?;
-                    sqlx::query("INSERT INTO ai_sweep_outbox(call_id) VALUES($1)")
+                    sqlx::query("INSERT INTO ai_sweep_outbox(call_id,state) VALUES($1,$2)")
                         .bind(id)
+                        .bind(outcome.state.as_str())
                         .execute(&mut *tx)
                         .await?;
                     tx.commit().await?;

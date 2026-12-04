@@ -127,9 +127,10 @@ admission when shutdown begins. The startup sweep runs before the listeners open
 
 Settlement retries retain accounting evidence, not the provider answer. The caller receives a null
 charge if settlement cannot finish within its response window; the owner continues trying. A call
-without an owner is ended by the sweep, each in a transaction of its own that also writes the end
-to `ai_sweep_outbox`. `drain_events` reports the outbox every second as it reports threshold
-crossings, so an end and its report commit together and a sweep cut by its deadline loses neither.
+without an owner is ended by the sweep, each in a transaction of its own that also writes the end,
+the call's ID and the state it ended in, to `ai_sweep_outbox`. `drain_events` reports the outbox
+every second as it reports threshold crossings, reading no other table, so an end and its report
+commit together and a sweep cut by its deadline loses neither.
 A row the build cannot read stays open, keeps its reservation held and is reported as `sweep.end`
 with its cause, and the others still end. A cause that ends the session (`Cause::ends_session`)
 stops the sweep, which answers it. A restarted process cannot replay content: the durable call
