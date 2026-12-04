@@ -5,8 +5,8 @@ import { createTreeSwitcherHost, openMenu } from './treeSwitcherHost.js';
 const { withSwitcher, close } = createTreeSwitcherHost('interactions');
 after(close);
 
-// The title menu read top to bottom as I.12 draws it: the heading its rows are labelled by, its rows and hairlines in order,
-// the frame, a roadmap's row and the glyphs that lead New roadmap and Planted in public.
+// The title menu read top to bottom as I.12 draws it: its name, the heading its rows are labelled by, its rows and hairlines in
+// order, the frame, a roadmap's row and the glyphs that lead New roadmap and Planted in public.
 const titleMenu = (page) => page.locator('.st-switcher-menu').evaluate((surface) => {
   const resolved = (token) => {
     const probe = document.createElement('span');
@@ -22,6 +22,7 @@ const titleMenu = (page) => page.locator('.st-switcher-menu').evaluate((surface)
   const [name, meta] = current.querySelectorAll('span > span');
   const font = (element) => `${getComputedStyle(element).fontWeight} ${getComputedStyle(element).fontSize}/${getComputedStyle(element).lineHeight}`;
   return {
+    name: menu.getAttribute('aria-label'),
     label: document.getElementById(menu.querySelector('[role="group"]').getAttribute('aria-labelledby')).textContent,
     parts: [...menu.querySelectorAll('[role="menuitem"], [role="separator"]')].map((part) => (part.getAttribute('role') === 'separator'
       ? '—' : part.getAttribute('aria-label') ?? part.textContent)),
@@ -43,7 +44,7 @@ const searchMenu = (page) => page.locator('.st-switcher-menu').evaluate(async (s
   probe.remove();
   const group = surface.querySelector('[role="group"]');
   const rows = [...group.querySelectorAll('.st-switcher-row')];
-  const title = (row) => row.querySelector('.st-switcher-name').textContent;
+  const title = (row) => row.querySelector('.st-switcher-name')?.textContent ?? (row.querySelector('input') ? 'renaming' : 'asking');
   const hint = (row) => row.querySelector('kbd');
   const focused = document.activeElement;
   const focus = () => {
@@ -54,9 +55,9 @@ const searchMenu = (page) => page.locator('.st-switcher-menu').evaluate(async (s
   return {
     field: surface.querySelector('input[type="search"]')?.value ?? null,
     heading: document.getElementById(group.getAttribute('aria-labelledby')).textContent,
-    rows: rows.map((row) => [...row.querySelector('.st-switcher-name').childNodes]
+    rows: rows.map((row) => (row.querySelector('.st-switcher-name') ? [...row.querySelector('.st-switcher-name').childNodes]
       .map((node) => (node.nodeName === 'MARK' ? `[${node.textContent}]` : node.textContent)).join('')
-      + (hint(row) && getComputedStyle(hint(row)).opacity === '1' ? ' ↵' : '')),
+      + (hint(row) && getComputedStyle(hint(row)).opacity === '1' ? ' ↵' : '') : title(row))),
     tinted: rows.filter((row) => getComputedStyle(row).backgroundColor === tint).map(title),
     line: group.querySelector('[role="status"]')?.textContent ?? null,
     focus: focus(),
@@ -69,7 +70,7 @@ test('Chromium: the title menu reads as I.12 draws it, its guide last after a ha
     { id: 'run', title: 'Run a 10k', origin: 'server', done: 2, total: 4 },
   ];
   const drawn = (parts) => ({
-    label: 'YOURS', parts,
+    name: 'Roadmaps', label: 'YOURS', parts,
     frame: { width: 320, radius: '12px', padding: '6px', edge: ['1px', true] },
     row: { radius: '6px', name: '400 14px/20px', meta: '400 12px/16px', height: 48, current: true, other: 'rgba(0, 0, 0, 0)', check: true },
     glyphs: ['lucide lucide-plus', 'lucide lucide-globe'],
@@ -315,8 +316,8 @@ for (const engine of ['Chromium', 'WebKit']) {
       assert.deepEqual(await searchMenu(page), {
         field: 'road',
         heading: '4 of 13 roadmaps',
-        rows: ['Cycling base', 'B[road]way audition prep', 'Off-[road] driving', 'Model rail[road] layout'],
-        tinted: ['Cycling base'],
+        rows: ['Cycling base', 'B[road]way audition prep ↵', 'Off-[road] driving', 'Model rail[road] layout'],
+        tinted: ['Broadway audition prep'],
         line: null,
         focus: 'Rename Cycling base',
       });
@@ -352,6 +353,169 @@ for (const engine of ['Chromium', 'WebKit']) {
           ...Array.from({ length: 3 }, () => ({ name: 'roadmap_sheet', props: { step: 'delete', door: 'switcher', openers: 'none', place: 'account' } })),
         ],
       });
+    }, { engine });
+  });
+
+  test(`${engine}: once its field has shown, the menu keeps it for the opening as the list drops to eight, by a delete or the list's late answer`, async () => {
+    const rows = ['Run a 10k', 'Road cycling base', 'Spanish for travel', 'Home espresso', 'Broadway audition prep', 'Bouldering V4', 'Sourdough baking',
+      'Off-road driving', 'Learn to sail'].map((title, index) => ({ id: title === 'Learn to sail' ? 'sail' : `t${index}`, title, origin: 'server', done: 1, total: 4 }));
+    await withSwitcher(rows, async (page) => {
+      await openMenu(page);
+      await page.waitForFunction(() => document.activeElement?.matches('input[type="search"]'));
+      await page.keyboard.type('espresso');
+      await page.getByText('1 of 9 roadmaps', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Delete Home espresso' }).focus();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => document.activeElement?.dataset.switcherAction === 'confirm');
+      await page.keyboard.press('Enter');
+      await page.getByText('0 of 8 roadmaps', { exact: true }).waitFor();
+      await page.waitForFunction(() => document.activeElement?.matches('input[type="search"]'));
+      assert.deepEqual(await searchMenu(page), { field: 'espresso', heading: '0 of 8 roadmaps', rows: [], tinted: [], line: 'No roadmaps match “espresso”', focus: 'field' });
+    }, { engine });
+    await withSwitcher(rows, async (page) => {
+      await openMenu(page);
+      await page.waitForFunction(() => document.activeElement?.matches('input[type="search"]'));
+      await page.keyboard.press('Escape');
+      await page.getByRole('menu').waitFor({ state: 'detached' });
+      await page.evaluate(() => { window.holdList = true; });
+      await openMenu(page);
+      await page.waitForFunction(() => document.activeElement?.matches('input[type="search"]'));
+      await page.keyboard.type('ro');
+      await page.getByText('3 of 9 roadmaps', { exact: true }).waitFor();
+      await page.evaluate((eight) => window.answerList(eight), rows.slice(1));
+      await page.getByText('3 of 8 roadmaps', { exact: true }).waitFor();
+      assert.deepEqual(await searchMenu(page), {
+        field: 'ro', heading: '3 of 8 roadmaps', rows: ['[Ro]ad cycling base ↵', 'B[ro]adway audition prep', 'Off-[ro]ad driving'],
+        tinted: ['Road cycling base'], line: null, focus: 'field',
+      });
+    }, { engine });
+  });
+
+  test(`${engine}: one Escape takes back one thing, and typing puts a delete's question away`, async () => {
+    const rows = ['Run a 10k', 'Road cycling base', 'Spanish for travel', 'Home espresso', 'Broadway audition prep', 'Bouldering V4', 'Sourdough baking',
+      'Off-road driving', 'Learn piano', 'Garden from seed', 'Model railroad layout', 'Watercolour basics', 'Learn to sail']
+      .map((title, index) => ({ id: title === 'Learn to sail' ? 'sail' : `t${index}`, title, origin: 'server', done: 1, total: 4 }));
+    await withSwitcher(rows, async (page) => {
+      const field = page.getByRole('searchbox', { name: 'Find a roadmap' });
+      const ask = async () => {
+        await page.getByRole('button', { name: 'Delete Home espresso' }).focus();
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => document.activeElement?.dataset.switcherAction === 'confirm');
+        await field.click();
+      };
+      const cleared = { field: '', heading: 'Your roadmaps · 13', rows: ['Learn to sail', 'Run a 10k', 'Road cycling base', 'Spanish for travel', 'Home espresso', 'Broadway audition prep', 'Bouldering V4',
+          'Sourdough baking', 'Off-road driving', 'Learn piano', 'Garden from seed', 'Model railroad layout', 'Watercolour basics'], tinted: ['Learn to sail'], line: null, focus: 'field' };
+      await openMenu(page);
+      await page.waitForFunction(() => document.activeElement?.matches('input[type="search"]'));
+      await page.keyboard.type('espresso');
+      await page.getByText('1 of 13 roadmaps', { exact: true }).waitFor();
+      await ask();
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => document.activeElement?.dataset.switcherAction === 'delete');
+      assert.deepEqual(await searchMenu(page), {
+        field: 'espresso', heading: '1 of 13 roadmaps', rows: ['Home [espresso]'], tinted: ['Home espresso'], line: null, focus: 'Delete Home espresso',
+      });
+      await ask();
+      await field.fill('road');
+      await page.getByText('4 of 13 roadmaps', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Clear search', exact: true }).click();
+      await page.getByText('Your roadmaps · 13', { exact: true }).waitFor();
+      assert.deepEqual(await searchMenu(page), cleared);
+      await ask();
+      await field.fill('road');
+      await page.getByText('4 of 13 roadmaps', { exact: true }).waitFor();
+      await page.keyboard.press('Escape');
+      await page.getByText('Your roadmaps · 13', { exact: true }).waitFor();
+      assert.deepEqual(await searchMenu(page), cleared);
+    }, { engine });
+  });
+
+  test(`${engine}: a long query that matches nothing wraps its line inside the menu, never sideways`, async () => {
+    const rows = ['Run a 10k', 'Road cycling base', 'Spanish for travel', 'Home espresso', 'Broadway audition prep', 'Bouldering V4', 'Sourdough baking',
+      'Off-road driving', 'Learn piano', 'Garden from seed', 'Model railroad layout', 'Watercolour basics', 'Learn to sail']
+      .map((title, index) => ({ id: title === 'Learn to sail' ? 'sail' : `t${index}`, title, origin: 'server', done: 1, total: 4 }));
+    await withSwitcher(rows, async (page) => {
+      await openMenu(page);
+      await page.getByRole('searchbox', { name: 'Find a roadmap' }).fill('x'.repeat(80));
+      await page.getByText('0 of 13 roadmaps', { exact: true }).waitFor();
+      assert.deepEqual(await page.locator('.st-switcher-menu').evaluate((surface) => {
+        const rowsView = surface.querySelector('[role="group"]');
+        const line = rowsView.querySelector('[role="status"]').getBoundingClientRect();
+        return {
+          sideways: [surface, rowsView].some((part) => part.scrollWidth > part.clientWidth),
+          inside: line.right <= surface.getBoundingClientRect().right,
+          wraps: line.height > 20,
+        };
+      }), { sideways: false, inside: true, wraps: true });
+    }, { engine });
+  });
+
+  test(`${engine}: the field takes focus as a late list arrives only while focus stays on the title`, async () => {
+    const rows = ['Run a 10k', 'Road cycling base', 'Spanish for travel', 'Home espresso', 'Broadway audition prep', 'Bouldering V4', 'Sourdough baking',
+      'Off-road driving', 'Learn piano', 'Garden from seed', 'Model railroad layout', 'Watercolour basics', 'Learn to sail']
+      .map((title, index) => ({ id: title === 'Learn to sail' ? 'sail' : `t${index}`, title, origin: 'server', done: 1, total: 4 }));
+    for (const moved of [false, true]) {
+      await withSwitcher(rows, async (page) => {
+        await page.evaluate(() => { window.holdList = true; });
+        await page.locator('#fixture [aria-haspopup="menu"]').focus();
+        await page.keyboard.press('Enter');
+        await page.getByRole('menu').waitFor();
+        if (moved) await page.getByRole('menuitem', { name: 'New roadmap', exact: true }).focus();
+        await page.evaluate((list) => window.answerList(list), rows);
+        await page.getByText('Your roadmaps · 13', { exact: true }).waitFor();
+        if (!moved) await page.waitForFunction(() => document.activeElement?.matches('input[type="search"]'));
+        assert.deepEqual(await searchMenu(page), {
+          field: '', heading: 'Your roadmaps · 13', rows: ['Learn to sail', 'Run a 10k', 'Road cycling base', 'Spanish for travel', 'Home espresso', 'Broadway audition prep', 'Bouldering V4',
+          'Sourdough baking', 'Off-road driving', 'Learn piano', 'Garden from seed', 'Model railroad layout', 'Watercolour basics'], tinted: ['Learn to sail'], line: null, focus: moved ? 'New roadmap' : 'field',
+        });
+      }, { engine });
+    }
+  });
+
+  test(`${engine}: a hovered row the query hides loses its tint when it is listed again`, async () => {
+    const rows = ['Run a 10k', 'Road cycling base', 'Spanish for travel', 'Home espresso', 'Broadway audition prep', 'Bouldering V4', 'Sourdough baking',
+      'Off-road driving', 'Learn piano', 'Garden from seed', 'Model railroad layout', 'Watercolour basics', 'Learn to sail']
+      .map((title, index) => ({ id: title === 'Learn to sail' ? 'sail' : `t${index}`, title, origin: 'server', done: 1, total: 4 }));
+    await withSwitcher(rows, async (page) => {
+      await openMenu(page);
+      await page.waitForFunction(() => document.activeElement?.matches('input[type="search"]'));
+      await page.locator('.st-switcher-row', { hasText: 'Spanish for travel' }).hover();
+      await page.getByRole('searchbox', { name: 'Find a roadmap' }).focus();
+      await page.keyboard.type('road');
+      await page.getByText('4 of 13 roadmaps', { exact: true }).waitFor();
+      await page.keyboard.press('Escape');
+      await page.getByText('Your roadmaps · 13', { exact: true }).waitFor();
+      await page.mouse.move(700, 700);
+      await page.waitForFunction(() => [...document.querySelectorAll('.st-switcher-row')].filter((row) => row.getAttribute('style').includes('--surface-hover')).length === 1);
+      assert.deepEqual(await searchMenu(page), {
+        field: '', heading: 'Your roadmaps · 13', rows: ['Learn to sail', 'Run a 10k', 'Road cycling base', 'Spanish for travel', 'Home espresso', 'Broadway audition prep', 'Bouldering V4',
+          'Sourdough baking', 'Off-road driving', 'Learn piano', 'Garden from seed', 'Model railroad layout', 'Watercolour basics'], tinted: ['Learn to sail'], line: null, focus: 'field',
+      });
+    }, { engine });
+  });
+
+  test(`${engine}: a renamed row that no longer matches stays listed and counted, while ↵ and Enter go to the first row that matches`, async () => {
+    const rows = ['Run a 10k', 'Road cycling base', 'Spanish for travel', 'Home espresso', 'Broadway audition prep', 'Bouldering V4', 'Sourdough baking',
+      'Off-road driving', 'Learn piano', 'Garden from seed', 'Model railroad layout', 'Watercolour basics', 'Learn to sail']
+      .map((title, index) => ({ id: title === 'Learn to sail' ? 'sail' : `t${index}`, title, origin: 'server', done: 1, total: 4 }));
+    await withSwitcher(rows, async (page) => {
+      await openMenu(page);
+      await page.waitForFunction(() => document.activeElement?.matches('input[type="search"]'));
+      await page.keyboard.type('road');
+      await page.getByText('4 of 13 roadmaps', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Rename Road cycling base' }).focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole('textbox', { name: 'Tree name' }).fill('Cycling base');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Rename Cycling base');
+      await page.getByRole('searchbox', { name: 'Find a roadmap' }).focus();
+      assert.deepEqual(await searchMenu(page), {
+        field: 'road', heading: '4 of 13 roadmaps', rows: ['Cycling base', 'B[road]way audition prep ↵', 'Off-[road] driving', 'Model rail[road] layout'],
+        tinted: ['Broadway audition prep'], line: null, focus: 'field',
+      });
+      await page.keyboard.press('Enter');
+      await page.getByRole('menu').waitFor({ state: 'detached' });
+      assert.deepEqual(await page.evaluate(() => ({ hash: location.hash, renames: window.renames })), { hash: '#/app/t4', renames: [['t1', 'Cycling base']] });
     }, { engine });
   });
 
@@ -507,6 +671,32 @@ for (const engine of ['Chromium', 'WebKit']) {
     }, { engine, width: 834 });
   });
 }
+
+test('Chromium: Enter and Escape an input method composes with stay with it, and once it commits Enter opens the first match', async () => {
+  const rows = ['Run a 10k', 'Road cycling base', 'Spanish for travel', 'Home espresso', 'Broadway audition prep', 'Bouldering V4', 'Sourdough baking',
+    'Off-road driving', 'Learn piano', 'Garden from seed', 'Model railroad layout', 'Watercolour basics', 'Learn to sail']
+    .map((title, index) => ({ id: title === 'Learn to sail' ? 'sail' : `t${index}`, title, origin: 'server', done: 1, total: 4 }));
+  await withSwitcher(rows, async (page) => {
+    await openMenu(page);
+    await page.waitForFunction(() => document.activeElement?.matches('input[type="search"]'));
+    const ime = await page.context().newCDPSession(page);
+    await ime.send('Input.imeSetComposition', { text: 'road', selectionStart: 4, selectionEnd: 4 });
+    await page.getByText('4 of 13 roadmaps', { exact: true }).waitFor();
+    for (const key of ['Enter', 'Escape']) {
+      await ime.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code: key, windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
+    }
+    assert.deepEqual({ ...await searchMenu(page), hash: await page.evaluate(() => location.hash) }, {
+      field: 'road', heading: '4 of 13 roadmaps', rows: ['[Road] cycling base ↵', 'B[road]way audition prep', 'Off-[road] driving', 'Model rail[road] layout'],
+      tinted: ['Road cycling base'], line: null, focus: 'field', hash: '',
+    });
+    await ime.send('Input.insertText', { text: 'road' });
+    await page.keyboard.press('Enter');
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+    assert.deepEqual(await page.evaluate(() => ({ hash: location.hash, steps: window.events.map(({ props }) => props.step) })), {
+      hash: '#/app/t1', steps: ['open', 'search', 'switch'],
+    });
+  });
+});
 
 for (const via of ['blank', 'escape']) {
   test(`Chromium: the identity TreeSwitcher returns focus on ${via} dismissal`, async () => {

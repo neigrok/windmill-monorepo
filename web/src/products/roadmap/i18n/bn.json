@@ -637,6 +637,7 @@
   "roadmap.switcher.deleteConfirm": "{title} মুছবেন? এটি আর ফেরানো যাবে না",
   "roadmap.switcher.deleteTree": "{title} মুছুন",
   "roadmap.switcher.keep": "রাখুন",
+  "roadmap.switcher.menuLabel": "রোডম্যাপ",
   "roadmap.switcher.nameLabel": "গাছের নাম",
   "roadmap.switcher.noRoadmapsMatch": "“{query}”-এর সঙ্গে কোনো রোডম্যাপ মেলে না",
   "roadmap.switcher.progress": "{total}টির মধ্যে {done}টি",

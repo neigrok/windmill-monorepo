@@ -53,6 +53,7 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
   const [menuHeight, setMenuHeight] = useState(null);
   const [query, setQuery] = useState('');
   const [renamedIds, setRenamedIds] = useState([]); // rows renamed since the query last changed stay listed
+  const [fieldShown, setFieldShown] = useState(false); // once shown, the field stands until the menu next opens
   const costId = useId();
   const headingId = useId();
   const rootRef = useRef(null);
@@ -78,7 +79,8 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
 
   // Above eight roadmaps the field lists the rows it matches and those renamed since it last changed.
   const rows = withCurrentFirst(trees, current);
-  const searchable = rows.length > SEARCH_THRESHOLD;
+  const searchable = fieldShown || rows.length > SEARCH_THRESHOLD;
+  if (open && searchable && !fieldShown) setFieldShown(true);
   const search = searchable ? query : '';
   const typed = search.trim() !== '';
   const listed = rows.flatMap((tree) => {
@@ -89,7 +91,7 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
   const heading = !searchable ? t('roadmap.switcher.yours')
     : typed ? roadmapMatches({ shown: listed.length, total: rows.length })
       : roadmapsHeading({ count: rows.length });
-  const highlighted = typed ? listed[0]?.tree : current; // what Enter in the field opens
+  const highlighted = typed ? listed.find(({ match }) => match)?.tree : current; // what Enter in the field opens
 
   editingRef.current = editingId;
   confirmRef.current = confirmId;
@@ -111,9 +113,12 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
     triggerRef.current?.focus();
   };
 
+  // A new query also puts away a delete's question and the hover of a row it may hide.
   const changeQuery = (value) => {
     setQuery(value);
     setRenamedIds([]);
+    setConfirmId(null);
+    setHoverId(null);
     if (!value || searchedRef.current) return;
     searchedRef.current = true;
     track('roadmap_sheet', { step: 'search', door: 'switcher' });
@@ -162,14 +167,11 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
     };
     // Escape takes back one thing at a time: a rename, a delete's question, what is typed, then the menu.
     const onKey = (e) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return;
       if (editingRef.current != null) return; // the field's own esc handler restores it
-      if (confirmRef.current != null) { cancelDelete(); return; }
-      if (searchRef.current) {
-        e.preventDefault();
-        clearSearch();
-        return;
-      }
+      e.preventDefault();
+      if (confirmRef.current != null) return void cancelDelete();
+      if (searchRef.current) return void clearSearch();
       closeToTrigger();
     };
     document.addEventListener('pointerdown', onDown);
@@ -191,8 +193,11 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
     setFlashId(null);
   }, [open]);
 
+  // The field takes focus as it shows, unless the person has already moved focus into the menu.
   useEffect(() => {
-    if (open && searchable) fieldRef.current?.focus();
+    if (!open || !searchable) return;
+    const held = document.activeElement;
+    if (!held || held === document.body || held === triggerRef.current || held === menuRef.current) fieldRef.current?.focus();
   }, [open, searchable]);
 
   useEffect(() => {
@@ -312,6 +317,11 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
 
   // The field's ↓ reaches the rows and its Enter opens the highlighted row; the open roadmap's only closes the menu.
   const onFieldKey = (event) => {
+    // A key an input method composes with is its own, and its Escape is not the search field's clear.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) {
+      if (event.key === 'Escape') event.preventDefault();
+      return;
+    }
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       rowsRef.current.querySelector('[role="menuitem"]')?.focus();
@@ -358,6 +368,7 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
           searchedRef.current = false;
           setQuery('');
           setRenamedIds([]);
+          setFieldShown(false);
           fitMenu();
           setOpen(true);
         }}
@@ -394,7 +405,7 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
             <div id={headingId} aria-live="polite" style={groupLabel}>{heading}</div>
           </div>
 
-          <div role="menu" style={items}>
+          <div role="menu" aria-label={t('roadmap.switcher.menuLabel')} style={items}>
             <div ref={rowsRef} role="group" aria-labelledby={headingId} onKeyDown={onRowsKey} style={scrollingRows}>
               {listed.map(({ tree, title: rowTitle, match }) => {
                 const isCurrent = tree.id === current?.id;
@@ -622,7 +633,7 @@ const scrollingRows = {
   ...stack, flex: '0 1 auto', minHeight: ONE_ROW_PX + 2 * ROWS_INSET, margin: -ROWS_INSET, padding: ROWS_INSET,
   overflowY: 'auto', overscrollBehavior: 'contain', scrollPaddingBlock: ROWS_INSET,
 };
-const noMatch = { margin: 0, padding: '6px 8px', fontSize: 14, lineHeight: '20px', color: 'var(--text-secondary)' };
+const noMatch = { margin: 0, padding: '6px 8px', fontSize: 14, lineHeight: '20px', color: 'var(--text-secondary)', overflowWrap: 'anywhere' };
 const groupLabel = { padding: '8px 8px 4px', fontSize: 11, lineHeight: '16px', fontWeight: 500, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--text-tertiary)' };
 const row = { display: 'flex', alignItems: 'center', gap: 10, width: '100%', minHeight: 36, padding: '6px 8px', border: 'none', borderRadius: 'var(--radius-mark)', background: 'transparent', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', fontSize: 14, lineHeight: '20px', fontWeight: 400, color: 'var(--text-primary)', boxSizing: 'border-box' };
 const rowText = { display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 };

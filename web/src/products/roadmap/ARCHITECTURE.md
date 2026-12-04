@@ -714,27 +714,30 @@ original text after Unicode lowercasing. Its current row comes from the host pro
 locked counts from the same unfiltered Board model as Focus ⌄'s up-next steps. At 1,000 or more total steps it uses
 `exactProgress` when both state counts are supplied, otherwise the truthful done/total `progressLabel`. Other
 roadmaps come from the device's copy's list. Readers never receive the owner sheet. `TreeSwitcher` is the row's
-equivalent from 744px and owns rename and delete: the title menu I.12 draws, a 320px surface whose heading stands above
-the roadmap rows, the open roadmap's first, and whose New roadmap, Planted in public and, after a hairline, the guide's
-row stand below them. At eight roadmaps or fewer the heading is Yours. Above `SEARCH_THRESHOLD` a Find a roadmap field,
-the Board's Find a step pill at the menu's width, stands over a heading that counts them (*Your roadmaps · 74*) and takes
-focus as the menu opens, empty at every opening. While something is typed the heading reads *4 of 74 roadmaps* and the
-menu lists the rows `roadmapSearch.js` matches, their matched letters a `<mark>` in brand ink and each such row named by
-its plain title; the first match wears the row tint and a ↵ that the row's actions take the place of on hover or focus.
-With no match a line names the query (*No roadmaps match “kayak”*) above a Clear search row that empties the field and
-returns focus to it. The menu ends 16px above the window's bottom edge, measured as it opens and on resize; the field,
-heading and foot stand while only the rows scroll, never shorter than one row, and the menu shrinks to what a search
-lists. Enter in the field opens the highlighted row: the first match, or with nothing typed the open roadmap, which closes
-the menu onto its trigger. ↓ from the field reaches the rows, ↑ and ↓ walk them, ↑ on the first returns to the field, and
-a character typed on a row goes to the field. Its row actions appear on hover or while the row contains keyboard focus,
-and stay visible on coarse-pointer tablets at 744–1023px, with 44px targets. Rename commits on Enter or blur; Escape
-cancels and returns focus to Rename; a renamed row stays listed until the query changes. Keep or Escape in a delete
-confirmation returns focus to Delete; the next Escape clears what is typed and returns focus to the field, and the one
-after closes the menu and returns focus to its trigger. Removing another tree moves focus, if it is still in the removed
-row, to the next row the menu lists (the one before, after the last), or to the field when it lists none. Removing the
-current tree closes the same menu and follows the existing route resolver only while the person has stayed in that menu
-and route. Delete completions remove from the current list, preserving later titles and deletions. Each tree permits
-one pending delete; a held Enter cannot confirm or repeat it, and a fresh activation can retry a failed request.
+equivalent from 744px and owns rename and delete: the title menu I.12 draws, named Roadmaps, a 320px surface whose heading
+stands above the roadmap rows, the open roadmap's first, and whose New roadmap, Planted in public and, after a hairline,
+the guide's row stand below them. At eight roadmaps or fewer the heading is Yours. Above `SEARCH_THRESHOLD` a Find a
+roadmap field, the Board's Find a step pill at the menu's width, stands over a heading that counts them (*Your roadmaps ·
+74*), empty at every opening; once shown it stands for the rest of that opening, though a delete or the list's late
+answer leaves eight or fewer. It takes focus as it shows unless the person has already moved focus into the menu. While
+something is typed the heading reads *4 of 74 roadmaps* and the menu lists the rows `roadmapSearch.js` matches, their
+matched letters a `<mark>` in brand ink and each such row named by its plain title; the first row that matches wears the
+row tint and a ↵ that the row's actions take the place of on hover or focus. Typing puts away a delete's question and a
+row's hover. With no match a line names the query (*No roadmaps match “kayak”*), wrapping inside the menu, above a Clear
+search row that empties the field and returns focus to it. The menu ends 16px above the window's bottom edge, measured as
+it opens and on resize; the field, heading and foot stand while only the rows scroll, never shorter than one row, and the
+menu shrinks to what a search lists. Enter in the field opens the highlighted row: the first match, or with nothing typed
+the open roadmap, which closes the menu onto its trigger; an Enter or Escape an input method composes with stays its own.
+↓ from the field reaches the rows, ↑ and ↓ walk them, ↑ on the first returns to the field, and a character typed on a row
+goes to the field. Its row actions appear on hover or while the row contains keyboard focus, and stay visible on
+coarse-pointer tablets at 744–1023px, with 44px targets. Rename commits on Enter or blur; Escape cancels and returns focus
+to Rename; a renamed row stays listed and counted until the query changes, though it no longer matches. Keep or Escape in
+a delete confirmation returns focus to Delete; the next Escape clears what is typed and returns focus to the field, and
+the one after closes the menu and returns focus to its trigger. Removing another tree moves focus, if it is still in the
+removed row, to the next row the menu lists (the one before, after the last), or to the field when it lists none.
+Removing the current tree closes the same menu and follows the existing route resolver only while the person has stayed
+in that menu and route. Delete completions remove from the current list, preserving later titles and deletions. Each tree
+permits one pending delete; a held Enter cannot confirm or repeat it, and a fresh activation can retry a failed request.
 
 **The switcher's delete.** A row's trash turns the row into its confirmation: the question (*Delete Learn to sail?
 This can’t be undone*), then Delete and Keep. A list that knows which steps in the person's other trees open a tree

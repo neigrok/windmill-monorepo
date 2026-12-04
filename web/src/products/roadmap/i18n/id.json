@@ -637,6 +637,7 @@
   "roadmap.switcher.deleteConfirm": "Hapus {title}? Ini tidak bisa diurungkan",
   "roadmap.switcher.deleteTree": "Hapus {title}",
   "roadmap.switcher.keep": "Simpan",
+  "roadmap.switcher.menuLabel": "Roadmap",
   "roadmap.switcher.nameLabel": "Nama pohon",
   "roadmap.switcher.noRoadmapsMatch": "Tidak ada roadmap yang cocok dengan “{query}”",
   "roadmap.switcher.progress": "{done} dari {total}",

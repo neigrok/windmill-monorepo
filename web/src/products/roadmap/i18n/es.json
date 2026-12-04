@@ -637,6 +637,7 @@
   "roadmap.switcher.deleteConfirm": "¿Eliminar {title}? No se puede deshacer",
   "roadmap.switcher.deleteTree": "Eliminar {title}",
   "roadmap.switcher.keep": "Conservar",
+  "roadmap.switcher.menuLabel": "Hojas de ruta",
   "roadmap.switcher.nameLabel": "Nombre del árbol",
   "roadmap.switcher.noRoadmapsMatch": "Ninguna hoja de ruta coincide con “{query}”",
   "roadmap.switcher.progress": "{done} de {total}",
