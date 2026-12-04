@@ -61,7 +61,7 @@ function useKeptParts(engine, notices, ledgers, fresh) {
       .catch((error) => reportRoadmapFailure('roadmap-kept-read', error));
     return () => { current = false; };
   }, [runner, kept, ledgers, fresh]);
-  return { runner, kept, parts: read.key === key ? read.parts : [], ready: read.key === key };
+  return { runner, parts: read.key === key ? read.parts : [], ready: read.key === key };
 }
 
 export function KeptHere() {
@@ -73,7 +73,7 @@ export function KeptHere() {
   const [fresh, setFresh] = useState(0);
   const ledgers = useCarryLedgers(engine);
   const carried = useMemo(() => carriedKept(ledgers), [ledgers]);
-  const { runner, kept, parts, ready } = useKeptParts(engine, held, ledgers, fresh);
+  const { runner, parts, ready } = useKeptParts(engine, held, ledgers, fresh);
   const notices = useMemo(() => {
     const settling = CarriedRefusals.of(ledgers);
     return held.filter((notice) => !settling.settles(notice));
@@ -121,7 +121,7 @@ export function KeptHere() {
     <>
       {open && engine && (
         <ErrorBoundary key={opened} fallback={null} onCrash={(error) => { reportRoadmapFailure('roadmap-kept', error); close(); }}>
-          <KeptList engine={engine} runner={runner} notices={notices} carried={carried} parts={parts} kept={kept} at={open.at}
+          <KeptList engine={engine} runner={runner} notices={notices} carried={carried} parts={parts} at={open.at}
             onClose={close} onToast={setToast} onStale={() => setFresh((count) => count + 1)} />
         </ErrorBoundary>
       )}
