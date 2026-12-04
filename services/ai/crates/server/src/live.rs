@@ -1,12 +1,15 @@
 use crate::{
-    ActiveCall, Service, authenticate_token, bearer,
+    Service,
+    admission::{self, Admitted, AdmittedCall, Arrived},
+    authenticate_token, bearer,
     config::*,
-    principal_key, refusal, reject, settle,
+    refusal, reject, settle,
     telemetry::{self, WentAway},
     wire,
 };
 use ai_domain::*;
 use ai_providers::{FailureKind, LiveEvent, LiveSession, ProviderFailure};
+use ai_storage::{Cause, LedgerError};
 use axum::{
     extract::{
         FromRequestParts, Path, Request, State, WebSocketUpgrade,
@@ -242,15 +245,26 @@ fn socket_error(error: axum::Error) -> SessionEnd {
     }
 }
 
-fn slice_refusal(code: StaticCode, call: i64, provider: Provider) -> SessionEnd {
-    match code {
-        StaticCode::FundingRequired | StaticCode::SubjectExhausted => SessionEnd::Cut(code),
-        StaticCode::Paused => {
+fn slice_refusal(error: LedgerError, call: i64, provider: Provider) -> SessionEnd {
+    match error {
+        LedgerError::Refused(
+            code @ (StaticCode::FundingRequired | StaticCode::SubjectExhausted),
+        ) => SessionEnd::Cut(code),
+        LedgerError::Refused(StaticCode::Paused) => {
             telemetry::report_fuse(provider);
-            SessionEnd::Cut(code)
+            SessionEnd::Cut(StaticCode::Paused)
         }
-        code => {
-            telemetry::report_call_failure("ledger.extend_live", code.as_str(), call);
+        LedgerError::Refused(code) => {
+            telemetry::report_call_failure("ledger.extend_live", code.as_str(), None, call);
+            SessionEnd::Failed(StaticCode::AccountingUnavailable)
+        }
+        LedgerError::Unavailable(cause) => {
+            telemetry::report_call_failure(
+                "ledger.extend_live",
+                "accounting_unavailable",
+                Some(cause.as_str()),
+                call,
+            );
             SessionEnd::Failed(StaticCode::AccountingUnavailable)
         }
     }
@@ -320,7 +334,7 @@ pub async fn upgrade(
     let header_pass = match bearer(request.headers()) {
         Ok(token) => token,
         Err(code) => {
-            service.refusals.count(code);
+            service.refusals.count(code, None);
             return refusal(code, None);
         }
     };
@@ -329,11 +343,11 @@ pub async fn upgrade(
         || (header_pass.is_some() && !offered_passes.is_empty())
         || protocols.len() > 1 + offered_passes.len()
     {
-        service.refusals.count("pass_malformed");
+        service.refusals.count("pass_malformed", None);
         return refusal("pass_malformed", None);
     }
     let token = header_pass.or(offered_passes.first().copied());
-    let identity = match authenticate_token(&service, token).await {
+    let identity = match authenticate_token(&service, token) {
         Ok(identity) => identity,
         Err(code) => return refusal(code, None),
     };
@@ -372,27 +386,26 @@ async fn first_failure(
     socket: &mut WebSocket,
     code: StaticCode,
 ) {
-    if code == StaticCode::Paused {
-        telemetry::report_fuse(service.policy.tiers.transcription.provider);
-    }
-    let allowance = if code == StaticCode::AccountingUnavailable {
-        None
-    } else {
+    let counted = matches!(code.wire(), StaticCode::RateLimited | StaticCode::Busy);
+    let allowance = if code.answers_allowance() {
         crate::database(
             "ledger.allowance",
             service.ledger.allowance(identity, service.now()),
         )
         .await
         .ok()
+    } else {
+        None
     };
-    if matches!(code, StaticCode::RateLimited | StaticCode::Busy) {
-        service.refusals.count(code.as_str());
+    if counted {
+        service.refusals.count(code.wire().as_str(), code.reason());
     } else {
         tracing::info!(
             operation = "call.transcription",
             product = "ai",
             door = "public",
             code = code.wire().as_str(),
+            reason = code.reason(),
             ceiling = code.ceiling(),
             client = identity.client.as_str(),
             tier = allowance.as_ref().map(|value| value.tier.as_str()),
@@ -419,87 +432,14 @@ async fn session(
     mut socket: WebSocket,
 ) {
     let started = Instant::now();
-    let caller = match CallerId::new(id) {
-        Ok(caller) => caller,
-        Err(code) => {
-            first_failure(&service, &identity, &label, started, &mut socket, code).await;
-            return;
-        }
-    };
-    match crate::database(
-        "ledger.lookup",
-        service.ledger.lookup(&identity.principal, &caller),
-    )
-    .await
-    {
-        Ok(Some(_)) => {
-            let code = if crate::read_rate(&service, &identity) {
-                StaticCode::Conflict
-            } else {
-                StaticCode::RateLimited
-            };
-            first_failure(&service, &identity, &label, started, &mut socket, code).await;
-            return;
-        }
-        Ok(None) => {}
-        Err(code) => {
-            first_failure(&service, &identity, &label, started, &mut socket, code).await;
-            return;
-        }
-    }
-    let lifecycle = match crate::lifecycle(&service).await {
-        Ok(guard) => guard,
-        Err(code) => {
-            first_failure(&service, &identity, &label, started, &mut socket, code).await;
-            return;
-        }
-    };
     let admission = async {
-        if service.drain.is_cancelled() {
-            return Err(StaticCode::Busy);
-        }
-        if !crate::ledger_ready(&service.ledger).await {
-            return Err(StaticCode::AccountingUnavailable);
-        }
-        let permit = service
-            .calls
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| StaticCode::Busy)?;
-        let session_permit = service
-            .sessions
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| StaticCode::Busy)?;
-        let allowance = crate::database(
-            "ledger.allowance",
-            service.ledger.allowance(&identity, service.now()),
-        )
-        .await?;
-        let row = service.policy.tiers.row(allowance.tier)?;
-        if !service.rates.allow(
-            crate::rate_key(&identity),
-            true,
-            row.calls_per_minute as usize,
-        ) {
-            return Err(StaticCode::RateLimited);
-        }
-        if !allowance.transcription {
-            return Err(StaticCode::FundingRequired);
-        }
-        if allowance.code != StaticCode::Ok {
-            return Err(allowance.code);
-        }
+        let candidate =
+            match admission::arrive(&service, &identity, id, Capability::Transcription).await? {
+                Arrived::New(candidate) => candidate,
+                Arrived::Repeat(_) => return Err(StaticCode::Conflict),
+            };
         let provider = service.policy.tiers.transcription.provider;
-        if crate::database("ledger.fuse", service.ledger.fuse(provider, service.now()))
-            .await?
-            .paused
-        {
-            return Err(StaticCode::Paused);
-        }
-        if service.drain.is_cancelled() {
-            return Err(StaticCode::Busy);
-        }
+        admission::fuse(&service, provider).await?;
         if service.live.is_none() {
             return Err(StaticCode::ProviderUnavailable);
         }
@@ -512,45 +452,39 @@ async fn session(
         {
             return Err(StaticCode::ProviderUnavailable);
         }
-        let call = match crate::database(
-            "ledger.admit",
-            service.ledger.admit(
-                Admission {
-                    expected_route: ModelRoute {
-                        provider,
-                        model: service.policy.tiers.transcription.model.clone(),
-                        served: ModelClass::Small,
-                    },
-                    identity: identity.clone(),
-                    caller_id: caller,
-                    label: label.clone(),
-                    requested: ModelClass::Small,
-                    reservation: Reservation::Transcription,
-                },
-                service.now(),
-            ),
+        let route = ModelRoute {
+            provider,
+            model: service.policy.tiers.transcription.model.clone(),
+            served: ModelClass::Small,
+        };
+        match admission::admit(
+            &service,
+            candidate,
+            label.clone(),
+            ModelClass::Small,
+            route,
+            Reservation::Transcription,
         )
         .await?
         {
-            AdmissionOutcome::Admitted(call) => call,
-            AdmissionOutcome::Existing(_) => return Err(StaticCode::Conflict),
-        };
-        Ok((call, permit, session_permit))
+            Admitted::New(admitted) => Ok(admitted),
+            Admitted::Repeat(_) => Err(StaticCode::Conflict),
+        }
     }
     .await;
-    let (mut call, permit, _session_permit) = match admission {
-        Ok(value) => value,
+    let AdmittedCall {
+        mut call,
+        active,
+        entry,
+        session: _session,
+    } = match admission {
+        Ok(admitted) => admitted,
         Err(code) => {
             first_failure(&service, &identity, &label, started, &mut socket, code).await;
             return;
         }
     };
-    let active = ActiveCall::new(service.clone(), call.id, permit);
-    let entry = service
-        .results
-        .create(call.id.to_string(), principal_key(&call.principal), true);
     let _producer = entry.producer();
-    drop(lifecycle);
     let call_start = Instant::now();
     if let Err(code) = crate::dispatch(&service, call.id).await {
         let charged = settle(
@@ -727,7 +661,7 @@ async fn session(
                             if candidate>u64::from(call.slices)*LIVE_SLICE{
                                 let progress=LiveProgress{slice:call.slices+1,audio_bytes:transcript.bytes,audio_seconds:transcript.seconds(),turns:transcript.completed_turns()};
                                 match tokio::time::timeout(LIVE_EXTEND,service.ledger.extend_live(call.id,progress,service.now())).await{
-                                    Ok(Ok(value))=>call=value,Ok(Err(code))=>{fault=Some(slice_refusal(code,call.id,call.route.provider));break;},Err(_)=>{fault=Some(slice_refusal(StaticCode::AccountingUnavailable,call.id,call.route.provider));break;}
+                                    Ok(Ok(value))=>call=value,Ok(Err(code))=>{fault=Some(slice_refusal(code,call.id,call.route.provider));break;},Err(_)=>{fault=Some(slice_refusal(Cause::Deadline.into(),call.id,call.route.provider));break;}
                                 }
                             }
                             if let Err(stopped)=write_while_active(&service,deadline,transcript.forward(&mut provider,&bytes[offset..offset+length])).await{fault=Some(stopped);break;}
@@ -962,21 +896,23 @@ mod tests {
     }
 
     #[test]
-    fn a_slice_the_checks_refuse_cuts_the_session_and_any_other_refusal_fails_it_and_names_the_call()
+    fn a_slice_the_checks_refuse_cuts_the_session_and_any_other_refusal_fails_it_and_names_the_call_and_cause()
      {
         let mut ends = Vec::new();
         let events = sentry::test::with_captured_events(|| {
             ends = [
-                StaticCode::FundingRequired,
-                StaticCode::SubjectExhausted,
-                StaticCode::Paused,
-                StaticCode::AccountingUnavailable,
-                StaticCode::Conflict,
-                StaticCode::Conflict,
-                StaticCode::InvalidRequest,
-                StaticCode::CallUnknown,
+                LedgerError::Refused(StaticCode::FundingRequired),
+                LedgerError::Refused(StaticCode::SubjectExhausted),
+                LedgerError::Refused(StaticCode::Paused),
+                LedgerError::Unavailable(Cause::Connection),
+                LedgerError::Unavailable(Cause::Connection),
+                LedgerError::Unavailable(Cause::Deadline),
+                LedgerError::Refused(StaticCode::Conflict),
+                LedgerError::Refused(StaticCode::Conflict),
+                LedgerError::Refused(StaticCode::InvalidRequest),
+                LedgerError::Refused(StaticCode::CallUnknown),
             ]
-            .map(|code| slice_refusal(code, 42, Provider::OpenAi))
+            .map(|error| slice_refusal(error, 42, Provider::OpenAi))
             .to_vec();
         });
         assert_eq!(
@@ -990,17 +926,22 @@ mod tests {
                 SessionEnd::Failed(StaticCode::AccountingUnavailable),
                 SessionEnd::Failed(StaticCode::AccountingUnavailable),
                 SessionEnd::Failed(StaticCode::AccountingUnavailable),
+                SessionEnd::Failed(StaticCode::AccountingUnavailable),
+                SessionEnd::Failed(StaticCode::AccountingUnavailable),
             ]
         );
-        let call = |code: &str| {
+        let call = |code: &str, cause: Option<&str>| {
             (
                 Some("ledger.extend_live".to_owned()),
                 sentry::Level::Error,
-                std::collections::BTreeMap::from([
+                [
                     ("code".to_owned(), code.to_owned()),
                     ("id".to_owned(), "42".to_owned()),
                     ("operation".to_owned(), "ledger.extend_live".to_owned()),
-                ]),
+                ]
+                .into_iter()
+                .chain(cause.map(|cause| ("cause".to_owned(), cause.to_owned())))
+                .collect::<std::collections::BTreeMap<_, _>>(),
             )
         };
         assert_eq!(
@@ -1025,10 +966,11 @@ mod tests {
                         "openai".to_owned()
                     )])
                 ),
-                call("accounting_unavailable"),
-                call("conflict"),
-                call("invalid_request"),
-                call("call_unknown"),
+                call("accounting_unavailable", Some("connection")),
+                call("accounting_unavailable", Some("deadline")),
+                call("conflict", None),
+                call("invalid_request", None),
+                call("call_unknown", None),
             ]
         );
     }

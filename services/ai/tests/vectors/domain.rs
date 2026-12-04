@@ -811,6 +811,43 @@ fn settlement_releases_hold_and_records_whole_excess() {
 }
 
 #[test]
+fn usage_that_cannot_be_priced_is_its_own_refusal_and_a_charge_of_the_wrong_kind_is_not() {
+    let text = call(Capability::Text);
+    let transcription = call(Capability::Transcription);
+    let usage = |input| {
+        Charge::Usage(TokenUsage {
+            input,
+            ..TokenUsage::default()
+        })
+    };
+    let unrated = ModelPrice {
+        tokens: None,
+        long_prompt: None,
+        ..price()
+    };
+    assert_eq!(
+        [
+            text.settlement(usage(u64::MAX), &price(), NanoUsd::ZERO, text.reservation),
+            text.settlement(
+                usage(i64::MAX as u64 / 4000 + 1),
+                &price(),
+                NanoUsd::ZERO,
+                text.reservation
+            ),
+            text.settlement(usage(1), &unrated, NanoUsd::ZERO, text.reservation),
+            transcription.settlement(usage(1), &price(), NanoUsd::ZERO, transcription.reservation),
+        ]
+        .map(|change| change.map(|change| change.cost)),
+        [
+            Err(StaticCode::UnpricedUsage),
+            Err(StaticCode::UnpricedUsage),
+            Err(StaticCode::UnpricedUsage),
+            Err(StaticCode::InvalidRequest),
+        ]
+    );
+}
+
+#[test]
 fn live_slices_price_rounded_turns_and_move_only_incremental_cost() {
     assert_eq!(rounded_audio_seconds(&[48_002, 48_002, 0]), Ok(4));
     let mut call = call(Capability::Transcription);
@@ -1024,14 +1061,20 @@ fn a_persons_pool_name_has_one_limit_and_background_work_stays_below_the_fuse() 
     };
     assert_eq!(table.validate(&book), Ok(()));
     table.rows[1].month_pool.as_mut().unwrap().limit = NanoUsd::new(3_000_000).unwrap();
-    assert_eq!(table.validate(&book), Err(StaticCode::InvalidRequest));
+    assert_eq!(table.validate(&book), Err(PolicyRule("shared_pool")));
     table.rows[1].month_pool.as_mut().unwrap().name = "independent".to_owned();
     assert_eq!(table.validate(&book), Ok(()));
     table.background_hour = table.hourly_fuse;
-    assert_eq!(table.validate(&book), Err(StaticCode::InvalidRequest));
+    assert_eq!(table.validate(&book), Err(PolicyRule("background_hour")));
     table.background_hour = NanoUsd::ZERO;
-    assert_eq!(table.validate(&book), Err(StaticCode::InvalidRequest));
+    assert_eq!(table.validate(&book), Err(PolicyRule("background_hour")));
     table.background_hour = NanoUsd::new(500_000).unwrap();
+    table.transcription.model = "unpriced".to_owned();
+    assert_eq!(
+        table.validate(&book),
+        Err(PolicyRule("transcription_price"))
+    );
+    table.transcription.model = "test".to_owned();
     table.rows.pop();
-    assert_eq!(table.validate(&book), Err(StaticCode::InvalidRequest));
+    assert_eq!(table.validate(&book), Err(PolicyRule("tier_rows")));
 }

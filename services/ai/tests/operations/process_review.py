@@ -223,6 +223,23 @@ class ProcessReview(unittest.TestCase):
     def sql(self, query, admin=False):
         return subprocess.run(["psql", "-XAtq", "-v", "ON_ERROR_STOP=1", SOURCE if admin else self.database, "-c", query], capture_output=True, text=True, timeout=10, check=True).stdout.strip()
 
+    def reports(self):
+        reports = []
+        for envelope in self.capture.envelopes:
+            for line in envelope.split(b"\n"):
+                try:
+                    item = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(item, dict) and "tags" in item:
+                    reports.append({key: item["tags"].get(key) for key in ("operation", "code", "cause")})
+        return reports
+
+    def assert_reported_nothing_of(self, *secrets):
+        for envelope in self.capture.envelopes:
+            for secret in secrets:
+                self.assertNotIn(secret.encode(), envelope)
+
     def sign(self, kid="test-rfc8032", seed=None):
         seed = seed or bytes.fromhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
         key = self.scratch / (kid + ".der")
@@ -361,6 +378,34 @@ class ProcessReview(unittest.TestCase):
         self.assertEqual(process.wait(timeout=10), 0)
         self.assertEqual(self.sql("SELECT caller_id||':'||state FROM ai_calls"), "operations-active-fixture:settled")
 
+    def test_sigterm_with_a_body_still_arriving_exits_within_the_shutdown_bound(self):
+        process, public, _ = self.start()
+        arriving = http.client.HTTPConnection("127.0.0.1", public, timeout=15)
+        self.addCleanup(arriving.close)
+        arriving.putrequest("PUT", "/v1/calls/operations-body-arriving-fixture/text")
+        arriving.putheader("Authorization", "Bearer " + self.token)
+        arriving.putheader("Content-Length", "1000")
+        arriving.endheaders()
+        arriving.send(b"{")
+        time.sleep(0.5)
+        signalled = time.monotonic()
+        process.send_signal(signal.SIGTERM)
+        response = arriving.getresponse()
+        self.assertEqual((response.status, json.loads(response.read())), (503, {"code": "busy", "allowance": None}))
+        self.assertEqual(process.wait(timeout=10), 0)
+        self.assertLess(time.monotonic() - signalled, 10)
+        refused = [json.loads(line) for line in self.logs[-1].read_text().splitlines() if '"request.refused"' in line]
+        self.assertEqual([(line["code"], line.get("reason"), line["count"]) for line in refused], [("busy", "draining", 1)])
+
+    def test_a_caller_leaving_mid_body_is_logged_as_a_broken_body(self):
+        _, public, _ = self.start()
+        leaving = socket.create_connection(("127.0.0.1", public), timeout=5)
+        leaving.sendall(b"PUT /v1/calls/operations-body-leaving-fixture/text HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer " + self.token.encode() + b"\r\nContent-Length: 1000\r\n\r\n{")
+        leaving.close()
+        refused = lambda: [json.loads(line) for line in self.logs[-1].read_text().splitlines() if '"operation":"call.text"' in line]
+        wait_for(refused)
+        self.assertEqual([(line["code"], line.get("reason")) for line in refused()], [("invalid_request", "body_broken")])
+
     def test_reserved_kill_releases_and_dispatched_kill_assumes(self):
         process, public, _ = self.start()
         self.sql("CREATE FUNCTION pause_dispatch() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.state='dispatched' THEN PERFORM pg_sleep(30); END IF; RETURN NEW; END $$; CREATE TRIGGER pause_dispatch BEFORE UPDATE ON ai_calls FOR EACH ROW EXECUTE FUNCTION pause_dispatch()")
@@ -400,7 +445,8 @@ class ProcessReview(unittest.TestCase):
         self.assertEqual(process.wait(timeout=15), 1)
         self.assertIn("windmill-ai: database_unavailable", self.logs[-1].read_text())
         time.sleep(1)
-        self.assertTrue(self.capture.envelopes, "unexpected startup database failure delivered no Sentry envelope")
+        self.assertIn(self.reports()[-1], [{"operation": "ledger.connect", "code": "accounting_unavailable", "cause": cause} for cause in ("pool_timeout", "deadline")])
+        self.assert_reported_nothing_of("postgresql", "fixture@", "missing")
 
     def test_startup_policy_failure_emits_an_issue(self):
         config = self.scratch / "config"
@@ -411,15 +457,15 @@ class ProcessReview(unittest.TestCase):
         self.assertEqual(process.wait(timeout=15), 1)
         self.assertEqual(self.logs[-1].read_text().strip().splitlines()[-1], "windmill-ai: policy_invalid")
         time.sleep(1)
-        self.assertTrue(any(b"policy.load" in envelope and b"policy_invalid" in envelope for envelope in self.capture.envelopes),
-                        "an invalid tier table delivered no Sentry envelope")
+        self.assertEqual(self.reports(), [{"operation": "policy.load", "code": "policy_invalid", "cause": "background_hour"}])
 
     def test_internal_read_failure_emits_an_issue(self):
         _, _, internal = self.start()
         self.sql("ALTER TABLE ai_calls RENAME TO ai_calls_unavailable")
         self.assertEqual(self.request(internal, "/internal/v1/calls", token=OPERATOR), (503, {"code": "accounting_unavailable", "allowance": None}))
         time.sleep(1)
-        self.assertTrue(self.capture.envelopes, "unexpected internal read storage failure delivered no Sentry envelope")
+        self.assertEqual(self.reports(), [{"operation": "ledger.calls", "code": "accounting_unavailable", "cause": "42P01"}])
+        self.assert_reported_nothing_of("ai_calls", "SELECT", "does not exist", "postgresql", self.database_name)
 
     def test_call_and_principal_pagination(self):
         _, public, internal = self.start()

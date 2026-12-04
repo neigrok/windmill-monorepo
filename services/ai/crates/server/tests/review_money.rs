@@ -3,12 +3,12 @@ use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
     config::Config,
-    guards::{Rates, Refusals},
+    guards::{Arrivals, Rates, Refusals},
     policy::Policy,
     public_router,
     results::Results,
 };
-use ai_storage::Ledger;
+use ai_storage::{Cause, Ledger, LedgerError};
 use axum::{Json, Router, body::Body, http::header, response::IntoResponse, routing::post};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ed25519_dalek::{Signer, SigningKey};
@@ -220,6 +220,7 @@ async fn service(
         results: Results::default(),
         pictures: ai_server::pictures::Pictures::default(),
         rates: Rates::default(),
+        arrivals: Arrivals::default(),
         refusals: Refusals::default(),
         provider_health: ai_server::telemetry::ProviderHealth::default(),
         calls: Arc::new(Semaphore::new(256)),
@@ -401,7 +402,10 @@ async fn grant_close_extension_and_settlement_remain_pinned() {
         .collect::<Vec<_>>();
     drop(ledger);
     db.finish().await;
-    assert_eq!(refused, Some(StaticCode::FundingRequired));
+    assert_eq!(
+        refused,
+        Some(LedgerError::Refused(StaticCode::FundingRequired))
+    );
     assert_eq!(outcome.charged.nanos(), 283334);
     assert_eq!(
         actual,
@@ -718,7 +722,7 @@ async fn counted_route_mismatch_never_creates_a_call_or_hold() {
         .unwrap();
     drop(ledger);
     db.finish().await;
-    assert_eq!(refused, Some(StaticCode::AccountingUnavailable));
+    assert_eq!(refused, Some(LedgerError::Unavailable(Cause::StaleRoute)));
     assert!(missing);
     assert_eq!((allowance.used.nanos(), allowance.reserved.nanos()), (0, 0));
 }
@@ -795,7 +799,7 @@ async fn live_open_failure_and_initial_refusals_each_emit_one_static_signal() {
     assert_eq!(
         lines,
         vec![
-            json!({"level":"INFO","message":"refused","operation":"call.transcription","product":"ai","door":"public","code":"invalid_request","client":"web","tier":"one","label":"other","environment":"development"}),
+            json!({"level":"INFO","message":"refused","operation":"call.transcription","product":"ai","door":"public","code":"invalid_request","reason":"call_id","client":"web","label":"other","environment":"development"}),
             json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"unconsumed","id":call.id,"label":"other","client":"web","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"provider_unavailable","state":"unconsumed","reservation":call.reservation.nanos(),"charged":0,"http_status":503,"failure_kind":"Some(HttpStatus)"}),
             json!({"level":"INFO","message":"refused","operation":"call.transcription","product":"ai","door":"public","code":"conflict","client":"web","tier":"one","label":"other","environment":"development"}),
         ]

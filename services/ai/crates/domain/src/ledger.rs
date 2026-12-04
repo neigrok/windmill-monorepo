@@ -31,6 +31,14 @@ pub enum StaticCode {
     WentAway,
     Restarting,
     TooLarge,
+    UnpricedUsage,
+    Draining,
+    ArrivalsFull,
+    WaitingFull,
+    BodiesFull,
+    ShareFull,
+    BodyBroken,
+    CallIdMalformed,
 }
 
 impl StaticCode {
@@ -65,6 +73,14 @@ impl StaticCode {
             Self::WentAway,
             Self::Restarting,
             Self::TooLarge,
+            Self::UnpricedUsage,
+            Self::Draining,
+            Self::ArrivalsFull,
+            Self::WaitingFull,
+            Self::BodiesFull,
+            Self::ShareFull,
+            Self::BodyBroken,
+            Self::CallIdMalformed,
         ]
         .into_iter()
         .find(|code| code.as_str() == value)
@@ -101,13 +117,48 @@ impl StaticCode {
             Self::WentAway => "went_away",
             Self::Restarting => "restarting",
             Self::TooLarge => "too_large",
+            Self::UnpricedUsage => "unpriced_usage",
+            Self::Draining => "draining",
+            Self::ArrivalsFull => "arrivals_full",
+            Self::WaitingFull => "waiting_full",
+            Self::BodiesFull => "bodies_full",
+            Self::ShareFull => "share_full",
+            Self::BodyBroken => "body_broken",
+            Self::CallIdMalformed => "call_id_malformed",
         }
     }
 
     pub fn wire(self) -> Self {
         match self {
             Self::BackgroundHour => Self::Paused,
+            Self::Draining
+            | Self::ArrivalsFull
+            | Self::WaitingFull
+            | Self::BodiesFull
+            | Self::ShareFull => Self::Busy,
+            Self::BodyBroken | Self::CallIdMalformed => Self::InvalidRequest,
             code => code,
+        }
+    }
+
+    pub fn answers_allowance(self) -> bool {
+        !matches!(
+            self.wire(),
+            Self::RateLimited | Self::Busy | Self::AccountingUnavailable
+        ) && self != Self::CallIdMalformed
+    }
+
+    pub fn reason(self) -> Option<&'static str> {
+        match self {
+            Self::Busy => Some("process"),
+            Self::Draining => Some("draining"),
+            Self::ArrivalsFull => Some("arrivals"),
+            Self::WaitingFull => Some("waiting"),
+            Self::BodiesFull => Some("bodies"),
+            Self::ShareFull => Some("share"),
+            Self::BodyBroken => Some("body_broken"),
+            Self::CallIdMalformed => Some("call_id"),
+            _ => None,
         }
     }
 
@@ -362,6 +413,15 @@ pub enum Reservation {
     Transcription,
 }
 
+impl Reservation {
+    pub fn capability(&self) -> Capability {
+        match self {
+            Self::Text(_) => Capability::Text,
+            Self::Transcription => Capability::Transcription,
+        }
+    }
+}
+
 pub struct Admission {
     pub identity: Identity,
     pub caller_id: CallerId,
@@ -522,7 +582,7 @@ pub struct Preparation {
 
 #[derive(Clone, Debug)]
 pub struct Budget {
-    pub id: i64,
+    pub id: Option<i64>,
     pub kind: BudgetKind,
     pub period: Option<Period>,
     pub limit: NanoUsd,

@@ -78,41 +78,47 @@ impl TierTable {
         "other".to_owned()
     }
 
-    pub fn validate(&self, prices: &PriceBook) -> Result<(), StaticCode> {
-        if self.owner_grants_max == 0
-            || self.hourly_fuse == NanoUsd::ZERO
-            || self.background_hour == NanoUsd::ZERO
-            || self.background_hour >= self.hourly_fuse
-            || !self.labels.iter().any(|label| label == "other")
-        {
-            return Err(StaticCode::InvalidRequest);
+    pub fn validate(&self, prices: &PriceBook) -> Result<(), PolicyRule> {
+        if self.owner_grants_max == 0 {
+            return Err(PolicyRule("owner_grants_max"));
+        }
+        if self.hourly_fuse == NanoUsd::ZERO {
+            return Err(PolicyRule("hourly_fuse"));
+        }
+        if self.background_hour == NanoUsd::ZERO || self.background_hour >= self.hourly_fuse {
+            return Err(PolicyRule("background_hour"));
+        }
+        if !self.labels.iter().any(|label| label == "other") {
+            return Err(PolicyRule("labels"));
         }
         for tier in [Tier::Anonymous, Tier::Free, Tier::One, Tier::Background] {
             if self.rows.iter().filter(|row| row.tier == tier).count() != 1 {
-                return Err(StaticCode::InvalidRequest);
+                return Err(PolicyRule("tier_rows"));
             }
-            let row = self.row(tier)?;
+            let row = self.row(tier).map_err(|_| PolicyRule("tier_rows"))?;
             if row.amount == NanoUsd::ZERO
                 || row.in_flight == 0
                 || row.calls_per_minute == 0
                 || row.output_ceiling == 0
                 || row.output_ceiling > i32::MAX as u32
             {
-                return Err(StaticCode::InvalidRequest);
+                return Err(PolicyRule("tier_limits"));
             }
             if tier == Tier::One {
                 if row.month_pool.is_some() || row.day_pool.is_some() {
-                    return Err(StaticCode::InvalidRequest);
+                    return Err(PolicyRule("one_pools"));
                 }
-            } else if row.transcription || row.month_pool.is_none() || row.day_pool.is_none() {
-                return Err(StaticCode::InvalidRequest);
+            } else if row.transcription {
+                return Err(PolicyRule("transcription_tier"));
+            } else if row.month_pool.is_none() || row.day_pool.is_none() {
+                return Err(PolicyRule("pools"));
             }
             if tier == Tier::Background && row.text.contains(&ModelClass::Large) {
-                return Err(StaticCode::InvalidRequest);
+                return Err(PolicyRule("background_large"));
             }
             for pool in [&row.month_pool, &row.day_pool].into_iter().flatten() {
                 if pool.name.is_empty() || pool.name.len() > 64 || pool.limit == NanoUsd::ZERO {
-                    return Err(StaticCode::InvalidRequest);
+                    return Err(PolicyRule("pool"));
                 }
             }
             for peer in self
@@ -128,13 +134,16 @@ impl TierTable {
                         && pool.name == other.name
                         && pool.limit != other.limit
                     {
-                        return Err(StaticCode::InvalidRequest);
+                        return Err(PolicyRule("shared_pool"));
                     }
                 }
             }
             for class in [ModelClass::Large, ModelClass::Medium, ModelClass::Small] {
-                let route = self.route(tier, class)?;
-                prices.model(route.provider, &route.model)?.token_rates(0)?;
+                let route = self.route(tier, class).map_err(|_| PolicyRule("routes"))?;
+                prices
+                    .model(route.provider, &route.model)
+                    .and_then(|price| price.token_rates(0))
+                    .map_err(|_| PolicyRule("route_prices"))?;
             }
         }
         for model in &self.models {
@@ -145,15 +154,19 @@ impl TierTable {
                 .count()
                 != 1
             {
-                return Err(StaticCode::InvalidRequest);
+                return Err(PolicyRule("model_classes"));
             }
         }
         prices
-            .model(self.transcription.provider, &self.transcription.model)?
-            .audio_rate()?;
+            .model(self.transcription.provider, &self.transcription.model)
+            .and_then(ModelPrice::audio_rate)
+            .map_err(|_| PolicyRule("transcription_price"))?;
         prices.validate()
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PolicyRule(pub &'static str);
 
 #[derive(Clone, Copy, Debug)]
 pub struct TokenRates {
@@ -196,15 +209,22 @@ impl ModelPrice {
             .checked_add(usage.cache_write)
             .and_then(|v| v.checked_add(usage.cache_write_1h))
             .and_then(|v| v.checked_add(usage.cache_read))
-            .ok_or(StaticCode::InvalidRequest)?;
-        let rates = self.token_rates(prompt)?;
-        rates
-            .input
-            .checked_mul(usage.input)?
-            .checked_add(rates.output.checked_mul(usage.output)?)?
-            .checked_add(rates.cache_write.checked_mul(usage.cache_write)?)?
-            .checked_add(rates.cache_write_1h.checked_mul(usage.cache_write_1h)?)?
-            .checked_add(rates.cache_read.checked_mul(usage.cache_read)?)
+            .ok_or(StaticCode::UnpricedUsage)?;
+        let rates = self
+            .token_rates(prompt)
+            .map_err(|_| StaticCode::UnpricedUsage)?;
+        [
+            (rates.input, usage.input),
+            (rates.output, usage.output),
+            (rates.cache_write, usage.cache_write),
+            (rates.cache_write_1h, usage.cache_write_1h),
+            (rates.cache_read, usage.cache_read),
+        ]
+        .into_iter()
+        .try_fold(NanoUsd::ZERO, |cost, (rate, count)| {
+            cost.checked_add(rate.checked_mul(count)?)
+        })
+        .map_err(|_| StaticCode::UnpricedUsage)
     }
 
     pub fn audio_cost(&self, seconds: u64) -> Result<NanoUsd, StaticCode> {
@@ -269,9 +289,9 @@ impl PriceBook {
             .ok_or(StaticCode::InvalidRequest)
     }
 
-    pub fn validate(&self) -> Result<(), StaticCode> {
+    pub fn validate(&self) -> Result<(), PolicyRule> {
         if self.version.is_empty() || self.version.len() > 64 {
-            return Err(StaticCode::InvalidRequest);
+            return Err(PolicyRule("price_version"));
         }
         for model in &self.models {
             if model.model.is_empty()
@@ -286,7 +306,7 @@ impl PriceBook {
                     .count()
                     != 1
             {
-                return Err(StaticCode::InvalidRequest);
+                return Err(PolicyRule("price_models"));
             }
         }
         Ok(())

@@ -2,7 +2,7 @@ use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
     config::Config,
-    guards::{Rates, Refusals},
+    guards::{Arrivals, Rates, Refusals},
     internal_router,
     policy::Policy,
     public_router,
@@ -170,6 +170,7 @@ async fn detached_text_replay_and_internal_secrets_on_real_ledger() {
         results: Results::default(),
         pictures: ai_server::pictures::Pictures::default(),
         rates: Rates::default(),
+        arrivals: Arrivals::default(),
         refusals: Refusals::default(),
         provider_health: ai_server::telemetry::ProviderHealth::default(),
         calls: Arc::new(Semaphore::new(256)),

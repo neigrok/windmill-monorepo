@@ -1,32 +1,56 @@
+use crate::{
+    config::{ARRIVALS_PER_PRINCIPAL, ARRIVING_BYTES, ARRIVING_SHARE, WAITING_PER_PRINCIPAL},
+    principal_key,
+};
+use ai_domain::{CallerId, Identity, StaticCode};
 use std::{
     collections::{HashMap, VecDeque},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
+use tokio::sync::{Notify, futures::OwnedNotified};
 
 pub struct Rates {
-    entries: Mutex<HashMap<(String, bool), VecDeque<Instant>>>,
+    windows: Mutex<Windows>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Window {
+    Read,
+    CallStart,
+    Put,
+}
+
+struct Windows {
+    hits: HashMap<(String, Window), VecDeque<Instant>>,
+    swept: Instant,
 }
 
 impl Default for Rates {
     fn default() -> Self {
         Self {
-            entries: Mutex::new(HashMap::new()),
+            windows: Mutex::new(Windows {
+                hits: HashMap::new(),
+                swept: Instant::now(),
+            }),
         }
     }
 }
 
 impl Rates {
-    pub fn allow(&self, principal: String, start: bool, limit: usize) -> bool {
-        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-        let window = Duration::from_secs(60);
-        entries.retain(|_, hits| {
-            while hits.front().is_some_and(|at| at.elapsed() >= window) {
-                hits.pop_front();
-            }
-            !hits.is_empty()
-        });
-        let hits = entries.entry((principal, start)).or_default();
+    pub fn allow(&self, principal: String, window: Window, limit: usize) -> bool {
+        let mut windows = self.windows.lock().unwrap_or_else(|e| e.into_inner());
+        let minute = Duration::from_secs(60);
+        if windows.swept.elapsed() >= minute {
+            windows
+                .hits
+                .retain(|_, hits| hits.back().is_some_and(|at| at.elapsed() < minute));
+            windows.swept = Instant::now();
+        }
+        let hits = windows.hits.entry((principal, window)).or_default();
+        while hits.front().is_some_and(|at| at.elapsed() >= minute) {
+            hits.pop_front();
+        }
         if hits.len() >= limit {
             return false;
         }
@@ -35,8 +59,204 @@ impl Rates {
     }
 }
 
+#[derive(Default)]
+pub struct Arrivals {
+    lobby: Arc<Mutex<Lobby>>,
+}
+
+#[derive(Default)]
+struct Lobby {
+    principals: HashMap<String, Arriving>,
+    bytes: usize,
+}
+
+#[derive(Default)]
+struct Arriving {
+    calls: HashMap<String, Claim>,
+    waiting: usize,
+    pictures: usize,
+    bytes: usize,
+}
+
+#[derive(Clone, Copy)]
+enum Seat {
+    Waiting,
+    Picture,
+}
+
+struct Claim {
+    background: bool,
+    released: Arc<Notify>,
+}
+
+pub enum Arrival {
+    Entered(Ticket),
+    Behind(Waiter),
+    Full(StaticCode),
+}
+
+pub struct Ticket {
+    lobby: Arc<Mutex<Lobby>>,
+    principal: String,
+    caller: String,
+}
+
+pub struct Waiter {
+    pub released: OwnedNotified,
+    _place: Place,
+}
+
+pub struct Upload {
+    _place: Place,
+}
+
+struct Place {
+    lobby: Arc<Mutex<Lobby>>,
+    principal: String,
+    seat: Seat,
+}
+
+pub struct Intake {
+    lobby: Arc<Mutex<Lobby>>,
+    principal: String,
+    bytes: usize,
+}
+
+impl Arrivals {
+    pub fn enter(&self, identity: &Identity, caller: &CallerId) -> Arrival {
+        let principal = principal_key(&identity.principal);
+        let mut lobby = self.lobby.lock().unwrap_or_else(|e| e.into_inner());
+        let arriving = lobby.principals.entry(principal.clone()).or_default();
+        if let Some(claim) = arriving.calls.get(caller.as_str()) {
+            if arriving.waiting >= WAITING_PER_PRINCIPAL {
+                return Arrival::Full(StaticCode::WaitingFull);
+            }
+            let released = claim.released.clone().notified_owned();
+            arriving.waiting += 1;
+            return Arrival::Behind(Waiter {
+                released,
+                _place: self.place(principal, Seat::Waiting),
+            });
+        }
+        let background = identity.background();
+        if arriving
+            .calls
+            .values()
+            .filter(|claim| claim.background == background)
+            .count()
+            >= ARRIVALS_PER_PRINCIPAL
+        {
+            return Arrival::Full(StaticCode::ArrivalsFull);
+        }
+        arriving.calls.insert(
+            caller.as_str().to_owned(),
+            Claim {
+                background,
+                released: Arc::new(Notify::new()),
+            },
+        );
+        Arrival::Entered(Ticket {
+            lobby: self.lobby.clone(),
+            principal,
+            caller: caller.as_str().to_owned(),
+        })
+    }
+
+    pub fn upload(&self, identity: &Identity) -> Result<Upload, StaticCode> {
+        let principal = principal_key(&identity.principal);
+        let mut lobby = self.lobby.lock().unwrap_or_else(|e| e.into_inner());
+        let arriving = lobby.principals.entry(principal.clone()).or_default();
+        if arriving.pictures >= ARRIVALS_PER_PRINCIPAL {
+            return Err(StaticCode::ArrivalsFull);
+        }
+        arriving.pictures += 1;
+        Ok(Upload {
+            _place: self.place(principal, Seat::Picture),
+        })
+    }
+
+    pub fn intake(&self, identity: &Identity) -> Intake {
+        Intake {
+            lobby: self.lobby.clone(),
+            principal: principal_key(&identity.principal),
+            bytes: 0,
+        }
+    }
+
+    fn place(&self, principal: String, seat: Seat) -> Place {
+        Place {
+            lobby: self.lobby.clone(),
+            principal,
+            seat,
+        }
+    }
+}
+
+impl Intake {
+    pub fn take(&mut self, bytes: usize) -> Result<(), StaticCode> {
+        let mut lobby = self.lobby.lock().unwrap_or_else(|e| e.into_inner());
+        let spent = lobby.bytes + bytes > ARRIVING_BYTES;
+        let arriving = lobby.principals.entry(self.principal.clone()).or_default();
+        if arriving.bytes + bytes > ARRIVING_SHARE {
+            return Err(StaticCode::ShareFull);
+        }
+        if spent {
+            return Err(StaticCode::BodiesFull);
+        }
+        arriving.bytes += bytes;
+        lobby.bytes += bytes;
+        self.bytes += bytes;
+        Ok(())
+    }
+}
+
+fn leave(lobby: &mut Lobby, principal: &str, depart: impl FnOnce(&mut Arriving)) {
+    let Some(arriving) = lobby.principals.get_mut(principal) else {
+        return;
+    };
+    depart(arriving);
+    if arriving.calls.is_empty()
+        && arriving.waiting == 0
+        && arriving.pictures == 0
+        && arriving.bytes == 0
+    {
+        lobby.principals.remove(principal);
+    }
+}
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        let mut lobby = self.lobby.lock().unwrap_or_else(|e| e.into_inner());
+        leave(&mut lobby, &self.principal, |arriving| {
+            if let Some(claim) = arriving.calls.remove(&self.caller) {
+                claim.released.notify_waiters();
+            }
+        });
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let mut lobby = self.lobby.lock().unwrap_or_else(|e| e.into_inner());
+        leave(&mut lobby, &self.principal, |arriving| match self.seat {
+            Seat::Waiting => arriving.waiting -= 1,
+            Seat::Picture => arriving.pictures -= 1,
+        });
+    }
+}
+
+impl Drop for Intake {
+    fn drop(&mut self) {
+        let mut lobby = self.lobby.lock().unwrap_or_else(|e| e.into_inner());
+        lobby.bytes -= self.bytes;
+        leave(&mut lobby, &self.principal, |arriving| {
+            arriving.bytes -= self.bytes
+        });
+    }
+}
+
 pub struct Refusals {
-    counts: Mutex<HashMap<&'static str, u64>>,
+    counts: Mutex<HashMap<(&'static str, Option<&'static str>), u64>>,
 }
 impl Default for Refusals {
     fn default() -> Self {
@@ -46,22 +266,28 @@ impl Default for Refusals {
     }
 }
 impl Refusals {
-    pub fn count(&self, code: &'static str) {
+    pub fn count(&self, code: &'static str, reason: Option<&'static str>) {
         *self
             .counts
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .entry(code)
+            .entry((code, reason))
             .or_default() += 1;
     }
     pub fn flush(&self) {
-        for (code, count) in self
+        for ((code, reason), count) in self
             .counts
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .drain()
         {
-            tracing::info!(operation = "request.refused", code, count, "refusals");
+            tracing::info!(
+                operation = "request.refused",
+                code,
+                reason,
+                count,
+                "refusals"
+            );
         }
     }
 }

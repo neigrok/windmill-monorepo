@@ -2,7 +2,7 @@ use ai_providers::{Anthropic, CarryKey, Secret};
 use ai_server::{
     Service,
     config::Config,
-    guards::{Rates, Refusals},
+    guards::{Arrivals, Rates, Refusals},
     internal_router,
     policy::Policy,
     public_router,
@@ -235,6 +235,7 @@ async fn background_beside_a_person(source: &str) {
         results: Results::default(),
         pictures: ai_server::pictures::Pictures::default(),
         rates: Rates::default(),
+        arrivals: Arrivals::default(),
         refusals: Refusals::default(),
         provider_health: ai_server::telemetry::ProviderHealth::default(),
         calls: Arc::new(Semaphore::new(256)),
@@ -371,8 +372,8 @@ async fn background_beside_a_person(source: &str) {
     )
     .await;
     assert_eq!(
-        (status, &refused["code"], &refused["allowance"]["tier"]),
-        (429, &json!("rate_limited"), &json!("free"))
+        (status, &refused),
+        (429, &json!({"code":"rate_limited","allowance":null}))
     );
     assert_eq!(
         answer(

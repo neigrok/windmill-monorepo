@@ -300,8 +300,10 @@ who learns the true cost corrects it through the internal door (§6.5), which ke
 
 A settlement that cannot be written is tried again for as long as the process lives, by the task
 that owns the call, which keeps the provider's counts and nothing else of the answer. After
-`SETTLE_RETRY` the caller is answered with `charged` null. Only a call no task owns is ended by the
-sweep. Every write that ends a call is conditional on the state it leaves.
+`SETTLE_RETRY` the caller is answered with `charged` null. A settlement the ledger refuses is
+reported once; usage it cannot price ends the call `assumed` at once, and any other refusal does so
+after `SETTLE_REFUSALS` refusals. Only a call no task owns is ended by the sweep. Every write that
+ends a call is conditional on the state it leaves.
 
 - **INV-11.** Every sum is integer nano-USD from the price book's rates, and every amount on a wire
   is its exact decimal string. No step uses floating point, and a reservation that would overflow is
@@ -345,8 +347,8 @@ different operations can change the result.
 ### §5.6 An installation that became an account
 
 A free account's month counts what its device spent before it signed in. When an account's pass
-names an `installation`, the service records that binding the first time it verifies such a pass,
-on any route. From then on:
+names an `installation`, the service records that binding the first time it resolves such a
+pass's tier or looks one of its `callId`s up (§7). From then on:
 
 - the installation's calls pinned to the current UTC month count toward the account's allowance for
   that month, held and spent alike, and its calls in flight count as the account's;
@@ -369,8 +371,21 @@ Binding mints no allowance and moves no cost into a grant.
 - **Rate.** Each principal may start at most its tier's calls a minute (§3), and make at most
   `READS_PER_MINUTE` other requests, a call asked for again among them. Background work counts on
   counters of its own. Beyond either a request is refused as `rate_limited` before its body is read.
-- **Load.** The process carries at most `CALLS_IN_FLIGHT_MAX` calls. Beyond that a new call is
-  refused as `busy` before its body is read.
+  Every request that brings a call, asked again or new, a live session's opening among them, first
+  passes the principal's gate of `PUTS_PER_MINUTE`, before the service reads the ledger; no client
+  inside both rates meets it, and beyond it the request is refused as `rate_limited`.
+- **Load.** The process carries at most `CALLS_IN_FLIGHT_MAX` calls, and each principal brings at
+  most `ARRIVALS_PER_PRINCIPAL` new calls from its pass to admission at once, background work's
+  counted apart. Beyond either a new call is refused as `busy`. The process's load is checked before
+  the body is read and the call takes its place at admission, so a body still arriving holds none.
+  A request for a `callId` another of the principal's requests is still bringing waits for it; at
+  most `WAITING_PER_PRINCIPAL` wait at once, each for at most `WAITING_BOUND`, and beyond either a
+  request is refused as `busy`. Bodies arriving across the process hold at most `ARRIVING_BYTES`,
+  and one principal's arriving bodies and pictures at most `ARRIVING_SHARE` of them. A body is
+  charged as its bytes arrive, so it holds only what it has brought, and it gives them back once it
+  is read whole, refused or abandoned. A body whose next bytes do not fit is refused as `busy`. A
+  picture upload takes from the same bytes, and each principal brings at most
+  `ARRIVALS_PER_PRINCIPAL` pictures at once.
 - **Thresholds.** When a free or background pool's `spent + held` first crosses 50%, 80% and 95% of
   its limit in a period, the crossing is written in the transaction that caused it and reported once,
   naming the pool's kind (§10). (R-2)
@@ -493,8 +508,9 @@ one thing to a caller: ask for the same `callId` again (§6.4).
 
 A request refused before dispatch answers a status and `{code, allowance}`; a live session's
 refusals arrive as §6.6 says. `allowance` is null when
-the service cannot know it, on a 401 and on `accounting_unavailable`, and on every refusal of
-background work (§3), which has none. A caller branches on `code`,
+the service cannot know it, on a 401 and on `accounting_unavailable`; on `rate_limited` and `busy`,
+and on `invalid_request` for a `callId` of the wrong form, which it answers without reading the
+ledger; and on every refusal of background work (§3), which has none. A caller branches on `code`,
 never on the status.
 
 | Status | Codes |
@@ -534,8 +550,9 @@ returned without a second charge. A live session is the exception, and §6.6 say
 does.
 
 - A `PUT` for a `callId` the principal has used is answered from the existing call when it names the
-  same capability, and with `conflict` otherwise. Its body is not read. It bypasses the fuse and the
-  call-start rate, and is counted against the separate read rate (§5.7).
+  same capability, and with `conflict` otherwise. Its body is not read. It bypasses the fuse, the
+  call-start rate and the principal's new calls arriving (§5.7), and is counted against the separate
+  read rate.
 - `GET /v1/calls/{callId}/result` answers the call's result in its original form: the event stream
   from `?after=<id>` on. While the call is still running, the stream continues live. A call has one
   live reader: a new one takes the place of the last.
@@ -591,7 +608,7 @@ second offered subprotocol. Both at once, or a pass without `wm-live.v1`, is `pa
 service answers `wm-live.v1` alone.
 
 A pass that fails is refused with its status before the upgrade (§4). Every other refusal comes
-after it: once the pass verifies, the service accepts the upgrade, runs steps 2 to 4 of §7, checks
+after it: once the pass verifies, the service accepts the upgrade, runs steps 2 to 5 of §7, checks
 the fuse and admits the call with its first slice (§5.3). A refusal is then its first message,
 `failed`, followed by a close. Its `code` is `invalid_request` for a `callId` of the wrong form,
 `conflict` for one already used, `rate_limited`, `busy`, `accounting_unavailable`,
@@ -738,23 +755,32 @@ answer is 204. A `pictureId` the principal already holds answers 204 and keeps t
 ## §7 One call, in order
 
 A call is a fixed pipeline. Each step either passes or ends the request with one code. A live
-session runs steps 1 to 4 and then §6.6.
+session runs steps 1 to 5 and then §6.6.
 
 1. Read the headers within `HEADER_DEADLINE`. Verify the pass (§4).
-2. Look the `callId` up for the principal. A known one leaves the pipeline here (§6.4).
-3. Check the rate and the load (§5.7).
-4. Resolve the tier, opening an owner grant when one is due (§3). Check that the tier has the
-   capability and that the principal's allowance does not already answer a refusal (§6.3). Nothing of
-   the body has been read.
-5. Read the body within `BODY_DEADLINE`. One above `MAX_TEXT_BODY` is refused as
-   `too_large`. Validate it (§6.2).
-6. Build the provider's request. Count its input and compute the reservation (§5.3).
-7. Check the provider's fuse (§5.7).
-8. Admit (§5.3), which looks the `callId` up again under its lock.
-9. Mark the call `dispatched` and send it.
-10. Stream each event to the caller and into the call's lingering result.
-11. At the provider's last event, settle from its usage (§5.4), then send `ended`.
-12. Write the call's log line (§10).
+2. Pass the principal's gate of `PUTS_PER_MINUTE` (§5.7). Check the `callId`'s form; one of the
+   wrong form is refused as `invalid_request` without reading the ledger.
+3. Record a binding (§5.6) and open an owner grant when one is due (§3). Look the `callId` up for
+   the principal: a known one leaves the pipeline here (§6.4). An unknown one is brought to
+   admission, first waiting for another of the principal's requests that is still bringing the same
+   `callId` and then looking it up again (§5.7).
+4. Check the load (§5.7).
+5. Resolve the tier and check the call-start rate (§5.7). Check that the tier has the capability and
+   that the principal's allowance does not already answer a refusal (§6.3). Nothing of the body has
+   been read.
+6. Read the body within `BODY_DEADLINE`, in the bytes arriving bodies share (§5.7). One that
+   declares more than `MAX_TEXT_BODY` is refused as `too_large` before any of it is read, and one
+   that grows past it as it arrives. One that does not arrive whole is refused as
+   `invalid_request`. One still arriving when the service begins to stop is refused as `busy`.
+   Validate it (§6.2).
+7. Build the provider's request. Count its input and compute the reservation (§5.3).
+8. Check the provider's fuse (§5.7).
+9. Take the call's place in the process (§5.7) and admit (§5.3), which looks the `callId` up again
+   under its lock.
+10. Mark the call `dispatched` and send it.
+11. Stream each event to the caller and into the call's lingering result.
+12. At the provider's last event, settle from its usage (§5.4), then send `ended`.
+13. Write the call's log line (§10).
 
 Where a dispatched call ends:
 
@@ -766,15 +792,17 @@ Where a dispatched call ends:
 | Anything else: the stream broke, the reply could not be read, the time ran out | `assumed` | `failed`, `provider_failed` |
 | The provider stopped for a reason §8 does not map | `settled` from its usage | `failed`, `provider_failed` |
 | The settlement could not be written within `SETTLE_RETRY` | `settled` once the database returns | `ended`, `charged` null |
+| The ledger refused the settlement `SETTLE_REFUSALS` times | `assumed` | `ended`, charged its reservation |
 | The service stopped mid-call | `assumed`, by the sweep | the connection closes |
 
 A call is never sent twice, so a caller that wants another attempt mints a new `callId`. A live
 session's ends are §6.6's.
 
-On `SIGTERM` the service refuses new calls as `busy`, goes on serving results, ends each live session
-(§6.6) and waits for it to send its last message, and lets the other calls in flight finish for
-`DRAIN`, which is longer than every `CALL_TIMEOUT`. The container's stop grace is
-longer than `DRAIN`, and a check in CI holds the two together, so a deploy cuts no request short.
+On `SIGTERM` the service refuses new calls as `busy`, a body still arriving among them, goes on
+serving results, ends each live session (§6.6) and waits for it to send its last message, and lets
+the other calls in flight finish for `DRAIN`, which is longer than every `CALL_TIMEOUT`. The
+container's stop grace is longer than `DRAIN`, and a check in CI holds the two together, so a
+deploy cuts no request short.
 A live session it ends pays only for the audio it carried.
 
 ## §8 Providers
@@ -903,13 +931,15 @@ Configuration, with the values the service ships with:
 | `MAX_TEXT_BODY`, `MAX_AUDIO_FRAME` | 8 MiB, 64 KiB | `LINGER_PER_PRINCIPAL`, `LINGER_TOTAL` | 16 MiB, 256 MiB |
 | `MAX_IMAGES`, `MAX_JSON_DEPTH` | 8, 64 | `SETTLE_RETRY`, `SWEEP_EVERY` | 30 s, 60 s |
 | `COUNT_MARGIN` | 2% and 64 tokens | `HOURLY_FUSE` | $20 a provider |
-| `CALLS_IN_FLIGHT_MAX` | 256 | `OWNER_GRANTS_MAX` | 25 a month |
+| `CALLS_IN_FLIGHT_MAX`, `ARRIVALS_PER_PRINCIPAL` | 256, 4 | `OWNER_GRANTS_MAX` | 25 a month |
 | `CALL_RETENTION` | 90 days | `COUNT_DEADLINE` | 2 s |
 | `READS_PER_MINUTE` | 120 | `LIVE_SLICE` | 60 s of audio |
 | `MAX_SESSION`, `LIVE_IDLE` | 55 min, 60 s | `MAX_TURN`, `MIN_TURN` | 60 s, 1 s of audio |
 | `LIVE_OPEN`, `LIVE_EXTEND` | 10 s, 5 s | `LIVE_CLOSE_WAIT`, `TURN_WAIT` | 10 s, 30 s |
 | `LIVE_BURST`, `LIVE_SILENT` | 10 s, 180 s | `LIVE_QUIET`, `LIVE_PONG`, `LIVE_SESSIONS_MAX` | 5 s, 20 s, 64 |
 | `MAX_PICTURE`, `PICTURE_HOLD` | 2 MiB, 30 min | `PICTURES_PER_PRINCIPAL`, `PICTURES_TOTAL` | 8 MiB, 256 MiB |
+| `PUTS_PER_MINUTE` | the highest tier's calls a minute + `READS_PER_MINUTE` | `ARRIVING_BYTES`, `ARRIVING_SHARE` | 128 MiB, 16 MiB |
+| `WAITING_PER_PRINCIPAL`, `WAITING_BOUND` | 8, `BODY_DEADLINE` + 5 s | `SETTLE_REFUSALS` | 3 |
 
 ## §10 Observability
 
@@ -924,7 +954,8 @@ Configuration, with the values the service ships with:
   `too_many_strict_tools`, `too_many_optional_parameters`, `too_many_union_parameters`,
   `schema_unsupported`, `prompt_too_long`, `max_tokens`, `invalid_request_other`,
   `request_too_large`, `unparsed`). The provider's error text is never kept. A `paused` refusal
-  adds `ceiling`: `fuse` or `background_hour`. A live session cut `went_away` adds `went_away`:
+  adds `ceiling`: `fuse` or `background_hour`. An `invalid_request` adds `reason` `body_broken` for
+  a body that did not arrive whole and `call_id` for a `callId` of the wrong form. A live session cut `went_away` adds `went_away`:
   `closed` when its connection closed or dropped, `unread` when a write of one message to it did not
   finish within 2 s, `unanswered` when it answered no ping within `LIVE_PONG`, `quiet` when it sent
   nothing for `LIVE_QUIET` after its first audio frame. A `quiet` cut adds `late_frames`: the audio
@@ -935,7 +966,11 @@ Configuration, with the values the service ships with:
   bridging. A cut the phone did not expect shows only on the phone's side, as a take the service
   ended with `went_away`.
 - A request refused before or at the pass, and one refused as `rate_limited` or `busy`, is counted by
-  code; a line with the counts is written at most once a second.
+  code; a `busy` count adds its `reason`: `process` for the process's calls, sessions or pictures,
+  `draining` when the service is stopping, `arrivals` for the principal's new calls or pictures,
+  `waiting` for requests waiting on one `callId`, `bodies` for the process's arriving bytes and
+  `share` for one principal's share of them. A line with
+  the counts is written at most once a second and once more as the process exits.
 - The internal doors log `grant.fund`, `grant.close`, `grant.reopen` and `call.correct` with their
   outcome. A `grant.fund` line also says what the Fund did, in fixed words with no id and no
   instant: on `ok` and `replay`, `funded` is `whole`, `rest`, `moved` (a start moved back) or `kept`
@@ -945,7 +980,15 @@ Configuration, with the values the service ships with:
 - Reported to Sentry under a static name, as errors: a failed admission or settlement transaction, a
   settlement's excess, a call that ended `assumed`, a provider that refused the service's key or
   account, a binding the issuer contradicted, an owner grant refused at the cap, a threshold crossing
-  that cannot be read, and a tier table or price book that does not load at start. As warnings: a
+  that cannot be read, and a tier table or price book that does not load at start. A storage failure
+  names its `cause`: one of `connection`, `restarting`, `saturated`, `pool_timeout`,
+  `statement_timeout`, `lock_timeout`, `serialization`, `deadlock`, `read_only`, `deadline`,
+  `lock_not_held`, `decode`, `row_not_found`, `protocol`, `configuration`, `migration`,
+  `stale_route`, `invariant` and `other`, or the database's five-character SQLSTATE for any other
+  database error. Every storage report is sent at most once a minute for each operation, code and
+  cause, so an outage does not hide a missing table. A tier table or price book that breaks a rule
+  names the rule; one that cannot be read is `tiers_unreadable` or `prices_unreadable`, with no
+  cause. As warnings: a
   threshold crossing, one Issue for each kind of pool, a fuse while it is open, the background hour
   while it refuses, at most once an hour, a provider answering busy for minutes on end, and a Fund or
   Reopen that answered `conflict`, since a paid period is then left unfunded.

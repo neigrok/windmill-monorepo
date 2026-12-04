@@ -563,50 +563,14 @@
       "status": 429,
       "body": {
         "code": "rate_limited",
-        "allowance": {
-          "tier": "free",
-          "period": "calendar_month_utc",
-          "limit": "0.5",
-          "used": "0.01",
-          "reserved": "0.02",
-          "remaining": "0.47",
-          "resetsAt": 1801440000000,
-          "budgetResetsAt": null,
-          "code": "ok",
-          "capabilities": {
-            "text": {
-              "large": "large",
-              "medium": "medium",
-              "small": "small"
-            },
-            "transcription": false
-          }
-        }
+        "allowance": null
       }
     },
     {
       "status": 503,
       "body": {
         "code": "busy",
-        "allowance": {
-          "tier": "free",
-          "period": "calendar_month_utc",
-          "limit": "0.5",
-          "used": "0.01",
-          "reserved": "0.02",
-          "remaining": "0.47",
-          "resetsAt": 1801440000000,
-          "budgetResetsAt": null,
-          "code": "ok",
-          "capabilities": {
-            "text": {
-              "large": "large",
-              "medium": "medium",
-              "small": "small"
-            },
-            "transcription": false
-          }
-        }
+        "allowance": null
       }
     },
     {
@@ -1792,87 +1756,9 @@
       "charged": null,
       "allowance": null
     },
-    "invalid_request": {
-      "type": "failed",
-      "code": "invalid_request",
-      "text": "",
-      "seconds": 0,
-      "charged": null,
-      "allowance": {
-        "tier": "one",
-        "period": "calendar_month_utc",
-        "limit": "7",
-        "used": "0",
-        "reserved": "0",
-        "remaining": "7",
-        "resetsAt": 1801440000000,
-        "budgetResetsAt": null,
-        "code": "ok",
-        "capabilities": {
-          "text": {
-            "large": "large",
-            "medium": "medium",
-            "small": "small"
-          },
-          "transcription": true
-        }
-      }
-    },
     "conflict": {
       "type": "failed",
       "code": "conflict",
-      "text": "",
-      "seconds": 0,
-      "charged": null,
-      "allowance": {
-        "tier": "one",
-        "period": "calendar_month_utc",
-        "limit": "7",
-        "used": "0",
-        "reserved": "0",
-        "remaining": "7",
-        "resetsAt": 1801440000000,
-        "budgetResetsAt": null,
-        "code": "ok",
-        "capabilities": {
-          "text": {
-            "large": "large",
-            "medium": "medium",
-            "small": "small"
-          },
-          "transcription": true
-        }
-      }
-    },
-    "rate_limited": {
-      "type": "failed",
-      "code": "rate_limited",
-      "text": "",
-      "seconds": 0,
-      "charged": null,
-      "allowance": {
-        "tier": "one",
-        "period": "calendar_month_utc",
-        "limit": "7",
-        "used": "0",
-        "reserved": "0",
-        "remaining": "7",
-        "resetsAt": 1801440000000,
-        "budgetResetsAt": null,
-        "code": "ok",
-        "capabilities": {
-          "text": {
-            "large": "large",
-            "medium": "medium",
-            "small": "small"
-          },
-          "transcription": true
-        }
-      }
-    },
-    "busy": {
-      "type": "failed",
-      "code": "busy",
       "text": "",
       "seconds": 0,
       "charged": null,
@@ -1921,6 +1807,30 @@
           "transcription": true
         }
       }
+    },
+    "rate_limited": {
+      "type": "failed",
+      "code": "rate_limited",
+      "text": "",
+      "seconds": 0,
+      "charged": null,
+      "allowance": null
+    },
+    "busy": {
+      "type": "failed",
+      "code": "busy",
+      "text": "",
+      "seconds": 0,
+      "charged": null,
+      "allowance": null
+    },
+    "invalid_request": {
+      "type": "failed",
+      "code": "invalid_request",
+      "text": "",
+      "seconds": 0,
+      "charged": null,
+      "allowance": null
     },
     "concurrency_exhausted": {
       "type": "failed",

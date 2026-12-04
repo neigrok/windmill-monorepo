@@ -6,7 +6,7 @@ use ai_providers::{LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
     config::{Config, HEARTBEAT, LIVE_BURST, LIVE_EXTEND, LIVE_IDLE, LIVE_PONG, LIVE_QUIET},
-    guards::{Rates, Refusals},
+    guards::{Arrivals, Rates, Refusals},
     policy::Policy,
     public_router,
     results::Results,
@@ -218,6 +218,7 @@ impl Live {
             results: Results::default(),
             pictures: ai_server::pictures::Pictures::default(),
             rates: Rates::default(),
+            arrivals: Arrivals::default(),
             refusals: Refusals::default(),
             provider_health: Default::default(),
             calls: Arc::new(Semaphore::new(256)),

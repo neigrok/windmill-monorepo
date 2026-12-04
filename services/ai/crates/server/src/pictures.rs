@@ -1,4 +1,6 @@
-use crate::{Service, authenticate, body, config::*, principal_key, read_rate, refusal, reject};
+use crate::{
+    Service, arriving_body, authenticate, config::*, principal_key, read_rate, refusal, reject,
+};
 use ai_domain::{CallerId, StaticCode};
 use ai_providers::{Image, MAX_TEXT_BODY, Message, Part, TextRequest};
 use axum::{
@@ -219,7 +221,7 @@ pub async fn upload(
     Path(id): Path<String>,
     request: Request,
 ) -> Response {
-    let identity = match authenticate(&service, request.headers()).await {
+    let identity = match authenticate(&service, request.headers()) {
         Ok(identity) => identity,
         Err(code) => return refusal(code, None),
     };
@@ -233,7 +235,7 @@ pub async fn upload(
         .await;
     }
     if service.drain.is_cancelled() {
-        return reject(&service, &identity, StaticCode::Busy, "picture.upload").await;
+        return reject(&service, &identity, StaticCode::Draining, "picture.upload").await;
     }
     if CallerId::new(id.clone()).is_err() {
         return reject(
@@ -263,7 +265,11 @@ pub async fn upload(
             .await;
         }
     };
-    let bytes = match body(request, MAX_PICTURE).await {
+    let _upload = match service.arrivals.upload(&identity) {
+        Ok(upload) => upload,
+        Err(code) => return reject(&service, &identity, code, "picture.upload").await,
+    };
+    let bytes = match arriving_body(&service, &identity, request, MAX_PICTURE).await {
         Ok(bytes) => bytes,
         Err(code) => return reject(&service, &identity, code, "picture.upload").await,
     };

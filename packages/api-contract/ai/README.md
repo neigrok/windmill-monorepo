@@ -20,7 +20,8 @@ The compact page fixtures show the two cursor states; the server's HTTP tests ex
 1,000-row boundary and compare every returned field.
 
 `textTerminals` and `liveTerminals` name the outcomes a caller handles. `liveFirstFailures` are the
-first messages of live sessions refused before admission. A caller tells by the code, not by
+first messages of live sessions refused before admission; their `invalid_request` is that of a
+`callId` of the wrong form. A caller tells by the code, not by
 `charged`, whether its `callId` is free: after `concurrency_exhausted`, `subject_exhausted`,
 `funding_required` or `paused` nothing was admitted and the `callId` may be offered again; after any
 other first failure it uses a new one. A live session admitted and then failed before `started`
@@ -28,8 +29,10 @@ has spent its `callId` and ends unconsumed with `charged` `0`: `liveDispatchFail
 that could not be marked dispatched, and `liveTerminals.provider_unavailable` a provider session
 that did not open. `prestreamRefusals` cover the counting
 provider's rejection or unavailability before a text stream starts. An allowance is null when
-accounting is unavailable and on every refusal and terminal event of background work, whose own
-code is `background_exhausted`. A terminal event's `charged` may be null while settlement retries.
+accounting is unavailable, on `rate_limited` and `busy`, and on `invalid_request` for a `callId` of
+the wrong form, which the service answers without reading the ledger, and on every refusal and
+terminal event of background work, whose own code is
+`background_exhausted`. A terminal event's `charged` may be null while settlement retries.
 
 An assistant's `carry` is opaque. Server tests check its versioned base64url envelope and replace its
 random ciphertext with `wm-carry.v1.<opaque>` before comparing the complete event. They preserve and

@@ -65,7 +65,7 @@ def generate():
         503: ['busy', 'paused', 'accounting_unavailable', 'provider_unavailable'],
     }
     refusals = [
-        {'status': status, 'body': {'code': code, 'allowance': None if status == 401 or code in ('accounting_unavailable', 'background_exhausted') else free}}
+        {'status': status, 'body': {'code': code, 'allowance': None if status == 401 or code in ('accounting_unavailable', 'background_exhausted', 'rate_limited', 'busy') else free}}
         for status, codes in statuses.items() for code in codes
     ]
     text_request = {
@@ -118,8 +118,10 @@ def generate():
         'provider_unavailable': {'type': 'failed', 'code': 'provider_unavailable', 'text': '', 'seconds': 0, 'charged': None, 'allowance': allowances['one_owner']},
         'accounting_unavailable': {'type': 'failed', 'code': 'accounting_unavailable', 'text': '', 'seconds': 0, 'charged': None, 'allowance': None},
     }
-    for code in ['invalid_request', 'conflict', 'rate_limited', 'busy', 'paused']:
+    for code in ['conflict', 'paused']:
         first_failures[code] = dict(first_failures['provider_unavailable'], code=code)
+    for code in ['rate_limited', 'busy', 'invalid_request']:
+        first_failures[code] = dict(first_failures['accounting_unavailable'], code=code)
     first_failures['concurrency_exhausted'] = dict(first_failures['provider_unavailable'], code='concurrency_exhausted', allowance=allowance('one', reserved='0.034', remaining='6.966', code='concurrency_exhausted', owner=True))
     first_failures['subject_exhausted'] = dict(first_failures['provider_unavailable'], code='subject_exhausted', allowance=allowance('one', used='7', remaining='0', code='subject_exhausted', budget_reset=1801440000000, owner=True))
     metadata = internal_call()

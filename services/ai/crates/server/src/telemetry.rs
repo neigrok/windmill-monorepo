@@ -112,21 +112,27 @@ impl<K: Eq + Hash> BoundedReports<K> {
     }
 }
 
-pub fn report_failure(operation: &'static str, code: &'static str, sqlstate: Option<&str>) {
-    static ACCOUNTING: LazyLock<BoundedReports> =
+pub fn report_failure(operation: &'static str, code: &'static str, cause: Option<&str>) {
+    static STORAGE: LazyLock<BoundedReports<(&'static str, &'static str, Option<String>)>> =
         LazyLock::new(|| BoundedReports::new(crate::config::DATABASE_REPORT_INTERVAL));
-    if code == "accounting_unavailable" && !ACCOUNTING.admit(operation, Instant::now()) {
-        tracing::error!(operation, code, "{operation} failed");
+    if (operation.starts_with("ledger.") || code == "accounting_unavailable")
+        && !STORAGE.admit((operation, code, cause.map(str::to_owned)), Instant::now())
+    {
+        tracing::error!(operation, code, cause, "{operation} failed");
         return;
     }
     let event_id = sentry::with_scope(
         |scope| {
             scope.set_tag("operation", operation);
             scope.set_tag("code", code);
-            if let Some(sqlstate) = sqlstate {
-                scope.set_tag("sqlstate", sqlstate);
+            if let Some(cause) = cause {
+                scope.set_tag("cause", cause);
             }
-            scope.set_fingerprint(Some(&[operation, code]));
+            let fingerprint = [operation, code]
+                .into_iter()
+                .chain(cause)
+                .collect::<Vec<_>>();
+            scope.set_fingerprint(Some(&fingerprint));
         },
         || sentry::capture_message(operation, sentry::Level::Error),
     );
@@ -134,26 +140,40 @@ pub fn report_failure(operation: &'static str, code: &'static str, sqlstate: Opt
     tracing::error!(
         operation,
         code,
-        sqlstate,
+        cause,
         sentry_event_id,
         "{operation} failed"
     );
 }
 
-pub fn report_call_failure(operation: &'static str, code: &'static str, id: i64) {
-    static CALLS: LazyLock<BoundedReports<(&'static str, &'static str)>> =
+pub fn report_call_failure(
+    operation: &'static str,
+    code: &'static str,
+    cause: Option<&str>,
+    id: i64,
+) {
+    static CALLS: LazyLock<BoundedReports<(&'static str, &'static str, Option<String>)>> =
         LazyLock::new(|| BoundedReports::new(crate::config::DATABASE_REPORT_INTERVAL));
-    let event_id = CALLS.admit((operation, code), Instant::now()).then(|| {
-        sentry::with_scope(
-            |scope| {
-                scope.set_tag("operation", operation);
-                scope.set_tag("code", code);
-                scope.set_tag("id", id.to_string());
-                scope.set_fingerprint(Some(&[operation, code]));
-            },
-            || sentry::capture_message(operation, sentry::Level::Error),
-        )
-    });
+    let event_id = CALLS
+        .admit((operation, code, cause.map(str::to_owned)), Instant::now())
+        .then(|| {
+            sentry::with_scope(
+                |scope| {
+                    scope.set_tag("operation", operation);
+                    scope.set_tag("code", code);
+                    if let Some(cause) = cause {
+                        scope.set_tag("cause", cause);
+                    }
+                    scope.set_tag("id", id.to_string());
+                    let fingerprint = [operation, code]
+                        .into_iter()
+                        .chain(cause)
+                        .collect::<Vec<_>>();
+                    scope.set_fingerprint(Some(&fingerprint));
+                },
+                || sentry::capture_message(operation, sentry::Level::Error),
+            )
+        });
     let sentry_event_id = event_id
         .filter(|event_id| !event_id.is_nil())
         .map(|event_id| event_id.simple().to_string());
@@ -163,6 +183,7 @@ pub fn report_call_failure(operation: &'static str, code: &'static str, id: i64)
         door = "public",
         id,
         code,
+        cause,
         sentry_event_id,
         "{operation} failed"
     );
@@ -414,14 +435,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn accounting_outages_keep_reports_bounded_per_operation() {
+    fn accounting_outages_keep_reports_bounded_per_operation_and_cause() {
         let reports = BoundedReports::new(crate::config::DATABASE_REPORT_INTERVAL);
         let now = Instant::now();
-        assert!(reports.admit("ledger.lock", now));
+        assert!(reports.admit(("ledger.lock", "connection"), now));
         for elapsed in 1..60 {
-            assert!(!reports.admit("ledger.lock", now + Duration::from_secs(elapsed)));
+            assert!(!reports.admit(
+                ("ledger.lock", "connection"),
+                now + Duration::from_secs(elapsed)
+            ));
         }
-        assert!(reports.admit("ledger.calls", now + Duration::from_secs(10)));
-        assert!(reports.admit("ledger.lock", now + crate::config::DATABASE_REPORT_INTERVAL));
+        assert!(reports.admit(("ledger.lock", "42P01"), now + Duration::from_secs(10)));
+        assert!(reports.admit(
+            ("ledger.calls", "connection"),
+            now + Duration::from_secs(10)
+        ));
+        assert!(reports.admit(
+            ("ledger.lock", "connection"),
+            now + crate::config::DATABASE_REPORT_INTERVAL
+        ));
     }
 }

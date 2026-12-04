@@ -3,7 +3,7 @@ use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret, TextRequ
 use ai_server::{
     Service,
     config::Config,
-    guards::{Rates, Refusals},
+    guards::{Arrivals, Rates, Refusals, Window},
     internal_router,
     policy::Policy,
     public_router, refusal,
@@ -102,7 +102,7 @@ fn sample_call() -> Call {
 fn sample_budgets() -> Vec<Budget> {
     vec![
         Budget {
-            id: 1,
+            id: Some(1),
             kind: BudgetKind::AccountMonth,
             period: Some(Period::new(1798761600000, 1801440000000).unwrap()),
             limit: usd("0.5"),
@@ -110,7 +110,7 @@ fn sample_budgets() -> Vec<Budget> {
             held: usd("0.02"),
         },
         Budget {
-            id: 2,
+            id: Some(2),
             kind: BudgetKind::Grant,
             period: Some(Period::new(1800000000000, 1802592000000).unwrap()),
             limit: usd("7"),
@@ -414,7 +414,7 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
     let shared = SharedLedger {
         budgets: vec![
             Budget {
-                id: 3,
+                id: Some(3),
                 kind: BudgetKind::FreeMonth,
                 limit: usd("100"),
                 spent: usd("50"),
@@ -422,7 +422,7 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
                 ..sample_budgets().remove(0)
             },
             Budget {
-                id: 4,
+                id: Some(4),
                 kind: BudgetKind::BackgroundMonth,
                 limit: usd("30"),
                 spent: usd("1.5"),
@@ -430,7 +430,7 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
                 ..sample_budgets().remove(0)
             },
             Budget {
-                id: 5,
+                id: Some(5),
                 kind: BudgetKind::BackgroundDay,
                 period: Some(Period::new(1799971200000, 1800057600000).unwrap()),
                 limit: usd("3"),
@@ -554,6 +554,7 @@ impl TestService {
             results: Results::default(),
             pictures: ai_server::pictures::Pictures::default(),
             rates: Rates::default(),
+            arrivals: Arrivals::default(),
             refusals: Refusals::default(),
             provider_health: Default::default(),
             calls: Arc::new(Semaphore::new(256)),
@@ -1503,11 +1504,11 @@ async fn every_live_first_refusal_matches_its_uncharged_websocket_fixture() {
                 }
                 "rate_limited" => {
                     for _ in 0..60 {
-                        assert!(
-                            test.service
-                                .rates
-                                .allow(format!("account:{code}"), true, 60)
-                        );
+                        assert!(test.service.rates.allow(
+                            format!("account:{code}"),
+                            Window::CallStart,
+                            60
+                        ));
                     }
                 }
                 "busy" => {

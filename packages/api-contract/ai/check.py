@@ -280,7 +280,7 @@ def live_first_failure(code, value):
     require(value['type'] == 'failed' and value['code'] == code, 'first failure differs from its name')
     require(value['charged'] is None and value['seconds'] == 0 and value['text'] == '', 'first failure must be uncharged')
     allowance(value['allowance'], nullable=True)
-    require((value['allowance'] is None) == (code == 'accounting_unavailable'), 'first failure allowance differs')
+    require(code == 'invalid_request' or (value['allowance'] is None) == (code in {'accounting_unavailable', 'rate_limited', 'busy'}), 'first failure allowance differs')
     if value['allowance'] is not None:
         require(value['allowance']['code'] == (code if code in {'concurrency_exhausted', 'subject_exhausted'} else 'ok'), 'first failure allowance code differs')
         require(value['allowance']['capabilities']['transcription'] == (code != 'funding_required'), 'first failure allowance tier differs')
@@ -303,7 +303,7 @@ def check(fixture):
         require(code not in actual_status.setdefault(refusal['status'], set()), 'duplicate refusal')
         actual_status[refusal['status']].add(code)
         allowance(refusal['body']['allowance'], nullable=True)
-        require((refusal['body']['allowance'] is None) == (refusal['status'] == 401 or code in {'accounting_unavailable', 'background_exhausted'}), 'refusal allowance differs')
+        require((refusal['body']['allowance'] is None) == (refusal['status'] == 401 or code in {'accounting_unavailable', 'background_exhausted', 'rate_limited', 'busy'}), 'refusal allowance differs')
     require(actual_status == expected_status, 'refusal coverage differs')
     require(set(fixture['prestreamRefusals']) == {'provider_rejected', 'provider_unavailable'}, 'prestream refusal coverage differs')
     for code, value in fixture['prestreamRefusals'].items():
