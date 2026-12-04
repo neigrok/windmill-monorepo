@@ -9,7 +9,7 @@ import { steadyTiming } from '../../../../packages/api-contract/sync/reference/c
 import { releaseAll, releaseDue, undoOffers } from '../../../../packages/api-contract/sync/reference/client/hold.js';
 import { engineStart } from '../../../../packages/api-contract/sync/reference/client/lifecycle.js';
 import { onPullResponse, pullRequest } from '../../../../packages/api-contract/sync/reference/client/puller.js';
-import { nextPush, onPushResponse } from '../../../../packages/api-contract/sync/reference/client/sender.js';
+import { hasWorkToSend, nextPush, onPushResponse } from '../../../../packages/api-contract/sync/reference/client/sender.js';
 import { ActionRunner, EngineReplica } from '../../../src/platform/domain-kit/runner.js';
 import { DomainNotice } from '../../../src/platform/domain-kit/refusals.js';
 import { FixedZone } from '../../../src/platform/domain-kit/time.js';
@@ -107,6 +107,8 @@ export class Harness {
         let pages = 0;
         while (await phone.pullerStep()) assert.ok(++pages < 100, 'pull never reached its head');
       }
+      // An act still running beside the sync may commit during a round; work it left to send takes another round.
+      if (!sent && this.world.phones.some((phone) => hasWorkToSend(phone.engine.device.activeReplica, this.world.registry))) continue;
       if (!sent) {
         for (const phone of this.world.phones) assert.ok(phone.engine.device.activeReplica.entries().every((/** @type {any} */ entry) => entry.state === 'held'), 'sync left an unsettled intent');
         return;
