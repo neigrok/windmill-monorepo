@@ -52,6 +52,13 @@ reservation and its pins in one transaction. A separate conditional update chang
 `dispatched`. The provider adapter is called only after that update succeeds. A repeated caller ID
 attaches to the existing call; it never dispatches another request within call retention.
 
+Text and live share one prelude in `server/src/admission.rs`. A new call first claims its caller ID
+for its principal; a request for an ID another request is still bringing to admission waits for
+that claim and then looks the ID up, so simultaneous first requests attach to one call. A principal
+holds at most four claims at once, background work's counted apart, and beyond that a call is
+`busy`. The body is read before the call takes a process place, and a body still arriving when
+shutdown begins answers `busy` at once.
+
 Settlement changes a call's state and every pinned budget together. Repeating it returns the stored
 outcome. An uncertain text call spends its reservation. An operator correction changes the original
 pinned budgets and retains the earlier charge. Grant operations are ordered and idempotent; Close

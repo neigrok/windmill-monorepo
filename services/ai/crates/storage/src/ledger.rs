@@ -260,10 +260,7 @@ impl Ledger {
         request: Admission,
         now: i64,
     ) -> Result<AdmissionOutcome, StaticCode> {
-        let capability = match request.reservation {
-            Reservation::Text(_) => Capability::Text,
-            Reservation::Transcription => Capability::Transcription,
-        };
+        let capability = request.reservation.capability();
         let mut writer = self.writer.lock().await;
         let connection = writer.as_mut().ok_or(StaticCode::AccountingUnavailable)?;
         let mut tx = connection

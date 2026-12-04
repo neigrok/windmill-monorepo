@@ -369,8 +369,10 @@ Binding mints no allowance and moves no cost into a grant.
 - **Rate.** Each principal may start at most its tier's calls a minute (§3), and make at most
   `READS_PER_MINUTE` other requests, a call asked for again among them. Background work counts on
   counters of its own. Beyond either a request is refused as `rate_limited` before its body is read.
-- **Load.** The process carries at most `CALLS_IN_FLIGHT_MAX` calls. Beyond that a new call is
-  refused as `busy` before its body is read.
+- **Load.** The process carries at most `CALLS_IN_FLIGHT_MAX` calls, and each principal brings at
+  most `ARRIVALS_PER_PRINCIPAL` new calls from its pass to admission at once, background work's
+  counted apart. Beyond either a new call is refused as `busy`. The process's load is checked before
+  the body is read and the call takes its place at admission, so a body still arriving holds none.
 - **Thresholds.** When a free or background pool's `spent + held` first crosses 50%, 80% and 95% of
   its limit in a period, the crossing is written in the transaction that caused it and reported once,
   naming the pool's kind (§10). (R-2)
@@ -741,16 +743,20 @@ A call is a fixed pipeline. Each step either passes or ends the request with one
 session runs steps 1 to 4 and then §6.6.
 
 1. Read the headers within `HEADER_DEADLINE`. Verify the pass (§4).
-2. Look the `callId` up for the principal. A known one leaves the pipeline here (§6.4).
-3. Check the rate and the load (§5.7).
-4. Resolve the tier, opening an owner grant when one is due (§3). Check that the tier has the
-   capability and that the principal's allowance does not already answer a refusal (§6.3). Nothing of
-   the body has been read.
-5. Read the body within `BODY_DEADLINE`. One above `MAX_TEXT_BODY` is refused as
-   `too_large`. Validate it (§6.2).
+2. Look the `callId` up for the principal, first waiting for another of the principal's requests
+   that is still bringing the same `callId` to admission. A known one leaves the pipeline here
+   (§6.4).
+3. Check the load (§5.7).
+4. Resolve the tier, opening an owner grant when one is due (§3), and check the call-start rate
+   (§5.7). Check that the tier has the capability and that the principal's allowance does not
+   already answer a refusal (§6.3). Nothing of the body has been read.
+5. Read the body within `BODY_DEADLINE`. One that declares more than `MAX_TEXT_BODY` is refused as
+   `too_large` before any of it is read, and one that grows past it as it arrives. One still
+   arriving when the service begins to stop is refused as `busy`. Validate it (§6.2).
 6. Build the provider's request. Count its input and compute the reservation (§5.3).
 7. Check the provider's fuse (§5.7).
-8. Admit (§5.3), which looks the `callId` up again under its lock.
+8. Take the call's place in the process (§5.7) and admit (§5.3), which looks the `callId` up again
+   under its lock.
 9. Mark the call `dispatched` and send it.
 10. Stream each event to the caller and into the call's lingering result.
 11. At the provider's last event, settle from its usage (§5.4), then send `ended`.
@@ -771,10 +777,11 @@ Where a dispatched call ends:
 A call is never sent twice, so a caller that wants another attempt mints a new `callId`. A live
 session's ends are §6.6's.
 
-On `SIGTERM` the service refuses new calls as `busy`, goes on serving results, ends each live session
-(§6.6) and waits for it to send its last message, and lets the other calls in flight finish for
-`DRAIN`, which is longer than every `CALL_TIMEOUT`. The container's stop grace is
-longer than `DRAIN`, and a check in CI holds the two together, so a deploy cuts no request short.
+On `SIGTERM` the service refuses new calls as `busy`, a body still arriving among them, goes on
+serving results, ends each live session (§6.6) and waits for it to send its last message, and lets
+the other calls in flight finish for `DRAIN`, which is longer than every `CALL_TIMEOUT`. The
+container's stop grace is longer than `DRAIN`, and a check in CI holds the two together, so a
+deploy cuts no request short.
 A live session it ends pays only for the audio it carried.
 
 ## §8 Providers
@@ -903,7 +910,7 @@ Configuration, with the values the service ships with:
 | `MAX_TEXT_BODY`, `MAX_AUDIO_FRAME` | 8 MiB, 64 KiB | `LINGER_PER_PRINCIPAL`, `LINGER_TOTAL` | 16 MiB, 256 MiB |
 | `MAX_IMAGES`, `MAX_JSON_DEPTH` | 8, 64 | `SETTLE_RETRY`, `SWEEP_EVERY` | 30 s, 60 s |
 | `COUNT_MARGIN` | 2% and 64 tokens | `HOURLY_FUSE` | $20 a provider |
-| `CALLS_IN_FLIGHT_MAX` | 256 | `OWNER_GRANTS_MAX` | 25 a month |
+| `CALLS_IN_FLIGHT_MAX`, `ARRIVALS_PER_PRINCIPAL` | 256, 4 | `OWNER_GRANTS_MAX` | 25 a month |
 | `CALL_RETENTION` | 90 days | `COUNT_DEADLINE` | 2 s |
 | `READS_PER_MINUTE` | 120 | `LIVE_SLICE` | 60 s of audio |
 | `MAX_SESSION`, `LIVE_IDLE` | 55 min, 60 s | `MAX_TURN`, `MIN_TURN` | 60 s, 1 s of audio |

@@ -3,7 +3,7 @@ use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret, TextRequ
 use ai_server::{
     Service,
     config::Config,
-    guards::{Rates, Refusals},
+    guards::{Arrivals, Rates, Refusals},
     internal_router,
     policy::Policy,
     public_router, refusal,
@@ -554,6 +554,7 @@ impl TestService {
             results: Results::default(),
             pictures: ai_server::pictures::Pictures::default(),
             rates: Rates::default(),
+            arrivals: Arrivals::default(),
             refusals: Refusals::default(),
             provider_health: Default::default(),
             calls: Arc::new(Semaphore::new(256)),

@@ -1,7 +1,9 @@
 use crate::{
-    ActiveCall, Service, authenticate_token, bearer,
+    Service,
+    admission::{self, Admitted, AdmittedCall, Arrived},
+    authenticate_token, bearer,
     config::*,
-    principal_key, refusal, reject, settle,
+    refusal, reject, settle,
     telemetry::{self, WentAway},
     wire,
 };
@@ -372,9 +374,6 @@ async fn first_failure(
     socket: &mut WebSocket,
     code: StaticCode,
 ) {
-    if code == StaticCode::Paused {
-        telemetry::report_fuse(service.policy.tiers.transcription.provider);
-    }
     let allowance = if code == StaticCode::AccountingUnavailable {
         None
     } else {
@@ -419,87 +418,14 @@ async fn session(
     mut socket: WebSocket,
 ) {
     let started = Instant::now();
-    let caller = match CallerId::new(id) {
-        Ok(caller) => caller,
-        Err(code) => {
-            first_failure(&service, &identity, &label, started, &mut socket, code).await;
-            return;
-        }
-    };
-    match crate::database(
-        "ledger.lookup",
-        service.ledger.lookup(&identity.principal, &caller),
-    )
-    .await
-    {
-        Ok(Some(_)) => {
-            let code = if crate::read_rate(&service, &identity) {
-                StaticCode::Conflict
-            } else {
-                StaticCode::RateLimited
-            };
-            first_failure(&service, &identity, &label, started, &mut socket, code).await;
-            return;
-        }
-        Ok(None) => {}
-        Err(code) => {
-            first_failure(&service, &identity, &label, started, &mut socket, code).await;
-            return;
-        }
-    }
-    let lifecycle = match crate::lifecycle(&service).await {
-        Ok(guard) => guard,
-        Err(code) => {
-            first_failure(&service, &identity, &label, started, &mut socket, code).await;
-            return;
-        }
-    };
     let admission = async {
-        if service.drain.is_cancelled() {
-            return Err(StaticCode::Busy);
-        }
-        if !crate::ledger_ready(&service.ledger).await {
-            return Err(StaticCode::AccountingUnavailable);
-        }
-        let permit = service
-            .calls
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| StaticCode::Busy)?;
-        let session_permit = service
-            .sessions
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| StaticCode::Busy)?;
-        let allowance = crate::database(
-            "ledger.allowance",
-            service.ledger.allowance(&identity, service.now()),
-        )
-        .await?;
-        let row = service.policy.tiers.row(allowance.tier)?;
-        if !service.rates.allow(
-            crate::rate_key(&identity),
-            true,
-            row.calls_per_minute as usize,
-        ) {
-            return Err(StaticCode::RateLimited);
-        }
-        if !allowance.transcription {
-            return Err(StaticCode::FundingRequired);
-        }
-        if allowance.code != StaticCode::Ok {
-            return Err(allowance.code);
-        }
+        let candidate =
+            match admission::arrive(&service, &identity, id, Capability::Transcription).await? {
+                Arrived::New(candidate) => candidate,
+                Arrived::Repeat(_) => return Err(StaticCode::Conflict),
+            };
         let provider = service.policy.tiers.transcription.provider;
-        if crate::database("ledger.fuse", service.ledger.fuse(provider, service.now()))
-            .await?
-            .paused
-        {
-            return Err(StaticCode::Paused);
-        }
-        if service.drain.is_cancelled() {
-            return Err(StaticCode::Busy);
-        }
+        admission::fuse(&service, provider).await?;
         if service.live.is_none() {
             return Err(StaticCode::ProviderUnavailable);
         }
@@ -512,45 +438,39 @@ async fn session(
         {
             return Err(StaticCode::ProviderUnavailable);
         }
-        let call = match crate::database(
-            "ledger.admit",
-            service.ledger.admit(
-                Admission {
-                    expected_route: ModelRoute {
-                        provider,
-                        model: service.policy.tiers.transcription.model.clone(),
-                        served: ModelClass::Small,
-                    },
-                    identity: identity.clone(),
-                    caller_id: caller,
-                    label: label.clone(),
-                    requested: ModelClass::Small,
-                    reservation: Reservation::Transcription,
-                },
-                service.now(),
-            ),
+        let route = ModelRoute {
+            provider,
+            model: service.policy.tiers.transcription.model.clone(),
+            served: ModelClass::Small,
+        };
+        match admission::admit(
+            &service,
+            candidate,
+            label.clone(),
+            ModelClass::Small,
+            route,
+            Reservation::Transcription,
         )
         .await?
         {
-            AdmissionOutcome::Admitted(call) => call,
-            AdmissionOutcome::Existing(_) => return Err(StaticCode::Conflict),
-        };
-        Ok((call, permit, session_permit))
+            Admitted::New(admitted) => Ok(admitted),
+            Admitted::Repeat(_) => Err(StaticCode::Conflict),
+        }
     }
     .await;
-    let (mut call, permit, _session_permit) = match admission {
-        Ok(value) => value,
+    let AdmittedCall {
+        mut call,
+        active,
+        entry,
+        session: _session,
+    } = match admission {
+        Ok(admitted) => admitted,
         Err(code) => {
             first_failure(&service, &identity, &label, started, &mut socket, code).await;
             return;
         }
     };
-    let active = ActiveCall::new(service.clone(), call.id, permit);
-    let entry = service
-        .results
-        .create(call.id.to_string(), principal_key(&call.principal), true);
     let _producer = entry.producer();
-    drop(lifecycle);
     let call_start = Instant::now();
     if let Err(code) = crate::dispatch(&service, call.id).await {
         let charged = settle(

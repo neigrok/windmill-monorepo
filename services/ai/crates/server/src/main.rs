@@ -2,7 +2,7 @@ use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
     config::{CALLS_IN_FLIGHT_MAX, Config, DRAIN, LIVE_SESSIONS_MAX, SWEEP_EVERY},
-    guards::{Rates, Refusals},
+    guards::{Arrivals, Rates, Refusals},
     internal_router, listeners, now,
     policy::Policy,
     public_router, report_events,
@@ -98,6 +98,7 @@ async fn run() -> Result<(), &'static str> {
         results: Results::default(),
         pictures: ai_server::pictures::Pictures::default(),
         rates: Rates::default(),
+        arrivals: Arrivals::default(),
         refusals: Refusals::default(),
         provider_health: ai_server::telemetry::ProviderHealth::default(),
         calls: Arc::new(Semaphore::new(CALLS_IN_FLIGHT_MAX)),

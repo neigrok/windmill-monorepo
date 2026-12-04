@@ -3,7 +3,7 @@ use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
     config::Config,
-    guards::{Rates, Refusals},
+    guards::{Arrivals, Rates, Refusals},
     policy::Policy,
     public_router,
     results::Results,
@@ -220,6 +220,7 @@ async fn service(
         results: Results::default(),
         pictures: ai_server::pictures::Pictures::default(),
         rates: Rates::default(),
+        arrivals: Arrivals::default(),
         refusals: Refusals::default(),
         provider_health: ai_server::telemetry::ProviderHealth::default(),
         calls: Arc::new(Semaphore::new(256)),

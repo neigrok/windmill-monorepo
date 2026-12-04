@@ -28,6 +28,7 @@ pub const LINGER_PER_PRINCIPAL: usize = 16 * 1024 * 1024;
 pub const LINGER_TOTAL: usize = 256 * 1024 * 1024;
 pub const READS_PER_MINUTE: usize = 120;
 pub const CALLS_IN_FLIGHT_MAX: usize = 256;
+pub const ARRIVALS_PER_PRINCIPAL: usize = 4;
 pub const LIVE_SESSIONS_MAX: usize = 64;
 pub const LIVE_SLICE: u64 = 60;
 pub const MAX_SESSION: Duration = Duration::from_secs(55 * 60);

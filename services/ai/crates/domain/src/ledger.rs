@@ -362,6 +362,15 @@ pub enum Reservation {
     Transcription,
 }
 
+impl Reservation {
+    pub fn capability(&self) -> Capability {
+        match self {
+            Self::Text(_) => Capability::Text,
+            Self::Transcription => Capability::Transcription,
+        }
+    }
+}
+
 pub struct Admission {
     pub identity: Identity,
     pub caller_id: CallerId,

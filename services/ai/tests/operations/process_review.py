@@ -361,6 +361,23 @@ class ProcessReview(unittest.TestCase):
         self.assertEqual(process.wait(timeout=10), 0)
         self.assertEqual(self.sql("SELECT caller_id||':'||state FROM ai_calls"), "operations-active-fixture:settled")
 
+    def test_sigterm_with_a_body_still_arriving_exits_within_the_shutdown_bound(self):
+        process, public, _ = self.start()
+        arriving = http.client.HTTPConnection("127.0.0.1", public, timeout=15)
+        self.addCleanup(arriving.close)
+        arriving.putrequest("PUT", "/v1/calls/operations-body-arriving-fixture/text")
+        arriving.putheader("Authorization", "Bearer " + self.token)
+        arriving.putheader("Content-Length", "1000")
+        arriving.endheaders()
+        arriving.send(b"{")
+        time.sleep(0.5)
+        signalled = time.monotonic()
+        process.send_signal(signal.SIGTERM)
+        response = arriving.getresponse()
+        self.assertEqual((response.status, json.loads(response.read())["code"]), (503, "busy"))
+        self.assertEqual(process.wait(timeout=10), 0)
+        self.assertLess(time.monotonic() - signalled, 10)
+
     def test_reserved_kill_releases_and_dispatched_kill_assumes(self):
         process, public, _ = self.start()
         self.sql("CREATE FUNCTION pause_dispatch() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.state='dispatched' THEN PERFORM pg_sleep(30); END IF; RETURN NEW; END $$; CREATE TRIGGER pause_dispatch BEFORE UPDATE ON ai_calls FOR EACH ROW EXECUTE FUNCTION pause_dispatch()")

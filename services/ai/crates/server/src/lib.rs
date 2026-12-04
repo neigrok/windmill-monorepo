@@ -1,3 +1,4 @@
+pub mod admission;
 pub mod config;
 pub mod guards;
 pub mod listeners;
@@ -9,6 +10,7 @@ pub mod results;
 pub mod telemetry;
 pub mod wire;
 
+use admission::{Admitted, Arrived};
 use ai_domain::*;
 use ai_providers::{
     Anthropic, Certainty, FailureCode, LiveClient, TextClass, TextEvent, TextRequest,
@@ -28,7 +30,7 @@ use axum::{
 };
 use config::*;
 use futures_util::stream;
-use guards::{Rates, Refusals};
+use guards::{Arrivals, Rates, Refusals};
 use policy::Policy;
 use results::{LastMessage, ResultEntry, Results};
 use serde_json::{Value, json};
@@ -51,6 +53,7 @@ pub struct Service {
     pub results: Results,
     pub pictures: pictures::Pictures,
     pub rates: Rates,
+    pub arrivals: Arrivals,
     pub refusals: Refusals,
     pub provider_health: telemetry::ProviderHealth,
     pub calls: Arc<Semaphore>,
@@ -517,10 +520,29 @@ pub fn read_rate(service: &Service, identity: &Identity) -> bool {
 }
 
 pub async fn body(request: Request, limit: usize) -> Result<axum::body::Bytes, StaticCode> {
+    let declared = request
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok());
+    if declared.is_some_and(|length| length > limit as u64) {
+        return Err(StaticCode::TooLarge);
+    }
     match tokio::time::timeout(BODY_DEADLINE, to_bytes(request.into_body(), limit)).await {
         Ok(Ok(bytes)) => Ok(bytes),
         Ok(Err(_)) => Err(StaticCode::TooLarge),
         Err(_) => Err(StaticCode::InvalidRequest),
+    }
+}
+
+pub async fn arriving_body(
+    service: &Service,
+    request: Request,
+    limit: usize,
+) -> Result<axum::body::Bytes, StaticCode> {
+    tokio::select! {
+        bytes = body(request, limit) => bytes,
+        () = service.drain.cancelled() => Err(StaticCode::Busy),
     }
 }
 
@@ -724,77 +746,16 @@ async fn text(
         Ok(value) => value,
         Err(code) => return refusal(code, None),
     };
-    let caller = match CallerId::new(id) {
-        Ok(value) => value,
+    let candidate = match admission::arrive(&service, &identity, id, Capability::Text).await {
+        Ok(Arrived::New(candidate)) => candidate,
+        Ok(Arrived::Repeat(call)) => return existing_result(&service, &identity, &call, 0).await,
         Err(code) => return reject(&service, &identity, code, "call.text").await,
     };
-    {
-        let _lifecycle = match lifecycle(&service).await {
-            Ok(guard) => guard,
-            Err(code) => return reject(&service, &identity, code, "call.read").await,
-        };
-        match crate::database(
-            "ledger.lookup",
-            service.ledger.lookup(&identity.principal, &caller),
-        )
-        .await
-        {
-            Ok(Some(call)) => {
-                if !read_rate(&service, &identity) {
-                    return reject(&service, &identity, StaticCode::RateLimited, "call.text").await;
-                }
-                if call.capability != Capability::Text {
-                    return reject(&service, &identity, StaticCode::Conflict, "call.text").await;
-                }
-                return existing_result(&service, &identity, &call, 0).await;
-            }
-            Ok(None) => {}
-            Err(code) => return reject(&service, &identity, code, "call.text").await,
-        }
-    }
-    if service.drain.is_cancelled() {
-        return reject(&service, &identity, StaticCode::Busy, "call.text").await;
-    }
-    if !crate::ledger_ready(&service.ledger).await {
-        return reject(
-            &service,
-            &identity,
-            StaticCode::AccountingUnavailable,
-            "call.text",
-        )
-        .await;
-    }
-    let permit = match service.calls.clone().try_acquire_owned() {
-        Ok(permit) => permit,
-        Err(_) => return reject(&service, &identity, StaticCode::Busy, "call.text").await,
-    };
-    let allowance = match crate::database(
-        "ledger.allowance",
-        service.ledger.allowance(&identity, service.now()),
-    )
-    .await
-    {
-        Ok(value) => value,
-        Err(code) => return reject(&service, &identity, code, "call.text").await,
-    };
-    let row = match service.policy.tiers.row(allowance.tier) {
-        Ok(row) => row,
-        Err(code) => return reject(&service, &identity, code, "call.text").await,
-    };
-    if !service
-        .rates
-        .allow(rate_key(&identity), true, row.calls_per_minute as usize)
-    {
-        return reject(&service, &identity, StaticCode::RateLimited, "call.text").await;
-    }
-    if allowance.code != StaticCode::Ok {
-        return reject(&service, &identity, allowance.code, "call.text").await;
-    }
     let label = service
         .policy
         .tiers
         .label(&query(&request, "label").unwrap_or_default());
-    let bytes = match body(request, MAX_TEXT_BODY).await {
+    let bytes = match arriving_body(&service, request, MAX_TEXT_BODY).await {
         Ok(bytes) => bytes,
         Err(code) => return reject(&service, &identity, code, "call.text").await,
     };
@@ -812,13 +773,17 @@ async fn text(
     ) {
         return reject(&service, &identity, code, "call.text").await;
     }
-    request.output.max_tokens = request.output.max_tokens.min(row.output_ceiling);
+    request.output.max_tokens = request.output.max_tokens.min(candidate.rule.output_ceiling);
     let requested = match request.model {
         TextClass::Large => ModelClass::Large,
         TextClass::Medium => ModelClass::Medium,
         TextClass::Small => ModelClass::Small,
     };
-    let route = match service.policy.tiers.route(allowance.tier, requested) {
+    let route = match service
+        .policy
+        .tiers
+        .route(candidate.allowance.tier, requested)
+    {
         Ok(route) => route,
         Err(code) => return reject(&service, &identity, code, "call.text").await,
     };
@@ -864,64 +829,31 @@ async fn text(
             return response;
         }
     };
-    match crate::database(
-        "ledger.fuse",
-        service.ledger.fuse(route.provider, service.now()),
-    )
-    .await
-    {
-        Ok(fuse) if !fuse.paused => {}
-        Ok(_) => {
-            telemetry::report_fuse(route.provider);
-            return reject(&service, &identity, StaticCode::Paused, "call.text").await;
-        }
-        Err(code) => return reject(&service, &identity, code, "call.text").await,
+    let reservation = Reservation::Text(TextBudget {
+        input_tokens: count.input_tokens,
+        max_tokens: prepared.max_tokens(),
+        min_tokens: Some(prepared.min_tokens()),
+        cache: prepared.cache(),
+    });
+    if let Err(code) = admission::fuse(&service, route.provider).await {
+        return reject(&service, &identity, code, "call.text").await;
     }
-    let admission = Admission {
-        expected_route: route.clone(),
-        identity: identity.clone(),
-        caller_id: caller,
-        label,
-        requested,
-        reservation: Reservation::Text(TextBudget {
-            input_tokens: count.input_tokens,
-            max_tokens: prepared.max_tokens(),
-            min_tokens: Some(prepared.min_tokens()),
-            cache: prepared.cache(),
-        }),
-    };
-    let lifecycle = match lifecycle(&service).await {
-        Ok(guard) => guard,
-        Err(code) => return reject(&service, &identity, code, "call.text").await,
-    };
-    if service.drain.is_cancelled() {
-        return reject(&service, &identity, StaticCode::Busy, "call.text").await;
-    }
-    let call = match crate::database(
-        "ledger.admit",
-        service.ledger.admit(admission, service.now()),
-    )
-    .await
+    let admitted = match admission::admit(&service, candidate, label, requested, route, reservation)
+        .await
     {
-        Ok(AdmissionOutcome::Admitted(call)) => call,
-        Ok(AdmissionOutcome::Existing(call)) => {
-            return existing_result(&service, &identity, &call, 0).await;
-        }
+        Ok(Admitted::New(admitted)) => admitted,
+        Ok(Admitted::Repeat(call)) => return existing_result(&service, &identity, &call, 0).await,
         Err(code) => return reject(&service, &identity, code, "call.text").await,
     };
-    let entry = service
-        .results
-        .create(call.id.to_string(), principal_key(&call.principal), false);
-    let active = ActiveCall::new(service.clone(), call.id, permit);
-    drop(lifecycle);
     let (ready, answer) = oneshot::channel();
+    let entry = admitted.entry.clone();
     let task = TextCall {
         producer: entry.producer(),
         identity: identity.clone(),
-        call,
+        call: admitted.call,
         prepared,
-        entry: entry.clone(),
-        active,
+        entry: admitted.entry,
+        active: admitted.active,
     };
     let task_service = service.clone();
     tokio::spawn(async move {

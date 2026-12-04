@@ -1,8 +1,11 @@
+use crate::principal_key;
+use ai_domain::{CallerId, Identity};
 use std::{
     collections::{HashMap, VecDeque},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
+use tokio::sync::{Notify, futures::OwnedNotified};
 
 pub struct Rates {
     entries: Mutex<HashMap<(String, bool), VecDeque<Instant>>>,
@@ -32,6 +35,77 @@ impl Rates {
         }
         hits.push_back(Instant::now());
         true
+    }
+}
+
+type ArrivingCalls = HashMap<String, HashMap<String, Claim>>;
+
+#[derive(Default)]
+pub struct Arrivals {
+    principals: Arc<Mutex<ArrivingCalls>>,
+}
+
+struct Claim {
+    background: bool,
+    released: Arc<Notify>,
+}
+
+pub enum Arrival {
+    Entered(Ticket),
+    Behind(OwnedNotified),
+    Full,
+}
+
+pub struct Ticket {
+    principals: Arc<Mutex<ArrivingCalls>>,
+    principal: String,
+    caller: String,
+}
+
+impl Arrivals {
+    pub fn enter(&self, identity: &Identity, caller: &CallerId, limit: usize) -> Arrival {
+        let principal = principal_key(&identity.principal);
+        let mut principals = self.principals.lock().unwrap_or_else(|e| e.into_inner());
+        let arriving = principals.entry(principal.clone()).or_default();
+        if let Some(claim) = arriving.get(caller.as_str()) {
+            return Arrival::Behind(claim.released.clone().notified_owned());
+        }
+        let background = identity.background();
+        if arriving
+            .values()
+            .filter(|claim| claim.background == background)
+            .count()
+            >= limit
+        {
+            return Arrival::Full;
+        }
+        arriving.insert(
+            caller.as_str().to_owned(),
+            Claim {
+                background,
+                released: Arc::new(Notify::new()),
+            },
+        );
+        Arrival::Entered(Ticket {
+            principals: self.principals.clone(),
+            principal,
+            caller: caller.as_str().to_owned(),
+        })
+    }
+}
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        let mut principals = self.principals.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(arriving) = principals.get_mut(&self.principal) else {
+            return;
+        };
+        if let Some(claim) = arriving.remove(&self.caller) {
+            claim.released.notify_waiters();
+        }
+        if arriving.is_empty() {
+            principals.remove(&self.principal);
+        }
     }
 }
 
