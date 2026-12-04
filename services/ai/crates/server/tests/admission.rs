@@ -1,6 +1,7 @@
 mod capture;
 
-use ai_providers::{Anthropic, CarryKey, Secret};
+use ai_domain::{Fund, Period, Plan};
+use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
     config::Config,
@@ -32,6 +33,7 @@ use std::{
     time::Duration,
 };
 use tokio::sync::{Notify, Semaphore};
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 
@@ -257,7 +259,15 @@ impl Ledgered {
                 )
                 .unwrap(),
             )),
-            live: None,
+            live: Some(Arc::new(
+                LiveClient::new(LiveConfig {
+                    url: "ws://127.0.0.1:9/v1/realtime?intent=transcription".to_owned(),
+                    key: Secret::new("fixture".to_owned()),
+                    model: "gpt-live-transcribe".to_owned(),
+                    delay: "low".to_owned(),
+                })
+                .unwrap(),
+            )),
             results: Results::default(),
             pictures: ai_server::pictures::Pictures::default(),
             rates: Rates::default(),
@@ -1146,5 +1156,188 @@ async fn a_body_that_breaks_off_is_an_invalid_request_not_one_too_large() {
     assert_eq!(
         (answer.0, answer.1["code"].clone()),
         (400, json!("invalid_request"))
+    );
+}
+
+async fn slow_admission_commit(pool: &sqlx::PgPool) {
+    sqlx::raw_sql("CREATE FUNCTION slow_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(1.5); RETURN NEW; END $$; CREATE FUNCTION slow_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(4); RETURN NULL; END $$; CREATE TRIGGER slow_insert BEFORE INSERT ON ai_calls FOR EACH ROW EXECUTE FUNCTION slow_insert(); CREATE CONSTRAINT TRIGGER slow_commit AFTER INSERT ON ai_calls DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION slow_commit();")
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+async fn after_the_late_commit(pool: &sqlx::PgPool) -> (i64, i64) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while sqlx::query_scalar::<_, i64>("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND state<>'idle' AND pid<>pg_backend_pid()")
+            .fetch_one(pool)
+            .await
+            .unwrap()
+            > 0
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the admission's transaction did not finish within 10 s");
+    let standing = sqlx::query_as("SELECT (SELECT count(*) FROM ai_calls), (SELECT COALESCE(sum(held),0) FROM ai_budgets)::bigint + (SELECT COALESCE(sum(held),0) FROM ai_installation_months)::bigint")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql("DROP TRIGGER slow_insert ON ai_calls; DROP TRIGGER slow_commit ON ai_calls;")
+        .execute(pool)
+        .await
+        .unwrap();
+    standing
+}
+
+#[tokio::test]
+async fn an_admission_that_commits_after_its_deadline_is_withdrawn_before_the_answer_and_its_text_call_id_admits_again()
+ {
+    let logs = Captured::new(Keep::ServiceLines);
+    let _capturing = logs.start();
+    let provider = Provider::start(false).await;
+    let ledgered = Ledgered::start(&provider, 256).await;
+    let router = public_router(ledgered.service.clone());
+    let bearer = pass(json!({"installation":"late-commit-installation"}), None);
+    let body = text_request().to_string();
+    slow_admission_commit(&ledgered.pool).await;
+    let late = code(
+        router
+            .clone()
+            .oneshot(put(
+                "late_commit_text_fixture",
+                &bearer,
+                Body::from(body.clone()),
+                body.len(),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let standing = after_the_late_commit(&ledgered.pool).await;
+    let again = router
+        .oneshot(put(
+            "late_commit_text_fixture",
+            &bearer,
+            Body::from(body.clone()),
+            body.len(),
+        ))
+        .await
+        .unwrap();
+    let status = again.status().as_u16();
+    let events =
+        String::from_utf8(to_bytes(again.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap();
+    let ended: Vec<(String, i64)> = sqlx::query_as("SELECT state, held FROM ai_calls")
+        .fetch_all(&ledgered.pool)
+        .await
+        .unwrap();
+    let dispatches = provider.dispatches.load(Ordering::SeqCst);
+    provider.task.abort();
+    ledgered.finish().await;
+    assert_eq!(
+        (
+            late,
+            standing,
+            status,
+            events.contains("event: ended"),
+            ended,
+            dispatches
+        ),
+        (
+            (
+                503,
+                json!({"code":"accounting_unavailable","allowance":null})
+            ),
+            (0, 0),
+            200,
+            true,
+            vec![("settled".to_owned(), 0)],
+            1
+        )
+    );
+    assert_eq!(
+        (
+            logs.lines("ledger.admit")
+                .into_iter()
+                .map(|line| json!({"code":line["code"],"cause":line["cause"]}))
+                .collect::<Vec<_>>(),
+            logs.lines("call.withdraw")
+                .into_iter()
+                .map(|line| json!({"level":line["level"],"message":line["message"],"product":line["product"],"door":line["door"],"id":line["id"],"outcome":line["outcome"]}))
+                .collect::<Vec<_>>()
+        ),
+        (
+            vec![json!({"code":"accounting_unavailable","cause":"deadline"})],
+            vec![
+                json!({"level":"INFO","message":"write","product":"ai","door":"public","id":1,"outcome":"withdrawn"})
+            ]
+        )
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_admission_that_commits_after_its_deadline_is_withdrawn_before_the_first_message_and_its_live_call_id_admits_again()
+ {
+    let provider = Provider::start(false).await;
+    let ledgered = Ledgered::start(&provider, 256).await;
+    ledgered
+        .service
+        .ledger
+        .fund(
+            Fund {
+                reference: "late-commit-live-grant".to_owned(),
+                account_id: "late-commit-live-account".to_owned(),
+                plan: Plan::One,
+                period: Period::new(NOW - 1, NOW + 86_400_000).unwrap(),
+            },
+            NOW,
+        )
+        .await
+        .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let router = public_router(ledgered.service.clone());
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let bearer = pass(json!({"account":"late-commit-live-account"}), Some("one"));
+    let first_message = || async {
+        let mut request = format!("ws://{address}/v1/calls/late_commit_live_fixture/transcription")
+            .into_client_request()
+            .unwrap();
+        request.headers_mut().insert(
+            header::AUTHORIZATION,
+            format!("Bearer {bearer}").parse().unwrap(),
+        );
+        request.headers_mut().insert(
+            header::SEC_WEBSOCKET_PROTOCOL,
+            "wm-live.v1".parse().unwrap(),
+        );
+        let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+        let message: Value =
+            serde_json::from_str(socket.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+        json!({"type":message["type"],"code":message["code"],"charged":message["charged"]})
+    };
+    slow_admission_commit(&ledgered.pool).await;
+    let late = tokio::time::timeout(Duration::from_secs(20), first_message())
+        .await
+        .expect("the late admission answered nothing within 20 s");
+    let standing = after_the_late_commit(&ledgered.pool).await;
+    let again = tokio::time::timeout(Duration::from_secs(20), first_message())
+        .await
+        .expect("the second opening answered nothing within 20 s");
+    let ended: Vec<(String, i64)> = sqlx::query_as("SELECT state, held FROM ai_calls")
+        .fetch_all(&ledgered.pool)
+        .await
+        .unwrap();
+    server.abort();
+    provider.task.abort();
+    ledgered.finish().await;
+    assert_eq!(
+        (late, standing, again, ended),
+        (
+            json!({"type":"failed","code":"accounting_unavailable","charged":null}),
+            (0, 0),
+            json!({"type":"failed","code":"provider_unavailable","charged":"0"}),
+            vec![("unconsumed".to_owned(), 0)]
+        )
     );
 }

@@ -162,6 +162,8 @@ pub async fn admit(
     if service.drain.is_cancelled() {
         return Err(StaticCode::Draining);
     }
+    let principal = candidate.identity.principal.clone();
+    let caller = candidate.caller.clone();
     let admission = Admission {
         identity: candidate.identity,
         caller_id: candidate.caller,
@@ -181,6 +183,28 @@ pub async fn admit(
         Err(StaticCode::Paused) => {
             telemetry::report_fuse(provider);
             return Err(StaticCode::Paused);
+        }
+        Err(StaticCode::AccountingUnavailable) => {
+            let started = std::time::Instant::now();
+            let withdrawn = database(
+                "ledger.withdraw",
+                service.ledger.withdraw(&principal, &caller, service.now()),
+            )
+            .await;
+            tracing::info!(
+                operation = "call.withdraw",
+                product = "ai",
+                door = "public",
+                id = withdrawn.ok().flatten(),
+                outcome = match withdrawn {
+                    Ok(Some(_)) => "withdrawn",
+                    Ok(None) => "none",
+                    Err(code) => code.as_str(),
+                },
+                duration_ms = started.elapsed().as_millis() as u64,
+                "write"
+            );
+            return Err(StaticCode::AccountingUnavailable);
         }
         Err(code) => return Err(code),
     };

@@ -272,8 +272,14 @@ call draws on. It refuses with the first code that applies:
 
 Admission writes the call as `reserved` with its pins, its reservation and the price book's version,
 and adds the reservation to `held` in each budget. A second transaction marks it `dispatched`; only
-then is it sent. A call refused at admission leaves no row, and its `callId` may be used again. A
-call that cannot be marked `dispatched` answers `accounting_unavailable` and ends `unconsumed`; its
+then is it sent. A call refused at admission leaves no row, and its `callId` may be used again. An
+admission whose transaction does not answer within the service's five-second database deadline may
+still commit after it, so before the service answers `accounting_unavailable` it withdraws the call,
+on the session the admission used and so after that transaction has ended: a call it finds still
+`reserved` is ended `unconsumed` and its row deleted. Past the answer it holds no reservation and no
+place in flight, and its `callId` may be used again. When the withdrawal cannot be written either,
+the call holds both until the sweep ends it `unconsumed` (§5.8), and its `callId` is spent. A call
+that cannot be marked `dispatched` answers `accounting_unavailable` and ends `unconsumed`; its
 `callId` is spent.
 
 - **INV-10.** At admission, and at each further slice of a live session, `spent + held` never
@@ -622,10 +628,11 @@ the fuse and admits the call with its first slice (§5.3). A refusal is then its
 yet verified. After `concurrency_exhausted`, `subject_exhausted`, `funding_required` or `paused`,
 nothing was admitted and the `callId` may be offered again. After any other first failure the
 caller uses a new `callId`, whatever `charged` says: the call may have been admitted and its
-`callId` spent. A browser cannot read why an upgrade was refused, so a caller whose connection does
-not open fetches a new pass and tries once more. An admitted call is marked
-`dispatched`, the service opens one session with the provider within `LIVE_OPEN`, and it sends
-`started`.
+`callId` spent, as when it could not be marked `dispatched`, or when an admission that outran its
+deadline could not be withdrawn either (§5.3). A browser cannot read why an upgrade was refused, so
+a caller whose connection does not open fetches a new pass and tries once more. An admitted call is
+marked `dispatched`, the service opens one session with the provider within `LIVE_OPEN`, and it
+sends `started`.
 
 | From the caller | Meaning |
 |---|---|
@@ -981,7 +988,9 @@ Configuration, with the values the service ships with:
   instant: on `ok` and `replay`, `funded` is `whole`, `rest`, `moved` (a start moved back) or `kept`
   (a replay that changed nothing), and a `rest` adds `trimmed`, `under_a_day` or `a_day_or_more`; on
   `conflict`, `reason` is `reference`, `empty` or `overlap`. Admission logs `grant.owner` when it
-  funds or refuses an owner grant and `installation.bind` when it records a binding. The sweep logs
+  funds or refuses an owner grant and `installation.bind` when it records a binding. An admission
+  answered `accounting_unavailable` logs `call.withdraw`: `withdrawn` with the call's `id`, `none`
+  when its transaction had not committed, or the code when the withdrawal failed. The sweep logs
   `sweep.end` for each call it ends, and for each call it cannot end, naming the cause.
 - Reported to Sentry under a static name, as errors: a failed admission or settlement transaction, a
   settlement's excess, a call that ended `assumed`, a call the sweep cannot end, a provider that

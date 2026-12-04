@@ -355,6 +355,40 @@ impl Ledger {
         .await
     }
 
+    pub async fn withdraw(
+        &self,
+        principal: &Principal,
+        caller: &CallerId,
+        now: i64,
+    ) -> Result<Option<i64>, LedgerError> {
+        self.write(async |connection| {
+            let mut tx = connection.begin().await?;
+            let Some(row) = sqlx::query("SELECT * FROM ai_calls WHERE principal_kind=$1 AND principal_id=$2 AND caller_id=$3 AND state='reserved' AND instance=$4 FOR UPDATE").bind(principal.kind()).bind(principal.id()).bind(caller.as_str()).bind(self.instance.as_str()).fetch_optional(&mut *tx).await? else {
+                return Ok(None);
+            };
+            let id: i64 = rows::value(&row, "id")?;
+            settle(
+                &mut tx,
+                &row,
+                Settlement {
+                    charge: Charge::Unconsumed,
+                    stop: None,
+                    code: Some(StaticCode::AccountingUnavailable),
+                    provider_request_id: None,
+                },
+                now,
+            )
+            .await?;
+            sqlx::query("DELETE FROM ai_calls WHERE id=$1")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            Ok(Some(id))
+        })
+        .await
+    }
+
     pub async fn dispatch(&self, id: i64, now: i64) -> Result<(), LedgerError> {
         self.write(async |connection| {
             let result = sqlx::query("UPDATE ai_calls SET state='dispatched',dispatched_at=$2 WHERE id=$1 AND state='reserved' AND instance=$3").bind(id).bind(now).bind(self.instance.as_str()).execute(&mut **connection).await?;

@@ -131,7 +131,9 @@ A storage Issue's `cause` tag says what failed, and what to do:
 - `read_only`: the database accepts no writes (25006): `AI_DATABASE_URL` reaches a replica or a
   database in recovery. Point it at the primary.
 - `deadline`: a ledger call outlived the service's five-second client deadline. Alone, it means the
-  network to the database is stalling.
+  network to the database is stalling. A `ledger.admit` deadline is followed by a `call.withdraw`
+  line: `withdrawn` means the admission committed late and its call was released, `none` that it
+  did not commit.
 - `lock_not_held`: the service lost its writer session or its advisory lock. The maintenance task
   takes it again within a minute; if it does not, another `ai` process holds the lock.
 - `stale_route`: the tier or model that served a call changed between its count and its admission,
@@ -146,6 +148,10 @@ A storage Issue's `cause` tag says what failed, and what to do:
 - A five-character SQLSTATE (`42P01` is a missing table, `23505` a broken unique constraint): the
   code disagrees with the schema. It needs a fix, not a wait.
 - `other`: an error the driver does not classify. Read the service log at the report's time.
+
+A `ledger.withdraw` Issue means an admission answered `accounting_unavailable` and its call could not
+be withdrawn either. If that admission had committed, the call holds its reservation and a place in
+flight until the next sweep ends it unconsumed, within a minute, and its call ID is spent.
 
 A `sweep.end` Issue other than `assumed` names a call the sweep could not end, by its code and, for
 `accounting_unavailable`, its cause; its log line carries the call's numeric `id`. The other

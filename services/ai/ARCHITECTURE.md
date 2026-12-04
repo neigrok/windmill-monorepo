@@ -50,8 +50,12 @@ allowance has named its tier. `rate_limited` and `busy` answer without reading t
 Statement, lock and transaction timeouts bound database work, the statement timeout and the pool's
 acquire timeout below the five-second client deadline each server database boundary has, so a slow
 statement or a full pool is reported as itself. A writer operation abandoned at that deadline marks
-the writer session, and the next use of the session reads the abandoned reply to its end first. Shutdown starts its budget at the signal and never waits for a database-held lock
-before closing admission.
+the writer session, and the next use of the session reads the abandoned reply to its end first. An
+admission abandoned there may have committed, so before it answers, the door withdraws its call on
+that session (`Ledger::withdraw`): it waits behind the admission's reply, finds the call if the
+commit landed, ends it unconsumed and deletes its row, so no call outlives its answer holding a
+reservation or a place in flight. Shutdown starts its budget at the signal and never waits for a
+database-held lock before closing admission.
 
 Admission loads the budgets and identity facts, applies the pure domain decisions, then writes the
 reservation and its pins in one transaction. A separate conditional update changes `reserved` to
@@ -156,7 +160,7 @@ core dumps are disabled.
 
 | Signal | Level |
 |---|---|
-| Admission or settlement storage failure | Error |
+| Admission, withdrawal or settlement storage failure | Error |
 | Assumed call or reservation excess | Error |
 | Provider key or account refusal | Error |
 | Contradictory installation binding or owner funding cap | Error |
