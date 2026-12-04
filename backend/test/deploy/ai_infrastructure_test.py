@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from decimal import Decimal
 from pathlib import Path
+import math
 import os
 import re
 import subprocess
@@ -126,12 +127,26 @@ class AiInfrastructureTest(unittest.TestCase):
     def test_the_containers_memory_limit_stands_against_the_bounds_it_was_measured_at(self):
         root = Path(__file__).resolve().parents[3]
         compose = (root / "backend/deploy/docker-compose.yml").read_text().split("\n  ai:\n", 1)[1].split("\n  caddy:", 1)[0]
-        config = (root / "services/ai/crates/server/src/config.rs").read_text()
-        bounds = {name: int(re.search(rf"pub const {name}: usize = (\d+) \* 1024 \* 1024;", config)[1])
-                  for name in ("ARRIVING_BYTES", "LINGER_TOTAL", "PICTURES_TOTAL")}
+        bounds = {}
+        for source, names in (("services/ai/crates/server/src/config.rs",
+                               ("ARRIVING_BYTES", "ARRIVING_SHARE", "LINGER_TOTAL", "LINGER_PER_PRINCIPAL",
+                                "PICTURES_TOTAL", "CALLS_IN_FLIGHT_MAX", "LIVE_SESSIONS_MAX")),
+                              ("services/ai/crates/providers/src/lib.rs", ("MAX_PROVIDER_RESPONSE",))):
+            text = (root / source).read_text()
+            for name in names:
+                factors = re.search(rf"^pub(?:\(crate\))? const {name}: usize = ([\d *]+);$", text, re.MULTILINE)[1]
+                bounds[name] = math.prod(int(factor) for factor in factors.split(" * "))
+        tiers = tomllib.loads((root / "services/ai/config/tiers.toml").read_text())
+        ceilings = {row["tier"]: row["output_ceiling"] for row in tiers["rows"]}
+        ceilings["background"] = tiers["background"]["output_ceiling"]
         limit = int(re.search(r"^    mem_limit: (\d+)m$", compose, re.MULTILINE)[1])
-        self.assertEqual((bounds, limit), ({"ARRIVING_BYTES": 128, "LINGER_TOTAL": 256, "PICTURES_TOTAL": 256}, 1280),
-                         "the limit is measured again with the bounds, as services/ai/RUNBOOK.md, Memory limit, describes")
+        mib = 1024 * 1024
+        self.assertEqual((bounds, ceilings, limit), (
+            {"ARRIVING_BYTES": 128 * mib, "ARRIVING_SHARE": 16 * mib, "LINGER_TOTAL": 256 * mib,
+             "LINGER_PER_PRINCIPAL": 16 * mib, "PICTURES_TOTAL": 256 * mib, "CALLS_IN_FLIGHT_MAX": 256,
+             "LIVE_SESSIONS_MAX": 64, "MAX_PROVIDER_RESPONSE": 16 * mib},
+            {"anonymous": 2000, "free": 16000, "one": 16000, "background": 16000}, 1280),
+            "the limit is measured again with the bounds, as services/ai/RUNBOOK.md, Memory limit, describes")
 
 
 if __name__ == "__main__":

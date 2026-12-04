@@ -279,11 +279,21 @@ the runtime image, and at 965 MiB on macOS. In each run, 136 pictures of just un
 lingering result. Then 16 bodies of 8 MiB, two from each of eight principals, were held one byte
 short of their end while a seventeenth was refused `busy`. A lingering result weighs over three
 times its answer: its deltas, then its `ended` event, which holds the text again with its sealed
-carry. The limit is 40% above the highest run.
+carry. The limit is 40% above the highest run. The load held no live session; up to
+`LIVE_SESSIONS_MAX` of them come on top of it, unmeasured.
 
 The answers being read are bounded one at a time (`MAX_PROVIDER_RESPONSE`), not together. With those
 18 answers read at once rather than one after another, the same load peaked at 1038 to 1094 MiB on
-Linux, so many long answers in flight on top of full bounds can reach the limit.
+Linux, so many long answers in flight on top of full bounds can reach the limit. A provider stops an
+answer at its tier's `output_ceiling` in tokens, far below `MAX_PROVIDER_RESPONSE`; the measurement's
+stub provider did not, and up to `CALLS_IN_FLIGHT_MAX` calls can be in flight at once. Bounding the
+answers in flight together is the node `bound-provider-answers-in-flight` in the dogfood tree
+(`t_9362d9bc883e0a1e`).
+
+`backend/test/deploy/ai_infrastructure_test.py` holds the limit, these bounds, `LINGER_PER_PRINCIPAL`,
+`CALLS_IN_FLIGHT_MAX`, `LIVE_SESSIONS_MAX`, `MAX_PROVIDER_RESPONSE` and each tier's `output_ceiling`
+at the values the limit was measured with, and fails when one of them changes, for the limit to be
+measured again.
 
 At the limit the kernel kills the process as `kill -9` would, and Docker starts it again under
 `restart: unless-stopped`. No drain runs, so it ends as a forced kill does, not as a restart
