@@ -149,9 +149,16 @@ A storage Issue's `cause` tag says what failed, and what to do:
   code disagrees with the schema. It needs a fix, not a wait.
 - `other`: an error the driver does not classify. Read the service log at the report's time.
 
-A `ledger.withdraw` Issue means an admission answered `accounting_unavailable` and its call could not
-be withdrawn either. If that admission had committed, the call holds its reservation and a place in
-flight until the next sweep ends it unconsumed, within a minute, and its call ID is spent.
+A `ledger.withdraw` Issue means an admission whose ledger write answered `accounting_unavailable`
+could not have its call withdrawn either. If that admission had committed, the call holds its
+reservation and a place in flight until the next sweep ends it unconsumed, within a minute, and its
+call ID is spent; until then, asking again for that call ID answers `accounting_unavailable`.
+
+A `ledger.settle` Issue with code `call_unknown` names, by its `id`, a call whose row was gone when
+its settlement was written. A withdrawal deletes only the call its own admission attempt wrote, so
+the row was deleted by hand or by a bug. The settling task gave up the call's place and answered a
+null charge; if the call had been dispatched, what the provider billed for it is in no budget.
+Compare the provider's usage at the report's time and file the bug.
 
 A `sweep.end` Issue other than `assumed` names a call the sweep could not end, by its code and, for
 `accounting_unavailable`, its cause; its log line carries the call's numeric `id`. The sweep went on

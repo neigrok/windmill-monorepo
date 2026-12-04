@@ -423,6 +423,8 @@ One task runs at start and every `SWEEP_EVERY`:
 - a call left `reserved` by a task that is gone ends `unconsumed`;
 - a call left `dispatched` by another process instance, or by a task that is gone, ends `assumed`;
 - a call's row is deleted `CALL_RETENTION` after the call ended; the budgets keep their sums. (R-9)
+  A withdrawn call's row is not kept: the withdrawal deletes it at once (§5.3), as a refused
+  admission leaves none.
 
 It ends each call in a transaction of its own, which also writes the end to the sweep's outbox;
 the end is reported from there (§10), so an end that a sweep cut short has committed is still
@@ -1017,10 +1019,10 @@ Configuration, with the values the service ships with:
   (a replay that changed nothing), and a `rest` adds `trimmed`, `under_a_day` or `a_day_or_more`; on
   `conflict`, `reason` is `reference`, `empty` or `overlap`. Admission logs `grant.owner` when it
   funds or refuses an owner grant and `installation.bind` when it records a binding. An admission
-  answered `accounting_unavailable` logs `call.withdraw`: `withdrawn` with the call's `id`, `none`
-  when its transaction had not committed, or the code when the withdrawal failed. The sweep logs
-  `sweep.end` for each call it ends, from its outbox within a second of the end, and for each call it
-  cannot end, naming the cause.
+  whose ledger write answered `accounting_unavailable` logs `call.withdraw`: `withdrawn` with the
+  call's `id`, `none` when its transaction had not committed, or the code when the withdrawal failed.
+  The sweep logs `sweep.end` for each call it ends, from its outbox within a second of the end, and
+  for each call it cannot end, with its code and, for `accounting_unavailable`, its cause.
 - Reported to Sentry under a static name, as errors: a failed admission, withdrawal or settlement
   transaction, a settlement's excess, a call that ended `assumed`, a call the sweep cannot end, a
   provider that refused the service's key or account, a binding the issuer contradicted, an owner
@@ -1164,7 +1166,7 @@ What this service does differently from the backend's ledger, beyond moving it:
 - Grants of different sources never conflict, as in the backend, and an account whose plan is `one`
   with no grant in force is `free`, as [subscriptions §6.3](subscriptions.md#63-funding-the-ai-allowance)
   says and the backend's code does not yet do.
-- A call's row is deleted after `CALL_RETENTION` (R-9).
+- A call's row is deleted after `CALL_RETENTION` (R-9), and a withdrawn call's at once.
 - Transcription is a live session on `gpt-live-transcribe`, charged by the audio the service forwards
   (R-6); the backend takes a finished recording, runs `gpt-transcribe` and reserves that model's
   duration ceiling for every take.
