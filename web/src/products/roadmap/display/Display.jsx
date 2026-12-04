@@ -118,8 +118,9 @@ function KindChips({ kinds, query, onQuery, opener }) {
   const folded = kinds.length - shown;
   const basis = widths.slice(0, shown).reduce((sum, width) => sum + width, 0) + (space?.gap ?? 0) * Math.max(shown - 1, 0);
 
+  // The observers can still hear the chips leave after their refs have gone, with nothing left to measure.
   const measure = useCallback(() => {
-    if (!tools) return;
+    if (!tools || !ruler.current) return;
     const width = (element) => element.getBoundingClientRect().width;
     const gap = parseFloat(getComputedStyle(tools).columnGap);
     const own = [list.current, more.current, ruler.current];
