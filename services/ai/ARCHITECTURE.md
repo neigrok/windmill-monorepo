@@ -75,7 +75,11 @@ Each `busy` is counted with its reason.
 Settlement changes a call's state and every pinned budget together. Repeating it returns the stored
 outcome. An uncertain text call spends its reservation. An operator correction changes the original
 pinned budgets and retains the earlier charge. Grant operations are ordered and idempotent; Close
-and Reopen do not commute. Subscription and owner references have separate namespaces.
+and Reopen do not commute. Subscription and owner references have separate namespaces. Each grant
+keeps the period it was funded for. `GrantsInForce` in the domain holds an account's grants in force
+at an instant, ordered by expiry, start and reference: admission draws on the first with room for
+the call's least reservation, and the allowance reads their sum. Storage loads the grants in force
+and hands them to it.
 
 Installation bindings are permanent. Separate monthly aggregates retain the installation's held
 and spent amounts independently of call-row retention. A free account counts its bound installations'
@@ -94,7 +98,11 @@ Live transcription reserves another slice before forwarding audio that would exc
 billable duration. Billable seconds are the sum of each turn rounded upward, including the current
 turn; rounding only the total byte count would underreserve many short turns. Incremental charges
 make running sessions visible to the provider fuse. Final settlement applies only the remaining
-difference.
+difference. Each slice is reserved from the grant `GrantsInForce` chooses when it is reserved, so a
+session open across the end of one grant takes its next slice from another with room. A pin records
+where in the call's reservation its grant's leg begins (`reserved_before`); every move of the call's
+money, from admission to correction, goes through `Legs`, which fills the legs in order, so each
+grant is charged once and only for the slices it reserved.
 
 ## Task and content lifetimes
 
