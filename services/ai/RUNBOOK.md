@@ -26,13 +26,17 @@ Bound the complete run with the test runner's timeout; CI also has job deadlines
 need no database, run `cargo test -p ai-domain -p ai-providers --locked`. The process probes also
 need `psql`, `pg_dump` and `openssl` on the path.
 
-The load probe measures an honest caller's allowance read and text call while idle, then starts an
-attacker in a process of its own: it reads the allowance of 20,000 installations once each, so the
-rate counters hold that many principals, then holds 1,000 keep-alive connections of one more pass
-on `GET /v1/allowance`. It checks that the honest caller is never refused and that both medians
-stay within twice their idle latency, and stops measuring once a refusal or a majority of slow
-samples decides the outcome. Run it against a release build, as production runs; a debug build
-spends the machine on pass verification:
+The load probe signs its passes, starts the service and measures an honest caller's allowance read
+and text call while idle, then starts an attacker in a process of its own: it reads the allowance
+of 20,000 installations once each, so the rate counters hold that many principals, then holds 1,000
+keep-alive connections of one more pass on `GET /v1/allowance` while 64 more keep reading the
+20,000 allowances again, each at most once a second. It checks that the honest caller is never
+refused and that both medians stay within twice their idle latency or 2 ms above it, whichever is
+larger, and stops measuring once a refusal or a majority of slow samples decides the outcome. The
+counters retire principals at their first rotation, at least 60 s after launch, and under the
+hammer the attacker's readings refill them slowly, so the probe fails a measurement that ends after
+that. Run it against a release build, as production runs; a debug build spends the
+machine on pass verification:
 
 ```sh
 cargo build --locked --release --bin windmill-ai
