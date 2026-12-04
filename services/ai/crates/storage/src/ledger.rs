@@ -337,8 +337,8 @@ impl Ledger {
                 }
             };
             let month = Period::month(now)?;
-            let row = sqlx::query("INSERT INTO ai_calls(principal_kind,principal_id,caller_id,capability,tier,requested,provider,model,served,price_version,label,client,state,reservation,held,max_tokens,slices,month_start,instance,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'reserved',$13,$13,$14,$15,$16,$17,$18) RETURNING *")
-                .bind(request.identity.principal.kind()).bind(request.identity.principal.id()).bind(request.caller_id.as_str()).bind(capability.as_str()).bind(scope.tier.as_str()).bind(request.requested.as_str()).bind(route.provider.as_str()).bind(&route.model).bind(route.served.as_str()).bind(&self.prices.version).bind(self.tiers.label(&request.label)).bind(request.identity.client.as_str()).bind(reservation.nanos()).bind(max_tokens).bind(slices).bind(month.start).bind(self.instance.as_str()).bind(now).fetch_one(&mut *tx).await?;
+            let row = sqlx::query("INSERT INTO ai_calls(principal_kind,principal_id,caller_id,capability,tier,requested,provider,model,served,price_version,label,client,state,reservation,held,max_tokens,slices,month_start,instance,created_at,attempt) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'reserved',$13,$13,$14,$15,$16,$17,$18,$19) RETURNING *")
+                .bind(request.identity.principal.kind()).bind(request.identity.principal.id()).bind(request.caller_id.as_str()).bind(capability.as_str()).bind(scope.tier.as_str()).bind(request.requested.as_str()).bind(route.provider.as_str()).bind(&route.model).bind(route.served.as_str()).bind(&self.prices.version).bind(self.tiers.label(&request.label)).bind(request.identity.client.as_str()).bind(reservation.nanos()).bind(max_tokens).bind(slices).bind(month.start).bind(self.instance.as_str()).bind(now).bind(request.attempt.as_str()).fetch_one(&mut *tx).await?;
             let call = rows::call(&row)?;
             for budget in scope.budgets() {
                 sqlx::query("INSERT INTO ai_call_budgets(call_id,budget_id) VALUES($1,$2)")
@@ -357,13 +357,13 @@ impl Ledger {
 
     pub async fn withdraw(
         &self,
-        principal: &Principal,
-        caller: &CallerId,
+        admission: &Admission,
         now: i64,
     ) -> Result<Option<i64>, LedgerError> {
+        let principal = &admission.identity.principal;
         self.write(async |connection| {
             let mut tx = connection.begin().await?;
-            let Some(row) = sqlx::query("SELECT * FROM ai_calls WHERE principal_kind=$1 AND principal_id=$2 AND caller_id=$3 AND state='reserved' AND instance=$4 FOR UPDATE").bind(principal.kind()).bind(principal.id()).bind(caller.as_str()).bind(self.instance.as_str()).fetch_optional(&mut *tx).await? else {
+            let Some(row) = sqlx::query("SELECT * FROM ai_calls WHERE principal_kind=$1 AND principal_id=$2 AND caller_id=$3 AND attempt=$4 AND state='reserved' AND instance=$5 FOR UPDATE").bind(principal.kind()).bind(principal.id()).bind(admission.caller_id.as_str()).bind(admission.attempt.as_str()).bind(self.instance.as_str()).fetch_optional(&mut *tx).await? else {
                 return Ok(None);
             };
             let id: i64 = rows::value(&row, "id")?;

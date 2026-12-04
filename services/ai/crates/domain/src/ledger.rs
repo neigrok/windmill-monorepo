@@ -221,6 +221,18 @@ impl CallerId {
     }
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub struct Attempt(String);
+
+impl Attempt {
+    pub fn new(token: String) -> Self {
+        Self(token)
+    }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Plan {
     None,
@@ -422,7 +434,9 @@ impl Reservation {
     }
 }
 
+#[derive(Clone)]
 pub struct Admission {
+    pub attempt: Attempt,
     pub identity: Identity,
     pub caller_id: CallerId,
     pub label: String,

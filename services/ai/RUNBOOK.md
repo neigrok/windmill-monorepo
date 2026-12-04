@@ -250,8 +250,8 @@ accepting rebuilt history.
 
 The migrator refuses to start a binary when the database holds a migration the binary does not
 carry: it reports `ledger.connect` and exits with `database_unavailable`. Once
-`0003_sweep_outbox.sql` has run, an image built before it does not start, so the oldest image a
-rollback can return to is the one that added that migration. Roll back to that image or a
+`0003_sweep_outbox_and_attempts.sql` has run, an image built before it does not start, so the oldest
+image a rollback can return to is the one that added that migration. Roll back to that image or a
 later one, and never loosen the migrator or delete a row from `_sqlx_migrations` to start an
 older image.
 

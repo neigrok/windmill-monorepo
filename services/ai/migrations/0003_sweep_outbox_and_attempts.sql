@@ -3,3 +3,5 @@ CREATE TABLE ai_sweep_outbox (
 );
 
 CREATE INDEX ai_spend_events_call ON ai_spend_events(call_id);
+
+ALTER TABLE ai_calls ADD COLUMN attempt TEXT;

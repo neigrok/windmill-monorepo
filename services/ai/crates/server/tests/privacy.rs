@@ -920,7 +920,8 @@ async fn privacy_pipeline(source: &str, probe_orphan: bool) {
     let mut orphan_retained = false;
     if probe_orphan {
         use ai_domain::{
-            Admission, AdmissionOutcome, CallerId, ModelClass, Reservation, TextBudget, Tier,
+            Admission, AdmissionOutcome, Attempt, CallerId, ModelClass, Reservation, TextBudget,
+            Tier,
         };
         let identity = ai_server::wire::identity(
             service
@@ -939,6 +940,7 @@ async fn privacy_pipeline(source: &str, probe_orphan: bool) {
             .ledger
             .admit(
                 Admission {
+                    attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
                     expected_route: route,
                     identity,
                     caller_id: CallerId::new("orphan_call_123456789012345".to_owned()).unwrap(),

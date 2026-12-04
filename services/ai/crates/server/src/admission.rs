@@ -162,9 +162,8 @@ pub async fn admit(
     if service.drain.is_cancelled() {
         return Err(StaticCode::Draining);
     }
-    let principal = candidate.identity.principal.clone();
-    let caller = candidate.caller.clone();
     let admission = Admission {
+        attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
         identity: candidate.identity,
         caller_id: candidate.caller,
         label,
@@ -174,7 +173,7 @@ pub async fn admit(
     };
     let call = match database(
         "ledger.admit",
-        service.ledger.admit(admission, service.now()),
+        service.ledger.admit(admission.clone(), service.now()),
     )
     .await
     {
@@ -188,7 +187,7 @@ pub async fn admit(
             let started = std::time::Instant::now();
             let withdrawn = database(
                 "ledger.withdraw",
-                service.ledger.withdraw(&principal, &caller, service.now()),
+                service.ledger.withdraw(&admission, service.now()),
             )
             .await;
             tracing::info!(

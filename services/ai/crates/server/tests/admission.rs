@@ -1341,3 +1341,58 @@ async fn an_admission_that_commits_after_its_deadline_is_withdrawn_before_the_fi
         )
     );
 }
+
+#[tokio::test]
+async fn a_call_whose_row_is_gone_at_settlement_ends_at_once_and_gives_back_its_place() {
+    let logs = Captured::new(Keep::ServiceLines);
+    let _capturing = logs.start();
+    let provider = Provider::start(true).await;
+    let ledgered = Ledgered::start(&provider, 256).await;
+    let router = public_router(ledgered.service.clone());
+    let bearer = pass(json!({"installation":"gone-row-installation"}), None);
+    let body = text_request().to_string();
+    let first = tokio::spawn(async move {
+        let response = router
+            .oneshot(put(
+                "gone_row_settlement_fixture",
+                &bearer,
+                Body::from(body.clone()),
+                body.len(),
+            ))
+            .await
+            .unwrap();
+        let events = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        String::from_utf8(events.to_vec()).unwrap()
+    });
+    wait_for_state(&ledgered.pool, "dispatched").await;
+    sqlx::query("DELETE FROM ai_calls")
+        .execute(&ledgered.pool)
+        .await
+        .unwrap();
+    let events = tokio::time::timeout(Duration::from_secs(10), async {
+        while !first.is_finished() {
+            provider.release.notify_waiters();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        first.await.unwrap()
+    })
+    .await
+    .expect("a call whose row is gone did not end within 10 s");
+    let permits = ledgered.service.calls.available_permits();
+    provider.task.abort();
+    ledgered.finish().await;
+    assert!(events.contains("\"charged\":null"), "{events}");
+    assert_eq!(
+        (
+            permits,
+            logs.lines("ledger.settle")
+                .into_iter()
+                .map(|line| json!({"level":line["level"],"door":line["door"],"id":line["id"],"code":line["code"]}))
+                .collect::<Vec<_>>()
+        ),
+        (
+            256,
+            vec![json!({"level":"ERROR","door":"public","id":1,"code":"call_unknown"})]
+        )
+    );
+}

@@ -133,6 +133,7 @@ fn account(name: &str, plan: Plan) -> Identity {
 
 fn text(identity: &Identity, name: &str, input: u64, output: u32) -> Admission {
     Admission {
+        attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
         identity: identity.clone(),
         caller_id: CallerId::new(format!("call_identifier_{name:0>12}")).unwrap(),
         label: "other".to_owned(),
@@ -325,6 +326,7 @@ async fn admission_is_atomic_and_dispatch_is_once() {
         client: Client::Web,
     };
     let request = || Admission {
+        attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
         identity: identity.clone(),
         caller_id: CallerId::new("atomic_call_identifier_01".to_owned()).unwrap(),
         label: "other".to_owned(),
@@ -1613,6 +1615,7 @@ async fn live_slices_are_retry_safe_and_final_cost_is_not_charged_twice() {
         ledger
             .admit(
                 Admission {
+                    attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
                     identity: identity.clone(),
                     caller_id: CallerId::new("live_call_identifier_001".to_owned()).unwrap(),
                     label: "talk".to_owned(),
@@ -1715,6 +1718,7 @@ async fn live_slices_are_retry_safe_and_final_cost_is_not_charged_twice() {
         ledger
             .admit(
                 Admission {
+                    attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
                     identity: identity.clone(),
                     caller_id: CallerId::new("live_call_identifier_002".to_owned()).unwrap(),
                     label: "talk".to_owned(),
@@ -2844,6 +2848,45 @@ async fn a_sweep_whose_session_dies_stops_at_once_and_answers_the_cause() {
     control.close().await;
     drop(ledger);
     database.finish(second).await;
+}
+
+#[tokio::test]
+async fn a_withdrawal_ends_only_the_call_its_own_attempt_admitted() {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let now = 1_794_700_800_000;
+    let identity = account("attempts", Plan::None);
+    let owned = admitted(
+        ledger
+            .admit(text(&identity, "owned", 0, 1), now)
+            .await
+            .unwrap(),
+    );
+    let retry = ledger
+        .withdraw(&text(&identity, "owned", 0, 1), now + 1)
+        .await;
+    let dispatch = ledger.dispatch(owned.id, now + 2).await;
+    let own_attempt = text(&account("own-attempt", Plan::None), "withdrawn", 0, 1);
+    let withdrawn = admitted(ledger.admit(own_attempt.clone(), now + 3).await.unwrap());
+    let own = ledger.withdraw(&own_attempt, now + 4).await;
+    let states: Vec<(i64, String)> = sqlx::query_as("SELECT id, state FROM ai_calls ORDER BY id")
+        .fetch_all(&sqlx::PgPool::connect(&database.url).await.unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        (retry, dispatch, own, states),
+        (
+            Ok(None),
+            Ok(()),
+            Ok(Some(withdrawn.id)),
+            vec![(owned.id, "dispatched".to_owned())]
+        )
+    );
+    assert_eq!(database.conservation().await, Vec::<String>::new());
+    database.finish(ledger).await;
 }
 
 #[tokio::test]

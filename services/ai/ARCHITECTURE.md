@@ -37,7 +37,10 @@ transaction, so the stored limit the doors show is the one the budget's last adm
 under. A grant's budget keeps the amount it was funded with.
 
 PostgreSQL holds only accounting metadata. A call records its provider, model, price version and
-rate snapshot, budget pins, usage counts, state and charge. Changing a price file does not reprice
+rate snapshot, budget pins, usage counts, state and charge, and the token of the admission attempt
+that wrote it. Threshold crossings and the sweep's ends wait in outbox tables
+(`ai_threshold_outbox`, `ai_sweep_outbox`), written in the transaction that made them, until
+`drain_events` reports them. Changing a price file does not reprice
 an existing call. The database holds no request or response JSON.
 
 The ledger holds a dedicated PostgreSQL session's advisory lock. Short mutation transactions run
@@ -52,8 +55,8 @@ acquire timeout below the five-second client deadline each server database bound
 statement or a full pool is reported as itself. A writer operation abandoned at that deadline marks
 the writer session, and the next use of the session reads the abandoned reply to its end first. An
 admission abandoned there may have committed, so before it answers, the door withdraws its call on
-that session (`Ledger::withdraw`): it waits behind the admission's reply, finds the call if the
-commit landed, ends it unconsumed and deletes its row, so no call outlives its answer holding a
+that session (`Ledger::withdraw`): it waits behind the admission's reply, finds the call by the
+token that attempt wrote if the commit landed, ends it unconsumed and deletes its row, so no call outlives its answer holding a
 reservation or a place in flight. Shutdown starts its budget at the signal and never waits for a
 database-held lock before closing admission.
 
@@ -199,7 +202,9 @@ refuses for a fault reports `ledger.extend_live` with the call's numeric ID, the
 cause, once a minute for each. Storage refusals still reach their callers, and settlement keeps
 retrying after its response deadline. Usage the price book cannot price is refused as
 `unpriced_usage`, and the settling task then ends the call `assumed`; any other refusal ends it
-`assumed` after `SETTLE_REFUSALS` refusals.
+`assumed` after `SETTLE_REFUSALS` refusals. A call whose row is gone, as a withdrawn one, is refused
+`call_unknown`: the settling task reports it once as `ledger.settle` with the call's ID, answers a
+null charge and releases the call's place at once.
 
 The [runbook](RUNBOOK.md) covers local operation, investigation, correction and rotation. Live
 provider billing checks and delivery of production alert rules are deployment acceptance gates;

@@ -1113,6 +1113,14 @@ pub async fn settle(
                 Err(LedgerError::Refused(StaticCode::UnpricedUsage)) => {
                     settlement.charge = Charge::Assumed;
                 }
+                Err(LedgerError::Refused(StaticCode::CallUnknown)) => {
+                    telemetry::report_call_failure("ledger.settle", "call_unknown", None, call.id);
+                    drop(active);
+                    if let Some(sender) = sender.take() {
+                        let _ = sender.send(None);
+                    }
+                    break;
+                }
                 Err(LedgerError::Refused(code)) => {
                     if !reported {
                         telemetry::report_failure("ledger.settle", code.as_str(), None);

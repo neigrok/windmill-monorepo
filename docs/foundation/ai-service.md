@@ -286,13 +286,15 @@ call draws on. It refuses with the first code that applies:
 | 7 | It fits the free day, or for background work the background day | `free_day_exhausted`, `background_exhausted` |
 | 8 | For background work, it fits the background hour (§5.7) | `paused` |
 
-Admission writes the call as `reserved` with its pins, its reservation and the price book's version,
-and adds the reservation to `held` in each budget. A second transaction marks it `dispatched`; only
-then is it sent. A call refused at admission leaves no row, and its `callId` may be used again. An
-admission whose transaction does not answer within the service's five-second database deadline may
-still commit after it, so before the service answers `accounting_unavailable` it withdraws the call,
-on the session the admission used and so after that transaction has ended: a call it finds still
-`reserved` is ended `unconsumed` and its row deleted. Past the answer it holds no reservation and no
+Admission writes the call as `reserved` with its pins, its reservation, the price book's version and
+a token of its own attempt, and adds the reservation to `held` in each budget. A second transaction
+marks it `dispatched`; only then is it sent. A call refused at admission leaves no row, and its
+`callId` may be used again. An admission whose transaction does not answer within the service's
+five-second database deadline may still commit after it, so before the service answers
+`accounting_unavailable` it withdraws the call that attempt wrote, found by its token, on the session
+the admission used and so after that transaction has ended: a call it finds still `reserved` is
+ended `unconsumed` and its row deleted, and a call another attempt admitted under the same `callId`
+is never touched. Past the answer it holds no reservation and no
 place in flight, and its `callId` may be used again. When the withdrawal cannot be written either,
 the call holds both until the sweep ends it `unconsumed` (§5.8), and its `callId` is spent. A call
 that cannot be marked `dispatched` answers `accounting_unavailable` and ends `unconsumed`; its
@@ -324,7 +326,9 @@ A settlement that cannot be written is tried again for as long as the process li
 that owns the call, which keeps the provider's counts and nothing else of the answer. After
 `SETTLE_RETRY` the caller is answered with `charged` null. A settlement the ledger refuses is
 reported once; usage it cannot price ends the call `assumed` at once, and any other refusal does so
-after `SETTLE_REFUSALS` refusals. Only a call no task owns is ended by the sweep. Every write that
+after `SETTLE_REFUSALS` refusals. A call whose row is gone, as a withdrawn one, is refused
+`call_unknown`: its task stops at once, answers the caller `charged` null and gives up its place in
+flight. Only a call no task owns is ended by the sweep. Every write that
 ends a call is conditional on the state it leaves.
 
 - **INV-11.** Every sum is integer nano-USD from the price book's rates, and every amount on a wire
