@@ -87,8 +87,6 @@ struct PeriodGrant {
   // The grant once an attempt left `known`: owing nothing where it is what it wants, else due, counting a silent attempt.
   PeriodGrant brought(std::optional<Known> known, std::int64_t nowMs, const OwedPace& pace) const;
 
-  bool reportDue(std::int64_t nowMs, const OwedPace& pace) const { return owed && owed->reportDue(nowMs, pace); }
-
   std::string periodId;
   std::optional<UserId> account;  // none once its account was erased
   std::int64_t startMs = 0;
