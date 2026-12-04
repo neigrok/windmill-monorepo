@@ -562,6 +562,18 @@ function joinedVectors() {
   const released = stepsVector('a joined sub-roadmap the device stops observing before its pull releases what waited on it unchanged, and the server\'s refusal keeps it in a notice',
     { ...device, steps: unobserved.steps });
 
+  // S's pulls fail for JOINED_PULL_FAULT_MS while pushes go through: the puller releases what waited on S unchanged.
+  const failing = (deviceNow) => [{ op: 'pull', scopes, deviceNow }, { op: 'pullResponse', deviceNow, response: { status: 500, body: { error: 'internal' } } }];
+  const stalled = exchanged(device, joined.state, [...joined.steps, ...failing(6050)], 6100);
+  assert.equal(stalled.results, null, 'a failed pull of S releases nothing');
+  const faulted = exchanged(device, stalled.state, [...stalled.steps, ...failing(6050 + CONSTANTS.JOINED_PULL_FAULT_MS),
+    { op: 'releaseJoined', scope: `tree/${S}`, deviceNow: 6050 + CONSTANTS.JOINED_PULL_FAULT_MS }], 6100 + CONSTANTS.JOINED_PULL_FAULT_MS);
+  assert.deepEqual(faulted.results.map(({ s, code }) => code ?? s), ['unknown-record', 'ok']);
+  const pullFault = stepsVector('a joined sub-roadmap whose pulls keep failing for JOINED_PULL_FAULT_MS releases what waited on it unchanged, and the server\'s refusal keeps it in a notice',
+    { ...device, steps: faulted.steps });
+  assert.equal(pullFault.expect.returns.at(-3), true, 'the release finds what waited on S');
+  assert.equal(pullFault.expect.device.replicas[0].notices.length, 1, 'the refused entry stays in a notice');
+
   const signedOut = [...joined.steps, { op: 'signOut', deviceNow: 6050, choice: 'keep' }];
   const dormant = stepsVector('a sign-out ends the wait on a joined sub-roadmap with the acknowledged planting: its entries stay ready, unchanged, with the account\'s replica',
     { ...device, ids: ['rp_00000000000000000000000000000009'], steps: signedOut });
@@ -604,7 +616,7 @@ function joinedVectors() {
     { ...device, steps: readAfter.steps });
 
   const undo = undoneJoin();
-  return [alive.vector, absent.vector, deleted.vector, released, dormant, epoch, coveredAlive.vector, coveredAbsent.vector, unreadable, undo];
+  return [alive.vector, absent.vector, deleted.vector, released, pullFault, dormant, epoch, coveredAlive.vector, coveredAbsent.vector, unreadable, undo];
 }
 
 // Undo of a planting the server joined to S never deletes S: the engine holds no receipt that the planting created it.

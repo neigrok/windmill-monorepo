@@ -8,8 +8,9 @@ import { compactRow, isAlive, recordKey, stampsOf } from '../core/rows.js';
 import { Cursor } from '../core/wire.js';
 import { deltasOf } from './dependents.js';
 import { forgetJournalScope } from './journal.js';
+import { CONSTANTS } from '../core/constants.js';
 import { epochChange } from './lifecycle.js';
-import { rebaseJoined } from './refusal.js';
+import { joinedPredictions, rebaseJoined } from './refusal.js';
 import { drawn, stored } from './views.js';
 
 // §7.9: a tree or overlay scope whose governing record's create is still in the outbox, held, ready or
@@ -100,6 +101,59 @@ export function endScopeProjections(replica, ctx, scope) {
     }
     for (const projection of entry.predictions) if (projection.scope === scope) projection.covered = true;
     resolveIfCovered(replica, ctx, entry);
+  }
+}
+
+// §7.7 joined predictions: the puller's bound on a joined scope whose pulls keep failing. Each projection into `scope`
+// that holds joined predictions is covered unchanged, as an unobserved scope's is, so what waited on it goes as it
+// stands and a server refusal keeps it in a notice; a command resolves once every projection is covered. Answers
+// whether one was released.
+export function releaseJoined(replica, ctx, scope) {
+  const holding = replica.entries().filter((entry) => joinedPredictions(ctx.registry, entry).some((item) => item.scope === scope));
+  for (const entry of holding) {
+    for (const projection of entry.predictions) if (projection.scope === scope) projection.covered = true;
+    resolveIfCovered(replica, ctx, entry);
+  }
+  return holding.length > 0;
+}
+
+// §7.7 the runs of failed pulls that bound a joined scope's wait. A pull the server answers with a failure (any status
+// but 200, a 401's pause and a 426's stop) extends the run of each scope it named; a page of the scope ends it, and a
+// pull with no answer neither extends nor ends it. A failed pull that finds a run JOINED_PULL_FAULT_MS old, on the
+// engine instance's monotonic clock, answers that scope for `releaseJoined`, and its run ends. Held in memory: a new
+// process starts every run afresh.
+export class PullFaults {
+  constructor(limits = CONSTANTS) {
+    this.faultMs = limits.JOINED_PULL_FAULT_MS;
+    this.runs = new Map();
+  }
+
+  static counts(status) {
+    return status !== 200 && status !== 401 && status !== 426;
+  }
+
+  // A pull of `scopes` the server answered with `status` at `now`: the scopes whose failures have run `faultMs`.
+  failed(scopes, status, now) {
+    if (!PullFaults.counts(status)) return [];
+    const due = [];
+    for (const scope of scopes) {
+      const first = this.runs.get(scope);
+      if (first === undefined) this.runs.set(scope, now);
+      else if (now - first >= this.faultMs) {
+        this.runs.delete(scope);
+        due.push(scope);
+      }
+    }
+    return due;
+  }
+
+  answered(scope) {
+    this.runs.delete(scope);
+  }
+
+  // A sign-in, a sign-out or a re-identify of the active replica (§7.12).
+  clear() {
+    this.runs.clear();
   }
 }
 

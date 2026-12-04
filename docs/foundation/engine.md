@@ -2616,13 +2616,26 @@ the scope gives it: its confirmed row's, alive, or its spent id's, dead (the wri
 becomes the record's create at its entry's stamp, the predicted values under its own, and the
 later ones carry that born. Nothing else ends the wait than what ends the projection or the
 command's acknowledgement: the scope covered; the scope known gone or no longer observed (§7.9),
-which releases the entries unchanged, and a server refusal then keeps them in a notice; a sign-out,
+which releases the entries unchanged, and a server refusal then keeps them in a notice; the scope's
+pulls failing for `JOINED_PULL_FAULT_MS`, which releases them the same way; a sign-out,
 whose finish resolves acked entries (§7.10); an epoch change, which returns the command to replay
 (§7.4), after which a join waits again for the new answer's projection. An unreadable receipt
 (§7.4) leaves the projection for the next pull of its scope to cover. No projection is covered
 without its rebase. A held-back command still stops numbering (§7.4), so while one waits on a joined
 scope the entries after it wait too: the wait lasts until a pull of that scope reaches its head, on
-the connection the push uses, or until one of the ends above. A carried create whose derived id
+the connection the push uses, or until one of the ends above. The puller bounds it. A pull the server
+answers with a failure (any status but `200`, a `401`'s pause and a `426`'s stop) extends a run of
+failures for each scope it names; a page of the scope ends the run, and a pull with no answer neither
+extends nor ends it. A failed pull that finds a scope's run `JOINED_PULL_FAULT_MS` old, on the engine
+instance's monotonic clock, ends the run and releases, in one transaction, each projection into that
+scope that holds joined predictions: it is covered unchanged, as an unobserved scope's is, and the
+command resolves once every projection is. Gym and journal entries queued behind it then go, and the
+carried entries meet the server's refusal and stay in a notice, never dropped. A release reports a
+technical failure under its own static operation (the surfaces' observability docs name it), with
+no content. The runs live in memory and are cleared with the doubts (§7.9) at a sign-in, a sign-out
+or a re-identify of the active replica; a new process starts them afresh. A time, not a count: the
+puller runs at every failed socket open, so a short outage fails many pulls within seconds, and a
+time measures the server, not the device, because only an answered failure extends a run. A carried create whose derived id
 the joined scope already holds under another born is refused `id-taken` with its notice, as in any
 one scope.
 
@@ -4197,6 +4210,7 @@ the engine's codes.
 | `K_POISON` | 3 |
 | `LOCK_TIMEOUT_MS` | 2000 |
 | `PULL_FALLBACK_MS` | 300 000 |
+| `JOINED_PULL_FAULT_MS` | 300 000: how long a joined scope's pulls fail before what waits on it is released (§7.7) |
 | Backoff | base 1000 ms; ceiling 300 000 ms, or 30 000 ms while `liveHint`; full jitter |
 | Live reopen backoff | base 1000 ms; ceiling 30 000 ms; full jitter; `k` resets after 30 000 ms open |
 | `LIVE_PING_MS` | 25 000: the client sends `ping` after this long with no frame or `pong` received |

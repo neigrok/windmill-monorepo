@@ -13,7 +13,7 @@ import { commitAct } from '../client/acts.js';
 import { CommitError, commit } from '../client/commit.js';
 import { release, releaseAll, releaseDue, undo } from '../client/hold.js';
 import { anonCount, cancelSignIn, discardUnsent, engineStart, epochChange, reidentify, renewActor, signIn, signOut } from '../client/lifecycle.js';
-import { onFrame, onPullResponse, pullRequest } from '../client/puller.js';
+import { onFrame, onPullResponse, pullRequest, releaseJoined } from '../client/puller.js';
 import { dismiss } from '../client/refusal.js';
 import { Device } from '../client/replica.js';
 import { nextPush, onHello, onPushResponse, ResponseError } from '../client/sender.js';
@@ -203,6 +203,9 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
             ...(step.settle === undefined ? {} : { settle: step.settle }),
             ...(reconciled === null ? {} : { inSet: (scope) => reconciled.includes(scope) }),
           }));
+          break;
+        case 'releaseJoined':
+          answer(releaseJoined(replica, ctx, step.scope));
           break;
         case 'frame':
           answer(onFrame(replica, ctx, step.frame, reconciled === null ? undefined : (scope) => reconciled.includes(scope)));
