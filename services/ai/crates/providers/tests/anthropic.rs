@@ -1,9 +1,9 @@
 use std::time::{Duration, Instant};
 
 use ai_providers::{
-    Anthropic, AssistantMessage, CarryKey, Certainty, CountSource, Effort, FailureCode,
-    FailureKind, ModelProfile, Part, PreparedText, Reasoning, RefusalReason, Secret, Stop,
-    TextEvent, TextOutcome, TextRequest, Usage, ValidationError,
+    Anthropic, AssistantMessage, CarryKey, Certainty, CountFallback, CountSource, Effort,
+    FailureCode, FailureKind, InputCount, ModelProfile, Part, PreparedText, Reasoning,
+    RefusalReason, Secret, Stop, TextEvent, TextOutcome, TextRequest, Usage, ValidationError,
 };
 use serde_json::{Value, json};
 use tokio::{
@@ -20,11 +20,21 @@ struct HttpFixture {
 
 impl HttpFixture {
     async fn new(replies: Vec<(u16, String, Duration)>) -> Self {
+        Self::with_headers(
+            replies
+                .into_iter()
+                .map(|(status, body, delay)| (status, "", body, delay))
+                .collect(),
+        )
+        .await
+    }
+
+    async fn with_headers(replies: Vec<(u16, &'static str, String, Duration)>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let (tx, requests) = mpsc::unbounded_channel();
         let task = tokio::spawn(async move {
-            for (status, body, delay) in replies {
+            for (status, headers, body, delay) in replies {
                 let (mut socket, _) = listener.accept().await.unwrap();
                 let mut data = Vec::new();
                 let mut buffer = [0u8; 4096];
@@ -64,7 +74,7 @@ impl HttpFixture {
                     continue;
                 }
                 let response = format!(
-                    "HTTP/1.1 {status} Fixture\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nRequest-Id: req_fixture_1\r\nLocation: /must-not-follow\r\nConnection: close\r\n\r\n{body}",
+                    "HTTP/1.1 {status} Fixture\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nRequest-Id: req_fixture_1\r\nLocation: /must-not-follow\r\n{headers}Connection: close\r\n\r\n{body}",
                     body.len()
                 );
                 let _ = socket.write_all(response.as_bytes()).await;
@@ -277,7 +287,7 @@ async fn count_deadline_covers_response_body_and_falls_back_to_conservative_raw_
     let prepared = client.prepare(request(), &profile()).unwrap();
     let start = Instant::now();
     let count = client.count(&prepared).await.unwrap();
-    assert_eq!(count.source, CountSource::Fallback);
+    assert_eq!(count.source, CountSource::Fallback(CountFallback::Deadline));
     assert!(start.elapsed() < Duration::from_millis(2500));
     let (_, mut body) = fixture.requests.recv().await.unwrap();
     body["max_tokens"] = json!(2048);
@@ -637,7 +647,10 @@ async fn fallback_covers_images_and_count_rejection_never_dispatches() {
         count.input_tokens,
         serde_json::to_vec(&wire).unwrap().len() as u64 + 4784 + 286
     );
-    assert_eq!(count.source, CountSource::Fallback);
+    assert_eq!(
+        count.source,
+        CountSource::Fallback(CountFallback::Unavailable)
+    );
     let refusal = client.count(&prepared).await.unwrap_err();
     assert_eq!(refusal.code, FailureCode::ProviderRejected);
     assert_eq!(refusal.certainty, Certainty::Unconsumed);
@@ -701,7 +714,10 @@ async fn provider_request_limit_counts_exact_serialized_bytes_including_escapes(
     body["max_tokens"] = json!(2048);
     body["stream"] = json!(true);
     let base_size = serde_json::to_vec(&body).unwrap().len();
-    assert_eq!(count.source, CountSource::Fallback);
+    assert_eq!(
+        count.source,
+        CountSource::Fallback(CountFallback::Unavailable)
+    );
     assert_eq!(count.input_tokens, base_size as u64 + 286);
     for extra in [0, 1] {
         let mut input = request();
@@ -839,5 +855,102 @@ async fn refusals_carry_the_classified_reason_on_the_messages_and_count_paths() 
             );
             assert!(!format!("{failure:?}").contains("PRIVATE_PROVIDER_ERROR_TEXT"));
         }
+    }
+}
+
+#[tokio::test]
+async fn a_rate_limited_count_is_asked_once_more_when_its_retry_after_fits_the_deadline() {
+    let mut fixture = HttpFixture::with_headers(vec![
+        (
+            429,
+            "Retry-After: 1\r\n",
+            "{\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\"}}".into(),
+            Duration::ZERO,
+        ),
+        (200, "", "{\"input_tokens\":50}".into(), Duration::ZERO),
+    ])
+    .await;
+    let client = Anthropic::new(
+        &fixture.url,
+        Secret::new("test".into()),
+        CarryKey::new([7; 32]),
+    )
+    .unwrap();
+    let prepared = client.prepare(request(), &profile()).unwrap();
+    let start = Instant::now();
+    let count = client.count(&prepared).await.unwrap();
+    let elapsed = start.elapsed();
+    assert_eq!(
+        count,
+        InputCount {
+            input_tokens: 50,
+            source: CountSource::Retried,
+        }
+    );
+    assert!(elapsed >= Duration::from_secs(1) && elapsed < Duration::from_secs(2));
+    let (_, first) = fixture.requests.recv().await.unwrap();
+    let (_, second) = fixture.requests.recv().await.unwrap();
+    assert_eq!(first, second);
+}
+
+#[tokio::test]
+async fn a_retry_after_past_the_deadline_falls_back_at_once_and_keeps_later_counts_off_the_door() {
+    let mut fixture = HttpFixture::with_headers(vec![
+        (429, "Retry-After: 30\r\n", "{}".into(), Duration::ZERO),
+        (200, "", "{\"input_tokens\":50}".into(), Duration::ZERO),
+    ])
+    .await;
+    let client = Anthropic::new(
+        &fixture.url,
+        Secret::new("test".into()),
+        CarryKey::new([7; 32]),
+    )
+    .unwrap();
+    let prepared = client.prepare(request(), &profile()).unwrap();
+    let start = Instant::now();
+    let first = client.count(&prepared).await.unwrap();
+    let second = client.count(&prepared).await.unwrap();
+    assert!(start.elapsed() < Duration::from_millis(500));
+    let ceiling = first.input_tokens;
+    assert_eq!(
+        [first, second],
+        [InputCount {
+            input_tokens: ceiling,
+            source: CountSource::Fallback(CountFallback::RateLimited),
+        }; 2]
+    );
+    assert!(fixture.requests.recv().await.is_some());
+    assert!(fixture.requests.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn a_429_without_retry_after_and_a_second_429_both_fall_back_rate_limited() {
+    let mut fixture = HttpFixture::with_headers(vec![
+        (429, "", "{}".into(), Duration::ZERO),
+        (429, "Retry-After: 0\r\n", "{}".into(), Duration::ZERO),
+        (429, "Retry-After: 0\r\n", "{}".into(), Duration::ZERO),
+        (200, "", "{\"input_tokens\":50}".into(), Duration::ZERO),
+    ])
+    .await;
+    let client = Anthropic::new(
+        &fixture.url,
+        Secret::new("test".into()),
+        CarryKey::new([7; 32]),
+    )
+    .unwrap();
+    let prepared = client.prepare(request(), &profile()).unwrap();
+    let without = client.count(&prepared).await.unwrap();
+    let twice = client.count(&prepared).await.unwrap();
+    let after = client.count(&prepared).await.unwrap();
+    assert_eq!(
+        [without.source, twice.source, after.source],
+        [
+            CountSource::Fallback(CountFallback::RateLimited),
+            CountSource::Fallback(CountFallback::RateLimited),
+            CountSource::Provider,
+        ]
+    );
+    for _ in 0..4 {
+        assert!(fixture.requests.recv().await.is_some());
     }
 }

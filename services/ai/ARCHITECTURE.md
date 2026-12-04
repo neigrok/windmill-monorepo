@@ -104,8 +104,10 @@ difference.
 ## Task and content lifetimes
 
 A service-owned task retains each admitted call after its HTTP reader disconnects. The provider
-adapter has no retry or redirect policy. A malformed or oversized provider stream is drained with
-content discarded, bounded by the call deadline. Only known unconsumed work releases a reservation.
+adapter follows no redirect. It paces its counts and retries nothing but a count the provider
+rate-limited, once, when its `retry-after` ends within the count's deadline (spec §8.1). A malformed
+or oversized provider stream is drained with content discarded, bounded by the call deadline. Only
+known unconsumed work releases a reservation.
 Live provider writes have a one-second deadline; cancellation drops the unfinished transport write.
 Attempted audio remains accounted even when that write times out. A ping from the provider is
 answered by the session's next read or write rather than a write of its own, so a read that loses
@@ -177,7 +179,9 @@ Shared-pool crossings are recorded transactionally with an outbox and reported w
 a crossing that does not read is reported and the others still are. A `paused` refusal line names
 its `ceiling`: `fuse` or `background_hour`. A live session's terminal line cut `went_away` names how
 in `went_away`: `closed`, `unread`, `unanswered` or `quiet`, and a `quiet` one counts its
-`late_frames`. A background call's terminal line and its refusal
+`late_frames`. A text call's terminal line, and a text refusal after its count, names in `count` a
+count the provider's first answer did not give: `retried`, `rate_limited`, `paced`, `deadline` or
+`unavailable`. A background call's terminal line and its refusal
 lines carry `client: server` and `tier: background`, except an `accounting_unavailable` refusal,
 whose line has no tier. Pre-authentication refusals, rate refusals and `busy` refusals,
 background work's included, are aggregated by code, `busy` also by its reason, with no tier or

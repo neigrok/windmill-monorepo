@@ -158,6 +158,16 @@ and `share` when one principal's arriving bodies hold its share of them. A stead
 `arrivals` count is one client holding bodies open; a steady `bodies` count is many principals
 sending bodies at once, whether a burst of real traffic or a spread attack.
 
+A text call's line, or a text refusal after its count, carries `count` when the provider's
+counting door did not count it at the first ask: `retried` when a 429 was waited out and the second
+answer counted it, and when it fell back to one token a byte, `rate_limited`, `paced`, `deadline`
+or `unavailable` (spec §8.1). A fallback reserves several times the counted input, so a
+`subject_exhausted` refusal with a `count` may have fitted with a count. A steady `rate_limited`
+stream means the organization's counting limit is below the service's pace: read it on the
+console's rate limits page, then ask for a higher one or lengthen `COUNT_PACE` in the adapter. A
+steady `paced` stream means text calls arrive faster than the pace lets counts leave; shorten
+`COUNT_PACE` only as far as that limit allows.
+
 A refused call has no ledger row. Investigate its bounded refusal code and time window instead.
 `subject_exhausted` names the principal's own allowance; `free_day_exhausted` and
 `free_month_exhausted` name shared budgets; `funding_required` means the effective tier lacks the

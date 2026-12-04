@@ -52,3 +52,40 @@ fn cache_breakdown_must_reconcile_and_usage_must_exist() {
         })
     );
 }
+
+#[test]
+fn counts_leave_the_door_a_pace_apart_and_one_that_cannot_leave_before_its_deadline_falls_back() {
+    let now = Instant::now();
+    let deadline = now + Duration::from_millis(30);
+    let mut door = CountDoor {
+        next: now,
+        closed_until: now,
+    };
+    let slots: Vec<_> = (0..4).map(|_| door.slot(now, deadline)).collect();
+    assert_eq!(
+        slots,
+        [
+            Ok(now),
+            Ok(now + COUNT_PACE),
+            Ok(now + 2 * COUNT_PACE),
+            Err(CountFallback::Paced),
+        ]
+    );
+    door.close(now + Duration::from_millis(10));
+    door.close(now + Duration::from_millis(5));
+    let later = now + Duration::from_millis(40);
+    assert_eq!(
+        door.slot(later, later + COUNT_DEADLINE),
+        Ok(later),
+        "a door closed in the past holds nothing back"
+    );
+    door.close(later + COUNT_DEADLINE);
+    assert_eq!(
+        door.slot(later, later + COUNT_DEADLINE),
+        Err(CountFallback::RateLimited)
+    );
+    assert_eq!(
+        door.slot(later, later + COUNT_DEADLINE + Duration::from_millis(1)),
+        Ok(later + COUNT_DEADLINE)
+    );
+}
