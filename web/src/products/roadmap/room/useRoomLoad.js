@@ -12,7 +12,8 @@ import { peekBorn, takePlantNote } from '../persistence/ViewPrefs.js';
 import { reportRoadmapFailure } from '../reportFailure.js';
 import { frontierTarget, opensOnFrontier, viewportInsets } from '../graph/viewport.js';
 import { track } from '../../../telemetry/beacon.js';
-import { OPENING_MARKS, ReplicaReading } from './ReplicaReading.js';
+import { OPENING_MARKS } from './openingMarks.js';
+import { ReplicaReading } from './ReplicaReading.js';
 
 // A saved camera the layout and its format still mean, and the step that place remembered if the tree still holds it.
 function savedPlace(place, seed) {
@@ -87,18 +88,23 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
       const remembers = !demo && desktopEditorRef.current;
       const sinceIds = ReturnLedger.since(completed, remembers ? returnLedger.load(seed.id) : null, states);
       const born = owner && peekBorn(seed.id);
-      const place = savedPlace(placeKept ? placeStore.load(layoutRef.current.name) : null, seed);
-      const onFrontier = opensOnFrontier({ savedCamera: place.camera, owner, born, stepCount: seed.nodes.length });
+      // Where the person left this roadmap under a layout engine: the camera and the step that place remembered.
+      const keptPlace = (layoutUsed) => savedPlace(placeKept ? placeStore.load(layoutUsed) : null, seed);
       const arrivalSummary = born
         ? plantedToast({ quest: plantNoteRef.current.quest, count: seed.nodes.length, done: [...states.values()].filter((state) => state === 'complete').length })
         : null;
-      // The Graph's first picture of a tree, laid out and handed to the scene with the camera the room opens it on. Drawn
-      // after the Board painted, it hands the scene again what the room told it while it held no picture: the states,
-      // the arcs and the selection.
+      // The Graph's first picture of a tree, laid out and handed to the scene with the camera the room opens it on, the
+      // place kept under the layout it used. Drawn after the Board painted, it hands the scene again what the room told it
+      // while it held no picture (the states, the arcs, the selection and a Coach preview standing over it) and keeps the
+      // step the person has open as the place's; answers the place it read.
       const drawGraph = (shown, marks, { late }) => {
         const shownStates = domainReading(shown, marks).states;
-        const model = shown.toRenderModel(structure.layoutPositions(shown), shownStates);
+        const positions = structure.layoutPositions(shown);
+        const place = keptPlace(layoutRef.current.name);
+        const onFrontier = opensOnFrontier({ savedCamera: place.camera, owner, born, stepCount: seed.nodes.length });
+        const model = shown.toRenderModel(positions, shownStates);
         const mountedScene = sceneRef.current;
+        const preview = late ? mountedScene?.preview ?? null : null;
         if (sinceIds.length) mountedScene?.armReturnRecap(sinceIds, welcomeBackToast({ count: sinceIds.length }));
         if (onFrontier) mountedScene?.suppressArrival();
         if (arrivalSummary) mountedScene?.setArrivalSummary(arrivalSummary);
@@ -116,21 +122,32 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
           mountedScene.setSelection(selection.selectedIdRef.current);
           mountedScene.setSelectedSet(selection.selectedIdsRef.current);
           mountedScene.setSelectedEdges(selection.selectedEdgesRef.current);
+          if (preview) mountedScene.showPreview(preview);
         }
-        if (placeKept && mountedScene) placeStore.save({ treeId: seed.id, layout: layoutRef.current.name, camera: mountedScene.getViewpoint(), selectedId: place.selection });
+        const selectedId = late ? selection.selectedIdRef.current : place.selection;
+        if (placeKept && mountedScene) placeStore.save({ treeId: seed.id, layout: layoutRef.current.name, camera: mountedScene.getViewpoint(), selectedId });
         performance.mark(OPENING_MARKS.graphLaidOut);
-        return { model, bounds: mountedScene?.getBounds() ?? null };
+        return { picture: { model, bounds: mountedScene?.getBounds() ?? null }, place };
       };
       const boardFirst = room.opensRef.current?.({ owner, reader: !demo && seed.mine !== true, empty: nextTree.nodes.length === 0 }) === 'board';
-      structure.holdPicture(boardFirst ? () => drawGraph(treeRef.current, progressActs.snapshot, { late: true }) : null);
-      const picture = boardFirst ? null : drawGraph(nextTree, overlay, { late: false });
+      // A held picture that cannot be drawn stops the room as a load that fails does.
+      structure.holdPicture(boardFirst ? () => {
+        try {
+          return drawGraph(treeRef.current, progressActs.snapshot, { late: true }).picture;
+        } catch (error) {
+          if (!cancelled) failed(error);
+          return null;
+        }
+      } : null);
+      const drawn = boardFirst ? null : drawGraph(nextTree, overlay, { late: false });
+      const place = drawn?.place ?? keptPlace(layoutRef.current.name);
 
       projectionRef.current = seed;
       treeRef.current = nextTree;
       seedRef.current = seed;
       progressActs.adoptLoaded(overlay);
       activity.seedActivity({ tree: nextTree, states, completedAt: overlay.completedAt, serverActivity: read.serverActivity ?? [] });
-      structure.install(nextTree, picture);
+      structure.install(nextTree, drawn?.picture ?? null);
       setTreeVisibility(seed.visibility ?? null);
       setTreeMine(seed.mine ?? false);
       setTreePlace(sits);
@@ -163,17 +180,21 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
     }
 
     // The repository reports its own transport failures; anything else that stops the load reports `roadmap-load`.
-    loadTree().catch((error) => {
-      if (cancelled) return;
+    function failed(error) {
       console.warn('[tree] load failed', treeId, error);
       reportRoadmapFailure('roadmap-load', error);
       setLoadError(true);
       setLoading(false);
+    }
+    loadTree().catch((error) => {
+      if (!cancelled) failed(error);
     });
     return () => {
+      // A room left before its held picture was drawn draws it as it goes, so the place it keeps is the one an opening
+      // that drew it would have kept.
+      structure.drawPicture();
       cancelled = true;
       wanted.abort();
-      structure.holdPicture(null);
       dismissToast('left');
       reading.close();
       readingRef.current = null;

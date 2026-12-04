@@ -266,8 +266,10 @@ class Device {
       });
       socket.on('close', () => device.following.clear());
     });
-    page.on('pageerror', () => device.errors.push('pageerror'));
-    page.on('console', (message) => { if (message.type() === 'error' && !/Failed to load resource|net::ERR/.test(message.text())) device.errors.push('console'); });
+    // Each error by its kind and its first line, cut at 200 characters: the pages hold the run's fixtures, never a person's words.
+    const firstLine = (text) => String(text).split('\n')[0].slice(0, 200);
+    page.on('pageerror', (error) => device.errors.push(`pageerror: ${firstLine(error?.message ?? error)}`));
+    page.on('console', (message) => { if (message.type() === 'error' && !/Failed to load resource|net::ERR/.test(message.text())) device.errors.push(`console: ${firstLine(message.text())}`); });
     return device;
   }
 
@@ -856,7 +858,7 @@ async function scenarios(browser, { secret, second, session, intake, empty, carr
     await yourRoadmaps(browser, { session, lister }, check, devices);
     await demoVisits({ session, demoer }, check);
     await check('no device logged an error', async () => {
-      assert.deepEqual(devices.flatMap((device) => device.errors), [], 'no page threw and no console logged an error');
+      assert.deepEqual(devices.flatMap((device) => device.errors), [], `no page threw and no console logged an error: ${JSON.stringify(devices.flatMap((device) => device.errors))}`);
     });
     await check('§7: no page asked the server for a route the move retires', async () => {
       assert.deepEqual(Object.fromEntries(refused), {}, 'the pages asked the server for none of them');

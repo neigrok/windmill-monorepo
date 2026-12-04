@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RoadmapProduct } from '../../../../../packages/api-contract/sync/reference/roadmap/product.js';
 import { Harness } from '../../../platform/domain-kit/harness.js';
-import { roadmapRegistry } from '../domain/vectors.js';
+import { readFileSync } from 'node:fs';
+import { roadmapRegistry, runRead } from '../domain/vectors.js';
 import { CreateRoadmap, CreateSubtree } from '../../../../src/products/roadmap/domain/roadmaps.js';
 import { CreateStep } from '../../../../src/products/roadmap/domain/steps.js';
 import { Complete, SetPointer } from '../../../../src/products/roadmap/domain/progress.js';
@@ -122,4 +123,19 @@ test('a roadmap a pull is still bringing waits without being read, and once read
   } finally {
     a.close();
   }
+});
+
+test('a held roadmap is readable exactly where the domain reads it as read, in every roadmap case of the replica corpus', () => {
+  const cases = JSON.parse(readFileSync(new URL('../../../../../packages/api-contract/roadmap/domain/replica.json', import.meta.url), 'utf8'))
+    .filter(({ input }) => input.operation === 'roadmap');
+  const answers = cases.map(({ name, input }) => {
+    const held = new HeldRoadmap({ id: input.id, record: input.listed ?? null, tree: input.tree, overlay: input.overlay?.drawn ?? [],
+      queued: input.overlay?.queued ?? [], read: input.read, made: input.made ?? false });
+    return { name, readable: held.readable, domain: held.tree(roadmapRegistry).read === 'loaded' };
+  });
+  assert.deepEqual(answers, cases.map(({ name, input }) => {
+    const read = runRead(input).read === 'loaded';
+    return { name, readable: read, domain: read };
+  }));
+  assert.equal(cases.length, 10);
 });

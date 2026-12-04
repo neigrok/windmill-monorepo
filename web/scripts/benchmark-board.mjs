@@ -10,15 +10,16 @@
 // planter.mjs) with a key it makes, once a database: a roadmap of the fixture's title is planted already. Layout shares
 // need names, so they read n/a unless --base serves an unminified build, which needs the offline shell's precache budget off too.
 //
-// --mode opening measures only a new browser's first visit, --runs times each, and splits it by phase: the boot until the
-// first pull, the pulls (count, time, bytes), the room's wait for the whole copy (the room's `roadmap.open.whole` mark), the
-// domain's read of it (`roadmap.open.read`), the render until the first card, and the Graph's layout after it
-// (`roadmap.graph.laidOut`). --network fast4g adds 150 ms of latency and 9 Mbit/s down to every request.
+// --mode opening measures only a new browser's first visit, --runs times each, and splits it by phase from the marks the
+// room leaves (`src/products/roadmap/room/openingMarks.js`): the boot until the first pull, the pulls (count, time, bytes),
+// the wait for the whole copy, the domain's read of it, the render until the first card, and the Graph's layout after it.
+// A build whose room leaves no marks fails the run. --network fast4g adds 150 ms of latency and 9 Mbit/s down to every request.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { chromium } from 'playwright';
 import { largeRoadmap } from '../test/products/roadmap/fixtures/largeRoadmap.js';
+import { OPENING_MARKS } from '../src/products/roadmap/room/openingMarks.js';
 import { RoadmapPlanter } from './roadmap-rig/planter.mjs';
 
 const VIEWPORTS = [
@@ -34,7 +35,6 @@ const NETWORKS = {
   none: null,
   fast4g: { offline: false, latency: 150, downloadThroughput: (9 * 1024 * 1024) / 8, uploadThroughput: (1.5 * 1024 * 1024) / 8 },
 };
-const OPENING_MARKS = { whole: 'roadmap.open.whole', read: 'roadmap.open.read', graph: 'roadmap.graph.laidOut' };
 
 function argumentsOf(argv) {
   const named = new Map();
@@ -209,16 +209,21 @@ async function measureOpening({ browser, site, fixture, viewport, rate }) {
   await cdp.send('Emulation.setCPUThrottlingRate', { rate });
   await page.goto(`${site.base}/#/app/${fixture.id}`);
   await page.waitForFunction(() => window.__probe.marks.card);
-  await page.waitForFunction((name) => performance.getEntriesByName(name, 'mark').length > 0, OPENING_MARKS.graph, { timeout: 20000 }).catch(() => {});
+  // A room opening on the Board draws the Graph at most two seconds after the first card; a mark that never comes is a
+  // build or a room that no longer says its phases, and the run fails rather than reading it as nothing.
+  await page.waitForFunction((name) => performance.getEntriesByName(name, 'mark').length > 0, OPENING_MARKS.graphLaidOut, { timeout: 20000 })
+    .catch(() => { throw new Error(`the room left no ${OPENING_MARKS.graphLaidOut} mark within 20 seconds of its first card`); });
   const opened = await page.evaluate((names) => {
     const at = (name) => performance.getEntriesByName(name, 'mark')[0]?.startTime ?? null;
-    return { card: window.__probe.marks.card, pulls: window.__probe.pulls, whole: at(names.whole), read: at(names.read), graph: at(names.graph) };
+    return { card: window.__probe.marks.card, pulls: window.__probe.pulls, whole: at(names.whole), read: at(names.read), graph: at(names.graphLaidOut) };
   }, OPENING_MARKS);
+  for (const [phase, at] of Object.entries({ whole: opened.whole, read: opened.read })) {
+    if (at === null) throw new Error(`the room left no ${OPENING_MARKS[phase]} mark`);
+  }
   await cdp.detach();
   await context.close();
-  const before = (moment) => (pull) => moment === null || pull.start < moment;
-  const pulls = opened.pulls.filter(before(opened.whole ?? opened.card));
-  const since = (from, to) => (from === null || to === null ? null : round(to - from));
+  const pulls = opened.pulls.filter((pull) => pull.start < opened.whole);
+  const since = (from, to) => (from === null ? null : round(to - from));
   const firstPull = pulls[0]?.start ?? null;
   return {
     roadmap: fixture.name, viewport: viewport.name, cpuThrottle: rate, network: site.network, machineLoad: Math.round(loadavg()[0]),

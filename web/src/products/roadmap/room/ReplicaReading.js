@@ -18,6 +18,7 @@ import { RoadmapScopes } from '../domain/roadmapRules.js';
 import { HttpTreeRepository } from '../persistence/HttpTreeRepository.js';
 import { reportRoadmapFailure } from '../reportFailure.js';
 import { HeldRoadmap, ReplicaRoadmap } from './ReplicaRoadmap.js';
+import { OPENING_MARKS } from './openingMarks.js';
 import { ReplicaSession } from './ReplicaSession.js';
 
 // How long a room that holds no whole copy of its roadmap waits on the engine to stand, and on the server from one answer
@@ -25,11 +26,6 @@ import { ReplicaSession } from './ReplicaSession.js';
 export const FIRST_COPY_MS = 10_000;
 
 const same = (a, b) => a.length === b.length && a.every((item, index) => item === b[index]);
-
-// The marks the room leaves on the page's timeline as a roadmap opens, named by phase only, for the opening benchmark
-// (`scripts/benchmark-board.mjs --mode opening`): the device holds the whole copy, the domain has read it, and the Graph
-// has laid it out.
-export const OPENING_MARKS = Object.freeze({ whole: 'roadmap.open.whole', read: 'roadmap.open.read', graphLaidOut: 'roadmap.graph.laidOut' });
 
 const opened = (read) => {
   performance.mark(OPENING_MARKS.read);

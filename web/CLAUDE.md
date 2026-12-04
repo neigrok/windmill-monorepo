@@ -381,7 +381,7 @@ step from the reader's Board and the roadmap's visibility from its share page, a
 has pulled the roadmap and follows it live. Against a local stack (`serve-built.mjs` renders no
 share page), pass the backend as `--api`. `scripts/benchmark-board.mjs` measures the Board under CPU throttling, on roadmaps
 it plants through MCP (`scripts/roadmap-rig/planter.mjs`); `--mode opening` measures only a new browser's first visit, by
-phase, from the marks the room leaves on the page's timeline (`room/ReplicaReading.js`'s `OPENING_MARKS`). It is a
+phase, from the marks the room leaves on the page's timeline (`src/products/roadmap/room/openingMarks.js`). It is a
 measuring tool, not a gate.
 
 ## Offline rooms and browser replicas

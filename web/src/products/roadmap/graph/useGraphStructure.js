@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { layoutTree } from '../layout/index.js';
 import { SkillTree } from '../model/SkillTree.js';
 import { domainReading } from '../model/domainReads.js';
@@ -6,7 +6,7 @@ import { makeRenderable } from '../model/renderableGraph.js';
 import { GRAPH_TOAST, cycleToast } from '../copy.js';
 
 const NO_BOUNDS = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
-// How long a held picture waits for an idle moment before it is drawn all the same.
+// How long a held picture waits for an idle moment, from the Board's first paint, before it is drawn all the same.
 const IDLE_PICTURE_MS = 2000;
 
 // From a changed roadmap to the picture: validate the DAG, lay it out and hand the scene its model. A room that opens on the
@@ -22,6 +22,7 @@ export function useGraphStructure({ room, progressActs, showToast, syncLegendFro
   const layoutCacheRef = useRef({ signature: '', result: null });
   const invalidRef = useRef(false);
   const pictureRef = useRef(null); // the Graph's first picture of the open tree, while it is held
+  const drawByRef = useRef(null); // the moment a held picture is drawn by, however often the tree changes meanwhile
 
   // Everything a layout reads: the engine, the DAG and order (the trunk), color and createdAt (trunk election and
   // sibling ties) — and the label only for an engine that reserves each caption's box, so a rename never re-runs the
@@ -104,8 +105,12 @@ export function useGraphStructure({ room, progressActs, showToast, syncLegendFro
     setBounds(picture ? picture.bounds : NO_BOUNDS);
   }, []);
 
-  // `draw` draws the Graph's first picture of the tree as it then stands and answers `{ model, bounds }`.
-  const holdPicture = useCallback((draw) => { pictureRef.current = draw; }, []);
+  // `draw` draws the Graph's first picture of the tree as it then stands and answers `{ model, bounds }`, or null where it
+  // could not, which it has said.
+  const holdPicture = useCallback((draw) => {
+    pictureRef.current = draw;
+    drawByRef.current = null;
+  }, []);
 
   const pictureHeld = useCallback(() => pictureRef.current !== null, []);
 
@@ -114,21 +119,29 @@ export function useGraphStructure({ room, progressActs, showToast, syncLegendFro
     if (!draw) return;
     pictureRef.current = null;
     const picture = draw();
+    if (!picture) return;
     setRenderModel(picture.model);
     setBounds(picture.bounds);
   }, []);
 
-  // Draws a held picture once the page is idle after the Board's paint; answers how to call it off.
+  // Draws a held picture once the page is idle after the Board's paint, and at most `IDLE_PICTURE_MS` after the first time
+  // it was asked; answers how to call it off.
   const drawWhenIdle = useCallback(() => {
     if (!pictureRef.current) return undefined;
+    drawByRef.current ??= performance.now() + IDLE_PICTURE_MS;
+    const timeout = Math.max(0, drawByRef.current - performance.now());
     if (globalThis.requestIdleCallback) {
-      const idle = requestIdleCallback(drawPicture, { timeout: IDLE_PICTURE_MS });
+      const idle = requestIdleCallback(drawPicture, { timeout });
       return () => cancelIdleCallback(idle);
     }
     let timer = null;
     const frame = requestAnimationFrame(() => { timer = setTimeout(drawPicture, 0); });
     return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
   }, [drawPicture]);
+
+  // A room that leaves draws its held picture first, while its scene still stands: the room's hooks after this one take
+  // the scene down as they leave.
+  useLayoutEffect(() => () => drawPicture(), [drawPicture]);
 
   const reorderHint = useCallback(() => layoutCacheRef.current.result?.engine.constructor.reorder ?? 'none', []);
 
