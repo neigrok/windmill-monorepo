@@ -79,19 +79,6 @@ enum Seat {
     Picture,
 }
 
-impl Arriving {
-    fn seats(&mut self, seat: Seat) -> &mut usize {
-        match seat {
-            Seat::Waiting => &mut self.waiting,
-            Seat::Picture => &mut self.pictures,
-        }
-    }
-
-    fn is_empty(&self) -> bool {
-        self.calls.is_empty() && self.waiting == 0 && self.pictures == 0
-    }
-}
-
 struct Claim {
     background: bool,
     released: Arc<Notify>,
@@ -214,7 +201,7 @@ fn leave(principals: &mut ArrivingPrincipals, principal: &str, depart: impl FnOn
         return;
     };
     depart(arriving);
-    if arriving.is_empty() {
+    if arriving.calls.is_empty() && arriving.waiting == 0 && arriving.pictures == 0 {
         principals.remove(principal);
     }
 }
@@ -234,7 +221,10 @@ impl Drop for Place {
     fn drop(&mut self) {
         let mut principals = self.principals.lock().unwrap_or_else(|e| e.into_inner());
         leave(&mut principals, &self.principal, |arriving| {
-            *arriving.seats(self.seat) -= 1;
+            match self.seat {
+                Seat::Waiting => arriving.waiting -= 1,
+                Seat::Picture => arriving.pictures -= 1,
+            }
         });
     }
 }

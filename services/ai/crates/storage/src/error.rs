@@ -72,20 +72,6 @@ impl Cause {
             Self::Other => "other",
         }
     }
-
-    fn of_sqlstate(code: &str) -> Self {
-        match code {
-            "57014" => Self::StatementTimeout,
-            "55P03" => Self::LockTimeout,
-            "57P01" | "57P02" | "57P03" => Self::Restarting,
-            "53300" => Self::Saturated,
-            "40001" => Self::Serialization,
-            "40P01" => Self::Deadlock,
-            "25006" => Self::ReadOnly,
-            code if code.starts_with("08") => Self::Connection,
-            code => Sqlstate::new(code).map_or(Self::Other, Self::Sqlstate),
-        }
-    }
 }
 
 impl From<Cause> for LedgerError {
@@ -109,10 +95,18 @@ impl From<sqlx::Error> for LedgerError {
         Self::Unavailable(match error {
             Error::Io(_) | Error::Tls(_) => Cause::Connection,
             Error::PoolTimedOut => Cause::PoolTimeout,
-            Error::Database(error) => error
-                .code()
-                .as_deref()
-                .map_or(Cause::Other, Cause::of_sqlstate),
+            Error::Database(error) => match error.code().as_deref() {
+                Some("57014") => Cause::StatementTimeout,
+                Some("55P03") => Cause::LockTimeout,
+                Some("57P01" | "57P02" | "57P03") => Cause::Restarting,
+                Some("53300") => Cause::Saturated,
+                Some("40001") => Cause::Serialization,
+                Some("40P01") => Cause::Deadlock,
+                Some("25006") => Cause::ReadOnly,
+                Some(code) if code.starts_with("08") => Cause::Connection,
+                Some(code) => Sqlstate::new(code).map_or(Cause::Other, Cause::Sqlstate),
+                None => Cause::Other,
+            },
             Error::RowNotFound => Cause::RowNotFound,
             Error::ColumnNotFound(_)
             | Error::ColumnIndexOutOfBounds { .. }
