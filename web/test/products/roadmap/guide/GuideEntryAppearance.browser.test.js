@@ -20,7 +20,7 @@ test('the owner\'s guide row at the foot of the title menu says each state as I.
         await page.evaluate(() => document.fonts.ready);
         const row = await guideRow(page);
         const actual = await row.evaluate((button) => {
-          const menu = button.closest('[role="menu"]').getBoundingClientRect();
+          const menu = button.closest('.st-switcher-menu').getBoundingClientRect();
           const box = button.getBoundingClientRect();
           const icon = button.querySelector('svg');
           const detail = button.querySelector('.st-guide-menu-row-detail');
@@ -42,7 +42,7 @@ test('the owner\'s guide row at the foot of the title menu says each state as I.
           inset: [7, 7, 7], radius: '6px', icon: ['lucide lucide-book-open', 16], fonts: ['400 14px', expected.detail ? '12px' : null],
         }, `${width} ${theme} ${state}`);
         if (process.env.GUIDE_ARTIFACT_DIR && width === 1440 && ['own', 'empty'].includes(state)) {
-          const menu = await page.getByRole('menu').boundingBox();
+          const menu = await page.locator('.st-switcher-menu').boundingBox();
           await page.screenshot({ path: `${process.env.GUIDE_ARTIFACT_DIR}/title-menu-${state === 'own' ? 'guide-written' : 'add-guide'}-${theme}.png`,
             clip: { x: 0, y: 0, width: menu.x + menu.width + 40, height: menu.y + menu.height + 40 } });
         }

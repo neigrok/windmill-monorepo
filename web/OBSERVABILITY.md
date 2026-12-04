@@ -528,7 +528,7 @@ goes through `countBucket`: `0/1/2-5/6-20/21+`.
 | Roadmap sheet closed | `roadmap_sheet` | `step: close`, `via: close/escape/scrim` |
 | Tablet Board load-error recovery switcher | `roadmap_recovery` | `step: open/close/search/expand/collapse/switch/new/browse/retry`, `place: account/device` |
 | Recovery list result; no roadmap IDs, titles, query or counts | `roadmap_recovery` | `step: list`, `place: account/device`, `outcome: available/empty/failed` |
-| Tablet and desktop roadmap switcher; a rename once the request succeeded | `roadmap_sheet` | `step: open/switch/new/browse/rename`, `door: switcher` |
+| Tablet and desktop roadmap switcher; a rename once the request succeeded; a search once per opening, on the first character typed in its field | `roadmap_sheet` | `step: open/switch/new/browse/rename/search`, `door: switcher` |
 | The person's roadmaps on the device's copy, once each visit as the list first reads | `roadmap_your_roadmaps` | `step: shown`, `count: 0/1/2-5/6-20/21+` |
 | The person's roadmaps on the device's copy: a row pressed | `roadmap_your_roadmaps` | `step: open` |
 | A roadmap's deletion held on the device's copy, its Undo shown on the person's roadmaps | `roadmap_deletion` | `step: held` |
