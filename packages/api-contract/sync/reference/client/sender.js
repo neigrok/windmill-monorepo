@@ -15,21 +15,26 @@ import { applyInverseResult, checkInverseResult, passesBarrier, resolveReference
 import { retainOutcome, stepPreimagesOver } from './journal.js';
 import { epochChange, reidentify, renewActor } from './lifecycle.js';
 import { resolveIfCovered } from './puller.js';
-import { applyAcceptedVersions, applyWriteMap, onRefused, refuseOutgrown } from './refusal.js';
+import { applyAcceptedVersions, applyWriteMap, joinedPredictions, joinedScopes, onRefused, refuseOutgrown } from './refusal.js';
 import { effectsOf, mergePredictions } from './projections.js';
 
 // §7.4 held back: the ready entries that depend (§7.7 step 3) on a held or held-back entry or on an
-// orphan awaiting its result (sent, or returned to ready), or touch a record an earlier held-back entry
-// touches, by a delta, a guard or a prediction.
+// orphan awaiting its result (sent, or returned to ready), that carry the born of a joined prediction
+// (§7.7) until a pull covers its scope, or touch a record an earlier held-back entry touches, by a
+// delta, a guard or a prediction.
 function heldBack(replica, registry) {
   const sources = new Dependents(registry);
   const touched = new Set();
   const back = new Set();
+  const unknown = new Set(replica.entries().flatMap((entry) => joinedPredictions(registry, entry))
+    .map(({ scope, delta }) => `${scopedKey(scope, delta.t, delta.id)}|${delta.born}`));
+  const carriesUnknown = (entry) => effectsOf(entry).some(({ scope, d }) => d.some((delta) => [delta.born, delta.life?.[1]]
+    .some((stamp) => stamp !== undefined && unknown.has(`${scopedKey(scope, delta.t, delta.id)}|${stamp}`))));
   for (const entry of replica.entries()) {
     if (entry.state === 'ready') {
       const records = [...effectsOf(entry).flatMap(({ scope, d }) => d.map((target) => scopedKey(scope, target.t, target.id))),
         ...(entry.intent.guard ?? []).map((guard) => scopedKey(entry.scope, guard.t, guard.id))];
-      if (sources.of(entry).any || records.some((record) => touched.has(record))) {
+      if (sources.of(entry).any || carriesUnknown(entry) || records.some((record) => touched.has(record))) {
         back.add(entry);
         for (const record of records) touched.add(record);
       }
@@ -270,7 +275,12 @@ function applyUnreadable(replica, ctx, entry, result, body) {
   entry.resultEpoch = body.epoch;
   replica.raiseAdmittedHigh((entry.intent.d ?? []).flatMap(stampsOf));
   if (result.write) applyWriteMap(replica, ctx, entry, result.write);
-  for (const projection of entry.predictions ?? []) projection.covered = true;
+  // A joined projection waits for the next pull of its scope, which rebases what later entries carry of it (§7.7).
+  const joined = joinedScopes(ctx.registry, entry);
+  for (const projection of entry.predictions ?? []) {
+    if (joined.has(projection.scope)) projection.resultSeq = 0;
+    else projection.covered = true;
+  }
   retainOutcome(replica, entry.localId, { epoch: body.epoch, n: result.n, outcome: 'ok' });
   resolveIfCovered(replica, ctx, entry);
   applyInverseResult(replica, entry, { s: 'refused', code: 'invalid' }, body.epoch);

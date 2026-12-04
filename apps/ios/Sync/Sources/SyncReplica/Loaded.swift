@@ -426,17 +426,18 @@ public struct LoadedReplica: Sendable {
   }
 
   // §7.5 step 2 an acked entry's coverage as it stands: an opted entry's projections each marked covered once its scope
-  // covers it, and the entry resolved once wholly covered. True when it resolved.
+  // covers it, but those in `holding`, joined projections not yet rebased (§7.7), and the entry resolved once wholly
+  // covered. True when it resolved.
   @discardableResult
-  public mutating func settle(_ localId: String) throws -> Bool {
+  public mutating func settle(_ localId: String, holding: Set<ScopeRef> = []) throws -> Bool {
     guard let entry = entry(localId) else { return false }
     var marked = entry
     marked.predictions = entry.predictions?.map { projection in
       var projection = projection
-      if covers(entry, in: projection.scope, at: projection.resultSeq) { projection.covered = true }
+      if !holding.contains(projection.scope) && covers(entry, in: projection.scope, at: projection.resultSeq) { projection.covered = true }
       return projection
     }
-    if covers(marked) {
+    if marked.predictions.map({ $0.allSatisfy(\.covered) }) ?? covers(marked) {
       try move(localId, .resolve)
       return true
     }

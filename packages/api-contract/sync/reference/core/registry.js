@@ -205,6 +205,11 @@ export class Registry {
     return [...this.types.values()].find((type) => type.governs === 'tree');
   }
 
+  // The scopes the record `(t, id)` governs: a tree's own scope and its owner's overlay of it; none for another type.
+  governedScopes(t, id) {
+    return this.type(t)?.governs === 'tree' ? [`tree/${id}`, `self/overlay/${id}`] : [];
+  }
+
   // `self/<product>`, `self/overlay/<T>`, `tree/<T>`, `device/<product>` → a registry scope kind.
   scopeKindOf(ref) {
     if (typeof ref !== 'string') return null;

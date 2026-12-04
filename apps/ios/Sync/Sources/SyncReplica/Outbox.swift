@@ -48,10 +48,7 @@ public struct Dependents: Sendable {
       }
       guard delta.creates else { continue }
       created.insert(ScopedKey(scope: scope, key: delta.key))
-      if registry.type(delta.key.type)?.governsTree == true {
-        governed.insert(.tree(delta.key.id.description))
-        governed.insert(.overlay(delta.key.id.description))
-      }
+      governed.formUnion(registry.governedScopes(of: delta.key))
     }
   }
 

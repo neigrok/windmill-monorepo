@@ -422,6 +422,55 @@ function applyScopedWriteMap(replica, ctx, command, write) {
   }
 }
 
+// The scopes a command's write map joined to another governing record's: those its retained targets of a governing type
+// whose id moved govern.
+export function joinedScopes(registry, command) {
+  return new Set((command.writeTargets ?? []).filter((target) => !sameJson(target.from, target.id))
+    .flatMap((target) => registry.governedScopes(target.t, target.id)));
+}
+
+// §7.7 joined predictions: the records an acked command predicted creating in a scope its write map joined to another
+// governing record's (a retained target of a governing type whose id moved), which no receipt stamped. The server
+// created none of them, so their predicted borns name no incarnation it holds, until a pull of that scope shows which
+// one does. Answers `{scope, delta}` for each, while its projection is uncovered.
+export function joinedPredictions(registry, command) {
+  if (command.state !== 'acked' || !command.predictions) return [];
+  const joined = joinedScopes(registry, command);
+  return command.predictions.filter((projection) => !projection.covered && joined.has(projection.scope)).flatMap(({ scope, d }) => {
+    const rows = command.acceptedEffects?.find((effect) => effect.scope === scope)?.rows ?? [];
+    const stamped = (delta) => rows.some((row) => row.t === delta.t && sameJson(row.id, delta.id) && row.slots.some(({ slot }) => slot.kind === 'born'));
+    return d.filter((delta) => delta.born !== undefined && delta.life?.[0] === 'alive' && delta.life[1] === delta.born && !stamped(delta))
+      .map((delta) => ({ scope, delta }));
+  });
+}
+
+// §7.5 step 2: a pull covers `scope`, a joined projection of `command`. Each record the command predicted there takes,
+// in the queued entries after it that carry its predicted born, the identity the scope gives it: the born of its
+// confirmed row, or, dead, of its spent id (which then meets record-dead, as a write to a record deleted elsewhere
+// does). With neither, the first such delta becomes the record's create at its entry's stamp, the prediction's values
+// under its own, and the later ones carry that create's born.
+export function rebaseJoined(replica, registry, command, scope) {
+  for (const { delta: predicted } of joinedPredictions(registry, command).filter((item) => item.scope === scope)) {
+    const unknown = predicted.born;
+    let born = replica.confirmedRow(scope, predicted.t, predicted.id)?.born ?? replica.spentBorn(scope, predicted.t, predicted.id);
+    for (const entry of laterUnacked(replica, command).filter(isQueued)) {
+      for (const delta of effectsOf(entry).filter((group) => group.scope === scope).flatMap(({ d }) => d)) {
+        if (delta.t !== predicted.t || !sameJson(delta.id, predicted.id) || (delta.born !== unknown && delta.life?.[1] !== unknown)) continue;
+        if (born === undefined) {
+          born = entry.stamp;
+          const values = Object.fromEntries(Object.entries(predicted.f ?? {}).map(([name, [value]]) => [name, [structuredClone(value), born]]));
+          delta.f = { ...values, ...delta.f };
+          delta.born = born;
+          delta.life = ['alive', born];
+          continue;
+        }
+        if (delta.born === unknown) delta.born = born;
+        if (delta.life?.[1] === unknown) delta.life = [delta.life[0], born];
+      }
+    }
+  }
+}
+
 // The receipt's accepted versions reach what the command wrote at its own stamps: its predictions move
 // to them, and what later queued entries carry of its ordinary deltas, of its predictions and, on a
 // replay, of its previous receipt follows them. The numbered ordinary deltas themselves never change;

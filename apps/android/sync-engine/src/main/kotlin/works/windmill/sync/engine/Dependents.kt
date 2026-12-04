@@ -22,10 +22,7 @@ internal class Dependents(private val registry: Registry, private val replaced: 
             delta.lattice.life?.let { if (it.stamp >= stamp) lives.add(Triple(scope, delta.key, it)) }
             if (!delta.creates) continue
             created.add(scope to delta.key)
-            if (registry.type(delta.key.type)?.json?.get("governs")?.str() == "tree") {
-                val id = delta.key.id.string ?: throw IllegalStateException("governing-id")
-                governed.add(ScopeRef.tree(id)); governed.add(ScopeRef.overlay(id))
-            }
+            governed.addAll(registry.governedScopes(delta.key))
         }
     }
     // A reference names the record its compiled leaf resolves to (E-8); a command's proposed creation names none.

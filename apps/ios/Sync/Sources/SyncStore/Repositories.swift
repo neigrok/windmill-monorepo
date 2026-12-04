@@ -69,6 +69,13 @@ public struct StoreTransaction {
     let journal = try answering == nil ? self.journal(of: handle, readsJournal, journaled: journaled) : .unread
     var entries = selection
     entries.localIds.formUnion(journal.namedLocalIds)
+    var reads = reads
+    // §7.5 step 2: a settle that covers a joined projection (§7.7 joined predictions) reads the records queued entries write
+    // in its scope, with those entries, so it rebases them; any other settle reads nothing more.
+    if let covered = selection.covered, !selection.all {
+      let queued = try joinedQueuedKeys(of: handle, covered)
+      if !queued.isEmpty { reads[covered.scope] = (reads[covered.scope] ?? RowSelection()).union(RowSelection(keys: queued)) }
+    }
     let cursors = try cursors(of: handle)
     var confirmed: [ScopeRef: Rows] = [:]
     var visibleBounds: [ScopeRef: [String: Int]] = [:]
@@ -240,6 +247,39 @@ public struct StoreTransaction {
       """), arguments: [id])
   }
 
+  // The records the replica's queued entries write in the scope `covered` settles, while an acked command with a write map
+  // has a projection there this settle covers; none otherwise, read through the projection index alone.
+  func joinedQueuedKeys(of handle: ReplicaHandle, _ covered: CoveredEntries) throws -> Set<RecordKey> {
+    let joined = try Bool.fetchOne(db.cachedStatement(sql: """
+      SELECT EXISTS (SELECT 1 FROM outbox_projection JOIN outbox USING (local_id)
+        WHERE outbox_projection.scope = ? AND outbox_projection.covered = 0 AND outbox_projection.result_seq <= ?
+          AND outbox.replica = ? AND outbox.state = 'acked' AND outbox.result_epoch = ? AND outbox.write_targets IS NOT NULL)
+      """), arguments: [covered.scope.text, covered.cleanSeq, handle.value, covered.epoch]) == true
+    return joined ? try queuedKeys(of: handle, in: covered.scope) : []
+  }
+
+  // The records the replica's queued entries, held or ready, write in `scope`, found through `outbox_touch`.
+  func queuedKeys(of handle: ReplicaHandle, in scope: ScopeRef) throws -> Set<RecordKey> {
+    let rows = try GRDB.Row.fetchAll(db.cachedStatement(sql: """
+      SELECT DISTINCT outbox_touch.type, outbox_touch.id FROM outbox_touch JOIN outbox USING (local_id)
+      WHERE outbox_touch.scope = ? AND outbox.replica = ? AND outbox.state IN ('held', 'ready')
+      """), arguments: [scope.text, handle.value])
+    return Set(try rows.map { RecordKey($0["type"] as String, try RecordID(text: $0["id"])) })
+  }
+
+  // §7.7 joined predictions: the rows of each joined scope a push answer names that its queued entries write, in the
+  // scope its minted record governed or in the joined one, so the acknowledgement that finds the joined projection covered
+  // rebases it.
+  public func joinedReads(of id: String, _ scopes: [(minted: ScopeRef, joined: ScopeRef)]) throws -> [ScopeRef: RowSelection] {
+    guard !scopes.isEmpty, let handle = try handle(of: id) else { return [:] }
+    var reads: [ScopeRef: RowSelection] = [:]
+    for (minted, joined) in scopes {
+      let keys = try queuedKeys(of: handle, in: minted).union(queuedKeys(of: handle, in: joined))
+      reads[joined] = (reads[joined] ?? RowSelection()).union(RowSelection(keys: keys))
+    }
+    return reads
+  }
+
   // How many gestures the replica's unsent entries, ready or sent, belong to: each one found through the state index, and
   // its gesture id read from its row, no entry decoded.
   public func unsentGestures(of id: String) throws -> Int {
@@ -306,6 +346,12 @@ public struct StoreTransaction {
     if let numbering = selection.numbering {
       queries.append(("SELECT local_id FROM outbox WHERE replica = ? AND state IN ('sent', 'held')", [handle.value]))
       queries.append(("SELECT local_id FROM outbox WHERE replica = ? AND orphan_of IS NOT NULL", [handle.value]))
+      // §7.7 joined predictions: an acked command with a retained target and a projection no cursor covers yet holds back
+      // the entries that carry what it predicted there.
+      queries.append(("""
+        SELECT DISTINCT outbox.local_id FROM outbox JOIN outbox_projection USING (local_id)
+        WHERE outbox.replica = ? AND outbox.state = 'acked' AND outbox.write_targets IS NOT NULL AND outbox_projection.covered = 0
+        """, [handle.value]))
       let ready = try String.fetchAll(db.cachedStatement(sql: "SELECT local_id FROM outbox WHERE replica = ? AND state = 'ready' ORDER BY commit_order LIMIT ?"),
                                       arguments: [handle.value, numbering + 1])
       leftReadyUnread = ready.count > numbering

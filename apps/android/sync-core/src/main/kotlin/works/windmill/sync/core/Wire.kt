@@ -179,6 +179,12 @@ fun <V> readMap(json: Json?, decode: (Json) -> V): Map<String, V> = json?.obj()?
 } ?: emptyMap()
 
 val Registry.governingType: TypeDef? get() = types.firstOrNull { it.json["governs"]?.str() == "tree" }
+// The scopes the record `key` governs: a tree's own scope and its owner's overlay of it; none for another type.
+fun Registry.governedScopes(key: RecordKey): List<ScopeRef> {
+    if (type(key.type)?.json?.get("governs")?.str() != "tree") return emptyList()
+    val id = key.id.string ?: throw IllegalStateException("governing-id")
+    return listOf(ScopeRef.tree(id), ScopeRef.overlay(id))
+}
 fun Registry.scopeKind(scope: ScopeRef): String? {
     try { ScopeRef(scope.text) } catch (_: JsonError) { return null }
     return when (val kind = scope.kind) {
