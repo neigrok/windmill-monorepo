@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 import argparse
 import asyncio
+import concurrent.futures
 import hashlib
-import http.client
+import json
+import multiprocessing
 from pathlib import Path
+import queue
 import re
 import resource
 import shutil
 import statistics
+import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unittest
 import uuid
@@ -19,20 +22,40 @@ import process_review
 
 
 CONNECTIONS = 1000
+PRINCIPALS = 20000
+VISITORS = 64
 SAMPLES = 20
+
+
+def allowance_read(token):
+    return ("GET /v1/allowance HTTP/1.1\r\nHost: fixture\r\nAuthorization: Bearer " + token + "\r\n\r\n").encode()
+
+
+async def answer(reader, writer, request):
+    writer.write(request)
+    await writer.drain()
+    head = await reader.readuntil(b"\r\n\r\n")
+    length = int(re.search(rb"content-length: *(\d+)", head, re.IGNORECASE).group(1))
+    await reader.readexactly(length)
+    return int(head.split(b" ", 2)[1])
+
+
+async def visit(public, tokens, answers):
+    reader, writer = await asyncio.open_connection("127.0.0.1", public)
+    try:
+        for token in tokens:
+            status = await answer(reader, writer, allowance_read(token))
+            answers[status] = answers.get(status, 0) + 1
+    finally:
+        writer.close()
 
 
 async def hammer(public, token, stop, answers):
     reader, writer = await asyncio.open_connection("127.0.0.1", public)
-    request = ("GET /v1/allowance HTTP/1.1\r\nHost: fixture\r\nAuthorization: Bearer " + token + "\r\n\r\n").encode()
+    request = allowance_read(token)
     try:
         while not stop.is_set():
-            writer.write(request)
-            await writer.drain()
-            head = await reader.readuntil(b"\r\n\r\n")
-            status = int(head.split(b" ", 2)[1])
-            length = int(re.search(rb"content-length: *(\d+)", head, re.IGNORECASE).group(1))
-            await reader.readexactly(length)
+            status = await answer(reader, writer, request)
             answers[status] = answers.get(status, 0) + 1
     except (OSError, asyncio.IncompleteReadError):
         answers["dropped"] = answers.get("dropped", 0) + 1
@@ -40,61 +63,98 @@ async def hammer(public, token, stop, answers):
         writer.close()
 
 
-def flood(public, token, stop, answers, opened):
+def attack(public, hammering, spread, stop, opened, answered, outcome):
     async def run():
-        loop_stop = asyncio.Event()
-        tasks = [asyncio.create_task(hammer(public, token, loop_stop, answers)) for _ in range(CONNECTIONS)]
+        visits = {}
+        await asyncio.gather(*(visit(public, spread[index::VISITORS], visits) for index in range(VISITORS)))
+        answers = {}
+        hammer_stop = asyncio.Event()
+        tasks = [asyncio.create_task(hammer(public, hammering, hammer_stop, answers)) for _ in range(CONNECTIONS)]
         opened.set()
         while not stop.is_set():
+            answered.value = sum(value for key, value in answers.items() if key != "dropped")
             await asyncio.sleep(0.05)
-        loop_stop.set()
+        hammer_stop.set()
         await asyncio.wait(tasks, timeout=30)
+        outcome.put({"visits": visits, "hammer": answers})
     asyncio.run(run())
 
 
 class LoadReview(process_review.ProcessReview):
-    def honest(self, public, token):
-        allowance, text = [], []
-        for _ in range(SAMPLES):
+    def installation_passes(self, count):
+        key = self.scratch / "spread.der"
+        key.write_bytes(bytes.fromhex("302e020100300506032b657004220420" + "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"))
+        instant = int(time.time() * 1000)
+
+        def sign(index):
+            payload = {"aud": "ai", "env": "development", "iat": instant, "exp": instant + 600000, "sub": {"installation": "load-spread-%d" % index}, "client": "web"}
+            signed = "wm-pass.v1.test-rfc8032." + process_review.b64(json.dumps(payload, separators=(",", ":")).encode())
+            source = self.scratch / ("spread-%d" % index)
+            source.write_bytes(signed.encode())
+            signature = subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", str(key), "-keyform", "DER", "-in", str(source)], capture_output=True, timeout=10, check=True).stdout
+            source.unlink()
+            return signed + "." + process_review.b64(signature)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
+            return list(pool.map(sign, range(count)))
+
+    def honest(self, public, token, bound=(float("inf"), float("inf"))):
+        allowance, text, refused = [], [], []
+        while len(allowance) < SAMPLES and not refused:
             started = time.monotonic()
-            status, value = self.request(public, "/v1/allowance", token=token, timeout=60)
+            status, _ = self.request(public, "/v1/allowance", token=token, timeout=60)
             allowance.append(time.monotonic() - started)
-            self.assertEqual((status, value["code"]), (200, "ok"))
+            if status != 200:
+                refused.append(("allowance", status))
             caller = "honest-" + uuid.uuid4().hex
             started = time.monotonic()
             status, events = self.request(public, "/v1/calls/" + caller + "/text", "PUT", {"model": "small", "messages": [{"role": "user", "parts": [{"text": "fixture"}]}], "output": {"maxTokens": 20}, "cache": False}, token, timeout=60)
             text.append(time.monotonic() - started)
-            self.assertEqual(status, 200)
-            self.assertIn("event: ended", events)
-        return statistics.median(allowance), statistics.median(text)
+            if status != 200 or "event: ended" not in events:
+                refused.append(("text", status))
+            if sum(seconds > bound[0] for seconds in allowance) > SAMPLES // 2 or sum(seconds > bound[1] for seconds in text) > SAMPLES // 2:
+                break
+        return statistics.median(allowance), statistics.median(text), refused
 
-    def test_one_pass_hammering_allowance_leaves_an_honest_caller_within_twice_idle(self):
+    def test_a_pass_hammering_among_many_principals_leaves_an_honest_caller_within_twice_idle(self):
         self.provider.release.set()
         _, public, _ = self.start()
         honest = self.token
         self.account = "load-hammer"
         hammering = self.sign()
+        spread = self.installation_passes(PRINCIPALS)
         idle = self.honest(public, honest)
-        stop, opened, answers = threading.Event(), threading.Event(), {}
-        attacker = threading.Thread(target=flood, args=(public, hammering, stop, answers, opened), daemon=True)
+        self.assertEqual(idle[2], [], "the honest caller was refused while idle")
+        context = multiprocessing.get_context("spawn")
+        stop, opened, outcome = context.Event(), context.Event(), context.Queue()
+        answered = context.RawValue("q", 0)
+        attacker = context.Process(target=attack, args=(public, hammering, spread, stop, opened, answered, outcome), daemon=True)
         attacker.start()
         try:
-            self.assertTrue(opened.wait(30))
+            self.assertTrue(opened.wait(150), "the attacker did not reach its hammering connections")
             time.sleep(3)
-            before = sum(value for key, value in answers.items() if key != "dropped")
-            loaded = self.honest(public, honest)
-            during = sum(value for key, value in answers.items() if key != "dropped") - before
+            before = answered.value
+            loaded = self.honest(public, honest, (2 * idle[0], 2 * idle[1]))
+            during = answered.value - before
         finally:
             stop.set()
+            try:
+                answers = outcome.get(timeout=60)
+            except queue.Empty:
+                answers = {}
             attacker.join(60)
-        print("idle medians: allowance %.4f s, text %.4f s" % idle, flush=True)
-        print("loaded medians: allowance %.4f s, text %.4f s" % loaded, flush=True)
+            if attacker.is_alive():
+                attacker.kill()
+        print("idle medians: allowance %.4f s, text %.4f s" % idle[:2], flush=True)
+        print("loaded medians: allowance %.4f s, text %.4f s, refused %s" % loaded, flush=True)
         print("attacker answers %s, %d while the honest caller was measured" % (answers, during), flush=True)
+        self.assertEqual(answers.get("visits"), {200: PRINCIPALS})
+        self.assertEqual(loaded[2], [], "the honest caller was refused under load")
         self.assertLessEqual(loaded[0], 2 * idle[0], "allowance read slowed past twice its idle latency")
         self.assertLessEqual(loaded[1], 2 * idle[1], "text call slowed past twice its idle latency")
 
 
-if __name__ == "__main__":
+def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", required=True)
     arguments = parser.parse_args()
@@ -110,6 +170,10 @@ if __name__ == "__main__":
         shutil.copy2(Path(arguments.binary).resolve(), pinned_binary)
         process_review.BINARY = str(pinned_binary)
         print("AI load binary SHA256: " + hashlib.sha256(pinned_binary.read_bytes()).hexdigest(), flush=True)
-        review = LoadReview("test_one_pass_hammering_allowance_leaves_an_honest_caller_within_twice_idle")
+        review = LoadReview("test_a_pass_hammering_among_many_principals_leaves_an_honest_caller_within_twice_idle")
         outcome = unittest.TextTestRunner(verbosity=2).run(review)
         sys.exit(0 if outcome.wasSuccessful() else 1)
+
+
+if __name__ == "__main__":
+    main()
