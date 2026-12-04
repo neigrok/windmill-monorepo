@@ -50,7 +50,11 @@ def allowance(value, nullable=False):
     require(value['tier'] in {'anonymous', 'free', 'one'}, 'unknown tier')
     require(value['period'] in {'lifetime', 'calendar_month_utc', 'billing_period'}, 'unknown allowance period')
     amounts = {key: money(value[key]) for key in ['limit', 'used', 'reserved', 'remaining']}
-    require(amounts['remaining'] == max(0, amounts['limit'] - amounts['used'] - amounts['reserved']), 'remaining money differs')
+    left = max(0, amounts['limit'] - amounts['used'] - amounts['reserved'])
+    if value['tier'] == 'one':
+        require(left <= amounts['remaining'] <= amounts['limit'], 'remaining money differs')
+    else:
+        require(amounts['remaining'] == left, 'remaining money differs')
     integer(value['resetsAt'], nullable=True)
     integer(value['budgetResetsAt'], nullable=True)
     require((value['resetsAt'] is None) == (value['period'] == 'lifetime'), 'allowance reset differs')
@@ -475,10 +479,12 @@ def quiet_probes(config, talk):
 GRANT_CASES = {
     'two_overlapping_monthlies_the_soonest_expiring_has_room', 'the_soonest_expiring_without_room_the_next_draws',
     'a_reservation_equal_to_what_is_left_fits', 'three_grants_the_first_that_fits', 'none_has_room_while_the_sum_is_larger',
-    'every_grant_spent', 'a_grant_past_its_limit_counts_in_the_sum', 'equal_expiries_go_by_start',
+    'every_grant_spent', 'a_grant_past_its_amount_hides_no_room_another_has', 'equal_expiries_go_by_start',
     'equal_expiries_and_starts_go_by_reference_bytes', 'a_closed_grant_is_not_drawn_on_after_its_close',
+    'a_millisecond_before_the_close', 'at_the_close', 'a_close_after_the_period_end_keeps_the_end',
     'a_close_brings_a_longer_grant_forward', 'the_refund_reversed', 'an_owner_grant_expiring_first_beside_a_subscription',
-    'a_subscription_expiring_first_beside_an_owner_grant', 'a_millisecond_before_the_renewal_starts', 'at_the_renewal_start',
+    'an_owner_grant_beside_a_subscription_both_spent', 'a_subscription_expiring_first_beside_an_owner_grant',
+    'a_millisecond_before_the_renewal_starts', 'at_the_renewal_start',
     'a_millisecond_after_the_renewal_starts', 'a_millisecond_before_the_earlier_expires', 'at_the_earlier_expiry',
     'a_millisecond_after_the_earlier_expires', 'a_millisecond_before_the_last_expires', 'at_the_last_expiry',
     'a_row_stored_before_the_migration_before_its_replay', 'a_row_stored_before_the_migration_after_its_replay',
@@ -532,13 +538,14 @@ def grant_allocation(vectors):
             continue
         shown = case['allowance']
         allowance(dict(shown, capabilities={'text': {'large': 'large', 'medium': 'medium', 'small': 'small'}, 'transcription': True}))
-        soonest = min(row['stop'] for row in rows.values())
-        require(shown['tier'] == 'one' and shown['resetsAt'] == soonest, 'the allowance resets later than its soonest expiry')
-        sources = {row['source'] for row in rows.values() if row['stop'] == soonest}
-        require({'billing_period': 'subscription', 'calendar_month_utc': 'owner'}.get(shown['period']) in sources, 'the allowance period is not its soonest grant')
+        subscriptions = [row for row in rows.values() if row['source'] == 'subscription']
+        reset = min(row['stop'] for row in subscriptions or rows.values())
+        require(shown['tier'] == 'one' and shown['resetsAt'] == reset, 'the allowance resets apart from its soonest subscription, or its soonest grant without one')
+        require(shown['period'] == ('billing_period' if subscriptions else 'calendar_month_utc'), 'the allowance period is not its resetting grant')
         require([money(shown[key]) for key in ['limit', 'used', 'reserved']] == [sum(row[key] for row in rows.values()) for key in ['amount', 'spent', 'held']], 'the allowance is not the sum of its eligible grants')
+        require(money(shown['remaining']) == sum(max(0, row['amount'] - row['spent'] - row['held']) for row in rows.values()), 'the allowance remaining is not what its grants have left')
         require((shown['code'] == 'subject_exhausted') == (money(shown['remaining']) == 0), 'the allowance code differs')
-        require(shown['budgetResetsAt'] == (soonest if shown['code'] == 'subject_exhausted' else None), 'the budget reset differs')
+        require(shown['budgetResetsAt'] == (reset if shown['code'] == 'subject_exhausted' else None), 'the budget reset differs')
     for sequence in vectors['sequences']:
         fields(sequence, 'name stored operations grants')
         held = {}

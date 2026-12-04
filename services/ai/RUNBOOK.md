@@ -216,7 +216,7 @@ The funding bearer can use only the grant routes. Fund with
 `{"accountId":"<opaque id>","plan":"one","period":{"start":<ms>,"end":<ms>}}`.
 Keep the funding reference stable on retries. A Fund of a new reference funds its whole period as
 sent, beside any other grant of the account. Of the grants in force, a call draws on the one that
-expires soonest with room for it, and the allowance shows their sum
+expires soonest with room for it, and the allowance shows what they have left together
 ([ai-service.md](../../docs/foundation/ai-service.md) §5.5). Read each grant's period, close and sums
 with `GET /internal/v1/principals/account/<id>` under the operator secret. `replay` confirms the
 account and period the reference was first funded for. `conflict` means the reference was first

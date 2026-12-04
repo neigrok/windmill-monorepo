@@ -82,8 +82,11 @@ impl GrantsInForce {
         self.0.is_empty()
     }
 
-    pub fn soonest(&self) -> Option<&Grant> {
-        self.0.first()
+    pub fn resetting(&self) -> Option<&Grant> {
+        self.0
+            .iter()
+            .find(|grant| grant.source == GrantSource::Subscription)
+            .or(self.0.first())
     }
 
     pub fn draw(&self, reservation: NanoUsd) -> Result<Option<&Grant>, StaticCode> {
@@ -95,24 +98,27 @@ impl GrantsInForce {
         Ok(None)
     }
 
-    pub fn total(&self) -> Result<Option<Budget>, StaticCode> {
-        let Some(soonest) = self.soonest() else {
+    pub fn balance(&self) -> Result<Option<Balance>, StaticCode> {
+        let Some(resetting) = self.resetting() else {
             return Ok(None);
         };
-        let mut total = Budget {
-            id: None,
+        let mut balance = Balance {
             kind: BudgetKind::Grant,
-            period: Some(Period::new(soonest.period.start, soonest.expiry())?),
             limit: NanoUsd::ZERO,
             spent: NanoUsd::ZERO,
             held: NanoUsd::ZERO,
+            remaining: NanoUsd::ZERO,
+            resets_at: Some(resetting.expiry()),
         };
         for grant in &self.0 {
-            total.limit = total.limit.checked_add(grant.amount)?;
-            total.spent = total.spent.checked_add(grant.spent)?;
-            total.held = total.held.checked_add(grant.held)?;
+            balance.limit = balance.limit.checked_add(grant.amount)?;
+            balance.spent = balance.spent.checked_add(grant.spent)?;
+            balance.held = balance.held.checked_add(grant.held)?;
+            balance.remaining = balance
+                .remaining
+                .checked_add(grant.amount.remaining(grant.spent, grant.held)?)?;
         }
-        Ok(Some(total))
+        Ok(Some(balance))
     }
 }
 

@@ -244,7 +244,7 @@ impl Ledger {
             .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .await?;
         let scope = scope(&mut tx, &self.tiers, identity, now, Purpose::Read).await?;
-        let own = scope.own.total()?;
+        let own = scope.own.balance()?;
         let row = self.tiers.row(scope.tier)?;
         let mut code = StaticCode::Ok;
         let mut budget_resets_at = None;
@@ -252,8 +252,11 @@ impl Ledger {
             code = StaticCode::DeviceBound;
         } else if scope.in_flight >= i64::from(row.in_flight) {
             code = StaticCode::ConcurrencyExhausted;
+        } else if own.remaining == NanoUsd::ZERO {
+            code = own.kind.refusal();
+            budget_resets_at = own.resets_at;
         } else {
-            for budget in scope.budgets(&own) {
+            for budget in scope.month.iter().chain(&scope.day) {
                 if budget.limit.remaining(budget.spent, budget.held)? == NanoUsd::ZERO {
                     code = budget.kind.refusal();
                     budget_resets_at = budget.period.map(|period| period.end);
@@ -277,8 +280,8 @@ impl Ledger {
             limit: own.limit,
             used: own.spent,
             reserved: own.held,
-            remaining: own.limit.remaining(own.spent, own.held)?,
-            resets_at: own.period.map(|period| period.end),
+            remaining: own.remaining,
+            resets_at: own.resets_at,
             budget_resets_at,
             code,
             text: row.text,
@@ -807,10 +810,10 @@ enum Own {
 }
 
 impl Own {
-    fn total(&self) -> Result<Budget, LedgerError> {
+    fn balance(&self) -> Result<Balance, LedgerError> {
         match self {
-            Self::Budget(budget) => Ok(budget.clone()),
-            Self::Grants(grants) => grants.total()?.ok_or_else(|| Cause::Invariant.into()),
+            Self::Budget(budget) => Ok(Balance::of(budget)?),
+            Self::Grants(grants) => grants.balance()?.ok_or_else(|| Cause::Invariant.into()),
         }
     }
 
@@ -880,7 +883,7 @@ async fn scope(
         && identity.plan == Plan::One
     {
         let grants = grants_in_force(connection, account, now, purpose).await?;
-        if let Some(source) = grants.soonest().map(|grant| grant.source) {
+        if let Some(source) = grants.resetting().map(|grant| grant.source) {
             return Ok(Scope {
                 tier: Tier::One,
                 period: if source == GrantSource::Owner {

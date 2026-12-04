@@ -442,23 +442,19 @@ fn every_grant_draw_and_total_is_what_the_shared_allocation_vectors_say() {
             .collect();
         let held = GrantsInForce::new(grants, case["at"].as_i64().unwrap());
         let shown = &case["allowance"];
-        let total = held.total().unwrap();
+        let balance = held.balance().unwrap();
         assert_eq!(
             (
                 held.draw(money(&case["reservation"]))
                     .unwrap()
                     .map(|grant| grant.reference.clone()),
-                held.soonest().map(|grant| grant.source.as_str()),
-                total.as_ref().map(|total| (
-                    total.limit.usd(),
-                    total.spent.usd(),
-                    total.held.usd(),
-                    total
-                        .limit
-                        .remaining(total.spent, total.held)
-                        .unwrap()
-                        .usd(),
-                    total.period.map(|period| period.end),
+                held.resetting().map(|grant| grant.source.as_str()),
+                balance.as_ref().map(|balance| (
+                    balance.limit.usd(),
+                    balance.spent.usd(),
+                    balance.held.usd(),
+                    balance.remaining.usd(),
+                    balance.resets_at,
                 )),
             ),
             (

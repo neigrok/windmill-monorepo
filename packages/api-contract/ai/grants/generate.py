@@ -52,14 +52,14 @@ def allowance(grants, instant):
     limit = sum(nanos(grant['amount']) for grant in held)
     used = sum(nanos(grant['spent']) for grant in held)
     reserved = sum(nanos(grant['held']) for grant in held)
-    left = max(0, limit - used - reserved)
-    soonest = held[0]
+    left = sum(remaining(grant) for grant in held)
+    resetting = next((grant for grant in held if grant['source'] == 'subscription'), held[0])
     return {
         'tier': 'one',
-        'period': 'billing_period' if soonest['source'] == 'subscription' else 'calendar_month_utc',
+        'period': 'billing_period' if resetting['source'] == 'subscription' else 'calendar_month_utc',
         'limit': usd(limit), 'used': usd(used), 'reserved': usd(reserved), 'remaining': usd(left),
-        'resetsAt': expiry(soonest),
-        'budgetResetsAt': expiry(soonest) if left == 0 else None,
+        'resetsAt': expiry(resetting),
+        'budgetResetsAt': expiry(resetting) if left == 0 else None,
         'code': 'subject_exhausted' if left == 0 else 'ok',
     }
 
@@ -127,20 +127,27 @@ def generate():
          [grant('first', november, december, spent='6.7'), grant('second', november_15, december_15, spent='6.6')])
     case('every_grant_spent', november + 20 * DAY, '0.000000001',
          [grant('first', november, december, spent='7'), grant('second', november_15, december_15, spent='6.5', held='0.5')])
-    case('a_grant_past_its_limit_counts_in_the_sum', november + 20 * DAY, '0.5',
-         [grant('first', november, december, spent='7.5'), grant('second', november_15, december_15)])
+    case('a_grant_past_its_amount_hides_no_room_another_has', november + 20 * DAY, '0.25',
+         [grant('first', november, december, spent='7.5'), grant('second', november_15, december_15, spent='6.6')])
     case('equal_expiries_go_by_start', november + 20 * DAY, '0.5',
-         [grant('later', november + 9 * DAY, december), grant('earlier', november, december)])
+         [grant('a-starts-later', november + 9 * DAY, december), grant('b-starts-earlier', november, december)])
     case('equal_expiries_and_starts_go_by_reference_bytes', november + 20 * DAY, '0.5',
          [grant('a', november, december), grant('B', november, december)])
     case('a_closed_grant_is_not_drawn_on_after_its_close', november + 20 * DAY, '0.5',
          [grant('first', november, december, closed_at=november + 10 * DAY), grant('second', november_15, december_15, spent='3')])
+    closing_pair = [grant('first', november, december, closed_at=november + 20 * DAY), grant('second', november_15, december_15, spent='3')]
+    case('a_millisecond_before_the_close', november + 20 * DAY - 1, '0.5', closing_pair)
+    case('at_the_close', november + 20 * DAY, '0.5', closing_pair)
+    case('a_close_after_the_period_end_keeps_the_end', november + 20 * DAY, '0.5',
+         [grant('second', november_15, december_15), grant('first', november, december, closed_at=january)])
     case('a_close_brings_a_longer_grant_forward', november + 20 * DAY, '0.5',
          [grant('second', november_15, december_15), grant('yearly', at(2026, 3, 1), at(2027, 3, 1), closed_at=november + 25 * DAY, amount='80')])
     case('the_refund_reversed', november + 20 * DAY, '0.5',
          [grant('second', november_15, december_15), grant('yearly', at(2026, 3, 1), at(2027, 3, 1), amount='80')])
     case('an_owner_grant_expiring_first_beside_a_subscription', december_15, '0.5',
          [grant('subscription', december + 9 * DAY, january + 9 * DAY), grant('owner', december, january, source='owner', spent='1')])
+    case('an_owner_grant_beside_a_subscription_both_spent', december + 19 * DAY, '0.5',
+         [grant('subscription', december + 9 * DAY, january + 9 * DAY, spent='7'), grant('owner', december, january, source='owner', spent='7')])
     case('a_subscription_expiring_first_beside_an_owner_grant', december_15, '0.5',
          [grant('owner', december, january, source='owner'), grant('subscription', november + 19 * DAY, december + 19 * DAY, spent='1')])
     renewal_pair = [grant('renewal', charged, renewal_end), grant('november', november, december, spent='5')]
@@ -194,10 +201,11 @@ def generate():
         ('close', 'november', november + 20 * DAY),
         ('close', 'november', november + 25 * DAY),
         ('close', 'november', november + 10 * DAY),
-        ('reopen', 'november'),
-        ('close', 'november', january),
         ('close', 'unknown', november + 10 * DAY),
         ('reopen', 'unknown'),
+        ('reopen', 'november'),
+        ('close', 'november', january),
+        ('close', 'november', january + 10 * DAY),
     ])
     sequence('both_refunds_reversed', [
         ('fund', 'november', paid, november, december),

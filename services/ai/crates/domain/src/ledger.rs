@@ -597,6 +597,29 @@ pub struct Budget {
     pub held: NanoUsd,
 }
 
+#[derive(Clone, Debug)]
+pub struct Balance {
+    pub kind: BudgetKind,
+    pub limit: NanoUsd,
+    pub spent: NanoUsd,
+    pub held: NanoUsd,
+    pub remaining: NanoUsd,
+    pub resets_at: Option<i64>,
+}
+
+impl Balance {
+    pub fn of(budget: &Budget) -> Result<Self, StaticCode> {
+        Ok(Self {
+            kind: budget.kind,
+            limit: budget.limit,
+            spent: budget.spent,
+            held: budget.held,
+            remaining: budget.limit.remaining(budget.spent, budget.held)?,
+            resets_at: budget.period.map(|period| period.end),
+        })
+    }
+}
+
 pub struct PrincipalLedger {
     pub budgets: Vec<Budget>,
     pub grants: Vec<Grant>,

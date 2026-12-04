@@ -271,7 +271,7 @@
       }
     },
     {
-      "name": "a_grant_past_its_limit_counts_in_the_sum",
+      "name": "a_grant_past_its_amount_hides_no_room_another_has",
       "at": 1795219200000,
       "grants": [
         {
@@ -295,19 +295,19 @@
           },
           "closedAt": null,
           "amount": "7",
-          "spent": "0",
+          "spent": "6.6",
           "held": "0"
         }
       ],
-      "reservation": "0.5",
+      "reservation": "0.25",
       "draws": "second",
       "allowance": {
         "tier": "one",
         "period": "billing_period",
         "limit": "14",
-        "used": "7.5",
+        "used": "14.1",
         "reserved": "0",
-        "remaining": "6.5",
+        "remaining": "0.4",
         "resetsAt": 1796083200000,
         "budgetResetsAt": null,
         "code": "ok"
@@ -318,7 +318,7 @@
       "at": 1795219200000,
       "grants": [
         {
-          "reference": "later",
+          "reference": "a-starts-later",
           "source": "subscription",
           "period": {
             "start": 1794268800000,
@@ -330,7 +330,7 @@
           "held": "0"
         },
         {
-          "reference": "earlier",
+          "reference": "b-starts-earlier",
           "source": "subscription",
           "period": {
             "start": 1793491200000,
@@ -343,7 +343,7 @@
         }
       ],
       "reservation": "0.5",
-      "draws": "earlier",
+      "draws": "b-starts-earlier",
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -438,6 +438,135 @@
         "reserved": "0",
         "remaining": "4",
         "resetsAt": 1797292800000,
+        "budgetResetsAt": null,
+        "code": "ok"
+      }
+    },
+    {
+      "name": "a_millisecond_before_the_close",
+      "at": 1795219199999,
+      "grants": [
+        {
+          "reference": "first",
+          "source": "subscription",
+          "period": {
+            "start": 1793491200000,
+            "end": 1796083200000
+          },
+          "closedAt": 1795219200000,
+          "amount": "7",
+          "spent": "0",
+          "held": "0"
+        },
+        {
+          "reference": "second",
+          "source": "subscription",
+          "period": {
+            "start": 1794700800000,
+            "end": 1797292800000
+          },
+          "closedAt": null,
+          "amount": "7",
+          "spent": "3",
+          "held": "0"
+        }
+      ],
+      "reservation": "0.5",
+      "draws": "first",
+      "allowance": {
+        "tier": "one",
+        "period": "billing_period",
+        "limit": "14",
+        "used": "3",
+        "reserved": "0",
+        "remaining": "11",
+        "resetsAt": 1795219200000,
+        "budgetResetsAt": null,
+        "code": "ok"
+      }
+    },
+    {
+      "name": "at_the_close",
+      "at": 1795219200000,
+      "grants": [
+        {
+          "reference": "first",
+          "source": "subscription",
+          "period": {
+            "start": 1793491200000,
+            "end": 1796083200000
+          },
+          "closedAt": 1795219200000,
+          "amount": "7",
+          "spent": "0",
+          "held": "0"
+        },
+        {
+          "reference": "second",
+          "source": "subscription",
+          "period": {
+            "start": 1794700800000,
+            "end": 1797292800000
+          },
+          "closedAt": null,
+          "amount": "7",
+          "spent": "3",
+          "held": "0"
+        }
+      ],
+      "reservation": "0.5",
+      "draws": "second",
+      "allowance": {
+        "tier": "one",
+        "period": "billing_period",
+        "limit": "7",
+        "used": "3",
+        "reserved": "0",
+        "remaining": "4",
+        "resetsAt": 1797292800000,
+        "budgetResetsAt": null,
+        "code": "ok"
+      }
+    },
+    {
+      "name": "a_close_after_the_period_end_keeps_the_end",
+      "at": 1795219200000,
+      "grants": [
+        {
+          "reference": "second",
+          "source": "subscription",
+          "period": {
+            "start": 1794700800000,
+            "end": 1797292800000
+          },
+          "closedAt": null,
+          "amount": "7",
+          "spent": "0",
+          "held": "0"
+        },
+        {
+          "reference": "first",
+          "source": "subscription",
+          "period": {
+            "start": 1793491200000,
+            "end": 1796083200000
+          },
+          "closedAt": 1798761600000,
+          "amount": "7",
+          "spent": "0",
+          "held": "0"
+        }
+      ],
+      "reservation": "0.5",
+      "draws": "first",
+      "allowance": {
+        "tier": "one",
+        "period": "billing_period",
+        "limit": "14",
+        "used": "0",
+        "reserved": "0",
+        "remaining": "14",
+        "resetsAt": 1796083200000,
         "budgetResetsAt": null,
         "code": "ok"
       }
@@ -561,14 +690,57 @@
       "draws": "owner",
       "allowance": {
         "tier": "one",
-        "period": "calendar_month_utc",
+        "period": "billing_period",
         "limit": "14",
         "used": "1",
         "reserved": "0",
         "remaining": "13",
-        "resetsAt": 1798761600000,
+        "resetsAt": 1799539200000,
         "budgetResetsAt": null,
         "code": "ok"
+      }
+    },
+    {
+      "name": "an_owner_grant_beside_a_subscription_both_spent",
+      "at": 1797724800000,
+      "grants": [
+        {
+          "reference": "subscription",
+          "source": "subscription",
+          "period": {
+            "start": 1796860800000,
+            "end": 1799539200000
+          },
+          "closedAt": null,
+          "amount": "7",
+          "spent": "7",
+          "held": "0"
+        },
+        {
+          "reference": "owner",
+          "source": "owner",
+          "period": {
+            "start": 1796083200000,
+            "end": 1798761600000
+          },
+          "closedAt": null,
+          "amount": "7",
+          "spent": "7",
+          "held": "0"
+        }
+      ],
+      "reservation": "0.5",
+      "draws": null,
+      "allowance": {
+        "tier": "one",
+        "period": "billing_period",
+        "limit": "14",
+        "used": "14",
+        "reserved": "0",
+        "remaining": "0",
+        "resetsAt": 1799539200000,
+        "budgetResetsAt": 1799539200000,
+        "code": "subject_exhausted"
       }
     },
     {
@@ -1215,6 +1387,17 @@
           "answer": "ok"
         },
         {
+          "operation": "close",
+          "reference": "unknown",
+          "closedAt": 1794355200000,
+          "answer": "not_found"
+        },
+        {
+          "operation": "reopen",
+          "reference": "unknown",
+          "answer": "not_found"
+        },
+        {
           "operation": "reopen",
           "reference": "november",
           "answer": "ok"
@@ -1227,14 +1410,9 @@
         },
         {
           "operation": "close",
-          "reference": "unknown",
-          "closedAt": 1794355200000,
-          "answer": "not_found"
-        },
-        {
-          "operation": "reopen",
-          "reference": "unknown",
-          "answer": "not_found"
+          "reference": "november",
+          "closedAt": 1799625600000,
+          "answer": "ok"
         }
       ],
       "grants": [

@@ -92,8 +92,9 @@ pinned budgets and retains the earlier charge. Grant operations are ordered and 
 and Reopen do not commute. Subscription and owner references have separate namespaces. Each grant
 keeps the period it was funded for. `GrantsInForce` in the domain holds an account's grants in force
 at an instant, ordered by expiry, start and reference: admission draws on the first with room for
-the call's least reservation, and the allowance reads their sum. Storage loads the grants in force
-and hands them to it.
+the call's least reservation, and the allowance reads their `Balance`, which sums what each has left
+and resets with the soonest subscription grant among them, or the soonest grant without one.
+Storage loads the grants in force and hands them to it.
 
 Installation bindings are permanent. Separate monthly aggregates retain the installation's held
 and spent amounts independently of call-row retention. A free account counts its bound installations'

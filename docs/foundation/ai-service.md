@@ -357,14 +357,15 @@ then by reference compared bytewise, and:
 
 - A call draws on the first of them whose `amount − spent − held` is at least what the call
   reserves, and on that grant alone: a call never splits across grants. A text call's reservation
-  here is the least it accepts, its input and `minTokens` of output (§5.3); the grant it draws on
-  then sets its output cap. So the grant that expires soonest is spent first, and a later one takes
-  over when it has no room.
+  here is the least it accepts, its input and `minTokens` of output (§5.3). The grant it draws on
+  then caps its output at what that grant holds, even when a later grant could hold its whole
+  `maxTokens`. So the grant that expires soonest is spent first, and a later one takes over when it
+  has no room.
 - When grants are in force and none has room, the call is refused `subject_exhausted`, even where
   together they have more left than it reserves. When none is in force, the account is `free` (§3).
 - A live session chooses the grant for each further slice the same way, at the instant the slice
   is reserved (§6.6).
-- The allowance sums every grant in force (§6.3).
+- The allowance sums what every grant in force has left (§6.3).
 
 Owner grants follow the same rule. Its cases are `packages/api-contract/ai/grants/allocation.json`,
 which this service's tests pass.
@@ -598,14 +599,19 @@ code, capabilities}`:
 
 - `period` is `lifetime`, `calendar_month_utc` (a free account, and an owner grant) or
   `billing_period` (a subscription grant); `resetsAt` is null for a lifetime.
-- A `one` account's allowance sums every grant in force (§5.5): `limit`, `used` and `reserved` are
-  their sums and `remaining` is `limit − used − reserved`, never below 0. `resetsAt` is the soonest
-  expiry among them, the next instant the amount shown can drop, so the sum never reads as lasting
-  until the latest end; `period` is that soonest grant's.
+- A `one` account's allowance reads every grant in force (§5.5): `limit`, `used` and `reserved` are
+  their sums, and `remaining` sums what each grant has left, its `amount − spent − held` or 0 for a
+  grant past its amount. So `remaining` is `limit − used − reserved` plus `spent + held − amount` for
+  each grant past its amount, and a grant a settlement's or a correction's excess took past its
+  amount hides no room another grant has. Its `code` is `subject_exhausted` exactly when
+  `remaining` is 0.
+- A `one` account's `resetsAt` is the expiry of the soonest-expiring subscription grant in force, or
+  of the soonest-expiring grant when none in force is a subscription: the instant something comes
+  back, a renewal or the next owner grant, since no owner grant is funded while a grant is in force.
+  `period` is that grant's.
 - `code` is `ok`, or the refusal a call would meet now. `budgetResetsAt` is when the budget that code
   names returns: the end of the UTC day or month for a free pool, the end of the principal's own
-  period for its own budget, the soonest expiry for a `one` account's grants, and null for every
-  other code.
+  period for its own budget, `resetsAt` for a `one` account's grants, and null for every other code.
 - `capabilities` is `{text: {large, medium, small}, transcription}`: for each class, the class that
   would serve it, and whether the tier has transcription.
 - A positive `remaining` does not promise that a given call fits; its reservation may be larger, and

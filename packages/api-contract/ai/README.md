@@ -68,7 +68,8 @@ A grant is in force at an instant while its period's `start` is at or before it 
 `min(end, closedAt)` or `end` when `closedAt` is null, is after it. The grants in force are ordered
 by expiry, then start, then reference compared bytewise. A call draws on the first whose
 `amount − spent − held` is at least its reservation, and on that grant alone; when grants are in force
-and none has room it is refused `subject_exhausted`. The allowance sums every grant in force.
+and none has room it is refused `subject_exhausted`. The allowance sums what every grant in force
+has left.
 `grants/generate.py` is the reference model of that rule and of the three operations;
 `allocation.json` is its output and the contract. `check.py` checks each draw independently: the
 grant drawn is in force with room, and no grant in force with room comes before it.
@@ -81,12 +82,15 @@ Every instant is an integer of milliseconds since the Unix epoch, a period `{sta
   `reservation`, what the call reserves; `draws`, the reference of the grant it draws on or null;
   and `allowance`, null when no grant is in force, and otherwise `{tier, period, limit, used,
   reserved, remaining, resetsAt, budgetResetsAt, code}` as `AllowanceResponse` holds them for a
-  `one` account. `limit`, `used` and `reserved` are sums; `remaining` is `limit − used − reserved`,
-  never below 0; `resetsAt` is the soonest expiry; `period` is the soonest-expiring grant's,
-  `billing_period` for a subscription and `calendar_month_utc` for an owner grant; and `code` is
-  `subject_exhausted` with `budgetResetsAt` the soonest expiry when `remaining` is 0, and `ok` with
-  `budgetResetsAt` null otherwise. A null `draws` beside an allowance is a call refused
-  `subject_exhausted`; beside a null allowance the account has no grant in force and is `free`.
+  `one` account. `limit`, `used` and `reserved` are sums; `remaining` is the sum of each grant's
+  `amount − spent − held` or 0 for a grant past its amount, so it is `limit − used − reserved` plus
+  `spent + held − amount` for each grant past its amount; `resetsAt` is the expiry of the
+  soonest-expiring subscription grant, or of the soonest-expiring grant when none is a
+  subscription; `period` is that grant's, `billing_period` for a subscription and
+  `calendar_month_utc` for an owner grant; and `code` is `subject_exhausted` with `budgetResetsAt`
+  equal to `resetsAt` when `remaining` is 0, and `ok` with `budgetResetsAt` null otherwise. A null
+  `draws` beside an allowance is a call refused `subject_exhausted`; beside a null allowance the
+  account has no grant in force and is `free`.
 - `sequences[]`: `name`; `stored[]`, the rows held before the first operation, each `{reference,
   accountId, requestedStart, period, closedAt}`, where a `requestedStart` of null is a row stored
   before migration `0004` and `period.start` is the start it was stored with; `operations[]` in
@@ -103,7 +107,7 @@ other Fund answers `conflict` and changes nothing. A Close keeps the earlier of 
 the one held; a Reopen clears it. Both answer `ok`, or `not_found` for a reference that funded
 nothing.
 
-Five cases worked by hand, dates UTC in 2026, each grant of $7 unless stated:
+Seven cases worked by hand, dates UTC in 2026, each grant of $7 unless stated:
 
 - `two_overlapping_monthlies_the_soonest_expiring_has_room`: at Nov 21, `first` (Nov 1 to Dec 1,
   $2 spent) and `second` (Nov 15 to Dec 15) are both in force. `first` expires first and has $5 left,
@@ -117,6 +121,16 @@ Five cases worked by hand, dates UTC in 2026, each grant of $7 unless stated:
   Neither holds the $0.50 reserved, so the call is refused `subject_exhausted` while the allowance
   shows remaining 0.7, since a call never splits across grants. Its `code` is `ok`: a smaller call
   still fits.
+- `a_grant_past_its_amount_hides_no_room_another_has`: at Nov 21 a settlement's excess has taken
+  `first` (Nov 1 to Dec 1) to $7.50 spent, and `second` (Nov 15 to Dec 15) has $6.60 spent. `first`
+  has nothing left and `second` $0.40, so the $0.25 reserved draws on `second`. The allowance reads
+  limit 14, used 14.1 and remaining 0.4, not 0: `first`'s $0.50 overspend takes nothing from
+  `second`. Its `code` is `ok`.
+- `an_owner_grant_beside_a_subscription_both_spent`: at Dec 20 the owner grant (Dec 1 to Jan 1 2027)
+  and `subscription` (Dec 10 to Jan 10 2027) are both spent, so the call is refused and the allowance
+  reads remaining 0, `subject_exhausted`. It resets on Jan 10, the subscription's expiry, with
+  `period` `billing_period`: on Jan 1 the owner grant expires but no new one is funded while the
+  subscription is in force, so nothing comes back until Jan 10.
 - `at_the_earlier_expiry`: `november` (Nov 1 to Dec 1, $5 spent) and `renewal` (Nov 30 20:00 to
   Dec 30 20:00). A millisecond before Dec 1 both are in force, `november` expires first and has room,
   and the allowance reads limit 14, remaining 9. At Dec 1 `november` has expired: the call draws on

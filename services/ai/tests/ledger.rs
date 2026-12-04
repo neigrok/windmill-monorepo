@@ -537,9 +537,9 @@ async fn grants_replay_close_reopen_owner_cap_and_draw_beside_an_owner_grant() {
         (shown.tier, shown.period, shown.limit.usd(), shown.resets_at),
         (
             Tier::One,
-            AllowancePeriod::CalendarMonthUtc,
+            AllowancePeriod::BillingPeriod,
             "14".to_owned(),
-            Some(month.end)
+            Some(now + 25 * day)
         )
     );
     let call = admitted(
@@ -795,7 +795,7 @@ async fn every_allowance_the_ledger_reads_is_what_the_shared_allocation_vectors_
             case["name"]
         );
     }
-    assert_eq!(cases.len(), 24);
+    assert_eq!(cases.len(), 28);
     pool.close().await;
     database.finish(ledger).await;
 }
@@ -2196,6 +2196,90 @@ async fn a_live_session_takes_each_slice_from_the_grant_in_force_when_the_slice_
     ));
     ledger.settle(last, spoken(60), renewal_end).await.unwrap();
     assert_eq!(money().await, grants((50_433_334, 0), (39_666_667, 0)));
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn an_owner_grant_beside_a_subscription_shows_the_reset_the_subscription_brings() {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
+    let (december, december_10, december_20, january, january_10, february) = (
+        1_796_083_200_000,
+        1_796_860_800_000,
+        1_797_724_800_000,
+        1_798_761_600_000,
+        1_799_539_200_000,
+        1_801_440_000_000,
+    );
+    let mut identity = account("owner-and-subscriber", Plan::One);
+    identity.owner_grant = true;
+    ledger
+        .prepare(&identity, december + 3_600_000)
+        .await
+        .unwrap();
+    ledger
+        .fund(
+            Fund {
+                reference: "subscription".to_owned(),
+                account_id: "owner-and-subscriber".to_owned(),
+                plan: Plan::One,
+                period: Period::new(december_10, january_10).unwrap(),
+            },
+            december_10,
+        )
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ai_budgets SET spent=limit_nanos WHERE id IN (SELECT budget_id FROM ai_grants WHERE account_id='owner-and-subscriber')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let shown = async |at: i64| {
+        ledger.prepare(&identity, at).await.unwrap();
+        let allowance = ledger.allowance(&identity, at).await.unwrap();
+        (
+            allowance.period,
+            allowance.remaining.usd(),
+            allowance.code,
+            allowance.resets_at,
+            allowance.budget_resets_at,
+        )
+    };
+
+    assert_eq!(
+        [
+            shown(december_20).await,
+            shown(january + 3_600_000).await,
+            shown(january_10 + 3_600_000).await
+        ],
+        [
+            (
+                AllowancePeriod::BillingPeriod,
+                "0".to_owned(),
+                StaticCode::SubjectExhausted,
+                Some(january_10),
+                Some(january_10)
+            ),
+            (
+                AllowancePeriod::BillingPeriod,
+                "0".to_owned(),
+                StaticCode::SubjectExhausted,
+                Some(january_10),
+                Some(january_10)
+            ),
+            (
+                AllowancePeriod::CalendarMonthUtc,
+                "7".to_owned(),
+                StaticCode::Ok,
+                Some(february),
+                None
+            ),
+        ]
+    );
+    pool.close().await;
     database.finish(ledger).await;
 }
 
