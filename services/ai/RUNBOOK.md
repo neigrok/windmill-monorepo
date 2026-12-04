@@ -259,9 +259,14 @@ transcription billing rule has been checked against a real bill. Local simulated
 establish no claim about that bill or production alert delivery.
 
 Configure alerts for `budget.threshold`, `background.hour`, `provider.fuse`, assumed accounting,
-reservation excess, owner funding refusal, provider credential refusal and `provider.busy`. The
-last reports a three-minute busy streak with gaps no longer than a minute, and resets after
-recovery or a longer gap. `background.hour` reports at most once an hour while background work
+reservation excess, owner funding refusal, provider credential refusal and `provider.failing`.
+The last reports when, of the calls to one provider that ended in the last five minutes, at least
+five ended and at least half of them ended `provider_unavailable` or `provider_failed`; it reports
+again at most once every five minutes while that lasts. Its line counts `failed` and `calls`. The
+terminal lines of that provider's calls say what failed in `http_status` and `failure_kind`: a 429
+or 529 is the provider busy, another 5xx, a failed connection or a timeout is the provider down or
+unreachable, and a protocol or provider error is a stream the provider broke. `background.hour`
+reports at most once an hour while background work
 meets its hourly ceiling. Database errors use static `ledger.*` operations and are reported at most
 once per operation per minute. Test each with harmless controlled fixtures and confirm delivery
 with the owner. Never include a prompt, pass, principal ID or provider key in

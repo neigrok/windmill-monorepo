@@ -170,7 +170,7 @@ core dumps are disabled.
 | Background hour refusing, `background.hour` | Warning at most once an hour |
 | Unreadable threshold crossing, `ledger.drain_events` | Error |
 | Invalid tier or price file at start, `policy.load` `policy_invalid` with the broken rule as `cause`; an unreadable one, `tiers_unreadable` or `prices_unreadable` with no cause | Error |
-| Provider busy for three minutes, with no gap longer than a minute | Warning once per continuous streak |
+| `provider.failing`: at least half of at least five calls to one provider that ended in five minutes failed at the provider | Warning at most once every five minutes |
 | Ordinary budget, capability, concurrency and request refusals, background work's included | Structured log only |
 
 Shared-pool crossings are recorded transactionally with an outbox and reported with the pool's kind;

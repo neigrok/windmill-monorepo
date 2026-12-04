@@ -940,6 +940,7 @@ Configuration, with the values the service ships with:
 | `MAX_PICTURE`, `PICTURE_HOLD` | 2 MiB, 30 min | `PICTURES_PER_PRINCIPAL`, `PICTURES_TOTAL` | 8 MiB, 256 MiB |
 | `PUTS_PER_MINUTE` | the highest tier's calls a minute + `READS_PER_MINUTE` | `ARRIVING_BYTES`, `ARRIVING_SHARE` | 128 MiB, 16 MiB |
 | `WAITING_PER_PRINCIPAL`, `WAITING_BOUND` | 8, `BODY_DEADLINE` + 5 s | `SETTLE_REFUSALS` | 3 |
+| `PROVIDER_TROUBLE_WINDOW`, `PROVIDER_TROUBLE_CALLS` | 5 min, 5 | `PROVIDER_TROUBLE_PERCENT` | 50% |
 
 ## §10 Observability
 
@@ -990,8 +991,13 @@ Configuration, with the values the service ships with:
   names the rule; one that cannot be read is `tiers_unreadable` or `prices_unreadable`, with no
   cause. As warnings: a
   threshold crossing, one Issue for each kind of pool, a fuse while it is open, the background hour
-  while it refuses, at most once an hour, a provider answering busy for minutes on end, and a Fund or
-  Reopen that answered `conflict`, since a paid period is then left unfunded.
+  while it refuses, at most once an hour, `provider.failing`, and a Fund or Reopen that answered
+  `conflict`, since a paid period is then left unfunded. `provider.failing` counts, for each
+  provider, the calls it was asked to serve that ended in the last `PROVIDER_TROUBLE_WINDOW`: a text
+  call when its answer ends, a live session when it ends or when its provider session does not
+  open. When at least `PROVIDER_TROUBLE_CALLS` ended and at least `PROVIDER_TROUBLE_PERCENT` of them
+  ended `provider_unavailable` or `provider_failed`, it is reported, and again at most once a window
+  while that lasts; a single success resets nothing (R-15).
 - An expected refusal is a log line and never an Issue.
 - Nothing logs or reports content (INV-13), a pass, a principal's id, a caller's `callId`, a
   provider key, the internal doors' secrets, the key that seals `carry`, or a provider's error text,
@@ -1099,7 +1105,7 @@ The owner's rulings. All are settled.
 | R-12 | Whether the service may hold a picture between calls | Yes, in memory only and for a short time, so that a device uploads a picture once for a turn of several rounds (§6.7). (2026-11-15) |
 | R-13 | Whether a changed tier amount or pool limit reaches budgets that exist | It applies at once to every budget the tier table sets, an installation's lifetime budget and a pool's current period included, so a limit lowered in an emergency holds from the moment it is set. (2026-11-17) |
 | R-14 | Whether a `carry` is bound to the principal that received it | It is not. Any caller may send any sealed `carry`; none can read one, and no money is at risk. (2026-11-17) |
-| R-15 | What raises the provider-trouble alert | The share of calls that failed in a short window, not a run of failures a single success resets. (2026-11-17) |
+| R-15 | What raises the provider-trouble alert | The share of calls that failed in a short window, not a run of failures a single success resets: at least half of at least five calls to one provider that ended in five minutes. (2026-11-17; window and share 2026-12-04) |
 | R-16 | Which ledger a paid period funds while two live | Both, until the backend's ledger retires. (2026-11-17) |
 | R-17 | The order of the moves onto this service | Coach first; Talk on the iPhone and Echoes before the iOS release; the web's Talk after it. (2026-11-15, completed 2026-11-17) |
 | R-18 | Whose budget pays for work nobody waits on | Budgets of Windmill's own: one for each account, and shared ones across all accounts, apart from the person's allowance, a grant and the free budgets. Their amounts are the tier table's: $2 an account a month, $30 a month and $3 a day across all accounts, under a $1 hourly ceiling. (2026-11-17; amounts 2026-11-23) |

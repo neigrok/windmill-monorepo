@@ -974,9 +974,6 @@ async fn text_task(
             },
         )
         .await;
-    service
-        .provider_health
-        .observe(call.route.provider, outcome.http_status, service.now());
     let usage = outcome.usage.map(|usage| TokenUsage {
         input: usage.input_tokens,
         output: usage.output_tokens,
@@ -989,6 +986,9 @@ async fn text_task(
         FailureCode::ProviderUnavailable => StaticCode::ProviderUnavailable,
         FailureCode::ProviderFailed => StaticCode::ProviderFailed,
     });
+    service
+        .provider_health
+        .observe(call.route.provider, code, service.now());
     if outcome
         .failure
         .as_ref()
