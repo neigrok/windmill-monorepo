@@ -3,28 +3,21 @@ package works.windmill.sync.engine
 import java.io.File
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.withLock
 import org.junit.Assert.*
 import org.junit.Test
 import works.windmill.sync.core.*
 
 class PullerTests {
-    // §7.7 a scope whose pulls the server keeps failing is due for release once its failures have run five minutes; a page of the scope,
-    // a new seat and a release start the run afresh, and a 401 or a 426 is no fault.
-    @Test fun aJoinedScopesFailedPullsAreDueOnceTheyHaveRunJoinedPullFaultMs() {
+    // §7.7, beside refusal/pull-faults.json: the traces that found the batch and 4xx faults make nothing due.
+    @Test fun aPoisonNeighbourInAFailedBatchAndA429ThenA400MakeNothingDue() {
         val tree = ScopeRef("tree/b_00000001")
-        val overlay = ScopeRef("self/overlay/b_00000001")
-        val faults = PullFaults()
-        assertEquals(emptyList<ScopeRef>(), faults.failed(listOf(tree, overlay), 500, 1_000))
-        assertEquals(emptyList<ScopeRef>(), faults.failed(listOf(tree, overlay), 401, 400_000))
-        assertEquals(emptyList<ScopeRef>(), faults.failed(listOf(tree, overlay), 426, 400_000))
-        faults.answered(overlay)
-        assertEquals(emptyList<ScopeRef>(), faults.failed(listOf(tree, overlay), 503, 300_999))
-        assertEquals(listOf(tree), faults.failed(listOf(tree, overlay), 500, 301_000))
-        assertEquals(emptyList<ScopeRef>(), faults.failed(listOf(tree, overlay), 500, 600_998))
-        assertEquals(listOf(overlay), faults.failed(listOf(tree, overlay), 500, 600_999))
-        faults.clear()
-        assertEquals(emptyList<ScopeRef>(), faults.failed(listOf(tree), 502, 900_000))
-        assertEquals(listOf(tree), faults.failed(listOf(tree), 502, 1_200_000))
+        val batched = PullFaults().apply { served(1) }
+        assertNull(batched.failed(listOf(tree, ScopeRef("tree/b_00000009")), 503, 0))
+        assertNull(batched.failed(listOf(tree, ScopeRef("tree/b_00000009")), 503, 300_000))
+        val refused = PullFaults().apply { served(1) }
+        assertNull(refused.failed(listOf(tree), 429, 0))
+        assertNull(refused.failed(listOf(tree), 400, 300_000))
     }
 
     // §7.7: an acknowledged command whose write map joined board b_00000001 to b_00000002 predicted a tag in the joined board's tree that
@@ -50,6 +43,7 @@ class PullerTests {
                 """.trimIndent().encodeToByteArray())))
             }
             assertFalse(engine.releaseFaultedJoins(listOf(joined), 500, 1_000, replica))
+            engine.lock.withLock { engine.pullFaults.served(2_000) }
             assertFalse(engine.releaseFaultedJoins(listOf(joined), 500, 1_000 + Constants.JOINED_PULL_FAULT_MS - 1, replica))
             assertEquals(listOf("g9/0"), engine.device.current().entries().map { it.id })
             assertTrue(engine.releaseFaultedJoins(listOf(joined), 500, 1_000 + Constants.JOINED_PULL_FAULT_MS, replica))

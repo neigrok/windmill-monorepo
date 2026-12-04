@@ -73,28 +73,39 @@ internal fun Engine.releaseJoined(replica: ReplicaState, scope: ScopeRef): Boole
 }
 // The release above in its own transaction on the active replica, as the corpus's `releaseJoined` step drives it.
 fun Engine.releaseJoined(scope: ScopeRef): Boolean = write(EngineOperation.pull) { releaseJoined(it, scope) }
-// §7.7: a pull of `scopes` the server answered with `status` extends each one's run of failures; a scope whose run has lasted JOINED_PULL_FAULT_MS releases what waited on its joined projections in replica `replicaID`, while it is active, in one transaction, reported as `joined`. Answers whether one was released.
+// §7.7 the scopes that hold the joined predictions of an acknowledged command, which the puller pulls each alone.
+internal fun Engine.waitingJoins(replica: ReplicaState): Set<ScopeRef> = replica.entries().flatMap { joinedPredictions(it) }.map { it.first }.toSet()
+// §7.7: a failed pull of one scope extends its run of failures; a run due releases what waited on the scope's joined projections in replica
+// `replicaID`, while it is active, in one transaction, reported once as `joined`. A release that did not commit keeps the run, so the next
+// failure tries again. Answers whether one was released.
 internal fun Engine.releaseFaultedJoins(scopes: List<ScopeRef>, status: Int, now: Long, replicaID: String): Boolean {
-    val due = lock.withLock { pullFaults.failed(scopes, status, now) }
-    if (due.isEmpty()) return false
-    val released = write(EngineOperation.pull) { replica -> replica.id == replicaID && due.map { releaseJoined(replica, it) }.any { it } }
+    val due = lock.withLock { pullFaults.failed(scopes, status, now) } ?: return false
+    val released = write(EngineOperation.pull) { replica -> replica.id == replicaID && releaseJoined(replica, due) }
+    lock.withLock { pullFaults.ended(due) }
     if (released) report(EngineOperation.joined, EngineOutcome.failure, "pull-fault")
     return released
 }
-// §7.7 the runs of failed pulls that bound a joined scope's wait, on the monotonic clock; a process starts with none. A pull the server answers with a failure (any status but 200, a 401's pause and a 426's stop) extends the run of each scope it named; a page of the scope ends it, and a pull with no answer neither extends nor ends it.
-internal class PullFaults {
-    private val runs = mutableMapOf<ScopeRef, Long>()
-    // The scopes whose failures have run JOINED_PULL_FAULT_MS at `now`, each of whose runs then ends.
-    fun failed(scopes: List<ScopeRef>, status: Int, now: Long): List<ScopeRef> {
-        if (status in setOf(200, 401, 426)) return emptyList()
-        return scopes.filter { scope ->
-            val first = runs.getOrPut(scope) { now }
-            (now - first >= Constants.JOINED_PULL_FAULT_MS).also { due -> if (due) runs.remove(scope) }
-        }
+// §7.7 the runs of failed pulls that bound a joined scope's wait, on the monotonic clock; a process starts with none. Only a pull of the scope
+// alone that the server answers 5xx extends its run: a batch's failure may be another scope's, and a 4xx (a 429 among them) is no fault of the
+// scope. A run ends at a page of the scope, at a release that committed, and when no such failure came for JOINED_PULL_GAP_MS. A failure that
+// finds the run JOINED_PULL_FAULT_MS old while some request was answered 200 since the run began, so the server is up, makes the scope due.
+class PullFaults {
+    private class Run(val first: Long, var last: Long)
+    private val runs = mutableMapOf<ScopeRef, Run>()
+    private var servedAt: Long? = null
+    // A hello, push or pull the server answered 200 at `now`.
+    fun served(now: Long) { servedAt = now }
+    // A pull of `scopes` the server answered with `status` at `now`: the scope due for release, or null.
+    fun failed(scopes: List<ScopeRef>, status: Int, now: Long): ScopeRef? {
+        val scope = scopes.singleOrNull()?.takeIf { status in 500..599 } ?: return null
+        val run = runs[scope]?.takeIf { now - it.last <= Constants.JOINED_PULL_GAP_MS } ?: return null.also { runs[scope] = Run(now, now) }
+        run.last = now
+        val served = servedAt
+        return scope.takeIf { now - run.first >= Constants.JOINED_PULL_FAULT_MS && served != null && served >= run.first }
     }
-    fun answered(scope: ScopeRef) { runs.remove(scope) }
+    fun ended(scope: ScopeRef) { runs.remove(scope) }
     // A sign-in, a sign-out or a re-identify of the active replica starts every run afresh.
-    fun clear() { runs.clear() }
+    fun clear() { runs.clear(); servedAt = null }
 }
 // A scope the replica no longer holds ends what waits on it: an acked entry of that scope resolves, and an opted command's projection there is covered.
 internal fun Engine.endScopeProjections(replica: ReplicaState, scope: ScopeRef) {
