@@ -1,0 +1,393 @@
+[
+  {
+    "name": "a scope pulled alone that the server keeps failing while it answers other requests is due once its run is JOINED_PULL_FAULT_MS old",
+    "input": {
+      "events": [
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 500,
+          "now": 0
+        },
+        {
+          "op": "served",
+          "now": 1000
+        },
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 502,
+          "now": 150000
+        },
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 500,
+          "now": 299999
+        },
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 500,
+          "now": 300000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        null,
+        null,
+        null,
+        null,
+        "tree/b_00000002"
+      ]
+    }
+  },
+  {
+    "name": "a release that did not commit keeps the run, so the next failure is due again; one that committed ends it",
+    "input": {
+      "events": [
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 500,
+          "now": 0
+        },
+        {
+          "op": "served",
+          "now": 1000
+        },
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 500,
+          "now": 300000
+        },
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 500,
+          "now": 400000
+        },
+        {
+          "op": "ended",
+          "scope": "tree/b_00000002"
+        },
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 500,
+          "now": 500000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        null,
+        null,
+        "tree/b_00000002",
+        "tree/b_00000002",
+        null,
+        null
+      ]
+    }
+  },
+  {
+    "name": "a batch that fails names no scope's fault: a poison neighbour never makes a healthy scope due",
+    "input": {
+      "events": [
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002",
+            "tree/b_00000003"
+          ],
+          "status": 503,
+          "now": 0
+        },
+        {
+          "op": "served",
+          "now": 1000
+        },
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002",
+            "tree/b_00000003"
+          ],
+          "status": 503,
+          "now": 300000
+        },
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002",
+            "tree/b_00000003"
+          ],
+          "status": 500,
+          "now": 600000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  {
+    "name": "a server that answers nothing 200 is down, not failing one scope: an outage makes nothing due, and the first 200 after it does",
+    "input": {
+      "events": [
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 503,
+          "now": 0
+        },
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 503,
+          "now": 200000
+        },
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 503,
+          "now": 300000
+        },
+        {
+          "op": "served",
+          "now": 300500
+        },
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 503,
+          "now": 310000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        null,
+        null,
+        null,
+        null,
+        "tree/b_00000002"
+      ]
+    }
+  },
+  {
+    "name": "a 429, a 409 and any other 4xx are no fault of the scope and leave its run as it was",
+    "input": {
+      "events": [
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 500,
+          "now": 0
+        },
+        {
+          "op": "served",
+          "now": 1000
+        },
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 429,
+          "now": 100000
+        },
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 400,
+          "now": 300000
+        },
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 409,
+          "now": 300000
+        },
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 401,
+          "now": 300000
+        },
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 426,
+          "now": 300000
+        },
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 500,
+          "now": 300001
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "tree/b_00000002"
+      ]
+    }
+  },
+  {
+    "name": "a run with no failure for longer than JOINED_PULL_GAP_MS ends: a blip, a device asleep for six minutes and one failure make nothing due",
+    "input": {
+      "events": [
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 500,
+          "now": 0
+        },
+        {
+          "op": "served",
+          "now": 1000
+        },
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 500,
+          "now": 360000
+        },
+        {
+          "op": "served",
+          "now": 361000
+        },
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 500,
+          "now": 659999
+        },
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 500,
+          "now": 660000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        "tree/b_00000002"
+      ]
+    }
+  },
+  {
+    "name": "a page of the scope ends its run",
+    "input": {
+      "events": [
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 500,
+          "now": 0
+        },
+        {
+          "op": "served",
+          "now": 1000
+        },
+        {
+          "op": "ended",
+          "scope": "tree/b_00000002"
+        },
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 500,
+          "now": 300000
+        },
+        {
+          "op": "failed",
+          "scopes": [
+            "tree/b_00000002"
+          ],
+          "status": 500,
+          "now": 450000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  }
+]

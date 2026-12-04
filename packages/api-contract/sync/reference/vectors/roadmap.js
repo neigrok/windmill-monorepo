@@ -562,8 +562,9 @@ function joinedVectors() {
   const released = stepsVector('a joined sub-roadmap the device stops observing before its pull releases what waited on it unchanged, and the server\'s refusal keeps it in a notice',
     { ...device, steps: unobserved.steps });
 
-  // S's pulls fail for JOINED_PULL_FAULT_MS while pushes go through: the puller releases what waited on S unchanged.
-  const failing = (deviceNow) => [{ op: 'pull', scopes, deviceNow }, { op: 'pullResponse', deviceNow, response: { status: 500, body: { error: 'internal' } } }];
+  // S's pulls, S alone in each, fail for JOINED_PULL_FAULT_MS while pushes go through: the puller releases what waited on S
+  // unchanged.
+  const failing = (deviceNow) => [{ op: 'pull', scopes: [`tree/${S}`], deviceNow }, { op: 'pullResponse', deviceNow, response: { status: 500, body: { error: 'internal' } } }];
   const stalled = exchanged(device, joined.state, [...joined.steps, ...failing(6050)], 6100);
   assert.equal(stalled.results, null, 'a failed pull of S releases nothing');
   const faulted = exchanged(device, stalled.state, [...stalled.steps, ...failing(6050 + CONSTANTS.JOINED_PULL_FAULT_MS),

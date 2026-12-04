@@ -15396,8 +15396,7 @@
         {
           "op": "pull",
           "scopes": [
-            "tree/t_0000000000000002",
-            "self/overlay/t_0000000000000002"
+            "tree/t_0000000000000002"
           ],
           "deviceNow": 6050
         },
@@ -15418,8 +15417,7 @@
         {
           "op": "pull",
           "scopes": [
-            "tree/t_0000000000000002",
-            "self/overlay/t_0000000000000002"
+            "tree/t_0000000000000002"
           ],
           "deviceNow": 306050
         },
@@ -15519,10 +15517,6 @@
             {
               "scope": "tree/t_0000000000000002",
               "cursor": null
-            },
-            {
-              "scope": "self/overlay/t_0000000000000002",
-              "cursor": null
             }
           ]
         },
@@ -15532,10 +15526,6 @@
           "scopes": [
             {
               "scope": "tree/t_0000000000000002",
-              "cursor": null
-            },
-            {
-              "scope": "self/overlay/t_0000000000000002",
               "cursor": null
             }
           ]

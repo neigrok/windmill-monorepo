@@ -16,7 +16,7 @@ import { readInverseResult, requestInverse } from '../../../../packages/api-cont
 import { releaseReversibleAct } from '../../../../packages/api-contract/sync/reference/client/journal.js';
 import { effectsOf } from '../../../../packages/api-contract/sync/reference/client/projections.js';
 import { cancelSignIn, engineStart, epochChange, signIn, signOut } from '../../../../packages/api-contract/sync/reference/client/lifecycle.js';
-import { applyChunk, applyPage, finishPage, onFrame, onPullResponse, PullFaults, pullRequest, releaseJoined, settle } from '../../../../packages/api-contract/sync/reference/client/puller.js';
+import { applyChunk, applyPage, finishPage, onFrame, onPullResponse, PullFaults, pullRequest, releaseJoined, settle, waitingJoins } from '../../../../packages/api-contract/sync/reference/client/puller.js';
 import { dismiss } from '../../../../packages/api-contract/sync/reference/client/refusal.js';
 import { applyPushResult, hasWorkToSend, nextPush, onHello, onPushResponse, SenderWait, validatePushEnvelope, validatePushReceipts } from '../../../../packages/api-contract/sync/reference/client/sender.js';
 import { Doubts, firstPullComplete, forgetClosedTrees, reconcile, subscribe, subscriptionsOf, unsubscribe } from '../../../../packages/api-contract/sync/reference/client/subscriptions.js';
@@ -133,6 +133,8 @@ export class BrowserSyncEngine {
     this.pullWait = new SenderWait(this.limits);
     this.pullDirty = new Set();
     this.repullSolo = new Set();
+    // Whether the last pull was a batch, so a scope that holds joined predictions takes the next turn (engine.md §7.7).
+    this.batchPulledLast = false;
     this.pullInFlight = new Set();
     this.deferredFrames = new Map();
     this.pullChunk = new WriterSlice(64, this.limits.WRITER_SLICE_MS);
@@ -776,6 +778,7 @@ export class BrowserSyncEngine {
         throw error;
       }
       this.answered(!(answer.response.status >= 500));
+      if (answer.response.status === 200) this.pullFaults.served(this.monotonic());
       if (answer.response.status === 426) await this.upgrade();
       return answer;
     } finally { this.inFlight.delete(controller); }
@@ -999,8 +1002,15 @@ export class BrowserSyncEngine {
         seat = { handle: replica.storageHandle, replica: replica.id, binding: bindingOf(replica) };
         const scopes = this.reconcileSet(replica, ctx);
         for (const scope of [...this.doubts.scopes.keys()]) if (!scopes.includes(scope)) this.doubts.left(scope);
+        // A scope that holds joined predictions goes alone, taking turns with the batch of the rest, so a failure of its
+        // pull is its own and neither holds the other back (engine.md §7.7).
+        const waiting = waitingJoins(replica, this.registry);
         const solo = [...this.repullSolo].find((scope) => scopes.includes(scope));
-        const pending = solo ? [solo] : [...this.pullDirty].filter((scope) => scopes.includes(scope)).slice(0, this.limits.PULL_MAX_SCOPES);
+        const batch = [...this.pullDirty].filter((scope) => scopes.includes(scope) && !waiting.has(scope)).slice(0, this.limits.PULL_MAX_SCOPES);
+        const joined = [...this.pullDirty].find((scope) => scopes.includes(scope) && waiting.has(scope));
+        const joinedTurn = joined !== undefined && (batch.length === 0 || this.batchPulledLast);
+        const pending = solo ? [solo] : joinedTurn ? [joined] : batch;
+        this.batchPulledLast = !solo && !joinedTurn && batch.length > 0;
         const request = pullRequest(replica, this.registry, pending);
         if (!request) return null;
         while (bodyBytes(request) > this.limits.PULL_MAX_BYTES) request.scopes.pop();
@@ -1051,7 +1061,7 @@ export class BrowserSyncEngine {
       }), seat.binding);
       for (const [index, page] of response.body.pages.entries()) {
         const outcome = outcomes[index];
-        this.pullFaults.answered(page.scope);
+        this.pullFaults.ended(page.scope);
         if (page.more || ['reset', 'stale'].includes(outcome)) this.pullDirty.add(page.scope);
         if (outcome === 'ignored') this.doubts.end(page.scope, this.monotonic(), this.draw);
         if (outcome === 'applied') this.doubts.rows(page.scope);
@@ -1081,16 +1091,17 @@ export class BrowserSyncEngine {
     }
   }
 
-  // engine.md §7.7: a pull the server failed extends each named scope's run of failures, and a scope whose run has lasted
-  // JOINED_PULL_FAULT_MS releases what waited on its joined projections, reported as `joined`; the sender then goes.
+  // engine.md §7.7: a failed pull of one scope extends its run of failures, and a run due releases what waited on the scope's
+  // joined projections, reported as `joined`; the sender then goes. A release that did not commit keeps the run, so the
+  // next failure tries again.
   async releaseFaultedJoins(seat, request, response) {
     const due = this.pullFaults.failed(request.scopes.map(({ scope }) => scope), response.status, this.monotonic());
-    if (!due.length) return;
+    if (!due) return;
     const released = await this.write(null, (device, ctx) => {
       const replica = device.activeReplica;
-      if (replica.id !== seat.replica || bindingOf(replica) !== seat.binding) return false;
-      return due.map((scope) => releaseJoined(replica, ctx, scope)).some(Boolean);
+      return replica.id === seat.replica && bindingOf(replica) === seat.binding && releaseJoined(replica, ctx, due);
     });
+    this.pullFaults.ended(due);
     if (!released) return;
     this.telemetry.failure('joined');
     this.wait.kick(this.monotonic());

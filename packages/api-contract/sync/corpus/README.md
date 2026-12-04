@@ -1464,6 +1464,10 @@ K-3, Undo of an act (engine.md §7.3). `commitAct`'s `opts.undo` is the `ActRequ
 
 `fold.json`, `restamp.json` (clock-skew) and `base-unknown.json` use responses from the reference
 server.
+`pull-faults.json` is not in the step language. It replays §7.7's runs of failed pulls that bound a joined
+scope's wait: `input: {events}`, each `{op: 'failed', scopes, status, now}`, `{op: 'served', now}` (a hello, push
+or pull answered `200`) or `{op: 'ended', scope}` (a page of the scope, or a release that committed), and
+`expect: {returns}`, the scope `failed` makes due or null, null for the others.
 `transport.json` covers one-intent 400 and 413, a halving 413, the 401 and 409 offset samples, a 409
 `account-mismatch`, a 200, 409 or hello served as another principal, hello and the schema it records or forgets, re-identify, an epoch
 change, and process deaths between two result batches: the results recorded stand, the rest stay

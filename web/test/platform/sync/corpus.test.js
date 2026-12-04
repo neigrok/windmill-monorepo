@@ -14,6 +14,7 @@ import { journalRegistry, journalProduct } from './oracle-adapters/journal.js';
 import { runClaimEdit } from './oracle-adapters/journal-claim.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
+import { replayPullFaults } from '../../../../packages/api-contract/sync/reference/vectors/refusal.js';
 
 const roadmapRegistry = new Registry(JSON.parse(readFileSync(new URL('../../../../packages/api-contract/sync/roadmap.registry.json', import.meta.url), 'utf8')));
 
@@ -33,6 +34,7 @@ for (const [path, run] of [
     }
     return out;
   }],
+  ['refusal/pull-faults.json', ({ events }) => ({ returns: replayPullFaults(events) })],
   ['roadmap/client.json', (input) => {
     const { returns, device, ended, telemetry, events } = runSteps(input, roadmapRegistry);
     return { returns, device, ended, ...(telemetry.length ? { telemetry } : {}), ...(events.length ? { events } : {}) };

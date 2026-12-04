@@ -2,6 +2,7 @@
 // refusal folds its dependents into one notice; clock-skew and base-unknown recover automatically.
 
 import assert from 'node:assert/strict';
+import { PullFaults } from '../client/puller.js';
 import { freshMeta } from '../client/replica.js';
 import { CONSTANTS } from '../core/constants.js';
 import { bodyBytes, intentDigest } from '../core/wire.js';
@@ -913,6 +914,44 @@ function transports() {
   ];
 }
 
+// refusal/pull-faults.json (§7.7), the runs of failed pulls that bound a joined scope's wait, replayed: `failed` answers
+// the scope due for release, or null; `served` and `ended` answer null.
+export function replayPullFaults(events) {
+  const faults = new PullFaults();
+  return events.map((event) => {
+    if (event.op === 'failed') return faults.failed(event.scopes, event.status, event.now);
+    if (event.op === 'served') faults.served(event.now);
+    else faults.ended(event.scope);
+    return null;
+  });
+}
+
+function pullFaultsVector(name, events) {
+  return { name, input: { events }, expect: { returns: replayPullFaults(events) } };
+}
+
+function pullFaults() {
+  const S = 'tree/b_00000002', X = 'tree/b_00000003';
+  const failed = (now, status = 500, scopes = [S]) => ({ op: 'failed', scopes, status, now });
+  const served = (now) => ({ op: 'served', now });
+  return [
+    pullFaultsVector('a scope pulled alone that the server keeps failing while it answers other requests is due once its run is JOINED_PULL_FAULT_MS old',
+      [failed(0), served(1_000), failed(150_000, 502), failed(299_999), failed(300_000)]),
+    pullFaultsVector('a release that did not commit keeps the run, so the next failure is due again; one that committed ends it',
+      [failed(0), served(1_000), failed(300_000), failed(400_000), { op: 'ended', scope: S }, failed(500_000)]),
+    pullFaultsVector('a batch that fails names no scope\'s fault: a poison neighbour never makes a healthy scope due',
+      [failed(0, 503, [S, X]), served(1_000), failed(300_000, 503, [S, X]), failed(600_000, 500, [S, X])]),
+    pullFaultsVector('a server that answers nothing 200 is down, not failing one scope: an outage makes nothing due, and the first 200 after it does',
+      [failed(0, 503), failed(200_000, 503), failed(300_000, 503), served(300_500), failed(310_000, 503)]),
+    pullFaultsVector('a 429, a 409 and any other 4xx are no fault of the scope and leave its run as it was',
+      [failed(0), served(1_000), failed(100_000, 429), failed(300_000, 400), failed(300_000, 409), failed(300_000, 401), failed(300_000, 426), failed(300_001)]),
+    pullFaultsVector('a run with no failure for longer than JOINED_PULL_GAP_MS ends: a blip, a device asleep for six minutes and one failure make nothing due',
+      [failed(0), served(1_000), failed(360_000), served(361_000), failed(659_999), failed(660_000)]),
+    pullFaultsVector('a page of the scope ends its run',
+      [failed(0), served(1_000), { op: 'ended', scope: S }, failed(300_000), failed(450_000)]),
+  ];
+}
+
 export function files() {
   return {
     'refusal/fold.json': [
@@ -925,6 +964,7 @@ export function files() {
         [{ t: 'card', id: 'card0001', born: st(1001), f: { tier: ['done', st(5004)] } }],
       ]),
     ],
+    'refusal/pull-faults.json': pullFaults(),
     'refusal/restamp.json': restamps(),
     'refusal/base-unknown.json': baseUnknowns(),
     'refusal/transport.json': [...transports(), ...restoredDeletes(), ...restoredCommands(), ...restoredOtherReplica(), ...restoredUnpredictedCommand(), ...conflictEnvelopes(), ...acceptedRestoreResult(), ...restoredJoinedDeletes()],

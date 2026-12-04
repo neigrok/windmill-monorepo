@@ -2,25 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PullFaults } from '../../client/puller.js';
 
-test('§7.7 a scope whose pulls the server keeps failing is due for release once its failures have run JOINED_PULL_FAULT_MS', () => {
-  const faults = new PullFaults({ JOINED_PULL_FAULT_MS: 300_000 });
-  assert.deepEqual(faults.failed(['tree/S', 'self/roadmap'], 500, 1_000), []);
-  assert.deepEqual(faults.failed(['tree/S', 'self/roadmap'], 503, 200_000), []);
-  faults.answered('self/roadmap');
-  assert.deepEqual(faults.failed(['tree/S', 'self/roadmap'], 500, 301_000), ['tree/S']);
-  assert.deepEqual(faults.failed(['tree/S', 'self/roadmap'], 500, 400_000), []);
-  assert.deepEqual(faults.failed(['tree/S', 'self/roadmap'], 500, 600_999), []);
-  assert.deepEqual(faults.failed(['tree/S', 'self/roadmap'], 500, 601_000), ['self/roadmap']);
-});
-
-test('§7.7 a pause, a stop and a page of the scope are no faults: the run waits, or starts again', () => {
-  const faults = new PullFaults({ JOINED_PULL_FAULT_MS: 300_000 });
-  assert.deepEqual(faults.failed(['tree/S'], 500, 0), []);
-  assert.deepEqual(faults.failed(['tree/S'], 401, 400_000), []);
-  assert.deepEqual(faults.failed(['tree/S'], 426, 400_000), []);
-  faults.answered('tree/S');
-  assert.deepEqual(faults.failed(['tree/S'], 500, 400_000), []);
-  faults.clear();
-  assert.deepEqual(faults.failed(['tree/S'], 502, 700_000), []);
-  assert.deepEqual(faults.failed(['tree/S'], 502, 1_000_000), ['tree/S']);
+// The shared cases are refusal/pull-faults.json; these are the traces that found the batch and 4xx faults.
+test('§7.7 a poison neighbour in a failed batch, and a 429 then a 400, never make a scope due', () => {
+  const batched = new PullFaults();
+  batched.served(1);
+  assert.equal(batched.failed(['tree/S', 'tree/X'], 503, 0), null);
+  assert.equal(batched.failed(['tree/S', 'tree/X'], 503, 300_000), null);
+  const refused = new PullFaults();
+  refused.served(1);
+  assert.equal(refused.failed(['tree/S'], 429, 0), null);
+  assert.equal(refused.failed(['tree/S'], 400, 300_000), null);
 });

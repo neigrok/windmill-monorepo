@@ -117,43 +117,53 @@ export function releaseJoined(replica, ctx, scope) {
   return holding.length > 0;
 }
 
-// §7.7 the runs of failed pulls that bound a joined scope's wait. A pull the server answers with a failure (any status
-// but 200, a 401's pause and a 426's stop) extends the run of each scope it named; a page of the scope ends it, and a
-// pull with no answer neither extends nor ends it. A failed pull that finds a run JOINED_PULL_FAULT_MS old, on the
-// engine instance's monotonic clock, answers that scope for `releaseJoined`, and its run ends. Held in memory: a new
-// process starts every run afresh.
+// §7.7 the scopes that hold the joined predictions of an acknowledged command, which the puller pulls each in a request
+// of its own while they wait.
+export function waitingJoins(replica, registry) {
+  return new Set(replica.entries().flatMap((entry) => joinedPredictions(registry, entry)).map(({ scope }) => scope));
+}
+
+// §7.7 the runs of failed pulls that bound a joined scope's wait, on the engine instance's monotonic clock. Only a pull of
+// the scope alone that the server answers 5xx extends its run: a batch's failure may be another scope's, and a 4xx
+// (a 429 among them) is no fault of the scope. A run ends at a page of the scope, at a release that committed, and when
+// no such failure came for JOINED_PULL_GAP_MS, the pull backoff's ceiling and a margin. A failure that finds the run
+// JOINED_PULL_FAULT_MS old while some request was answered 200 since the run began, so the server is up, is due:
+// `failed` answers the scope for `releaseJoined`. Held in memory: a new process starts every run afresh.
 export class PullFaults {
   constructor(limits = CONSTANTS) {
     this.faultMs = limits.JOINED_PULL_FAULT_MS;
+    this.gapMs = limits.JOINED_PULL_GAP_MS;
     this.runs = new Map();
+    this.servedAt = null;
   }
 
-  static counts(status) {
-    return status !== 200 && status !== 401 && status !== 426;
+  // A hello, push or pull the server answered 200 at `now`.
+  served(now) {
+    this.servedAt = now;
   }
 
-  // A pull of `scopes` the server answered with `status` at `now`: the scopes whose failures have run `faultMs`.
+  // A pull of `scopes` the server answered with `status` at `now`: the scope due for release, or null.
   failed(scopes, status, now) {
-    if (!PullFaults.counts(status)) return [];
-    const due = [];
-    for (const scope of scopes) {
-      const first = this.runs.get(scope);
-      if (first === undefined) this.runs.set(scope, now);
-      else if (now - first >= this.faultMs) {
-        this.runs.delete(scope);
-        due.push(scope);
-      }
+    if (scopes.length !== 1 || status < 500 || status > 599) return null;
+    const [scope] = scopes;
+    const run = this.runs.get(scope);
+    if (run === undefined || now - run.last > this.gapMs) {
+      this.runs.set(scope, { first: now, last: now });
+      return null;
     }
-    return due;
+    run.last = now;
+    const due = now - run.first >= this.faultMs && this.servedAt !== null && this.servedAt >= run.first;
+    return due ? scope : null;
   }
 
-  answered(scope) {
+  ended(scope) {
     this.runs.delete(scope);
   }
 
   // A sign-in, a sign-out or a re-identify of the active replica (§7.12).
   clear() {
     this.runs.clear();
+    this.servedAt = null;
   }
 }
 

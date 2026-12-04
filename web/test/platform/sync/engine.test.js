@@ -362,11 +362,11 @@ test('a product hook that throws while a push result applies reports hook, never
 });
 
 // engine.md §7.7: an acknowledged command whose write map joined board b_00000001 to b_00000002 predicted a tag in the
-// joined board's tree that no receipt stamped, so it waits for that tree's pull. The pull keeps failing.
-test('a joined scope whose pulls the server keeps failing for JOINED_PULL_FAULT_MS is released, reported as joined', async () => {
-  const env = environment(), engine = await open(env);
+// joined board's tree that no receipt stamped, so it waits for that tree's pull.
+const joinedTree = 'tree/b_00000002';
+async function waitingOnAJoin(env) {
+  const engine = await open(env);
   env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
-  const joined = 'tree/b_00000002';
   await engine.write(null, (device) => {
     const replica = device.activeReplica;
     replica.meta.serverEpoch = 'ep-1';
@@ -374,26 +374,52 @@ test('a joined scope whose pulls the server keeps failing for JOINED_PULL_FAULT_
       commitOrder: 1, releaseAt: 0, stamp: st(100), n: 1, resultEpoch: 'ep-1',
       intent: { scope: 'self/probe', cmd: { name: 'probe.plant', args: {} }, d: [], gestureId: 'g9' },
       writeTargets: [{ t: 'board', from: 'b_00000001', id: 'b_00000002' }],
-      predictions: [{ scope: joined, resultSeq: 4, d: [{ t: 'tag', id: 'tag00001', born: st(100), life: ['alive', st(100)], f: {} }] }] });
+      predictions: [{ scope: joinedTree, resultSeq: 4, d: [{ t: 'tag', id: 'tag00001', born: st(100), life: ['alive', st(100)], f: {} }] }] });
   });
-  env.transport.response = async (endpoint) => endpoint === 'hello' ? readyHello(env)
-    : ({ response: { status: 500, body: { error: 'internal' } }, timing: {} });
-  const failedPull = async () => {
-    await until(() => !engine.pulling);
-    engine.kickPull([joined]); await engine.pull();
+  return engine;
+}
+
+test('a joined scope pulled alone that the server keeps failing while it answers the rest is released at JOINED_PULL_FAULT_MS, reported as joined once', async () => {
+  const env = environment(), engine = await waitingOnAJoin(env);
+  const serve = env.transport.request;
+  env.transport.request = async (endpoint, request) => endpoint === 'pull' && request.scopes.some(({ scope }) => scope === joinedTree)
+    ? (env.requests.push({ endpoint, request }), { response: { status: 500, body: { error: 'internal' } }, timing: {} })
+    : serve.call(env.transport, endpoint, request);
+  // The joined scope takes turns with the rest, so a pull of `target` may take a round more.
+  const pullOf = async (target) => {
+    for (let round = 0; round < 5; round++) {
+      await until(() => !engine.pulling); engine.kickPull([target]); await engine.pull(); await until(() => !engine.pulling);
+      if (env.requests.at(-1).request.scopes.some(({ scope }) => scope === target)) return;
+    }
+    throw new Error(`${target} was never pulled`);
   };
-  await failedPull();
+  const outbox = () => engine.device.activeReplica.entries().map(({ localId }) => localId);
+  await pullOf(joinedTree);
+  await pullOf('self/probe');
   env.timers.advance(299_999);
-  await failedPull();
+  await pullOf(joinedTree);
+  assert.deepEqual({ failures: env.failures, outbox: outbox() }, { failures: [], outbox: ['g9/0'] });
+  env.timers.advance(1);
+  await pullOf(joinedTree);
+  assert.deepEqual({ failures: env.failures, outbox: outbox() }, { failures: ['joined'], outbox: [] });
+  const named = env.requests.filter(({ endpoint, request }) => endpoint === 'pull' && request.scopes.some(({ scope }) => scope === joinedTree));
+  assert.deepEqual([...new Set(named.map(({ request }) => request.scopes.length))], [1], 'the joined scope is pulled alone');
+  engine.close();
+});
+
+test('a joined scope whose pulls fail while the whole server answers 503 is never released', async () => {
+  const env = environment(), engine = await waitingOnAJoin(env);
+  env.transport.response = async () => ({ response: { status: 503, body: { error: 'unavailable', retryAfterMs: 0 } }, timing: {} });
+  for (let minute = 0; minute <= 10; minute++) {
+    await until(() => !engine.pulling);
+    engine.kickPull([joinedTree]); await engine.pull();
+    env.timers.advance(60_000);
+  }
+  await until(() => !engine.pulling);
+  assert.ok(env.requests.some(({ endpoint, request }) => endpoint === 'pull' && request.scopes.length === 1 && request.scopes[0].scope === joinedTree),
+    'the joined scope takes its turn beside the failing rest');
   assert.deepEqual({ failures: env.failures, outbox: engine.device.activeReplica.entries().map(({ localId }) => localId) },
     { failures: [], outbox: ['g9/0'] });
-  env.timers.advance(1);
-  await failedPull();
-  assert.deepEqual({ failures: env.failures, outbox: engine.device.activeReplica.entries().map(({ localId }) => localId) },
-    { failures: ['joined'], outbox: [] });
-  env.timers.advance(300_000);
-  await failedPull();
-  assert.deepEqual(env.failures, ['joined']);
   engine.close();
 });
 
