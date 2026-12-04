@@ -39,16 +39,20 @@ services:
 
   # The subscription service's database, windmill_subscriptions, and its role of the same name
   # (services/subscriptions/ARCHITECTURE.md): created, given SUBSCRIPTIONS_DB_PASSWORD and closed to the
-  # backend's role by pg_hba.conf rules, on every `up` (subscriptions-db/provision.sh). It rewrites
-  # pg_hba.conf, so it mounts the cluster's volume and runs as the cluster's OS user; it never starts a
-  # Postgres of its own, and never leaves in force a pg_hba.conf that turns the backend away. The
-  # subscription service and ai-db wait on it, the backend never does; deploy-production.sh reads its
-  # outcome and starts neither of the two unless it exited 0. Unset or empty SUBSCRIPTIONS_DB_PASSWORD → it logs SKIP, exits 0 and changes nothing; the
-  # deploy refuses to render it empty.
+  # backend's role by the rules in subscriptions-db/pg_hba.conf, on every `up`, by subscriptions-db/provision.sh,
+  # the one script that provisions each ledger's database. It rewrites pg_hba.conf, so it mounts the cluster's
+  # volume and runs as the cluster's OS user; it never starts the cluster's Postgres. It puts in place only a
+  # pg_hba.conf that Postgres reads as admitting the backend, and until the reloaded rules are seen to hold, a stop or
+  # a failure puts the file it found back in force, and after a kill the next run does. Its init hands the script the
+  # stop signal, so a stop leaves the rules it found, or the ones it installed once they held, and no file beside
+  # them (README.md, "The subscription database"). The subscription service and ai-db wait on it, the backend never
+  # does; deploy-production.sh reads its outcome and starts neither of the two unless it exited 0.
+  # Unset or empty SUBSCRIPTIONS_DB_PASSWORD → it fails and changes nothing; the deploy refuses to render it empty.
   subscriptions-db:
     image: postgres:16
     restart: "no"
     user: postgres
+    init: true
     depends_on:
       db:
         condition: service_healthy
@@ -63,13 +67,17 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./subscriptions-db:/subscriptions-db:ro
-    command: ["bash", "/subscriptions-db/provision.sh"]
+    command: ["bash", "/subscriptions-db/provision.sh", "windmill_subscriptions", "SUBSCRIPTIONS_DB_PASSWORD",
+              "/subscriptions-db/pg_hba.conf"]
 
-  # HBA has one writer at a time; subscriptions-db finishes before this one starts.
+  # The AI service's database, windmill_ai, and its role of the same name (README.md, "The AI service"), provisioned
+  # by the script subscriptions-db runs, with AI_DB_PASSWORD and the rules in ai-db/pg_hba.conf. HBA has one writer
+  # at a time; subscriptions-db finishes before this one starts.
   ai-db:
     image: postgres:16
     restart: "no"
     user: postgres
+    init: true
     depends_on:
       subscriptions-db:
         condition: service_completed_successfully
@@ -82,8 +90,9 @@ services:
       AI_DB_PASSWORD: ${AI_DB_PASSWORD:-}
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./subscriptions-db:/subscriptions-db:ro
       - ./ai-db:/ai-db:ro
-    command: ["bash", "/ai-db/provision.sh"]
+    command: ["bash", "/subscriptions-db/provision.sh", "windmill_ai", "AI_DB_PASSWORD", "/ai-db/pg_hba.conf"]
 
   server:
     image: ${SERVER_IMAGE:-ghcr.io/neigrok/windmill-monorepo:${BACKEND_TAG:-latest}}
@@ -312,6 +321,11 @@ services:
     image: ${AI_IMAGE:-ghcr.io/neigrok/windmill-monorepo:ai-${IMAGE_TAG:-latest}}
     restart: unless-stopped
     stop_grace_period: 720s
+    # 40% above the 912 MiB the service peaked at with its arriving bodies, lingering results and held pictures all
+    # at their bounds (services/ai/RUNBOOK.md, "Memory limit"). The host has 3814 MiB and no swap; on 2026-12-04,
+    # with this service idle, 2394 MiB was available (Ops · VPS disk, ops-disk.yml mode report), which leaves 1114 MiB
+    # of it to the rest of the stack. Reaching the limit kills the process; restart: unless-stopped starts it again.
+    mem_limit: 1280m
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,size=16m,mode=1777
