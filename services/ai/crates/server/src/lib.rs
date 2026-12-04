@@ -441,6 +441,23 @@ pub fn report_events(events: Vec<LedgerEvent>, duration: Duration) {
                     telemetry::report_failure("sweep.end", "assumed", None);
                 }
             }
+            LedgerEvent::SweepFailed {
+                call_id,
+                code,
+                cause,
+            } => {
+                tracing::error!(
+                    operation = "sweep.end",
+                    product = "ai",
+                    door = "background",
+                    duration_ms,
+                    id = call_id,
+                    outcome = code.as_str(),
+                    cause = cause.as_deref(),
+                    "write"
+                );
+                telemetry::report_failure("sweep.end", code.as_str(), cause.as_deref());
+            }
             LedgerEvent::ThresholdUnreadable => {
                 telemetry::report_failure("ledger.drain_events", "threshold_unreadable", None);
             }

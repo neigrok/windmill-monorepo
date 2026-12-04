@@ -572,6 +572,11 @@ pub enum LedgerEvent {
         call_id: i64,
         state: CallState,
     },
+    SweepFailed {
+        call_id: i64,
+        code: StaticCode,
+        cause: Option<String>,
+    },
     ThresholdUnreadable,
 }
 

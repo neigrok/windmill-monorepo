@@ -234,7 +234,7 @@ reserved ──► dispatched ──► settled      its cost is known
   the audio the service forwards, so it may end early, in the ways §6.6 lists.
 - **INV-9.** Every call ends in exactly one of `settled`, `unconsumed` or `assumed`, and holds
   nothing afterwards. A call no running task owns is ended by the sweep (§5.8), in a running process
-  as at start. (R-1)
+  as at start, once the build can read its row. (R-1)
 
 ### §5.3 Admission
 
@@ -397,6 +397,11 @@ One task runs at start and every `SWEEP_EVERY`:
 - a call left `reserved` by a task that is gone ends `unconsumed`;
 - a call left `dispatched` by another process instance, or by a task that is gone, ends `assumed`;
 - a call's row is deleted `CALL_RETENTION` after the call ended; the budgets keep their sums. (R-9)
+
+It ends each call in a transaction of its own. A call whose row the build cannot read, as one that
+names a provider or a label the build no longer knows, stays as it is, its reservation still held,
+and is reported under its cause (§10) at every sweep until a build that reads it ends it; the sweep
+still ends the others, and a starting process goes on to serve.
 
 The service holds a database advisory lock for as long as it runs and takes it before its first
 sweep, so two processes never serve at once and a starting process never ends calls a live one owns.
@@ -976,16 +981,17 @@ Configuration, with the values the service ships with:
   instant: on `ok` and `replay`, `funded` is `whole`, `rest`, `moved` (a start moved back) or `kept`
   (a replay that changed nothing), and a `rest` adds `trimmed`, `under_a_day` or `a_day_or_more`; on
   `conflict`, `reason` is `reference`, `empty` or `overlap`. Admission logs `grant.owner` when it
-  funds or refuses an owner grant and `installation.bind` when it records a binding. The sweep logs `sweep.end` for each call it ends.
+  funds or refuses an owner grant and `installation.bind` when it records a binding. The sweep logs
+  `sweep.end` for each call it ends, and for each call it cannot end, naming the cause.
 - Reported to Sentry under a static name, as errors: a failed admission or settlement transaction, a
-  settlement's excess, a call that ended `assumed`, a provider that refused the service's key or
-  account, a binding the issuer contradicted, an owner grant refused at the cap, a threshold crossing
-  that cannot be read, and a tier table or price book that does not load at start. A storage failure
-  names its `cause`: one of `connection`, `restarting`, `saturated`, `pool_timeout`,
-  `statement_timeout`, `lock_timeout`, `serialization`, `deadlock`, `read_only`, `deadline`,
-  `lock_not_held`, `decode`, `row_not_found`, `protocol`, `configuration`, `migration`,
-  `stale_route`, `invariant` and `other`, or the database's five-character SQLSTATE for any other
-  database error. Every storage report is sent at most once a minute for each operation, code and
+  settlement's excess, a call that ended `assumed`, a call the sweep cannot end, a provider that
+  refused the service's key or account, a binding the issuer contradicted, an owner grant refused at
+  the cap, a threshold crossing that cannot be read, and a tier table or price book that does not
+  load at start. A storage failure names its `cause`: one of `connection`, `restarting`,
+  `saturated`, `pool_timeout`, `statement_timeout`, `lock_timeout`, `serialization`, `deadlock`,
+  `read_only`, `deadline`, `lock_not_held`, `decode`, `row_not_found`, `protocol`, `configuration`,
+  `migration`, `stale_route`, `invariant` and `other`, or the database's five-character SQLSTATE for
+  any other database error. Every storage report is sent at most once a minute for each operation, code and
   cause, so an outage does not hide a missing table. A tier table or price book that breaks a rule
   names the rule; one that cannot be read is `tiers_unreadable` or `prices_unreadable`, with no
   cause. As warnings: a

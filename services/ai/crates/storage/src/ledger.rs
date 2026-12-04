@@ -671,33 +671,8 @@ impl Ledger {
 
     pub async fn sweep(&self, active: &[i64], now: i64) -> Result<SweepOutcome, LedgerError> {
         self.write(async |connection| {
-            let mut tx = connection.begin().await?;
-            let rows = sqlx::query("SELECT * FROM ai_calls WHERE state IN ('reserved','dispatched') AND (instance<>$1 OR NOT(id=ANY($2))) ORDER BY id FOR UPDATE").bind(self.instance.as_str()).bind(active).fetch_all(&mut *tx).await?;
             let mut result = SweepOutcome::default();
-            for row in rows {
-                let call = rows::call(&row)?;
-                let charge = if call.state == CallState::Reserved {
-                    Charge::Unconsumed
-                } else {
-                    Charge::Assumed
-                };
-                let outcome = settle(
-                    &mut tx,
-                    &row,
-                    Settlement {
-                        charge,
-                        stop: None,
-                        code: Some(StaticCode::ProviderFailed),
-                        provider_request_id: None,
-                    },
-                    now,
-                )
-                .await?;
-                result.events.push(LedgerEvent::SweepEnd {
-                    call_id: call.id,
-                    state: outcome.state,
-                });
-            }
+            let mut tx = connection.begin().await?;
             result.deleted = sqlx::query("DELETE FROM ai_calls WHERE ended_at<=$1")
                 .bind(now.saturating_sub(RETENTION_MS))
                 .execute(&mut *tx)
@@ -708,6 +683,49 @@ impl Ledger {
                 .execute(&mut *tx)
                 .await?;
             tx.commit().await?;
+            let orphans: Vec<i64> = sqlx::query_scalar("SELECT id FROM ai_calls WHERE state IN ('reserved','dispatched') AND (instance<>$1 OR NOT(id=ANY($2))) ORDER BY id").bind(self.instance.as_str()).bind(active).fetch_all(&mut **connection).await?;
+            for id in orphans {
+                let ended = async {
+                    let mut tx = connection.begin().await?;
+                    let Some(row) = sqlx::query("SELECT * FROM ai_calls WHERE id=$1 AND state IN ('reserved','dispatched') FOR UPDATE").bind(id).fetch_optional(&mut *tx).await? else {
+                        return Ok(None);
+                    };
+                    let charge = if rows::call(&row)?.state == CallState::Reserved {
+                        Charge::Unconsumed
+                    } else {
+                        Charge::Assumed
+                    };
+                    let outcome = settle(
+                        &mut tx,
+                        &row,
+                        Settlement {
+                            charge,
+                            stop: None,
+                            code: Some(StaticCode::ProviderFailed),
+                            provider_request_id: None,
+                        },
+                        now,
+                    )
+                    .await?;
+                    tx.commit().await?;
+                    Ok::<_, LedgerError>(Some(outcome.state))
+                }
+                .await;
+                match ended {
+                    Ok(Some(state)) => result.events.push(LedgerEvent::SweepEnd { call_id: id, state }),
+                    Ok(None) => {}
+                    Err(LedgerError::Refused(code)) => result.events.push(LedgerEvent::SweepFailed {
+                        call_id: id,
+                        code,
+                        cause: None,
+                    }),
+                    Err(LedgerError::Unavailable(cause)) => result.events.push(LedgerEvent::SweepFailed {
+                        call_id: id,
+                        code: StaticCode::AccountingUnavailable,
+                        cause: Some(cause.as_str().to_owned()),
+                    }),
+                }
+            }
             Ok(result)
         })
         .await

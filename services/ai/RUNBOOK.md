@@ -147,6 +147,12 @@ A storage Issue's `cause` tag says what failed, and what to do:
   code disagrees with the schema. It needs a fix, not a wait.
 - `other`: an error the driver does not classify. Read the service log at the report's time.
 
+A `sweep.end` Issue other than `assumed` names a call the sweep could not end, by its code and, for
+`accounting_unavailable`, its cause; its log line carries the call's numeric `id`. The other
+ownerless calls were still ended. With `decode`, the row holds a label this build cannot read, as a
+provider a later build no longer knows: the call stays open and holds its reservation until a build
+that reads the label is deployed, and the sweep then ends it.
+
 A `policy.load` Issue's `cause` names the tier or price rule the configuration broke;
 `tiers_unreadable` and `prices_unreadable` have no cause and mean the file is missing or unreadable.
 

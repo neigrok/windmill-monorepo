@@ -113,8 +113,10 @@ admission when shutdown begins. The startup sweep runs before the listeners open
 
 Settlement retries retain accounting evidence, not the provider answer. The caller receives a null
 charge if settlement cannot finish within its response window; the owner continues trying. A call
-without an owner is ended by the sweep. A restarted process cannot replay content: the durable call
-remains readable, but its result is gone.
+without an owner is ended by the sweep, each in a transaction of its own: a row the build cannot
+read stays open, keeps its reservation held and is reported as `sweep.end` with its cause, and the
+others still end. A restarted process cannot replay content: the durable call remains readable, but
+its result is gone.
 
 Content types implement neither `Debug` nor `Display`. Provider boundaries turn errors into fixed
 codes and never retain vendor error text. The provider receives no principal identifier. Signed
@@ -162,6 +164,7 @@ core dumps are disabled.
 | Open provider fuse, conflicting Fund or Reopen | Warning |
 | Background hour refusing, `background.hour` | Warning at most once an hour |
 | Unreadable threshold crossing, `ledger.drain_events` | Error |
+| Call the sweep cannot end, `sweep.end` with its code and cause | Error |
 | Invalid tier or price file at start, `policy.load` `policy_invalid` with the broken rule as `cause`; an unreadable one, `tiers_unreadable` or `prices_unreadable` with no cause | Error |
 | Provider busy for three minutes, with no gap longer than a minute | Warning once per continuous streak |
 | Ordinary budget, capability, concurrency and request refusals, background work's included | Structured log only |

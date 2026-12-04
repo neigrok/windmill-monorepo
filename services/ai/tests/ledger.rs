@@ -2473,6 +2473,84 @@ async fn session_lock_loss_fails_closed_and_restart_sweeps_only_orphans() {
 }
 
 #[tokio::test]
+async fn the_sweep_ends_every_ownerless_call_it_can_read_and_reports_the_one_it_cannot() {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let now = 1_794_700_800_000;
+    let mut calls = vec![];
+    for name in ["reserved", "unreadable", "dispatched"] {
+        calls.push(admitted(
+            ledger
+                .admit(text(&account(name, Plan::None), name, 0, 1), now)
+                .await
+                .unwrap(),
+        ));
+    }
+    for call in &calls[1..] {
+        ledger.dispatch(call.id, now).await.unwrap();
+    }
+    let control = sqlx::PgPool::connect(&database.url).await.unwrap();
+    sqlx::query("UPDATE ai_calls SET provider='azure' WHERE id=$1")
+        .bind(calls[1].id)
+        .execute(&control)
+        .await
+        .unwrap();
+    let events = ledger
+        .sweep(&[], now + 1)
+        .await
+        .unwrap()
+        .events
+        .into_iter()
+        .map(|event| match event {
+            LedgerEvent::SweepEnd { call_id, state } => (call_id, state.as_str(), None),
+            LedgerEvent::SweepFailed {
+                call_id,
+                code,
+                cause,
+            } => (call_id, code.as_str(), cause),
+            _ => panic!("sweep events only"),
+        })
+        .collect::<Vec<_>>();
+    let mut standing = vec![];
+    for name in ["reserved", "unreadable", "dispatched"] {
+        let allowance = ledger
+            .allowance(&account(name, Plan::None), now + 1)
+            .await
+            .unwrap();
+        standing.push((allowance.used.nanos(), allowance.reserved.nanos()));
+    }
+    let states: Vec<String> = sqlx::query_scalar("SELECT state FROM ai_calls ORDER BY id")
+        .fetch_all(&control)
+        .await
+        .unwrap();
+    assert_eq!(
+        (events, standing, states),
+        (
+            vec![
+                (calls[0].id, "unconsumed", None),
+                (
+                    calls[1].id,
+                    "accounting_unavailable",
+                    Some("decode".to_owned())
+                ),
+                (calls[2].id, "assumed", None),
+            ],
+            vec![(0, 0), (0, 69_000), (69_000, 0)],
+            vec![
+                "unconsumed".to_owned(),
+                "dispatched".to_owned(),
+                "assumed".to_owned()
+            ]
+        )
+    );
+    control.close().await;
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
 async fn settlement_transaction_failure_rolls_back_money_and_retries_once() {
     let database = Database::new().await;
     let ledger = Ledger::connect(&database.url, tiers(), prices())
