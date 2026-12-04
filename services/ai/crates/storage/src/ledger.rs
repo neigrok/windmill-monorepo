@@ -763,6 +763,7 @@ impl Ledger {
                 .await;
                 match ended {
                     Ok(()) => {}
+                    Err(LedgerError::Unavailable(cause)) if cause.ends_session() => return Err(cause.into()),
                     Err(LedgerError::Refused(code)) => result.failures.push(LedgerEvent::SweepFailed {
                         call_id: id,
                         code,

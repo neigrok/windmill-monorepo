@@ -2778,6 +2778,75 @@ async fn a_sweep_cut_by_its_deadline_reports_every_end_it_committed_exactly_once
 }
 
 #[tokio::test]
+async fn a_sweep_whose_session_dies_stops_at_once_and_answers_the_cause() {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let now = 1_794_700_800_000;
+    let mut orphans = vec![];
+    for index in 0..6 {
+        let name = format!("session{index}");
+        orphans.push(
+            admitted(
+                ledger
+                    .admit(text(&account(&name, Plan::None), &name, 0, 1), now)
+                    .await
+                    .unwrap(),
+            )
+            .id,
+        );
+    }
+    let control = sqlx::PgPool::connect(&database.url).await.unwrap();
+    sqlx::raw_sql("CREATE FUNCTION slow_end() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.5); RETURN NEW; END $$; CREATE TRIGGER slow_end BEFORE UPDATE ON ai_calls FOR EACH ROW EXECUTE FUNCTION slow_end();")
+        .execute(&control)
+        .await
+        .unwrap();
+    let killer = control.clone();
+    let kill = tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+        sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())").execute(&killer).await.unwrap();
+    });
+    let outcome = ledger.sweep(&[], now + 1).await;
+    kill.await.unwrap();
+    sqlx::raw_sql("DROP TRIGGER slow_end ON ai_calls;")
+        .execute(&control)
+        .await
+        .unwrap();
+    let second = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(second.acquire_lock().await.unwrap());
+    let before_the_death = second.drain_events().await.unwrap().len();
+    let next = second.sweep(&[], now + 2).await.unwrap();
+    let mut ended = second.drain_events().await.unwrap();
+    ended.extend(next.failures);
+    assert!(
+        matches!(
+            outcome.as_ref().map(|outcome| outcome.failures.len()),
+            Err(LedgerError::Unavailable(
+                Cause::Restarting | Cause::Connection
+            ))
+        ),
+        "{outcome:?}"
+    );
+    assert!((1..6).contains(&before_the_death));
+    assert_eq!(ended.len(), 6 - before_the_death);
+    assert!(ended.iter().all(|event| matches!(
+        event,
+        LedgerEvent::SweepEnd {
+            state: CallState::Unconsumed,
+            ..
+        }
+    )));
+    assert_eq!(database.conservation().await, Vec::<String>::new());
+    control.close().await;
+    drop(ledger);
+    database.finish(second).await;
+}
+
+#[tokio::test]
 async fn settlement_transaction_failure_rolls_back_money_and_retries_once() {
     let database = Database::new().await;
     let ledger = Ledger::connect(&database.url, tiers(), prices())

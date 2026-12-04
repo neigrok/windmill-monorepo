@@ -120,9 +120,10 @@ charge if settlement cannot finish within its response window; the owner continu
 without an owner is ended by the sweep, each in a transaction of its own that also writes the end
 to `ai_sweep_outbox`. `drain_events` reports the outbox every second as it reports threshold
 crossings, so an end and its report commit together and a sweep cut by its deadline loses neither.
-A row the build cannot read stays open, keeps its reservation held and is reported as `sweep.end` with its cause, and the
-others still end. A restarted process cannot replay content: the durable call remains readable, but
-its result is gone.
+A row the build cannot read stays open, keeps its reservation held and is reported as `sweep.end`
+with its cause, and the others still end. A cause that ends the session (`Cause::ends_session`)
+stops the sweep, which answers it. A restarted process cannot replay content: the durable call
+remains readable, but its result is gone.
 
 Content types implement neither `Debug` nor `Display`. Provider boundaries turn errors into fixed
 codes and never retain vendor error text. The provider receives no principal identifier. Signed

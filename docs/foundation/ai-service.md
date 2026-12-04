@@ -423,9 +423,12 @@ One task runs at start and every `SWEEP_EVERY`:
 It ends each call in a transaction of its own, which also writes the end to the sweep's outbox;
 the end is reported from there (§10), so an end that a sweep cut short has committed is still
 reported once. A call whose row the build cannot read, as one that names a provider or a label the
-build no longer knows, stays as it is, its reservation still held,
-and is reported under its cause (§10) at every sweep until a build that reads it ends it; the sweep
-still ends the others, and a starting process goes on to serve.
+build no longer knows, stays as it is, its reservation still held, and is reported under its cause
+(§10) at every sweep until a build that reads it ends it; the sweep still ends the others, and a
+starting process goes on to serve. A failure of the database session itself, as a lost connection,
+a restarting or read-only database or the lock's session gone, stops the sweep at that call: it
+answers that cause, the calls after it wait for the next sweep, and a starting process exits rather
+than serve.
 
 The service holds a database advisory lock for as long as it runs and takes it before its first
 sweep, so two processes never serve at once and a starting process never ends calls a live one owns.
