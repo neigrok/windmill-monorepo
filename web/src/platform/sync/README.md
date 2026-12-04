@@ -192,9 +192,15 @@ scope the active replica holds rows of. So a view or a kit read of any scope, he
 rows, a scope another tab brought to the device after this tab opened included (engine.md §7.8). The store keeps
 the rows of each generation it has read, and this tab's writes update them in place, so a publication reads rows
 from IndexedDB only for a generation it does not hold whole, such as one another tab's write changed.
+A read places each scope's rows as a share of its generation's version: the plain frozen object of that
+version, made when something first reads it, which still answers that version after later writes.
 An observation (`observation.js`) keeps its scope's records between publications and folds again only
-the records whose confirmed row changed identity or whose queued entries changed; a record no held
-entry touches is one frozen object in both `drawn` and `stored`.
+the records whose confirmed row changed identity or whose queued entries changed: when the read shares the
+generation it read last, it takes only the rows written since, by key, and every row otherwise. Its `drawn`,
+`stored` and `pending` lists change only where a fold changed them, and a list nothing changed stays the same
+array, so a publication costs what its change wrote, not what the scope holds
+(`scripts/benchmark-pull-chunks.mjs`). A record no held entry touches is one frozen object in both `drawn` and
+`stored`, which then share one array.
 The default beacon adapter maps spec event labels to the intake's snake_case names.
 Writer telemetry measures transaction enqueue to durable completion, with bounded numeric timings,
 for the first ten writes of each minute that change the store, under an allowance failures and step
