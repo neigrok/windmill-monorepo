@@ -847,14 +847,24 @@ stdout did not take the counts.
 
 ## Read the AI ledger
 
-Dispatch **Ops · AI ledger read** (`ops-ai-ledger.yml`) with `read` set to `principal` (with `kind` and `id`),
-`call` (with the caller's callId as `id`), `row` (with the service's numeric call id as `id`), `since` (every call since an instant, with epoch milliseconds as
-`id`; at most 1,000, newest first) or `budgets`. It runs one `GET` of the AI service's operator door
-([ai-service.md](../../docs/foundation/ai-service.md) §6.5) inside the live `ai` container, which already holds
-`AI_OPERATOR_SECRET`, so no credential leaves the host, and the door only reads. Its answer names a principal and its
-calls, so the runner seals it to `.github/ops/inventory-recipient.pem` as it arrives, and the job log shows only the
-sealed file's size and sha256. The artifact `ai-ledger-<run id>-<attempt>` keeps `answer.pem` for a day; download,
-delete and open it as the inventory's `counts.pem` above.
+Dispatch **Ops · AI ledger read** (`ops-ai-ledger.yml`) with `read` set to:
+- `principal`, with `kind` and its `id`;
+- `call`, with the caller's callId as `id`;
+- `row`, with the service's numeric call id as `id`;
+- `since`, the calls that ended since an instant, with epoch milliseconds as `id` (a call still running is not one);
+- or `budgets`.
+
+`principal`, `call` and `since` return at most 1,000 calls, highest service id first. To read the next page, dispatch
+again with the answer's `nextBeforeId` as `before`.
+
+It runs one `GET` of the AI service's operator door ([ai-service.md](../../docs/foundation/ai-service.md) §6.5) inside the
+live `ai` container, which already holds `AI_OPERATOR_SECRET`, so no credential leaves the host, and the door only reads.
+The runner checks the whole path against the door's read shapes before anything reaches the host. It reads `id` and
+`before` from the event, never from the step's environment, so the job log never shows a principal's id or a callId:
+it shows `read` and `kind`, the sealed file's size and sha256, and on a failure the ssh, docker or curl error line.
+The answer names a principal and its calls, so the runner seals it to `.github/ops/inventory-recipient.pem` as it
+arrives. The artifact `ai-ledger-<run id>-<attempt>` keeps `answer.pem` for a day; download, delete and open it as the
+inventory's `counts.pem` above.
 
 ## Pause the site
 

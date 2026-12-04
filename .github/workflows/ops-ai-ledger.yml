@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       read:
-        description: principal (its budgets, grants and calls), call (the rows that carry a callId), row (one call by the service's numeric id), since (every call since an instant) or budgets (the shared budgets and fuses)
+        description: principal (its budgets, grants and calls), call (the rows that carry a callId), row (one call by the service's numeric id), since (every call that ended since an instant) or budgets (the shared budgets and fuses)
         required: true
         default: principal
         type: choice
@@ -22,6 +22,11 @@ on:
         options: [installation, account]
       id:
         description: For principal, its id; for call, the caller's callId; for row, the service's numeric id; for since, epoch milliseconds
+        required: false
+        default: ''
+        type: string
+      before:
+        description: For principal, call and since, the nextBeforeId of the page before, to read the next 1,000 calls
         required: false
         default: ''
         type: string
@@ -50,16 +55,11 @@ jobs:
           SSH_PORT: ${{ secrets.SSH_PORT }}
           READ: ${{ inputs.read }}
           KIND: ${{ inputs.kind }}
-          ID: ${{ inputs.id }}
         run: |
           set -euo pipefail
-          case "$READ" in
-            principal|call|row|since)
-              if ! printf '%s' "$ID" | grep -Eqx '[A-Za-z0-9_-]{1,64}'; then
-                echo "An id is 1 to 64 characters of A-Z a-z 0-9 _ -." >&2
-                exit 1
-              fi ;;
-          esac
+          # The id is read here, not through env, so the log's env block cannot show a principal's id or a callId.
+          ID=$(jq -r '.inputs.id // ""' "$GITHUB_EVENT_PATH")
+          BEFORE=$(jq -r '.inputs.before // ""' "$GITHUB_EVENT_PATH")
           case "$READ" in
             principal) path="/internal/v1/principals/$KIND/$ID" ;;
             call) path="/internal/v1/calls?callId=$ID" ;;
@@ -68,6 +68,18 @@ jobs:
             budgets) path="/internal/v1/budgets" ;;
             *) echo "Unknown read." >&2; exit 1 ;;
           esac
+          if [ -n "$BEFORE" ]; then
+            case "$READ" in
+              principal) path="$path?before=$BEFORE" ;;
+              call|since) path="$path&before=$BEFORE" ;;
+            esac
+          fi
+          # The one check on what crosses to the host: the whole path, against the door's five read shapes.
+          allowed='^/internal/v1/(principals/(installation|account)/[A-Za-z0-9_-]{1,128}([?]before=[0-9]{1,19})?|calls[?](callId=[A-Za-z0-9_-]{22,64}|since=[0-9]{1,19})(&before=[0-9]{1,19})?|calls/[0-9]{1,19}|budgets)$'
+          if [[ ! $path =~ $allowed ]]; then
+            echo "principal takes a kind and an id of 1 to 128 of A-Z a-z 0-9 _ -; call a callId of 22 to 64 of them; row, since and before a number." >&2
+            exit 1
+          fi
           umask 077
           key=$(mktemp)
           trap 'rm -f "$key"' EXIT
@@ -82,7 +94,7 @@ jobs:
           main() {
             cd ~/windmill
             docker compose exec -T ai sh -c \
-              'curl -fsS -H "Authorization: Bearer $AI_OPERATOR_SECRET" "http://127.0.0.1:${AI_INTERNAL_ADDRESS##*:}$1"' sh "$1"
+              'printf "Authorization: Bearer %s\n" "$AI_OPERATOR_SECRET" | curl -fsS -H @- "http://127.0.0.1:${AI_INTERNAL_ADDRESS##*:}$1"' sh "$1"
           }
           main "$1" < /dev/null
           REMOTE

@@ -94,8 +94,8 @@ the public port returns 404.
 
 Use the internal listener over the container network. Supply the operator bearer through a secret
 environment or a private client configuration, never in a shared command transcript. In production,
-**Ops · AI ledger read** runs the reads in steps 1 to 3 and the budgets door inside the `ai` container
-and seals the answer (backend/deploy/README.md, Read the AI ledger). Public
+**Ops · AI ledger read** runs the reads in steps 1 to 3 and the budgets door inside the `ai` container,
+one page per dispatch, and seals the answer (backend/deploy/README.md, Read the AI ledger). Public
 requests use passes; neither internal bearer works as a public pass.
 
 1. Start with the caller's `callId`. Read `GET /internal/v1/calls?callId=<callId>` with the operator
