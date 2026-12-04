@@ -19,9 +19,9 @@ SCRIPT = Path(__file__).resolve().parents[2] / "deploy/deploy-production.sh"
 ROADMAP_ROOM = ["docker", "compose", "exec", "-T", "server", "sh", "-c",
                 "if grep -Fzxq ROADMAP_ENGINE_ENABLED=1 /proc/1/environ; then echo on; else echo off; fi"]
 PROVISIONED = "PASS subscriptions database: windmill_subscriptions provisioned, refused to the backend role (rules unchanged)"
-DEPLOYED = ("PASS subscription service: healthy on its pinned image\n"
-            "PASS AI database: windmill_ai provisioned, refused to other roles (rules unchanged)\n"
-            "PASS AI service: healthy on its pinned image\n"
+AI_DEPLOYED = ("PASS AI database: windmill_ai provisioned, refused to other roles (rules unchanged)\n"
+               "PASS AI service: healthy on its pinned image\n")
+DEPLOYED = ("PASS subscription service: healthy on its pinned image\n" + AI_DEPLOYED +
             "PASS deployed: immutable image, sync compatibility, process environment and Caddy verified; DB password preserved\n")
 BACKEND_UP = ["compose", "up", "-d", "--pull", "never", "db", "migrate", "subscriptions-db", "server", "embedder", "caddy"]
 # What a deploy pulls for a backend it keeps: every image of the backend's services but the pinned server's.
@@ -95,6 +95,8 @@ def compose(state, arguments):
         return 0, "ai-provisioning-container"
     if command == ["ps", "-aq", "ai"]:
         return 0, "ai-container"
+    if command == ["ps", "-q", "ai"]:
+        return 0, state.get("aiRunning", "")
     if command == ["logs", "--no-log-prefix", "--tail", "1", "ai-db"]:
         return 0, "PASS AI database: windmill_ai provisioned, refused to other roles (rules unchanged)\n"
     if command == ["up", "-d", "--no-deps", "--pull", "never", "ai"]:
@@ -338,6 +340,16 @@ class DeployProductionTest(unittest.TestCase):
             self.assertIn(BACKEND_UP, self.state()["commands"])
             self.assertIn(SUBSCRIPTIONS_UP, self.state()["commands"])
             self.assertNotIn("PRIVATE", result.stdout + result.stderr)
+
+    def test_an_ai_container_compose_leaves_running_is_reported_kept(self):
+        self.state(aiRunning="ai-container")
+        result = self.deploy()
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertIn("PASS AI service: its running container kept, not recreated, healthy on its pinned image\n", result.stdout)
+        self.assertNotIn("PASS AI service: healthy on its pinned image\n", result.stdout)
+        commands = self.state()["commands"]
+        self.assertLess(commands.index(["compose", "ps", "-q", "ai"]),
+                        commands.index(["compose", "up", "-d", "--no-deps", "--pull", "never", "ai"]))
 
     def test_ai_image_absent_on_rollback_keeps_the_live_immutable_image(self):
         with (self.work / ".env").open("a") as file:
@@ -717,7 +729,7 @@ class DeployProductionTest(unittest.TestCase):
                            subscriptionsRunningId="sha256:" + "b" * 64)
                 self.state(**state)
                 result = self.deploy()
-                self.assertEqual((result.returncode, result.stdout, result.stderr), (1, PROVISIONED + "\n",
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (1, PROVISIONED + "\n" + AI_DEPLOYED,
                                  "FAIL " + failure + "; the backend is deployed and serving\n"))
                 self.assertEqual(self.files(), {".env": "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.ai_env + "POSTGRES_PASSWORD=live-secret"
                                                 "\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 + "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + "\n",
@@ -727,9 +739,11 @@ class DeployProductionTest(unittest.TestCase):
                                                 "Caddyfile": "# candidate Caddyfile\n", "roadmap-engine.env": "", "maintenance": {}})
                 commands = self.state()["commands"]
                 self.assertIn(BACKEND_UP, commands)
+                ai_db = commands.index(["compose", "up", "-d", "--no-deps", "--pull", "never", "ai-db"])
                 self.assertEqual({command[0] if command[0] == "inspect" else " ".join(command)
-                                  for command in commands[commands.index(SUBSCRIPTIONS_UP) + 1:]},
+                                  for command in commands[commands.index(SUBSCRIPTIONS_UP) + 1:ai_db]},
                                  set() if state.get("subscriptionsUpFails") else {"compose ps -aq subscriptions", "inspect"})
+                self.assertIn(["compose", "up", "-d", "--no-deps", "--pull", "never", "ai"], commands[ai_db:])
 
     def test_a_commit_without_a_subscription_image_keeps_the_running_container_as_it_is(self):
         live = "sha256:" + "c" * 64
@@ -1377,7 +1391,7 @@ class DeployWorkflowTest(unittest.TestCase):
         start = text.index("          # Roadmap on the sync engine runs only on the first commit that serves it there")
         block = text[start:text.index("\n\n", start)]
         self.assertLess(start, text.index("$SSH \"$SSH_USER@$SSH_HOST\" 'mkdir -p ~/windmill"))
-        self.assertGreater(start, text.index('SSH="ssh -i deploy_key -p ${PORT} -o StrictHostKeyChecking=accept-new"'))
+        self.assertGreater(start, text.index('SSH="ssh -i deploy_key -p ${PORT} ${OPTIONS}"'))
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         root = Path(directory.name) / "repository"

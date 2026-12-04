@@ -46,6 +46,8 @@ jobs:
        github.event.workflow_run.head_branch == 'main' &&
        github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
+    # A deploy takes a few minutes; replacing the AI service waits up to its 720-second grace on top.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
         with:
@@ -297,7 +299,9 @@ jobs:
 
           printf '%s\n' "$SSH_KEY" > deploy_key && chmod 600 deploy_key
           PORT="${SSH_PORT:-22}"
-          SSH="ssh -i deploy_key -p ${PORT} -o StrictHostKeyChecking=accept-new"
+          # A connection that stops answering ends within three minutes instead of holding the job silent.
+          OPTIONS="-o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -o ServerAliveCountMax=6"
+          SSH="ssh -i deploy_key -p ${PORT} ${OPTIONS}"
 
           # Roadmap on the sync engine runs only on the first commit that serves it there and those after it, which the host's
           # roadmap-engine.floor names (backend/deploy/README.md, "Roadmap's switch onto the sync engine"): an older image
@@ -310,16 +314,16 @@ jobs:
 
           # A folder left by a refused candidate would take the next copy inside it, so it goes first.
           $SSH "$SSH_USER@$SSH_HOST" 'mkdir -p ~/windmill && rm -rf ~/windmill/subscriptions-db.next ~/windmill/ai-db.next'
-          scp -i deploy_key -P "${PORT}" -o StrictHostKeyChecking=accept-new \
+          scp -i deploy_key -P "${PORT}" ${OPTIONS} \
             backend/deploy/deploy-production.sh backend/deploy/sync_compatibility.py sync-cutover.json rendered.env \
             "$SSH_USER@$SSH_HOST:windmill/"
-          scp -r -i deploy_key -P "${PORT}" -o StrictHostKeyChecking=accept-new \
+          scp -r -i deploy_key -P "${PORT}" ${OPTIONS} \
             backend/deploy/subscriptions-db "$SSH_USER@$SSH_HOST:windmill/subscriptions-db.next"
-          scp -r -i deploy_key -P "${PORT}" -o StrictHostKeyChecking=accept-new \
+          scp -r -i deploy_key -P "${PORT}" ${OPTIONS} \
             backend/deploy/ai-db "$SSH_USER@$SSH_HOST:windmill/ai-db.next"
-          scp -i deploy_key -P "${PORT}" -o StrictHostKeyChecking=accept-new \
+          scp -i deploy_key -P "${PORT}" ${OPTIONS} \
             backend/deploy/docker-compose.yml "$SSH_USER@$SSH_HOST:windmill/docker-compose.next.yml"
-          scp -i deploy_key -P "${PORT}" -o StrictHostKeyChecking=accept-new \
+          scp -i deploy_key -P "${PORT}" ${OPTIONS} \
             backend/deploy/Caddyfile "$SSH_USER@$SSH_HOST:windmill/Caddyfile.next"
 
           $SSH "$SSH_USER@$SSH_HOST" 'bash -seu' <<'REMOTE'

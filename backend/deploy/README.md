@@ -109,7 +109,8 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
    this resolves.
 4. **Authorize the CI key**: append the deploy public key to the SSH user's `~/.ssh/authorized_keys`.
 
-The deploy job creates `~/windmill/` and everything under it.
+The deploy job creates `~/windmill/` and everything under it. Its SSH and scp connections send a keepalive every
+30 s and give up after six go unanswered, and the job is stopped after 45 minutes.
 
 ## GitHub configuration
 
@@ -168,8 +169,8 @@ must be public.
   removed by the cutoff must return `426 upgrade-required` at hello, push, pull and WebSocket
   upgrade. The runtime receipt names the checks that passed. Last, the `subscriptions-db` one-shot must
   pass ([below](#the-subscription-database)) and the subscription service must turn healthy on its pinned
-  image ([below](#the-subscription-service)). Then AI provisioning and its service must pass
-  ([below](#the-ai-service)). Credentials and failed command output are never
+  image ([below](#the-subscription-service)). Then, whether or not that service turned healthy, AI provisioning and
+  its service must pass ([below](#the-ai-service)), and the run turns red once both have had their turn. Credentials and failed command output are never
   dumped. This proves configuration reached PID 1 and the selected
   image serves HTTP; output-cap enforcement requires a binary that supports that setting.
 - **Logs**: `cd ~/windmill && docker compose logs -f server` (or `caddy`, `db`, `embedder`, `subscriptions`, `ai`).
@@ -256,7 +257,10 @@ A deployment validates the AI credentials and, before promoting any files, pins 
 immutable image ID, or keeps the pinned image when nothing it is built from changed. When that tag is
 absent, an existing pinned AI image may be retained; a fresh host is refused. AI provisioning and
 startup happen after backend verification, so an AI startup failure makes deployment red while the
-backend continues serving. The process has a read-only root, a small memory-backed `/tmp`, no host
+backend continues serving. They wait on `subscriptions-db`'s outcome, never on the subscription service's health: a
+subscription service that fails its check still lets a changed AI service start. A running AI container that compose
+leaves in place prints `PASS AI service: its running container kept, not recreated, healthy on its pinned image`;
+one it starts prints `PASS AI service: healthy on its pinned image`. The process has a read-only root, a small memory-backed `/tmp`, no host
 ports, no Linux capabilities, no privilege escalation and core dumps disabled. Its image contains the release identity used by Sentry.
 
 Docker allows AI 720 seconds to stop, beyond its 660-second drain and 600-second text-call deadline.
@@ -597,13 +601,13 @@ alone, and 404s every other path; no App Store Connect setting sends notificatio
   (`SUBSCRIPTIONS_IMAGE` in `.env`), or keeps the one it is pinned to when nothing it is built from
   changed ([What a deploy replaces](#what-a-deploy-replaces)), before anything changes, and starts it with
   `docker compose up -d --no-deps --pull never subscriptions` once the backend is verified and
-  `subscriptions-db` has passed. AI provisioning follows the subscription service's health check.
+  `subscriptions-db` has passed. AI provisioning follows it, whether or not the service turns healthy.
   It waits up to 60 s for `healthy`, checks that the container runs the
   pinned content ID, and prints `PASS subscription service: healthy on its pinned image`. Otherwise it
-  prints `FAIL subscription service …; the backend is deployed and serving` and the run is red, with the
-  container it started left as it is and nothing rolled back; while the service is down, Caddy answers
-  `/v1/stores/*` with 502. A `subscriptions-db` FAIL ends the run before this step and leaves the running
-  service as it was. A commit without its own `subscriptions-<sha>` keeps the live service's container as it runs
+  prints `FAIL subscription service …; the backend is deployed and serving` and the run is red once the AI service
+  has had its turn, with the container it started left as it is and nothing rolled back; while the service is down, Caddy answers
+  `/v1/stores/*` with 502. A `subscriptions-db` FAIL ends the run before this step and the AI service's, and
+  leaves both running services as they were. A commit without its own `subscriptions-<sha>` keeps the live service's container as it runs
   ([Rollback](#day-to-day)).
 - **What gates it**: Backend CI calls the service's own checks, `subscriptions.yml`, as a job its image
   publish needs, so a red check publishes no image and deploys nothing. A commit that changes only
