@@ -477,16 +477,17 @@ outages, lost answers, restores and erasures in flight, and checks what `period_
 to. Its sweep brings a model of the AI service's ledger along (`test/platform/subscriptions/PgPeriodGrantsTest.cpp`).
 Where `WM_AI_GRANTS_URL` names the internal listener of a running `windmill-ai`, it brings that service's own ledger
 instead: through the backend's client of its grants door under `WM_AI_FUNDING_SECRET`, reading and restoring the
-service's grants in `WM_AI_DATABASE_URL`, and emptying them as each case begins.
-`test/platform/subscriptions/with_windmill_ai.py` starts a `windmill-ai` built from `services/ai` (its `RUNBOOK.md`) on
-a database of its own, hands a command those three, and stops it; the service migrates the empty database as it starts:
+service's grants in `WM_AI_DATABASE_URL`, and emptying them as each case begins. A database that has served any AI call
+fails every case instead of being emptied. `test/platform/subscriptions/with_windmill_ai.py` starts a `windmill-ai`
+built from `services/ai` (its `RUNBOOK.md`) on a database of its own, hands a command those three, and stops it; the
+service migrates the empty database as it starts:
 
 ```sh
 (cd ../services/ai && cargo build --locked --bin windmill-ai)
 createdb -h /tmp windmill_ai_grants_test
 WM_PG_TEST=1 DATABASE_URL="postgresql:///wm_rest_test?host=/tmp" \
   python3 test/platform/subscriptions/with_windmill_ai.py --binary ../services/ai/target/debug/windmill-ai \
-    --database postgresql://localhost/windmill_ai_grants_test -- build/windmill_period_grants_tests
+    --database 'postgresql:///windmill_ai_grants_test?host=/tmp' -- build/windmill_period_grants_tests
 ```
 
 `windmill_server_probe` is `windmill_server` with the sync engine mounted over the probe product

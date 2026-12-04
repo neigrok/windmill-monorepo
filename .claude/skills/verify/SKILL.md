@@ -97,7 +97,7 @@ failed`. Read all four numbers: *skipped* is never a pass, and a case a `REQUIRE
 as *stopped before the end*. `--output-on-failure` prints nothing while green, so use `-V` when the
 skip count is what you came for.
 
-Postgres cases in all four binaries skip without `WM_PG_TEST`. They require two fresh databases:
+Postgres cases in all five binaries skip without `WM_PG_TEST`. They require two fresh databases:
 `DATABASE_URL` with `schema.sql`, and `WM_SYNC_DATABASE_URL` with both `schema.sql` and `probe.sql`.
 The sync suite and gym door cases in `mcp` and `adapters` share the latter and must run serially.
 Set `WM_VERIFY_DB_PREFIX` to choose a database prefix; its default includes the shell's process id.

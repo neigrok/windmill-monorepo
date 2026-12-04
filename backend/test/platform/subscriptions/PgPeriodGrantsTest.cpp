@@ -220,12 +220,16 @@ struct ModelAiLedger : AiLedger {
 };
 
 // The ledger of a running windmill-ai: its grants door through the backend's own client, and its grants read from its
-// database and restored there as a backup of it would be. Made holding no grant, as the model is.
+// database and restored there as a backup of it would be. Made holding no grant, as the model is, and refused on a
+// database that has served any AI call: only a service started for these cases is emptied.
 struct ServiceAiLedger : AiLedger {
   ServiceAiLedger(const AiGrantsAddress& address, std::shared_ptr<PgPool> database)
       : door(address), database(std::move(database)) {
     PgLease lease{*this->database};
     pqxx::work txn{*lease};
+    if (txn.exec("SELECT EXISTS (SELECT 1 FROM ai_calls)")[0][0].as<bool>())
+      throw std::runtime_error("WM_AI_DATABASE_URL names a database that has served AI calls; the period grants cases "
+                               "empty its grants, so they run only against a windmill-ai of their own");
     txn.exec("DELETE FROM ai_grants; DELETE FROM ai_budgets WHERE kind = 'grant'");
     txn.commit();
   }
@@ -624,6 +628,9 @@ TEST(pg_period_grants_a_refund_owes_a_close_a_reversal_owes_the_grant_again_and_
   CHECK_EQ(lines.taken(), (std::vector<std::string>{"owe ok", "owe ok", "owe ok"}));
   ledgers.sweep.pass();
   CHECK_EQ(lines.taken(), (std::vector<std::string>{"deliver funded code=ok"}));
+  CHECK_EQ(rowsAsText(),
+           "e2b8f0a4 account=3f6c2a1e 1796292000000-1798970400000 refunded=- statement=c09a3ab3/3 owed=- answer=funded\n"
+           "6a1d2c3b account=3f6c2a1e 1798970400000-1801648800000 refunded=- statement=c09a3ab3/6 owed=- answer=funded\n");
   CHECK_EQ(ledgers.ai->asText(), "6a1d2c3b 1798970400000-1801648800000 closed=-\n"
                                  "e2b8f0a4 1796292000000-1798970400000 closed=-\n");
   CHECK(ledgers.reports.taken().empty());
