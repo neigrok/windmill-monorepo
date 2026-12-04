@@ -70,6 +70,7 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 | Promote the candidate files, prove Caddy loaded them, verify both ledger databases and start their services (runs on the VPS) | `deploy/deploy-production.sh` |
 | Disk report, and by choice a clean of unused images, build cache and the journal beyond 200 MB (by hand) | `/.github/workflows/ops-disk.yml` |
 | Count the roadmaps by owner and visibility and the pointers alive with no `opens` (by hand, never during a deploy; reads only) | `/.github/workflows/ops-subtree-inventory.yml` |
+| Read the AI service's operator door: a principal, the calls that carry a callId, one call, or the shared budgets (by hand; reads only, sealed) | `/.github/workflows/ops-ai-ledger.yml` |
 | Pause the site or lift the pause (by hand) | `/.github/workflows/ops-maintenance.yml` |
 | Generate image metadata, guard the cutoff and verify sync admission | `deploy/sync_compatibility.py` |
 | What each unit's images are built from, and its fingerprint at a commit, which the deploy renders | `deploy/image_inputs.py` |
@@ -843,6 +844,16 @@ docker compose exec -T server windmill_subtree_inventory
 
 Exit 0 means the counts were printed, 2 means `DATABASE_URL` is unset, and 1 means the read failed or
 stdout did not take the counts.
+
+## Read the AI ledger
+
+Dispatch **Ops · AI ledger read** (`ops-ai-ledger.yml`) with `read` set to `principal` (with `kind` and `id`),
+`call` (with the caller's callId as `id`), `row` (with the service's numeric call id as `id`) or `budgets`. It runs one `GET` of the AI service's operator door
+([ai-service.md](../../docs/foundation/ai-service.md) §6.5) inside the live `ai` container, which already holds
+`AI_OPERATOR_SECRET`, so no credential leaves the host, and the door only reads. Its answer names a principal and its
+calls, so the runner seals it to `.github/ops/inventory-recipient.pem` as it arrives, and the job log shows only the
+sealed file's size and sha256. The artifact `ai-ledger-<run id>-<attempt>` keeps `answer.pem` for a day; download,
+delete and open it as the inventory's `counts.pem` above.
 
 ## Pause the site
 

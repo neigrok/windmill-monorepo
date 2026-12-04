@@ -1,0 +1,102 @@
+# By hand only: one read of the AI service's operator door (ai-service.md §6.5) in production. The read runs inside the
+# live `ai` container, which already holds the operator secret, so no credential leaves the host, and it only reads. A
+# principal's calls, budgets and grants are private, and this repository's logs are public, so the answer is sealed on
+# the runner to the owner's certificate, .github/ops/inventory-recipient.pem, and leaves the runner only as the run's
+# artifact. Opening it is in backend/deploy/README.md.
+name: Ops · AI ledger read
+
+on:
+  workflow_dispatch:
+    inputs:
+      read:
+        description: principal (its budgets, grants and calls), call (the rows that carry a callId), row (one call by the service's numeric id) or budgets (the shared budgets and fuses)
+        required: true
+        default: principal
+        type: choice
+        options: [principal, call, row, budgets]
+      kind:
+        description: For principal, the principal's kind
+        required: false
+        default: installation
+        type: choice
+        options: [installation, account]
+      id:
+        description: For principal, its id; for call, the caller's callId; for row, the service's numeric id
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vps-ops
+  cancel-in-progress: false
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
+      - name: Read the operator door, sealed to the owner
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          READ: ${{ inputs.read }}
+          KIND: ${{ inputs.kind }}
+          ID: ${{ inputs.id }}
+        run: |
+          set -euo pipefail
+          case "$READ" in
+            principal|call|row)
+              if ! printf '%s' "$ID" | grep -Eqx '[A-Za-z0-9_-]{1,64}'; then
+                echo "An id is 1 to 64 characters of A-Z a-z 0-9 _ -." >&2
+                exit 1
+              fi ;;
+          esac
+          case "$READ" in
+            principal) path="/internal/v1/principals/$KIND/$ID" ;;
+            call) path="/internal/v1/calls?callId=$ID" ;;
+            row) path="/internal/v1/calls/$ID" ;;
+            budgets) path="/internal/v1/budgets" ;;
+            *) echo "Unknown read." >&2; exit 1 ;;
+          esac
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          sealed="$RUNNER_TEMP/ai-ledger"
+          mkdir "$sealed"
+          printf '%s\n' "$SSH_KEY" > "$key"
+          chmod 600 "$key"
+          # The door's answer, on stdout. The path is checked above and passed as an argument, never as code.
+          answer() {
+            ssh -i "$key" -p "${SSH_PORT:-22}" -o StrictHostKeyChecking=accept-new \
+              "$SSH_USER@$SSH_HOST" "bash -seuo pipefail -- '$path'" <<'REMOTE'
+          main() {
+            cd ~/windmill
+            docker compose exec -T ai sh -c \
+              'curl -fsS -H "Authorization: Bearer $AI_OPERATOR_SECRET" "http://127.0.0.1:${AI_INTERNAL_ADDRESS##*:}$1"' sh "$1"
+          }
+          main "$1" < /dev/null
+          REMOTE
+          }
+          # The answer goes from ssh straight into the seal, so no plaintext reaches a file or the log. A read that fails
+          # fails the step, and the artifact step keeps nothing.
+          answer | openssl smime -encrypt -aes256 -binary -outform PEM -out "$sealed/answer.pem" .github/ops/inventory-recipient.pem
+          printf 'answer.pem: %s bytes\n' "$(wc -c < "$sealed/answer.pem" | tr -d ' ')"
+          (cd "$sealed" && sha256sum answer.pem)
+
+      - name: Keep the sealed answer for a day
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-ledger-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ai-ledger/
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
