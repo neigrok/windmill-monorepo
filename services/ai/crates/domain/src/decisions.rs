@@ -2,120 +2,49 @@ use crate::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FundDecision {
-    Fund(Period, Stretch),
-    Move { grant: i64, period: Period },
-    Keep,
-    Conflict(FundConflict),
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct FundLabels {
-    pub funded: Option<&'static str>,
-    pub trimmed: Option<&'static str>,
-    pub reason: Option<&'static str>,
+    Fund,
+    Replay,
+    Record { grant: i64, period: Period },
+    Conflict,
 }
 
 impl FundDecision {
     pub fn outcome(self) -> GrantOutcome {
         match self {
-            Self::Fund(..) => GrantOutcome::Ok,
-            Self::Move { .. } | Self::Keep => GrantOutcome::Replay,
-            Self::Conflict(_) => GrantOutcome::Conflict,
-        }
-    }
-
-    pub fn labels(self) -> FundLabels {
-        match self {
-            Self::Fund(_, Stretch::Whole) => FundLabels {
-                funded: Some("whole"),
-                ..FundLabels::default()
-            },
-            Self::Fund(_, Stretch::Rest(trim)) => FundLabels {
-                funded: Some("rest"),
-                trimmed: Some(trim.as_str()),
-                reason: None,
-            },
-            Self::Move { .. } => FundLabels {
-                funded: Some("moved"),
-                ..FundLabels::default()
-            },
-            Self::Keep => FundLabels {
-                funded: Some("kept"),
-                ..FundLabels::default()
-            },
-            Self::Conflict(reason) => FundLabels {
-                reason: Some(reason.as_str()),
-                ..FundLabels::default()
-            },
+            Self::Fund => GrantOutcome::Ok,
+            Self::Replay | Self::Record { .. } => GrantOutcome::Replay,
+            Self::Conflict => GrantOutcome::Conflict,
         }
     }
 }
 
 impl Fund {
-    pub fn decide(
-        &self,
-        existing: Option<&Grant>,
-        account_grants: &[Grant],
-    ) -> Result<FundDecision, StaticCode> {
+    pub fn decide(&self, existing: Option<&Grant>) -> Result<FundDecision, StaticCode> {
         if self.plan != Plan::One || self.reference.is_empty() || self.reference.len() > 256 {
             return Err(StaticCode::InvalidRequest);
         }
         Principal::new("account", self.account_id.clone())?;
         Period::new(self.period.start, self.period.end)?;
         let Some(grant) = existing else {
-            return Ok(match self.funded_against(account_grants) {
-                Ok((period, stretch)) => FundDecision::Fund(period, stretch),
-                Err(reason) => FundDecision::Conflict(reason),
+            return Ok(FundDecision::Fund);
+        };
+        if grant.account_id != self.account_id {
+            return Ok(FundDecision::Conflict);
+        }
+        if grant.requested_start.is_some() {
+            return Ok(if grant.period == self.period {
+                FundDecision::Replay
+            } else {
+                FundDecision::Conflict
             });
-        };
-        if grant.account_id != self.account_id
-            || grant.period.end != self.period.end
-            || self.period.start > grant.period.start
-        {
-            return Ok(FundDecision::Conflict(FundConflict::Reference));
         }
-        match self.funded_against(account_grants.iter().filter(|other| other.id != grant.id)) {
-            Ok((period, _)) if period.start < grant.period.start => Ok(FundDecision::Move {
-                grant: grant.id,
-                period,
-            }),
-            _ => Ok(FundDecision::Keep),
+        if grant.period.end != self.period.end || self.period.start > grant.period.start {
+            return Ok(FundDecision::Conflict);
         }
-    }
-
-    fn funded_against<'a>(
-        &self,
-        grants: impl IntoIterator<Item = &'a Grant>,
-    ) -> Result<(Period, Stretch), FundConflict> {
-        let held: Vec<Period> = grants
-            .into_iter()
-            .filter(|grant| {
-                grant.source == GrantSource::Subscription && grant.account_id == self.account_id
-            })
-            .filter_map(Grant::effective_period)
-            .collect();
-        let start = held
-            .iter()
-            .find(|period| period.contains(self.period.start))
-            .map_or(self.period.start, |period| period.end);
-        if start >= self.period.end {
-            return Err(FundConflict::Empty);
-        }
-        let funded = Period {
-            start,
-            end: self.period.end,
-        };
-        if held.iter().any(|period| period.overlaps(funded)) {
-            return Err(FundConflict::Overlap);
-        }
-        let trimmed = start - self.period.start;
-        if trimmed == 0 {
-            return Ok((funded, Stretch::Whole));
-        }
-        if trimmed < 86_400_000 {
-            return Ok((funded, Stretch::Rest(Trim::UnderADay)));
-        }
-        Ok((funded, Stretch::Rest(Trim::ADayOrMore)))
+        Ok(FundDecision::Record {
+            grant: grant.id,
+            period: self.period,
+        })
     }
 }
 
@@ -125,23 +54,65 @@ impl Grant {
             return Err(StaticCode::InvalidRequest);
         }
         Ok(self
-            .period
-            .end
-            .min(self.closed_at.unwrap_or(self.period.end))
-            .min(instant))
+            .closed_at
+            .map_or(instant, |closed_at| closed_at.min(instant)))
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct GrantsInForce(Vec<Grant>);
+
+impl GrantsInForce {
+    pub fn new(grants: Vec<Grant>, now: i64) -> Self {
+        let mut grants: Vec<Grant> = grants
+            .into_iter()
+            .filter(|grant| grant.in_force(now))
+            .collect();
+        grants.sort_by(|left, right| {
+            (left.expiry(), left.period.start, left.reference.as_bytes()).cmp(&(
+                right.expiry(),
+                right.period.start,
+                right.reference.as_bytes(),
+            ))
+        });
+        Self(grants)
     }
 
-    pub fn reopen_outcome(&self, account_grants: &[Grant]) -> GrantOutcome {
-        if account_grants.iter().any(|grant| {
-            grant.id != self.id
-                && grant.source == GrantSource::Subscription
-                && grant
-                    .effective_period()
-                    .is_some_and(|period| period.overlaps(self.period))
-        }) {
-            return GrantOutcome::Conflict;
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn soonest(&self) -> Option<&Grant> {
+        self.0.first()
+    }
+
+    pub fn draw(&self, reservation: NanoUsd) -> Result<Option<&Grant>, StaticCode> {
+        for grant in &self.0 {
+            if grant.amount.remaining(grant.spent, grant.held)? >= reservation {
+                return Ok(Some(grant));
+            }
         }
-        GrantOutcome::Ok
+        Ok(None)
+    }
+
+    pub fn total(&self) -> Result<Option<Budget>, StaticCode> {
+        let Some(soonest) = self.soonest() else {
+            return Ok(None);
+        };
+        let mut total = Budget {
+            id: None,
+            kind: BudgetKind::Grant,
+            period: Some(Period::new(soonest.period.start, soonest.expiry())?),
+            limit: NanoUsd::ZERO,
+            spent: NanoUsd::ZERO,
+            held: NanoUsd::ZERO,
+        };
+        for grant in &self.0 {
+            total.limit = total.limit.checked_add(grant.amount)?;
+            total.spent = total.spent.checked_add(grant.spent)?;
+            total.held = total.held.checked_add(grant.held)?;
+        }
+        Ok(Some(total))
     }
 }
 
@@ -192,12 +163,74 @@ pub fn admission_gate(
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Draw {
+    pub spent: NanoUsd,
+    pub held: NanoUsd,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LegMove {
+    pub reserved_before: NanoUsd,
+    pub spent: i64,
+    pub held: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Legs(Vec<NanoUsd>);
+
+impl Legs {
+    pub fn new(reserved_before: Vec<NanoUsd>) -> Result<Self, StaticCode> {
+        if reserved_before.first() != Some(&NanoUsd::ZERO)
+            || reserved_before.windows(2).any(|pair| pair[0] >= pair[1])
+        {
+            return Err(StaticCode::InvalidRequest);
+        }
+        Ok(Self(reserved_before))
+    }
+
+    pub fn count(&self) -> u32 {
+        u32::try_from(self.0.len()).unwrap_or(u32::MAX)
+    }
+
+    pub fn moves(&self, from: Draw, to: Draw) -> Result<Vec<LegMove>, StaticCode> {
+        Ok(self
+            .0
+            .iter()
+            .zip(self.split(from)?)
+            .zip(self.split(to)?)
+            .map(|((reserved_before, from), to)| LegMove {
+                reserved_before: *reserved_before,
+                spent: to.spent.nanos() - from.spent.nanos(),
+                held: to.held.nanos() - from.held.nanos(),
+            })
+            .collect())
+    }
+
+    fn split(&self, draw: Draw) -> Result<Vec<Draw>, StaticCode> {
+        let mut left = draw;
+        let mut legs = Vec::with_capacity(self.0.len());
+        for pair in self.0.windows(2) {
+            let reserved = pair[1].checked_sub(pair[0])?;
+            let spent = left.spent.min(reserved);
+            let held = left.held.min(reserved.checked_sub(spent)?);
+            left = Draw {
+                spent: left.spent.checked_sub(spent)?,
+                held: left.held.checked_sub(held)?,
+            };
+            legs.push(Draw { spent, held });
+        }
+        legs.push(left);
+        Ok(legs)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct MoneyChange {
     pub state: CallState,
     pub cost: NanoUsd,
-    pub spent_delta: i64,
-    pub held_delta: i64,
+    pub from: Draw,
+    pub to: Draw,
     pub excess: NanoUsd,
     pub usage: Option<TokenUsage>,
     pub audio_bytes: u64,
@@ -258,11 +291,14 @@ impl Call {
         Ok(MoneyChange {
             state,
             cost,
-            spent_delta: cost
-                .nanos()
-                .checked_sub(applied.nanos())
-                .ok_or(StaticCode::InvalidRequest)?,
-            held_delta: -held.nanos(),
+            from: Draw {
+                spent: applied,
+                held,
+            },
+            to: Draw {
+                spent: cost,
+                held: NanoUsd::ZERO,
+            },
             excess: NanoUsd::new(cost.nanos().saturating_sub(self.reservation.nanos()).max(0))?,
             usage,
             audio_bytes: audio.0,
@@ -288,18 +324,16 @@ impl Call {
 #[derive(Clone, Debug)]
 pub struct LiveSlice {
     pub reservation: NanoUsd,
-    pub cost: NanoUsd,
-    pub held: NanoUsd,
-    pub spent_delta: i64,
-    pub held_delta: i64,
+    pub from: Draw,
+    pub to: Draw,
+    pub budget_id: i64,
 }
 
-pub struct LiveCapacity<'a> {
+pub struct LiveCapacity {
     pub applied: NanoUsd,
     pub held: NanoUsd,
-    pub grant_active: bool,
+    pub grants: GrantsInForce,
     pub fuse_open: bool,
-    pub budgets: &'a [NanoUsd],
 }
 
 impl LiveProgress {
@@ -314,7 +348,7 @@ impl LiveProgress {
         &self,
         call: &Call,
         price: &ModelPrice,
-        capacity: LiveCapacity<'_>,
+        capacity: LiveCapacity,
     ) -> Result<LiveSlice, StaticCode> {
         validate_audio(self.audio_bytes, self.audio_seconds, self.turns)?;
         if call.capability != Capability::Transcription || call.state != CallState::Dispatched {
@@ -332,28 +366,32 @@ impl LiveProgress {
         {
             return Err(StaticCode::InvalidRequest);
         }
-        if !capacity.grant_active {
+        if capacity.grants.is_empty() {
             return Err(StaticCode::FundingRequired);
         }
         if capacity.fuse_open {
             return Err(StaticCode::Paused);
         }
         let reservation = price.audio_rate()?.checked_mul(u64::from(self.slice))?;
-        let extra = reservation.checked_sub(call.reservation)?;
-        if capacity.budgets.iter().any(|remaining| extra > *remaining) {
-            return Err(StaticCode::SubjectExhausted);
-        }
+        let grant = capacity
+            .grants
+            .draw(reservation.checked_sub(call.reservation)?)?
+            .ok_or(StaticCode::SubjectExhausted)?;
         let cost = price.audio_cost(self.audio_seconds)?;
-        let next_held = reservation.checked_sub(cost)?;
+        if cost < capacity.applied {
+            return Err(StaticCode::InvalidRequest);
+        }
         Ok(LiveSlice {
             reservation,
-            cost,
-            held: next_held,
-            spent_delta: cost.checked_sub(capacity.applied)?.nanos(),
-            held_delta: next_held
-                .nanos()
-                .checked_sub(capacity.held.nanos())
-                .ok_or(StaticCode::InvalidRequest)?,
+            from: Draw {
+                spent: capacity.applied,
+                held: capacity.held,
+            },
+            to: Draw {
+                spent: cost,
+                held: reservation.checked_sub(cost)?,
+            },
+            budget_id: grant.budget_id,
         })
     }
 }

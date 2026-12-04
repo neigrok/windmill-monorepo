@@ -451,7 +451,7 @@ async fn rounded_turns_extend_before_sixty_one_billed_seconds_and_settle_once() 
 }
 
 #[tokio::test]
-async fn many_owner_requests_share_one_cap_and_never_combine_grants() {
+async fn many_owner_requests_share_one_cap_and_a_subscription_beside_an_owner_grant_adds_to_it() {
     let db = Database::new().await;
     let ledger = ledger(&db).await;
     let mut tasks = Vec::new();
@@ -463,18 +463,20 @@ async fn many_owner_requests_share_one_cap_and_never_combine_grants() {
             ledger.allowance(&who, NOW).await.unwrap().tier
         }));
     }
-    let mut funded = 0;
+    let mut tiers = Vec::new();
     for task in tasks {
-        if task.await.unwrap() == Tier::One {
-            funded += 1;
-        }
+        tiers.push(task.await.unwrap());
     }
-    let who = identity("owner-0");
+    let funded = tiers.iter().filter(|tier| **tier == Tier::One).count();
+    let owner = format!(
+        "owner-{}",
+        tiers.iter().position(|tier| *tier == Tier::One).unwrap()
+    );
     ledger
         .fund(
             Fund {
-                reference: "subscription-owner-0".into(),
-                account_id: "owner-0".into(),
+                reference: "subscription-beside-an-owner-grant".into(),
+                account_id: owner.clone(),
                 plan: Plan::One,
                 period: Period::new(NOW - 1, NOW + 1).unwrap(),
             },
@@ -482,13 +484,17 @@ async fn many_owner_requests_share_one_cap_and_never_combine_grants() {
         )
         .await
         .unwrap();
-    let allowance = ledger.allowance(&who, NOW).await.unwrap();
+    let allowance = ledger.allowance(&identity(&owner), NOW).await.unwrap();
     drop(ledger);
     db.finish().await;
     assert_eq!(funded, 25);
     assert_eq!(
-        (allowance.limit.nanos(), allowance.period),
-        (7000000000, AllowancePeriod::BillingPeriod)
+        (
+            allowance.limit.nanos(),
+            allowance.period,
+            allowance.resets_at
+        ),
+        (14000000000, AllowancePeriod::BillingPeriod, Some(NOW + 1))
     );
 }
 
@@ -776,7 +782,7 @@ async fn live_open_failure_and_initial_refusals_each_emit_one_static_signal() {
         lines,
         vec![
             json!({"level":"INFO","message":"refused","operation":"call.transcription","product":"ai","door":"public","code":"invalid_request","reason":"call_id","client":"web","label":"other","environment":"development"}),
-            json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"unconsumed","id":call.id,"label":"other","client":"web","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"provider_unavailable","state":"unconsumed","reservation":call.reservation.nanos(),"charged":0,"http_status":503,"failure_kind":"Some(HttpStatus)"}),
+            json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"unconsumed","id":call.id,"label":"other","client":"web","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"provider_unavailable","state":"unconsumed","reservation":call.reservation.nanos(),"charged":0,"http_status":503,"failure_kind":"Some(HttpStatus)","legs":1}),
             json!({"level":"INFO","message":"refused","operation":"call.transcription","product":"ai","door":"public","code":"conflict","client":"web","tier":"one","label":"other","environment":"development"}),
         ]
     );

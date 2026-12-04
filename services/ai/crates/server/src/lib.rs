@@ -268,19 +268,11 @@ async fn no_store(State(service): State<Arc<Service>>, request: Request, next: N
                     .map(|value| value.0)
             })
             .unwrap_or("invalid_request");
-        let labels = response
-            .extensions()
-            .get::<FundLabels>()
-            .copied()
-            .unwrap_or_default();
         tracing::info!(
             operation,
             product = "ai",
             door = "internal",
             outcome,
-            funded = labels.funded,
-            trimmed = labels.trimmed,
-            reason = labels.reason,
             duration_ms,
             "write"
         );
@@ -1165,12 +1157,10 @@ async fn fund(
         Ok(value) => value,
         Err(code) => return refusal(code.as_str(), None),
     };
-    let decision = crate::database("ledger.fund", service.ledger.fund(fund, service.now())).await;
-    let mut response = grant_response("grant.fund", decision.map(FundDecision::outcome));
-    if let Ok(decision) = decision {
-        response.extensions_mut().insert(decision.labels());
-    }
-    response
+    grant_response(
+        "grant.fund",
+        crate::database("ledger.fund", service.ledger.fund(fund, service.now())).await,
+    )
 }
 async fn close(
     State(service): State<Arc<Service>>,
@@ -1357,6 +1347,9 @@ async fn correct(
     .await
     {
         Ok(value) => {
+            if value.excess > NanoUsd::ZERO {
+                telemetry::report_failure("ledger.correct", "reservation_excess", None);
+            }
             let mut response=Json(json!({"state":value.state.as_str(),"charged":value.charged.usd(),"replay":value.replay})).into_response();
             response.extensions_mut().insert(WriteOutcome("ok"));
             response

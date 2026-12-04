@@ -39,6 +39,9 @@ dependencies = [
 [[package]]
 name = "ai-domain"
 version = "0.0.0"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "ai-pass-signer"
@@ -103,6 +106,7 @@ name = "ai-storage"
 version = "0.0.0"
 dependencies = [
  "ai-domain",
+ "serde_json",
  "sqlx",
  "tokio",
  "url",
