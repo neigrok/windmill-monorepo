@@ -419,11 +419,9 @@ struct TransactionsTests {
         ORDER BY outbox.commit_order LIMIT 33
         """
       let joined: String = """
-        SELECT DISTINCT outbox_touch.type, outbox_touch.id FROM outbox_touch JOIN outbox USING (local_id)
-        WHERE outbox_touch.scope = 'self/probe' AND outbox.replica = 1 AND outbox.state IN ('held', 'ready') AND EXISTS (
-          SELECT 1 FROM outbox_projection JOIN outbox AS command USING (local_id)
+        SELECT EXISTS (SELECT 1 FROM outbox_projection JOIN outbox USING (local_id)
           WHERE outbox_projection.scope = 'self/probe' AND outbox_projection.covered = 0 AND outbox_projection.result_seq <= \(seq)
-            AND command.replica = 1 AND command.state = 'acked' AND command.result_epoch = 'ep-1' AND command.write_targets IS NOT NULL)
+            AND outbox.replica = 1 AND outbox.state = 'acked' AND outbox.result_epoch = 'ep-1' AND outbox.write_targets IS NOT NULL)
         """
       return [unprojected, projected, joined]
     }

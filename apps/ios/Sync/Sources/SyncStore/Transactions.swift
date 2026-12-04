@@ -312,8 +312,11 @@ extension Store {
                     identities: IdentitySource) throws -> Written<String?> {
     try write(step.transaction) { tx in
       guard let meta = try tx.meta(of: id) else { return Planned(nil, ReplicaBatch()) }
+      let reads = try tx.joinedReads(of: id, step.joinedScopes(self.planners.pushes.registry))
       let plan = { (entries: EntrySelection, journal: JournalSelection, instance: inout Instance) throws -> Planned<String?> in
-        guard var replica = try tx.replica(id, entries: entries, notices: step.readsNotices, journal: journal) else { return Planned(nil, ReplicaBatch()) }
+        guard var replica = try tx.replica(id, reads: reads, entries: entries, notices: step.readsNotices, journal: journal) else {
+          return Planned(nil, ReplicaBatch())
+        }
         try self.planners.pushes.apply(step, to: &replica, instance: &instance, timing: timing, identities: identities)
         return Planned(replica.id, replica.batch)
       }

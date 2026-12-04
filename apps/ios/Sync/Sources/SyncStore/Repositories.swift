@@ -247,17 +247,37 @@ public struct StoreTransaction {
       """), arguments: [id])
   }
 
-  // The records the replica's queued entries, held or ready, write in the scope `covered` settles, found through
-  // `outbox_touch`, while an acked command with a write map has a projection there this settle covers; none otherwise.
+  // The records the replica's queued entries write in the scope `covered` settles, while an acked command with a write map
+  // has a projection there this settle covers; none otherwise, read through the projection index alone.
   func joinedQueuedKeys(of handle: ReplicaHandle, _ covered: CoveredEntries) throws -> Set<RecordKey> {
+    let joined = try Bool.fetchOne(db.cachedStatement(sql: """
+      SELECT EXISTS (SELECT 1 FROM outbox_projection JOIN outbox USING (local_id)
+        WHERE outbox_projection.scope = ? AND outbox_projection.covered = 0 AND outbox_projection.result_seq <= ?
+          AND outbox.replica = ? AND outbox.state = 'acked' AND outbox.result_epoch = ? AND outbox.write_targets IS NOT NULL)
+      """), arguments: [covered.scope.text, covered.cleanSeq, handle.value, covered.epoch]) == true
+    return joined ? try queuedKeys(of: handle, in: covered.scope) : []
+  }
+
+  // The records the replica's queued entries, held or ready, write in `scope`, found through `outbox_touch`.
+  func queuedKeys(of handle: ReplicaHandle, in scope: ScopeRef) throws -> Set<RecordKey> {
     let rows = try GRDB.Row.fetchAll(db.cachedStatement(sql: """
       SELECT DISTINCT outbox_touch.type, outbox_touch.id FROM outbox_touch JOIN outbox USING (local_id)
-      WHERE outbox_touch.scope = ?1 AND outbox.replica = ?2 AND outbox.state IN ('held', 'ready') AND EXISTS (
-        SELECT 1 FROM outbox_projection JOIN outbox AS command USING (local_id)
-        WHERE outbox_projection.scope = ?1 AND outbox_projection.covered = 0 AND outbox_projection.result_seq <= ?3
-          AND command.replica = ?2 AND command.state = 'acked' AND command.result_epoch = ?4 AND command.write_targets IS NOT NULL)
-      """), arguments: [covered.scope.text, handle.value, covered.cleanSeq, covered.epoch])
+      WHERE outbox_touch.scope = ? AND outbox.replica = ? AND outbox.state IN ('held', 'ready')
+      """), arguments: [scope.text, handle.value])
     return Set(try rows.map { RecordKey($0["type"] as String, try RecordID(text: $0["id"])) })
+  }
+
+  // §7.7 joined predictions: the rows of each joined scope a push answer names that its queued entries write, in the
+  // scope its minted record governed or in the joined one, so the acknowledgement that finds the joined projection covered
+  // rebases it.
+  public func joinedReads(of id: String, _ scopes: [(minted: ScopeRef, joined: ScopeRef)]) throws -> [ScopeRef: RowSelection] {
+    guard !scopes.isEmpty, let handle = try handle(of: id) else { return [:] }
+    var reads: [ScopeRef: RowSelection] = [:]
+    for (minted, joined) in scopes {
+      let keys = try queuedKeys(of: handle, in: minted).union(queuedKeys(of: handle, in: joined))
+      reads[joined] = (reads[joined] ?? RowSelection()).union(RowSelection(keys: keys))
+    }
+    return reads
   }
 
   // How many gestures the replica's unsent entries, ready or sent, belong to: each one found through the state index, and

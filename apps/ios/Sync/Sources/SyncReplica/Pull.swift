@@ -304,8 +304,8 @@ public struct PageApplier: Sendable {
     let covered = replica.covered(in: scope)
     let slice = covered.prefix(count)
     for entry in slice {
-      JoinedPredictions(registry: registry).rebaseCovered(entry.localId, in: &replica)
-      try replica.settle(entry.localId)
+      let held = JoinedPredictions(registry: registry).rebaseCovered(entry.localId, in: &replica)
+      try replica.settle(entry.localId, holding: held)
     }
     return (slice.count, covered.count > count)
   }
