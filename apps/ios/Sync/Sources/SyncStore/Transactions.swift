@@ -405,6 +405,17 @@ extension Store {
     }
   }
 
+  // §7.7 the puller's release of a joined scope whose pulls keep failing: true when it released what waited there; false
+  // once `replica` is not active.
+  public func releaseJoined(_ scope: ScopeRef, replica id: String) throws -> Written<Bool> {
+    try write(.settle) { tx in
+      guard try tx.activeReplica().utf8.elementsEqual(id.utf8) else { return Planned(false, ReplicaBatch()) }
+      var replica = try loaded(id, in: tx)
+      let released = try planners.pages.releaseJoined(scope, in: &replica)
+      return Planned(released, replica.batch)
+    }
+  }
+
   // A scope known not found boots again; one known gone stays gone.
   public func subscribe(_ scope: ScopeRef) throws -> Written<SubscribeOutcome> {
     try onActive(.subscriptions) { replica in planners.lifecycle.subscribe(&replica, to: scope) }

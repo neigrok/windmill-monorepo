@@ -468,6 +468,7 @@ final class EngineCore: Sendable {
   let foreground = Atomic(true)
   let opened = Mutex<[ScopeRef]>([])
   let doubts = Mutex(Doubts())
+  let pullFaults = Mutex(PullFaults())
   let failedPushScopes = Mutex<[[UInt8]: [ScopeRef: PushFailure]]>([:])
   let writers = WriterLine()
   let writerObserver: WriterObserver?
@@ -569,6 +570,7 @@ final class EngineCore: Sendable {
     if change.seat || change.replicas { followSeat() }
     if change.seat {
       doubts.withLock { $0.clear() }
+      pullFaults.withLock { $0.clear() }
       pullWants.all()
     }
     if change.replicas || change.seat || change.outbox && pullWants.isWaiting || touchesGoverningRecords(change) {

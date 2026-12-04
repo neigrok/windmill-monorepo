@@ -283,6 +283,7 @@ package actor Puller {
       core.slices.withLock { $0.record(.chunk(page.scope), took: took, held: held) }
       wants.add(applied.next)
       guard let outcome = applied.outcome else { continue }
+      core.pullFaults.withLock { $0.answered(page.scope) }
       if !chunk.isLast { steps.skipRest(of: page.scope) }
       reports.append(PageReport(scope: page.scope, outcome: outcome))
       doubt(page, outcome)
@@ -294,7 +295,19 @@ package actor Puller {
       return .pulled(reports)
     case .failed(let failure):
       wants.add(scopes)
+      try releaseFaultedJoins(scopes, status: failure.status, in: replica)
       return next(after: failure)
+    }
+  }
+
+  // §7.7: a pull the server failed extends each named scope's run of failures; a scope whose run has lasted
+  // `joinedPullFaultMs` releases what waited on its joined projections, reported once, and the sender goes.
+  func releaseFaultedJoins(_ scopes: [ScopeRef], status: Int, in replica: String) throws {
+    let due = core.pullFaults.withLock { $0.failed(scopes, status: status, at: now()) }
+    for scope in due {
+      guard try core.write({ store, _ in try store.releaseJoined(scope, replica: replica) }) else { continue }
+      core.telemetry.failure("sync_joined", kind: "pull_fault", properties: ["scope_kind": scope.telemetryKind])
+      core.wakes.sender.kick()
     }
   }
 
@@ -330,13 +343,7 @@ package actor Puller {
       return ended.filter { doubts.inDoubt($0) && doubts.k($0) >= 6 }
     }
     for scope in exhausted where reportedDoubts.insert(scope).inserted {
-      let kind: String = switch scope.kind {
-      case .product: "product"
-      case .tree: "tree"
-      case .overlay: "overlay"
-      case .device: "unknown"
-      }
-      core.telemetry.failure("sync_doubt", kind: "backoff_exhausted", properties: ["scope_kind": kind])
+      core.telemetry.failure("sync_doubt", kind: "backoff_exhausted", properties: ["scope_kind": scope.telemetryKind])
     }
   }
 
@@ -371,5 +378,17 @@ package actor Puller {
 
   func now() -> Int64 {
     core.clock.wall.reading().mono
+  }
+}
+
+extension ScopeRef {
+  // The scope's kind as a failure's `scope_kind` names it; a device scope is never pulled.
+  var telemetryKind: String {
+    switch kind {
+    case .product: "product"
+    case .tree: "tree"
+    case .overlay: "overlay"
+    case .device: "unknown"
+    }
   }
 }

@@ -310,6 +310,25 @@ public struct PageApplier: Sendable {
     return (slice.count, covered.count > count)
   }
 
+  // §7.7 the puller's bound on a joined scope whose pulls keep failing: each projection into `scope` that holds joined
+  // predictions is covered unchanged, as an unobserved scope's is, and its command resolves once every projection is
+  // covered; true when one was released.
+  public func releaseJoined(_ scope: ScopeRef, in replica: inout LoadedReplica) throws -> Bool {
+    let joined = JoinedPredictions(registry: registry)
+    let holding = replica.entries(in: scope).filter { entry in joined.of(entry).contains { $0.scope == scope } }
+    for entry in holding {
+      replica.update(entry: entry.localId) { entry in
+        entry.predictions = entry.predictions?.map { projection in
+          var released = projection
+          if released.scope == scope { released.covered = true }
+          return released
+        }
+      }
+      try replica.settle(entry.localId, holding: joined.rebaseCovered(entry.localId, in: &replica))
+    }
+    return !holding.isEmpty
+  }
+
   // MARK: Pages
 
   // §7.5 step 2, one transaction of a page: a scope outside the subscription set, or a page asked under a cursor the scope

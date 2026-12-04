@@ -1,6 +1,7 @@
 import SyncCore
 
-// §7.4's retry backoff, which every loop draws from, and §7.9's scopes in doubt, each re-pulled on a backoff of its own.
+// §7.4's retry backoff, which every loop draws from, §7.9's scopes in doubt, each re-pulled on a backoff of its own, and
+// §7.7's runs of failed pulls that bound a joined scope's wait.
 
 // §7.4's backoff, which every loop draws its retries from: a sleep of `max(floor, random(0, min(ceiling, 1 s · 2^k)))`,
 // full jitter from the injected source, after which k grows by one; the bound stops doubling once it passes the ceiling.
@@ -116,5 +117,40 @@ package struct Doubts: Sendable {
   // A sign-in, a sign-out or a re-identify of the active replica ends every doubt and returns every `k` to 0.
   package mutating func clear() {
     scopes = [:]
+  }
+}
+
+// §7.7 the runs of failed pulls that bound a joined scope's wait, on the monotonic clock; a process starts with none. A
+// pull the server answers with a failure (any status but 200, a 401's pause and a 426's stop) extends the run of each
+// scope it named; a page of the scope ends it, and a pull with no answer neither extends nor ends it.
+package struct PullFaults: Sendable {
+  var runs: [ScopeRef: Int64] = [:]
+
+  package init() {}
+
+  // A pull of `scopes` the server answered with `status` at `now`: the scopes whose failures have run
+  // `joinedPullFaultMs`, each of whose runs then ends, for the puller to release.
+  package mutating func failed(_ scopes: [ScopeRef], status: Int, at now: Int64) -> [ScopeRef] {
+    guard ![200, 401, 426].contains(status) else { return [] }
+    var due: [ScopeRef] = []
+    for scope in scopes {
+      guard let first = runs[scope] else {
+        runs[scope] = now
+        continue
+      }
+      guard now - first >= Constants.joinedPullFaultMs else { continue }
+      runs[scope] = nil
+      due.append(scope)
+    }
+    return due
+  }
+
+  package mutating func answered(_ scope: ScopeRef) {
+    runs[scope] = nil
+  }
+
+  // A sign-in, a sign-out or a re-identify of the active replica starts every run afresh.
+  package mutating func clear() {
+    runs = [:]
   }
 }

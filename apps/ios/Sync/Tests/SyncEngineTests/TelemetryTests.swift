@@ -767,4 +767,41 @@ struct TelemetryTests {
     await drain(rig.engine.core.telemetry)
     #expect(recorder.failures.count == 2)
   }
+
+  // §7.7: an acknowledged command whose write map joined board b_00000001 to b_00000002 predicted a tag in the joined
+  // board's tree that no receipt stamped, so it waits for that tree's pull, which the server keeps failing.
+  @Test func aJoinedScopeWhosePullsKeepFailingIsReleasedAfterJoinedPullFaultMsAndReportedOnce() async throws {
+    let recorder = Recorder()
+    let rig = try Rig(account: "A", telemetry: recorder)
+    let stamp = "\(Rig.startMs):0:r_aaaaaaaaaaaa"
+    let command = try OutboxEntry(json: JSON(parsing: """
+      {"localId": "g9/0", "gestureId": "g9", "lineage": "A", "scope": "self/probe", "state": "acked", "commitOrder": 1,
+       "releaseAt": 0, "stamp": "\(stamp)", "resultSeq": 3, "resultEpoch": "ep-1",
+       "intent": {"scope": "self/probe", "n": 1, "cmd": {"name": "probe.plant", "args": {}}, "d": [], "gestureId": "g9"},
+       "writeTargets": [{"t": "board", "from": "b_00000001", "id": "b_00000002"}],
+       "predictions": [{"scope": "tree/b_00000002", "resultSeq": 4,
+         "d": [{"t": "tag", "id": "tag00001", "born": "\(stamp)", "life": ["alive", "\(stamp)"], "f": {}}]}]}
+      """))
+    _ = try rig.store.write(.settle) { tx in
+      var replica = try tx.replica(try tx.activeReplica())!
+      replica.update(meta: { $0.serverEpoch = "ep-1" })
+      replica.apply(.putEntry(command))
+      return Planned((), replica.batch)
+    }
+    let failedPull = {
+      rig.transport.willAnswerPull(500, ["error": "internal"])
+      _ = await rig.engine.puller.step()
+    }
+    await failedPull()
+    rig.clock.advance(ms: Constants.joinedPullFaultMs - 1)
+    await failedPull()
+    #expect(try rig.outbox() == ["g9/0 acked 1"])
+    rig.clock.advance(ms: 1)
+    await failedPull()
+    #expect(try rig.outbox() == [])
+    rig.clock.advance(ms: Constants.joinedPullFaultMs)
+    await failedPull()
+    await drain(rig.engine.core.telemetry)
+    #expect(recorder.failures == [Recorded(name: "sync_joined", kind: "pull_fault", properties: ["scope_kind": "tree"], durationMs: nil)])
+  }
 }

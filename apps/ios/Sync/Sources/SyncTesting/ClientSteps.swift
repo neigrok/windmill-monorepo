@@ -34,6 +34,8 @@ public protocol ClientDevice {
                       identities: IdentitySource) throws -> (outcome: PageOutcome?, unsettled: Bool)
   // One settling slice of `scope` on the active replica: true while covered entries are left.
   mutating func settle(_ scope: ScopeRef, count: Int) throws -> Bool
+  // §7.7 the puller's release of a joined scope whose pulls keep failing, on the active replica: true when it released one.
+  mutating func releaseJoined(_ scope: ScopeRef) throws -> Bool
   // A frame and all its settling, in one transaction.
   mutating func apply(_ frame: LiveFrame, subscribed: [ScopeRef], instance: Instance) throws -> FrameOutcome
   mutating func subscribe(_ scope: ScopeRef) throws -> SubscribeOutcome
@@ -192,6 +194,10 @@ public struct PlannedDevice: ClientDevice {
 
   public mutating func settle(_ scope: ScopeRef, count: Int) throws -> Bool {
     try device.modify(device.active) { try pages.settle(scope, count: count, in: &$0).left }
+  }
+
+  public mutating func releaseJoined(_ scope: ScopeRef) throws -> Bool {
+    try device.modify(device.active) { try pages.releaseJoined(scope, in: &$0) }
   }
 
   public mutating func apply(_ frame: LiveFrame, subscribed: [ScopeRef], instance: Instance) throws -> FrameOutcome {
@@ -374,6 +380,8 @@ public enum ClientSteps {
       return try receive(try answer(step, PullResponse.init(json:)), to: request, chunkRows: try step["chunk"].map { Int(try $0.asInteger()) },
                          settles: try step["settle"].map { Int(try $0.asInteger()) }, dieAfter: try step["dieAfter"]?.asInteger(),
                          on: &device, instance: &instance, timing: timing, context: context)
+    case "releaseJoined":
+      return .bool(try device.releaseJoined(try ScopeRef(json: step.member("scope"))))
     case "frame":
       let frame = try LiveFrame(json: step.member("frame"))
       let subscribed = context.subscribed ?? frame.scope.map { [$0] } ?? []

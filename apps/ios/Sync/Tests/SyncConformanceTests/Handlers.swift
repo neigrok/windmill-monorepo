@@ -28,6 +28,7 @@ enum Handlers {
         "PULL_MAX_SCOPES": JSON(Constants.pullMaxScopes), "PULL_MAX_BYTES": JSON(Constants.pullMaxBytes),
         "MAX_SKEW_MS": JSON(Constants.maxSkewMs), "K_POISON": JSON(Constants.kPoison),
         "LOCK_TIMEOUT_MS": JSON(Constants.lockTimeoutMs), "PULL_FALLBACK_MS": JSON(Constants.pullFallbackMs),
+        "JOINED_PULL_FAULT_MS": JSON(Constants.joinedPullFaultMs),
         "BACKOFF_BASE_MS": JSON(Constants.backoffBaseMs), "BACKOFF_CEILING_MS": JSON(Constants.backoffCeilingMs),
         "BACKOFF_LIVE_CEILING_MS": JSON(Constants.backoffLiveCeilingMs), "LIVE_PING_MS": JSON(Constants.livePingMs),
         "LIVE_PONG_MS": JSON(Constants.livePongMs), "REQUEST_TIMEOUT_MS": JSON(Constants.requestTimeoutMs),
