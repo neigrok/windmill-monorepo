@@ -18,8 +18,8 @@ import unittest
 SCRIPT = Path(__file__).resolve().parents[2] / "deploy/deploy-production.sh"
 ROADMAP_ROOM = ["docker", "compose", "exec", "-T", "server", "sh", "-c",
                 "if grep -Fzxq ROADMAP_ENGINE_ENABLED=1 /proc/1/environ; then echo on; else echo off; fi"]
-PROVISIONED = "PASS subscriptions database: windmill_subscriptions provisioned, refused to the backend role (rules unchanged)"
-AI_DEPLOYED = ("PASS AI database: windmill_ai provisioned, refused to other roles (rules unchanged)\n"
+PROVISIONED = "PASS windmill_subscriptions database: provisioned, refused to the backend role (rules unchanged)"
+AI_DEPLOYED = ("PASS windmill_ai database: provisioned, refused to the backend role (rules unchanged)\n"
                "PASS AI service: healthy on its pinned image\n")
 DEPLOYED = ("PASS subscription service: healthy on its pinned image\n" + AI_DEPLOYED +
             "PASS deployed: immutable image, sync compatibility, process environment and Caddy verified; DB password preserved\n")
@@ -99,7 +99,7 @@ def compose(state, arguments):
     if command == ["ps", "-q", "ai"]:
         return 0, state.get("aiRunning", "")
     if command == ["logs", "--no-log-prefix", "--tail", "1", "ai-db"]:
-        return 0, "PASS AI database: windmill_ai provisioned, refused to other roles (rules unchanged)\n"
+        return 0, "PASS windmill_ai database: provisioned, refused to the backend role (rules unchanged)\n"
     if command == ["up", "-d", "--no-deps", "--pull", "never", "ai"]:
         return 1 if state.get("aiUpFails") else 0, ""
     if command == ["up", "-d", "--no-deps", "--pull", "never", "ai-db"]:
@@ -707,10 +707,10 @@ class DeployProductionTest(unittest.TestCase):
 
     def test_a_provisioning_that_fails_turns_the_run_red_with_the_backend_deployed(self):
         self.state(provisioningOutcome="exited 1",
-                   provisioningLine="FAIL subscriptions database: the role or the database could not be created")
+                   provisioningLine="FAIL windmill_subscriptions database: the role or the database could not be created")
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr), (1,
-            "FAIL subscriptions database: the role or the database could not be created\n",
+            "FAIL windmill_subscriptions database: the role or the database could not be created\n",
             "FAIL subscription database provisioning exited with code 1; the backend is deployed and serving\n"))
         self.assertEqual(self.files(), {".env": "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.ai_env + "POSTGRES_PASSWORD=live-secret\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 +
                                         "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + "\n",
@@ -1545,7 +1545,7 @@ class DeployWorkflowTest(unittest.TestCase):
             git("commit", "-qm", message)
             return git("rev-parse", "HEAD")
         tracked = ("backend/platform/server.cpp", "backend/README.md", "backend/deploy/Caddyfile",
-                   "backend/deploy/docker-compose.yml", "backend/deploy/ai-db/provision.sh",
+                   "backend/deploy/docker-compose.yml", "backend/deploy/ai-db/pg_hba.conf",
                    "backend/deploy/sync_compatibility.py", "backend/test/deploy/ai_db_test.py",
                    "backend/test/platform/server_test.cpp", "services/embedder/server.js",
                    "services/subscriptions/src/main.rs", "services/subscriptions/ARCHITECTURE.md", "services/ai/src/main.rs",
@@ -1580,7 +1580,7 @@ class DeployWorkflowTest(unittest.TestCase):
             (".github/workflows/backend.yml", {"BACKEND", "SUBSCRIPTIONS", "AI"}),
             ("backend/README.md", set()), ("services/subscriptions/ARCHITECTURE.md", set()),
             ("backend/deploy/Caddyfile", set()), ("backend/deploy/docker-compose.yml", set()),
-            ("backend/deploy/ai-db/provision.sh", set()), ("backend/test/deploy/ai_db_test.py", set()),
+            ("backend/deploy/ai-db/pg_hba.conf", set()), ("backend/test/deploy/ai_db_test.py", set()),
             ("packages/api-contract/sync/reference/core/merge.js", {"BACKEND"}),
             ("packages/api-contract/ai/wire/call.json", {"BACKEND"}), ("packages/api-contract/domain-kit/vector.json", {"BACKEND"}),
             ("web/src/main.js", set()),

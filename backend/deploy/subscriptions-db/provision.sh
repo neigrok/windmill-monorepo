@@ -1,23 +1,67 @@
 #!/usr/bin/env bash
-# The subscription service's database (services/subscriptions/ARCHITECTURE.md): `windmill_subscriptions`,
-# owned by a role of the same name and closed to the backend's role by the rules in pg_hba.conf beside
-# this file. The compose one-shot `subscriptions-db` runs it on every `up`, before anything uses the
-# database, as the cluster's OS user with the cluster's volume mounted, so it can rewrite pg_hba.conf.
-# Every step can run again. While SUBSCRIPTIONS_DB_PASSWORD is unset it changes nothing.
+# One ledger's database: the database named by the first argument, owned by a role of the same name that signs in with
+# the password in the variable named by the second, and closed to the backend's role by the pg_hba.conf rules in the
+# file named by the third. The compose one-shots subscriptions-db and ai-db run it for windmill_subscriptions and
+# windmill_ai on every `up`, before anything uses the database, under an init that hands it the stop signal, as the
+# cluster's OS user with the cluster's volume mounted, so it can rewrite pg_hba.conf. Every step can run again.
 #
-# psql reaches the cluster as the backend does: PGHOST, PGUSER (the backend's role, the cluster's
-# superuser), PGPASSWORD and PGDATABASE (the backend's database) are the backend's.
+# psql reaches the cluster as the backend does: PGHOST, PGUSER (the backend's role, the cluster's superuser),
+# PGPASSWORD and PGDATABASE (the backend's database) are the backend's.
 set -euo pipefail
 
-if [[ -z "${SUBSCRIPTIONS_DB_PASSWORD:-}" ]]; then
-  printf 'SKIP subscriptions database: SUBSCRIPTIONS_DB_PASSWORD is not set, so nothing was provisioned\n'
-  exit 0
+# What any way out of the script, a stop among them, has to undo: once this run holds the lock, `hba` names the live
+# pg_hba.conf and the files beside it are this run's; while `replaced` is set, the file this run found waits beside it
+# as pg_hba.conf.previous, to go back in force. The traps come first, so no stop finds the script without them. The
+# way out ignores every stop, so a second one cannot cut putting back short, and a session that has gone fails a write
+# instead of ending the script.
+hba=
+scratch=
+replaced=
+
+# Puts pg_hba.conf as this run found it back in place and in force: through the held session, or a fresh one should
+# that have gone.
+put_back() {
+  [[ ! -e "$hba.previous" ]] || mv "$hba.previous" "$hba" || return 1
+  held 'select pg_reload_conf();' t || [[ $(psql -XAtq -c 'select pg_reload_conf()' 2> /dev/null) == t ]] || return 1
+  replaced=
+}
+
+finish() {
+  trap '' HUP INT TERM
+  set +e
+  if [[ -n "$replaced" ]] && put_back; then
+    printf 'FAIL %s database: the run ended before the rewritten pg_hba.conf was seen to hold, so pg_hba.conf as this run found it is in force\n' "$ledger" >&2
+  elif [[ -n "$replaced" ]]; then
+    printf 'FAIL %s database: the run ended before the rewritten pg_hba.conf was seen to hold, and pg_hba.conf as this run found it could not be put back in force: follow "Let the backend in again" in backend/deploy/README.md\n' "$ledger" >&2
+  fi
+  [[ -z "$hba" ]] || rm -f "$hba".next.?????? "$hba".previous.??????
+  [[ -z "$hba" || -n "$replaced" ]] || rm -f "$hba.previous"
+  [[ -z "$scratch" ]] || rm -rf "$scratch"
+}
+trap finish EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap '' PIPE
+
+ledgers=(windmill_ai windmill_subscriptions)
+printf -v named '%s and ' "${ledgers[@]}"
+named=${named% and }
+if [[ $# -ne 3 || " ${ledgers[*]} " != *" $1 "* || ! "$2" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+  printf 'FAIL ledger database: provision.sh takes one of %s, the variable holding its password and its rules\n' \
+    "$named" >&2
+  exit 1
 fi
+ledger=$1
+password_variable=$2
+rules=$3
 
 fail() {
-  printf 'FAIL subscriptions database: %s\n' "$1" >&2
+  printf 'FAIL %s database: %s\n' "$ledger" "$1" >&2
   exit 1
 }
+
+[[ -n "${!password_variable:-}" ]] || fail "$password_variable is not set"
 
 # Whether a pg_hba.conf rule turns `role` away from `database` on the path the backend takes.
 refused() {
@@ -33,34 +77,70 @@ admitted() {
   psql -XAtq -c 'select 1' > /dev/null 2>&1
 }
 
-# 1. The rules go in first, so the database never exists without them. Each ledger's rules stand
-#    between markers of its own, and the two ledgers' blocks lead pg_hba.conf, where the first matching
-#    line decides, in the order of their names: every run of either one-shot writes the same file, so a
-#    run that changes no rule leaves it as it is. What stands ahead of this block is read as Postgres
-#    reads it, and must admit nothing to this database or its role. A rewrite that would turn the
-#    backend away is never put in force.
-hba=$(psql -XAtq -c 'show hba_file') || fail "the cluster does not answer the backend's role"
-[[ -w "$hba" ]] || fail "the cluster's pg_hba.conf is not writable from this container"
-block=$(mktemp)
-next=$(mktemp "$hba.next.XXXXXX")
-previous=$(mktemp "$hba.previous.XXXXXX")
-trap 'rm -f "$block" "$next" "$previous"' EXIT
-# `awk 1` ends every line of the rules with a newline, the last one included, so the end marker always
-# stands on a line of its own.
+# Whether `statement` answers `answer` through the session held open across the reload, from which a reload never takes
+# the connection away. A session that has gone answers nothing. No redirection wraps it: a stop landing inside one
+# would carry the redirection onto the way out and lose the line that tells what went back.
+held() {
+  local answer=
+  [[ -n "${HELD[1]:-}" ]] && printf '%s\n' "$1" >&"${HELD[1]:-}" && read -r -t 10 answer <&"${HELD[0]:-}" &&
+    [[ "$answer" == "$2" ]]
+}
+
+# Stops the run once the reloaded rules fail it, for `reason`, with pg_hba.conf as this run found it in force again.
+take_back() {
+  put_back ||
+    fail "$1, and pg_hba.conf as this run found it could not be put back in force: follow \"Let the backend in again\" in backend/deploy/README.md"
+  for _ in $(seq 50); do
+    admitted && break
+    sleep 0.1
+  done
+  admitted ||
+    fail "$1, and pg_hba.conf as this run found it, in force again, turns the backend's role away: follow \"Let the backend in again\" in backend/deploy/README.md"
+  fail "$1, so pg_hba.conf as this run found it is in force"
+}
+
+# 1. The rules go in first, so the database never exists without them. Each ledger's rules stand between markers of
+#    their own, and the ledgers' blocks lead pg_hba.conf, where the first matching line decides, in the order of their
+#    names: every run for either ledger writes the same file, so a run that changes no rule leaves it as it is. The
+#    rewrite is read by a Postgres of this one-shot's own, never the cluster's, before it may replace the live file:
+#    it must parse, its first rule that may apply to the backend's role on the backend's database must surely apply
+#    and admit it, and what stands ahead of this ledger's block must admit nothing to the ledger's database or role.
+#    Only a rewrite that passes replaces the live file, in one rename. Every run then reloads and waits for the rules
+#    to hold; until they do, any way out of this script puts the file it found back, in force where the rewrite was.
+found=$(psql -XAtq -c 'show hba_file') || fail "the cluster does not answer the backend's role"
+[[ -w "$found" ]] || fail "the cluster's pg_hba.conf is not writable from this container"
+# One run at a time rewrites pg_hba.conf, holding a lock on the directory it stands in.
+exec {lock}< "${found%/*}"
+flock -w 60 "$lock" || fail "another run kept pg_hba.conf for a minute, so it is left as it was"
+hba=$found
+scratch=$(mktemp -d)
+
+# A run killed outright leaves its files beside pg_hba.conf: the half-written ones go, and the file it found, kept
+# whole as pg_hba.conf.previous, goes back in place and in force.
+rm -f "$hba".next.?????? "$hba".previous.??????
+if [[ -e "$hba.previous" ]]; then
+  mv "$hba.previous" "$hba"
+  [[ $(psql -XAtq -c 'select pg_reload_conf()' 2> /dev/null) == t ]] ||
+    fail "pg_hba.conf as a killed run found it is back on disk, and Postgres could not be asked to reload it: follow \"Let the backend in again\" in backend/deploy/README.md"
+fi
+
+# `awk 1` ends every line of the rules with a newline, the last one included, so the end marker always stands on a
+# line of its own.
 {
-  printf '# BEGIN windmill_subscriptions: written by subscriptions-db on every deploy\n'
-  awk 1 "$(dirname "$0")/pg_hba.conf"
-  printf '# END windmill_subscriptions\n'
-} > "$block"
-# The live file's leading blocks are read whole, this ledger's own dropped wherever it stands, and the
-# rest kept as it is. A block left open would take every line after it, and a block of a ledger other
-# than the two would stand ahead of theirs, so either stops the run instead.
+  printf '# BEGIN %s: written by %s-db on every deploy\n' "$ledger" "${ledger#windmill_}"
+  awk 1 "$rules"
+  printf '# END %s\n' "$ledger"
+} > "$scratch/block"
+# The live file's leading blocks are read whole, this ledger's own dropped wherever it stands, and the rest kept as it
+# is. A block left open would take every line after it, and a block of another ledger than these would stand ahead
+# of theirs, so either stops the run instead.
+next=$(mktemp "$hba.next.XXXXXX")
 status=0
-awk -v mine=windmill_subscriptions -v block="$block" '
+awk -v mine="$ledger" -v ledgers=" ${ledgers[*]} " -v block="$scratch/block" '
   index($0, "# BEGIN windmill_") == 1 {
     ledger = substr($0, 9)
     sub(/[: \t].*/, "", ledger)
-    if (ledger != "windmill_ai" && ledger != "windmill_subscriptions") {
+    if (index(ledgers, " " ledger " ") == 0) {
       forged = 1
       exit
     }
@@ -68,7 +148,7 @@ awk -v mine=windmill_subscriptions -v block="$block" '
   BEGIN { leading = 1 }
   leading && open == "" && index($0, "# BEGIN windmill_") == 1 {
     open = ledger
-    if (open != mine) ledgers[++count] = open
+    if (open != mine) order[++count] = open
   }
   open != "" {
     if (open != mine) text[open] = text[open] $0 "\n"
@@ -83,122 +163,145 @@ awk -v mine=windmill_subscriptions -v block="$block" '
     if (forged) exit 2
     if (inside || open == mine) exit 1
     if (open != "") exit 3
-    for (i = 1; i <= count; i++) if (ledgers[i] < mine) printf "%s", text[ledgers[i]]
+    for (i = 1; i <= count; i++) if (order[i] < mine) printf "%s", text[order[i]]
     while ((getline rule < block) > 0) print rule
-    for (i = 1; i <= count; i++) if (ledgers[i] > mine) printf "%s", text[ledgers[i]]
+    for (i = 1; i <= count; i++) if (order[i] > mine) printf "%s", text[order[i]]
     printf "%s", rest
   }' "$hba" > "$next" || status=$?
 case $status in
-  1) fail "pg_hba.conf holds a windmill_subscriptions block with no end, so it is left as it was" ;;
-  2) fail "pg_hba.conf holds a block marked as a ledger other than windmill_ai and windmill_subscriptions, so it is left as it was" ;;
+  0) ;;
+  1) fail "pg_hba.conf holds a $ledger block with no end, so it is left as it was" ;;
+  2) fail "pg_hba.conf holds a block marked as a ledger other than $named, so it is left as it was" ;;
   3) fail "pg_hba.conf holds another ledger's block with no end, so it is left as it was" ;;
+  *) fail "pg_hba.conf could not be rewritten, so it is left as it was" ;;
 esac
-first=$(grep -n -m 1 '^# BEGIN windmill_subscriptions:' "$next" | cut -d: -f1)
-last=$(grep -n -m 1 '^# END windmill_subscriptions$' "$next" | cut -d: -f1)
 
-# Through the session held open across the reload, from which a reload never takes the connection away.
-held() {
-  printf '%s\n' "$1" >&"${HELD[1]}"
-  read -r -t 10 held_answer <&"${HELD[0]}"
-}
-
-# Whether the file on disk parses, and its first rule for the backend's role on its database, over the
-# network and over the socket, admits it. Rules for one address are not the backend's path.
-admits_backend="select not exists (select from pg_hba_file_rules where error is not null)
-  and bool_and(coalesce((
-    select auth_method <> 'reject' from pg_hba_file_rules
-    where type = path and (path = 'local' or address = 'all')
-      and (database @> '{all}' or database @> array[current_database()::text])
-      and (user_name @> '{all}' or user_name @> array[current_user::text])
-    order by rule_number limit 1), false))
-  from unnest(array['local', 'host']) as path;"
-
-# Whether, as Postgres parses the file on disk, comments, continued lines and included files alike, every
-# rule ahead of this block's first rejects, or names neither this database nor this role, by name,
-# keyword, group or pattern.
-ahead_clear="select not exists (select from pg_hba_file_rules where error is not null)
-  and block.first is not null
-  and not exists (
-    select from pg_hba_file_rules ahead
-    where ahead.rule_number < block.first and ahead.auth_method <> 'reject'
-      and (exists (select from unnest(ahead.database) as named
-                   where named = 'windmill_subscriptions' or named !~ '^[a-z_][a-z0-9_]*\$'
-                     or named in ('all', 'sameuser', 'samerole', 'samegroup', 'replication'))
-        or exists (select from unnest(ahead.user_name) as named
-                   where named = 'windmill_subscriptions' or named = 'all' or named !~ '^[a-z_][a-z0-9_]*\$')))
+# Postgres reads the rewrite where it stands, beside the live file, so included files resolve as they would for the
+# cluster: comments, continued lines and included files alike.
+initdb --no-sync --no-instructions --auth=trust -D "$scratch/cluster" > "$scratch/initdb.log" 2>&1 ||
+  fail "no Postgres could be set up here to read the rewritten pg_hba.conf, so it is left as it was"
+postgres --single -j -D "$scratch/cluster" -c hba_file="$next" -c windmill.ledger="$ledger" \
+  -c windmill.role="$PGUSER" -c windmill.database="$PGDATABASE" \
+  -c windmill.first="$(grep -n -m 1 "^# BEGIN $ledger:" "$next" | cut -d: -f1)" \
+  -c windmill.last="$(grep -n -m 1 "^# END $ledger\$" "$next" | cut -d: -f1)" \
+  postgres > /dev/null 2>&1 <<SQL
+copy (
+  with backend_rule as (
+    select rule_number, type, auth_method in ('trust', 'scram-sha-256', 'md5', 'password') as admits,
+      -- It may apply to the backend's role on its database: by name, keyword, group or pattern, from any address.
+      exists (select from unnest(database) as named
+              where named in ('all', 'sameuser', 'samerole', 'samegroup', current_setting('windmill.database'))
+                 or named !~ '^[a-z_][a-z0-9_]*\$')
+        and exists (select from unnest(user_name) as named
+                    where named in ('all', current_setting('windmill.role')) or named !~ '^[a-z_][a-z0-9_]*\$')
+        as may_apply,
+      -- It surely applies: to every database or the backend's, every role or the backend's, from every address.
+      (database @> '{all}' or database @> array[current_setting('windmill.database')])
+        and (user_name @> '{all}' or user_name @> array[current_setting('windmill.role')])
+        and (type = 'local' or type = 'host' and address = 'all') as surely_applies
+    from pg_hba_file_rules
+  )
+  select
+    -- It parses, and over the socket and over the network, of the rules that may apply to the backend's role on its
+    -- database, the first that may turn it away or surely applies surely applies and admits it.
+    not exists (select from pg_hba_file_rules where error is not null)
+      and (select bool_and(coalesce((
+             select admits from backend_rule
+             where (type = path or path = 'host' and type like 'host%') and may_apply
+               and (not admits or surely_applies)
+             order by rule_number limit 1), false))
+           from unnest(array['local', 'host']) as path),
+    -- Every rule ahead of this block's first rejects, or names neither this database nor this role, by name, keyword,
+    -- group or pattern.
+    not exists (select from pg_hba_file_rules where error is not null)
+      and block.first is not null
+      and not exists (
+        select from pg_hba_file_rules ahead
+        where ahead.rule_number < block.first and ahead.auth_method <> 'reject'
+          and (exists (select from unnest(ahead.database) as named
+                       where named = current_setting('windmill.ledger') or named !~ '^[a-z_][a-z0-9_]*\$'
+                         or named in ('all', 'sameuser', 'samerole', 'samegroup', 'replication'))
+            or exists (select from unnest(ahead.user_name) as named
+                       where named = current_setting('windmill.ledger') or named = 'all'
+                         or named !~ '^[a-z_][a-z0-9_]*\$')))
   from (select min(rule_number) as first from pg_hba_file_rules
-        where file_name = '$hba' and line_number between $first and $last) as block;"
+        where file_name = current_setting('hba_file')
+          and line_number between current_setting('windmill.first')::int and current_setting('windmill.last')::int)
+       as block
+) to '$scratch/answer';
 
-if cmp -s "$next" "$hba" && refused windmill windmill_subscriptions && [[ "$(psql -XAtq -c "$ahead_clear")" == t ]]; then
-  rules=unchanged
+SQL
+read -r admits clear 2> /dev/null < "$scratch/answer" ||
+  fail "no Postgres here could read the rewritten pg_hba.conf, so it is left as it was"
+[[ "$admits" == t ]] || fail "the rewritten pg_hba.conf would not admit the backend's role, so it is left as it was"
+[[ "$clear" == t ]] ||
+  fail "a rule ahead of the $ledger block in pg_hba.conf could admit a role to it, so the file is left as it was, for that rule to be removed by hand"
+
+# A rewrite equal to the live file leaves it as it is. The file this run found goes beside it whole, under its own name
+# only once copied, before the rewrite takes its place. Either way the live file is reloaded and must hold, since a
+# file on disk is the one in force from the next reload or restart on.
+coproc HELD { exec psql -XAtq -v VERBOSITY=sqlstate 2>&1; }
+held "select 'held';" held ||
+  fail "no session of the backend's role could be held open, so pg_hba.conf is left as it was"
+if cmp -s "$next" "$hba"; then
+  rm "$next"
+  outcome=unchanged
 else
-  coproc HELD { exec psql -XAtq -v VERBOSITY=sqlstate 2>&1; }
-  held "select 'held';" && [[ "$held_answer" == held ]] ||
-    fail "no session of the backend's role could be held open, so pg_hba.conf is left as it was"
-  cp -p "$hba" "$previous"
+  copy=$(mktemp "$hba.previous.XXXXXX")
+  cp -p "$hba" "$copy"
+  mv "$copy" "$hba.previous"
+  replaced=1
   mv "$next" "$hba"
-  if ! held "$admits_backend" || [[ "$held_answer" != t ]]; then
-    mv "$previous" "$hba"
-    fail "the rewritten pg_hba.conf would not admit the backend's role, so it is left as it was"
-  fi
-  if ! held "$ahead_clear" || [[ "$held_answer" != t ]]; then
-    mv "$previous" "$hba"
-    fail "a rule ahead of the windmill_subscriptions block in pg_hba.conf could admit a role to it, so the file is left as it was, for that rule to be removed by hand"
-  fi
-  if ! held 'select pg_reload_conf();'; then
-    mv "$previous" "$hba"
-    fail "Postgres could not be asked to reload, so pg_hba.conf is left as it was"
-  fi
-  for _ in $(seq 50); do
-    refused windmill windmill_subscriptions && break
-    sleep 0.1
-  done
-  if ! refused windmill windmill_subscriptions || ! admitted; then
-    mv "$previous" "$hba"
-    held 'select pg_reload_conf();' || true
-    for _ in $(seq 50); do
-      admitted && break
-      sleep 0.1
-    done
-    admitted || fail "the reloaded rules turned the backend's role away, and the previous pg_hba.conf, back on disk, is not in force: follow \"Let the backend in again\" in backend/deploy/README.md"
-    fail "the reloaded rules did not hold for the backend's role, so the previous pg_hba.conf is back in force"
-  fi
-  held_input=${HELD[1]}
-  exec {held_input}>&-
-  wait "$HELD_PID" || true
-  rules=installed
+  outcome=installed
 fi
+held 'select pg_reload_conf();' t || take_back "Postgres could not be asked to reload"
+for _ in $(seq 50); do
+  refused "$PGUSER" "$ledger" && break
+  sleep 0.1
+done
+refused "$PGUSER" "$ledger" && admitted || take_back "the reloaded rules did not hold for the backend's role"
+replaced=
+rm -f "$hba.previous"
+held_input=${HELD[1]}
+exec {held_input}>&-
+wait "$HELD_PID" || true
 
-# 2. The role takes the password the service is given on every run, so rotating the secret rotates it.
-#    A statement below carries the password, so this session logs no statement on the server, even
-#    one that fails or runs long, and psql reports an error by its SQLSTATE alone.
-psql -XAq -v ON_ERROR_STOP=1 <<'SQL' || fail "the role or the database could not be created"
+# 2. The role takes the password the service is given on every run, so rotating the secret rotates it. A statement
+#    below carries the password, so this session logs no statement on the server, even one that fails or runs long,
+#    and psql reports an error by its SQLSTATE alone.
+psql -XAq -v ON_ERROR_STOP=1 -v ledger="$ledger" -v password_variable="$password_variable" <<'SQL' \
+  || fail "the role or the database could not be created"
 \set VERBOSITY sqlstate
 set log_statement = 'none';
 set log_min_error_statement = panic;
 set log_min_duration_statement = -1;
-\getenv password SUBSCRIPTIONS_DB_PASSWORD
-select 'create role windmill_subscriptions'
-  where not exists (select from pg_roles where rolname = 'windmill_subscriptions') \gexec
-alter role windmill_subscriptions
-  with login nosuperuser nocreatedb nocreaterole noreplication nobypassrls password :'password';
-select 'create database windmill_subscriptions owner windmill_subscriptions'
-  where not exists (select from pg_database where datname = 'windmill_subscriptions') \gexec
-alter database windmill_subscriptions owner to windmill_subscriptions;
-revoke all on database windmill_subscriptions from public;
+\getenv password :password_variable
+select format('create role %I', :'ledger') where not exists (select from pg_roles where rolname = :'ledger') \gexec
+alter role :"ledger" with login nosuperuser nocreatedb nocreaterole noreplication nobypassrls password :'password';
+select format('create database %I owner %I', :'ledger', :'ledger')
+  where not exists (select from pg_database where datname = :'ledger') \gexec
+alter database :"ledger" owner to :"ledger";
+revoke all on database :"ledger" from public;
 SQL
 
-# 3. The service's own credentials work; over the network, the path this one-shot has, the backend's
-#    role is refused this database and this role the backend's and the AI ledger's; and the backend
-#    still reaches its own database. The socket's rules are the ones read above from Postgres's own
-#    parse.
-PGPASSWORD=$SUBSCRIPTIONS_DB_PASSWORD \
-  psql -XAtq "dbname=windmill_subscriptions user=windmill_subscriptions" -c 'select 1' > /dev/null 2>&1 ||
-  fail "the role windmill_subscriptions cannot sign in to its database"
-for pair in "windmill windmill_subscriptions" "windmill_subscriptions $PGDATABASE" "windmill_subscriptions windmill_ai"; do
+# 3. The ledger's own credentials work; over the network, the path this one-shot has, the backend's role is refused
+#    the ledger's database, the ledger's role every other database, and the role of every other ledger whose block
+#    stands in pg_hba.conf, refused by its own rules every database but its own, the ledger's database; and the
+#    backend still reaches its own. The socket's rules are the ones step 1 read from Postgres's own parse.
+PGPASSWORD=${!password_variable} psql -XAtq "dbname=$ledger user=$ledger" -c 'select 1' > /dev/null 2>&1 ||
+  fail "the role $ledger cannot sign in to its database"
+pairs=("$PGUSER $ledger" "$ledger $PGDATABASE")
+for other in "${ledgers[@]}"; do
+  [[ "$other" != "$ledger" ]] || continue
+  pairs+=("$ledger $other")
+  if grep -q "^# BEGIN $other:" "$hba"; then
+    pairs+=("$other $ledger")
+  fi
+done
+for pair in "${pairs[@]}"; do
   read -r role database <<< "$pair"
   refused "$role" "$database" || fail "the role $role reaches the database $database"
 done
 admitted || fail "the backend's role no longer reaches its own database"
 
-printf 'PASS subscriptions database: windmill_subscriptions provisioned, refused to the backend role (rules %s)\n' "$rules"
+printf 'PASS %s database: provisioned, refused to the backend role (rules %s)\n' "$ledger" "$outcome"
