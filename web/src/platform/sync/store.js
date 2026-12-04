@@ -47,23 +47,112 @@ class ControlRecord {
   get working() { return (this.copy ??= this.value); }
 }
 
+// One committed version of a generation's rows. Once a later commit lands, it keeps the rows that commit replaced, and
+// its whole rows when that commit deleted any, so a share of it still answers this version.
+class GenerationVersion {
+  constructor(version) {
+    this.version = version;
+    this.next = null;
+    this.replaced = null;
+    this.whole = undefined;
+  }
+}
+
 class Generation {
   constructor(version, complete) {
-    this.version = version;
     this.complete = complete;
     this.rows = new Map();
     this.types = new Set();
+    this.head = new GenerationVersion(version);
+    this.shareable = false;
   }
+
+  get version() { return this.head.version; }
 
   get shared() { return (this.frozen ??= Object.freeze(Object.fromEntries(this.rows))); }
 
   rowsOf(type) { return [...this.rows].filter(([, row]) => row.t === type); }
 
+  // Rows a read brings into a generation not yet whole; they change no version.
   set(id, row) {
     this.frozen = undefined;
     if (row === undefined) this.rows.delete(id);
     else this.rows.set(id, row);
   }
+
+  // A committed write moves the generation to `version`. A delete would lose its rows' places in the version before,
+  // so a version that was shared keeps its whole rows then.
+  commit(version, written) {
+    const head = this.head;
+    head.replaced = new Map([...written.keys()].map((id) => [id, this.rows.get(id)]));
+    if (this.shareable && [...written.values()].includes(undefined)) head.whole = this.shared;
+    head.next = this.head = new GenerationVersion(version);
+    for (const [id, row] of written) this.set(id, row);
+  }
+
+  share() {
+    this.shareable = true;
+    return new RowsShare(this, this.head);
+  }
+}
+
+// A generation's rows as one version holds them, as a read shares them: whole, made only when first read, and by key.
+// It answers that version after later commits too.
+export class RowsShare {
+  constructor(generation, at) {
+    this.generation = generation;
+    this.at = at;
+  }
+
+  get whole() {
+    if (this.frozen) return this.frozen;
+    const later = [];
+    let node = this.at;
+    for (; node.whole === undefined && node.next !== null; node = node.next) later.push(node.replaced);
+    const base = node.whole ?? this.generation.shared;
+    if (!later.length) return (this.frozen = base);
+    const rows = { ...base };
+    for (const replaced of later.reverse()) for (const [id, row] of replaced) {
+      if (row === undefined) delete rows[id];
+      else rows[id] = row;
+    }
+    return (this.frozen = Object.freeze(rows));
+  }
+
+  row(id) {
+    for (let node = this.at; node.next !== null; node = node.next) if (node.replaced.has(id)) return node.replaced.get(id);
+    return this.generation.rows.get(id);
+  }
+
+  // The ids written after `earlier` up to this version, or null when `earlier` is not an earlier share of this generation.
+  changedSince(earlier) {
+    if (earlier?.generation !== this.generation) return null;
+    const ids = new Set();
+    for (let node = earlier.at; node !== this.at; node = node.next) {
+      if (node.next === null) return null;
+      for (const id of node.replaced.keys()) ids.add(id);
+    }
+    return ids;
+  }
+}
+
+// A read's caches hold their rows through a share, read as a frozen object, made when first read; assigning one
+// replaces it as a plain value, as before.
+const shares = new WeakMap();
+
+function shareRows(holder, name, share) {
+  if (!shares.has(holder)) shares.set(holder, new Map());
+  shares.get(holder).set(name, share);
+  Object.defineProperty(holder, name, { configurable: true, enumerable: true, get: () => share.whole,
+    set: (value) => {
+      shares.get(holder).delete(name);
+      Object.defineProperty(holder, name, { configurable: true, enumerable: true, writable: true, value });
+    } });
+}
+
+// The share a read placed at `holder[name]`, or undefined where a read placed rows of its own.
+export function sharedRows(holder, name) {
+  return shares.get(holder)?.get(name);
 }
 
 function controlsOf(device, revision) {
@@ -246,8 +335,8 @@ export class IndexedDBStore {
         };
         const fill = () => {
           if (!readonly) { for (const [id, row] of generation.rows) place(id, row); return; }
-          if (kind === 'staging') cache.rows = generation.shared;
-          else replica[kind][scope] = generation.shared;
+          if (kind === 'staging') shareRows(cache, 'rows', generation.share());
+          else shareRows(replica[kind], scope, generation.share());
         };
         if (full) {
           replica.loadedCaches.add(`${kind}:${scope}`);
@@ -383,8 +472,7 @@ export class IndexedDBStore {
               if (known?.version !== version) this.generations.delete(generation);
               continue;
             }
-            for (const [id, row] of written) known.set(id, row);
-            known.version = version;
+            known.commit(version, written);
             this.generations.set(generation, known);
           }
         };

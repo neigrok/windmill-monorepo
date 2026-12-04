@@ -94,6 +94,53 @@ test('reads share frozen rows, and a write that leaves a scope alone keeps its r
   store.close();
 });
 
+test('a read\'s rows read as a plain frozen copy of their version, keys, values, JSON and clones, after later writes too', async () => {
+  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), newReplicaId: () => id });
+  const tag = (n, label) => ({ t: 'tag', id: `tag0000${n}`, seq: n, f: { label: [label, `${n}:0:srv`] } });
+  const scope = 'tree/b_00000001';
+  const write = (change) => store.transact(change, { scopes: 'all' });
+  await write((device) => {
+    for (const n of [1, 2, 3]) device.activeReplica.putConfirmed(scope, tag(n, 'first'));
+    device.activeReplica.putConfirmed('self/probe', { t: 'card', id: 'card0001', seq: 1 });
+    device.activeReplica.addSpent(scope, { t: 'tag', id: 'tag00009', born: 1, seq: 4 });
+  });
+  const shape = (replica) => ({
+    scopes: Object.keys(replica.confirmed), spentScopes: Object.keys(replica.spentIds),
+    keys: Object.keys(replica.confirmed[scope]), values: Object.values(replica.confirmed[scope]),
+    frozen: [replica.confirmed[scope], replica.spentIds[scope], ...Object.values(replica.confirmed[scope])].every(Object.isFrozen),
+    json: JSON.parse(JSON.stringify({ confirmed: replica.confirmed, spentIds: replica.spentIds })),
+    clone: structuredClone({ ...replica.confirmed, ...replica.spentIds }),
+  });
+  const expected = (rows) => ({
+    scopes: [scope, 'self/probe'].sort(), spentScopes: [scope],
+    keys: rows.map((row) => JSON.stringify([row.t, row.id])), values: rows,
+    frozen: true,
+    json: { confirmed: { [scope]: Object.fromEntries(rows.map((row) => [JSON.stringify([row.t, row.id]), row])),
+      'self/probe': { '["card","card0001"]': { t: 'card', id: 'card0001', seq: 1 } } },
+    spentIds: { [scope]: { '["tag","tag00009"]': { t: 'tag', id: 'tag00009', born: 1, seq: 4 } } } },
+    clone: { [scope]: { '["tag","tag00009"]': { t: 'tag', id: 'tag00009', born: 1, seq: 4 } },
+      'self/probe': { '["card","card0001"]': { t: 'card', id: 'card0001', seq: 1 } } },
+  });
+  const sorted = (value) => ({ ...value, scopes: [...value.scopes].sort() });
+  const first = (await store.read()).device.activeReplica;
+  const changed = (await store.read()).device.activeReplica;
+  await write((device) => device.activeReplica.putConfirmed(scope, tag(2, 'second')));
+  const second = (await store.read()).device.activeReplica;
+  await write((device) => {
+    device.activeReplica.deleteConfirmed(scope, 'tag', 'tag00001');
+    device.activeReplica.putConfirmed(scope, tag(4, 'third'));
+  });
+  const third = (await store.read()).device.activeReplica;
+  await write((device) => device.activeReplica.putConfirmed(scope, tag(1, 'fourth')));
+  assert.deepEqual(sorted(shape(third)), expected([tag(2, 'second'), tag(3, 'first'), tag(4, 'third')]));
+  assert.deepEqual(sorted(shape(second)), expected([tag(1, 'first'), tag(2, 'second'), tag(3, 'first')]));
+  assert.deepEqual(sorted(shape(first)), expected([tag(1, 'first'), tag(2, 'first'), tag(3, 'first')]));
+  assert.deepEqual(sorted(shape((await store.read()).device.activeReplica)), expected([tag(2, 'second'), tag(3, 'first'), tag(4, 'third'), tag(1, 'fourth')]));
+  changed.confirmed[scope] = { plain: true };
+  assert.deepEqual([changed.confirmed[scope], Object.keys(changed.confirmed).includes(scope)], [{ plain: true }, true]);
+  store.close();
+});
+
 test('an aborted IndexedDB commit restores every row, clock, outbox and device change after reopen', async () => {
   const indexedDB = new IDBFactory();
   let store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, newReplicaId: () => id });
