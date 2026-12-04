@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
+import { RowsShare } from '../../../src/platform/sync/store.js';
+import { Cursor } from '../../../../packages/api-contract/sync/reference/core/wire.js';
+import { scopeDigest } from '../../../../packages/api-contract/sync/reference/core/digest.js';
 import { compareRecords, recordKey } from '../../../../packages/api-contract/sync/reference/core/rows.js';
 import { effectsOf } from '../../../../packages/api-contract/sync/reference/client/projections.js';
 import { drawn, stored } from '../../../../packages/api-contract/sync/reference/client/views.js';
@@ -100,6 +103,45 @@ for (const seed of [1, 2, 3]) test(`scope observations equal the reference views
     }
     assert.deepEqual(env.failures, []);
   } finally { engine.close(); writer.close(); }
+});
+
+test('a pull chunk\'s publication reads only the rows that chunk wrote, the first the scope whole, and its lists keep the records it left alone', async (t) => {
+  const env = environment();
+  const engine = await BrowserSyncEngine.open(env.options);
+  await engine.start();
+  await until(() => engine.leader);
+  env.transport.account = 'A';
+  await engine.signIn('A');
+  env.transport.response = () => new Promise(() => {});
+  await engine.subscribe('tree/b1');
+  const hold = engine.observe('tree/b1');
+  const rows = Array.from({ length: 40 }, (_, index) => ({ t: 'tag', id: `t${String(39 - index).padStart(3, '0')}`, seq: 1, rc: 1, ru: 1,
+    life: ['alive', '1:0:srv'], f: { label: [`label ${index}`, '1:0:srv'] } }));
+  const page = { scope: 'tree/b1', kind: 'rows', rows, cursor: Cursor.encode({ e: 'ep-1', m: 'live', s: 1 }), more: false, seq: 1, digest: scopeDigest(rows) };
+  engine.pullChunk.size = 8;
+  engine.pullChunk.record = () => {};
+  const read = t.mock.method(RowsShare.prototype, 'row');
+  const whole = t.mock.getter(RowsShare.prototype, 'whole');
+  const published = [];
+  const write = engine.write.bind(engine);
+  engine.write = async (...args) => {
+    const before = read.mock.callCount();
+    const answer = await write(...args);
+    published.push({ rows: read.mock.callCount() - before, snapshot: hold.getSnapshot() });
+    return answer;
+  };
+  await engine.storePages(engine.device.activeReplica.storageHandle, [{ cursor: null, page }]);
+  assert.deepEqual(published.map(({ rows }) => rows), [0, 8, 8, 8, 8]);
+  assert.equal(whole.mock.callCount(), 1);
+  const ids = (records) => records.map(({ id }) => id);
+  const last = published.at(-1).snapshot;
+  assert.deepEqual(ids(last.drawn), rows.map(({ id }) => id).sort());
+  assert.equal(last.stored, last.drawn);
+  const [third, fourth] = [published[3].snapshot, published[4].snapshot];
+  assert.deepEqual(ids(fourth.drawn), [...ids(third.drawn), ...rows.slice(32, 40).map(({ id }) => id)].sort());
+  for (const record of third.drawn) assert.equal(fourth.drawn.find(({ id }) => id === record.id), record);
+  hold.release();
+  engine.close();
 });
 
 test('a product\'s notices are observed in every scope: a tree\'s scope-dead notice the device never observed, gone once dismissed, and back once content folds in', async () => {
