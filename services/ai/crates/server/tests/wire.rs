@@ -696,6 +696,7 @@ async fn funding_and_correction_http_responses_match_shared_contract() {
         .ledger
         .admit(
             Admission {
+                attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
                 identity,
                 caller_id: CallerId::new("abcdefghijklmnopqrstuv".to_owned()).unwrap(),
                 label: "other".to_owned(),
@@ -1014,6 +1015,7 @@ async fn a_correction_above_the_reservation_reports_its_excess_as_a_settlement_d
         .ledger
         .admit(
             Admission {
+                attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
                 identity,
                 caller_id: CallerId::new("abcdefghijklmnopqrstuv".to_owned()).unwrap(),
                 label: "other".to_owned(),
@@ -1390,6 +1392,7 @@ async fn complete_text_streams_match_every_stop_and_provider_failure_fixture() {
 
 fn live_admission(identity: &Identity, caller: &str) -> Admission {
     Admission {
+        attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
         expected_route: ModelRoute {
             provider: Provider::OpenAi,
             model: "gpt-live-transcribe".to_owned(),
@@ -1505,6 +1508,9 @@ async fn every_live_first_refusal_matches_its_uncharged_websocket_fixture() {
                         ledger
                             .admit(
                                 Admission {
+                                    attempt: Attempt::new(
+                                        uuid::Uuid::new_v4().simple().to_string(),
+                                    ),
                                     expected_route: ModelRoute {
                                         provider: Provider::Anthropic,
                                         model: "claude-haiku-4-5".to_owned(),
@@ -2051,6 +2057,7 @@ async fn a_result_read_after_settlement_waits_for_the_last_message_and_is_never_
         let live = match ledger
             .admit(
                 Admission {
+                    attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
                     expected_route: ModelRoute {
                         provider: Provider::OpenAi,
                         model: "gpt-live-transcribe".to_owned(),
@@ -2133,6 +2140,7 @@ async fn a_result_read_after_settlement_waits_for_the_last_message_and_is_never_
         let text = match ledger
             .admit(
                 Admission {
+                    attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
                     expected_route: ModelRoute {
                         provider: Provider::Anthropic,
                         model: "claude-haiku-4-5".to_owned(),

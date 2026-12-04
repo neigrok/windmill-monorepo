@@ -134,6 +134,132 @@ fn each_shared_budget_kind_crosses_into_its_own_issue_and_an_unreadable_crossing
 }
 
 #[test]
+fn a_call_the_sweep_cannot_end_is_one_line_with_its_id_and_one_issue_under_its_cause() {
+    let logs = Captured::new(Keep::ServiceLines);
+    let events = sentry::test::with_captured_events(|| {
+        logs.during(|| {
+            report_events(
+                vec![LedgerEvent::SweepFailed {
+                    call_id: 7,
+                    code: StaticCode::AccountingUnavailable,
+                    cause: Some("decode".to_owned()),
+                }],
+                Duration::ZERO,
+            );
+        });
+    });
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| (
+                event.message.clone(),
+                event.level,
+                event
+                    .fingerprint
+                    .iter()
+                    .map(|part| part.to_string())
+                    .collect::<Vec<_>>(),
+                event
+                    .tags
+                    .iter()
+                    .map(|(key, value)| (key.clone(), value.clone()))
+                    .collect::<std::collections::BTreeMap<_, _>>()
+            ))
+            .collect::<Vec<_>>(),
+        vec![(
+            Some("sweep.end".to_owned()),
+            sentry::Level::Error,
+            vec![
+                "sweep.end".to_owned(),
+                "accounting_unavailable".to_owned(),
+                "decode".to_owned()
+            ],
+            std::collections::BTreeMap::from([
+                ("cause".to_owned(), "decode".to_owned()),
+                ("code".to_owned(), "accounting_unavailable".to_owned()),
+                ("operation".to_owned(), "sweep.end".to_owned()),
+            ]),
+        )]
+    );
+    assert_eq!(
+        logs.text()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .map(|line| json!({
+                "level": line["level"],
+                "message": line["message"],
+                "operation": line["operation"],
+                "door": line["door"],
+                "id": line["id"],
+                "outcome": line["outcome"],
+                "code": line["code"],
+                "cause": line["cause"],
+            }))
+            .collect::<Vec<_>>(),
+        vec![
+            json!({"level":"ERROR","message":"write","operation":"sweep.end","door":"background","id":7,"outcome":"accounting_unavailable","code":null,"cause":"decode"}),
+            json!({"level":"ERROR","message":"sweep.end failed","operation":"sweep.end","door":null,"id":null,"outcome":null,"code":"accounting_unavailable","cause":"decode"}),
+        ]
+    );
+}
+
+#[test]
+fn calls_the_sweep_cannot_end_for_one_refusal_are_a_line_each_and_one_issue_a_minute() {
+    let logs = Captured::new(Keep::ServiceLines);
+    let events = sentry::test::with_captured_events(|| {
+        logs.during(|| {
+            report_events(
+                [8, 9]
+                    .into_iter()
+                    .map(|call_id| LedgerEvent::SweepFailed {
+                        call_id,
+                        code: StaticCode::Conflict,
+                        cause: None,
+                    })
+                    .collect(),
+                Duration::ZERO,
+            );
+        });
+    });
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| (
+                event.message.clone(),
+                event
+                    .fingerprint
+                    .iter()
+                    .map(|part| part.to_string())
+                    .collect::<Vec<_>>()
+            ))
+            .collect::<Vec<_>>(),
+        vec![(
+            Some("sweep.end".to_owned()),
+            vec!["sweep.end".to_owned(), "conflict".to_owned()]
+        )]
+    );
+    assert_eq!(
+        logs.text()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .map(|line| json!({
+                "message": line["message"],
+                "id": line["id"],
+                "outcome": line["outcome"],
+                "code": line["code"],
+                "reported": line["sentry_event_id"].is_string(),
+            }))
+            .collect::<Vec<_>>(),
+        vec![
+            json!({"message":"write","id":8,"outcome":"conflict","code":null,"reported":false}),
+            json!({"message":"sweep.end failed","id":null,"outcome":null,"code":"conflict","reported":true}),
+            json!({"message":"write","id":9,"outcome":"conflict","code":null,"reported":false}),
+            json!({"message":"sweep.end failed","id":null,"outcome":null,"code":"conflict","reported":false}),
+        ]
+    );
+}
+
+#[test]
 fn a_missing_table_and_a_lost_database_report_their_own_causes_and_no_statement_value_or_url() {
     let logs = Captured::new(Keep::ServiceLines);
     let source = std::env::var("AI_TEST_DATABASE_URL").expect("this review requires PostgreSQL");

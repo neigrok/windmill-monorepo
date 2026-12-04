@@ -163,6 +163,7 @@ pub async fn admit(
         return Err(StaticCode::Draining);
     }
     let admission = Admission {
+        attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
         identity: candidate.identity,
         caller_id: candidate.caller,
         label,
@@ -172,7 +173,7 @@ pub async fn admit(
     };
     let call = match database(
         "ledger.admit",
-        service.ledger.admit(admission, service.now()),
+        service.ledger.admit(admission.clone(), service.now()),
     )
     .await
     {
@@ -181,6 +182,28 @@ pub async fn admit(
         Err(StaticCode::Paused) => {
             telemetry::report_fuse(provider);
             return Err(StaticCode::Paused);
+        }
+        Err(StaticCode::AccountingUnavailable) => {
+            let started = std::time::Instant::now();
+            let withdrawn = database(
+                "ledger.withdraw",
+                service.ledger.withdraw(&admission, service.now()),
+            )
+            .await;
+            tracing::info!(
+                operation = "call.withdraw",
+                product = "ai",
+                door = "public",
+                id = withdrawn.ok().flatten(),
+                outcome = match withdrawn {
+                    Ok(Some(_)) => "withdrawn",
+                    Ok(None) => "none",
+                    Err(code) => code.as_str(),
+                },
+                duration_ms = started.elapsed().as_millis() as u64,
+                "write"
+            );
+            return Err(StaticCode::AccountingUnavailable);
         }
         Err(code) => return Err(code),
     };

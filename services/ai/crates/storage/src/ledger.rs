@@ -22,8 +22,13 @@ impl Session {
     async fn alive(&mut self) -> bool {
         for _ in 0..ABANDONED_REPLIES {
             if self.connection.ping().await.is_ok() {
-                self.abandoned = false;
-                return true;
+                if self.abandoned {
+                    self.abandoned = sqlx::raw_sql("ROLLBACK")
+                        .execute(&mut *self.connection)
+                        .await
+                        .is_err();
+                }
+                return !self.abandoned;
             }
         }
         false
@@ -128,7 +133,7 @@ impl Ledger {
         }
         session.abandoned = true;
         let result = operation(&mut session.connection).await;
-        session.abandoned = false;
+        session.abandoned = session.connection.ping().await.is_err();
         result
     }
 
@@ -346,8 +351,8 @@ impl Ledger {
                 }
             };
             let month = Period::month(now)?;
-            let row = sqlx::query("INSERT INTO ai_calls(principal_kind,principal_id,caller_id,capability,tier,requested,provider,model,served,price_version,label,client,state,reservation,held,max_tokens,slices,month_start,instance,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'reserved',$13,$13,$14,$15,$16,$17,$18) RETURNING *")
-                .bind(request.identity.principal.kind()).bind(request.identity.principal.id()).bind(request.caller_id.as_str()).bind(capability.as_str()).bind(scope.tier.as_str()).bind(request.requested.as_str()).bind(route.provider.as_str()).bind(&route.model).bind(route.served.as_str()).bind(&self.prices.version).bind(self.tiers.label(&request.label)).bind(request.identity.client.as_str()).bind(reservation.nanos()).bind(max_tokens).bind(slices).bind(month.start).bind(self.instance.as_str()).bind(now).fetch_one(&mut *tx).await?;
+            let row = sqlx::query("INSERT INTO ai_calls(principal_kind,principal_id,caller_id,capability,tier,requested,provider,model,served,price_version,label,client,state,reservation,held,max_tokens,slices,month_start,instance,created_at,attempt) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'reserved',$13,$13,$14,$15,$16,$17,$18,$19) RETURNING *")
+                .bind(request.identity.principal.kind()).bind(request.identity.principal.id()).bind(request.caller_id.as_str()).bind(capability.as_str()).bind(scope.tier.as_str()).bind(request.requested.as_str()).bind(route.provider.as_str()).bind(&route.model).bind(route.served.as_str()).bind(&self.prices.version).bind(self.tiers.label(&request.label)).bind(request.identity.client.as_str()).bind(reservation.nanos()).bind(max_tokens).bind(slices).bind(month.start).bind(self.instance.as_str()).bind(now).bind(request.attempt.as_str()).fetch_one(&mut *tx).await?;
             let call = rows::call(&row)?;
             for budget in scope.budgets(&own) {
                 sqlx::query("INSERT INTO ai_call_budgets(call_id,budget_id) VALUES($1,$2)")
@@ -371,6 +376,40 @@ impl Ledger {
             .await?;
             tx.commit().await?;
             Ok(AdmissionOutcome::Admitted(call))
+        })
+        .await
+    }
+
+    pub async fn withdraw(
+        &self,
+        admission: &Admission,
+        now: i64,
+    ) -> Result<Option<i64>, LedgerError> {
+        let principal = &admission.identity.principal;
+        self.write(async |connection| {
+            let mut tx = connection.begin().await?;
+            let Some(row) = sqlx::query("SELECT * FROM ai_calls WHERE principal_kind=$1 AND principal_id=$2 AND caller_id=$3 AND attempt=$4 AND state='reserved' AND instance=$5 FOR UPDATE").bind(principal.kind()).bind(principal.id()).bind(admission.caller_id.as_str()).bind(admission.attempt.as_str()).bind(self.instance.as_str()).fetch_optional(&mut *tx).await? else {
+                return Ok(None);
+            };
+            let id: i64 = rows::value(&row, "id")?;
+            settle(
+                &mut tx,
+                &row,
+                Settlement {
+                    charge: Charge::Unconsumed,
+                    stop: None,
+                    code: Some(StaticCode::AccountingUnavailable),
+                    provider_request_id: None,
+                },
+                now,
+            )
+            .await?;
+            sqlx::query("DELETE FROM ai_calls WHERE id=$1")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            Ok(Some(id))
         })
         .await
     }
@@ -657,54 +696,41 @@ impl Ledger {
 
     pub async fn drain_events(&self) -> Result<Vec<LedgerEvent>, LedgerError> {
         self.write(async |connection| {
-            let rows = sqlx::query("DELETE FROM ai_threshold_outbox o USING ai_budgets b WHERE b.id=o.budget_id RETURNING o.budget_id,b.kind,o.percent")
-                .fetch_all(&mut **connection)
+            let mut tx = connection.begin().await?;
+            let thresholds = sqlx::query("DELETE FROM ai_threshold_outbox o USING ai_budgets b WHERE b.id=o.budget_id RETURNING o.budget_id,b.kind,o.percent")
+                .fetch_all(&mut *tx)
+                .await?;
+            let ends = sqlx::query("DELETE FROM ai_sweep_outbox RETURNING call_id,state")
+                .fetch_all(&mut *tx)
                 .await?;
             let threshold = |row: &PgRow| -> Result<LedgerEvent, LedgerError> {
                 Ok(LedgerEvent::Threshold {
                     budget_id: rows::value(row, "budget_id")?,
-                    kind: BudgetKind::parse(rows::value(row, "kind")?)?,
+                    kind: rows::parsed(row, "kind", BudgetKind::parse)?,
                     percent: u8::try_from(rows::value::<i16>(row, "percent")?)
                         .map_err(|_| Cause::Decode)?,
                 })
             };
-            Ok(rows
+            let mut events = thresholds
                 .iter()
                 .map(|row| threshold(row).unwrap_or(LedgerEvent::ThresholdUnreadable))
-                .collect())
+                .collect::<Vec<_>>();
+            for row in &ends {
+                events.push(LedgerEvent::SweepEnd {
+                    call_id: rows::value(row, "call_id")?,
+                    state: rows::parsed(row, "state", CallState::parse)?,
+                });
+            }
+            tx.commit().await?;
+            Ok(events)
         })
         .await
     }
 
     pub async fn sweep(&self, active: &[i64], now: i64) -> Result<SweepOutcome, LedgerError> {
         self.write(async |connection| {
-            let mut tx = connection.begin().await?;
-            let rows = sqlx::query("SELECT * FROM ai_calls WHERE state IN ('reserved','dispatched') AND (instance<>$1 OR NOT(id=ANY($2))) ORDER BY id FOR UPDATE").bind(self.instance.as_str()).bind(active).fetch_all(&mut *tx).await?;
             let mut result = SweepOutcome::default();
-            for row in rows {
-                let call = rows::call(&row)?;
-                let charge = if call.state == CallState::Reserved {
-                    Charge::Unconsumed
-                } else {
-                    Charge::Assumed
-                };
-                let outcome = settle(
-                    &mut tx,
-                    &row,
-                    Settlement {
-                        charge,
-                        stop: None,
-                        code: Some(StaticCode::ProviderFailed),
-                        provider_request_id: None,
-                    },
-                    now,
-                )
-                .await?;
-                result.events.push(LedgerEvent::SweepEnd {
-                    call_id: call.id,
-                    state: outcome.state,
-                });
-            }
+            let mut tx = connection.begin().await?;
             result.deleted = sqlx::query("DELETE FROM ai_calls WHERE ended_at<=$1")
                 .bind(now.saturating_sub(RETENTION_MS))
                 .execute(&mut *tx)
@@ -715,6 +741,54 @@ impl Ledger {
                 .execute(&mut *tx)
                 .await?;
             tx.commit().await?;
+            let orphans: Vec<i64> = sqlx::query_scalar("SELECT id FROM ai_calls WHERE state IN ('reserved','dispatched') AND (instance<>$1 OR NOT(id=ANY($2))) ORDER BY id").bind(self.instance.as_str()).bind(active).fetch_all(&mut **connection).await?;
+            for id in orphans {
+                let ended = async {
+                    let mut tx = connection.begin().await?;
+                    let Some(row) = sqlx::query("SELECT * FROM ai_calls WHERE id=$1 AND state IN ('reserved','dispatched') FOR UPDATE").bind(id).fetch_optional(&mut *tx).await? else {
+                        return Ok(());
+                    };
+                    let charge = if rows::call(&row)?.state == CallState::Reserved {
+                        Charge::Unconsumed
+                    } else {
+                        Charge::Assumed
+                    };
+                    let outcome = settle(
+                        &mut tx,
+                        &row,
+                        Settlement {
+                            charge,
+                            stop: None,
+                            code: Some(StaticCode::ProviderFailed),
+                            provider_request_id: None,
+                        },
+                        now,
+                    )
+                    .await?;
+                    sqlx::query("INSERT INTO ai_sweep_outbox(call_id,state) VALUES($1,$2)")
+                        .bind(id)
+                        .bind(outcome.state.as_str())
+                        .execute(&mut *tx)
+                        .await?;
+                    tx.commit().await?;
+                    Ok::<_, LedgerError>(())
+                }
+                .await;
+                match ended {
+                    Ok(()) => {}
+                    Err(LedgerError::Unavailable(cause)) if cause.ends_session() => return Err(cause.into()),
+                    Err(LedgerError::Refused(code)) => result.failures.push(LedgerEvent::SweepFailed {
+                        call_id: id,
+                        code,
+                        cause: None,
+                    }),
+                    Err(LedgerError::Unavailable(cause)) => result.failures.push(LedgerEvent::SweepFailed {
+                        call_id: id,
+                        code: StaticCode::AccountingUnavailable,
+                        cause: Some(cause.as_str().to_owned()),
+                    }),
+                }
+            }
             Ok(result)
         })
         .await

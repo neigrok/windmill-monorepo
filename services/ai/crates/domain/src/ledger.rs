@@ -221,6 +221,18 @@ impl CallerId {
     }
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub struct Attempt(String);
+
+impl Attempt {
+    pub fn new(token: String) -> Self {
+        Self(token)
+    }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Plan {
     None,
@@ -404,7 +416,9 @@ impl Reservation {
     }
 }
 
+#[derive(Clone)]
 pub struct Admission {
+    pub attempt: Attempt,
     pub identity: Identity,
     pub caller_id: CallerId,
     pub label: String,
@@ -543,7 +557,7 @@ impl Grant {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum LedgerEvent {
     Threshold {
         budget_id: i64,
@@ -559,6 +573,11 @@ pub enum LedgerEvent {
     SweepEnd {
         call_id: i64,
         state: CallState,
+    },
+    SweepFailed {
+        call_id: i64,
+        code: StaticCode,
+        cause: Option<String>,
     },
     ThresholdUnreadable,
 }
@@ -611,6 +630,6 @@ pub struct SharedLedger {
 }
 #[derive(Clone, Debug, Default)]
 pub struct SweepOutcome {
-    pub events: Vec<LedgerEvent>,
+    pub failures: Vec<LedgerEvent>,
     pub deleted: u64,
 }

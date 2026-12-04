@@ -26,6 +26,23 @@ impl Database {
         }
     }
 
+    async fn conservation(&self) -> Vec<String> {
+        let control = sqlx::PgPool::connect(&self.url).await.unwrap();
+        let mut broken = vec![];
+        let budgets: Vec<(String, i64, i64, i64, i64)> = sqlx::query_as("SELECT b.budget_key, b.spent, b.held, COALESCE(s.applied,0)::bigint, COALESCE(s.held,0)::bigint FROM ai_budgets b LEFT JOIN (SELECT p.budget_id, sum(c.applied) applied, sum(c.held) held FROM ai_call_budgets p JOIN ai_calls c ON c.id=p.call_id GROUP BY p.budget_id) s ON s.budget_id=b.id WHERE b.spent<>COALESCE(s.applied,0) OR b.held<>COALESCE(s.held,0)").fetch_all(&control).await.unwrap();
+        broken.extend(budgets.iter().map(|budget| format!("budget {budget:?}")));
+        let months: Vec<(String, i64, i64, i64, i64, i64)> = sqlx::query_as("SELECT m.installation_id, m.month_start, m.spent, m.held, COALESCE(s.applied,0)::bigint, COALESCE(s.held,0)::bigint FROM ai_installation_months m LEFT JOIN (SELECT principal_id, month_start, sum(applied) applied, sum(held) held FROM ai_calls WHERE principal_kind='installation' GROUP BY 1,2) s ON s.principal_id=m.installation_id AND s.month_start=m.month_start WHERE m.spent<>COALESCE(s.applied,0) OR m.held<>COALESCE(s.held,0)").fetch_all(&control).await.unwrap();
+        broken.extend(months.iter().map(|month| format!("month {month:?}")));
+        let events: Vec<(i64, i64, i64)> = sqlx::query_as("SELECT c.id, c.applied, COALESCE(e.d,0)::bigint FROM ai_calls c LEFT JOIN (SELECT call_id, sum(delta) d FROM ai_spend_events GROUP BY call_id) e ON e.call_id=c.id WHERE COALESCE(e.d,0)<>c.applied").fetch_all(&control).await.unwrap();
+        broken.extend(events.iter().map(|event| format!("spend events {event:?}")));
+        let strays: i64 = sqlx::query_scalar("SELECT (SELECT count(*) FROM ai_spend_events WHERE call_id NOT IN (SELECT id FROM ai_calls)) + (SELECT count(*) FROM ai_call_budgets WHERE call_id NOT IN (SELECT id FROM ai_calls)) + (SELECT count(*) FROM ai_call_prices WHERE call_id NOT IN (SELECT id FROM ai_calls))").fetch_one(&control).await.unwrap();
+        if strays > 0 {
+            broken.push(format!("{strays} events or pins without a call"));
+        }
+        control.close().await;
+        broken
+    }
+
     async fn finish(self, ledger: Ledger) {
         drop(ledger);
         sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'")
@@ -166,6 +183,7 @@ fn account(name: &str, plan: Plan) -> Identity {
 
 fn text(identity: &Identity, name: &str, input: u64, output: u32) -> Admission {
     Admission {
+        attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
         identity: identity.clone(),
         caller_id: CallerId::new(format!("call_identifier_{name:0>12}")).unwrap(),
         label: "other".to_owned(),
@@ -358,6 +376,7 @@ async fn admission_is_atomic_and_dispatch_is_once() {
         client: Client::Web,
     };
     let request = || Admission {
+        attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
         identity: identity.clone(),
         caller_id: CallerId::new("atomic_call_identifier_01".to_owned()).unwrap(),
         label: "other".to_owned(),
@@ -1028,6 +1047,7 @@ async fn a_call_draws_on_the_soonest_expiring_grant_with_room_and_keeps_what_it_
             ledger
                 .admit(
                     Admission {
+                        attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
                         identity: identity.clone(),
                         caller_id: CallerId::new(format!("live_call_identifier_{name:0>4}"))
                             .unwrap(),
@@ -1140,6 +1160,7 @@ async fn a_call_draws_on_the_soonest_expiring_grant_with_room_and_keeps_what_it_
     let refused = ledger
         .admit(
             Admission {
+                attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
                 identity: edge.clone(),
                 caller_id: CallerId::new("live_call_identifier_edge".to_owned()).unwrap(),
                 label: "talk".to_owned(),
@@ -1430,6 +1451,7 @@ async fn random_grant_histories_draw_first_fit_keep_every_paid_instant_in_force_
                         opened = expiry - 150_000 + 30_000 * random(5) as i64;
                         let expected = first_fit(&owner, &prefix, opened).await;
                         let admission = Admission {
+                            attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
                             identity: identity.clone(),
                             caller_id: CallerId::new(format!(
                                 "live_call_identifier_{run:0>4}_{index}"
@@ -1884,6 +1906,7 @@ async fn live_slices_are_retry_safe_and_final_cost_is_not_charged_twice() {
         ledger
             .admit(
                 Admission {
+                    attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
                     identity: identity.clone(),
                     caller_id: CallerId::new("live_call_identifier_001".to_owned()).unwrap(),
                     label: "talk".to_owned(),
@@ -1986,6 +2009,7 @@ async fn live_slices_are_retry_safe_and_final_cost_is_not_charged_twice() {
         ledger
             .admit(
                 Admission {
+                    attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
                     identity: identity.clone(),
                     caller_id: CallerId::new("live_call_identifier_002".to_owned()).unwrap(),
                     label: "talk".to_owned(),
@@ -2055,6 +2079,7 @@ async fn a_live_session_takes_each_slice_from_the_grant_in_force_when_the_slice_
             ledger
                 .admit(
                     Admission {
+                        attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
                         identity: identity.clone(),
                         caller_id: CallerId::new(format!("live_call_identifier_{name:0>4}"))
                             .unwrap(),
@@ -2171,6 +2196,320 @@ async fn a_live_session_takes_each_slice_from_the_grant_in_force_when_the_slice_
     ));
     ledger.settle(last, spoken(60), renewal_end).await.unwrap();
     assert_eq!(money().await, grants((50_433_334, 0), (39_666_667, 0)));
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn a_swept_session_that_crossed_grants_releases_each_legs_hold_and_reports_its_end_once() {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
+    let (november, december, renewal_end) =
+        (1_793_491_200_000, 1_796_083_200_000, 1_798_660_800_000);
+    for (reference, start, end) in [
+        ("november", november, december),
+        ("december", december, renewal_end),
+    ] {
+        ledger
+            .fund(
+                Fund {
+                    reference: reference.to_owned(),
+                    account_id: "crossing".to_owned(),
+                    plan: Plan::One,
+                    period: Period::new(start, end).unwrap(),
+                },
+                start,
+            )
+            .await
+            .unwrap();
+    }
+    let call = admitted(
+        ledger
+            .admit(
+                Admission {
+                    attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
+                    identity: account("crossing", Plan::One),
+                    caller_id: CallerId::new("live_call_identifier_swept".to_owned()).unwrap(),
+                    label: "talk".to_owned(),
+                    requested: ModelClass::Small,
+                    expected_route: ModelRoute {
+                        provider: Provider::OpenAi,
+                        model: "gpt-live-transcribe".to_owned(),
+                        served: ModelClass::Small,
+                    },
+                    reservation: Reservation::Transcription,
+                },
+                december - 90_000,
+            )
+            .await
+            .unwrap(),
+    );
+    ledger.dispatch(call.id, december - 90_000).await.unwrap();
+    for (slice, seconds, at) in [(2, 60, december - 1), (3, 120, december)] {
+        ledger
+            .extend_live(
+                call.id,
+                LiveProgress {
+                    slice,
+                    audio_bytes: 48_002 * (seconds / 2),
+                    audio_seconds: seconds,
+                    turns: u32::try_from(seconds / 2).unwrap(),
+                },
+                at,
+            )
+            .await
+            .unwrap();
+    }
+    let money = async || {
+        StoredGrant::of(&ledger, "crossing")
+            .await
+            .into_iter()
+            .map(|grant| (grant.reference, grant.spent.nanos(), grant.held.nanos()))
+            .collect::<Vec<_>>()
+    };
+    let grants = |november: (i64, i64), december: (i64, i64)| {
+        vec![
+            ("november".to_owned(), november.0, november.1),
+            ("december".to_owned(), december.0, december.1),
+        ]
+    };
+    let before = money().await;
+
+    let swept = ledger.sweep(&[], december + 1_000).await.unwrap();
+    let swept_money = money().await;
+    let reported = ledger.drain_events().await.unwrap();
+    let reported_again = ledger.drain_events().await.unwrap();
+    let corrected = ledger
+        .correct(call.id, NanoUsd::new(40_000_000).unwrap(), december + 2_000)
+        .await
+        .unwrap();
+    let corrected_money = money().await;
+
+    assert_eq!(before, grants((34_000_000, 0), (0, 17_000_000)));
+    assert!(swept.failures.is_empty());
+    assert_eq!(swept_money, grants((34_000_000, 0), (17_000_000, 0)));
+    assert!(matches!(
+        reported.as_slice(),
+        [LedgerEvent::SweepEnd { call_id, state: CallState::Assumed }] if *call_id == call.id
+    ));
+    assert!(reported_again.is_empty());
+    assert_eq!(
+        (
+            corrected.state,
+            corrected.charged.nanos(),
+            corrected.replay,
+            corrected.legs
+        ),
+        (CallState::Assumed, 40_000_000, false, 2)
+    );
+    assert_eq!(corrected_money, grants((34_000_000, 0), (6_000_000, 0)));
+    assert_eq!(
+        budgets_out_of_step_with_their_calls(&pool, "crossing").await,
+        Vec::<String>::new()
+    );
+    pool.close().await;
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn a_slice_abandoned_as_it_crosses_grants_writes_no_leg_and_the_next_writes_one() {
+    use std::future::Future;
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
+    let (november, december, renewal_end) =
+        (1_793_491_200_000, 1_796_083_200_000, 1_798_660_800_000);
+    for (reference, start, end) in [
+        ("november", november, december),
+        ("december", december, renewal_end),
+    ] {
+        ledger
+            .fund(
+                Fund {
+                    reference: reference.to_owned(),
+                    account_id: "abandoning".to_owned(),
+                    plan: Plan::One,
+                    period: Period::new(start, end).unwrap(),
+                },
+                start,
+            )
+            .await
+            .unwrap();
+    }
+    let call = admitted(
+        ledger
+            .admit(
+                Admission {
+                    attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
+                    identity: account("abandoning", Plan::One),
+                    caller_id: CallerId::new("live_call_identifier_abandon".to_owned()).unwrap(),
+                    label: "talk".to_owned(),
+                    requested: ModelClass::Small,
+                    expected_route: ModelRoute {
+                        provider: Provider::OpenAi,
+                        model: "gpt-live-transcribe".to_owned(),
+                        served: ModelClass::Small,
+                    },
+                    reservation: Reservation::Transcription,
+                },
+                december - 90_000,
+            )
+            .await
+            .unwrap(),
+    );
+    ledger.dispatch(call.id, december - 90_000).await.unwrap();
+    let heard = |slice: u32, seconds: u64| LiveProgress {
+        slice,
+        audio_bytes: 48_002 * (seconds / 2),
+        audio_seconds: seconds,
+        turns: u32::try_from(seconds / 2).unwrap(),
+    };
+    ledger
+        .extend_live(call.id, heard(2, 60), december - 1)
+        .await
+        .unwrap();
+    let abandoned = {
+        let mut crossing = std::pin::pin!(ledger.extend_live(call.id, heard(3, 120), december));
+        crossing
+            .as_mut()
+            .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+            .is_pending()
+    };
+    let legs_after_abandoning: Vec<(i64, String)> = sqlx::query_as("SELECT p.reserved_before,g.reference FROM ai_call_budgets p JOIN ai_grants g ON g.budget_id=p.budget_id WHERE p.call_id=$1 ORDER BY p.reserved_before")
+        .bind(call.id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    let crossed = ledger
+        .extend_live(call.id, heard(3, 120), december)
+        .await
+        .map(|call| (call.slices, call.reservation.nanos()));
+    let legs: Vec<(i64, String)> = sqlx::query_as("SELECT p.reserved_before,g.reference FROM ai_call_budgets p JOIN ai_grants g ON g.budget_id=p.budget_id WHERE p.call_id=$1 ORDER BY p.reserved_before")
+        .bind(call.id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    let writer: String = sqlx::query_scalar("SELECT state FROM pg_stat_activity WHERE pid=(SELECT pid FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let money: Vec<(String, i64, i64)> = StoredGrant::of(&ledger, "abandoning")
+        .await
+        .into_iter()
+        .map(|grant| (grant.reference, grant.spent.nanos(), grant.held.nanos()))
+        .collect();
+
+    assert!(abandoned);
+    assert_eq!(legs_after_abandoning, vec![(0, "november".to_owned())]);
+    assert_eq!(crossed, Ok((3, 51_000_000)));
+    assert_eq!(
+        legs,
+        vec![
+            (0, "november".to_owned()),
+            (34_000_000, "december".to_owned())
+        ]
+    );
+    assert_eq!(writer, "idle");
+    assert_eq!(
+        money,
+        vec![
+            ("november".to_owned(), 34_000_000, 0),
+            ("december".to_owned(), 0, 17_000_000)
+        ]
+    );
+    assert_eq!(
+        budgets_out_of_step_with_their_calls(&pool, "abandoning").await,
+        Vec::<String>::new()
+    );
+    pool.close().await;
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn a_withdrawn_admission_gives_back_the_hold_of_the_grant_it_drew_on_and_no_other() {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
+    let (november, november_15, december, december_15) = (
+        1_793_491_200_000,
+        1_794_700_800_000,
+        1_796_083_200_000,
+        1_797_292_800_000,
+    );
+    for (reference, start, end) in [
+        ("sooner", november, december),
+        ("later", november_15, december_15),
+    ] {
+        ledger
+            .fund(
+                Fund {
+                    reference: reference.to_owned(),
+                    account_id: "withdrawing".to_owned(),
+                    plan: Plan::One,
+                    period: Period::new(start, end).unwrap(),
+                },
+                start,
+            )
+            .await
+            .unwrap();
+    }
+    sqlx::query("UPDATE ai_budgets SET spent=limit_nanos WHERE id=(SELECT budget_id FROM ai_grants WHERE reference='sooner')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let now = november + 20 * 86_400_000;
+    let identity = account("withdrawing", Plan::One);
+    let admission = text(&identity, "withdrawn", 0, 1);
+    let call = admitted(ledger.admit(admission.clone(), now).await.unwrap());
+    let drawn: Vec<String> = sqlx::query_scalar("SELECT g.reference FROM ai_call_budgets p JOIN ai_grants g ON g.budget_id=p.budget_id WHERE p.call_id=$1")
+        .bind(call.id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    let held_while_admitted: Vec<(String, i64)> = StoredGrant::of(&ledger, "withdrawing")
+        .await
+        .into_iter()
+        .map(|grant| (grant.reference, grant.held.nanos()))
+        .collect();
+    let withdrawn = ledger.withdraw(&admission, now + 1).await.unwrap();
+    let left: (i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM ai_calls WHERE id=$1), (SELECT count(*) FROM ai_call_budgets WHERE call_id=$1)")
+        .bind(call.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let money: Vec<(String, i64, i64)> = StoredGrant::of(&ledger, "withdrawing")
+        .await
+        .into_iter()
+        .map(|grant| (grant.reference, grant.spent.nanos(), grant.held.nanos()))
+        .collect();
+
+    assert_eq!(drawn, vec!["later".to_owned()]);
+    assert_eq!(
+        held_while_admitted,
+        vec![
+            ("sooner".to_owned(), 0),
+            ("later".to_owned(), call.reservation.nanos())
+        ]
+    );
+    assert_eq!(withdrawn, Some(call.id));
+    assert_eq!(left, (0, 0));
+    assert_eq!(
+        money,
+        vec![
+            ("sooner".to_owned(), 7_000_000_000, 0),
+            ("later".to_owned(), 0, 0)
+        ]
+    );
+    pool.close().await;
     database.finish(ledger).await;
 }
 
@@ -2721,6 +3060,133 @@ async fn a_changed_limit_decides_at_once_reaches_the_stored_budget_at_its_next_c
 }
 
 #[tokio::test]
+async fn a_limit_lowered_below_what_a_budget_spent_refuses_at_once_reads_zero_left_and_lets_admitted_calls_settle()
+ {
+    let database = Database::new().await;
+    let control = sqlx::PgPool::connect(&database.url).await.unwrap();
+    let now = 1_794_700_800_000;
+    let device = Identity {
+        principal: Principal::Installation("spent-device".to_owned()),
+        plan: Plan::None,
+        owner_grant: false,
+        installation: None,
+        client: Client::Ios,
+    };
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let spent = admitted(
+        ledger
+            .admit(text(&device, "spent", 0, 1), now)
+            .await
+            .unwrap(),
+    );
+    ledger.dispatch(spent.id, now).await.unwrap();
+    ledger
+        .settle(spent.id, settlement(Charge::Assumed), now + 1)
+        .await
+        .unwrap();
+    let open = admitted(
+        ledger
+            .admit(
+                text(&account("open-account", Plan::None), "open", 0, 1),
+                now,
+            )
+            .await
+            .unwrap(),
+    );
+    ledger.dispatch(open.id, now).await.unwrap();
+    let mut lowered = tiers();
+    for row in &mut lowered.rows {
+        if row.tier == Tier::Anonymous {
+            row.amount = NanoUsd::new(50_000).unwrap();
+        }
+        if let Some(pool) = row.day_pool.as_mut().filter(|pool| pool.name == "free") {
+            pool.limit = NanoUsd::new(50_000).unwrap();
+        }
+    }
+    let mut ledger = ledger;
+    for (table, refused) in [(lowered, true), (tiers(), false)] {
+        sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())").execute(&control).await.unwrap();
+        drop(ledger);
+        ledger = Ledger::connect(&database.url, table, prices())
+            .await
+            .unwrap();
+        assert!(ledger.acquire_lock().await.unwrap());
+        let device_again = ledger
+            .admit(text(&device, "again", 0, 1), now + 2)
+            .await
+            .map(|_| ());
+        let fresh = ledger
+            .admit(
+                text(&account("fresh-account", Plan::None), "fresh", 0, 1),
+                now + 2,
+            )
+            .await
+            .map(|_| ());
+        if !refused {
+            assert_eq!((device_again, fresh), (Ok(()), Ok(())));
+            break;
+        }
+        assert_eq!(
+            (device_again, fresh),
+            (
+                Err(LedgerError::Refused(StaticCode::SubjectExhausted)),
+                Err(LedgerError::Refused(StaticCode::FreeDayExhausted))
+            )
+        );
+        let settled = ledger
+            .settle(open.id, settlement(Charge::Assumed), now + 3)
+            .await
+            .unwrap();
+        let mut standing = vec![];
+        for identity in [
+            device.clone(),
+            account("open-account", Plan::None),
+            account("fresh-account", Plan::None),
+        ] {
+            let allowance = ledger.allowance(&identity, now + 3).await.unwrap();
+            standing.push((
+                allowance.limit.nanos(),
+                allowance.used.nanos(),
+                allowance.reserved.nanos(),
+                allowance.remaining.nanos(),
+                allowance.code,
+            ));
+        }
+        let day = ledger
+            .shared(now + 3)
+            .await
+            .unwrap()
+            .budgets
+            .into_iter()
+            .find(|budget| budget.kind == BudgetKind::FreeDay)
+            .map(|budget| (budget.spent.nanos(), budget.held.nanos()));
+        assert_eq!(
+            ((settled.state, settled.charged.nanos()), standing, day),
+            (
+                (CallState::Assumed, 69_000),
+                vec![
+                    (50_000, 69_000, 0, 0, StaticCode::SubjectExhausted),
+                    (
+                        500_000_000,
+                        69_000,
+                        0,
+                        499_931_000,
+                        StaticCode::FreeDayExhausted
+                    ),
+                    (500_000_000, 0, 0, 500_000_000, StaticCode::FreeDayExhausted),
+                ],
+                Some((138_000, 0))
+            )
+        );
+    }
+    control.close().await;
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
 async fn an_allowance_read_writes_nothing_and_counts_a_budget_not_yet_stored_as_unused() {
     let database = Database::new().await;
     let control = sqlx::PgPool::connect(&database.url).await.unwrap();
@@ -2871,9 +3337,10 @@ async fn session_lock_loss_fails_closed_and_restart_sweeps_only_orphans() {
             .sweep(&[reserved.id, dispatched.id], now + 1)
             .await
             .unwrap()
-            .events
+            .failures
             .is_empty()
     );
+    assert!(ledger.drain_events().await.unwrap().is_empty());
     let control = sqlx::PgPool::connect(&database.url).await.unwrap();
     sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())").execute(&control).await.unwrap();
     assert!(!ledger.lock_alive().await);
@@ -2888,7 +3355,20 @@ async fn session_lock_loss_fails_closed_and_restart_sweeps_only_orphans() {
         .sweep(&[reserved.id, dispatched.id], now + 2)
         .await
         .unwrap();
-    assert_eq!(sweep.events.len(), 2);
+    assert!(sweep.failures.is_empty());
+    assert_eq!(
+        second.drain_events().await.unwrap().as_slice(),
+        [
+            LedgerEvent::SweepEnd {
+                call_id: reserved.id,
+                state: CallState::Unconsumed
+            },
+            LedgerEvent::SweepEnd {
+                call_id: dispatched.id,
+                state: CallState::Assumed
+            }
+        ]
+    );
     assert_eq!(
         second.call(reserved.id).await.unwrap().unwrap().state,
         CallState::Unconsumed
@@ -2909,6 +3389,348 @@ async fn session_lock_loss_fails_closed_and_restart_sweeps_only_orphans() {
     control.close().await;
     drop(ledger);
     database.finish(second).await;
+}
+
+#[tokio::test]
+async fn the_sweep_ends_every_ownerless_call_it_can_read_and_reports_the_one_it_cannot() {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let now = 1_794_700_800_000;
+    let mut calls = vec![];
+    for name in ["reserved", "unreadable", "dispatched"] {
+        calls.push(admitted(
+            ledger
+                .admit(text(&account(name, Plan::None), name, 0, 1), now)
+                .await
+                .unwrap(),
+        ));
+    }
+    for call in &calls[1..] {
+        ledger.dispatch(call.id, now).await.unwrap();
+    }
+    let control = sqlx::PgPool::connect(&database.url).await.unwrap();
+    sqlx::query("UPDATE ai_calls SET provider='azure' WHERE id=$1")
+        .bind(calls[1].id)
+        .execute(&control)
+        .await
+        .unwrap();
+    let mut events = ledger.sweep(&[], now + 1).await.unwrap().failures;
+    events.extend(ledger.drain_events().await.unwrap());
+    events.sort_by_key(|event| match event {
+        LedgerEvent::SweepEnd { call_id, .. } | LedgerEvent::SweepFailed { call_id, .. } => {
+            *call_id
+        }
+        _ => 0,
+    });
+    let events = events
+        .into_iter()
+        .map(|event| match event {
+            LedgerEvent::SweepEnd { call_id, state } => (call_id, state.as_str(), None),
+            LedgerEvent::SweepFailed {
+                call_id,
+                code,
+                cause,
+            } => (call_id, code.as_str(), cause),
+            _ => panic!("sweep events only"),
+        })
+        .collect::<Vec<_>>();
+    let mut standing = vec![];
+    for name in ["reserved", "unreadable", "dispatched"] {
+        let allowance = ledger
+            .allowance(&account(name, Plan::None), now + 1)
+            .await
+            .unwrap();
+        standing.push((allowance.used.nanos(), allowance.reserved.nanos()));
+    }
+    let states: Vec<String> = sqlx::query_scalar("SELECT state FROM ai_calls ORDER BY id")
+        .fetch_all(&control)
+        .await
+        .unwrap();
+    assert_eq!(
+        (events, standing, states),
+        (
+            vec![
+                (calls[0].id, "unconsumed", None),
+                (
+                    calls[1].id,
+                    "accounting_unavailable",
+                    Some("decode".to_owned())
+                ),
+                (calls[2].id, "assumed", None),
+            ],
+            vec![(0, 0), (0, 69_000), (69_000, 0)],
+            vec![
+                "unconsumed".to_owned(),
+                "dispatched".to_owned(),
+                "assumed".to_owned()
+            ]
+        )
+    );
+    control.close().await;
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn a_sweep_cut_by_its_deadline_reports_every_end_it_committed_exactly_once() {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let now = 1_794_700_800_000;
+    let mut orphans = vec![];
+    for index in 0..6 {
+        let name = format!("cut{index}");
+        let call = admitted(
+            ledger
+                .admit(text(&account(&name, Plan::None), &name, 0, 1), now)
+                .await
+                .unwrap(),
+        );
+        ledger.dispatch(call.id, now).await.unwrap();
+        orphans.push(call.id);
+    }
+    let control = sqlx::PgPool::connect(&database.url).await.unwrap();
+    sqlx::raw_sql("CREATE FUNCTION slow_end() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.4); RETURN NEW; END $$; CREATE TRIGGER slow_end BEFORE UPDATE ON ai_calls FOR EACH ROW WHEN (NEW.state='assumed') EXECUTE FUNCTION slow_end();")
+        .execute(&control)
+        .await
+        .unwrap();
+    let cut = tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        ledger.sweep(&[], now + 1),
+    )
+    .await;
+    let mut reported = ledger.drain_events().await.unwrap();
+    let committed_by_the_cut: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM ai_calls WHERE state='assumed'")
+            .fetch_one(&control)
+            .await
+            .unwrap();
+    sqlx::raw_sql("DROP TRIGGER slow_end ON ai_calls;")
+        .execute(&control)
+        .await
+        .unwrap();
+    let next = ledger.sweep(&[], now + 2).await.unwrap();
+    assert!(next.failures.is_empty());
+    reported.extend(ledger.drain_events().await.unwrap());
+    let mut ended = reported
+        .into_iter()
+        .map(|event| match event {
+            LedgerEvent::SweepEnd { call_id, state } => (call_id, state),
+            _ => panic!("sweep ends only"),
+        })
+        .collect::<Vec<_>>();
+    ended.sort_by_key(|(id, _)| *id);
+    assert!(cut.is_err());
+    assert!(committed_by_the_cut >= 1);
+    assert_eq!(
+        ended,
+        orphans
+            .iter()
+            .map(|id| (*id, CallState::Assumed))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(database.conservation().await, Vec::<String>::new());
+    control.close().await;
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn a_sweep_whose_session_dies_stops_at_once_and_answers_the_cause() {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let now = 1_794_700_800_000;
+    let mut orphans = vec![];
+    for index in 0..6 {
+        let name = format!("session{index}");
+        orphans.push(
+            admitted(
+                ledger
+                    .admit(text(&account(&name, Plan::None), &name, 0, 1), now)
+                    .await
+                    .unwrap(),
+            )
+            .id,
+        );
+    }
+    let control = sqlx::PgPool::connect(&database.url).await.unwrap();
+    sqlx::raw_sql("CREATE FUNCTION slow_end() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.5); RETURN NEW; END $$; CREATE TRIGGER slow_end BEFORE UPDATE ON ai_calls FOR EACH ROW EXECUTE FUNCTION slow_end();")
+        .execute(&control)
+        .await
+        .unwrap();
+    let killer = control.clone();
+    let kill = tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+        sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())").execute(&killer).await.unwrap();
+    });
+    let outcome = ledger.sweep(&[], now + 1).await;
+    kill.await.unwrap();
+    sqlx::raw_sql("DROP TRIGGER slow_end ON ai_calls;")
+        .execute(&control)
+        .await
+        .unwrap();
+    let second = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(second.acquire_lock().await.unwrap());
+    let before_the_death = second.drain_events().await.unwrap().len();
+    let next = second.sweep(&[], now + 2).await.unwrap();
+    let mut ended = second.drain_events().await.unwrap();
+    ended.extend(next.failures);
+    assert!(
+        matches!(
+            outcome.as_ref().map(|outcome| outcome.failures.len()),
+            Err(LedgerError::Unavailable(
+                Cause::Restarting | Cause::Connection
+            ))
+        ),
+        "{outcome:?}"
+    );
+    assert!((1..6).contains(&before_the_death));
+    assert_eq!(ended.len(), 6 - before_the_death);
+    assert!(ended.iter().all(|event| matches!(
+        event,
+        LedgerEvent::SweepEnd {
+            state: CallState::Unconsumed,
+            ..
+        }
+    )));
+    assert_eq!(database.conservation().await, Vec::<String>::new());
+    control.close().await;
+    drop(ledger);
+    database.finish(second).await;
+}
+
+#[tokio::test]
+async fn a_withdrawal_ends_only_the_call_its_own_attempt_admitted() {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let now = 1_794_700_800_000;
+    let identity = account("attempts", Plan::None);
+    let owned = admitted(
+        ledger
+            .admit(text(&identity, "owned", 0, 1), now)
+            .await
+            .unwrap(),
+    );
+    let retry = ledger
+        .withdraw(&text(&identity, "owned", 0, 1), now + 1)
+        .await;
+    let dispatch = ledger.dispatch(owned.id, now + 2).await;
+    let own_attempt = text(&account("own-attempt", Plan::None), "withdrawn", 0, 1);
+    let withdrawn = admitted(ledger.admit(own_attempt.clone(), now + 3).await.unwrap());
+    let own = ledger.withdraw(&own_attempt, now + 4).await;
+    let states: Vec<(i64, String)> = sqlx::query_as("SELECT id, state FROM ai_calls ORDER BY id")
+        .fetch_all(&sqlx::PgPool::connect(&database.url).await.unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        (retry, dispatch, own, states),
+        (
+            Ok(None),
+            Ok(()),
+            Ok(Some(withdrawn.id)),
+            vec![(owned.id, "dispatched".to_owned())]
+        )
+    );
+    assert_eq!(database.conservation().await, Vec::<String>::new());
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn a_sweep_row_that_fails_leaves_the_writer_idle_and_the_row_unlocked() {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let now = 1_794_700_800_000;
+    let stuck = admitted(
+        ledger
+            .admit(text(&account("locked", Plan::None), "locked", 0, 1), now)
+            .await
+            .unwrap(),
+    );
+    ledger.dispatch(stuck.id, now).await.unwrap();
+    let control = sqlx::PgPool::connect(&database.url).await.unwrap();
+    sqlx::query("UPDATE ai_calls SET provider='azure' WHERE id=$1")
+        .bind(stuck.id)
+        .execute(&control)
+        .await
+        .unwrap();
+    let failures = ledger.sweep(&[], now + 1).await.unwrap().failures;
+    let writer: String = sqlx::query_scalar("SELECT state FROM pg_stat_activity WHERE pid=(SELECT pid FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))")
+        .fetch_one(&control)
+        .await
+        .unwrap();
+    let row: Result<i64, Option<String>> =
+        sqlx::query_scalar("SELECT id FROM ai_calls WHERE id=$1 FOR UPDATE NOWAIT")
+            .bind(stuck.id)
+            .fetch_one(&control)
+            .await
+            .map_err(|error| {
+                error
+                    .as_database_error()
+                    .and_then(|error| error.code())
+                    .map(|code| code.into_owned())
+            });
+    assert_eq!(
+        (failures.len(), writer, row),
+        (1, "idle".to_owned(), Ok(stuck.id))
+    );
+    control.close().await;
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn a_write_abandoned_while_its_transaction_opened_leaves_none_open_for_the_next() {
+    use std::future::Future;
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let now = 1_794_700_800_000;
+    let call = admitted(
+        ledger
+            .admit(text(&account("opened", Plan::None), "opened", 0, 1), now)
+            .await
+            .unwrap(),
+    );
+    let active = [call.id];
+    let abandoned = {
+        let mut sweep = std::pin::pin!(ledger.sweep(&active, now + 1));
+        sweep
+            .as_mut()
+            .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+            .is_pending()
+    };
+    ledger.dispatch(call.id, now + 2).await.unwrap();
+    let control = sqlx::PgPool::connect(&database.url).await.unwrap();
+    let state: String = sqlx::query_scalar("SELECT state FROM ai_calls WHERE id=$1")
+        .bind(call.id)
+        .fetch_one(&control)
+        .await
+        .unwrap();
+    let writer: String = sqlx::query_scalar("SELECT state FROM pg_stat_activity WHERE pid=(SELECT pid FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))")
+        .fetch_one(&control)
+        .await
+        .unwrap();
+    assert_eq!(
+        (abandoned, state, writer),
+        (true, "dispatched".to_owned(), "idle".to_owned())
+    );
+    control.close().await;
+    database.finish(ledger).await;
 }
 
 #[tokio::test]

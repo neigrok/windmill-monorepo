@@ -27,12 +27,15 @@ first messages of live sessions refused before admission; their `invalid_request
 `callId` of the wrong form. A caller tells by the code, not by
 `charged`, whether its `callId` is free: after `concurrency_exhausted`, `subject_exhausted`,
 `funding_required` or `paused` nothing was admitted and the `callId` may be offered again; after any
-other first failure it uses a new one. A live session admitted and then failed before `started`
-has spent its `callId` and ends unconsumed with `charged` `0`: `liveDispatchFailures` are a call
-that could not be marked dispatched, and `liveTerminals.provider_unavailable` a provider session
-that did not open. `prestreamRefusals` cover the counting
-provider's rejection or unavailability before a text stream starts. An allowance is null when
-accounting is unavailable, on `rate_limited` and `busy`, and on `invalid_request` for a `callId` of
+other first failure it uses a new one. Before it answers `accounting_unavailable`, the service
+withdraws an admission that committed past its deadline, so its `callId` is spent only when that
+withdrawal failed too or the call could not be marked dispatched; a caller cannot tell those apart
+from a withdrawn call, so it still uses a new `callId`. A live session admitted and then failed
+before `started` has spent its `callId` and ends unconsumed with `charged` `0`:
+`liveDispatchFailures` are a call that could not be marked dispatched, and
+`liveTerminals.provider_unavailable` a provider session that did not open. `prestreamRefusals` cover
+the counting provider's rejection or unavailability before a text stream starts. An allowance is null
+when accounting is unavailable, on `rate_limited` and `busy`, and on `invalid_request` for a `callId` of
 the wrong form, which the service answers without reading the ledger, and on every refusal and
 terminal event of background work, whose own code is
 `background_exhausted`. A terminal event's `charged` may be null while settlement retries.
