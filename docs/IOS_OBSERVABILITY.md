@@ -47,7 +47,9 @@ reads, Apple removal, adoption and sign-out. The sync engine
 reports unexpected admission results, digest resets and doubts that reach the backoff ceiling,
 once per doubt episode, and as `sync_joined` pull_fault, with the scope kind, once per release transaction: a joined scope
 pulled alone whose pulls the server answered 5xx for `JOINED_PULL_FAULT_MS` while it answered other requests (engine §7.7). A product's push-result hooks cannot throw in Swift. An open whose reindex leaves stored records it cannot decode (an outbox entry or a journaled act,
-in any replica) opens anyway and reports `storage_read` as decode with `reads_failed`, the count alone, once per open. A push answer to an opted entry that exceeds its byte bound reports `sync_push`
+in any replica) opens anyway and reports `storage_read` as decode with `reads_failed`, the count alone, once per open. A
+notices view that finds stored notices it cannot decode lists the rest and reports `storage_read` as decode with `reads_failed`,
+their count alone, once per replica and count (engine §7.6). A push answer to an opted entry that exceeds its byte bound reports `sync_push`
 as decode and changes nothing. An `ok` whose scoped receipt (engine E-7) or inverse outcomes (K-3) do
 not decode still acknowledges its entry with no receipt, ending its predictions until the pull brings
 the rows, and reports `sync_admission` as malformed, as a 400 answer does; a receipt's ids never leave

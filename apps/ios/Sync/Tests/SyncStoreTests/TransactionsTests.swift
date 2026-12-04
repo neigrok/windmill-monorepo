@@ -1108,8 +1108,23 @@ struct StoredDevice: ClientDevice {
   let store: Store
   var events: [EngineEvent] = []
 
+  // The notices a replica holds but cannot decode go in as stored rows, which no write of the store makes.
   init(seeding device: LoadedDevice, registry: Registry, limits: Limits) throws {
     store = try Store.inMemory(holding: device, registry: registry, limits: limits)
+    try store.writer.write { db in
+      for replica in device.replicas {
+        for notice in replica.unreadNotices {
+          guard let stored = notice.stored else { throw VectorError("a vector's notice is JSON") }
+          let scope = try stored.member("scope").asString()
+          try db.execute(sql: """
+            INSERT INTO notice (replica, id, product, scope, code, detail, content, at, dismissed)
+            VALUES ((SELECT handle FROM replica WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?)
+            """, arguments: [replica.id, notice.id, registry.product(of: try ScopeRef(scope)), scope, try stored.member("code").asString(),
+                               stored["detail"].map(Blob.of), Blob.of(try stored.member("content")), try stored.member("at").asInteger(),
+                               try stored["dismissed"]?.asBool() ?? false])
+        }
+      }
+    }
   }
 
   mutating func take<Value>(_ written: Written<Value>) -> Value {
@@ -1145,6 +1160,10 @@ struct StoredDevice: ClientDevice {
   mutating func releaseDue(at deviceNow: Int64) throws { take(try store.releaseDue(at: deviceNow)) }
   mutating func undo(_ gestureId: String) throws -> Bool { take(try store.undo(gestureId)) }
   mutating func dismiss(_ noticeId: String) throws -> Bool { take(try store.dismissNotice(noticeId)) }
+  func notices(of product: String) throws -> (notices: [Notice], unread: Int) {
+    let replica = try store.read { try $0.device() }.activeReplica
+    return (replica.notices(of: product), replica.unreadNotices.count)
+  }
   mutating func push(limit: Int?, at deviceNow: Int64) throws -> PushRequest? { take(try store.number(limit: limit, at: deviceNow)) }
 
   mutating func apply(_ step: PushStep, instance: inout Instance, timing: Timing, identities: IdentitySource) throws {

@@ -112,6 +112,8 @@ final class ViewHub {
   var retry: Task<Void, Never>?
   // Keyed by the product's bytes, so products that differ only by canonical equivalence are two views.
   var liveNotices: [[UInt8]: Weak<NoticesView>] = [:]
+  // The replica and count of the stored notices that do not decode, last reported.
+  var reportedUnread: (replica: String, count: Int)?
   var offersView: UndoOffers?
   var statusView: SyncStatus?
   // The last read of the status could not read whether a kept replica holds work.
@@ -182,7 +184,7 @@ final class ViewHub {
       for entry in liveNotices.values {
         guard let view = entry.view else { continue }
         let product = view.product
-        if let loaded = try? await load({ tx in try Self.loadNotices(tx, of: product) }) { view.notices = loaded }
+        if let loaded = try? await load({ tx in try Self.loadNotices(tx, of: product) }) { show(loaded, in: view) }
       }
     }
     if let offersView, everything || change.outbox {
@@ -305,9 +307,20 @@ final class ViewHub {
 
   func notices(_ product: String) -> NoticesView {
     if let view = liveNotices[Array(product.utf8)]?.view { return view }
-    let view = NoticesView(product: product, notices: (try? core.storageRead { try Self.loadNotices($0, of: product) }) ?? [])
+    let view = NoticesView(product: product, notices: [])
+    if let loaded = try? core.storageRead({ try Self.loadNotices($0, of: product) }) { show(loaded, in: view) }
     liveNotices[Array(product.utf8)] = Weak(view: view)
     return view
+  }
+
+  // A notices read lands in its view; stored notices it could not decode report `storage_read` as decode with their count, once
+  // per replica and count (engine.md §7.6).
+  func show(_ loaded: LoadedNotices, in view: NoticesView) {
+    view.notices = loaded.notices
+    view.unread = loaded.unread
+    guard loaded.unread > 0, reportedUnread?.replica != loaded.replica || reportedUnread?.count != loaded.unread else { return }
+    reportedUnread = (loaded.replica, loaded.unread)
+    core.telemetry.failure("storage_read", kind: "decode", properties: ["reads_failed": String(min(loaded.unread, 1_000))])
   }
 
   // MARK: Loads
@@ -332,10 +345,17 @@ final class ViewHub {
     }
   }
 
-  nonisolated static func loadNotices(_ tx: StoreTransaction, of product: String) throws -> [Notice] {
+  // A product's notices in the active replica, and how many of its stored notices do not decode.
+  struct LoadedNotices: Sendable {
+    let replica: String
+    let notices: [Notice]
+    let unread: Int
+  }
+
+  nonisolated static func loadNotices(_ tx: StoreTransaction, of product: String) throws -> LoadedNotices {
     let active = try tx.activeReplica()
     let replica = try tx.replica(active, entries: EntrySelection(), notices: true, journal: .unread)
-    return replica?.notices.filter { !$0.isDismissed && $0.product.utf8.elementsEqual(product.utf8) } ?? []
+    return LoadedNotices(replica: active, notices: replica?.notices(of: product) ?? [], unread: replica?.unreadNotices.count ?? 0)
   }
 
   // §7.3: a held gesture is offered for Undo while every entry of it is held and `releaseAt` is still ahead. Only the
@@ -525,6 +545,8 @@ public final class RecordsView {
 public final class NoticesView {
   public let product: String
   public internal(set) var notices: [Notice]
+  // How many of the active replica's stored notices this build cannot decode, which `notices` passes over (engine.md §7.6).
+  public internal(set) var unread = 0
 
   init(product: String, notices: [Notice]) {
     self.product = product

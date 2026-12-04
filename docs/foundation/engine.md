@@ -2485,7 +2485,10 @@ them, but a dismissed one. It reads no scope's rows, so a notice outlives its sc
 rows the device has forgotten and which nothing the device holds still names, keeps its `scope-dead` notice
 readable. The JS reference reads it as `noticesOfProduct`, the browser engine as `observeNotices`, Swift as
 `NoticesView` and Kotlin as `notices(product)`. A browser scope observation also carries the notices whose content
-draws in its scope, projected to it (§7.7), dismissed ones marked.
+draws in its scope, projected to it (§7.7), dismissed ones marked. Stored notices come from older builds and other
+devices, so a notice the reader cannot decode (a field of another type, a missing one, bytes that do not parse) hides
+only itself: every read and dismissal passes over it, its id still carries its gesture (§2.5), nothing rewrites or
+deletes it, and the engine reports how many it holds, the count alone, as a storage read that did not decode.
 
 ### §7.7 Refusal, rebase, recovery and maps
 

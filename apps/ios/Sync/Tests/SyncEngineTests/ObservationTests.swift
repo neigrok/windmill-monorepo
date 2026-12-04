@@ -419,6 +419,29 @@ struct ObservationTests {
     #expect(notices.notices.isEmpty)
   }
 
+  // engine.md §7.6: stored notices come from older builds and other devices. A notice row whose content does not decode hides
+  // only itself: the view lists the rest and counts it, the read reports `storage_read` as decode once for that count, and no
+  // write or dismissal touches the row.
+  @Test func aStoredNoticeThatDoesNotDecodeHidesOnlyItselfAndReportsOnce() async throws {
+    let recorder = TelemetryTests.Recorder()
+    let rig = try Rig(limits: Limits(pushMaxBytes: 100), telemetry: recorder)
+    for (id, gesture) in [("card0001", "g1"), ("card0002", "g2")] {
+      _ = try rig.engine.commit(Rig.scope, Gesture(changes: [Rig.card(id, "Too large")], gestureId: gesture))
+    }
+    try await rig.store.writer.write { db in try db.execute(sql: "UPDATE notice SET content = x'7b' WHERE id = 'notice:g1/0'") }
+    let notices = rig.engine.notices("probe")
+    #expect((notices.notices.map(\.id), notices.unread) == (["notice:g2/0"], 1))
+    _ = try rig.engine.commit(Rig.scope, Gesture(changes: [Rig.card("card0003", "Too large")], gestureId: "g3"))
+    #expect(try rig.engine.dismissNotice("notice:g1/0") == false)
+    #expect(try rig.engine.dismissNotice("notice:g2/0"))
+    await rig.engine.settle()
+    #expect((notices.notices.map(\.id), notices.unread) == (["notice:g3/0"], 1))
+    let stored = try await rig.store.writer.read { db in try Data.fetchOne(db, sql: "SELECT content FROM notice WHERE id = 'notice:g1/0'") }
+    #expect(stored == Data([0x7b]))
+    await TelemetryTests().drain(rig.engine.core.telemetry)
+    #expect(recorder.failures == [TelemetryTests.Recorded(name: "storage_read", kind: "decode", properties: ["reads_failed": "1"], durationMs: nil)])
+  }
+
   @Test func undoIsOfferedForAHeldGestureUntilItIsUndoneOrReleased() async throws {
     let rig = try Rig()
     let offers = rig.engine.undoOffers

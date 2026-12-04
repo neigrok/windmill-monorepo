@@ -100,11 +100,12 @@ public struct StoreTransaction {
       let rows = try preimages(of: handle, at: answering, besides: Set(acts.map(\.actId)))
       loadedJournal = .answering(read, preimages: Dictionary(rows.map { ($0.place, $0) }) { first, _ in first })
     }
+    let stored = notices ? try self.notices(of: handle) : nil
     return LoadedReplica(
       meta: meta, outbox: outbox.read, entries: entries, unreadCommitOrder: outbox.unreadCommitOrder, leftReadyUnread: outbox.leftReadyUnread,
       projectionTargets: entries.projectionTargets ? try projectionTargets(of: handle) : [], confirmed: confirmed,
       visibleBounds: visibleBounds, staging: staging, spent: spent, cursors: cursors.records, known: try known(of: handle),
-      notices: notices ? try self.notices(of: handle) : nil, deviceRows: try deviceRows(of: handle), journal: loadedJournal, wholeScopes: false,
+      notices: stored?.read, unreadNotices: stored?.unread ?? [], deviceRows: try deviceRows(of: handle), journal: loadedJournal, wholeScopes: false,
       isActive: try isActive(handle))
   }
 
@@ -204,9 +205,10 @@ public struct StoreTransaction {
       let id = try spentID(record)
       spent[try ScopeRef(record["scope"] as String), default: [:]][id.key] = id
     }
+    let stored = try notices(of: handle)
     return LoadedReplica(
       meta: meta, outbox: try outbox(of: handle), confirmed: confirmed, staging: staging, spent: spent, cursors: cursors.records,
-      known: try known(of: handle), notices: try notices(of: handle), deviceRows: try deviceRows(of: handle),
+      known: try known(of: handle), notices: stored.read, unreadNotices: stored.unread, deviceRows: try deviceRows(of: handle),
       journal: try journal(of: handle, .whole, journaled: journaled), wholeScopes: true, isActive: try isActive(handle))
   }
 
@@ -511,14 +513,28 @@ public struct StoreTransaction {
     return known
   }
 
-  // In the order they were written.
-  func notices(of handle: ReplicaHandle) throws -> [Notice] {
-    try GRDB.Row.fetchAll(db, sql: "SELECT * FROM notice WHERE replica = ? ORDER BY rowid", arguments: [handle.value]).map { record in
-      Notice(
-        id: record["id"], product: record["product"], scope: try ScopeRef(record["scope"] as String),
-        code: RefusalCode(record["code"] as String), detail: try (record["detail"] as Data?).map(Blob.json),
-        content: try NoticeContent(json: Blob.json(record["content"])), at: record["at"], isDismissed: record["dismissed"])
+  // In the order they were written. A row whose scope, detail or content does not decode is unread (engine.md §7.6): it is kept
+  // apart, with its stored form where its blobs are JSON, and nothing the store writes touches it.
+  func notices(of handle: ReplicaHandle) throws -> (read: [Notice], unread: [UnreadNotice]) {
+    var read: [Notice] = [], unread: [UnreadNotice] = []
+    for record in try GRDB.Row.fetchAll(db, sql: "SELECT * FROM notice WHERE replica = ? ORDER BY rowid", arguments: [handle.value]) {
+      let detail = { try (record["detail"] as Data?).map(Blob.json) }, content = { try Blob.json(record["content"]) }
+      do {
+        read.append(Notice(
+          id: record["id"], product: record["product"], scope: try ScopeRef(record["scope"] as String), code: RefusalCode(record["code"] as String),
+          detail: try detail(), content: try NoticeContent(json: content()), at: record["at"], isDismissed: record["dismissed"]))
+      } catch {
+        let stored = { () throws -> JSON in
+          var object: JSON.Object = ["id": .string(record["id"]), "scope": .string(record["scope"]), "code": .string(record["code"]),
+                                     "content": try content(), "at": JSON(record["at"] as Int64)]
+          object["detail"] = try detail()
+          object["dismissed"] = record["dismissed"] as Bool ? true : nil
+          return .object(object)
+        }
+        unread.append(UnreadNotice(id: record["id"], stored: try? stored()))
+      }
     }
+    return (read, unread)
   }
 
   // A replica's device rows by product, read and decoded once a transaction until it writes them.
