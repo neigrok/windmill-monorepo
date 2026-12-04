@@ -65,10 +65,6 @@ struct PeriodGrant {
   // An erased account's grant the service no longer holds open: the backend keeps nothing of it.
   bool forgotten() const { return !account && holdsWhatItWants(); }
 
-  // Whether the service's answer is a Close it took, after which the account's other grants of running periods it
-  // answered `funded` or `conflict` are owed again at once: it may now fund one from an earlier start, or fund one at all.
-  bool owesTheAccountsGrantsAgain() const;
-
   // What a statement of the period makes of the grant; a grant that comes to want else is owed unless the service holds it.
   Restatement restatedBy(const FeedEntry& entry, PeriodStatement next, std::int64_t nowMs) const;
 

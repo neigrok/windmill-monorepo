@@ -912,19 +912,19 @@ that name; the page still applies.
 The same pages record the grant each paid production period owes the AI service into `period_grants`
 ([ai-service.md](../../docs/foundation/ai-service.md) I-7), and the grant sweep brings the service's grants door to
 each one until the service takes it: soon after the page, then every minute while it is owed, with a wait that
-doubles from one minute to an hour for a grant the service did not answer. The service decides by its own rules. As
-the backend does, it funds a renewal the store dated inside the period it renews for the rest of it, and each Fund of
-a grant it holds moves the grant's start back to where the period would be funded from today. When the service takes
-a Close of one of an account's grants, the sweep owes the account's other grants of running periods again at once,
-those answered `funded` and `conflict` alike, so a start the Close frees moves back within a minute. A period funded
-there under another account, one with nothing left beside the account's grants or still overlapping one, or a reopen
-that would overlap another grant answers `conflict`: the line `subscription.grant.deliver` `conflict` and a Sentry
-warning of that name say a paid period is left unfunded in the AI service, and the sweep asks again each day and
-whenever the service takes a Close of one of that account's grants. One such warning leaves nobody short: a refund
-reversed after the service moved the next period's start back to that refund's instant is a reopen that overlaps the
-next period there, while the backend's ledger, which never moves a start, reopens it, and the person's cover is whole
-in both. A grant still owed five minutes on is an Issue under `subscription.grant.deliver`, outcome `owed`, tagged
-with the step and the door's answer (`401` is a funding secret the two containers do not share). With
+doubles from one minute to an hour for a grant the service did not answer. The service decides by its own rules
+([subscriptions.md](../../docs/foundation/subscriptions.md) §6.3): it keeps every period as its Fund states it, beside
+any other grant of the account, and never refuses a Close or a Reopen. A Fund of a period whose reference the service
+holds under another account or another period answers `conflict`: the line `subscription.grant.deliver` `conflict`
+and a Sentry warning of that name say a paid period is left unfunded in the AI service, and the sweep asks again each
+day. The first deploy whose `migrate` meets the schema step `period_grants_owed_for_ai_grant_starts` owes every
+running period's grant to the service once more, so that a grant the service stored before it kept a Fund's period as
+stated takes its start from a replayed Fund: the `migrate` one-shot's log holds a `NOTICE` reading `period_grants: N
+grants of running periods owed to the AI service again`, and the sweep's passes that follow, 20 grants a minute, write
+one `subscription.grant.deliver` line for each, `funded` with `step=reopen code=ok` for an open grant and `closed` or
+`unchanged` for a closed one. A grant still owed five minutes on is an Issue under `subscription.grant.deliver`,
+outcome `owed`, tagged with the step and the door's answer (`401` is a funding secret the two containers do not
+share). With
 `AI_INTERNAL_URL` and `AI_FUNDING_SECRET` unset the server says at start that the grants door is off; that, or the
 sweep's lock held by another session, files an Issue `unattempted` with the count of grants owed past five minutes,
 then hourly. An erasure keeps the account's rows without it until the service has taken each one's Close.
