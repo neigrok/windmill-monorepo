@@ -11,7 +11,7 @@ import { CoachMessage, CoachProposal, CoachThread, EndTurn, OpenTurn } from '../
 import { RoadmapKind } from '../../../../src/products/roadmap/domain/kinds.js';
 import { Complete, StepMark } from '../../../../src/products/roadmap/domain/progress.js';
 import { RoadmapScopes } from '../../../../src/products/roadmap/domain/roadmapRules.js';
-import { CreateRoadmap, Roadmap, RoadmapMeta } from '../../../../src/products/roadmap/domain/roadmaps.js';
+import { CreateRoadmap, CreateSubtree, Roadmap, RoadmapMeta } from '../../../../src/products/roadmap/domain/roadmaps.js';
 import { RoadmapLink, RoadmapStep } from '../../../../src/products/roadmap/domain/steps.js';
 import { StepNote } from '../../../../src/products/roadmap/domain/workspace.js';
 
@@ -305,6 +305,40 @@ const keptSubroadmap = (step, subtree, { notice = 'notice:g1/0', from = 0 } = {}
     { t: 'stepNote', id: 'cleat', f: {}, x: { text: 'Practise on the dock.' } }] },
   { scope: RoadmapScopes.account, d: [made('coachThread', `thread${subtree.slice(-4)}`, { treeId: subtree, stepId: null, title: 'Which knot first?' }, at(5400 + from))] },
 ]), id: notice });
+
+test('an Add back that the server joins to the sub-roadmap another device planted under the step since lands whole in it, its renamed kind, mark and note with it, on both devices', async () => {
+  const a = await phone();
+  try {
+    const { tree, steps } = committed(await a.runner.runAct(new CreateRoadmap('Learn to sail', { steps: [{ key: 'dock', label: 'Leave the dock' }], links: [] }))).result;
+    for (const scope of [RoadmapScopes.tree(tree), RoadmapScopes.overlay(tree)]) a.observe(scope);
+    committed(await a.runner.runAct(new RecordCarry(OLD, new CarryLedger({ to: tree, created: true, refusal: { notice: 'notice:g1/0', settles: false } }))));
+    await a.sync();
+    const b = await a.device();
+    await b.sync();
+    const planted = committed(await b.runner.runAct(new CreateSubtree(tree, steps.dock))).result.subtree;
+    assert.equal(await b.senderStep(), true);
+
+    const notice = keptSubroadmap(steps.dock, 't_00000000000000ee');
+    const back = committed(await a.runner.runAct(new AddBack(notice, 't_00000000000000ee'))).result;
+    assert.notEqual(back.tree, planted);
+    for (const scope of [RoadmapScopes.tree(planted), RoadmapScopes.overlay(planted)]) a.observe(scope);
+    await a.sync();
+
+    const held = (device) => ({
+      branch: records(device, RoadmapScopes.tree(tree), RoadmapStep).map(({ f }) => f.branch),
+      steps: records(device, RoadmapScopes.tree(planted), RoadmapStep).map(({ id, f }) => [id, f.label]).sort(),
+      kinds: records(device, RoadmapScopes.tree(planted), RoadmapKind).map(({ id, f }) => [id, f.label]).sort(),
+      marks: records(device, RoadmapScopes.overlay(planted), StepMark).map(({ id }) => id),
+      notes: device.runner.read(RoadmapScopes.overlay(planted), (read) => read.repository(StepNote).find(new Id('cleat', StepNote), 'drawn')?.text ?? null),
+    });
+    const expected = { branch: [planted], steps: [['bowline', 'Tie a bowline'], ['cleat', 'Tie a cleat hitch']],
+      kinds: [['build', 'Build'], ['learn', 'Knots'], ['milestone', 'Milestone']], marks: ['bowline'], notes: 'Practise on the dock.' };
+    assert.deepEqual({ here: held(a), there: held(b) }, { here: expected, there: expected });
+    assert.deepEqual(a.engine.device.activeReplica.notices, [], 'nothing the Add back wrote is refused');
+  } finally {
+    a.close();
+  }
+});
 
 test('a kept sub-roadmap goes back under its step in one act, its records with it; the notice’s ledger clears it, and a step that came to own a sub-roadmap since is taken, so the next one is added as a roadmap of its own', async () => {
   const a = await phone();
