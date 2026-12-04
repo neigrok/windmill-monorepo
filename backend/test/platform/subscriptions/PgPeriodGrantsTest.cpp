@@ -3,6 +3,7 @@
 #include "platform/adapters/postgres/PgAiBudgetRepository.h"
 #include "platform/adapters/postgres/PgAuthRepository.h"
 #include "platform/adapters/postgres/PgSweepMutex.h"
+#include "platform/ai_service/AiGrantsClient.h"
 #include "platform/application/WriteObservation.h"
 #include "platform/subscriptions/FeedFollower.h"
 #include "platform/subscriptions/GrantRecorder.h"
@@ -22,6 +23,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -30,8 +32,9 @@
 
 // Opt-in integration cases: a live Postgres built by db/schema.sql and WM_PG_TEST set (RUNNING.md §7); otherwise each
 // reports skip. The follower reads the golden pages of packages/api-contract/subscriptions/feed.json, or pages made of
-// their entries, into the copy, the backend's AI ledger and period_grants, and the grant sweep brings a model of the AI
-// service's ledger (ai-service.md §5.5) to what period_grants holds.
+// their entries, into the copy, the backend's AI ledger and period_grants, and the grant sweep brings the AI service's
+// ledger to what period_grants holds: a model of it (ai-service.md §5.5), or, where WM_AI_GRANTS_URL names the internal
+// listener of a running windmill-ai, the service's own through the backend's client of its grants door.
 using namespace wm;
 using namespace wm::subscriptions;
 using namespace wm::subscriptions::test;
@@ -133,22 +136,41 @@ struct FakeClock : Clock {
   std::uint64_t nowMs() override { return now; }
 };
 
-// The AI service's ledger as ai-service.md §5.5 and its decisions decide grants. Fund funds a period from the close, or
-// the end, of the account's grant whose stretch up to its close holds the period's start; it conflicts where nothing is
-// left or what is left overlaps a grant of the account up to its close. Under a reference it holds, it replays the same
-// account and end for a start no later than the one it stored, and moves the stored start back to where the same rule,
-// against the account's other grants, would fund the period from today. Close keeps the earliest close; Reopen
-// conflicts where the whole period overlaps another grant. `down` is a service that does not answer.
-struct ModelAiLedger : AiGrantDoor {
+// The AI service's ledger behind its grants door, as a case reads it and restores it from a backup: each grant under
+// its reference, as the account, the stretch it funds and its close.
+struct AiLedger : AiGrantDoor {
   struct Grant {
     std::string account;
     std::int64_t start = 0;
     std::int64_t end = 0;
     std::optional<std::int64_t> closedAt;
   };
-  std::map<std::string, Grant> grants;
-  bool down = false;
-  int calls = 0;
+  // A backup of the ledger: restoring it brings the ledger back to what it held when the backup was taken.
+  struct Backup {
+    std::function<void()> restore;
+  };
+
+  virtual std::map<std::string, Grant> grants() = 0;
+  virtual Backup backup() = 0;
+  void stop() override {}
+
+  std::string asText() {
+    std::string text;
+    for (const auto& [id, grant] : grants())
+      text += id.substr(0, 8) + " " + std::to_string(grant.start) + "-" + std::to_string(grant.end) + " closed=" +
+              (grant.closedAt ? std::to_string(*grant.closedAt) : std::string("-")) + "\n";
+    return text;
+  }
+};
+
+// The AI service's ledger as ai-service.md §5.5 and its decisions decide grants. Fund funds a period from the close, or
+// the end, of the account's grant whose stretch up to its close holds the period's start; it conflicts where nothing is
+// left or what is left overlaps a grant of the account up to its close. Under a reference it holds, it replays the same
+// account and end for a start no later than the one it stored, and moves the stored start back to where the same rule,
+// against the account's other grants, would fund the period from today. Close keeps the earliest close; Reopen
+// conflicts where the whole period overlaps another grant.
+struct ModelAiLedger : AiLedger {
+  std::map<std::string, Grant> held;
 
   static std::int64_t until(const Grant& grant) { return std::min(grant.end, grant.closedAt.value_or(grant.end)); }
   static bool overlaps(const Grant& grant, std::int64_t start, std::int64_t end) {
@@ -158,67 +180,119 @@ struct ModelAiLedger : AiGrantDoor {
   std::optional<std::int64_t> fundedFrom(const std::string& reference, const std::string& account, std::int64_t start,
                                          std::int64_t end) const {
     std::int64_t from = start;
-    for (const auto& [id, grant] : grants)
+    for (const auto& [id, grant] : held)
       if (id != reference && grant.account == account && grant.start <= start && start < until(grant)) from = until(grant);
     if (from >= end) return std::nullopt;
-    for (const auto& [id, grant] : grants)
+    for (const auto& [id, grant] : held)
       if (id != reference && grant.account == account && overlaps(grant, from, end)) return std::nullopt;
     return from;
   }
   GrantAnswer fund(const std::string& reference, const UserId& account, std::int64_t start, std::int64_t end) override {
-    ++calls;
-    if (down) return {GrantAnswer::Outcome::unanswered, "unreachable"};
     const std::optional<std::int64_t> from = fundedFrom(reference, account.str(), start, end);
-    if (const auto held = grants.find(reference); held != grants.end()) {
-      if (held->second.account != account.str() || held->second.end != end || start > held->second.start)
+    if (const auto grant = held.find(reference); grant != held.end()) {
+      if (grant->second.account != account.str() || grant->second.end != end || start > grant->second.start)
         return {GrantAnswer::Outcome::conflict, "conflict"};
-      if (from && *from < held->second.start) held->second.start = *from;
+      if (from && *from < grant->second.start) grant->second.start = *from;
       return {GrantAnswer::Outcome::replay, "replay"};
     }
     if (!from) return {GrantAnswer::Outcome::conflict, "conflict"};
-    grants.emplace(reference, Grant{account.str(), *from, end, std::nullopt});
+    held.emplace(reference, Grant{account.str(), *from, end, std::nullopt});
     return {GrantAnswer::Outcome::ok, "ok"};
   }
   GrantAnswer close(const std::string& reference, std::int64_t closedAt) override {
-    ++calls;
-    if (down) return {GrantAnswer::Outcome::unanswered, "unreachable"};
-    const auto held = grants.find(reference);
-    if (held == grants.end()) return {GrantAnswer::Outcome::notFound, "not_found"};
-    held->second.closedAt = std::min({held->second.end, held->second.closedAt.value_or(held->second.end), closedAt});
+    const auto grant = held.find(reference);
+    if (grant == held.end()) return {GrantAnswer::Outcome::notFound, "not_found"};
+    grant->second.closedAt = std::min({grant->second.end, grant->second.closedAt.value_or(grant->second.end), closedAt});
     return {GrantAnswer::Outcome::ok, "ok"};
   }
   GrantAnswer reopen(const std::string& reference) override {
-    ++calls;
-    if (down) return {GrantAnswer::Outcome::unanswered, "unreachable"};
-    const auto held = grants.find(reference);
-    if (held == grants.end()) return {GrantAnswer::Outcome::notFound, "not_found"};
-    for (const auto& [id, grant] : grants)
-      if (id != reference && grant.account == held->second.account && overlaps(grant, held->second.start, held->second.end))
+    const auto grant = held.find(reference);
+    if (grant == held.end()) return {GrantAnswer::Outcome::notFound, "not_found"};
+    for (const auto& [id, other] : held)
+      if (id != reference && other.account == grant->second.account && overlaps(other, grant->second.start, grant->second.end))
         return {GrantAnswer::Outcome::conflict, "conflict"};
-    held->second.closedAt = std::nullopt;
+    grant->second.closedAt = std::nullopt;
     return {GrantAnswer::Outcome::ok, "ok"};
   }
-  void stop() override {}
 
-  // What a backup of the ledger holds, and the ledger restored from one.
-  std::map<std::string, Grant> backup() const { return grants; }
-  void restore(std::map<std::string, Grant> taken) { grants = std::move(taken); }
+  std::map<std::string, Grant> grants() override { return held; }
+  Backup backup() override { return {[this, taken = held] { held = taken; }}; }
+};
 
-  std::string asText() const {
-    std::string text;
-    for (const auto& [id, grant] : grants)
-      text += id.substr(0, 8) + " " + std::to_string(grant.start) + "-" + std::to_string(grant.end) + " closed=" +
-              (grant.closedAt ? std::to_string(*grant.closedAt) : std::string("-")) + "\n";
-    return text;
+// The ledger of a running windmill-ai: its grants door through the backend's own client, and its grants read from its
+// database and restored there as a backup of it would be. Made holding no grant, as the model is.
+struct ServiceAiLedger : AiLedger {
+  ServiceAiLedger(const AiGrantsAddress& address, std::shared_ptr<PgPool> database)
+      : door(address), database(std::move(database)) {
+    PgLease lease{*this->database};
+    pqxx::work txn{*lease};
+    txn.exec("DELETE FROM ai_grants; DELETE FROM ai_budgets WHERE kind = 'grant'");
+    txn.commit();
+  }
+  AiGrantsClient door;
+  std::shared_ptr<PgPool> database;
+
+  GrantAnswer fund(const std::string& reference, const UserId& account, std::int64_t start, std::int64_t end) override {
+    return door.fund(reference, account, start, end);
+  }
+  GrantAnswer close(const std::string& reference, std::int64_t closedAt) override {
+    return door.close(reference, closedAt);
+  }
+  GrantAnswer reopen(const std::string& reference) override { return door.reopen(reference); }
+
+  std::map<std::string, Grant> grants() override {
+    PgLease lease{*database};
+    pqxx::read_transaction txn{*lease};
+    const pqxx::result rows = txn.exec("SELECT reference, account_id, period_start, period_end, closed_at FROM ai_grants "
+                                       "WHERE source = 'subscription'");
+    std::map<std::string, Grant> held;
+    for (pqxx::result::size_type at = 0; at < rows.size(); ++at)
+      held.emplace(rows[at][0].as<std::string>(),
+                   Grant{rows[at][1].as<std::string>(), rows[at][2].as<std::int64_t>(), rows[at][3].as<std::int64_t>(),
+                         rows[at][4].as<std::optional<std::int64_t>>()});
+    return held;
+  }
+  // The grants and the budgets they fund, as rows; restoring puts them back whole, ids included, in place of the rest.
+  Backup backup() override {
+    PgLease lease{*database};
+    pqxx::read_transaction txn{*lease};
+    const pqxx::result taken = txn.exec(
+        "SELECT (SELECT coalesce(json_agg(b), '[]') FROM ai_budgets b WHERE kind = 'grant')::text, "
+        "(SELECT coalesce(json_agg(g), '[]') FROM ai_grants g)::text");
+    return {[this, budgets = taken[0][0].as<std::string>(), grants = taken[0][1].as<std::string>()] {
+      PgLease lease{*database};
+      pqxx::work txn{*lease};
+      txn.exec("DELETE FROM ai_grants; DELETE FROM ai_budgets WHERE kind = 'grant'");
+      txn.exec("INSERT INTO ai_budgets SELECT * FROM json_populate_recordset(NULL::ai_budgets, $1::json)",
+               pqxx::params{budgets});
+      txn.exec("INSERT INTO ai_grants SELECT * FROM json_populate_recordset(NULL::ai_grants, $1::json)",
+               pqxx::params{grants});
+      txn.commit();
+    }};
   }
 };
 
-// The door the sweep calls, the model behind it: `during` runs once after the service took a call of `duringStep` and
-// before its answer returns, as a page or an erasure committing meanwhile; `loseStep` loses that step's next answer;
-// `holdStep` holds that step's next call on its way, answered `timeout`, until `land()` brings it to the service.
+// The model, or, where WM_AI_GRANTS_URL names a windmill-ai's internal listener, that service's ledger, reached under
+// WM_AI_FUNDING_SECRET and read in WM_AI_DATABASE_URL through one pool for the binary.
+std::unique_ptr<AiLedger> aiLedger() {
+  const char* url = std::getenv("WM_AI_GRANTS_URL");
+  if (!url) return std::make_unique<ModelAiLedger>();
+  const char* secret = std::getenv("WM_AI_FUNDING_SECRET");
+  const char* database = std::getenv("WM_AI_DATABASE_URL");
+  if (!secret || !database)
+    throw std::runtime_error("WM_AI_GRANTS_URL needs WM_AI_FUNDING_SECRET and WM_AI_DATABASE_URL");
+  static const std::shared_ptr<PgPool> pool = std::make_shared<PgPool>(database);
+  return std::make_unique<ServiceAiLedger>(AiGrantsAddress{url, secret}, pool);
+}
+
+// The door the sweep calls, the AI service's ledger behind it: `down` is a service that does not answer; `during` runs
+// once after the service took a call of `duringStep` and before its answer returns, as a page or an erasure committing
+// meanwhile; `loseStep` loses that step's next answer; `holdStep` holds that step's next call on its way, answered
+// `timeout`, until `land()` brings it to the service.
 struct InFlightDoor : AiGrantDoor {
-  explicit InFlightDoor(ModelAiLedger& ai) : ai(ai) {}
-  ModelAiLedger& ai;
+  explicit InFlightDoor(AiLedger& ai) : ai(ai) {}
+  AiLedger& ai;
+  bool down = false;
   std::string duringStep;
   std::function<void()> during;
   std::string loseStep;
@@ -227,6 +301,7 @@ struct InFlightDoor : AiGrantDoor {
   std::vector<std::string> calls;
 
   GrantAnswer through(const std::string& step, std::function<GrantAnswer()> call) {
+    if (down) return after(step, {GrantAnswer::Outcome::unanswered, "unreachable"});
     if (holdStep.empty() || step != holdStep) return after(step, call());
     holdStep.clear();
     calls.push_back(step + ":timeout(held)");
@@ -317,7 +392,7 @@ private:
 };
 
 // The follower, the copy, the backend's AI ledger and period_grants as main.cpp wires them, and the grant sweep beside
-// them bringing the model of the AI service's ledger along; `further` runs after the recorder in each page, and
+// them bringing the AI service's ledger along; `further` runs after the recorder in each page, and
 // `periodNanos` is what a paid period funds in the backend's ledger.
 struct Ledgers {
   explicit Ledgers(SubscriptionFeed& feed, FurtherConsumers further = {},
@@ -331,7 +406,7 @@ struct Ledgers {
         funding{budgets, periodNanos}, grants{pgTestPool()},
         recorder{grants, clock, [this] { ++asked; }},
         lock{pgTestPool(), "hashtext('subscription_grants_test')::bigint", "subscription grants test"},
-        door{ai}, sweep{grants, &door, lock, clock}, follower{feed, copy, withOurs(std::move(further)), reports} {}
+        door{*ai}, sweep{grants, &door, lock, clock}, follower{feed, copy, withOurs(std::move(further)), reports} {}
 
   FurtherConsumers withOurs(FurtherConsumers further) {
     further.inPage.insert(further.inPage.begin(), recorder);
@@ -357,7 +432,7 @@ struct Ledgers {
   FakeClock clock;
   Reports reports;
   int asked = 0;
-  ModelAiLedger ai;
+  std::unique_ptr<AiLedger> ai = aiLedger();
   PgEntitlementCopy copy;
   PgAiBudgetRepository repository;
   AiBudgetService budgets;
@@ -408,7 +483,7 @@ TEST(pg_period_grants_the_chained_pages_record_exactly_the_paid_production_perio
   CHECK_EQ(lines.taken(), (std::vector<std::string>{
       "owe ok", "deliver funded code=ok", "owe ok", "deliver funded code=ok", "owe ok", "owe ok", "deliver closed code=ok", "deliver funded code=ok",
       "owe ok", "deliver funded code=ok", "owe ok", "owe ok"}));
-  CHECK_EQ(ledgers.ai.asText(), "4c7a19e3 1798970400000-1801648800000 closed=-\n"
+  CHECK_EQ(ledgers.ai->asText(), "4c7a19e3 1798970400000-1801648800000 closed=-\n"
                                 "8f04068f 1796472000000-1799150400000 closed=1797780600000\n"
                                 "d9aaabda 1803304800000-1805724000000 closed=-\n"
                                 "e2b8f0a4 1796292000000-1798970400000 closed=-\n");
@@ -419,10 +494,10 @@ TEST(pg_period_grants_the_chained_pages_record_exactly_the_paid_production_perio
   for (const char* name : {"from_zero", "claimed_then_sandbox", "refunded_then_renewed", "payment_trouble",
                            "older_period_refunded", "account_erased", "caught_up"})
     feed.serve(contractExample("feed.json", name)["request"]["after"].asUInt64(), restored(name, 27));
-  const int called = ledgers.ai.calls;
+  const std::vector<std::string> called = ledgers.door.calls;
   CHECK(ledgers.followAndDeliver() == FollowStep::rebuilt);
   CHECK_EQ(rowsAsText(), underEpoch(kGolden, "2dd74022"));
-  CHECK_EQ(ledgers.ai.calls, called);
+  CHECK_EQ(ledgers.door.calls, called);
   CHECK_EQ(lines.taken(), (std::vector<std::string>{"owe unchanged", "owe unchanged", "owe unchanged", "owe unchanged",
                                                     "owe unchanged", "owe unchanged", "owe ok", "owe ok"}));
 
@@ -434,7 +509,7 @@ TEST(pg_period_grants_the_chained_pages_record_exactly_the_paid_production_perio
   feed.serve(18, restored("payment_trouble", 22));
   CHECK(ledgers.followAndDeliver() == FollowStep::rebuilt);
   CHECK_EQ(rowsAsText(), underEpoch(kGolden, "2dd74022"));
-  CHECK_EQ(ledgers.ai.calls, called);
+  CHECK_EQ(ledgers.door.calls, called);
   CHECK_EQ(lines.taken(), std::vector<std::string>(6, "owe unchanged"));
   CHECK_EQ(ledgers.reports.taken(), (std::vector<std::string>{"subscription.follow.restored"}));
 }
@@ -473,7 +548,8 @@ TEST(pg_period_grants_sandbox_trial_unpriced_refunded_unbound_and_unknown_entrie
   CHECK_EQ(backendGrantsAsText(), std::string());
   CHECK(lines.taken().empty());
   CHECK_EQ(ledgers.asked, 0);
-  CHECK_EQ(ledgers.ai.calls, 0);
+  CHECK(ledgers.door.calls.empty());
+  CHECK_EQ(ledgers.ai->asText(), std::string());
 }
 
 TEST(pg_period_grants_a_page_that_rolled_back_records_nothing_and_read_again_owes_each_grant_once) {
@@ -497,6 +573,7 @@ TEST(pg_period_grants_a_page_that_rolled_back_records_nothing_and_read_again_owe
   // The page that rolled back wrote no line: the recorder's line is written once its page commits.
   CHECK_EQ(lines.taken(), (std::vector<std::string>{"owe ok", "owe ok"}));
   CHECK_EQ(ledgers.reports.taken(), (std::vector<std::string>{"error subscription.follow failed"}));
+  CHECK_EQ(ledgers.ai->asText(), std::string());
 }
 
 TEST(pg_period_grants_a_period_the_table_refuses_completes_its_line_failed_and_the_page_reports_it) {
@@ -512,6 +589,7 @@ TEST(pg_period_grants_a_period_the_table_refuses_completes_its_line_failed_and_t
 
   CHECK_EQ(rowsAsText(), std::string());
   CHECK_EQ(backendGrantsAsText(), std::string());
+  CHECK_EQ(ledgers.ai->asText(), std::string());
   CHECK_EQ(lines.taken(), (std::vector<std::string>{"owe failed code=write"}));
   CHECK_EQ(ledgers.reports.taken(), (std::vector<std::string>{"error subscription.follow failed"}));
 }
@@ -533,9 +611,9 @@ TEST(pg_period_grants_a_refund_owes_a_close_a_reversal_owes_the_grant_again_and_
 
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
-  CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 1796292000000-1798970400000 closed=" + std::to_string(refundedAt) + "\n");
+  CHECK_EQ(ledgers.ai->asText(), "e2b8f0a4 1796292000000-1798970400000 closed=" + std::to_string(refundedAt) + "\n");
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
-  CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 1796292000000-1798970400000 closed=-\n");
+  CHECK_EQ(ledgers.ai->asText(), "e2b8f0a4 1796292000000-1798970400000 closed=-\n");
   CHECK_EQ(lines.taken(), (std::vector<std::string>{"owe ok", "deliver funded code=ok", "owe ok", "deliver closed code=ok", "owe ok",
                                                     "deliver funded code=ok"}));
 
@@ -546,6 +624,8 @@ TEST(pg_period_grants_a_refund_owes_a_close_a_reversal_owes_the_grant_again_and_
   CHECK_EQ(lines.taken(), (std::vector<std::string>{"owe ok", "owe ok", "owe ok"}));
   ledgers.sweep.pass();
   CHECK_EQ(lines.taken(), (std::vector<std::string>{"deliver funded code=ok"}));
+  CHECK_EQ(ledgers.ai->asText(), "6a1d2c3b 1798970400000-1801648800000 closed=-\n"
+                                 "e2b8f0a4 1796292000000-1798970400000 closed=-\n");
   CHECK(ledgers.reports.taken().empty());
 }
 
@@ -577,6 +657,7 @@ TEST(pg_period_grants_a_gone_account_records_nothing_and_a_recording_under_anoth
 
   CHECK_EQ(rowsAsText(),
            "e2b8f0a4 account=3f6c2a1e 1796292000000-1798970400000 refunded=- statement=c09a3ab3/2 owed=0 answer=-\n");
+  CHECK_EQ(ledgers.ai->asText(), std::string());
   CHECK_EQ(lines.taken(), (std::vector<std::string>{"owe no_account", "owe ok", "owe conflict"}));
   CHECK_EQ(ledgers.reports.taken(), (std::vector<std::string>{"warning subscription.fund conflict event=period_recorded",
                                                               "warning subscription.grant.owe conflict event=period_recorded"}));
@@ -683,6 +764,15 @@ TEST(pg_period_grants_the_store_reads_due_grants_earliest_period_first_and_the_r
   CHECK(ledgers.grants.rewrite("00000000-0000-4000-8000-000000000000", [](const PeriodGrant& grant) { return grant; },
                                now) == PeriodGrants::Rewrite::gone);
   CHECK_EQ(ledgers.grants.owedSince(now), 1);
+  // The refund's close is owed and not yet brought: the service holds all three open.
+  CHECK_EQ(rowsAsText(),
+           "1c2d3e4f account=3f6c2a1e 1793613600000-1796292000000 refunded=- statement=c09a3ab3/3 owed=- answer=funded\n"
+           "e2b8f0a4 account=3f6c2a1e 1796292000000-1798970400000 refunded=1796378400000 statement=c09a3ab3/4 owed=0 "
+           "answer=funded\n"
+           "6a1d2c3b account=3f6c2a1e 1798970400000-1801648800000 refunded=- statement=c09a3ab3/1 owed=- answer=funded\n");
+  CHECK_EQ(ledgers.ai->asText(), "1c2d3e4f 1793613600000-1796292000000 closed=-\n"
+                                 "6a1d2c3b 1798970400000-1801648800000 closed=-\n"
+                                 "e2b8f0a4 1796292000000-1798970400000 closed=-\n");
 }
 
 TEST(pg_period_grants_a_second_sweep_skips_its_pass_while_another_process_holds_the_lock) {
@@ -695,9 +785,12 @@ TEST(pg_period_grants_a_second_sweep_skips_its_pass_while_another_process_holds_
   PgSweepMutex theirs{pgTestPool(), "hashtext('subscription_grants_test')::bigint", "their sweep"};
 
   CHECK(theirs.underSweepLock([&] { ledgers.sweep.pass(); }));
-  CHECK_EQ(ledgers.ai.calls, 0);
+  CHECK(ledgers.door.calls.empty());
   ledgers.sweep.pass();
-  CHECK_EQ(ledgers.ai.calls, 1);
+  CHECK_EQ(ledgers.door.calls, (std::vector<std::string>{"fund:ok"}));
+  CHECK_EQ(rowsAsText(),
+           "e2b8f0a4 account=3f6c2a1e 1796292000000-1798970400000 refunded=- statement=c09a3ab3/1 owed=- answer=funded\n");
+  CHECK_EQ(ledgers.ai->asText(), "e2b8f0a4 1796292000000-1798970400000 closed=-\n");
 }
 
 // Where the two ledgers decide alike and where they differ (ai-service.md R-16): both funded by the same pages.
@@ -720,7 +813,7 @@ TEST(pg_period_grants_a_renewal_dated_inside_the_period_it_renews_funds_the_rest
   CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 1796292000000-1798970400000 amount=7000000000 closed=-\n"
                                   "6a1d2c3b 1798970400000-" + std::to_string(kEnd + 31 * kDay) +
                                   " amount=7000000000 closed=-\n");
-  CHECK_EQ(ledgers.ai.asText(), "6a1d2c3b 1798970400000-" + std::to_string(kEnd + 31 * kDay) + " closed=-\n"
+  CHECK_EQ(ledgers.ai->asText(), "6a1d2c3b 1798970400000-" + std::to_string(kEnd + 31 * kDay) + " closed=-\n"
                                 "e2b8f0a4 1796292000000-1798970400000 closed=-\n");
   CHECK_EQ(rowsAsText(),
            "e2b8f0a4 account=3f6c2a1e 1796292000000-1798970400000 refunded=- statement=c09a3ab3/1 owed=- answer=funded\n"
@@ -745,7 +838,10 @@ TEST(pg_period_grants_a_second_subscription_over_the_same_stretch_is_a_conflict_
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
 
   CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 1796292000000-1798970400000 amount=7000000000 closed=-\n");
-  CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 1796292000000-1798970400000 closed=-\n");
+  CHECK_EQ(rowsAsText(),
+           "6a1d2c3b account=3f6c2a1e 1796292000000-1798970400000 refunded=- statement=c09a3ab3/2 owed=- answer=conflict\n"
+           "e2b8f0a4 account=3f6c2a1e 1796292000000-1798970400000 refunded=- statement=c09a3ab3/1 owed=- answer=funded\n");
+  CHECK_EQ(ledgers.ai->asText(), "e2b8f0a4 1796292000000-1798970400000 closed=-\n");
   CHECK_EQ(lines.taken(), (std::vector<std::string>{"owe ok", "owe ok", "deliver funded code=ok", "deliver conflict code=conflict"}));
   CHECK_EQ(ledgers.reports.taken(), (std::vector<std::string>{"warning subscription.fund conflict event=period_recorded",
                                                               "warning subscription.grant.deliver conflict step=fund"}));
@@ -759,18 +855,18 @@ TEST(pg_period_grants_a_period_recorded_and_refunded_while_the_service_is_down_i
   feed.serve(1, pageOf({entryOf(2, "period_refunded", kBought, kStart, kEnd, Json::Int64(kStart + 2 * kDay))}));
   Ledgers ledgers{feed};
   GrantLines lines;
-  ledgers.ai.down = true;
+  ledgers.door.down = true;
 
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
-  ledgers.ai.down = false;
+  ledgers.door.down = false;
   ledgers.clock.now += 60'000;
   ledgers.sweep.pass();
 
   // Funded and closed here, with what was spent before the refund kept; never funded there.
   CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 1796292000000-1798970400000 amount=7000000000 closed=" +
                                       std::to_string(kStart + 2 * kDay) + "\n");
-  CHECK_EQ(ledgers.ai.asText(), std::string());
+  CHECK_EQ(ledgers.ai->asText(), std::string());
   CHECK_EQ(rowsAsText(), "e2b8f0a4 account=3f6c2a1e 1796292000000-1798970400000 refunded=" +
                              std::to_string(kStart + 2 * kDay) + " statement=c09a3ab3/2 owed=- answer=unchanged\n");
   CHECK_EQ(lines.taken(), (std::vector<std::string>{"owe ok", "deliver owed code=unreachable", "owe ok",
@@ -788,13 +884,13 @@ TEST(pg_period_grants_a_refund_its_reversal_and_a_later_refund_while_the_service
   Ledgers ledgers{feed};
 
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
-  ledgers.ai.down = true;
+  ledgers.door.down = true;
   for (int page = 0; page < 3; ++page) CHECK(ledgers.followAndDeliver() == FollowStep::applied);
-  ledgers.ai.down = false;
+  ledgers.door.down = false;
   ledgers.clock.now += 3'600'000;
   ledgers.sweep.pass();
 
-  CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 1796292000000-1798970400000 closed=" + std::to_string(kStart + 5 * kDay) + "\n");
+  CHECK_EQ(ledgers.ai->asText(), "e2b8f0a4 1796292000000-1798970400000 closed=" + std::to_string(kStart + 5 * kDay) + "\n");
   CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 1796292000000-1798970400000 amount=7000000000 closed=" +
                                       std::to_string(kStart + 5 * kDay) + "\n");
   CHECK_EQ(rowsAsText(), "e2b8f0a4 account=3f6c2a1e 1796292000000-1798970400000 refunded=" +
@@ -815,7 +911,11 @@ TEST(pg_period_grants_a_reversal_that_would_overlap_a_later_grant_is_a_conflict_
 
   for (int page = 0; page < 4; ++page) CHECK(ledgers.followAndDeliver() == FollowStep::applied);
 
-  CHECK_EQ(ledgers.ai.asText(), "1c2d3e4f " + std::to_string(kStart + 2 * kDay) + "-1798970400000 closed=-\n"
+  CHECK_EQ(rowsAsText(),
+           "e2b8f0a4 account=3f6c2a1e 1796292000000-1798970400000 refunded=- statement=c09a3ab3/4 owed=- answer=conflict\n"
+           "1c2d3e4f account=3f6c2a1e " + std::to_string(kStart + 2 * kDay) +
+           "-1798970400000 refunded=- statement=c09a3ab3/3 owed=- answer=funded\n");
+  CHECK_EQ(ledgers.ai->asText(), "1c2d3e4f " + std::to_string(kStart + 2 * kDay) + "-1798970400000 closed=-\n"
                                 "e2b8f0a4 1796292000000-1798970400000 closed=" + std::to_string(kStart + kDay) + "\n");
   CHECK_EQ(lines.taken(), (std::vector<std::string>{"owe ok", "deliver funded code=ok", "owe ok", "deliver closed code=ok", "owe ok",
                                                     "deliver funded code=ok", "owe ok", "deliver conflict code=conflict"}));
@@ -831,16 +931,19 @@ TEST(pg_period_grants_a_grant_the_services_ledger_lost_to_a_restore_is_funded_ag
   feed.serve(0, pageOf({entryOf(1, "period_recorded", kBought, kStart, kEnd)}));
   Ledgers ledgers{feed};
   GrantLines lines;
+  const AiLedger::Backup beforeTheGrant = ledgers.ai->backup();
 
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
-  ledgers.ai.restore({});
+  beforeTheGrant.restore();
   ledgers.clock.now += 23 * 3'600'000;
   ledgers.sweep.pass();
-  CHECK_EQ(ledgers.ai.asText(), std::string());
+  CHECK_EQ(ledgers.ai->asText(), std::string());
   ledgers.clock.now += 3'600'000;
   ledgers.sweep.pass();
 
-  CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 1796292000000-1798970400000 closed=-\n");
+  CHECK_EQ(rowsAsText(),
+           "e2b8f0a4 account=3f6c2a1e 1796292000000-1798970400000 refunded=- statement=c09a3ab3/1 owed=- answer=funded\n");
+  CHECK_EQ(ledgers.ai->asText(), "e2b8f0a4 1796292000000-1798970400000 closed=-\n");
   CHECK_EQ(lines.taken(), (std::vector<std::string>{"owe ok", "deliver funded code=ok", "deliver funded code=ok"}));
 }
 
@@ -856,7 +959,9 @@ TEST(pg_period_grants_each_ledger_funds_its_own_amount_and_the_service_is_told_n
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
 
   CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 1796292000000-1798970400000 amount=8000000000 closed=-\n");
-  CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 1796292000000-1798970400000 closed=-\n");
+  CHECK_EQ(rowsAsText(),
+           "e2b8f0a4 account=3f6c2a1e 1796292000000-1798970400000 refunded=- statement=c09a3ab3/1 owed=- answer=funded\n");
+  CHECK_EQ(ledgers.ai->asText(), "e2b8f0a4 1796292000000-1798970400000 closed=-\n");
 }
 
 namespace {
@@ -895,18 +1000,18 @@ TEST(pg_period_grants_a_resubscription_funded_before_the_refunds_close_landed_is
   // inside the grant still open there and is funded from that grant's end. Once the service takes the Close, the
   // account's funded grants are owed again at once, and the next pass's Fund moves the re-subscription's start back.
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
-  ledgers.ai.down = true;
+  ledgers.door.down = true;
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
-  ledgers.ai.down = false;
+  ledgers.door.down = false;
   ledgers.clock.now += 10'000;
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
-  CHECK_EQ(ledgers.ai.asText(), "6a1d2c3b " + at(kEnd) + "-" + at(secondEnd) + " closed=-\ne2b8f0a4 " + at(kStart) +
+  CHECK_EQ(ledgers.ai->asText(), "6a1d2c3b " + at(kEnd) + "-" + at(secondEnd) + " closed=-\ne2b8f0a4 " + at(kStart) +
                                     "-" + at(kEnd) + " closed=-\n");
   ledgers.passEvery(60'000, 2 * 60'000);
 
   CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " amount=7000000000 closed=" + at(refundAt) +
                                       "\n6a1d2c3b " + at(secondStart) + "-" + at(secondEnd) + " amount=7000000000 closed=-\n");
-  CHECK_EQ(ledgers.ai.asText(), "6a1d2c3b " + at(secondStart) + "-" + at(secondEnd) + " closed=-\ne2b8f0a4 " +
+  CHECK_EQ(ledgers.ai->asText(), "6a1d2c3b " + at(secondStart) + "-" + at(secondEnd) + " closed=-\ne2b8f0a4 " +
                                     at(kStart) + "-" + at(kEnd) + " closed=" + at(refundAt) + "\n");
   CHECK_EQ(rowsAsText(), "e2b8f0a4 account=3f6c2a1e " + at(kStart) + "-" + at(kEnd) + " refunded=" + at(refundAt) +
                              " statement=c09a3ab3/2 owed=- answer=closed\n"
@@ -936,21 +1041,21 @@ TEST(pg_period_grants_a_restored_service_sent_the_fund_before_the_close_ends_wit
   // re-subscription, owed again by that Close, reaches it before any Close does and is funded from the open grant's
   // end; the next day's Close owes it again, and the Fund after moves its start back.
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
-  const auto backup = ledgers.ai.backup();
+  const AiLedger::Backup backup = ledgers.ai->backup();
   ledgers.clock.now += kHour;
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
   ledgers.clock.now += kHour;
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
   ledgers.door.duringStep = "close";
-  ledgers.door.during = [&] { ledgers.ai.restore(backup); };
+  ledgers.door.during = [&] { backup.restore(); };
   ledgers.passEvery(kHour, 25 * kHour);
-  CHECK_EQ(ledgers.ai.asText(), "6a1d2c3b " + at(kEnd) + "-" + at(secondEnd) + " closed=-\ne2b8f0a4 " + at(kStart) +
+  CHECK_EQ(ledgers.ai->asText(), "6a1d2c3b " + at(kEnd) + "-" + at(secondEnd) + " closed=-\ne2b8f0a4 " + at(kStart) +
                                     "-" + at(kEnd) + " closed=-\n");
   ledgers.passEvery(kHour, 25 * kHour);
 
   CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " amount=7000000000 closed=" + at(refundAt) +
                                       "\n6a1d2c3b " + at(secondStart) + "-" + at(secondEnd) + " amount=7000000000 closed=-\n");
-  CHECK_EQ(ledgers.ai.asText(), "6a1d2c3b " + at(secondStart) + "-" + at(secondEnd) + " closed=-\ne2b8f0a4 " +
+  CHECK_EQ(ledgers.ai->asText(), "6a1d2c3b " + at(secondStart) + "-" + at(secondEnd) + " closed=-\ne2b8f0a4 " +
                                     at(kStart) + "-" + at(kEnd) + " closed=" + at(refundAt) + "\n");
   CHECK_EQ(rowsAsText(), "e2b8f0a4 account=3f6c2a1e " + at(kStart) + "-" + at(kEnd) + " refunded=" + at(refundAt) +
                              " statement=c09a3ab3/2 owed=- answer=closed\n"
@@ -981,10 +1086,10 @@ TEST(pg_period_grants_a_reversal_paged_while_the_refunds_close_is_in_flight_reop
   ledgers.door.duringStep = "close";
   ledgers.door.during = [&] { CHECK(ledgers.follower.follow() == FollowStep::applied); };
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
-  CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=" + at(refundAt) + "\n");
+  CHECK_EQ(ledgers.ai->asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=" + at(refundAt) + "\n");
   ledgers.passEvery(60'000, 60'000);
 
-  CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=-\n");
+  CHECK_EQ(ledgers.ai->asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=-\n");
   CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " amount=7000000000 closed=-\n");
   CHECK_EQ(rowsAsText(), "e2b8f0a4 account=3f6c2a1e " + at(kStart) + "-" + at(kEnd) +
                              " refunded=- statement=c09a3ab3/3 owed=- answer=funded\n");
@@ -1010,7 +1115,7 @@ TEST(pg_period_grants_a_close_whose_answer_was_lost_and_a_reversal_after_it_reop
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
 
   CHECK_EQ(ledgers.door.calls, (std::vector<std::string>{"fund:ok", "close:ok(lost)", "fund:replay", "reopen:ok"}));
-  CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=-\n");
+  CHECK_EQ(ledgers.ai->asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=-\n");
   CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " amount=7000000000 closed=-\n");
   CHECK_EQ(rowsAsText(), "e2b8f0a4 account=3f6c2a1e " + at(kStart) + "-" + at(kEnd) +
                              " refunded=- statement=c09a3ab3/3 owed=- answer=funded\n");
@@ -1033,12 +1138,12 @@ TEST(pg_period_grants_a_fund_that_reached_the_service_after_its_close_found_noth
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
   ledgers.door.land();
   ledgers.passEvery(kHour, 23 * kHour);
-  CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=-\n");
+  CHECK_EQ(ledgers.ai->asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=-\n");
   ledgers.passEvery(kHour, 2 * kHour);
 
   CHECK_EQ(ledgers.door.calls, (std::vector<std::string>{"fund:timeout(held)", "close:not_found", "fund:ok(landed)",
                                                          "close:ok"}));
-  CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=" + at(refundAt) + "\n");
+  CHECK_EQ(ledgers.ai->asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=" + at(refundAt) + "\n");
   CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " amount=7000000000 closed=" + at(refundAt) + "\n");
   CHECK_EQ(rowsAsText(), "e2b8f0a4 account=3f6c2a1e " + at(kStart) + "-" + at(kEnd) + " refunded=" + at(refundAt) +
                              " statement=c09a3ab3/2 owed=- answer=closed\n");
@@ -1065,10 +1170,10 @@ TEST(pg_period_grants_the_same_refund_again_while_the_reversals_reopen_is_in_fli
   ledgers.door.duringStep = "reopen";
   ledgers.door.during = [&] { CHECK(ledgers.follower.follow() == FollowStep::applied); };
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
-  CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=-\n");
+  CHECK_EQ(ledgers.ai->asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=-\n");
   ledgers.passEvery(60'000, 60'000);
 
-  CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=" + at(refundAt) + "\n");
+  CHECK_EQ(ledgers.ai->asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=" + at(refundAt) + "\n");
   CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " amount=7000000000 closed=" + at(refundAt) + "\n");
   CHECK_EQ(rowsAsText(), "e2b8f0a4 account=3f6c2a1e " + at(kStart) + "-" + at(kEnd) + " refunded=" + at(refundAt) +
                              " statement=c09a3ab3/4 owed=- answer=closed\n");
@@ -1104,7 +1209,7 @@ TEST(pg_period_grants_a_rebuild_that_lost_the_reversal_while_its_reopen_is_in_fl
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
   ledgers.passEvery(60'000, 60'000);
 
-  CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=" + at(refundAt) + "\n");
+  CHECK_EQ(ledgers.ai->asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=" + at(refundAt) + "\n");
   CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " amount=7000000000 closed=" + at(refundAt) + "\n");
   CHECK_EQ(rowsAsText(), "e2b8f0a4 account=3f6c2a1e " + at(kStart) + "-" + at(kEnd) + " refunded=" + at(refundAt) +
                              " statement=5b0e7a52/2 owed=- answer=closed\n");
@@ -1120,14 +1225,14 @@ TEST(pg_period_grants_a_conflict_is_asked_again_each_day_as_a_line_and_funds_onc
   feed.serve(0, pageOf({entryOf(1, "period_recorded", kBought, kStart, kEnd)}));
   Ledgers ledgers{feed};
   GrantLines lines;
-  CHECK_EQ(ledgers.ai.fund(standing, UserId{kAccount}, kStart + kDay, kStart + 2 * kDay).answer, std::string("ok"));
+  CHECK_EQ(ledgers.ai->fund(standing, UserId{kAccount}, kStart + kDay, kStart + 2 * kDay).answer, std::string("ok"));
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
   ledgers.passEvery(kHour, 25 * kHour);
-  CHECK_EQ(ledgers.ai.close(standing, kStart + kDay).answer, std::string("ok"));
+  CHECK_EQ(ledgers.ai->close(standing, kStart + kDay).answer, std::string("ok"));
   ledgers.passEvery(kHour, 25 * kHour);
 
   CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " amount=7000000000 closed=-\n");
-  CHECK_EQ(ledgers.ai.asText(), "7d3e2f10 " + at(kStart + kDay) + "-" + at(kStart + 2 * kDay) + " closed=" +
+  CHECK_EQ(ledgers.ai->asText(), "7d3e2f10 " + at(kStart + kDay) + "-" + at(kStart + 2 * kDay) + " closed=" +
                                     at(kStart + kDay) + "\ne2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=-\n");
   CHECK_EQ(rowsAsText(), "e2b8f0a4 account=3f6c2a1e " + at(kStart) + "-" + at(kEnd) +
                              " refunded=- statement=c09a3ab3/1 owed=- answer=funded\n");
@@ -1148,16 +1253,16 @@ TEST(pg_period_grants_of_two_subscriptions_over_one_stretch_both_ledgers_fund_th
   feed.serve(3, pageOf({entryOf(4, "period_refund_reversed", kBought, kStart, kEnd)}));
   feed.serve(4, pageOf({entryOf(5, "period_refunded", kSecond, kStart, kEnd, Json::Int64(kStart + 3 * kDay))}));
   Ledgers ledgers{feed};
-  ledgers.ai.down = true;
+  ledgers.door.down = true;
   for (int page = 0; page < 3; ++page) CHECK(ledgers.followAndDeliver() == FollowStep::applied);
-  ledgers.ai.down = false;
+  ledgers.door.down = false;
   ledgers.passEvery(kHour, 2 * kHour);
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
   // Each day's Close of the second finds nothing there and owes the first again, which the pass after brings.
   ledgers.passEvery(kHour, 49 * kHour);
 
   CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " amount=7000000000 closed=-\n");
-  CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=-\n");
+  CHECK_EQ(ledgers.ai->asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=-\n");
   CHECK_EQ(rowsAsText(), "6a1d2c3b account=3f6c2a1e " + at(kStart) + "-" + at(kEnd) + " refunded=" + at(kStart + 3 * kDay) +
                              " statement=c09a3ab3/5 owed=- answer=unchanged\n"
                              "e2b8f0a4 account=3f6c2a1e " + at(kStart) + "-" + at(kEnd) +
@@ -1174,7 +1279,7 @@ TEST(pg_period_grants_an_erasure_closes_the_accounts_grants_in_the_service_and_t
   feed.serve(2, pageOf({entryOf(3, "period_refunded", kBought, kStart, kEnd, Json::Int64(refundAt))}));
   Ledgers ledgers{feed};
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
-  ledgers.ai.down = true;
+  ledgers.door.down = true;
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
   eraseTheAccount();
   // The trigger stamps the erasure with the database's clock; the scenario runs on its own, an hour before the refund.
@@ -1186,13 +1291,13 @@ TEST(pg_period_grants_an_erasure_closes_the_accounts_grants_in_the_service_and_t
              pqxx::params{erasedAt});
     txn.commit();
   }
-  ledgers.ai.down = false;
+  ledgers.door.down = false;
   ledgers.passEvery(kHour, 2 * kHour);
 
   CHECK_EQ(rowsAsText(), std::string());
-  REQUIRE_EQ(ledgers.ai.grants.size(), std::size_t{2});
+  REQUIRE_EQ(ledgers.ai->grants().size(), std::size_t{2});
   CHECK(erasedAt < refundAt);
-  for (const auto& [id, grant] : ledgers.ai.grants) CHECK(grant.closedAt.has_value() && *grant.closedAt == erasedAt);
+  for (const auto& [id, grant] : ledgers.ai->grants()) CHECK(grant.closedAt.has_value() && *grant.closedAt == erasedAt);
 }
 
 TEST(pg_period_grants_an_erasure_while_the_fund_is_in_flight_closes_what_the_fund_opened) {
@@ -1209,7 +1314,7 @@ TEST(pg_period_grants_an_erasure_while_the_fund_is_in_flight_closes_what_the_fun
 
   CHECK_EQ(ledgers.door.calls, (std::vector<std::string>{"fund:ok", "close:ok"}));
   CHECK_EQ(rowsAsText(), std::string());
-  CHECK(ledgers.ai.grants.at(kBought).closedAt.has_value());
+  CHECK(ledgers.ai->grants().at(kBought).closedAt.has_value());
   CHECK_EQ(lines.taken(), (std::vector<std::string>{"owe ok", "deliver moved code=ok", "deliver closed code=ok"}));
 }
 
@@ -1234,5 +1339,8 @@ TEST(pg_period_grants_a_page_holding_the_grant_leaves_it_to_the_next_pass_with_a
   CHECK_EQ(lines.taken(), (std::vector<std::string>{"owe ok", "deliver held code=held", "owe ok",
                                                     "deliver unchanged code=not_found"}));
   CHECK(ledgers.reports.taken().empty());
-  CHECK_EQ(ledgers.ai.calls, 1);
+  CHECK_EQ(ledgers.door.calls, (std::vector<std::string>{"close:not_found"}));
+  CHECK_EQ(rowsAsText(), "e2b8f0a4 account=3f6c2a1e 1796292000000-1798970400000 refunded=1796378400000 "
+                         "statement=c09a3ab3/2 owed=- answer=unchanged\n");
+  CHECK_EQ(ledgers.ai->asText(), std::string());
 }

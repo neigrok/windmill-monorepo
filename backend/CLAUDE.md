@@ -82,7 +82,7 @@ receipts and retained journal revisions stay in place.
 ```sh
 cmake -S . -B build                             # RelWithDebInfo by default (CMakeLists.txt:15)
 cmake --build build -j8
-ctest --test-dir build --output-on-failure      # four C++ suites and fourteen script checks (RUNNING.md §7)
+ctest --test-dir build --output-on-failure      # five C++ suites and fourteen script checks (RUNNING.md §7)
 ```
 
 Drogon and libpqxx are the two vendor dependencies, and the configure fails without either. libpqxx
@@ -93,7 +93,7 @@ keeps a cookie per name, domain and path, and a request whose field lines or fra
 invalid is refused. Its headers come first on every include path, so an unpatched Drogon installed
 beside the others never shadows them.
 
-Every C++ test file is named by hand in one of four `add_executable` lists in `CMakeLists.txt`. A test
+Every C++ test file is named by hand in one of five `add_executable` lists in `CMakeLists.txt`. A test
 file not in a list never runs.
 
 The sync engine (`docs/foundation/engine.md`) is a platform feature: `domain/sync/` (pure: records,

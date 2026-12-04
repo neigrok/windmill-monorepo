@@ -415,11 +415,11 @@ resolves to `http://localhost:8088` outside a production build. Run the server o
 
 ```sh
 cmake --build build -j8
-ctest --test-dir build --output-on-failure       # four C++ suites and fourteen script checks
+ctest --test-dir build --output-on-failure       # five C++ suites and fourteen script checks
 ctest --test-dir build -V                        # …and their summary lines
 ```
 
-`domain`, `mcp`, `sync` and `adapters` are the C++ suites. `one_definition` checks that no two files of
+`domain`, `mcp`, `sync`, `adapters` and `period_grants` are the C++ suites. `one_definition` checks that no two files of
 `platform/` and `products/` define a class or struct under one qualified name: every binary links them all, and the
 linker would keep one copy of the inline code the two share. `log_sources` checks that every file of them that writes a
 `LOG_` line is one `privacySafeLogBody` keeps the lines of, and that it names no other: a line from a file it does not
@@ -469,7 +469,24 @@ psql -h /tmp -d wm_rest_test -v ON_ERROR_STOP=1 -f db/schema.sql
 psql -h /tmp -d wm_sync_test -v ON_ERROR_STOP=1 -f db/schema.sql -f db/probe.sql
 WM_PG_TEST=1 DATABASE_URL="postgresql:///wm_rest_test?host=/tmp" \
   WM_SYNC_DATABASE_URL="postgresql:///wm_sync_test?host=/tmp" \
-  ctest --test-dir build -R '^(domain|sync|adapters|mcp|sync_epoch|subtree_inventory|roadmap_seed_demo|server_stop|roadmap_routes)$' -V
+  ctest --test-dir build -R '^(domain|sync|adapters|period_grants|mcp|sync_epoch|subtree_inventory|roadmap_seed_demo|server_stop|roadmap_routes)$' -V
+```
+
+`period_grants` follows feed pages into `period_grants` and the backend's AI ledger, drives the grant sweep through
+outages, lost answers, restores and erasures in flight, and checks what `period_grants` and the AI service's ledger come
+to. Its sweep brings a model of the AI service's ledger along (`test/platform/subscriptions/PgPeriodGrantsTest.cpp`).
+Where `WM_AI_GRANTS_URL` names the internal listener of a running `windmill-ai`, it brings that service's own ledger
+instead: through the backend's client of its grants door under `WM_AI_FUNDING_SECRET`, reading and restoring the
+service's grants in `WM_AI_DATABASE_URL`, and emptying them as each case begins.
+`test/platform/subscriptions/with_windmill_ai.py` starts a `windmill-ai` built from `services/ai` (its `RUNBOOK.md`) on
+a database of its own, hands a command those three, and stops it; the service migrates the empty database as it starts:
+
+```sh
+(cd ../services/ai && cargo build --locked --bin windmill-ai)
+createdb -h /tmp windmill_ai_grants_test
+WM_PG_TEST=1 DATABASE_URL="postgresql:///wm_rest_test?host=/tmp" \
+  python3 test/platform/subscriptions/with_windmill_ai.py --binary ../services/ai/target/debug/windmill-ai \
+    --database postgresql://localhost/windmill_ai_grants_test -- build/windmill_period_grants_tests
 ```
 
 `windmill_server_probe` is `windmill_server` with the sync engine mounted over the probe product
@@ -526,7 +543,7 @@ dropdb -h /tmp wm_sync_test
 
 The Docker build's `test` stage runs `ctest` with no database beside it, so its Postgres cases skip. Backend CI's
 `postgres` job runs them over the builder stage the `build` job compiled: the `domain`, `mcp`, `sync`, `adapters`,
-`sync_epoch`, `subtree_inventory`, `roadmap_seed_demo`, `roadmap_routes` and `server_stop` tests under `WM_PG_TEST`, dealt
+`period_grants`, `sync_epoch`, `subtree_inventory`, `roadmap_seed_demo`, `roadmap_routes` and `server_stop` tests under `WM_PG_TEST`, dealt
 over three runners because the suites share tables, each against a Postgres 16 service of its own with the same
 two-database setup above (`windmill_test` for `DATABASE_URL`, `windmill_sync_test` for `WM_SYNC_DATABASE_URL`). Its
 `e2e` job serves the stage's own `windmill_server_probe` on a sync database and runs
@@ -534,7 +551,9 @@ two-database setup above (`windmill_test` for `DATABASE_URL`, `windmill_sync_tes
 `db/schema.sql` alone, where `WM_E2E_CATALOG=products` runs the same direct and edge suite over the product
 composition's catalog and its three product scopes. On that runner itself, `test/deploy/schema_reapplication_test.py` checks that re-applying `db/schema.sql`, as
 every deploy does, changes nothing, and that repeated application removes retired cutover storage and the retired tree
-columns while preserving live rows.
+columns while preserving live rows. Its `period-grants-on-windmill-ai` job builds `windmill-ai` from the commit's
+`services/ai` and runs the stage's `period_grants` suite against it through `with_windmill_ai.py`, the service on a
+database of its own beside the backend's.
 
 The domain suite's pattern fuzz matches the sync registry's `Pattern` against the JS reference
 (`packages/api-contract/sync/reference/core/registry.js`) on patterns and values the reference
