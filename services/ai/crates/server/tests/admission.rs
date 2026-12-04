@@ -21,6 +21,7 @@ use futures_util::{StreamExt, stream};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
+    io::{self, Write},
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -30,6 +31,7 @@ use std::{
 use tokio::sync::{Notify, Semaphore};
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
+use tracing_subscriber::prelude::*;
 
 const NOW: i64 = 1_800_000_000_000;
 
@@ -50,6 +52,66 @@ fn pass(subject: Value, plan: Option<&str>) -> String {
         "{signed}.{}",
         URL_SAFE_NO_PAD.encode(key.sign(signed.as_bytes()).to_bytes())
     )
+}
+
+fn account_pass(account: &str, installation: &str) -> String {
+    let seed = URL_SAFE_NO_PAD
+        .decode("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
+        .unwrap();
+    let key = SigningKey::from_bytes(&seed.try_into().unwrap());
+    let payload = json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600000,"sub":{"account":account},"plan":"none","installation":installation,"client":"ios"});
+    let signed = format!(
+        "wm-pass.v1.test-rfc8032.{}",
+        URL_SAFE_NO_PAD.encode(payload.to_string())
+    );
+    format!(
+        "{signed}.{}",
+        URL_SAFE_NO_PAD.encode(key.sign(signed.as_bytes()).to_bytes())
+    )
+}
+
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Captured {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Captured {
+    type Writer = Self;
+
+    fn make_writer(&'a self) -> Self {
+        self.clone()
+    }
+}
+
+impl Captured {
+    fn lines(&self, operation: &str) -> Vec<Value> {
+        String::from_utf8(self.0.lock().unwrap().clone())
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|line| line["operation"] == operation)
+            .collect()
+    }
+}
+
+fn counted_refusals(service: &Service) -> Vec<Value> {
+    let logs = Captured::default();
+    let subscriber =
+        tracing_subscriber::registry().with(ai_server::telemetry::json_lines(logs.clone()));
+    tracing::subscriber::with_default(subscriber, || service.refusals.flush());
+    logs.lines("request.refused")
+        .into_iter()
+        .map(|line| json!({"code":line["code"],"reason":line["reason"],"count":line["count"]}))
+        .collect()
 }
 
 fn text_request() -> Value {
@@ -138,6 +200,33 @@ impl Provider {
     }
 }
 
+async fn wait_for_state(pool: &sqlx::PgPool, state: &str) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let found: Option<String> = sqlx::query_scalar("SELECT state FROM ai_calls LIMIT 1")
+                .fetch_optional(pool)
+                .await
+                .unwrap();
+            if found.as_deref() == Some(state) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the call did not reach {state} within 10 s"));
+}
+
+async fn wait_for_reading(reading: &AtomicUsize, count: usize) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while reading.load(Ordering::SeqCst) < count {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{count} bodies were not being read within 10 s"));
+}
+
 struct Ledgered {
     service: Arc<Service>,
     admin: sqlx::PgPool,
@@ -214,10 +303,32 @@ impl Ledgered {
         }
     }
 
+    async fn disable(&self) {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "ALTER DATABASE {} ALLOW_CONNECTIONS false",
+            self.name
+        )))
+        .execute(&self.admin)
+        .await
+        .unwrap();
+        sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'")
+            .bind(&self.name)
+            .execute(&self.admin)
+            .await
+            .unwrap();
+    }
+
     async fn finish(self) {
         self.service.drain.cancel();
         self.pool.close().await;
         drop(self.service);
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "ALTER DATABASE {} ALLOW_CONNECTIONS true",
+            self.name
+        )))
+        .execute(&self.admin)
+        .await
+        .unwrap();
         sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'")
             .bind(&self.name)
             .execute(&self.admin)
@@ -507,4 +618,451 @@ async fn a_repeat_attaches_without_its_body_and_spends_no_call_start() {
     provider.task.abort();
     ledgered.finish().await;
     assert_eq!((repeats, fresh), (vec![200; 40], 200));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_account_asking_again_for_its_installations_running_call_attaches() {
+    let provider = Provider::start(true).await;
+    let ledgered = Ledgered::start(&provider, 256).await;
+    let router = public_router(ledgered.service.clone());
+    let device = pass(json!({"installation":"signing-in-installation"}), None);
+    let body = text_request().to_string();
+    let first = tokio::spawn({
+        let router = router.clone();
+        let body = body.clone();
+        async move {
+            router
+                .oneshot(put(
+                    "signed_in_mid_call_fixture",
+                    &device,
+                    Body::from(body.clone()),
+                    body.len(),
+                ))
+                .await
+                .unwrap()
+                .status()
+                .as_u16()
+        }
+    });
+    wait_for_state(&ledgered.pool, "dispatched").await;
+    let account = account_pass("signed-in-account", "signing-in-installation");
+    let again = tokio::time::timeout(
+        Duration::from_secs(5),
+        router.clone().oneshot(put(
+            "signed_in_mid_call_fixture",
+            &account,
+            Body::from(body.clone()),
+            body.len(),
+        )),
+    )
+    .await
+    .expect("the account's ask again was not answered within 5 s")
+    .unwrap()
+    .status()
+    .as_u16();
+    let calls: i64 = sqlx::query_scalar("SELECT count(*) FROM ai_calls")
+        .fetch_one(&ledgered.pool)
+        .await
+        .unwrap();
+    while !first.is_finished() {
+        provider.release.notify_waiters();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let first = first.await.unwrap();
+    provider.task.abort();
+    ledgered.finish().await;
+    assert_eq!((first, again, calls), (200, 200, 1));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_account_asking_again_for_its_installations_ended_call_reads_no_body() {
+    let provider = Provider::start(false).await;
+    let ledgered = Ledgered::start(&provider, 256).await;
+    let router = public_router(ledgered.service.clone());
+    let device = pass(json!({"installation":"ended-installation"}), None);
+    let body = text_request().to_string();
+    let first = router
+        .clone()
+        .oneshot(put(
+            "signed_in_after_call_fixture",
+            &device,
+            Body::from(body.clone()),
+            body.len(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(first.status(), 200);
+    to_bytes(first.into_body(), 1 << 20).await.unwrap();
+    let account = account_pass("ended-account", "ended-installation");
+    let again = tokio::time::timeout(
+        Duration::from_secs(3),
+        router.clone().oneshot(put(
+            "signed_in_after_call_fixture",
+            &account,
+            stalled_body(Arc::new(AtomicUsize::new(0))),
+            1000,
+        )),
+    )
+    .await
+    .map(|response| response.unwrap().status().as_u16());
+    provider.task.abort();
+    ledgered.finish().await;
+    assert_eq!(again, Ok(200), "the account's ask again waited on its body");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn asking_again_while_four_new_bodies_arrive_attaches() {
+    let provider = Provider::start(false).await;
+    let ledgered = Ledgered::start(&provider, 256).await;
+    let router = public_router(ledgered.service.clone());
+    let bearer = pass(json!({"installation":"four-bodies-installation"}), None);
+    let body = text_request().to_string();
+    let first = router
+        .clone()
+        .oneshot(put(
+            "answer_to_ask_again_fixture",
+            &bearer,
+            Body::from(body.clone()),
+            body.len(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(first.status(), 200);
+    to_bytes(first.into_body(), 1 << 20).await.unwrap();
+    let reading = Arc::new(AtomicUsize::new(0));
+    let stalled = (0..4)
+        .map(|n| {
+            tokio::spawn(router.clone().oneshot(put(
+                &format!("slow_upload_body_{n}_fixture"),
+                &bearer,
+                stalled_body(reading.clone()),
+                1000,
+            )))
+        })
+        .collect::<Vec<_>>();
+    wait_for_reading(&reading, 4).await;
+    let again = router
+        .clone()
+        .oneshot(put(
+            "answer_to_ask_again_fixture",
+            &bearer,
+            Body::from(body.clone()),
+            body.len(),
+        ))
+        .await
+        .unwrap()
+        .status()
+        .as_u16();
+    for request in &stalled {
+        request.abort();
+    }
+    provider.task.abort();
+    ledgered.finish().await;
+    assert_eq!(again, 200);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_malformed_call_id_is_refused_without_the_ledger() {
+    let provider = Provider::start(false).await;
+    let ledgered = Ledgered::start(&provider, 256).await;
+    let router = public_router(ledgered.service.clone());
+    let bearer = account_pass("malformed-account", "malformed-installation");
+    ledgered.disable().await;
+    let answer = code(
+        router
+            .oneshot(put("short", &bearer, Body::from("{}"), 2))
+            .await
+            .unwrap(),
+    )
+    .await;
+    provider.task.abort();
+    ledgered.finish().await;
+    assert_eq!(
+        answer,
+        (400, json!({"code":"invalid_request","allowance":null}))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn new_calls_past_the_put_gate_are_rate_limited_without_the_ledger() {
+    let provider = Provider::start(false).await;
+    let ledgered = Ledgered::start(&provider, 256).await;
+    let router = public_router(ledgered.service.clone());
+    let bearer = pass(json!({"installation":"flooding-installation"}), None);
+    let gate = ledgered
+        .service
+        .policy
+        .tiers
+        .rows
+        .iter()
+        .map(|row| row.calls_per_minute as usize)
+        .max()
+        .unwrap()
+        + ai_server::config::READS_PER_MINUTE;
+    ledgered.disable().await;
+    let mut answers = vec![];
+    for n in 0..=gate {
+        let response = router
+            .clone()
+            .oneshot(put(
+                &format!("flooding_new_call_{n:04}_fixture"),
+                &bearer,
+                Body::from("{}"),
+                2,
+            ))
+            .await
+            .unwrap();
+        answers.push(code(response).await);
+    }
+    provider.task.abort();
+    ledgered.finish().await;
+    let mut expected = vec![
+        (
+            503,
+            json!({"code":"accounting_unavailable","allowance":null})
+        );
+        gate
+    ];
+    expected.push((429, json!({"code":"rate_limited","allowance":null})));
+    assert_eq!(answers, expected);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn requests_waiting_on_one_call_id_past_their_cap_are_busy() {
+    let provider = Provider::start(false).await;
+    let ledgered = Ledgered::start(&provider, 256).await;
+    let router = public_router(ledgered.service.clone());
+    let bearer = pass(json!({"installation":"waiting-installation"}), None);
+    let reading = Arc::new(AtomicUsize::new(0));
+    let mut held = vec![tokio::spawn(router.clone().oneshot(put(
+        "call_id_waited_on_fixture",
+        &bearer,
+        stalled_body(reading.clone()),
+        1000,
+    )))];
+    wait_for_reading(&reading, 1).await;
+    for _ in 0..8 {
+        held.push(tokio::spawn(router.clone().oneshot(put(
+            "call_id_waited_on_fixture",
+            &bearer,
+            stalled_body(reading.clone()),
+            1000,
+        ))));
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let answer = tokio::time::timeout(
+        Duration::from_secs(5),
+        router.clone().oneshot(put(
+            "call_id_waited_on_fixture",
+            &bearer,
+            stalled_body(reading.clone()),
+            1000,
+        )),
+    )
+    .await;
+    let answer = match answer {
+        Ok(response) => Some(code(response.unwrap()).await),
+        Err(_) => None,
+    };
+    let refusals = counted_refusals(&ledgered.service);
+    let waiting = held.iter().filter(|request| !request.is_finished()).count();
+    for request in &held {
+        request.abort();
+    }
+    provider.task.abort();
+    ledgered.finish().await;
+    assert_eq!(
+        (answer, refusals, waiting),
+        (
+            Some((503, json!({"code":"busy","allowance":null}))),
+            vec![json!({"code":"busy","reason":"waiting","count":1})],
+            9
+        )
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_fresh_principal_finds_the_arriving_bytes_spent_and_is_answered_busy() {
+    let provider = Provider::start(false).await;
+    let ledgered = Ledgered::start(&provider, 256).await;
+    let router = public_router(ledgered.service.clone());
+    let reading = Arc::new(AtomicUsize::new(0));
+    let mut held = vec![];
+    for holder in 0..4 {
+        let bearer = pass(
+            json!({"installation":format!("largest-body-holder-{holder}")}),
+            None,
+        );
+        for n in 0..4 {
+            held.push(tokio::spawn(router.clone().oneshot(put(
+                &format!("largest_body_{holder}_{n}_fixture"),
+                &bearer,
+                stalled_body(reading.clone()),
+                ai_providers::MAX_TEXT_BODY,
+            ))));
+        }
+    }
+    wait_for_reading(&reading, 16).await;
+    let fresh = pass(json!({"installation":"fresh-installation"}), None);
+    let body = text_request().to_string();
+    let answer = tokio::time::timeout(
+        Duration::from_secs(5),
+        router.clone().oneshot(put(
+            "fresh_call_beside_spent_bytes",
+            &fresh,
+            Body::from(body.clone()),
+            body.len(),
+        )),
+    )
+    .await
+    .expect("the fresh principal was not answered within 5 s")
+    .unwrap();
+    let answer = (answer.status().as_u16(), answer.into_body());
+    let answer = (
+        answer.0,
+        serde_json::from_slice::<Value>(&to_bytes(answer.1, 1 << 20).await.unwrap())
+            .unwrap_or(Value::Null),
+    );
+    let refusals = counted_refusals(&ledgered.service);
+    for request in &held {
+        request.abort();
+    }
+    provider.task.abort();
+    ledgered.finish().await;
+    assert_eq!(
+        (answer, refusals),
+        (
+            (503, json!({"code":"busy","allowance":null})),
+            vec![json!({"code":"busy","reason":"bodies","count":1})]
+        )
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_principal_bringing_more_pictures_than_its_arrivals_cap_is_answered_busy() {
+    let provider = Provider::start(false).await;
+    let ledgered = Ledgered::start(&provider, 256).await;
+    let router = public_router(ledgered.service.clone());
+    let bearer = pass(json!({"installation":"picture-installation"}), None);
+    let upload = |id: String, body: Body, length: usize| {
+        Request::put(format!("/v1/pictures/{id}"))
+            .header(header::AUTHORIZATION, format!("Bearer {bearer}"))
+            .header(header::CONTENT_TYPE, "image/png")
+            .header(header::CONTENT_LENGTH, length)
+            .body(body)
+            .unwrap()
+    };
+    let reading = Arc::new(AtomicUsize::new(0));
+    let held = (0..4)
+        .map(|n| {
+            tokio::spawn(router.clone().oneshot(upload(
+                format!("arriving_picture_{n}_fixture"),
+                stalled_body(reading.clone()),
+                ai_server::config::MAX_PICTURE,
+            )))
+        })
+        .collect::<Vec<_>>();
+    wait_for_reading(&reading, 4).await;
+    let answer = tokio::time::timeout(
+        Duration::from_secs(5),
+        router.clone().oneshot(upload(
+            "fifth_arriving_picture_fixture".to_owned(),
+            Body::from(&b"\x89PNG\r\n\x1a\n"[..]),
+            8,
+        )),
+    )
+    .await
+    .expect("the fifth picture was not answered within 5 s")
+    .unwrap();
+    let answer = code(answer).await;
+    let refusals = counted_refusals(&ledgered.service);
+    for request in &held {
+        request.abort();
+    }
+    provider.task.abort();
+    ledgered.finish().await;
+    assert_eq!(
+        (answer, refusals),
+        (
+            (503, json!({"code":"busy","allowance":null})),
+            vec![json!({"code":"busy","reason":"arrivals","count":1})]
+        )
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_settlement_the_ledger_keeps_refusing_ends_the_call_assumed() {
+    let provider = Provider::start(true).await;
+    let ledgered = Ledgered::start(&provider, 256).await;
+    let router = public_router(ledgered.service.clone());
+    let bearer = pass(json!({"installation":"refused-settle-installation"}), None);
+    let body = text_request().to_string();
+    let first = tokio::spawn({
+        let router = router.clone();
+        async move {
+            let response = router
+                .oneshot(put(
+                    "refused_settlement_fixture",
+                    &bearer,
+                    Body::from(body.clone()),
+                    body.len(),
+                ))
+                .await
+                .unwrap();
+            let events = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+            String::from_utf8(events.to_vec()).unwrap()
+        }
+    });
+    wait_for_state(&ledgered.pool, "dispatched").await;
+    sqlx::query("UPDATE ai_calls SET capability='transcription'")
+        .execute(&ledgered.pool)
+        .await
+        .unwrap();
+    let events = tokio::time::timeout(Duration::from_secs(20), async {
+        while !first.is_finished() {
+            provider.release.notify_waiters();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        first.await.unwrap()
+    })
+    .await
+    .expect("the refused settlement did not end the call within 20 s");
+    let row: (String, i64, i64, i64) =
+        sqlx::query_as("SELECT state, held, charged, reservation FROM ai_calls")
+            .fetch_one(&ledgered.pool)
+            .await
+            .unwrap();
+    let permits = ledgered.service.calls.available_permits();
+    provider.task.abort();
+    ledgered.finish().await;
+    assert!(events.contains("event: ended"), "{events}");
+    assert_eq!(
+        (row.0.as_str(), row.1, row.2, permits),
+        ("assumed", 0, row.3, 256)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_body_that_breaks_off_is_an_invalid_request_not_one_too_large() {
+    let provider = Provider::start(false).await;
+    let ledgered = Ledgered::start(&provider, 256).await;
+    let router = public_router(ledgered.service.clone());
+    let bearer = pass(json!({"installation":"broken-body-installation"}), None);
+    let broken = Body::from_stream(stream::iter([
+        Ok(Bytes::from_static(b"{")),
+        Err(io::Error::other("the caller went away")),
+    ]));
+    let answer = code(
+        router
+            .oneshot(put("broken_off_body_fixture", &bearer, broken, 1000))
+            .await
+            .unwrap(),
+    )
+    .await;
+    provider.task.abort();
+    ledgered.finish().await;
+    assert_eq!(
+        (answer.0, answer.1["code"].clone()),
+        (400, json!("invalid_request"))
+    );
 }

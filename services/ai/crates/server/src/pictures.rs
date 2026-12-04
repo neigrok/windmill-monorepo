@@ -235,7 +235,7 @@ pub async fn upload(
         .await;
     }
     if service.drain.is_cancelled() {
-        return reject(&service, &identity, StaticCode::Busy, "picture.upload").await;
+        return reject(&service, &identity, StaticCode::Draining, "picture.upload").await;
     }
     if CallerId::new(id.clone()).is_err() {
         return reject(
@@ -264,6 +264,10 @@ pub async fn upload(
             )
             .await;
         }
+    };
+    let _upload = match service.arrivals.upload(&identity) {
+        Ok(upload) => upload,
+        Err(code) => return reject(&service, &identity, code, "picture.upload").await,
     };
     let bytes = match arriving_body(&service, request, MAX_PICTURE).await {
         Ok(bytes) => bytes,

@@ -1756,32 +1756,6 @@
       "charged": null,
       "allowance": null
     },
-    "invalid_request": {
-      "type": "failed",
-      "code": "invalid_request",
-      "text": "",
-      "seconds": 0,
-      "charged": null,
-      "allowance": {
-        "tier": "one",
-        "period": "calendar_month_utc",
-        "limit": "7",
-        "used": "0",
-        "reserved": "0",
-        "remaining": "7",
-        "resetsAt": 1801440000000,
-        "budgetResetsAt": null,
-        "code": "ok",
-        "capabilities": {
-          "text": {
-            "large": "large",
-            "medium": "medium",
-            "small": "small"
-          },
-          "transcription": true
-        }
-      }
-    },
     "conflict": {
       "type": "failed",
       "code": "conflict",
@@ -1845,6 +1819,14 @@
     "busy": {
       "type": "failed",
       "code": "busy",
+      "text": "",
+      "seconds": 0,
+      "charged": null,
+      "allowance": null
+    },
+    "invalid_request": {
+      "type": "failed",
+      "code": "invalid_request",
       "text": "",
       "seconds": 0,
       "charged": null,

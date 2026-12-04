@@ -226,5 +226,6 @@ async fn run() -> Result<(), &'static str> {
     let _ = internal_task.await;
     let _ = tokio::time::timeout(Duration::from_secs(5), maintenance).await;
     let _ = cleanup.await;
+    service.refusals.flush();
     Ok(())
 }

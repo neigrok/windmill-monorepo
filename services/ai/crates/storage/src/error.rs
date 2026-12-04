@@ -10,9 +10,15 @@ pub enum LedgerError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Cause {
     Connection,
+    Restarting,
+    Saturated,
     PoolTimeout,
     StatementTimeout,
-    Sqlstate([u8; 5]),
+    LockTimeout,
+    Serialization,
+    Deadlock,
+    ReadOnly,
+    Sqlstate(Sqlstate),
     Decode,
     RowNotFound,
     Protocol,
@@ -25,13 +31,35 @@ pub enum Cause {
     Other,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Sqlstate([u8; 5]);
+
+impl Sqlstate {
+    fn new(code: &str) -> Option<Self> {
+        let code: [u8; 5] = code.as_bytes().try_into().ok()?;
+        code.iter()
+            .all(|byte| byte.is_ascii_digit() || byte.is_ascii_uppercase())
+            .then_some(Self(code))
+    }
+
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.0).unwrap_or("other")
+    }
+}
+
 impl Cause {
     pub fn as_str(&self) -> &str {
         match self {
             Self::Connection => "connection",
+            Self::Restarting => "restarting",
+            Self::Saturated => "saturated",
             Self::PoolTimeout => "pool_timeout",
             Self::StatementTimeout => "statement_timeout",
-            Self::Sqlstate(code) => std::str::from_utf8(code).unwrap_or("other"),
+            Self::LockTimeout => "lock_timeout",
+            Self::Serialization => "serialization",
+            Self::Deadlock => "deadlock",
+            Self::ReadOnly => "read_only",
+            Self::Sqlstate(code) => code.as_str(),
             Self::Decode => "decode",
             Self::RowNotFound => "row_not_found",
             Self::Protocol => "protocol",
@@ -42,6 +70,20 @@ impl Cause {
             Self::Invariant => "invariant",
             Self::Deadline => "deadline",
             Self::Other => "other",
+        }
+    }
+
+    fn of_sqlstate(code: &str) -> Self {
+        match code {
+            "57014" => Self::StatementTimeout,
+            "55P03" => Self::LockTimeout,
+            "57P01" | "57P02" | "57P03" => Self::Restarting,
+            "53300" => Self::Saturated,
+            "40001" => Self::Serialization,
+            "40P01" => Self::Deadlock,
+            "25006" => Self::ReadOnly,
+            code if code.starts_with("08") => Self::Connection,
+            code => Sqlstate::new(code).map_or(Self::Other, Self::Sqlstate),
         }
     }
 }
@@ -67,17 +109,10 @@ impl From<sqlx::Error> for LedgerError {
         Self::Unavailable(match error {
             Error::Io(_) | Error::Tls(_) => Cause::Connection,
             Error::PoolTimedOut => Cause::PoolTimeout,
-            Error::Database(error) => match error.code().as_deref().map(str::as_bytes) {
-                Some(b"57014") => Cause::StatementTimeout,
-                Some(&[a, b, c, d, e])
-                    if [a, b, c, d, e]
-                        .iter()
-                        .all(|byte| byte.is_ascii_digit() || byte.is_ascii_uppercase()) =>
-                {
-                    Cause::Sqlstate([a, b, c, d, e])
-                }
-                _ => Cause::Other,
-            },
+            Error::Database(error) => error
+                .code()
+                .as_deref()
+                .map_or(Cause::Other, Cause::of_sqlstate),
             Error::RowNotFound => Cause::RowNotFound,
             Error::ColumnNotFound(_)
             | Error::ColumnIndexOutOfBounds { .. }

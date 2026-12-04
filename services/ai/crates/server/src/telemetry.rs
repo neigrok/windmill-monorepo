@@ -113,10 +113,10 @@ impl<K: Eq + Hash> BoundedReports<K> {
 }
 
 pub fn report_failure(operation: &'static str, code: &'static str, cause: Option<&str>) {
-    static ACCOUNTING: LazyLock<BoundedReports<(&'static str, Option<String>)>> =
+    static STORAGE: LazyLock<BoundedReports<(&'static str, &'static str, Option<String>)>> =
         LazyLock::new(|| BoundedReports::new(crate::config::DATABASE_REPORT_INTERVAL));
-    if code == "accounting_unavailable"
-        && !ACCOUNTING.admit((operation, cause.map(str::to_owned)), Instant::now())
+    if (operation.starts_with("ledger.") || code == "accounting_unavailable")
+        && !STORAGE.admit((operation, code, cause.map(str::to_owned)), Instant::now())
     {
         tracing::error!(operation, code, cause, "{operation} failed");
         return;

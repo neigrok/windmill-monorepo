@@ -1,4 +1,4 @@
-use ai_domain::{BudgetKind, LedgerEvent, Provider};
+use ai_domain::{BudgetKind, Client, Identity, LedgerEvent, Plan, Principal, Provider, StaticCode};
 use ai_server::{
     config::{PROVIDER_BUSY_AFTER, PROVIDER_BUSY_GAP},
     database, now,
@@ -346,4 +346,134 @@ fn a_missing_table_and_a_lost_database_report_their_own_causes_and_no_statement_
     ] {
         assert!(!reported.contains(secret), "a report carried {secret}");
     }
+}
+
+#[test]
+fn a_ledger_report_repeated_within_a_minute_reaches_sentry_once_for_each_cause() {
+    let events = sentry::test::with_captured_events(|| {
+        for _ in 0..3 {
+            telemetry::report_failure("ledger.settle", "owner_grant_cap", None);
+        }
+        telemetry::report_failure("ledger.settle", "owner_grant_cap", Some("restarting"));
+    });
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| (
+                event.message.clone(),
+                event.tags.get("code").cloned(),
+                event.tags.get("cause").cloned()
+            ))
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                Some("ledger.settle".to_owned()),
+                Some("owner_grant_cap".to_owned()),
+                None
+            ),
+            (
+                Some("ledger.settle".to_owned()),
+                Some("owner_grant_cap".to_owned()),
+                Some("restarting".to_owned())
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_slow_statement_is_reported_by_its_own_operation_and_leaves_the_next_one_clean() {
+    let source = std::env::var("AI_TEST_DATABASE_URL").expect("this review requires PostgreSQL");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let _context = runtime.enter();
+    let name = format!("ai_telemetry_{}", uuid::Uuid::new_v4().simple());
+    let admin = runtime.block_on(async {
+        let admin = sqlx::PgPool::connect(&source).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
+            .execute(&admin)
+            .await
+            .unwrap();
+        admin
+    });
+    let mut url = url::Url::parse(&source).unwrap();
+    url.set_path(&name);
+    let policy = Policy::parse(
+        include_str!("../../../config/tiers.toml"),
+        include_str!("../../../config/prices.toml"),
+    )
+    .unwrap();
+    let ledger = runtime.block_on(async {
+        let ledger = Ledger::connect(url.as_str(), policy.tiers, policy.prices)
+            .await
+            .unwrap();
+        assert!(ledger.acquire_lock().await.unwrap());
+        ledger
+    });
+    let bound = |name: &str| Identity {
+        principal: Principal::Account(format!("slow-account-{name}")),
+        plan: Plan::None,
+        owner_grant: false,
+        installation: Some(format!("slow-installation-{name}")),
+        client: Client::Ios,
+    };
+    let mut answers = None;
+    let events = sentry::test::with_captured_events(|| {
+        answers = Some(runtime.block_on(async {
+            let control = sqlx::PgPool::connect(url.as_str()).await.unwrap();
+            sqlx::raw_sql("CREATE FUNCTION slow_binding() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(8); RETURN NEW; END $$; CREATE TRIGGER slow_binding BEFORE INSERT ON ai_bindings FOR EACH ROW EXECUTE FUNCTION slow_binding()")
+                .execute(&control)
+                .await
+                .unwrap();
+            let slow = database("ledger.prepare", ledger.prepare(&bound("slow"), now()))
+                .await
+                .map(|_| ());
+            let abandoned = tokio::time::timeout(
+                Duration::from_secs(1),
+                ledger.prepare(&bound("abandoned"), now()),
+            )
+            .await
+            .is_err();
+            sqlx::raw_sql("DROP TRIGGER slow_binding ON ai_bindings")
+                .execute(&control)
+                .await
+                .unwrap();
+            let alive = ledger.lock_alive().await;
+            let next = database("ledger.prepare", ledger.prepare(&bound("next"), now()))
+                .await
+                .map(|_| ());
+            control.close().await;
+            (slow, abandoned, alive, next)
+        }));
+    });
+    drop(ledger);
+    runtime.block_on(async {
+        sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'")
+            .bind(&name)
+            .execute(&admin)
+            .await
+            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {name}")))
+            .execute(&admin)
+            .await
+            .unwrap();
+        admin.close().await;
+    });
+    assert_eq!(
+        (
+            answers,
+            events
+                .iter()
+                .map(|event| (event.message.clone(), event.tags.get("cause").cloned()))
+                .collect::<Vec<_>>()
+        ),
+        (
+            Some((Err(StaticCode::AccountingUnavailable), true, true, Ok(()))),
+            vec![(
+                Some("ledger.prepare".to_owned()),
+                Some("statement_timeout".to_owned())
+            )]
+        )
+    );
 }

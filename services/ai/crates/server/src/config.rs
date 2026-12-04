@@ -17,6 +17,7 @@ pub const DRAIN: Duration = Duration::from_secs(660);
 pub const HEARTBEAT: Duration = Duration::from_secs(15);
 pub const RESULT_LINGER: Duration = Duration::from_secs(600);
 pub const SETTLE_RETRY: Duration = Duration::from_secs(30);
+pub const SETTLE_REFUSALS: u32 = 3;
 pub const SWEEP_EVERY: Duration = Duration::from_secs(60);
 pub const MAX_PICTURE: usize = 2 * 1024 * 1024;
 pub const PICTURE_HOLD: Duration = Duration::from_secs(30 * 60);
@@ -29,6 +30,9 @@ pub const LINGER_TOTAL: usize = 256 * 1024 * 1024;
 pub const READS_PER_MINUTE: usize = 120;
 pub const CALLS_IN_FLIGHT_MAX: usize = 256;
 pub const ARRIVALS_PER_PRINCIPAL: usize = 4;
+pub const ARRIVING_BYTES: usize = 128 * 1024 * 1024;
+pub const WAITING_PER_PRINCIPAL: usize = 8;
+pub const WAITING_BOUND: Duration = Duration::from_secs(BODY_DEADLINE.as_secs() + 5);
 pub const LIVE_SESSIONS_MAX: usize = 64;
 pub const LIVE_SLICE: u64 = 60;
 pub const MAX_SESSION: Duration = Duration::from_secs(55 * 60);
@@ -154,3 +158,5 @@ impl Config {
         Ok(config)
     }
 }
+
+const _: () = assert!(ai_storage::STATEMENT_TIMEOUT.as_millis() < DATABASE_DEADLINE.as_millis());

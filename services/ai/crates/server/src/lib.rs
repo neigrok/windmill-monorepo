@@ -18,7 +18,6 @@ use ai_providers::{
 use ai_storage::{Cause, Ledger, LedgerError};
 use axum::{
     Json, Router,
-    body::to_bytes,
     extract::{MatchedPath, Path, Request, State},
     http::{HeaderMap, StatusCode, header},
     middleware::{self, Next},
@@ -29,8 +28,8 @@ use axum::{
     routing::{get, post, put},
 };
 use config::*;
-use futures_util::stream;
-use guards::{Arrivals, Rates, Refusals};
+use futures_util::{StreamExt, stream};
+use guards::{Arrivals, Rates, Refusals, Window};
 use policy::Policy;
 use results::{LastMessage, ResultEntry, Results};
 use serde_json::{Value, json};
@@ -210,6 +209,7 @@ struct RefusalCode(&'static str);
 struct RefusalLine {
     operation: &'static str,
     code: &'static str,
+    reason: Option<&'static str>,
     ceiling: Option<&'static str>,
     client: &'static str,
     tier: Option<&'static str>,
@@ -290,6 +290,7 @@ async fn no_store(State(service): State<Arc<Service>>, request: Request, next: N
             product = "ai",
             door = "public",
             code = line.code,
+            reason = line.reason,
             ceiling = line.ceiling,
             client = line.client,
             tier = line.tier,
@@ -344,7 +345,7 @@ pub fn bearer(headers: &HeaderMap) -> Result<Option<&str>, &'static str> {
 
 pub fn authenticate(service: &Service, headers: &HeaderMap) -> Result<Identity, &'static str> {
     let token = bearer(headers).inspect_err(|code| {
-        service.refusals.count(code);
+        service.refusals.count(code, None);
     })?;
     authenticate_token(service, token)
 }
@@ -358,7 +359,7 @@ pub fn authenticate_token(
         .verifier
         .verify(token, service.now())
         .inspect_err(|code| {
-            service.refusals.count(code);
+            service.refusals.count(code, None);
         })?;
     Ok(wire::identity(claims))
 }
@@ -479,22 +480,22 @@ pub async fn reject(
     code: StaticCode,
     operation: &'static str,
 ) -> Response {
-    let counted = matches!(code, StaticCode::Busy | StaticCode::RateLimited);
+    let counted = matches!(code.wire(), StaticCode::Busy | StaticCode::RateLimited);
     if counted {
-        service.refusals.count(code.as_str());
+        service.refusals.count(code.wire().as_str(), code.reason());
     }
     if code == StaticCode::BackgroundHour {
         telemetry::report_background_hour();
     }
-    let allowance = if counted || code == StaticCode::AccountingUnavailable {
-        None
-    } else {
+    let allowance = if code.answers_allowance() {
         crate::database(
             "ledger.allowance",
             service.ledger.allowance(identity, service.now()),
         )
         .await
         .ok()
+    } else {
+        None
     };
     let mut response = refusal(
         code.wire().as_str(),
@@ -504,6 +505,7 @@ pub async fn reject(
         response.extensions_mut().insert(RefusalLine {
             operation,
             code: code.wire().as_str(),
+            reason: code.reason(),
             ceiling: code.ceiling(),
             client: identity.client.as_str(),
             tier: allowance.map(|value| value.tier.as_str()),
@@ -517,23 +519,37 @@ pub async fn reject(
 pub fn read_rate(service: &Service, identity: &Identity) -> bool {
     service
         .rates
-        .allow(rate_key(identity), false, READS_PER_MINUTE)
+        .allow(rate_key(identity), Window::Read, READS_PER_MINUTE)
 }
 
-pub async fn body(request: Request, limit: usize) -> Result<axum::body::Bytes, StaticCode> {
-    let declared = request
+fn declared_length(request: &Request) -> Option<u64> {
+    request
         .headers()
         .get(header::CONTENT_LENGTH)
         .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<u64>().ok());
+        .and_then(|value| value.parse::<u64>().ok())
+}
+
+pub async fn body(request: Request, limit: usize) -> Result<axum::body::Bytes, StaticCode> {
+    let declared = declared_length(&request);
     if declared.is_some_and(|length| length > limit as u64) {
         return Err(StaticCode::TooLarge);
     }
-    match tokio::time::timeout(BODY_DEADLINE, to_bytes(request.into_body(), limit)).await {
-        Ok(Ok(bytes)) => Ok(bytes),
-        Ok(Err(_)) => Err(StaticCode::TooLarge),
-        Err(_) => Err(StaticCode::InvalidRequest),
-    }
+    let read = async {
+        let mut frames = request.into_body().into_data_stream();
+        let mut bytes = Vec::with_capacity(declared.unwrap_or_default() as usize);
+        while let Some(frame) = frames.next().await {
+            let frame = frame.map_err(|_| StaticCode::BodyBroken)?;
+            if bytes.len() + frame.len() > limit {
+                return Err(StaticCode::TooLarge);
+            }
+            bytes.extend_from_slice(&frame);
+        }
+        Ok(axum::body::Bytes::from(bytes))
+    };
+    tokio::time::timeout(BODY_DEADLINE, read)
+        .await
+        .unwrap_or(Err(StaticCode::InvalidRequest))
 }
 
 pub async fn arriving_body(
@@ -541,9 +557,10 @@ pub async fn arriving_body(
     request: Request,
     limit: usize,
 ) -> Result<axum::body::Bytes, StaticCode> {
+    let _bytes = service.arrivals.reserve(declared_length(&request), limit)?;
     tokio::select! {
         bytes = body(request, limit) => bytes,
-        () = service.drain.cancelled() => Err(StaticCode::Busy),
+        () = service.drain.cancelled() => Err(StaticCode::Draining),
     }
 }
 
@@ -1045,6 +1062,7 @@ pub async fn settle(
         let mut sender = Some(sender);
         let start = Instant::now();
         let mut reported = false;
+        let mut refusals = 0;
         loop {
             match tokio::time::timeout(
                 Duration::from_secs(5),
@@ -1074,9 +1092,16 @@ pub async fn settle(
                 Err(LedgerError::Refused(StaticCode::UnpricedUsage)) => {
                     settlement.charge = Charge::Assumed;
                 }
-                Err(LedgerError::Refused(code)) if !reported => {
-                    telemetry::report_failure("ledger.settle", code.as_str(), None);
-                    reported = true;
+                Err(LedgerError::Refused(code)) => {
+                    if !reported {
+                        telemetry::report_failure("ledger.settle", code.as_str(), None);
+                        reported = true;
+                    }
+                    refusals += 1;
+                    if refusals == SETTLE_REFUSALS {
+                        settlement.charge = Charge::Assumed;
+                        settlement.provider_request_id = None;
+                    }
                 }
                 Err(LedgerError::Unavailable(cause)) if !reported => {
                     telemetry::report_failure(

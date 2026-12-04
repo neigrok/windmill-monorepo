@@ -334,7 +334,7 @@ pub async fn upgrade(
     let header_pass = match bearer(request.headers()) {
         Ok(token) => token,
         Err(code) => {
-            service.refusals.count(code);
+            service.refusals.count(code, None);
             return refusal(code, None);
         }
     };
@@ -343,7 +343,7 @@ pub async fn upgrade(
         || (header_pass.is_some() && !offered_passes.is_empty())
         || protocols.len() > 1 + offered_passes.len()
     {
-        service.refusals.count("pass_malformed");
+        service.refusals.count("pass_malformed", None);
         return refusal("pass_malformed", None);
     }
     let token = header_pass.or(offered_passes.first().copied());
@@ -386,25 +386,26 @@ async fn first_failure(
     socket: &mut WebSocket,
     code: StaticCode,
 ) {
-    let counted = matches!(code, StaticCode::RateLimited | StaticCode::Busy);
-    let allowance = if counted || code == StaticCode::AccountingUnavailable {
-        None
-    } else {
+    let counted = matches!(code.wire(), StaticCode::RateLimited | StaticCode::Busy);
+    let allowance = if code.answers_allowance() {
         crate::database(
             "ledger.allowance",
             service.ledger.allowance(identity, service.now()),
         )
         .await
         .ok()
+    } else {
+        None
     };
     if counted {
-        service.refusals.count(code.as_str());
+        service.refusals.count(code.wire().as_str(), code.reason());
     } else {
         tracing::info!(
             operation = "call.transcription",
             product = "ai",
             door = "public",
             code = code.wire().as_str(),
+            reason = code.reason(),
             ceiling = code.ceiling(),
             client = identity.client.as_str(),
             tier = allowance.as_ref().map(|value| value.tier.as_str()),

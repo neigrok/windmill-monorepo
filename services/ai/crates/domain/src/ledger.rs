@@ -32,6 +32,12 @@ pub enum StaticCode {
     Restarting,
     TooLarge,
     UnpricedUsage,
+    Draining,
+    ArrivalsFull,
+    WaitingFull,
+    BodiesFull,
+    BodyBroken,
+    CallIdMalformed,
 }
 
 impl StaticCode {
@@ -67,6 +73,12 @@ impl StaticCode {
             Self::Restarting,
             Self::TooLarge,
             Self::UnpricedUsage,
+            Self::Draining,
+            Self::ArrivalsFull,
+            Self::WaitingFull,
+            Self::BodiesFull,
+            Self::BodyBroken,
+            Self::CallIdMalformed,
         ]
         .into_iter()
         .find(|code| code.as_str() == value)
@@ -104,13 +116,43 @@ impl StaticCode {
             Self::Restarting => "restarting",
             Self::TooLarge => "too_large",
             Self::UnpricedUsage => "unpriced_usage",
+            Self::Draining => "draining",
+            Self::ArrivalsFull => "arrivals_full",
+            Self::WaitingFull => "waiting_full",
+            Self::BodiesFull => "bodies_full",
+            Self::BodyBroken => "body_broken",
+            Self::CallIdMalformed => "call_id_malformed",
         }
     }
 
     pub fn wire(self) -> Self {
         match self {
             Self::BackgroundHour => Self::Paused,
+            Self::Draining | Self::ArrivalsFull | Self::WaitingFull | Self::BodiesFull => {
+                Self::Busy
+            }
+            Self::BodyBroken | Self::CallIdMalformed => Self::InvalidRequest,
             code => code,
+        }
+    }
+
+    pub fn answers_allowance(self) -> bool {
+        !matches!(
+            self.wire(),
+            Self::RateLimited | Self::Busy | Self::AccountingUnavailable
+        ) && self != Self::CallIdMalformed
+    }
+
+    pub fn reason(self) -> Option<&'static str> {
+        match self {
+            Self::Busy => Some("process"),
+            Self::Draining => Some("draining"),
+            Self::ArrivalsFull => Some("arrivals"),
+            Self::WaitingFull => Some("waiting"),
+            Self::BodiesFull => Some("bodies"),
+            Self::BodyBroken => Some("body_broken"),
+            Self::CallIdMalformed => Some("call_id"),
+            _ => None,
         }
     }
 

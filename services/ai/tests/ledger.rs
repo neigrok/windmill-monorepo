@@ -2502,8 +2502,12 @@ async fn settlement_transaction_failure_rolls_back_money_and_retries_once() {
                 now + 1
             )
             .await
-            .err(),
-        Some(LedgerError::Unavailable(Cause::Sqlstate(*b"P0001")))
+            .err()
+            .map(|error| match error {
+                LedgerError::Unavailable(cause) => cause.as_str().to_owned(),
+                LedgerError::Refused(code) => code.as_str().to_owned(),
+            }),
+        Some("P0001".to_owned())
     );
     let allowance = ledger.allowance(&identity, now + 1).await.unwrap();
     assert_eq!(
@@ -2662,4 +2666,45 @@ async fn a_tier_transition_cannot_dispatch_a_different_model_than_the_counted_re
         .await
         .unwrap();
     database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn an_outage_sqlstate_names_its_cause_and_any_other_keeps_its_code() {
+    let source = std::env::var("AI_TEST_DATABASE_URL")
+        .expect("AI_TEST_DATABASE_URL is required for ledger PostgreSQL tests");
+    let pool = sqlx::PgPool::connect(&source).await.unwrap();
+    let mut causes = vec![];
+    for code in [
+        "08006", "57P01", "57P02", "57P03", "53300", "55P03", "57014", "40001", "40P01", "25006",
+        "42P01", "23505",
+    ] {
+        let error = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DO $$ BEGIN RAISE EXCEPTION USING ERRCODE = '{code}'; END $$"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap_err();
+        causes.push(match LedgerError::from(error) {
+            LedgerError::Unavailable(cause) => cause.as_str().to_owned(),
+            LedgerError::Refused(code) => code.as_str().to_owned(),
+        });
+    }
+    pool.close().await;
+    assert_eq!(
+        causes,
+        [
+            "connection",
+            "restarting",
+            "restarting",
+            "restarting",
+            "saturated",
+            "lock_timeout",
+            "statement_timeout",
+            "serialization",
+            "deadlock",
+            "read_only",
+            "42P01",
+            "23505"
+        ]
+    );
 }

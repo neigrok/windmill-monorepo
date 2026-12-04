@@ -3,7 +3,7 @@ use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret, TextRequ
 use ai_server::{
     Service,
     config::Config,
-    guards::{Arrivals, Rates, Refusals},
+    guards::{Arrivals, Rates, Refusals, Window},
     internal_router,
     policy::Policy,
     public_router, refusal,
@@ -1504,11 +1504,11 @@ async fn every_live_first_refusal_matches_its_uncharged_websocket_fixture() {
                 }
                 "rate_limited" => {
                     for _ in 0..60 {
-                        assert!(
-                            test.service
-                                .rates
-                                .allow(format!("account:{code}"), true, 60)
-                        );
+                        assert!(test.service.rates.allow(
+                            format!("account:{code}"),
+                            Window::CallStart,
+                            60
+                        ));
                     }
                 }
                 "busy" => {

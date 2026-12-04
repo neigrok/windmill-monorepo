@@ -1,8 +1,8 @@
 use crate::{
     ActiveCall, Service,
-    config::ARRIVALS_PER_PRINCIPAL,
+    config::{READS_PER_MINUTE, WAITING_BOUND},
     database,
-    guards::{Arrival, Ticket},
+    guards::{Arrival, Ticket, Window},
     ledger_ready, lifecycle, prepare, principal_key, rate_key, read_rate,
     results::ResultEntry,
     telemetry,
@@ -42,55 +42,63 @@ pub async fn arrive(
     id: String,
     capability: Capability,
 ) -> Result<Arrived, StaticCode> {
-    let caller = match CallerId::new(id) {
-        Ok(caller) => caller,
-        Err(code) if read_rate(service, identity) => {
-            prepare(service, identity).await?;
-            return Err(code);
-        }
-        Err(_) => return Err(StaticCode::RateLimited),
-    };
-    let ticket = loop {
-        match service
-            .arrivals
-            .enter(identity, &caller, ARRIVALS_PER_PRINCIPAL)
-        {
-            Arrival::Entered(ticket) => break ticket,
-            Arrival::Behind(released) => tokio::select! {
-                () = released => {}
-                () = service.drain.cancelled() => return Err(StaticCode::Busy),
-            },
-            Arrival::Full => return Err(StaticCode::Busy),
-        }
-    };
-    if let Some(call) = database(
-        "ledger.lookup",
-        service.ledger.lookup(&identity.principal, &caller),
-    )
-    .await?
-    {
-        if !read_rate(service, identity) {
-            return Err(StaticCode::RateLimited);
-        }
-        replay_call(call.capability, capability)?;
-        return Ok(Arrived::Repeat(call));
+    let caller = CallerId::new(id);
+    let puts = service
+        .policy
+        .tiers
+        .rows
+        .iter()
+        .map(|row| row.calls_per_minute as usize)
+        .max()
+        .unwrap_or_default()
+        + READS_PER_MINUTE;
+    if !service.rates.allow(rate_key(identity), Window::Put, puts) {
+        return Err(StaticCode::RateLimited);
     }
-    let full = service.calls.available_permits() == 0
-        || (capability == Capability::Transcription && service.sessions.available_permits() == 0);
-    if service.drain.is_cancelled() || full {
+    let caller = caller.map_err(|_| StaticCode::CallIdMalformed)?;
+    prepare(service, identity).await?;
+    let ticket = loop {
+        if let Some(call) = database(
+            "ledger.lookup",
+            service.ledger.lookup(&identity.principal, &caller),
+        )
+        .await?
+        {
+            if !read_rate(service, identity) {
+                return Err(StaticCode::RateLimited);
+            }
+            replay_call(call.capability, capability)?;
+            return Ok(Arrived::Repeat(call));
+        }
+        match service.arrivals.enter(identity, &caller) {
+            Arrival::Entered(ticket) => break ticket,
+            Arrival::Behind(waiter) => tokio::select! {
+                () = waiter.released => {}
+                () = tokio::time::sleep(WAITING_BOUND) => return Err(StaticCode::WaitingFull),
+                () = service.drain.cancelled() => return Err(StaticCode::Draining),
+            },
+            Arrival::Full(code) => return Err(code),
+        }
+    };
+    if service.drain.is_cancelled() {
+        return Err(StaticCode::Draining);
+    }
+    if service.calls.available_permits() == 0
+        || (capability == Capability::Transcription && service.sessions.available_permits() == 0)
+    {
         return Err(StaticCode::Busy);
     }
-    prepare(service, identity).await?;
     let allowance = database(
         "ledger.allowance",
         service.ledger.allowance(identity, service.now()),
     )
     .await?;
     let rule = service.policy.tiers.row(allowance.tier)?.clone();
-    if !service
-        .rates
-        .allow(rate_key(identity), true, rule.calls_per_minute as usize)
-    {
+    if !service.rates.allow(
+        rate_key(identity),
+        Window::CallStart,
+        rule.calls_per_minute as usize,
+    ) {
         return Err(StaticCode::RateLimited);
     }
     if !ledger_ready(&service.ledger).await {
@@ -149,7 +157,7 @@ pub async fn admit(
     };
     let _lifecycle = lifecycle(service).await?;
     if service.drain.is_cancelled() {
-        return Err(StaticCode::Busy);
+        return Err(StaticCode::Draining);
     }
     let admission = Admission {
         identity: candidate.identity,

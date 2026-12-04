@@ -394,6 +394,17 @@ class ProcessReview(unittest.TestCase):
         self.assertEqual((response.status, json.loads(response.read())), (503, {"code": "busy", "allowance": None}))
         self.assertEqual(process.wait(timeout=10), 0)
         self.assertLess(time.monotonic() - signalled, 10)
+        refused = [json.loads(line) for line in self.logs[-1].read_text().splitlines() if '"request.refused"' in line]
+        self.assertEqual([(line["code"], line.get("reason"), line["count"]) for line in refused], [("busy", "draining", 1)])
+
+    def test_a_caller_leaving_mid_body_is_logged_as_a_broken_body(self):
+        _, public, _ = self.start()
+        leaving = socket.create_connection(("127.0.0.1", public), timeout=5)
+        leaving.sendall(b"PUT /v1/calls/operations-body-leaving-fixture/text HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer " + self.token.encode() + b"\r\nContent-Length: 1000\r\n\r\n{")
+        leaving.close()
+        refused = lambda: [json.loads(line) for line in self.logs[-1].read_text().splitlines() if '"operation":"call.text"' in line]
+        wait_for(refused)
+        self.assertEqual([(line["code"], line.get("reason")) for line in refused()], [("invalid_request", "body_broken")])
 
     def test_reserved_kill_releases_and_dispatched_kill_assumes(self):
         process, public, _ = self.start()
