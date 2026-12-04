@@ -1,6 +1,8 @@
 mod capture;
 
-use ai_domain::{Fund, Period, Plan};
+use ai_domain::{
+    Admission, Attempt, CallerId, Fund, ModelClass, Period, Plan, Reservation, TextBudget, Tier,
+};
 use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
@@ -1393,6 +1395,99 @@ async fn a_call_whose_row_is_gone_at_settlement_ends_at_once_and_gives_back_its_
         (
             256,
             vec![json!({"level":"ERROR","door":"public","id":1,"code":"call_unknown"})]
+        )
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn asking_again_for_a_call_whose_admission_is_being_withdrawn_is_answered_accounting_unavailable()
+ {
+    let provider = Provider::start(false).await;
+    let ledgered = Ledgered::start(&provider, 256).await;
+    let service = ledgered.service.clone();
+    let router = public_router(service.clone());
+    let device = pass(json!({"installation":"withdrawing-installation"}), None);
+    let account = account_pass("withdrawing-account", "withdrawing-installation");
+    let admission = Admission {
+        attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
+        expected_route: service
+            .policy
+            .tiers
+            .route(Tier::Anonymous, ModelClass::Small)
+            .unwrap()
+            .clone(),
+        identity: ai_server::wire::identity(
+            service.config.verifier.verify(Some(&device), NOW).unwrap(),
+        ),
+        caller_id: CallerId::new("withdrawing_call_fixture".to_owned()).unwrap(),
+        label: "other".to_owned(),
+        requested: ModelClass::Small,
+        reservation: Reservation::Text(TextBudget {
+            input_tokens: 10,
+            max_tokens: 20,
+            min_tokens: Some(20),
+            cache: false,
+        }),
+    };
+    service.ledger.admit(admission.clone(), NOW).await.unwrap();
+    let body = text_request().to_string();
+    let mut during = vec![];
+    for bearer in [&device, &account] {
+        during.push(
+            code(
+                router
+                    .clone()
+                    .oneshot(put(
+                        "withdrawing_call_fixture",
+                        bearer,
+                        Body::from(body.clone()),
+                        body.len(),
+                    ))
+                    .await
+                    .unwrap(),
+            )
+            .await,
+        );
+    }
+    let withdrawn = service.ledger.withdraw(&admission, NOW).await.unwrap();
+    let again = router
+        .oneshot(put(
+            "withdrawing_call_fixture",
+            &account,
+            Body::from(body.clone()),
+            body.len(),
+        ))
+        .await
+        .unwrap();
+    let status = again.status().as_u16();
+    let events =
+        String::from_utf8(to_bytes(again.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap();
+    let dispatches = provider.dispatches.load(Ordering::SeqCst);
+    provider.task.abort();
+    ledgered.finish().await;
+    assert_eq!(
+        (
+            during,
+            withdrawn,
+            status,
+            events.contains("event: ended"),
+            dispatches
+        ),
+        (
+            vec![
+                (
+                    503,
+                    json!({"code":"accounting_unavailable","allowance":null})
+                ),
+                (
+                    503,
+                    json!({"code":"accounting_unavailable","allowance":null})
+                )
+            ],
+            Some(1),
+            200,
+            true,
+            1
         )
     );
 }

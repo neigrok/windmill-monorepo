@@ -56,8 +56,11 @@ statement or a full pool is reported as itself. A writer operation abandoned at 
 the writer session, and the next use of the session reads the abandoned reply to its end first. An
 admission abandoned there may have committed, so before it answers, the door withdraws its call on
 that session (`Ledger::withdraw`): it waits behind the admission's reply, finds the call by the
-token that attempt wrote if the commit landed, ends it unconsumed and deletes its row, so no call outlives its answer holding a
-reservation or a place in flight. Shutdown starts its budget at the signal and never waits for a
+token that attempt wrote if the commit landed, ends it unconsumed and deletes its row. The call
+then holds no reservation or place in flight past its answer, unless the withdrawal fails too: it
+holds both until the sweep ends it. Until it is withdrawn, a request asking again for that
+`reserved` call, which has no answer in memory, is answered `accounting_unavailable` rather than
+`result_gone`. Shutdown starts its budget at the signal and never waits for a
 database-held lock before closing admission.
 
 Admission loads the budgets and identity facts, applies the pure domain decisions, then writes the

@@ -733,6 +733,15 @@ pub async fn existing_result(
         return reject(service, identity, StaticCode::Conflict, "call.result").await;
     }
     let Some(entry) = service.results.get(&call.id.to_string()) else {
+        if call.state == CallState::Reserved {
+            return reject(
+                service,
+                identity,
+                StaticCode::AccountingUnavailable,
+                "call.result",
+            )
+            .await;
+        }
         return reject(service, identity, StaticCode::ResultGone, "call.result").await;
     };
     if entry.transcription {

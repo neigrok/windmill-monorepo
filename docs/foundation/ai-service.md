@@ -597,6 +597,9 @@ does.
   so one principal cannot push out another's. After that, and after a restart, the answer is 410
   `result_gone`: what the call cost was paid, and its answer is lost. The call's state, cost and
   failure code stay readable at `GET /v1/calls/{callId}`.
+- A call still `reserved` whose answer the service does not hold, as one whose admission is being
+  withdrawn (§5.3), was never sent and costs nothing. Asking for it again answers
+  `accounting_unavailable`, and the caller asks again under a new `callId`.
 - A reader of a result that is slow or gone never slows the read from the provider (INV-8). A live
   session's caller can (§6.6).
 - **INV-13.** Prompts, messages, tool inputs and results, images, audio, transcripts and every
