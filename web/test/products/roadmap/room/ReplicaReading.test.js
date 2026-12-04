@@ -429,6 +429,56 @@ test('a room waits on a pull that keeps answering past the bound, and opens on t
   }
 });
 
+// An observation keeps each list it publishes while nothing in it changed, so a publication that leaves the roadmap's
+// steps alone costs the reading nothing of them, at any size: here a mark changes only the overlay.
+test('a publication that leaves a roadmap’s steps alone reads none of them, however many there are', async () => {
+  const readsAcross = async (size) => {
+    const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
+    try {
+      const { tree, steps } = committed(await a.runner.runAct(new CreateRoadmap('Learn to sail', {
+        steps: Array.from({ length: size }, (_, index) => ({ key: `s${index}`, label: `Step ${index}` })), links: [] })));
+      for (const scope of [RoadmapScopes.tree(tree), RoadmapScopes.overlay(tree)]) a.observe(scope);
+      await a.sync();
+      let reads = 0;
+      const counted = new WeakMap();
+      const counting = (records) => {
+        if (!counted.has(records)) counted.set(records, new Proxy(records, { get: (target, key, receiver) => {
+          if (typeof key === 'string' && /^\d+$/.test(key)) reads += 1;
+          return Reflect.get(target, key, receiver);
+        } }));
+        return counted.get(records);
+      };
+      const engine = new Proxy(a.engine, { get: (target, key) => {
+        if (key === 'observe') return (scope) => {
+          const hold = target.observe(scope);
+          return { subscribe: hold.subscribe, release: () => hold.release(), getSnapshot: () => {
+            const snapshot = hold.getSnapshot();
+            return { ...snapshot, drawn: counting(snapshot.drawn), stored: counting(snapshot.stored), pending: counting(snapshot.pending) };
+          } };
+        };
+        const value = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      } });
+      const snapshot = { engine, ready: true, online: true, error: false };
+      const reading = new ReplicaReading({ treeId: tree, timers: a.env.timers,
+        session: { getSnapshot: () => snapshot, subscribe: () => () => {} },
+        repository: { loadProgress: async () => assert.fail('an owner reads their own marks'), loadActivity: async () => [] } });
+      await reading.read({ signal: new AbortController().signal });
+      const before = reading.roadmap();
+      committed(await a.runner.runAct(Complete(tree, steps.s0)));
+      await until(() => reading.observe(RoadmapScopes.overlay(tree)).drawn.length > before.open.overlay.length);
+      reads = 0;
+      const after = reading.roadmap();
+      assert.deepEqual({ changed: after !== before, steps: after.open.records === before.open.records }, { changed: true, steps: true });
+      reading.close();
+      return reads;
+    } finally {
+      a.close();
+    }
+  };
+  assert.equal(await readsAcross(400), await readsAcross(4));
+});
+
 test('a reader’s roadmap the device holds whole opens from its copy with no connection, once the engine has taken its subscription', async () => {
   const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
   try {

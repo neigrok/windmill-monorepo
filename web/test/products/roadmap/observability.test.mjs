@@ -26,6 +26,7 @@ const doc = readFileSync(join(web, 'OBSERVABILITY.md'), 'utf8');
 const roadmap = doc.slice(doc.indexOf('## Roadmap'));
 const eventsTable = roadmap.slice(roadmap.indexOf('### Events'), roadmap.indexOf('### When an event stays silent'));
 const failuresTable = roadmap.slice(roadmap.indexOf('### Technical failures'));
+const documentedOperations = namesIn(failuresTable, /^\| `(roadmap-[a-z-]+)` \|/gm);
 
 test('every event the roadmap emits has its row in OBSERVABILITY.md, and every row still has an emitter', () => {
   const inCode = [...new Set([
@@ -36,15 +37,6 @@ test('every event the roadmap emits has its row in OBSERVABILITY.md, and every r
   ])].sort();
   const documented = namesIn(eventsTable, /^\| [^|]+ \| `([a-z_]+)` \|/gm);
   assert.deepEqual(inCode, documented);
-});
-
-// The pure domain reports nothing (domain-layering.test.js), so a name it spells, such as a Coach ability's refusal code,
-// is no operation.
-test('every Sentry operation the roadmap reports has its row in OBSERVABILITY.md, and every row still reports', () => {
-  const reporting = sources.filter((source) => !source.path.startsWith(join('src', 'products', 'roadmap', 'domain'))).map((source) => source.text).join('\n');
-  const reported = namesIn(reporting, /'(roadmap-[a-z]+(?:-[a-z]+)*)'/g);
-  const documented = namesIn(failuresTable, /^\| `(roadmap-[a-z-]+)` \|/gm);
-  assert.deepEqual(reported, documented);
 });
 
 // One row of the events table: { door: { values: ['a', 'b'], optional: false } }, by event name.
@@ -229,35 +221,69 @@ test('the doors into a step’s tree, what an owner’s room knows of its trees,
   assert.match(failuresTable, new RegExp(`^\\| \`roadmap-plant\` \\|[^\\n]*\`reason: ${BirthFailure.REPORTED.join('/')}\``, 'm'));
 });
 
-const REPORTERS = new Set(['reportRoadmapFailure', 'reportUnexpectedFailure', 'report', 'reportFailure']);
+// Each function a roadmap source reports through, by where its operation stands among its arguments.
+const REPORTERS = new Map([['reportRoadmapFailure', 0], ['reportUnexpectedFailure', 0], ['report', 0], ['reportFailure', 0],
+  ['reportExportFailure', 0], ['writeFailure', 0], ['capture', 1], ['captureError', 1]]);
 const OPERATION = /^roadmap-[a-z]+(?:-[a-z]+)*$/;
 
-// A literal operation, none at all, or the name `operation` standing for one written literally where it is given.
-function isStaticOperation(node) {
-  if (node.type === 'Literal') return node.value === null || OPERATION.test(String(node.value));
-  if (node.type === 'Identifier') return node.name === 'operation';
-  if (node.type === 'MemberExpression') return node.property.name === 'operation';
-  if (node.type === 'LogicalExpression') return isStaticOperation(node.left) && isStaticOperation(node.right);
-  if (node.type === 'ConditionalExpression') return isStaticOperation(node.consequent) && isStaticOperation(node.alternate);
-  return false;
+// The operations a static operation names: a literal, none at all, or the name `operation` standing for one written
+// literally where it is given; null for an operation only the running code knows.
+function operationNames(node) {
+  if (node.type === 'Literal') {
+    if (node.value === null) return [];
+    return OPERATION.test(String(node.value)) ? [node.value] : null;
+  }
+  if (node.type === 'Identifier') return node.name === 'operation' ? [] : null;
+  if (node.type === 'MemberExpression') return node.property.name === 'operation' ? [] : null;
+  const branches = node.type === 'LogicalExpression' ? [node.left, node.right] : node.type === 'ConditionalExpression' ? [node.consequent, node.alternate] : null;
+  const names = branches?.map(operationNames);
+  return names?.every(Boolean) ? names.flat() : null;
 }
 
+// What a source reports to Sentry: each operation a reporter is handed, or an `operation` is given that one is later
+// handed, and each report that names no static operation or builds its message at run time. A name spelled anywhere
+// else, a mark or a refusal code, is no operation.
+function readReports(path, ast) {
+  const found = { operations: new Set(), problems: [] };
+  const named = (operation) => {
+    const names = operationNames(operation);
+    if (names) names.forEach((name) => found.operations.add(name));
+    else found.problems.push(`${path}: an operation that is not a literal`);
+  };
+  walk(ast, (node) => {
+    const given = [
+      node.type === 'Property' && !node.computed && node.key.name === 'operation' && node.value.type !== 'AssignmentPattern' && node.value,
+      node.type === 'AssignmentPattern' && node.left.name === 'operation' && node.right,
+      node.type === 'VariableDeclarator' && node.id.name === 'operation' && node.init,
+    ].find(Boolean);
+    if (given) named(given);
+    if (node.type !== 'CallExpression' || !REPORTERS.has(calleeName(node))) return;
+    const at = REPORTERS.get(calleeName(node));
+    const [operation, error] = node.arguments.slice(at);
+    if (!operation || operation.type === 'SpreadElement') return;
+    named(operation);
+    const built = error?.type === 'NewExpression' ? error.arguments[0] : null;
+    if (built && built.type !== 'Literal') found.problems.push(`${path}: a report whose error message is built at run time`);
+  });
+  return found;
+}
+
+test('every Sentry operation the roadmap reports has its row in OBSERVABILITY.md, and every row still reports', async () => {
+  const reported = (await parsedSources).flatMap(({ path, ast }) => [...readReports(path, ast).operations]);
+  assert.deepEqual([...new Set(reported)].sort(), documentedOperations);
+});
+
+test('an operation is what a report is handed: a roadmap-* name elsewhere is none, and a report of a name the table lacks is one', () => {
+  const documented = new Set(documentedOperations);
+  const read = (path, text) => readReports(path, parse(text, { ecmaVersion: 'latest', sourceType: 'module' }));
+  const elsewhere = read('mark.js', "const MARK = 'roadmap-x'; performance.mark(MARK); reportRoadmapFailure('roadmap-load', error);");
+  const unlisted = read('report.js', "this.report('roadmap-x', error); capture('issue', 'roadmap-y', [], '/app/roadmap');");
+  assert.deepEqual({ elsewhere: [...elsewhere.operations], unlisted: [...unlisted.operations] }, { elsewhere: ['roadmap-load'], unlisted: ['roadmap-x', 'roadmap-y'] });
+  assert.deepEqual({ elsewhere: documented.has('roadmap-load'), unlisted: [...unlisted.operations].filter((name) => documented.has(name)) },
+    { elsewhere: true, unlisted: [] });
+});
+
 test('every Sentry report names a static operation and builds no message from what someone wrote', async () => {
-  const problems = [];
-  for (const { path, ast } of await parsedSources) {
-    walk(ast, (node) => {
-      const given = [
-        node.type === 'Property' && !node.computed && node.key.name === 'operation' && node.value.type !== 'AssignmentPattern' && node.value,
-        node.type === 'AssignmentPattern' && node.left.name === 'operation' && node.right,
-        node.type === 'VariableDeclarator' && node.id.name === 'operation' && node.init,
-      ].find(Boolean);
-      if (given && !isStaticOperation(given)) problems.push(`${path}: an operation that is not a literal`);
-      if (node.type !== 'CallExpression' || !REPORTERS.has(calleeName(node)) || node.arguments.length === 0) return;
-      const [operation, error] = node.arguments;
-      if (!isStaticOperation(operation)) problems.push(`${path}: an operation that is not a literal`);
-      const built = error?.type === 'NewExpression' ? error.arguments[0] : null;
-      if (built && built.type !== 'Literal') problems.push(`${path}: a report whose error message is built at run time`);
-    });
-  }
+  const problems = (await parsedSources).flatMap(({ path, ast }) => readReports(path, ast).problems);
   assert.deepEqual(problems, []);
 });
