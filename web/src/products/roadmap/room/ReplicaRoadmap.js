@@ -9,7 +9,7 @@ import { FixedZone, Instant, Moment } from '../../../platform/domain-kit/time.js
 import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
 import { RoadmapAccount } from '../domain/account.js';
 import { LegendRead } from '../domain/reads.js';
-import { readRoadmap } from '../domain/roadmaps.js';
+import { readRoadmap, roadmapIsRead } from '../domain/roadmaps.js';
 import { RoadmapScopes } from '../domain/roadmapRules.js';
 import { StepLink, StepNote, Subtask } from '../domain/workspace.js';
 import { Opening, TreePlace } from '../model/Opening.js';
@@ -21,8 +21,11 @@ const TIMELESS = new Moment(new Instant(0), new FixedZone(0));
 // scope's records as drawn and as stored, which keeps a step whose delete the person can still undo, and its owner's
 // overlay with the records of it a queued entry still changes (`queued`); `read` says the device holds the server's whole
 // copy of it: the first pull of its tree scope, and of the owner's overlay for one of the person's own, has ended; `made`
-// that the device made it (its `made:<tree>` row).
+// that the device made it (its `made:<tree>` row). The reading hands the same holding on while its records are the same,
+// so the domain reads each roadmap once while it stays as it is.
 export class HeldRoadmap {
+  #read = null;
+
   constructor({ id, record = null, tree = [], stored = tree, overlay = [], queued = [], read = true, made = false }) {
     this.id = id;
     this.record = record;
@@ -38,8 +41,15 @@ export class HeldRoadmap {
   // Whether its tree scope holds anything at all: a roadmap the device has read and holds nothing of is in no address.
   get holds() { return this.records.length > 0; }
 
-  // The domain's roadmap (`readRoadmap`).
-  tree(registry) { return readRoadmap(this.id, this.copy(registry)); }
+  // Whether the domain reads it as read (`roadmapIsRead`), asked without reading it: the overlay counts only for the
+  // person's own, as `copy` reads it.
+  get readable() { return roadmapIsRead({ records: this.records, overlaid: this.record ? this.overlay : [], read: this.read, made: this.made }); }
+
+  // The domain's roadmap (`readRoadmap`), read once.
+  tree(registry) {
+    if (this.#read?.registry !== registry) this.#read = { registry, tree: readRoadmap(this.id, this.copy(registry)) };
+    return this.#read.tree;
+  }
 
   // The roadmap as the domain reads it (`readRoadmap`, Coach's `readStanding`), the overlay read only for the person's
   // own: the room shows a reader its owner's marks, which the server reads.
@@ -85,24 +95,27 @@ function openingOf(opening, title, told) {
 // The roadmaps the replica holds, as the domain's account reads them, and each in the room's shapes, the open one first
 // among them. `held` is every roadmap of the account's list and every other roadmap the room reads (the open one, and the
 // roadmaps above it); `listRead` says the device has read the account's list, so a roadmap missing from it is someone
-// else's.
+// else's. The account is read on first asking, so a reading still waiting on the open roadmap's pull reads no roadmap.
 export class ReplicaRoadmap {
+  #account = null;
+
   constructor(registry, treeId, held, { listRead = true } = {}) {
     this.registry = registry;
     this.treeId = treeId;
     this.held = new Map(held.map((roadmap) => [roadmap.id, roadmap]));
     this.listRead = listRead;
-    this.account = new RoadmapAccount(held.map((roadmap) => roadmap.tree(registry)));
     Object.freeze(this);
   }
 
+  get account() { return (this.#account ??= new RoadmapAccount([...this.held.values()].map((roadmap) => roadmap.tree(this.registry)))); }
+
   get open() { return this.held.get(this.treeId); }
 
-  // `waiting` while the device has not read the roadmap, a roadmap above it or, for one not in it, the account's list
-  // (`HeldRoadmap.read`: the server's whole copy, or one the device made); `missing` where it holds no such roadmap, or
-  // the roadmap is hidden, so it is in no address (§5); else `open`.
+  // `waiting` while the device has not read the roadmap (`HeldRoadmap.readable`: the server's whole copy, or one the device
+  // made), a roadmap above it or, for one not in it, the account's list; `missing` where it holds no such roadmap, or the
+  // roadmap is hidden, so it is in no address (§5); else `open`.
   get state() {
-    if (this.account.trees.get(this.treeId)?.read !== 'loaded' || (!this.mine && !this.listRead)) return 'waiting';
+    if (!this.open?.readable || (!this.mine && !this.listRead)) return 'waiting';
     if (!this.open.holds) return 'missing';
     // A roadmap the server is still answering for may yet stand: its meta can arrive after its steps.
     const { standing } = this.account.locate(this.treeId);

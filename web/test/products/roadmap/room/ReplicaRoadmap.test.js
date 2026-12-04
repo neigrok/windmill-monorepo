@@ -97,3 +97,29 @@ test('of two kinds that wear one hue, the legend shows the one born first', asyn
     a.close();
   }
 });
+
+test('a roadmap a pull is still bringing waits without being read, and once read the domain reads it once while it stays the same', async () => {
+  const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
+  try {
+    const { tree } = committed(await a.runner.runAct(new CreateRoadmap('My year', { steps: [{ key: 'sail', label: 'Learn to sail' }], links: [] })));
+    const served = a.engine.observe(RoadmapScopes.tree(tree)).getSnapshot().drawn.map((record) => ({ ...record, ru: 1_800_000_000_000 }));
+    let reads = 0;
+    class Counted extends HeldRoadmap {
+      copy(registry) {
+        reads += 1;
+        return super.copy(registry);
+      }
+    }
+    const pulling = new Counted({ id: tree, tree: served, read: false });
+    assert.deepEqual({ state: new ReplicaRoadmap(roadmapRegistry, tree, [pulling]).state, readable: pulling.readable, reads },
+      { state: 'waiting', readable: false, reads: 0 });
+
+    const whole = new Counted({ id: tree, tree: served, read: true });
+    const first = new ReplicaRoadmap(roadmapRegistry, tree, [whole]);
+    const second = new ReplicaRoadmap(roadmapRegistry, tree, [whole]);
+    assert.deepEqual({ states: [first.state, second.state], titles: [first.seed.title, second.seed.title], same: first.account.trees.get(tree) === second.account.trees.get(tree), reads },
+      { states: ['open', 'open'], titles: ['My year', 'My year'], same: true, reads: 1 });
+  } finally {
+    a.close();
+  }
+});

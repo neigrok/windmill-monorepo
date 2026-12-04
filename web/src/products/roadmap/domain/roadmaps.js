@@ -103,17 +103,24 @@ export const RoadmapMeta = new EntityType({
 // links as `readTree` reads them, absent ones included, its meta, with the roadmap a fork was copied from, and its kinds. `overlay` reads its owner's overlay for
 // the marks and pointers, null where the reader takes none (a roadmap someone else owns); `queued` are the overlay's
 // records an entry the device still queues changes. `listed` is its record in the person's own list, null where it is
-// not theirs, and says whether it is present and where it sits; without it the meta says where. `read` says the device
-// holds the server's whole copy of the roadmap: the first pull of every scope it is read through has ended. Before that
-// it is read only where it holds records of it and the device made it: it notes the roadmaps it made (`made`, its
-// `made:<tree>` row), or the server has sent none of the records it holds, nor of its overlay (none carries the
-// server's `ru`). A roadmap the device made reads as read while each of its scopes boots, whatever order they boot in;
-// of any other, a pull under way leaves it unread, whatever it has brought.
+// not theirs, and says whether it is present and where it sits; without it the meta says where. Whether it is read is
+// `roadmapIsRead`'s.
 // §5 Dates: the server has received a mark once no entry the device queues still changes it, and its time is its
 // record's `ru`, the server's; a mark an entry still changes is the device's, timed by its stamp. A roadmap was last
 // changed when the server last received a record of it: the newest `ru` among its record, its tree scope's and its
 // overlay's; and it was last stamped at the time of the newest engine stamp among them as the device holds them, which
 // orders a roadmap no server has received.
+// Whether the device reads a roadmap: it holds the server's whole copy of it (`read`: the first pull of every scope it is
+// read through has ended), or it holds records of its tree scope (`records`) and the device made it: it notes the roadmaps
+// it made (`made`, its `made:<tree>` row), or the server has sent none of the records it holds, nor of its overlay
+// (`overlaid`; none carries the server's `ru`). A roadmap the device made reads as read while each of its scopes boots,
+// whatever order they boot in; of any other, a pull under way leaves it unread, whatever it has brought. It reads no
+// record's fields, so a reading waiting on a pull asks it without reading the roadmap.
+/** @param {{ records: ReceivedRecord[], overlaid: ReceivedRecord[], read: boolean, made: boolean }} held */
+export function roadmapIsRead({ records, overlaid, read, made }) {
+  return read || (records.length > 0 && (made || [...records, ...overlaid].every((record) => typeof record.ru !== 'number')));
+}
+
 /**
  * @param {string} id
  * @param {{ listed?: ReceivedRecord | null, tree: Reader, overlay?: Reader | null, queued?: { t: string, id: import('../../../platform/domain-kit/entities.js').RecordID }[], read?: boolean, made?: boolean }} held
@@ -132,11 +139,10 @@ export function readRoadmap(id, { listed = null, tree, overlay = null, queued = 
     .flatMap((record) => (record === null ? [] : [record.born, record.life?.[1], ...Object.values(record.f ?? {}).map(([, stamp]) => stamp)]))
     .reduce((latest, stamp) => (typeof stamp === 'string' && (latest === null || Stamp.parse(stamp).ms > latest) ? Stamp.parse(stamp).ms : latest),
       /** @type {number | null} */ (null));
-  const madeHere = records.length > 0 && (made || [...records, ...overlaid].every((record) => typeof record.ru !== 'number'));
   return new RoadmapTree({
     id,
     present: listed === null || alive(listed),
-    read: read || madeHere ? 'loaded' : 'unread',
+    read: roadmapIsRead({ records, overlaid, read, made }) ? 'loaded' : 'unread',
     own: listed !== null,
     updatedAt,
     stampedAt,
