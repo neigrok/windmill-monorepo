@@ -184,8 +184,7 @@ public struct PageApplier: Sendable {
 
   // The tree and overlay scopes a row of the governing type governs; none for any other row.
   func governed(by row: Row) -> [ScopeRef] {
-    guard registry.type(row.key.type)?.governsTree == true, let tree = row.key.id.string else { return [] }
-    return [.tree(tree), .overlay(tree)]
+    registry.governedScopes(of: row.key)
   }
 
   // The scopes a dead governing row among `rows` ends, whose entries its transaction reads (`receive`).
@@ -304,7 +303,10 @@ public struct PageApplier: Sendable {
     guard replica.cursors[scope]?.cleanSeq != nil else { return (0, false) }
     let covered = replica.covered(in: scope)
     let slice = covered.prefix(count)
-    for entry in slice { try replica.settle(entry.localId) }
+    for entry in slice {
+      JoinedPredictions(registry: registry).rebaseCovered(entry.localId, in: &replica)
+      try replica.settle(entry.localId)
+    }
     return (slice.count, covered.count > count)
   }
 

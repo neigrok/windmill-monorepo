@@ -280,12 +280,24 @@ public struct PushPlanner: Sendable {
   }
 
   // §7.4 held back, by commit order: the ready entries that depend (§7.7 step 3) on a held or held-back entry or on an
-  // orphan awaiting its result (sent, or returned to ready), or touch, by a delta, a guard or a prediction in any scope,
-  // a record an earlier held-back entry touches.
+  // orphan awaiting its result (sent, or returned to ready), that carry the born of a joined prediction (§7.7) until a pull
+  // covers its scope, or touch, by a delta, a guard or a prediction in any scope, a record an earlier held-back entry touches.
   func heldBack(in replica: LoadedReplica) -> Set<Int64> {
     var sources = Dependents(registry: registry)
     var touched: Set<ScopedKey> = []
     var back: Set<Int64> = []
+    struct Unknown: Hashable { let record: ScopedKey; let born: Stamp }
+    let joined = JoinedPredictions(registry: registry)
+    let unknown = Set(replica.numberingEntries.flatMap(joined.of).compactMap { item in
+      item.delta.lattice.born.map { Unknown(record: ScopedKey(scope: item.scope, key: item.delta.key), born: $0) }
+    })
+    let carriesUnknown = { (entry: OutboxEntry) in
+      entry.effects().contains { effect in
+        effect.deltas.contains { delta in
+          [delta.lattice.born, delta.lattice.life?.stamp].compactMap { $0 }.contains { unknown.contains(Unknown(record: ScopedKey(scope: effect.scope, key: delta.key), born: $0)) }
+        }
+      }
+    }
     for entry in replica.numberingEntries {
       if entry.state == .ready {
         let written: [ScopedKey] = entry.effects().flatMap { (effect: ScopedDeltas) -> [ScopedKey] in
@@ -293,7 +305,7 @@ public struct PushPlanner: Sendable {
         }
         let guarded: [ScopedKey] = entry.intent.guards.map { ScopedKey(scope: entry.scope, key: $0.key) }
         let records: [ScopedKey] = written + guarded
-        if sources.part(of: entry).any || records.contains(where: touched.contains) {
+        if sources.part(of: entry).any || carriesUnknown(entry) || records.contains(where: touched.contains) {
           back.insert(entry.commitOrder)
           touched.formUnion(records)
         }
@@ -411,6 +423,7 @@ public struct PushPlanner: Sendable {
         inverses.resolveReferences(of: acked, epoch: epoch, in: &replica)
       }
       try inverses.settle(entry, by: result, epoch: epoch, in: &replica)
+      JoinedPredictions(registry: registry).rebaseCovered(entry.localId, in: &replica)
       try replica.settle(entry.localId)
     }
   }
@@ -1035,6 +1048,78 @@ public struct PushPlanner: Sendable {
     replica.updateJournal { journal in
       for index in journal.acts.indices { journal.acts[index].local = journaled(journal.acts[index].local) }
       for index in journal.cancellations.indices { journal.cancellations[index].local = journaled(journal.cancellations[index].local) }
+    }
+  }
+}
+
+// MARK: - Joined predictions (§7.7)
+
+// The records an acked command predicted creating in a scope its write map joined to another governing record's (a retained
+// target of a governing type whose id moved), which no receipt stamped. The server created none of them, so their predicted
+// borns name no incarnation it holds, until a pull of that scope shows which one does: until then the entries carrying one are
+// held back (§7.4), and the pull that covers the scope rebases them (§7.5 step 2).
+struct JoinedPredictions {
+  let registry: Registry
+
+  // Each joined prediction of `command`, while its projection is uncovered.
+  func of(_ command: OutboxEntry) -> [(scope: ScopeRef, delta: Delta)] {
+    guard command.state == .acked, let predictions = command.predictions else { return [] }
+    let joined = Set((command.writeTargets ?? []).filter { $0.from != $0.key.id }.flatMap { registry.governedScopes(of: $0.key) })
+    return predictions.filter { !$0.covered && joined.contains($0.scope) }.flatMap { projection in
+      let rows = command.acceptedEffects?.first { $0.scope == projection.scope }?.rows ?? []
+      let stamped = { (delta: Delta) in rows.contains { $0.key == delta.key && $0.slots.contains { $0.slot == .born } } }
+      return projection.deltas.filter { $0.creates && !stamped($0) }.map { (projection.scope, $0) }
+    }
+  }
+
+  // The pull covers `scope`, a joined projection of `command`. Each record the command predicted there takes, in the queued
+  // entries after it that carry its predicted born, the identity the scope gives it: the born of its confirmed row, or, dead,
+  // of its spent id (which then meets record-dead); with neither, the first such delta becomes the record's create at its
+  // entry's stamp, the prediction's values under its own, and the later ones carry that create's born. A record whose row and
+  // entries the load did not read is left unchanged, and its entries go as they are.
+  func rebase(_ command: OutboxEntry, in scope: ScopeRef, replica: inout LoadedReplica) {
+    for (_, predicted) in of(command) {
+      guard let unknown = predicted.lattice.born, replica.confirmed[scope]?.wasRead(predicted.key) == true || replica.wholeScopes,
+            replica.holdsEntries(touching: predicted.key, in: scope) else { continue }
+      var born = replica.rows(scope).row(predicted.key)?.lattice.born ?? replica.spentIDs(scope)[predicted.key]?.born
+      let carriers = replica.loadedEntries.map(\.entry).filter { $0.commitOrder > command.commitOrder && $0.isQueued }
+      for carrier in carriers {
+        replica.update(entry: carrier.localId) { entry in
+          let stamp = entry.stamp
+          let rebased = { (delta: Delta) -> Delta in
+            guard delta.key == predicted.key, delta.lattice.born == unknown || delta.lattice.life?.stamp == unknown else { return delta }
+            var moved = delta
+            guard let known = born else {
+              born = stamp
+              moved.lattice.born = stamp
+              moved.lattice.life = Life(.alive, stamp)
+              moved.lattice.fields = predicted.lattice.fields.mapValues { Register($0.value, stamp) }.merging(delta.lattice.fields) { _, own in own }
+              return moved
+            }
+            if moved.lattice.born == unknown { moved.lattice.born = known }
+            if let life = moved.lattice.life, life.stamp == unknown { moved.lattice.life = Life(life.state, known) }
+            return moved
+          }
+          if entry.scope == scope { entry.intent.deltas = entry.intent.deltas.map(rebased) }
+          if let predictions = entry.predictions {
+            entry.predictions = predictions.map { projection in
+              guard projection.scope == scope else { return projection }
+              var rebasedProjection = projection
+              rebasedProjection.deltas = projection.deltas.map(rebased)
+              return rebasedProjection
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Rebases every joined projection of `localId` the replica's cursors now cover, before its coverage is marked (§7.5 step 2).
+  func rebaseCovered(_ localId: String, in replica: inout LoadedReplica) {
+    guard let command = replica.entry(localId) else { return }
+    for scope in Set(of(command).map(\.scope)) where replica.known[scope] != .gone {
+      guard let projection = command.predictions?.first(where: { $0.scope == scope }), replica.covers(command, in: scope, at: projection.resultSeq) else { continue }
+      rebase(command, in: scope, replica: &replica)
     }
   }
 }

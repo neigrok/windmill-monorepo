@@ -205,6 +205,12 @@ extension Registry {
     types.first(where: \.governsTree)
   }
 
+  // The scopes the record `key` governs: a tree's own scope and its owner's overlay of it; none for another type.
+  public func governedScopes(of key: RecordKey) -> [ScopeRef] {
+    guard type(key.type)?.governsTree == true, let tree = key.id.string else { return [] }
+    return [.tree(tree), .overlay(tree)]
+  }
+
   // A tree or overlay scope's governing record, and the product scope it lives in, where §7.1 step 2 and §7.9 read it; nil
   // for any other scope.
   public func governingRecord(of scope: ScopeRef) -> (key: RecordKey, scope: ScopeRef)? {

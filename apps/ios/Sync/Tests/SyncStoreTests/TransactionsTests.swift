@@ -32,6 +32,21 @@ struct TransactionsTests {
     #expect(acts.stored == acts.expected && acts.untaken == 0, "\(vector)")
   }
 
+  static let roadmap = try! Registry(json: Corpus.registryFile("roadmap"))
+
+  // §7.7 joined predictions through SQLite's partial loads: the roadmap vectors of a sub-roadmap the server joins to
+  // another, whose settles read the records queued entries carry and whose numbering reads the joined command.
+  static let joined = try! Corpus.files().filter { $0.path == "roadmap/client.json" }.flatMap { try Corpus.vectors(in: $0) }
+    .filter { $0.name.contains("join") }
+
+  @Test(arguments: joined)
+  func aJoinedSubRoadmapsVectorHoldsThroughTheStore(_ vector: CorpusVector) throws {
+    let answer = try ClientSteps.run(vector.input, registry: Self.roadmap) { device, limits in
+      try StoredDevice(seeding: device, registry: Self.roadmap, limits: limits)
+    }
+    #expect(answer == vector.expect, "\(vector)")
+  }
+
   // Steps beyond the corpus, each run through the planners and through the store: the two must agree exactly, and
   // `returns` names what the steps must answer.
   static let beyond: [(name: String, steps: String, returns: [String])] = [
@@ -403,7 +418,14 @@ struct TransactionsTests {
           AND outbox.replica = 1 AND outbox.state = 'acked' AND outbox.result_epoch = 'ep-1'
         ORDER BY outbox.commit_order LIMIT 33
         """
-      return [unprojected, projected]
+      let joined: String = """
+        SELECT DISTINCT outbox_touch.type, outbox_touch.id FROM outbox_touch JOIN outbox USING (local_id)
+        WHERE outbox_touch.scope = 'self/probe' AND outbox.replica = 1 AND outbox.state IN ('held', 'ready') AND EXISTS (
+          SELECT 1 FROM outbox_projection JOIN outbox AS command USING (local_id)
+          WHERE outbox_projection.scope = 'self/probe' AND outbox_projection.covered = 0 AND outbox_projection.result_seq <= \(seq)
+            AND command.replica = 1 AND command.state = 'acked' AND command.result_epoch = 'ep-1' AND command.write_targets IS NOT NULL)
+        """
+      return [unprojected, projected, joined]
     }
     let scope: (String) -> [String] = { scope in
       let entries: String = "SELECT local_id FROM outbox WHERE replica = 1 AND scope = '\(scope)'"

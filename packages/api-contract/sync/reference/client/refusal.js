@@ -439,11 +439,10 @@ export function joinedPredictions(registry, command) {
 }
 
 // §7.5 step 2: a pull covers `scope`, a joined projection of `command`. Each record the command predicted there takes,
-// in the queued entries after it that carry its predicted born, the identity the scope's confirmed rows give it: the
-// born of its row, alive, or dead as its spent id keeps it (which then meets record-dead, as a write to a record deleted
-// elsewhere does).
-// With no row, the first such delta becomes the record's create at its entry's stamp, the prediction's values under its
-// own, and the later ones carry that create's born.
+// in the queued entries after it that carry its predicted born, the identity the scope gives it: the born of its
+// confirmed row, or, dead, of its spent id (which then meets record-dead, as a write to a record deleted elsewhere
+// does). With neither, the first such delta becomes the record's create at its entry's stamp, the prediction's values
+// under its own, and the later ones carry that create's born.
 export function rebaseJoined(replica, registry, command, scope) {
   for (const { delta: predicted } of joinedPredictions(registry, command).filter((item) => item.scope === scope)) {
     const unknown = predicted.born;
