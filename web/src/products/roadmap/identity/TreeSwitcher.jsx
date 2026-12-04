@@ -49,6 +49,7 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
   const [draft, setDraft] = useState('');
   const [confirmId, setConfirmId] = useState(null);
   const [flashId, setFlashId] = useState(null);
+  const [menuHeight, setMenuHeight] = useState(null);
   const costId = useId();
   const rootRef = useRef(null);
   const triggerRef = useRef(null);
@@ -100,6 +101,9 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
     return () => { cancelled = true; };
   }, [open, listTrees]);
 
+  // The menu ends a window margin above the bottom edge, never shorter than a few rows, and its rows scroll inside it.
+  const fitMenu = () => setMenuHeight(Math.max(FEWEST_PX, Math.floor(window.innerHeight - rootRef.current.getBoundingClientRect().bottom - MENU_GAP - WINDOW_MARGIN)));
+
   useEffect(() => {
     if (!open) return undefined;
     // Clicking away commits an in-flight rename: blur may never fire once the menu unmounts.
@@ -120,9 +124,11 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
     };
     document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', fitMenu);
     return () => {
       document.removeEventListener('pointerdown', onDown);
       document.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', fitMenu);
     };
   }, [open]);
 
@@ -263,7 +269,10 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => {
-          if (!open) track('roadmap_sheet', { step: 'open', door: 'switcher' });
+          if (!open) {
+            track('roadmap_sheet', { step: 'open', door: 'switcher' });
+            fitMenu();
+          }
           setOpen((v) => !v);
         }}
         style={{
@@ -281,7 +290,7 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
       </button>
 
       {open && (
-        <div ref={menuRef} role="menu" tabIndex={-1} style={menu}>
+        <div ref={menuRef} role="menu" tabIndex={-1} style={{ ...menu, maxHeight: menuHeight ?? undefined }}>
           <div style={groupLabel}>{t('roadmap.switcher.yours')}</div>
           {rows.map((tree) => {
             const isCurrent = tree.id === current?.id;
@@ -466,9 +475,15 @@ function Ring({ done = 0, total, kind, onFirstLine = false }) {
 }
 
 // The menu and its rows as I.12 draws them: a 320px surface of 36px rows 2px apart; a confirming row's words wrap inside it.
+const MENU_GAP = 6;
+const WINDOW_MARGIN = 16;
+const FEWEST_PX = 120;
 const menu = {
-  position: 'absolute', top: 'calc(100% + 6px)', left: 0, display: 'flex', flexDirection: 'column', gap: 2,
-  width: 320, maxWidth: 'calc(100vw - 32px)', boxSizing: 'border-box', padding: 6,
+  position: 'absolute', top: `calc(100% + ${MENU_GAP}px)`, left: 0,
+  // Grid rows hold their height while the menu scrolls; the one column holds its width, so a long title truncates.
+  display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', alignContent: 'start', gap: 2,
+  width: 320, maxWidth: `calc(100vw - ${2 * WINDOW_MARGIN}px)`, boxSizing: 'border-box', padding: 6,
+  overflowY: 'auto', overscrollBehavior: 'contain', scrollPaddingBlock: 6,
   background: 'var(--surface-card)', border: '1px solid var(--border-default)',
   borderRadius: 'var(--radius-surface)', boxShadow: 'var(--shadow-lg)', zIndex: 40,
   fontFamily: 'var(--font-text)', animation: 'wm-fade-in-up var(--duration-fast) var(--ease-soft)',
