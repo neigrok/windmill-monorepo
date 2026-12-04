@@ -965,12 +965,17 @@ doubles from one minute to an hour for a grant the service did not answer. The s
 any other grant of the account, and never refuses a Close or a Reopen. A Fund of a period whose reference the service
 holds under another account or another period answers `conflict`: the line `subscription.grant.deliver` `conflict`
 and a Sentry warning of that name say a paid period is left unfunded in the AI service, and the sweep asks again each
-day. The first deploy whose `migrate` meets the schema step `period_grants_owed_for_ai_grant_starts` owes every
-running period's grant to the service once more, so that a grant the service stored before it kept a Fund's period as
-stated takes its start from a replayed Fund: the `migrate` one-shot's log holds a `NOTICE` reading `period_grants: N
-grants of running periods owed to the AI service again`, and the sweep's passes that follow, 20 grants a minute, write
-one `subscription.grant.deliver` line for each, `funded` with `step=reopen code=ok` for an open grant and `closed` or
-`unchanged` for a closed one. A grant still owed five minutes on is an Issue under `subscription.grant.deliver`,
+day. A grant the service stored before its `0004_grant_requested_start_and_legs.sql` may start later than the period
+it was paid for; a replayed Fund records that start only on a service that carries that migration. The first deploy
+whose `migrate` meets the schema step `period_grants_owed_for_ai_grant_starts` owes every running period's grant to the
+service once more: the `migrate` one-shot's log holds a `NOTICE` reading `period_grants: N grants of running periods
+owed to the AI service again`, and the sweep's passes that follow, 20 grants a minute, write one
+`subscription.grant.deliver` line for each, `funded` with `step=reopen code=ok` for an open grant and `closed` or
+`unchanged` for a closed one. The server can start before the deploy replaces the AI container, so those passes may
+reach a service without `0004`, which answers `replay` and records nothing; what records every start is the daily
+re-check, which sends each open grant of a running period again within 24 h. The service logs each start it records
+on its `grant.fund` line as `recorded_start`, and its [RUNBOOK](../../services/ai/RUNBOOK.md) has a read-only query
+counting the grants of running periods whose start is still unrecorded. A grant still owed five minutes on is an Issue under `subscription.grant.deliver`,
 outcome `owed`, tagged with the step and the door's answer (`401` is a funding secret the two containers do not
 share). With
 `AI_INTERNAL_URL` and `AI_FUNDING_SECRET` unset the server says at start that the grants door is off; that, or the

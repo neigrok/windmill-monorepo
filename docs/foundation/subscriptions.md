@@ -509,11 +509,13 @@ so the follower never waits on that service (its INV-15):
   whole. A Fund under a reference it holds replays the same account and period and is a `conflict` for
   any other; a Close keeps the earliest close and a Reopen clears it, and neither is ever a `conflict`.
   It knows no erasure. A `conflict` is reported as a warning once, and a repeat of it is a line.
-- A grant the AI service stored before its ledger kept a Fund's period as stated may start later than
-  the period it was funded for, until a Fund of it is replayed, which records that start. The first
-  apply of `db/schema.sql` that meets its step `period_grants_owed_for_ai_grant_starts` owes every
-  running period's grant once more, so the sweep's next passes bring each one to the service: an open
-  one as a Fund the service replays, then a Reopen.
+- A grant the AI service stored before its `0004_grant_requested_start_and_legs.sql` may start later
+  than the period it was funded for, until a replayed Fund of it reaches a service that carries that
+  migration, which records the start. The first apply of `db/schema.sql` that meets its step
+  `period_grants_owed_for_ai_grant_starts` owes every running period's grant once more, so the sweep's
+  next passes bring each one to the service; those may reach a service the deploy has not replaced yet,
+  which records nothing. The daily re-check, which brings each open grant again within 24 h, is what
+  records every start.
 - A subscription ledger restored from a backup older than a refund leaves the grant closed in both
   ledgers: the period's last statement there is its recording, which reopens nothing.
 

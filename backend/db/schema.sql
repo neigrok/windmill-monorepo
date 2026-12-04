@@ -1185,9 +1185,10 @@ begin
 end $$;
 create or replace trigger users_close_period_grants before delete on users
   for each row execute function close_period_grants();
--- A grant the AI service stored before its ledger kept a Fund's period as stated may start later than the period it was
--- funded for, until a Fund of it is replayed, which records that start (docs/foundation/subscriptions.md §6.3). Once,
--- every running period's grant is owed again, so the grant sweep brings each one to the service in its next passes.
+-- A grant the AI service stored before its 0004_grant_requested_start_and_legs.sql may start later than the period it
+-- was funded for, until a replayed Fund of it reaches a service that carries that migration (docs/foundation/
+-- subscriptions.md §6.3). Once, every running period's grant is owed again, so the grant sweep brings each one to the
+-- service in its next passes; the daily re-check brings each again within 24 h.
 do $$
 declare
   owed_at bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint;
