@@ -19,11 +19,13 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -137,10 +139,12 @@ struct FakeClock : Clock {
 };
 
 // The AI service's ledger behind its grants door, as a case reads it and restores it from a backup: each grant under
-// its reference, as the account, the period it was funded for and its close.
+// its reference, as the account, the start its Fund requested (none for a grant stored before the service kept it),
+// the period it is funded for and its close.
 struct AiLedger : AiGrantDoor {
   struct Grant {
     std::string account;
+    std::optional<std::int64_t> requestedStart;
     std::int64_t start = 0;
     std::int64_t end = 0;
     std::optional<std::int64_t> closedAt;
@@ -163,26 +167,31 @@ struct AiLedger : AiGrantDoor {
   }
 };
 
-// The AI service's ledger as ai-service.md §5.5 decides grants. Fund stores a new reference's period as sent, beside
-// any grant the account holds, overlapping or not; under a reference it holds, it replays the same account and period
-// and conflicts with any other. Close keeps the earliest close and Reopen clears it; neither looks at another grant.
+// The AI service's ledger as ai-service.md §5.5 decides grants, its answers and rows pinned by the sequences of
+// packages/api-contract/ai/grants/allocation.json. Fund stores a new reference's period as sent, beside any grant the
+// account holds, overlapping or not; under a reference it holds, it replays the same account and period, and a grant
+// with no requested start the same account and end from a start no later than its own, which it takes; any other is a
+// conflict. Close keeps the earliest close and Reopen clears it; neither looks at another grant.
 struct ModelAiLedger : AiLedger {
   std::map<std::string, Grant> held;
 
   GrantAnswer fund(const std::string& reference, const UserId& account, std::int64_t start, std::int64_t end) override {
     const auto grant = held.find(reference);
     if (grant == held.end()) {
-      held.emplace(reference, Grant{account.str(), start, end, std::nullopt});
+      held.emplace(reference, Grant{account.str(), start, start, end, std::nullopt});
       return {GrantAnswer::Outcome::ok, "ok"};
     }
-    if (grant->second.account != account.str() || grant->second.start != start || grant->second.end != end)
+    Grant& stored = grant->second;
+    const bool samePeriod = stored.requestedStart ? stored.start == start : start <= stored.start;
+    if (stored.account != account.str() || stored.end != end || !samePeriod)
       return {GrantAnswer::Outcome::conflict, "conflict"};
+    stored.requestedStart = stored.start = start;
     return {GrantAnswer::Outcome::replay, "replay"};
   }
   GrantAnswer close(const std::string& reference, std::int64_t closedAt) override {
     const auto grant = held.find(reference);
     if (grant == held.end()) return {GrantAnswer::Outcome::notFound, "not_found"};
-    grant->second.closedAt = std::min({grant->second.end, grant->second.closedAt.value_or(grant->second.end), closedAt});
+    grant->second.closedAt = std::min(grant->second.closedAt.value_or(closedAt), closedAt);
     return {GrantAnswer::Outcome::ok, "ok"};
   }
   GrantAnswer reopen(const std::string& reference) override {
@@ -224,13 +233,14 @@ struct ServiceAiLedger : AiLedger {
   std::map<std::string, Grant> grants() override {
     PgLease lease{*database};
     pqxx::read_transaction txn{*lease};
-    const pqxx::result rows = txn.exec("SELECT reference, account_id, period_start, period_end, closed_at FROM ai_grants "
-                                       "WHERE source = 'subscription'");
+    const pqxx::result rows = txn.exec("SELECT reference, account_id, requested_start, period_start, period_end, closed_at "
+                                       "FROM ai_grants WHERE source = 'subscription'");
     std::map<std::string, Grant> held;
     for (pqxx::result::size_type at = 0; at < rows.size(); ++at)
       held.emplace(rows[at][0].as<std::string>(),
-                   Grant{rows[at][1].as<std::string>(), rows[at][2].as<std::int64_t>(), rows[at][3].as<std::int64_t>(),
-                         rows[at][4].as<std::optional<std::int64_t>>()});
+                   Grant{rows[at][1].as<std::string>(), rows[at][2].as<std::optional<std::int64_t>>(),
+                         rows[at][3].as<std::int64_t>(), rows[at][4].as<std::int64_t>(),
+                         rows[at][5].as<std::optional<std::int64_t>>()});
     return held;
   }
   // The grants and the budgets they fund, as rows; restoring puts them back whole, ids included, in place of the rest.
@@ -1425,4 +1435,55 @@ TEST(pg_period_grants_two_refunds_out_of_order_reversed_renewal_first_reopen_bot
   CHECK_EQ(ledgers.ai->asText(), "6a1d2c3b " + at(renewed) + "-" + at(renewalEnd) + " closed=-\ne2b8f0a4 " + at(kStart) +
                                      "-" + at(kEnd) + " closed=-\n");
   CHECK(ledgers.reports.taken().empty());
+}
+
+// The model of the AI service's grants door against the service's own vectors: from each sequence's stored rows, every
+// operation answers as the sequence says, and the rows end as it lists them, by account and then reference.
+TEST(pg_period_grants_the_model_of_the_ai_service_answers_every_shared_grant_sequence_and_ends_with_its_rows) {
+  std::ifstream file(WM_AI_GRANTS_ALLOCATION);
+  std::stringstream text;
+  text << file.rdbuf();
+  const std::optional<Json::Value> vectors = parseWhole(text.str());
+  REQUIRE(vectors.has_value());
+  REQUIRE((*vectors)["sequences"].size() > 0u);
+  const auto row = [](const std::string& reference, const AiLedger::Grant& grant) {
+    return grant.account + " " + reference + " requested=" +
+           (grant.requestedStart ? std::to_string(*grant.requestedStart) : std::string("-")) + " " +
+           std::to_string(grant.start) + "-" + std::to_string(grant.end) + " closed=" +
+           (grant.closedAt ? std::to_string(*grant.closedAt) : std::string("-")) + "\n";
+  };
+  const auto grantOf = [](const Json::Value& stored) {
+    return AiLedger::Grant{stored["accountId"].asString(),
+                           stored["requestedStart"].isNull() ? std::nullopt
+                                                             : std::optional{stored["requestedStart"].asInt64()},
+                           stored["period"]["start"].asInt64(), stored["period"]["end"].asInt64(),
+                           stored["closedAt"].isNull() ? std::nullopt : std::optional{stored["closedAt"].asInt64()}};
+  };
+  for (const Json::Value& sequence : (*vectors)["sequences"]) {
+    const std::string name = sequence["name"].asString();
+    ModelAiLedger ledger;
+    for (const Json::Value& stored : sequence["stored"]) ledger.held.emplace(stored["reference"].asString(), grantOf(stored));
+    std::string answered;
+    std::string expected;
+    for (const Json::Value& operation : sequence["operations"]) {
+      const std::string kind = operation["operation"].asString();
+      const std::string reference = operation["reference"].asString();
+      const GrantAnswer answer =
+          kind == "fund" ? ledger.fund(reference, UserId{operation["accountId"].asString()},
+                                       operation["period"]["start"].asInt64(), operation["period"]["end"].asInt64())
+          : kind == "close" ? ledger.close(reference, operation["closedAt"].asInt64())
+                            : ledger.reopen(reference);
+      answered += name + " " + kind + " " + reference + " " + answer.answer + "\n";
+      expected += name + " " + kind + " " + reference + " " + operation["answer"].asString() + "\n";
+    }
+    CHECK_EQ(answered, expected);
+    std::vector<std::string> rows;
+    for (const auto& [reference, grant] : ledger.held) rows.push_back(row(reference, grant));
+    std::sort(rows.begin(), rows.end());
+    std::string ended = name + "\n";
+    for (const std::string& each : rows) ended += each;
+    std::string listed = name + "\n";
+    for (const Json::Value& grant : sequence["grants"]) listed += row(grant["reference"].asString(), grantOf(grant));
+    CHECK_EQ(ended, listed);
+  }
 }
