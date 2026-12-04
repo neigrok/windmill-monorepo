@@ -43,11 +43,14 @@ an existing call. The database holds no request or response JSON.
 The ledger holds a dedicated PostgreSQL session's advisory lock. Short mutation transactions run
 on that same session under a mutex; losing the session prevents another mutation from committing
 under an unrelated pooled connection. Provider I/O never holds the writer. Other connections serve
-reads, the allowance among them. A request verifies its pass without the database and passes the
-read or call-start rate before it touches the ledger; `rate_limited` and `busy` answer without
-reading it. Statement, lock and transaction timeouts bound database work.
-Each server database boundary also has a five-second client deadline, covering a connection that
-stops replying. Shutdown starts its budget at the signal and never waits for a database-held lock
+reads, the allowance among them. A request verifies its pass without the database. A read passes
+the read rate before it touches the ledger; a request that brings a call passes the principal's
+gate of `PUTS_PER_MINUTE` before it does, and its exact call-start rate is checked once the
+allowance has named its tier. `rate_limited` and `busy` answer without reading the ledger.
+Statement, lock and transaction timeouts bound database work, the statement timeout and the pool's
+acquire timeout below the five-second client deadline each server database boundary has, so a slow
+statement or a full pool is reported as itself. A writer operation abandoned at that deadline marks
+the writer session, and the next use of the session reads the abandoned reply to its end first. Shutdown starts its budget at the signal and never waits for a database-held lock
 before closing admission.
 
 Admission loads the budgets and identity facts, applies the pure domain decisions, then writes the
@@ -55,12 +58,17 @@ reservation and its pins in one transaction. A separate conditional update chang
 `dispatched`. The provider adapter is called only after that update succeeds. A repeated caller ID
 attaches to the existing call; it never dispatches another request within call retention.
 
-Text and live share one prelude in `server/src/admission.rs`. A new call first claims its caller ID
-for its principal; a request for an ID another request is still bringing to admission waits for
-that claim and then looks the ID up, so simultaneous first requests attach to one call. A principal
-holds at most four claims at once, background work's counted apart, and beyond that a call is
-`busy`. The body is read before the call takes a process place, and a body still arriving when
-shutdown begins answers `busy` at once.
+Text and live share one prelude in `server/src/admission.rs`, in this order: the gate of
+`PUTS_PER_MINUTE`; the caller ID's form; the binding and owner grant, so an account sees the calls
+of the installation its pass names; the lookup, where a known ID attaches whatever new calls the
+principal is bringing; then the claim. A request for an ID another request is still bringing to
+admission waits for that claim and then looks the ID up again, so simultaneous first requests
+attach to one call; at most eight wait for one principal, each for at most `WAITING_BOUND`. A
+principal holds at most four claims at once, background work's counted apart. The load, the tier,
+the call-start rate, the writer lock, the capability and the allowance's code follow. The body is
+read last, in a process-wide budget of arriving bytes that picture uploads share, and before the
+call takes a process place; a body still arriving when shutdown begins answers `busy` at once.
+Each `busy` is counted with its reason.
 
 Settlement changes a call's state and every pinned budget together. Repeating it returns the stored
 outcome. An uncertain text call spends its reservation. An operator correction changes the original
@@ -152,7 +160,7 @@ core dumps are disabled.
 | Open provider fuse, conflicting Fund or Reopen | Warning |
 | Background hour refusing, `background.hour` | Warning at most once an hour |
 | Unreadable threshold crossing, `ledger.drain_events` | Error |
-| Invalid or unreadable tier or price file at start, `policy.load`, with the broken rule as `cause` | Error |
+| Invalid tier or price file at start, `policy.load` `policy_invalid` with the broken rule as `cause`; an unreadable one, `tiers_unreadable` or `prices_unreadable` with no cause | Error |
 | Provider busy for three minutes, with no gap longer than a minute | Warning once per continuous streak |
 | Ordinary budget, capability, concurrency and request refusals, background work's included | Structured log only |
 
@@ -162,19 +170,24 @@ its `ceiling`: `fuse` or `background_hour`. A live session's terminal line cut `
 in `went_away`: `closed`, `unread`, `unanswered` or `quiet`, and a `quiet` one counts its
 `late_frames`. A background call's terminal line and its refusal
 lines carry `client: server` and `tier: background`, except an `accounting_unavailable` refusal,
-whose line has no tier. Pre-authentication refusals, rate refusals and process-cap refusals,
-background work's included, are aggregated by code with no tier or client. The public listener never
+whose line has no tier. Pre-authentication refusals, rate refusals and `busy` refusals,
+background work's included, are aggregated by code, `busy` also by its reason, with no tier or
+client, and the counts are written once more after the listeners close at exit. The public listener never
 mounts an internal route, and funding and operating use distinct bearer secrets.
-Storage classifies every database error once, where it is raised (`crates/storage/src/error.rs`):
-a ledger call either refuses with a code or is unavailable for a `cause`, a fixed label or the
-five-character SQLSTATE, never the driver's message, the statement or a value. A database Issue
-carries that `cause` as a tag and in its fingerprint and is limited to one per static operation and
-cause per minute, so a missing table still opens its own Issue during an outage. Either door
+Storage classifies a database error where it is raised (`crates/storage/src/error.rs`): a ledger
+call either refuses with a code or is unavailable for a `cause`, a fixed label or the
+five-character SQLSTATE, never the driver's message, the statement or a value. The server assigns
+two causes of its own: `deadline` when a ledger call outlives the client deadline (`database` in
+`server/src/lib.rs`), and `lock_not_held` for `ledger.lock` when the writer session does not answer.
+A database Issue carries that `cause` as a tag and in its fingerprint, and every `ledger.*` report
+is limited to one per operation, code and cause a minute, so a missing table still opens its own
+Issue during an outage. Either door
 reports an open fuse as `provider.fuse` once a minute for each provider. A live slice the ledger
 refuses for a fault reports `ledger.extend_live` with the call's numeric ID, the reason and its
 cause, once a minute for each. Storage refusals still reach their callers, and settlement keeps
 retrying after its response deadline. Usage the price book cannot price is refused as
-`unpriced_usage`, and the settling task then ends the call `assumed`; any other refusal is retried.
+`unpriced_usage`, and the settling task then ends the call `assumed`; any other refusal ends it
+`assumed` after `SETTLE_REFUSALS` refusals.
 
 The [runbook](RUNBOOK.md) covers local operation, investigation, correction and rotation. Live
 provider billing checks and delivery of production alert rules are deployment acceptance gates;

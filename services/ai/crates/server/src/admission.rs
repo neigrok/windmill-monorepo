@@ -43,7 +43,7 @@ pub async fn arrive(
     capability: Capability,
 ) -> Result<Arrived, StaticCode> {
     let caller = CallerId::new(id);
-    let puts = service
+    let puts_per_minute = service
         .policy
         .tiers
         .rows
@@ -52,7 +52,10 @@ pub async fn arrive(
         .max()
         .unwrap_or_default()
         + READS_PER_MINUTE;
-    if !service.rates.allow(rate_key(identity), Window::Put, puts) {
+    if !service
+        .rates
+        .allow(rate_key(identity), Window::Put, puts_per_minute)
+    {
         return Err(StaticCode::RateLimited);
     }
     let caller = caller.map_err(|_| StaticCode::CallIdMalformed)?;

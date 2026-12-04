@@ -112,11 +112,49 @@ requests use passes; neither internal bearer works as a public pass.
 3. Read `GET /internal/v1/principals/<kind>/<id>` for that principal's budgets, grants, bindings and
    calls. Use `GET /internal/v1/budgets` for the free and background pools and provider fuses.
 
-A storage Issue's `cause` tag says what failed. `connection`, `pool_timeout`, `deadline` and
-`lock_not_held` mean the database or the service's session to it was unreachable or slow; a
-five-character SQLSTATE (`42P01` is a missing table, `23505` a broken unique constraint) or `decode`
-means the code disagrees with the schema or the stored rows and needs a fix, not a wait. A `policy.load` Issue's `cause`
-names the tier or price rule the configuration broke.
+A storage Issue's `cause` tag says what failed, and what to do:
+
+- `connection`: the database was unreachable or dropped the connection (SQLSTATE class 08). Check
+  the database container and its network; the service reconnects by itself.
+- `restarting`: the database is shutting down or starting (57P01 to 57P03). Wait; if it lasts,
+  read why the database container restarts.
+- `saturated`: the database refuses new connections (53300). Find the client holding them in
+  `pg_stat_activity` before raising `max_connections`.
+- `pool_timeout`: none of the service's pooled connections came free within the acquire timeout.
+  The database is slow or every connection is busy; read `pg_stat_activity`.
+- `statement_timeout`: one statement ran past the statement timeout (57014). Find it in the database
+  log; a missing index or a heavy table is the usual cause.
+- `lock_timeout`: a statement waited past the lock timeout (55P03). Find the holder in `pg_locks`;
+  a migration or a manual session usually holds it.
+- `serialization`, `deadlock`: two transactions collided (40001, 40P01). One is harmless, its
+  request answered `accounting_unavailable`; a stream of them is a bug to file.
+- `read_only`: the database accepts no writes (25006): `AI_DATABASE_URL` reaches a replica or a
+  database in recovery. Point it at the primary.
+- `deadline`: a ledger call outlived the service's five-second client deadline. Alone, it means the
+  network to the database is stalling.
+- `lock_not_held`: the service lost its writer session or its advisory lock. The maintenance task
+  takes it again within a minute; if it does not, another `ai` process holds the lock.
+- `stale_route`: the tier or model that served a call changed between its count and its admission,
+  as when the principal's tier changes during an upload of up to `BODY_DEADLINE`. Now and then is
+  expected; a steady stream is a bug to file.
+- `invariant`, `row_not_found`: stored rows contradict each other or a row the ledger expected is
+  missing. Read the call through the internal door; it needs a fix, not a wait.
+- `decode`, `protocol`: the code and the stored rows or the driver disagree, usually a deploy that
+  does not match its migrations. It needs a fix, not a wait.
+- `configuration`: the database URL or its options are invalid. Fix the deployment's environment.
+- `migration`: a migration did not run at start, and the service stays down. Read the start log.
+- A five-character SQLSTATE (`42P01` is a missing table, `23505` a broken unique constraint): the
+  code disagrees with the schema. It needs a fix, not a wait.
+- `other`: an error the driver does not classify. Read the service log at the report's time.
+
+A `policy.load` Issue's `cause` names the tier or price rule the configuration broke;
+`tiers_unreadable` and `prices_unreadable` have no cause and mean the file is missing or unreadable.
+
+A `request.refused` line counts refusals by code each second. A `busy` count names its `reason`:
+`process` when the process's calls, live sessions or held pictures are full, `draining` while it
+stops, `arrivals` when one principal brings too many new calls or pictures at once, `waiting` when
+too many of its requests wait on one call ID, and `bodies` when the arriving bytes are spent. A
+steady `bodies` or `arrivals` count with no matching traffic is a client holding bodies open.
 
 A refused call has no ledger row. Investigate its bounded refusal code and time window instead.
 `subject_exhausted` names the principal's own allowance; `free_day_exhausted` and
