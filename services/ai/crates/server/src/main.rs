@@ -144,6 +144,7 @@ async fn run() -> Result<(), &'static str> {
                 _=tick.tick()=>{
                     cleanup_service.results.prune();
                     cleanup_service.pictures.prune(Instant::now());
+                    cleanup_service.rates.prune(Instant::now());
                     cleanup_service.refusals.flush();
                 }
             }

@@ -4,7 +4,7 @@ use crate::{
 };
 use ai_domain::{CallerId, Identity, StaticCode};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, VecDeque, hash_map::Entry},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -14,24 +14,36 @@ pub struct Rates {
     windows: Mutex<Windows>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Window {
     Read,
     CallStart,
     Put,
 }
 
+type Hits = HashMap<(String, Window), VecDeque<Instant>>;
+
 struct Windows {
-    hits: HashMap<(String, Window), VecDeque<Instant>>,
-    swept: Instant,
+    current: Hits,
+    previous: Hits,
+    rotated: Instant,
+}
+
+const MINUTE: Duration = Duration::from_secs(60);
+
+impl Windows {
+    fn due(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.rotated) >= MINUTE
+    }
 }
 
 impl Default for Rates {
     fn default() -> Self {
         Self {
             windows: Mutex::new(Windows {
-                hits: HashMap::new(),
-                swept: Instant::now(),
+                current: HashMap::new(),
+                previous: HashMap::new(),
+                rotated: Instant::now(),
             }),
         }
     }
@@ -40,22 +52,49 @@ impl Default for Rates {
 impl Rates {
     pub fn allow(&self, principal: String, window: Window, limit: usize) -> bool {
         let mut windows = self.windows.lock().unwrap_or_else(|e| e.into_inner());
-        let minute = Duration::from_secs(60);
-        if windows.swept.elapsed() >= minute {
-            windows
-                .hits
-                .retain(|_, hits| hits.back().is_some_and(|at| at.elapsed() < minute));
-            windows.swept = Instant::now();
-        }
-        let hits = windows.hits.entry((principal, window)).or_default();
-        while hits.front().is_some_and(|at| at.elapsed() >= minute) {
+        let now = Instant::now();
+        let Windows {
+            current, previous, ..
+        } = &mut *windows;
+        let hits = match current.entry((principal, window)) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let carried = previous.remove(entry.key()).unwrap_or_default();
+                entry.insert(carried)
+            }
+        };
+        while hits
+            .front()
+            .is_some_and(|at| now.duration_since(*at) >= MINUTE)
+        {
             hits.pop_front();
         }
         if hits.len() >= limit {
             return false;
         }
-        hits.push_back(Instant::now());
+        hits.push_back(now);
         true
+    }
+
+    pub fn prune(&self, now: Instant) {
+        let active = {
+            let windows = self.windows.lock().unwrap_or_else(|e| e.into_inner());
+            if !windows.due(now) {
+                return;
+            }
+            windows.current.len()
+        };
+        let fresh = HashMap::with_capacity(active);
+        let retired = {
+            let mut windows = self.windows.lock().unwrap_or_else(|e| e.into_inner());
+            if !windows.due(now) {
+                return;
+            }
+            windows.rotated = now;
+            let current = std::mem::replace(&mut windows.current, fresh);
+            std::mem::replace(&mut windows.previous, current)
+        };
+        drop(retired);
     }
 }
 
@@ -289,5 +328,36 @@ impl Refusals {
                 "refusals"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rotation_keeps_the_last_minute_of_hits_and_forgets_a_principal_idle_through_two() {
+        let rates = Rates::default();
+        let start = rates.windows.lock().unwrap().rotated;
+        let busy = || rates.allow("account:busy".to_owned(), Window::Read, 3);
+        assert_eq!([busy(), busy(), busy(), busy()], [true, true, true, false]);
+        assert!(rates.allow("installation:idle".to_owned(), Window::Read, 3));
+        rates.prune(start + MINUTE - Duration::from_millis(1));
+        assert!(rates.windows.lock().unwrap().previous.is_empty());
+        rates.prune(start + MINUTE);
+        assert!(!busy());
+        rates.prune(start + MINUTE + MINUTE / 2);
+        rates.prune(start + 2 * MINUTE);
+        let windows = rates.windows.lock().unwrap();
+        assert!(windows.current.is_empty());
+        assert_eq!(
+            windows
+                .previous
+                .iter()
+                .map(|(key, hits)| (key.clone(), hits.len()))
+                .collect::<Vec<_>>(),
+            [(("account:busy".to_owned(), Window::Read), 3)]
+        );
+        assert_eq!(windows.rotated, start + 2 * MINUTE);
     }
 }

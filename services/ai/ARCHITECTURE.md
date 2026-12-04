@@ -47,6 +47,11 @@ reads, the allowance among them. A request verifies its pass without the databas
 the read rate before it touches the ledger; a request that brings a call passes the principal's
 gate of `PUTS_PER_MINUTE` before it does, and its exact call-start rate is checked once the
 allowance has named its tier. `rate_limited` and `busy` answer without reading the ledger.
+The rate counters live in memory in two generations. A check moves its principal's counter into
+the current generation and drops that counter's hits older than a minute; once a minute the
+cleanup timer retires the older generation, whose principals made no request for at least a
+minute, and frees it outside the counters' lock, so no check waits on how many principals were
+active.
 Statement, lock and transaction timeouts bound database work, the statement timeout and the pool's
 acquire timeout below the five-second client deadline each server database boundary has, so a slow
 statement or a full pool is reported as itself. A writer operation abandoned at that deadline marks
