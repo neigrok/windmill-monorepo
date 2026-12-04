@@ -226,8 +226,8 @@ reserved ──► dispatched ──► settled      its cost is known
 - **INV-6.** Every request a provider bills belongs to exactly one call, which is committed as
   `dispatched` before the first byte of it is sent.
 - **INV-7.** A call is dispatched at most once. The mark is conditional on the call being `reserved`,
-  the adapter makes no transport retry and follows no redirect, and a `callId` its principal has
-  used attaches to the existing call (§6.4).
+  the adapter makes no retry of a dispatched request and follows no redirect, and a `callId` its
+  principal has used attaches to the existing call (§6.4).
 - **INV-8.** The service ends a dispatched call only at the provider's last event or at its
   `CALL_TIMEOUT`. Nothing a caller does after admission ends it sooner, since a provider bills work
   stopped part-way without stating its cost. A live session is the one exception: it is billed by
@@ -991,9 +991,11 @@ Configuration, with the values the service ships with:
   reason read from the provider's error body and mapped to a fixed list (`schema_too_complex`,
   `too_many_strict_tools`, `too_many_optional_parameters`, `too_many_union_parameters`,
   `schema_unsupported`, `prompt_too_long`, `max_tokens`, `invalid_request_other`,
-  `request_too_large`, `unparsed`). The provider's error text is never kept. A text call or
-  refusal whose input count did not come from the provider's first answer adds `count_door`
-  (§8.1). A `paused` refusal adds `ceiling`: `fuse` or `background_hour`. An `invalid_request` adds
+  `request_too_large`, `unparsed`). The provider's error text is never kept. A text call's line,
+  and the line of a refusal that follows its count, add `count_door` when the input count did not
+  come from the provider's first answer (§8.1). A `busy` or `rate_limited` refusal after the count
+  has no line of its own, so its `count_door` is not recorded; it is counted with the others below.
+  A `paused` refusal adds `ceiling`: `fuse` or `background_hour`. An `invalid_request` adds
   `reason` `body_broken` for a body that did not arrive whole and `call_id` for a `callId` of the wrong form. A live session cut `went_away` adds `went_away`:
   `closed` when its connection closed or dropped, `unread` when a write of one message to it did not
   finish within 2 s, `unanswered` when it answered no ping within `LIVE_PONG`, `quiet` when it sent

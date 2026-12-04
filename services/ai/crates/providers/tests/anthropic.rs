@@ -1027,6 +1027,9 @@ impl CountingDoor {
                     };
                     let (status, headers, delay) = answer(index);
                     tokio::time::sleep(delay).await;
+                    if status == 0 {
+                        return;
+                    }
                     let body = if status == 200 {
                         "{\"input_tokens\":50}"
                     } else {
@@ -1338,4 +1341,33 @@ async fn a_photo_under_a_fallback_reserves_its_models_largest_image_count_whatev
     let block = serde_json::to_string(&photo(0)).unwrap().len() as u64 + ",".len() as u64;
     assert_eq!(fallbacks[0], fallbacks[1]);
     assert_eq!(fallbacks[0], fallbacks[2] + 4784 + block);
+}
+
+#[tokio::test]
+async fn a_dispatched_request_is_never_sent_again_whatever_its_failure() {
+    let mut sent = Vec::new();
+    for answer in [
+        |_| (0, "", Duration::ZERO),
+        |_| (500, "", Duration::ZERO),
+        |_| (503, "retry-after: 1\r\n", Duration::ZERO),
+        |_| (529, "retry-after: 1\r\n", Duration::ZERO),
+    ] {
+        let door = CountingDoor::new(answer).await;
+        let client = door.client();
+        let outcome = client
+            .run(client.prepare(request(), &profile()).unwrap(), 1024, |_| {})
+            .await;
+        tokio::time::sleep(Duration::from_millis(1_500)).await;
+        let failure = outcome.failure.expect("the request failed");
+        sent.push((failure.code, failure.certainty, door.asked().len()));
+    }
+    assert_eq!(
+        sent,
+        [
+            (FailureCode::ProviderFailed, Certainty::Assumed, 1),
+            (FailureCode::ProviderUnavailable, Certainty::Unconsumed, 1),
+            (FailureCode::ProviderUnavailable, Certainty::Unconsumed, 1),
+            (FailureCode::ProviderUnavailable, Certainty::Unconsumed, 1),
+        ]
+    );
 }

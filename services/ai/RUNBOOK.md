@@ -166,12 +166,14 @@ and `share` when one principal's arriving bodies hold its share of them. A stead
 `arrivals` count is one client holding bodies open; a steady `bodies` count is many principals
 sending bodies at once, whether a burst of real traffic or a spread attack.
 
-A text call's line, or a text refusal after its count, carries `count_door` when the provider's
-counting door did not count it at the first ask: `retried` when a 429 was waited out and the second
-answer counted it, and when it fell back to one token a byte, `rate_limited`, `paced`, `deadline`
-or `unavailable` (spec §8.1). A fallback reserves several times the counted input of text, and a
-call that fits no budget only under it is refused as `provider_unavailable` with its `count_door`,
-never as an exhausted budget. A steady `rate_limited`
+A text call's line, or a text refusal line after its count, carries `count_door` when the
+provider's counting door did not count it at the first ask: `retried` when a 429 was waited out and
+the second answer counted it, and when it fell back to one token a byte of text, `rate_limited`,
+`paced`, `deadline` or `unavailable` (spec §8.1). A `busy` or `rate_limited` refusal after the
+count has no line, only the per-second refusal counts, so its `count_door` is not seen. A fallback
+reserves several times the counted input of text, and a call that fits no budget only under it is
+refused as `provider_unavailable` with its `count_door`, never as an exhausted budget. A steady
+`rate_limited`
 stream means the organization's counting limit is below the service's pace: read it on the
 console's rate limits page, then ask for a higher one or lengthen `COUNT_PACE` in the adapter. A
 steady `paced` stream means more principals ask for a count at once than the line serves before
