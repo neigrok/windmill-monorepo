@@ -28,7 +28,7 @@ const confirmingRow = (page) => page.getByRole('button', { name: 'Delete', exact
     describedBy: del.getAttribute('aria-describedby') && document.getElementById(del.getAttribute('aria-describedby')).textContent,
     ring: Math.round(ring.top - first.top) === 2 ? 'first line' : Math.round(ring.top + ring.height / 2 - (row.getBoundingClientRect().top + row.getBoundingClientRect().height / 2)) === 0 ? 'centred' : 'elsewhere',
     cut,
-    menu: Math.round(row.closest('[role="menu"]').getBoundingClientRect().width),
+    menu: Math.round(row.closest('.st-switcher-menu').getBoundingClientRect().width),
   };
 });
 

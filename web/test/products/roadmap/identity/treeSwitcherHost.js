@@ -11,9 +11,10 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import '/src/styles/global.css';
 import { TreeSwitcher } from '/src/products/roadmap/identity/TreeSwitcher.jsx';
+// With \`window.holdList\` set, the list answers only when a test gives it the rows through \`window.answerList\`.
 window.mount = (rows, guide) => createRoot(document.getElementById('fixture')).render(React.createElement(TreeSwitcher, {
   current: { id: 'sail', title: 'Learn to sail', done: 3, total: 8, dominantKind: 'sky' },
-  listTrees: async () => rows, onNew() {},
+  listTrees: () => (window.holdList ? new Promise((answer) => { window.answerList = answer; }) : Promise.resolve(rows)), onNew() {},
   guide: guide ? React.createElement('button', { type: 'button', role: 'menuitem', id: 'guide-row', onClick: () => { window.guideOpened = (window.guideOpened ?? 0) + 1; } }, guide) : null,
   onRename: async (...args) => {
     (window.renames ??= []).push(args);
