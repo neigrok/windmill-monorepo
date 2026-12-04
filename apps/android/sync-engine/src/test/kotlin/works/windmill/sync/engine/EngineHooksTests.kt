@@ -275,7 +275,7 @@ class EngineHooksTests {
                 "runId" to Json.of("run00001"), "endedAt" to Json.of(5_000))))) is CommitOutcome.Committed)
             val request = engine.nextPush(1)!!
             val before = engine.snapshot()
-            assertSame(failure, assertThrows(IllegalStateException::class.java) { engine.onPushResponse(request, response(request, refused = true), timing) })
+            assertSame(failure, assertThrows(ProductHookFailure::class.java) { engine.onPushResponse(request, response(request, refused = true), timing) }.cause)
             assertEquals(before, engine.snapshot())
             assertEquals(listOf("sent", "ready"), engine.device.current().entries().map { it.state })
             fail = false
@@ -317,14 +317,19 @@ class EngineHooksTests {
         }
     }
 
-    @Test fun throwingDeviceRewriteRollsBackPredictionVerdictAndIntentResultWrites() {
+    // §7.4: a product hook's throw rolls the result back and reports as `hook`, never as the push's failure.
+    @Test fun throwingDeviceRewriteRollsBackPredictionVerdictAndIntentResultWritesAndReportsHook() {
         val failure = IllegalStateException("private device contents")
-        engine(writes = { _, _, _, _, _ -> listOf(DeviceWrite("rack", Json.of("changed"))) }, rewrite = { _, _, _, _, _, _ -> throw failure }).use { engine ->
+        val events = LinkedBlockingQueue<EngineEvent>()
+        engine(writes = { _, _, _, _, _ -> listOf(DeviceWrite("rack", Json.of("changed"))) }, rewrite = { _, _, _, _, _, _ -> throw failure },
+            telemetry = EngineTelemetry { events.add(it) }).use { engine ->
             val request = number(engine)
             val before = engine.snapshot()
-            assertSame(failure, assertThrows(IllegalStateException::class.java) { engine.onPushResponse(request, response(request, write = true), timing) })
+            assertSame(failure, assertThrows(ProductHookFailure::class.java) { engine.onPushResponse(request, response(request, write = true), timing) }.cause)
             assertEquals(before, engine.snapshot())
             assertEquals("sent", engine.device.current().entries().single().state)
+            val reported = generateSequence { events.poll(2, TimeUnit.SECONDS) }.first { it.outcome != EngineOutcome.success }
+            assertEquals(EngineEvent(EngineOperation.hook, EngineOutcome.failure), reported)
         }
     }
 

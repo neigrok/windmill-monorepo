@@ -166,11 +166,13 @@ class SyncRuntimeTests {
         sleeper: EngineSleeper = object : EngineSleeper { override suspend fun sleep(ms: Long) = awaitCancellation() },
         pendingDeviceWork: PendingDeviceWork = { _, _ -> emptyList() },
         registry: Registry = this@SyncRuntimeTests.registry, activityAllowed: () -> Boolean = { true },
-        signOutDrainAllowed: () -> Boolean = activityAllowed, draw: (Int) -> Int = { 0 }, val clock: Clock = Clock()) : AutoCloseable {
+        signOutDrainAllowed: () -> Boolean = activityAllowed, draw: (Int) -> Int = { 0 }, val clock: Clock = Clock(),
+        intentResultWrites: IntentResultDeviceWrites = { _, _, _, _, _ -> emptyList() }, pushMaxBytes: Int = Constants.PUSH_MAX_BYTES) : AutoCloseable {
         val events = CopyOnWriteArrayList<EngineEvent>()
         val tokens = Tokens()
         val identities = Identities(draw)
-        val engine = Engine.memory(registry, snapshot, clock, identities, "r_aaaaaaaaaaaa", telemetry = EngineTelemetry { events.add(it) }, pendingDeviceWork = pendingDeviceWork)
+        val engine = Engine.memory(registry, snapshot, clock, identities, "r_aaaaaaaaaaaa", pushMaxBytes = pushMaxBytes, telemetry = EngineTelemetry { events.add(it) },
+            intentResultWrites = intentResultWrites, pendingDeviceWork = pendingDeviceWork)
         val transport = Transport()
         val runtime = SyncRuntime(engine, transport, tokens, "1", sleeper, listOf("probe"), activityAllowed = activityAllowed, signOutDrainAllowed = signOutDrainAllowed)
         init { if (bound) tokens.save("A", "token:A"); if (bound && snapshot == null) engine.signIn("A", mapOf("probe" to false)) }
@@ -1992,6 +1994,37 @@ class SyncRuntimeTests {
                     assertFalse(fixture.events.any { it.operation == EngineOperation.push && it.outcome == EngineOutcome.failure })
                 } finally { release.countDown(); sender.cancelAndJoin() }
             }
+        }
+    }
+
+    // §7.4: a product hook that throws while a push result applies files `hook` once, never `push`; its entry stays sent, its scope reads
+    // held back as answered, and the clock standing still, the backoff sends nothing more.
+    @Test fun aHookThrowWhileAResultAppliesReportsHookOnceAndHoldsItsScope() = runBlocking {
+        Fixture(draw = { it / 2 }, intentResultWrites = { _, _, _, _, _ -> error("a product bug") }).use { fixture ->
+            fixture.create(); fixture.runtime.enter()
+            val first = fixture.push()
+            first.answer.complete(ok(first.request))
+            until { fixture.events.any { it.operation == EngineOperation.hook } }
+            delay(200)
+            assertEquals("sent", fixture.engine.device.current().entries().single().state)
+            assertEquals(mapOf(fixture.engine.activeReplica() to mapOf(product to PushFailure.answered)), fixture.engine.pushFailures)
+            assertEquals(listOf(EngineEvent(EngineOperation.hook, EngineOutcome.failure)), fixture.events.filter { it.fault })
+        }
+    }
+
+    // §7.4: a product hook that throws as numbering refuses an entry that outgrew a request files `hook` for each attempt, never `push`, and
+    // the entry stays ready. The epoch the first pull learns kicks the sender, so there may be more than one attempt.
+    @Test fun aHookThrowWhileNumberingReportsHookNeverPush() = runBlocking {
+        Fixture(draw = { it / 2 }, pushMaxBytes = 600, intentResultWrites = { _, _, _, _, _ -> error("a product bug") }).use { fixture ->
+            assertTrue(fixture.create() is CommitOutcome.Committed)
+            // The entry outgrows a request after its commit, as a registry change can make it.
+            fixture.engine.write { replica -> replica.entries().single().let { entry ->
+                entry.json = Json.parse(entry.json.jcs.replace("\"Title\"", "\"" + "x".repeat(1_000) + "\"").encodeToByteArray()) } }
+            fixture.runtime.enter()
+            until { fixture.events.any { it.operation == EngineOperation.hook } }
+            delay(200)
+            assertEquals("ready", fixture.engine.device.current().entries().single().state)
+            assertEquals(setOf(EngineEvent(EngineOperation.hook, EngineOutcome.failure)), fixture.events.filter { it.fault }.toSet())
         }
     }
 

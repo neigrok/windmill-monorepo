@@ -1,6 +1,7 @@
 import SyncCore
 
-// §7.4's retry backoff, which every loop draws from, and §7.9's scopes in doubt, each re-pulled on a backoff of its own.
+// §7.4's retry backoff, which every loop draws from, §7.9's scopes in doubt, each re-pulled on a backoff of its own, and
+// §7.7's runs of failed pulls that bound a joined scope's wait.
 
 // §7.4's backoff, which every loop draws its retries from: a sleep of `max(floor, random(0, min(ceiling, 1 s · 2^k)))`,
 // full jitter from the injected source, after which k grows by one; the bound stops doubling once it passes the ceiling.
@@ -116,5 +117,50 @@ package struct Doubts: Sendable {
   // A sign-in, a sign-out or a re-identify of the active replica ends every doubt and returns every `k` to 0.
   package mutating func clear() {
     scopes = [:]
+  }
+}
+
+// §7.7 the runs of failed pulls that bound a joined scope's wait, on the monotonic clock; a process starts with none. Only
+// a pull of the scope alone that the server answers 5xx extends its run: a batch's failure may be another scope's, and a
+// 4xx (a 429 among them) is no fault of the scope. A run ends at a page of the scope, at a release that committed, and
+// when no such failure came for `joinedPullGapMs`. A failure that finds the run `joinedPullFaultMs` old while some
+// request was answered 200 since the run began, so the server is up, makes the scope due.
+package struct PullFaults: Sendable {
+  struct Run {
+    var first: Int64
+    var last: Int64
+  }
+
+  var runs: [ScopeRef: Run] = [:]
+  var servedAt: Int64?
+
+  package init() {}
+
+  // A hello, push or pull the server answered 200 at `now`.
+  package mutating func served(at now: Int64) {
+    servedAt = now
+  }
+
+  // A pull of `scopes` the server answered with `status` at `now`: the scope due for release, or nil.
+  package mutating func failed(_ scopes: [ScopeRef], status: Int, at now: Int64) -> ScopeRef? {
+    guard scopes.count == 1, (500...599).contains(status), let scope = scopes.first else { return nil }
+    guard var run = runs[scope], now - run.last <= Constants.joinedPullGapMs else {
+      runs[scope] = Run(first: now, last: now)
+      return nil
+    }
+    run.last = now
+    runs[scope] = run
+    guard now - run.first >= Constants.joinedPullFaultMs, let servedAt, servedAt >= run.first else { return nil }
+    return scope
+  }
+
+  package mutating func ended(_ scope: ScopeRef) {
+    runs[scope] = nil
+  }
+
+  // A sign-in, a sign-out or a re-identify of the active replica starts every run afresh.
+  package mutating func clear() {
+    runs = [:]
+    servedAt = nil
   }
 }

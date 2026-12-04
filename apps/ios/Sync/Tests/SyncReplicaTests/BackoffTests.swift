@@ -109,4 +109,16 @@ struct BackoffTests {
     doubts.end(Self.tree, at: 45_000, random: Highest())
     #expect(doubts.k(Self.tree) == 2 && doubts.nextDue == 47_000)
   }
+
+  // §7.7, beside refusal/pull-faults.json: the traces that found the batch and 4xx faults make nothing due.
+  @Test func aPoisonNeighbourInAFailedBatchAndA429ThenA400MakeNothingDue() {
+    var batched = PullFaults()
+    batched.served(at: 1)
+    #expect(batched.failed([Self.tree, Self.overlay], status: 503, at: 0) == nil)
+    #expect(batched.failed([Self.tree, Self.overlay], status: 503, at: 300_000) == nil)
+    var refused = PullFaults()
+    refused.served(at: 1)
+    #expect(refused.failed([Self.tree], status: 429, at: 0) == nil)
+    #expect(refused.failed([Self.tree], status: 400, at: 300_000) == nil)
+  }
 }

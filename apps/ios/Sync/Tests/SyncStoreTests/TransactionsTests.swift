@@ -1181,6 +1181,10 @@ struct StoredDevice: ClientDevice {
     return settled.left
   }
 
+  mutating func releaseJoined(_ scope: ScopeRef) throws -> Bool {
+    take(try store.releaseJoined(scope, replica: active()))
+  }
+
   mutating func apply(_ frame: LiveFrame, subscribed: [ScopeRef], instance: Instance) throws -> FrameOutcome {
     take(try store.apply(frame, replica: active(), subscribed: .given(subscribed), settling: .max, instance: instance))!.outcome
   }

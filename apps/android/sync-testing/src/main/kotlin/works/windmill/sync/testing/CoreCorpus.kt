@@ -2,6 +2,7 @@ package works.windmill.sync.testing
 
 import java.io.File
 import works.windmill.sync.core.*
+import works.windmill.sync.engine.PullFaults
 import works.windmill.sync.modelserver.IntentShape
 
 object CoreCorpus {
@@ -33,6 +34,16 @@ object CoreCorpus {
             val offset = ServerOffset()
             for (response in input.member("responses").arr()) offset.take(response.member("serverTime").long(), ClockReading(response.member("send")), ClockReading(response.member("recv")))
             Json.objectOf("samples" to Json.Arr(offset.samples.map { it.json }), "serverOffsetMs" to Json.of(offset.ms), "clockReading" to (offset.clockReading?.json ?: Json.Null))
+        },
+        "refusal/pull-faults.json" to { input ->
+            val faults = PullFaults()
+            Json.objectOf("returns" to Json.Arr(input.member("events").arr().map { event ->
+                when (event.member("op").str()) {
+                    "failed" -> faults.failed(event.member("scopes").arr().map(::ScopeRef), event.member("status").long().toInt(), event.member("now").long())?.let { Json.of(it.text) } ?: Json.Null
+                    "served" -> { faults.served(event.member("now").long()); Json.Null }
+                    else -> { faults.ended(ScopeRef(event.member("scope"))); Json.Null }
+                }
+            }))
         },
         "hlc/jump.json" to { input -> Json.objectOf("jumped" to Json.of(ClockReading(input.member("after")).jumped(ClockReading(input.member("before"))))) },
         "journal/content-clock.json" to { input -> Json.objectOf("stamp" to ContentClock.next(input["pair"], input["observed"], input.member("now").long(), input.member("actor").str())) },
@@ -142,7 +153,7 @@ object CoreCorpus {
     fun constants(): Json = Json.Obj(listOf(
         "HOLD_MS" to Constants.HOLD_MS, "LEAVE_DEBOUNCE_MS" to Constants.LEAVE_DEBOUNCE_MS, "SIGNOUT_FLUSH_MS" to Constants.SIGNOUT_FLUSH_MS,
         "MAX_SKEW_MS" to Constants.MAX_SKEW_MS, "K_POISON" to Constants.K_POISON, "LOCK_TIMEOUT_MS" to Constants.LOCK_TIMEOUT_MS,
-        "PULL_FALLBACK_MS" to Constants.PULL_FALLBACK_MS, "BACKOFF_BASE_MS" to Constants.BACKOFF_BASE_MS, "BACKOFF_CEILING_MS" to Constants.BACKOFF_CEILING_MS,
+        "PULL_FALLBACK_MS" to Constants.PULL_FALLBACK_MS, "JOINED_PULL_FAULT_MS" to Constants.JOINED_PULL_FAULT_MS, "JOINED_PULL_GAP_MS" to Constants.JOINED_PULL_GAP_MS, "BACKOFF_BASE_MS" to Constants.BACKOFF_BASE_MS, "BACKOFF_CEILING_MS" to Constants.BACKOFF_CEILING_MS,
         "BACKOFF_LIVE_CEILING_MS" to Constants.BACKOFF_LIVE_CEILING_MS, "LIVE_PING_MS" to Constants.LIVE_PING_MS, "LIVE_PONG_MS" to Constants.LIVE_PONG_MS,
         "REQUEST_TIMEOUT_MS" to Constants.REQUEST_TIMEOUT_MS, "OFFSET_SAMPLES" to Constants.OFFSET_SAMPLES, "CLOCK_JUMP_MS" to Constants.CLOCK_JUMP_MS,
         "REQUEST_LEASE_MS" to Constants.REQUEST_LEASE_MS, "SCOPE_HORIZON_DAYS" to Constants.SCOPE_HORIZON_DAYS, "REPLICA_GC_DAYS" to Constants.REPLICA_GC_DAYS,

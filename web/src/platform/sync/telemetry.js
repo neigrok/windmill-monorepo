@@ -5,7 +5,7 @@ import { captureError } from '../../telemetry/sentry.js';
 export const EVENTS = new Set(['sync-start', 'sync-commit', 'sync-release', 'sync-undo', 'sync-inverse', 'sync-signin',
   'sync-signout', 'sync-auth-paused', 'sync-upgrade', 'sync-persist', 'sync-leader',
   'sync-digest-mismatch', 'sync-push-malformed', 'sync-refused', 'sync-writer', 'sync-store-cleared']);
-export const OPERATIONS = new Set(['storage', 'transport', 'live', 'leadership', 'observer', 'auth']);
+export const OPERATIONS = new Set(['storage', 'transport', 'live', 'leadership', 'observer', 'auth', 'joined', 'hook']);
 const OUTCOMES = new Set(['ok', 'denied', 'unavailable', 'pending', 'settled', 'paused', 'failed', 'acquired', 'released',
   'superseded', 'reloaded', 'not-writable']);
 

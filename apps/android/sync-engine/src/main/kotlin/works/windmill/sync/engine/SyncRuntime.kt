@@ -89,6 +89,8 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
     private var launched = false
     private var pushLimit = Constants.PUSH_MAX_INTENTS
     private var conflicts = 0
+    // Whether a scope that holds joined predictions heads the next pull step, before the batch (§7.7).
+    private var joinedFirst = false
     private var signOutSerial = 0L
     fun freshness(scope: ScopeRef): SyncFreshness = engine.lock.withLock {
         if (engine.closed || closed || !activityAllowed() || !foreground || !online || upgradeRequired || signOutOpening || signOutHold != null) return@withLock SyncFreshness(false, null)
@@ -237,6 +239,7 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
             closeLive()
         }
     }
+    private fun hint(): Boolean = try { liveHint() } catch (_: Exception) { engine.report(EngineOperation.push, EngineOutcome.failure); false }
     private fun <T> storageIO(body: () -> T): T = try { body() }
         catch (failure: Exception) { engine.report(EngineOperation.lifecycle, EngineOutcome.failure); throw failure }
     // §9.6 426 upgrade-required: nothing more is sent or pulled until the app is upgraded; the status says so.
@@ -311,6 +314,7 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
         val send = engine.clock.reading(); val reply = deadline(Constants.REQUEST_TIMEOUT_MS.toLong()) { transport.hello(token) } ?: Reply.Unreachable; val recv = engine.clock.reading()
         if (!allowed()) return reply
         val response = reply.answer
+        if (response?.status == 200) engine.lock.withLock { engine.pullFaults.served(mono()) }
         if (response != null) {
             val sameReplica = engine.lock.withLock { engine.device.current().let { it.id == sentFor.first && it.account == sentFor.second } }
             val sameToken = sentFor.second == null || storageIO { tokens.token(sentFor.second!!) } == token
@@ -496,10 +500,15 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
             if (!compatible) return@withLock SenderTurn.rest
             helloWait.kick(mono())
             var changedEpoch = false
-            val request = engine.lock.withLock {
-                if (!current(seat) || !ready()) return@withLock null
-                changedEpoch = engine.device.current().meta["serverEpoch"] != epoch
-                if (changedEpoch) null else engine.nextPush(pushLimit)
+            val request = try {
+                engine.lock.withLock {
+                    if (!current(seat) || !ready()) return@withLock null
+                    changedEpoch = engine.device.current().meta["serverEpoch"] != epoch
+                    if (changedEpoch) null else engine.nextPush(pushLimit)
+                }
+            } catch (_: ProductHookFailure) {
+                // A local refusal's hook threw while numbering: the transaction that reported it rolled back; numbering goes again after a backoff.
+                wait.backoff(mono(), engine::draw, hint()); return@withLock SenderTurn.rest
             } ?: run {
                 // An epoch learned during the hello needs another hello before numbering.
                 if (!changedEpoch) return@withLock SenderTurn.rest
@@ -538,7 +547,7 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
             if (response != null) engine.onPushResponse(request, response, timing)
             return false
         }
-        val hint = try { liveHint() } catch (_: Exception) { engine.report(EngineOperation.push, EngineOutcome.failure); false }
+        val hint = hint()
         if (response == null) { conflicts = 0; wait.backoff(mono(), engine::draw, hint); return !draining }
         // A 200 the engine cannot read (malformed continuation metadata, or a scoped answer over its bound) changes nothing (§7.4), retried after a
         // backoff. An unreadable receipt is no such answer: its entry is acknowledged.
@@ -546,8 +555,13 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
             engine.report(EngineOperation.push, EngineOutcome.failure, "malformed")
             engine.recordPushFailure(request, PushFailure.unanswered)
             wait.backoff(mono(), engine::draw, hint); return false
+        } catch (_: ProductHookFailure) {
+            // The transaction that reported it rolled back; its entries stay sent, held back as answered, and the push goes again after a backoff.
+            engine.recordPushFailure(request, PushFailure.answered)
+            wait.backoff(mono(), engine::draw, hint); return false
         }
         pushLimit = next?.get("limit")?.long()?.toInt() ?: Constants.PUSH_MAX_INTENTS
+        if (response.status == 200) engine.lock.withLock { engine.pullFaults.served(mono()) }
         val body = response.body
         conflicts = if (response.status == 409) conflicts + 1 else 0
         val again = when {
@@ -585,15 +599,20 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
             (target in dueDoubts || cooldown.due(mono())) && (target in pullWanted || socket == null && (nextPull[target] ?: 0) <= mono())
         }
         if (due.isEmpty()) return@withLock false
+        // §7.7: a scope that holds joined predictions goes alone, so a failure of its pull is its own; it takes turns with the batch at the
+        // head of the step, so a 503 that ends the step holds neither back for good.
+        val joined = engine.lock.withLock { engine.waitingJoins(engine.device.current()) }.let { waiting -> due.filter { it in waiting && it !in dueDoubts } }
         val batches = mutableListOf<List<ScopeRef>>()
         var batch = mutableListOf<ScopeRef>()
-        for (target in due.filter { it !in dueDoubts }) {
+        for (target in due.filter { it !in dueDoubts && it !in joined }) {
             val proposed = batch + target
             val bytes = engine.pullRequest(proposed)?.jcs?.encodeToByteArray()?.size ?: 0
             if (batch.isNotEmpty() && (proposed.size > Constants.PULL_MAX_SCOPES || bytes > Constants.PULL_MAX_BYTES)) { batches.add(batch); batch = mutableListOf() }
             batch.add(target)
         }
         if (batch.isNotEmpty()) batches.add(batch)
+        batches.addAll(if (joinedFirst) 0 else batches.size, joined.map { listOf(it) })
+        if (joined.isNotEmpty() && batches.size > joined.size) joinedFirst = !joinedFirst
         batches.addAll(due.filter { it in dueDoubts }.map { listOf(it) })
         for (planned in batches) {
             if (!pulling() || !current(seat)) break
@@ -629,18 +648,21 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
                         val target = ScopeRef(result.member("scope"))
                         val outcome = result.member("outcome").str()
                         engine.lock.withLock {
+                            engine.pullFaults.ended(target)
                             if (outcome == "ignored") engine.doubts.end(target, mono(), engine::draw)
                             else if (outcome == "applied") engine.doubts.rows(target, mono())
                         }
                         if (outcome in setOf("stale", "reset", "partial", "unsettled")) pullWanted.add(target)
                     }
                     if (response.status == 200) {
+                        engine.lock.withLock { engine.pullFaults.served(mono()) }
                         val more = response.body?.items("pages")?.filter { it.flag("more") }.orEmpty()
                         landed = true
                         caughtUp = more.isEmpty() && outcomes.all { it.member("outcome").str() in setOf("applied", "ignored") }
                         for (target in pulled) { pullWaits.getValue(target).kick(mono()); nextPull[target] = mono() + Constants.PULL_FALLBACK_MS }
                         more.forEach { pullWanted.add(ScopeRef(it.member("scope"))) }
                     } else {
+                        if (engine.releaseFaultedJoins(pulled, response.status, mono(), seat.replica)) launchWorker(EngineOperation.sync) { senderTurn.withLock { wait.kick(mono()) }; senderWake.trySend(Unit) }
                         if (response.status == 503) pullFloor = mono() + (response.body?.get("retryAfterMs")?.long() ?: 0)
                         for (target in pulled) {
                             pullWanted.add(target)

@@ -9,11 +9,13 @@ import { compareRecords, isVisible } from '../../core/rows.js';
 import { Replica } from '../../client/replica.js';
 import { capCount, view } from '../../client/views.js';
 import { registry } from '../../vectors/fixtures.js';
+import { replayPullFaults } from '../../vectors/refusal.js';
 import { runSteps } from '../../vectors/steps.js';
 
 const CORPUS = fileURLToPath(new URL('../../../corpus/', import.meta.url));
 const STEP_FILES = ['commit', 'hold', 'refusal', 'write', 'lineage', 'undo']
   .flatMap((dir) => readdirSync(`${CORPUS}${dir}`).map((file) => `${dir}/${file}`))
+  .filter((path) => path !== 'refusal/pull-faults.json')
   .concat(['pull/pages.json', 'push/conform.json']);
 
 function load(path) {
@@ -31,6 +33,10 @@ for (const path of STEP_FILES) {
     }
   });
 }
+
+test('pull faults: refusal/pull-faults.json', () => {
+  for (const { name, input, expect } of load('refusal/pull-faults.json')) assert.deepEqual({ returns: replayPullFaults(input.events) }, expect, name);
+});
 
 for (const path of ['view/drawn.json', 'view/stored.json']) {
   test(`views: ${path}`, () => {

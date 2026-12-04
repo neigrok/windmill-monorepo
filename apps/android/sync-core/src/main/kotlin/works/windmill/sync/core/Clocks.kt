@@ -134,6 +134,9 @@ object Constants {
     const val K_POISON = 3
     const val LOCK_TIMEOUT_MS = 2_000L
     const val PULL_FALLBACK_MS = 300_000L
+    const val JOINED_PULL_FAULT_MS = 300_000L
+    // BACKOFF_CEILING_MS and a 30-second margin.
+    const val JOINED_PULL_GAP_MS = 330_000L
     const val BACKOFF_BASE_MS = 1_000L
     const val BACKOFF_CEILING_MS = 300_000L
     const val BACKOFF_LIVE_CEILING_MS = 30_000L

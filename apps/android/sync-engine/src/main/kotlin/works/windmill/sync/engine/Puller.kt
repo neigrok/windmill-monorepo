@@ -62,6 +62,51 @@ internal fun Engine.settle(replica: ReplicaState, scope: ScopeRef, count: Int): 
     covered.take(count).forEach { replica.move(it, "resolve", ended) }
     return covered.size > count
 }
+// §7.7 the puller's bound on a joined scope whose pulls keep failing: each projection into `scope` that holds joined predictions is covered unchanged, as an unobserved scope's is, and its command resolves once every projection is covered. Answers whether one was released.
+internal fun Engine.releaseJoined(replica: ReplicaState, scope: ScopeRef): Boolean {
+    val holding = replica.entries().filter { entry -> joinedPredictions(entry).any { it.first == scope } }
+    for (entry in holding) {
+        entry.predictions = entry.predictions!!.map { if (it.scope == scope) it.copy(covered = true) else it }
+        resolveIfCovered(replica, entry)
+    }
+    return holding.isNotEmpty()
+}
+// The release above in its own transaction on the active replica, as the corpus's `releaseJoined` step drives it.
+fun Engine.releaseJoined(scope: ScopeRef): Boolean = write(EngineOperation.pull) { releaseJoined(it, scope) }
+// §7.7 the scopes that hold the joined predictions of an acknowledged command, which the puller pulls each alone.
+internal fun Engine.waitingJoins(replica: ReplicaState): Set<ScopeRef> = replica.entries().flatMap { joinedPredictions(it) }.map { it.first }.toSet()
+// §7.7: a failed pull of one scope extends its run of failures; a run due releases what waited on the scope's joined projections in replica
+// `replicaID`, while it is active, in one transaction, reported once as `joined`. A release that did not commit keeps the run, so the next
+// failure tries again. Answers whether one was released.
+internal fun Engine.releaseFaultedJoins(scopes: List<ScopeRef>, status: Int, now: Long, replicaID: String): Boolean {
+    val due = lock.withLock { pullFaults.failed(scopes, status, now) } ?: return false
+    val released = write(EngineOperation.pull) { replica -> replica.id == replicaID && releaseJoined(replica, due) }
+    lock.withLock { pullFaults.ended(due) }
+    if (released) report(EngineOperation.joined, EngineOutcome.failure, "pull-fault")
+    return released
+}
+// §7.7 the runs of failed pulls that bound a joined scope's wait, on the monotonic clock; a process starts with none. Only a pull of the scope
+// alone that the server answers 5xx extends its run: a batch's failure may be another scope's, and a 4xx (a 429 among them) is no fault of the
+// scope. A run ends at a page of the scope, at a release that committed, and when no such failure came for JOINED_PULL_GAP_MS. A failure that
+// finds the run JOINED_PULL_FAULT_MS old while some request was answered 200 since the run began, so the server is up, makes the scope due.
+class PullFaults {
+    private class Run(val first: Long, var last: Long)
+    private val runs = mutableMapOf<ScopeRef, Run>()
+    private var servedAt: Long? = null
+    // A hello, push or pull the server answered 200 at `now`.
+    fun served(now: Long) { servedAt = now }
+    // A pull of `scopes` the server answered with `status` at `now`: the scope due for release, or null.
+    fun failed(scopes: List<ScopeRef>, status: Int, now: Long): ScopeRef? {
+        val scope = scopes.singleOrNull()?.takeIf { status in 500..599 } ?: return null
+        val run = runs[scope]?.takeIf { now - it.last <= Constants.JOINED_PULL_GAP_MS } ?: return null.also { runs[scope] = Run(now, now) }
+        run.last = now
+        val served = servedAt
+        return scope.takeIf { now - run.first >= Constants.JOINED_PULL_FAULT_MS && served != null && served >= run.first }
+    }
+    fun ended(scope: ScopeRef) { runs.remove(scope) }
+    // A sign-in, a sign-out or a re-identify of the active replica starts every run afresh.
+    fun clear() { runs.clear(); servedAt = null }
+}
 // A scope the replica no longer holds ends what waits on it: an acked entry of that scope resolves, and an opted command's projection there is covered.
 internal fun Engine.endScopeProjections(replica: ReplicaState, scope: ScopeRef) {
     for (entry in replica.entries()) {

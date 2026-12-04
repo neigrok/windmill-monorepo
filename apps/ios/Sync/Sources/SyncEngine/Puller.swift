@@ -116,6 +116,8 @@ package actor Puller {
   var fallbackDue: Int64?
   // One report per unbroken doubt, after re-pulls reach the 30-second retry ceiling.
   var reportedDoubts: Set<ScopeRef> = []
+  // Whether the last request was a batch, so a scope that holds joined predictions takes the next turn (§7.7).
+  var batchPulledLast = false
 
   init(core: EngineCore, transport: any SyncTransport) {
     self.core = core
@@ -230,13 +232,16 @@ package actor Puller {
       taken = wanted.all ? set : set.filter(wanted.scopes.contains)
       if wanted.all { fallbackDue = set.isEmpty ? nil : mono + Constants.pullFallbackMs }
       wants.reading(taken)
-      guard let planned = try core.storageOperation({ try core.store.pullPlan(taken, replica: meta.replica) }) else {
+      guard let planned = try core.storageOperation({
+        try core.store.pullPlan(taken, replica: meta.replica, joined: .apart(turn: batchPulledLast))
+      }) else {
         wants.add(taken)
         return .again
       }
       wants.add(planned.later)
       wants.read(wanted.scopes.union(taken), waiting: planned.waiting)
       guard let request = planned.request else { return .idle }
+      batchPulledLast = !planned.joinedAlone
       let send = core.clock.wall.reading()
       requestStart = send.mono
       let exchange = await core.answered(operation: "sync_pull") { [transport, token] in await transport.pull(request, token: token) }
@@ -283,6 +288,7 @@ package actor Puller {
       core.slices.withLock { $0.record(.chunk(page.scope), took: took, held: held) }
       wants.add(applied.next)
       guard let outcome = applied.outcome else { continue }
+      core.pullFaults.withLock { $0.ended(page.scope) }
       if !chunk.isLast { steps.skipRest(of: page.scope) }
       reports.append(PageReport(scope: page.scope, outcome: outcome))
       doubt(page, outcome)
@@ -294,8 +300,21 @@ package actor Puller {
       return .pulled(reports)
     case .failed(let failure):
       wants.add(scopes)
+      try releaseFaultedJoins(scopes, status: failure.status, in: replica)
       return next(after: failure)
     }
+  }
+
+  // §7.7: a failed pull of one scope extends its run of failures; a run due releases what waited on the scope's joined
+  // projections in one transaction, reported once, and the sender goes. A release that did not commit keeps the run, so
+  // the next failure tries again.
+  func releaseFaultedJoins(_ scopes: [ScopeRef], status: Int, in replica: String) throws {
+    guard let due = core.pullFaults.withLock({ $0.failed(scopes, status: status, at: now()) }) else { return }
+    let released = try core.write { store, _ in try store.releaseJoined(due, replica: replica) }
+    core.pullFaults.withLock { $0.ended(due) }
+    guard released else { return }
+    core.telemetry.failure("sync_joined", kind: "pull_fault", properties: ["scope_kind": due.telemetryKind])
+    core.wakes.sender.kick()
   }
 
   // §7.5 step 2 the settling slices after `scope`'s cursor is stored, until none is left; false once `replica` is gone.
@@ -330,13 +349,7 @@ package actor Puller {
       return ended.filter { doubts.inDoubt($0) && doubts.k($0) >= 6 }
     }
     for scope in exhausted where reportedDoubts.insert(scope).inserted {
-      let kind: String = switch scope.kind {
-      case .product: "product"
-      case .tree: "tree"
-      case .overlay: "overlay"
-      case .device: "unknown"
-      }
-      core.telemetry.failure("sync_doubt", kind: "backoff_exhausted", properties: ["scope_kind": kind])
+      core.telemetry.failure("sync_doubt", kind: "backoff_exhausted", properties: ["scope_kind": scope.telemetryKind])
     }
   }
 
@@ -371,5 +384,17 @@ package actor Puller {
 
   func now() -> Int64 {
     core.clock.wall.reading().mono
+  }
+}
+
+extension ScopeRef {
+  // The scope's kind as a failure's `scope_kind` names it; a device scope is never pulled.
+  var telemetryKind: String {
+    switch kind {
+    case .product: "product"
+    case .tree: "tree"
+    case .overlay: "overlay"
+    case .device: "unknown"
+    }
   }
 }

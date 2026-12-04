@@ -767,4 +767,68 @@ struct TelemetryTests {
     await drain(rig.engine.core.telemetry)
     #expect(recorder.failures.count == 2)
   }
+
+  // §7.7: an acknowledged command whose write map joined board b_00000001 to b_00000002 predicted a tag in the joined
+  // board's tree that no receipt stamped, so it waits for that tree's pull.
+  static let joinedTree = ScopeRef.tree("b_00000002")
+
+  static func waitingOnAJoin(_ rig: Rig) throws {
+    let stamp = "\(Rig.startMs):0:r_aaaaaaaaaaaa"
+    let command = try OutboxEntry(json: JSON(parsing: """
+      {"localId": "g9/0", "gestureId": "g9", "lineage": "A", "scope": "self/probe", "state": "acked", "commitOrder": 1,
+       "releaseAt": 0, "stamp": "\(stamp)", "resultSeq": 3, "resultEpoch": "ep-1",
+       "intent": {"scope": "self/probe", "n": 1, "cmd": {"name": "probe.plant", "args": {}}, "d": [], "gestureId": "g9"},
+       "writeTargets": [{"t": "board", "from": "b_00000001", "id": "b_00000002"}],
+       "predictions": [{"scope": "tree/b_00000002", "resultSeq": 4,
+         "d": [{"t": "tag", "id": "tag00001", "born": "\(stamp)", "life": ["alive", "\(stamp)"], "f": {}}]}]}
+      """))
+    _ = try rig.store.write(.settle) { tx in
+      var replica = try tx.replica(try tx.activeReplica())!
+      replica.update(meta: { $0.serverEpoch = "ep-1" })
+      replica.apply(.putEntry(command))
+      return Planned((), replica.batch)
+    }
+  }
+
+  // The joined tree goes alone, taking turns with the product scope's batch, which the fallback pull wants again at five
+  // minutes; the server answers the product scope and fails the tree.
+  @Test func aJoinedScopePulledAloneThatKeepsFailingWhileTheServerAnswersIsReleasedAtTheBoundAndReportedOnce() async throws {
+    let recorder = Recorder()
+    let rig = try Rig(account: "A", telemetry: recorder)
+    try Self.waitingOnAJoin(rig)
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([], seq: 1)]))
+    _ = await rig.engine.puller.step()
+    let failedPull = {
+      rig.transport.willAnswerPull(500, ["error": "internal"])
+      _ = await rig.engine.puller.step()
+    }
+    await failedPull()
+    rig.clock.advance(ms: Constants.joinedPullFaultMs - 1)
+    await failedPull()
+    #expect(try rig.outbox() == ["g9/0 acked 1"])
+    rig.clock.advance(ms: 1)
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([], seq: 1)]))
+    _ = await rig.engine.puller.step()
+    await failedPull()
+    #expect(try rig.outbox() == [])
+    #expect(rig.transport.pulls.map { $0.scopes.map(\.scope) } == [[Rig.scope], [Self.joinedTree], [Self.joinedTree], [Rig.scope], [Self.joinedTree]])
+    await drain(rig.engine.core.telemetry)
+    #expect(recorder.failures == [Recorded(name: "sync_joined", kind: "pull_fault", properties: ["scope_kind": "tree"], durationMs: nil)])
+  }
+
+  // A server that answers every pull 503 is down, not failing one scope: ten minutes of it release nothing.
+  @Test func aJoinedScopeIsNeverReleasedWhileTheWholeServerAnswers503() async throws {
+    let recorder = Recorder()
+    let rig = try Rig(account: "A", telemetry: recorder)
+    try Self.waitingOnAJoin(rig)
+    for _ in 0...10 {
+      rig.transport.willAnswerPull(503, ["error": "unavailable", "retryAfterMs": 0])
+      _ = await rig.engine.puller.step()
+      rig.clock.advance(ms: 60_000)
+    }
+    #expect(try rig.outbox() == ["g9/0 acked 1"])
+    #expect(rig.transport.pulls.contains { $0.scopes.map(\.scope) == [Self.joinedTree] })
+    await drain(rig.engine.core.telemetry)
+    #expect(recorder.failures.filter { $0.name == "sync_joined" } == [])
+  }
 }

@@ -337,7 +337,7 @@ internal fun Engine.recoverWriteTargets(command: Entry) {
 private fun Engine.rewriteDeviceValues(replica: ReplicaState, command: Entry, mappings: List<Mapping>) {
     val product = registry.product(command.scope) ?: return
     for (mapping in mappings.filter { it.from != it.id }) {
-        fun rewritten(key: String, value: Json) = if (value == Json.Null) value else rewriteDeviceValue(product, key, value, mapping.type, mapping.from, mapping.id)
+        fun rewritten(key: String, value: Json) = if (value == Json.Null) value else productHook { rewriteDeviceValue(product, key, value, mapping.type, mapping.from, mapping.id) }
         fun journaled(rows: List<JournaledRow>) = rows.map { row ->
             if (row.product != product) row else JournaledRow(row.product, row.key, rewritten(row.key, row.before), rewritten(row.key, row.written))
         }

@@ -97,6 +97,15 @@ public struct PullPlan: Sendable, Hashable {
   public let request: PullRequest?
   public let later: [ScopeRef]
   public let waiting: [ScopeRef]
+  // The request is a scope that holds joined predictions, alone (§7.7).
+  public var joinedAlone = false
+}
+
+// §7.7 how a request takes the scopes that hold joined predictions: with the rest, as the corpus's steps ask; or apart,
+// each alone and taking turns with the batch of the rest, as the puller pulls, `turn` when the last request was a batch.
+public enum JoinedPull: Sendable, Hashable {
+  case together
+  case apart(turn: Bool)
 }
 
 public struct PageApplier: Sendable {
@@ -108,15 +117,28 @@ public struct PageApplier: Sendable {
     lifecycle = ReplicaLifecycle(registry: registry)
   }
 
-  // The scopes asked for, less those the replica knows gone or not found, and those that wait.
-  public func plan(_ scopes: [ScopeRef], in replica: LoadedReplica) -> PullPlan {
+  // The scopes asked for, less those the replica knows gone or not found, and those that wait; `joined` says how the
+  // scopes that hold joined predictions go.
+  public func plan(_ scopes: [ScopeRef], in replica: LoadedReplica, joined: JoinedPull = .together) -> PullPlan {
     let unknown = scopes.filter { replica.known[$0] == nil }
     let waiting = unknown.filter { awaitsGoverningCreate($0, in: replica) }
     let pulled = unknown.filter { !waiting.contains($0) }
-    let asked = pulled.prefix(Constants.pullMaxScopes).map { PullRequest.Pulled(scope: $0, cursor: replica.cursors[$0]?.cursor) }
-    return PullPlan(
-      request: asked.isEmpty ? nil : PullRequest(scopes: Array(asked)), later: Array(pulled.dropFirst(Constants.pullMaxScopes)),
-      waiting: waiting)
+    let request = { (scopes: [ScopeRef]) -> PullRequest? in
+      scopes.isEmpty ? nil : PullRequest(scopes: scopes.map { PullRequest.Pulled(scope: $0, cursor: replica.cursors[$0]?.cursor) })
+    }
+    if case .apart(let turn) = joined {
+      let holding = JoinedPredictions(registry: registry).waiting(in: replica)
+      let batch = pulled.filter { !holding.contains($0) }
+      if let alone = pulled.first(where: holding.contains), batch.isEmpty || turn {
+        var plan = PullPlan(request: request([alone]), later: pulled.filter { $0 != alone }, waiting: waiting)
+        plan.joinedAlone = true
+        return plan
+      }
+      return PullPlan(request: request(Array(batch.prefix(Constants.pullMaxScopes))),
+                      later: Array(batch.dropFirst(Constants.pullMaxScopes)) + pulled.filter(holding.contains), waiting: waiting)
+    }
+    return PullPlan(request: request(Array(pulled.prefix(Constants.pullMaxScopes))), later: Array(pulled.dropFirst(Constants.pullMaxScopes)),
+                    waiting: waiting)
   }
 
   // §7.9: a subscribed scope is pulled, and followed live, unless the replica knows it gone or not found, or it waits
@@ -308,6 +330,25 @@ public struct PageApplier: Sendable {
       try replica.settle(entry.localId, holding: held)
     }
     return (slice.count, covered.count > count)
+  }
+
+  // §7.7 the puller's bound on a joined scope whose pulls keep failing: each projection into `scope` that holds joined
+  // predictions is covered unchanged, as an unobserved scope's is, and its command resolves once every projection is
+  // covered; true when one was released.
+  public func releaseJoined(_ scope: ScopeRef, in replica: inout LoadedReplica) throws -> Bool {
+    let joined = JoinedPredictions(registry: registry)
+    let holding = replica.entries(in: scope).filter { entry in joined.of(entry).contains { $0.scope == scope } }
+    for entry in holding {
+      replica.update(entry: entry.localId) { entry in
+        entry.predictions = entry.predictions?.map { projection in
+          var released = projection
+          if released.scope == scope { released.covered = true }
+          return released
+        }
+      }
+      try replica.settle(entry.localId, holding: joined.rebaseCovered(entry.localId, in: &replica))
+    }
+    return !holding.isEmpty
   }
 
   // MARK: Pages

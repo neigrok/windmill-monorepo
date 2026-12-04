@@ -69,6 +69,7 @@ internal fun Engine.activate(previous: String?, replica: ReplicaState) {
     device.active = replica.id
     selectedScopes = null
     doubts.clear()
+    pullFaults.clear()
     if (previous != replica.id) events.add(Json.objectOf("event" to Json.of("activeReplicaChanged"),
         "previous" to (previous?.let(Json::of) ?: Json.Null), "replica" to Json.of(replica.id)))
 }
@@ -264,4 +265,4 @@ fun Engine.discardDormant(account: String): Boolean = write(EngineOperation.life
     target.entries().forEach { target.move(it, "discard", ended) }; store.purgeReplica(target.id); device.replicas.remove(target)
     true
 }
-fun Engine.reauthenticate() { write(EngineOperation.lifecycle) { it.meta = it.meta.with("authPaused" to Json.of(false)); doubts.clear() } }
+fun Engine.reauthenticate() { write(EngineOperation.lifecycle) { it.meta = it.meta.with("authPaused" to Json.of(false)); doubts.clear(); pullFaults.clear() } }

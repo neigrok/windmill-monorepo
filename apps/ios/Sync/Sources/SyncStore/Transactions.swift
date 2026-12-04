@@ -345,10 +345,10 @@ extension Store {
   // MARK: Pulling (§7.5, §7.9)
 
   // What the scopes asked make of `replica`'s next request; nil when the replica is no longer active.
-  public func pullPlan(_ scopes: [ScopeRef], replica id: String) throws -> PullPlan? {
+  public func pullPlan(_ scopes: [ScopeRef], replica id: String, joined: JoinedPull = .together) throws -> PullPlan? {
     try read { tx in
       guard try tx.activeReplica().utf8.elementsEqual(id.utf8), let replica = try tx.replica(id, journal: .unread) else { return nil }
-      return planners.pages.plan(scopes, in: replica)
+      return planners.pages.plan(scopes, in: replica, joined: joined)
     }
   }
 
@@ -402,6 +402,17 @@ extension Store {
       guard entries.covered != nil, var replica = try tx.replica(id, entries: entries) else { return Planned((0, false), ReplicaBatch()) }
       let settled = try planners.pages.settle(scope, count: count, in: &replica)
       return Planned(settled, replica.batch)
+    }
+  }
+
+  // §7.7 the puller's release of a joined scope whose pulls keep failing: true when it released what waited there; false
+  // once `replica` is not active.
+  public func releaseJoined(_ scope: ScopeRef, replica id: String) throws -> Written<Bool> {
+    try write(.settle) { tx in
+      guard try tx.activeReplica().utf8.elementsEqual(id.utf8) else { return Planned(false, ReplicaBatch()) }
+      var replica = try loaded(id, in: tx)
+      let released = try planners.pages.releaseJoined(scope, in: &replica)
+      return Planned(released, replica.batch)
     }
   }
 

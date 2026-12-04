@@ -22,6 +22,9 @@ interface EngineClock {
 }
 internal object ProcessClock { val boot = java.util.UUID.randomUUID().toString() }
 class EngineCrash : RuntimeException("simulated-process-death")
+// A product's push-result hook (`intentResultWrites`, `rewriteDeviceValue`) that threw inside the transaction applying a result: the transaction rolls back, the push goes again after a backoff, and the throw reports as `hook`, never as the push's failure (§7.4).
+internal class ProductHookFailure(cause: Throwable) : RuntimeException("product-hook", cause)
+internal inline fun <T> productHook(hook: () -> T): T = try { hook() } catch (failure: Exception) { throw ProductHookFailure(failure) }
 // §7.12: `activeReplica()` answers `replica` where it answered `previous`.
 data class ActiveReplicaChange(val previous: String?, val replica: String)
 interface IdentitySource {
@@ -67,6 +70,7 @@ class Engine internal constructor(val registry: Registry, internal val store: En
     internal val events = mutableListOf<Json>()
     internal val diagnostics = mutableListOf<Json>()
     internal val doubts = Doubts()
+    internal val pullFaults = PullFaults()
     // What the status shows that the store does not hold: the network, an upgrade the server requires, and how each replica's scopes' last failed push ended.
     internal var networkOnline = true
     internal var networkUpgradeRequired = false
@@ -223,6 +227,7 @@ class Engine internal constructor(val registry: Registry, internal val store: En
                         throw CommitFailure(CommitFailure.Kind.storeFailure, "transaction")
                     }
                     if (failure is ReplicaChanged) telemetry.offer(operation, EngineOutcome.refused, CommitFailure.Kind.notWritable.wire)
+                    else if (failure is ProductHookFailure) telemetry.offer(EngineOperation.hook, EngineOutcome.failure)
                     else if (failure !is ActRefusal && failure !is ActBodyError) telemetry.offer(operation, EngineOutcome.failure, (failure as? CommitFailure)?.kind?.wire)
                     throw failure
                 } finally {
