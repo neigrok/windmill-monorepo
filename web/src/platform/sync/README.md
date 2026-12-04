@@ -194,9 +194,10 @@ rows, a scope another tab brought to the device after this tab opened included (
 the rows of each generation it has read, and this tab's writes update them in place, so a publication reads rows
 from IndexedDB only for a generation it does not hold whole, such as one another tab's write changed. A publication
 after this tab's own write opens no transaction: `read(scopes, { committed })` answers from the controls and rows that
-write committed, and reads IndexedDB instead once a later commit has moved the store or a scope is not held whole. A
-pull chunk therefore opens one transaction, its write; the sender arms a round only while the published replica has
-work to send.
+write committed, and reads IndexedDB instead once this tab has committed again or a scope is not held whole. It does
+not see a write another tab committed after this tab's own, so it may trail that write until the other tab's `changed`
+message arrives and this tab reads the store. A pull chunk opens one transaction, its write; the sender arms a round
+only while the published replica has work to send, or while a sign-out's flush waits for the round that ends it.
 A read places each scope's rows as a share of its generation's version: the plain frozen object of that
 version, made when something first reads it, which still answers that version's rows after later writes; it keeps
 only the rows each later write replaced, never another copy of the scope. The order of its keys is unspecified, as it

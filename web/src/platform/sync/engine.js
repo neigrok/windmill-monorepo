@@ -753,10 +753,13 @@ export class BrowserSyncEngine {
     this.scheduleSender();
   }
 
+  // A round reads the store, so one is armed only while there is work to send, or while a sign-out's flush waits for
+  // the round that finds nothing to send and so ends it.
   scheduleSender() {
     this.timers.clearTimeout(this.senderTimer);
+    const flushing = this.device.meta.signOut?.phase === 'flush';
     if (!this.canSync() || this.sending || this.device.activeReplica.meta.state !== 'bound'
-      || !hasWorkToSend(this.device.activeReplica, this.registry)) return;
+      || (!flushing && !hasWorkToSend(this.device.activeReplica, this.registry))) return;
     const delay = Math.max(0, this.wait.until - this.monotonic(), (this.helloRetryAt ?? 0) - this.monotonic(), (this.device.activeReplica.meta.pushRetryAt ?? 0) - this.now());
     this.senderTimer = this.timers.setTimeout(() => this.send().catch(() => {}), delay);
   }
