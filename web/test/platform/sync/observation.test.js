@@ -12,6 +12,7 @@ import { noticesOfProduct } from '../../../../packages/api-contract/sync/referen
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { environment, until } from './fakes.js';
+import { WholeObservation } from './oracle-adapters/wholeObservation.js';
 import { overlayScope, product, productScope, registry, row, Rng, serverState, st, treeScope } from './oracle-adapters/fixtures.js';
 
 const tree = 'tree/b_00000001', overlay = 'self/overlay/b_00000001';
@@ -38,7 +39,7 @@ function reference(replica, scope, view) {
   });
 }
 
-for (const seed of [1, 2, 3]) test(`scope observations equal the reference views after every commit, scoped prediction, hold, undo, push, peer pull and reopen: seed ${seed}`, async () => {
+for (let seed = 1; seed <= 20; seed++) test(`scope observations equal the reference views and the whole-diff observation after every commit, scoped prediction, hold, undo, push, peer pull and reopen, and a late read answers its version: seed ${seed}`, async () => {
   const env = environment(), peer = environment(), rng = new Rng(seed);
   env.state = new ServerState(serverState({
     scopes: { 'acct:A/probe': productScope('A'), 'tree:b_00000001': treeScope('A', 'b_00000001'), 'acct:A/overlay/b_00000001': overlayScope('A', 'b_00000001') },
@@ -55,10 +56,23 @@ for (const seed of [1, 2, 3]) test(`scope observations equal the reference views
   const sync = async (engine) => { engine.kick(); await engine.send(); engine.kickPull(); await engine.pull(); };
   let engine = await open(env.options);
   const writer = await open(peer.options);
-  const check = (step) => {
+  const wholes = new Map([tree, overlay].map((scope) => [scope, new WholeObservation(scope, registry, { firstPullComplete: () => true })]));
+  const reads = [];
+  const scopesOf = (device) => {
+    const replica = device.activeReplica;
+    return [...new Set([...Object.keys(replica.confirmed), ...Object.keys(replica.spentIds)])].map((scope) => ({ handle: replica.storageHandle, scope }));
+  };
+  const rowsOf = (replica) => JSON.parse(JSON.stringify({ confirmed: replica.confirmed, spentIds: replica.spentIds }));
+  const check = async (step) => {
     const replica = engine.device.activeReplica;
+    const read = (await engine.store.read(scopesOf)).device.activeReplica;
+    reads.push({ step, late: (await engine.store.read(scopesOf)).device.activeReplica, rows: rowsOf(read) });
     for (const scope of [tree, overlay]) {
       const snapshot = engine.observe(scope).getSnapshot();
+      const whole = wholes.get(scope);
+      whole.refresh(replica);
+      for (const name of ['drawn', 'stored', 'pending', 'outbox', 'loaded', 'notices', 'undoOffers'])
+        assert.deepEqual(snapshot[name], whole.snapshot[name], `step ${step}: ${name} ${scope} against the whole-diff observation`);
       assert.deepEqual(snapshot.drawn, reference(replica, scope, drawn), `step ${step}: drawn ${scope}`);
       assert.deepEqual(snapshot.stored, reference(replica, scope, stored), `step ${step}: stored ${scope}`);
       assert.deepEqual(snapshot.undoOffers, undoOffers(replica, scope), `step ${step}: undo offers ${scope}`);
@@ -71,7 +85,7 @@ for (const seed of [1, 2, 3]) test(`scope observations equal the reference views
   try {
     await engine.signIn('A'); await writer.signIn('A');
     await sync(engine); await sync(writer);
-    const alive = (source) => source.observe(tree).getSnapshot().drawn.filter((record) => record.t === 'tag' && record.life[0] === 'alive').map((record) => record.id);
+    const alive = (source) => source.observe(tree).getSnapshot().drawn.filter((record) => record.t === 'tag' && record.life?.[0] === 'alive').map((record) => record.id);
     const pick = (list) => list[rng.int(list.length)];
     for (let step = 0; step < 60; step++) {
       env.timers.time += 1000; peer.timers.time += 1000;
@@ -99,7 +113,8 @@ for (const seed of [1, 2, 3]) test(`scope observations equal the reference views
         await sync(writer); await sync(engine);
       } else if (kind === 8) { engine.close(); engine = await open(env.options); }
       else { await sync(writer); await sync(engine); }
-      check(step);
+      await check(step);
+      if (step % 7 === 0) for (const { step: at, late, rows } of reads.splice(0)) assert.deepEqual(rowsOf(late), rows, `step ${at}'s read, first read at step ${step}`);
     }
     assert.deepEqual(env.failures, []);
   } finally { engine.close(); writer.close(); }
