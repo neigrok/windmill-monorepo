@@ -280,7 +280,7 @@ def live_first_failure(code, value):
     require(value['type'] == 'failed' and value['code'] == code, 'first failure differs from its name')
     require(value['charged'] is None and value['seconds'] == 0 and value['text'] == '', 'first failure must be uncharged')
     allowance(value['allowance'], nullable=True)
-    require((value['allowance'] is None) == (code in {'accounting_unavailable', 'rate_limited', 'busy', 'invalid_request'}), 'first failure allowance differs')
+    require(code == 'invalid_request' or (value['allowance'] is None) == (code in {'accounting_unavailable', 'rate_limited', 'busy'}), 'first failure allowance differs')
     if value['allowance'] is not None:
         require(value['allowance']['code'] == (code if code in {'concurrency_exhausted', 'subject_exhausted'} else 'ok'), 'first failure allowance code differs')
         require(value['allowance']['capabilities']['transcription'] == (code != 'funding_required'), 'first failure allowance tier differs')

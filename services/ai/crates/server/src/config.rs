@@ -31,6 +31,7 @@ pub const READS_PER_MINUTE: usize = 120;
 pub const CALLS_IN_FLIGHT_MAX: usize = 256;
 pub const ARRIVALS_PER_PRINCIPAL: usize = 4;
 pub const ARRIVING_BYTES: usize = 128 * 1024 * 1024;
+pub const ARRIVING_SHARE: usize = 16 * 1024 * 1024;
 pub const WAITING_PER_PRINCIPAL: usize = 8;
 pub const WAITING_BOUND: Duration = Duration::from_secs(BODY_DEADLINE.as_secs() + 5);
 pub const LIVE_SESSIONS_MAX: usize = 64;

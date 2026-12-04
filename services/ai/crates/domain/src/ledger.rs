@@ -36,6 +36,7 @@ pub enum StaticCode {
     ArrivalsFull,
     WaitingFull,
     BodiesFull,
+    ShareFull,
     BodyBroken,
     CallIdMalformed,
 }
@@ -77,6 +78,7 @@ impl StaticCode {
             Self::ArrivalsFull,
             Self::WaitingFull,
             Self::BodiesFull,
+            Self::ShareFull,
             Self::BodyBroken,
             Self::CallIdMalformed,
         ]
@@ -120,6 +122,7 @@ impl StaticCode {
             Self::ArrivalsFull => "arrivals_full",
             Self::WaitingFull => "waiting_full",
             Self::BodiesFull => "bodies_full",
+            Self::ShareFull => "share_full",
             Self::BodyBroken => "body_broken",
             Self::CallIdMalformed => "call_id_malformed",
         }
@@ -128,9 +131,11 @@ impl StaticCode {
     pub fn wire(self) -> Self {
         match self {
             Self::BackgroundHour => Self::Paused,
-            Self::Draining | Self::ArrivalsFull | Self::WaitingFull | Self::BodiesFull => {
-                Self::Busy
-            }
+            Self::Draining
+            | Self::ArrivalsFull
+            | Self::WaitingFull
+            | Self::BodiesFull
+            | Self::ShareFull => Self::Busy,
             Self::BodyBroken | Self::CallIdMalformed => Self::InvalidRequest,
             code => code,
         }
@@ -150,6 +155,7 @@ impl StaticCode {
             Self::ArrivalsFull => Some("arrivals"),
             Self::WaitingFull => Some("waiting"),
             Self::BodiesFull => Some("bodies"),
+            Self::ShareFull => Some("share"),
             Self::BodyBroken => Some("body_broken"),
             Self::CallIdMalformed => Some("call_id"),
             _ => None,

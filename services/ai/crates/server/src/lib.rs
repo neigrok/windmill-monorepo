@@ -29,7 +29,7 @@ use axum::{
 };
 use config::*;
 use futures_util::{StreamExt, stream};
-use guards::{Arrivals, Rates, Refusals, Window};
+use guards::{Arrivals, Intake, Rates, Refusals, Window};
 use policy::Policy;
 use results::{LastMessage, ResultEntry, Results};
 use serde_json::{Value, json};
@@ -530,18 +530,24 @@ fn declared_length(request: &Request) -> Option<u64> {
         .and_then(|value| value.parse::<u64>().ok())
 }
 
-pub async fn body(request: Request, limit: usize) -> Result<axum::body::Bytes, StaticCode> {
-    let declared = declared_length(&request);
-    if declared.is_some_and(|length| length > limit as u64) {
+pub async fn body(
+    request: Request,
+    limit: usize,
+    mut intake: Option<&mut Intake>,
+) -> Result<axum::body::Bytes, StaticCode> {
+    if declared_length(&request).is_some_and(|length| length > limit as u64) {
         return Err(StaticCode::TooLarge);
     }
     let read = async {
         let mut frames = request.into_body().into_data_stream();
-        let mut bytes = Vec::with_capacity(declared.unwrap_or_default() as usize);
+        let mut bytes = Vec::new();
         while let Some(frame) = frames.next().await {
             let frame = frame.map_err(|_| StaticCode::BodyBroken)?;
             if bytes.len() + frame.len() > limit {
                 return Err(StaticCode::TooLarge);
+            }
+            if let Some(intake) = intake.as_mut() {
+                intake.take(frame.len())?;
             }
             bytes.extend_from_slice(&frame);
         }
@@ -554,12 +560,13 @@ pub async fn body(request: Request, limit: usize) -> Result<axum::body::Bytes, S
 
 pub async fn arriving_body(
     service: &Service,
+    identity: &Identity,
     request: Request,
     limit: usize,
 ) -> Result<axum::body::Bytes, StaticCode> {
-    let _bytes = service.arrivals.reserve(declared_length(&request), limit)?;
+    let mut intake = service.arrivals.intake(identity);
     tokio::select! {
-        bytes = body(request, limit) => bytes,
+        bytes = body(request, limit, Some(&mut intake)) => bytes,
         () = service.drain.cancelled() => Err(StaticCode::Draining),
     }
 }
@@ -782,7 +789,7 @@ async fn text(
         .policy
         .tiers
         .label(&query(&request, "label").unwrap_or_default());
-    let bytes = match arriving_body(&service, request, MAX_TEXT_BODY).await {
+    let bytes = match arriving_body(&service, &identity, request, MAX_TEXT_BODY).await {
         Ok(bytes) => bytes,
         Err(code) => return reject(&service, &identity, code, "call.text").await,
     };
@@ -1144,7 +1151,7 @@ async fn fund(
     if !internal_authorized(&service, request.headers(), true) {
         return refusal("pass_signature", None);
     }
-    let value = match body(request, 65536).await.and_then(|bytes| {
+    let value = match body(request, 65536, None).await.and_then(|bytes| {
         serde_json::from_slice::<wire::FundRequest>(&bytes).map_err(|_| StaticCode::InvalidRequest)
     }) {
         Ok(value) => value,
@@ -1176,7 +1183,7 @@ async fn close(
     if !internal_authorized(&service, request.headers(), true) {
         return refusal("pass_signature", None);
     }
-    let value = match body(request, 65536).await.and_then(|bytes| {
+    let value = match body(request, 65536, None).await.and_then(|bytes| {
         serde_json::from_slice::<wire::CloseRequest>(&bytes).map_err(|_| StaticCode::InvalidRequest)
     }) {
         Ok(value) => value,
@@ -1335,7 +1342,7 @@ async fn correct(
         Ok(value) => value,
         Err(_) => return refusal("invalid_request", None),
     };
-    let value = match body(request, 65536).await.and_then(|bytes| {
+    let value = match body(request, 65536, None).await.and_then(|bytes| {
         serde_json::from_slice::<wire::CorrectRequest>(&bytes)
             .map_err(|_| StaticCode::InvalidRequest)
     }) {

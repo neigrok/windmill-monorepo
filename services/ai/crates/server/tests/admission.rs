@@ -882,7 +882,7 @@ async fn requests_waiting_on_one_call_id_past_their_cap_are_busy() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_fresh_principal_finds_the_arriving_bytes_spent_and_is_answered_busy() {
+async fn four_passes_declaring_the_largest_bodies_and_sending_a_byte_leave_a_fresh_call_answered() {
     let provider = Provider::start(false).await;
     let ledgered = Ledgered::start(&provider, 256).await;
     let router = public_router(ledgered.service.clone());
@@ -905,10 +905,10 @@ async fn a_fresh_principal_finds_the_arriving_bytes_spent_and_is_answered_busy()
     wait_for_reading(&reading, 16).await;
     let fresh = pass(json!({"installation":"fresh-installation"}), None);
     let body = text_request().to_string();
-    let answer = tokio::time::timeout(
+    let response = tokio::time::timeout(
         Duration::from_secs(5),
         router.clone().oneshot(put(
-            "fresh_call_beside_spent_bytes",
+            "fresh_call_beside_declared_bodies",
             &fresh,
             Body::from(body.clone()),
             body.len(),
@@ -917,12 +917,15 @@ async fn a_fresh_principal_finds_the_arriving_bytes_spent_and_is_answered_busy()
     .await
     .expect("the fresh principal was not answered within 5 s")
     .unwrap();
-    let answer = (answer.status().as_u16(), answer.into_body());
-    let answer = (
-        answer.0,
-        serde_json::from_slice::<Value>(&to_bytes(answer.1, 1 << 20).await.unwrap())
-            .unwrap_or(Value::Null),
-    );
+    let status = response.status().as_u16();
+    let events = tokio::time::timeout(
+        Duration::from_secs(10),
+        to_bytes(response.into_body(), 1 << 20),
+    )
+    .await
+    .expect("the fresh call's answer did not end within 10 s")
+    .unwrap();
+    let events = String::from_utf8(events.to_vec()).unwrap();
     let refusals = counted_refusals(&ledgered.service);
     for request in &held {
         request.abort();
@@ -930,10 +933,112 @@ async fn a_fresh_principal_finds_the_arriving_bytes_spent_and_is_answered_busy()
     provider.task.abort();
     ledgered.finish().await;
     assert_eq!(
-        (answer, refusals),
+        (status, events.contains("event: ended"), refusals),
+        (200, true, vec![]),
+        "{events}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_principal_holds_at_most_its_share_of_arriving_bytes_and_gets_them_back_however_a_body_ends()
+ {
+    let provider = Provider::start(false).await;
+    let ledgered = Ledgered::start(&provider, 256).await;
+    let router = public_router(ledgered.service.clone());
+    let bearer = pass(json!({"installation":"share-installation"}), None);
+    let almost = ai_providers::MAX_TEXT_BODY - 1;
+    let chunk = move || Bytes::from(vec![b'x'; almost]);
+    let reading = Arc::new(AtomicUsize::new(0));
+    let holding = |id: &str| {
+        let reading = reading.clone();
+        put(
+            id,
+            &bearer,
+            Body::from_stream(
+                stream::once(async move { Ok::<_, io::Error>(chunk()) }).chain(stream::once(
+                    async move {
+                        reading.fetch_add(1, Ordering::SeqCst);
+                        std::future::pending::<Result<Bytes, io::Error>>().await
+                    },
+                )),
+            ),
+            ai_providers::MAX_TEXT_BODY,
+        )
+    };
+    let completed = code(
+        router
+            .clone()
+            .oneshot(put(
+                "completed_body_share_fixture",
+                &bearer,
+                Body::from(chunk()),
+                almost,
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let broken = code(
+        router
+            .clone()
+            .oneshot(put(
+                "broken_body_share_fixture",
+                &bearer,
+                Body::from_stream(stream::iter([
+                    Ok(chunk()),
+                    Err(io::Error::other("the caller went away")),
+                ])),
+                ai_providers::MAX_TEXT_BODY,
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let dropped = tokio::spawn(
+        router
+            .clone()
+            .oneshot(holding("dropped_body_share_fixture")),
+    );
+    wait_for_reading(&reading, 1).await;
+    dropped.abort();
+    let dropped = dropped.await.unwrap_err().is_cancelled();
+    let held = ["held_body_one_share_fixture", "held_body_two_share_fixture"]
+        .map(|id| tokio::spawn(router.clone().oneshot(holding(id))));
+    wait_for_reading(&reading, 3).await;
+    let body = text_request().to_string();
+    let over = tokio::time::timeout(
+        Duration::from_secs(5),
+        router.clone().oneshot(put(
+            "over_the_share_body_fixture",
+            &bearer,
+            Body::from(body.clone()),
+            body.len(),
+        )),
+    )
+    .await
+    .expect("the body over the principal's share was not answered within 5 s")
+    .unwrap();
+    let over = code(over).await;
+    let refusals = counted_refusals(&ledgered.service);
+    for request in &held {
+        request.abort();
+    }
+    provider.task.abort();
+    ledgered.finish().await;
+    assert_eq!(
         (
+            (completed.0, completed.1["code"].clone()),
+            (broken.0, broken.1["code"].clone()),
+            dropped,
+            over,
+            refusals
+        ),
+        (
+            (400, json!("invalid_request")),
+            (400, json!("invalid_request")),
+            true,
             (503, json!({"code":"busy","allowance":null})),
-            vec![json!({"code":"busy","reason":"bodies","count":1})]
+            vec![json!({"code":"busy","reason":"share","count":1})]
         )
     );
 }

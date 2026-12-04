@@ -20,7 +20,8 @@ The compact page fixtures show the two cursor states; the server's HTTP tests ex
 1,000-row boundary and compare every returned field.
 
 `textTerminals` and `liveTerminals` name the outcomes a caller handles. `liveFirstFailures` are the
-first messages of live sessions refused before admission. A caller tells by the code, not by
+first messages of live sessions refused before admission; their `invalid_request` is that of a
+`callId` of the wrong form. A caller tells by the code, not by
 `charged`, whether its `callId` is free: after `concurrency_exhausted`, `subject_exhausted`,
 `funding_required` or `paused` nothing was admitted and the `callId` may be offered again; after any
 other first failure it uses a new one. A live session admitted and then failed before `started`

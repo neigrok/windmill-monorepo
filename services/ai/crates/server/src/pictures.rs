@@ -269,7 +269,7 @@ pub async fn upload(
         Ok(upload) => upload,
         Err(code) => return reject(&service, &identity, code, "picture.upload").await,
     };
-    let bytes = match arriving_body(&service, request, MAX_PICTURE).await {
+    let bytes = match arriving_body(&service, &identity, request, MAX_PICTURE).await {
         Ok(bytes) => bytes,
         Err(code) => return reject(&service, &identity, code, "picture.upload").await,
     };
