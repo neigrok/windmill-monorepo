@@ -1,5 +1,5 @@
 import { compareBytes } from './core/encoding.js';
-import { frozen } from './store.js';
+import { frozen, sharedRows } from './store.js';
 import { jcsBytes } from '../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { recordKey } from '../../../../packages/api-contract/sync/reference/core/rows.js';
 import { undoOffers } from '../../../../packages/api-contract/sync/reference/client/hold.js';
@@ -117,7 +117,8 @@ class Observation {
 }
 
 // One scope's drawn and stored records, kept between publications: a publication folds again only the records
-// whose confirmed row changed identity or whose queued entries changed.
+// whose confirmed row changed identity or whose queued entries changed. The confirmed rows it reads are those the store
+// wrote since the version it last read, when the read shares the same generation, and every row otherwise.
 export class ScopeObservation extends Observation {
   constructor(scope, registry, { firstPullComplete, notify, idle }) {
     super({ notify, idle });
@@ -128,7 +129,8 @@ export class ScopeObservation extends Observation {
   refresh(replica) {
     if (replica.id !== this.replicaId) {
       this.replicaId = replica.id;
-      this.confirmed = {};
+      this.confirmed = new Map();
+      this.share = undefined;
       this.entries = new Map();
       this.ordered = [];
       this.drawn = new Map();
@@ -145,18 +147,29 @@ export class ScopeObservation extends Observation {
     for (const entry of this.entries.values()) if (entry.counted) outbox[entry.state] += 1;
     this.publish({ replica: replica.id, drawn: records(this.drawn), stored: records(this.stored),
       pending: this.order.keys.filter((key) => this.pending.has(key)).map((key) => this.drawn.get(key)), outbox,
-      loaded: !replica.confirmed[this.scope] || replica.loadedCaches?.has(`confirmed:${this.scope}`) === true,
+      loaded: !Object.hasOwn(replica.confirmed, this.scope) || replica.loadedCaches?.has(`confirmed:${this.scope}`) === true,
       notices: structuredClone(noticesInScope(replica, this.scope)),
       undoOffers: undoOffers(replica, this.scope),
       firstPullComplete: this.firstPullComplete(replica) });
   }
 
   readConfirmed(replica, changed) {
+    const share = sharedRows(replica.confirmed, this.scope);
+    const written = share?.changedSince(this.share) ?? null;
+    this.share = share;
+    const take = (key, row) => {
+      if (this.confirmed.get(key) === row) return;
+      changed.add(key);
+      if (row === undefined) this.confirmed.delete(key);
+      else this.confirmed.set(key, row);
+    };
+    if (written) {
+      for (const key of written) take(key, share.row(key));
+      return;
+    }
     const current = replica.confirmed[this.scope] ?? {};
-    if (current === this.confirmed) return;
-    for (const key of Object.keys(current)) if (current[key] !== this.confirmed[key]) changed.add(key);
-    for (const key of Object.keys(this.confirmed)) if (!Object.hasOwn(current, key)) changed.add(key);
-    this.confirmed = current;
+    for (const key of Object.keys(current)) take(key, current[key]);
+    for (const key of [...this.confirmed.keys()]) if (!Object.hasOwn(current, key)) take(key, undefined);
   }
 
   readEntries(replica, changed) {
@@ -189,7 +202,7 @@ export class ScopeObservation extends Observation {
     if (!changed.size) return;
     const drawn = new Map(), stored = new Map(), held = new Set(), touched = new Set();
     for (const key of changed) {
-      const row = this.confirmed[key];
+      const row = this.confirmed.get(key);
       if (!row) continue;
       const record = viewRecord(row);
       drawn.set(key, record);
@@ -205,7 +218,7 @@ export class ScopeObservation extends Observation {
     const added = new Set(), removed = new Set();
     for (const key of changed) {
       const present = this.drawn.has(key) || this.stored.has(key);
-      const row = this.confirmed[key];
+      const row = this.confirmed.get(key);
       const envelope = Object.fromEntries(ENVELOPE.filter((name) => row?.[name] !== undefined).map((name) => [name, row[name]]));
       const shown = (record) => record && frozen({ ...record, ...envelope });
       const drawnRecord = shown(drawn.get(key));
