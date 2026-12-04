@@ -2685,7 +2685,9 @@ before its own result is recorded; its resend then carries another digest, the s
   and after every change to the store, its own or a peer's, reads every scope of the active replica whole,
   whether or not anything in the tab observes it, so a read of a scope answers the rows the device stored for
   it: a scope a peer changed is read again, and one a peer brought to the device after the tab opened is read
-  the first time. No read answers a scope whose stored rows the tab has not read.
+  the first time. No read answers a scope whose stored rows the tab has not read. What is whole is the answer:
+  a tab holding a scope's rows from its last publication may take only the rows the store wrote since, so a
+  publication costs what its change wrote, not what the scope holds.
 
 #### Downgrades
 

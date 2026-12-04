@@ -1,5 +1,5 @@
 import { compareBytes } from './core/encoding.js';
-import { frozen } from './store.js';
+import { frozen, sharedRows } from './store.js';
 import { jcsBytes } from '../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { recordKey } from '../../../../packages/api-contract/sync/reference/core/rows.js';
 import { undoOffers } from '../../../../packages/api-contract/sync/reference/client/hold.js';
@@ -59,35 +59,81 @@ class ObservationHold {
   }
 }
 
-// The keys of the scope's records in compareRecords order, each id's JCS bytes encoded once.
+// The compareRecords order of the scope's records, each id's JCS bytes encoded once, from when a record is first
+// known until it leaves the scope, and the key of each record a fold made.
 class RecordOrder {
   constructor() {
-    this.keys = [];
     this.sortKeys = new Map();
+    this.known = new WeakMap();
   }
 
-  compare = (a, b) => {
-    const left = this.sortKeys.get(a), right = this.sortKeys.get(b);
+  compare = (left, right) => {
     if (left.t !== right.t) return left.t < right.t ? -1 : 1;
     return compareBytes(left.id, right.id);
   };
 
-  update(added, removed) {
-    if (!added.size && !removed.size) return;
-    const kept = removed.size ? this.keys.filter((key) => !removed.has(key)) : this.keys;
-    const incoming = [...added].sort(this.compare);
-    const merged = [];
-    let i = 0, j = 0;
-    while (i < kept.length || j < incoming.length) {
-      if (j === incoming.length || (i < kept.length && this.compare(kept[i], incoming[j]) < 0)) merged.push(kept[i++]);
-      else merged.push(incoming[j++]);
-    }
-    for (const key of removed) this.sortKeys.delete(key);
-    this.keys = merged;
+  know(key, record) {
+    if (!this.sortKeys.has(key)) this.sortKeys.set(key, { key, t: record.t, id: jcsBytes(record.id) });
+    this.known.set(record, this.sortKeys.get(key));
   }
 
-  place(key, record) {
-    if (!this.sortKeys.has(key)) this.sortKeys.set(key, { t: record.t, id: jcsBytes(record.id) });
+  knows(key) { return this.sortKeys.has(key); }
+
+  forget(key) { this.sortKeys.delete(key); }
+
+  // Where the record of `key` stands among `records`, which are in this order: its index, or the index it would take.
+  place(records, key) {
+    const sought = this.sortKeys.get(key);
+    let low = 0, high = records.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (this.compare(this.known.get(records[middle]), sought) < 0) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  }
+
+  keyOf(record) { return this.known.get(record)?.key; }
+}
+
+// One published list of the scope's records in record order. A fold finds the places of the records it changed and
+// copies the rest between them, so the list costs what the fold changed, and a list the fold left alone is the same
+// frozen array. An array is never changed once made, so `stored` holds `drawn`'s until a fold first sets them apart.
+class OrderedRecords {
+  constructor(order) {
+    this.order = order;
+    this.records = Object.freeze([]);
+  }
+
+  // `changes` maps each key the fold changed to its record in this list, or to undefined where it has none.
+  apply(changes) {
+    const edits = [];
+    for (const [key, record] of changes) {
+      if (!this.order.knows(key)) continue;
+      const at = this.order.place(this.records, key);
+      if (this.order.keyOf(this.records[at]) === key) edits.push({ at, key, record, replaces: true });
+      else if (record) edits.push({ at, key, record, replaces: false });
+    }
+    if (!edits.length) return;
+    const { sortKeys } = this.order;
+    edits.sort((a, b) => a.at - b.at || Number(a.replaces) - Number(b.replaces) || this.order.compare(sortKeys.get(a.key), sortKeys.get(b.key)));
+    const grown = edits.filter(({ replaces }) => !replaces).length - edits.filter(({ record, replaces }) => replaces && !record).length;
+    const records = new Array(this.records.length + grown);
+    let from = 0, to = 0;
+    const copy = (until) => {
+      for (; from < until; from++, to++) records[to] = this.records[from];
+    };
+    for (const { at, record, replaces } of edits) {
+      copy(at);
+      if (replaces) from++;
+      if (record) records[to++] = record;
+    }
+    copy(this.records.length);
+    this.records = Object.freeze(records);
+  }
+
+  share(other) {
+    this.records = other.records;
   }
 }
 
@@ -117,7 +163,8 @@ class Observation {
 }
 
 // One scope's drawn and stored records, kept between publications: a publication folds again only the records
-// whose confirmed row changed identity or whose queued entries changed.
+// whose confirmed row changed identity or whose queued entries changed. The confirmed rows it reads are those the store
+// wrote since the version it last read, when the read shares the same generation, and every row otherwise.
 export class ScopeObservation extends Observation {
   constructor(scope, registry, { firstPullComplete, notify, idle }) {
     super({ notify, idle });
@@ -128,35 +175,45 @@ export class ScopeObservation extends Observation {
   refresh(replica) {
     if (replica.id !== this.replicaId) {
       this.replicaId = replica.id;
-      this.confirmed = {};
+      this.confirmed = new Map();
+      this.share = undefined;
       this.entries = new Map();
       this.ordered = [];
-      this.drawn = new Map();
-      this.stored = new Map();
-      this.pending = new Set();
       this.order = new RecordOrder();
+      this.lists = { drawn: new OrderedRecords(this.order), stored: new OrderedRecords(this.order), pending: new OrderedRecords(this.order) };
+      this.lists.stored.share(this.lists.drawn);
     }
     const changed = new Set();
     this.readConfirmed(replica, changed);
     this.readEntries(replica, changed);
     this.fold(changed);
-    const records = (view) => this.order.keys.filter((key) => view.has(key)).map((key) => view.get(key));
     const outbox = Object.fromEntries(QUEUED.map((state) => [state, 0]));
     for (const entry of this.entries.values()) if (entry.counted) outbox[entry.state] += 1;
-    this.publish({ replica: replica.id, drawn: records(this.drawn), stored: records(this.stored),
-      pending: this.order.keys.filter((key) => this.pending.has(key)).map((key) => this.drawn.get(key)), outbox,
-      loaded: !replica.confirmed[this.scope] || replica.loadedCaches?.has(`confirmed:${this.scope}`) === true,
+    this.publish({ replica: replica.id, drawn: this.lists.drawn.records, stored: this.lists.stored.records,
+      pending: this.lists.pending.records, outbox,
+      loaded: !Object.hasOwn(replica.confirmed, this.scope) || replica.loadedCaches?.has(`confirmed:${this.scope}`) === true,
       notices: structuredClone(noticesInScope(replica, this.scope)),
       undoOffers: undoOffers(replica, this.scope),
       firstPullComplete: this.firstPullComplete(replica) });
   }
 
   readConfirmed(replica, changed) {
+    const share = sharedRows(replica.confirmed, this.scope);
+    const written = share?.changedSince(this.share) ?? null;
+    this.share = share;
+    const take = (key, row) => {
+      if (this.confirmed.get(key) === row) return;
+      changed.add(key);
+      if (row === undefined) this.confirmed.delete(key);
+      else this.confirmed.set(key, row);
+    };
+    if (written) {
+      for (const key of written) take(key, share.row(key));
+      return;
+    }
     const current = replica.confirmed[this.scope] ?? {};
-    if (current === this.confirmed) return;
-    for (const key of Object.keys(current)) if (current[key] !== this.confirmed[key]) changed.add(key);
-    for (const key of Object.keys(this.confirmed)) if (!Object.hasOwn(current, key)) changed.add(key);
-    this.confirmed = current;
+    for (const key of Object.keys(current)) take(key, current[key]);
+    for (const key of [...this.confirmed.keys()]) if (!Object.hasOwn(current, key)) take(key, undefined);
   }
 
   readEntries(replica, changed) {
@@ -189,7 +246,7 @@ export class ScopeObservation extends Observation {
     if (!changed.size) return;
     const drawn = new Map(), stored = new Map(), held = new Set(), touched = new Set();
     for (const key of changed) {
-      const row = this.confirmed[key];
+      const row = this.confirmed.get(key);
       if (!row) continue;
       const record = viewRecord(row);
       drawn.set(key, record);
@@ -202,25 +259,25 @@ export class ScopeObservation extends Observation {
       if (entry.held) held.add(key);
       else foldDelta(stored, this.registry, entry.deltas[index]);
     });
-    const added = new Set(), removed = new Set();
+    const changes = { drawn: new Map(), stored: new Map(), pending: new Map() };
     for (const key of changed) {
-      const present = this.drawn.has(key) || this.stored.has(key);
-      const row = this.confirmed[key];
+      const row = this.confirmed.get(key);
       const envelope = Object.fromEntries(ENVELOPE.filter((name) => row?.[name] !== undefined).map((name) => [name, row[name]]));
       const shown = (record) => record && frozen({ ...record, ...envelope });
       const drawnRecord = shown(drawn.get(key));
       const storedRecord = held.has(key) ? shown(stored.get(key)) : drawnRecord;
-      for (const [view, record] of [[this.drawn, drawnRecord], [this.stored, storedRecord]]) {
-        if (record) view.set(key, record);
-        else view.delete(key);
-      }
-      if (touched.has(key)) this.pending.add(key);
-      else this.pending.delete(key);
-      const record = drawnRecord ?? storedRecord;
-      if (record && !present) { this.order.place(key, record); added.add(key); }
-      if (!record && present) removed.add(key);
+      for (const record of [drawnRecord, storedRecord]) if (record) this.order.know(key, record);
+      changes.drawn.set(key, drawnRecord);
+      changes.stored.set(key, storedRecord);
+      changes.pending.set(key, touched.has(key) ? drawnRecord : undefined);
     }
-    this.order.update(added, removed);
+    const { drawn: drawnList, stored: storedList, pending: pendingList } = this.lists;
+    const alike = storedList.records === drawnList.records && [...changes.drawn].every(([key, record]) => changes.stored.get(key) === record);
+    drawnList.apply(changes.drawn);
+    if (alike) storedList.share(drawnList);
+    else storedList.apply(changes.stored);
+    pendingList.apply(changes.pending);
+    for (const [key, record] of changes.drawn) if (!record && !changes.stored.get(key)) this.order.forget(key);
   }
 }
 

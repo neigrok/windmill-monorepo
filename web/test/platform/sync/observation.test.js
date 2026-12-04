@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
+import { RowsShare } from '../../../src/platform/sync/store.js';
+import { Cursor } from '../../../../packages/api-contract/sync/reference/core/wire.js';
+import { scopeDigest } from '../../../../packages/api-contract/sync/reference/core/digest.js';
 import { compareRecords, recordKey } from '../../../../packages/api-contract/sync/reference/core/rows.js';
 import { effectsOf } from '../../../../packages/api-contract/sync/reference/client/projections.js';
 import { drawn, stored } from '../../../../packages/api-contract/sync/reference/client/views.js';
@@ -9,6 +12,7 @@ import { noticesOfProduct } from '../../../../packages/api-contract/sync/referen
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { environment, until } from './fakes.js';
+import { WholeObservation } from './oracle-adapters/wholeObservation.js';
 import { overlayScope, product, productScope, registry, row, Rng, serverState, st, treeScope } from './oracle-adapters/fixtures.js';
 
 const tree = 'tree/b_00000001', overlay = 'self/overlay/b_00000001';
@@ -35,7 +39,7 @@ function reference(replica, scope, view) {
   });
 }
 
-for (const seed of [1, 2, 3]) test(`scope observations equal the reference views after every commit, scoped prediction, hold, undo, push, peer pull and reopen: seed ${seed}`, async () => {
+for (let seed = 1; seed <= 20; seed++) test(`scope observations equal the reference views and the whole-diff observation after every commit, scoped prediction, hold, undo, push, peer pull and reopen, and a late read answers its version: seed ${seed}`, async () => {
   const env = environment(), peer = environment(), rng = new Rng(seed);
   env.state = new ServerState(serverState({
     scopes: { 'acct:A/probe': productScope('A'), 'tree:b_00000001': treeScope('A', 'b_00000001'), 'acct:A/overlay/b_00000001': overlayScope('A', 'b_00000001') },
@@ -52,10 +56,23 @@ for (const seed of [1, 2, 3]) test(`scope observations equal the reference views
   const sync = async (engine) => { engine.kick(); await engine.send(); engine.kickPull(); await engine.pull(); };
   let engine = await open(env.options);
   const writer = await open(peer.options);
-  const check = (step) => {
+  const wholes = new Map([tree, overlay].map((scope) => [scope, new WholeObservation(scope, registry, { firstPullComplete: () => true })]));
+  const reads = [];
+  const scopesOf = (device) => {
+    const replica = device.activeReplica;
+    return [...new Set([...Object.keys(replica.confirmed), ...Object.keys(replica.spentIds)])].map((scope) => ({ handle: replica.storageHandle, scope }));
+  };
+  const rowsOf = (replica) => JSON.parse(JSON.stringify({ confirmed: replica.confirmed, spentIds: replica.spentIds }));
+  const check = async (step) => {
     const replica = engine.device.activeReplica;
+    const read = (await engine.store.read(scopesOf)).device.activeReplica;
+    reads.push({ step, late: (await engine.store.read(scopesOf)).device.activeReplica, rows: rowsOf(read) });
     for (const scope of [tree, overlay]) {
       const snapshot = engine.observe(scope).getSnapshot();
+      const whole = wholes.get(scope);
+      whole.refresh(replica);
+      for (const name of ['drawn', 'stored', 'pending', 'outbox', 'loaded', 'notices', 'undoOffers'])
+        assert.deepEqual(snapshot[name], whole.snapshot[name], `step ${step}: ${name} ${scope} against the whole-diff observation`);
       assert.deepEqual(snapshot.drawn, reference(replica, scope, drawn), `step ${step}: drawn ${scope}`);
       assert.deepEqual(snapshot.stored, reference(replica, scope, stored), `step ${step}: stored ${scope}`);
       assert.deepEqual(snapshot.undoOffers, undoOffers(replica, scope), `step ${step}: undo offers ${scope}`);
@@ -68,7 +85,7 @@ for (const seed of [1, 2, 3]) test(`scope observations equal the reference views
   try {
     await engine.signIn('A'); await writer.signIn('A');
     await sync(engine); await sync(writer);
-    const alive = (source) => source.observe(tree).getSnapshot().drawn.filter((record) => record.t === 'tag' && record.life[0] === 'alive').map((record) => record.id);
+    const alive = (source) => source.observe(tree).getSnapshot().drawn.filter((record) => record.t === 'tag' && record.life?.[0] === 'alive').map((record) => record.id);
     const pick = (list) => list[rng.int(list.length)];
     for (let step = 0; step < 60; step++) {
       env.timers.time += 1000; peer.timers.time += 1000;
@@ -96,10 +113,50 @@ for (const seed of [1, 2, 3]) test(`scope observations equal the reference views
         await sync(writer); await sync(engine);
       } else if (kind === 8) { engine.close(); engine = await open(env.options); }
       else { await sync(writer); await sync(engine); }
-      check(step);
+      await check(step);
+      if (step % 7 === 0) for (const { step: at, late, rows } of reads.splice(0)) assert.deepEqual(rowsOf(late), rows, `step ${at}'s read, first read at step ${step}`);
     }
     assert.deepEqual(env.failures, []);
   } finally { engine.close(); writer.close(); }
+});
+
+test('a pull chunk\'s publication reads only the rows that chunk wrote, the first the scope whole, and its lists keep the records it left alone', async (t) => {
+  const env = environment();
+  const engine = await BrowserSyncEngine.open(env.options);
+  await engine.start();
+  await until(() => engine.leader);
+  env.transport.account = 'A';
+  await engine.signIn('A');
+  env.transport.response = () => new Promise(() => {});
+  await engine.subscribe('tree/b1');
+  const hold = engine.observe('tree/b1');
+  const rows = Array.from({ length: 40 }, (_, index) => ({ t: 'tag', id: `t${String(39 - index).padStart(3, '0')}`, seq: 1, rc: 1, ru: 1,
+    life: ['alive', '1:0:srv'], f: { label: [`label ${index}`, '1:0:srv'] } }));
+  const page = { scope: 'tree/b1', kind: 'rows', rows, cursor: Cursor.encode({ e: 'ep-1', m: 'live', s: 1 }), more: false, seq: 1, digest: scopeDigest(rows) };
+  engine.pullChunk.size = 8;
+  engine.pullChunk.record = () => {};
+  const read = t.mock.method(RowsShare.prototype, 'row');
+  const whole = t.mock.getter(RowsShare.prototype, 'whole');
+  const published = [];
+  const write = engine.write.bind(engine);
+  engine.write = async (...args) => {
+    const before = read.mock.callCount();
+    const answer = await write(...args);
+    published.push({ rows: read.mock.callCount() - before, snapshot: hold.getSnapshot() });
+    return answer;
+  };
+  await engine.storePages(engine.device.activeReplica.storageHandle, [{ cursor: null, page }]);
+  assert.deepEqual(published.map(({ rows }) => rows), [0, 8, 8, 8, 8]);
+  assert.equal(whole.mock.callCount(), 1);
+  const ids = (records) => records.map(({ id }) => id);
+  const last = published.at(-1).snapshot;
+  assert.deepEqual(ids(last.drawn), rows.map(({ id }) => id).sort());
+  assert.equal(last.stored, last.drawn);
+  const [third, fourth] = [published[3].snapshot, published[4].snapshot];
+  assert.deepEqual(ids(fourth.drawn), [...ids(third.drawn), ...rows.slice(32, 40).map(({ id }) => id)].sort());
+  for (const record of third.drawn) assert.equal(fourth.drawn.find(({ id }) => id === record.id), record);
+  hold.release();
+  engine.close();
 });
 
 test('a product\'s notices are observed in every scope: a tree\'s scope-dead notice the device never observed, gone once dismissed, and back once content folds in', async () => {
