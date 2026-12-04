@@ -23,6 +23,7 @@ AI_DEPLOYED = ("PASS AI database: windmill_ai provisioned, refused to other role
                "PASS AI service: healthy on its pinned image\n")
 DEPLOYED = ("PASS subscription service: healthy on its pinned image\n" + AI_DEPLOYED +
             "PASS deployed: immutable image, sync compatibility, process environment and Caddy verified; DB password preserved\n")
+SUBSCRIPTIONS_RED = "FAIL deploy: the subscription service did not pass; the backend is deployed and serving\n"
 BACKEND_UP = ["compose", "up", "-d", "--pull", "never", "db", "migrate", "subscriptions-db", "server", "embedder", "caddy"]
 # What a deploy pulls for a backend it keeps: every image of the backend's services but the pinned server's.
 BACKEND_UNPINNED = ["db", "subscriptions-db", "embedder", "caddy"]
@@ -94,7 +95,7 @@ def compose(state, arguments):
     if command == ["ps", "-aq", "ai-db"]:
         return 0, "ai-provisioning-container"
     if command == ["ps", "-aq", "ai"]:
-        return 0, "ai-container"
+        return (1, "") if state.get("aiListFails") else (0, "ai-container")
     if command == ["ps", "-q", "ai"]:
         return 0, state.get("aiRunning", "")
     if command == ["logs", "--no-log-prefix", "--tail", "1", "ai-db"]:
@@ -188,6 +189,8 @@ def docker_shim(arguments):
         status, output = 0, health.pop(0) if len(health) > 1 else health[0]
     elif arguments == ["inspect", "--format", "{{.Image}}", "ai-container"]:
         status, output = 0, state.get("aiRunningId", "sha256:" + "d" * 64)
+    elif arguments[:3] == ["inspect", "--format", "{{.Image}}"] and arguments[3] == state.get("aiRunning"):
+        status, output = 0, state.get("aiOldImageId", "sha256:" + "f" * 64)
     elif arguments[:4] == ["image", "inspect", "--format", "{{.Id}}"] and ":ai-" in arguments[4]:
         status, output = 0, state.get("aiImageId", "sha256:" + "d" * 64)
     elif arguments == ["inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", "provisioning-container"]:
@@ -350,6 +353,23 @@ class DeployProductionTest(unittest.TestCase):
         commands = self.state()["commands"]
         self.assertLess(commands.index(["compose", "ps", "-q", "ai"]),
                         commands.index(["compose", "up", "-d", "--no-deps", "--pull", "never", "ai"]))
+
+    def test_an_ai_container_compose_replaces_is_announced_and_never_reported_kept(self):
+        self.state(aiRunning="older-ai-container")
+        result = self.deploy()
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertIn("NOTE AI service: its running container runs another image, so compose replaces it, waiting up to 720 s "
+                      "for it to drain\nPASS AI service: healthy on its pinned image\n", result.stdout)
+        self.assertNotIn("kept, not recreated", result.stdout)
+
+    def test_a_command_that_fails_inside_a_step_ends_that_step_at_once_and_the_run_red(self):
+        self.state(aiListFails=True)
+        result = self.deploy()
+        self.assertEqual((result.returncode, result.stderr),
+                         (1, "FAIL deploy: the AI service did not pass; the backend is deployed and serving\n"))
+        commands = self.state()["commands"]
+        self.assertEqual(commands[commands.index(["compose", "up", "-d", "--no-deps", "--pull", "never", "ai"]) + 1:],
+                         [["compose", "ps", "-aq", "ai"]])
 
     def test_ai_image_absent_on_rollback_keeps_the_live_immutable_image(self):
         with (self.work / ".env").open("a") as file:
@@ -701,6 +721,17 @@ class DeployProductionTest(unittest.TestCase):
         self.assertIn(BACKEND_UP, self.state()["commands"])
         self.assertNotIn(SUBSCRIPTIONS_UP, self.state()["commands"])
 
+    def test_no_ai_database_starts_while_subscription_provisioning_runs_or_after_it_failed(self):
+        for outcome, failure in (("running 0", "subscription database provisioning was still running after 60 s"),
+                                 ("exited 1", "subscription database provisioning exited with code 1")):
+            with self.subTest(outcome=outcome):
+                self.upload_candidate()
+                self.state(commands=[], provisioningOutcome=outcome)
+                result = self.deploy()
+                self.assertEqual((result.returncode, result.stderr), (1, "FAIL " + failure + "; the backend is deployed and serving\n"))
+                self.assertFalse([command for command in self.state()["commands"]
+                                  if command[:2] == ["compose", "up"] and {"subscriptions", "ai-db", "ai"} & set(command)])
+
     def test_the_subscription_service_is_pinned_before_promotion_and_starts_once_the_backend_and_its_database_pass(self):
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, PROVISIONED + "\n" + DEPLOYED, ""))
@@ -730,7 +761,7 @@ class DeployProductionTest(unittest.TestCase):
                 self.state(**state)
                 result = self.deploy()
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (1, PROVISIONED + "\n" + AI_DEPLOYED,
-                                 "FAIL " + failure + "; the backend is deployed and serving\n"))
+                                 "FAIL " + failure + "; the backend is deployed and serving\n" + SUBSCRIPTIONS_RED))
                 self.assertEqual(self.files(), {".env": "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.ai_env + "POSTGRES_PASSWORD=live-secret"
                                                 "\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 + "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + "\n",
                                                 "docker-compose.yml": "# candidate compose\n",
@@ -781,7 +812,7 @@ class DeployProductionTest(unittest.TestCase):
         self.state(subscriptionsImageMissing=True, subscriptionsRunningId=live, subscriptionsHealth=["unhealthy"])
         result = self.deploy()
         self.assertEqual((result.returncode, result.stderr),
-                         (1, "FAIL subscription service was unhealthy after 0 s; the backend is deployed and serving\n"))
+                         (1, "FAIL subscription service was unhealthy after 0 s; the backend is deployed and serving\n" + SUBSCRIPTIONS_RED))
         self.assertFalse([command for command in self.state()["commands"]
                           if command[:2] == ["compose", "up"] and "subscriptions" in command])
 

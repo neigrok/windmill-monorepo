@@ -356,7 +356,7 @@ if [[ -n "$roadmap_switch" ]]; then
 fi
 # The subscription database's one-shot ran with `up`, and nothing there waits on it, so its outcome is read
 # here, once the backend is verified. A FAIL turns this run red while the backend stays deployed and serving,
-# and leaves the subscription service as it was.
+# and leaves the subscription and AI services as they were.
 provisioning=$(docker compose ps -aq subscriptions-db)
 if [[ -z "$provisioning" ]]; then
   printf 'FAIL subscription database provisioning did not run; the backend is deployed and serving\n' >&2
@@ -379,8 +379,9 @@ case "$outcome" in
       "${outcome%% *}" >&2
     exit 1 ;;
 esac
-# Each service after the backend starts on its own: one that fails prints its FAIL and leaves the next to start, and the
-# run turns red once both have had their turn. Neither is rolled back, and the backend stays deployed and serving.
+# Each service after the backend starts on its own: one that fails ends its own step and leaves the next to start, and
+# a failure of either turns the run red once both have had their turn. Neither is rolled back, and the backend stays
+# deployed and serving.
 # The subscription service starts on the database its provisioning has just passed, or a kept one goes on as it runs.
 start_subscriptions() {
   if [[ -n "$kept_subscriptions" ]]; then
@@ -412,10 +413,10 @@ start_subscriptions() {
     printf 'PASS subscription service: healthy on its pinned image\n'
   fi
 }
-# The AI database's one-shot rewrites HBA, so it starts only after subscriptions-db has finished, which compose holds it
-# to (ai-db depends on subscriptions-db completing): it waits on that outcome, never on the subscription service.
+# The AI database's one-shot rewrites HBA, so it starts only once subscriptions-db has exited 0. The read above holds it
+# to that: under --no-deps compose does not wait on ai-db's depends_on. It never waits on the subscription service.
 # Compose leaves a running AI container whose image and configuration are unchanged; one it replaces waits out the old
-# process's 720-second grace first.
+# process's 720-second grace first, with nothing printed meanwhile.
 start_ai() {
   if ! docker compose up -d --no-deps --pull never ai-db; then
     printf 'FAIL AI database provisioning did not start; the backend is deployed and serving\n' >&2
@@ -437,6 +438,9 @@ start_ai() {
     return 1
   fi
   ai_running=$(docker compose ps -q ai 2> /dev/null || true)
+  if [[ -n "$ai_running" && "$(docker inspect --format '{{.Image}}' "$ai_running")" != "$(sed -n 's/^AI_IMAGE=//p' .env)" ]]; then
+    printf 'NOTE AI service: its running container runs another image, so compose replaces it, waiting up to 720 s for it to drain\n'
+  fi
   if ! docker compose up -d --no-deps --pull never ai; then
     printf 'FAIL AI service did not start; the backend is deployed and serving\n' >&2
     return 1
@@ -461,8 +465,19 @@ start_ai() {
     printf 'PASS AI service: healthy on its pinned image\n'
   fi
 }
-red=
-start_subscriptions || red=1
-start_ai || red=1
-[[ -z "$red" ]] || exit 1
+# Bash ignores errexit inside a function called with || or &&, so each step runs in a subshell under set -e of its own:
+# any command that fails in it ends that step.
+set +e
+(set -e; start_subscriptions)
+subscriptions_status=$?
+(set -e; start_ai)
+ai_status=$?
+set -e
+failed=
+[[ $subscriptions_status -eq 0 ]] || failed='the subscription service'
+[[ $ai_status -eq 0 ]] || failed="${failed:+$failed and }the AI service"
+if [[ -n "$failed" ]]; then
+  printf 'FAIL deploy: %s did not pass; the backend is deployed and serving\n' "$failed" >&2
+  exit 1
+fi
 printf 'PASS deployed: immutable image, sync compatibility, process environment and Caddy verified; DB password preserved\n'

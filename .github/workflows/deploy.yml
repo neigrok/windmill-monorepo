@@ -299,7 +299,8 @@ jobs:
 
           printf '%s\n' "$SSH_KEY" > deploy_key && chmod 600 deploy_key
           PORT="${SSH_PORT:-22}"
-          # A connection that stops answering ends within three minutes instead of holding the job silent.
+          # A connection that stops answering ends after six unanswered keepalives, about three minutes, instead of
+          # holding the job silent.
           OPTIONS="-o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -o ServerAliveCountMax=6"
           SSH="ssh -i deploy_key -p ${PORT} ${OPTIONS}"
 
