@@ -617,7 +617,8 @@ async fn unpriceable_usage_is_assumed_and_does_not_retry_forever() {
 }
 
 #[tokio::test]
-async fn a_rate_limited_count_reserves_a_token_a_byte_and_the_call_and_refusal_lines_name_it() {
+async fn a_rate_limited_count_is_named_on_the_call_line_and_on_the_refusal_its_byte_ceiling_caused()
+{
     let logs = Captured::new(Keep::EveryLine);
     let _capturing = logs.start();
     let db = Database::new().await;
@@ -701,7 +702,7 @@ async fn a_rate_limited_count_reserves_a_token_a_byte_and_the_call_and_refusal_l
             "tier":"one", "provider":"anthropic", "requested":"small", "served":"small",
             "stop":"completed", "state":"settled", "reservation":call.reservation.nanos(),
             "charged":call.charged.unwrap().nanos(), "http_status":200, "failure_kind":"None",
-            "count":"rate_limited",
+            "count_door":"rate_limited",
             "input":10, "output":1, "cache_write":0, "cache_write_1h":0, "cache_read":0
         })]
     );
@@ -713,7 +714,7 @@ async fn a_rate_limited_count_reserves_a_token_a_byte_and_the_call_and_refusal_l
         [&json!({
             "level":"INFO", "message":"refused", "operation":"call.text", "product":"ai",
             "door":"public", "code":"subject_exhausted", "client":"web", "tier":"one",
-            "count":"rate_limited", "label":"other", "environment":"development"
+            "count_door":"rate_limited", "label":"other", "environment":"development"
         })]
     );
 }

@@ -215,7 +215,7 @@ struct RefusalLine {
     tier: Option<&'static str>,
     refusal: Option<ai_providers::RefusalReason>,
     provider_request_id: Option<String>,
-    count: Option<&'static str>,
+    count_door: Option<&'static str>,
 }
 #[derive(Clone)]
 struct WriteOutcome(&'static str);
@@ -297,7 +297,7 @@ async fn no_store(State(service): State<Arc<Service>>, request: Request, next: N
             tier = line.tier,
             refusal = line.refusal.map(ai_providers::RefusalReason::as_str),
             provider_request_id = line.provider_request_id.as_deref(),
-            count = line.count,
+            count_door = line.count_door,
             label,
             environment = service.config.environment.label(),
             duration_ms,
@@ -513,7 +513,7 @@ pub async fn reject(
             tier: allowance.map(|value| value.tier.as_str()),
             refusal: None,
             provider_request_id: None,
-            count: None,
+            count_door: None,
         });
     }
     response
@@ -779,7 +779,7 @@ async fn text(
     let mut counted = None;
     let mut response = serve_text(service, id, request, &mut counted).await;
     if let Some(line) = response.extensions_mut().get_mut::<RefusalLine>() {
-        line.count = counted.and_then(CountSource::label);
+        line.count_door = counted.and_then(CountSource::label);
     }
     response
 }
@@ -903,7 +903,7 @@ async fn serve_text(
         prepared,
         entry: admitted.entry,
         active: admitted.active,
-        count: count.source.label(),
+        count_door: count.source.label(),
     };
     let task_service = service.clone();
     tokio::spawn(async move {
@@ -931,7 +931,7 @@ struct TextCall {
     prepared: ai_providers::PreparedText,
     entry: Arc<ResultEntry>,
     active: ActiveCall,
-    count: Option<&'static str>,
+    count_door: Option<&'static str>,
 }
 
 async fn text_task(
@@ -947,7 +947,7 @@ async fn text_task(
         prepared,
         entry,
         active,
-        count,
+        count_door,
     } = task;
     let start = Instant::now();
     if let Err(code) = dispatch(&service, call.id).await {
@@ -963,7 +963,7 @@ async fn text_task(
             settlement,
             active,
             telemetry::CallSignal {
-                count,
+                count_door,
                 ..telemetry::CallSignal::new(start)
             },
         )
@@ -1045,7 +1045,7 @@ async fn text_task(
         usage,
         went_away: None,
         late_frames: None,
-        count,
+        count_door,
     };
     let charged = settle(
         service.clone(),

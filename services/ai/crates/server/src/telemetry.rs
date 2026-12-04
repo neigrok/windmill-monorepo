@@ -291,7 +291,7 @@ pub struct CallSignal {
     pub usage: Option<ai_domain::TokenUsage>,
     pub went_away: Option<WentAway>,
     pub late_frames: Option<tokio::sync::oneshot::Receiver<u64>>,
-    pub count: Option<&'static str>,
+    pub count_door: Option<&'static str>,
 }
 
 impl CallSignal {
@@ -304,7 +304,7 @@ impl CallSignal {
             usage: None,
             went_away: None,
             late_frames: None,
-            count: None,
+            count_door: None,
         }
     }
 
@@ -354,7 +354,7 @@ impl CallSignal {
             failure_kind = ?self.failure_kind,
             refusal = self.refusal.map(ai_providers::RefusalReason::as_str),
             provider_request_id = settlement.provider_request_id.as_deref(),
-            count = self.count,
+            count_door = self.count_door,
             input = self.usage.map(|usage| usage.input),
             output = self.usage.map(|usage| usage.output),
             cache_write = self.usage.map(|usage| usage.cache_write),

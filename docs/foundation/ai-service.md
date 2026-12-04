@@ -828,7 +828,7 @@ principal.
     more when that ends before the deadline;
   - otherwise falls back to the byte ceiling of §5.3, the last resort. A tighter ceiling is used
     only once a proof that it holds for any UTF-8 input is written here.
-- A count that did not come from the first answer is named on its request's line as `count`
+- A count that did not come from the first answer is named on its request's line as `count_door`
   (§10): `retried` when the second answer counted it, and for a fallback `rate_limited` (a 429 with
   no `retry-after`, a hold that lasts past the deadline, or a second 429), `paced` (no turn before
   the deadline), `deadline` (no answer before it) or `unavailable` (any other failure).
@@ -970,9 +970,9 @@ Configuration, with the values the service ships with:
   `too_many_strict_tools`, `too_many_optional_parameters`, `too_many_union_parameters`,
   `schema_unsupported`, `prompt_too_long`, `max_tokens`, `invalid_request_other`,
   `request_too_large`, `unparsed`). The provider's error text is never kept. A text call or
-  refusal whose input count did not come from the provider's first answer adds `count` (§8.1). A
-  `paused` refusal adds `ceiling`: `fuse` or `background_hour`. An `invalid_request` adds `reason` `body_broken` for
-  a body that did not arrive whole and `call_id` for a `callId` of the wrong form. A live session cut `went_away` adds `went_away`:
+  refusal whose input count did not come from the provider's first answer adds `count_door`
+  (§8.1). A `paused` refusal adds `ceiling`: `fuse` or `background_hour`. An `invalid_request` adds
+  `reason` `body_broken` for a body that did not arrive whole and `call_id` for a `callId` of the wrong form. A live session cut `went_away` adds `went_away`:
   `closed` when its connection closed or dropped, `unread` when a write of one message to it did not
   finish within 2 s, `unanswered` when it answered no ping within `LIVE_PONG`, `quiet` when it sent
   nothing for `LIVE_QUIET` after its first audio frame. A `quiet` cut adds `late_frames`: the audio
@@ -1033,7 +1033,7 @@ Configuration, with the values the service ships with:
 | A provider, unreachable | Its calls end `unconsumed` with `provider_unavailable`; the other provider's go on. |
 | A provider, breaking answers part-way | Each such call ends `assumed` and costs its reservation; a live session costs the audio it carried. The provider's fuse may trip and pause it; the other provider's calls go on. |
 | The database | Every new call is refused as `accounting_unavailable`. A call in flight is read to its end and settled when the database returns, or ended `assumed`. |
-| The provider's counting door | Past its pace and one wait the deadline allows, text reservations fall back to one token a byte and grow severalfold, so a call near the end of a budget is refused that would have fitted. Each such line names its `count`. |
+| The provider's counting door | Past its pace and one wait the deadline allows, text reservations fall back to one token a byte and grow severalfold, so a call near the end of a budget is refused that would have fitted. Each such line names its `count_door`. |
 | This service, restarted | New calls are refused as `busy` until the calls in flight finish, at most `DRAIN` (§7). Live sessions are cut. Lingering answers and held pictures are lost. |
 | This service, down | Coach and Talk stop, and Echoes derives nothing until it returns. A paid period's grant waits owed in the backend, which funds it once the service answers. Sync, the journal and the log are untouched. |
 | The network edge cutting a long answer | The call goes on; its caller asks for the `callId` again (§6.4). |

@@ -527,7 +527,7 @@ async fn session(
                 usage: None,
                 went_away: None,
                 late_frames: None,
-                count: None,
+                count_door: None,
             };
             if failure.key_account_fault {
                 telemetry::report_failure("provider.transcription", "provider_credentials", None);
@@ -763,7 +763,7 @@ async fn session(
                     },
                     late_frames: (end == SessionEnd::Gone(WentAway::Quiet))
                         .then_some(late_receiver),
-                    count: None,
+                    count_door: None,
                 },
             )
             .await;
