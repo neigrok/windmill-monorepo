@@ -470,6 +470,9 @@ export default function AuthProvider({ children }) {
         }
         return undefined;
       },
+      // Each product renames a write map's joined id in what it keeps of the value, in turn (engine.md §7.7).
+      rewriteDeviceValue: (product, key, value, type, from, to) => hooks.reduce((kept, each) =>
+        (each.rewriteDeviceValue ? each.rewriteDeviceValue(product, key, kept, type, from, to) : kept), value),
       liveHint: (replica) => hooks.some((each) => each.liveHint?.(syncSession.engine, replica)),
     }).then(() => { if (alive) refresh().catch(() => {}); }).catch(() => {});
     const broadcast = new BroadcastChannel('wm-auth');
