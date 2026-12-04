@@ -2,11 +2,7 @@ mod capture;
 
 use ai_domain::{BudgetKind, Client, Identity, LedgerEvent, Plan, Principal, Provider, StaticCode};
 use ai_server::{
-    config::{PROVIDER_BUSY_AFTER, PROVIDER_BUSY_GAP},
-    database, now,
-    policy::Policy,
-    report_events, telemetry,
-    telemetry::ProviderHealth,
+    database, now, policy::Policy, report_events, telemetry, telemetry::ProviderHealth,
 };
 use ai_storage::Ledger;
 use capture::{Captured, Keep};
@@ -15,34 +11,122 @@ use std::time::Duration;
 use tokio::{net::TcpListener, sync::oneshot, task::JoinSet};
 
 #[test]
-fn provider_busy_warning_requires_a_continuous_bounded_streak() {
+fn a_provider_failing_three_calls_in_four_among_successes_warns_once_each_window_it_lasts() {
     let health = ProviderHealth::default();
+    let mut warned = Vec::new();
     let events = sentry::test::with_captured_events(|| {
-        for now in (0..PROVIDER_BUSY_AFTER).step_by(30_000) {
-            assert!(!health.observe(Provider::Anthropic, Some(529), now));
+        for call in 0..40i64 {
+            let code = match call % 4 {
+                0 => Some(StaticCode::ProviderUnavailable),
+                1 => Some(StaticCode::ProviderFailed),
+                2 => Some(StaticCode::ProviderUnavailable),
+                _ => None,
+            };
+            if health.observe(Provider::Anthropic, code, call * 10_000) {
+                warned.push(call);
+            }
         }
-        assert!(health.observe(Provider::Anthropic, Some(503), PROVIDER_BUSY_AFTER));
-        assert!(!health.observe(Provider::Anthropic, Some(429), PROVIDER_BUSY_AFTER + 30_000));
-        assert!(!health.observe(Provider::OpenAi, Some(503), PROVIDER_BUSY_AFTER));
-        assert!(!health.observe(Provider::Anthropic, Some(200), PROVIDER_BUSY_AFTER + 30_001));
-        assert!(!health.observe(Provider::Anthropic, Some(529), PROVIDER_BUSY_AFTER + 60_000));
-        assert!(!health.observe(
-            Provider::Anthropic,
-            Some(529),
-            PROVIDER_BUSY_AFTER + 60_000 + PROVIDER_BUSY_GAP + 1
-        ));
     });
+    assert_eq!(warned, [4, 34]);
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| (
+                event.message.as_deref(),
+                event.level,
+                event.fingerprint.to_vec(),
+                event.tags.get("provider").map(String::as_str),
+            ))
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                Some("provider.failing"),
+                sentry::Level::Warning,
+                vec!["provider.failing".into(), "anthropic".into()],
+                Some("anthropic"),
+            );
+            2
+        ]
+    );
+}
+
+#[test]
+fn a_call_stamped_a_millisecond_before_the_last_counts_in_the_window_instead_of_wiping_it() {
+    let health = ProviderHealth::default();
+    let warned: Vec<bool> = [1_000, 2_000, 3_000, 4_000, 3_999, 5_000, 6_000]
+        .into_iter()
+        .map(|now| health.observe(Provider::Anthropic, Some(StaticCode::ProviderFailed), now))
+        .collect();
+    assert_eq!(warned, [false, false, false, false, true, false, false]);
+}
+
+#[test]
+fn a_late_stamp_after_a_warning_keeps_the_rest_of_the_window_quiet() {
+    let health = ProviderHealth::default();
+    let warned: Vec<i64> = [
+        1_000, 2_000, 3_000, 4_000, 5_000, 6_000, 5_999, 7_000, 8_000, 9_000, 10_000,
+    ]
+    .into_iter()
+    .filter(|now| health.observe(Provider::Anthropic, Some(StaticCode::ProviderFailed), *now))
+    .collect();
+    assert_eq!(warned, [5_000]);
+}
+
+#[test]
+fn endings_stamped_before_the_lock_on_eight_threads_warn_once() {
+    let health = ProviderHealth::default();
+    let warned = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                let started = std::time::Instant::now();
+                while started.elapsed() < Duration::from_secs(1) {
+                    if health.observe(Provider::Anthropic, Some(StaticCode::ProviderFailed), now())
+                    {
+                        warned.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                }
+            });
+        }
+    });
+    assert_eq!(warned.into_inner(), 1);
+}
+
+#[test]
+fn too_few_calls_a_refused_request_and_failures_older_than_the_window_raise_nothing() {
+    let health = ProviderHealth::default();
+    let mut warned = Vec::new();
+    let events = sentry::test::with_captured_events(|| {
+        let mut observe = |provider, code, now| {
+            if health.observe(provider, code, now) {
+                warned.push((provider, now));
+            }
+        };
+        for second in 0..4 {
+            observe(
+                Provider::OpenAi,
+                Some(StaticCode::ProviderFailed),
+                second * 1_000,
+            );
+        }
+        observe(Provider::OpenAi, Some(StaticCode::ProviderFailed), 304_000);
+        for second in 0..10 {
+            observe(
+                Provider::Anthropic,
+                Some(StaticCode::ProviderRejected),
+                second * 1_000,
+            );
+        }
+        for second in 10..20 {
+            observe(
+                Provider::Anthropic,
+                Some(StaticCode::ProviderUnavailable),
+                second * 1_000,
+            );
+        }
+    });
+    assert_eq!(warned, [(Provider::Anthropic, 19_000)]);
     assert_eq!(events.len(), 1);
-    assert_eq!(events[0].level, sentry::Level::Warning);
-    assert_eq!(events[0].message.as_deref(), Some("provider.busy"));
-    assert_eq!(
-        events[0].tags.get("provider").map(String::as_str),
-        Some("anthropic")
-    );
-    assert_eq!(
-        events[0].tags.get("status").map(String::as_str),
-        Some("overloaded")
-    );
 }
 
 #[test]

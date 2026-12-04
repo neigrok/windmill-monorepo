@@ -4,58 +4,109 @@ use crate::{
 };
 use ai_domain::{CallerId, Identity, StaticCode};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, VecDeque, hash_map::Entry},
+    hash::{BuildHasher, RandomState},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 use tokio::sync::{Notify, futures::OwnedNotified};
 
 pub struct Rates {
-    windows: Mutex<Windows>,
+    shards: [Mutex<Shard>; RATE_SHARDS],
+    spread: RandomState,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Window {
     Read,
     CallStart,
     Put,
 }
 
-struct Windows {
-    hits: HashMap<(String, Window), VecDeque<Instant>>,
-    swept: Instant,
+type Hits = HashMap<(String, Window), VecDeque<Instant>>;
+
+struct Shard {
+    current: Hits,
+    previous: Hits,
+    rotated: Instant,
+}
+
+const MINUTE: Duration = Duration::from_secs(60);
+const RATE_SHARDS: usize = 64;
+
+impl Shard {
+    fn due(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.rotated) >= MINUTE
+    }
 }
 
 impl Default for Rates {
     fn default() -> Self {
         Self {
-            windows: Mutex::new(Windows {
-                hits: HashMap::new(),
-                swept: Instant::now(),
+            shards: std::array::from_fn(|_| {
+                Mutex::new(Shard {
+                    current: HashMap::new(),
+                    previous: HashMap::new(),
+                    rotated: Instant::now(),
+                })
             }),
+            spread: RandomState::new(),
         }
     }
 }
 
 impl Rates {
     pub fn allow(&self, principal: String, window: Window, limit: usize) -> bool {
-        let mut windows = self.windows.lock().unwrap_or_else(|e| e.into_inner());
-        let minute = Duration::from_secs(60);
-        if windows.swept.elapsed() >= minute {
-            windows
-                .hits
-                .retain(|_, hits| hits.back().is_some_and(|at| at.elapsed() < minute));
-            windows.swept = Instant::now();
-        }
-        let hits = windows.hits.entry((principal, window)).or_default();
-        while hits.front().is_some_and(|at| at.elapsed() >= minute) {
+        let key = (principal, window);
+        let mut shard = self.shards[self.spread.hash_one(&key) as usize % RATE_SHARDS]
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        let Shard {
+            current, previous, ..
+        } = &mut *shard;
+        let hits = match current.entry(key) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let carried = previous.remove(entry.key()).unwrap_or_default();
+                entry.insert(carried)
+            }
+        };
+        while hits
+            .front()
+            .is_some_and(|at| now.duration_since(*at) >= MINUTE)
+        {
             hits.pop_front();
         }
         if hits.len() >= limit {
             return false;
         }
-        hits.push_back(Instant::now());
+        hits.push_back(now);
         true
+    }
+
+    pub fn prune(&self) {
+        for shard in &self.shards {
+            let active = {
+                let shard = shard.lock().unwrap_or_else(|e| e.into_inner());
+                if !shard.due(Instant::now()) {
+                    continue;
+                }
+                shard.current.len()
+            };
+            let fresh = HashMap::with_capacity(active);
+            let retired = {
+                let mut shard = shard.lock().unwrap_or_else(|e| e.into_inner());
+                let now = Instant::now();
+                if !shard.due(now) {
+                    continue;
+                }
+                shard.rotated = now;
+                let current = std::mem::replace(&mut shard.current, fresh);
+                std::mem::replace(&mut shard.previous, current)
+            };
+            drop(retired);
+        }
     }
 }
 
@@ -289,5 +340,94 @@ impl Refusals {
                 "refusals"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn age(rates: &Rates, by: Duration) {
+        for shard in &rates.shards {
+            let mut shard = shard.lock().unwrap();
+            let Shard {
+                current,
+                previous,
+                rotated,
+            } = &mut *shard;
+            *rotated -= by;
+            for at in current.values_mut().chain(previous.values_mut()).flatten() {
+                *at -= by;
+            }
+        }
+    }
+
+    fn held(rates: &Rates, generation: fn(&Shard) -> &Hits) -> Vec<(String, usize)> {
+        let mut held: Vec<_> = rates
+            .shards
+            .iter()
+            .flat_map(|shard| {
+                let shard = shard.lock().unwrap();
+                generation(&shard)
+                    .iter()
+                    .map(|((key, _), hits)| (key.clone(), hits.len()))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        held.sort();
+        held
+    }
+
+    #[test]
+    fn a_rotation_keeps_the_last_minute_of_hits_and_forgets_a_principal_idle_through_two() {
+        let rates = Rates::default();
+        age(&rates, Duration::from_secs(50));
+        let busy = || rates.allow("account:busy".to_owned(), Window::Read, 3);
+        assert_eq!([busy(), busy(), busy(), busy()], [true, true, true, false]);
+        assert!(rates.allow("installation:idle".to_owned(), Window::Read, 3));
+        age(&rates, Duration::from_secs(9));
+        rates.prune();
+        assert_eq!(
+            held(&rates, |shard| &shard.current),
+            [("account:busy".into(), 3), ("installation:idle".into(), 1)],
+            "a minute has not passed since the counters were made"
+        );
+        assert_eq!(held(&rates, |shard| &shard.previous), []);
+        age(&rates, Duration::from_secs(1));
+        rates.prune();
+        assert!(!busy(), "hits ten seconds old are carried over a rotation");
+        age(&rates, MINUTE);
+        rates.prune();
+        assert_eq!(held(&rates, |shard| &shard.current), []);
+        assert_eq!(
+            held(&rates, |shard| &shard.previous),
+            [("account:busy".into(), 3)],
+            "a principal idle through two rotations is forgotten"
+        );
+    }
+
+    #[test]
+    fn hits_a_rotation_retires_are_a_minute_old_before_the_next_rotation_can_drop_them() {
+        let rates = Rates::default();
+        age(&rates, 2 * MINUTE);
+        let busy = || rates.allow("account:busy".to_owned(), Window::CallStart, 3);
+        assert_eq!([busy(), busy(), busy(), busy()], [true, true, true, false]);
+        for principal in 0..20_000 {
+            assert!(rates.allow(format!("installation:{principal}"), Window::Read, 120));
+        }
+        rates.prune();
+        for shard in &rates.shards {
+            let shard = shard.lock().unwrap();
+            assert!(shard.current.is_empty());
+            assert!(
+                shard
+                    .previous
+                    .values()
+                    .flatten()
+                    .all(|at| *at <= shard.rotated),
+                "a retired hit is newer than its rotation, so the next one drops it early"
+            );
+        }
+        assert!(!busy());
     }
 }

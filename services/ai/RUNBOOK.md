@@ -26,9 +26,17 @@ Bound the complete run with the test runner's timeout; CI also has job deadlines
 need no database, run `cargo test -p ai-domain -p ai-providers --locked`. The process probes also
 need `psql`, `pg_dump` and `openssl` on the path.
 
-The load probe holds 1,000 keep-alive connections of one pass on `GET /v1/allowance` and checks
-that an honest caller's allowance read and text call stay within twice their idle latency. Run it
-against a release build, as production runs; a debug build spends the machine on pass verification:
+The load probe signs its passes, starts the service and measures an honest caller's allowance read
+and text call while idle, then starts an attacker in a process of its own: it reads the allowance
+of 20,000 installations once each, so the rate counters hold that many principals, then holds 1,000
+keep-alive connections of one more pass on `GET /v1/allowance` while 64 more keep reading the
+20,000 allowances again, each at most once a second. It checks that the honest caller is never
+refused and that both medians stay within twice their idle latency or 2 ms above it, whichever is
+larger, and stops measuring once a refusal or a majority of slow samples decides the outcome. The
+counters retire principals at their first rotation, at least 60 s after launch, and under the
+hammer the attacker's readings refill them slowly, so the probe fails a measurement that ends after
+that. Run it against a release build, as production runs; a debug build spends the
+machine on pass verification:
 
 ```sh
 cargo build --locked --release --bin windmill-ai
@@ -181,6 +189,21 @@ and `share` when one principal's arriving bodies hold its share of them. A stead
 `arrivals` count is one client holding bodies open; a steady `bodies` count is many principals
 sending bodies at once, whether a burst of real traffic or a spread attack.
 
+A text call's line, or a text refusal line after its count, carries `count_door` when the
+provider's counting door did not count it at the first ask: `retried` when a 429 was waited out and
+the second answer counted it, and when it fell back to one token a byte of text, `rate_limited`,
+`paced`, `deadline` or `unavailable` (spec §8.1). A `busy` or `rate_limited` refusal after the
+count has no line, only the per-second refusal counts, so its `count_door` is not seen. A fallback
+reserves several times the counted input of text, and a call that fits no budget only under it is
+refused as `provider_unavailable` with its `count_door`, never as an exhausted budget. A steady
+`rate_limited`
+stream means the organization's counting limit is below the service's pace: read it on the
+console's rate limits page, then ask for a higher one or lengthen `COUNT_PACE` in the adapter. A
+steady `paced` stream means more principals ask for a count at once than the line serves before
+their deadlines, 121 places at `COUNT_PACE`, or one principal asks for several at once; shorten
+`COUNT_PACE` only as far as that limit allows. A steady `deadline` stream means the provider takes
+longer than `COUNT_ROOM` to answer a count.
+
 A refused call has no ledger row. Investigate its bounded refusal code and time window instead.
 `subject_exhausted` names the principal's own allowance; `free_day_exhausted` and
 `free_month_exhausted` name shared budgets; `funding_required` means the effective tier lacks the
@@ -299,9 +322,14 @@ transcription billing rule has been checked against a real bill. Local simulated
 establish no claim about that bill or production alert delivery.
 
 Configure alerts for `budget.threshold`, `background.hour`, `provider.fuse`, assumed accounting,
-reservation excess, owner funding refusal, provider credential refusal and `provider.busy`. The
-last reports a three-minute busy streak with gaps no longer than a minute, and resets after
-recovery or a longer gap. `background.hour` reports at most once an hour while background work
+reservation excess, owner funding refusal, provider credential refusal and `provider.failing`.
+The last reports when, of the calls to one provider that ended in the last five minutes, at least
+five ended and at least half of them ended `provider_unavailable` or `provider_failed`; it reports
+again at most once every five minutes while that lasts. Its line counts `failed` and `calls`. The
+terminal lines of that provider's calls say what failed in `http_status` and `failure_kind`: a 429
+or 529 is the provider busy, another 5xx, a failed connection or a timeout is the provider down or
+unreachable, and a protocol or provider error is a stream the provider broke. `background.hour`
+reports at most once an hour while background work
 meets its hourly ceiling. Database errors use static `ledger.*` operations and are reported at most
 once per operation per minute. Test each with harmless controlled fixtures and confirm delivery
 with the owner. Never include a prompt, pass, principal ID or provider key in

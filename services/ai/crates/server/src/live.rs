@@ -516,7 +516,7 @@ async fn session(
         Err(failure) => {
             service.provider_health.observe(
                 call.route.provider,
-                failure.http_status,
+                Some(StaticCode::ProviderUnavailable),
                 service.now(),
             );
             let signal = telemetry::CallSignal {
@@ -527,6 +527,7 @@ async fn session(
                 usage: None,
                 went_away: None,
                 late_frames: None,
+                count_door: None,
             };
             if failure.key_account_fault {
                 telemetry::report_failure("provider.transcription", "provider_credentials", None);
@@ -563,9 +564,6 @@ async fn session(
             return;
         }
     };
-    service
-        .provider_health
-        .observe(call.route.provider, Some(101), service.now());
     let provider_request_id = provider.request_id.clone();
     let start = Instant::now();
     let deadline = tokio::time::Instant::now() + MAX_SESSION;
@@ -728,6 +726,9 @@ async fn session(
             }
             let _ = tokio::time::timeout(Duration::from_secs(2), provider.close()).await;
             let code = end.code();
+            service
+                .provider_health
+                .observe(call.route.provider, code, service.now());
             let failed = matches!(end, SessionEnd::Failed(_));
             let stop = if code.is_none() {
                 Stop::Completed
@@ -762,6 +763,7 @@ async fn session(
                     },
                     late_frames: (end == SessionEnd::Gone(WentAway::Quiet))
                         .then_some(late_receiver),
+                    count_door: None,
                 },
             )
             .await;

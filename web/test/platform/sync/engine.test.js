@@ -1935,6 +1935,32 @@ test('idle leader reconciles a committed outbox without a channel hint and honor
   successor.close();
 });
 
+test('a tab publishes its own write from what it committed, and the other tab reads the store for it', async () => {
+  const env = environment();
+  env.options.navigator.onLine = false;
+  const a = await open(env), b = await peer(env);
+  const seenByB = b.observe('self/probe'), seenByA = a.observe('self/probe');
+  for (let settled = 0; settled < 20; settled++) await tick();
+  const opened = (engine) => {
+    const modes = [];
+    const transaction = engine.store.database.transaction.bind(engine.store.database);
+    engine.store.database.transaction = (stores, mode, options) => { modes.push(mode); return transaction(stores, mode, options); };
+    return modes;
+  };
+  const [byA, byB] = [opened(a), opened(b)];
+  const titles = (hold) => hold.getSnapshot().drawn.map((record) => [record.id, record.f.title[0]]);
+  await a.commit('self/probe', card('card0001'), { hold: true });
+  await until(() => titles(seenByB).length === 1);
+  assert.deepEqual([titles(seenByA), titles(seenByB)], [[['card0001', 'secret']], [['card0001', 'secret']]]);
+  assert.deepEqual([byA, byB], [['readwrite'], ['readonly']]);
+  await b.commit('self/probe', card('card0002'), { hold: true });
+  await until(() => titles(seenByA).length === 2);
+  assert.deepEqual(titles(seenByA), titles(seenByB));
+  assert.deepEqual([byA, byB], [['readwrite', 'readonly'], ['readonly', 'readwrite']]);
+  assert.equal(a.snapshot.revision, b.snapshot.revision);
+  a.close(); b.close();
+});
+
 test('durable commit returns its IDs when publication fails, and an offline reopen recovers it', async () => {
   const env = environment(), engine = await open(env);
   const read = engine.store.read;
@@ -2516,4 +2542,45 @@ for (const [name, { signedOut, signedIn, whilePulling, afterPull }] of Object.en
   if (redo) assert.deepEqual(engine.readInverseResult(redo.requestId), { kind: 'settled', requestId: redo.requestId,
     inverseActId: redo.inverseActId, changed: true, appliedCount: 1, skippedCount: 0 });
   engine.close();
+});
+
+// engine.md §7.10: an online sign-out flushes what the sender can send, and the leader's sender round that finds
+// nothing ends the flush at once, whichever tab began it and whether the outbox is empty or holds entries the sender
+// cannot send yet. Every pull hangs, as the first after sign-in may, so a Redo waiting for an epoch stays at its barrier.
+const flushes = {
+  'begun by the leader with nothing in the outbox': { signedOut: async () => {}, signsOut: (leader) => leader },
+  'begun by another tab while the outbox holds a Redo the sender cannot send until an epoch': {
+    signedOut: async (engine) => {
+      const day = { scope: 'self/probe', t: 'day', id: '2026-11-24' };
+      const { outcome: act } = await engine.commitAct([{ scope: 'self/probe', changes: [{ op: 'put', t: 'day', id: day.id, f: { score: 5 } }], opts: { hold: true } }],
+        { undo: { version: 1, segments: [{ index: 0, recipes: [{ kind: 'fields', restoreCommand: 'probe.restore',
+          targets: [{ target: { ...day, slot: { kind: 'field', name: 'score' } }, defaultValue: 0 }] }] }] } });
+      await engine.requestInverse((await engine.requestInverse(act.gestureId)).inverseActId);
+    },
+    signsOut: (_leader, other) => other,
+  },
+};
+for (const [name, { signedOut, signsOut }] of Object.entries(flushes)) test(`an online sign-out ends its flush at once, ${name}`, async () => {
+  const env = environment(), leader = await open(env);
+  await signedOut(leader);
+  const request = env.transport.request.bind(env.transport);
+  env.transport.request = (endpoint, body, options) => (endpoint === 'pull' ? new Promise(() => {}) : request(endpoint, body, options));
+  env.transport.account = 'A';
+  assert.equal((await leader.signIn('A')).complete, true);
+  await until(() => leader.leader);
+  const other = await peer(env);
+  for (let k = 0; k < 20; k++) { env.timers.advance(0); await tick(); }
+  const unsent = leader.device.activeReplica.entries().filter(({ state }) => state === 'ready').length;
+  const begun = env.timers.time;
+  let asked = false;
+  const question = signsOut(leader, other).beginSignOut().then((answer) => { asked = true; return answer; });
+  while (!asked && env.timers.time - begun < 2 * leader.limits.SIGNOUT_FLUSH_MS) {
+    env.timers.advance(20);
+    for (let k = 0; k < 5; k++) await tick();
+  }
+  await question;
+  assert.ok(env.timers.time - begun <= 200, `the flush ended after ${env.timers.time - begun} ms`);
+  assert.deepEqual([leader.device.activeReplica.entries().filter(({ state }) => state === 'ready').length,
+    env.requests.filter(({ endpoint }) => endpoint === 'push').length], [unsent, 0]);
+  leader.close(); other.close();
 });

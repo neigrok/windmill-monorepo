@@ -120,6 +120,32 @@ for (let seed = 1; seed <= 20; seed++) test(`scope observations equal the refere
   } finally { engine.close(); writer.close(); }
 });
 
+test('a pulled page opens only its writes, a chunk\'s and the settle\'s: no publication and no idle sender round reads the store', async () => {
+  const env = environment();
+  const engine = await BrowserSyncEngine.open(env.options);
+  await engine.start();
+  await until(() => engine.leader);
+  env.transport.account = 'A';
+  await engine.signIn('A');
+  env.transport.response = () => new Promise(() => {});
+  await engine.subscribe('tree/b1');
+  const hold = engine.observe('tree/b1');
+  const rows = Array.from({ length: 24 }, (_, index) => ({ t: 'tag', id: `t${String(index).padStart(3, '0')}`, seq: 1, rc: 1, ru: 1,
+    life: ['alive', '1:0:srv'], f: { label: [`label ${index}`, '1:0:srv'] } }));
+  const page = { scope: 'tree/b1', kind: 'rows', rows, cursor: Cursor.encode({ e: 'ep-1', m: 'live', s: 1 }), more: false, seq: 1, digest: scopeDigest(rows) };
+  engine.pullChunk.size = 8;
+  engine.pullChunk.record = () => {};
+  const opened = [];
+  const transaction = engine.store.database.transaction.bind(engine.store.database);
+  engine.store.database.transaction = (stores, mode, options) => { opened.push(mode); return transaction(stores, mode, options); };
+  await engine.storePages(engine.device.activeReplica.storageHandle, [{ cursor: null, page }]);
+  env.timers.advance(0);
+  await until(() => hold.getSnapshot().drawn.length === 24);
+  assert.deepEqual(opened, ['readwrite', 'readwrite', 'readwrite', 'readwrite']);
+  hold.release();
+  engine.close();
+});
+
 test('a pull chunk\'s publication reads only the rows that chunk wrote, the first the scope whole, and its lists keep the records it left alone', async (t) => {
   const env = environment();
   const engine = await BrowserSyncEngine.open(env.options);
