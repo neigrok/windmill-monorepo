@@ -40,8 +40,8 @@ PostgreSQL holds only accounting metadata. A call records its provider, model, p
 rate snapshot, budget pins, usage counts, state and charge, and the token of the admission attempt
 that wrote it. Threshold crossings and the sweep's ends wait in outbox tables
 (`ai_threshold_outbox`, `ai_sweep_outbox`), written in the transaction that made them, until
-`drain_events` reports them. Changing a price file does not reprice
-an existing call. The database holds no request or response JSON.
+`drain_events` reports them. Changing a price file does not reprice an existing call. The database
+holds no request or response JSON.
 
 The ledger holds a dedicated PostgreSQL session's advisory lock. Short mutation transactions run
 on that same session under a mutex; losing the session prevents another mutation from committing
@@ -64,8 +64,8 @@ token that attempt wrote if the commit landed, ends it unconsumed and deletes it
 then holds no reservation or place in flight past its answer, unless the withdrawal fails too: it
 holds both until the sweep ends it. Until it is withdrawn, a request asking again for that
 `reserved` call, which has no answer in memory, is answered `accounting_unavailable` rather than
-`result_gone`. Shutdown starts its budget at the signal and never waits for a
-database-held lock before closing admission.
+`result_gone`. Shutdown starts its budget at the signal and never waits for a database-held lock
+before closing admission.
 
 Admission loads the budgets and identity facts, applies the pure domain decisions, then writes the
 reservation and its pins in one transaction. A separate conditional update changes `reserved` to
