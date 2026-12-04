@@ -255,10 +255,11 @@ Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.j
   the domain's `cannotLand` into a kept change (flow 49): its reason, its title (its own words, else the name the device last
   read of it in its roadmap) and every word it holds. After them come the records the carry-over set aside in the active
   replica's ledger rows (the domain's `carriedKept`), each named by its own words or by the step or roadmap it belonged to.
-  A refused carry's notice that a ledger names and does not settle is read part by part (flow 56): `ReadKeptNotice`, an act
-  that writes nothing so the engine loads every scope it reads, turns the domain's `KeptNotice` into `KeptPart`s, each a
-  sub-roadmap made signed out with its steps, a Coach chat about a roadmap the account does not hold with its messages, or
-  the edits or Coach messages the carry could not apply by the name each took; these lead the list. While the list shows
+  A refused carry's notice that a ledger names and does not settle is read part by part (flow 56): `KeptPart.read`, over
+  the engine's current views at each publication and each notice on its own, turns the domain's `KeptNotice` into
+  `KeptPart`s, each a sub-roadmap made signed out with its steps, their notes and subtasks, a Coach chat about a roadmap
+  the account does not hold with its messages, or the edits or Coach messages the carry could not apply by the name each
+  took; a notice whose read throws lists nothing and reports `roadmap-kept-read`. These lead the list. While the list shows
   anything, the session offers the shell's account menu `Kept on this browser · N` (56.18, `useAccountRowOffer`), N the
   list's count. Choosing it opens `kept/KeptList.jsx` on the document's body, in the Instrument look the boards draw: in a
   window of 1024px and wider a dialog below the room's head, the list beside the item it selected (56.01–56.03), Discard
@@ -266,8 +267,9 @@ Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.j
   its count (56.07), a page of an item with its acts in a reach band (56.08–56.10), and Discard asking in a bottom sheet
   (56.11). A kept sub-roadmap is added back under its step in one act (`AddBack`), or, where its roadmap is gone or its
   step taken or past the depth limit, added as a roadmap of its own (`AddAsRoadmap`, 56.16); one made under a sub-roadmap
-  still kept offers Copy only. Discard dismisses a change's notice, lets the ledger go of a carried record (`DiscardKept`),
-  or clears a part (`DiscardKeptPart`), and the notice is dismissed once its ledger says nothing is left. A placed
+  still kept offers Copy and Discard, and says to add that one first. Discard dismisses a change's notice, lets the ledger go of a carried record (`DiscardKept`),
+  or clears a part (`DiscardKeptPart`), and the notice is dismissed once its ledger says nothing is left; its question
+  goes with an item that leaves the list meanwhile. A placed
   sub-roadmap is said by a toast whose Open closes the list and opens it (56.14, 56.19). The list closes when its last
   item goes; opened with nothing in it, from a stale toast, it says *Nothing is kept on this browser.* (56.06, 56.13). A
   sign-in that left work is told once by a toast whose View opens the list at it (56.05, 56.12). The boards do not draw,

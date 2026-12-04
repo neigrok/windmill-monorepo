@@ -1,6 +1,6 @@
 // §6 Kept on this browser beside every room (flows 49 and 56): roadmap's notices read through the engine in every scope,
 // the records the carry-over set aside in the replica's ledger (§8.2), and the parts of each refused carry's notice a
-// ledger keeps (`ReadKeptNotice`), offered as the account menu's row while the list holds anything, and the list itself
+// ledger keeps (`KeptPart`), offered as the account menu's row while the list holds anything, and the list itself
 // while the person has it open. Each change that cannot land is told to the intake once (`toldNotices.js`), and each
 // sign-in that left work on this browser is told to the person once, by a toast whose View opens the list at it. A
 // notice no rule of §6 lists is a failure, reported once by its code, `other` where the code is not one a refusal names.
@@ -19,7 +19,7 @@ import { t } from '../i18n/index.js';
 import { CarriedRefusals, carriedKept } from '../domain/carry.js';
 import { CarryLedger } from '../domain/carryLedger.js';
 import { RoadmapScopes } from '../domain/roadmapRules.js';
-import { ReadKeptNotice, RoadmapNames, keptChanges } from './KeptChanges.js';
+import { KeptPart, RoadmapNames, keptChanges } from './KeptChanges.js';
 import { KeptList, KeptToast, listed } from './KeptList.jsx';
 import { untoldNotices } from './toldNotices.js';
 
@@ -29,39 +29,48 @@ const REFUSAL_CODE = /^[a-z][a-z0-9-]{0,63}$/;
 const reportedCodes = new Set();
 const NO_ENGINE = () => () => {};
 
-// The carry-over's ledgers, as the active replica's device rows hold them, read again after each of the engine's writes:
-// the same rows while they say the same.
-function useCarryLedgers(engine) {
-  const revision = useSyncExternalStore(engine?.observeEngine ?? NO_ENGINE, () => engine?.getSnapshot()?.revision ?? -1, () => -1);
-  const said = useMemo(() => (engine ? JSON.stringify(Object.fromEntries(Object.entries(engine.readMetadata(RoadmapScopes.account).devices)
-    .filter(([key]) => CarryLedger.isLedger(key)))) : '{}'), [engine, revision]);
-  return useMemo(() => JSON.parse(said), [said]);
+// The engine's revision, which every publication moves.
+function useRevision(engine) {
+  return useSyncExternalStore(engine?.observeEngine ?? NO_ENGINE, () => engine?.getSnapshot()?.revision ?? -1, () => -1);
 }
 
-// The parts of each notice a carry ledger keeps unsettled, read through the engine's act path, again whenever the notices
-// or the ledgers change and whenever `fresh` asks; none while there is no such notice. `ready` says the parts are those
-// of the notices kept now, so nothing is told of a notice before its parts are read.
-function useKeptParts(engine, notices, ledgers, fresh) {
-  const runner = useMemo(() => (engine ? new ActionRunner(new EngineReplica(engine), engine.registry, new FixedZone(0)) : null), [engine]);
-  const kept = useMemo(() => {
+// The carry-over's ledgers, as the active replica's device rows hold them, read again after each of the engine's writes:
+// the same rows while they say the same, and what they say.
+function useCarryLedgers(engine, revision) {
+  const said = useMemo(() => (engine ? JSON.stringify(Object.fromEntries(Object.entries(engine.readMetadata(RoadmapScopes.account).devices)
+    .filter(([key]) => CarryLedger.isLedger(key)))) : '{}'), [engine, revision]);
+  return { ledgers: useMemo(() => JSON.parse(said), [said]), said };
+}
+
+// The parts of each notice a carry ledger keeps unsettled (`KeptPart.read`), read over the engine's current views at each
+// publication, each notice on its own: one whose read throws lists nothing and is reported once while the notices and the
+// ledgers say the same, and every other still lists.
+function useKeptParts(runner, notices, { ledgers, said }, revision) {
+  const reported = useRef(new Set());
+  const read = useMemo(() => {
+    if (runner === null) return { parts: [], failed: [] };
     const unsettled = new Set(Object.values(ledgers).map((row) => CarryLedger.of(row).refusal).filter((refusal) => refusal !== null && !refusal.settles)
       .map((refusal) => refusal.notice));
-    return notices.filter((notice) => unsettled.has(notice.id));
-  }, [notices, ledgers]);
-  const key = kept.map((notice) => notice.id).join('\n');
-  const [read, setRead] = useState({ key: '', parts: [] });
+    const scopes = { inScope: (scope, body) => runner.read(scope, body) };
+    const failed = [];
+    const parts = notices.filter((notice) => unsettled.has(notice.id)).flatMap((notice) => {
+      try {
+        return KeptPart.read(scopes, notice);
+      } catch (error) {
+        failed.push({ key: `${notice.id}\n${said}`, error });
+        return [];
+      }
+    });
+    return { parts, failed };
+  }, [runner, notices, ledgers, said, revision]);
   useEffect(() => {
-    if (runner === null || kept.length === 0) {
-      setRead({ key, parts: [] });
-      return undefined;
+    for (const { key, error } of read.failed) {
+      if (reported.current.has(key)) continue;
+      reported.current.add(key);
+      reportRoadmapFailure('roadmap-kept-read', error);
     }
-    let current = true;
-    Promise.all(kept.map((notice) => runner.runAct(new ReadKeptNotice(notice))))
-      .then((outcomes) => { if (current) setRead({ key, parts: outcomes.flatMap((outcome) => (outcome.kind === 'unchanged' ? outcome.result : [])) }); })
-      .catch((error) => reportRoadmapFailure('roadmap-kept-read', error));
-    return () => { current = false; };
-  }, [runner, kept, ledgers, fresh]);
-  return { runner, parts: read.key === key ? read.parts : [], ready: read.key === key };
+  }, [read]);
+  return read.parts;
 }
 
 export function KeptHere() {
@@ -70,10 +79,12 @@ export function KeptHere() {
   const [opened, setOpened] = useState(0);
   const [open, setOpen] = useState(null);
   const [toast, setToast] = useState(null);
-  const [fresh, setFresh] = useState(0);
-  const ledgers = useCarryLedgers(engine);
+  const revision = useRevision(engine);
+  const carry = useCarryLedgers(engine, revision);
+  const { ledgers } = carry;
+  const runner = useMemo(() => (engine ? new ActionRunner(new EngineReplica(engine), engine.registry, new FixedZone(0)) : null), [engine]);
   const carried = useMemo(() => carriedKept(ledgers), [ledgers]);
-  const { runner, parts, ready } = useKeptParts(engine, held, ledgers, fresh);
+  const parts = useKeptParts(runner, held, carry, revision);
   const notices = useMemo(() => {
     const settling = CarriedRefusals.of(ledgers);
     return held.filter((notice) => !settling.settles(notice));
@@ -84,7 +95,7 @@ export function KeptHere() {
   counted.current = shown;
 
   useEffect(() => {
-    if (!engine || !ready) return;
+    if (!engine) return;
     const told = [...new Set(parts.map((part) => part.notice.id))];
     const untold = new Set(untoldNotices([...notices.map((notice) => notice.id), ...read.kept.filter((change) => change.carriedFrom !== null).map((change) => change.id), ...told]));
     for (const change of read.kept) if (untold.has(change.id)) track('roadmap_write_cannot_land', { reason: change.reason });
@@ -99,12 +110,11 @@ export function KeptHere() {
       track('roadmap_kept', { step: 'told' });
       setToast({ key: `told:${left.notice.id}`, tone: 'info', message: t('roadmap.kept.told'), action: 'view', at: left.id });
     }
-  }, [engine, ready, notices, read, parts]);
+  }, [engine, notices, read, parts]);
 
   const openList = useCallback((at = null) => {
     track('roadmap_kept', { step: 'open', count: countBucket(counted.current) });
     setOpened((count) => count + 1);
-    setFresh((count) => count + 1);
     setToast(null);
     setOpen({ at });
   }, []);
@@ -122,7 +132,7 @@ export function KeptHere() {
       {open && engine && (
         <ErrorBoundary key={opened} fallback={null} onCrash={(error) => { reportRoadmapFailure('roadmap-kept', error); close(); }}>
           <KeptList engine={engine} runner={runner} notices={notices} carried={carried} parts={parts} at={open.at}
-            onClose={close} onToast={setToast} onStale={() => setFresh((count) => count + 1)} />
+            onClose={close} onToast={setToast} />
         </ErrorBoundary>
       )}
       {toast && <KeptToast toast={toast} listOpen={open !== null} onView={view} onOpen={() => { setToast(null); close(); }} onClose={() => setToast(null)} />}

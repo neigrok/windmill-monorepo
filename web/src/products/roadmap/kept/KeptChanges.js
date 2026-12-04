@@ -4,12 +4,11 @@
 // reason it cannot land and keeps every word the person wrote, which Copy takes. Every other notice is no refusal a
 // person is shown: it is handed back as `unexpected`, by its code alone.
 
-import { ActDecision } from '../../../platform/domain-kit/acts.js';
 import { Id, compareText } from '../../../platform/domain-kit/entities.js';
 import { CarriedConversations, KeptNotice, RefusedRoadmap } from '../domain/carry.js';
 import { CoachMessage, CoachProposal, CoachThread } from '../domain/conversation.js';
 import { cannotLand } from '../domain/landing.js';
-import { RoadmapRefusals, RoadmapScopes } from '../domain/roadmapRules.js';
+import { RoadmapScopes } from '../domain/roadmapRules.js';
 import { RoadmapMeta, Roadmap } from '../domain/roadmaps.js';
 import { RoadmapStep } from '../domain/steps.js';
 import { StepNote, Subtask } from '../domain/workspace.js';
@@ -124,10 +123,11 @@ export function keptChanges(notices, registry, names = RoadmapNames.NONE, carrie
 // One part of a refused carry's notice the list keeps (flow 56): a sub-roadmap made signed out, a Coach chat about a
 // roadmap the account does not hold, or what the carry could not apply (`kind` `subroadmap`, `coachChat`, `edits` or
 // `coach`), with the row the domain reads of it (`row`, `KeptNotice.rows`), what it is called, how many of what it holds
-// its row counts (steps, messages or edits) and the words the list shows of it, each `{name, text}`, which Copy takes.
-// `about` names the roadmap a chat is about, or the one a sub-roadmap was made under, '' where the device knows no name.
+// its row counts (steps, messages, or the edits its words list) and the words the list shows of it, each `{name, text}`,
+// which Copy takes. `about` names the roadmap a chat is about, the one a sub-roadmap was made under or the one the carry
+// could not apply to, '' where the device knows no name; `chat` says a Coach chat goes wherever the sub-roadmap goes.
 export class KeptPart {
-  constructor({ notice, row, kind, title, about = '', count, words }) {
+  constructor({ notice, row, kind, title, about = '', count, chat = false, words }) {
     this.id = `${notice.id}|${row.id}`;
     this.notice = notice;
     this.row = row;
@@ -135,8 +135,43 @@ export class KeptPart {
     this.title = title;
     this.about = about;
     this.count = count;
+    this.chat = chat;
     this.words = Object.freeze(words.map((each) => Object.freeze({ name: each.name, text: each.text })));
     Object.freeze(this);
+  }
+
+  // One kept notice's parts, none where no carry ledger keeps it, read over the engine's current views (`read`, a reader
+  // of every scope).
+  static read(read, notice) {
+    const kept = KeptNotice.read(read, notice);
+    if (kept === null) return [];
+    const refused = String((notice.content?.d ?? []).find((delta) => delta.t === Roadmap.type)?.id ?? '');
+    const placed = kept.ledger.to;
+    const labelOf = (step) => (placed === null ? '' : read.inScope(RoadmapScopes.tree(placed),
+      (scope) => scope.repository(RoadmapStep).find(new Id(step, RoadmapStep), 'drawn')?.label ?? ''));
+    const roadmapTitle = placed === null ? '' : read.inScope(RoadmapScopes.tree(placed), (scope) => scope.repository(RoadmapMeta).find(new Id('meta', RoadmapMeta), 'drawn')?.title ?? '');
+    const coach = CarriedConversations.of(notice, refused);
+    const meta = (tree) => [...RefusedRoadmap.of(notice, tree, []).tree].find((record) => record.type === RoadmapMeta);
+    const title = roadmapTitle || said(meta(refused), 'title');
+    return kept.rows.map((row) => {
+      if (row.part === 'subroadmap') {
+        const part = kept.subroadmap(row.id);
+        return new KeptPart({ notice, row, kind: 'subroadmap', title: row.title, about: row.parent, count: row.steps,
+          chat: part.conversations.records.some((record) => record.type === CoachThread), words: stepWords(part.records) });
+      }
+      if (row.part === 'coachChat') {
+        const thread = (record) => (record.type === CoachThread ? record.id : String(record.registers.threadId?.[0] ?? ''));
+        const records = coach.others.filter((record) => thread(record) === row.id);
+        return new KeptPart({ notice, row, kind: 'coachChat', title: chatTitle(records), about: said(meta(row.about), 'title'), count: row.messages,
+          words: chatWords(records) });
+      }
+      if (row.id === 'coach') {
+        return new KeptPart({ notice, row, kind: 'coach', title: chatTitle(coach.records), about: title,
+          count: coach.records.filter((record) => record.type === CoachMessage).length, words: chatWords(coach.records) });
+      }
+      const words = editWords(RefusedRoadmap.of(notice, refused, []), labelOf);
+      return new KeptPart({ notice, row, kind: 'edits', title, count: words.length || row.count, words });
+    });
   }
 
   // The words block as Copy takes it: each name over its words, a blank line between them.
@@ -151,6 +186,31 @@ const said = (record, name) => {
   return typeof value === 'string' ? value.trim() : '';
 };
 const born = (record) => record.life?.[1] ?? '';
+const ordered = (a, b) => compareText(said(a, 'ord'), said(b, 'ord')) || compareText(a.id, b.id);
+const CHAT_TITLE = 40;
+
+// A sub-roadmap's steps in their order, each by its label over its description, its note and its subtasks, so Copy takes
+// everything a Discard would take.
+function stepWords(records) {
+  const steps = records.tree.filter((record) => record.type === RoadmapStep && record.life?.[0] === 'alive').sort(ordered);
+  return steps.map((step) => {
+    const note = records.overlay.find((record) => record.type === StepNote && record.id === step.id);
+    const subtasks = records.overlay.filter((record) => record.type === Subtask && record.life?.[0] !== 'dead'
+      && String(record.registers.step?.[0] ?? '') === step.id && said(record, 'label')).sort(ordered)
+      .map((subtask) => `${subtask.registers.done?.[0] === true ? '☑' : '☐'} ${said(subtask, 'label')}`);
+    return { name: said(step, 'label') || t('roadmap.step.untitled'), text: [said(step, 'description'), said(note, 'text'), ...subtasks].filter(Boolean).join('\n') };
+  });
+}
+
+// A conversation's title: its own, else its first question cut to forty characters.
+function chatTitle(records) {
+  const own = said(records.find((each) => each.type === CoachThread), 'title');
+  if (own) return own;
+  const first = records.filter((each) => each.type === CoachMessage && said(each, 'role') === 'person' && said(each, 'text'))
+    .sort((a, b) => compareText(born(a), born(b)) || compareText(a.id, b.id))[0];
+  const question = [...said(first, 'text')];
+  return question.length > CHAT_TITLE ? `${question.slice(0, CHAT_TITLE).join('').trimEnd()}…` : question.join('');
+}
 
 // A conversation's words: each message by who said it, in the order they were made, a proposal a Coach message carried
 // after it, as not applied.
@@ -184,49 +244,3 @@ function editWords(refused, labelOf) {
   });
 }
 
-// One kept notice read as the list's parts, through the engine's act path so every scope it reads is loaded: an act that
-// writes nothing and answers the parts, none where no carry ledger keeps the notice.
-export class ReadKeptNotice {
-  constructor(notice) {
-    this.notice = notice;
-    this.refusals = RoadmapRefusals;
-    Object.freeze(this);
-  }
-
-  load(read) {
-    const kept = KeptNotice.read(read, this.notice);
-    if (kept === null) return [];
-    const notice = this.notice;
-    const refused = String((notice.content?.d ?? []).find((delta) => delta.t === Roadmap.type)?.id ?? '');
-    const placed = kept.ledger.to;
-    const labelOf = (step) => (placed === null ? '' : read.inScope(RoadmapScopes.tree(placed),
-      (scope) => scope.repository(RoadmapStep).find(new Id(step, RoadmapStep), 'drawn')?.label ?? ''));
-    const roadmapTitle = placed === null ? '' : read.inScope(RoadmapScopes.tree(placed), (scope) => scope.repository(RoadmapMeta).find(new Id('meta', RoadmapMeta), 'drawn')?.title ?? '');
-    const coach = CarriedConversations.of(notice, refused);
-    const meta = (tree) => [...RefusedRoadmap.of(notice, tree, []).tree].find((record) => record.type === RoadmapMeta);
-    return kept.rows.map((row) => {
-      if (row.part === 'subroadmap') {
-        const part = kept.subroadmap(row.id);
-        const steps = part.records.tree.filter((record) => record.type === RoadmapStep && record.life?.[0] === 'alive')
-          .sort((a, b) => compareText(said(a, 'ord'), said(b, 'ord')) || compareText(a.id, b.id));
-        return new KeptPart({ notice, row, kind: 'subroadmap', title: row.title, about: row.parent, count: row.steps,
-          words: steps.map((step) => ({ name: said(step, 'label') || t('roadmap.step.untitled'), text: said(step, 'description') })) });
-      }
-      if (row.part === 'coachChat') {
-        const thread = (record) => (record.type === CoachThread ? record.id : String(record.registers.threadId?.[0] ?? ''));
-        const records = coach.others.filter((record) => thread(record) === row.id);
-        return new KeptPart({ notice, row, kind: 'coachChat', title: said(records.find((record) => record.type === CoachThread), 'title'),
-          about: said(meta(row.about), 'title'), count: row.messages, words: chatWords(records) });
-      }
-      const title = roadmapTitle || said(meta(refused), 'title');
-      if (row.id === 'coach') {
-        return new KeptPart({ notice, row, kind: 'coach', title, count: coach.records.filter((record) => record.type === CoachMessage).length, words: chatWords(coach.records) });
-      }
-      return new KeptPart({ notice, row, kind: 'edits', title, count: row.count, words: editWords(RefusedRoadmap.of(notice, refused, []), labelOf) });
-    });
-  }
-
-  decide(parts) {
-    return ActDecision.unchanged(parts);
-  }
-}

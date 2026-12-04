@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { roadmapRegistry, scopesOf } from '../domain/vectors.js';
-import { KeptChange, ReadKeptNotice, RoadmapNames, keptChanges } from '../../../../src/products/roadmap/kept/KeptChanges.js';
+import { KeptChange, KeptPart, RoadmapNames, keptChanges } from '../../../../src/products/roadmap/kept/KeptChanges.js';
 
 // The notices the domain's own case lists (landing-actions.json, read `cannotLand`): one of each reason and one the
 // person is never shown as refused.
@@ -51,16 +51,27 @@ test('a record the carry-over set aside is a kept change, named by its own words
   assert.deepEqual(kept.map((change) => [change.ledgerId, change.worded]), [['k1', true], ['k2', true], ['k3', false]]);
 });
 
-test('a kept notice reads as the list\u2019s parts, each with the words Copy takes: a sub-roadmap\u2019s steps, a chat\u2019s messages by who said them, and an edit by the name it took', () => {
+test('a kept notice reads as the list\u2019s parts, each with the words Copy takes: a sub-roadmap\u2019s steps with their notes and subtasks, a chat\u2019s messages by who said them, and an edit by the name it took', () => {
   const vector = JSON.parse(readFileSync(new URL('../../../../../packages/api-contract/roadmap/domain/carry-actions.json', import.meta.url), 'utf8'))
     .find((entry) => entry.input.read === 'keptNotice' && entry.name.startsWith('a kept notice reads as its parts'));
-  const parts = new ReadKeptNotice(vector.input.input.notice).load(scopesOf(vector));
-  assert.deepEqual(parts.map((part) => ({ id: part.id, kind: part.kind, title: part.title, about: part.about, count: part.count, act: part.row.act, words: part.words, text: part.text })), [
-    { id: 'notice:g1/0|t_00000000000000ee', kind: 'subroadmap', title: 'Sail solo', about: 'Learn to sail', count: 2, act: 'addBack',
-      words: [{ name: 'Tie a bowline', text: '' }, { name: 'Tie a cleat hitch', text: '' }], text: 'Tie a bowline\n\nTie a cleat hitch' },
-    { id: 'notice:g1/0|thread0000000001', kind: 'coachChat', title: 'Elsewhere', about: '', count: 2, act: undefined,
+  const parts = KeptPart.read(scopesOf(vector), vector.input.input.notice);
+  assert.deepEqual(parts.map((part) => ({ id: part.id, kind: part.kind, title: part.title, about: part.about, count: part.count, chat: part.chat, act: part.row.act, words: part.words, text: part.text })), [
+    { id: 'notice:g1/0|t_00000000000000ee', kind: 'subroadmap', title: 'Sail solo', about: 'Learn to sail', count: 2, chat: true, act: 'addBack',
+      words: [{ name: 'Tie a bowline', text: '' }, { name: 'Tie a cleat hitch', text: 'Practise on the dock.\n☐ Find a cleat' }],
+      text: 'Tie a bowline\n\nTie a cleat hitch\nPractise on the dock.\n☐ Find a cleat' },
+    { id: 'notice:g1/0|thread0000000001', kind: 'coachChat', title: 'Elsewhere', about: '', count: 2, chat: false, act: undefined,
       words: [{ name: 'You', text: 'Where now?' }, { name: 'Coach', text: 'Here.' }], text: 'You\nWhere now?\n\nCoach\nHere.' },
-    { id: 'notice:g1/0|edits', kind: 'edits', title: 'Learn to sail', about: '', count: 1, act: undefined,
+    { id: 'notice:g1/0|edits', kind: 'edits', title: 'Learn to sail', about: '', count: 1, chat: false, act: undefined,
       words: [{ name: 'Leave the dock at dawn', text: 'Renamed from Leave the dock.' }], text: 'Leave the dock at dawn\nRenamed from Leave the dock.' },
   ]);
+});
+
+test('a kept chat with no title of its own is titled by its first question, cut to forty characters', () => {
+  const vector = JSON.parse(readFileSync(new URL('../../../../../packages/api-contract/roadmap/domain/carry-actions.json', import.meta.url), 'utf8'))
+    .find((entry) => entry.input.read === 'keptNotice' && entry.name.startsWith('a kept notice reads as its parts'));
+  const notice = JSON.parse(JSON.stringify(vector.input.input.notice)
+    .replace('"title":["Elsewhere","7001:0:r_bbbbbbbbbbbb"]', '"title":["","7001:0:r_bbbbbbbbbbbb"]')
+    .replace('"Where now?"', '"Where does a long passage plan start when the tide turns early?"'));
+  const chat = KeptPart.read(scopesOf(vector), notice).find((part) => part.kind === 'coachChat');
+  assert.equal(chat.title, 'Where does a long passage plan start whe…');
 });

@@ -85,6 +85,15 @@ window.keepCarry = (notice, to) => window.engine.write(null, (device) => {
     refusal: { notice: notice.id, settles: false, unapplied: ['edits'] } };
   device.activeReplica.notices.push(notice);
 });
+// A second refused carry's notice, kept by its own ledger, holding a sub-roadmap's making that names nothing it was made
+// under, which no read of its parts can place.
+window.keepBroken = () => window.engine.write(null, (device) => {
+  device.activeReplica.deviceRows('roadmap')['carry:t_00000000000000ab'] = { to: null, created: true, frontier: {}, items: {}, marks: null, kept: [],
+    refusal: { notice: 'notice:g8/0', settles: false } };
+  device.activeReplica.notices.push({ id: 'notice:g8/0', scope: 'self/roadmap', code: 'id-taken', at: 0,
+    content: { d: [{ t: 'tree', id: 't_00000000000000ab', born: '900:0:r_bbbbbbbbbbbb', life: ['alive', '900:0:r_bbbbbbbbbbbb'], f: {} }],
+      dependents: [{ cmd: { name: 'roadmap.createSubtree' }, scope: 'self/roadmap' }] } });
+});
 window.carryLedger = () => window.engine.readMetadata('self/roadmap').devices['carry:t_00000000000000aa'].refusal;
 window.roadmaps = () => window.engine.observe('self/roadmap').getSnapshot().drawn.filter((record) => record.t === 'tree' && record.life?.[0] === 'alive')
   .map((record) => ({ id: record.id, parent: record.f?.parent?.[0] ?? null }));
@@ -376,7 +385,7 @@ test('a kept sub-roadmap whose roadmap is gone says so, and is added as a roadma
     const { tree } = await keptCarry(page, { gone: true });
     await page.locator('.menu-row').click();
     const list = page.getByRole('dialog', { name: 'Kept on this browser', exact: true });
-    assert.equal(await list.locator('.st-kept-detail').textContent(), 'Untitled roadmap is no longer in your account.');
+    assert.equal(await list.locator('.st-kept-detail').textContent(), 'Its roadmap is no longer in your account.');
     await list.getByRole('button', { name: 'Add as roadmap', exact: true }).click();
     await page.getByRole('status').filter({ hasText: 'Night sailing added as a roadmap' }).waitFor({ timeout: 10_000 });
     const placed = (await page.evaluate(() => window.roadmaps())).filter((roadmap) => roadmap.id !== tree);
@@ -440,6 +449,40 @@ test('once the last part of a kept notice is discarded, the engine lets the noti
       ledger: { notice: 'notice:g1/0', settles: true, cleared: { t_00000000000000ee: null, thread0000000001: null, edits: null }, unapplied: ['edits'] },
       notices: [], discarded: ['subtree', 'coachOther', 'notApplied'],
     });
+  });
+});
+
+test('a kept notice whose read throws is reported once and lists nothing, while every other notice still lists and flow 49 still tells', async () => {
+  await withContext({ width: 1440 }, async (page) => {
+    await keptCarry(page, { notes: true });
+    await page.evaluate(() => window.keepBroken());
+    await page.waitForFunction(() => window.issues.length === 1, null, { timeout: 10_000 });
+    await unrelatedWrites(page, 5);
+    await page.locator('.menu-row').click();
+    assert.deepEqual({
+      rows: await page.locator('.st-kept-row-title').allTextContents(),
+      count: await page.locator('.st-kept-count').textContent(),
+      told: (await said(page)).told,
+      reported: await page.evaluate(() => window.issues.map(({ operation }) => operation)),
+    }, { rows: ['Night sailing', 'Tides before dark?', 'Learn to sail', 'Sailing notes'], count: '4 kept', told: 1, reported: ['roadmap-kept-read'] });
+  });
+});
+
+test('a Discard question whose item leaves the list meanwhile goes with it, and is never asked of the item that takes its place', async () => {
+  await withContext({ width: 1440 }, async (page) => {
+    await keptCarry(page, { notes: true });
+    await page.locator('.menu-row').click();
+    await page.locator('.st-kept-actions').getByRole('button', { name: 'Discard', exact: true }).click();
+    await page.getByRole('alertdialog', { name: 'Discard Night sailing?', exact: true }).waitFor();
+    await page.evaluate(() => window.engine.write(null, (device) => {
+      const row = device.activeReplica.deviceRows('roadmap')['carry:t_00000000000000aa'];
+      row.refusal = { ...row.refusal, cleared: { t_00000000000000ee: null } };
+    }));
+    await page.waitForFunction(() => document.querySelectorAll('.st-kept-row').length === 3, null, { timeout: 10_000 });
+    assert.deepEqual({
+      selected: await page.locator('.st-kept-row[aria-current="true"] .st-kept-row-title').textContent(),
+      asking: await page.getByRole('alertdialog').count(),
+    }, { selected: 'Tides before dark?', asking: 0 });
   });
 });
 

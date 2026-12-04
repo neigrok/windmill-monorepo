@@ -47,7 +47,8 @@ const untitled = (title) => title || t('roadmap.common.untitled');
 // Why a kept sub-roadmap goes back under its step, or what took the step from it, about the roadmap it was made under.
 function placeLine(part) {
   const parent = untitled(part.about);
-  if (part.row.why === 'roadmapGone') return t('roadmap.kept.roadmapGone', { parent });
+  if (part.row.why === 'roadmapGone') return part.about ? t('roadmap.kept.roadmapGone', { parent }) : t('roadmap.kept.roadmapGoneUnnamed');
+  if (part.row.why === 'parentKept') return t('roadmap.kept.parentKept', { parent });
   if (part.row.why === 'stepTaken') return t('roadmap.kept.stepTaken', { parent });
   if (part.row.why === 'stepGone') return t('roadmap.kept.stepGone', { parent });
   if (part.row.why === 'depthLimit') return t('roadmap.kept.depthLimit', { parent });
@@ -68,15 +69,20 @@ function itemOf(entry) {
     ask: { title: t('roadmap.kept.discardPartTitle', { title: untitled(entry.title) }), body: t('roadmap.kept.discardPartBody') } };
   if (entry.kind === 'subroadmap') {
     return { ...part, title: untitled(entry.title), summary: t('roadmap.kept.row.subroadmap', { count: entry.count, shown }), detail: placeLine(entry),
-      act: entry.row.act, reason: 'subtree', ask: { ...part.ask, body: t('roadmap.kept.discardSubroadmapBody', { count: entry.count, shown }) } };
+      act: entry.row.act, reason: 'subtree', ask: { ...part.ask, body: entry.chat
+        ? t('roadmap.kept.discardSubroadmapChatBody', { count: entry.count, shown }) : t('roadmap.kept.discardSubroadmapBody', { count: entry.count, shown }) } };
   }
   if (entry.kind === 'coachChat') {
     return { ...part, title: entry.title || t('roadmap.kept.chatUntitled'), summary: t('roadmap.kept.row.coachChat', { count: entry.count, shown }),
       detail: entry.about ? t('roadmap.kept.chatAbout', { roadmap: entry.about }) : t('roadmap.kept.chatAboutUnnamed'), reason: 'coachOther',
       ask: { ...part.ask, title: t('roadmap.kept.discardChatTitle') } };
   }
-  return { ...part, title: untitled(entry.title), detail: t('roadmap.kept.notApplied'), reason: 'notApplied', ask: { ...part.ask, title: t('roadmap.kept.discardEditsTitle') },
-    summary: entry.kind === 'coach' ? t('roadmap.kept.row.coach', { count: entry.count, shown }) : t('roadmap.kept.row.edits', { count: entry.count, shown }) };
+  if (entry.kind === 'coach') {
+    return { ...part, title: entry.title || t('roadmap.kept.chatUntitled'), summary: t('roadmap.kept.row.coachChat', { count: entry.count, shown }),
+      detail: t('roadmap.kept.coachNotAdded', { roadmap: untitled(entry.about) }), reason: 'notApplied', ask: { ...part.ask, title: t('roadmap.kept.discardChatTitle') } };
+  }
+  return { ...part, title: untitled(entry.title), summary: t('roadmap.kept.row.edits', { count: entry.count, shown }), detail: t('roadmap.kept.notApplied'),
+    reason: 'notApplied', ask: { ...part.ask, title: t('roadmap.kept.discardEditsTitle') } };
 }
 
 function useWide() {
@@ -106,15 +112,14 @@ function useRoadmapNames(engine, notices, room) {
   return names;
 }
 
-// An act of the list's, run once and let go: the engine keeps no Undo of it.
-async function runOnce(runner, act) {
+// An act of the list's: its outcome, a refusal thrown as a failure.
+async function runKept(runner, act) {
   const outcome = await runner.runAct(act);
   if (outcome.kind === 'refused') throw new Error('A kept act was refused');
-  if (outcome.kind === 'committed') await runner.release(outcome.receipt.gestureId);
   return outcome;
 }
 
-export function KeptList({ engine, runner, notices, carried = [], parts = [], at = null, onClose, onToast = () => {}, onStale = () => {} }) {
+export function KeptList({ engine, runner, notices, carried = [], parts = [], at = null, onClose, onToast = () => {} }) {
   const { resolved: theme } = useAppearance();
   const wide = useWide();
   const room = appTarget(readNavigation().hash ?? '').treeId;
@@ -122,7 +127,7 @@ export function KeptList({ engine, runner, notices, carried = [], parts = [], at
   const items = useMemo(() => [...parts, ...listed(keptChanges(notices, engine.registry, names, carried).kept)].map(itemOf),
     [notices, engine, names, carried, parts]);
   const [chosen, setChosen] = useState(at);
-  const [asking, setAsking] = useState(false);
+  const [askedAbout, setAskedAbout] = useState(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(null);
   const layer = useRef(null);
@@ -135,6 +140,8 @@ export function KeptList({ engine, runner, notices, carried = [], parts = [], at
   const item = items.find((each) => each.id === chosen) ?? (wide ? items[0] ?? null : null);
   const page = item && !wide ? 'item' : 'list';
   const copy = copied !== null && copied.id === item?.id ? copied.outcome : null;
+  // Discard asks about the item it was pressed on: one that leaves the list meanwhile takes its question with it.
+  const asking = askedAbout !== null && askedAbout === item?.id;
   const count = t('roadmap.kept.count', { count: items.length, shown: formatted(items.length) });
   const roomTitle = room ? names.of(`tree/${room}`, { t: 'meta', id: 'meta' }) : '';
 
@@ -142,6 +149,7 @@ export function KeptList({ engine, runner, notices, carried = [], parts = [], at
     if (items.length > 0) held.current = true;
     else if (held.current) onClose();
   }, [items.length]);
+  useEffect(() => { if (askedAbout !== null && askedAbout !== item?.id) setAskedAbout(null); }, [askedAbout, item?.id]);
   useEffect(() => () => { if (opener.current?.isConnected) opener.current.focus({ preventScroll: true }); }, []);
   // Each page takes focus on its title; Back hands it to the row that opened the item, a question to Keep, and Keep back
   // to Discard.
@@ -159,7 +167,7 @@ export function KeptList({ engine, runner, notices, carried = [], parts = [], at
   const choose = (id) => {
     copies.current += 1;
     setCopied(null);
-    setAsking(false);
+    setAskedAbout(null);
     setChosen(id);
   };
   const back = () => {
@@ -168,7 +176,7 @@ export function KeptList({ engine, runner, notices, carried = [], parts = [], at
   };
   const keep = () => {
     focusNext.current = { discard: true };
-    setAsking(false);
+    setAskedAbout(null);
   };
   const copyText = async () => {
     const attempt = ++copies.current;
@@ -188,59 +196,63 @@ export function KeptList({ engine, runner, notices, carried = [], parts = [], at
     words.current.focus({ preventScroll: true });
     track('roadmap_kept', { step: 'select', reason: item.reason });
   };
-  // The notice of a part goes once its ledger says nothing of it is left.
-  const settle = async (entry, left) => {
-    if (left === 0) await engine.dismissNotice(entry.notice.id);
+  // What follows an act that committed, the work already landed: the act let go, the engine keeping no Undo of it, and
+  // a part's notice dismissed once its ledger says nothing of it is left. A failure here is its own report.
+  const settle = async (outcome, entry) => {
+    try {
+      await runner.release(outcome.receipt.gestureId);
+      if ('notice' in entry && outcome.result.left === 0) await engine.dismissNotice(entry.notice.id);
+    } catch (error) {
+      reportRoadmapFailure('roadmap-kept-settle', error);
+    }
   };
   // A change's notice the engine no longer holds, a record the ledger no longer keeps, or a part its notice no longer
   // holds, each discarded in another tab, closes quietly.
   const discard = async () => {
     const shown = item;
     setBusy(true);
+    let committed = null;
     try {
-      let gone = true;
-      if ('notice' in shown.entry) {
-        const outcome = await runOnce(runner, new DiscardKeptPart(shown.entry.notice, shown.entry.row.id));
-        gone = outcome.kind === 'committed';
-        if (gone) await settle(shown.entry, outcome.result.left);
-      } else if (shown.entry.carriedFrom === null) {
-        gone = (await engine.dismissNotice(shown.id)) !== false;
-      } else {
-        gone = (await runOnce(runner, new DiscardKept(shown.entry.carriedFrom, shown.entry.ledgerId))).kind === 'committed';
-      }
+      if ('notice' in shown.entry) committed = await runKept(runner, new DiscardKeptPart(shown.entry.notice, shown.entry.row.id));
+      else if (shown.entry.carriedFrom !== null) committed = await runKept(runner, new DiscardKept(shown.entry.carriedFrom, shown.entry.ledgerId));
+      const gone = committed === null ? (await engine.dismissNotice(shown.id)) !== false : committed.kind === 'committed';
       if (gone) track('roadmap_kept', { step: 'discard', reason: shown.reason });
-      setBusy(false);
-      choose(null);
     } catch (error) {
       reportRoadmapFailure('roadmap-kept-discard', error);
       setBusy(false);
       keep();
+      return;
     }
+    setBusy(false);
+    choose(null);
+    if (committed?.kind === 'committed') await settle(committed, shown.entry);
   };
   // Add back, or Add as roadmap where its step is no longer its own: the sub-roadmap placed in one act, said by a toast
-  // whose Open opens it. One the act cannot place any more (another tab placed it, or took its step) is read again.
+  // whose Open opens it. One the act cannot place any more (another tab placed it, or took its step) places nothing, and the
+// list reads it as it now stands.
   const place = async () => {
     const shown = item;
     const act = shown.act;
     setBusy(true);
+    let outcome;
     try {
-      const outcome = await runOnce(runner, act === 'addBack' ? new AddBack(shown.entry.notice, shown.entry.row.id) : new AddAsRoadmap(shown.entry.notice, shown.entry.row.id));
-      setBusy(false);
-      if (outcome.kind !== 'committed') {
-        track('roadmap_kept', { step: act, reason: shown.reason, outcome: outcome.result.why });
-        onStale();
-        return;
-      }
-      track('roadmap_kept', { step: act, reason: shown.reason, outcome: 'placed' });
-      await settle(shown.entry, outcome.result.left);
-      choose(null);
-      const title = untitled(shown.entry.title);
-      onToast({ key: `placed:${outcome.result.tree}`, tone: 'success', action: 'open', tree: outcome.result.tree,
-        message: act === 'addBack' ? t('roadmap.kept.addedBack', { title, roadmap: untitled(shown.entry.about) }) : t('roadmap.kept.addedAsRoadmap', { title }) });
+      outcome = await runKept(runner, act === 'addBack' ? new AddBack(shown.entry.notice, shown.entry.row.id) : new AddAsRoadmap(shown.entry.notice, shown.entry.row.id));
     } catch (error) {
       reportRoadmapFailure('roadmap-kept-place', error, { act });
       setBusy(false);
+      return;
     }
+    setBusy(false);
+    if (outcome.kind !== 'committed') {
+      track('roadmap_kept', { step: act, reason: shown.reason, outcome: outcome.result.why });
+      return;
+    }
+    track('roadmap_kept', { step: act, reason: shown.reason, outcome: 'placed' });
+    choose(null);
+    const title = untitled(shown.entry.title);
+    onToast({ key: `placed:${outcome.result.tree}`, tone: 'success', action: 'open', tree: outcome.result.tree,
+      message: act === 'addBack' ? t('roadmap.kept.addedBack', { title, roadmap: untitled(shown.entry.about) }) : t('roadmap.kept.addedAsRoadmap', { title }) });
+    await settle(outcome, shown.entry);
   };
   const onKeyDown = (event) => {
     if (event.key === 'Escape') {
@@ -308,7 +320,7 @@ export function KeptList({ engine, runner, notices, carried = [], parts = [], at
     : <Button variant="secondary" size={size} full={!wide} onClick={copyText}>{copy === 'copied' ? t('roadmap.kept.copied') : t('roadmap.kept.copy')}</Button>;
   const discardButton = (
     <span className="st-kept-discard">
-      <Button variant="ghost" size={size} onClick={() => { onToast(null); setAsking(true); }}>{t('roadmap.kept.discard')}</Button>
+      <Button variant="ghost" size={size} onClick={() => { onToast(null); setAskedAbout(item.id); }}>{t('roadmap.kept.discard')}</Button>
       {wide && asking && question}
     </span>
   );
