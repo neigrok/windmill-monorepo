@@ -616,7 +616,11 @@ impl Ledger {
             Ok(SettlementOutcome {
                 state: CallState::Assumed,
                 charged: cost,
-                excess: NanoUsd::new(cost.nanos().saturating_sub(call.reservation.nanos()).max(0))?,
+                excess: if replay {
+                    NanoUsd::ZERO
+                } else {
+                    NanoUsd::new(cost.nanos().saturating_sub(call.reservation.nanos()).max(0))?
+                },
                 replay,
                 legs,
             })

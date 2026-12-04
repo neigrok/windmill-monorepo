@@ -998,7 +998,7 @@ async fn the_grants_door_line_names_the_operation_and_its_answer_in_fixed_words(
 }
 
 #[tokio::test]
-async fn a_correction_above_the_reservation_reports_its_excess_as_a_settlement_does() {
+async fn a_correction_above_the_reservation_reports_its_excess_once_as_a_settlement_does() {
     let Some(test) = TestService::new(None, None).await else {
         return;
     };
@@ -1062,7 +1062,7 @@ async fn a_correction_above_the_reservation_reports_its_excess_as_a_settlement_d
         .unwrap();
     let logs = Captured::new(Keep::ServiceLines);
     let capturing = logs.start();
-    for charged in ["0.0005", "0.000575", "0.001"] {
+    for charged in ["0.0005", "0.000575", "0.001", "0.001"] {
         let mut body = fixture["internalRequests"]["correct"].clone();
         body["charged"] = json!(charged);
         assert_eq!(
