@@ -94,8 +94,9 @@ struct BatchWriterTests {
     #expect(rebuilt.stored == rebuilt.expected)
   }
 
-  // The touch and projection indexes are functions of the entries too: after puts of new and rewritten entries, legacy
-  // and opted, projections covered on their own, deletes and renames, they equal their recomputation.
+  // The touch, guard and projection indexes are functions of the entries too: after puts of new and rewritten entries,
+  // legacy and opted, guards added, dropped and moved with their entry's scope, projections covered on their own, deletes
+  // and renames, they equal their recomputation.
   @Test func theTouchIndexEqualsItsRecomputationAfterAnyBatches() throws {
     var random = SeededRandom.fromEnvironment()
     let store = try Store.inMemory(registry: Self.probe)
@@ -106,6 +107,12 @@ struct BatchWriterTests {
       (0..<Int.random(in: 0...3, using: &random)).map { _ in
         scope == overlay ? Delta(key: RecordKey("mark", RecordID("m\(random.below(3))")))
           : Delta(key: RecordKey(random.pick(["card", "lap"]), RecordID("r\(random.below(4))")))
+      }
+    }
+    let guards = { (random: inout SeededRandom, scope: ScopeRef) -> [Guard] in
+      (0..<Int.random(in: 0...2, using: &random)).map { _ in
+        let key = scope == overlay ? RecordKey("mark", RecordID("m\(random.below(3))")) : RecordKey("card", RecordID("r\(random.below(4))"))
+        return Guard(key: key, field: "title", stamp: stamp)
       }
     }
     for round in 0..<300 {
@@ -120,11 +127,17 @@ struct BatchWriterTests {
           writes.append(.replica(replica, .putEntry(OutboxEntry(
             localId: "e\(round)/\(k)", gestureId: "e\(round)", lineage: "anon", scope: scope, state: .ready,
             commitOrder: Int64(round * 10 + k + 1), releaseAt: 0, stamp: stamp,
-            intent: Intent(scope: scope, deltas: deltas(&random, scope)), predict: opted ? [] : deltas(&random, scope),
+            intent: Intent(scope: scope, deltas: deltas(&random, scope), guards: guards(&random, scope)), predict: opted ? [] : deltas(&random, scope),
             predictions: opted ? [Projection(scope: scope, deltas: deltas(&random, scope)), Projection(scope: target, deltas: deltas(&random, target))] : nil))))
         case 2 where !outbox.isEmpty:
           var entry = random.pick(outbox)
+          if entry.predictions == nil && random.chance(0.3) {
+            entry.scope = entry.scope == overlay ? Self.scope : overlay
+            entry.intent.scope = entry.scope
+            entry.predict = deltas(&random, entry.scope)
+          }
           entry.intent.deltas = deltas(&random, entry.scope)
+          if random.chance(0.5) { entry.intent.guards = guards(&random, entry.scope) }
           for index in entry.predictions?.indices ?? 0..<0 where random.chance(0.5) {
             entry.predictions![index].resultSeq = Int64(random.below(9))
             entry.predictions![index].covered = random.chance(0.5)
@@ -137,10 +150,44 @@ struct BatchWriterTests {
           replica = "rp_\(round)_\(k)"
         }
       }
-      _ = try store.write(.commit) { _ in Planned((), ReplicaBatch(writes: writes)) }
+      // The batch's transaction reads the outbox first, as a planner's does, so a put finds the entry as stored.
+      _ = try store.write(.commit) { tx in
+        _ = try tx.replica(replica)
+        return Planned((), ReplicaBatch(writes: writes))
+      }
       let index = try store.read { try $0.touchIndex() }
       #expect(index.stored == index.expected, "seed \(random.seed), round \(round)")
     }
+  }
+
+  // §7.7 a write map moving a governor moves an entry's scope and leaves its guards' keys: the guard rows move with it,
+  // so an ACK reading by record in the new scope finds the entry that guards the record there and nowhere else.
+  @Test func anEntryMovedToAnotherScopeTakesItsGuardRowsAlong() throws {
+    let store = try Store.inMemory(registry: Self.probe)
+    let replica = try store.firstLaunch(identities: try QueuedIdentities(["ids": ["rp_1"]])).value
+    let stamp = try Stamp("1000:0:r_aaaaaaaaaaaa")
+    let (old, new) = (ScopeRef.overlay("b_00000001"), ScopeRef.overlay("b_00000002"))
+    let guarded = RecordKey("mark", RecordID("m1"))
+    let entry = OutboxEntry(
+      localId: "g/0", gestureId: "g", lineage: "anon", scope: old, state: .ready, commitOrder: 1, releaseAt: 0, stamp: stamp,
+      intent: Intent(scope: old, deltas: [Delta(key: RecordKey("mark", RecordID("m2")))], guards: [Guard(key: guarded, field: "f", stamp: stamp)]))
+    _ = try store.write(.commit) { _ in Planned((), ReplicaBatch(writes: [.replica(replica, .putEntry(entry))])) }
+    _ = try store.write(.commit) { tx in
+      var moved = try tx.replica(replica)!.outbox[0]
+      moved.scope = new
+      moved.intent.scope = new
+      return Planned((), ReplicaBatch(writes: [.replica(replica, .putEntry(moved))]))
+    }
+    let index = try store.read { try $0.touchIndex() }
+    #expect(index.stored == index.expected)
+    let naming = { (scope: ScopeRef) in
+      try store.read { tx in
+        try tx.replica(replica, entries: EntrySelection(records: [RecordAddress(scope: scope, key: guarded)]), journal: .unread)!
+          .queued(after: 0, naming: [RecordAddress(scope: scope, key: guarded)]).map(\.localId)
+      }
+    }
+    #expect(try naming(new) == ["g/0"])
+    #expect(try naming(old) == [])
   }
 
   // A local id names one entry, which keeps its commit order: a put of another entry under a local id the replica holds

@@ -45,9 +45,11 @@ public enum PushStep: Sendable, Hashable {
   }
 
   // What of the outbox a step reads in a replica holding `meta`: a sample checking receipts the entries its oks answer; a
-  // batch of `ok`s with no write map and no receipt their own entries; a step of the meta alone, or an epoch that is the
-  // replica's already or its first, none; and any other every entry, which a refusal's fold, a write map, a receipt's
-  // versions, a re-identify or an epoch change may rewrite.
+  // batch of `ok`s, each with a receipt or no write map, whose write maps join no id, their own entries and the entries
+  // naming a record their receipts or write maps name, which the versions may move (§7.7), a write map that reads the
+  // queue past them asking for the rest (`LoadShort`); a step of the meta alone, or an epoch that is the replica's already
+  // or its first, none; and any other every entry, which a refusal's fold, a join, a re-identify or an epoch change may
+  // rewrite.
   public func entries(of meta: ReplicaMeta) -> EntrySelection {
     switch self {
     case .sample(_, let checking):
@@ -58,16 +60,34 @@ public enum PushStep: Sendable, Hashable {
     case .results(let batch):
       guard batch.replica.utf8.elementsEqual(meta.replica.utf8) else { return EntrySelection() }
       if let epoch = meta.serverEpoch, !epoch.utf8.elementsEqual(batch.epoch.utf8) { return .every }
-      let alone = batch.results.allSatisfy { result in
-        if case .ok(_, nil) = result.verdict { result.detail?["windmillKit"] == nil } else { false }
+      var records: Set<RecordAddress> = []
+      for result in batch.results {
+        guard case .ok(_, let write) = result.verdict else { return .every }
+        guard result.detail?["windmillKit"] != nil else {
+          if write == nil { continue } else { return .every }
+        }
+        guard let named = ScopedDetail.records(in: result.detail), let origin = named.first?.scope,
+              write?.allSatisfy({ $0.from == nil }) ?? true else { return .every }
+        records.formUnion(named)
+        records.formUnion((write ?? []).map { RecordAddress(scope: origin, key: $0.key) })
       }
-      guard alone else { return .every }
-      return EntrySelection(numbered: Set(batch.results.map(\.n)))
+      return EntrySelection(numbered: Set(batch.results.map(\.n)), records: records)
     case .epoch(let epoch):
       guard let held = meta.serverEpoch, !held.utf8.elementsEqual(epoch.utf8) else { return EntrySelection() }
       return .every
     case .reidentify, .refuseLocally:
       return .every
+    }
+  }
+
+  // What of the journal a step reads: a sample, or a batch that reads part of the outbox, what the answer names of it
+  // (`JournalSelection.answering`), the acts of the entries it answers; any other step all of it.
+  public func journal(of meta: ReplicaMeta) -> JournalSelection {
+    let entries = entries(of: meta)
+    guard !entries.all else { return .whole }
+    switch self {
+    case .sample, .results: return .answering(entries.records)
+    case .pauseAuth, .halve, .epoch, .reidentify, .refuseLocally: return .whole
     }
   }
 }
@@ -170,11 +190,13 @@ public struct PushPlanner: Sendable {
   // sends at most that many sent entries and numbers none beyond them. Every entry it sends again or numbers is first
   // conformed to the registry (§7.4) and stored so: a sent one changed takes its new digest, and one left with nothing
   // ends as a silent fold ends it, a sent one first giving its n back, with every later sent entry, as a one-intent 400
-  // does. The request, or nil when there is nothing to send.
+  // does. The request, or nil when there is nothing to send. It reads what numbering selects (`EntrySelection.numbering`),
+  // and throws `LoadShort` where it needs the rest: a walk past the ready entries loaded, an inverse slot's barrier, or an
+  // outgrown entry's refusal, which folds its dependents.
   public func number(_ replica: inout LoadedReplica, limit: Int? = nil, at deviceNow: Int64) throws -> PushRequest? {
     guard replica.meta.state == .bound, !replica.meta.authPaused, let account = replica.meta.account else { return nil }
     let maxIntents = min(limits.pushMaxIntents, limit ?? .max)
-    let sent = { (replica: LoadedReplica) in replica.outbox.filter { $0.state == .sent }.sorted { $0.n! < $1.n! } }
+    let sent = { (replica: LoadedReplica) in replica.numberingEntries.filter { $0.state == .sent }.sorted { $0.n! < $1.n! } }
     let request = { (replica: LoadedReplica, intents: [Intent]) in
       PushRequest(replica: replica.meta.replica, account: account, ackThrough: replica.meta.ackThrough, intents: intents)
     }
@@ -197,16 +219,24 @@ public struct PushPlanner: Sendable {
     if !sent(replica).contains(where: { $0.intent.command != nil }) {
       var intents = sent(replica).map(\.intent)
       var back = heldBack(in: replica)
-      for candidate in replica.outbox where candidate.state == .ready {
+      var walked = true
+      for candidate in replica.numberingEntries where candidate.state == .ready {
         guard var entry = replica.entry(candidate.localId), entry.state == .ready else { continue }
         if entry.inverseOf != nil {
-          guard try inverses.passesBarrier(entry, in: &replica) else { break }
+          guard replica.holdsEveryEntry else { throw LoadShort() }
+          guard try inverses.passesBarrier(entry, in: &replica) else {
+            walked = false
+            break
+          }
           back = heldBack(in: replica)
           guard let materialized = replica.entry(candidate.localId) else { continue }
           entry = materialized
         }
         if back.contains(entry.commitOrder) {
-          if entry.intent.command != nil { break }
+          if entry.intent.command != nil {
+            walked = false
+            break
+          }
           continue
         }
         let declared = registry.conformed(entry.intent)
@@ -221,20 +251,28 @@ public struct PushPlanner: Sendable {
         var intent = entry.intent
         intent.n = replica.meta.nextN
         if request(replica, [intent]).body.count > limits.pushMaxBytes {
+          guard replica.holdsEveryEntry else { throw LoadShort() }
           try refuseOutgrown(entry, in: &replica, at: deviceNow)
           back = heldBack(in: replica)
           continue
         }
         let fits = request(replica, intents + [intent]).body.count <= limits.pushMaxBytes
-        if intents.count >= maxIntents || (!intents.isEmpty && !fits) { break }
+        if intents.count >= maxIntents || (!intents.isEmpty && !fits) {
+          walked = false
+          break
+        }
         try replica.move(entry.localId, .number) { entry in
           entry.intent = intent
           entry.digest = intent.digest
         }
         replica.update { $0.nextN += 1 }
         intents.append(intent)
-        if intent.command != nil { break }
+        if intent.command != nil {
+          walked = false
+          break
+        }
       }
+      if walked && replica.leftReadyUnread { throw LoadShort() }
     }
     let batch = sent(replica).prefix(maxIntents)
     guard !batch.isEmpty else { return nil }
@@ -248,7 +286,7 @@ public struct PushPlanner: Sendable {
     var sources = Dependents(registry: registry)
     var touched: Set<ScopedKey> = []
     var back: Set<Int64> = []
-    for entry in replica.outbox {
+    for entry in replica.numberingEntries {
       if entry.state == .ready {
         let written: [ScopedKey] = entry.effects().flatMap { (effect: ScopedDeltas) -> [ScopedKey] in
           effect.deltas.map { ScopedKey(scope: effect.scope, key: $0.key) }
@@ -351,10 +389,11 @@ public struct PushPlanner: Sendable {
       try refuse(entry.localId, code: code, detail: result.detail, lastN: lastN, in: &replica, instance: instance)
       if replica.entry(entry.localId) == nil { replica.retain(Attempt(epoch: epoch, n: result.n, ok: false), of: entry.localId) }
       try inverses.settle(entry, by: result, epoch: epoch, in: &replica)
-    case .ok(let seq, let write) where !readable(result, of: entry, in: replica):
-      try acknowledgeUnreadable(entry, n: result.n, seq: seq, write: write, epoch: epoch, in: &replica, instance: instance)
     case .ok(let seq, let write):
-      let effects = entry.predictions == nil ? nil : try receipt(of: result, for: entry)
+      guard let read = read(result, of: entry, in: replica) else {
+        return try acknowledgeUnreadable(entry, n: result.n, seq: seq, write: write, epoch: epoch, in: &replica, instance: instance)
+      }
+      let effects = read.effects
       try replica.move(entry.localId, .ok) { entry in
         entry.resultSeq = seq
         entry.resultEpoch = epoch
@@ -568,20 +607,26 @@ public struct PushPlanner: Sendable {
     if answered.contains(where: { $0.entry.predictions != nil }) && response.json.jcs.count > Constants.scopedResponseMaxBytes {
       throw JSONError.shape("a scoped answer exceeds its bound")
     }
-    return answered.allSatisfy { readable($0.result, of: $0.entry, in: replica) }
+    return answered.allSatisfy { read($0.result, of: $0.entry, in: replica) != nil }
   }
 
-  // Whether an ok reads: answering an opted entry it carries a well-formed receipt naming its origin and every scope it
-  // predicted, and an inverse slot's outcomes; answering any other entry it carries no receipt.
-  func readable(_ result: PushResult, of entry: OutboxEntry, in replica: LoadedReplica) -> Bool {
-    guard entry.predictions != nil else { return result.detail?["windmillKit"] == nil }
+  // An ok as it reads: answering an opted entry, a well-formed receipt naming its origin and every scope it predicted, and
+  // an inverse slot's outcomes; answering any other entry, no receipt. Nil where it does not read. The receipt is decoded
+  // once, here.
+  func read(_ result: PushResult, of entry: OutboxEntry, in replica: LoadedReplica) -> ReadOk? {
+    guard entry.predictions != nil else { return result.detail?["windmillKit"] == nil ? ReadOk(effects: nil) : nil }
     do {
-      _ = try receipt(of: result, for: entry)
+      let effects = try receipt(of: result, for: entry)
       try inverses.check(result, of: entry, in: replica)
-      return true
+      return ReadOk(effects: effects)
     } catch {
-      return false
+      return nil
     }
+  }
+
+  // An ok that reads, with its entry's receipt when the entry is opted.
+  struct ReadOk {
+    let effects: [EffectReceipt]?
   }
 
   // An opted entry's receipt, each predicted scope read through the governor ids the write map resolved.
@@ -622,13 +667,16 @@ public struct PushPlanner: Sendable {
       entry.acceptedEffects = effects
     }
     var versions = effects.flatMap { effect in effect.rows.map { AcceptedVersion(scope: effect.scope, key: $0.key, slots: $0.slots) } }
+    var origin: [RecordKey: Int] = [:]
+    for (index, version) in versions.enumerated() where version.scope == command.scope && origin[version.key] == nil { origin[version.key] = index }
     for w in write {
       let lives: [EffectSlot] = w.born.map { (born: Stamp) -> [EffectSlot] in [EffectSlot(.born, .stamp(born)), EffectSlot(.life, .stamp(born))] } ?? []
       let fields: [EffectSlot] = w.fields.sorted { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }
         .map { (field: (key: String, value: Stamp)) -> EffectSlot in EffectSlot(.field(field.key), .stamp(field.value)) }
       let slots: [EffectSlot] = lives + fields
-      let index = versions.firstIndex { $0.scope == command.scope && $0.key == w.key } ?? {
+      let index = origin[w.key] ?? {
         versions.append(AcceptedVersion(scope: command.scope, key: w.key, slots: []))
+        origin[w.key] = versions.count - 1
         return versions.count - 1
       }()
       versions[index].slots += slots.filter { slot in !versions[index].slots.contains { $0.slot == slot.slot } }
@@ -667,7 +715,7 @@ public struct PushPlanner: Sendable {
     for version in versions where accepted[ScopedKey(scope: version.scope, key: version.key)] == nil {
       accepted[ScopedKey(scope: version.scope, key: version.key)] = version
     }
-    let later = replica.outbox.filter { $0.commitOrder > command.commitOrder && $0.isQueued }
+    let later = replica.queued(after: command.commitOrder, naming: Set(accepted.keys.map { RecordAddress(scope: $0.scope, key: $0.key) }))
     let own = later.map { (entry: OutboxEntry) -> [Restamp.Register] in Restamp.registers(of: entry, acceptedIn: accepted) }
     var earlier: [ScopeRef: [RecordKey: EffectRow]] = [:]
     for effect in previous where earlier[effect.scope] == nil {
@@ -705,15 +753,17 @@ public struct PushPlanner: Sendable {
     var clock = replica.meta.hlc
     for (entry, registers) in zip(later, own) {
       var next = entry
-      let followed = follows.apply(to: &next)
+      var moved = follows.apply(to: &next)
       if !registers.isEmpty {
         let n = clock.tick(physNow: physNow, actor: instance.actor)
         for register in registers {
-          if let follow = Restamp.moved(register, in: &next, to: n) { follows.append(follow) }
+          guard let follow = Restamp.moved(register, in: &next, to: n) else { continue }
+          follows.append(follow)
+          moved = true
         }
         replica.update { $0.hlcHigh = max($0.hlcHigh, n) }
       }
-      if followed || !registers.isEmpty { replica.update(entry: entry.localId) { $0 = next } }
+      if moved { replica.apply(.putEntry(next)) }
     }
     replica.update { $0.hlc = clock }
   }
@@ -748,6 +798,7 @@ public struct PushPlanner: Sendable {
   // command's scope only. Then each mapped record's born and predicted registers follow, its retained target moves, and
   // queued writes of the mapped registers take fresh ticks of this instance's clock after them.
   func applyWriteMap(_ write: [WriteMapEntry], of commandId: String, in replica: inout LoadedReplica, instance: Instance) throws {
+    try replica.requireEveryEntry()
     guard let original = replica.entry(commandId) else { return }
     let scope = original.scope
     let retained = original.writeTargets != nil
@@ -831,10 +882,17 @@ public struct PushPlanner: Sendable {
     let retained = original.writeTargets != nil
     if !retained { replica.update(entry: commandId) { $0.writeTargets = [] } }
     let records: [MappedRecord] = write.map { (w: WriteMapEntry) -> MappedRecord in MappedRecord(w, of: original) }
+    let readsQueue = records.contains { record in
+      let w = record.w
+      let reborn = record.previous?.born.map { old in w.born.map { $0 != old } ?? false } ?? false
+      return record.previous == nil && (w.from != nil || retained && w.born != nil) || record.named != w.key.id || reborn
+    }
+    if readsQueue { try replica.requireEveryEntry() }
     for record in records {
       let w = record.w
       let joined = record.previous == nil && w.from != nil
       let unmapped = retained && record.previous == nil && w.born != nil
+      guard joined || unmapped else { continue }
       for later in replica.outbox where later.commitOrder > original.commitOrder && later.isQueued {
         guard let entry = replica.entry(later.localId), entry.scope == scope else { continue }
         let deletes = entry.intent.deltas.contains { (delta: Delta) -> Bool in
@@ -1149,7 +1207,7 @@ package enum Restamp {
       asked.append(follow)
     }
 
-    // Every follow asked so far, in order, on the records `entry` writes or guards. True when one named any of them.
+    // Every follow asked so far, in order, on the records `entry` writes or guards. True when one moved a stamp of it.
     func apply(to entry: inout OutboxEntry) -> Bool {
       let indexed = { (deltas: [Delta]) -> [RecordKey: [Int]] in Dictionary(grouping: deltas.indices) { deltas[$0].key } }
       let intent = indexed(entry.intent.deltas), predict = indexed(entry.predict)
@@ -1158,26 +1216,30 @@ package enum Restamp {
       var named: Set<RecordKey> = Set(intent.keys).union(predict.keys).union(guards.keys)
       for deltas in projected { named.formUnion(deltas.keys) }
       let order = named.flatMap { byRecord[$0] ?? [] }.sorted()
+      var moved = false
       for follow in order.map({ asked[$0] }) {
         switch follow.register {
         case .life:
           if entry.scope == follow.scope {
-            for index in intent[follow.key] ?? [] { Restamp.follow(&entry.intent.deltas[index], follow) }
-            for index in predict[follow.key] ?? [] { Restamp.follow(&entry.predict[index], follow) }
+            for index in intent[follow.key] ?? [] { moved = Restamp.follow(&entry.intent.deltas[index], follow) || moved }
+            for index in predict[follow.key] ?? [] { moved = Restamp.follow(&entry.predict[index], follow) || moved }
           }
           for p in projected.indices where entry.predictions![p].scope == follow.scope {
-            for index in projected[p][follow.key] ?? [] { Restamp.follow(&entry.predictions![p].deltas[index], follow) }
+            for index in projected[p][follow.key] ?? [] { moved = Restamp.follow(&entry.predictions![p].deltas[index], follow) || moved }
           }
         case .field(let name) where entry.scope == follow.scope:
           for index in guards[follow.key] ?? [] {
             let guarded = entry.intent.guards[index]
-            if guarded.field.utf8.elementsEqual(name.utf8) && guarded.stamp == follow.from { entry.intent.guards[index].stamp = follow.to }
+            if guarded.field.utf8.elementsEqual(name.utf8) && guarded.stamp == follow.from {
+              entry.intent.guards[index].stamp = follow.to
+              moved = true
+            }
           }
         case .field:
           break
         }
       }
-      return !order.isEmpty
+      return moved
     }
   }
 
@@ -1248,8 +1310,18 @@ package enum Restamp {
   }
 
   // One delta of the followed record: its born when the move created the record, and a life that carries the moved one.
-  static func follow(_ delta: inout Delta, _ follow: Follow) {
-    if follow.createsRecord && delta.lattice.born == follow.from { delta.lattice.born = follow.to }
-    if let life = delta.lattice.life, life.stamp == follow.from { delta.lattice.life = Life(life.state, follow.to) }
+  // True when the delta's born or life moved.
+  @discardableResult
+  static func follow(_ delta: inout Delta, _ follow: Follow) -> Bool {
+    var moved = false
+    if follow.createsRecord && delta.lattice.born == follow.from {
+      delta.lattice.born = follow.to
+      moved = true
+    }
+    if let life = delta.lattice.life, life.stamp == follow.from {
+      delta.lattice.life = Life(life.state, follow.to)
+      moved = true
+    }
+    return moved
   }
 }

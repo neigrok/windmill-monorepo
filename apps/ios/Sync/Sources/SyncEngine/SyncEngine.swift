@@ -66,6 +66,8 @@ public final class SyncEngine: Replica {
     let core = EngineCore(config: config, bindings: bindings, store: store, tokens: tokens, clock: clock, random: random,
                           identities: identities, connectivity: connectivity, telemetry: telemetry, writerObserver: writerObserver)
     if let tap { core.publisher.tap(tap) }
+    // A record the store's open could not decode was left as it stands; only how many is reported, never what.
+    if store.unreadAtOpen > 0 { telemetry.failure("storage_read", kind: "decode", properties: ["reads_failed": String(store.unreadAtOpen)]) }
     try core.launch(forkGuard: forkGuard)
 
     self.core = core

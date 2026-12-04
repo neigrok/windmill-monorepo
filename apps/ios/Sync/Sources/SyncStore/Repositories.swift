@@ -65,7 +65,8 @@ public struct StoreTransaction {
   public func replica(_ id: String, reads: [ScopeRef: RowSelection] = [:], entries selection: EntrySelection = .every,
                       notices: Bool = false, journal readsJournal: JournalSelection = .whole) throws -> LoadedReplica? {
     guard let (handle, meta, journaled) = try record(of: id) else { return nil }
-    let journal = try self.journal(of: handle, readsJournal, journaled: journaled)
+    let answering: Set<RecordAddress>? = if case .answering(let records) = readsJournal, journaled, try !holdsRequests(handle) { records } else { nil }
+    let journal = try answering == nil ? self.journal(of: handle, readsJournal, journaled: journaled) : .unread
     var entries = selection
     entries.localIds.formUnion(journal.namedLocalIds)
     let cursors = try cursors(of: handle)
@@ -81,12 +82,22 @@ public struct StoreTransaction {
     for (scope, digest) in cursors.staging {
       staging[scope] = Staging(digest: digest, rows: try rows(.staging, of: handle, in: scope, reads[scope] ?? RowSelection()))
     }
-    let outbox = try self.outbox(of: handle, entries, touching: reads)
+    var outbox = try self.outbox(of: handle, entries, touching: reads)
+    var loadedJournal = journal
+    if let answering {
+      let answered = outbox.read.map(\.entry).filter { $0.state == .sent && $0.n.map(entries.numbered.contains) == true }
+      let acts = try self.acts(of: handle, sourcing: answered.map(\.localId))
+      let read = Journal(acts: acts)
+      entries.localIds.formUnion(read.namedLocalIds)
+      outbox = try self.outbox(of: handle, entries, touching: reads)
+      let rows = try preimages(of: handle, at: answering, besides: Set(acts.map(\.actId)))
+      loadedJournal = .answering(read, preimages: Dictionary(rows.map { ($0.place, $0) }) { first, _ in first })
+    }
     return LoadedReplica(
-      meta: meta, outbox: outbox.read, entries: entries, unreadCommitOrder: outbox.unreadCommitOrder,
+      meta: meta, outbox: outbox.read, entries: entries, unreadCommitOrder: outbox.unreadCommitOrder, leftReadyUnread: outbox.leftReadyUnread,
       projectionTargets: entries.projectionTargets ? try projectionTargets(of: handle) : [], confirmed: confirmed,
       visibleBounds: visibleBounds, staging: staging, spent: spent, cursors: cursors.records, known: try known(of: handle),
-      notices: notices ? try self.notices(of: handle) : nil, deviceRows: try deviceRows(of: handle), journal: journal, wholeScopes: false,
+      notices: notices ? try self.notices(of: handle) : nil, deviceRows: try deviceRows(of: handle), journal: loadedJournal, wholeScopes: false,
       isActive: try isActive(handle))
   }
 
@@ -102,11 +113,65 @@ public struct StoreTransaction {
     let inverses = try records("inverse_request", "request", "request_id").map { (json: JSON) throws -> InverseRequest in try InverseRequest(json: json, unknown: .ignored) }
     if selection == .whereUnsettled && inverses.allSatisfy({ $0.state == .settled }) { return .settled }
     return .whole(Journal(
-      acts: try records("journal_act", "act", "act_id").map { (json: JSON) throws -> ReversibleAct in try ReversibleAct(json: json, unknown: .ignored) },
+      acts: try acts(try String.fetchAll(db.cachedStatement(sql: "SELECT act_id FROM reversible_act WHERE replica = ? ORDER BY act_id"),
+                                         arguments: [handle.value])),
       inverses: inverses,
       cancellations: try records("cancellation", "receipt", "inverse_act_id").map { (json: JSON) throws -> CancellationReceipt in
         try CancellationReceipt(json: json, unknown: .ignored)
       }))
+  }
+
+  // The acts of `actIds`, in their order, each its head with every source's preimages in their places.
+  func acts(_ actIds: [String]) throws -> [ReversibleAct] {
+    try actIds.map { actId in
+      guard let head = try Data.fetchOne(db.cachedStatement(sql: "SELECT act FROM reversible_act WHERE act_id = ?"), arguments: [actId]) else {
+        throw StoreError.corrupt("act \(actId)")
+      }
+      var act = try ReversibleAct(json: Blob.json(head), unknown: .ignored)
+      var preimages: [String: [Preimage]] = [:]
+      for record in try GRDB.Row.fetchAll(db.cachedStatement(sql: "SELECT local_id, preimage FROM act_preimage WHERE act_id = ? ORDER BY local_id, ordinal"),
+                                          arguments: [actId]) {
+        preimages[record["local_id"], default: []].append(try Preimage(json: Blob.json(record["preimage"]), unknown: .ignored))
+      }
+      for index in act.sourceEntries.indices { act.sourceEntries[index].preimages = preimages[act.sourceEntries[index].localId] ?? [] }
+      return act
+    }
+  }
+
+  // The acts any of `localIds` is a source of, found through `act_source`, in act id order.
+  func acts(of handle: ReplicaHandle, sourcing localIds: [String]) throws -> [ReversibleAct] {
+    var actIds: Set<String> = []
+    for localId in localIds {
+      actIds.formUnion(try String.fetchAll(db.cachedStatement(sql: """
+        SELECT act_source.act_id FROM act_source JOIN reversible_act USING (act_id) WHERE act_source.local_id = ? AND reversible_act.replica = ?
+        """), arguments: [localId, handle.value]))
+    }
+    return try acts(actIds.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) })
+  }
+
+  // Each preimage of an act but `besides` that reads one of `records`, found through `act_preimage`'s record index, with
+  // the commit order of its source entry while that entry stands.
+  func preimages(of handle: ReplicaHandle, at records: Set<RecordAddress>, besides actIds: Set<String>) throws -> [ActPreimage] {
+    var found: [ActPreimage] = []
+    for record in records {
+      for row in try GRDB.Row.fetchAll(db.cachedStatement(sql: """
+        SELECT act_preimage.act_id, act_preimage.local_id, act_preimage.ordinal, act_preimage.preimage, outbox.commit_order
+        FROM act_preimage JOIN reversible_act USING (act_id) LEFT JOIN outbox ON outbox.local_id = act_preimage.local_id
+        WHERE act_preimage.scope = ? AND act_preimage.type = ? AND act_preimage.id = ? AND reversible_act.replica = ?
+        ORDER BY act_preimage.act_id, act_preimage.local_id, act_preimage.ordinal
+        """), arguments: [record.scope.text, record.key.type, record.key.id.text, handle.value]) where !actIds.contains(row["act_id"]) {
+        found.append(ActPreimage(actId: row["act_id"], localId: row["local_id"], ordinal: row["ordinal"], sourceCommitOrder: row["commit_order"],
+                                 preimage: try Preimage(json: Blob.json(row["preimage"]), unknown: .ignored)))
+      }
+    }
+    return found
+  }
+
+  // Whether the replica's journal holds an inverse request or a cancellation, which a push answer reads it whole for.
+  func holdsRequests(_ handle: ReplicaHandle) throws -> Bool {
+    try Bool.fetchOne(db.cachedStatement(sql: """
+      SELECT EXISTS (SELECT 1 FROM inverse_request WHERE replica = ?1) OR EXISTS (SELECT 1 FROM cancellation WHERE replica = ?1)
+      """), arguments: [handle.value]) == true
   }
 
   // Every replica with its notices: what the lifecycle planners read. `rows` loads every row too.
@@ -225,9 +290,27 @@ public struct StoreTransaction {
   // The entries `selection` names, each found through an index by its local id alone, and the highest commit order among
   // those left unread, above every one read.
   func outbox(of handle: ReplicaHandle, _ selection: EntrySelection,
-              touching reads: [ScopeRef: RowSelection]) throws -> (read: [IndexedEntry], unreadCommitOrder: Int64) {
-    if selection.all { return (try outbox(of: handle), 0) }
+              touching reads: [ScopeRef: RowSelection]) throws -> (read: [IndexedEntry], unreadCommitOrder: Int64, leftReadyUnread: Bool) {
+    if selection.all { return (try outbox(of: handle), 0, false) }
     var queries: [(sql: String, arguments: StatementArguments)] = []
+    for record in selection.records {
+      for table in ["outbox_touch", "outbox_guard"] {
+        queries.append(("""
+          SELECT outbox.local_id FROM \(table) JOIN outbox USING (local_id)
+          WHERE \(table).scope = ? AND \(table).type = ? AND \(table).id = ? AND outbox.replica = ?
+          """, [record.scope.text, record.key.type, record.key.id.text, handle.value]))
+      }
+    }
+    var leftReadyUnread = false
+    var read: [[UInt8]: String] = [:]
+    if let numbering = selection.numbering {
+      queries.append(("SELECT local_id FROM outbox WHERE replica = ? AND state IN ('sent', 'held')", [handle.value]))
+      queries.append(("SELECT local_id FROM outbox WHERE replica = ? AND orphan_of IS NOT NULL", [handle.value]))
+      let ready = try String.fetchAll(db.cachedStatement(sql: "SELECT local_id FROM outbox WHERE replica = ? AND state = 'ready' ORDER BY commit_order LIMIT ?"),
+                                      arguments: [handle.value, numbering + 1])
+      leftReadyUnread = ready.count > numbering
+      for localId in ready.prefix(numbering) { read[Array(localId.utf8)] = localId }
+    }
     for (scope, rows) in reads {
       if rows.all { queries += Self.entries(in: scope, of: handle) }
       for key in rows.keys {
@@ -269,7 +352,6 @@ public struct StoreTransaction {
         """, [covered.scope.text, covered.cleanSeq, handle.value, covered.epoch, covered.limit]))
     }
     for scope in selection.scopes { queries += Self.entries(in: scope, of: handle) }
-    var read: [[UInt8]: String] = [:]
     for query in queries {
       for localId in try String.fetchAll(db.cachedStatement(sql: query.sql), arguments: query.arguments) {
         read[Array(localId.utf8)] = localId
@@ -279,7 +361,7 @@ public struct StoreTransaction {
       db.cachedStatement(sql: "SELECT local_id, commit_order FROM outbox WHERE replica = ? ORDER BY commit_order DESC LIMIT ?"),
       arguments: [handle.value, read.count + 1])
     let unread = highest.first { read[Array(($0["local_id"] as String).utf8)] == nil }
-    return (try entries(Array(read.values)), unread?["commit_order"] ?? 0)
+    return (try entries(Array(read.values)), unread?["commit_order"] ?? 0, leftReadyUnread)
   }
 
   // Every entry with effects in `scope`, by its local id: a legacy entry of it, and an opted entry projecting into it.
@@ -416,7 +498,7 @@ public struct StoreTransaction {
                                       arguments: ["notice:\(gestureId)/", "notice:\(gestureId)0"])
     if noticed.contains(where: { Notice.gestureId(ofNotice: $0)?.utf8.elementsEqual(gestureId.utf8) == true }) { return true }
     return try Bool.fetchOne(db, sql: """
-      SELECT EXISTS (SELECT 1 FROM journal_act WHERE act_id = ?1) OR EXISTS (SELECT 1 FROM inverse_request WHERE request_id = ?1)
+      SELECT EXISTS (SELECT 1 FROM reversible_act WHERE act_id = ?1) OR EXISTS (SELECT 1 FROM inverse_request WHERE request_id = ?1)
         OR EXISTS (SELECT 1 FROM inverse_request WHERE inverse_act_id = ?1) OR EXISTS (SELECT 1 FROM cancellation WHERE inverse_act_id = ?1)
       """, arguments: [gestureId]) == true
   }
@@ -543,11 +625,14 @@ public struct StoreTransaction {
     try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM set_row JOIN row_set ON row_set.id = set_row.row_set WHERE row_set.role IS NULL")!
   }
 
-  // The outbox's touch and projection indexes as they stand and as the entries say they must be, as JSON lines: equal
-  // whenever the batch writer kept them true.
+  // The outbox's touch, guard and projection indexes as they stand and as the entries say they must be, as JSON lines:
+  // equal whenever the batch writer kept them true.
   public func touchIndex() throws -> (stored: [JSON], expected: [JSON]) {
     let touches = try GRDB.Row.fetchAll(db, sql: "SELECT * FROM outbox_touch").map { record -> JSON in
       .array(["local_id", "scope", "type", "id"].map { .string(record[$0] as String) })
+    }
+    let guards = try GRDB.Row.fetchAll(db, sql: "SELECT * FROM outbox_guard").map { record -> JSON in
+      .array(["guard"] + ["local_id", "scope", "type", "id"].map { .string(record[$0] as String) })
     }
     let projections = try GRDB.Row.fetchAll(db, sql: "SELECT * FROM outbox_projection").map { record -> JSON in
       [.string(record["local_id"]), .string(record["scope"]), (record["result_seq"] as Int64?).map { JSON($0) } ?? .null,
@@ -560,11 +645,38 @@ public struct StoreTransaction {
           expected.append(.array([entry.localId, effect.scope.text, key.type, key.id.text].map { .string($0) }))
         }
       }
+      for key in Set(entry.intent.guards.map(\.key)) {
+        expected.append(.array(["guard", entry.localId, entry.scope.text, key.type, key.id.text].map { .string($0) }))
+      }
       for projection in entry.predictions ?? [] {
         expected.append([.string(entry.localId), projection.scope.json, projection.resultSeq.map { JSON($0) } ?? .null, .bool(projection.covered)])
       }
     }
-    return ((touches + projections).sorted { $0.jcsPrecedes($1) }, expected.sorted { $0.jcsPrecedes($1) })
+    return ((touches + guards + projections).sorted { $0.jcsPrecedes($1) }, expected.sorted { $0.jcsPrecedes($1) })
+  }
+
+  // The journal's act index (each act's sources, and the record and place of each preimage) as it stands and as the acts
+  // say it must be, as JSON lines; and what is left for the next open to take in, in `journal_act` and `outbox_reindex`.
+  public func actIndex() throws -> (stored: [JSON], expected: [JSON], untaken: Int) {
+    let sources = try GRDB.Row.fetchAll(db, sql: "SELECT * FROM act_source").map { record -> JSON in
+      .array(["source", record["act_id"] as String, record["local_id"] as String].map { .string($0) })
+    }
+    let preimages = try GRDB.Row.fetchAll(db, sql: "SELECT act_id, local_id, ordinal, scope, type, id FROM act_preimage").map { record -> JSON in
+      .array([.string(record["act_id"]), .string(record["local_id"]), JSON(record["ordinal"] as Int64)] + ["scope", "type", "id"].map { .string(record[$0] as String) })
+    }
+    var expected: [JSON] = []
+    for act in try acts(try String.fetchAll(db, sql: "SELECT act_id FROM reversible_act")) {
+      for source in act.sourceEntries {
+        expected.append(.array(["source", act.actId, source.localId].map { .string($0) }))
+        for (ordinal, preimage) in source.preimages.enumerated() {
+          let address = preimage.target.address
+          expected.append(.array([.string(act.actId), .string(source.localId), JSON(Int64(ordinal))]
+            + [address.scope.text, address.key.type, address.key.id.text].map { .string($0) }))
+        }
+      }
+    }
+    let untaken = try Int.fetchOne(db, sql: "SELECT (SELECT COUNT(*) FROM journal_act) + (SELECT COUNT(*) FROM outbox_reindex)")!
+    return ((sources + preimages).sorted { $0.jcsPrecedes($1) }, expected.sorted { $0.jcsPrecedes($1) }, untaken)
   }
 }
 

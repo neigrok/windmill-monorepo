@@ -29,6 +29,41 @@ struct OutcomesTests {
     return taken
   }
 
+  // §7.4 what a push answer's step reads: a batch of oks with receipts its own entries and those naming a record a receipt
+  // names, and of the journal what the answer names; a write map, a refusal or another epoch every entry and the whole
+  // journal; a sample the entries its oks answer, and of the journal what its answer names.
+  @Test func aPushAnswerReadsWhatItsReceiptsName() throws {
+    let meta = ReplicaMeta(replica: "rp_1", state: .bound, account: "A")
+    var held = meta
+    held.serverEpoch = "ep-1"
+    let receipt: JSON = ["windmillKit": ["v": 1, "effects": [
+      ["scope": "self/probe", "beforeSeq": 3, "seq": 4, "rows": [
+        ["t": "day", "id": "3000-01-01", "beforeRowSeq": .null, "rowSeq": 4, "slots": []],
+        ["t": "day", "id": "3000-01-02", "beforeRowSeq": .null, "rowSeq": 4, "slots": []],
+      ]],
+    ]]]
+    let ok = { (n: Int64, detail: JSON?) throws -> PushResult in
+      var result: JSON.Object = ["n": JSON(n), "s": "ok", "seq": 4]
+      result["detail"] = detail
+      return try PushResult(json: .object(result))
+    }
+    let day = { (id: String) in RecordAddress(scope: .product("probe"), key: RecordKey("day", RecordID(id))) }
+    let batch = { (results: [PushResult], epoch: String) in PushStep.results(ResultBatch(replica: "rp_1", results: results, lastN: 2, epoch: epoch, isLast: true)) }
+
+    let answered = batch([try ok(1, receipt), try ok(2, nil)], "ep-1")
+    #expect(answered.entries(of: held) == EntrySelection(numbered: [1, 2], records: [day("3000-01-01"), day("3000-01-02")]))
+    #expect(answered.journal(of: held) == .answering([day("3000-01-01"), day("3000-01-02")]))
+    let mapped = try PushResult(json: ["n": 1, "s": "ok", "seq": 4, "write": [["t": "day", "id": "3000-01-01", "from": "3000-01-09"]]])
+    for every in [batch([mapped], "ep-1"), batch([try PushResult(json: ["n": 1, "s": "refused", "code": "conflict"])], "ep-1"), batch([try ok(1, receipt)], "ep-2")] {
+      #expect(every.entries(of: held) == .every)
+      #expect(every.journal(of: held) == .whole)
+    }
+    let checking = try PushResponse(json: ["serverTime": 5000, "epoch": "ep-1", "lastN": 1, "results": [["n": 1, "s": "ok", "seq": 4, "detail": receipt]]])
+    let sample = PushStep.sample(serverTime: 5000, checking: checking)
+    #expect(sample.entries(of: held) == EntrySelection(numbered: [1]))
+    #expect(sample.journal(of: held) == .answering([]))
+  }
+
   @Test(arguments: [false, true])
   func localCommandRefusalCommitsItsProductReceipt(malformed: Bool) throws {
     var instance = Instance(actor: try Stamp.Actor("r_aaaaaaaaaaaa"), deviceNow: 5000, appVersion: "1")

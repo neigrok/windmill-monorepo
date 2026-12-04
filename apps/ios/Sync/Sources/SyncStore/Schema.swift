@@ -15,7 +15,10 @@ enum Schema {
     return configuration
   }
 
-  static var migrator: DatabaseMigrator {
+  // Each migration is one transaction, which GRDB records as applied in that transaction: a store a crash stopped during
+  // one opens at the migration before it and runs it again. `crashPoints` hits `.open(id)` at the end of each, before
+  // it commits.
+  static func migrator(crashPoints: CrashPoints = .none) -> DatabaseMigrator {
     var migrator = DatabaseMigrator()
     migrator.registerMigration("v1") { db in
       try db.execute(sql: v1)
@@ -82,8 +85,64 @@ enum Schema {
     migrator.registerMigration("v6") { db in
       try db.execute(sql: "ALTER TABLE replica ADD COLUMN server_schema INTEGER NULL")
     }
+    // §2.5, §7.4: an ACK reads what its receipt names. `outbox_guard` holds each record an entry's guards name, beside the
+    // ones `outbox_touch` holds, so the entries a receipt's versions move are found by record (§7.7); an act's head is in
+    // `reversible_act` and each of its preimages, by record, in `act_preimage`, so an ACK steps one preimage without reading
+    // or writing its act, and `act_source` finds the act of an entry. `journal_act` stays, for a build of v6 to read and
+    // write: such a build sees no act this one journaled, and what it writes there, its acts whole and its entries without
+    // guard rows (each one the outbox triggers name in `outbox_reindex`, which keeps the name after the entry is gone), the
+    // next open takes in (`BatchWriter.reindex`), which here takes in every act and entry the store holds.
+    migrator.registerMigration("v7") { db in
+      try db.execute(sql: v7)
+      try crashPoints.hit(.open("v7"))
+    }
     return migrator
   }
+
+  static let v7 = """
+    CREATE TABLE outbox_guard (
+      local_id TEXT NOT NULL REFERENCES outbox ON DELETE CASCADE,
+      scope    TEXT NOT NULL,
+      type     TEXT NOT NULL,
+      id       TEXT NOT NULL,
+      PRIMARY KEY (scope, type, id, local_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX outbox_guard_entry ON outbox_guard(local_id);
+    CREATE INDEX outbox_orphan ON outbox(replica, commit_order) WHERE orphan_of IS NOT NULL;
+
+    CREATE TABLE reversible_act (
+      act_id  TEXT PRIMARY KEY,
+      replica INTEGER NOT NULL REFERENCES replica ON DELETE CASCADE,
+      act     BLOB NOT NULL
+    );
+    CREATE INDEX reversible_act_replica ON reversible_act(replica, act_id);
+    CREATE TABLE act_source (
+      act_id   TEXT NOT NULL REFERENCES reversible_act ON DELETE CASCADE,
+      local_id TEXT NOT NULL,
+      PRIMARY KEY (local_id, act_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX act_source_act ON act_source(act_id);
+    CREATE TABLE act_preimage (
+      act_id   TEXT NOT NULL REFERENCES reversible_act ON DELETE CASCADE,
+      local_id TEXT NOT NULL,
+      ordinal  INTEGER NOT NULL,
+      scope    TEXT NOT NULL,
+      type     TEXT NOT NULL,
+      id       TEXT NOT NULL,
+      preimage BLOB NOT NULL,
+      PRIMARY KEY (act_id, local_id, ordinal)
+    ) WITHOUT ROWID;
+    CREATE INDEX act_preimage_record ON act_preimage(scope, type, id);
+
+    CREATE TABLE outbox_reindex (
+      local_id TEXT PRIMARY KEY
+    ) WITHOUT ROWID;
+    CREATE TRIGGER outbox_written AFTER INSERT ON outbox
+      BEGIN INSERT OR IGNORE INTO outbox_reindex (local_id) VALUES (new.local_id); END;
+    CREATE TRIGGER outbox_rewritten AFTER UPDATE OF intent ON outbox
+      BEGIN INSERT OR IGNORE INTO outbox_reindex (local_id) VALUES (new.local_id); END;
+    INSERT INTO outbox_reindex (local_id) SELECT local_id FROM outbox;
+    """
 
   // Every table names its replica by `replica.handle`, which a re-identify leaves alone; the replica's id is in `replica`
   // alone (§7.11). Ids are stored as their JCS text, a tuple key and a string id never alike. Local ids, and so notice

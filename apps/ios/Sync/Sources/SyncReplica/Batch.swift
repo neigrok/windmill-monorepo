@@ -34,6 +34,8 @@ public enum ReplicaWrite: Sendable, Hashable {
   // K-3 the journal (§7.3 Undo of an act): one record an act, an inverse request or a cancellation receipt, by its id.
   case putAct(ReversibleAct)
   case deleteAct(String)
+  // One preimage of an act a push answer read apart from it, stepped (§7.3): the act's other records stay as stored.
+  case putPreimage(ActPreimage)
   case putInverse(InverseRequest)
   case deleteInverse(String)
   case putCancellation(CancellationReceipt)

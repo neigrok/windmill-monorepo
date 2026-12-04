@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import SyncAPI
 import SyncCore
 import SyncEngine
@@ -20,10 +21,13 @@ import Testing
 // record does not grow with entries that never touch it.
 //
 // Beside them, the ACK of a large push with an act journaled behind it (§7.4): N opted births, as one entry of 1,000 or
-// 5,000 records or as 1,000 entries of one, then one Delete of all N opted into Undo, which journals N preimages, and the
-// push that acknowledges them all. Each of the ACK's transactions holds the store's writer; the longest is reported
-// against WRITER_SLICE_MS (§2.5). Every result transaction of the entries of one reads each queued entry, whose guards no
-// index names, and the act whole, so that shape costs the outbox and the act once a result.
+// 5,000 records or as 1,000 or 5,000 entries of one, then one Delete of all N opted into Undo, which journals N
+// preimages, and the push that acknowledges them all. Each of the ACK's transactions holds the store's writer; the
+// longest of the births' transactions, the Delete still unsent beside them, is held to WRITER_SLICE_MS (§2.5) for the
+// entries of one, since each result batch reads what its receipts name, never the outbox or the act whole. One entry's own
+// ACK, a plant's or the Delete's, is one transaction, which grows with that entry, and is reported.
+// And the open of a store of the schema before, v6, holding 10,000 such entries and the Delete's act of 5,000
+// preimages: its migration and the reindex that takes the act in.
 extension Benchmarks {
   @Suite struct UnsentOutbox {
     static let tree = ScopeRef.tree("b_00000001")
@@ -290,8 +294,10 @@ extension Benchmarks {
       }
     }
 
-    // `shape`-`count`: `plant` births `count` records in one entry, `births` in `count` entries of one.
-    @Test(arguments: ["plant-1000", "plant-5000", "births-1000"])
+    // `shape`-`count`: `plant` births `count` records in one entry, `births` in `count` entries of one. Each of many
+    // entries' ACK holds the writer within WRITER_SLICE_MS; one entry's own ACK may pass it, growing with its deltas alone
+    // (engine.md §2.5 The writer), so a plant is reported beside no budget.
+    @Test(arguments: ["plant-1000", "plant-5000", "births-1000", "births-5000"])
     func theAckOfALargePushWithAnActJournaled(_ name: String) async throws {
       let parts = name.split(separator: "-")
       let (shape, count) = (String(parts[0]), Int(parts[1])!)
@@ -328,25 +334,93 @@ extension Benchmarks {
           throw BenchError("the outbox does not hold the births and the Delete with its \(count) preimages journaled")
         }
 
+        // The births' ACKs first, the sender stepped until the Delete alone is unsent; then the Delete's own.
         _ = writers.take()
         let began = ContinuousClock.now
+        sending: while true {
+          let unsent = try phone.store.read { tx in try tx.outboxTally(of: tx.activeReplica()) }
+          guard unsent.ready + unsent.sent > 1 else { break }
+          switch await phone.engine.sender.step() {
+          case .again: continue
+          case .wait(let ms): try await Task.sleep(for: .milliseconds(ms))
+          case .idle, .paused, .stopped, .backoff: break sending
+          }
+        }
+        let births = writers.take()
         await phone.push()
         let took = ContinuousClock.now - began
-        let holds = writers.take()
+        let deleteHolds = writers.take()
         let landed = try phone.store.read { tx in try tx.replica(tx.activeReplica()) }
         let preimages = landed?.journal.acts.flatMap(\.sourceEntries).flatMap(\.preimages) ?? []
         guard landed?.outbox.allSatisfy({ $0.state == .acked }) == true, preimages.count == count else {
           throw BenchError("the push did not acknowledge every entry with the Delete still journaled")
         }
-        let longest = holds.max() ?? .zero
-        let slice = Double(Constants.writerSliceMs)
-        Bench.report("ack · \(shape == "plant" ? "one entry of \(count) births" : "\(count) entries of one birth"), a Delete of \(count) journaled",
-                     [("ackMs", Bench.format(Bench.ms(took))), ("transactions", "\(holds.count)"),
-                      ("longestHoldMs", Bench.format(Bench.ms(longest))),
-                      ("overSlice", "\(holds.filter { Bench.ms($0) > slice }.count)"),
+        let (longest, slice) = (births.max() ?? .zero, Double(Constants.writerSliceMs))
+        let held = shape == "births"
+        Bench.report("ack · \(held ? "\(count) entries of one birth" : "one entry of \(count) births"), then the Delete of \(count) journaled",
+                     [("ackMs", Bench.format(Bench.ms(took))), ("birthTransactions", "\(births.count)"),
+                      ("birthsLongestHoldMs", Bench.format(Bench.ms(longest))),
+                      ("birthsOverSlice", "\(births.filter { Bench.ms($0) > slice }.count)"),
+                      ("deleteLongestHoldMs", Bench.format(Bench.ms(deleteHolds.max() ?? .zero))),
                       ("preimagesStepped", "\(preimages.filter { $0.rowSeq != nil }.count)/\(preimages.count)")],
-                     budget: "longest hold ≤ \(Bench.format(slice))", over: Bench.ms(longest) > slice)
+                     budget: held ? "births' longest hold ≤ \(Bench.format(slice))" : nil, over: held ? Bench.ms(longest) > slice : nil)
       }
+    }
+  }
+}
+
+extension Benchmarks.UnsentOutbox {
+  @Test func theOpenOfAStoreOfTheSchemaBefore() async throws {
+    let (entries, preimages) = (10_000, 5_000)
+    let registry = try Corpus.probeRegistry()
+    let scope = ScopeRef.product("probe")
+    try await Bench.inDirectory { directory in
+      let path = directory.appending(path: "sync.sqlite")
+      let network = SimNetwork(server: ModelServer(registry: registry, rules: ProbeServerRules(), state: ServerState(epoch: "ep-1")),
+                               clock: SystemClock())
+      let days: [RecordID] = (0..<entries).map { RecordID(String(format: "%04d-%02d-%02d", 3000 + $0 / 100, 1 + $0 / 10 % 10, 1 + $0 % 10)) }
+      let address = { (day: RecordID) in RecordAddress(scope: scope, key: RecordKey("day", day)) }
+      let acts: [JSON] = try {
+        let phone = try Phone.onDisk(path, registry: registry, transport: network)
+        for day in days {
+          let act = try phone.engine.commitAct({ _ in
+            (ActRequest(scopes: [scope], undo: ActUndo(segments: [ActUndo.Segment(index: 0, recipes: [.createdRecord(restoreCommand: "probe.restore", record: address(day))])])), ())
+          }, segment: { _, _, _ in Gesture(changes: [.put("day", day, present: true, ["score": 1])]) })
+          guard case .committed(let receipt)? = act.outcome, try phone.engine.releaseReversibleAct(receipt.gestureId) else {
+            throw BenchError("a birth did not commit and release")
+          }
+        }
+        let removed = Array(days.prefix(preimages))
+        let removal = try phone.engine.commitAct({ _ in
+          (ActRequest(scopes: [scope], undo: ActUndo(segments: [ActUndo.Segment(index: 0, recipes: [
+            .fields(restoreCommand: "probe.restore", targets: removed.map { RestoreTarget(target: Target(address($0), .life)) }),
+          ])])), ())
+        }, segment: { _, _, _ in Gesture(changes: removed.map { .delete("day", $0) }) })
+        guard case .committed? = removal.outcome else { throw BenchError("the Delete did not commit") }
+        let held = try phone.store.read { tx in try tx.replica(tx.activeReplica()) }
+        guard held?.outbox.count == entries + 1, held?.journal.acts.flatMap(\.sourceEntries).flatMap(\.preimages).count == preimages else {
+          throw BenchError("the store does not hold \(entries) entries beside an act of \(preimages) preimages")
+        }
+        return held?.journal.acts.map(\.json) ?? []
+      }()
+
+      var configuration = Configuration()
+      configuration.busyMode = .timeout(30)
+      let queue = try DatabaseQueue(path: path.path, configuration: configuration)
+      try queue.write { db in
+        for act in acts { try db.execute(sql: "INSERT INTO journal_act (act_id, replica, act) VALUES (?, 1, ?)", arguments: [try act.member("actId").asString(), Data(act.jcs)]) }
+        try db.execute(sql: """
+          DROP TRIGGER outbox_written; DROP TRIGGER outbox_rewritten; DROP TABLE outbox_reindex; DROP TABLE act_preimage;
+          DROP TABLE act_source; DROP TABLE reversible_act; DROP TABLE outbox_guard; DROP INDEX outbox_orphan;
+          DELETE FROM grdb_migrations WHERE identifier = 'v7';
+          """)
+      }
+      try queue.close()
+      var opened = Samples("open · a store of v6 with \(entries) entries and an act of \(preimages) preimages, migrated and reindexed")
+      let store = try opened.time { try Store(path: path.path, registry: registry) }
+      let index = try store.read { try $0.actIndex() }
+      guard index.untaken == 0, index.stored.count == preimages + 1 else { throw BenchError("the open did not take the act in") }
+      opened.report()
     }
   }
 }

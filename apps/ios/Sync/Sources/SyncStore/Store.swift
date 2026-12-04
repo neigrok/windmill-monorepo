@@ -13,6 +13,8 @@ public final class Store: Sendable {
   public let limits: Limits
   let crashPoints: CrashPoints
   let planners: Planners
+  // The records the open's reindex could not decode, left as they stand (`BatchWriter.reindex`); the engine reports them.
+  public let unreadAtOpen: Int
 
   // Classifies the boundary without exposing SQLite messages, SQL arguments, paths or corrupted column values.
   public static func failureKind(_ error: any Error) -> String? {
@@ -50,10 +52,14 @@ public final class Store: Sendable {
     self.crashPoints = crashPoints
     planners = Planners(registry: registry, limits: limits, rewriteDeviceValue: rewriteDeviceValue, commandResultWrites: commandResultWrites,
                         pendingDeviceWork: pendingDeviceWork)
-    try Schema.migrator.migrate(writer)
-    try writer.write { db in
+    try Schema.migrator(crashPoints: crashPoints).migrate(writer)
+    unreadAtOpen = try writer.write { db in
+      let batchWriter = BatchWriter(StoreTransaction(db: db, registry: registry))
+      let unread = try batchWriter.reindex()
       let built = try Int.fetchOne(db, sql: "SELECT ref_index_version FROM device")
-      if let built, built != registry.version { try BatchWriter(StoreTransaction(db: db, registry: registry)).rebuildDerivedColumns() }
+      if let built, built != registry.version { try batchWriter.rebuildDerivedColumns() }
+      try crashPoints.hit(.open("reindex"))
+      return unread
     }
   }
 
@@ -131,6 +137,17 @@ public enum CrashPoint: Sendable, Hashable {
   case beforeCommit(TxName)
   case afterCommit(TxName)
   case read
+  // The end of a step of opening the store, inside its transaction: a schema migration by its id (`Schema.migrator`), or
+  // `reindex`, the indexes brought up to what the store holds and to the registry.
+  case open(String)
+
+  // Each side of an Action's commit, which a process dies between; a read and the steps of opening are no such point.
+  public var isCommit: Bool {
+    switch self {
+    case .beforeCommit, .afterCommit: true
+    case .read, .open: false
+    }
+  }
 }
 
 // The store's fault hook, a no-op in production: a test throws at a commit's point to kill the process there, and at a

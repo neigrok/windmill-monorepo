@@ -77,6 +77,21 @@ struct TelemetryTests {
     }
   }
 
+  // A record the store's open could not decode is left as it stands; the engine reports how many, and nothing of it.
+  @Test func aRecordTheStoreCouldNotReadAtOpenIsReportedByCountAlone() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let path = directory.appendingPathComponent("sync.sqlite").path
+    do {
+      let rig = try Rig(account: "A", path: path)
+      try rig.store.writer.write { try $0.execute(sql: "INSERT INTO journal_act (act_id, replica, act) VALUES ('broken', 1, X'7B')") }
+    }
+    let recorder = Recorder()
+    _ = try Rig(path: path, telemetry: recorder)
+    #expect(recorder.undated.filter { $0.name == "storage_read" } == [Recorded(name: "storage_read", kind: "decode", properties: ["reads_failed": "1"], durationMs: nil)])
+  }
+
   @Test func aBlockedSinkDoesNotDelayWritersOrSubscriptionsOrInflateWriterMeasurements() async throws {
     let clock = Mutex<SimClock?>(nil)
     let sink = BlockedSink { clock.withLock { $0 }?.advance(ms: 10_000) }

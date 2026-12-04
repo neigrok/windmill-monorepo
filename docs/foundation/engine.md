@@ -661,6 +661,15 @@ latency intent, not a conformance item (§11):
   a commit waiting for the writer SHOULD take it before the engine's next transaction.
 - Three steps may take several transactions for this: a pull page applies in chunks, the entries its
   cursor covers settle in slices (§7.5 step 2), and a push answer's results apply in batches (§7.4).
+  A batch's hold follows what its results name, never what the outbox or the journal holds besides:
+  a result reads its own entry, the queued entries whose deltas, predictions or guards name a record
+  its receipt names, and the preimages of those records. A queued entry its receipt's versions move
+  is read and rewritten whole, so a result beside a large later entry that writes the same record
+  holds the writer for that entry's size: each of 1,000 entries of one birth beside a Delete of all
+  1,000 at most 13 ms on the M3 Pro Mac, beside a Delete of 5,000 up to 78 ms. One
+  entry's own ACK is never split: its result is one transaction, whose hold grows linearly with that
+  entry's own deltas and MAY pass `WRITER_SLICE_MS`: one entry of 5,000 opted births holds it about
+  0.8 s on the M3 Pro Mac, and of 1,000 about 0.17 s.
   Every other step stays one transaction, an epoch change (§7.5 step 1), a staging swap and the
   transactions of §7.10 and §7.11 among them. The rule bounds a transaction's time, not its rows: how
   many rows a chunk takes, or entries a slice or batch, is the implementation's.
@@ -2667,6 +2676,24 @@ A native build can run over a store a newer build wrote, as a build rolled back 
 - `JournalTests` holds the rule on Swift and on Kotlin: a journaled act and a cancellation receipt carrying an unknown
   key decode as they do without it, one of another version is refused, and a scoped receipt carrying an unknown key is
   refused. The golden corpus holds no vector for it.
+- The schema too: an older build opens a store a newer build migrated, since GRDB passes over a migration it does not
+  know, and reads and writes the tables it knows. So a newer Swift schema keeps every table an older released one
+  reads, and takes in at each open what an older build wrote there. The Swift store's v7 keeps acts apart from their
+  preimages (`reversible_act`, `act_preimage`) and the records an entry's guards name (`outbox_guard`); `journal_act`,
+  which v6 reads and writes, stays and holds nothing v7 wrote. A build of v6 over it reads no act a newer build
+  journaled, so its Undo of such an act is unavailable, never a restore from an act it misreads; the acts it journals
+  itself go to `journal_act` whole, and the entries it writes, which hold no guard rows, are marked by triggers on the
+  outbox, whose marks outlive the entries. The next open of v7, in one transaction after its migrations, first marks
+  unavailable each source of an act of v7 that such a build answered or removed with no attempt in its replica's
+  epoch, since v6 records none for an act it cannot read, so that act's Undo skips the target `history-changed` and
+  restores nothing it cannot prove (§7.3); then it splits each act v6 journaled into its head and preimages, writes
+  each marked entry's guard rows, and reads every replica's journal flag again, which v6 computes without
+  `reversible_act`. A record that open cannot decode is left as it stands and counted, the rest is taken in, the
+  store opens, and the engine reports the count (`storage_read`, `decode`). `MigrationTests` holds the round trip where
+  v6 does not push: every act, preimage and guard reads whole, and each act's Undo answers as on a phone that never
+  left v7; `DowngradeTests` holds the one where v6 pushes and pulls the act's source: its Undo settles with that target
+  skipped, where a phone that never left v7 restores it. Kotlin's store keeps an act as one record, and changes no
+  schema here.
 
 ### §7.9 Subscriptions
 

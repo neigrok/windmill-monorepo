@@ -19,10 +19,17 @@ struct TransactionsTests {
 
   @Test(arguments: vectors)
   func everyClientStepVectorHoldsThroughTheStore(_ vector: CorpusVector) throws {
+    var stored: StoredDevice?
     let answer = try ClientSteps.run(vector.input, registry: Self.probe) { device, limits in
-      try StoredDevice(seeding: device, registry: Self.probe, limits: limits)
+      stored = try StoredDevice(seeding: device, registry: Self.probe, limits: limits)
+      return stored!
     }
     #expect(answer == vector.expect, "\(vector)")
+    let store = try #require(stored).store
+    let touches = try store.read { try $0.touchIndex() }
+    #expect(touches.stored == touches.expected, "\(vector)")
+    let acts = try store.read { try $0.actIndex() }
+    #expect(acts.stored == acts.expected && acts.untaken == 0, "\(vector)")
   }
 
   // Steps beyond the corpus, each run through the planners and through the store: the two must agree exactly, and
@@ -148,7 +155,7 @@ struct TransactionsTests {
     }
     let carried = { (gestureId: String) -> [String] in
       let journal: String = """
-        SELECT EXISTS (SELECT 1 FROM journal_act WHERE act_id = '\(gestureId)') OR EXISTS (SELECT 1 FROM inverse_request WHERE request_id = '\(gestureId)')
+        SELECT EXISTS (SELECT 1 FROM reversible_act WHERE act_id = '\(gestureId)') OR EXISTS (SELECT 1 FROM inverse_request WHERE request_id = '\(gestureId)')
           OR EXISTS (SELECT 1 FROM inverse_request WHERE inverse_act_id = '\(gestureId)') OR EXISTS (SELECT 1 FROM cancellation WHERE inverse_act_id = '\(gestureId)')
         """
       return [#"SELECT EXISTS (SELECT 1 FROM outbox WHERE gesture_id = '"# + gestureId + "')",
@@ -305,7 +312,7 @@ struct TransactionsTests {
     let carried = [
       "SELECT EXISTS (SELECT 1 FROM outbox WHERE gesture_id = 'made')", "SELECT id FROM notice WHERE id >= 'notice:made/' AND id < 'notice:made0'",
       """
-      SELECT EXISTS (SELECT 1 FROM journal_act WHERE act_id = 'made') OR EXISTS (SELECT 1 FROM inverse_request WHERE request_id = 'made')
+      SELECT EXISTS (SELECT 1 FROM reversible_act WHERE act_id = 'made') OR EXISTS (SELECT 1 FROM inverse_request WHERE request_id = 'made')
         OR EXISTS (SELECT 1 FROM inverse_request WHERE inverse_act_id = 'made') OR EXISTS (SELECT 1 FROM cancellation WHERE inverse_act_id = 'made')
       """,
     ]
@@ -562,7 +569,7 @@ struct TransactionsTests {
                          instance: Self.instance(5001), identities: try QueuedIdentities([:]))
     let reads = taken()
     #expect(reads.contains("SELECT request FROM inverse_request WHERE replica = 1 ORDER BY request_id"))
-    #expect(!reads.contains { $0.hasPrefix("SELECT act FROM journal_act") || $0.hasPrefix("SELECT receipt FROM cancellation") })
+    #expect(!reads.contains { $0.hasPrefix("SELECT act FROM reversible_act") || $0.hasPrefix("SELECT receipt FROM cancellation") })
     #expect(!reads.contains { $0.contains("'act/0'") })
   }
 

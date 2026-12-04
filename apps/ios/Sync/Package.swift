@@ -35,7 +35,7 @@ let package = Package(
     .testTarget(name: "SyncSchemaTests", dependencies: ["SyncCore", "SyncSchema", "SyncTesting"]),
     .testTarget(name: "SyncSchemaGenTests", dependencies: ["SyncCore", "SyncSchemaGen"]),
     .testTarget(name: "SyncReplicaTests", dependencies: ["SyncCore", "SyncAPI", "SyncReplica", "SyncModelServer", "SyncTesting"]),
-    .testTarget(name: "SyncStoreTests", dependencies: ["SyncCore", "SyncAPI", "SyncReplica", "SyncStore", "SyncTesting"]),
+    .testTarget(name: "SyncStoreTests", dependencies: ["SyncCore", "SyncAPI", "SyncReplica", "SyncStore", "SyncTesting"], exclude: ["Fixtures"]),
     .testTarget(name: "SyncEngineTests", dependencies: ["SyncCore", "SyncAPI", "SyncSchema", "SyncReplica", "SyncStore", "SyncEngine", "SyncModelServer", "SyncTesting"]),
     .testTarget(name: "SyncIOSTests", dependencies: ["SyncCore", "SyncAPI", "SyncStore", "SyncEngine", "SyncIOS", "SyncTesting"]),
     .testTarget(name: "SyncModelServerTests", dependencies: ["SyncCore", "SyncModelServer", "SyncTesting"]),

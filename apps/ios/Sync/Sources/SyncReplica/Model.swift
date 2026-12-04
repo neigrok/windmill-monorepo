@@ -313,8 +313,9 @@ public struct OutboxEntry: Sendable, Hashable {
   // intent never changes.
   var acceptedDeltas: [Delta] {
     let rows = acceptedEffects?.first { $0.scope == scope }?.rows ?? []
+    let slotsByRecord = Dictionary(rows.map { ($0.key, $0.slots) }) { first, _ in first }
     return intent.deltas.map { delta in
-      guard let slots = rows.first(where: { $0.key == delta.key })?.slots else { return delta }
+      guard let slots = slotsByRecord[delta.key] else { return delta }
       var accepted = delta
       for slot in slots {
         guard case .stamp(let stamp) = slot.version else { continue }
@@ -649,9 +650,15 @@ public struct EntrySelection: Sendable, Hashable {
   // Entries by local id: one a planner names, and those the journal names, loaded with it where a load reads the journal
   // (§7.3 Undo of an act).
   public var localIds: Set<String>
+  // The entries whose deltas, predictions or guards name any of these records: those an ACK's accepted versions can move.
+  public var records: Set<RecordAddress>
+  // What numbering reads (§7.4): every sent and held entry, every orphan awaiting its result, and the first `numbering`
+  // ready entries in commit order.
+  public var numbering: Int?
 
   public init(all: Bool = false, heldGestures: Bool = false, numbered: Set<Int64> = [], covered: CoveredEntries? = nil,
-              scopes: Set<ScopeRef> = [], projectionTargets: Bool = false, localIds: Set<String> = []) {
+              scopes: Set<ScopeRef> = [], projectionTargets: Bool = false, localIds: Set<String> = [], records: Set<RecordAddress> = [],
+              numbering: Int? = nil) {
     self.all = all
     self.heldGestures = heldGestures
     self.numbered = numbered
@@ -659,18 +666,29 @@ public struct EntrySelection: Sendable, Hashable {
     self.scopes = scopes
     self.projectionTargets = projectionTargets
     self.localIds = localIds
+    self.records = records
+    self.numbering = numbering
   }
 
   public static let every = EntrySelection(all: true)
 }
 
 // What a planner reads of one replica's journal (§7.3 Undo of an act): none of it, as a reader's load, whose cost does not
-// follow what the journal holds; every act, request and cancellation, with the entries it names; or its requests, and the
-// rest only where one is unsettled, which is all a commit settles.
+// follow what the journal holds; every act, request and cancellation, with the entries it names; its requests, and the
+// rest only where one is unsettled, which is all a commit settles; or what a push answer reads: the acts of the entries it
+// answers (`EntrySelection.numbered`), and of every other act only its preimages of `records`. A journal holding any
+// request or cancellation is read whole for an answer, since settling one may collect any act.
 public enum JournalSelection: Sendable, Hashable {
   case unread
   case whole
   case whereUnsettled
+  case answering(Set<RecordAddress>)
+}
+
+// A planner found its load short of what its decision reads (a numbering that walked past the ready entries it loaded,
+// or a refusal folding dependents a partial load left unread): the Action loads every entry and plans again.
+public struct LoadShort: Error, Hashable {
+  public init() {}
 }
 
 // §7.5 step 2 the acked entries with an uncovered effect in `scope` that a cursor live at `cleanSeq` covers in `epoch`,

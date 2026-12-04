@@ -195,6 +195,21 @@ public enum ScopedDetail {
   // reference named once, the origin first at `seq` and the rest in byte order; each row a type of its scope with a valid
   // id, in record order, at its scope's new seq, a new row carrying its whole versioned footprint; each slot one the type
   // declares, in slot order, with a stamp or a revision no later than its row. Every scope in `required` is present.
+  // The records a scoped receipt names, each in its scope, read before it is checked, so a load reads what the receipt
+  // may move: nil when the detail carries no receipt, or one too malformed to name its records, which `effects` refuses.
+  public static func records(in detail: JSON?) -> [RecordAddress]? {
+    guard let effects = detail?["windmillKit"]?["effects"], case .array(let receipts) = effects else { return nil }
+    var records: [RecordAddress] = []
+    for receipt in receipts {
+      guard let scope = try? ScopeRef(json: receipt.member("scope")), case .array(let rows)? = receipt["rows"] else { return nil }
+      for row in rows {
+        guard let type = try? row.member("t").asString(), let id = try? RecordID(json: row.member("id")) else { return nil }
+        records.append(RecordAddress(scope: scope, key: RecordKey(type, id)))
+      }
+    }
+    return records
+  }
+
   public static func effects(in detail: JSON?, registry: Registry, origin: ScopeRef, seq resultSeq: Int64,
                              requiring required: [ScopeRef]) throws(JSONError) -> [EffectReceipt] {
     let malformed = JSONError.shape("a malformed scoped receipt")
