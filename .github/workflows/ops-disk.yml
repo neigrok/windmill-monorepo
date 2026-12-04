@@ -1,4 +1,4 @@
-# By hand only: a disk report from the VPS, and with `clean`, the removals that never touch data —
+# By hand only: a disk and memory report from the VPS, and with `clean`, the removals that never touch data —
 # images no container uses, Docker build cache, and the systemd journal beyond 200 MB. Volumes,
 # containers and ~/windmill are never removed.
 name: Ops · VPS disk
@@ -41,6 +41,8 @@ jobs:
           set -u
           report() {
             echo "== df"; df -h /
+            echo "== memory"; free -m
+            echo "== container memory"; docker stats --no-stream --format '{{.Name}}  {{.MemUsage}}  {{.MemPerc}}'
             echo "== docker"; docker system df
             echo "== images"; docker images --format '{{.Repository}}:{{.Tag}}  {{.CreatedSince}}  {{.Size}}'
             echo "== containers"; docker ps -a --size --format '{{.Names}}  {{.Status}}  {{.Size}}'
