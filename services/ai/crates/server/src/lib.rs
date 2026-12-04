@@ -330,21 +330,17 @@ pub fn bearer(headers: &HeaderMap) -> Result<Option<&str>, &'static str> {
     }
 }
 
-pub async fn authenticate(
-    service: &Service,
-    headers: &HeaderMap,
-) -> Result<Identity, &'static str> {
+pub fn authenticate(service: &Service, headers: &HeaderMap) -> Result<Identity, &'static str> {
     let token = bearer(headers).inspect_err(|code| {
         service.refusals.count(code);
     })?;
-    authenticate_token(service, token).await
+    authenticate_token(service, token)
 }
 
-pub async fn authenticate_token(
+pub fn authenticate_token(
     service: &Service,
     token: Option<&str>,
 ) -> Result<Identity, &'static str> {
-    let started = Instant::now();
     let claims = service
         .config
         .verifier
@@ -352,25 +348,18 @@ pub async fn authenticate_token(
         .inspect_err(|code| {
             service.refusals.count(code);
         })?;
-    let identity = wire::identity(claims);
+    Ok(wire::identity(claims))
+}
+
+pub async fn prepare(service: &Service, identity: &Identity) -> Result<(), StaticCode> {
+    let started = Instant::now();
     let preparation = crate::database(
         "ledger.prepare",
-        service.ledger.prepare(&identity, service.now()),
+        service.ledger.prepare(identity, service.now()),
     )
-    .await
-    .map_err(|code| {
-        tracing::info!(
-            operation = "request.authenticate",
-            code = code.as_str(),
-            client = identity.client.as_str(),
-            environment = service.config.environment.label(),
-            duration_ms = started.elapsed().as_millis() as u64,
-            "refused"
-        );
-        code.as_str()
-    })?;
+    .await?;
     report_events(preparation.events, started.elapsed());
-    Ok(identity)
+    Ok(())
 }
 
 pub fn report_events(events: Vec<LedgerEvent>, duration: Duration) {
@@ -485,7 +474,7 @@ pub async fn reject(
     if code == StaticCode::BackgroundHour {
         telemetry::report_background_hour();
     }
-    let allowance = if code == StaticCode::AccountingUnavailable {
+    let allowance = if counted || code == StaticCode::AccountingUnavailable {
         None
     } else {
         crate::database(
@@ -565,7 +554,7 @@ async fn health(State(service): State<Arc<Service>>) -> Response {
 }
 
 async fn allowance(State(service): State<Arc<Service>>, request: Request) -> Response {
-    let identity = match authenticate(&service, request.headers()).await {
+    let identity = match authenticate(&service, request.headers()) {
         Ok(value) => value,
         Err(code) => return refusal(code, None),
     };
@@ -577,6 +566,9 @@ async fn allowance(State(service): State<Arc<Service>>, request: Request) -> Res
             "allowance.read",
         )
         .await;
+    }
+    if let Err(code) = prepare(&service, &identity).await {
+        return reject(&service, &identity, code, "allowance.read").await;
     }
     match crate::database(
         "ledger.allowance",
@@ -605,12 +597,15 @@ async fn status(
     Path(id): Path<String>,
     request: Request,
 ) -> Response {
-    let identity = match authenticate(&service, request.headers()).await {
+    let identity = match authenticate(&service, request.headers()) {
         Ok(value) => value,
         Err(code) => return refusal(code, None),
     };
     if !read_rate(&service, &identity) {
         return reject(&service, &identity, StaticCode::RateLimited, "call.read").await;
+    }
+    if let Err(code) = prepare(&service, &identity).await {
+        return reject(&service, &identity, code, "call.read").await;
     }
     let caller = match CallerId::new(id) {
         Ok(value) => value,
@@ -633,12 +628,15 @@ async fn result(
     Path(id): Path<String>,
     request: Request,
 ) -> Response {
-    let identity = match authenticate(&service, request.headers()).await {
+    let identity = match authenticate(&service, request.headers()) {
         Ok(value) => value,
         Err(code) => return refusal(code, None),
     };
     if !read_rate(&service, &identity) {
         return reject(&service, &identity, StaticCode::RateLimited, "call.result").await;
+    }
+    if let Err(code) = prepare(&service, &identity).await {
+        return reject(&service, &identity, code, "call.result").await;
     }
     let caller = match CallerId::new(id) {
         Ok(value) => value,
@@ -742,7 +740,7 @@ async fn text(
     Path(id): Path<String>,
     request: Request,
 ) -> Response {
-    let identity = match authenticate(&service, request.headers()).await {
+    let identity = match authenticate(&service, request.headers()) {
         Ok(value) => value,
         Err(code) => return refusal(code, None),
     };

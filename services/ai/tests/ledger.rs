@@ -2113,7 +2113,8 @@ async fn background_work_draws_only_on_windmills_budgets_with_a_slot_of_its_own(
 }
 
 #[tokio::test]
-async fn a_changed_limit_reaches_the_current_periods_budgets_but_never_a_grant() {
+async fn a_changed_limit_decides_at_once_reaches_the_stored_budget_at_its_next_call_and_never_a_grant()
+ {
     let database = Database::new().await;
     let control = sqlx::PgPool::connect(&database.url).await.unwrap();
     let now = 1_794_700_800_000;
@@ -2173,7 +2174,15 @@ async fn a_changed_limit_reaches_the_current_periods_budgets_but_never_a_grant()
         .unwrap()
         .limit = NanoUsd::new(100_000).unwrap();
     let mut ledger = ledger;
-    for (table, refusals, own, pools) in [
+    let stored = |free_month: i64| {
+        vec![
+            (BudgetKind::BackgroundMonth, 30_000_000_000),
+            (BudgetKind::BackgroundDay, 3_000_000_000),
+            (BudgetKind::FreeMonth, free_month),
+            (BudgetKind::FreeDay, 5_000_000_000),
+        ]
+    };
+    for (table, refusals, own) in [
         (
             lowered,
             vec![
@@ -2182,12 +2191,6 @@ async fn a_changed_limit_reaches_the_current_periods_budgets_but_never_a_grant()
                 ("other", StaticCode::FreeMonthExhausted),
             ],
             vec![(69_000, 0), (69_000, 69_000), (500_000_000, 500_000_000)],
-            vec![
-                (BudgetKind::BackgroundMonth, 100_000),
-                (BudgetKind::BackgroundDay, 3_000_000_000),
-                (BudgetKind::FreeMonth, 100_000),
-                (BudgetKind::FreeDay, 5_000_000_000),
-            ],
         ),
         (
             day,
@@ -2196,12 +2199,6 @@ async fn a_changed_limit_reaches_the_current_periods_budgets_but_never_a_grant()
                 (2_000_000_000, 1_999_931_000),
                 (2_000_000_000, 2_000_000_000),
                 (500_000_000, 500_000_000),
-            ],
-            vec![
-                (BudgetKind::BackgroundMonth, 30_000_000_000),
-                (BudgetKind::BackgroundDay, 100_000),
-                (BudgetKind::FreeMonth, 100_000_000_000),
-                (BudgetKind::FreeDay, 5_000_000_000),
             ],
         ),
     ] {
@@ -2242,7 +2239,7 @@ async fn a_changed_limit_reaches_the_current_periods_budgets_but_never_a_grant()
                 .iter()
                 .map(|budget| (budget.kind, budget.limit.nanos()))
                 .collect::<Vec<_>>(),
-            pools
+            stored(100_000_000_000)
         );
         let paid = ledger.allowance(&account("paid", Plan::One), now + 2).await;
         assert_eq!(
@@ -2250,6 +2247,104 @@ async fn a_changed_limit_reaches_the_current_periods_budgets_but_never_a_grant()
             Ok((Tier::One, 7_000_000_000))
         );
     }
+    let mut raised = tiers();
+    for row in &mut raised.rows {
+        if matches!(row.tier, Tier::Anonymous | Tier::Free) {
+            row.month_pool.as_mut().unwrap().limit = NanoUsd::new(200_000_000_000).unwrap();
+        }
+    }
+    sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())").execute(&control).await.unwrap();
+    drop(ledger);
+    let ledger = Ledger::connect(&database.url, raised, prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    admitted(
+        ledger
+            .admit(text(&account("other", Plan::None), "raised", 0, 1), now + 2)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(
+        ledger
+            .shared(now + 2)
+            .await
+            .unwrap()
+            .budgets
+            .iter()
+            .map(|budget| (budget.kind, budget.limit.nanos()))
+            .collect::<Vec<_>>(),
+        stored(200_000_000_000)
+    );
+    control.close().await;
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn an_allowance_read_writes_nothing_and_counts_a_budget_not_yet_stored_as_unused() {
+    let database = Database::new().await;
+    let control = sqlx::PgPool::connect(&database.url).await.unwrap();
+    let now = 1_794_700_800_000;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let installation = Identity {
+        principal: Principal::Installation("unstored-installation".to_owned()),
+        ..account("unused", Plan::None)
+    };
+    let work = Identity {
+        client: Client::Server,
+        ..account("unstored-work", Plan::None)
+    };
+    let mut standing = vec![];
+    for identity in [&installation, &account("unstored", Plan::None), &work] {
+        let allowance = ledger.allowance(identity, now).await.unwrap();
+        standing.push((
+            allowance.tier,
+            allowance.limit.nanos(),
+            allowance.used.nanos(),
+            allowance.reserved.nanos(),
+            allowance.remaining.nanos(),
+            allowance.code,
+        ));
+    }
+    let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM ai_budgets")
+        .fetch_one(&control)
+        .await
+        .unwrap();
+    sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())").execute(&control).await.unwrap();
+    assert!(!ledger.lock_alive().await);
+    let without_writer = ledger
+        .allowance(&account("unstored", Plan::None), now)
+        .await
+        .map(|allowance| allowance.remaining.nanos());
+    assert_eq!(
+        (standing, stored, without_writer),
+        (
+            vec![
+                (
+                    Tier::Anonymous,
+                    250_000_000,
+                    0,
+                    0,
+                    250_000_000,
+                    StaticCode::Ok
+                ),
+                (Tier::Free, 500_000_000, 0, 0, 500_000_000, StaticCode::Ok),
+                (
+                    Tier::Background,
+                    2_000_000_000,
+                    0,
+                    0,
+                    2_000_000_000,
+                    StaticCode::Ok
+                ),
+            ],
+            0,
+            Ok(500_000_000)
+        )
+    );
     control.close().await;
     database.finish(ledger).await;
 }

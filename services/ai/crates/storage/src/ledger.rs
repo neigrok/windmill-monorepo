@@ -102,90 +102,98 @@ impl Ledger {
 
     pub async fn prepare(&self, identity: &Identity, now: i64) -> Result<Preparation, StaticCode> {
         let mut result = Preparation::default();
-        if !identity.background()
-            && let Principal::Account(account) = &identity.principal
-        {
-            if let Some(installation) = &identity.installation {
-                Principal::new("installation", installation.clone())?;
-                let mut writer = self.writer.lock().await;
-                let connection = writer.as_mut().ok_or(StaticCode::AccountingUnavailable)?;
-                let mut tx = connection
-                    .begin()
-                    .await
-                    .map_err(|_| StaticCode::AccountingUnavailable)?;
-                let existing: Option<String> = sqlx::query_scalar(
-                    "SELECT account_id FROM ai_bindings WHERE installation_id=$1",
-                )
+        if identity.background() {
+            return Ok(result);
+        }
+        let Principal::Account(account) = &identity.principal else {
+            return Ok(result);
+        };
+        if let Some(installation) = &identity.installation {
+            Principal::new("installation", installation.clone())?;
+            let binding = "SELECT account_id FROM ai_bindings WHERE installation_id=$1";
+            let mut bound: Option<String> = sqlx::query_scalar(binding)
                 .bind(installation)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(&self.pool)
                 .await
                 .map_err(|_| StaticCode::AccountingUnavailable)?;
-                match existing {
-                    None => {
-                        sqlx::query("INSERT INTO ai_bindings(installation_id,account_id,bound_at) VALUES($1,$2,$3)").bind(installation).bind(account).bind(now).execute(&mut *tx).await.map_err(|_| StaticCode::AccountingUnavailable)?;
-                        result
-                            .events
-                            .push(LedgerEvent::InstallationBind { outcome: "ok" });
-                    }
-                    Some(existing) if existing != *account => {
-                        result.events.push(LedgerEvent::InstallationBind {
-                            outcome: "binding_contradiction",
-                        })
-                    }
-                    Some(_) => {}
+            if bound.is_none() {
+                let mut writer = self.writer.lock().await;
+                let connection = writer.as_mut().ok_or(StaticCode::AccountingUnavailable)?;
+                let inserted = sqlx::query("INSERT INTO ai_bindings(installation_id,account_id,bound_at) VALUES($1,$2,$3) ON CONFLICT(installation_id) DO NOTHING").bind(installation).bind(account).bind(now).execute(&mut **connection).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+                if inserted.rows_affected() == 1 {
+                    result
+                        .events
+                        .push(LedgerEvent::InstallationBind { outcome: "ok" });
                 }
-                tx.commit()
+                bound = sqlx::query_scalar(binding)
+                    .bind(installation)
+                    .fetch_optional(&mut **connection)
                     .await
                     .map_err(|_| StaticCode::AccountingUnavailable)?;
             }
-            if identity.owner_grant && identity.plan == Plan::One {
-                let month = Period::month(now)?;
-                let mut writer = self.writer.lock().await;
-                let connection = writer.as_mut().ok_or(StaticCode::AccountingUnavailable)?;
-                let mut tx = connection
-                    .begin()
-                    .await
-                    .map_err(|_| StaticCode::AccountingUnavailable)?;
-                let active = active_grant(&mut tx, account, now).await?.is_some();
-                let prior: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM ai_grants WHERE account_id=$1 AND source='owner' AND period_start=$2)").bind(account).bind(month.start).fetch_one(&mut *tx).await.map_err(|_| StaticCode::AccountingUnavailable)?;
-                let count: i64 = sqlx::query_scalar(
-                    "SELECT count(*) FROM ai_grants WHERE source='owner' AND period_start=$1",
-                )
-                .bind(month.start)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(|_| StaticCode::AccountingUnavailable)?;
-                match owner_grant(
-                    active,
-                    prior,
-                    u64::try_from(count).map_err(|_| StaticCode::AccountingUnavailable)?,
-                    self.tiers.owner_grants_max,
-                ) {
-                    OwnerGrantDecision::Existing => {}
-                    OwnerGrantDecision::Cap => result.events.push(LedgerEvent::OwnerGrant {
-                        outcome: "owner_grant_cap",
-                    }),
-                    OwnerGrantDecision::Fund => {
-                        let reference = format!("{}:{}:{}", account.len(), account, month.start);
-                        create_grant(
-                            &mut tx,
-                            &reference,
-                            account,
-                            GrantSource::Owner,
-                            month,
-                            self.tiers.row(Tier::One)?.amount,
-                        )
-                        .await?;
-                        result
-                            .events
-                            .push(LedgerEvent::OwnerGrant { outcome: "ok" });
-                    }
-                }
-                tx.commit()
-                    .await
-                    .map_err(|_| StaticCode::AccountingUnavailable)?;
+            if bound.is_some_and(|existing| existing != *account) {
+                result.events.push(LedgerEvent::InstallationBind {
+                    outcome: "binding_contradiction",
+                });
             }
         }
+        if !(identity.owner_grant && identity.plan == Plan::One) {
+            return Ok(result);
+        }
+        let mut connection = self
+            .pool
+            .acquire()
+            .await
+            .map_err(|_| StaticCode::AccountingUnavailable)?;
+        if active_grant(&mut connection, account, now).await?.is_some() {
+            return Ok(result);
+        }
+        drop(connection);
+        let month = Period::month(now)?;
+        let mut writer = self.writer.lock().await;
+        let connection = writer.as_mut().ok_or(StaticCode::AccountingUnavailable)?;
+        let mut tx = connection
+            .begin()
+            .await
+            .map_err(|_| StaticCode::AccountingUnavailable)?;
+        let active = active_grant(&mut tx, account, now).await?.is_some();
+        let prior: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM ai_grants WHERE account_id=$1 AND source='owner' AND period_start=$2)").bind(account).bind(month.start).fetch_one(&mut *tx).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM ai_grants WHERE source='owner' AND period_start=$1",
+        )
+        .bind(month.start)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| StaticCode::AccountingUnavailable)?;
+        match owner_grant(
+            active,
+            prior,
+            u64::try_from(count).map_err(|_| StaticCode::AccountingUnavailable)?,
+            self.tiers.owner_grants_max,
+        ) {
+            OwnerGrantDecision::Existing => {}
+            OwnerGrantDecision::Cap => result.events.push(LedgerEvent::OwnerGrant {
+                outcome: "owner_grant_cap",
+            }),
+            OwnerGrantDecision::Fund => {
+                let reference = format!("{}:{}:{}", account.len(), account, month.start);
+                create_grant(
+                    &mut tx,
+                    &reference,
+                    account,
+                    GrantSource::Owner,
+                    month,
+                    self.tiers.row(Tier::One)?.amount,
+                )
+                .await?;
+                result
+                    .events
+                    .push(LedgerEvent::OwnerGrant { outcome: "ok" });
+            }
+        }
+        tx.commit()
+            .await
+            .map_err(|_| StaticCode::AccountingUnavailable)?;
         Ok(result)
     }
 
@@ -203,13 +211,12 @@ impl Ledger {
     }
 
     pub async fn allowance(&self, identity: &Identity, now: i64) -> Result<Allowance, StaticCode> {
-        let mut writer = self.writer.lock().await;
-        let connection = writer.as_mut().ok_or(StaticCode::AccountingUnavailable)?;
-        let mut tx = connection
-            .begin()
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .await
             .map_err(|_| StaticCode::AccountingUnavailable)?;
-        let scope = scope(&mut tx, &self.tiers, identity, now).await?;
+        let scope = scope(&mut tx, &self.tiers, identity, now, Purpose::Read).await?;
         let row = self.tiers.row(scope.tier)?;
         let mut code = StaticCode::Ok;
         let mut budget_resets_at = None;
@@ -272,7 +279,7 @@ impl Ledger {
             replay_call(call.capability, capability)?;
             return Ok(AdmissionOutcome::Existing(call));
         }
-        let scope = scope(&mut tx, &self.tiers, &request.identity, now).await?;
+        let scope = scope(&mut tx, &self.tiers, &request.identity, now, Purpose::Admit).await?;
         let rule = self.tiers.row(scope.tier)?;
         admission_gate(
             scope.bound,
@@ -325,7 +332,7 @@ impl Ledger {
         for budget in scope.budgets() {
             sqlx::query("INSERT INTO ai_call_budgets(call_id,budget_id) VALUES($1,$2)")
                 .bind(call.id)
-                .bind(budget.id)
+                .bind(budget.id.ok_or(StaticCode::AccountingUnavailable)?)
                 .execute(&mut *tx)
                 .await
                 .map_err(|_| StaticCode::AccountingUnavailable)?;
@@ -738,6 +745,12 @@ impl Ledger {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    Admit,
+    Read,
+}
+
 struct Scope {
     tier: Tier,
     period: AllowancePeriod,
@@ -780,9 +793,10 @@ async fn scope(
     tiers: &TierTable,
     identity: &Identity,
     now: i64,
+    purpose: Purpose,
 ) -> Result<Scope, StaticCode> {
     if identity.background() {
-        return background_scope(connection, tiers, &identity.principal, now).await;
+        return background_scope(connection, tiers, &identity.principal, now, purpose).await;
     }
     let month = Period::month(now)?;
     let day = Period::day(now)?;
@@ -793,7 +807,7 @@ async fn scope(
         && let Some(row) = active_grant(connection, account, now).await?
     {
         let source = GrantSource::parse(rows::value(&row, "source")?)?;
-        let own = get_budget(connection, rows::value(&row, "budget_id")?).await?;
+        let own = get_budget(connection, rows::value(&row, "budget_id")?, purpose).await?;
         return Ok(Scope {
             tier: Tier::One,
             period: if source == GrantSource::Owner {
@@ -831,6 +845,7 @@ async fn scope(
         Some(principal),
         own_period,
         rule.amount,
+        purpose,
     )
     .await?;
     if tier == Tier::Free {
@@ -843,10 +858,17 @@ async fn scope(
         BudgetKind::FreeMonth,
         rule.month_pool.as_ref(),
         month,
+        purpose,
     )
     .await?;
-    let day_budget =
-        pool_budget(connection, BudgetKind::FreeDay, rule.day_pool.as_ref(), day).await?;
+    let day_budget = pool_budget(
+        connection,
+        BudgetKind::FreeDay,
+        rule.day_pool.as_ref(),
+        day,
+        purpose,
+    )
+    .await?;
     let bound = if tier == Tier::Anonymous {
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM ai_bindings WHERE installation_id=$1)")
             .bind(principal.id())
@@ -873,6 +895,7 @@ async fn background_scope(
     tiers: &TierTable,
     principal: &Principal,
     now: i64,
+    purpose: Purpose,
 ) -> Result<Scope, StaticCode> {
     let month = Period::month(now)?;
     let rule = tiers.row(Tier::Background)?;
@@ -883,6 +906,7 @@ async fn background_scope(
         Some(principal),
         Some(month),
         rule.amount,
+        purpose,
     )
     .await?;
     let month_budget = pool_budget(
@@ -890,6 +914,7 @@ async fn background_scope(
         BudgetKind::BackgroundMonth,
         rule.month_pool.as_ref(),
         month,
+        purpose,
     )
     .await?;
     let day_budget = pool_budget(
@@ -897,6 +922,7 @@ async fn background_scope(
         BudgetKind::BackgroundDay,
         rule.day_pool.as_ref(),
         Period::day(now)?,
+        purpose,
     )
     .await?;
     Ok(Scope {
@@ -937,12 +963,22 @@ async fn pool_budget(
     kind: BudgetKind,
     pool: Option<&PoolRule>,
     period: Period,
+    purpose: Purpose,
 ) -> Result<Option<Budget>, StaticCode> {
     let Some(pool) = pool else {
         return Ok(None);
     };
     Ok(Some(
-        configured_budget(connection, kind, &pool.name, None, Some(period), pool.limit).await?,
+        configured_budget(
+            connection,
+            kind,
+            &pool.name,
+            None,
+            Some(period),
+            pool.limit,
+            purpose,
+        )
+        .await?,
     ))
 }
 
@@ -970,13 +1006,44 @@ async fn configured_budget(
     principal: Option<&Principal>,
     period: Option<Period>,
     limit: NanoUsd,
+    purpose: Purpose,
 ) -> Result<Budget, StaticCode> {
-    let row = sqlx::query("INSERT INTO ai_budgets(budget_key,kind,principal_kind,principal_id,period_start,period_end,limit_nanos) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(budget_key) DO UPDATE SET limit_nanos=EXCLUDED.limit_nanos RETURNING *").bind(budget_key(kind, owner, period)).bind(kind.as_str()).bind(principal.map(Principal::kind)).bind(principal.map(Principal::id)).bind(period.map(|period| period.start)).bind(period.map(|period| period.end)).bind(limit.nanos()).fetch_one(&mut *connection).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+    let key = budget_key(kind, owner, period);
+    if purpose == Purpose::Read {
+        let row = sqlx::query("SELECT * FROM ai_budgets WHERE budget_key=$1")
+            .bind(key)
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(|_| StaticCode::AccountingUnavailable)?;
+        return Ok(match row {
+            Some(row) => Budget {
+                limit,
+                ..rows::budget(&row)?
+            },
+            None => Budget {
+                id: None,
+                kind,
+                period,
+                limit,
+                spent: NanoUsd::ZERO,
+                held: NanoUsd::ZERO,
+            },
+        });
+    }
+    let row = sqlx::query("INSERT INTO ai_budgets(budget_key,kind,principal_kind,principal_id,period_start,period_end,limit_nanos) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(budget_key) DO UPDATE SET limit_nanos=EXCLUDED.limit_nanos RETURNING *").bind(key).bind(kind.as_str()).bind(principal.map(Principal::kind)).bind(principal.map(Principal::id)).bind(period.map(|period| period.start)).bind(period.map(|period| period.end)).bind(limit.nanos()).fetch_one(&mut *connection).await.map_err(|_| StaticCode::AccountingUnavailable)?;
     rows::budget(&row)
 }
 
-async fn get_budget(connection: &mut PgConnection, id: i64) -> Result<Budget, StaticCode> {
-    let row = sqlx::query("SELECT * FROM ai_budgets WHERE id=$1 FOR UPDATE")
+async fn get_budget(
+    connection: &mut PgConnection,
+    id: i64,
+    purpose: Purpose,
+) -> Result<Budget, StaticCode> {
+    let statement = match purpose {
+        Purpose::Admit => "SELECT * FROM ai_budgets WHERE id=$1 FOR UPDATE",
+        Purpose::Read => "SELECT * FROM ai_budgets WHERE id=$1",
+    };
+    let row = sqlx::query(statement)
         .bind(id)
         .fetch_one(connection)
         .await

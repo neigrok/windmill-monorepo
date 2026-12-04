@@ -28,8 +28,9 @@ has spent its `callId` and ends unconsumed with `charged` `0`: `liveDispatchFail
 that could not be marked dispatched, and `liveTerminals.provider_unavailable` a provider session
 that did not open. `prestreamRefusals` cover the counting
 provider's rejection or unavailability before a text stream starts. An allowance is null when
-accounting is unavailable and on every refusal and terminal event of background work, whose own
-code is `background_exhausted`. A terminal event's `charged` may be null while settlement retries.
+accounting is unavailable, on `rate_limited` and `busy`, which the service answers without reading
+the ledger, and on every refusal and terminal event of background work, whose own code is
+`background_exhausted`. A terminal event's `charged` may be null while settlement retries.
 
 An assistant's `carry` is opaque. Server tests check its versioned base64url envelope and replace its
 random ciphertext with `wm-carry.v1.<opaque>` before comparing the complete event. They preserve and

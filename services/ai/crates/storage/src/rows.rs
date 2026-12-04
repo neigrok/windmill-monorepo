@@ -22,7 +22,7 @@ pub(crate) fn budget(row: &PgRow) -> Result<Budget, StaticCode> {
         _ => return Err(StaticCode::AccountingUnavailable),
     };
     Ok(Budget {
-        id: value(row, "id")?,
+        id: Some(value(row, "id")?),
         kind: BudgetKind::parse(value(row, "kind")?)?,
         period,
         limit: money(row, "limit_nanos")?,

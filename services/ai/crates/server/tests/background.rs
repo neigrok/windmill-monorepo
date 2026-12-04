@@ -372,8 +372,8 @@ async fn background_beside_a_person(source: &str) {
     )
     .await;
     assert_eq!(
-        (status, &refused["code"], &refused["allowance"]["tier"]),
-        (429, &json!("rate_limited"), &json!("free"))
+        (status, &refused),
+        (429, &json!({"code":"rate_limited","allowance":null}))
     );
     assert_eq!(
         answer(

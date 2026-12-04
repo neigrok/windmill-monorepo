@@ -424,8 +424,8 @@ async fn a_body_still_arriving_when_drain_starts_is_answered_busy_at_once() {
     provider.task.abort();
     ledgered.finish().await;
     assert_eq!(
-        answer.map(|(status, body)| (status, body["code"].clone())),
-        Some((503, json!("busy"))),
+        answer,
+        Some((503, json!({"code":"busy","allowance":null}))),
         "a body still arriving held the request past drain"
     );
 }

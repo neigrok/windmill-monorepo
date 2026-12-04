@@ -29,11 +29,12 @@ Neither parsing, reservation nor settlement uses floating point. The tier and pr
 startup inputs; a missing rate or unsupported model configuration prevents startup and is reported
 as `policy.load`.
 
-A budget whose limit comes from the tier table, an own budget or a shared pool, takes the configured
-limit whenever a call or allowance read draws on it, inside the transaction that decides; a refusal
-decided under the new limit rolls back with its transaction, so the stored limit the budgets door
-shows follows at the next committed call or read. A grant's budget keeps the amount it was funded
-with.
+A budget whose limit comes from the tier table, an own budget or a shared pool, is decided under the
+configured limit whenever a call or an allowance read draws on it. An allowance read runs in a
+read-only snapshot on a pooled connection and counts a budget not yet stored as unused; only
+admission writes a budget, inside the transaction that decides. A refusal rolls back with its
+transaction, so the stored limit the doors show is the one the budget's last admitted call drew
+under. A grant's budget keeps the amount it was funded with.
 
 PostgreSQL holds only accounting metadata. A call records its provider, model, price version and
 rate snapshot, budget pins, usage counts, state and charge. Changing a price file does not reprice
@@ -42,7 +43,9 @@ an existing call. The database holds no request or response JSON.
 The ledger holds a dedicated PostgreSQL session's advisory lock. Short mutation transactions run
 on that same session under a mutex; losing the session prevents another mutation from committing
 under an unrelated pooled connection. Provider I/O never holds the writer. Other connections serve
-reads. Statement, lock and transaction timeouts bound database work.
+reads, the allowance among them. A request verifies its pass without the database and passes the
+read or call-start rate before it touches the ledger; `rate_limited` and `busy` answer without
+reading it. Statement, lock and transaction timeouts bound database work.
 Each server database boundary also has a five-second client deadline, covering a connection that
 stops replying. Shutdown starts its budget at the signal and never waits for a database-held lock
 before closing admission.

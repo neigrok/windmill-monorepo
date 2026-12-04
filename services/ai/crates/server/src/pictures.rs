@@ -221,7 +221,7 @@ pub async fn upload(
     Path(id): Path<String>,
     request: Request,
 ) -> Response {
-    let identity = match authenticate(&service, request.headers()).await {
+    let identity = match authenticate(&service, request.headers()) {
         Ok(identity) => identity,
         Err(code) => return refusal(code, None),
     };

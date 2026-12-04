@@ -374,7 +374,7 @@ class ProcessReview(unittest.TestCase):
         signalled = time.monotonic()
         process.send_signal(signal.SIGTERM)
         response = arriving.getresponse()
-        self.assertEqual((response.status, json.loads(response.read())["code"]), (503, "busy"))
+        self.assertEqual((response.status, json.loads(response.read())), (503, {"code": "busy", "allowance": None}))
         self.assertEqual(process.wait(timeout=10), 0)
         self.assertLess(time.monotonic() - signalled, 10)
 

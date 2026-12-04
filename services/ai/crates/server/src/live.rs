@@ -335,7 +335,7 @@ pub async fn upgrade(
         return refusal("pass_malformed", None);
     }
     let token = header_pass.or(offered_passes.first().copied());
-    let identity = match authenticate_token(&service, token).await {
+    let identity = match authenticate_token(&service, token) {
         Ok(identity) => identity,
         Err(code) => return refusal(code, None),
     };
@@ -374,7 +374,8 @@ async fn first_failure(
     socket: &mut WebSocket,
     code: StaticCode,
 ) {
-    let allowance = if code == StaticCode::AccountingUnavailable {
+    let counted = matches!(code, StaticCode::RateLimited | StaticCode::Busy);
+    let allowance = if counted || code == StaticCode::AccountingUnavailable {
         None
     } else {
         crate::database(
@@ -384,7 +385,7 @@ async fn first_failure(
         .await
         .ok()
     };
-    if matches!(code, StaticCode::RateLimited | StaticCode::Busy) {
+    if counted {
         service.refusals.count(code.as_str());
     } else {
         tracing::info!(

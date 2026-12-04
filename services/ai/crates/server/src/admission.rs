@@ -3,7 +3,7 @@ use crate::{
     config::ARRIVALS_PER_PRINCIPAL,
     database,
     guards::{Arrival, Ticket},
-    ledger_ready, lifecycle, principal_key, rate_key, read_rate,
+    ledger_ready, lifecycle, prepare, principal_key, rate_key, read_rate,
     results::ResultEntry,
     telemetry,
 };
@@ -42,7 +42,14 @@ pub async fn arrive(
     id: String,
     capability: Capability,
 ) -> Result<Arrived, StaticCode> {
-    let caller = CallerId::new(id)?;
+    let caller = match CallerId::new(id) {
+        Ok(caller) => caller,
+        Err(code) if read_rate(service, identity) => {
+            prepare(service, identity).await?;
+            return Err(code);
+        }
+        Err(_) => return Err(StaticCode::RateLimited),
+    };
     let ticket = loop {
         match service
             .arrivals
@@ -73,6 +80,7 @@ pub async fn arrive(
     if service.drain.is_cancelled() || full {
         return Err(StaticCode::Busy);
     }
+    prepare(service, identity).await?;
     let allowance = database(
         "ledger.allowance",
         service.ledger.allowance(identity, service.now()),
@@ -84,6 +92,9 @@ pub async fn arrive(
         .allow(rate_key(identity), true, rule.calls_per_minute as usize)
     {
         return Err(StaticCode::RateLimited);
+    }
+    if !ledger_ready(&service.ledger).await {
+        return Err(StaticCode::AccountingUnavailable);
     }
     if capability == Capability::Transcription && !allowance.transcription {
         return Err(StaticCode::FundingRequired);
@@ -120,9 +131,6 @@ pub async fn admit(
     reservation: Reservation,
 ) -> Result<Admitted, StaticCode> {
     let provider = route.provider;
-    if !ledger_ready(&service.ledger).await {
-        return Err(StaticCode::AccountingUnavailable);
-    }
     let capability = reservation.capability();
     let permit = service
         .calls

@@ -531,7 +531,7 @@ pub struct Preparation {
 
 #[derive(Clone, Debug)]
 pub struct Budget {
-    pub id: i64,
+    pub id: Option<i64>,
     pub kind: BudgetKind,
     pub period: Option<Period>,
     pub limit: NanoUsd,

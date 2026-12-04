@@ -26,6 +26,15 @@ Bound the complete run with the test runner's timeout; CI also has job deadlines
 need no database, run `cargo test -p ai-domain -p ai-providers --locked`. The process probes also
 need `psql`, `pg_dump` and `openssl` on the path.
 
+The load probe holds 1,000 keep-alive connections of one pass on `GET /v1/allowance` and checks
+that an honest caller's allowance read and text call stay within twice their idle latency. Run it
+against a release build, as production runs; a debug build spends the machine on pass verification:
+
+```sh
+cargo build --locked --release --bin windmill-ai
+python3 tests/operations/load_review.py --binary target/release/windmill-ai
+```
+
 Build and probe the shipping image from the same directory:
 
 ```sh
@@ -161,7 +170,9 @@ by verified owner access under the monthly cap.
 Change tier limits, model mappings and prices through a reviewed configuration diff. Record the
 source and date for every rate and provider count bound, advance the price version when rates
 change, run the policy and accounting tests, then build a new image. A price is per token or per
-minute as its field states; do not paste a per-million-token price into a per-token field.
+minute as its field states; do not paste a per-million-token price into a per-token field. A changed
+limit decides calls and allowance reads from the restart on; the budgets doors show it once a call
+is admitted on that budget.
 
 Rotate a pass key by pinning the new public key before the issuer signs under it. Keep the old
 public key through its last pass's expiry, then remove it. Production rejects `test-` key IDs and

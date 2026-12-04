@@ -102,7 +102,7 @@ fn sample_call() -> Call {
 fn sample_budgets() -> Vec<Budget> {
     vec![
         Budget {
-            id: 1,
+            id: Some(1),
             kind: BudgetKind::AccountMonth,
             period: Some(Period::new(1798761600000, 1801440000000).unwrap()),
             limit: usd("0.5"),
@@ -110,7 +110,7 @@ fn sample_budgets() -> Vec<Budget> {
             held: usd("0.02"),
         },
         Budget {
-            id: 2,
+            id: Some(2),
             kind: BudgetKind::Grant,
             period: Some(Period::new(1800000000000, 1802592000000).unwrap()),
             limit: usd("7"),
@@ -414,7 +414,7 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
     let shared = SharedLedger {
         budgets: vec![
             Budget {
-                id: 3,
+                id: Some(3),
                 kind: BudgetKind::FreeMonth,
                 limit: usd("100"),
                 spent: usd("50"),
@@ -422,7 +422,7 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
                 ..sample_budgets().remove(0)
             },
             Budget {
-                id: 4,
+                id: Some(4),
                 kind: BudgetKind::BackgroundMonth,
                 limit: usd("30"),
                 spent: usd("1.5"),
@@ -430,7 +430,7 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
                 ..sample_budgets().remove(0)
             },
             Budget {
-                id: 5,
+                id: Some(5),
                 kind: BudgetKind::BackgroundDay,
                 period: Some(Period::new(1799971200000, 1800057600000).unwrap()),
                 limit: usd("3"),

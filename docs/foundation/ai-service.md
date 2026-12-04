@@ -345,8 +345,8 @@ different operations can change the result.
 ### §5.6 An installation that became an account
 
 A free account's month counts what its device spent before it signed in. When an account's pass
-names an `installation`, the service records that binding the first time it verifies such a pass,
-on any route. From then on:
+names an `installation`, the service records that binding the first time it resolves such a
+pass's tier or reads a call for it (§7). From then on:
 
 - the installation's calls pinned to the current UTC month count toward the account's allowance for
   that month, held and spent alike, and its calls in flight count as the account's;
@@ -495,8 +495,9 @@ one thing to a caller: ask for the same `callId` again (§6.4).
 
 A request refused before dispatch answers a status and `{code, allowance}`; a live session's
 refusals arrive as §6.6 says. `allowance` is null when
-the service cannot know it, on a 401 and on `accounting_unavailable`, and on every refusal of
-background work (§3), which has none. A caller branches on `code`,
+the service cannot know it, on a 401 and on `accounting_unavailable`; on `rate_limited` and `busy`,
+which it answers without reading the ledger; and on every refusal of background work (§3), which
+has none. A caller branches on `code`,
 never on the status.
 
 | Status | Codes |
@@ -747,9 +748,10 @@ session runs steps 1 to 4 and then §6.6.
    that is still bringing the same `callId` to admission. A known one leaves the pipeline here
    (§6.4).
 3. Check the load (§5.7).
-4. Resolve the tier, opening an owner grant when one is due (§3), and check the call-start rate
-   (§5.7). Check that the tier has the capability and that the principal's allowance does not
-   already answer a refusal (§6.3). Nothing of the body has been read.
+4. Resolve the tier, recording a binding (§5.6) and opening an owner grant when one is due (§3),
+   and check the call-start rate (§5.7). Check that the tier has the capability and that the
+   principal's allowance does not already answer a refusal (§6.3). Nothing of the body has been
+   read.
 5. Read the body within `BODY_DEADLINE`. One that declares more than `MAX_TEXT_BODY` is refused as
    `too_large` before any of it is read, and one that grows past it as it arrives. One still
    arriving when the service begins to stop is refused as `busy`. Validate it (§6.2).
