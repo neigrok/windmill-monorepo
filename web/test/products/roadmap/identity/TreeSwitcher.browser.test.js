@@ -60,6 +60,40 @@ test('Chromium: the title menu reads as I.12 draws it, its guide last after a ha
 });
 
 for (const engine of ['Chromium', 'WebKit']) {
+  test(`${engine}: a long title menu ends 16px above the window's edge and scrolls to its last row`, async () => {
+    const rows = Array.from({ length: 40 }, (_, index) => ({ id: `tree-${index}`, title: `Roadmap ${index + 1}`, origin: 'server', done: 1, total: 4 }));
+    await withSwitcher(rows, async (page) => {
+      await openMenu(page);
+      await page.getByRole('menuitem').filter({ hasText: 'Roadmap 40' }).waitFor();
+      const fit = () => page.getByRole('menu').evaluate((menu) => {
+        const box = menu.getBoundingClientRect();
+        const visible = (element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.top >= box.top && rect.bottom <= box.bottom && rect.bottom <= innerHeight;
+        };
+        return {
+          gap: innerHeight - Math.round(box.bottom),
+          scrolls: menu.scrollHeight > menu.clientHeight,
+          atEnd: Math.ceil(menu.scrollTop + menu.clientHeight) >= menu.scrollHeight,
+          heights: [...new Set([...menu.querySelectorAll('.st-switcher-row')].map((row) => row.getBoundingClientRect().height))],
+          last: visible([...menu.querySelectorAll('.st-switcher-row')].at(-1)),
+          guide: visible(menu.querySelector('#guide-row')),
+        };
+      });
+      assert.deepEqual(await fit(), { gap: 16, scrolls: true, atEnd: false, heights: [48], last: false, guide: false });
+      await page.getByRole('menu').hover();
+      await page.mouse.wheel(0, 5000);
+      await page.waitForFunction(() => {
+        const menu = document.querySelector('[role="menu"]');
+        return Math.ceil(menu.scrollTop + menu.clientHeight) >= menu.scrollHeight;
+      });
+      assert.deepEqual(await fit(), { gap: 16, scrolls: true, atEnd: true, heights: [48], last: true, guide: true });
+      await page.setViewportSize({ width: 1440, height: 480 });
+      await page.waitForFunction(() => innerHeight - Math.round(document.querySelector('[role="menu"]').getBoundingClientRect().bottom) === 16);
+      assert.deepEqual((({ gap, scrolls, heights }) => ({ gap, scrolls, heights }))(await fit()), { gap: 16, scrolls: true, heights: [48] });
+    }, { engine, height: 600, guide: 'Add guide' });
+  });
+
   test(`${engine}: tablet touch exposes 44px switcher actions before hover`, async () => {
     await withSwitcher([{ id: 'sail', title: 'Learn to sail', origin: 'server' }], async (page) => {
       await page.locator('#fixture [aria-haspopup="menu"]').tap();

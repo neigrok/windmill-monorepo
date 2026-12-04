@@ -36,7 +36,7 @@ window.entryReady = true;
 export function createTreeSwitcherHost(name) {
   let server, browser, webkitBrowser, origin, ready, cacheDir;
 
-  async function withSwitcher(rows, run, { engine = 'Chromium', width = 1440, touch = false, guide = null } = {}) {
+  async function withSwitcher(rows, run, { engine = 'Chromium', width = 1440, height = 900, touch = false, guide = null } = {}) {
     ready ??= (async () => {
       cacheDir = await mkdtemp(`${root}node_modules/.vite-tree-switcher-${name}-`);
       server = await createServer({ configFile: false, root, cacheDir,
@@ -68,7 +68,7 @@ export function createTreeSwitcherHost(name) {
     })();
     await ready;
     if (engine === 'WebKit') webkitBrowser ??= await webkit.launch({ headless: true });
-    const page = await (engine === 'WebKit' ? webkitBrowser : browser).newPage({ viewport: { width, height: 900 }, hasTouch: touch, reducedMotion: 'reduce' });
+    const page = await (engine === 'WebKit' ? webkitBrowser : browser).newPage({ viewport: { width, height }, hasTouch: touch, reducedMotion: 'reduce' });
     page.setDefaultTimeout(5000);
     page.setDefaultNavigationTimeout(20000);
     try {

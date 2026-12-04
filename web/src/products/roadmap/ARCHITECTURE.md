@@ -715,7 +715,8 @@ locked counts from the same unfiltered Board model as Focus ⌄'s up-next steps.
 `exactProgress` when both state counts are supplied, otherwise the truthful done/total `progressLabel`. Other
 roadmaps come from the device's copy's list. Readers never receive the owner sheet. `TreeSwitcher` is the row's
 equivalent from 744px and owns rename and delete: the title menu I.12 draws, a 320px surface of 36px rows under Yours,
-then New roadmap and Planted in public, and the guide's row last after a hairline. Its row actions appear on hover or while the row contains
+then New roadmap and Planted in public, and the guide's row last after a hairline. The menu ends 16px above the window's
+bottom edge, measured as it opens and on resize, and everything in it scrolls as one. Its row actions appear on hover or while the row contains
 keyboard focus, and stay visible on coarse-pointer tablets at 744–1023px, with 44px targets. Rename commits on
 Enter or blur; Escape cancels and returns focus to Rename. Keep or Escape in a delete confirmation returns focus
 to Delete; the next Escape closes the menu and returns focus to its trigger. Removing another tree moves focus
