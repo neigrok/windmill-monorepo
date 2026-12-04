@@ -206,7 +206,7 @@ core dumps are disabled.
 | Provider key or account refusal | Error |
 | Contradictory installation binding or owner funding cap | Error |
 | Free or background pool threshold, one Issue per pool kind | Warning |
-| Open provider fuse, conflicting Fund or Reopen | Warning |
+| Open provider fuse, conflicting Fund | Warning |
 | Background hour refusing, `background.hour` | Warning at most once an hour |
 | Unreadable threshold crossing, `ledger.drain_events` | Error |
 | Call the sweep cannot end, `sweep.end` with its code and cause | Error |
