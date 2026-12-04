@@ -1177,12 +1177,22 @@ TEST(pg_period_grants_an_erasure_closes_the_accounts_grants_in_the_service_and_t
   ledgers.ai.down = true;
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
   eraseTheAccount();
+  // The trigger stamps the erasure with the database's clock; the scenario runs on its own, an hour before the refund.
+  const long long erasedAt = static_cast<long long>(ledgers.clock.now);
+  {
+    PgLease lease{*pgTestPool()};
+    pqxx::work txn{*lease};
+    txn.exec("UPDATE period_grants SET erased_at_ms = $1, owed_since_ms = $1 WHERE erased_at_ms IS NOT NULL",
+             pqxx::params{erasedAt});
+    txn.commit();
+  }
   ledgers.ai.down = false;
   ledgers.passEvery(kHour, 2 * kHour);
 
   CHECK_EQ(rowsAsText(), std::string());
   REQUIRE_EQ(ledgers.ai.grants.size(), std::size_t{2});
-  for (const auto& [id, grant] : ledgers.ai.grants) CHECK(grant.closedAt.has_value() && *grant.closedAt <= refundAt);
+  CHECK(erasedAt < refundAt);
+  for (const auto& [id, grant] : ledgers.ai.grants) CHECK(grant.closedAt.has_value() && *grant.closedAt == erasedAt);
 }
 
 TEST(pg_period_grants_an_erasure_while_the_fund_is_in_flight_closes_what_the_fund_opened) {

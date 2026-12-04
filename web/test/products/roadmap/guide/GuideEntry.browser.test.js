@@ -125,7 +125,7 @@ test('a remote Guide arrival flashes the open title menu\'s guide row and a read
       const row = await guideRow(page);
       assert.equal(await flashing(row), false);
       await page.evaluate(() => window.setElsewhere('A new first line.\nThe rest remains private.'));
-      assert.equal(await row.locator('.st-guide-menu-row-detail').textContent(), 'A new first line.');
+      await row.locator('.st-guide-menu-row-detail').filter({ hasText: /^A new first line\.$/ }).waitFor();
       assert.equal(await flashing(row), motion !== 'reduce');
       await settled(page);
       await row.click();
