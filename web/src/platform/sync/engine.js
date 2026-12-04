@@ -239,7 +239,7 @@ export class BrowserSyncEngine {
     try {
       if (answer.changed) {
         this.telemetry.event('sync-writer', { durationMs: Math.ceil(answer.measurement.writerMs), queueMs: Math.ceil(answer.measurement.queueMs) });
-        await this.refresh();
+        await this.refresh({ committed: answer.revision });
         this.scheduleCleanup();
       }
       for (const event of context.telemetry) this.telemetry.event(event.event, { ...event, scopeKind: event.kind });
@@ -304,14 +304,15 @@ export class BrowserSyncEngine {
   }
 
   // Every publication reads every scope the active replica holds rows of, so a view or a read of any scope answers
-  // the device's rows whether or not anything observes it; the store shares the rows of a generation it has read.
-  async refresh() {
+  // the device's rows whether or not anything observes it; the store shares the rows of a generation it has read. One
+  // after this tab's own write at revision `committed` answers from what that write left in the store's memory.
+  async refresh({ committed } = {}) {
     try {
       const answer = await this.store.read((device) => {
         const replica = device.activeReplica;
         return [...new Set([...Object.keys(replica.confirmed), ...Object.keys(replica.spentIds)])]
           .map((scope) => ({ handle: replica.storageHandle, scope }));
-      });
+      }, { committed });
       this.publish(answer);
       if (this.coordination && this.coordination.replica !== this.activeReplica()) this.coordination.rekey(this.activeReplica());
       this.scheduleSender();
@@ -752,9 +753,13 @@ export class BrowserSyncEngine {
     this.scheduleSender();
   }
 
+  // A round reads the store, so one is armed only while there is work to send, or while a sign-out's flush waits for
+  // the round that finds nothing to send and so ends it.
   scheduleSender() {
     this.timers.clearTimeout(this.senderTimer);
-    if (!this.canSync() || this.sending || this.device.activeReplica.meta.state !== 'bound') return;
+    const flushing = this.device.meta.signOut?.phase === 'flush';
+    if (!this.canSync() || this.sending || this.device.activeReplica.meta.state !== 'bound'
+      || (!flushing && !hasWorkToSend(this.device.activeReplica, this.registry))) return;
     const delay = Math.max(0, this.wait.until - this.monotonic(), (this.helloRetryAt ?? 0) - this.monotonic(), (this.device.activeReplica.meta.pushRetryAt ?? 0) - this.now());
     this.senderTimer = this.timers.setTimeout(() => this.send().catch(() => {}), delay);
   }

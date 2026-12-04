@@ -142,7 +142,8 @@ session owner's closure of the bound account through the sign-out that ends it a
 `IndexedDBStore` (`store.js`) keeps the engine's device durably for every tab of its version.
 `transact(change, { readonly, initialize, scopes })` runs `change` synchronously on the device in one transaction and
 answers `{ result, device, revision, changed, previous, active, measurement }`, a throw or a Promise from `change`
-committing nothing; `read(scopes)` is a read-only one, and `cleanup(limit)`, `reopen()`, `close()` and `version`, the
+committing nothing; `read(scopes, { committed })` is a read-only one, and `cleanup(limit)`, which deletes the rows of
+generations no pointer names and opens no transaction while there are none, `reopen()`, `close()` and `version`, the
 IndexedDB version the tabs sharing the store lead and talk under (engine.md §7.8), complete it.
 
 Each store mutation uses one strict-durability IndexedDB transaction. Indexed reads precede the
@@ -191,7 +192,12 @@ Every publication, at open, after each write and whenever another tab's write mo
 scope the active replica holds rows of. So a view or a kit read of any scope, held or not, answers the device's
 rows, a scope another tab brought to the device after this tab opened included (engine.md §7.8). The store keeps
 the rows of each generation it has read, and this tab's writes update them in place, so a publication reads rows
-from IndexedDB only for a generation it does not hold whole, such as one another tab's write changed.
+from IndexedDB only for a generation it does not hold whole, such as one another tab's write changed. A publication
+after this tab's own write opens no transaction: `read(scopes, { committed })` answers from the controls and rows that
+write committed, and reads IndexedDB instead once this tab has committed again or a scope is not held whole. It does
+not see a write another tab committed after this tab's own, so it may trail that write until the other tab's `changed`
+message arrives and this tab reads the store. A pull chunk opens one transaction, its write; the sender arms a round
+only while the published replica has work to send, or while a sign-out's flush waits for the round that ends it.
 A read places each scope's rows as a share of its generation's version: the plain frozen object of that
 version, made when something first reads it, which still answers that version's rows after later writes; it keeps
 only the rows each later write replaced, never another copy of the scope. The order of its keys is unspecified, as it
