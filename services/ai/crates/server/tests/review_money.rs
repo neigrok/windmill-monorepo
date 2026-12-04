@@ -719,6 +719,181 @@ async fn a_rate_limited_count_is_named_on_the_call_line_and_on_the_refusal_its_b
     );
 }
 
+async fn counting_provider() -> (String, tokio::task::JoinHandle<()>) {
+    let answer = concat!(
+        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"role\":\"assistant\",\"content\":[],\"usage\":{\"input_tokens\":10}}}\n\n",
+        "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n",
+        "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+    );
+    let router =
+        Router::new()
+            .route(
+                "/v1/messages/count_tokens",
+                post(|body: axum::body::Bytes| async move {
+                    Json(json!({"input_tokens": body.len() / 4}))
+                }),
+            )
+            .route(
+                "/v1/messages",
+                post(
+                    move || async move { ([(header::CONTENT_TYPE, "text/event-stream")], answer) },
+                ),
+            );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let provider = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (format!("http://{address}"), provider)
+}
+
+async fn text_call(router: &Router, bearer: &str, id: &str, body: &Value) -> u16 {
+    let response = tower::ServiceExt::oneshot(
+        router.clone(),
+        axum::http::Request::put(format!("/v1/calls/{id}/text"))
+            .header(header::AUTHORIZATION, format!("Bearer {bearer}"))
+            .body(Body::from(body.to_string()))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    let status = response.status().as_u16();
+    tokio::time::timeout(
+        Duration::from_secs(30),
+        axum::body::to_bytes(response.into_body(), 4 * 1024 * 1024),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    status
+}
+
+#[tokio::test]
+async fn many_principals_flooding_the_count_door_hold_one_place_each_and_an_honest_call_is_still_counted()
+ {
+    let logs = Captured::new(Keep::EveryLine);
+    let _capturing = logs.start();
+    let db = Database::new().await;
+    let (url, provider) = counting_provider().await;
+    let service = service(&db, None, Some(url)).await;
+    let router = public_router(service.clone());
+    let flood_start = std::time::Instant::now();
+    let flood: Vec<_> = (0..60)
+        .flat_map(|principal| (0..4).map(move |lane| (principal, lane)))
+        .map(|(principal, lane)| {
+            let router = router.clone();
+            let bearer = pass(&format!("flood_{principal}"));
+            tokio::spawn(async move {
+                for call in 0..30 {
+                    if flood_start.elapsed() > Duration::from_secs(3) {
+                        break;
+                    }
+                    text_call(
+                        &router,
+                        &bearer,
+                        &format!("flood_{principal:03}_{lane}_{call:03}_count_review"),
+                        &json!({"model":"small","messages":[{"role":"user","parts":[{"text":"flood"}]}],"output":{"maxTokens":10},"cache":false}),
+                    )
+                    .await;
+                }
+            })
+        })
+        .collect();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let honest = text_call(
+        &router,
+        &pass("honest"),
+        "honest_call_under_a_count_flood",
+        &json!({"model":"large","system":["You are a calm coach. ".repeat(500)],"messages":[{"role":"user","parts":[{"text":"How do I keep going?"}]}],"output":{"maxTokens":2000},"cache":true}),
+    )
+    .await;
+    for lane in flood {
+        lane.await.unwrap();
+    }
+    let call = service
+        .ledger
+        .lookup(
+            &identity("honest").principal,
+            &CallerId::new("honest_call_under_a_count_flood".into()).unwrap(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    let door: Vec<_> = logs
+        .calls("call.text")
+        .into_iter()
+        .filter(|line| line["message"] == "call ended" && line["id"] == json!(call.id))
+        .map(|line| line.get("count_door").cloned())
+        .collect();
+    provider.abort();
+    drop(service);
+    db.finish().await;
+    assert_eq!(honest, 200);
+    assert_eq!(door, [None], "the honest call was counted by the provider");
+}
+
+#[tokio::test]
+async fn callers_who_hang_up_while_their_count_waits_give_their_places_back() {
+    use tokio::io::AsyncWriteExt;
+    let logs = Captured::new(Keep::EveryLine);
+    let _capturing = logs.start();
+    let db = Database::new().await;
+    let (url, provider) = counting_provider().await;
+    let service = service(&db, None, Some(url)).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let served = public_router(service.clone());
+    let server = tokio::spawn(async move { axum::serve(listener, served).await.unwrap() });
+    let mut callers = Vec::new();
+    for principal in 0..50 {
+        let bearer = pass(&format!("hangup_{principal}"));
+        for lane in 0..4 {
+            let body = json!({"model":"small","messages":[{"role":"user","parts":[{"text":"x"}]}],"output":{"maxTokens":10},"cache":false}).to_string();
+            let mut socket = tokio::net::TcpStream::connect(address).await.unwrap();
+            let request = format!(
+                "PUT /v1/calls/hangup_{principal:03}_{lane}_count_review/text HTTP/1.1\r\nHost: fixture\r\nAuthorization: Bearer {bearer}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(request.as_bytes()).await.unwrap();
+            callers.push(socket);
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    drop(callers);
+    tokio::task::yield_now().await;
+    let start = std::time::Instant::now();
+    let honest = text_call(
+        &public_router(service.clone()),
+        &pass("honest"),
+        "honest_call_after_hang_ups",
+        &json!({"model":"large","system":["You are a calm coach. ".repeat(500)],"messages":[{"role":"user","parts":[{"text":"How do I keep going?"}]}],"output":{"maxTokens":2000},"cache":true}),
+    )
+    .await;
+    let waited = start.elapsed();
+    let call = service
+        .ledger
+        .lookup(
+            &identity("honest").principal,
+            &CallerId::new("honest_call_after_hang_ups".into()).unwrap(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    let door: Vec<_> = logs
+        .calls("call.text")
+        .into_iter()
+        .filter(|line| line["message"] == "call ended" && line["id"] == json!(call.id))
+        .map(|line| line.get("count_door").cloned())
+        .collect();
+    server.abort();
+    provider.abort();
+    drop(service);
+    db.finish().await;
+    println!("the honest call answered after {waited:?}");
+
+    assert_eq!(honest, 200);
+    assert_eq!(door, [None]);
+    assert!(waited < Duration::from_millis(500));
+}
+
 #[tokio::test]
 async fn unsupported_provider_content_drains_to_eof_and_charges_reservation() {
     let db = Database::new().await;

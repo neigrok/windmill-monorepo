@@ -169,8 +169,10 @@ or `unavailable` (spec §8.1). A fallback reserves several times the counted inp
 `subject_exhausted` refusal with a `count_door` may have fitted with a count. A steady `rate_limited`
 stream means the organization's counting limit is below the service's pace: read it on the
 console's rate limits page, then ask for a higher one or lengthen `COUNT_PACE` in the adapter. A
-steady `paced` stream means text calls arrive faster than the pace lets counts leave; shorten
-`COUNT_PACE` only as far as that limit allows.
+steady `paced` stream means more principals ask for a count at once than the line serves before
+their deadlines, 121 places at `COUNT_PACE`, or one principal asks for several at once; shorten
+`COUNT_PACE` only as far as that limit allows. A steady `deadline` stream means the provider takes
+longer than `COUNT_ROOM` to answer a count.
 
 A refused call has no ledger row. Investigate its bounded refusal code and time window instead.
 `subject_exhausted` names the principal's own allowance; `free_day_exhausted` and

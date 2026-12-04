@@ -104,8 +104,11 @@ difference.
 ## Task and content lifetimes
 
 A service-owned task retains each admitted call after its HTTP reader disconnects. The provider
-adapter follows no redirect. It paces its counts and retries nothing but a count the provider
-rate-limited, once, when its `retry-after` ends within the count's deadline (spec §8.1). A malformed
+adapter follows no redirect. Its counts wait in one line that sends them a pace apart, one place to
+a principal, and turns away at once a count whose turn would leave no room for the answer; a count
+dropped while it waits gives its place back. It retries nothing but a count the provider
+rate-limited, once, when its `retry-after` leaves that room before the count's deadline (spec
+§8.1). A malformed
 or oversized provider stream is drained with content discarded, bounded by the call deadline. Only
 known unconsumed work releases a reservation.
 Live provider writes have a one-second deadline; cancellation drops the unfinished transport write.

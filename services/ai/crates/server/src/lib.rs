@@ -858,7 +858,7 @@ async fn serve_text(
             return reject(&service, &identity, StaticCode::InvalidRequest, "call.text").await;
         }
     };
-    let count = match adapter.count(&prepared).await {
+    let count = match adapter.count(&prepared, &rate_key(&identity)).await {
         Ok(count) => count,
         Err(failure) => {
             if failure.key_account_fault {

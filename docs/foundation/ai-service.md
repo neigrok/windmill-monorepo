@@ -822,16 +822,20 @@ principal.
   standard tier, and may be enforced over intervals as short as a second; a 429 may carry
   `retry-after` in seconds.
 - Each count has `COUNT_DEADLINE` from its start, and within it the adapter, in this order:
-  - sends counts no closer together than `COUNT_PACE`, which keeps the service under the lowest
-    standard tier's limit, and does not send a count whose turn falls after its deadline;
-  - on a 429, holds every count until its `retry-after`, at most `COUNT_HOLD_MAX`, and asks once
-    more when that ends before the deadline;
+  - lines counts up and sends them one at a time, no closer together than `COUNT_PACE`, which keeps
+    the service under the lowest standard tier's limit. A count takes a place in the line only when
+    its turn leaves `COUNT_ROOM` before its deadline for the answer, and a principal holds one
+    place; any other count falls back at once. A count abandoned before its turn gives its place
+    back. The principal is held in memory for its place and never sent;
+  - on a 429, holds every count not yet sent until its `retry-after`, at most `COUNT_HOLD_MAX`, and
+    asks once more through the same line when that still leaves `COUNT_ROOM`;
   - otherwise falls back to the byte ceiling of §5.3, the last resort. A tighter ceiling is used
     only once a proof that it holds for any UTF-8 input is written here.
 - A count that did not come from the first answer is named on its request's line as `count_door`
   (§10): `retried` when the second answer counted it, and for a fallback `rate_limited` (a 429 with
-  no `retry-after`, a hold that lasts past the deadline, or a second 429), `paced` (no turn before
-  the deadline), `deadline` (no answer before it) or `unavailable` (any other failure).
+  no `retry-after`, a hold that leaves no room before the deadline, or a second 429), `paced` (no
+  place in the line with room before the deadline, or a principal's second place), `deadline` (no
+  answer before the deadline) or `unavailable` (any other failure).
 - With `cache` on, it places a five-minute cache breakpoint after the tools and system prompt and one
   at the end of the conversation so far, and no other kind.
 - Each model in the tier table has a profile saying how it takes reasoning and effort; the adapter
@@ -947,7 +951,7 @@ Configuration, with the values the service ships with:
 | `COUNT_MARGIN` | 2% and 64 tokens | `HOURLY_FUSE` | $20 a provider |
 | `CALLS_IN_FLIGHT_MAX`, `ARRIVALS_PER_PRINCIPAL` | 256, 4 | `OWNER_GRANTS_MAX` | 25 a month |
 | `CALL_RETENTION` | 90 days | `COUNT_DEADLINE` | 2 s |
-| `COUNT_PACE`, `COUNT_HOLD_MAX` | 12.5 ms, 60 s | | |
+| `COUNT_PACE`, `COUNT_ROOM`, `COUNT_HOLD_MAX` | 12.5 ms, 500 ms, 60 s | | |
 | `READS_PER_MINUTE` | 120 | `LIVE_SLICE` | 60 s of audio |
 | `MAX_SESSION`, `LIVE_IDLE` | 55 min, 60 s | `MAX_TURN`, `MIN_TURN` | 60 s, 1 s of audio |
 | `LIVE_OPEN`, `LIVE_EXTEND` | 10 s, 5 s | `LIVE_CLOSE_WAIT`, `TURN_WAIT` | 10 s, 30 s |
@@ -1033,7 +1037,7 @@ Configuration, with the values the service ships with:
 | A provider, unreachable | Its calls end `unconsumed` with `provider_unavailable`; the other provider's go on. |
 | A provider, breaking answers part-way | Each such call ends `assumed` and costs its reservation; a live session costs the audio it carried. The provider's fuse may trip and pause it; the other provider's calls go on. |
 | The database | Every new call is refused as `accounting_unavailable`. A call in flight is read to its end and settled when the database returns, or ended `assumed`. |
-| The provider's counting door | Past its pace and one wait the deadline allows, text reservations fall back to one token a byte and grow severalfold, so a call near the end of a budget is refused that would have fitted. Each such line names its `count_door`. |
+| The provider's counting door | Past what its line serves before a deadline and one wait the deadline allows, text reservations fall back to one token a byte and grow severalfold, so a call near the end of a budget is refused that would have fitted. Each such line names its `count_door`. |
 | This service, restarted | New calls are refused as `busy` until the calls in flight finish, at most `DRAIN` (§7). Live sessions are cut. Lingering answers and held pictures are lost. |
 | This service, down | Coach and Talk stop, and Echoes derives nothing until it returns. A paid period's grant waits owed in the backend, which funds it once the service answers. Sync, the journal and the log are untouched. |
 | The network edge cutting a long answer | The call goes on; its caller asks for the `callId` again (§6.4). |

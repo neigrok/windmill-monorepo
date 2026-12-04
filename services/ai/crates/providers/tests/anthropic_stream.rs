@@ -54,38 +54,65 @@ fn cache_breakdown_must_reconcile_and_usage_must_exist() {
 }
 
 #[test]
-fn counts_leave_the_door_a_pace_apart_and_one_that_cannot_leave_before_its_deadline_falls_back() {
+fn a_count_door_keeps_one_place_a_principal_and_turns_away_at_once_what_its_line_cannot_serve_with_room_to_answer()
+ {
+    let door = CountDoor::new(Instant::now());
     let now = Instant::now();
-    let deadline = now + Duration::from_millis(30);
-    let mut door = CountDoor {
-        next: now,
-        closed_until: now,
-    };
-    let slots: Vec<_> = (0..4).map(|_| door.slot(now, deadline)).collect();
+    let deadline = now + COUNT_DEADLINE;
+    let first = door.enter("account:a", now, deadline);
+    assert!(first.is_ok());
     assert_eq!(
-        slots,
-        [
-            Ok(now),
-            Ok(now + COUNT_PACE),
-            Ok(now + 2 * COUNT_PACE),
-            Err(CountFallback::Paced),
-        ]
+        door.enter("account:a", now, deadline).err(),
+        Some(CountFallback::Paced),
+        "a principal already in line holds no second place"
     );
-    door.close(now + Duration::from_millis(10));
-    door.close(now + Duration::from_millis(5));
-    let later = now + Duration::from_millis(40);
+    let places: Vec<_> = (0..200)
+        .map(|index| door.enter(&format!("installation:{index}"), now, deadline))
+        .collect();
+    let served = (COUNT_DEADLINE - COUNT_ROOM).as_micros() / COUNT_PACE.as_micros();
     assert_eq!(
-        door.slot(later, later + COUNT_DEADLINE),
-        Ok(later),
-        "a door closed in the past holds nothing back"
+        places.iter().filter(|place| place.is_ok()).count() as u128,
+        served,
+        "the last place starts its turn with COUNT_ROOM left before the deadline"
     );
-    door.close(later + COUNT_DEADLINE);
+    assert!(
+        places[served as usize..]
+            .iter()
+            .all(|place| place.as_ref().err() == Some(&CountFallback::Paced))
+    );
+    drop(places);
+    drop(first);
+    assert!(door.line().waiting.is_empty(), "every place is given back");
+    door.close(now + COUNT_DEADLINE - COUNT_ROOM + Duration::from_millis(1));
     assert_eq!(
-        door.slot(later, later + COUNT_DEADLINE),
-        Err(CountFallback::RateLimited)
+        door.enter("account:a", now, deadline).err(),
+        Some(CountFallback::RateLimited),
+        "a hold that leaves no room before the deadline"
     );
-    assert_eq!(
-        door.slot(later, later + COUNT_DEADLINE + Duration::from_millis(1)),
-        Ok(later + COUNT_DEADLINE)
+    assert!(
+        door.enter("account:a", now, deadline + Duration::from_millis(1))
+            .is_ok()
     );
+}
+
+#[tokio::test]
+async fn a_count_in_line_leaves_a_pace_after_the_last_and_a_hold_that_begins_while_it_waits_stops_it()
+ {
+    let door = CountDoor::new(Instant::now());
+    let start = Instant::now();
+    let deadline = start + COUNT_DEADLINE;
+    let first = door.enter("account:a", start, deadline).unwrap();
+    let second = door.enter("account:b", start, deadline).unwrap();
+    let third = door.enter("account:c", start, deadline).unwrap();
+    assert_eq!(first.turn(deadline).await, Ok(()));
+    let left = door.line().next - COUNT_PACE;
+    assert_eq!(second.turn(deadline).await, Ok(()));
+    assert!(door.line().next - COUNT_PACE >= left + COUNT_PACE);
+    door.close(Instant::now() + Duration::from_millis(100));
+    let (third, ()) = tokio::join!(third.turn(deadline), async {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        door.close(Instant::now() + COUNT_DEADLINE);
+    });
+    assert_eq!(third, Err(CountFallback::RateLimited));
+    assert!(door.line().waiting.is_empty());
 }

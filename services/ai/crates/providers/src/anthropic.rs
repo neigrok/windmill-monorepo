@@ -1,5 +1,5 @@
-use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::collections::{BTreeMap, HashSet};
+use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -13,7 +13,7 @@ use reqwest::{
     header::{HeaderMap, HeaderValue},
 };
 use serde_json::{Value, json};
-use tokio::time::Instant;
+use tokio::{sync::Semaphore, time::Instant};
 use zeroize::Zeroize;
 
 use crate::{
@@ -124,6 +124,7 @@ impl PreparedText {
 
 const COUNT_DEADLINE: Duration = Duration::from_secs(2);
 const COUNT_PACE: Duration = Duration::from_micros(12_500);
+const COUNT_ROOM: Duration = Duration::from_millis(500);
 const COUNT_HOLD_MAX: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -161,25 +162,102 @@ pub struct InputCount {
 }
 
 struct CountDoor {
+    turn: Semaphore,
+    line: Mutex<CountLine>,
+}
+
+struct CountLine {
     next: Instant,
     closed_until: Instant,
+    waiting: HashSet<String>,
+}
+
+struct CountPlace<'door> {
+    door: &'door CountDoor,
+    principal: String,
+}
+
+impl CountLine {
+    fn refusal(&self, deadline: Instant) -> CountFallback {
+        if self.closed_until + COUNT_ROOM > deadline {
+            return CountFallback::RateLimited;
+        }
+        CountFallback::Paced
+    }
 }
 
 impl CountDoor {
-    fn slot(&mut self, now: Instant, deadline: Instant) -> Result<Instant, CountFallback> {
-        let slot = now.max(self.next).max(self.closed_until);
-        if slot >= deadline {
-            if self.closed_until >= deadline {
-                return Err(CountFallback::RateLimited);
-            }
-            return Err(CountFallback::Paced);
+    fn new(now: Instant) -> Self {
+        Self {
+            turn: Semaphore::new(1),
+            line: Mutex::new(CountLine {
+                next: now,
+                closed_until: now,
+                waiting: HashSet::new(),
+            }),
         }
-        self.next = slot + COUNT_PACE;
-        Ok(slot)
     }
 
-    fn close(&mut self, until: Instant) {
-        self.closed_until = self.closed_until.max(until);
+    fn line(&self) -> MutexGuard<'_, CountLine> {
+        self.line.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    fn enter(
+        &self,
+        principal: &str,
+        now: Instant,
+        deadline: Instant,
+    ) -> Result<CountPlace<'_>, CountFallback> {
+        let mut line = self.line();
+        let turn =
+            now.max(line.next).max(line.closed_until) + COUNT_PACE * line.waiting.len() as u32;
+        if turn + COUNT_ROOM > deadline {
+            return Err(line.refusal(deadline));
+        }
+        if !line.waiting.insert(principal.to_owned()) {
+            return Err(CountFallback::Paced);
+        }
+        Ok(CountPlace {
+            door: self,
+            principal: principal.to_owned(),
+        })
+    }
+
+    fn close(&self, until: Instant) {
+        let mut line = self.line();
+        line.closed_until = line.closed_until.max(until);
+    }
+}
+
+impl CountPlace<'_> {
+    async fn turn(self, deadline: Instant) -> Result<(), CountFallback> {
+        let last_start = deadline - COUNT_ROOM;
+        let Ok(Ok(_turn)) = tokio::time::timeout_at(last_start, self.door.turn.acquire()).await
+        else {
+            return Err(self.door.line().refusal(deadline));
+        };
+        loop {
+            let opens = {
+                let mut line = self.door.line();
+                if line.closed_until > last_start {
+                    return Err(CountFallback::RateLimited);
+                }
+                let opens = line.next.max(line.closed_until);
+                let now = Instant::now();
+                if opens <= now {
+                    line.next = now.max(opens + COUNT_PACE);
+                    return Ok(());
+                }
+                opens
+            };
+            tokio::time::sleep_until(opens).await;
+        }
+    }
+}
+
+impl Drop for CountPlace<'_> {
+    fn drop(&mut self) {
+        self.door.line().waiting.remove(&self.principal);
     }
 }
 
@@ -187,7 +265,7 @@ pub struct Anthropic {
     client: Client,
     messages_url: Url,
     count_url: Url,
-    count_door: Mutex<CountDoor>,
+    count_door: CountDoor,
     carry_key: CarryKey,
 }
 
@@ -234,10 +312,7 @@ impl Anthropic {
             count_url: base
                 .join("v1/messages/count_tokens")
                 .map_err(|_| ProviderFailure::configuration())?,
-            count_door: Mutex::new(CountDoor {
-                next: Instant::now(),
-                closed_until: Instant::now(),
-            }),
+            count_door: CountDoor::new(Instant::now()),
             carry_key,
         })
     }
@@ -411,7 +486,11 @@ impl Anthropic {
         })
     }
 
-    pub async fn count(&self, prepared: &PreparedText) -> Result<InputCount, ProviderFailure> {
+    pub async fn count(
+        &self,
+        prepared: &PreparedText,
+        principal: &str,
+    ) -> Result<InputCount, ProviderFailure> {
         let deadline = Instant::now() + COUNT_DEADLINE;
         let fallback = |reason| {
             Ok(InputCount {
@@ -426,16 +505,13 @@ impl Anthropic {
         object.remove("stream");
         object.remove("max_tokens");
         for attempt in [CountSource::Provider, CountSource::Retried] {
-            let slot = self
-                .count_door
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .slot(Instant::now(), deadline);
-            let slot = match slot {
-                Ok(slot) => slot,
+            let place = match self.count_door.enter(principal, Instant::now(), deadline) {
+                Ok(place) => place,
                 Err(reason) => return fallback(reason),
             };
-            tokio::time::sleep_until(slot).await;
+            if let Err(reason) = place.turn(deadline).await {
+                return fallback(reason);
+            }
             let asked = async {
                 let response = self
                     .client
@@ -495,11 +571,9 @@ impl Anthropic {
                 {
                     return Err(failure);
                 }
-                Ok(Err((failure, Some(wait)))) if failure.http_status == Some(429) => self
-                    .count_door
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .close(Instant::now() + wait),
+                Ok(Err((failure, Some(wait)))) if failure.http_status == Some(429) => {
+                    self.count_door.close(Instant::now() + wait)
+                }
                 Ok(Err((failure, None))) if failure.http_status == Some(429) => {
                     return fallback(CountFallback::RateLimited);
                 }
