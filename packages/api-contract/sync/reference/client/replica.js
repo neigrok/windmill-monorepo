@@ -210,7 +210,7 @@ export class Replica {
   // or a cancellation of this replica carries.
   carriesGesture(gestureId) {
     return this.outbox.some((entry) => entry.gestureId === gestureId)
-      || this.notices.some((notice) => notice.id.slice('notice:'.length, notice.id.lastIndexOf('/')) === gestureId)
+      || this.notices.some((notice) => typeof notice?.id === 'string' && notice.id.slice('notice:'.length, notice.id.lastIndexOf('/')) === gestureId)
       || this.journal.some((act) => act.actId === gestureId)
       || this.inverses.some((request) => request.requestId === gestureId || request.inverseActId === gestureId)
       || this.cancellations.some((cancellation) => cancellation.inverseActId === gestureId);
