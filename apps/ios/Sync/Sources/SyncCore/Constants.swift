@@ -9,6 +9,8 @@ public enum Constants {
   public static let lockTimeoutMs: Int64 = 2_000
   public static let pullFallbackMs: Int64 = 300_000
   public static let joinedPullFaultMs: Int64 = 300_000
+  // `backoffCeilingMs` and a 30-second margin.
+  public static let joinedPullGapMs: Int64 = 330_000
   public static let backoffBaseMs: Int64 = 1_000
   public static let backoffCeilingMs: Int64 = 300_000
   public static let backoffLiveCeilingMs: Int64 = 30_000

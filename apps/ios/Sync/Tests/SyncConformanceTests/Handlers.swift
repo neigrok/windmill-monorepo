@@ -18,6 +18,22 @@ enum Handlers {
       try ClientSteps.run(input, registry: ServerHandlers.roadmap) { PlannedDevice($0, registry: ServerHandlers.roadmap, limits: $1) }
     },
     "journal/claim-edit.json": { try JournalHandlers.claimEdit($0) },
+    "refusal/pull-faults.json": { input in
+      var faults = PullFaults()
+      return ["returns": .array(try input.member("events").asArray().map { event -> JSON in
+        switch try event.member("op").asString() {
+        case "failed":
+          let scopes = try event.member("scopes").asArray().map { try ScopeRef(json: $0) }
+          return faults.failed(scopes, status: Int(try event.member("status").asInteger()), at: try event.member("now").asInteger())?.json ?? .null
+        case "served":
+          faults.served(at: try event.member("now").asInteger())
+          return .null
+        default:
+          faults.ended(try ScopeRef(json: event.member("scope")))
+          return .null
+        }
+      })]
+    },
     "journal/content-clock.json": { input in
       ["stamp": try ContentClock.next(pair: input["pair"], observed: input["observed"], now: input.member("now").asInteger(), actor: input.member("actor").asString())]
     },
@@ -28,7 +44,7 @@ enum Handlers {
         "PULL_MAX_SCOPES": JSON(Constants.pullMaxScopes), "PULL_MAX_BYTES": JSON(Constants.pullMaxBytes),
         "MAX_SKEW_MS": JSON(Constants.maxSkewMs), "K_POISON": JSON(Constants.kPoison),
         "LOCK_TIMEOUT_MS": JSON(Constants.lockTimeoutMs), "PULL_FALLBACK_MS": JSON(Constants.pullFallbackMs),
-        "JOINED_PULL_FAULT_MS": JSON(Constants.joinedPullFaultMs),
+        "JOINED_PULL_FAULT_MS": JSON(Constants.joinedPullFaultMs), "JOINED_PULL_GAP_MS": JSON(Constants.joinedPullGapMs),
         "BACKOFF_BASE_MS": JSON(Constants.backoffBaseMs), "BACKOFF_CEILING_MS": JSON(Constants.backoffCeilingMs),
         "BACKOFF_LIVE_CEILING_MS": JSON(Constants.backoffLiveCeilingMs), "LIVE_PING_MS": JSON(Constants.livePingMs),
         "LIVE_PONG_MS": JSON(Constants.livePongMs), "REQUEST_TIMEOUT_MS": JSON(Constants.requestTimeoutMs),

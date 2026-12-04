@@ -1083,6 +1083,11 @@ struct JoinedPredictions {
     Set((command.writeTargets ?? []).filter { $0.from != $0.key.id }.flatMap { registry.governedScopes(of: $0.key) })
   }
 
+  // The scopes that hold an acknowledged command's joined predictions, which the puller pulls each alone.
+  func waiting(in replica: LoadedReplica) -> Set<ScopeRef> {
+    Set(replica.loadedEntries.flatMap { of($0.entry).map(\.scope) })
+  }
+
   // Each joined prediction of `command`, while its projection is uncovered.
   func of(_ command: OutboxEntry) -> [(scope: ScopeRef, delta: Delta)] {
     guard command.state == .acked, let predictions = command.predictions else { return [] }

@@ -110,20 +110,15 @@ struct BackoffTests {
     #expect(doubts.k(Self.tree) == 2 && doubts.nextDue == 47_000)
   }
 
-  // §7.7 a scope whose pulls the server keeps failing is due for release once its failures have run five minutes; a page
-  // of the scope, a new seat and a release start the run afresh, and a 401 or a 426 is no fault.
-  @Test func aJoinedScopesFailedPullsAreDueOnceTheyHaveRunJoinedPullFaultMs() {
-    var faults = PullFaults()
-    #expect(faults.failed([Self.tree, Self.overlay], status: 500, at: 1_000) == [])
-    #expect(faults.failed([Self.tree, Self.overlay], status: 401, at: 400_000) == [])
-    #expect(faults.failed([Self.tree, Self.overlay], status: 426, at: 400_000) == [])
-    faults.answered(Self.overlay)
-    #expect(faults.failed([Self.tree, Self.overlay], status: 503, at: 300_999) == [])
-    #expect(faults.failed([Self.tree, Self.overlay], status: 500, at: 301_000) == [Self.tree])
-    #expect(faults.failed([Self.tree, Self.overlay], status: 500, at: 600_998) == [])
-    #expect(faults.failed([Self.tree, Self.overlay], status: 500, at: 600_999) == [Self.overlay])
-    faults.clear()
-    #expect(faults.failed([Self.tree], status: 502, at: 900_000) == [])
-    #expect(faults.failed([Self.tree], status: 502, at: 1_200_000) == [Self.tree])
+  // §7.7, beside refusal/pull-faults.json: the traces that found the batch and 4xx faults make nothing due.
+  @Test func aPoisonNeighbourInAFailedBatchAndA429ThenA400MakeNothingDue() {
+    var batched = PullFaults()
+    batched.served(at: 1)
+    #expect(batched.failed([Self.tree, Self.overlay], status: 503, at: 0) == nil)
+    #expect(batched.failed([Self.tree, Self.overlay], status: 503, at: 300_000) == nil)
+    var refused = PullFaults()
+    refused.served(at: 1)
+    #expect(refused.failed([Self.tree], status: 429, at: 0) == nil)
+    #expect(refused.failed([Self.tree], status: 400, at: 300_000) == nil)
   }
 }

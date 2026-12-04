@@ -653,7 +653,10 @@ final class EngineCore: Sendable {
       }
       switch outcome {
       case .answered(let reply):
-        if case .answered(.ok) = reply { diagnostics.succeeded(operation) }
+        if case .answered(.ok) = reply {
+          diagnostics.succeeded(operation)
+          pullFaults.withLock { $0.served(at: clock.wall.reading().mono) }
+        }
         return (reply, invocation.kind.withLock { $0 })
       case .timedOut:
         if !Task.isCancelled {

@@ -345,10 +345,10 @@ extension Store {
   // MARK: Pulling (§7.5, §7.9)
 
   // What the scopes asked make of `replica`'s next request; nil when the replica is no longer active.
-  public func pullPlan(_ scopes: [ScopeRef], replica id: String) throws -> PullPlan? {
+  public func pullPlan(_ scopes: [ScopeRef], replica id: String, joined: JoinedPull = .together) throws -> PullPlan? {
     try read { tx in
       guard try tx.activeReplica().utf8.elementsEqual(id.utf8), let replica = try tx.replica(id, journal: .unread) else { return nil }
-      return planners.pages.plan(scopes, in: replica)
+      return planners.pages.plan(scopes, in: replica, joined: joined)
     }
   }
 

@@ -120,37 +120,47 @@ package struct Doubts: Sendable {
   }
 }
 
-// §7.7 the runs of failed pulls that bound a joined scope's wait, on the monotonic clock; a process starts with none. A
-// pull the server answers with a failure (any status but 200, a 401's pause and a 426's stop) extends the run of each
-// scope it named; a page of the scope ends it, and a pull with no answer neither extends nor ends it.
+// §7.7 the runs of failed pulls that bound a joined scope's wait, on the monotonic clock; a process starts with none. Only
+// a pull of the scope alone that the server answers 5xx extends its run: a batch's failure may be another scope's, and a
+// 4xx (a 429 among them) is no fault of the scope. A run ends at a page of the scope, at a release that committed, and
+// when no such failure came for `joinedPullGapMs`. A failure that finds the run `joinedPullFaultMs` old while some
+// request was answered 200 since the run began, so the server is up, makes the scope due.
 package struct PullFaults: Sendable {
-  var runs: [ScopeRef: Int64] = [:]
+  struct Run {
+    var first: Int64
+    var last: Int64
+  }
+
+  var runs: [ScopeRef: Run] = [:]
+  var servedAt: Int64?
 
   package init() {}
 
-  // A pull of `scopes` the server answered with `status` at `now`: the scopes whose failures have run
-  // `joinedPullFaultMs`, each of whose runs then ends, for the puller to release.
-  package mutating func failed(_ scopes: [ScopeRef], status: Int, at now: Int64) -> [ScopeRef] {
-    guard ![200, 401, 426].contains(status) else { return [] }
-    var due: [ScopeRef] = []
-    for scope in scopes {
-      guard let first = runs[scope] else {
-        runs[scope] = now
-        continue
-      }
-      guard now - first >= Constants.joinedPullFaultMs else { continue }
-      runs[scope] = nil
-      due.append(scope)
-    }
-    return due
+  // A hello, push or pull the server answered 200 at `now`.
+  package mutating func served(at now: Int64) {
+    servedAt = now
   }
 
-  package mutating func answered(_ scope: ScopeRef) {
+  // A pull of `scopes` the server answered with `status` at `now`: the scope due for release, or nil.
+  package mutating func failed(_ scopes: [ScopeRef], status: Int, at now: Int64) -> ScopeRef? {
+    guard scopes.count == 1, (500...599).contains(status), let scope = scopes.first else { return nil }
+    guard var run = runs[scope], now - run.last <= Constants.joinedPullGapMs else {
+      runs[scope] = Run(first: now, last: now)
+      return nil
+    }
+    run.last = now
+    runs[scope] = run
+    guard now - run.first >= Constants.joinedPullFaultMs, let servedAt, servedAt >= run.first else { return nil }
+    return scope
+  }
+
+  package mutating func ended(_ scope: ScopeRef) {
     runs[scope] = nil
   }
 
   // A sign-in, a sign-out or a re-identify of the active replica starts every run afresh.
   package mutating func clear() {
     runs = [:]
+    servedAt = nil
   }
 }
