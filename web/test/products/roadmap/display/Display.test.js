@@ -7,7 +7,7 @@ import { beacon, withBrowserErrors, learnToSailNodes, boardEvents as events, foc
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '/src/styles/global.css';
 import BoardView from '/src/products/roadmap/board/BoardView.jsx';
@@ -33,12 +33,19 @@ window.openRoom = (nodes, completed, breakpoint, view) => {
     const [query, setQuery] = useState(() => new BoardQuery());
     const [highlighted, setHighlighted] = useState(null);
     const [topInset, setTopInset] = useState(0);
+    const [displayed, setDisplayed] = useState(true);
     const overlays = useGraphOverlays({ treeId: 'sail', band: breakpoint });
     window.setKinds = (kinds) => setQuery((current) => current.with({ kinds }));
+    window.dropDisplay = () => setDisplayed(false);
+    // A commit that outlasts the scheduler's 5ms slice, as on a busy device, leaves React's passive cleanup to a later task.
+    useLayoutEffect(() => {
+      const until = performance.now() + 20;
+      while (!displayed && performance.now() < until);
+    }, [displayed]);
     window.askedKinds = query.kinds;
     window.highlighted = highlighted;
     window.overlays = { legend: overlays.legend, minimap: overlays.minimap };
-    const display = view === 'board'
+    const display = !displayed ? null : view === 'board'
       ? React.createElement(BoardDisplay, { query, worn, onQuery: setQuery })
       : React.createElement(GraphDisplay, { kinds: legend, highlighted, onHighlight: setHighlighted, overlays, band: breakpoint });
     return React.createElement('div', { style: { '--content-safe-area-top': '0px' } },
@@ -161,6 +168,21 @@ test('Chromium: a kind filtered stands as one removable chip per kind between Fi
       assert.deepEqual([await chips(page), await page.evaluate(() => document.activeElement.textContent), await page.evaluate(() => window.askedKinds)],
         [[], 'Display', []]);
       assert.deepEqual((await events(page)).slice(-2), ['roadmap_board_filter {"count":1}', 'roadmap_board_filter {"count":0}']);
+    });
+  } finally { await page.close(); }
+});
+
+// On an update no click or key started, a slow commit yields before React's passive cleanup, so the row's observers still
+// hear the chips leave after their refs have gone.
+test('Chromium: the kind chips leaving the row on an update no person started leave no page error, and the row keeps the rest', async () => {
+  const page = await openRoom();
+  try {
+    await withBrowserErrors(page, async () => {
+      await page.evaluate(() => setKinds(['gold', 'sky']));
+      assert.deepEqual(await chips(page), ['Remove filter: Milestone', 'Remove filter: Sky']);
+      await page.evaluate(() => dropDisplay());
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      assert.deepEqual([await chips(page), await page.locator('.st-display-ruler').count(), await rowNames(page)], [[], 0, ['Board', 'Graph']]);
     });
   } finally { await page.close(); }
 });
