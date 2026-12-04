@@ -37,6 +37,7 @@ class EngineTelemetryTests {
             EngineEvent(EngineOperation.hello, EngineOutcome.refused, status = 401),
             EngineEvent(EngineOperation.storage, EngineOutcome.failure, "store-failure"),
             EngineEvent(EngineOperation.sync, EngineOutcome.failure),
+            EngineEvent(EngineOperation.read, EngineOutcome.failure, "decode", count = 3),
             EngineEvent(EngineOperation.commit, EngineOutcome.success),
         )) adapter.record(event)
         assertEquals(listOf(
@@ -49,6 +50,7 @@ class EngineTelemetryTests {
             "sync_engine" to mapOf("operation" to "hello", "outcome" to "refused", "status" to "401"),
             "sync_engine" to mapOf("operation" to "storage", "outcome" to "failure", "failure_kind" to "store-failure"),
             "sync_engine" to mapOf("operation" to "sync", "outcome" to "failure"),
+            "sync_engine" to mapOf("operation" to "read", "outcome" to "failure", "failure_kind" to "decode", "reads_failed" to "3"),
         ), telemetry.events)
         assertEquals(listOf(
             Triple("sync_pull", "SyncEngineFailure", mapOf("operation" to "pull", "outcome" to "failure", "failure_kind" to "http", "status" to "502")),
@@ -56,6 +58,7 @@ class EngineTelemetryTests {
             Triple("sync_live", "SyncEngineFailure", mapOf("operation" to "live", "outcome" to "failure", "failure_kind" to "malformed")),
             Triple("sync_storage", "SyncEngineFailure", mapOf("operation" to "storage", "outcome" to "failure", "failure_kind" to "store-failure")),
             Triple("sync_sync", "SyncEngineFailure", mapOf("operation" to "sync", "outcome" to "failure")),
+            Triple("sync_read", "SyncEngineFailure", mapOf("operation" to "read", "outcome" to "failure", "failure_kind" to "decode", "reads_failed" to "3")),
         ), telemetry.failures)
     }
 

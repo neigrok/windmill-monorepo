@@ -150,7 +150,7 @@ class Engine internal constructor(val registry: Registry, internal val store: En
     internal fun now(replica: ReplicaState) = clock.now() + replica.meta.member("serverOffsetMs").long()
     internal fun opaqueID() = identities.opaqueID()
     internal fun draw(bound: Int) = identities.draw(bound)
-    internal fun report(operation: EngineOperation, outcome: EngineOutcome, code: String? = null) = telemetry.offer(operation, outcome, code)
+    internal fun report(operation: EngineOperation, outcome: EngineOutcome, code: String? = null, count: Int? = null) = telemetry.offer(operation, outcome, code, count = count)
     internal fun ensureOpen() { if (closed) throw CommitFailure(CommitFailure.Kind.notWritable, "closed") }
     internal fun <T> write(operation: EngineOperation = EngineOperation.commit, body: (ReplicaState) -> T): T {
         val queued = writerObserver?.let { System.nanoTime() }
@@ -273,7 +273,7 @@ class Engine internal constructor(val registry: Registry, internal val store: En
     fun retainsRecord(scope: ScopeRef, key: RecordKey): Boolean = read(scope) { reader ->
         fun carries(content: Json): Boolean = content.items("d").any { it.recordKey == key } ||
             content.items("dependents").any(::carries)
-        reader.drawn(key.type, key.id) != null || device.current().readableNotices().any {
+        reader.drawn(key.type, key.id) != null || device.current().readableNotices(registry).any {
             it.scope == scope && carries(it.json.member("content"))
         } || device.current().spentId(scope, key) != null
     }
@@ -308,7 +308,7 @@ class Engine internal constructor(val registry: Registry, internal val store: En
     // D-17: true iff the active replica holds the notice. One it does not hold, or holds but cannot decode, is left alone: false,
     // nothing written or thrown.
     override fun dismissNotice(id: String): Boolean = write(EngineOperation.dismiss) { replica ->
-        val at = replica.notices.indexOfFirst { StoredNotice.decode(it)?.id == id }
+        val at = replica.notices.indexOfFirst { StoredNotice.decode(it, registry)?.id == id }
         if (at < 0) return@write false
         replica.notices[at] = replica.notices[at].with("dismissed" to Json.of(true))
         true

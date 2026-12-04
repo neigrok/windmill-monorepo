@@ -235,7 +235,7 @@ internal fun Engine.refuse(replica: ReplicaState, entry: Entry, event: String, c
     replica.settleEnded(if (orphan != null) "refused" else code)
     if (orphan != null) {
         if (folded.isEmpty()) return
-        val index = replica.notices.indexOfFirst { StoredNotice.decode(it)?.id == "notice:$orphan" }
+        val index = replica.notices.indexOfFirst { StoredNotice.decode(it, registry)?.id == "notice:$orphan" }
         if (index < 0) throw TransitionError()
         val notice = replica.notices[index]
         val content = notice.member("content")

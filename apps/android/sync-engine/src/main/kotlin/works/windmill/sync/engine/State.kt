@@ -97,20 +97,22 @@ internal class Entry(var json: Json) {
 
 internal data class OutboxDelta(val entry: Entry, val delta: Delta)
 
-// engine.md §7.6: a stored notice as a reader reads it. Stored notices come from older builds and other devices, so one of another
-// shape does not decode and hides only itself: every read passes over it and counts it, and nothing rewrites or deletes it.
-internal class StoredNotice private constructor(val json: Json) {
+// engine.md §7.6: a stored notice as a reader reads it: each part of its wire type, in a scope of a product the registry declares.
+// Stored notices come from older builds and other devices, so one that does not decode hides only itself: every read passes over
+// it and counts it, and nothing rewrites or deletes it.
+internal class StoredNotice private constructor(val json: Json, registry: Registry) {
     val id = json.member("id").str()
     val scope = ScopeRef(json.member("scope"))
+    val product = requireNotNull(registry.product(scope)) { "scope-of-no-product" }
     val code = RefusalCode(json.member("code").str())
     val content = content(json.member("content"))
     val at = json.member("at").long()
     val dismissed = json.flag("dismissed")
 
-    fun notice(product: String) = Notice(id, product, scope, code, json["detail"], content, at, dismissed)
+    val notice get() = Notice(id, product, scope, code, json["detail"], content, at, dismissed)
 
     companion object {
-        fun decode(json: Json): StoredNotice? = try { StoredNotice(json) } catch (_: IllegalArgumentException) { null }
+        fun decode(json: Json, registry: Registry): StoredNotice? = try { StoredNotice(json, registry) } catch (_: IllegalArgumentException) { null }
         private fun content(json: Json): NoticeContent = NoticeContent(json.items("d").map(::Delta), json["cmd"]?.let(::Command),
             json.items("dependents").map(::content), json["predictions"]?.arr()?.map(::ScopedDeltas), json["scope"]?.let(::ScopeRef))
     }
@@ -124,8 +126,8 @@ internal class ReplicaState(input: Json) {
     val outbox = input.items("outbox").map(::Entry).toMutableList()
     val notices = input.items("notices").toMutableList()
     // The stored notices that decode, in the order they were written; `unreadNotices` counts the rest.
-    fun readableNotices(): List<StoredNotice> = notices.mapNotNull(StoredNotice::decode)
-    val unreadNotices: Int get() = notices.size - readableNotices().size
+    fun readableNotices(registry: Registry): List<StoredNotice> = notices.mapNotNull { StoredNotice.decode(it, registry) }
+    fun unreadNotices(registry: Registry): Int = notices.size - readableNotices(registry).size
     val cursors = input.fields("cursors").toMutableMap()
     val known = input.fields("known").toMutableMap()
     val spent = input.fields("spentIds").toMutableMap()

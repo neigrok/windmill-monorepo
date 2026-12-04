@@ -124,8 +124,8 @@ internal class ObservationHub(private val engine: Engine) : AutoCloseable {
     private val retries = mutableMapOf<RecordsView.Key, Job>()
     private val notices = mutableMapOf<String, WeakReference<NoticesView>>()
     private var offersView: UndoOffers? = null
-    // The replica and count of the stored notices that do not decode, last reported.
-    private var reportedUnread: Pair<String, Int>? = null
+    // How many stored notices did not decode when that count was last reported.
+    private var reportedUnread = 0
     private var statusView: SyncStatus? = null
     private var smallRetry: Job? = null
     private var smallFailures = 0
@@ -169,14 +169,15 @@ internal class ObservationHub(private val engine: Engine) : AutoCloseable {
         if (!engine.closed) engine.report(EngineOperation.read, EngineOutcome.failure, "store-failure")
         null
     }
-    // A product's notices, but dismissed ones and those that do not decode, which the read counts and reports once per replica and count.
+    // A product's notices, but dismissed ones and those that do not decode. Their count is reported once it changes to a new
+    // non-zero value, and stands as reported once the report is queued.
     internal fun readNotices(product: String): NoticesView.Read {
         val replica = engine.device.current()
-        val read = NoticesView.Read(replica.readableNotices().filter { !it.dismissed && engine.registry.product(it.scope) == product }.map { it.notice(product) },
-            replica.unreadNotices)
+        val read = NoticesView.Read(replica.readableNotices(engine.registry).filter { !it.dismissed && it.product == product }.map { it.notice },
+            replica.unreadNotices(engine.registry))
         synchronized(mutex) {
-            if (read.unread > 0 && reportedUnread != replica.id to read.unread) engine.report(EngineOperation.read, EngineOutcome.failure, "decode")
-            reportedUnread = replica.id to read.unread
+            if (read.unread == 0) reportedUnread = 0
+            else if (read.unread != reportedUnread && engine.report(EngineOperation.read, EngineOutcome.failure, "decode", read.unread)) reportedUnread = read.unread
         }
         return read
     }
