@@ -9,11 +9,11 @@ on:
   workflow_dispatch:
     inputs:
       read:
-        description: principal (its budgets, grants and calls), call (the rows that carry a callId), row (one call by the service's numeric id) or budgets (the shared budgets and fuses)
+        description: principal (its budgets, grants and calls), call (the rows that carry a callId), row (one call by the service's numeric id), since (every call since an instant) or budgets (the shared budgets and fuses)
         required: true
         default: principal
         type: choice
-        options: [principal, call, row, budgets]
+        options: [principal, call, row, since, budgets]
       kind:
         description: For principal, the principal's kind
         required: false
@@ -21,7 +21,7 @@ on:
         type: choice
         options: [installation, account]
       id:
-        description: For principal, its id; for call, the caller's callId; for row, the service's numeric id
+        description: For principal, its id; for call, the caller's callId; for row, the service's numeric id; for since, epoch milliseconds
         required: false
         default: ''
         type: string
@@ -54,7 +54,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$READ" in
-            principal|call|row)
+            principal|call|row|since)
               if ! printf '%s' "$ID" | grep -Eqx '[A-Za-z0-9_-]{1,64}'; then
                 echo "An id is 1 to 64 characters of A-Z a-z 0-9 _ -." >&2
                 exit 1
@@ -64,6 +64,7 @@ jobs:
             principal) path="/internal/v1/principals/$KIND/$ID" ;;
             call) path="/internal/v1/calls?callId=$ID" ;;
             row) path="/internal/v1/calls/$ID" ;;
+            since) path="/internal/v1/calls?since=$ID" ;;
             budgets) path="/internal/v1/budgets" ;;
             *) echo "Unknown read." >&2; exit 1 ;;
           esac
