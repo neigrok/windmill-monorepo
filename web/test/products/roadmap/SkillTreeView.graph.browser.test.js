@@ -324,3 +324,81 @@ for (const width of [1440, 390]) {
     } finally { await page.close(); }
   });
 }
+
+hostTest('Chromium: a room that opens on the Graph hands the scene its picture before anything paints, and one that opens on the Board once the Board has painted, for the Graph to show', async () => {
+  const graph = await openHost();
+  try {
+    assert.deepEqual(await graph.page.evaluate(() => window.pictures), [{ steps: 3, boardPainted: false }]);
+    assert.deepEqual(graph.errors, []);
+  } finally { await graph.page.close(); }
+  const { page, errors } = await openHost({ surface: 'board' });
+  try {
+    await page.waitForFunction(() => window.pictures?.length === 1);
+    assert.deepEqual(await page.evaluate(() => window.pictures), [{ steps: 3, boardPainted: true }]);
+    await page.getByRole('radio', { name: 'Graph', exact: true }).click();
+    await page.locator('.st-roadmap-identity[data-view="tree"]').waitFor();
+    assert.deepEqual(await page.evaluate(() => ({ pictures: window.pictures.length, steps: [...window.scene.nodesById.keys()].sort() })),
+      { pictures: 1, steps: ['course', 'dock', 'wind'] });
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+// The place the room keeps for the Graph: its roadmap, the step it had open and the layout it was laid out with.
+const keptPlace = (page) => page.evaluate(() => {
+  const place = JSON.parse(localStorage.getItem('windmill:last-place') ?? 'null');
+  return place && { treeId: place.treeId, selectedId: place.selectedId, layout: place.layout };
+});
+
+hostTest('Chromium: while the Graph\'s picture is held, a step opened on the Board, by a card or by its link, is the step the drawn picture selects and the place keeps', async () => {
+  const opened = await openHost({ surface: 'board', holdIdle: true });
+  try {
+    await opened.page.locator('.st-board-card[data-step-id="wind"]').click();
+    await opened.page.getByRole('article', { name: 'Read the wind' }).waitFor();
+    assert.equal(await keptPlace(opened.page), null, 'no place is kept before the Graph has a picture');
+    assert.equal(await opened.page.evaluate(() => window.flushIdle()), 1);
+    await opened.page.waitForFunction(() => window.pictures?.length === 1);
+    assert.deepEqual({ place: await keptPlace(opened.page), scene: await opened.page.evaluate(() => window.sceneSelection) },
+      { place: { treeId: 't_5a11000000000001', selectedId: 'wind', layout: 'bubble' }, scene: 'wind' });
+    assert.deepEqual(opened.errors, []);
+  } finally { await opened.page.close(); }
+  const linked = await openHost({ surface: 'board', holdIdle: true, step: 'wind' });
+  try {
+    await linked.page.getByRole('article', { name: 'Read the wind' }).waitFor();
+    await linked.page.evaluate(() => window.flushIdle());
+    await linked.page.waitForFunction(() => window.pictures?.length === 1);
+    assert.deepEqual(await keptPlace(linked.page), { treeId: 't_5a11000000000001', selectedId: 'wind', layout: 'bubble' });
+    assert.deepEqual(linked.errors, []);
+  } finally { await linked.page.close(); }
+});
+
+hostTest('Chromium: a Coach preview drawn while the Graph\'s picture is held still stands over the picture once it is drawn', async () => {
+  const { page, errors } = await openHost({ surface: 'board', holdIdle: true });
+  try {
+    await page.evaluate(() => window.scene.showPreview({ marks: new Map([['wind', 'changed']]), links: [], model: { nodes: [], edges: [] } }));
+    await page.evaluate(() => window.flushIdle());
+    await page.waitForFunction(() => window.pictures?.length === 1);
+    assert.deepEqual(await page.evaluate(() => ({ previews: window.previews, standing: [...(window.scene.preview?.marks ?? [])] })), {
+      previews: [{ marks: [['wind', 'changed']], links: [] }, { marks: [['wind', 'changed']], links: [] }], standing: [['wind', 'changed']],
+    });
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+hostTest('Chromium: a held picture that cannot be drawn stops the room as a failed load does, reported as roadmap-load', async () => {
+  const { page } = await openHost({ surface: 'board', holdIdle: true, pictureFailure: true });
+  try {
+    await page.evaluate(() => window.flushIdle());
+    await page.getByRole('button', { name: 'Try again', exact: true }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.issues.map(({ operation, stack }) => `${operation} ${stack}`)), ['roadmap-load true']);
+  } finally { await page.close(); }
+});
+
+hostTest('Chromium: a room left before its held picture was drawn draws it as it goes, so the place it keeps is an opening\'s', async () => {
+  const { page, errors } = await openHost({ surface: 'board', holdIdle: true });
+  try {
+    await page.evaluate(() => window.fixtureUnmount());
+    assert.deepEqual({ pictures: await page.evaluate(() => window.pictures), place: await keptPlace(page) },
+      { pictures: [{ steps: 3, boardPainted: true }], place: { treeId: 't_5a11000000000001', selectedId: null, layout: 'bubble' } });
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});

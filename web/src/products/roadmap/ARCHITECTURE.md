@@ -134,9 +134,15 @@ composer close on their own failures.
 `room/useRoomLoad.js` loads a tree through its reading, constructs `SkillTree`, reads its steps' states from the domain
 (`model/domainReads.js`),
 runs layout and installs the render model in `SkillTreeScene` when one is available, then has the reading follow each
-change. Without WebGL2 it installs the tree and model with null scene bounds, seeds activity and starts following without
-any scene or camera calls. Layout is synchronous and cached by graph structure, effective engine and, for caption-aware
-engines, labels. The reading is `room/ReplicaReading.js` (Reading the device's copy, below).
+change. A room that opens on the Board (`useRoomView`'s `opensOn`, the view decision the tree's arrival will take) holds
+the Graph's first picture (`useGraphStructure`'s `holdPicture`) and draws it from the tree as it then stands once the
+page is idle after the Board's paint and at most two seconds after the Board first asked, at once, before the Graph
+shows, where the person switches to it first, and as the room leaves where it leaves first. Drawn late, it hands the scene
+again the states, arcs, selection and a Coach preview (the scene's `preview`) the room told it meanwhile, and keeps the
+step the person has open as the place's; no camera is kept for the roadmap until it is drawn, and a draw that throws
+reports `roadmap-load` and stands as a failed load. The kept place is read under the layout the draw used. Without WebGL2 it installs the tree and model with null scene bounds, seeds activity and
+starts following without any scene or camera calls. Layout is synchronous and cached by graph structure, effective
+engine and, for caption-aware engines, labels. The reading is `room/ReplicaReading.js` (Reading the device's copy, below).
 
 The repository judges its own reads, and `BoundaryFailure` says so to any catch above it. A failed activity read reports
 `roadmap-activity-load` and costs only the feed.
@@ -192,9 +198,11 @@ Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.j
   the device holds, asking nothing of the network first, once the scopes' stored rows are `loaded`, but only from a
   whole copy: the server's, the first pull of the roadmap's tree scope and, for the person's own, of their overlay of
   it having ended (`firstPullComplete`), or one the device made: it holds the `made:<tree>` row its create wrote, which
-  every account change lets go (`forgetReplicaRoom`), and which the creation's Undo keeps, so a roadmap an Undo has not yet taken away never reads unread (`HeldRoadmap.made`), or the server has sent nothing of it (the domain's `readRoadmap`; signed out, or made offline),
+  every account change lets go (`forgetReplicaRoom`), and which the creation's Undo keeps, so a roadmap an Undo has not yet taken away never reads unread (`HeldRoadmap.made`), or the server has sent nothing of it (the domain's `roadmapIsRead`; signed out, or made offline),
   so a roadmap made here stays read while its scopes boot in any order. Until then the room shows its loading skeleton, so its first view, its
-  counts and its Board are decided on the whole roadmap, never on the rows a pull under way has brought. The person's
+  counts and its Board are decided on the whole roadmap, never on the rows a pull under way has brought. While it waits, each publication
+  asks only whether the roadmap is read (`HeldRoadmap.readable`): `ReplicaRoadmap` reads the account on first asking, and the domain reads
+  each roadmap once while its records stay the same (`HeldRoadmap.tree`). The person's
   own roadmap also waits, while the server answers, for every roadmap its counts read through
   (`ReplicaRoadmap.countsRead`: each its steps open, and theirs); one still unread when the server goes quiet or out
   of reach stands unread on its step. Where the engine cannot reach the server (its `connection` is not `online`, or

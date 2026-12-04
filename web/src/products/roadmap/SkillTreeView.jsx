@@ -1,6 +1,6 @@
 // The roadmap room: repository -> domain -> layout -> scene, with the Board and chrome around the canvas; room/ owns each concern.
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './skilltree.css';
 import { useAuth } from '../../shell/auth/AuthProvider.jsx';
 import { useSignInDoor } from '../../shell/auth/SignInDoor.jsx';
@@ -84,7 +84,7 @@ import { frontierTarget } from './graph/viewport.js';
 
 const handle = () => ({ current: null });
 // What the seams reach for after render: the live objects, the chrome's DOM, and what the camera has been asked to frame.
-const roomHandles = () => ({ sceneRef: handle(), sessionRef: handle(), replicaRef: handle(), projectionRef: handle(), treeRef: handle(), standingTreeRef: handle(), viewRef: handle(), seedRef: handle() });
+const roomHandles = () => ({ sceneRef: handle(), sessionRef: handle(), replicaRef: handle(), projectionRef: handle(), treeRef: handle(), standingTreeRef: handle(), viewRef: handle(), opensRef: handle(), seedRef: handle() });
 const chromeAnchors = () => ({ canvasRef: handle(), rootRef: handle(), identityRef: handle(), boardLayerRef: handle(), legendDockRef: handle() });
 const cameraFraming = () => ({ insetsRef: handle(), firstFrameRef: handle(), graphRevealRef: handle() });
 
@@ -208,6 +208,10 @@ export function SkillTreeView({ treeId, demo = false }) {
   const view = useRoomView({ treeId, tree, loading, loadError, who, linkedStep: stepAddress.id, carried: treeVisit, scene, graphAvailability, anchors, onLeave: onLeaveView, onSwitched: onViewSwitched });
   const { decidedView, boardActive, canvasView, shownView, boardFacts, boardAwaitsRoadmap, switchView, onSwitchView } = view;
   room.viewRef.current = shownView;
+  room.opensRef.current = view.opensOn;
+  // The Graph's held picture is drawn before the Graph shows, else once the Board has painted.
+  useLayoutEffect(() => { if (canvasView) structure.drawPicture(); }, [canvasView, tree]);
+  useEffect(() => (canvasView ? undefined : structure.drawWhenIdle()), [canvasView, tree]);
 
   const graphMulti = canvasView && (selection.multiMode || selectedIds.size + selectedEdges.size > 1);
   const graphMultiRef = useRef(false);
@@ -260,13 +264,20 @@ export function SkillTreeView({ treeId, demo = false }) {
     else sceneRef.current?.revealNode(id);
     setSelectedId(id);
   }, [setSelectedId]);
+  // The session's tree is built on first asking: most reads ask only whether the room may write.
   const readEditAuthority = () => {
     const session = sessionRef.current;
     const currentSession = !loading && session?.treeId === treeId && !session.closed ? session : null;
     const ready = Boolean(currentSession?.ready);
-    const currentTree = currentSession ? new SkillTree(makeRenderable(currentSession.treeData()).tree) : null;
     const editable = owner && !session?.closed;
-    return { tree: currentTree, ready, editable, session, savingBlocked: !ready };
+    let currentTree;
+    return {
+      get tree() {
+        if (currentTree === undefined) currentTree = currentSession ? new SkillTree(makeRenderable(currentSession.treeData()).tree) : null;
+        return currentTree;
+      },
+      ready, editable, session, savingBlocked: !ready,
+    };
   };
   const { held: boardHeld, acts: boardActs } = useBoardActs({
     readEditAuthority, readInlineDraft: () => draftHost?.store.getSnapshot()?.draft,

@@ -619,6 +619,7 @@ export class SkillTreeScene {
     this.cancelReorder();
     this.toolContext.cancelMarquee?.();
     this.underPreview ??= { model: this.renderModel, states: new Map(this.nodeStates), viewpoint: this.getViewpoint() };
+    this.underPreview.preview = preview;
     this.redraw(preview.model);
     this.paintStates(preview.states);
     this.pendingFrame = null;
@@ -642,6 +643,9 @@ export class SkillTreeScene {
     this.proposalMarks.update(this.camera);
     this.overlaysDirty = true;
   }
+
+  // The proposal drawn over the picture, or null: a full load ends it (`setModel`), so whoever loads under it draws it again.
+  get preview() { return this.underPreview?.preview ?? null; }
 
   // End the preview: the picture, its states, its tools and its view as they would stand had no proposal been drawn.
   clearPreview() {

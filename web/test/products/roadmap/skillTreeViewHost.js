@@ -245,7 +245,9 @@ window.draftStore = stepDraftSession(document);
 window.fixtureNavigate = navigate;
 window.fixtureTheme = setAppearance;
 window.fixtureSignOut = () => requestNavigation({ key: 'fixture:signout', context: { kind: 'sign-out' }, run: () => { window.signOuts = (window.signOuts ?? 0) + 1; } });
-createRoot(document.getElementById('root')).render(React.createElement(ProductSessions, {
+const root = createRoot(document.getElementById('root'));
+window.fixtureUnmount = () => root.unmount();
+root.render(React.createElement(ProductSessions, {
   dataScope: scope.read, products: [{ session: { Provider: StepDraftProvider, Notice: StepDraftNotice } }],
 }, params.has('draftNavigation') ? React.createElement(DraftNavigationHost) : params.has('sceneFailure') ? React.createElement(ErrorBoundary, null, content) : content));
 `;
@@ -276,11 +278,26 @@ export class SkillTreeScene {
     this.getViewport = this.getBounds;
     this.subscribeViewport = () => () => {};
     this.isPointerActive = () => false;
-    this.setModel = (model) => { this.nodesById = new Map(model.nodes.map((node) => [node.id, node])); };
-    this.applyModel = this.setModel;
-    // Roadmap Coach's Preview, as the room asks it of the scene: each preview shown, by its marks and drawn links, and each end.
-    this.showPreview = (preview) => { (window.previews ??= []).push({ marks: [...preview.marks], links: preview.links.map((link) => link.from + '→' + link.to + ' ' + link.mark) }); };
-    this.clearPreview = () => { if (window.previews?.at(-1) !== 'cleared' && window.previews?.length) window.previews.push('cleared'); };
+    this.applyModel = (model) => { this.nodesById = new Map(model.nodes.map((node) => [node.id, node])); };
+    // Each first picture the room hands the scene: its steps, and whether the Board had painted a card by then. A full load
+    // ends a standing preview, as the scene's does.
+    this.setModel = (model) => {
+      if (new URLSearchParams(location.search).has('pictureFailure')) throw new Error('Fixture picture failure');
+      (window.pictures ??= []).push({ steps: model.nodes.length, boardPainted: document.querySelector('.st-board-card') !== null });
+      this.preview = null;
+      this.applyModel(model);
+    };
+    // Roadmap Coach's Preview, as the room asks it of the scene: each preview shown, by its marks and drawn links, and each
+    // end; \`preview\` is the one standing.
+    this.preview = null;
+    this.showPreview = (preview) => {
+      this.preview = preview;
+      (window.previews ??= []).push({ marks: [...preview.marks], links: preview.links.map((link) => link.from + '→' + link.to + ' ' + link.mark) });
+    };
+    this.clearPreview = () => {
+      this.preview = null;
+      if (window.previews?.at(-1) !== 'cleared' && window.previews?.length) window.previews.push('cleared');
+    };
     this.setViewportInsets = (insets) => { window.cameraInsets = insets; };
     this.revealNode = (id) => {
       window.revealed.push(id);
@@ -496,7 +513,7 @@ function others(manyTrees) {
   ];
 }
 
-export async function openHost({ browserName = 'chromium', width = 1440, height = 1000, role = 'owner', surface = 'tree', milestone = false, single = false, crash = false, crashBoard = false, runtimeBoardCrash = false, demo = false, clipboardRefused = false, draftNavigation = false, large = false, empty = false, shell = false, legend = false, fixedClock = false, described = false, allDone = false, broad = false, coached = false, manyTrees = false, touch = false, motion = false, appUrl = false, pathOnly = false, storageRefused = false, longTitle = false, noWebgl2 = false, born = false, sceneFailure = false, address = null, auth = null, loadFailure = false, workspace = null, visibility = 'public', emptyAccount = false, subtree = false, overlays = [], displayCrash = false, sixKinds = false } = {}) {
+export async function openHost({ browserName = 'chromium', width = 1440, height = 1000, role = 'owner', surface = 'tree', milestone = false, single = false, crash = false, crashBoard = false, runtimeBoardCrash = false, demo = false, clipboardRefused = false, draftNavigation = false, large = false, empty = false, shell = false, legend = false, fixedClock = false, described = false, allDone = false, broad = false, coached = false, manyTrees = false, touch = false, motion = false, appUrl = false, pathOnly = false, storageRefused = false, longTitle = false, noWebgl2 = false, born = false, sceneFailure = false, address = null, auth = null, loadFailure = false, workspace = null, visibility = 'public', emptyAccount = false, subtree = false, overlays = [], displayCrash = false, sixKinds = false, holdIdle = false, step = null, pictureFailure = false } = {}) {
   await ready;
   const page = await browsers.get(browserName).newPage({ viewport: { width, height }, reducedMotion: motion ? 'no-preference' : 'reduce', hasTouch: touch });
   page.setDefaultTimeout(firstPage ? 15000 : 10000);
@@ -571,10 +588,25 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
   if (auth) params.set('auth', auth);
   if (address === '?view') params.set('view', '1');
   if (role === 'reader' && !appUrl) params.set('view', '1');
-  for (const [name, enabled] of Object.entries({ milestone, single, crash, crashBoard, runtimeBoardCrash, displayCrash, demo, clipboardRefused, draftNavigation, large, empty, shell, legend, described, allDone, broad, coached, longTitle, noWebgl2, born, sceneFailure, sixKinds })) {
+  for (const [name, enabled] of Object.entries({ milestone, single, crash, crashBoard, runtimeBoardCrash, displayCrash, demo, clipboardRefused, draftNavigation, large, empty, shell, legend, described, allDone, broad, coached, longTitle, noWebgl2, born, sceneFailure, sixKinds, pictureFailure })) {
     if (enabled) params.set(name, '1');
   }
   if (born) await page.addInitScript((tree) => sessionStorage.setItem('windmill:born', tree), TREE);
+  // The page's idle callbacks wait until the test runs them (`window.flushIdle()`).
+  if (holdIdle) {
+    await page.addInitScript(() => {
+      const queued = new Map();
+      let next = 1;
+      window.requestIdleCallback = (callback) => { queued.set(next, callback); return next++; };
+      window.cancelIdleCallback = (id) => { queued.delete(id); };
+      window.flushIdle = () => {
+        const callbacks = [...queued.values()];
+        queued.clear();
+        for (const callback of callbacks) callback({ didTimeout: false, timeRemaining: () => 50 });
+        return callbacks.length;
+      };
+    });
+  }
   if (noWebgl2) {
     await page.addInitScript(() => {
       window.graphIdentitySeen = false;
@@ -592,7 +624,8 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
     });
   }
   const path = address === '/t/' ? `/t/${tree}` : '/roadmap-host-test';
-  const hash = address === '#/t/' ? `#/t/${tree}` : address === '#/demo' ? '#/demo' : pathOnly || address === '/t/' || address === '?view' ? '' : `#/app/${tree}`;
+  const room = address === '#/t/' ? `#/t/${tree}` : address === '#/demo' ? '#/demo' : pathOnly || address === '/t/' || address === '?view' ? '' : `#/app/${tree}`;
+  const hash = step === null ? room : `${room}?step=${step}`;
   await page.goto(`${origin}${path}?${params}${hash}`);
   if (sceneFailure) {
     await page.getByRole('button', { name: 'Reload', exact: true }).waitFor();
@@ -610,7 +643,7 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
   }
   await page.waitForFunction(() => Boolean(window.session?.treeData()) && window.engine.getSnapshot().connection === 'online', null, { timeout: 30000 });
   // The room holds its roadmap, the demo's too: the identity draws a roadmap's progress only once it does.
-  if (!crash) await page.locator('.st-roadmap-progress').waitFor({ timeout: 30000 });
+  if (!crash && step === null) await page.locator('.st-roadmap-progress').waitFor({ timeout: 30000 });
   // The account's copy has pulled each of its roadmaps, so nothing the test does meets a pull still arriving.
   if (owns && signedIn && !subtree) await pulled(page, (count) => window.session.roadmap().list('account').filter((row) => row.title).length === count, 1 + others(manyTrees).length * (emptyAccount ? 0 : 1));
   if (role === 'reader' && surface === 'board' && !crash) await page.getByRole('radio', { name: 'Board', exact: true }).click();

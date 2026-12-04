@@ -25,8 +25,9 @@ export function useRoomView({ treeId, tree, loading, loadError, who, linkedStep,
   const graphAvailable = graphAvailability === 'available';
   const graphSettled = graphAvailability !== 'pending';
 
+  const decide = (facts) => initialView({ saved: viewPrefs.lastView(treeId), owner: facts.owner, reader: facts.reader, empty: facts.empty, born: peekBorn(treeId), carried, linkedStep, canAddFirstStep: facts.owner, graphAvailable });
   if (view === null && tree && graphSettled) {
-    const decision = initialView({ saved: viewPrefs.lastView(treeId), owner, reader, empty: tree.nodes.length === 0, born: peekBorn(treeId), carried, linkedStep, canAddFirstStep: owner, graphAvailable });
+    const decision = decide({ owner, reader, empty: tree.nodes.length === 0 });
     setView(decision.view);
     // An owner's room also says what it knows of the trees its steps open, so a release that reads none shows.
     initialDecisionRef.current = owner ? { ...decision, trees: Openings.known(tree.nodes) } : decision;
@@ -104,8 +105,15 @@ export function useRoomView({ treeId, tree, loading, loadError, who, linkedStep,
     if (boardCrashed) identityRef.current?.querySelector(CHOSEN_VIEW)?.focus();
   }, [boardCrashed]);
 
+  // The view a roadmap the load has read will show, as the decision above will take it once the tree arrives: a load that
+  // opens on the Board holds the Graph's picture until the Board has painted. Null while the Graph may yet be unavailable.
+  const opensOn = (facts) => {
+    if (!graphSettled) return null;
+    return viewToShow(view ?? decide(facts).view, { crashed: boardCrashed, loaded: true, empty: facts.empty, canAddFirstStep: facts.owner }, graphAvailable);
+  };
+
   return {
-    decidedView: view, shownView, boardActive, canvasView: !boardActive, boardFacts, boardMounted, switchView, crashBoard,
+    decidedView: view, shownView, boardActive, canvasView: !boardActive, boardFacts, boardMounted, switchView, crashBoard, opensOn,
     // A Board standing in for an unloaded roadmap names nothing; a failed load offers no Graph, whose error would cover the row.
     boardAwaitsRoadmap: boardActive && !boardFacts.loaded,
     onSwitchView: (!graphAvailable || boardCanShow({ ...boardFacts, crashed: false })) && !(boardActive && loadError) ? switchView : null,

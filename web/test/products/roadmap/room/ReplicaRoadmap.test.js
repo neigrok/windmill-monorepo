@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RoadmapProduct } from '../../../../../packages/api-contract/sync/reference/roadmap/product.js';
 import { Harness } from '../../../platform/domain-kit/harness.js';
-import { roadmapRegistry } from '../domain/vectors.js';
+import { readFileSync } from 'node:fs';
+import { roadmapRegistry, runRead } from '../domain/vectors.js';
 import { CreateRoadmap, CreateSubtree } from '../../../../src/products/roadmap/domain/roadmaps.js';
 import { CreateStep } from '../../../../src/products/roadmap/domain/steps.js';
 import { Complete, SetPointer } from '../../../../src/products/roadmap/domain/progress.js';
@@ -96,4 +97,45 @@ test('of two kinds that wear one hue, the legend shows the one born first', asyn
   } finally {
     a.close();
   }
+});
+
+test('a roadmap a pull is still bringing waits without being read, and once read the domain reads it once while it stays the same', async () => {
+  const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
+  try {
+    const { tree } = committed(await a.runner.runAct(new CreateRoadmap('My year', { steps: [{ key: 'sail', label: 'Learn to sail' }], links: [] })));
+    const served = a.engine.observe(RoadmapScopes.tree(tree)).getSnapshot().drawn.map((record) => ({ ...record, ru: 1_800_000_000_000 }));
+    let reads = 0;
+    class Counted extends HeldRoadmap {
+      copy(registry) {
+        reads += 1;
+        return super.copy(registry);
+      }
+    }
+    const pulling = new Counted({ id: tree, tree: served, read: false });
+    assert.deepEqual({ state: new ReplicaRoadmap(roadmapRegistry, tree, [pulling]).state, readable: pulling.readable, reads },
+      { state: 'waiting', readable: false, reads: 0 });
+
+    const whole = new Counted({ id: tree, tree: served, read: true });
+    const first = new ReplicaRoadmap(roadmapRegistry, tree, [whole]);
+    const second = new ReplicaRoadmap(roadmapRegistry, tree, [whole]);
+    assert.deepEqual({ states: [first.state, second.state], titles: [first.seed.title, second.seed.title], same: first.account.trees.get(tree) === second.account.trees.get(tree), reads },
+      { states: ['open', 'open'], titles: ['My year', 'My year'], same: true, reads: 1 });
+  } finally {
+    a.close();
+  }
+});
+
+test('a held roadmap is readable exactly where the domain reads it as read, in every roadmap case of the replica corpus', () => {
+  const cases = JSON.parse(readFileSync(new URL('../../../../../packages/api-contract/roadmap/domain/replica.json', import.meta.url), 'utf8'))
+    .filter(({ input }) => input.operation === 'roadmap');
+  const answers = cases.map(({ name, input }) => {
+    const held = new HeldRoadmap({ id: input.id, record: input.listed ?? null, tree: input.tree, overlay: input.overlay?.drawn ?? [],
+      queued: input.overlay?.queued ?? [], read: input.read, made: input.made ?? false });
+    return { name, readable: held.readable, domain: held.tree(roadmapRegistry).read === 'loaded' };
+  });
+  assert.deepEqual(answers, cases.map(({ name, input }) => {
+    const read = runRead(input).read === 'loaded';
+    return { name, readable: read, domain: read };
+  }));
+  assert.equal(cases.length, 10);
 });
