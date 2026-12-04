@@ -350,11 +350,22 @@ fn a_missing_table_and_a_lost_database_report_their_own_causes_and_no_statement_
 
 #[test]
 fn a_ledger_report_repeated_within_a_minute_reaches_sentry_once_for_each_cause() {
+    let subscriber = tracing_subscriber::registry()
+        .with(
+            Targets::new()
+                .with_default(LevelFilter::OFF)
+                .with_targets(telemetry::SERVICE_CRATES.map(|name| (name, LevelFilter::TRACE))),
+        )
+        .with(telemetry::json_lines(Captured(Arc::new(Mutex::new(
+            vec![],
+        )))));
     let events = sentry::test::with_captured_events(|| {
-        for _ in 0..3 {
-            telemetry::report_failure("ledger.settle", "owner_grant_cap", None);
-        }
-        telemetry::report_failure("ledger.settle", "owner_grant_cap", Some("restarting"));
+        tracing::subscriber::with_default(subscriber, || {
+            for _ in 0..3 {
+                telemetry::report_failure("ledger.settle", "owner_grant_cap", None);
+            }
+            telemetry::report_failure("ledger.settle", "owner_grant_cap", Some("restarting"));
+        });
     });
     assert_eq!(
         events
@@ -418,6 +429,16 @@ fn a_slow_statement_is_reported_by_its_own_operation_and_leaves_the_next_one_cle
         installation: Some(format!("slow-installation-{name}")),
         client: Client::Ios,
     };
+    let subscriber = tracing_subscriber::registry()
+        .with(
+            Targets::new()
+                .with_default(LevelFilter::OFF)
+                .with_targets(telemetry::SERVICE_CRATES.map(|name| (name, LevelFilter::TRACE))),
+        )
+        .with(telemetry::json_lines(Captured(Arc::new(Mutex::new(
+            vec![],
+        )))));
+    let _scope = tracing::subscriber::set_default(subscriber);
     let mut answers = None;
     let events = sentry::test::with_captured_events(|| {
         answers = Some(runtime.block_on(async {

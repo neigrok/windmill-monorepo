@@ -11,7 +11,7 @@ use tokio::sync::Mutex;
 const SERVICE_LOCK: i64 = 6_291_402_738_116_021;
 const RETENTION_MS: i64 = 90 * 86_400_000;
 const ABANDONED_REPLIES: usize = 3;
-pub const STATEMENT_TIMEOUT: Duration = Duration::from_secs(4);
+pub const STATEMENT_TIMEOUT: Duration = Duration::from_millis(4500);
 
 struct Session {
     connection: PoolConnection<Postgres>,
