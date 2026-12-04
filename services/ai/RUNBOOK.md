@@ -287,8 +287,8 @@ The answers being read are bounded one at a time (`MAX_PROVIDER_RESPONSE`), not 
 Linux, so many long answers in flight on top of full bounds can reach the limit. A provider stops an
 answer at its tier's `output_ceiling` in tokens, far below `MAX_PROVIDER_RESPONSE`; the measurement's
 stub provider did not, and up to `CALLS_IN_FLIGHT_MAX` calls can be in flight at once. Bounding the
-answers in flight together is the node `bound-provider-answers-in-flight` in the dogfood tree
-(`t_9362d9bc883e0a1e`).
+answers in flight together is the node `bound-provider-answers-in-flight` in the AI service's tree
+(`t_a5720f70278c1833`).
 
 `backend/test/deploy/ai_infrastructure_test.py` holds the limit, these bounds, `LINGER_PER_PRINCIPAL`,
 `CALLS_IN_FLIGHT_MAX`, `LIVE_SESSIONS_MAX`, `MAX_PROVIDER_RESPONSE` and each tier's `output_ceiling`
