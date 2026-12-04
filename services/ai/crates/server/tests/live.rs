@@ -1,3 +1,5 @@
+mod capture;
+
 use ai_domain::{
     Admission, AdmissionOutcome, CallState, CallerId, Client, Identity, ModelClass, ModelRoute,
     Plan, Principal, Provider, Reservation, Stop,
@@ -13,12 +15,12 @@ use ai_server::{
 };
 use ai_storage::Ledger;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use capture::{Captured, Keep};
 use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
-    io::{self, Write},
     net::SocketAddr,
     sync::{
         Arc, Mutex,
@@ -38,34 +40,12 @@ use tokio_tungstenite::{
 };
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
-use tracing_subscriber::prelude::*;
 
 type Caller = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
-#[derive(Clone, Default)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
-
-impl Write for Captured {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Captured {
-    type Writer = Self;
-    fn make_writer(&'a self) -> Self {
-        self.clone()
-    }
-}
-
 impl Captured {
     fn calls(&self) -> Vec<Value> {
-        String::from_utf8(self.0.lock().unwrap().clone())
-            .unwrap()
+        self.text()
             .lines()
             .map(|line| serde_json::from_str::<Value>(line).unwrap())
             .filter(|line| line["operation"] == "call.transcription")
@@ -487,10 +467,8 @@ async fn a_caller_that_closes_before_ended_finds_its_last_message_in_the_result_
 
 #[tokio::test]
 async fn a_caller_whose_connection_drops_without_closing_is_cut_as_gone_and_a_broken_frame_fails() {
-    let logs = Captured::default();
-    let _scope = tracing::subscriber::set_default(
-        tracing_subscriber::registry().with(ai_server::telemetry::json_lines(logs.clone())),
-    );
+    let logs = Captured::new(Keep::EveryLine);
+    let _capturing = logs.start();
     let scenario = async {
         let live = Live::start(Arc::new(Notify::new()), false).await;
         let fixture = fixtures();
@@ -707,10 +685,8 @@ async fn a_cut_sessions_connection_closes_with_the_session_though_the_caller_nev
 #[tokio::test]
 async fn a_caller_that_goes_quiet_is_cut_as_gone_after_live_quiet_and_its_place_opens_to_the_next_session()
  {
-    let logs = Captured::default();
-    let _scope = tracing::subscriber::set_default(
-        tracing_subscriber::registry().with(ai_server::telemetry::json_lines(logs.clone())),
-    );
+    let logs = Captured::new(Keep::EveryLine);
+    let _capturing = logs.start();
     let scenario = async {
         let live = Live::start(Arc::new(Notify::new()), false).await;
         let fixture = fixtures();
@@ -1222,10 +1198,8 @@ async fn forty_words_that_pile_up_behind_a_burst_wait_all_reach_a_reading_caller
 #[tokio::test]
 async fn a_caller_that_stops_reading_is_cut_as_gone_unread_once_one_write_passes_the_writers_deadline_and_its_place_opens()
  {
-    let logs = Captured::default();
-    let _scope = tracing::subscriber::set_default(
-        tracing_subscriber::registry().with(ai_server::telemetry::json_lines(logs.clone())),
-    );
+    let logs = Captured::new(Keep::EveryLine);
+    let _capturing = logs.start();
     let scenario = async {
         let live = Live::speaking(
             Arc::new(Notify::new()),
@@ -1423,10 +1397,8 @@ async fn a_caller_that_pauses_its_reading_within_the_writers_deadline_hears_ever
 #[tokio::test]
 async fn a_caller_whose_uplink_stalls_for_what_the_phone_rides_out_is_not_cut_and_a_longer_stall_is_cut_quiet()
  {
-    let logs = Captured::default();
-    let _scope = tracing::subscriber::set_default(
-        tracing_subscriber::registry().with(ai_server::telemetry::json_lines(logs.clone())),
-    );
+    let logs = Captured::new(Keep::EveryLine);
+    let _capturing = logs.start();
     let scenario = async {
         let fixture = fixtures();
         for hold in [2900, 3300, 3900, 5500] {
@@ -1613,10 +1585,8 @@ async fn pongs_a_caller_sends_unasked_after_its_first_audio_frame_do_not_hold_th
 
 #[tokio::test]
 async fn a_caller_that_answers_no_ping_before_its_first_frame_is_cut_as_gone_unanswered() {
-    let logs = Captured::default();
-    let _scope = tracing::subscriber::set_default(
-        tracing_subscriber::registry().with(ai_server::telemetry::json_lines(logs.clone())),
-    );
+    let logs = Captured::new(Keep::EveryLine);
+    let _capturing = logs.start();
     let scenario = async {
         let live = Live::start(Arc::new(Notify::new()), false).await;
         let fixture = fixtures();
@@ -1727,10 +1697,8 @@ async fn after_its_first_audio_frame_a_caller_keeps_its_session_with_control_mes
 #[tokio::test]
 async fn a_caller_that_resets_its_connection_while_the_service_waits_to_hand_it_a_message_is_cut_closed_not_unread()
  {
-    let logs = Captured::default();
-    let _scope = tracing::subscriber::set_default(
-        tracing_subscriber::registry().with(ai_server::telemetry::json_lines(logs.clone())),
-    );
+    let logs = Captured::new(Keep::EveryLine);
+    let _capturing = logs.start();
     let scenario = async {
         let live = Live::speaking(
             Arc::new(Notify::new()),
@@ -1812,10 +1780,8 @@ async fn a_caller_that_resets_its_connection_while_the_service_waits_to_hand_it_
 
 #[tokio::test]
 async fn frames_a_caller_sends_while_its_quiet_cut_settles_are_counted_as_late() {
-    let logs = Captured::default();
-    let _scope = tracing::subscriber::set_default(
-        tracing_subscriber::registry().with(ai_server::telemetry::json_lines(logs.clone())),
-    );
+    let logs = Captured::new(Keep::EveryLine);
+    let _capturing = logs.start();
     let scenario = async {
         let live = Live::start(Arc::new(Notify::new()), false).await;
         let fixture = fixtures();

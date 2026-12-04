@@ -1,3 +1,5 @@
+mod capture;
+
 use ai_providers::{Anthropic, CarryKey, Secret};
 use ai_server::{
     Service,
@@ -7,7 +9,6 @@ use ai_server::{
     policy::Policy,
     public_router,
     results::Results,
-    telemetry,
 };
 use ai_storage::Ledger;
 use axum::{
@@ -18,11 +19,11 @@ use axum::{
     routing::post,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use capture::{Captured, Keep};
 use ed25519_dalek::{Signer, SigningKey};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
-    io::{self, Write},
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -32,32 +33,10 @@ use std::{
 use tokio::sync::{Notify, Semaphore};
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
-use tracing_subscriber::{
-    filter::{LevelFilter, Targets},
-    prelude::*,
-};
 
 const NOW: i64 = 1_800_000_000_000;
 const ACCOUNT: &str = "PRIVATE_ACCOUNT_5d1c0b7e";
 const OTHER: &str = "PRIVATE_ACCOUNT_0e7f42a9";
-
-#[derive(Clone)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
-impl Write for Captured {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Captured {
-    type Writer = Self;
-    fn make_writer(&'a self) -> Self {
-        self.clone()
-    }
-}
 
 fn pass(account: &str, client: &str) -> String {
     let seed = URL_SAFE_NO_PAD
@@ -412,16 +391,9 @@ async fn background_beside_a_person(source: &str) {
 fn a_server_pass_is_background_work_beside_the_persons_own_call() {
     let source = std::env::var("AI_TEST_DATABASE_URL")
         .expect("AI_TEST_DATABASE_URL is required for server PostgreSQL tests");
-    let logs = Captured(Arc::new(Mutex::new(vec![])));
-    let subscriber = tracing_subscriber::registry()
-        .with(
-            Targets::new()
-                .with_default(LevelFilter::OFF)
-                .with_targets(telemetry::SERVICE_CRATES.map(|name| (name, LevelFilter::TRACE))),
-        )
-        .with(telemetry::json_lines(logs.clone()));
+    let logs = Captured::new(Keep::ServiceLines);
     let events = sentry::test::with_captured_events(|| {
-        tracing::subscriber::with_default(subscriber, || {
+        logs.during(|| {
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
@@ -445,7 +417,7 @@ fn a_server_pass_is_background_work_beside_the_persons_own_call() {
         hours,
         vec![(sentry::Level::Warning, vec!["background.hour".into()])]
     );
-    let logs = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+    let logs = logs.text();
     let lines = logs
         .lines()
         .map(|line| serde_json::from_str::<Value>(line).unwrap())

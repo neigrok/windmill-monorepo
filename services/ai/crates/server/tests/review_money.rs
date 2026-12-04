@@ -1,3 +1,5 @@
+mod capture;
+
 use ai_domain::*;
 use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
 use ai_server::{
@@ -11,44 +13,22 @@ use ai_server::{
 use ai_storage::{Cause, Ledger, LedgerError};
 use axum::{Json, Router, body::Body, http::header, response::IntoResponse, routing::post};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use capture::{Captured, Keep};
 use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
-    io::{self, Write},
     sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio::sync::Semaphore;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 use tokio_util::sync::CancellationToken;
-use tracing_subscriber::prelude::*;
-
-#[derive(Clone, Default)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
-
-impl Write for Captured {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Captured {
-    type Writer = Self;
-    fn make_writer(&'a self) -> Self {
-        self.clone()
-    }
-}
 
 impl Captured {
     fn calls(&self, operation: &str) -> Vec<Value> {
-        String::from_utf8(self.0.lock().unwrap().clone())
-            .unwrap()
+        self.text()
             .lines()
             .map(|line| serde_json::from_str::<Value>(line).unwrap())
             .filter(|line| line["operation"] == operation)
@@ -563,10 +543,8 @@ async fn bound_installation_correction_counts_once_and_not_into_grant() {
 
 #[tokio::test]
 async fn unpriceable_usage_is_assumed_and_does_not_retry_forever() {
-    let logs = Captured::default();
-    let subscriber =
-        tracing_subscriber::registry().with(ai_server::telemetry::json_lines(logs.clone()));
-    let _scope = tracing::subscriber::set_default(subscriber);
+    let logs = Captured::new(Keep::EveryLine);
+    let _capturing = logs.start();
     let db = Database::new().await;
     let response = concat!(
         "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"role\":\"assistant\",\"content\":[],\"usage\":{\"input_tokens\":10}}}\n\n",
@@ -729,10 +707,8 @@ async fn counted_route_mismatch_never_creates_a_call_or_hold() {
 
 #[tokio::test]
 async fn live_open_failure_and_initial_refusals_each_emit_one_static_signal() {
-    let logs = Captured::default();
-    let subscriber =
-        tracing_subscriber::registry().with(ai_server::telemetry::json_lines(logs.clone()));
-    let _scope = tracing::subscriber::set_default(subscriber);
+    let logs = Captured::new(Keep::EveryLine);
+    let _capturing = logs.start();
     let db = Database::new().await;
     let provider_socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let provider_address = provider_socket.local_addr().unwrap();
