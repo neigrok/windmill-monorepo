@@ -16,7 +16,7 @@ import { FixedZone } from '../../../src/platform/domain-kit/time.js';
 import { environment } from '../sync/fakes.js';
 import { DEFAULT_NOW } from './vectors.js';
 
-/** @typedef {{ registry: import('../../../../packages/api-contract/sync/reference/core/registry.js').Registry, product: any, scope: string, scopes: Set<string>, now: number, serial: number, random: (bound: number) => number, server: any, phones: Harness[], zone: import('../../../src/platform/domain-kit/time.js').Zone, anonymous: boolean }} World */
+/** @typedef {{ registry: import('../../../../packages/api-contract/sync/reference/core/registry.js').Registry, product: any, scope: string, scopes: Set<string>, now: number, serial: number, random: (bound: number) => number, server: any, phones: Harness[], zone: import('../../../src/platform/domain-kit/time.js').Zone, anonymous: boolean, rewriteDeviceValue: ((...args: any[]) => any) | undefined }} World */
 
 export class Harness {
   /** @param {World} world @param {any} env @param {any} engine @param {any} options */
@@ -29,16 +29,17 @@ export class Harness {
     world.phones.push(this);
   }
 
-  // A phone of account A, or with `anonymous` one signed out, whose replica sends nothing.
-  /** @param {{ registry: import('../../../../packages/api-contract/sync/reference/core/registry.js').Registry, product: any, scope: string, start?: number, zone?: import('../../../src/platform/domain-kit/time.js').Zone, anonymous?: boolean }} options */
-  static async open({ registry, product, scope, start = DEFAULT_NOW, zone = new FixedZone(0), anonymous = false }) {
+  // A phone of account A, or with `anonymous` one signed out, whose replica sends nothing. `rewriteDeviceValue` is the
+  // products' write map hook every phone's engine takes (engine.md §7.7).
+  /** @param {{ registry: import('../../../../packages/api-contract/sync/reference/core/registry.js').Registry, product: any, scope: string, start?: number, zone?: import('../../../src/platform/domain-kit/time.js').Zone, anonymous?: boolean, rewriteDeviceValue?: (...args: any[]) => any }} options */
+  static async open({ registry, product, scope, start = DEFAULT_NOW, zone = new FixedZone(0), anonymous = false, rewriteDeviceValue }) {
     let seed = 1;
     // §14.2's seeded ids: a fixed linear congruential sequence, so a second mint of a type draws another id.
     const random = (/** @type {number} */ bound) => {
       seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
       return (seed >>> 8) % bound;
     };
-    const world = { registry, product, scope, scopes: new Set([scope]), now: start, serial: 0, random, server: ServerState.empty({ epoch: 'ep-domain', accounts: { A: { name: 'A' } } }), phones: [], zone, anonymous };
+    const world = { registry, product, scope, scopes: new Set([scope]), now: start, serial: 0, random, server: ServerState.empty({ epoch: 'ep-domain', accounts: { A: { name: 'A' } } }), phones: [], zone, anonymous, rewriteDeviceValue };
     return Harness.phone(world);
   }
 
@@ -48,7 +49,8 @@ export class Harness {
     env.timers.time = world.now;
     env.transport.request = async () => ({ response: hello(/** @type {any} */ ({ state: world.server, registry: world.registry, account: 'A', serverTime: world.now })), timing: steadyTiming(world.now, world.now) });
     const options = { ...env.options, registry: world.registry, now: () => world.now, monotonic: () => world.now, draw: (/** @type {number} */ bound) => world.random(bound),
-      newActor: () => `r_${String(++world.serial).padStart(12, '0')}`, newReplicaId: () => `rp_${String(++world.serial).padStart(32, '0')}` };
+      newActor: () => `r_${String(++world.serial).padStart(12, '0')}`, newReplicaId: () => `rp_${String(++world.serial).padStart(32, '0')}`,
+      ...(world.rewriteDeviceValue ? { rewriteDeviceValue: world.rewriteDeviceValue } : {}) };
     const engine = await BrowserSyncEngine.open(options);
     const phone = new Harness(world, env, engine, options);
     if (!world.anonymous) assert.equal((await engine.signIn('A')).complete, true);
