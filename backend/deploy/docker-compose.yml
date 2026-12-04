@@ -41,9 +41,9 @@ services:
   # (services/subscriptions/ARCHITECTURE.md): created, given SUBSCRIPTIONS_DB_PASSWORD and closed to the
   # backend's role by pg_hba.conf rules, on every `up` (subscriptions-db/provision.sh). It rewrites
   # pg_hba.conf, so it mounts the cluster's volume and runs as the cluster's OS user; it never starts a
-  # Postgres of its own, and never leaves in force a pg_hba.conf that turns the backend away. Only the
-  # subscription service waits on it, so it never holds up the backend; deploy-production.sh reports its
-  # outcome. Unset or empty SUBSCRIPTIONS_DB_PASSWORD → it logs SKIP, exits 0 and changes nothing; the
+  # Postgres of its own, and never leaves in force a pg_hba.conf that turns the backend away. The
+  # subscription service and ai-db wait on it, the backend never does; deploy-production.sh reads its
+  # outcome and starts neither of the two unless it exited 0. Unset or empty SUBSCRIPTIONS_DB_PASSWORD → it logs SKIP, exits 0 and changes nothing; the
   # deploy refuses to render it empty.
   subscriptions-db:
     image: postgres:16

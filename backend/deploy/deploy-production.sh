@@ -356,7 +356,7 @@ if [[ -n "$roadmap_switch" ]]; then
 fi
 # The subscription database's one-shot ran with `up`, and nothing there waits on it, so its outcome is read
 # here, once the backend is verified. A FAIL turns this run red while the backend stays deployed and serving,
-# and leaves the subscription service as it was.
+# and leaves the subscription and AI services as they were.
 provisioning=$(docker compose ps -aq subscriptions-db)
 if [[ -z "$provisioning" ]]; then
   printf 'FAIL subscription database provisioning did not run; the backend is deployed and serving\n' >&2
@@ -379,75 +379,105 @@ case "$outcome" in
       "${outcome%% *}" >&2
     exit 1 ;;
 esac
-# The subscription service starts on the database its provisioning has just passed, or a kept one goes on as it
-# runs. One that is not healthy on its pinned image turns this run red; it is not rolled back, and the backend stays
+# Each service after the backend starts on its own: one that fails ends its own step and leaves the next to start, and
+# a failure of either turns the run red once both have had their turn. Neither is rolled back, and the backend stays
 # deployed and serving.
-if [[ -n "$kept_subscriptions" ]]; then
-  subscriptions=$kept_subscriptions
-else
-  if ! docker compose up -d --no-deps --pull never subscriptions; then
-    printf 'FAIL subscription service did not start; the backend is deployed and serving\n' >&2
-    exit 1
+# The subscription service starts on the database its provisioning has just passed, or a kept one goes on as it runs.
+start_subscriptions() {
+  if [[ -n "$kept_subscriptions" ]]; then
+    subscriptions=$kept_subscriptions
+  else
+    if ! docker compose up -d --no-deps --pull never subscriptions; then
+      printf 'FAIL subscription service did not start; the backend is deployed and serving\n' >&2
+      return 1
+    fi
+    subscriptions=$(docker compose ps -aq subscriptions)
   fi
-  subscriptions=$(docker compose ps -aq subscriptions)
-fi
-for ((attempt=0; attempt<60; attempt++)); do
-  health=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
-    "$subscriptions")
-  [[ "$health" == healthy || "$health" == unhealthy ]] && break
-  sleep 1
-done
-if [[ "$health" != healthy ]]; then
-  printf 'FAIL subscription service was %s after %s s; the backend is deployed and serving\n' "$health" "$attempt" >&2
+  for ((attempt=0; attempt<60; attempt++)); do
+    health=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
+      "$subscriptions")
+    [[ "$health" == healthy || "$health" == unhealthy ]] && break
+    sleep 1
+  done
+  if [[ "$health" != healthy ]]; then
+    printf 'FAIL subscription service was %s after %s s; the backend is deployed and serving\n' "$health" "$attempt" >&2
+    return 1
+  fi
+  if [[ "$(docker inspect --format '{{.Image}}' "$subscriptions")" != "$(sed -n 's/^SUBSCRIPTIONS_IMAGE=//p' .env)" ]]; then
+    printf 'FAIL running subscription service image differs from intended image; the backend is deployed and serving\n' >&2
+    return 1
+  fi
+  if [[ -n "$kept_subscriptions" ]]; then
+    printf 'PASS subscription service: its running container kept, not recreated, healthy on its image\n'
+  else
+    printf 'PASS subscription service: healthy on its pinned image\n'
+  fi
+}
+# The AI database's one-shot rewrites HBA, so it starts only once subscriptions-db has exited 0. The read above holds it
+# to that: under --no-deps compose does not wait on ai-db's depends_on. It never waits on the subscription service.
+# Compose leaves a running AI container whose image and configuration are unchanged; one it replaces waits out the old
+# process's 720-second grace first, with nothing printed meanwhile.
+start_ai() {
+  if ! docker compose up -d --no-deps --pull never ai-db; then
+    printf 'FAIL AI database provisioning did not start; the backend is deployed and serving\n' >&2
+    return 1
+  fi
+  ai_provision=$(docker compose ps -aq ai-db)
+  if [[ -z "$ai_provision" ]]; then
+    printf 'FAIL AI database provisioning did not run; the backend is deployed and serving\n' >&2
+    return 1
+  fi
+  for ((attempt=0; attempt<60; attempt++)); do
+    outcome=$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "$ai_provision")
+    [[ "$outcome" == exited* ]] && break
+    sleep 1
+  done
+  docker compose logs --no-log-prefix --tail 1 ai-db
+  if [[ "$outcome" != 'exited 0' ]]; then
+    printf 'FAIL AI database provisioning did not succeed; the backend is deployed and serving\n' >&2
+    return 1
+  fi
+  ai_running=$(docker compose ps -q ai 2> /dev/null || true)
+  if [[ -n "$ai_running" && "$(docker inspect --format '{{.Image}}' "$ai_running")" != "$(sed -n 's/^AI_IMAGE=//p' .env)" ]]; then
+    printf 'NOTE AI service: its running container runs another image, so compose replaces it, waiting up to 720 s for it to drain\n'
+  fi
+  if ! docker compose up -d --no-deps --pull never ai; then
+    printf 'FAIL AI service did not start; the backend is deployed and serving\n' >&2
+    return 1
+  fi
+  ai_container=$(docker compose ps -aq ai)
+  for ((attempt=0; attempt<60; attempt++)); do
+    health=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$ai_container")
+    [[ "$health" == healthy || "$health" == unhealthy ]] && break
+    sleep 1
+  done
+  if [[ "$health" != healthy ]]; then
+    printf 'FAIL AI service was %s after %s s; the backend is deployed and serving\n' "$health" "$attempt" >&2
+    return 1
+  fi
+  if [[ "$(docker inspect --format '{{.Image}}' "$ai_container")" != "$(sed -n 's/^AI_IMAGE=//p' .env)" ]]; then
+    printf 'FAIL running AI service image differs from intended image; the backend is deployed and serving\n' >&2
+    return 1
+  fi
+  if [[ -n "$ai_running" && "$ai_running" == "$ai_container" ]]; then
+    printf 'PASS AI service: its running container kept, not recreated, healthy on its pinned image\n'
+  else
+    printf 'PASS AI service: healthy on its pinned image\n'
+  fi
+}
+# Bash ignores errexit inside a function called with || or &&, so each step runs in a subshell under set -e of its own:
+# any command that fails in it ends that step.
+set +e
+(set -e; start_subscriptions)
+subscriptions_status=$?
+(set -e; start_ai)
+ai_status=$?
+set -e
+failed=
+[[ $subscriptions_status -eq 0 ]] || failed='the subscription service'
+[[ $ai_status -eq 0 ]] || failed="${failed:+$failed and }the AI service"
+if [[ -n "$failed" ]]; then
+  printf 'FAIL deploy: %s did not pass; the backend is deployed and serving\n' "$failed" >&2
   exit 1
 fi
-if [[ "$(docker inspect --format '{{.Image}}' "$subscriptions")" != "$(sed -n 's/^SUBSCRIPTIONS_IMAGE=//p' .env)" ]]; then
-  printf 'FAIL running subscription service image differs from intended image; the backend is deployed and serving\n' >&2
-  exit 1
-fi
-if [[ -n "$kept_subscriptions" ]]; then
-  printf 'PASS subscription service: its running container kept, not recreated, healthy on its image\n'
-else
-  printf 'PASS subscription service: healthy on its pinned image\n'
-fi
-# This HBA writer starts only after subscriptions-db has finished. AI failure leaves the backend serving.
-if ! docker compose up -d --no-deps --pull never ai-db; then
-  printf 'FAIL AI database provisioning did not start; the backend is deployed and serving\n' >&2
-  exit 1
-fi
-ai_provision=$(docker compose ps -aq ai-db)
-if [[ -z "$ai_provision" ]]; then
-  printf 'FAIL AI database provisioning did not run; the backend is deployed and serving\n' >&2
-  exit 1
-fi
-for ((attempt=0; attempt<60; attempt++)); do
-  outcome=$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "$ai_provision")
-  [[ "$outcome" == exited* ]] && break
-  sleep 1
-done
-docker compose logs --no-log-prefix --tail 1 ai-db
-if [[ "$outcome" != 'exited 0' ]]; then
-  printf 'FAIL AI database provisioning did not succeed; the backend is deployed and serving\n' >&2
-  exit 1
-fi
-# Compose waits for the old process's 720-second grace before replacing it.
-if ! docker compose up -d --no-deps --pull never ai; then
-  printf 'FAIL AI service did not start; the backend is deployed and serving\n' >&2
-  exit 1
-fi
-ai_container=$(docker compose ps -aq ai)
-for ((attempt=0; attempt<60; attempt++)); do
-  health=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$ai_container")
-  [[ "$health" == healthy || "$health" == unhealthy ]] && break
-  sleep 1
-done
-if [[ "$health" != healthy ]]; then
-  printf 'FAIL AI service was %s after %s s; the backend is deployed and serving\n' "$health" "$attempt" >&2
-  exit 1
-fi
-if [[ "$(docker inspect --format '{{.Image}}' "$ai_container")" != "$(sed -n 's/^AI_IMAGE=//p' .env)" ]]; then
-  printf 'FAIL running AI service image differs from intended image; the backend is deployed and serving\n' >&2
-  exit 1
-fi
-printf 'PASS AI service: healthy on its pinned image\n'
 printf 'PASS deployed: immutable image, sync compatibility, process environment and Caddy verified; DB password preserved\n'
