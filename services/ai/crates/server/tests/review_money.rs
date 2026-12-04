@@ -689,7 +689,7 @@ async fn a_rate_limited_count_is_named_on_the_call_line_and_on_the_refusal_its_b
     provider.abort();
     drop(service);
     db.finish().await;
-    assert_eq!(large_status, 429);
+    assert_eq!(large_status, 503);
     assert_eq!(
         lines
             .iter()
@@ -713,10 +713,82 @@ async fn a_rate_limited_count_is_named_on_the_call_line_and_on_the_refusal_its_b
             .collect::<Vec<_>>(),
         [&json!({
             "level":"INFO", "message":"refused", "operation":"call.text", "product":"ai",
-            "door":"public", "code":"subject_exhausted", "client":"web", "tier":"one",
+            "door":"public", "code":"provider_unavailable", "client":"web", "tier":"one",
             "count_door":"rate_limited", "label":"other", "environment":"development"
         })]
     );
+}
+
+#[tokio::test]
+async fn an_anonymous_photo_counted_by_its_byte_ceiling_is_admitted_with_its_image_at_the_models_largest_count()
+ {
+    let db = Database::new().await;
+    let answer = concat!(
+        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"role\":\"assistant\",\"content\":[],\"usage\":{\"input_tokens\":1700}}}\n\n",
+        "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n",
+        "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+    );
+    let router = Router::new()
+        .route(
+            "/v1/messages/count_tokens",
+            post(|body: Body| async {
+                axum::body::to_bytes(body, usize::MAX).await.unwrap();
+                (
+                    axum::http::StatusCode::TOO_MANY_REQUESTS,
+                    [("retry-after", "60")],
+                    Json(json!({"type":"error","error":{"type":"rate_limit_error"}})),
+                )
+            }),
+        )
+        .route(
+            "/v1/messages",
+            post(move || async move { ([(header::CONTENT_TYPE, "text/event-stream")], answer) }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let provider = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let service = service(&db, None, Some(format!("http://{address}"))).await;
+    let seed = URL_SAFE_NO_PAD
+        .decode("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
+        .unwrap();
+    let key = SigningKey::from_bytes(&seed.try_into().unwrap());
+    let payload = json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600000,"sub":{"installation":"photo-fallback"},"client":"web"});
+    let signed = format!(
+        "wm-pass.v1.test-rfc8032.{}",
+        URL_SAFE_NO_PAD.encode(payload.to_string())
+    );
+    let bearer = format!(
+        "{signed}.{}",
+        URL_SAFE_NO_PAD.encode(key.sign(signed.as_bytes()).to_bytes())
+    );
+    let mut jpeg = b"\xff\xd8\xff".to_vec();
+    jpeg.resize(200 * 1024, 0x5a);
+    let status = text_call(
+        &public_router(service.clone()),
+        &bearer,
+        "anonymous_photo_under_a_count_hold",
+        &json!({"model":"medium","messages":[{"role":"user","parts":[{"text":"what is in this photo?"},{"image":{"mediaType":"image/jpeg","data":base64::engine::general_purpose::STANDARD.encode(&jpeg)}}]}],"output":{"maxTokens":2000},"cache":false}),
+    )
+    .await;
+    let call = service
+        .ledger
+        .lookup(
+            &Principal::Installation("photo-fallback".into()),
+            &CallerId::new("anonymous_photo_under_a_count_hold".into()).unwrap(),
+        )
+        .await
+        .unwrap();
+    provider.abort();
+    drop(service);
+    db.finish().await;
+    let call = call.expect("the photo call was admitted");
+    println!(
+        "status {status}, reservation ${}, charged ${:?}",
+        call.reservation.usd(),
+        call.charged.map(NanoUsd::usd)
+    );
+    assert_eq!(status, 200);
+    assert!(call.reservation < NanoUsd::from_usd("0.05").unwrap());
 }
 
 async fn counting_provider() -> (String, tokio::task::JoinHandle<()>) {

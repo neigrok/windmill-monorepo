@@ -348,6 +348,7 @@ impl Anthropic {
             .collect();
         let mut messages = Vec::new();
         let mut image_count = 0u64;
+        let mut image_data_bytes = 0u64;
         for message in request.messages {
             let (role, content) = match message {
                 Message::Tool { results } => {
@@ -371,6 +372,7 @@ impl Anthropic {
                             Part::Text { text } => content.push(json!({"type":"text","text":text})),
                             Part::Image { image } => {
                                 image_count += 1;
+                                image_data_bytes += image.data.len() as u64;
                                 content.push(json!({
                                     "type": "image",
                                     "source": {"type":"base64", "media_type":image.media_type, "data":image.data},
@@ -466,11 +468,10 @@ impl Anthropic {
         let mut size = RequestSize(0);
         serde_json::to_writer(&mut size, &body).map_err(|_| ValidationError::TooLarge)?;
         let input = (size.0 as u64)
-            .checked_add(
-                image_count
-                    .checked_mul(profile.image_token_ceiling)
-                    .ok_or(ValidationError::InvalidRequest)?,
-            )
+            .checked_sub(image_data_bytes)
+            .and_then(|text| {
+                text.checked_add(image_count.checked_mul(profile.image_token_ceiling)?)
+            })
             .and_then(|sum| sum.checked_add(tool_overhead))
             .ok_or(ValidationError::InvalidRequest)?;
         Ok(PreparedText {

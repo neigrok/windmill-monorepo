@@ -892,6 +892,20 @@ async fn serve_text(
     {
         Ok(Admitted::New(admitted)) => admitted,
         Ok(Admitted::Repeat(call)) => return existing_result(&service, &identity, &call, 0).await,
+        Err(
+            StaticCode::SubjectExhausted
+            | StaticCode::FreeMonthExhausted
+            | StaticCode::FreeDayExhausted
+            | StaticCode::BackgroundExhausted,
+        ) if matches!(count.source, CountSource::Fallback(_)) => {
+            return reject(
+                &service,
+                &identity,
+                StaticCode::ProviderUnavailable,
+                "call.text",
+            )
+            .await;
+        }
         Err(code) => return reject(&service, &identity, code, "call.text").await,
     };
     let (ready, answer) = oneshot::channel();

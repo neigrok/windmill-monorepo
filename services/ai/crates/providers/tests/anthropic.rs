@@ -642,8 +642,12 @@ async fn fallback_covers_images_and_count_rejection_never_dispatches() {
         CarryKey::new([7; 32]),
     )
     .unwrap();
+    let data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6FAAAAAASUVORK5CYII=";
     let mut body = serde_json::to_value(request()).unwrap();
-    body["messages"][0]["parts"].as_array_mut().unwrap().push(json!({"image":{"mediaType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6FAAAAAASUVORK5CYII="}}));
+    body["messages"][0]["parts"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"image":{"mediaType":"image/png","data":data}}));
     let prepared = client
         .prepare(
             TextRequest::parse(&serde_json::to_vec(&body).unwrap()).unwrap(),
@@ -656,7 +660,7 @@ async fn fallback_covers_images_and_count_rejection_never_dispatches() {
     wire["stream"] = json!(true);
     assert_eq!(
         count.input_tokens,
-        serde_json::to_vec(&wire).unwrap().len() as u64 + 4784 + 286
+        serde_json::to_vec(&wire).unwrap().len() as u64 - data.len() as u64 + 4784 + 286
     );
     assert_eq!(
         count.source,
@@ -1291,4 +1295,47 @@ async fn a_principal_holds_one_place_in_line_so_its_flood_leaves_room_for_anothe
                     && *waited < Duration::from_millis(100)
             )
     );
+}
+
+#[tokio::test]
+async fn a_photo_under_a_fallback_reserves_its_models_largest_image_count_whatever_its_encoded_size()
+ {
+    let fixture = HttpFixture::new(vec![(503, "{}".into(), Duration::ZERO); 3]).await;
+    let client = Anthropic::new(
+        &fixture.url,
+        Secret::new("test".into()),
+        CarryKey::new([7; 32]),
+    )
+    .unwrap();
+    use base64::Engine;
+    let photo = |size: usize| {
+        let mut jpeg = b"\xff\xd8\xff".to_vec();
+        jpeg.resize(size, 0x5a);
+        let data = base64::engine::general_purpose::STANDARD.encode(&jpeg);
+        json!({"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":data}})
+    };
+    let mut fallbacks = Vec::new();
+    for parts in [
+        json!([{"text":"what is in this photo?"},{"image":{"mediaType":"image/jpeg","data":photo(200 * 1024)["source"]["data"]}}]),
+        json!([{"text":"what is in this photo?"},{"image":{"mediaType":"image/jpeg","data":photo(3)["source"]["data"]}}]),
+        json!([{"text":"what is in this photo?"}]),
+    ] {
+        let request = TextRequest::parse(
+            json!({"model":"large","messages":[{"role":"user","parts":parts}],"output":{"maxTokens":2048}})
+                .to_string()
+                .as_bytes(),
+        )
+        .unwrap();
+        let prepared = client.prepare(request, &profile()).unwrap();
+        let count = client.count(&prepared, "account:fixture").await.unwrap();
+        assert_eq!(
+            count.source,
+            CountSource::Fallback(CountFallback::Unavailable)
+        );
+        fallbacks.push(count.input_tokens);
+    }
+    println!("fallback input: 200 KiB photo, 3-byte photo, no photo: {fallbacks:?}");
+    let block = serde_json::to_string(&photo(0)).unwrap().len() as u64 + ",".len() as u64;
+    assert_eq!(fallbacks[0], fallbacks[1]);
+    assert_eq!(fallbacks[0], fallbacks[2] + 4784 + block);
 }
