@@ -26,6 +26,16 @@ export const FIRST_COPY_MS = 10_000;
 
 const same = (a, b) => a.length === b.length && a.every((item, index) => item === b[index]);
 
+// The marks the room leaves on the page's timeline as a roadmap opens, named by phase only, for the opening benchmark
+// (`scripts/benchmark-board.mjs --mode opening`): the device holds the whole copy, the domain has read it, and the Graph
+// has laid it out.
+export const OPENING_MARKS = Object.freeze({ whole: 'roadmap-open-whole', read: 'roadmap-open-read', graphLaidOut: 'roadmap-graph-laid-out' });
+
+const opened = (read) => {
+  performance.mark(OPENING_MARKS.read);
+  return read;
+};
+
 // The person's own zone, as the device keeps it, for the moments the domain's actions read.
 export const DEVICE_ZONE = { offsetSeconds: (instant) => -new Date(instant.ms).getTimezoneOffset() * 60 };
 
@@ -133,13 +143,14 @@ export class ReplicaReading {
     if (answer.unshown === 'missing') this.forgetLanding();
     if (answer.unshown) return this.unshown(answer.unshown);
     const { roadmap } = answer;
+    performance.mark(OPENING_MARKS.whole);
     this.opened = roadmap;
     this.served = !roadmap.mine || this.engine.getSnapshot().state === 'bound';
     this.openWrites(this.owns(roadmap));
-    if (this.owns(roadmap)) return { seed: roadmap.seed, overlay: roadmap.marks, workspace: roadmap.workspace, guides: roadmap.guides };
+    if (this.owns(roadmap)) return opened({ seed: roadmap.seed, overlay: roadmap.marks, workspace: roadmap.workspace, guides: roadmap.guides });
     const { subtrees, ...overlay } = await this.ownerMarks(roadmap.seed);
     this.subtrees = subtrees;
-    return { seed: roadmap.seedOf(this.treeId, subtrees), overlay: this.demo ? stagedMarks() : overlay, workspace: null, guides: roadmap.guides };
+    return opened({ seed: roadmap.seedOf(this.treeId, subtrees), overlay: this.demo ? stagedMarks() : overlay, workspace: null, guides: roadmap.guides });
   }
 
   // Whether the room reads the roadmap as its owner's: the person's own, in their list, but the demo, which every visitor

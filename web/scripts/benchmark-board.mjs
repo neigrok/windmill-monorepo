@@ -4,11 +4,16 @@
 //
 //   npx vite preview --port <port>       a build made with VITE_API_BASE_URL pointing at a local backend
 //   node scripts/benchmark-board.mjs --base http://localhost:<port> --api http://localhost:<backend> --cookie <wm_session> \
-//     [--rates 4,6] [--json <path>]
+//     [--mode opening] [--runs 3] [--network fast4g] [--rates 4,6] [--roadmaps 5000,dogfood] [--viewports phone,desktop] [--json <path>]
 //
 // --cookie is a session of a throwaway account; it owns the two roadmaps this script plants through MCP (roadmap-rig/
 // planter.mjs) with a key it makes, once a database: a roadmap of the fixture's title is planted already. Layout shares
 // need names, so they read n/a unless --base serves an unminified build, which needs the offline shell's precache budget off too.
+//
+// --mode opening measures only a new browser's first visit, --runs times each, and splits it by phase: the boot until the
+// first pull, the pulls (count, time, bytes), the room's wait for the whole copy (the room's `roadmap-open-whole` mark), the
+// domain's read of it (`roadmap-open-read`), the render until the first card, and the Graph's layout after it
+// (`roadmap-graph-laid-out`). --network fast4g adds 150 ms of latency and 9 Mbit/s down to every request.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
@@ -25,14 +30,25 @@ const SCROLL_PX_PER_FRAME = 60;
 const SCROLL_FRAMES = 300;
 const LAYOUT_FUNCTIONS = /^(layoutTree|layoutPositions)$/;
 const LOCKED_CARD = '[data-column="locked"] .st-board-card, .st-board-phone-pane.is-shown .st-board-card';
+const NETWORKS = {
+  none: null,
+  fast4g: { offline: false, latency: 150, downloadThroughput: (9 * 1024 * 1024) / 8, uploadThroughput: (1.5 * 1024 * 1024) / 8 },
+};
+const OPENING_MARKS = { whole: 'roadmap-open-whole', read: 'roadmap-open-read', graph: 'roadmap-graph-laid-out' };
 
 function argumentsOf(argv) {
   const named = new Map();
   for (let index = 2; index < argv.length; index += 2) named.set(argv[index].replace(/^--/, ''), argv[index + 1]);
   for (const required of ['base', 'api', 'cookie']) if (!named.get(required)) throw new Error(`--${required} is required`);
+  const network = named.get('network') ?? 'none';
+  if (!Object.hasOwn(NETWORKS, network)) throw new Error(`--network is one of ${Object.keys(NETWORKS).join(', ')}`);
+  const mode = named.get('mode') ?? 'full';
+  if (!['full', 'opening'].includes(mode)) throw new Error('--mode is full or opening');
+  const listed = (name, fallback) => String(named.get(name) ?? fallback).split(',');
   return {
-    base: named.get('base'), api: named.get('api'), cookie: named.get('cookie'), json: named.get('json'),
-    rates: String(named.get('rates') ?? '4,6').split(',').map(Number),
+    base: named.get('base'), api: named.get('api'), cookie: named.get('cookie'), json: named.get('json'), mode, network,
+    rates: listed('rates', '4,6').map(Number), runs: Number(named.get('runs') ?? (mode === 'opening' ? 3 : 1)),
+    roadmaps: listed('roadmaps', '5000,dogfood'), viewports: listed('viewports', 'phone,desktop'),
   };
 }
 
@@ -48,9 +64,9 @@ const longTaskSummary = (durations) => ({ count: durations.length, p95: round(qu
 async function plant(site) {
   const dogfood = JSON.parse(readFileSync(new URL('../test/products/roadmap/fixtures/dogfood-tree.json', import.meta.url), 'utf8'));
   const fixtures = [
-    { name: '5,000 steps', title: 'Five thousand steps', nodes: largeRoadmap(5000, 'mixed').nodes },
-    { name: 'dogfood size', title: dogfood.title, nodes: dogfood.nodes, kinds: dogfood.kinds },
-  ];
+    { key: '5000', name: '5,000 steps', title: 'Five thousand steps', nodes: largeRoadmap(5000, 'mixed').nodes },
+    { key: 'dogfood', name: 'dogfood size', title: dogfood.title, nodes: dogfood.nodes, kinds: dogfood.kinds },
+  ].filter((fixture) => site.roadmaps.includes(fixture.key));
   const key = await fetch(`${site.api}/v1/mcp-keys`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', Authorization: `Bearer ${site.cookie}`, Origin: site.base },
@@ -66,7 +82,12 @@ async function plant(site) {
 // Runs in the page before anything else: long tasks, input to next paint and the two opening marks. Headless Chromium
 // counts events but reports no Event Timing entries, so an input is timed to the task after its next frame.
 function installProbes() {
-  window.__probe = { longTasks: [], inputs: [], marks: {} };
+  window.__probe = { longTasks: [], inputs: [], marks: {}, pulls: [] };
+  new PerformanceObserver((list) => {
+    for (const entry of list.getEntries()) {
+      if (new URL(entry.name).pathname === '/v1/sync/pull') window.__probe.pulls.push({ start: entry.startTime, end: entry.responseEnd || entry.startTime + entry.duration });
+    }
+  }).observe({ type: 'resource', buffered: true });
   new PerformanceObserver((list) => {
     for (const entry of list.getEntries()) window.__probe.longTasks.push({ start: entry.startTime, duration: entry.duration });
   }).observe({ type: 'longtask', buffered: true });
@@ -151,7 +172,9 @@ async function inputToPaint(page, act, type) {
   return round(Math.max(0, ...inputs.map((input) => input.duration)));
 }
 
-async function measureOne({ browser, site, fixture, viewport, rate }) {
+// A new browser on the roadmap's room: a fresh context, so no device copy, with the probes in place and the CPU and network
+// as the run asks. The page is not navigated yet.
+async function newBrowserOn({ browser, site, viewport }) {
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height }, isMobile: viewport.phone, hasTouch: viewport.phone,
     deviceScaleFactor: viewport.phone ? 2 : 1, serviceWorkers: 'block',
@@ -161,6 +184,63 @@ async function measureOne({ browser, site, fixture, viewport, rate }) {
   const page = await context.newPage();
   page.setDefaultTimeout(180000);
   const cdp = await context.newCDPSession(page);
+  if (NETWORKS[site.network]) {
+    await cdp.send('Network.enable');
+    await cdp.send('Network.emulateNetworkConditions', NETWORKS[site.network]);
+  }
+  return { context, page, cdp };
+}
+
+// The bytes each pull answered with, as they came over the wire (compressed), from the browser's own count.
+function pullBytes(cdp) {
+  const pulls = new Map();
+  let bytes = 0;
+  cdp.on('Network.requestWillBeSent', (event) => {
+    if (event.request.method === 'POST' && new URL(event.request.url).pathname === '/v1/sync/pull') pulls.set(event.requestId, true);
+  });
+  cdp.on('Network.loadingFinished', (event) => { if (pulls.has(event.requestId)) bytes += event.encodedDataLength; });
+  return () => bytes;
+}
+
+async function measureOpening({ browser, site, fixture, viewport, rate }) {
+  const { context, page, cdp } = await newBrowserOn({ browser, site, viewport });
+  await cdp.send('Network.enable');
+  const bytes = pullBytes(cdp);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+  await page.goto(`${site.base}/#/app/${fixture.id}`);
+  await page.waitForFunction(() => window.__probe.marks.card);
+  await page.waitForFunction((name) => performance.getEntriesByName(name, 'mark').length > 0, OPENING_MARKS.graph, { timeout: 60000 }).catch(() => {});
+  const opened = await page.evaluate((names) => {
+    const at = (name) => performance.getEntriesByName(name, 'mark')[0]?.startTime ?? null;
+    return { card: window.__probe.marks.card, pulls: window.__probe.pulls, whole: at(names.whole), read: at(names.read), graph: at(names.graph) };
+  }, OPENING_MARKS);
+  await cdp.detach();
+  await context.close();
+  const before = (moment) => (pull) => moment === null || pull.start < moment;
+  const pulls = opened.pulls.filter(before(opened.whole ?? opened.card));
+  const since = (from, to) => (from === null || to === null ? null : round(to - from));
+  const firstPull = pulls[0]?.start ?? null;
+  return {
+    roadmap: fixture.name, viewport: viewport.name, cpuThrottle: rate, network: site.network, machineLoad: Math.round(loadavg()[0]),
+    firstCard: round(opened.card),
+    phases: {
+      boot: firstPull === null ? null : round(firstPull),
+      pulls: pulls.length, pullMs: round(pulls.reduce((sum, pull) => sum + pull.end - pull.start, 0)), pullBytes: bytes(),
+      untilWhole: since(firstPull, opened.whole), domainRead: since(opened.whole, opened.read), render: since(opened.read, opened.card),
+      graphAfterCard: since(opened.card, opened.graph),
+    },
+  };
+}
+
+function openingLine(result) {
+  const { phases } = result;
+  const shown = (value) => (value === null ? 'n/a' : `${value}ms`);
+  return `${result.roadmap} · ${result.viewport} · ${result.cpuThrottle}× · ${result.network} · machine load ${result.machineLoad}
+  first card ${result.firstCard}ms: boot ${shown(phases.boot)}; ${phases.pulls} pulls, ${phases.pullMs}ms, ${Math.round(phases.pullBytes / 1024)}KB; whole copy after ${shown(phases.untilWhole)}; domain read ${shown(phases.domainRead)}; render ${shown(phases.render)}; Graph laid out ${shown(phases.graphAfterCard)} after the card`;
+}
+
+async function measureOne({ browser, site, fixture, viewport, rate }) {
+  const { context, page, cdp } = await newBrowserOn({ browser, site, viewport });
   await cdp.send('Performance.enable');
   await cdp.send('Profiler.enable');
   await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
@@ -231,11 +311,18 @@ async function main() {
   const browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-precise-memory-info'] });
   const results = [];
   for (const fixture of roadmaps) {
-    for (const viewport of VIEWPORTS) {
+    for (const viewport of VIEWPORTS.filter(({ name }) => site.viewports.includes(name))) {
       for (const rate of site.rates) {
-        const result = await measureOne({ browser, site, fixture, viewport, rate });
-        results.push(result);
-        console.log(line(result));
+        const firstCards = [];
+        for (let run = 0; run < site.runs; run++) {
+          const result = site.mode === 'opening'
+            ? await measureOpening({ browser, site, fixture, viewport, rate })
+            : await measureOne({ browser, site, fixture, viewport, rate });
+          results.push(result);
+          console.log(site.mode === 'opening' ? openingLine(result) : line(result));
+          firstCards.push(result.firstCard ?? result.openMs.firstCard);
+        }
+        if (site.runs > 1) console.log(`  median first card ${round(quantile(firstCards, 0.5))}ms of ${firstCards.length} runs: ${firstCards.join(', ')}`);
       }
     }
   }
