@@ -303,7 +303,7 @@ const keptSubroadmap = (step, subtree, { notice = 'notice:g1/0', from = 0 } = {}
     made('node', 'cleat', { label: 'Tie a cleat hitch', ord: 'a1' }, at(5201 + from)), { t: 'edge', id: ['bowline', 'cleat'], life: ['alive', at(5202 + from)] },
     changed('kind', 'learn', { label: 'Knots' }, at(5203 + from))] },
   { scope: RoadmapScopes.overlay(subtree), d: [made('progress', 'bowline', { mark: { status: 'complete', outOfOrder: false } }, at(5300 + from)),
-    { t: 'stepNote', id: 'cleat', f: {}, x: { text: 'Practise on the dock.' } }] },
+    { t: 'stepNote', id: 'cleat', f: {}, x: { text: { text: 'Practise on the dock.', base: { text: '' } } } }] },
   { scope: RoadmapScopes.account, d: [made('coachThread', `thread${subtree.slice(-4)}`, { treeId: subtree, stepId: null, title: 'Which knot first?' }, at(5400 + from))] },
 ]), id: notice });
 

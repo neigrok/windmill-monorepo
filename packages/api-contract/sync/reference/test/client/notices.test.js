@@ -2,10 +2,10 @@
 // holds or observes their scope, but a dismissed one until content folds into it again.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { Device, freshMeta } from '../../client/replica.js';
-import { dismiss, noticesInScope, noticesOfProduct, unreadNotices } from '../../client/refusal.js';
+import { decodesAsNotice, dismiss, noticesInScope, noticesOfProduct, unreadNotices } from '../../client/refusal.js';
 import { composeRegistry } from '../../core/composition.js';
 import { Registry } from '../../core/registry.js';
 import { pull } from '../../server/pull.js';
@@ -117,4 +117,29 @@ test('a stored notice that does not decode, a scope of no product the registry d
     { product: ['notice:g1/0'], tree: ['notice:g1/0'], overlay: ['notice:g1/0'], unread: 9 });
   assert.deepEqual([dismiss(replica, registry, 'notice:g2/0'), replica.carriesGesture('g5'), replica.carriesGesture('g7')], [false, true, false]);
   assert.deepEqual(replica.notices, stored);
+});
+
+// Every notice a vector's run writes, the ones it carries from its input aside, decodes under the registry the vector runs
+// under: the decoder never hides a notice the engine itself writes.
+test('every notice a corpus run writes decodes', () => {
+  const registryOf = (file) => {
+    const product = ['roadmap', 'gym', 'journal'].find((name) => file.startsWith(`${name}/`));
+    return product ? new Registry(JSON.parse(readFileSync(new URL(`../../../${product}.registry.json`, import.meta.url), 'utf8'))) : registry;
+  };
+  const files = readdirSync(new URL('../../../corpus/', import.meta.url), { recursive: true }).filter((file) => file.endsWith('.json'));
+  const written = [], hidden = [];
+  for (const file of files) {
+    const vectors = [JSON.parse(readFileSync(new URL(`../../../corpus/${file}`, import.meta.url), 'utf8'))].flat();
+    for (const vector of vectors) {
+      const stored = (device) => (device?.replicas ?? []).flatMap((replica) => replica.notices ?? []);
+      const given = new Set(stored(vector?.input?.device).map((notice) => JSON.stringify(notice)));
+      for (const notice of stored(vector?.expect?.device)) {
+        if (given.has(JSON.stringify(notice))) continue;
+        written.push(notice.id);
+        if (!decodesAsNotice(notice, registryOf(file))) hidden.push(`${file} · ${vector.name} · ${notice.id}`);
+      }
+    }
+  }
+  assert.ok(written.length > 20, `the corpus writes ${written.length} notices`);
+  assert.deepEqual(hidden, []);
 });
