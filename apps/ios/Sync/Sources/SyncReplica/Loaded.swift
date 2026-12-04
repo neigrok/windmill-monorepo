@@ -390,7 +390,7 @@ public struct LoadedReplica: Sendable {
     case .moveNotice(let notice):
       loadedNotices?.removeAll { $0.id.utf8.elementsEqual(notice.id.utf8) }
       loadedNotices?.append(notice)
-    case .moveUnreadNotice(let notice): unreadNotices.append(notice)
+    case .moveUnreadNotice(let notice), .restoreUnreadNotice(let notice): unreadNotices.append(notice)
     case .putDeviceRow(let product, let key, let value): deviceRows[product, default: JSON.Object()][key] = value
     case .deleteDeviceRow(let product, let key): deviceRows[product]?[key] = nil
     case .deleteDeviceRows(let product): deviceRows[product] = nil
@@ -536,7 +536,7 @@ public struct LoadedReplica: Sendable {
       change.scopes.insert(scope)
       change.released = true
     case .beginStaging, .dropStaging: change.released = true
-    case .putNotice, .moveNotice, .moveUnreadNotice: change.notices = true
+    case .putNotice, .moveNotice, .moveUnreadNotice, .restoreUnreadNotice: change.notices = true
     case .putStagedRow, .deleteStagedRow, .stagingDigest, .putSpent: break
     case .putAct, .deleteAct, .putPreimage, .putInverse, .deleteInverse, .putCancellation, .deleteCancellation: change.outbox = true
     }

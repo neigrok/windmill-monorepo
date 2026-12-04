@@ -1108,23 +1108,8 @@ struct StoredDevice: ClientDevice {
   let store: Store
   var events: [EngineEvent] = []
 
-  // The notices a replica holds but cannot decode go in as stored rows, which no write of the store makes.
   init(seeding device: LoadedDevice, registry: Registry, limits: Limits) throws {
     store = try Store.inMemory(holding: device, registry: registry, limits: limits)
-    try store.writer.write { db in
-      for replica in device.replicas {
-        for notice in replica.unreadNotices {
-          guard let stored = notice.stored else { throw VectorError("a vector's notice is JSON") }
-          let scope = try stored.member("scope").asString()
-          try db.execute(sql: """
-            INSERT INTO notice (replica, id, product, scope, code, detail, content, at, dismissed)
-            VALUES ((SELECT handle FROM replica WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?)
-            """, arguments: [replica.id, notice.id, (try? ScopeRef(scope)).flatMap(registry.product(of:)) ?? "", scope, try stored.member("code").asString(),
-                               stored["detail"].map(Blob.of), Blob.of(try stored.member("content")), try stored.member("at").asInteger(),
-                               try stored["dismissed"]?.asBool() ?? false])
-        }
-      }
-    }
   }
 
   mutating func take<Value>(_ written: Written<Value>) -> Value {
