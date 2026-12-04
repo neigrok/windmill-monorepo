@@ -202,7 +202,8 @@ generation it read last, it takes only the rows written since, by key, and every
 `stored` and `pending` lists change only where a fold changed them, and a list nothing changed stays the same
 array, so a publication costs what its change wrote, not what the scope holds
 (`scripts/benchmark-pull-chunks.mjs`). A record no held entry touches is one frozen object in both `drawn` and
-`stored`, which then share one array.
+`stored`. `stored` is `drawn`'s own array until a fold first sets the two apart, and an array of its own from
+then on.
 The default beacon adapter maps spec event labels to the intake's snake_case names.
 Writer telemetry measures transaction enqueue to durable completion, with bounded numeric timings,
 for the first ten writes of each minute that change the store, under an allowance failures and step

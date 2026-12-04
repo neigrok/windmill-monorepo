@@ -98,7 +98,7 @@ class RecordOrder {
 
 // One published list of the scope's records in record order. A fold finds the places of the records it changed and
 // copies the rest between them, so the list costs what the fold changed, and a list the fold left alone is the same
-// frozen array. An array is never changed once made, so two lists holding the same records share it.
+// frozen array. An array is never changed once made, so `stored` holds `drawn`'s until a fold first sets them apart.
 class OrderedRecords {
   constructor(order) {
     this.order = order;
