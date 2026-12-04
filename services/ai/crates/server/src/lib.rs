@@ -522,20 +522,17 @@ pub fn read_rate(service: &Service, identity: &Identity) -> bool {
         .allow(rate_key(identity), Window::Read, READS_PER_MINUTE)
 }
 
-fn declared_length(request: &Request) -> Option<u64> {
-    request
-        .headers()
-        .get(header::CONTENT_LENGTH)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<u64>().ok())
-}
-
 pub async fn body(
     request: Request,
     limit: usize,
     mut intake: Option<&mut Intake>,
 ) -> Result<axum::body::Bytes, StaticCode> {
-    if declared_length(&request).is_some_and(|length| length > limit as u64) {
+    let declared = request
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok());
+    if declared.is_some_and(|length| length > limit as u64) {
         return Err(StaticCode::TooLarge);
     }
     let read = async {
