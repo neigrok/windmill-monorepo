@@ -19,6 +19,9 @@ BACKEND_ROWS = "select count(*) from backend_rows"
 
 
 class AiDbTest(unittest.TestCase):
+    # A failure shows the whole pg_hba.conf it met.
+    maxDiff = None
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory(prefix="ai-db-test-")
         self.addCleanup(directory.cleanup)
@@ -64,9 +67,9 @@ class AiDbTest(unittest.TestCase):
     def files(self):
         return self.compose("exec", "-T", "db", "ls", "-A", "/var/lib/postgresql/data").stdout.split()
 
-    # Runs the one-shot up to the `step`-th command that names the cluster's pg_hba.conf, a file the one-shot writes
-    # beside it, or a reload, and there stops it as `docker stop` does, with the image's stop signal, SIGINT, and KILL
-    # 3 s later. Returns whether the run got that far, and its exit code.
+    # Runs the one-shot up to its `step`-th command that names the cluster's pg_hba.conf or a file it writes beside it,
+    # or reloads, and there stops it as `docker stop` does, with the image's stop signal, SIGINT, and KILL 3 s later. Its
+    # way out ignores a stop, so no step is counted there. Returns whether the run got that far, and its exit code.
     def provision_stopped(self, step):
         pause = self.project / "pause"
         pause.mkdir(exist_ok=True)
@@ -75,9 +78,9 @@ class AiDbTest(unittest.TestCase):
         (pause / "hook.sh").write_text(
             "set -o functrace\n"
             "steps=0\n"
-            "pattern='\\$(hba|next|candidate|previous)|pg_reload_conf'\n"
-            f"trap 'if (( BASHPID == $$ )) && [[ $BASH_COMMAND =~ $pattern ]] && (( ++steps == {step} )); then"
-            " : > /pause/reached; while :; do sleep 0.1; done; fi' DEBUG\n")
+            "pattern='\\$(hba|next|copy)|pg_reload_conf'\n"
+            "trap 'if (( BASHPID == $$ )) && [[ $BASH_COMMAND =~ $pattern && \" ${FUNCNAME[*]:-} \" != *\" finish \"* ]]"
+            f" && (( ++steps == {step} )); then : > /pause/reached; while :; do sleep 0.1; done; fi' DEBUG\n")
         container = f"{self.name}-stopped-{step}"
         run = subprocess.Popen(["docker", "compose", "-p", self.name, "run", "--rm", "--no-deps", "-T", "--name",
                                 container, "-v", f"{pause}:/pause", "-e", "BASH_ENV=/pause/hook.sh", "ai-db"],
@@ -212,16 +215,17 @@ class AiDbTest(unittest.TestCase):
         self.assertEqual(self.hba(), before)
         self.assertEqual(self.backend(), ("3", "3"))
 
-    def test_rules_that_turn_the_backend_away_once_reloaded_are_taken_back(self):
-        self.add_rule("host    windmill    windmill    0.0.0.0/0    reject")
+    def test_rules_that_do_not_hold_once_reloaded_are_taken_back(self):
+        # They pass every check before the rename and, in force, leave the backend's role its way to the ledger.
+        (self.project / "ai-db/pg_hba.conf").write_text("host    windmill_ai    windmill    10.255.255.255/32    reject\n")
         before = self.hba()
         self.write_env(self.password)
 
         result = self.provision()
 
         self.assertEqual(result.returncode, 1)
-        self.assertIn("FAIL windmill_ai database: the reloaded rules did not hold for the backend's role, so the"
-                      " previous pg_hba.conf is back in force", result.stderr.splitlines())
+        self.assertIn("FAIL windmill_ai database: the reloaded rules did not hold for the backend's role, so pg_hba.conf"
+                      " as this run found it is in force", result.stderr.splitlines())
         self.assertEqual(self.hba(), before)
         self.assertEqual(self.backend(), ("3", "3"))
 

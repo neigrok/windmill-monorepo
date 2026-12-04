@@ -1545,7 +1545,7 @@ class DeployWorkflowTest(unittest.TestCase):
             git("commit", "-qm", message)
             return git("rev-parse", "HEAD")
         tracked = ("backend/platform/server.cpp", "backend/README.md", "backend/deploy/Caddyfile",
-                   "backend/deploy/docker-compose.yml", "backend/deploy/ai-db/provision.sh",
+                   "backend/deploy/docker-compose.yml", "backend/deploy/ai-db/pg_hba.conf",
                    "backend/deploy/sync_compatibility.py", "backend/test/deploy/ai_db_test.py",
                    "backend/test/platform/server_test.cpp", "services/embedder/server.js",
                    "services/subscriptions/src/main.rs", "services/subscriptions/ARCHITECTURE.md", "services/ai/src/main.rs",
@@ -1580,7 +1580,7 @@ class DeployWorkflowTest(unittest.TestCase):
             (".github/workflows/backend.yml", {"BACKEND", "SUBSCRIPTIONS", "AI"}),
             ("backend/README.md", set()), ("services/subscriptions/ARCHITECTURE.md", set()),
             ("backend/deploy/Caddyfile", set()), ("backend/deploy/docker-compose.yml", set()),
-            ("backend/deploy/ai-db/provision.sh", set()), ("backend/test/deploy/ai_db_test.py", set()),
+            ("backend/deploy/ai-db/pg_hba.conf", set()), ("backend/test/deploy/ai_db_test.py", set()),
             ("packages/api-contract/sync/reference/core/merge.js", {"BACKEND"}),
             ("packages/api-contract/ai/wire/call.json", {"BACKEND"}), ("packages/api-contract/domain-kit/vector.json", {"BACKEND"}),
             ("web/src/main.js", set()),

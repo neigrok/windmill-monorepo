@@ -16,9 +16,16 @@ import unittest
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 HBA = "/var/lib/postgresql/data/pg_hba.conf"
 BACKEND_ROWS = "select count(*) from backend_rows"
+# The one-shot's commands that name the cluster's pg_hba.conf or a file it writes beside it, and its reloads.
+STEPS = r"\$(hba|next|copy)|pg_reload_conf"
+# Its commands from the copy of the file it found to the last reload, where a stop or a kill can find a rewrite on disk.
+REWRITE = r"^(cp|mv) |pg_reload_conf"
 
 
 class SubscriptionsDbTest(unittest.TestCase):
+    # A failure shows the whole pg_hba.conf it met.
+    maxDiff = None
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory(prefix="subscriptions-db-test-")
         self.addCleanup(directory.cleanup)
@@ -54,6 +61,12 @@ class SubscriptionsDbTest(unittest.TestCase):
         rules = self.project / "subscriptions-db/pg_hba.conf"
         rules.write_text(rules.read_text() + rule + "\n")
 
+    # Rules for the ledger that pass every check before the rename and, in force, leave the backend's role its way to
+    # the ledger's database: only the reload shows them wrong.
+    def write_rules_that_do_not_hold(self):
+        (self.project / "subscriptions-db/pg_hba.conf").write_text(
+            "host    windmill_subscriptions    windmill    10.255.255.255/32    reject\n")
+
     def hba(self):
         return self.compose("exec", "-T", "db", "cat", HBA).stdout
 
@@ -61,10 +74,10 @@ class SubscriptionsDbTest(unittest.TestCase):
     def files(self):
         return self.compose("exec", "-T", "db", "ls", "-A", "/var/lib/postgresql/data").stdout.split()
 
-    # Runs the one-shot up to the `step`-th command that names the cluster's pg_hba.conf, a file the one-shot writes
-    # beside it, or a reload, and there stops it as `docker stop` does, with the image's stop signal, SIGINT, and KILL
-    # 3 s later, or kills it. Returns whether the run got that far, and its exit code.
-    def provision_stopped(self, step, signal):
+    # Runs the one-shot up to its `step`-th command that matches `pattern`, and there stops it as `docker stop` does,
+    # with the image's stop signal, SIGINT, and KILL 3 s later, or kills it. Its way out ignores a stop, so no step is
+    # counted there; a test of its own stops it there. Returns whether the run got that far, and its exit code.
+    def provision_stopped(self, step, signal, pattern=STEPS):
         pause = self.project / "pause"
         pause.mkdir(exist_ok=True)
         pause.chmod(0o777)
@@ -72,9 +85,9 @@ class SubscriptionsDbTest(unittest.TestCase):
         (pause / "hook.sh").write_text(
             "set -o functrace\n"
             "steps=0\n"
-            "pattern='\\$(hba|next|candidate|previous)|pg_reload_conf'\n"
-            f"trap 'if (( BASHPID == $$ )) && [[ $BASH_COMMAND =~ $pattern ]] && (( ++steps == {step} )); then"
-            " : > /pause/reached; while :; do sleep 0.1; done; fi' DEBUG\n")
+            f"pattern='{pattern}'\n"
+            "trap 'if (( BASHPID == $$ )) && [[ $BASH_COMMAND =~ $pattern && \" ${FUNCNAME[*]:-} \" != *\" finish \"* ]]"
+            f" && (( ++steps == {step} )); then : > /pause/reached; while :; do sleep 0.1; done; fi' DEBUG\n")
         container = f"{self.name}-stopped-{step}"
         run = subprocess.Popen(["docker", "compose", "-p", self.name, "run", "--rm", "-T", "--name", container,
                                 "-v", f"{pause}:/pause", "-e", "BASH_ENV=/pause/hook.sh", "subscriptions-db"],
@@ -88,20 +101,23 @@ class SubscriptionsDbTest(unittest.TestCase):
             subprocess.run(["docker", *stop, container], capture_output=True, timeout=30, check=True)
         return reached, run.wait(timeout=60)
 
-    def test_a_stop_at_any_step_leaves_the_rules_in_force_as_they_were_and_nothing_beside_them(self):
-        self.add_rule("host    windmill    windmill    0.0.0.0/0    reject")
+    def test_a_stop_at_any_step_of_a_change_that_does_not_hold_leaves_the_rules_in_force_as_they_were(self):
         self.write_env(self.password)
-        before, files = self.hba(), self.files()
+        self.assertEqual(self.provision().returncode, 0)
+        installed, files = self.hba(), self.files()
+        self.write_rules_that_do_not_hold()
 
         for step in itertools.count(1):
-            reached, code = self.provision_stopped(step, "stop")
+            reached, code = self.provision_stopped(step, "stop", REWRITE)
             if not reached:
                 break
             with self.subTest(step=step):
-                self.assertEqual((code, self.hba(), self.files(), self.backend()), (130, before, files, ("3", "3")))
-            self.put_in_force(before)
+                self.assertEqual((code, self.hba(), self.files(), self.ledger_to_backend(), self.backend()),
+                                 (130, installed, files, ("rejected", "rejected"), ("3", "3")))
+            self.put_in_force(installed)
 
-        self.assertEqual((code, self.hba(), self.files(), self.backend()), (1, before, files, ("3", "3")))
+        self.assertEqual((code, self.hba(), self.files(), self.ledger_to_backend(), self.backend()),
+                         (1, installed, files, ("rejected", "rejected"), ("3", "3")))
 
     def test_a_stop_at_any_step_of_an_install_leaves_the_rules_as_they_were_or_as_installed_and_nothing_beside_them(self):
         self.write_env(self.password)
@@ -135,6 +151,91 @@ class SubscriptionsDbTest(unittest.TestCase):
                 self.assertEqual((code, self.hba() in (before, installed), self.backend()), (137, True, ("3", "3")))
 
         self.assertEqual((code, self.hba(), self.files(), self.backend()), (0, installed, files, ("3", "3")))
+
+    # Has Postgres read pg_hba.conf from disk again, as a hand reload or a restart would.
+    def reload(self):
+        self.compose("exec", "-T", "db", "psql", "-XAq", "-U", "windmill", "windmill", "-c", "select pg_reload_conf()")
+
+    def test_a_kill_at_any_step_of_a_change_that_does_not_hold_leaves_the_next_run_to_put_the_rules_it_found_back(self):
+        self.write_env(self.password)
+        self.assertEqual(self.provision().returncode, 0)
+        installed, files = self.hba(), self.files()
+        self.write_rules_that_do_not_hold()
+
+        for step in itertools.count(1):
+            reached, code = self.provision_stopped(step, "kill", REWRITE)
+            if not reached:
+                break
+            retry = self.provision()
+            self.reload()
+            with self.subTest(step=step):
+                self.assertEqual((code, retry.returncode, retry.stderr.strip().splitlines()[-1:], self.hba(),
+                                  self.files(), self.ledger_to_backend(), self.backend()),
+                                 (137, 1, ["FAIL windmill_subscriptions database: the reloaded rules did not hold for the"
+                                           " backend's role, so pg_hba.conf as this run found it is in force"],
+                                  installed, files, ("rejected", "rejected"), ("3", "3")))
+
+        self.assertEqual((code, self.hba(), self.files(), self.ledger_to_backend(), self.backend()),
+                         (1, installed, files, ("rejected", "rejected"), ("3", "3")))
+
+    def test_a_kill_after_the_rename_of_a_first_install_leaves_the_next_run_to_put_the_rules_it_found_back(self):
+        self.write_rules_that_do_not_hold()
+        self.write_env(self.password)
+        before, files = self.hba(), self.files()
+
+        reached, code = self.provision_stopped(1, "kill", "pg_reload_conf")
+        renamed = self.hba()
+        retry = self.provision()
+        self.reload()
+
+        self.assertEqual((reached, code, renamed != before, retry.returncode, retry.stderr.strip().splitlines()[-1:],
+                          self.hba(), self.files(), self.backend()),
+                         (True, 137, True, 1, ["FAIL windmill_subscriptions database: the reloaded rules did not hold for"
+                                               " the backend's role, so pg_hba.conf as this run found it is in force"],
+                          before, files, ("3", "3")))
+
+    def test_a_second_stop_while_the_rules_it_found_go_back_waits_for_them_to_be_in_force(self):
+        self.write_env(self.password)
+        self.assertEqual(self.provision().returncode, 0)
+        installed, files = self.hba(), self.files()
+        self.write_rules_that_do_not_hold()
+        pause = self.project / "pause"
+        pause.mkdir(exist_ok=True)
+        pause.chmod(0o777)
+        # Holds each reload after the first, the one of the rules that do not hold, until the test lets it through.
+        (pause / "hook.sh").write_text(
+            "reloads=0\n"
+            "printf() {\n"
+            "  if (( BASHPID == $$ )) && [[ $* == *pg_reload_conf* ]] && (( ++reloads > 1 )); then\n"
+            "    : > /pause/reached$reloads\n"
+            "    until [[ -e /pause/go$reloads ]]; do command sleep 0.1; done\n"
+            "  fi\n"
+            "  builtin printf \"$@\"\n"
+            "}\n")
+        container = f"{self.name}-stopped-twice"
+        run = subprocess.Popen(["docker", "compose", "-p", self.name, "run", "--rm", "-T", "--name", container,
+                                "-v", f"{pause}:/pause", "-e", "BASH_ENV=/pause/hook.sh", "subscriptions-db"],
+                               cwd=self.project, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        def held_at(reload):
+            deadline = time.monotonic() + 30
+            while not (pause / f"reached{reload}").exists() and run.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.05)
+            return (pause / f"reached{reload}").exists()
+
+        first = held_at(2)
+        subprocess.run(["docker", "kill", "-s", "INT", container], capture_output=True, timeout=30, check=True)
+        second = held_at(3)
+        subprocess.run(["docker", "kill", "-s", "INT", container], capture_output=True, timeout=30, check=True)
+        time.sleep(1)
+        for reload in (2, 3):
+            (pause / f"go{reload}").touch()
+        _, errors = run.communicate(timeout=60)
+
+        self.assertEqual((first, second, run.returncode, errors.strip().splitlines()[-1:], self.hba(), self.files(),
+                          self.ledger_to_backend(), self.backend()),
+                         (True, True, 130, ["FAIL windmill_subscriptions database: the run ended before the rewritten"
+                                            " pg_hba.conf was seen to hold, so pg_hba.conf as this run found it is in"
+                                            " force"], installed, files, ("rejected", "rejected"), ("3", "3")))
 
     def test_a_kill_at_any_step_never_puts_on_disk_rules_that_would_turn_the_backend_away(self):
         self.add_rule("host    all    windmill    all    reject")
@@ -174,6 +275,9 @@ class SubscriptionsDbTest(unittest.TestCase):
 
     def backend(self):
         return self.reach("windmill", "windmill", self.superuser_password, BACKEND_ROWS)
+
+    def ledger_to_backend(self):
+        return self.reach("windmill", "windmill_subscriptions", self.superuser_password)
 
     def test_without_its_password_it_provisions_nothing(self):
         before = self.hba()
@@ -277,19 +381,40 @@ class SubscriptionsDbTest(unittest.TestCase):
         self.assertEqual(self.hba(), before)
         self.assertEqual(self.backend(), ("3", "3"))
 
-    def test_rules_that_turn_the_backend_away_once_reloaded_are_taken_back(self):
-        self.add_rule("host    windmill    windmill    0.0.0.0/0    reject")
+    def test_rules_that_could_turn_the_backend_away_by_keyword_pattern_group_kind_or_address_are_never_put_in_force(self):
+        self.write_env(self.password)
+        before = self.hba()
+        rules = self.project / "subscriptions-db/pg_hba.conf"
+        original = rules.read_text()
+        for rule in ("local   sameuser    windmill                reject",
+                     "host    samerole    windmill       all      reject",
+                     "host    all         /^windmill$    all      reject",
+                     "host    all         +windmill      all      reject",
+                     "hostnossl all       windmill       all      reject",
+                     "host    all         windmill       samenet  reject",
+                     "host    windmill    windmill    0.0.0.0/0   reject"):
+            with self.subTest(rule):
+                rules.write_text(rule + "\n" + original)
+
+                result = self.provision()
+
+                self.assertEqual((result.returncode, result.stderr.strip().splitlines()[-1:], self.hba(), self.backend()),
+                                 (1, ["FAIL windmill_subscriptions database: the rewritten pg_hba.conf would not admit"
+                                      " the backend's role, so it is left as it was"], before, ("3", "3")))
+                self.put_in_force(before)
+
+    def test_rules_that_do_not_hold_once_reloaded_are_taken_back(self):
+        self.write_rules_that_do_not_hold()
         before = self.hba()
         self.write_env(self.password)
 
         result = self.provision()
 
         self.assertEqual(result.returncode, 1)
-        self.assertIn("FAIL windmill_subscriptions database: the reloaded rules did not hold for the backend's role, so the"
-                      " previous pg_hba.conf is back in force", result.stderr.splitlines())
+        self.assertIn("FAIL windmill_subscriptions database: the reloaded rules did not hold for the backend's role, so"
+                      " pg_hba.conf as this run found it is in force", result.stderr.splitlines())
         self.assertEqual(self.hba(), before)
         self.assertEqual(self.backend(), ("3", "3"))
-
 
 if __name__ == "__main__":
     unittest.main()

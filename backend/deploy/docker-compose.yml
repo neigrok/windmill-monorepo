@@ -41,10 +41,12 @@ services:
   # (services/subscriptions/ARCHITECTURE.md): created, given SUBSCRIPTIONS_DB_PASSWORD and closed to the
   # backend's role by the rules in subscriptions-db/pg_hba.conf, on every `up`, by subscriptions-db/provision.sh,
   # the one script that provisions each ledger's database. It rewrites pg_hba.conf, so it mounts the cluster's
-  # volume and runs as the cluster's OS user; it never starts the cluster's Postgres, and never leaves in force a
-  # pg_hba.conf that turns the backend away. Its init hands the script the stop signal, so a stop puts the
-  # previous pg_hba.conf back and leaves no file beside it. The subscription service and ai-db wait on it, the
-  # backend never does; deploy-production.sh reads its outcome and starts neither of the two unless it exited 0.
+  # volume and runs as the cluster's OS user; it never starts the cluster's Postgres. It puts in place only a
+  # pg_hba.conf that Postgres reads as admitting the backend, and until the reloaded rules are seen to hold, a stop or
+  # a failure puts the file it found back in force, and after a kill the next run does. Its init hands the script the
+  # stop signal, so a stop leaves the rules it found, or the ones it installed once they held, and no file beside
+  # them (README.md, "The subscription database"). The subscription service and ai-db wait on it, the backend never
+  # does; deploy-production.sh reads its outcome and starts neither of the two unless it exited 0.
   # Unset or empty SUBSCRIPTIONS_DB_PASSWORD → it fails and changes nothing; the deploy refuses to render it empty.
   subscriptions-db:
     image: postgres:16

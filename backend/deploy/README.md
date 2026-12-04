@@ -644,13 +644,18 @@ network to the backend's database.
    neither `windmill_subscriptions` nor its role, as a name, `all`, a `same…` keyword, a group or a
    pattern. A rule that does not stops the run and leaves the file as it was, in force or not, for that
    rule to be removed by hand; a run over such a file never reports `rules unchanged`. A rewrite that
-   does not parse, or whose first rule for `windmill` on its database, over the network or the socket,
-   rejects it, never replaces the live file. One that passes replaces it in one rename; the one-shot
-   then holds a session of `windmill` open, reloads Postgres, and waits until `windmill` is refused
-   `windmill_subscriptions` while a fresh connection of `windmill` still reaches its own database; when
-   either does not hold, it puts the previous file back and reloads through the held session. Unchanged
-   rules already in force are not reloaded. To write the file it mounts the `pgdata` volume and runs as
-   the cluster's OS user; it never starts the cluster's Postgres.
+   does not parse never replaces the live file, nor one in which, over the network or the socket, a rule
+   that may apply to `windmill` on its database stands before one that surely admits it: a rule of any
+   connection type, keyword, group, pattern or address that rejects, or admits by anything but `trust` or
+   a password, counts against it. The one-shot then holds a session of `windmill` open. A rewrite that
+   differs from the live file replaces it in one rename, with the file it found kept whole beside it as
+   `pg_hba.conf.previous`; one equal to it leaves it as it is, and the run prints `rules unchanged`.
+   Either way it reloads Postgres through the held session and waits until `windmill` is refused
+   `windmill_subscriptions` while a fresh connection of `windmill` still reaches its own database, so a
+   PASS means the file on disk is the one in force and it holds. When either does not hold, it puts the
+   file it found back and reloads through the held session, or a fresh one should that have gone. One run
+   at a time rewrites the file, under a lock on the data directory. To write the file it mounts the
+   `pgdata` volume and runs as the cluster's OS user; it never starts the cluster's Postgres.
 2. It creates the role and the database where they are missing, sets the role's password to
    `SUBSCRIPTIONS_DB_PASSWORD`, makes the role the database's owner and revokes the database from
    `PUBLIC`. A changed secret is the role's password from the next deploy on. That session logs no
@@ -671,11 +676,16 @@ is verified and prints that line; a FAIL turns the deploy run red, while the bac
 and serving.
 
 Both one-shots run under an init (`init: true`), which hands the script the stop signal `docker stop`
-sends, SIGINT for the Postgres image. Stopped anywhere, the script leaves the rules in force as they were,
-or as installed once they were seen to hold, and nothing of its own in the data directory. A kill
-(SIGKILL) cannot be handled: it leaves on disk the previous file or the rewrite that passed the checks,
-and may leave a `pg_hba.conf.next.*` or `pg_hba.conf.previous.*` file beside it, which the next run
-removes before it writes anything.
+sends, SIGINT for the Postgres image. Stopped anywhere, the script leaves in force the rules it found, or
+the ones it installed once they were seen to hold, and nothing of its own in the data directory. A stop
+that finds a rewrite in place has it put the file it found back; from then on it ignores every further
+stop until it has asked Postgres to reload that file, and prints one line on stderr saying whether that
+reload went through. A kill (SIGKILL) cannot be handled: it may leave on disk a rewrite that passed the
+checks, with the file the run found beside it as `pg_hba.conf.previous`, and half-written
+`pg_hba.conf.next.*` or `pg_hba.conf.previous.*` files. The next run, before it reads the live file,
+removes the half-written files, puts `pg_hba.conf.previous` back in its place and has Postgres reload it;
+when that reload cannot be asked for, it fails pointing here, to
+[Let the backend in again](#let-the-backend-in-again).
 
 The GitHub secret `SUBSCRIPTIONS_DB_PASSWORD` is the role's password, generated as hex so it sits in the
 service's `postgres://` URL unescaped:
@@ -749,7 +759,8 @@ docker compose kill -s HUP db
 docker compose exec -T db psql -U windmill windmill -XAtc 'select 1'
 ```
 
-Until the next deploy puts the subscription rules back, `windmill` reaches `windmill_subscriptions`.
+Until the next deploy puts the ledgers' rules back, `windmill` reaches `windmill_subscriptions` and
+`windmill_ai`.
 
 ### Run it locally
 
@@ -782,8 +793,9 @@ place of the published `subscriptions-<sha>`. From the repository root, with Doc
 service migrating the empty ledger and answering `{"status":"ready"}`. The `psql` line is refused
 with `pg_hba.conf rejects connection`, and the stack and its volume are removed however the run ends.
 `test/deploy/subscriptions_db_test.py`, which Backend CI runs, drives the one-shot without its
-password, over rules and live files that would lock the backend out, and stopped or killed at each step
-that touches `pg_hba.conf`.
+password, over rules and live files that would lock the backend out, stopped or killed at each step that
+touches `pg_hba.conf` and run again after each kill, and stopped a second time while it puts the file it
+found back.
 
 ## Resum the scope digests
 
