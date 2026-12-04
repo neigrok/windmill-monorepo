@@ -49,6 +49,7 @@ internal class AndroidSqliteStore(private val db: SQLiteDatabase, private val re
     private fun scalar(sql: String, args: Array<String> = emptyArray()): String? = db.rawQuery(sql, args).use { cursor ->
         if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null
     }
+    private fun parsed(text: String): Json? = try { Json.parse(text) } catch (_: IllegalArgumentException) { null }
     private fun decode(sql: String, args: Array<String> = emptyArray()): List<Json> = guarded {
         db.rawQuery(sql, args).use { cursor -> buildList { while (cursor.moveToNext()) add(Json.parse(cursor.getString(0))) } }
     }
@@ -78,7 +79,12 @@ internal class AndroidSqliteStore(private val db: SQLiteDatabase, private val re
                     val meta = Json.parse(cursor.getString(1))
                     val parts = mutableListOf("meta" to meta)
                     val outbox = decode("SELECT payload FROM outbox WHERE replica=? ORDER BY commit_order", arrayOf(id))
-                    val notices = decode("SELECT payload FROM notice WHERE replica=? ORDER BY rowid", arrayOf(id))
+                    // A notice whose payload does not parse stands in the replica as its id alone, which decodes as no notice (engine.md §7.6).
+                    val notices = buildList {
+                        db.rawQuery("SELECT id,payload FROM notice WHERE replica=? ORDER BY rowid", arrayOf(id)).use { rows ->
+                            while (rows.moveToNext()) add(parsed(rows.getString(1)) ?: Json.objectOf("id" to Json.of(rows.getString(0))))
+                        }
+                    }
                     if (outbox.isNotEmpty()) parts.add("outbox" to Json.Arr(outbox))
                     if (notices.isNotEmpty()) parts.add("notices" to Json.Arr(notices))
                     for ((name, table) in listOf("cursors" to "cursor", "known" to "known_scope")) {
@@ -125,6 +131,7 @@ internal class AndroidSqliteStore(private val db: SQLiteDatabase, private val re
     }
     // Writes the replica's rows of `table` as `wanted` holds them, a row only where it changed. With `vacated`, every changed row first
     // takes those columns, so a unique index over some of the rows never meets two on one value mid-write, whatever order they change in.
+    // A stored row whose payload does not parse was never read, so no write deletes or rewrites it.
     private fun sync(table: String, replica: Long, wanted: Map<String, Json>, key: String, vacated: ContentValues? = null,
         put: (String, Json) -> ContentValues): Set<String> {
         val stored = buildMap {
@@ -132,8 +139,8 @@ internal class AndroidSqliteStore(private val db: SQLiteDatabase, private val re
                 while (rows.moveToNext()) put(rows.getString(0), rows.getString(1))
             }
         }
-        for ((id, _) in stored) if (id !in wanted) db.delete(table, "replica=? AND $key=?", arrayOf(replica.toString(), id))
-        val changed = wanted.keys.filter { stored[it] != wanted[it]!!.jcs }.toSet()
+        for ((id, payload) in stored) if (id !in wanted && parsed(payload) != null) db.delete(table, "replica=? AND $key=?", arrayOf(replica.toString(), id))
+        val changed = wanted.keys.filter { id -> stored[id].let { it != wanted[id]!!.jcs && (it == null || parsed(it) != null) } }.toSet()
         if (vacated != null) for (id in changed) if (id in stored) db.update(table, vacated, "replica=? AND $key=?", arrayOf(replica.toString(), id))
         for ((id, payload) in wanted) if (id in changed) {
             val columns = put(id, payload)

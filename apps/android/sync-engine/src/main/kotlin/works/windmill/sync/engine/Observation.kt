@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.FlowCollector
 import works.windmill.sync.api.Notice
-import works.windmill.sync.api.NoticeContent
 import works.windmill.sync.api.UndoOffer
 import works.windmill.sync.api.CommitFailure
 import works.windmill.sync.api.Record
@@ -16,13 +15,8 @@ import works.windmill.sync.api.ViewMode
 import works.windmill.sync.core.RecordID
 import works.windmill.sync.core.RecordKey
 import works.windmill.sync.core.ScopeRef
-import works.windmill.sync.core.ScopedDeltas
 import works.windmill.sync.core.lives
 import works.windmill.sync.core.product
-import works.windmill.sync.core.Command
-import works.windmill.sync.core.Delta
-import works.windmill.sync.core.Json
-import works.windmill.sync.core.RefusalCode
 
 @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
 private class ViewState<T>(val owner: Any, private val state: StateFlow<T>) : StateFlow<T> by state {
@@ -77,10 +71,14 @@ class RecordsView internal constructor(internal val key: Key) {
     }
 }
 
-class NoticesView internal constructor(val product: String, initial: List<Notice>) {
-    private val mutableNotices = MutableStateFlow(initial)
+// `unread` counts the active replica's stored notices this build cannot decode, which `notices` passes over (engine.md §7.6).
+class NoticesView internal constructor(val product: String, initial: Read) {
+    data class Read(val notices: List<Notice>, val unread: Int)
+    private val mutableNotices = MutableStateFlow(initial.notices)
+    private val mutableUnread = MutableStateFlow(initial.unread)
     val notices: StateFlow<List<Notice>> = ViewState(this, mutableNotices)
-    internal fun land(next: List<Notice>) { mutableNotices.value = next }
+    val unread: StateFlow<Int> = ViewState(this, mutableUnread)
+    internal fun land(next: Read) { mutableNotices.value = next.notices; mutableUnread.value = next.unread }
 }
 
 class UndoOffers internal constructor(initial: List<UndoOffer>) {
@@ -126,6 +124,8 @@ internal class ObservationHub(private val engine: Engine) : AutoCloseable {
     private val retries = mutableMapOf<RecordsView.Key, Job>()
     private val notices = mutableMapOf<String, WeakReference<NoticesView>>()
     private var offersView: UndoOffers? = null
+    // The replica and count of the stored notices that do not decode, last reported.
+    private var reportedUnread: Pair<String, Int>? = null
     private var statusView: SyncStatus? = null
     private var smallRetry: Job? = null
     private var smallFailures = 0
@@ -169,12 +169,16 @@ internal class ObservationHub(private val engine: Engine) : AutoCloseable {
         if (!engine.closed) engine.report(EngineOperation.read, EngineOutcome.failure, "store-failure")
         null
     }
-    private fun noticeContent(json: Json): NoticeContent = NoticeContent(json.items("d").map(::Delta), json["cmd"]?.let(::Command), json.items("dependents").map(::noticeContent),
-        json["predictions"]?.arr()?.map(::ScopedDeltas), json["scope"]?.let(::ScopeRef))
-    private fun loadNotices(product: String): List<Notice> = engine.device.current().notices.mapNotNull { notice ->
-        val scope = ScopeRef(notice.member("scope"))
-        if (notice.flag("dismissed") || engine.registry.product(scope) != product) null else Notice(notice.member("id").str(), product, scope,
-            RefusalCode(notice.member("code").str()), notice["detail"], noticeContent(notice.member("content")), notice.member("at").long())
+    // A product's notices, but dismissed ones and those that do not decode, which the read counts and reports once per replica and count.
+    internal fun readNotices(product: String): NoticesView.Read {
+        val replica = engine.device.current()
+        val read = NoticesView.Read(replica.readableNotices().filter { !it.dismissed && engine.registry.product(it.scope) == product }.map { it.notice(product) },
+            replica.unreadNotices)
+        synchronized(mutex) {
+            if (read.unread > 0 && reportedUnread != replica.id to read.unread) engine.report(EngineOperation.read, EngineOutcome.failure, "decode")
+            reportedUnread = replica.id to read.unread
+        }
+        return read
     }
     private fun loadStatus(): SyncStatus.Snapshot {
         val replica = engine.device.current()
@@ -196,7 +200,7 @@ internal class ObservationHub(private val engine: Engine) : AutoCloseable {
             if (closed) throw CommitFailure(CommitFailure.Kind.notWritable, "closed")
             notices[product]?.get()?.let { return it }
         }
-        val initial = small { loadNotices(product) } ?: emptyList()
+        val initial = small { readNotices(product) } ?: NoticesView.Read(emptyList(), 0)
         return synchronized(mutex) {
             if (closed) throw CommitFailure(CommitFailure.Kind.notWritable, "closed")
             notices[product]?.get() ?: NoticesView(product, initial).also { notices[product] = WeakReference(it); nudges.trySend(Unit) }
@@ -231,7 +235,7 @@ internal class ObservationHub(private val engine: Engine) : AutoCloseable {
         }
         var failed = false
         for (view in views.first) {
-            val next = small { loadNotices(view.product) }
+            val next = small { readNotices(view.product) }
             if (next == null) failed = true else view.land(next)
         }
         views.second?.let { view ->

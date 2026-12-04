@@ -20,8 +20,8 @@ fun Engine.pendingGesture(context: CommitContext, scope: ScopeRef, gestureId: St
 
 fun Engine.refusedDeltas(context: CommitContext, scope: ScopeRef, code: String): List<Pair<String, Delta>> = lock.withLock {
     ensureOpen()
-    device.replicas.single { it.id == context.replica }.notices.filter { it["scope"] == scope.json && it["code"] == works.windmill.sync.core.Json.of(code) }
-        .flatMap { notice -> notice.member("content").items("d").map { notice.member("id").str() to Delta(it) } }
+    device.replicas.single { it.id == context.replica }.readableNotices().filter { it.scope == scope && it.code.text == code }
+        .flatMap { notice -> notice.content.deltas.map { notice.id to it } }
 }
 
 fun Engine.confirmedRecords(context: CommitContext, scope: ScopeRef, type: String): List<Record> = lock.withLock {

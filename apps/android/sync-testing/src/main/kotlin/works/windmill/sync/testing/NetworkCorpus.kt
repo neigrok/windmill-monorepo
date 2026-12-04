@@ -82,6 +82,7 @@ object NetworkCorpus {
                         "readInverseResult" -> engine.readInverseResult(step.member("requestId").str()).json
                         "releaseReversibleAct" -> Json.of(engine.releaseReversibleAct(step.member("actId").str()))
                         "dismiss" -> Json.of(engine.dismissNotice(step.member("id").str()))
+                        "notices" -> ClientCorpus.notices(engine, step.member("product").str())
                         "push" -> engine.nextPush(step["limit"]?.long(1)?.toInt() ?: Constants.PUSH_MAX_INTENTS).also { lastPush = it } ?: Json.Null
                         // A response with no push in the vector answers one its device sent before a restart, from the active replica.
                         "pushResponse" -> engine.onPushResponse(lastPush ?: Json.objectOf("replica" to Json.of(engine.activeReplica()), "intents" to Json.array()), response(), timing,

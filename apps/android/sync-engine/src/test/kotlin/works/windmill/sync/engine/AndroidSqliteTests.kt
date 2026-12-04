@@ -282,4 +282,28 @@ class AndroidSqliteTests {
             assertEquals(listOf("mine origin", "newer target"), listOf(memo(engine, origin), memo(engine, target)))
         }
     }
+    // engine.md §7.6 on the store: stored notices come from older builds and other devices. Beside the vector's two notices of another
+    // shape, a notice row whose payload does not parse hides only itself: the product reads the rest, the read reports decode, and no
+    // write or dismissal rewrites or deletes the row.
+    @Test fun aNoticeRowWhosePayloadDoesNotParseHidesOnlyItselfAndNoWriteTouchesIt() = database { file ->
+        val vector = Json.parse(File(System.getProperty("windmill.contract"), "sync/corpus/refusal/fold.json").readBytes()).arr()
+            .single { it.member("name").str().startsWith("a notice that does not decode hides only itself") }
+        val device = vector.member("input").member("device")
+        val reports = java.util.concurrent.LinkedBlockingQueue<EngineEvent>()
+        fun reopen() = AndroidSqlite.open(file, registry, device, clock, ids, "actor", telemetry = { reports.put(it) })
+        fun payload() = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery("SELECT payload FROM notice WHERE id='notice:g2/0'", null).use { it.moveToFirst(); it.getString(0) }
+        }
+        fun notices(device: Json) = device.member("replicas").arr().single().member("notices")
+        reopen().use { assertEquals(notices(device), notices(it.snapshot())) }
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db -> db.execSQL("UPDATE notice SET payload='{\"id\":' WHERE id='notice:g2/0'") }
+        reopen().use { engine ->
+            val notices = engine.notices("probe")
+            assertEquals(listOf("notice:g1/0") to 3, notices.notices.value.map { it.id } to notices.unread.value)
+            assertEquals(EngineEvent(EngineOperation.read, EngineOutcome.failure, "decode"), reports.poll(10, java.util.concurrent.TimeUnit.SECONDS))
+            assertFalse(engine.dismissNotice("notice:g2/0"))
+            assertTrue(engine.commit(scope, Gesture(listOf(Change.update("card", RecordID("card0001"), mapOf("title" to Json.of("Kept")))))) is CommitOutcome.Committed)
+        }
+        assertEquals("{\"id\":", payload())
+    }
 }

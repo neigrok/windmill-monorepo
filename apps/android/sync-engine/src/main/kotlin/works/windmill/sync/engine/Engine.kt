@@ -100,6 +100,8 @@ class Engine internal constructor(val registry: Registry, internal val store: En
     internal val writerSlices = WriterSlices()
     fun records(scope: ScopeRef, type: String, field: String? = null, id: RecordID? = null, mode: ViewMode = ViewMode.drawn) = observation.records(scope, type, field, id, mode)
     fun notices(product: String) = observation.notices(product)
+    // engine.md §7.6: one product's notices read once, as `notices(product)` observes them.
+    fun readNotices(product: String): NoticesView.Read = lock.withLock { ensureOpen(); observation.readNotices(product) }
     val offers get() = observation.undoOffers
     val status get() = observation.status
     fun events(): List<Json> = lock.withLock { events.toList() }
@@ -271,8 +273,8 @@ class Engine internal constructor(val registry: Registry, internal val store: En
     fun retainsRecord(scope: ScopeRef, key: RecordKey): Boolean = read(scope) { reader ->
         fun carries(content: Json): Boolean = content.items("d").any { it.recordKey == key } ||
             content.items("dependents").any(::carries)
-        reader.drawn(key.type, key.id) != null || device.current().notices.any {
-            ScopeRef(it.member("scope")) == scope && carries(it.member("content"))
+        reader.drawn(key.type, key.id) != null || device.current().readableNotices().any {
+            it.scope == scope && carries(it.json.member("content"))
         } || device.current().spentId(scope, key) != null
     }
     override fun mintID(type: String): RecordID = lock.withLock {
@@ -303,9 +305,10 @@ class Engine internal constructor(val registry: Registry, internal val store: En
     override fun releaseReversibleAct(actId: String): Boolean = write(EngineOperation.undo) { it.releaseReversibleAct(actId) }
     // A gesture id no entry, notice or journal record of the device carries yet.
     internal fun freshGestureId(): String = generateSequence { opaqueID() }.first { !device.carriesGesture(it) }
-    // D-17: true iff the active replica holds the notice. One it does not hold is left alone: false, nothing written or thrown.
+    // D-17: true iff the active replica holds the notice. One it does not hold, or holds but cannot decode, is left alone: false,
+    // nothing written or thrown.
     override fun dismissNotice(id: String): Boolean = write(EngineOperation.dismiss) { replica ->
-        val at = replica.notices.indexOfFirst { it.member("id").str() == id }
+        val at = replica.notices.indexOfFirst { StoredNotice.decode(it)?.id == id }
         if (at < 0) return@write false
         replica.notices[at] = replica.notices[at].with("dismissed" to Json.of(true))
         true
