@@ -15,7 +15,7 @@ use ai_domain::*;
 use ai_providers::{
     Anthropic, Certainty, FailureCode, LiveClient, TextClass, TextEvent, TextRequest,
 };
-use ai_storage::Ledger;
+use ai_storage::{Cause, Ledger, LedgerError};
 use axum::{
     Json, Router,
     body::to_bytes,
@@ -101,15 +101,19 @@ impl Drop for ActiveCall {
 
 pub async fn database<T>(
     operation: &'static str,
-    request: impl std::future::Future<Output = Result<T, StaticCode>>,
+    request: impl std::future::Future<Output = Result<T, LedgerError>>,
 ) -> Result<T, StaticCode> {
-    let result = tokio::time::timeout(DATABASE_DEADLINE, request)
+    match tokio::time::timeout(DATABASE_DEADLINE, request)
         .await
-        .unwrap_or(Err(StaticCode::AccountingUnavailable));
-    if matches!(result, Err(StaticCode::AccountingUnavailable)) {
-        telemetry::report_failure(operation, "accounting_unavailable", None);
+        .unwrap_or(Err(Cause::Deadline.into()))
+    {
+        Ok(value) => Ok(value),
+        Err(LedgerError::Refused(code)) => Err(code),
+        Err(LedgerError::Unavailable(cause)) => {
+            telemetry::report_failure(operation, "accounting_unavailable", Some(cause.as_str()));
+            Err(StaticCode::AccountingUnavailable)
+        }
     }
-    result
 }
 
 pub async fn dispatch(service: &Service, id: i64) -> Result<(), StaticCode> {
@@ -127,7 +131,11 @@ pub async fn lifecycle(service: &Service) -> Result<tokio::sync::MutexGuard<'_, 
     tokio::time::timeout(DATABASE_DEADLINE, service.lifecycle.lock())
         .await
         .map_err(|_| {
-            telemetry::report_failure("ledger.lifecycle", "accounting_unavailable", None);
+            telemetry::report_failure(
+                "ledger.lifecycle",
+                "accounting_unavailable",
+                Some(Cause::Deadline.as_str()),
+            );
             StaticCode::AccountingUnavailable
         })
 }
@@ -137,7 +145,11 @@ pub async fn ledger_ready(ledger: &Ledger) -> bool {
         .await
         .unwrap_or(false);
     if !ready {
-        telemetry::report_failure("ledger.lock", "accounting_unavailable", None);
+        telemetry::report_failure(
+            "ledger.lock",
+            "accounting_unavailable",
+            Some(Cause::LockNotHeld.as_str()),
+        );
     }
     ready
 }
@@ -1041,8 +1053,9 @@ pub async fn settle(
                     .settle(call.id, settlement.clone(), service.now()),
             )
             .await
+            .unwrap_or(Err(Cause::Deadline.into()))
             {
-                Ok(Ok(outcome)) => {
+                Ok(outcome) => {
                     drop(active);
                     if let Some(sender) = sender.take() {
                         let _ = sender.send(Some(outcome.charged));
@@ -1058,17 +1071,22 @@ pub async fn settle(
                         .await;
                     break;
                 }
-                Ok(Err(StaticCode::InvalidRequest))
-                    if matches!(settlement.charge, Charge::Usage(_)) =>
-                {
+                Err(LedgerError::Refused(StaticCode::UnpricedUsage)) => {
                     settlement.charge = Charge::Assumed;
                 }
-                _ => {
-                    if !reported {
-                        telemetry::report_failure("ledger.settle", "accounting_unavailable", None);
-                        reported = true;
-                    }
+                Err(LedgerError::Refused(code)) if !reported => {
+                    telemetry::report_failure("ledger.settle", code.as_str(), None);
+                    reported = true;
                 }
+                Err(LedgerError::Unavailable(cause)) if !reported => {
+                    telemetry::report_failure(
+                        "ledger.settle",
+                        "accounting_unavailable",
+                        Some(cause.as_str()),
+                    );
+                    reported = true;
+                }
+                Err(_) => {}
             }
             if start.elapsed() >= SETTLE_RETRY
                 && let Some(sender) = sender.take()

@@ -1,15 +1,19 @@
 use ai_domain::{BudgetKind, LedgerEvent, Provider};
 use ai_server::{
     config::{PROVIDER_BUSY_AFTER, PROVIDER_BUSY_GAP},
+    database, now,
+    policy::Policy,
     report_events, telemetry,
     telemetry::ProviderHealth,
 };
+use ai_storage::Ledger;
 use serde_json::{Value, json};
 use std::{
     io::{self, Write},
     sync::{Arc, Mutex},
     time::Duration,
 };
+use tokio::{net::TcpListener, sync::oneshot, task::JoinSet};
 use tracing_subscriber::{
     filter::{LevelFilter, Targets},
     prelude::*,
@@ -157,4 +161,189 @@ fn each_shared_budget_kind_crosses_into_its_own_issue_and_an_unreadable_crossing
             ),
         ]
     );
+}
+
+#[test]
+fn a_missing_table_and_a_lost_database_report_their_own_causes_and_no_statement_value_or_url() {
+    let logs = Captured(Arc::new(Mutex::new(vec![])));
+    let subscriber = tracing_subscriber::registry()
+        .with(
+            Targets::new()
+                .with_default(LevelFilter::OFF)
+                .with_targets(telemetry::SERVICE_CRATES.map(|name| (name, LevelFilter::TRACE))),
+        )
+        .with(telemetry::json_lines(logs.clone()));
+    let source = std::env::var("AI_TEST_DATABASE_URL").expect("this review requires PostgreSQL");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let _context = runtime.enter();
+    let name = format!("ai_telemetry_{}", uuid::Uuid::new_v4().simple());
+    let admin = runtime.block_on(async {
+        let admin = sqlx::PgPool::connect(&source).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
+            .execute(&admin)
+            .await
+            .unwrap();
+        admin
+    });
+    let mut direct = url::Url::parse(&source).unwrap();
+    direct.set_path(&name);
+    let upstream = format!(
+        "{}:{}",
+        direct.host_str().unwrap(),
+        direct.port().unwrap_or(5432)
+    );
+    let (listener, mut proxied) = runtime.block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut proxied = direct.clone();
+        proxied
+            .set_port(Some(listener.local_addr().unwrap().port()))
+            .unwrap();
+        (listener, proxied)
+    });
+    proxied.set_host(Some("127.0.0.1")).unwrap();
+    let (stop, stopped) = oneshot::channel::<()>();
+    let proxy = runtime.spawn(async move {
+        let mut links = JoinSet::new();
+        let mut stopped = stopped;
+        loop {
+            tokio::select! {
+                _ = &mut stopped => break,
+                accepted = listener.accept() => {
+                    let (mut inbound, _) = accepted.unwrap();
+                    let upstream = upstream.clone();
+                    links.spawn(async move {
+                        let mut outbound = tokio::net::TcpStream::connect(upstream).await.unwrap();
+                        let _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound).await;
+                    });
+                }
+            }
+        }
+        links.shutdown().await;
+    });
+    let policy = Policy::parse(
+        include_str!("../../../config/tiers.toml"),
+        include_str!("../../../config/prices.toml"),
+    )
+    .unwrap();
+    let ledger = runtime.block_on(async {
+        let ledger = Ledger::connect(proxied.as_str(), policy.tiers, policy.prices)
+            .await
+            .unwrap();
+        assert!(ledger.acquire_lock().await.unwrap());
+        ledger
+    });
+    let events = sentry::test::with_captured_events(|| {
+        tracing::subscriber::with_default(subscriber, || {
+            runtime.block_on(async {
+                let control = sqlx::PgPool::connect(direct.as_str()).await.unwrap();
+                sqlx::query("ALTER TABLE ai_calls RENAME TO ai_calls_moved")
+                    .execute(&control)
+                    .await
+                    .unwrap();
+                control.close().await;
+                assert!(
+                    database("ledger.sweep", ledger.sweep(&[], now()))
+                        .await
+                        .is_err()
+                );
+                stop.send(()).unwrap();
+                proxy.await.unwrap();
+                assert!(
+                    database("ledger.sweep", ledger.sweep(&[], now()))
+                        .await
+                        .is_err()
+                );
+            });
+        });
+    });
+    runtime.block_on(async {
+        sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'")
+            .bind(&name)
+            .execute(&admin)
+            .await
+            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {name}")))
+            .execute(&admin)
+            .await
+            .unwrap();
+        admin.close().await;
+    });
+    let report = |cause: &str| {
+        (
+            Some("ledger.sweep".to_owned()),
+            sentry::Level::Error,
+            vec![
+                "ledger.sweep".to_owned(),
+                "accounting_unavailable".to_owned(),
+                cause.to_owned(),
+            ],
+            std::collections::BTreeMap::from([
+                ("cause".to_owned(), cause.to_owned()),
+                ("code".to_owned(), "accounting_unavailable".to_owned()),
+                ("operation".to_owned(), "ledger.sweep".to_owned()),
+            ]),
+        )
+    };
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| (
+                event.message.clone(),
+                event.level,
+                event
+                    .fingerprint
+                    .iter()
+                    .map(|part| part.to_string())
+                    .collect::<Vec<_>>(),
+                event
+                    .tags
+                    .iter()
+                    .map(|(key, value)| (key.clone(), value.clone()))
+                    .collect::<std::collections::BTreeMap<_, _>>()
+            ))
+            .collect::<Vec<_>>(),
+        vec![report("42P01"), report("connection")]
+    );
+    let logs = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+    assert_eq!(
+        logs.lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .map(|line| (
+                line["operation"].clone(),
+                line["code"].clone(),
+                line["cause"].clone()
+            ))
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                json!("ledger.sweep"),
+                json!("accounting_unavailable"),
+                json!("42P01")
+            ),
+            (
+                json!("ledger.sweep"),
+                json!("accounting_unavailable"),
+                json!("connection")
+            ),
+        ]
+    );
+    let reported = events
+        .iter()
+        .map(|event| serde_json::to_string(event).unwrap())
+        .chain([logs])
+        .collect::<String>();
+    for secret in [
+        name.as_str(),
+        "ai_calls",
+        "SELECT",
+        "does not exist",
+        "postgres",
+        "127.0.0.1",
+        &proxied.port().unwrap().to_string(),
+    ] {
+        assert!(!reported.contains(secret), "a report carried {secret}");
+    }
 }

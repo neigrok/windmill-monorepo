@@ -9,6 +9,7 @@ use crate::{
 };
 use ai_domain::*;
 use ai_providers::{FailureKind, LiveEvent, LiveSession, ProviderFailure};
+use ai_storage::{Cause, LedgerError};
 use axum::{
     extract::{
         FromRequestParts, Path, Request, State, WebSocketUpgrade,
@@ -244,15 +245,26 @@ fn socket_error(error: axum::Error) -> SessionEnd {
     }
 }
 
-fn slice_refusal(code: StaticCode, call: i64, provider: Provider) -> SessionEnd {
-    match code {
-        StaticCode::FundingRequired | StaticCode::SubjectExhausted => SessionEnd::Cut(code),
-        StaticCode::Paused => {
+fn slice_refusal(error: LedgerError, call: i64, provider: Provider) -> SessionEnd {
+    match error {
+        LedgerError::Refused(
+            code @ (StaticCode::FundingRequired | StaticCode::SubjectExhausted),
+        ) => SessionEnd::Cut(code),
+        LedgerError::Refused(StaticCode::Paused) => {
             telemetry::report_fuse(provider);
-            SessionEnd::Cut(code)
+            SessionEnd::Cut(StaticCode::Paused)
         }
-        code => {
-            telemetry::report_call_failure("ledger.extend_live", code.as_str(), call);
+        LedgerError::Refused(code) => {
+            telemetry::report_call_failure("ledger.extend_live", code.as_str(), None, call);
+            SessionEnd::Failed(StaticCode::AccountingUnavailable)
+        }
+        LedgerError::Unavailable(cause) => {
+            telemetry::report_call_failure(
+                "ledger.extend_live",
+                "accounting_unavailable",
+                Some(cause.as_str()),
+                call,
+            );
             SessionEnd::Failed(StaticCode::AccountingUnavailable)
         }
     }
@@ -648,7 +660,7 @@ async fn session(
                             if candidate>u64::from(call.slices)*LIVE_SLICE{
                                 let progress=LiveProgress{slice:call.slices+1,audio_bytes:transcript.bytes,audio_seconds:transcript.seconds(),turns:transcript.completed_turns()};
                                 match tokio::time::timeout(LIVE_EXTEND,service.ledger.extend_live(call.id,progress,service.now())).await{
-                                    Ok(Ok(value))=>call=value,Ok(Err(code))=>{fault=Some(slice_refusal(code,call.id,call.route.provider));break;},Err(_)=>{fault=Some(slice_refusal(StaticCode::AccountingUnavailable,call.id,call.route.provider));break;}
+                                    Ok(Ok(value))=>call=value,Ok(Err(code))=>{fault=Some(slice_refusal(code,call.id,call.route.provider));break;},Err(_)=>{fault=Some(slice_refusal(Cause::Deadline.into(),call.id,call.route.provider));break;}
                                 }
                             }
                             if let Err(stopped)=write_while_active(&service,deadline,transcript.forward(&mut provider,&bytes[offset..offset+length])).await{fault=Some(stopped);break;}
@@ -883,21 +895,23 @@ mod tests {
     }
 
     #[test]
-    fn a_slice_the_checks_refuse_cuts_the_session_and_any_other_refusal_fails_it_and_names_the_call()
+    fn a_slice_the_checks_refuse_cuts_the_session_and_any_other_refusal_fails_it_and_names_the_call_and_cause()
      {
         let mut ends = Vec::new();
         let events = sentry::test::with_captured_events(|| {
             ends = [
-                StaticCode::FundingRequired,
-                StaticCode::SubjectExhausted,
-                StaticCode::Paused,
-                StaticCode::AccountingUnavailable,
-                StaticCode::Conflict,
-                StaticCode::Conflict,
-                StaticCode::InvalidRequest,
-                StaticCode::CallUnknown,
+                LedgerError::Refused(StaticCode::FundingRequired),
+                LedgerError::Refused(StaticCode::SubjectExhausted),
+                LedgerError::Refused(StaticCode::Paused),
+                LedgerError::Unavailable(Cause::Connection),
+                LedgerError::Unavailable(Cause::Connection),
+                LedgerError::Unavailable(Cause::Deadline),
+                LedgerError::Refused(StaticCode::Conflict),
+                LedgerError::Refused(StaticCode::Conflict),
+                LedgerError::Refused(StaticCode::InvalidRequest),
+                LedgerError::Refused(StaticCode::CallUnknown),
             ]
-            .map(|code| slice_refusal(code, 42, Provider::OpenAi))
+            .map(|error| slice_refusal(error, 42, Provider::OpenAi))
             .to_vec();
         });
         assert_eq!(
@@ -911,17 +925,22 @@ mod tests {
                 SessionEnd::Failed(StaticCode::AccountingUnavailable),
                 SessionEnd::Failed(StaticCode::AccountingUnavailable),
                 SessionEnd::Failed(StaticCode::AccountingUnavailable),
+                SessionEnd::Failed(StaticCode::AccountingUnavailable),
+                SessionEnd::Failed(StaticCode::AccountingUnavailable),
             ]
         );
-        let call = |code: &str| {
+        let call = |code: &str, cause: Option<&str>| {
             (
                 Some("ledger.extend_live".to_owned()),
                 sentry::Level::Error,
-                std::collections::BTreeMap::from([
+                [
                     ("code".to_owned(), code.to_owned()),
                     ("id".to_owned(), "42".to_owned()),
                     ("operation".to_owned(), "ledger.extend_live".to_owned()),
-                ]),
+                ]
+                .into_iter()
+                .chain(cause.map(|cause| ("cause".to_owned(), cause.to_owned())))
+                .collect::<std::collections::BTreeMap<_, _>>(),
             )
         };
         assert_eq!(
@@ -946,10 +965,11 @@ mod tests {
                         "openai".to_owned()
                     )])
                 ),
-                call("accounting_unavailable"),
-                call("conflict"),
-                call("invalid_request"),
-                call("call_unknown"),
+                call("accounting_unavailable", Some("connection")),
+                call("accounting_unavailable", Some("deadline")),
+                call("conflict", None),
+                call("invalid_request", None),
+                call("call_unknown", None),
             ]
         );
     }

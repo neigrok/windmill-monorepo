@@ -8,7 +8,7 @@ use ai_server::{
     public_router,
     results::Results,
 };
-use ai_storage::Ledger;
+use ai_storage::{Cause, Ledger, LedgerError};
 use axum::{Json, Router, body::Body, http::header, response::IntoResponse, routing::post};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ed25519_dalek::{Signer, SigningKey};
@@ -402,7 +402,10 @@ async fn grant_close_extension_and_settlement_remain_pinned() {
         .collect::<Vec<_>>();
     drop(ledger);
     db.finish().await;
-    assert_eq!(refused, Some(StaticCode::FundingRequired));
+    assert_eq!(
+        refused,
+        Some(LedgerError::Refused(StaticCode::FundingRequired))
+    );
     assert_eq!(outcome.charged.nanos(), 283334);
     assert_eq!(
         actual,
@@ -719,7 +722,7 @@ async fn counted_route_mismatch_never_creates_a_call_or_hold() {
         .unwrap();
     drop(ledger);
     db.finish().await;
-    assert_eq!(refused, Some(StaticCode::AccountingUnavailable));
+    assert_eq!(refused, Some(LedgerError::Unavailable(Cause::StaleRoute)));
     assert!(missing);
     assert_eq!((allowance.used.nanos(), allowance.reserved.nanos()), (0, 0));
 }

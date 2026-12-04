@@ -1,25 +1,25 @@
+use crate::{Cause, LedgerError};
 use ai_domain::*;
 use sqlx::{Decode, Postgres, Row, Type, postgres::PgRow};
 
 pub(crate) fn value<'r, T: Decode<'r, Postgres> + Type<Postgres>>(
     row: &'r PgRow,
     name: &str,
-) -> Result<T, StaticCode> {
-    row.try_get(name)
-        .map_err(|_| StaticCode::AccountingUnavailable)
+) -> Result<T, LedgerError> {
+    row.try_get(name).map_err(LedgerError::from)
 }
 
-pub(crate) fn money(row: &PgRow, name: &str) -> Result<NanoUsd, StaticCode> {
-    NanoUsd::new(value(row, name)?).map_err(|_| StaticCode::AccountingUnavailable)
+pub(crate) fn money(row: &PgRow, name: &str) -> Result<NanoUsd, LedgerError> {
+    NanoUsd::new(value(row, name)?).map_err(|_| Cause::Decode.into())
 }
 
-pub(crate) fn budget(row: &PgRow) -> Result<Budget, StaticCode> {
+pub(crate) fn budget(row: &PgRow) -> Result<Budget, LedgerError> {
     let start: Option<i64> = value(row, "period_start")?;
     let end: Option<i64> = value(row, "period_end")?;
     let period = match (start, end) {
         (Some(start), Some(end)) => Some(Period::new(start, end)?),
         (None, None) => None,
-        _ => return Err(StaticCode::AccountingUnavailable),
+        _ => return Err(Cause::Decode.into()),
     };
     Ok(Budget {
         id: Some(value(row, "id")?),
@@ -31,7 +31,7 @@ pub(crate) fn budget(row: &PgRow) -> Result<Budget, StaticCode> {
     })
 }
 
-pub(crate) fn grant(row: &PgRow) -> Result<Grant, StaticCode> {
+pub(crate) fn grant(row: &PgRow) -> Result<Grant, LedgerError> {
     Ok(Grant {
         id: value(row, "id")?,
         reference: value(row, "reference")?,
@@ -45,11 +45,11 @@ pub(crate) fn grant(row: &PgRow) -> Result<Grant, StaticCode> {
     })
 }
 
-pub(crate) fn call(row: &PgRow) -> Result<Call, StaticCode> {
+pub(crate) fn call(row: &PgRow) -> Result<Call, LedgerError> {
     let input: Option<i64> = value(row, "input_tokens")?;
     let usage = if let Some(input) = input {
         Some(TokenUsage {
-            input: u64::try_from(input).map_err(|_| StaticCode::AccountingUnavailable)?,
+            input: u64::try_from(input).map_err(|_| Cause::Decode)?,
             output: unsigned(row, "output_tokens")?,
             cache_write: unsigned(row, "cache_write_tokens")?,
             cache_write_1h: unsigned(row, "cache_write_1h_tokens")?,
@@ -83,15 +83,14 @@ pub(crate) fn call(row: &PgRow) -> Result<Call, StaticCode> {
         charged: charge.map(NanoUsd::new).transpose()?,
         original_charge: original.map(NanoUsd::new).transpose()?,
         max_tokens: max_tokens
-            .map(|value| u32::try_from(value).map_err(|_| StaticCode::AccountingUnavailable))
-            .transpose()?,
+            .map(u32::try_from)
+            .transpose()
+            .map_err(|_| Cause::Decode)?,
         usage,
         audio_bytes: unsigned(row, "audio_bytes")?,
         audio_seconds: unsigned(row, "audio_seconds")?,
-        turns: u32::try_from(value::<i32>(row, "turns")?)
-            .map_err(|_| StaticCode::AccountingUnavailable)?,
-        slices: u32::try_from(value::<i32>(row, "slices")?)
-            .map_err(|_| StaticCode::AccountingUnavailable)?,
+        turns: u32::try_from(value::<i32>(row, "turns")?).map_err(|_| Cause::Decode)?,
+        slices: u32::try_from(value::<i32>(row, "slices")?).map_err(|_| Cause::Decode)?,
         provider_request_id: value(row, "provider_request_id")?,
         stop: stop.map(Stop::parse).transpose()?,
         code: code.map(StaticCode::parse).transpose()?,
@@ -100,11 +99,11 @@ pub(crate) fn call(row: &PgRow) -> Result<Call, StaticCode> {
     })
 }
 
-pub(crate) fn unsigned(row: &PgRow, name: &str) -> Result<u64, StaticCode> {
-    u64::try_from(value::<i64>(row, name)?).map_err(|_| StaticCode::AccountingUnavailable)
+pub(crate) fn unsigned(row: &PgRow, name: &str) -> Result<u64, LedgerError> {
+    u64::try_from(value::<i64>(row, name)?).map_err(|_| Cause::Decode.into())
 }
 
-pub(crate) fn price(row: &PgRow, call: &Call) -> Result<ModelPrice, StaticCode> {
+pub(crate) fn price(row: &PgRow, call: &Call) -> Result<ModelPrice, LedgerError> {
     let input: Option<i64> = value(row, "input_rate")?;
     let tokens = if let Some(input) = input {
         Some(TokenRates {
@@ -120,7 +119,7 @@ pub(crate) fn price(row: &PgRow, call: &Call) -> Result<ModelPrice, StaticCode> 
     let threshold: Option<i64> = value(row, "long_threshold")?;
     let long_prompt = if let Some(threshold) = threshold {
         Some((
-            u64::try_from(threshold).map_err(|_| StaticCode::AccountingUnavailable)?,
+            u64::try_from(threshold).map_err(|_| Cause::Decode)?,
             TokenRates {
                 input: money(row, "long_input_rate")?,
                 output: money(row, "long_output_rate")?,

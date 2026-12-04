@@ -115,6 +115,7 @@ impl RatesIn {
         })
     }
 }
+
 impl PoolIn {
     fn domain(self) -> Result<PoolRule, StaticCode> {
         Ok(PoolRule {
@@ -124,143 +125,175 @@ impl PoolIn {
     }
 }
 
-impl Policy {
-    pub fn parse(tiers: &str, prices: &str) -> Result<Self, StaticCode> {
-        let tiers: TiersIn = toml::from_str(tiers).map_err(|_| StaticCode::InvalidRequest)?;
-        let prices: PricesIn = toml::from_str(prices).map_err(|_| StaticCode::InvalidRequest)?;
-        let mut rows = vec![];
-        for row in tiers.rows {
-            rows.push(TierRule {
-                tier: Tier::parse(&row.tier)?,
-                amount: NanoUsd::from_usd(&row.amount)?,
-                month_pool: row.month_pool.map(PoolIn::domain).transpose()?,
-                day_pool: row.day_pool.map(PoolIn::domain).transpose()?,
-                in_flight: row.in_flight,
-                calls_per_minute: row.calls_per_minute,
-                output_ceiling: row.output_ceiling,
-                text: [
-                    ModelClass::parse(&row.text[0])?,
-                    ModelClass::parse(&row.text[1])?,
-                    ModelClass::parse(&row.text[2])?,
-                ],
-                transcription: row.transcription,
-            });
-        }
-        let background = tiers.background;
-        let background_pool = |limit: &str| {
+impl RowIn {
+    fn domain(self) -> Result<TierRule, StaticCode> {
+        Ok(TierRule {
+            tier: Tier::parse(&self.tier)?,
+            amount: NanoUsd::from_usd(&self.amount)?,
+            month_pool: self.month_pool.map(PoolIn::domain).transpose()?,
+            day_pool: self.day_pool.map(PoolIn::domain).transpose()?,
+            in_flight: self.in_flight,
+            calls_per_minute: self.calls_per_minute,
+            output_ceiling: self.output_ceiling,
+            text: [
+                ModelClass::parse(&self.text[0])?,
+                ModelClass::parse(&self.text[1])?,
+                ModelClass::parse(&self.text[2])?,
+            ],
+            transcription: self.transcription,
+        })
+    }
+}
+
+impl BackgroundIn {
+    fn domain(&self) -> Result<TierRule, StaticCode> {
+        let pool = |limit: &str| {
             Ok::<_, StaticCode>(PoolRule {
                 name: "background".to_owned(),
                 limit: NanoUsd::from_usd(limit)?,
             })
         };
-        rows.push(TierRule {
+        Ok(TierRule {
             tier: Tier::Background,
-            amount: NanoUsd::from_usd(&background.amount)?,
-            month_pool: Some(background_pool(&background.month)?),
-            day_pool: Some(background_pool(&background.day)?),
-            in_flight: background.in_flight,
-            calls_per_minute: background.calls_per_minute,
-            output_ceiling: background.output_ceiling,
+            amount: NanoUsd::from_usd(&self.amount)?,
+            month_pool: Some(pool(&self.month)?),
+            day_pool: Some(pool(&self.day)?),
+            in_flight: self.in_flight,
+            calls_per_minute: self.calls_per_minute,
+            output_ceiling: self.output_ceiling,
             text: [
-                ModelClass::parse(&background.text[0])?,
-                ModelClass::parse(&background.text[1])?,
-                ModelClass::parse(&background.text[2])?,
+                ModelClass::parse(&self.text[0])?,
+                ModelClass::parse(&self.text[1])?,
+                ModelClass::parse(&self.text[2])?,
             ],
             transcription: false,
-        });
-        let mut models = vec![];
-        let mut profiles = vec![];
-        for model in tiers.models {
-            models.push(TextModel {
-                class: ModelClass::parse(&model.class)?,
-                provider: Provider::parse(&model.provider)?,
-                model: model.model.clone(),
-            });
-            let allowed = ["low", "medium", "high", "xhigh", "max"];
-            let mut last = None;
-            for effort in &model.efforts {
-                let rank = allowed
-                    .iter()
-                    .position(|value| *value == effort)
-                    .ok_or(StaticCode::InvalidRequest)?;
-                if last.is_some_and(|previous| previous >= rank) {
-                    return Err(StaticCode::InvalidRequest);
-                }
-                last = Some(rank);
-            }
-            if model.image_token_ceiling == 0
-                || model.tool_overhead_tokens == 0
-                || (model.count_source.is_empty()
-                    || model.count_source.iter().any(String::is_empty))
-                || model.count_checked_at.is_empty()
-            {
-                return Err(StaticCode::InvalidRequest);
-            }
-            let max_effort = match model.efforts.last().map(String::as_str) {
-                Some("low") => Effort::Low,
-                Some("medium") => Effort::Medium,
-                Some("high") => Effort::High,
-                Some("xhigh") => Effort::Xhigh,
-                Some("max") => Effort::Max,
-                _ => return Err(StaticCode::InvalidRequest),
-            };
-            profiles.push(ModelProfile {
-                model: model.model,
-                reasoning: match model.reasoning.as_str() {
-                    "adaptive" => Reasoning::Adaptive,
-                    "disabled" => Reasoning::Disabled,
-                    "budget" => Reasoning::Budget,
-                    _ => return Err(StaticCode::InvalidRequest),
-                },
-                max_effort,
-                image_token_ceiling: model.image_token_ceiling,
-                tool_overhead_tokens: model.tool_overhead_tokens,
-            });
+        })
+    }
+}
+
+impl ModelIn {
+    fn domain(self) -> Result<(TextModel, ModelProfile), PolicyRule> {
+        let model = TextModel {
+            class: ModelClass::parse(&self.class).map_err(|_| PolicyRule("model_values"))?,
+            provider: Provider::parse(&self.provider).map_err(|_| PolicyRule("model_values"))?,
+            model: self.model.clone(),
+        };
+        if model.provider != Provider::Anthropic {
+            return Err(PolicyRule("text_provider"));
         }
-        if models
-            .iter()
-            .any(|model| model.provider != Provider::Anthropic)
+        let allowed = ["low", "medium", "high", "xhigh", "max"];
+        let mut last = None;
+        for effort in &self.efforts {
+            let rank = allowed
+                .iter()
+                .position(|value| *value == effort)
+                .ok_or(PolicyRule("efforts"))?;
+            if last.is_some_and(|previous| previous >= rank) {
+                return Err(PolicyRule("efforts"));
+            }
+            last = Some(rank);
+        }
+        if self.image_token_ceiling == 0
+            || self.tool_overhead_tokens == 0
+            || (self.count_source.is_empty() || self.count_source.iter().any(String::is_empty))
+            || self.count_checked_at.is_empty()
         {
-            return Err(StaticCode::InvalidRequest);
+            return Err(PolicyRule("model_profile"));
         }
-        if Provider::parse(&tiers.transcription.provider)? != Provider::OpenAi {
-            return Err(StaticCode::InvalidRequest);
+        let max_effort = match self.efforts.last().map(String::as_str) {
+            Some("low") => Effort::Low,
+            Some("medium") => Effort::Medium,
+            Some("high") => Effort::High,
+            Some("xhigh") => Effort::Xhigh,
+            Some("max") => Effort::Max,
+            _ => return Err(PolicyRule("efforts")),
+        };
+        let profile = ModelProfile {
+            model: self.model,
+            reasoning: match self.reasoning.as_str() {
+                "adaptive" => Reasoning::Adaptive,
+                "disabled" => Reasoning::Disabled,
+                "budget" => Reasoning::Budget,
+                _ => return Err(PolicyRule("reasoning")),
+            },
+            max_effort,
+            image_token_ceiling: self.image_token_ceiling,
+            tool_overhead_tokens: self.tool_overhead_tokens,
+        };
+        Ok((model, profile))
+    }
+}
+
+impl PriceIn {
+    fn domain(self) -> Result<ModelPrice, StaticCode> {
+        Ok(ModelPrice {
+            provider: Provider::parse(&self.provider)?,
+            model: self.model,
+            tokens: self.tokens.map(RatesIn::domain).transpose()?,
+            long_prompt: self
+                .long_prompt
+                .map(|value| Ok::<_, StaticCode>((value.threshold, value.tokens.domain()?)))
+                .transpose()?,
+            audio_per_minute: self
+                .audio_per_minute
+                .map(|value| NanoUsd::from_usd(&value))
+                .transpose()?,
+            audio_billing_verified: self.audio_billing_verified,
+            source: self.source,
+            checked_at: self.checked_at,
+        })
+    }
+}
+
+impl Policy {
+    pub fn parse(tiers: &str, prices: &str) -> Result<Self, PolicyRule> {
+        let tiers: TiersIn = toml::from_str(tiers).map_err(|_| PolicyRule("tiers_format"))?;
+        let prices: PricesIn = toml::from_str(prices).map_err(|_| PolicyRule("prices_format"))?;
+        let mut rows = tiers
+            .rows
+            .into_iter()
+            .map(RowIn::domain)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| PolicyRule("tier_values"))?;
+        rows.push(
+            tiers
+                .background
+                .domain()
+                .map_err(|_| PolicyRule("background_values"))?,
+        );
+        let (models, profiles) = tiers
+            .models
+            .into_iter()
+            .map(ModelIn::domain)
+            .collect::<Result<(Vec<_>, Vec<_>), _>>()?;
+        let transcription = LiveModel {
+            provider: Provider::parse(&tiers.transcription.provider)
+                .map_err(|_| PolicyRule("transcription_provider"))?,
+            model: tiers.transcription.model,
+            delay: tiers.transcription.delay,
+        };
+        if transcription.provider != Provider::OpenAi {
+            return Err(PolicyRule("transcription_provider"));
         }
         let tiers = TierTable {
             rows,
             models,
-            transcription: LiveModel {
-                provider: Provider::parse(&tiers.transcription.provider)?,
-                model: tiers.transcription.model,
-                delay: tiers.transcription.delay,
-            },
+            transcription,
             labels: tiers.labels,
             owner_grants_max: tiers.owner_grants_max,
-            hourly_fuse: NanoUsd::from_usd(&tiers.hourly_fuse)?,
-            background_hour: NanoUsd::from_usd(&background.hour)?,
+            hourly_fuse: NanoUsd::from_usd(&tiers.hourly_fuse)
+                .map_err(|_| PolicyRule("hourly_fuse"))?,
+            background_hour: NanoUsd::from_usd(&tiers.background.hour)
+                .map_err(|_| PolicyRule("background_hour"))?,
         };
-        let mut models = vec![];
-        for price in prices.models {
-            models.push(ModelPrice {
-                provider: Provider::parse(&price.provider)?,
-                model: price.model,
-                tokens: price.tokens.map(RatesIn::domain).transpose()?,
-                long_prompt: price
-                    .long_prompt
-                    .map(|value| Ok::<_, StaticCode>((value.threshold, value.tokens.domain()?)))
-                    .transpose()?,
-                audio_per_minute: price
-                    .audio_per_minute
-                    .map(|value| NanoUsd::from_usd(&value))
-                    .transpose()?,
-                audio_billing_verified: price.audio_billing_verified,
-                source: price.source,
-                checked_at: price.checked_at,
-            });
-        }
         let prices = PriceBook {
             version: prices.version,
-            models,
+            models: prices
+                .models
+                .into_iter()
+                .map(PriceIn::domain)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|_| PolicyRule("price_values"))?,
         };
         tiers.validate(&prices)?;
         Ok(Self {

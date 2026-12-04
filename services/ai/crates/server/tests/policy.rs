@@ -1,4 +1,4 @@
-use ai_domain::{ModelClass, Tier};
+use ai_domain::{ModelClass, PolicyRule, Tier};
 use ai_server::policy::Policy;
 
 #[test]
@@ -6,15 +6,16 @@ fn shipped_configuration_is_complete_and_rejects_provider_mismatch() {
     let tiers = include_str!("../../../config/tiers.toml");
     let prices = include_str!("../../../config/prices.toml");
     assert!(Policy::parse(tiers, prices).is_ok());
-    assert!(
+    assert_eq!(
         Policy::parse(
             &tiers.replacen("provider = \"anthropic\"", "provider = \"openai\"", 1),
             prices
         )
-        .is_err()
+        .err(),
+        Some(PolicyRule("text_provider"))
     );
     for transcription in ["anthropic", "azure"] {
-        assert!(
+        assert_eq!(
             Policy::parse(
                 &tiers.replacen(
                     "provider = \"openai\"",
@@ -23,10 +24,14 @@ fn shipped_configuration_is_complete_and_rejects_provider_mismatch() {
                 ),
                 prices
             )
-            .is_err()
+            .err(),
+            Some(PolicyRule("transcription_provider"))
         );
     }
-    assert!(Policy::parse(tiers, &prices.replace("cache_read =", "unknown_rate =")).is_err());
+    assert_eq!(
+        Policy::parse(tiers, &prices.replace("cache_read =", "unknown_rate =")).err(),
+        Some(PolicyRule("prices_format"))
+    );
 }
 
 #[test]
@@ -62,21 +67,40 @@ fn background_work_has_its_own_section_with_an_hour_below_the_fuse() {
         )
     );
     let (rows, section) = tiers.split_once("[background]").unwrap();
-    assert!(Policy::parse(rows, prices).is_err());
-    for invalid in [
-        section.replace("hour = \"1\"", "hour = \"20\""),
-        section.replace("\"small\"]", "\"tiny\"]"),
-        section.replace("[\"medium\", \"medium\"", "[\"large\", \"medium\""),
-        section.replace("\"medium\", \"small\"]", "\"large\", \"small\"]"),
-        format!("{section}transcription = false\n"),
+    assert_eq!(
+        Policy::parse(rows, prices).err(),
+        Some(PolicyRule("tiers_format"))
+    );
+    for (invalid, rule) in [
+        (
+            section.replace("hour = \"1\"", "hour = \"20\""),
+            "background_hour",
+        ),
+        (
+            section.replace("\"small\"]", "\"tiny\"]"),
+            "background_values",
+        ),
+        (
+            section.replace("[\"medium\", \"medium\"", "[\"large\", \"medium\""),
+            "background_large",
+        ),
+        (
+            section.replace("\"medium\", \"small\"]", "\"large\", \"small\"]"),
+            "background_large",
+        ),
+        (format!("{section}transcription = false\n"), "tiers_format"),
     ] {
-        assert!(Policy::parse(&format!("{rows}[background]{invalid}"), prices).is_err());
+        assert_eq!(
+            Policy::parse(&format!("{rows}[background]{invalid}"), prices).err(),
+            Some(PolicyRule(rule))
+        );
     }
-    assert!(
+    assert_eq!(
         Policy::parse(
             &tiers.replacen("tier = \"free\"", "tier = \"background\"", 1),
             prices
         )
-        .is_err()
+        .err(),
+        Some(PolicyRule("tier_rows"))
     );
 }

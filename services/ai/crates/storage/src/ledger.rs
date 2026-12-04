@@ -1,4 +1,4 @@
-use crate::rows;
+use crate::{Cause, LedgerError, rows};
 use ai_domain::*;
 use sqlx::{
     Acquire, ConnectOptions, Connection, PgConnection, PgPool, Postgres,
@@ -25,11 +25,11 @@ impl Ledger {
         url: &str,
         tiers: TierTable,
         prices: PriceBook,
-    ) -> Result<Self, StaticCode> {
-        tiers.validate(&prices)?;
-        let options = PgConnectOptions::from_str(url)
-            .map_err(|_| StaticCode::AccountingUnavailable)?
-            .disable_statement_logging();
+    ) -> Result<Self, LedgerError> {
+        tiers
+            .validate(&prices)
+            .map_err(|_| StaticCode::InvalidRequest)?;
+        let options = PgConnectOptions::from_str(url)?.disable_statement_logging();
         let pool = PgPoolOptions::new()
             .max_connections(8)
             .acquire_timeout(Duration::from_secs(5))
@@ -48,12 +48,8 @@ impl Ledger {
                 })
             })
             .connect_with(options)
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
-        sqlx::migrate!("../../migrations")
-            .run(&pool)
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+            .await?;
+        sqlx::migrate!("../../migrations").run(&pool).await?;
         Ok(Self {
             pool,
             writer: Arc::new(Mutex::new(None)),
@@ -63,7 +59,7 @@ impl Ledger {
         })
     }
 
-    pub async fn acquire_lock(&self) -> Result<bool, StaticCode> {
+    pub async fn acquire_lock(&self) -> Result<bool, LedgerError> {
         let mut writer = self.writer.lock().await;
         if let Some(connection) = writer.as_mut()
             && connection.ping().await.is_ok()
@@ -71,16 +67,11 @@ impl Ledger {
             return Ok(true);
         }
         *writer = None;
-        let mut connection = self
-            .pool
-            .acquire()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+        let mut connection = self.pool.acquire().await?;
         let held: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
             .bind(SERVICE_LOCK)
             .fetch_one(&mut *connection)
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+            .await?;
         if held {
             connection.close_on_drop();
             *writer = Some(connection);
@@ -100,7 +91,7 @@ impl Ledger {
         false
     }
 
-    pub async fn prepare(&self, identity: &Identity, now: i64) -> Result<Preparation, StaticCode> {
+    pub async fn prepare(&self, identity: &Identity, now: i64) -> Result<Preparation, LedgerError> {
         let mut result = Preparation::default();
         if identity.background() {
             return Ok(result);
@@ -114,12 +105,11 @@ impl Ledger {
             let mut bound: Option<String> = sqlx::query_scalar(binding)
                 .bind(installation)
                 .fetch_optional(&self.pool)
-                .await
-                .map_err(|_| StaticCode::AccountingUnavailable)?;
+                .await?;
             if bound.is_none() {
                 let mut writer = self.writer.lock().await;
-                let connection = writer.as_mut().ok_or(StaticCode::AccountingUnavailable)?;
-                let inserted = sqlx::query("INSERT INTO ai_bindings(installation_id,account_id,bound_at) VALUES($1,$2,$3) ON CONFLICT(installation_id) DO NOTHING").bind(installation).bind(account).bind(now).execute(&mut **connection).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+                let connection = writer.as_mut().ok_or(Cause::LockNotHeld)?;
+                let inserted = sqlx::query("INSERT INTO ai_bindings(installation_id,account_id,bound_at) VALUES($1,$2,$3) ON CONFLICT(installation_id) DO NOTHING").bind(installation).bind(account).bind(now).execute(&mut **connection).await?;
                 if inserted.rows_affected() == 1 {
                     result
                         .events
@@ -128,8 +118,7 @@ impl Ledger {
                 bound = sqlx::query_scalar(binding)
                     .bind(installation)
                     .fetch_optional(&mut **connection)
-                    .await
-                    .map_err(|_| StaticCode::AccountingUnavailable)?;
+                    .await?;
             }
             if bound.is_some_and(|existing| existing != *account) {
                 result.events.push(LedgerEvent::InstallationBind {
@@ -140,35 +129,27 @@ impl Ledger {
         if !(identity.owner_grant && identity.plan == Plan::One) {
             return Ok(result);
         }
-        let mut connection = self
-            .pool
-            .acquire()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+        let mut connection = self.pool.acquire().await?;
         if active_grant(&mut connection, account, now).await?.is_some() {
             return Ok(result);
         }
         drop(connection);
         let month = Period::month(now)?;
         let mut writer = self.writer.lock().await;
-        let connection = writer.as_mut().ok_or(StaticCode::AccountingUnavailable)?;
-        let mut tx = connection
-            .begin()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+        let connection = writer.as_mut().ok_or(Cause::LockNotHeld)?;
+        let mut tx = connection.begin().await?;
         let active = active_grant(&mut tx, account, now).await?.is_some();
-        let prior: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM ai_grants WHERE account_id=$1 AND source='owner' AND period_start=$2)").bind(account).bind(month.start).fetch_one(&mut *tx).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+        let prior: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM ai_grants WHERE account_id=$1 AND source='owner' AND period_start=$2)").bind(account).bind(month.start).fetch_one(&mut *tx).await?;
         let count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ai_grants WHERE source='owner' AND period_start=$1",
         )
         .bind(month.start)
         .fetch_one(&mut *tx)
-        .await
-        .map_err(|_| StaticCode::AccountingUnavailable)?;
+        .await?;
         match owner_grant(
             active,
             prior,
-            u64::try_from(count).map_err(|_| StaticCode::AccountingUnavailable)?,
+            u64::try_from(count).map_err(|_| Cause::Decode)?,
             self.tiers.owner_grants_max,
         ) {
             OwnerGrantDecision::Existing => {}
@@ -191,9 +172,7 @@ impl Ledger {
                     .push(LedgerEvent::OwnerGrant { outcome: "ok" });
             }
         }
-        tx.commit()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+        tx.commit().await?;
         Ok(result)
     }
 
@@ -201,21 +180,16 @@ impl Ledger {
         &self,
         principal: &Principal,
         caller: &CallerId,
-    ) -> Result<Option<Call>, StaticCode> {
-        let mut connection = self
-            .pool
-            .acquire()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+    ) -> Result<Option<Call>, LedgerError> {
+        let mut connection = self.pool.acquire().await?;
         lookup(&mut connection, principal, caller).await
     }
 
-    pub async fn allowance(&self, identity: &Identity, now: i64) -> Result<Allowance, StaticCode> {
+    pub async fn allowance(&self, identity: &Identity, now: i64) -> Result<Allowance, LedgerError> {
         let mut tx = self
             .pool
             .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+            .await?;
         let scope = scope(&mut tx, &self.tiers, identity, now, Purpose::Read).await?;
         let row = self.tiers.row(scope.tier)?;
         let mut code = StaticCode::Ok;
@@ -256,9 +230,7 @@ impl Ledger {
             text: row.text,
             transcription: row.transcription,
         };
-        tx.commit()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+        tx.commit().await?;
         Ok(result)
     }
 
@@ -266,14 +238,11 @@ impl Ledger {
         &self,
         request: Admission,
         now: i64,
-    ) -> Result<AdmissionOutcome, StaticCode> {
+    ) -> Result<AdmissionOutcome, LedgerError> {
         let capability = request.reservation.capability();
         let mut writer = self.writer.lock().await;
-        let connection = writer.as_mut().ok_or(StaticCode::AccountingUnavailable)?;
-        let mut tx = connection
-            .begin()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+        let connection = writer.as_mut().ok_or(Cause::LockNotHeld)?;
+        let mut tx = connection.begin().await?;
         if let Some(call) = lookup(&mut tx, &request.identity.principal, &request.caller_id).await?
         {
             replay_call(call.capability, capability)?;
@@ -285,7 +254,7 @@ impl Ledger {
             scope.bound,
             capability,
             rule,
-            u64::try_from(scope.in_flight).map_err(|_| StaticCode::AccountingUnavailable)?,
+            u64::try_from(scope.in_flight).map_err(|_| Cause::Decode)?,
         )?;
         let route = match capability {
             Capability::Text => self.tiers.route(scope.tier, request.requested)?,
@@ -296,13 +265,13 @@ impl Ledger {
             },
         };
         if route != request.expected_route {
-            return Err(StaticCode::AccountingUnavailable);
+            return Err(Cause::StaleRoute.into());
         }
         if fuse(&mut tx, route.provider, self.tiers.hourly_fuse, now)
             .await?
             .paused
         {
-            return Err(StaticCode::Paused);
+            return Err(StaticCode::Paused.into());
         }
         let price = self.prices.model(route.provider, &route.model)?;
         let limits = scope.limits()?;
@@ -319,7 +288,7 @@ impl Ledger {
                 let cost = price.audio_rate()?;
                 for (remaining, refusal) in &limits {
                     if cost > *remaining {
-                        return Err(*refusal);
+                        return Err((*refusal).into());
                     }
                 }
                 (None, cost, 1_i32)
@@ -327,42 +296,36 @@ impl Ledger {
         };
         let month = Period::month(now)?;
         let row = sqlx::query("INSERT INTO ai_calls(principal_kind,principal_id,caller_id,capability,tier,requested,provider,model,served,price_version,label,client,state,reservation,held,max_tokens,slices,month_start,instance,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'reserved',$13,$13,$14,$15,$16,$17,$18) RETURNING *")
-            .bind(request.identity.principal.kind()).bind(request.identity.principal.id()).bind(request.caller_id.as_str()).bind(capability.as_str()).bind(scope.tier.as_str()).bind(request.requested.as_str()).bind(route.provider.as_str()).bind(&route.model).bind(route.served.as_str()).bind(&self.prices.version).bind(self.tiers.label(&request.label)).bind(request.identity.client.as_str()).bind(reservation.nanos()).bind(max_tokens).bind(slices).bind(month.start).bind(self.instance.as_str()).bind(now).fetch_one(&mut *tx).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+            .bind(request.identity.principal.kind()).bind(request.identity.principal.id()).bind(request.caller_id.as_str()).bind(capability.as_str()).bind(scope.tier.as_str()).bind(request.requested.as_str()).bind(route.provider.as_str()).bind(&route.model).bind(route.served.as_str()).bind(&self.prices.version).bind(self.tiers.label(&request.label)).bind(request.identity.client.as_str()).bind(reservation.nanos()).bind(max_tokens).bind(slices).bind(month.start).bind(self.instance.as_str()).bind(now).fetch_one(&mut *tx).await?;
         let call = rows::call(&row)?;
         for budget in scope.budgets() {
             sqlx::query("INSERT INTO ai_call_budgets(call_id,budget_id) VALUES($1,$2)")
                 .bind(call.id)
-                .bind(budget.id.ok_or(StaticCode::AccountingUnavailable)?)
+                .bind(budget.id.ok_or(Cause::Invariant)?)
                 .execute(&mut *tx)
-                .await
-                .map_err(|_| StaticCode::AccountingUnavailable)?;
+                .await?;
         }
         snapshot_price(&mut tx, call.id, price).await?;
         move_money(&mut tx, &call, month.start, 0, reservation.nanos(), now).await?;
-        tx.commit()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+        tx.commit().await?;
         Ok(AdmissionOutcome::Admitted(call))
     }
 
-    pub async fn dispatch(&self, id: i64, now: i64) -> Result<(), StaticCode> {
+    pub async fn dispatch(&self, id: i64, now: i64) -> Result<(), LedgerError> {
         let mut writer = self.writer.lock().await;
-        let connection = writer.as_mut().ok_or(StaticCode::AccountingUnavailable)?;
-        let result = sqlx::query("UPDATE ai_calls SET state='dispatched',dispatched_at=$2 WHERE id=$1 AND state='reserved' AND instance=$3").bind(id).bind(now).bind(self.instance.as_str()).execute(&mut **connection).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+        let connection = writer.as_mut().ok_or(Cause::LockNotHeld)?;
+        let result = sqlx::query("UPDATE ai_calls SET state='dispatched',dispatched_at=$2 WHERE id=$1 AND state='reserved' AND instance=$3").bind(id).bind(now).bind(self.instance.as_str()).execute(&mut **connection).await?;
         if result.rows_affected() != 1 {
-            return Err(StaticCode::Conflict);
+            return Err(StaticCode::Conflict.into());
         }
         Ok(())
     }
 
-    pub async fn fund(&self, request: Fund, _now: i64) -> Result<FundDecision, StaticCode> {
+    pub async fn fund(&self, request: Fund, _now: i64) -> Result<FundDecision, LedgerError> {
         let mut writer = self.writer.lock().await;
-        let connection = writer.as_mut().ok_or(StaticCode::AccountingUnavailable)?;
-        let mut tx = connection
-            .begin()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
-        let existing = sqlx::query("SELECT g.*,b.limit_nanos,b.spent,b.held FROM ai_grants g JOIN ai_budgets b ON b.id=g.budget_id WHERE g.source='subscription' AND g.reference=$1").bind(&request.reference).fetch_optional(&mut *tx).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+        let connection = writer.as_mut().ok_or(Cause::LockNotHeld)?;
+        let mut tx = connection.begin().await?;
+        let existing = sqlx::query("SELECT g.*,b.limit_nanos,b.spent,b.held FROM ai_grants g JOIN ai_budgets b ON b.id=g.budget_id WHERE g.source='subscription' AND g.reference=$1").bind(&request.reference).fetch_optional(&mut *tx).await?;
         let existing = existing.as_ref().map(rows::grant).transpose()?;
         let grants = account_grants(&mut tx, &request.account_id).await?;
         let decision = request.decide(existing.as_ref(), &grants)?;
@@ -385,8 +348,7 @@ impl Ledger {
                 .bind(grant)
                 .bind(period.start)
                 .fetch_one(&mut *tx)
-                .await
-                .map_err(|_| StaticCode::AccountingUnavailable)?;
+                .await?;
                 sqlx::query("UPDATE ai_budgets SET period_start=$2,budget_key=$3 WHERE id=$1")
                     .bind(budget_id)
                     .bind(period.start)
@@ -396,25 +358,23 @@ impl Ledger {
                         period,
                     ))
                     .execute(&mut *tx)
-                    .await
-                    .map_err(|_| StaticCode::AccountingUnavailable)?;
+                    .await?;
             }
             FundDecision::Keep | FundDecision::Conflict(_) => return Ok(decision),
         }
-        tx.commit()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+        tx.commit().await?;
         Ok(decision)
     }
 
-    pub async fn close(&self, reference: &str, closed_at: i64) -> Result<GrantOutcome, StaticCode> {
+    pub async fn close(
+        &self,
+        reference: &str,
+        closed_at: i64,
+    ) -> Result<GrantOutcome, LedgerError> {
         let mut writer = self.writer.lock().await;
-        let connection = writer.as_mut().ok_or(StaticCode::AccountingUnavailable)?;
-        let mut tx = connection
-            .begin()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
-        let row = sqlx::query("SELECT g.*,b.limit_nanos,b.spent,b.held FROM ai_grants g JOIN ai_budgets b ON b.id=g.budget_id WHERE g.source='subscription' AND g.reference=$1").bind(reference).fetch_optional(&mut *tx).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+        let connection = writer.as_mut().ok_or(Cause::LockNotHeld)?;
+        let mut tx = connection.begin().await?;
+        let row = sqlx::query("SELECT g.*,b.limit_nanos,b.spent,b.held FROM ai_grants g JOIN ai_budgets b ON b.id=g.budget_id WHERE g.source='subscription' AND g.reference=$1").bind(reference).fetch_optional(&mut *tx).await?;
         let Some(row) = row else {
             return Ok(GrantOutcome::NotFound);
         };
@@ -424,22 +384,16 @@ impl Ledger {
             .bind(grant.id)
             .bind(instant)
             .execute(&mut *tx)
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
-        tx.commit()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+            .await?;
+        tx.commit().await?;
         Ok(GrantOutcome::Ok)
     }
 
-    pub async fn reopen(&self, reference: &str) -> Result<GrantOutcome, StaticCode> {
+    pub async fn reopen(&self, reference: &str) -> Result<GrantOutcome, LedgerError> {
         let mut writer = self.writer.lock().await;
-        let connection = writer.as_mut().ok_or(StaticCode::AccountingUnavailable)?;
-        let mut tx = connection
-            .begin()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
-        let row = sqlx::query("SELECT g.*,b.limit_nanos,b.spent,b.held FROM ai_grants g JOIN ai_budgets b ON b.id=g.budget_id WHERE g.source='subscription' AND g.reference=$1").bind(reference).fetch_optional(&mut *tx).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+        let connection = writer.as_mut().ok_or(Cause::LockNotHeld)?;
+        let mut tx = connection.begin().await?;
+        let row = sqlx::query("SELECT g.*,b.limit_nanos,b.spent,b.held FROM ai_grants g JOIN ai_budgets b ON b.id=g.budget_id WHERE g.source='subscription' AND g.reference=$1").bind(reference).fetch_optional(&mut *tx).await?;
         let Some(row) = row else {
             return Ok(GrantOutcome::NotFound);
         };
@@ -452,11 +406,8 @@ impl Ledger {
         sqlx::query("UPDATE ai_grants SET closed_at=NULL WHERE id=$1")
             .bind(grant.id)
             .execute(&mut *tx)
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
-        tx.commit()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+            .await?;
+        tx.commit().await?;
         Ok(GrantOutcome::Ok)
     }
 
@@ -465,18 +416,13 @@ impl Ledger {
         id: i64,
         settlement: Settlement,
         now: i64,
-    ) -> Result<SettlementOutcome, StaticCode> {
+    ) -> Result<SettlementOutcome, LedgerError> {
         let mut writer = self.writer.lock().await;
-        let connection = writer.as_mut().ok_or(StaticCode::AccountingUnavailable)?;
-        let mut tx = connection
-            .begin()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+        let connection = writer.as_mut().ok_or(Cause::LockNotHeld)?;
+        let mut tx = connection.begin().await?;
         let row = call_row(&mut tx, id).await?;
         let result = settle(&mut tx, &row, settlement, now).await?;
-        tx.commit()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+        tx.commit().await?;
         Ok(result)
     }
 
@@ -485,38 +431,34 @@ impl Ledger {
         id: i64,
         progress: LiveProgress,
         now: i64,
-    ) -> Result<Call, StaticCode> {
+    ) -> Result<Call, LedgerError> {
         validate_audio(progress.audio_bytes, progress.audio_seconds, progress.turns)?;
         let mut writer = self.writer.lock().await;
-        let connection = writer.as_mut().ok_or(StaticCode::AccountingUnavailable)?;
-        let mut tx = connection
-            .begin()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+        let connection = writer.as_mut().ok_or(Cause::LockNotHeld)?;
+        let mut tx = connection.begin().await?;
         let row = call_row(&mut tx, id).await?;
         let call = rows::call(&row)?;
         if call.state != CallState::Dispatched || call.capability != Capability::Transcription {
-            return Err(StaticCode::Conflict);
+            return Err(StaticCode::Conflict.into());
         }
         if progress.is_replay(&call) {
             return Ok(call);
         }
-        let grant_active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM ai_grants g JOIN ai_call_budgets p ON p.budget_id=g.budget_id WHERE p.call_id=$1 AND g.period_start<=$2 AND g.period_end>$2 AND (g.closed_at IS NULL OR g.closed_at>$2))").bind(id).bind(now).fetch_one(&mut *tx).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+        let grant_active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM ai_grants g JOIN ai_call_budgets p ON p.budget_id=g.budget_id WHERE p.call_id=$1 AND g.period_start<=$2 AND g.period_end>$2 AND (g.closed_at IS NULL OR g.closed_at>$2))").bind(id).bind(now).fetch_one(&mut *tx).await?;
         let fuse_open = fuse(&mut tx, call.route.provider, self.tiers.hourly_fuse, now)
             .await?
             .paused;
         let price_row = sqlx::query("SELECT * FROM ai_call_prices WHERE call_id=$1")
             .bind(id)
             .fetch_one(&mut *tx)
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+            .await?;
         let price = rows::price(&price_row, &call)?;
-        let budget_rows = sqlx::query("SELECT b.* FROM ai_budgets b JOIN ai_call_budgets p ON b.id=p.budget_id WHERE p.call_id=$1 ORDER BY b.id FOR UPDATE OF b").bind(id).fetch_all(&mut *tx).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+        let budget_rows = sqlx::query("SELECT b.* FROM ai_budgets b JOIN ai_call_budgets p ON b.id=p.budget_id WHERE p.call_id=$1 ORDER BY b.id FOR UPDATE OF b").bind(id).fetch_all(&mut *tx).await?;
         let budgets = budget_rows
             .iter()
-            .map(|row| {
+            .map(|row| -> Result<NanoUsd, LedgerError> {
                 let budget = rows::budget(row)?;
-                budget.limit.remaining(budget.spent, budget.held)
+                Ok(budget.limit.remaining(budget.spent, budget.held)?)
             })
             .collect::<Result<Vec<_>, _>>()?;
         let slice = progress.reserve(
@@ -542,11 +484,9 @@ impl Ledger {
             now,
         )
         .await?;
-        let row = sqlx::query("UPDATE ai_calls SET reservation=$2,applied=$3,held=$4,audio_bytes=$5,audio_seconds=$6,turns=$7,slices=$8 WHERE id=$1 AND state='dispatched' RETURNING *").bind(id).bind(reservation.nanos()).bind(cost.nanos()).bind(held.nanos()).bind(i64::try_from(progress.audio_bytes).map_err(|_| StaticCode::InvalidRequest)?).bind(i64::try_from(progress.audio_seconds).map_err(|_| StaticCode::InvalidRequest)?).bind(i32::try_from(progress.turns).map_err(|_| StaticCode::InvalidRequest)?).bind(i32::try_from(progress.slice).map_err(|_| StaticCode::InvalidRequest)?).fetch_one(&mut *tx).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+        let row = sqlx::query("UPDATE ai_calls SET reservation=$2,applied=$3,held=$4,audio_bytes=$5,audio_seconds=$6,turns=$7,slices=$8 WHERE id=$1 AND state='dispatched' RETURNING *").bind(id).bind(reservation.nanos()).bind(cost.nanos()).bind(held.nanos()).bind(i64::try_from(progress.audio_bytes).map_err(|_| StaticCode::InvalidRequest)?).bind(i64::try_from(progress.audio_seconds).map_err(|_| StaticCode::InvalidRequest)?).bind(i32::try_from(progress.turns).map_err(|_| StaticCode::InvalidRequest)?).bind(i32::try_from(progress.slice).map_err(|_| StaticCode::InvalidRequest)?).fetch_one(&mut *tx).await?;
         let call = rows::call(&row)?;
-        tx.commit()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+        tx.commit().await?;
         Ok(call)
     }
 
@@ -555,13 +495,10 @@ impl Ledger {
         id: i64,
         cost: NanoUsd,
         _now: i64,
-    ) -> Result<SettlementOutcome, StaticCode> {
+    ) -> Result<SettlementOutcome, LedgerError> {
         let mut writer = self.writer.lock().await;
-        let connection = writer.as_mut().ok_or(StaticCode::AccountingUnavailable)?;
-        let mut tx = connection
-            .begin()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+        let connection = writer.as_mut().ok_or(Cause::LockNotHeld)?;
+        let mut tx = connection.begin().await?;
         let row = call_row(&mut tx, id).await?;
         let call = rows::call(&row)?;
         let delta = call.correction(cost)?;
@@ -573,14 +510,12 @@ impl Ledger {
                 rows::value(&row, "month_start")?,
                 delta,
                 0,
-                call.ended_at.ok_or(StaticCode::AccountingUnavailable)?,
+                call.ended_at.ok_or(Cause::Invariant)?,
             )
             .await?;
-            sqlx::query("UPDATE ai_calls SET original_charge=COALESCE(original_charge,charged),charged=$2,applied=$2 WHERE id=$1 AND state='assumed'").bind(id).bind(cost.nanos()).execute(&mut *tx).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+            sqlx::query("UPDATE ai_calls SET original_charge=COALESCE(original_charge,charged),charged=$2,applied=$2 WHERE id=$1 AND state='assumed'").bind(id).bind(cost.nanos()).execute(&mut *tx).await?;
         }
-        tx.commit()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+        tx.commit().await?;
         Ok(SettlementOutcome {
             state: CallState::Assumed,
             charged: cost,
@@ -589,12 +524,11 @@ impl Ledger {
         })
     }
 
-    pub async fn call(&self, id: i64) -> Result<Option<Call>, StaticCode> {
+    pub async fn call(&self, id: i64) -> Result<Option<Call>, LedgerError> {
         let row = sqlx::query("SELECT * FROM ai_calls WHERE id=$1")
             .bind(id)
             .fetch_optional(&self.pool)
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+            .await?;
         row.as_ref().map(rows::call).transpose()
     }
 
@@ -604,8 +538,8 @@ impl Ledger {
         since: Option<i64>,
         caller: Option<&CallerId>,
         before: Option<i64>,
-    ) -> Result<Vec<Call>, StaticCode> {
-        let rows = sqlx::query("SELECT * FROM ai_calls WHERE ($1::text IS NULL OR state=$1) AND ($2::bigint IS NULL OR ended_at>=$2) AND ($3::text IS NULL OR caller_id=$3) AND ($4::bigint IS NULL OR id<$4) ORDER BY id DESC LIMIT 1001").bind(state.map(CallState::as_str)).bind(since).bind(caller.map(CallerId::as_str)).bind(before).fetch_all(&self.pool).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+    ) -> Result<Vec<Call>, LedgerError> {
+        let rows = sqlx::query("SELECT * FROM ai_calls WHERE ($1::text IS NULL OR state=$1) AND ($2::bigint IS NULL OR ended_at>=$2) AND ($3::text IS NULL OR caller_id=$3) AND ($4::bigint IS NULL OR id<$4) ORDER BY id DESC LIMIT 1001").bind(state.map(CallState::as_str)).bind(since).bind(caller.map(CallerId::as_str)).bind(before).fetch_all(&self.pool).await?;
         rows.iter().map(rows::call).collect()
     }
 
@@ -614,18 +548,17 @@ impl Ledger {
         principal: &Principal,
         _now: i64,
         before: Option<i64>,
-    ) -> Result<PrincipalLedger, StaticCode> {
+    ) -> Result<PrincipalLedger, LedgerError> {
         let budget_rows = sqlx::query(
             "SELECT * FROM ai_budgets WHERE principal_kind=$1 AND principal_id=$2 ORDER BY id",
         )
         .bind(principal.kind())
         .bind(principal.id())
         .fetch_all(&self.pool)
-        .await
-        .map_err(|_| StaticCode::AccountingUnavailable)?;
-        let grant_rows = sqlx::query("SELECT g.*,b.limit_nanos,b.spent,b.held FROM ai_grants g JOIN ai_budgets b ON b.id=g.budget_id WHERE $1='account' AND account_id=$2 ORDER BY g.id").bind(principal.kind()).bind(principal.id()).fetch_all(&self.pool).await.map_err(|_| StaticCode::AccountingUnavailable)?;
-        let installations = sqlx::query_scalar("SELECT installation_id FROM ai_bindings WHERE ($1='account' AND account_id=$2) OR ($1='installation' AND installation_id=$2) ORDER BY installation_id").bind(principal.kind()).bind(principal.id()).fetch_all(&self.pool).await.map_err(|_| StaticCode::AccountingUnavailable)?;
-        let calls = sqlx::query("SELECT c.* FROM ai_calls c WHERE ((c.principal_kind=$1 AND c.principal_id=$2) OR ($1='account' AND c.principal_kind='installation' AND EXISTS(SELECT 1 FROM ai_bindings b WHERE b.installation_id=c.principal_id AND b.account_id=$2))) AND ($3::bigint IS NULL OR c.id<$3) ORDER BY id DESC LIMIT 1001").bind(principal.kind()).bind(principal.id()).bind(before).fetch_all(&self.pool).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+        .await?;
+        let grant_rows = sqlx::query("SELECT g.*,b.limit_nanos,b.spent,b.held FROM ai_grants g JOIN ai_budgets b ON b.id=g.budget_id WHERE $1='account' AND account_id=$2 ORDER BY g.id").bind(principal.kind()).bind(principal.id()).fetch_all(&self.pool).await?;
+        let installations = sqlx::query_scalar("SELECT installation_id FROM ai_bindings WHERE ($1='account' AND account_id=$2) OR ($1='installation' AND installation_id=$2) ORDER BY installation_id").bind(principal.kind()).bind(principal.id()).fetch_all(&self.pool).await?;
+        let calls = sqlx::query("SELECT c.* FROM ai_calls c WHERE ((c.principal_kind=$1 AND c.principal_id=$2) OR ($1='account' AND c.principal_kind='installation' AND EXISTS(SELECT 1 FROM ai_bindings b WHERE b.installation_id=c.principal_id AND b.account_id=$2))) AND ($3::bigint IS NULL OR c.id<$3) ORDER BY id DESC LIMIT 1001").bind(principal.kind()).bind(principal.id()).bind(before).fetch_all(&self.pool).await?;
         Ok(PrincipalLedger {
             budgets: budget_rows
                 .iter()
@@ -640,31 +573,22 @@ impl Ledger {
         })
     }
 
-    pub async fn fuse(&self, provider: Provider, now: i64) -> Result<ProviderFuse, StaticCode> {
-        let mut connection = self
-            .pool
-            .acquire()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+    pub async fn fuse(&self, provider: Provider, now: i64) -> Result<ProviderFuse, LedgerError> {
+        let mut connection = self.pool.acquire().await?;
         fuse(&mut connection, provider, self.tiers.hourly_fuse, now).await
     }
 
-    pub async fn shared(&self, now: i64) -> Result<SharedLedger, StaticCode> {
+    pub async fn shared(&self, now: i64) -> Result<SharedLedger, LedgerError> {
         let rows = sqlx::query("SELECT * FROM ai_budgets WHERE kind=ANY($1) ORDER BY id")
             .bind(BudgetKind::SHARED.map(BudgetKind::as_str))
             .fetch_all(&self.pool)
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+            .await?;
         let budgets = rows.iter().map(rows::budget).collect::<Result<_, _>>()?;
         let mut fuses = Vec::new();
         for provider in [Provider::Anthropic, Provider::OpenAi] {
             fuses.push(self.fuse(provider, now).await?);
         }
-        let mut connection = self
-            .pool
-            .acquire()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+        let mut connection = self.pool.acquire().await?;
         Ok(SharedLedger {
             budgets,
             fuses,
@@ -673,19 +597,18 @@ impl Ledger {
         })
     }
 
-    pub async fn drain_events(&self) -> Result<Vec<LedgerEvent>, StaticCode> {
+    pub async fn drain_events(&self) -> Result<Vec<LedgerEvent>, LedgerError> {
         let mut writer = self.writer.lock().await;
-        let connection = writer.as_mut().ok_or(StaticCode::AccountingUnavailable)?;
+        let connection = writer.as_mut().ok_or(Cause::LockNotHeld)?;
         let rows = sqlx::query("DELETE FROM ai_threshold_outbox o USING ai_budgets b WHERE b.id=o.budget_id RETURNING o.budget_id,b.kind,o.percent")
             .fetch_all(&mut **connection)
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
-        let threshold = |row: &PgRow| -> Result<LedgerEvent, StaticCode> {
+            .await?;
+        let threshold = |row: &PgRow| -> Result<LedgerEvent, LedgerError> {
             Ok(LedgerEvent::Threshold {
                 budget_id: rows::value(row, "budget_id")?,
                 kind: BudgetKind::parse(rows::value(row, "kind")?)?,
                 percent: u8::try_from(rows::value::<i16>(row, "percent")?)
-                    .map_err(|_| StaticCode::AccountingUnavailable)?,
+                    .map_err(|_| Cause::Decode)?,
             })
         };
         Ok(rows
@@ -694,14 +617,11 @@ impl Ledger {
             .collect())
     }
 
-    pub async fn sweep(&self, active: &[i64], now: i64) -> Result<SweepOutcome, StaticCode> {
+    pub async fn sweep(&self, active: &[i64], now: i64) -> Result<SweepOutcome, LedgerError> {
         let mut writer = self.writer.lock().await;
-        let connection = writer.as_mut().ok_or(StaticCode::AccountingUnavailable)?;
-        let mut tx = connection
-            .begin()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
-        let rows = sqlx::query("SELECT * FROM ai_calls WHERE state IN ('reserved','dispatched') AND (instance<>$1 OR NOT(id=ANY($2))) ORDER BY id FOR UPDATE").bind(self.instance.as_str()).bind(active).fetch_all(&mut *tx).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+        let connection = writer.as_mut().ok_or(Cause::LockNotHeld)?;
+        let mut tx = connection.begin().await?;
+        let rows = sqlx::query("SELECT * FROM ai_calls WHERE state IN ('reserved','dispatched') AND (instance<>$1 OR NOT(id=ANY($2))) ORDER BY id FOR UPDATE").bind(self.instance.as_str()).bind(active).fetch_all(&mut *tx).await?;
         let mut result = SweepOutcome::default();
         for row in rows {
             let call = rows::call(&row)?;
@@ -730,17 +650,13 @@ impl Ledger {
         result.deleted = sqlx::query("DELETE FROM ai_calls WHERE ended_at<=$1")
             .bind(now.saturating_sub(RETENTION_MS))
             .execute(&mut *tx)
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?
+            .await?
             .rows_affected();
         sqlx::query("DELETE FROM ai_spend_events WHERE at<=$1")
             .bind(now.saturating_sub(RETENTION_MS))
             .execute(&mut *tx)
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
-        tx.commit()
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+            .await?;
+        tx.commit().await?;
         Ok(result)
     }
 }
@@ -770,7 +686,7 @@ impl Scope {
             .collect()
     }
 
-    fn limits(&self) -> Result<Vec<(NanoUsd, StaticCode)>, StaticCode> {
+    fn limits(&self) -> Result<Vec<(NanoUsd, StaticCode)>, LedgerError> {
         let mut limits = self
             .budgets()
             .into_iter()
@@ -780,7 +696,7 @@ impl Scope {
                     budget.kind.refusal(),
                 ))
             })
-            .collect::<Result<Vec<_>, StaticCode>>()?;
+            .collect::<Result<Vec<_>, LedgerError>>()?;
         if let Some(hour) = &self.hour {
             limits.push((hour.remaining()?, StaticCode::BackgroundHour));
         }
@@ -794,7 +710,7 @@ async fn scope(
     identity: &Identity,
     now: i64,
     purpose: Purpose,
-) -> Result<Scope, StaticCode> {
+) -> Result<Scope, LedgerError> {
     if identity.background() {
         return background_scope(connection, tiers, &identity.principal, now, purpose).await;
     }
@@ -849,7 +765,7 @@ async fn scope(
     )
     .await?;
     if tier == Tier::Free {
-        let row = sqlx::query("SELECT COALESCE(sum(m.spent),0)::bigint AS spent,COALESCE(sum(m.held),0)::bigint AS held FROM ai_installation_months m JOIN ai_bindings b ON b.installation_id=m.installation_id WHERE b.account_id=$1 AND m.month_start=$2").bind(principal.id()).bind(month.start).fetch_one(&mut *connection).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+        let row = sqlx::query("SELECT COALESCE(sum(m.spent),0)::bigint AS spent,COALESCE(sum(m.held),0)::bigint AS held FROM ai_installation_months m JOIN ai_bindings b ON b.installation_id=m.installation_id WHERE b.account_id=$1 AND m.month_start=$2").bind(principal.id()).bind(month.start).fetch_one(&mut *connection).await?;
         own.spent = own.spent.checked_add(rows::money(&row, "spent")?)?;
         own.held = own.held.checked_add(rows::money(&row, "held")?)?;
     }
@@ -873,8 +789,7 @@ async fn scope(
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM ai_bindings WHERE installation_id=$1)")
             .bind(principal.id())
             .fetch_one(&mut *connection)
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?
+            .await?
     } else {
         false
     };
@@ -896,7 +811,7 @@ async fn background_scope(
     principal: &Principal,
     now: i64,
     purpose: Purpose,
-) -> Result<Scope, StaticCode> {
+) -> Result<Scope, LedgerError> {
     let month = Period::month(now)?;
     let rule = tiers.row(Tier::Background)?;
     let own = configured_budget(
@@ -941,8 +856,8 @@ async fn background_hour(
     connection: &mut PgConnection,
     limit: NanoUsd,
     now: i64,
-) -> Result<BackgroundCeiling, StaticCode> {
-    let row = sqlx::query("SELECT (SELECT GREATEST(COALESCE(sum(e.delta),0),0) FROM ai_spend_events e JOIN ai_calls c ON c.id=e.call_id WHERE c.tier='background' AND e.at>$1 AND e.at<=$2)::bigint AS spent,(SELECT COALESCE(sum(held),0) FROM ai_calls WHERE tier='background' AND state IN ('reserved','dispatched'))::bigint AS held").bind(now.saturating_sub(3_600_000)).bind(now).fetch_one(connection).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+) -> Result<BackgroundCeiling, LedgerError> {
+    let row = sqlx::query("SELECT (SELECT GREATEST(COALESCE(sum(e.delta),0),0) FROM ai_spend_events e JOIN ai_calls c ON c.id=e.call_id WHERE c.tier='background' AND e.at>$1 AND e.at<=$2)::bigint AS spent,(SELECT COALESCE(sum(held),0) FROM ai_calls WHERE tier='background' AND state IN ('reserved','dispatched'))::bigint AS held").bind(now.saturating_sub(3_600_000)).bind(now).fetch_one(connection).await?;
     Ok(BackgroundCeiling {
         spent: rows::money(&row, "spent")?,
         held: rows::money(&row, "held")?,
@@ -954,8 +869,8 @@ async fn in_flight(
     connection: &mut PgConnection,
     principal: &Principal,
     background: bool,
-) -> Result<i64, StaticCode> {
-    sqlx::query_scalar("SELECT count(*) FROM ai_calls c WHERE c.state IN ('reserved','dispatched') AND (c.tier='background')=$3 AND ((c.principal_kind=$1 AND c.principal_id=$2) OR ($1='account' AND c.principal_kind='installation' AND EXISTS(SELECT 1 FROM ai_bindings b WHERE b.installation_id=c.principal_id AND b.account_id=$2)))").bind(principal.kind()).bind(principal.id()).bind(background).fetch_one(connection).await.map_err(|_| StaticCode::AccountingUnavailable)
+) -> Result<i64, LedgerError> {
+    sqlx::query_scalar("SELECT count(*) FROM ai_calls c WHERE c.state IN ('reserved','dispatched') AND (c.tier='background')=$3 AND ((c.principal_kind=$1 AND c.principal_id=$2) OR ($1='account' AND c.principal_kind='installation' AND EXISTS(SELECT 1 FROM ai_bindings b WHERE b.installation_id=c.principal_id AND b.account_id=$2)))").bind(principal.kind()).bind(principal.id()).bind(background).fetch_one(connection).await.map_err(LedgerError::from)
 }
 
 async fn pool_budget(
@@ -964,7 +879,7 @@ async fn pool_budget(
     pool: Option<&PoolRule>,
     period: Period,
     purpose: Purpose,
-) -> Result<Option<Budget>, StaticCode> {
+) -> Result<Option<Budget>, LedgerError> {
     let Some(pool) = pool else {
         return Ok(None);
     };
@@ -1007,14 +922,13 @@ async fn configured_budget(
     period: Option<Period>,
     limit: NanoUsd,
     purpose: Purpose,
-) -> Result<Budget, StaticCode> {
+) -> Result<Budget, LedgerError> {
     let key = budget_key(kind, owner, period);
     if purpose == Purpose::Read {
         let row = sqlx::query("SELECT * FROM ai_budgets WHERE budget_key=$1")
             .bind(key)
             .fetch_optional(&mut *connection)
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+            .await?;
         return Ok(match row {
             Some(row) => Budget {
                 limit,
@@ -1030,7 +944,7 @@ async fn configured_budget(
             },
         });
     }
-    let row = sqlx::query("INSERT INTO ai_budgets(budget_key,kind,principal_kind,principal_id,period_start,period_end,limit_nanos) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(budget_key) DO UPDATE SET limit_nanos=EXCLUDED.limit_nanos RETURNING *").bind(key).bind(kind.as_str()).bind(principal.map(Principal::kind)).bind(principal.map(Principal::id)).bind(period.map(|period| period.start)).bind(period.map(|period| period.end)).bind(limit.nanos()).fetch_one(&mut *connection).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+    let row = sqlx::query("INSERT INTO ai_budgets(budget_key,kind,principal_kind,principal_id,period_start,period_end,limit_nanos) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(budget_key) DO UPDATE SET limit_nanos=EXCLUDED.limit_nanos RETURNING *").bind(key).bind(kind.as_str()).bind(principal.map(Principal::kind)).bind(principal.map(Principal::id)).bind(period.map(|period| period.start)).bind(period.map(|period| period.end)).bind(limit.nanos()).fetch_one(&mut *connection).await?;
     rows::budget(&row)
 }
 
@@ -1038,7 +952,7 @@ async fn get_budget(
     connection: &mut PgConnection,
     id: i64,
     purpose: Purpose,
-) -> Result<Budget, StaticCode> {
+) -> Result<Budget, LedgerError> {
     let statement = match purpose {
         Purpose::Admit => "SELECT * FROM ai_budgets WHERE id=$1 FOR UPDATE",
         Purpose::Read => "SELECT * FROM ai_budgets WHERE id=$1",
@@ -1046,8 +960,7 @@ async fn get_budget(
     let row = sqlx::query(statement)
         .bind(id)
         .fetch_one(connection)
-        .await
-        .map_err(|_| StaticCode::AccountingUnavailable)?;
+        .await?;
     rows::budget(&row)
 }
 
@@ -1055,8 +968,8 @@ async fn active_grant(
     connection: &mut PgConnection,
     account: &str,
     now: i64,
-) -> Result<Option<PgRow>, StaticCode> {
-    sqlx::query("SELECT * FROM ai_grants WHERE account_id=$1 AND period_start<=$2 AND period_end>$2 AND (closed_at IS NULL OR closed_at>$2) ORDER BY CASE WHEN source='subscription' THEN 0 ELSE 1 END,id LIMIT 1").bind(account).bind(now).fetch_optional(connection).await.map_err(|_| StaticCode::AccountingUnavailable)
+) -> Result<Option<PgRow>, LedgerError> {
+    sqlx::query("SELECT * FROM ai_grants WHERE account_id=$1 AND period_start<=$2 AND period_end>$2 AND (closed_at IS NULL OR closed_at>$2) ORDER BY CASE WHEN source='subscription' THEN 0 ELSE 1 END,id LIMIT 1").bind(account).bind(now).fetch_optional(connection).await.map_err(LedgerError::from)
 }
 
 async fn create_grant(
@@ -1066,17 +979,17 @@ async fn create_grant(
     source: GrantSource,
     period: Period,
     amount: NanoUsd,
-) -> Result<(), StaticCode> {
-    let budget_id: i64 = sqlx::query_scalar("INSERT INTO ai_budgets(budget_key,kind,principal_kind,principal_id,period_start,period_end,limit_nanos) VALUES($1,$2,'account',$3,$4,$5,$6) RETURNING id").bind(grant_budget_key(source, reference, period)).bind(BudgetKind::Grant.as_str()).bind(account).bind(period.start).bind(period.end).bind(amount.nanos()).fetch_one(&mut *connection).await.map_err(|_| StaticCode::AccountingUnavailable)?;
-    sqlx::query("INSERT INTO ai_grants(reference,account_id,source,plan,period_start,period_end,budget_id) VALUES($1,$2,$3,'one',$4,$5,$6)").bind(reference).bind(account).bind(source.as_str()).bind(period.start).bind(period.end).bind(budget_id).execute(connection).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+) -> Result<(), LedgerError> {
+    let budget_id: i64 = sqlx::query_scalar("INSERT INTO ai_budgets(budget_key,kind,principal_kind,principal_id,period_start,period_end,limit_nanos) VALUES($1,$2,'account',$3,$4,$5,$6) RETURNING id").bind(grant_budget_key(source, reference, period)).bind(BudgetKind::Grant.as_str()).bind(account).bind(period.start).bind(period.end).bind(amount.nanos()).fetch_one(&mut *connection).await?;
+    sqlx::query("INSERT INTO ai_grants(reference,account_id,source,plan,period_start,period_end,budget_id) VALUES($1,$2,$3,'one',$4,$5,$6)").bind(reference).bind(account).bind(source.as_str()).bind(period.start).bind(period.end).bind(budget_id).execute(connection).await?;
     Ok(())
 }
 
 async fn account_grants(
     connection: &mut PgConnection,
     account: &str,
-) -> Result<Vec<Grant>, StaticCode> {
-    let rows = sqlx::query("SELECT g.*,b.limit_nanos,b.spent,b.held FROM ai_grants g JOIN ai_budgets b ON b.id=g.budget_id WHERE account_id=$1 ORDER BY g.id").bind(account).fetch_all(connection).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+) -> Result<Vec<Grant>, LedgerError> {
+    let rows = sqlx::query("SELECT g.*,b.limit_nanos,b.spent,b.held FROM ai_grants g JOIN ai_budgets b ON b.id=g.budget_id WHERE account_id=$1 ORDER BY g.id").bind(account).fetch_all(connection).await?;
     rows.iter().map(rows::grant).collect()
 }
 
@@ -1084,8 +997,8 @@ async fn lookup(
     connection: &mut PgConnection,
     principal: &Principal,
     caller: &CallerId,
-) -> Result<Option<Call>, StaticCode> {
-    let row = sqlx::query("SELECT c.* FROM ai_calls c WHERE c.caller_id=$3 AND ((c.principal_kind=$1 AND c.principal_id=$2) OR ($1='account' AND c.principal_kind='installation' AND EXISTS(SELECT 1 FROM ai_bindings b WHERE b.installation_id=c.principal_id AND b.account_id=$2))) ORDER BY CASE WHEN c.principal_kind=$1 AND c.principal_id=$2 THEN 0 ELSE 1 END,c.id LIMIT 1").bind(principal.kind()).bind(principal.id()).bind(caller.as_str()).fetch_optional(connection).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+) -> Result<Option<Call>, LedgerError> {
+    let row = sqlx::query("SELECT c.* FROM ai_calls c WHERE c.caller_id=$3 AND ((c.principal_kind=$1 AND c.principal_id=$2) OR ($1='account' AND c.principal_kind='installation' AND EXISTS(SELECT 1 FROM ai_bindings b WHERE b.installation_id=c.principal_id AND b.account_id=$2))) ORDER BY CASE WHEN c.principal_kind=$1 AND c.principal_id=$2 THEN 0 ELSE 1 END,c.id LIMIT 1").bind(principal.kind()).bind(principal.id()).bind(caller.as_str()).fetch_optional(connection).await?;
     row.as_ref().map(rows::call).transpose()
 }
 
@@ -1093,10 +1006,10 @@ async fn snapshot_price(
     connection: &mut PgConnection,
     id: i64,
     price: &ModelPrice,
-) -> Result<(), StaticCode> {
+) -> Result<(), LedgerError> {
     let long = price.long_prompt.map(|(_, rates)| rates);
     sqlx::query("INSERT INTO ai_call_prices(call_id,input_rate,output_rate,cache_write_rate,cache_write_1h_rate,cache_read_rate,long_threshold,long_input_rate,long_output_rate,long_cache_write_rate,long_cache_write_1h_rate,long_cache_read_rate,audio_rate,source,checked_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)")
-        .bind(id).bind(price.tokens.map(|rates| rates.input.nanos())).bind(price.tokens.map(|rates| rates.output.nanos())).bind(price.tokens.map(|rates| rates.cache_write.nanos())).bind(price.tokens.map(|rates| rates.cache_write_1h.nanos())).bind(price.tokens.map(|rates| rates.cache_read.nanos())).bind(price.long_prompt.map(|(threshold, _)| i64::try_from(threshold).map_err(|_| StaticCode::InvalidRequest)).transpose()?).bind(long.map(|rates| rates.input.nanos())).bind(long.map(|rates| rates.output.nanos())).bind(long.map(|rates| rates.cache_write.nanos())).bind(long.map(|rates| rates.cache_write_1h.nanos())).bind(long.map(|rates| rates.cache_read.nanos())).bind(price.audio_per_minute.map(NanoUsd::nanos)).bind(&price.source).bind(&price.checked_at).execute(connection).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+        .bind(id).bind(price.tokens.map(|rates| rates.input.nanos())).bind(price.tokens.map(|rates| rates.output.nanos())).bind(price.tokens.map(|rates| rates.cache_write.nanos())).bind(price.tokens.map(|rates| rates.cache_write_1h.nanos())).bind(price.tokens.map(|rates| rates.cache_read.nanos())).bind(price.long_prompt.map(|(threshold, _)| i64::try_from(threshold).map_err(|_| StaticCode::InvalidRequest)).transpose()?).bind(long.map(|rates| rates.input.nanos())).bind(long.map(|rates| rates.output.nanos())).bind(long.map(|rates| rates.cache_write.nanos())).bind(long.map(|rates| rates.cache_write_1h.nanos())).bind(long.map(|rates| rates.cache_read.nanos())).bind(price.audio_per_minute.map(NanoUsd::nanos)).bind(&price.source).bind(&price.checked_at).execute(connection).await?;
     Ok(())
 }
 
@@ -1107,11 +1020,11 @@ async fn move_money(
     spent_delta: i64,
     held_delta: i64,
     at: i64,
-) -> Result<(), StaticCode> {
-    sqlx::query("UPDATE ai_budgets SET spent=spent+$2,held=held+$3 WHERE id IN (SELECT budget_id FROM ai_call_budgets WHERE call_id=$1)").bind(call.id).bind(spent_delta).bind(held_delta).execute(&mut *connection).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+) -> Result<(), LedgerError> {
+    sqlx::query("UPDATE ai_budgets SET spent=spent+$2,held=held+$3 WHERE id IN (SELECT budget_id FROM ai_call_budgets WHERE call_id=$1)").bind(call.id).bind(spent_delta).bind(held_delta).execute(&mut *connection).await?;
     if let Principal::Installation(installation) = &call.principal {
-        sqlx::query("INSERT INTO ai_installation_months(installation_id,month_start) VALUES($1,$2) ON CONFLICT DO NOTHING").bind(installation).bind(month).execute(&mut *connection).await.map_err(|_| StaticCode::AccountingUnavailable)?;
-        sqlx::query("UPDATE ai_installation_months SET spent=spent+$3,held=held+$4 WHERE installation_id=$1 AND month_start=$2").bind(installation).bind(month).bind(spent_delta).bind(held_delta).execute(&mut *connection).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+        sqlx::query("INSERT INTO ai_installation_months(installation_id,month_start) VALUES($1,$2) ON CONFLICT DO NOTHING").bind(installation).bind(month).execute(&mut *connection).await?;
+        sqlx::query("UPDATE ai_installation_months SET spent=spent+$3,held=held+$4 WHERE installation_id=$1 AND month_start=$2").bind(installation).bind(month).bind(spent_delta).bind(held_delta).execute(&mut *connection).await?;
     }
     if spent_delta != 0 {
         sqlx::query("INSERT INTO ai_spend_events(call_id,provider,at,delta) VALUES($1,$2,$3,$4)")
@@ -1120,10 +1033,9 @@ async fn move_money(
             .bind(at)
             .bind(spent_delta)
             .execute(&mut *connection)
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+            .await?;
     }
-    sqlx::query("WITH crossed AS (INSERT INTO ai_thresholds(budget_id,percent) SELECT b.id,p.percent FROM ai_budgets b CROSS JOIN (VALUES(50),(80),(95)) p(percent) WHERE b.id IN (SELECT budget_id FROM ai_call_budgets WHERE call_id=$1) AND b.kind=ANY($2) AND (b.spent::numeric+b.held::numeric)*100>=b.limit_nanos::numeric*p.percent ON CONFLICT DO NOTHING RETURNING budget_id,percent) INSERT INTO ai_threshold_outbox(budget_id,percent) SELECT budget_id,percent FROM crossed").bind(call.id).bind(BudgetKind::SHARED.map(BudgetKind::as_str)).execute(connection).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+    sqlx::query("WITH crossed AS (INSERT INTO ai_thresholds(budget_id,percent) SELECT b.id,p.percent FROM ai_budgets b CROSS JOIN (VALUES(50),(80),(95)) p(percent) WHERE b.id IN (SELECT budget_id FROM ai_call_budgets WHERE call_id=$1) AND b.kind=ANY($2) AND (b.spent::numeric+b.held::numeric)*100>=b.limit_nanos::numeric*p.percent ON CONFLICT DO NOTHING RETURNING budget_id,percent) INSERT INTO ai_threshold_outbox(budget_id,percent) SELECT budget_id,percent FROM crossed").bind(call.id).bind(BudgetKind::SHARED.map(BudgetKind::as_str)).execute(connection).await?;
     Ok(())
 }
 
@@ -1132,8 +1044,8 @@ async fn fuse(
     provider: Provider,
     limit: NanoUsd,
     now: i64,
-) -> Result<ProviderFuse, StaticCode> {
-    let spent: i64 = sqlx::query_scalar("SELECT GREATEST(COALESCE(sum(delta),0),0)::bigint FROM ai_spend_events WHERE provider=$1 AND at>$2 AND at<=$3").bind(provider.as_str()).bind(now.saturating_sub(3_600_000)).bind(now).fetch_one(connection).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+) -> Result<ProviderFuse, LedgerError> {
+    let spent: i64 = sqlx::query_scalar("SELECT GREATEST(COALESCE(sum(delta),0),0)::bigint FROM ai_spend_events WHERE provider=$1 AND at>$2 AND at<=$3").bind(provider.as_str()).bind(now.saturating_sub(3_600_000)).bind(now).fetch_one(connection).await?;
     let spent = NanoUsd::new(spent)?;
     Ok(ProviderFuse {
         provider,
@@ -1143,13 +1055,12 @@ async fn fuse(
     })
 }
 
-async fn call_row(connection: &mut PgConnection, id: i64) -> Result<PgRow, StaticCode> {
+async fn call_row(connection: &mut PgConnection, id: i64) -> Result<PgRow, LedgerError> {
     sqlx::query("SELECT * FROM ai_calls WHERE id=$1 FOR UPDATE")
         .bind(id)
         .fetch_optional(connection)
-        .await
-        .map_err(|_| StaticCode::AccountingUnavailable)?
-        .ok_or(StaticCode::CallUnknown)
+        .await?
+        .ok_or(LedgerError::Refused(StaticCode::CallUnknown))
 }
 
 async fn settle(
@@ -1157,18 +1068,18 @@ async fn settle(
     row: &PgRow,
     settlement: Settlement,
     now: i64,
-) -> Result<SettlementOutcome, StaticCode> {
+) -> Result<SettlementOutcome, LedgerError> {
     let call = rows::call(row)?;
     if !call.state.is_open() {
         return Ok(SettlementOutcome {
             state: call.state,
-            charged: call.charged.ok_or(StaticCode::AccountingUnavailable)?,
+            charged: call.charged.ok_or(Cause::Invariant)?,
             excess: NanoUsd::ZERO,
             replay: true,
         });
     }
     if call.state == CallState::Reserved && !matches!(settlement.charge, Charge::Unconsumed) {
-        return Err(StaticCode::Conflict);
+        return Err(StaticCode::Conflict.into());
     }
     if let Some(id) = &settlement.provider_request_id
         && (id.len() > 256
@@ -1176,13 +1087,12 @@ async fn settle(
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.' | b':')))
     {
-        return Err(StaticCode::InvalidRequest);
+        return Err(StaticCode::InvalidRequest.into());
     }
     let price_row = sqlx::query("SELECT * FROM ai_call_prices WHERE call_id=$1")
         .bind(call.id)
         .fetch_one(&mut *connection)
-        .await
-        .map_err(|_| StaticCode::AccountingUnavailable)?;
+        .await?;
     let price = rows::price(&price_row, &call)?;
     let change = call.settlement(
         settlement.charge,
@@ -1206,8 +1116,7 @@ async fn settle(
     sqlx::query("DELETE FROM ai_spend_events WHERE call_id=$1")
         .bind(call.id)
         .execute(&mut *connection)
-        .await
-        .map_err(|_| StaticCode::AccountingUnavailable)?;
+        .await?;
     if cost != NanoUsd::ZERO {
         sqlx::query("INSERT INTO ai_spend_events(call_id,provider,at,delta) VALUES($1,$2,$3,$4)")
             .bind(call.id)
@@ -1215,11 +1124,10 @@ async fn settle(
             .bind(now)
             .bind(cost.nanos())
             .execute(&mut *connection)
-            .await
-            .map_err(|_| StaticCode::AccountingUnavailable)?;
+            .await?;
     }
     sqlx::query("UPDATE ai_calls SET state=$2,charged=$3,applied=$3,held=0,input_tokens=$4,output_tokens=$5,cache_write_tokens=$6,cache_write_1h_tokens=$7,cache_read_tokens=$8,audio_bytes=$9,audio_seconds=$10,turns=$11,provider_request_id=$12,stop=$13,code=$14,ended_at=$15 WHERE id=$1 AND state=$16")
-        .bind(call.id).bind(state.as_str()).bind(cost.nanos()).bind(usage.map(|usage| i64::try_from(usage.input)).transpose().map_err(|_| StaticCode::InvalidRequest)?).bind(usage.map(|usage| i64::try_from(usage.output)).transpose().map_err(|_| StaticCode::InvalidRequest)?).bind(usage.map(|usage| i64::try_from(usage.cache_write)).transpose().map_err(|_| StaticCode::InvalidRequest)?).bind(usage.map(|usage| i64::try_from(usage.cache_write_1h)).transpose().map_err(|_| StaticCode::InvalidRequest)?).bind(usage.map(|usage| i64::try_from(usage.cache_read)).transpose().map_err(|_| StaticCode::InvalidRequest)?).bind(i64::try_from(audio.0).map_err(|_| StaticCode::InvalidRequest)?).bind(i64::try_from(audio.1).map_err(|_| StaticCode::InvalidRequest)?).bind(i32::try_from(audio.2).map_err(|_| StaticCode::InvalidRequest)?).bind(settlement.provider_request_id).bind(settlement.stop.map(Stop::as_str)).bind(settlement.code.map(StaticCode::as_str)).bind(now).bind(call.state.as_str()).execute(connection).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+        .bind(call.id).bind(state.as_str()).bind(cost.nanos()).bind(usage.map(|usage| i64::try_from(usage.input)).transpose().map_err(|_| StaticCode::UnpricedUsage)?).bind(usage.map(|usage| i64::try_from(usage.output)).transpose().map_err(|_| StaticCode::UnpricedUsage)?).bind(usage.map(|usage| i64::try_from(usage.cache_write)).transpose().map_err(|_| StaticCode::UnpricedUsage)?).bind(usage.map(|usage| i64::try_from(usage.cache_write_1h)).transpose().map_err(|_| StaticCode::UnpricedUsage)?).bind(usage.map(|usage| i64::try_from(usage.cache_read)).transpose().map_err(|_| StaticCode::UnpricedUsage)?).bind(i64::try_from(audio.0).map_err(|_| StaticCode::InvalidRequest)?).bind(i64::try_from(audio.1).map_err(|_| StaticCode::InvalidRequest)?).bind(i32::try_from(audio.2).map_err(|_| StaticCode::InvalidRequest)?).bind(settlement.provider_request_id).bind(settlement.stop.map(Stop::as_str)).bind(settlement.code.map(StaticCode::as_str)).bind(now).bind(call.state.as_str()).execute(connection).await?;
     Ok(SettlementOutcome {
         state,
         charged: cost,

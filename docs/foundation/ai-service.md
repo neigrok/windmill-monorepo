@@ -954,7 +954,11 @@ Configuration, with the values the service ships with:
 - Reported to Sentry under a static name, as errors: a failed admission or settlement transaction, a
   settlement's excess, a call that ended `assumed`, a provider that refused the service's key or
   account, a binding the issuer contradicted, an owner grant refused at the cap, a threshold crossing
-  that cannot be read, and a tier table or price book that does not load at start. As warnings: a
+  that cannot be read, and a tier table or price book that does not load at start. A storage failure
+  names its `cause`: the database's five-character SQLSTATE, or one of `connection`,
+  `pool_timeout`, `statement_timeout`, `deadline`, `lock_not_held`, `decode`, `row_not_found`,
+  `protocol`, `configuration`, `migration`, `stale_route`, `invariant` and `other`. It is reported
+  at most once a minute for each operation and cause, so an outage does not hide a missing table. A tier table or price book that does not load names the rule it broke. As warnings: a
   threshold crossing, one Issue for each kind of pool, a fuse while it is open, the background hour
   while it refuses, at most once an hour, a provider answering busy for minutes on end, and a Fund or
   Reopen that answered `conflict`, since a paid period is then left unfunded.

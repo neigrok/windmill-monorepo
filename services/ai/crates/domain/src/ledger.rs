@@ -31,6 +31,7 @@ pub enum StaticCode {
     WentAway,
     Restarting,
     TooLarge,
+    UnpricedUsage,
 }
 
 impl StaticCode {
@@ -65,6 +66,7 @@ impl StaticCode {
             Self::WentAway,
             Self::Restarting,
             Self::TooLarge,
+            Self::UnpricedUsage,
         ]
         .into_iter()
         .find(|code| code.as_str() == value)
@@ -101,6 +103,7 @@ impl StaticCode {
             Self::WentAway => "went_away",
             Self::Restarting => "restarting",
             Self::TooLarge => "too_large",
+            Self::UnpricedUsage => "unpriced_usage",
         }
     }
 

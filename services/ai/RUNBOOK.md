@@ -112,6 +112,12 @@ requests use passes; neither internal bearer works as a public pass.
 3. Read `GET /internal/v1/principals/<kind>/<id>` for that principal's budgets, grants, bindings and
    calls. Use `GET /internal/v1/budgets` for the free and background pools and provider fuses.
 
+A storage Issue's `cause` tag says what failed. `connection`, `pool_timeout`, `deadline` and
+`lock_not_held` mean the database or the service's session to it was unreachable or slow; a
+five-character SQLSTATE (`42P01` is a missing table, `23505` a broken unique constraint) or `decode`
+means the code disagrees with the schema or the stored rows and needs a fix, not a wait. A `policy.load` Issue's `cause`
+names the tier or price rule the configuration broke.
+
 A refused call has no ledger row. Investigate its bounded refusal code and time window instead.
 `subject_exhausted` names the principal's own allowance; `free_day_exhausted` and
 `free_month_exhausted` name shared budgets; `funding_required` means the effective tier lacks the

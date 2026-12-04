@@ -1,5 +1,5 @@
 use ai_domain::*;
-use ai_storage::Ledger;
+use ai_storage::{Cause, Ledger, LedgerError};
 
 struct Database {
     url: String,
@@ -342,7 +342,8 @@ async fn admission_is_atomic_and_dispatch_is_once() {
     );
     assert!(matches!(
         (first_dispatch, second_dispatch),
-        (Ok(()), Err(StaticCode::Conflict)) | (Err(StaticCode::Conflict), Ok(()))
+        (Ok(()), Err(LedgerError::Refused(StaticCode::Conflict)))
+            | (Err(LedgerError::Refused(StaticCode::Conflict)), Ok(()))
     ));
     let settled = ledger
         .settle(
@@ -391,8 +392,8 @@ async fn concurrent_different_calls_cannot_oversubscribe_and_pins_survive_rollov
         ledger.admit(text(&identity, "right", 100, 100), now)
     );
     let call = match (left, right) {
-        (Ok(call), Err(StaticCode::ConcurrencyExhausted))
-        | (Err(StaticCode::ConcurrencyExhausted), Ok(call)) => admitted(call),
+        (Ok(call), Err(LedgerError::Refused(StaticCode::ConcurrencyExhausted)))
+        | (Err(LedgerError::Refused(StaticCode::ConcurrencyExhausted)), Ok(call)) => admitted(call),
         _ => panic!("one call must be refused"),
     };
     ledger.dispatch(call.id, now).await.unwrap();
@@ -1496,7 +1497,7 @@ async fn bindings_share_in_flight_and_keep_monthly_contributions_after_retention
         ledger
             .admit(text(&installation, "blocked", 0, 1), now)
             .await,
-        Err(StaticCode::DeviceBound)
+        Err(LedgerError::Refused(StaticCode::DeviceBound))
     ));
     let mut contradicted = account("different", Plan::None);
     contradicted.installation = Some("device".to_owned());
@@ -1717,7 +1718,7 @@ async fn live_slices_are_retry_safe_and_final_cost_is_not_charged_twice() {
     ledger.close("subscription", now + 65_000).await.unwrap();
     assert!(matches!(
         ledger.extend_live(second.id, progress, now + 66_000).await,
-        Err(StaticCode::FundingRequired)
+        Err(LedgerError::Refused(StaticCode::FundingRequired))
     ));
     ledger
         .settle(
@@ -1853,7 +1854,7 @@ async fn corrections_keep_original_charge_and_cannot_clear_a_new_hour_fuse() {
     );
     assert!(matches!(
         ledger.admit(text(&identity, "paused", 0, 1), now + 2).await,
-        Err(StaticCode::Paused)
+        Err(LedgerError::Refused(StaticCode::Paused))
     ));
     let later = now + 3_660_000;
     let current = admitted(
@@ -1952,11 +1953,11 @@ async fn background_work_draws_only_on_windmills_budgets_with_a_slot_of_its_own(
     );
     assert!(matches!(
         ledger.admit(text(&first, "again", 0, 1), now).await,
-        Err(StaticCode::ConcurrencyExhausted)
+        Err(LedgerError::Refused(StaticCode::ConcurrencyExhausted))
     ));
     assert!(matches!(
         ledger.admit(text(&person, "again", 0, 1), now).await,
-        Err(StaticCode::ConcurrencyExhausted)
+        Err(LedgerError::Refused(StaticCode::ConcurrencyExhausted))
     ));
     let second_call = admitted(
         ledger
@@ -1966,7 +1967,7 @@ async fn background_work_draws_only_on_windmills_budgets_with_a_slot_of_its_own(
     );
     assert!(matches!(
         ledger.admit(text(&work("third"), "third", 0, 1), now).await,
-        Err(StaticCode::BackgroundHour)
+        Err(LedgerError::Refused(StaticCode::BackgroundHour))
     ));
     assert!(matches!(
         ledger.drain_events().await.unwrap().as_slice(),
@@ -1999,7 +2000,7 @@ async fn background_work_draws_only_on_windmills_budgets_with_a_slot_of_its_own(
     }
     assert!(matches!(
         ledger.admit(text(&first, "spent", 0, 1), now + 2).await,
-        Err(StaticCode::SubjectExhausted)
+        Err(LedgerError::Refused(StaticCode::SubjectExhausted))
     ));
     let persons = ledger.allowance(&person, now + 2).await.unwrap();
     let firsts = ledger.allowance(&first, now + 2).await.unwrap();
@@ -2060,7 +2061,7 @@ async fn background_work_draws_only_on_windmills_budgets_with_a_slot_of_its_own(
         ledger
             .admit(text(&work("fourth"), "fourth", 0, 1), later + 2)
             .await,
-        Err(StaticCode::BackgroundExhausted)
+        Err(LedgerError::Refused(StaticCode::BackgroundExhausted))
     ));
     let tomorrow = Period::day(now).unwrap().end;
     admitted(
@@ -2220,7 +2221,7 @@ async fn a_changed_limit_decides_at_once_reaches_the_stored_budget_at_its_next_c
                     .admit(text(&identity(name), "again", 0, 1), now + 2)
                     .await
                     .err(),
-                Some(refusal),
+                Some(LedgerError::Refused(refusal)),
                 "{name}"
             );
         }
@@ -2441,7 +2442,7 @@ async fn session_lock_loss_fails_closed_and_restart_sweeps_only_orphans() {
         ledger
             .admit(text(&first_identity, "failclosed", 0, 1), now + 2)
             .await,
-        Err(StaticCode::AccountingUnavailable)
+        Err(LedgerError::Unavailable(Cause::LockNotHeld))
     ));
     assert!(second.acquire_lock().await.unwrap());
     let sweep = second
@@ -2490,7 +2491,7 @@ async fn settlement_transaction_failure_rolls_back_money_and_retries_once() {
     let control = sqlx::PgPool::connect(&database.url).await.unwrap();
     sqlx::query("CREATE FUNCTION reject_settlement() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''test failure''; END'").execute(&control).await.unwrap();
     sqlx::query("CREATE TRIGGER reject_settlement BEFORE UPDATE ON ai_calls FOR EACH ROW WHEN (NEW.state = 'settled') EXECUTE FUNCTION reject_settlement()").execute(&control).await.unwrap();
-    assert!(matches!(
+    assert_eq!(
         ledger
             .settle(
                 call.id,
@@ -2500,9 +2501,10 @@ async fn settlement_transaction_failure_rolls_back_money_and_retries_once() {
                 })),
                 now + 1
             )
-            .await,
-        Err(StaticCode::AccountingUnavailable)
-    ));
+            .await
+            .err(),
+        Some(LedgerError::Unavailable(Cause::Sqlstate(*b"P0001")))
+    );
     let allowance = ledger.allowance(&identity, now + 1).await.unwrap();
     assert_eq!(
         (allowance.used.nanos(), allowance.reserved.nanos()),
@@ -2638,7 +2640,7 @@ async fn a_tier_transition_cannot_dispatch_a_different_model_than_the_counted_re
         .unwrap();
     assert!(matches!(
         ledger.admit(request, now).await,
-        Err(StaticCode::AccountingUnavailable)
+        Err(LedgerError::Unavailable(Cause::StaleRoute))
     ));
     assert!(
         ledger

@@ -152,7 +152,7 @@ core dumps are disabled.
 | Open provider fuse, conflicting Fund or Reopen | Warning |
 | Background hour refusing, `background.hour` | Warning at most once an hour |
 | Unreadable threshold crossing, `ledger.drain_events` | Error |
-| Invalid or unreadable tier or price file at start, `policy.load` | Error |
+| Invalid or unreadable tier or price file at start, `policy.load`, with the broken rule as `cause` | Error |
 | Provider busy for three minutes, with no gap longer than a minute | Warning once per continuous streak |
 | Ordinary budget, capability, concurrency and request refusals, background work's included | Structured log only |
 
@@ -165,11 +165,16 @@ lines carry `client: server` and `tier: background`, except an `accounting_unava
 whose line has no tier. Pre-authentication refusals, rate refusals and process-cap refusals,
 background work's included, are aggregated by code with no tier or client. The public listener never
 mounts an internal route, and funding and operating use distinct bearer secrets.
-Database Issues are limited to one per static operation per minute. Either door reports an open
-fuse as `provider.fuse` once a minute for each provider. A live slice the ledger refuses for a
-fault reports `ledger.extend_live` with the call's numeric ID and the reason, once a minute for each
-reason. Storage refusals still reach their callers, and settlement keeps retrying after its response
-deadline.
+Storage classifies every database error once, where it is raised (`crates/storage/src/error.rs`):
+a ledger call either refuses with a code or is unavailable for a `cause`, a fixed label or the
+five-character SQLSTATE, never the driver's message, the statement or a value. A database Issue
+carries that `cause` as a tag and in its fingerprint and is limited to one per static operation and
+cause per minute, so a missing table still opens its own Issue during an outage. Either door
+reports an open fuse as `provider.fuse` once a minute for each provider. A live slice the ledger
+refuses for a fault reports `ledger.extend_live` with the call's numeric ID, the reason and its
+cause, once a minute for each. Storage refusals still reach their callers, and settlement keeps
+retrying after its response deadline. Usage the price book cannot price is refused as
+`unpriced_usage`, and the settling task then ends the call `assumed`; any other refusal is retried.
 
 The [runbook](RUNBOOK.md) covers local operation, investigation, correction and rotation. Live
 provider billing checks and delivery of production alert rules are deployment acceptance gates;
