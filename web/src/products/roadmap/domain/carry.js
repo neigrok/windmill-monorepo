@@ -929,6 +929,35 @@ export class AddAsRoadmap extends PlaceKept {
   }
 }
 
+// §6 flow 56 Discard: one part of a kept notice (a sub-roadmap, a Coach chat, or a stage of what could not apply, by its
+// row's id) cleared from the notice in the carry ledger as discarded, nothing of it written anywhere, so the notice may go
+// once nothing is left. It answers how many parts are left, and `{left: null, why: 'cleared'}`, writing nothing, where no
+// kept notice holds the part. Like the list's other Discard it keeps no Undo.
+export class DiscardKeptPart {
+  /**
+   * @param {import('../../../platform/domain-kit/refusals.js').Notice} notice
+   * @param {string} part
+   */
+  constructor(notice, part) {
+    this.notice = notice;
+    this.part = part;
+    this.refusals = RoadmapRefusals;
+    Object.freeze(this);
+  }
+
+  /** @param {ActReader} read */
+  load(read) { return KeptNotice.read(read, this.notice); }
+
+  /** @param {KeptNotice | null} kept */
+  decide(kept) {
+    if (kept === null || !kept.rows.some((row) => row.id === this.part)) return ActDecision.unchanged({ left: null, why: 'cleared' });
+    const left = kept.left - 1;
+    const plan = new Plan();
+    plan.device(CarryLedger.key(kept.old), kept.ledger.clearing(this.part, null, left).json);
+    return writeIn(RoadmapScopes.account, plan, { left });
+  }
+}
+
 // §8.2 The refusals the carry-over settles: of each creation it made, the server's refusal of that roadmap as taken or
 // spent, which it places again; and each refusal a ledger names, which it placed the roadmap after. No list shows one of
 // them and none is a failure: the carry-over reports what it cannot write again. `rows` are roadmap's device rows.
