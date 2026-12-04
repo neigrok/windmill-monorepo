@@ -827,7 +827,7 @@ async fn scope(
         && identity.plan == Plan::One
         && let Some(row) = active_grant(connection, account, now).await?
     {
-        let source = GrantSource::parse(rows::value(&row, "source")?)?;
+        let source = rows::parsed(&row, "source", GrantSource::parse)?;
         let own = get_budget(connection, rows::value(&row, "budget_id")?, purpose).await?;
         return Ok(Scope {
             tier: Tier::One,

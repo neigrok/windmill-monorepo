@@ -9,6 +9,14 @@ pub(crate) fn value<'r, T: Decode<'r, Postgres> + Type<Postgres>>(
     row.try_get(name).map_err(LedgerError::from)
 }
 
+pub(crate) fn parsed<'r, V: Decode<'r, Postgres> + Type<Postgres>, T>(
+    row: &'r PgRow,
+    name: &str,
+    parse: impl FnOnce(V) -> Result<T, StaticCode>,
+) -> Result<T, LedgerError> {
+    parse(value(row, name)?).map_err(|_| Cause::Decode.into())
+}
+
 pub(crate) fn money(row: &PgRow, name: &str) -> Result<NanoUsd, LedgerError> {
     NanoUsd::new(value(row, name)?).map_err(|_| Cause::Decode.into())
 }
@@ -23,7 +31,7 @@ pub(crate) fn budget(row: &PgRow) -> Result<Budget, LedgerError> {
     };
     Ok(Budget {
         id: Some(value(row, "id")?),
-        kind: BudgetKind::parse(value(row, "kind")?).map_err(|_| Cause::Decode)?,
+        kind: parsed(row, "kind", BudgetKind::parse)?,
         period,
         limit: money(row, "limit_nanos")?,
         spent: money(row, "spent")?,
@@ -36,7 +44,7 @@ pub(crate) fn grant(row: &PgRow) -> Result<Grant, LedgerError> {
         id: value(row, "id")?,
         reference: value(row, "reference")?,
         account_id: value(row, "account_id")?,
-        source: GrantSource::parse(value(row, "source")?).map_err(|_| Cause::Decode)?,
+        source: parsed(row, "source", GrantSource::parse)?,
         period: Period::new(value(row, "period_start")?, value(row, "period_end")?)
             .map_err(|_| Cause::Decode)?,
         closed_at: value(row, "closed_at")?,
@@ -68,19 +76,19 @@ pub(crate) fn call(row: &PgRow) -> Result<Call, LedgerError> {
         id: value(row, "id")?,
         principal: Principal::new(value(row, "principal_kind")?, value(row, "principal_id")?)
             .map_err(|_| Cause::Decode)?,
-        caller_id: CallerId::new(value(row, "caller_id")?).map_err(|_| Cause::Decode)?,
-        capability: Capability::parse(value(row, "capability")?).map_err(|_| Cause::Decode)?,
-        tier: Tier::parse(value(row, "tier")?).map_err(|_| Cause::Decode)?,
-        requested: ModelClass::parse(value(row, "requested")?).map_err(|_| Cause::Decode)?,
+        caller_id: parsed(row, "caller_id", CallerId::new)?,
+        capability: parsed(row, "capability", Capability::parse)?,
+        tier: parsed(row, "tier", Tier::parse)?,
+        requested: parsed(row, "requested", ModelClass::parse)?,
         route: ModelRoute {
-            provider: Provider::parse(value(row, "provider")?).map_err(|_| Cause::Decode)?,
+            provider: parsed(row, "provider", Provider::parse)?,
             model: value(row, "model")?,
-            served: ModelClass::parse(value(row, "served")?).map_err(|_| Cause::Decode)?,
+            served: parsed(row, "served", ModelClass::parse)?,
         },
         price_version: value(row, "price_version")?,
         label: value(row, "label")?,
-        client: Client::parse(value(row, "client")?).map_err(|_| Cause::Decode)?,
-        state: CallState::parse(value(row, "state")?).map_err(|_| Cause::Decode)?,
+        client: parsed(row, "client", Client::parse)?,
+        state: parsed(row, "state", CallState::parse)?,
         reservation: money(row, "reservation")?,
         charged: charge
             .map(NanoUsd::new)
