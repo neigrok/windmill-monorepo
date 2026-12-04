@@ -123,6 +123,16 @@ class AiInfrastructureTest(unittest.TestCase):
         self.assertIn("USER windmill-ai", dockerfile)
         self.assertIn("--bin windmill-ai", dockerfile)
 
+    def test_the_containers_memory_limit_stands_against_the_bounds_it_was_measured_at(self):
+        root = Path(__file__).resolve().parents[3]
+        compose = (root / "backend/deploy/docker-compose.yml").read_text().split("\n  ai:\n", 1)[1].split("\n  caddy:", 1)[0]
+        config = (root / "services/ai/crates/server/src/config.rs").read_text()
+        bounds = {name: int(re.search(rf"pub const {name}: usize = (\d+) \* 1024 \* 1024;", config)[1])
+                  for name in ("ARRIVING_BYTES", "LINGER_TOTAL", "PICTURES_TOTAL")}
+        limit = int(re.search(r"^    mem_limit: (\d+)m$", compose, re.MULTILINE)[1])
+        self.assertEqual((bounds, limit), ({"ARRIVING_BYTES": 128, "LINGER_TOTAL": 256, "PICTURES_TOTAL": 256}, 1280),
+                         "the limit is measured again with the bounds, as services/ai/RUNBOOK.md, Memory limit, describes")
+
 
 if __name__ == "__main__":
     unittest.main()

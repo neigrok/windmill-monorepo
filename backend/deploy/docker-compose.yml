@@ -319,6 +319,11 @@ services:
     image: ${AI_IMAGE:-ghcr.io/neigrok/windmill-monorepo:ai-${IMAGE_TAG:-latest}}
     restart: unless-stopped
     stop_grace_period: 720s
+    # 40% above the 912 MiB the service peaked at with its arriving bodies, lingering results and held pictures all
+    # at their bounds (services/ai/RUNBOOK.md, "Memory limit"). The host has 3814 MiB and no swap; on 2026-12-04,
+    # with this service idle, 2394 MiB was available (Ops · VPS disk, ops-disk.yml mode report), which leaves 1114 MiB
+    # of it to the rest of the stack. Reaching the limit kills the process; restart: unless-stopped starts it again.
+    mem_limit: 1280m
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,size=16m,mode=1777

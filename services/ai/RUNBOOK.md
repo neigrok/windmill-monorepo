@@ -266,3 +266,43 @@ meets its hourly ceiling. Database errors use static `ledger.*` operations and a
 once per operation per minute. Test each with harmless controlled fixtures and confirm delivery
 with the owner. Never include a prompt, pass, principal ID or provider key in
 the acceptance record.
+
+## Memory limit
+
+Production runs the container under `mem_limit: 1280m` (`backend/deploy/docker-compose.yml`). The
+service holds three bounded sets of bytes: bodies still arriving (`ARRIVING_BYTES`, at most
+`ARRIVING_SHARE` a principal), lingering results (`LINGER_TOTAL`) and held pictures
+(`PICTURES_TOTAL`), 640 MiB together. A release build driven to all three bounds at once peaked at
+873 to 912 MiB resident (`VmHWM`) over three runs on Linux with glibc 2.41, Debian trixie's as in
+the runtime image, and at 965 MiB on macOS. In each run, 136 pictures of just under 2 MiB came from
+34 principals, and 18 principals each took one answer of 4.5 MiB, which 17 of them still held as a
+lingering result. Then 16 bodies of 8 MiB, two from each of eight principals, were held one byte
+short of their end while a seventeenth was refused `busy`. A lingering result weighs over three
+times its answer: its deltas, then its `ended` event, which holds the text again with its sealed
+carry. The limit is 40% above the highest run.
+
+The answers being read are bounded one at a time (`MAX_PROVIDER_RESPONSE`), not together. With those
+18 answers read at once rather than one after another, the same load peaked at 1038 to 1094 MiB on
+Linux, so many long answers in flight on top of full bounds can reach the limit.
+
+At the limit the kernel kills the process as `kill -9` would, and Docker starts it again under
+`restart: unless-stopped`. No drain runs, so it ends as a forced kill does, not as a restart
+([spec §11](../../docs/foundation/ai-service.md#11-when-something-is-down)). Every caller's connection
+drops, and until the new process answers, Caddy answers the public AI routes with 502. Live sessions
+are cut. Lingering answers and held pictures are lost, so a caller asking for its `callId` again is
+answered `result_gone`. The new process's startup sweep settles each call that was in flight: one
+not yet sent to its provider ends `unconsumed` and costs nothing; one already sent ends `assumed`
+and costs its reservation, to be corrected as in [Correct an assumed call](#correct-an-assumed-call).
+
+To see it:
+
+- **The sweep.** The restarted process logs one `sweep.end` line for each call it settled, with its
+  outcome, and each `assumed` one reaches Sentry under `sweep.end`. The killed process reports
+  nothing.
+- **The restart count.** `docker inspect --format '{{.RestartCount}} {{.State.StartedAt}}' "$(docker
+  compose ps -q ai)"` counts the restarts. `State.OOMKilled` reads `true` only until Docker has
+  started the container again.
+- **The kill itself.** `docker events --filter event=oom` reports each kill as it happens, and the
+  kernel log holds `Memory cgroup out of memory: Killed process <pid> (windmill-ai)`.
+- **How close it runs.** The Ops · VPS disk workflow (`ops-disk.yml`, mode `report`) prints each
+  container's memory against its limit.

@@ -269,7 +269,8 @@ on its pinned image`. The process has a read-only root, a small memory-backed `/
 capabilities, no privilege escalation and core dumps disabled. Its image contains the release identity used by Sentry.
 
 Docker allows AI 720 seconds to stop, beyond its 660-second drain and 600-second text-call deadline.
-The infrastructure check asserts this ordering. The deploy waits for graceful replacement and then
+The infrastructure check asserts this ordering. The container may hold 1280 MiB; how that was measured, and what
+happens when the service reaches it, is in [the AI runbook](../../services/ai/RUNBOOK.md#memory-limit). The deploy waits for graceful replacement and then
 for ledger-backed health. `/health` is readiness of the process and ledger; it does not contact a
 provider. The optional `AI_ANTHROPIC_KEY` and `AI_OPENAI_KEY` reach only this container.
 Existing backend provider credentials remain while their feature callers have not migrated.
