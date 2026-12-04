@@ -556,9 +556,10 @@ jobs:
 
   # The subscriptions-db one-shot (backend/deploy/subscriptions-db), which every deploy runs, on the production
   # compose's Postgres 16 holding rows of the backend's: without its password, twice with it, with rules that
-  # lack a final newline, over a live pg_hba.conf holding a block left open, and with rules that would turn the
-  # backend away before or after the reload. The backend must reach its rows after each. It gates the image, so
-  # a script that could lock the backend out of its database is never published or deployed.
+  # lack a final newline, over a live pg_hba.conf holding a block left open, with rules that would turn the
+  # backend away before or after the reload, and stopped or killed at each step that touches pg_hba.conf. The
+  # backend must reach its rows after each. It gates the image, so a script that could lock the backend out of
+  # its database is never published or deployed.
   subscriptions-db:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
