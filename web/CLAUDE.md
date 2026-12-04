@@ -382,7 +382,10 @@ has pulled the roadmap and follows it live. Against a local stack (`serve-built.
 share page), pass the backend as `--api`. `scripts/benchmark-board.mjs` measures the Board under CPU throttling, on roadmaps
 it plants through MCP (`scripts/roadmap-rig/planter.mjs`); `--mode opening` measures only a new browser's first visit, by
 phase, from the marks the room leaves on the page's timeline (`src/products/roadmap/room/openingMarks.js`). It is a
-measuring tool, not a gate.
+measuring tool, not a gate. `scripts/benchmark-pull-chunks.mjs` measures the engine beneath it: a first pull into an
+observed scope on fake-indexeddb, each chunk's write and publication by the rows the scope held before it, and the
+publication at 10,000 rows held against its cost at 500. A chunk costs what it brings, so the two stay close; it is a
+measuring tool too.
 
 ## Offline rooms and browser replicas
 
