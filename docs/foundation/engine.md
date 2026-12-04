@@ -1953,8 +1953,8 @@ type UndoRecipe =
   still reads `written`: a row changed since keeps the change, as a field a later edit masks does. Every Undo does: a
   Reserve, a Held cancel, and `undo(gestureId)` of an act still wholly held. Where a write map's join renames an id in
   a device row's value through the product's hook (§7.7 write map, step 1), the journaled `before` and `written` of
-  that product's rows are renamed alike, so the row still reads what the act left and its Undo puts it back; a client
-  with no such hook, the web, renames neither. The inverse act journals each row it put back with `before` and `written`
+  that product's rows are renamed alike, so the row still reads what the act left and its Undo puts it back. The
+  inverse act journals each row it put back with `before` and `written`
   exchanged, and a cancellation's receipt keeps them alike, so a Redo writes the act's rows again, under the same
   condition. A request answered `unavailable` writes no row. Rows move at the request, with the optimistic
   projection, and stay where a slot later skips: they are the device's notes, which no server checks, and one
@@ -2569,7 +2569,9 @@ write was edited from. A creation leaf moves only with its own command's retaine
    resolved id differs from the id the command was called with,
    which means the record existed before the command (a join). It is replaced by `w.id` in every
    held and ready entry (delta ids and every reference to the record), in `predict`, and
-   in device rows (a product hook). The exception is an entry whose delta deletes `(w.t, w.from)`:
+   in device rows (a product hook: `rewriteDeviceValue(product, key, value, type, from, to)` on every client, the
+   reference and web engine's in the write's context, `ctx.rewriteDeviceValue`). The exception is an entry whose delta
+   deletes `(w.t, w.from)`:
    it is not rewritten, and is refused `target-merged` by steps 2–4 above.
 2. The command's own `predict` is restamped by the restamp rule, with `n` given by the map:
    `w.f[f]` for each field, and `w.born` for the life of a record it created or resolved to. Later
