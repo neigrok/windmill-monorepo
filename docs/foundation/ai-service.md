@@ -830,8 +830,8 @@ principal.
     only once a proof that it holds for any UTF-8 input is written here.
 - A count that did not come from the first answer is named on its request's line as `count`
   (§10): `retried` when the second answer counted it, and for a fallback `rate_limited` (a 429 with
-  no `retry-after`, one past the deadline, or a second 429), `paced` (no turn before the deadline),
-  `deadline` (no answer before it) or `unavailable` (any other failure).
+  no `retry-after`, a hold that lasts past the deadline, or a second 429), `paced` (no turn before
+  the deadline), `deadline` (no answer before it) or `unavailable` (any other failure).
 - With `cache` on, it places a five-minute cache breakpoint after the tools and system prompt and one
   at the end of the conversation so far, and no other kind.
 - Each model in the tier table has a profile saying how it takes reasoning and effort; the adapter
