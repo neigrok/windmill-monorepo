@@ -62,7 +62,7 @@ async fn run() -> Result<(), &'static str> {
         ai_server::database("ledger.sweep", ledger.sweep(&[], now()))
             .await
             .map_err(|_| "sweep_unavailable")?
-            .events,
+            .failures,
         sweep_start.elapsed(),
     );
     let text = config
@@ -181,12 +181,7 @@ async fn run() -> Result<(), &'static str> {
                                 "ledger.sweep",
                                 maintenance_service.ledger.sweep(&active, maintenance_service.now()),
                             ).await {
-                                for event in &outcome.events {
-                                    if let ai_domain::LedgerEvent::SweepEnd { call_id, .. } = event {
-                                        maintenance_service.results.remove(&call_id.to_string());
-                                    }
-                                }
-                                report_events(outcome.events, sweep_start.elapsed());
+                                report_events(outcome.failures, sweep_start.elapsed());
                             }
                         }
                     }
@@ -195,6 +190,11 @@ async fn run() -> Result<(), &'static str> {
                         "ledger.drain_events",
                         maintenance_service.ledger.drain_events(),
                     ).await {
+                        for event in &events {
+                            if let ai_domain::LedgerEvent::SweepEnd { call_id, .. } = event {
+                                maintenance_service.results.remove(&call_id.to_string());
+                            }
+                        }
                         report_events(events, events_start.elapsed());
                     }
                 }

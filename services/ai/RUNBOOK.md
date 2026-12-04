@@ -141,7 +141,9 @@ A storage Issue's `cause` tag says what failed, and what to do:
 - `read_only`: the database accepts no writes (25006): `AI_DATABASE_URL` reaches a replica or a
   database in recovery. Point it at the primary.
 - `deadline`: a ledger call outlived the service's five-second client deadline. Alone, it means the
-  network to the database is stalling.
+  network to the database is stalling. A `ledger.admit` deadline is followed by a `call.withdraw`
+  line: `withdrawn` means the admission committed late and its call was released, `none` that it
+  did not commit.
 - `lock_not_held`: the service lost its writer session or its advisory lock. The maintenance task
   takes it again within a minute; if it does not, another `ai` process holds the lock.
 - `stale_route`: the tier or model that served a call changed between its count and its admission,
@@ -156,6 +158,25 @@ A storage Issue's `cause` tag says what failed, and what to do:
 - A five-character SQLSTATE (`42P01` is a missing table, `23505` a broken unique constraint): the
   code disagrees with the schema. It needs a fix, not a wait.
 - `other`: an error the driver does not classify. Read the service log at the report's time.
+
+A `ledger.withdraw` Issue means an admission whose ledger write answered `accounting_unavailable`
+could not have its call withdrawn either. If that admission had committed, the call holds its
+reservation and a place in flight until the next sweep ends it unconsumed, within a minute, and its
+call ID is spent; until then, asking again for that call ID answers `accounting_unavailable`.
+
+A `ledger.settle` Issue with code `call_unknown` names, by its `id`, a call whose row was gone when
+its settlement was written. A withdrawal deletes only the call its own admission attempt wrote, so
+the row was deleted by hand or by a bug. The settling task gave up the call's place and answered a
+null charge; if the call had been dispatched, what the provider billed for it is in no budget.
+Compare the provider's usage at the report's time and file the bug.
+
+A `sweep.end` Issue other than `assumed` names a call the sweep could not end, by its code and, for
+`accounting_unavailable`, its cause; its log line carries the call's numeric `id`. The sweep went on
+to the other ownerless calls. A failure of the session itself, as a lost connection, stops the sweep
+instead and is reported as `ledger.sweep` with its cause; the calls after it wait for the next
+sweep. With `decode`, the row holds a label this build cannot read, as a provider a later build no
+longer knows: the call stays open and holds its reservation until a build that reads the label is
+deployed, and the sweep then ends it.
 
 A `policy.load` Issue's `cause` names the tier or price rule the configuration broke;
 `tiers_unreadable` and `prices_unreadable` have no cause and mean the file is missing or unreadable.
@@ -242,8 +263,10 @@ Change tier limits, model mappings and prices through a reviewed configuration d
 source and date for every rate and provider count bound, advance the price version when rates
 change, run the policy and accounting tests, then build a new image. A price is per token or per
 minute as its field states; do not paste a per-million-token price into a per-token field. A changed
-limit decides calls and allowance reads from the restart on; the budgets doors show it once a call
-is admitted on that budget.
+limit decides calls and allowance reads from the restart on. The budgets doors show the stored
+limit, which takes the new one when a call is next admitted on that budget, so a budget that cannot
+admit a call under its new limit goes on showing the old one. A lowered limit refunds nothing: a
+budget left above it refuses new calls as exhausted, and the calls it admitted still settle.
 
 Rotate a pass key by pinning the new public key before the issuer signs under it. Keep the old
 public key through its last pass's expiry, then remove it. Production rejects `test-` key IDs and
@@ -259,8 +282,8 @@ accepting rebuilt history.
 
 The migrator refuses to start a binary when the database holds a migration the binary does not
 carry: it reports `ledger.connect` and exits with `database_unavailable`. Once
-`0002_background.sql` has run, an image built before it does not start, so the oldest image a
-rollback can return to is the one that added that migration. Roll back to that image or a
+`0003_sweep_outbox_and_attempts.sql` has run, an image built before it does not start, so the oldest
+image a rollback can return to is the one that added that migration. Roll back to that image or a
 later one, and never loosen the migrator or delete a row from `_sqlx_migrations` to start an
 older image.
 

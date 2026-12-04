@@ -443,6 +443,23 @@ pub fn report_events(events: Vec<LedgerEvent>, duration: Duration) {
                     telemetry::report_failure("sweep.end", "assumed", None);
                 }
             }
+            LedgerEvent::SweepFailed {
+                call_id,
+                code,
+                cause,
+            } => {
+                tracing::error!(
+                    operation = "sweep.end",
+                    product = "ai",
+                    door = "background",
+                    duration_ms,
+                    id = call_id,
+                    outcome = code.as_str(),
+                    cause = cause.as_deref(),
+                    "write"
+                );
+                telemetry::report_failure("sweep.end", code.as_str(), cause.as_deref());
+            }
             LedgerEvent::ThresholdUnreadable => {
                 telemetry::report_failure("ledger.drain_events", "threshold_unreadable", None);
             }
@@ -719,6 +736,15 @@ pub async fn existing_result(
         return reject(service, identity, StaticCode::Conflict, "call.result").await;
     }
     let Some(entry) = service.results.get(&call.id.to_string()) else {
+        if call.state == CallState::Reserved {
+            return reject(
+                service,
+                identity,
+                StaticCode::AccountingUnavailable,
+                "call.result",
+            )
+            .await;
+        }
         return reject(service, identity, StaticCode::ResultGone, "call.result").await;
     };
     if entry.transcription {
@@ -1134,6 +1160,14 @@ pub async fn settle(
                 }
                 Err(LedgerError::Refused(StaticCode::UnpricedUsage)) => {
                     settlement.charge = Charge::Assumed;
+                }
+                Err(LedgerError::Refused(StaticCode::CallUnknown)) => {
+                    telemetry::report_call_failure("ledger.settle", "call_unknown", None, call.id);
+                    drop(active);
+                    if let Some(sender) = sender.take() {
+                        let _ = sender.send(None);
+                    }
+                    break;
                 }
                 Err(LedgerError::Refused(code)) => {
                     if !reported {
