@@ -189,8 +189,6 @@ export function files() {
       keyedRows([rename('picture:{from}', 'picture:{to}'), rename('picture:{from}-a', 'picture:{to}'), rename('picture:{from}-b', null),
         rename('picture:{from}-c', 'picture:{to}-c')])
         .vector('a join moves the device rows keyed by the called id where the key table says, the first by key taking a key two rows move to, drops a row it says to drop, keeps a row already under the key one moves to, and the journal follows each row and loses the rows that went'),
-      keyedRows([rename('picture:{from}', 'nowhere:{from}')])
-        .vector('a join whose key table moves a row to a key the product declares no row for throws, and the result changes nothing'),
       outgrown().vector('an entry a join map lengthens past a request alone is refused too-large at numbering, with its notice, and never sent'),
       mergedOrphan('a ready orphan a join map refuses target-merged ends with no notice of its own, its content already in the origin\'s notice', 'stored'),
       mergedOrphan('a ready orphan a join map refuses target-merged whose origin notice is gone ends with a notice of its own, its code target-merged, holding its content', 'gone'),

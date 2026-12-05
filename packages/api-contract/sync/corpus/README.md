@@ -1552,10 +1552,12 @@ target rebind their source arguments to it, even if its id stayed the same. The 
 `refusal/transport.json` exercise multiple joined targets, legacy prediction recovery, commands
 without predictions and partially restored receipts in both reconnect orders.
 
-Two cases carry a `renameDeviceKeys` table over device rows an act wrote and journaled, keyed by the called run: rows
+One case carries a `renameDeviceKeys` table over device rows an act wrote and journaled, keyed by the called run: rows
 move, two rows moving to one key leave it to the first by key, a dropped row goes, a row already under a key one moves
-to stays, and the journal follows each moved row and loses the rows that went; a table that moves a row to a key the
-probe declares no row for throws, and the result changes nothing.
+to stays, and the journal follows each moved row and loses the rows that went. A key the product declares no row for is
+each engine's own test, not a case here: the result rolls back, but the Swift store records the response's clock sample in
+a transaction of its own before the results and keeps it, while the JS runner takes back the whole step, so no one
+device state holds for every runner.
 
 `probe.adopt` resolves a tag, a type that `mark`'s key and `link`'s key parts name, so
 `write/references.json` rewrites key parts through a write map.
