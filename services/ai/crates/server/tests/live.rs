@@ -1,64 +1,43 @@
-mod capture;
+mod support;
 
 use ai_domain::{
     Admission, AdmissionOutcome, Attempt, CallState, CallerId, Client, Identity, ModelClass,
     ModelRoute, Plan, Principal, Provider, Reservation, Stop,
 };
-use ai_providers::{LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
-    config::{Config, HEARTBEAT, LIVE_BURST, LIVE_EXTEND, LIVE_IDLE, LIVE_PONG, LIVE_QUIET},
-    guards::{Arrivals, Rates},
-    policy::Policy,
+    config::{HEARTBEAT, LIVE_BURST, LIVE_EXTEND, LIVE_IDLE, LIVE_PONG, LIVE_QUIET},
     public_router,
-    refusals::Refusals,
-    results::Results,
 };
-use ai_storage::Ledger;
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use capture::{Captured, Keep};
-use ed25519_dalek::{Signer, SigningKey};
+use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::{
-    collections::{HashMap, HashSet},
     net::SocketAddr,
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
 };
+use support::{
+    Database,
+    capture::{Captured, Keep},
+    fixtures, sign,
+};
 use tokio::{
     io::AsyncReadExt,
     net::{TcpListener, TcpSocket, TcpStream},
-    sync::{Notify, Semaphore},
+    sync::Notify,
     time::Instant,
 };
 use tokio_tungstenite::{
     MaybeTlsStream, WebSocketStream,
     tungstenite::{Message, client::IntoClientRequest, http::header},
 };
-use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 
 type Caller = WebSocketStream<MaybeTlsStream<TcpStream>>;
-
-impl Captured {
-    fn calls(&self) -> Vec<Value> {
-        self.text()
-            .lines()
-            .map(|line| serde_json::from_str::<Value>(line).unwrap())
-            .filter(|line| line["operation"] == "call.transcription")
-            .map(|mut line| {
-                let fields = line.as_object_mut().unwrap();
-                fields.remove("timestamp");
-                assert!(fields.remove("duration_ms").unwrap().is_u64());
-                line
-            })
-            .collect()
-    }
-}
 
 struct Live {
     service: Arc<Service>,
@@ -68,8 +47,7 @@ struct Live {
     address: SocketAddr,
     server: tokio::task::JoinHandle<()>,
     provider: tokio::task::JoinHandle<()>,
-    admin: sqlx::PgPool,
-    database: String,
+    database: Database,
 }
 
 impl Live {
@@ -78,16 +56,7 @@ impl Live {
     }
 
     async fn speaking(release_final: Arc<Notify>, hold_final: bool, words: Vec<String>) -> Self {
-        let source = std::env::var("AI_TEST_DATABASE_URL")
-            .expect("AI_TEST_DATABASE_URL is required for live session tests");
-        let admin = sqlx::PgPool::connect(&source).await.unwrap();
-        let database = format!("ai_live_{}", uuid::Uuid::new_v4().simple());
-        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {database}")))
-            .execute(&admin)
-            .await
-            .unwrap();
-        let mut url = url::Url::parse(&source).unwrap();
-        url.set_path(&database);
+        let database = Database::new().await;
         let provider_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let provider_address = provider_listener.local_addr().unwrap();
         let received_audio = Arc::new(AtomicUsize::new(0));
@@ -160,56 +129,18 @@ impl Live {
                 });
             }
         });
-        let variables = HashMap::from([
-            ("AI_ENVIRONMENT", "development".to_owned()),
-            ("AI_DATABASE_URL", url.to_string()),
-            (
-                "AI_PASS_KEYS",
-                r#"{"test-rfc8032":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}"#.to_owned(),
-            ),
-            ("AI_CARRY_KEY", URL_SAFE_NO_PAD.encode([42; 32])),
-            ("AI_FUNDING_SECRET", "f".repeat(32)),
-            ("AI_OPERATOR_SECRET", "o".repeat(32)),
-        ]);
-        let policy = Arc::new(
-            Policy::parse(
-                include_str!("../../../config/tiers.toml"),
-                include_str!("../../../config/prices.toml"),
-            )
-            .unwrap(),
+        let service = Arc::new(
+            database
+                .service(
+                    support::policy(),
+                    None,
+                    Some(support::live_client(
+                        format!("ws://{provider_address}/v1/realtime?intent=transcription"),
+                        "fixture",
+                    )),
+                )
+                .await,
         );
-        let ledger = Ledger::connect(url.as_ref(), policy.tiers.clone(), policy.prices.clone())
-            .await
-            .unwrap();
-        assert!(ledger.acquire_lock().await.unwrap());
-        let service = Arc::new(Service {
-            config: Arc::new(Config::from_environment(|key| variables.get(key).cloned()).unwrap()),
-            ledger,
-            policy,
-            text: None,
-            live: Some(Arc::new(
-                LiveClient::new(LiveConfig {
-                    url: format!("ws://{provider_address}/v1/realtime?intent=transcription"),
-                    key: Secret::new("fixture".to_owned()),
-                    model: "gpt-live-transcribe".to_owned(),
-                    delay: "low".to_owned(),
-                })
-                .unwrap(),
-            )),
-            results: Results::default(),
-            pictures: ai_server::pictures::Pictures::default(),
-            rates: Rates::default(),
-            arrivals: Arrivals::default(),
-            refusals: Refusals::default(),
-            provider_health: Default::default(),
-            calls: Arc::new(Semaphore::new(256)),
-            answers: Arc::new(Semaphore::new(ai_server::config::ANSWERS_TOTAL)),
-            sessions: Arc::new(Semaphore::new(64)),
-            active: Mutex::new(HashSet::new()),
-            drain: CancellationToken::new(),
-            lifecycle: tokio::sync::Mutex::new(()),
-            clock: Arc::new(|| 1800000000000),
-        });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let router = public_router(service.clone());
@@ -218,13 +149,12 @@ impl Live {
         });
         Self {
             service,
-            url: url.to_string(),
+            url: database.url.clone(),
             received_audio,
             received_commits,
             address,
             server,
             provider,
-            admin,
             database,
         }
     }
@@ -287,46 +217,14 @@ impl Live {
         self.provider.abort();
         self.service.drain.cancel();
         drop(self.service);
-        sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'")
-            .bind(&self.database)
-            .execute(&self.admin)
-            .await
-            .unwrap();
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "DROP DATABASE {}",
-            self.database
-        )))
-        .execute(&self.admin)
-        .await
-        .unwrap();
-        self.admin.close().await;
+        self.database.finish().await;
     }
 }
 
 fn pass() -> String {
-    let key = SigningKey::from_bytes(
-        &URL_SAFE_NO_PAD
-            .decode("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
-            .unwrap()
-            .try_into()
-            .unwrap(),
-    );
-    let payload = json!({"aud":"ai","env":"development","iat":1800000000000i64,"exp":1800000600000i64,"sub":{"account":"pinging"},"plan":"one","ownerGrant":true,"client":"ios"});
-    let signed = format!(
-        "wm-pass.v1.test-rfc8032.{}",
-        URL_SAFE_NO_PAD.encode(payload.to_string())
-    );
-    format!(
-        "{signed}.{}",
-        URL_SAFE_NO_PAD.encode(key.sign(signed.as_bytes()).to_bytes())
+    sign(
+        json!({"aud":"ai","env":"development","iat":1800000000000i64,"exp":1800000600000i64,"sub":{"account":"pinging"},"plan":"one","ownerGrant":true,"client":"ios"}),
     )
-}
-
-fn fixtures() -> Value {
-    serde_json::from_str(include_str!(
-        "../../../../../packages/api-contract/ai/wire/fixtures.json"
-    ))
-    .unwrap()
 }
 
 async fn next(caller: &mut Caller) -> Message {
@@ -505,7 +403,7 @@ async fn a_caller_whose_connection_drops_without_closing_is_cut_as_gone_and_a_br
             .unwrap()
             .unwrap();
         assert_eq!(
-            logs.calls(),
+            logs.calls("call.transcription"),
             vec![
                 json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"closed","stop":"cut","state":"settled","reservation":17000000,"charged":283334,"http_status":101,"failure_kind":"None","seconds":1,"turns":1,"legs":1})
             ]
@@ -773,13 +671,13 @@ async fn a_caller_that_goes_quiet_is_cut_as_gone_after_live_quiet_and_its_place_
         );
         quiet.close(None).await.unwrap();
         tokio::time::timeout(Duration::from_secs(10), async {
-            while logs.calls().len() < 3 {
+            while logs.calls("call.transcription").len() < 3 {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         })
         .await
         .expect("the quiet session's end line was not written once its caller closed");
-        let mut lines = logs.calls();
+        let mut lines = logs.calls("call.transcription");
         lines.sort_by_key(|line| line["id"].as_i64().unwrap_or(0));
         let principal = Principal::Account("pinging".to_owned());
         let quiet_call = live
@@ -1335,7 +1233,7 @@ async fn a_caller_that_stops_reading_is_cut_as_gone_unread_once_one_write_passes
             .unwrap()
             .unwrap();
         assert_eq!(
-            logs.calls(),
+            logs.calls("call.transcription"),
             vec![
                 json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":silent_call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"unread","stop":"cut","state":"settled","reservation":17000000,"charged":283334,"http_status":101,"failure_kind":"None","seconds":1,"turns":1,"legs":1}),
                 json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":next_call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","stop":"completed","state":"settled","reservation":17000000,"charged":0,"http_status":101,"failure_kind":"None","seconds":0,"turns":0,"legs":1}),
@@ -1406,7 +1304,7 @@ async fn a_caller_whose_uplink_stalls_for_what_the_phone_rides_out_is_not_cut_an
     let scenario = async {
         let fixture = fixtures();
         for hold in [2900, 3300, 3900, 5500] {
-            let earlier = logs.calls().len();
+            let earlier = logs.calls("call.transcription").len();
             let live = Live::start(Arc::new(Notify::new()), false).await;
             let id = format!("an_uplink_that_stalls_{hold}");
             let mut caller = live.open(&id).await;
@@ -1520,14 +1418,14 @@ async fn a_caller_whose_uplink_stalls_for_what_the_phone_rides_out_is_not_cut_an
                 .unwrap();
             drop(sink);
             tokio::time::timeout(Duration::from_secs(10), async {
-                while logs.calls().len() == earlier {
+                while logs.calls("call.transcription").len() == earlier {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
             })
             .await
             .expect("the quiet session's end line was not written once its caller closed");
             assert_eq!(
-                logs.calls().split_off(earlier),
+                logs.calls("call.transcription").split_off(earlier),
                 vec![
                     json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"quiet","late_frames":after_release,"stop":"cut","state":"settled","reservation":17000000,"charged":850000,"http_status":101,"failure_kind":"None","seconds":3,"turns":1,"legs":1})
                 ]
@@ -1637,7 +1535,7 @@ async fn a_caller_that_answers_no_ping_before_its_first_frame_is_cut_as_gone_una
             .unwrap()
             .unwrap();
         assert_eq!(
-            logs.calls(),
+            logs.calls("call.transcription"),
             vec![
                 json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"unanswered","stop":"cut","state":"settled","reservation":17000000,"charged":0,"http_status":101,"failure_kind":"None","seconds":0,"turns":0,"legs":1})
             ]
@@ -1770,7 +1668,7 @@ async fn a_caller_that_resets_its_connection_while_the_service_waits_to_hand_it_
             .unwrap()
             .unwrap();
         assert_eq!(
-            logs.calls(),
+            logs.calls("call.transcription"),
             vec![
                 json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"closed","stop":"cut","state":"settled","reservation":17000000,"charged":283334,"http_status":101,"failure_kind":"None","seconds":1,"turns":1,"legs":1})
             ]
@@ -1834,7 +1732,7 @@ async fn frames_a_caller_sends_while_its_quiet_cut_settles_are_counted_as_late()
         );
         caller.close(None).await.unwrap();
         tokio::time::timeout(Duration::from_secs(10), async {
-            while logs.calls().is_empty() {
+            while logs.calls("call.transcription").is_empty() {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         })
@@ -1851,7 +1749,7 @@ async fn frames_a_caller_sends_while_its_quiet_cut_settles_are_counted_as_late()
             .unwrap()
             .unwrap();
         assert_eq!(
-            logs.calls(),
+            logs.calls("call.transcription"),
             vec![
                 json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"quiet","late_frames":resumed,"stop":"cut","state":"settled","reservation":17000000,"charged":283334,"http_status":101,"failure_kind":"None","seconds":1,"turns":1,"legs":1})
             ]

@@ -1,22 +1,17 @@
-mod capture;
+mod support;
 
 use ai_domain::*;
-use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret, TextRequest};
+use ai_providers::TextRequest;
 use ai_server::{
     Service,
-    config::Config,
-    guards::{Arrivals, Rates, Window},
-    internal_router,
-    policy::Policy,
-    public_router,
-    refusals::{Refusal, Refusals},
-    results::Results,
+    guards::Window,
+    internal_router, public_router,
+    refusals::Refusal,
     wire::{
         self, AllowanceResponse, CallResponse, PrincipalLedgerResponse, SharedLedgerResponse,
         StatusResponse,
     },
 };
-use ai_storage::Ledger;
 use axum::{
     Json, Router,
     body::{Body, to_bytes},
@@ -25,26 +20,20 @@ use axum::{
     routing::post,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use capture::{Captured, Keep};
-use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashSet,
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::sync::Semaphore;
+use support::{
+    Database,
+    capture::{Captured, Keep},
+    fixtures, sign,
+};
 use tokio_tungstenite::tungstenite::{Message as SocketMessage, client::IntoClientRequest};
-use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
-
-fn fixtures() -> Value {
-    serde_json::from_str(include_str!(
-        "../../../../../packages/api-contract/ai/wire/fixtures.json"
-    ))
-    .unwrap()
-}
 
 fn body(response: impl serde::Serialize) -> Value {
     serde_json::to_value(response).unwrap()
@@ -479,115 +468,41 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
 }
 
 fn signed_pass(principal: &str, plan: &str, owner: bool) -> String {
-    let key = SigningKey::from_bytes(
-        &URL_SAFE_NO_PAD
-            .decode("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
-            .unwrap()
-            .try_into()
-            .unwrap(),
-    );
     let mut payload = json!({ "aud":"ai","env":"development","iat":1800000000000i64,"exp":1800000600000i64,"sub":{ "account":principal } ,"plan":plan,"client":"web" } );
     if owner {
         payload["ownerGrant"] = json!(true);
     }
-    let signed = format!(
-        "wm-pass.v1.test-rfc8032.{}",
-        URL_SAFE_NO_PAD.encode(payload.to_string())
-    );
-    format!(
-        "{signed}.{}",
-        URL_SAFE_NO_PAD.encode(key.sign(signed.as_bytes()).to_bytes())
-    )
+    sign(payload)
 }
 
 struct TestService {
     service: Arc<Service>,
-    admin: sqlx::PgPool,
-    database: String,
     pool: sqlx::PgPool,
+    database: Database,
 }
 
 impl TestService {
     async fn new(provider_url: Option<&str>, live_url: Option<&str>) -> Option<Self> {
-        let Ok(source) = std::env::var("AI_TEST_DATABASE_URL") else {
+        if std::env::var("AI_TEST_DATABASE_URL").is_err() {
             assert!(
                 std::env::var("CI").is_err(),
                 "AI_TEST_DATABASE_URL required in CI"
             );
             return None;
-        };
-        let admin = sqlx::PgPool::connect(&source).await.unwrap();
-        let database = format!("ai_wire_{}", uuid::Uuid::new_v4().simple());
-        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {database}")))
-            .execute(&admin)
-            .await
-            .unwrap();
-        let mut url = url::Url::parse(&source).unwrap();
-        url.set_path(&database);
-        let variables = HashMap::from([
-            ("AI_ENVIRONMENT", "development".to_owned()),
-            ("AI_DATABASE_URL", url.to_string()),
-            (
-                "AI_PASS_KEYS",
-                r#"{"test-rfc8032":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}"#.to_owned(),
-            ),
-            ("AI_CARRY_KEY", URL_SAFE_NO_PAD.encode([42; 32])),
-            ("AI_FUNDING_SECRET", "f".repeat(32)),
-            ("AI_OPERATOR_SECRET", "o".repeat(32)),
-        ]);
-        let config = Arc::new(Config::from_environment(|key| variables.get(key).cloned()).unwrap());
-        let policy = Arc::new(
-            Policy::parse(
-                include_str!("../../../config/tiers.toml"),
-                include_str!("../../../config/prices.toml"),
+        }
+        let database = Database::new().await;
+        let service = database
+            .service(
+                support::policy(),
+                provider_url.map(|url| support::anthropic(url, "mock")),
+                live_url.map(|url| support::live_client(url.to_owned(), "mock")),
             )
-            .unwrap(),
-        );
-        let ledger = Ledger::connect(url.as_ref(), policy.tiers.clone(), policy.prices.clone())
-            .await
-            .unwrap();
-        assert!(ledger.acquire_lock().await.unwrap());
-        let service = Arc::new(Service {
-            config,
-            ledger,
-            policy,
-            text: provider_url.map(|url| {
-                Arc::new(
-                    Anthropic::new(url, Secret::new("mock".to_owned()), CarryKey::new([42; 32]))
-                        .unwrap(),
-                )
-            }),
-            live: live_url.map(|url| {
-                Arc::new(
-                    LiveClient::new(LiveConfig {
-                        url: url.to_owned(),
-                        key: Secret::new("mock".to_owned()),
-                        model: "gpt-live-transcribe".to_owned(),
-                        delay: "low".to_owned(),
-                    })
-                    .unwrap(),
-                )
-            }),
-            results: Results::default(),
-            pictures: ai_server::pictures::Pictures::default(),
-            rates: Rates::default(),
-            arrivals: Arrivals::default(),
-            refusals: Refusals::default(),
-            provider_health: Default::default(),
-            calls: Arc::new(Semaphore::new(256)),
-            answers: Arc::new(Semaphore::new(ai_server::config::ANSWERS_TOTAL)),
-            sessions: Arc::new(Semaphore::new(64)),
-            active: Mutex::new(HashSet::new()),
-            drain: CancellationToken::new(),
-            lifecycle: tokio::sync::Mutex::new(()),
-            clock: Arc::new(|| 1800000000000),
-        });
-        let pool = sqlx::PgPool::connect(url.as_ref()).await.unwrap();
+            .await;
+        let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
         Some(Self {
-            service,
-            admin,
-            database,
+            service: Arc::new(service),
             pool,
+            database,
         })
     }
     async fn internal(
@@ -634,19 +549,7 @@ impl TestService {
         self.service.drain.cancel();
         self.pool.close().await;
         drop(self.service);
-        sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'")
-            .bind(&self.database)
-            .execute(&self.admin)
-            .await
-            .unwrap();
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "DROP DATABASE {}",
-            self.database
-        )))
-        .execute(&self.admin)
-        .await
-        .unwrap();
-        self.admin.close().await;
+        self.database.finish().await;
     }
 }
 

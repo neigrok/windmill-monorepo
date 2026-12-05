@@ -1,19 +1,10 @@
-mod capture;
+mod support;
 
 use ai_domain::{
     Admission, Attempt, CallerId, Fund, ModelClass, Period, Plan, Reservation, TextBudget, Tier,
 };
-use ai_providers::{AnswerBound, Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
-use ai_server::{
-    Service,
-    config::Config,
-    guards::{Arrivals, Rates},
-    policy::Policy,
-    public_router,
-    refusals::Refusals,
-    results::Results,
-};
-use ai_storage::Ledger;
+use ai_providers::AnswerBound;
+use ai_server::{Service, public_router};
 use axum::{
     Json, Router,
     body::{Body, Bytes, to_bytes},
@@ -21,42 +12,25 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use capture::{Captured, Keep};
-use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{StreamExt, stream};
 use serde_json::{Value, json};
 use std::{
-    collections::{HashMap, HashSet},
     convert::Infallible,
     io,
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
 };
+use support::{
+    Database, NOW,
+    capture::{Captured, Keep},
+    sign,
+};
 use tokio::sync::{Notify, Semaphore};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
-
-const NOW: i64 = 1_800_000_000_000;
-
-fn sign(payload: Value) -> String {
-    let seed = URL_SAFE_NO_PAD
-        .decode("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
-        .unwrap();
-    let key = SigningKey::from_bytes(&seed.try_into().unwrap());
-    let signed = format!(
-        "wm-pass.v1.test-rfc8032.{}",
-        URL_SAFE_NO_PAD.encode(payload.to_string())
-    );
-    format!(
-        "{signed}.{}",
-        URL_SAFE_NO_PAD.encode(key.sign(signed.as_bytes()).to_bytes())
-    )
-}
 
 fn pass(subject: Value, plan: Option<&str>) -> String {
     let mut payload = json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600000,"sub":subject,"client":"ios"});
@@ -70,16 +44,6 @@ fn account_pass(account: &str, installation: &str) -> String {
     sign(
         json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600000,"sub":{"account":account},"plan":"none","installation":installation,"client":"ios"}),
     )
-}
-
-impl Captured {
-    fn lines(&self, operation: &str) -> Vec<Value> {
-        self.text()
-            .lines()
-            .map(|line| serde_json::from_str::<Value>(line).unwrap())
-            .filter(|line| line["operation"] == operation)
-            .collect()
-    }
 }
 
 fn counted_refusals(service: &Service) -> Vec<Value> {
@@ -206,100 +170,49 @@ async fn wait_for_reading(reading: &AtomicUsize, count: usize) {
 
 struct Ledgered {
     service: Arc<Service>,
-    admin: sqlx::PgPool,
     pool: sqlx::PgPool,
-    name: String,
+    database: Database,
 }
 
 impl Ledgered {
     async fn start(provider: &Provider, calls_in_flight: usize) -> Self {
-        let source = std::env::var("AI_TEST_DATABASE_URL")
-            .expect("admission tests require a disposable PostgreSQL");
-        let admin = sqlx::PgPool::connect(&source).await.unwrap();
-        let name = format!("ai_admission_{}", uuid::Uuid::new_v4().simple());
-        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
-            .execute(&admin)
-            .await
-            .unwrap();
-        let mut url = url::Url::parse(&source).unwrap();
-        url.set_path(&name);
-        let variables = HashMap::from([
-            ("AI_ENVIRONMENT", "development".to_owned()),
-            ("AI_DATABASE_URL", url.to_string()),
-            (
-                "AI_PASS_KEYS",
-                r#"{"test-rfc8032":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}"#.to_owned(),
-            ),
-            ("AI_CARRY_KEY", URL_SAFE_NO_PAD.encode([42; 32])),
-            ("AI_FUNDING_SECRET", "f".repeat(32)),
-            ("AI_OPERATOR_SECRET", "o".repeat(32)),
-        ]);
-        let policy = Arc::new(
-            Policy::parse(
-                include_str!("../../../config/tiers.toml"),
-                include_str!("../../../config/prices.toml"),
-            )
-            .unwrap(),
-        );
-        let ledger = Ledger::connect(url.as_ref(), policy.tiers.clone(), policy.prices.clone())
-            .await
-            .unwrap();
-        assert!(ledger.acquire_lock().await.unwrap());
-        let service = Arc::new(Service {
-            config: Arc::new(Config::from_environment(|key| variables.get(key).cloned()).unwrap()),
-            ledger,
-            policy,
-            text: Some(Arc::new(
-                Anthropic::new(
+        let database = Database::new().await;
+        let service = database
+            .service(
+                support::policy(),
+                Some(support::anthropic(
                     &format!("http://{}", provider.address),
-                    Secret::new("fixture".to_owned()),
-                    CarryKey::new([42; 32]),
-                )
-                .unwrap(),
-            )),
-            live: Some(Arc::new(
-                LiveClient::new(LiveConfig {
-                    url: "ws://127.0.0.1:9/v1/realtime?intent=transcription".to_owned(),
-                    key: Secret::new("fixture".to_owned()),
-                    model: "gpt-live-transcribe".to_owned(),
-                    delay: "low".to_owned(),
-                })
-                .unwrap(),
-            )),
-            results: Results::default(),
-            pictures: ai_server::pictures::Pictures::default(),
-            rates: Rates::default(),
-            arrivals: Arrivals::default(),
-            refusals: Refusals::default(),
-            provider_health: ai_server::telemetry::ProviderHealth::default(),
+                    "fixture",
+                )),
+                Some(support::live_client(
+                    "ws://127.0.0.1:9/v1/realtime?intent=transcription".to_owned(),
+                    "fixture",
+                )),
+            )
+            .await;
+        let service = Arc::new(Service {
             calls: Arc::new(Semaphore::new(calls_in_flight)),
-            answers: Arc::new(Semaphore::new(ai_server::config::ANSWERS_TOTAL)),
-            sessions: Arc::new(Semaphore::new(64)),
-            active: Mutex::new(HashSet::new()),
-            drain: CancellationToken::new(),
-            lifecycle: tokio::sync::Mutex::new(()),
-            clock: Arc::new(|| NOW),
+            ..service
         });
-        let pool = sqlx::PgPool::connect(url.as_ref()).await.unwrap();
+        let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
         Self {
             service,
-            admin,
             pool,
-            name,
+            database,
         }
     }
 
     async fn disable(&self) {
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "ALTER DATABASE {} ALLOW_CONNECTIONS false",
-            self.name
+            self.database.name
         )))
-        .execute(&self.admin)
+        .execute(&self.database.admin)
         .await
         .unwrap();
         sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'")
-            .bind(&self.name)
-            .execute(&self.admin)
+            .bind(&self.database.name)
+            .execute(&self.database.admin)
             .await
             .unwrap();
     }
@@ -310,21 +223,12 @@ impl Ledgered {
         drop(self.service);
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "ALTER DATABASE {} ALLOW_CONNECTIONS true",
-            self.name
+            self.database.name
         )))
-        .execute(&self.admin)
+        .execute(&self.database.admin)
         .await
         .unwrap();
-        sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'")
-            .bind(&self.name)
-            .execute(&self.admin)
-            .await
-            .unwrap();
-        sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {}", self.name)))
-            .execute(&self.admin)
-            .await
-            .unwrap();
-        self.admin.close().await;
+        self.database.finish().await;
     }
 }
 

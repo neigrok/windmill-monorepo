@@ -1,4 +1,4 @@
-mod capture;
+mod support;
 
 use ai_domain::{
     BudgetKind, Client, Identity, LedgerEvent, NanoUsd, Plan, Principal, Provider, StaticCode,
@@ -10,9 +10,9 @@ use ai_server::{
     telemetry::{self, ProviderHealth, report_events},
 };
 use ai_storage::Ledger;
-use capture::{Captured, Keep};
 use serde_json::{Value, json};
 use std::time::Duration;
+use support::capture::{Captured, Keep};
 use tokio::{net::TcpListener, sync::oneshot, task::JoinSet};
 
 #[test]

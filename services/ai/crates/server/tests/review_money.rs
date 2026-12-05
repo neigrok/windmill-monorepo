@@ -1,96 +1,23 @@
-mod capture;
+mod support;
 
 use ai_domain::*;
-use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
-use ai_server::{
-    Service,
-    config::Config,
-    guards::{Arrivals, Rates},
-    policy::Policy,
-    public_router,
-    refusals::Refusals,
-    results::Results,
-};
+use ai_server::{Service, public_router};
 use ai_storage::{Cause, Ledger, LedgerError};
 use axum::{Json, Router, body::Body, http::header, response::IntoResponse, routing::post};
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use capture::{Captured, Keep};
-use ed25519_dalek::{Signer, SigningKey};
+use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use std::{
-    collections::{HashMap, HashSet},
-    sync::{Arc, Mutex},
-    time::Duration,
+use std::{sync::Arc, time::Duration};
+use support::{
+    Database, NOW,
+    capture::{Captured, Keep},
+    sign,
 };
-use tokio::sync::Semaphore;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 use tokio_util::sync::CancellationToken;
 
-impl Captured {
-    fn calls(&self, operation: &str) -> Vec<Value> {
-        self.text()
-            .lines()
-            .map(|line| serde_json::from_str::<Value>(line).unwrap())
-            .filter(|line| line["operation"] == operation)
-            .map(|mut line| {
-                let fields = line.as_object_mut().unwrap();
-                fields.remove("timestamp");
-                assert!(fields.remove("duration_ms").unwrap().is_u64());
-                line
-            })
-            .collect()
-    }
-}
-
-const NOW: i64 = 1_800_000_000_000;
-struct Database {
-    url: String,
-    name: String,
-    admin: sqlx::PgPool,
-}
-impl Database {
-    async fn new() -> Self {
-        let source = std::env::var("AI_TEST_DATABASE_URL").expect("review requires PostgreSQL");
-        let admin = sqlx::PgPool::connect(&source).await.unwrap();
-        let name = format!("ai_money_{}", uuid::Uuid::new_v4().simple());
-        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
-            .execute(&admin)
-            .await
-            .unwrap();
-        let mut url = url::Url::parse(&source).unwrap();
-        url.set_path(&name);
-        Self {
-            url: url.to_string(),
-            name,
-            admin,
-        }
-    }
-    async fn finish(self) {
-        sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'")
-            .bind(&self.name)
-            .execute(&self.admin)
-            .await
-            .unwrap();
-        sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {}", self.name)))
-            .execute(&self.admin)
-            .await
-            .unwrap();
-        self.admin.close().await;
-    }
-}
-fn policy() -> Policy {
-    Policy::parse(
-        include_str!("../../../config/tiers.toml"),
-        include_str!("../../../config/prices.toml"),
-    )
-    .unwrap()
-}
 async fn ledger(db: &Database) -> Ledger {
-    let p = policy();
-    let ledger = Ledger::connect(&db.url, p.tiers, p.prices).await.unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
-    ledger
+    db.ledger(&support::policy()).await
 }
 fn identity(name: &str) -> Identity {
     Identity {
@@ -149,18 +76,8 @@ fn settlement(charge: Charge) -> Settlement {
     }
 }
 fn pass(name: &str) -> String {
-    let seed = URL_SAFE_NO_PAD
-        .decode("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
-        .unwrap();
-    let key = SigningKey::from_bytes(&seed.try_into().unwrap());
-    let payload = json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600000,"sub":{"account":name},"plan":"one","ownerGrant":true,"client":"web"});
-    let signed = format!(
-        "wm-pass.v1.test-rfc8032.{}",
-        URL_SAFE_NO_PAD.encode(payload.to_string())
-    );
-    format!(
-        "{signed}.{}",
-        URL_SAFE_NO_PAD.encode(key.sign(signed.as_bytes()).to_bytes())
+    sign(
+        json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600000,"sub":{"account":name},"plan":"one","ownerGrant":true,"client":"web"}),
     )
 }
 async fn service(
@@ -168,51 +85,14 @@ async fn service(
     live_url: Option<String>,
     text_url: Option<String>,
 ) -> Arc<Service> {
-    let variables = HashMap::from([
-        ("AI_ENVIRONMENT", "development".into()),
-        ("AI_DATABASE_URL", db.url.clone()),
-        (
-            "AI_PASS_KEYS",
-            r#"{"test-rfc8032":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}"#.into(),
-        ),
-        ("AI_CARRY_KEY", URL_SAFE_NO_PAD.encode([42; 32])),
-        ("AI_FUNDING_SECRET", "f".repeat(32)),
-        ("AI_OPERATOR_SECRET", "o".repeat(32)),
-    ]);
-    Arc::new(Service {
-        config: Arc::new(Config::from_environment(|key| variables.get(key).cloned()).unwrap()),
-        ledger: ledger(db).await,
-        policy: Arc::new(policy()),
-        text: text_url.map(|url| {
-            Arc::new(
-                Anthropic::new(&url, Secret::new("fake".into()), CarryKey::new([42; 32])).unwrap(),
-            )
-        }),
-        live: live_url.map(|url| {
-            Arc::new(
-                LiveClient::new(LiveConfig {
-                    url,
-                    key: Secret::new("fake".into()),
-                    model: "gpt-live-transcribe".into(),
-                    delay: "low".into(),
-                })
-                .unwrap(),
-            )
-        }),
-        results: Results::default(),
-        pictures: ai_server::pictures::Pictures::default(),
-        rates: Rates::default(),
-        arrivals: Arrivals::default(),
-        refusals: Refusals::default(),
-        provider_health: ai_server::telemetry::ProviderHealth::default(),
-        calls: Arc::new(Semaphore::new(256)),
-        answers: Arc::new(Semaphore::new(ai_server::config::ANSWERS_TOTAL)),
-        sessions: Arc::new(Semaphore::new(64)),
-        active: Mutex::new(HashSet::new()),
-        drain: CancellationToken::new(),
-        lifecycle: tokio::sync::Mutex::new(()),
-        clock: Arc::new(|| NOW),
-    })
+    Arc::new(
+        db.service(
+            support::policy(),
+            text_url.map(|url| support::anthropic(&url, "fake")),
+            live_url.map(|url| support::live_client(url, "fake")),
+        )
+        .await,
+    )
 }
 
 #[tokio::test]
@@ -757,18 +637,8 @@ async fn an_anonymous_photo_counted_by_its_byte_ceiling_is_admitted_with_its_ima
     let address = listener.local_addr().unwrap();
     let provider = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     let service = service(&db, None, Some(format!("http://{address}"))).await;
-    let seed = URL_SAFE_NO_PAD
-        .decode("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
-        .unwrap();
-    let key = SigningKey::from_bytes(&seed.try_into().unwrap());
-    let payload = json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600000,"sub":{"installation":"photo-fallback"},"client":"web"});
-    let signed = format!(
-        "wm-pass.v1.test-rfc8032.{}",
-        URL_SAFE_NO_PAD.encode(payload.to_string())
-    );
-    let bearer = format!(
-        "{signed}.{}",
-        URL_SAFE_NO_PAD.encode(key.sign(signed.as_bytes()).to_bytes())
+    let bearer = sign(
+        json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600000,"sub":{"installation":"photo-fallback"},"client":"web"}),
     );
     let mut jpeg = b"\xff\xd8\xff".to_vec();
     jpeg.resize(200 * 1024, 0x5a);
