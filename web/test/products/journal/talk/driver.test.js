@@ -48,7 +48,7 @@ class PageStore {
 
   read(binding) {
     if (binding !== this.bound) throw new ReplicaChanged();
-    return { at: Date.UTC(2026, 11, 6, 12) + this.clock.now(), held: new HeldPage(this.page, this.mark), whole: true };
+    return { at: Date.UTC(2026, 11, 6, 12) + Math.floor(this.clock.now()), held: new HeldPage(this.page, this.mark), whole: true };
   }
 
   async run(save, binding) {
@@ -169,6 +169,24 @@ test('a take writes what is said on today’s page as it settles, Stop ends it, 
   assert.deepEqual(events.map(([name]) => name), ['journal_talk_started', 'journal_talk_ended', 'journal_talk_undone']);
   assert.deepEqual(named(events, 'journal_talk_ended'), [{ cause: 'person', bridges: '0', reads_failed: '0', turns: '1', commits: '1', seconds: '0-10' }]);
   assert.deepEqual(named(events, 'journal_talk_undone'), [{ outcome: 'removed' }]);
+});
+
+test('a take stamps its steps in whole milliseconds, however finely the browser’s clock divides them', async () => {
+  const { clock, store, client, capture, driver } = talking();
+  driver.press();
+  await settled();
+  const connection = client.start();
+  await settled();
+  await clock.advance(1_234.567);
+  capture.frames(1_000_000, 10);
+  capture.frames(0, 7);
+  connection.say({ type: 'turn', turn: 1, text: 'Walked to the river.' });
+  await settled();
+  await clock.advance(0.5);
+  driver.end();
+  connection.say({ type: 'end', end: { stop: 'completed', code: null, text: 'Walked to the river.', allowance: null } });
+  await settled();
+  assert.deepEqual([store.text, driver.getSnapshot().phase], ['Up early.\n\nWalked to the river.', 'ended']);
 });
 
 test('a refusal of the check is published with its day and opens neither the microphone nor a door', async () => {

@@ -44,14 +44,14 @@ class HeldFrames {
 }
 
 // A take's clock: the store's clock read at its press, and the monotonic clock then; each instant after is the first plus the time
-// the second has run since. A store's clock read later than it moves it on to that.
+// the second has run since, in the whole milliseconds an instant is. A store's clock read later than it moves it on to that.
 class Timing {
   constructor(store, monotonic) {
     this.store = store;
     this.monotonic = monotonic;
   }
 
-  now(monotonic) { return this.store + monotonic - this.monotonic; }
+  now(monotonic) { return this.store + Math.floor(monotonic - this.monotonic); }
 
   // The monotonic instant at which this clock reads `instant`.
   at(instant) { return this.monotonic + instant - this.store; }
