@@ -1,7 +1,29 @@
 use crate::{
-    Budget, BudgetKind, ModelClass, ModelRoute, NanoUsd, Provider, StaticCode, TextBudget, Tier,
-    TokenUsage,
+    Budget, BudgetKind, ModelRoute, NanoUsd, StaticCode, TextBudget, TokenUsage, codes::labels,
 };
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tier {
+    Anonymous,
+    Free,
+    One,
+    Background,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModelClass {
+    Large,
+    Medium,
+    Small,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Provider {
+    Anthropic,
+    OpenAi,
+}
+
+labels!(Tier, Tier::Anonymous => "anonymous", Tier::Free => "free", Tier::One => "one", Tier::Background => "background");
+labels!(ModelClass, ModelClass::Large => "large", ModelClass::Medium => "medium", ModelClass::Small => "small");
+labels!(Provider, Provider::Anthropic => "anthropic", Provider::OpenAi => "openai");
 
 #[derive(Clone, Debug)]
 pub struct PoolRule {
@@ -365,34 +387,4 @@ impl PriceBook {
         }
         Ok(())
     }
-}
-
-pub fn rounded_audio_seconds(turn_bytes: &[u64]) -> Result<u64, StaticCode> {
-    turn_bytes.iter().try_fold(0_u64, |total, bytes| {
-        if bytes % 2 != 0 {
-            return Err(StaticCode::InvalidRequest);
-        }
-        let seconds = bytes
-            .checked_add(47_999)
-            .ok_or(StaticCode::InvalidRequest)?
-            / 48_000;
-        total.checked_add(seconds).ok_or(StaticCode::InvalidRequest)
-    })
-}
-
-pub fn validate_audio(bytes: u64, seconds: u64, turns: u32) -> Result<(), StaticCode> {
-    if bytes == 0 {
-        if seconds == 0 && turns == 0 {
-            return Ok(());
-        }
-        return Err(StaticCode::InvalidRequest);
-    }
-    let minimum = rounded_audio_seconds(&[bytes])?;
-    let maximum = minimum
-        .checked_add(u64::from(turns.saturating_sub(1)))
-        .ok_or(StaticCode::InvalidRequest)?;
-    if turns == 0 || seconds < minimum || seconds > maximum || u64::from(turns) > seconds {
-        return Err(StaticCode::InvalidRequest);
-    }
-    Ok(())
 }
