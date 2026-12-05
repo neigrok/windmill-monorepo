@@ -459,9 +459,9 @@ class WorkoutImports(private val engine: Engine, private val writeAuthority: () 
             val fields = sessionFields(session)
             val known = context.confirmed(Gym.Types.session, RecordID(session.id))?.takeIf { it.isVisible && it.born != null }
             val writes = buildList {
-                item.payload["order"]?.takeIf { it is Json.Arr }?.let { add(DeviceWrite("movementOrder:${session.id}", it)) }
-                item.payload["chosenMovement"]?.takeIf { it is Json.Str }?.let { add(DeviceWrite("movement:${session.id}", it)) }
-                item.payload["workout"]?.takeIf { it is Json.Obj }?.let { add(DeviceWrite("rack:${session.id}", it)) }
+                item.payload["order"]?.takeIf { it is Json.Arr }?.let { add(DeviceWrite(ControlsRow.order.key(session.id), it)) }
+                item.payload["chosenMovement"]?.takeIf { it is Json.Str }?.let { add(DeviceWrite(ControlsRow.movement.key(session.id), it)) }
+                item.payload["workout"]?.takeIf { it is Json.Obj }?.let { add(DeviceWrite(ControlsRow.workout.key(session.id), it)) }
             }
             if (known != null) {
                 if (!startedAs(known, session)) throw RefusedImport("session-id-taken")

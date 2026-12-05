@@ -87,7 +87,18 @@ class Queues {
   }
 }
 
-export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, actor = ACTOR, steps, limits }, registryOverride = registry) {
+// A vector's table for the write map's key hook (corpus/README.md): each `{product, type, key, to}` moves the row at
+// `key` to `to`, or drops it where `to` is null, with `{from}` and `{to}` in either standing for the joined ids.
+export function keyRenames(table) {
+  return (product, key, type, from, to) => {
+    const spelled = (text) => text.replaceAll('{from}', from).replaceAll('{to}', to);
+    const rule = table.find((each) => each.product === product && each.type === type && spelled(each.key) === key);
+    if (rule === undefined) return key;
+    return rule.to === null ? null : spelled(rule.to);
+  };
+}
+
+export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, actor = ACTOR, steps, limits, renameDeviceKeys }, registryOverride = registry) {
   const registry = registryOverride;
   assertReachable(deviceJson);
   let device = new Device(structuredClone(deviceJson));
@@ -130,6 +141,7 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
         return index;
       },
       limits: { ...CONSTANTS, ...limits },
+      ...(renameDeviceKeys ? { renameDeviceKey: keyRenames(renameDeviceKeys) } : {}),
     };
     try {
       const replica = device.activeReplica;
@@ -299,7 +311,7 @@ function dieAfter(step) {
 }
 
 export function stepsVector(name, input, registryOverride = registry) {
-  for (const key of ['limits', 'ids', 'actors', 'forkGuards', 'draws', 'actor']) {
+  for (const key of ['limits', 'ids', 'actors', 'forkGuards', 'draws', 'actor', 'renameDeviceKeys']) {
     if (input[key] === undefined || (Array.isArray(input[key]) && input[key].length === 0)) delete input[key];
   }
   const out = runSteps(input, registryOverride);

@@ -301,6 +301,17 @@ test('a write map’s joined id passes through every product’s device row hook
   assert.deepEqual(state.opened.rewriteDeviceValue('gym', 'rack:coachImport', { kept: 1 }, 'routine', 'r1', 'r2'), { kept: 1, gym: true });
   assert.deepEqual(seen, ['journal', 'gym', 'journal', 'gym'], 'each product is asked about each value, in the shell’s order');
 
+  assert.deepEqual([
+    state.opened.renameDeviceKey('gym', 'movementOrder:session2', 'session', 'session2', 'session1'),
+    state.opened.renameDeviceKey('roadmap', 'made:t_00000000000000b2', 'tree', 't_00000000000000b2', 't_00000000000000c3'),
+    state.opened.renameDeviceKey('roadmap', 'landing:t_00000000000000b2', 'tree', 't_00000000000000b2', 't_00000000000000c3'),
+    state.opened.renameDeviceKey('journal', 'movementOrder:session2', 'session', 'session2', 'session1'),
+  ], ['movementOrder:session1', null, 'landing:t_00000000000000c3', 'movementOrder:session2'], 'each product renames the keys of its own rows');
+  assert.deepEqual([
+    state.opened.mergeDeviceRow('roadmap', 'landing:t_00000000000000c3', { nodes: ['a'] }, { nodes: ['b'], revived: ['c'] }),
+    state.opened.mergeDeviceRow('gym', 'movementOrder:session1', ['kept'], ['moved']),
+  ], [{ nodes: ['a', 'b'], edges: [], revived: ['c'], names: [] }, ['kept']], 'roadmap joins two landing notes; any other row already there stays');
+
   const broken = new Error('product hook failed');
   t.mock.method(journalRoutes.sync, 'rewriteDeviceValue', () => { throw broken; });
   t.mock.method(journalRoutes.sync, 'onPushResult', () => { throw broken; });

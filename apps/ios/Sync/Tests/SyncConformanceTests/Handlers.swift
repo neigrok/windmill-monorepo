@@ -15,7 +15,7 @@ enum Handlers {
   static let core: [String: @Sendable (JSON) throws -> JSON] = [
     "journal/client.json": { try JournalHandlers.client($0) },
     "roadmap/client.json": { input in
-      try ClientSteps.run(input, registry: ServerHandlers.roadmap) { PlannedDevice($0, registry: ServerHandlers.roadmap, limits: $1) }
+      try ClientSteps.run(input, registry: ServerHandlers.roadmap) { PlannedDevice($0, registry: ServerHandlers.roadmap, limits: $1, deviceHooks: $2) }
     },
     "journal/claim-edit.json": { try JournalHandlers.claimEdit($0) },
     "refusal/pull-faults.json": { input in
@@ -268,7 +268,7 @@ enum Handlers {
   // corpus/README.md "Client steps": every client step file runs through the planners over an in-memory device.
   static let clientSteps: [String: @Sendable (JSON) throws -> JSON] = Dictionary(uniqueKeysWithValues: Corpus.clientStepFiles.map { file in
     let run: @Sendable (JSON) throws -> JSON = { input in
-      try ClientSteps.run(input, registry: probe) { PlannedDevice($0, registry: probe, limits: $1) }
+      try ClientSteps.run(input, registry: probe) { PlannedDevice($0, registry: probe, limits: $1, deviceHooks: $2) }
     }
     return (file, run)
   })

@@ -256,7 +256,7 @@ while its binding stands; null while the engine is not open, and while the shell
 scope for the document, and the placeholder while `useSyncReplica` draws none, so no room draws another seat's records) and
 `useSyncNotices(product)` (the product's notices the same way). Records can observe the anonymous replica; only the session owner opens
 and starts the engine. Each product's route table carries a `sync` group — `prepare(engine)`,
-`onPushResult(answer)`, `pendingDeviceWork`, `adoptDeviceRows`, `rewriteDeviceValue`, `liveHint(engine, replica)`, `adoptionAnswer(engine, due)` for a
+`onPushResult(answer)`, `pendingDeviceWork`, `adoptDeviceRows`, `rewriteDeviceValue`, `renameDeviceKey`, `mergeDeviceRow`, `liveHint(engine, replica)`, `adoptionAnswer(engine, due)` for a
 sign-in decision the product answers itself, what a sign-in question in the shell's words counts — `signInWork(engine,
 due)`, its work kind by kind (`{ items: [{ label, detail? }], total, held, onStep }`), or `signedOutWork`, the record type
 it counts with the product's own words for it (`counted(n)`, `many`), and `adoptionCount(engine)` —,
@@ -279,7 +279,13 @@ which hands `edit` a copy of the sending replica's rows of `product` that then s
 `dismissNotices(matches)`. `rewriteDeviceValue(product, key, value, type, from, to)` is engine.md §7.7 write map step 1's
 product hook: in the transaction that applies an `ok` result, for each id of `type` its write map moved `from` one `to`
 another (a join, or a replay that resolved elsewhere), it answers the value of each row of the command's product, and of
-each row its acts journal, with that id renamed, and the value unchanged where the row names none. A throw from either hook rolls back the transaction, so nothing of that answer is recorded; the push goes again after a backoff, and the engine reports `hook` (engine.md §7.4). A sweep after a sign-out reads `hasReplicaOf(account)` and `anonymousRecords()` (the anon replica's scopes
+each row its acts journal, with that id renamed, and the value unchanged where the row names none.
+`renameDeviceKey(product, key, type, from, to)` follows it for a row keyed by the id: it answers the key the row is kept
+under, its own to keep it, another to move it there, or null to drop it. Rows move in the order of their old keys; a row
+that moves onto a key a row holds is merged into it by `mergeDeviceRow(product, key, kept, moved)`, which answers the row
+the two become and by default keeps the one there. A row dropped or merged takes its journaled rows with it, and every
+other journaled row follows its key. A key the product declares no row for fails the transaction as the hook's bug
+(`DeviceHookError`). A throw from any of these hooks, or that answer, rolls back the transaction, so nothing of that answer is recorded; the push goes again after a backoff, and the engine reports `hook` (engine.md §7.4). A sweep after a sign-out reads `hasReplicaOf(account)` and `anonymousRecords()` (the anon replica's scopes
 and the records its entries write) rather than the device's replicas (engine.md §2.5, §7.10).
 
 Command predictions may include local deaths and serial values; only the command arguments go on

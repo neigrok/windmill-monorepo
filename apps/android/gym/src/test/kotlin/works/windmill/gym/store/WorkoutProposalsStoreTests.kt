@@ -130,7 +130,7 @@ class WorkoutProposalsStoreTests {
         val clock = object : EngineClock { override fun now(): Long { askedOn += Thread.currentThread().name; return 1_800_000_000_000L } }
         newSingleThreadContext("coach-storage").use { storage ->
             EngineRoomFixture(tmp.newFolder(), backgroundScope, coachStorage = storage,
-                createEngine = { held, _ -> Engine.memory(SyncSchema.registry, held, clock = clock, intentResultWrites = EngineTraining.intentResultWrites, pendingDeviceWork = WorkoutImports.pendingDeviceWork, rewriteDeviceValue = WorkoutImports.rewriteDeviceValue) }).use { room ->
+                createEngine = { held, _ -> Engine.memory(SyncSchema.registry, held, clock = clock, deviceHooks = EngineTraining.deviceHooks) }).use { room ->
                 open(room, server)
                 coachProposes(room, swapped)
                 room.sync(server); room.store.refreshEngine()

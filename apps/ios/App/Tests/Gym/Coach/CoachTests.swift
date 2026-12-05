@@ -34,7 +34,7 @@ import SyncTesting
 
   func fixture() -> (Harness, GymModel) {
     let h = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: "coach-owner",
-                    rules: ComposedServerRules.windmill(registry: SyncSchema.registry), commandResultWrites: AppRuntime.commandResultWrites)
+                    rules: ComposedServerRules.windmill(registry: SyncSchema.registry), deviceHooks: DeviceHooks(commandResultWrites: AppRuntime.commandResultWrites))
     let gym = GymModel(runner: h.runner); gym.account = "coach-owner"
     return (h, gym)
   }

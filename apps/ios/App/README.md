@@ -268,7 +268,9 @@ bar alone, the room capsule and the account, and a large spinner shows once the 
 couldn’t be read.* with *Try Again*, which asks the engine for every view anew (01.5c). A roadmap made on this phone, which
 its `made:<tree>` row says, reads as read while a pull lands its tree scope before its overlay (the domain's
 `RoadmapTree`), so it stays shown with every screen on the stack over it; any other waits until each of its scopes has
-been read whole. The title's progress is joined by
+been read whole. A subtree the server joins to the one another device planted under the same step first loses that row,
+and its landing note follows to the joined subtree, joining a note already there (`RoadmapEntry.renameDeviceKey` and
+`mergeDeviceRow`, roadmap's write map hooks, composed with every product's in `AppRuntime.deviceHooks`). The title's progress is joined by
 *Offline* while the engine's status says the phone has no connection (10.1). The title's menu (`RoadmapTitle`,
 `.toolbarTitleMenu`) fits the screen of every iPhone (01.3): it leads with *N Set Aside* while a change is set aside
 (10.5a), then lists the three most recent roadmaps by name, the open one checked, with *All Roadmaps…* and *New
@@ -915,7 +917,8 @@ handoff belongs to the account it was asked under, so the sign-in it waited for 
 the movement picker's written-program door opens You signed out or paused, Coach otherwise.
 `gym.startWorkout(routineId:)` never joins an open workout (`joinOpenSession: false`); with one
 open, the start is refused and the open workout returns. The device row `rack:<session-id>` holds
-the workout's movement order, selected movement and hidden status. Lifting above the plan only
+the workout's movement order, selected movement and hidden status; a start the server joins to the workout already
+open, as one an earlier build queued can be, takes the row to the joined session (`WorkoutWalk.renameDeviceKey`). Lifting above the plan only
 logs the set; a routine's targets change in the routine editor, through Coach's proposals or through the receipt's
 Save to ‹routine›. A set logged before the clock passes the latest set completes 1 ms
 after it, so every surface draws sets in logged order. Before the engine changes the replica,

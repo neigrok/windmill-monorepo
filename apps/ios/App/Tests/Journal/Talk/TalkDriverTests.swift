@@ -313,7 +313,7 @@ extension Contract {
            mark: TalkMark? = nil, callIds: [String] = ["AAAAAAAAAAAAAAAAAAAAAA", "BBBBBBBBBBBBBBBBBBBBBB", "CCCCCCCCCCCCCCCCCCCCCC",
                                                        "DDDDDDDDDDDDDDDDDDDDDD"], recoversEndedTakes: Bool = true) throws -> Rig {
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: start, rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                               commandResultWrites: JournalWriting.resultWrites, pendingDeviceWork: JournalWriting.pendingWork)
+                               deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     let replica = InterleavedReplica(engine.replica)
     let zone = PlayedZone(offsetSeconds)
     let runner = ActionRunner(replica: replica, registry: SyncSchema.registry, zone: zone)

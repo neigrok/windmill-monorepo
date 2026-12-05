@@ -14,10 +14,8 @@ public final class Harness {
 
   public convenience init(holdRemovals: Bool = true, registry: Registry, start: Instant, zone: any Zone = FixedZone(offsetSeconds: 0), seed: UInt64 = 1,
                           account: String? = "acct-1", rules: any ServerRules = NoServerRules(),
-                          commandResultWrites: @escaping CommandResultDeviceWrites = { _, _, _, _ in [] },
-                          pendingDeviceWork: @escaping PendingDeviceWork = { _, _ in [] }) {
-    let engine = SteppedEngine(registry: registry, startMs: start.ms, seed: seed, account: account, rules: rules,
-                               commandResultWrites: commandResultWrites, pendingDeviceWork: pendingDeviceWork)
+                          deviceHooks: DeviceHooks = .none) {
+    let engine = SteppedEngine(registry: registry, startMs: start.ms, seed: seed, account: account, rules: rules, deviceHooks: deviceHooks)
     self.init(engine, registry: registry, zone: zone, holdRemovals: holdRemovals)
   }
 

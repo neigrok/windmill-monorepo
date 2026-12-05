@@ -473,6 +473,12 @@ export default function AuthProvider({ children }) {
       // Each product renames a write map's joined id in what it keeps of the value, in turn (engine.md §7.7).
       rewriteDeviceValue: (product, key, value, type, from, to) => hooks.reduce((kept, each) =>
         (each.rewriteDeviceValue ? each.rewriteDeviceValue(product, key, kept, type, from, to) : kept), value),
+      // and the key a row keyed by it is kept under, in turn, until one drops it.
+      renameDeviceKey: (product, key, type, from, to) => hooks.reduce((kept, each) =>
+        (kept !== null && each.renameDeviceKey ? each.renameDeviceKey(product, kept, type, from, to) : kept), key),
+      // and, where a row moves onto a key a row holds, what the two become, each product in turn.
+      mergeDeviceRow: (product, key, kept, moved) => hooks.reduce((merged, each) =>
+        (each.mergeDeviceRow ? each.mergeDeviceRow(product, key, merged, moved) : merged), kept),
       liveHint: (replica) => hooks.some((each) => each.liveHint?.(syncSession.engine, replica)),
     }).then(() => { if (alive) refresh().catch(() => {}); }).catch(() => {});
     const broadcast = new BroadcastChannel('wm-auth');

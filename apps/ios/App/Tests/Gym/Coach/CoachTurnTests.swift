@@ -10,6 +10,7 @@ import SyncEngine
 import SyncModelServer
 import SyncSchema
 import SyncTesting
+import SyncAPI
 @testable import Windmill
 
 // The turn driver against a scripted server (Coach §10.1): every exchange of `packages/api-contract/gym/turns/` replayed
@@ -226,7 +227,7 @@ import SyncTesting
   // only from the replica named on the message.
   @Test func anotherDeviceNeverWritesARunningTurn() throws {
     let a = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: "coach-owner",
-                    rules: ComposedServerRules.windmill(registry: SyncSchema.registry), commandResultWrites: AppRuntime.commandResultWrites)
+                    rules: ComposedServerRules.windmill(registry: SyncSchema.registry), deviceHooks: DeviceHooks(commandResultWrites: AppRuntime.commandResultWrites))
     let turn = try #require(committed(try a.runner.run(OpenTurn(question: "Still here?"))))
     #expect(committed(try a.runner.run(StreamTurnText(message: turn.coach, text: "On"))) != nil)
     let b = a.device()

@@ -126,6 +126,16 @@ export class RackRows {
   }
 }
 
+// Gym's hook for engine.md §7.7 write map step 1's keys: a start the server joined to the workout already open, whose
+// rows the device kept under the id it minted follow it to the joined one, so the workout keeps its order, the movement
+// in hand, its rack and the set on offer.
+/** @param {string} product @param {string} key @param {string} type @param {Json} from @param {Json} to @returns {string} */
+export function renameDeviceKey(product, key, type, from, to) {
+  if (product !== 'gym' || type !== Session.type || typeof from !== 'string' || typeof to !== 'string') return key;
+  const minted = Object.values(RackRows.keys(from)), joined = Object.values(RackRows.keys(to));
+  return joined[minted.findIndex((each) => each === key)] ?? key;
+}
+
 // The open workout as its rack reads it: the session as drawn, its sets in logged order, the account's log for last
 // times, the rows this device keeps for it, whether a record already holds the id on offer, and the rows kept for any
 // other workout, which no longer needs them.

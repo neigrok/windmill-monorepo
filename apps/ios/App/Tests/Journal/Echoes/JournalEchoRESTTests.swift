@@ -8,6 +8,7 @@ import SyncEngine
 import SyncSchema
 import SyncStore
 import SyncTesting
+import SyncAPI
 @testable import Windmill
 
 nonisolated final class JournalEchoWireProtocol: URLProtocol, @unchecked Sendable {
@@ -75,8 +76,7 @@ nonisolated final class JournalEchoWireProtocol: URLProtocol, @unchecked Sendabl
 
   func fixture(_ reply: JournalEchoWireProtocol.Reply, signedIn: Bool = true, deadline: TimeInterval = 15) async throws -> Fixture {
     let server = JournalModelTransport(), tokens = InMemoryTokenStore(), network = SwitchedConnectivity()
-    let store = try Store.inMemory(registry: SyncSchema.registry, commandResultWrites: JournalWriting.resultWrites,
-                                   pendingDeviceWork: JournalWriting.pendingWork)
+    let store = try Store.inMemory(registry: SyncSchema.registry, deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios, drivesLoops: false), store: store,
                                 transport: server, tokens: tokens, forkGuard: InMemoryForkGuardStore(), clock: .system,
                                 random: SeededRandomSource(seed: 17), connectivity: network)

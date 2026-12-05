@@ -8,13 +8,14 @@ import JournalDomain
 import SyncCore
 import SyncSchema
 import SyncModelServer
+import SyncAPI
 @testable import Windmill
 
 @Suite(.serialized) @MainActor struct QuickActionsTests {
   func model(_ recorder: TelemetryRecorder) throws -> (Harness, AppModel) {
     let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                          commandResultWrites: JournalWriting.resultWrites, pendingDeviceWork: JournalWriting.pendingWork)
+                          deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     return (harness, try AppModel(runner: harness.runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, telemetry: recorder))
   }
 

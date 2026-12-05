@@ -596,9 +596,9 @@ struct LifecycleTests {
   @Test(arguments: [SignOutChoice.keep, .discard])
   func aDelayedClaimKeepsItsPendingEditsOnlyWhenSignOutKeepsWork(_ choice: SignOutChoice) async throws {
     let scope = Journal.scope, key = "pendingClaim:claim-delayed"
-    let rig = try Rig(registry: SyncSchema.registry, pendingDeviceWork: { product, rows in
+    let rig = try Rig(registry: SyncSchema.registry, deviceHooks: DeviceHooks(pendingWork: { product, rows in
       product == "journal" ? rows.members.filter { $0.key.hasPrefix("pendingClaim:") }.map(\.key) : []
-    })
+    }))
     let args: JSON.Object = ["day": "2026-10-01", "claimId": "claim-delayed", "body": "First words.", "mood": .null, "energy": .null, "source": "typed"]
     let pending: JSON = ["base": "First words.", "latest": "First words. New signed-in words.", "touched": ["body"]]
     _ = try rig.engine.commit(scope, Gesture(changes: [], command: Command(name: Journal.Commands.claimPage, args: .object(args)),
@@ -629,7 +629,7 @@ struct LifecycleTests {
   }
 
   @Test func discardPinsTheValueOfPendingWorkBeyondTheOutbox() async throws {
-    let rig = try Rig(account: "A", pendingDeviceWork: { product, rows in product == "probe" ? rows.members.map(\.key) : [] })
+    let rig = try Rig(account: "A", deviceHooks: DeviceHooks(pendingWork: { product, rows in product == "probe" ? rows.members.map(\.key) : [] }))
     rig.connectivity.set(online: false)
     try rig.commit(Gesture(changes: [], local: [DeviceWrite(key: "rack", value: ["latest": "first"])]))
     let session = try await rig.engine.signOut()

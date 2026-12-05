@@ -27,6 +27,15 @@ export class CommitError extends Error {
   }
 }
 
+// A product hook's answer the engine cannot apply, as a device key the product declares no row for (§7.7 write map step
+// 1): malformed, and the product's own bug, which an engine reports as its hook's failure.
+export class DeviceHookError extends CommitError {
+  constructor(message) {
+    super(message, 'malformed');
+    this.name = 'DeviceHookError';
+  }
+}
+
 export function baseTextKey(t, id, field) {
   return jcs([t, id, field]);
 }

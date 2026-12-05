@@ -2,7 +2,7 @@
 import { compareText } from '../../../platform/domain-kit/entities.js';
 import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
-import { HUES } from './roadmapRules.js';
+import { HUES, RoadmapScopes } from './roadmapRules.js';
 
 /** @typedef {{id:string, present?:boolean, born?:string|null, rc?:number|null, ru?:number|null, label?:string, icon?:string, color?:string, ord?:string, status?:string, description?:string, links?:{url:string,label:string}[], branch?:string|null, branchStamp?:string|null}} StepInput */
 /** @typedef {{id:string, present?:boolean, born?:string|null, hue:string, label?:string, description?:string, ord?:string}} KindInput */
@@ -308,4 +308,22 @@ export class LandingNote {
     return { nodes: [...this.nodes], edges: this.edges.map((edge) => [...edge]), revived: [...this.revived],
       names: this.names.map(({ id, name }) => ({ id, name })) };
   }
+}
+
+// Roadmap's hooks for engine.md §7.7 write map step 1's keys: a subtree the server joined to the one another device planted
+// under the same step first. The device's note of what it added there follows to the joined subtree, where its steps
+// went, and where a note of the joined subtree stands already the two become one, so the device still tells of each step
+// it added; its row saying it made the subtree goes, as this device did not make the joined one and reads it as read only
+// once it has pulled it.
+/** @param {string} product @param {string} key @param {string} type @param {unknown} from @param {unknown} to @returns {string | null} */
+export function renameDeviceKey(product, key, type, from, to) {
+  if (product !== 'roadmap' || type !== 'tree' || typeof from !== 'string' || typeof to !== 'string') return key;
+  if (key === RoadmapScopes.made(from)) return null;
+  return key === RoadmapScopes.landing(from) ? RoadmapScopes.landing(to) : key;
+}
+
+/** @param {string} product @param {string} key @param {unknown} kept @param {unknown} moved @returns {unknown} */
+export function mergeDeviceRow(product, key, kept, moved) {
+  if (product !== 'roadmap' || !key.startsWith(RoadmapScopes.landing(''))) return kept;
+  return LandingNote.of(kept).adding(LandingNote.of(moved).json).json;
 }
