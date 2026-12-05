@@ -645,7 +645,8 @@ final class CoachCaptures: DesignCapture {
       ask(thursday, app)
       XCTAssertTrue(app.descendants(matching: .any)["coach-made-movement"].waitForExistence(timeout: 15))
       app.terminate(); app.launchArguments.append("-restore-board"); app.launch()
-      openGymFromJournal(app, opensOn: .routines)
+      // The phone opens again in the room it was left in.
+      XCTAssertTrue(app.descendants(matching: .any)[GymTab.routines.screen].waitForExistence(timeout: 20))
       open(.coach, app)
       let history = app.buttons["coach-history"]
       XCTAssertTrue(history.wait(for: \.isHittable, toEqual: true, timeout: 10)); history.tap()

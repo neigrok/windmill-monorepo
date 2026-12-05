@@ -11,7 +11,8 @@ import WindmillPlatform
 // packages/api-contract/ai/wire/fixtures.json and plays the fixture's conversation (`CoachFixtureConversation`): a turn's
 // first round calls the conversation's abilities, which the phone runs for real, and the round after their results says its
 // words and ends as the conversation does — whole, cut short, declined, failed, held until Stop, or with its stream cut,
-// which a result read in the same process goes on from and one in a later process finds gone. A deployment without Coach
+// whose result read goes on from where it broke where the board resumes (08.52) and finds the round gone otherwise, as a
+// launch again does (08.50). A deployment without Coach
 // (`-coach-unavailable`) has no pass door, and the send after a board's first answer meets the refusal the launch names: a
 // spent allowance (`-coach-allowance-spent`), the pass's rate limit (`-coach-daily-cap`), or the board's own.
 @MainActor final class PlayedCoachService: AiTransport {
@@ -143,12 +144,14 @@ import WindmillPlatform
     }
   }
 
-  // A cut round read again: in the process that cut it, from where it broke and held until its turn is stopped; in a later
-  // process, gone.
+  // A cut round read again: on a board that resumes, from where it broke and held until its turn is stopped; on any other,
+  // or in a process that did not cut it, gone.
   func result(_ callId: String, after cursor: Int) -> AiResponse {
-    guard let cut, cut.callId == callId else { return Self.json(410, ["code": "result_gone", "allowance": .null]) }
+    guard let cut, cut.callId == callId, CoachBoard.current?.situation == .resumable else {
+      return Self.json(410, ["code": "result_gone", "allowance": .null])
+    }
     let resumed = cut.events.enumerated().filter { $0.offset + 1 > cursor && $0.element.name != "ended" }
-    return stream(callId, resumed.map(\.element), from: resumed.first.map { $0.offset + 1 } ?? cursor + 1, holds: CoachBoard.current?.situation == .resumable)
+    return stream(callId, resumed.map(\.element), from: resumed.first.map { $0.offset + 1 } ?? cursor + 1, holds: true)
   }
 
   // A round's events, each a beat after the one before; one that holds stays open until its turn is stopped, then closes
