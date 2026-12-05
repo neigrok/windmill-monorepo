@@ -84,10 +84,11 @@ before closing admission.
 
 Admission loads the budgets and identity facts, applies the pure domain decisions, then writes the
 reservation and its pins in one transaction. A separate conditional update changes `reserved` to
-`dispatched`. The provider adapter is called only after that update succeeds. Before it, a text call
-reserves the bytes its answer may keep (`AnswerBound::new(max_tokens).content`) from
-`Service::answers`, a semaphore of `ANSWERS_TOTAL` bytes, and holds them until its last event is in
-its lingering result; a call the semaphore cannot hold ends unconsumed and is answered `busy`. The
+`dispatched`. The provider adapter is called only after that update succeeds. Before admission, a
+text call reserves the bytes its answer may keep (`AnswerBound::new(max_tokens).content`) from
+`Service::answers`, a semaphore of `ANSWERS_TOTAL` bytes, gives back what its admitted `max_tokens`
+does not keep, and holds the rest until its last event is in its lingering result; a call the
+semaphore cannot hold is answered `busy` before admission and writes no call. The
 adapter fails an answer whose stream passes `AnswerBound::stream` or whose kept bytes pass
 `AnswerBound::content`. It seals the carry from the kept blocks and then moves their text into the
 finished message, and `Results::push` serialises an event once, only while its entry is held. A

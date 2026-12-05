@@ -452,10 +452,11 @@ Binding mints no allowance and moves no cost into a grant.
   what the service keeps of it at `max_tokens` × `ANSWER_CONTENT_BYTES_PER_TOKEN` +
   `ANSWER_CONTENT_BASE`, never more than its stream. The answers being read keep at most
   `ANSWERS_TOTAL` of their kept bounds together, enough for `CALLS_IN_FLIGHT_MAX` answers at 2,000
-  tokens or 47 at 16,000: a call reserves its kept bound before it is sent and gives it back once
-  its answer is read and handed to the caller and its lingering result, or the call fails. A call
-  the total cannot hold is refused as `busy` before it is sent; it ends `unconsumed` and costs
-  nothing.
+  tokens or 47 at 16,000: a call reserves its kept bound before it is admitted, gives back at once
+  what a lower admitted `max_tokens` does not keep, and gives the rest back once its answer is read
+  and handed to the caller and its lingering result, or the call fails. A call the total cannot
+  hold is refused as `busy` before admission, as a full process is: no call is written and its
+  `callId` stays free, so asking again once there is room admits it.
 - **Thresholds.** When a free or background pool's `spent + held` first crosses 50%, 80% and 95% of
   its limit in a period, the crossing is written in the transaction that caused it and reported once
   for each limit it is reached under, naming the pool's kind (§10), so a raised limit warns again as
@@ -880,11 +881,11 @@ session runs steps 1 to 5 and then §6.6.
    `invalid_request`. One still arriving when the service begins to stop is refused as `busy`.
    Validate it (§6.2).
 7. Build the provider's request. Count its input and compute the reservation (§5.3).
-8. Check the provider's fuse (§5.7).
+8. Check the provider's fuse (§5.7) and reserve the answer's kept bound among the answers being read
+   (§5.7).
 9. Take the call's place in the process (§5.7) and admit (§5.3), which looks the `callId` up again
    under its lock.
-10. Reserve its answer's kept bound among the answers being read (§5.7), mark the call `dispatched` and
-    send it.
+10. Mark the call `dispatched` and send it.
 11. Stream each event to the caller and into the call's lingering result.
 12. At the provider's last event, settle from its usage (§5.4), then send `ended`.
 13. Write the call's log line (§10).
@@ -1118,8 +1119,9 @@ Configuration, with the values the service ships with:
   and the line of a refusal that follows its count, add `count_door` when the input count did not
   come from the provider's first answer (§8.1). A `busy` or `rate_limited` refusal after the count
   and before admission has no line of its own, so its `count_door` is not recorded; it is counted
-  with the others below. A call refused `busy` after admission, its answer past `ANSWERS_TOTAL` or
-  the service stopping, ends `unconsumed` with its line and is counted too, on either door.
+  with the others below; a refusal for the answers being read is one of these. A call refused `busy`
+  after admission because the service is stopping ends `unconsumed` with its line and is counted
+  too, on either door.
   A `paused` refusal adds `ceiling`: `fuse` or `background_hour`. An `invalid_request` adds
   `reason` `body_broken` for a body that did not arrive whole and `call_id` for a `callId` of the wrong form. A live session cut `went_away` adds `went_away`:
   `closed` when its connection closed or dropped, `unread` when a write of one message to it did not

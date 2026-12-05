@@ -105,7 +105,7 @@ async fn run() -> Result<(), &'static str> {
         refusals: Refusals::default(),
         provider_health: ai_server::telemetry::ProviderHealth::default(),
         calls: Arc::new(Semaphore::new(CALLS_IN_FLIGHT_MAX)),
-        answers: Semaphore::new(ANSWERS_TOTAL),
+        answers: Arc::new(Semaphore::new(ANSWERS_TOTAL)),
         sessions: Arc::new(Semaphore::new(LIVE_SESSIONS_MAX)),
         active: Mutex::new(HashSet::new()),
         drain: CancellationToken::new(),

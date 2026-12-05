@@ -57,7 +57,7 @@ pub struct Service {
     pub refusals: Refusals,
     pub provider_health: telemetry::ProviderHealth,
     pub calls: Arc<Semaphore>,
-    pub answers: Semaphore,
+    pub answers: Arc<Semaphore>,
     pub sessions: Arc<Semaphore>,
     pub active: Mutex<HashSet<i64>>,
     pub drain: CancellationToken,
@@ -904,6 +904,16 @@ async fn serve_text(
     if let Err(code) = admission::fuse(&service, route.provider).await {
         return reject(&service, &identity, code, "call.text").await;
     }
+    if service.drain.is_cancelled() {
+        return reject(&service, &identity, StaticCode::Draining, "call.text").await;
+    }
+    let kept = |max_tokens: u32| AnswerBound::new(max_tokens).content;
+    let Ok(mut answer) = service.answers.clone().try_acquire_many_owned(
+        u32::try_from(kept(prepared.max_tokens()))
+            .expect("an answer's kept bound is at most MAX_PROVIDER_RESPONSE"),
+    ) else {
+        return reject(&service, &identity, StaticCode::AnswersFull, "call.text").await;
+    };
     let admitted = match admission::admit(&service, candidate, label, requested, route, reservation)
         .await
     {
@@ -925,7 +935,11 @@ async fn serve_text(
         }
         Err(code) => return reject(&service, &identity, code, "call.text").await,
     };
-    let (ready, answer) = oneshot::channel();
+    let unused = answer
+        .num_permits()
+        .saturating_sub(kept(admitted.call.max_tokens.unwrap_or(1)));
+    drop(answer.split(unused));
+    let (ready, started) = oneshot::channel();
     let entry = admitted.entry.clone();
     let task = TextCall {
         producer: entry.producer(),
@@ -934,13 +948,14 @@ async fn serve_text(
         prepared,
         entry: admitted.entry,
         active: admitted.active,
+        answer,
         count_door: count.source.label(),
     };
     let task_service = service.clone();
     tokio::spawn(async move {
         text_task(task_service, adapter, task, ready).await;
     });
-    match answer.await {
+    match started.await {
         Ok(Ok(())) => event_stream(entry, 0),
         Ok(Err(code)) => reject(&service, &identity, code, "call.text").await,
         Err(_) => {
@@ -962,6 +977,7 @@ struct TextCall {
     prepared: ai_providers::PreparedText,
     entry: Arc<ResultEntry>,
     active: ActiveCall,
+    answer: OwnedSemaphorePermit,
     count_door: Option<&'static str>,
 }
 
@@ -978,51 +994,38 @@ async fn text_task(
         prepared,
         entry,
         active,
+        answer: _answer,
         count_door,
     } = task;
     let start = Instant::now();
     let max_tokens = call.max_tokens.unwrap_or(1);
-    let dispatched = async {
-        let bound = u32::try_from(AnswerBound::new(max_tokens).content)
-            .map_err(|_| StaticCode::AnswersFull)?;
-        let answer = service
-            .answers
-            .try_acquire_many(bound)
-            .map_err(|_| StaticCode::AnswersFull)?;
-        dispatch(&service, call.id).await?;
-        Ok::<_, StaticCode>(answer)
+    if let Err(code) = dispatch(&service, call.id).await {
+        let settlement = Settlement {
+            charge: Charge::Unconsumed,
+            stop: None,
+            code: Some(code.wire()),
+            provider_request_id: None,
+        };
+        let charged = settle(
+            service.clone(),
+            call.clone(),
+            settlement,
+            active,
+            telemetry::CallSignal {
+                count_door,
+                ..telemetry::CallSignal::new(start)
+            },
+        )
+        .await;
+        service.results.push(
+            &entry,
+            "failed",
+            json!({"code":code.wire().as_str(),"charged":charged.map(NanoUsd::usd),"allowance":null}),
+            true,
+        );
+        let _ = ready.send(Err(code));
+        return;
     }
-    .await;
-    let _answer = match dispatched {
-        Ok(answer) => answer,
-        Err(code) => {
-            let settlement = Settlement {
-                charge: Charge::Unconsumed,
-                stop: None,
-                code: Some(code.wire()),
-                provider_request_id: None,
-            };
-            let charged = settle(
-                service.clone(),
-                call.clone(),
-                settlement,
-                active,
-                telemetry::CallSignal {
-                    count_door,
-                    ..telemetry::CallSignal::new(start)
-                },
-            )
-            .await;
-            service.results.push(
-                &entry,
-                "failed",
-                json!({"code":code.wire().as_str(),"charged":charged.map(NanoUsd::usd),"allowance":null}),
-                true,
-            );
-            let _ = ready.send(Err(code));
-            return;
-        }
-    };
     let _ = ready.send(Ok(()));
     service.results.push(&entry,"started",json!({"callId":call.caller_id.as_str(),"served":call.route.served.as_str(),"maxTokens":call.max_tokens}),false);
     let outcome = adapter

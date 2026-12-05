@@ -174,7 +174,7 @@ async fn detached_text_replay_and_internal_secrets_on_real_ledger() {
         refusals: Refusals::default(),
         provider_health: ai_server::telemetry::ProviderHealth::default(),
         calls: Arc::new(Semaphore::new(256)),
-        answers: Semaphore::new(ai_server::config::ANSWERS_TOTAL),
+        answers: Arc::new(Semaphore::new(ai_server::config::ANSWERS_TOTAL)),
         sessions: Arc::new(Semaphore::new(64)),
         active: Mutex::new(HashSet::new()),
         drain: CancellationToken::new(),

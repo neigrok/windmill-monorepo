@@ -189,16 +189,16 @@ too many of its requests wait on one call ID, `bodies` when the process's arrivi
 being read hold `ANSWERS_TOTAL`. A steady `share` or `arrivals` count is one client holding bodies
 open; a steady `bodies` count is many principals sending bodies at once, whether a burst of real
 traffic or a spread attack. A steady `answers` count is more long answers at once than the process
-holds; a call refused that way was admitted and ends `unconsumed`, so its `call.text` line shows
-`code` `busy` at no charge. Raising `ANSWERS_TOTAL` means measuring the memory limit again
-([Memory limit](#memory-limit)).
+holds; a call refused that way is refused before admission, writes no call and leaves its call ID
+free, so the client's retry of the same call ID is admitted once there is room. Raising
+`ANSWERS_TOTAL` means measuring the memory limit again ([Memory limit](#memory-limit)).
 
 A text call's line, or a text refusal line after its count, carries `count_door` when the
 provider's counting door did not count it at the first ask: `retried` when a 429 was waited out and
 the second answer counted it, and when it fell back to one token a byte of text, `rate_limited`,
 `paced`, `deadline` or `unavailable` (spec §8.1). A `busy` or `rate_limited` refusal after the
 count and before admission has no line, only the per-second refusal counts, so its `count_door` is
-not seen; one refused after admission, for `answers` or `draining`, has its call's line. A fallback
+not seen; one refused after admission, for `draining`, has its call's line. A fallback
 reserves several times the counted input of text, and a call that fits no budget only under it is
 refused as `provider_unavailable` with its `count_door`, never as an exhausted budget. A steady
 `rate_limited`
@@ -353,9 +353,9 @@ and the answers being read (`ANSWERS_TOTAL`). A text call's answer has two bound
 it is framing. What the service keeps of it is held to `max_tokens` × `ANSWER_CONTENT_BYTES_PER_TOKEN`
 + `ANSWER_CONTENT_BASE`: 528,384 bytes at the highest `output_ceiling`, 16,000 tokens, and 80,384 at
 the anonymous tier's 2,000. The call reserves that kept bound out of `ANSWERS_TOTAL` before it is
-sent and gives it back once its answer is in its lingering result or the call fails, so 24 MiB holds
-`CALLS_IN_FLIGHT_MAX` answers at 2,000 tokens or 47 at 16,000. A call the total cannot hold is
-refused `busy` with reason `answers`, ends `unconsumed` and costs nothing.
+admitted and gives it back once its answer is in its lingering result or the call fails, so 24 MiB
+holds `CALLS_IN_FLIGHT_MAX` answers at 2,000 tokens or 47 at 16,000. A call the total cannot hold is
+refused `busy` with reason `answers` before admission and writes no call.
 
 `tests/operations/memory_probe.py` drives a release build to every bound at once and reports its
 peak resident size (`VmHWM`). It reads the bounds from the source, so it measures the tree it runs

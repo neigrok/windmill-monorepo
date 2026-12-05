@@ -272,7 +272,7 @@ impl Ledgered {
             refusals: Refusals::default(),
             provider_health: ai_server::telemetry::ProviderHealth::default(),
             calls: Arc::new(Semaphore::new(calls_in_flight)),
-            answers: Semaphore::new(ai_server::config::ANSWERS_TOTAL),
+            answers: Arc::new(Semaphore::new(ai_server::config::ANSWERS_TOTAL)),
             sessions: Arc::new(Semaphore::new(64)),
             active: Mutex::new(HashSet::new()),
             drain: CancellationToken::new(),
@@ -1320,7 +1320,7 @@ async fn one_principal_bringing_more_pictures_than_its_arrivals_cap_is_answered_
 }
 
 #[test]
-fn a_call_whose_answer_the_answers_in_flight_cannot_hold_is_refused_busy_before_dispatch_and_costs_nothing()
+fn a_call_whose_answer_the_answers_in_flight_cannot_hold_is_refused_busy_before_admission_and_writes_no_call()
  {
     let logs = Captured::new(Keep::ServiceLines);
     let events = sentry::test::with_captured_events(|| {
@@ -1446,9 +1446,6 @@ fn a_call_whose_answer_the_answers_in_flight_cannot_hold_is_refused_busy_before_
                         drop(service);
                         ledgered.finish().await;
                         let busy = Some((503, json!({"code":"busy","allowance":null})));
-                        let unconsumed = |id: &str| {
-                            (id.to_owned(), "unconsumed".to_owned(), Some(0), Some("busy".to_owned()))
-                        };
                         let dispatched = |id: &str| (id.to_owned(), "dispatched".to_owned(), None, None);
                         assert_eq!(
                             (uploaded, refused, refusals, in_flight, ended, all_free, dispatches),
@@ -1457,11 +1454,8 @@ fn a_call_whose_answer_the_answers_in_flight_cannot_hold_is_refused_busy_before_
                                 vec![busy.clone(), busy.clone(), busy],
                                 vec![json!({"code":"busy","reason":"answers","count":3})],
                                 vec![
-                                    unconsumed("answer_background_call_fixture"),
                                     dispatched("answer_beside_call_fixture"),
                                     dispatched("answer_held_call_fixture"),
-                                    unconsumed("answer_person_call_fixture"),
-                                    unconsumed("answer_picture_call_fixture"),
                                 ],
                                 vec![true, true],
                                 true,
@@ -1474,15 +1468,14 @@ fn a_call_whose_answer_the_answers_in_flight_cannot_hold_is_refused_busy_before_
                 });
         });
     });
-    let refused = logs
+    let ended = logs
         .lines("call.text")
         .into_iter()
-        .filter(|line| line["outcome"] == "unconsumed")
-        .map(|line| (line["code"].clone(), line["charged"].clone()))
+        .map(|line| line["outcome"].clone())
         .collect::<Vec<_>>();
     assert_eq!(
-        (events.len(), refused),
-        (0, vec![(json!("busy"), json!(0)); 3])
+        (events.len(), ended),
+        (0, vec![json!("settled"), json!("settled")])
     );
 }
 
@@ -1890,6 +1883,73 @@ async fn asking_again_for_a_call_whose_admission_is_being_withdrawn_is_answered_
             200,
             true,
             1
+        )
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_call_id_refused_for_the_answers_in_flight_writes_no_call_and_is_admitted_once_room_frees()
+ {
+    let provider = Provider::start(false).await;
+    let ledgered = Ledgered::start(&provider, 256).await;
+    let service = ledgered.service.clone();
+    let router = public_router(service.clone());
+    let bearer = pass(json!({"installation":"answers-retry-installation"}), None);
+    let body = text_request().to_string();
+    let send = || {
+        router.clone().oneshot(put(
+            "answers_retry_call_fixture",
+            &bearer,
+            Body::from(body.clone()),
+            body.len(),
+        ))
+    };
+    let calls = async || -> Vec<(String, String, Option<i64>, Option<String>)> {
+        sqlx::query_as("SELECT caller_id, state, charged, code FROM ai_calls ORDER BY caller_id")
+            .fetch_all(&ledgered.pool)
+            .await
+            .unwrap()
+    };
+    let everything = service
+        .answers
+        .try_acquire_many(u32::try_from(ai_server::config::ANSWERS_TOTAL).unwrap())
+        .unwrap();
+    let refused = code(send().await.unwrap()).await;
+    let while_full = calls().await;
+    drop(everything);
+    let response = send().await.unwrap();
+    let status = response.status().as_u16();
+    let stream = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    let events = String::from_utf8_lossy(&stream)
+        .lines()
+        .filter_map(|line| line.strip_prefix("event: "))
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    let after = calls().await;
+    let refusals = counted_refusals(&service);
+    let dispatches = provider.dispatches.load(Ordering::SeqCst);
+    let free = service.answers.available_permits();
+    provider.task.abort();
+    drop(service);
+    ledgered.finish().await;
+    assert_eq!(
+        (
+            refused, while_full, status, events, after, refusals, dispatches, free
+        ),
+        (
+            (503, json!({"code":"busy","allowance":null})),
+            vec![],
+            200,
+            vec!["started".to_owned(), "text".to_owned(), "ended".to_owned()],
+            vec![(
+                "answers_retry_call_fixture".to_owned(),
+                "settled".to_owned(),
+                Some(15_000),
+                None
+            )],
+            vec![json!({"code":"busy","reason":"answers","count":1})],
+            1,
+            ai_server::config::ANSWERS_TOTAL
         )
     );
 }
