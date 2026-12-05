@@ -26,6 +26,10 @@ class EngineCrash : RuntimeException("simulated-process-death")
 // transaction applying a result, or answered what the engine cannot apply (a key the product declares no row for): the transaction rolls
 // back, the push goes again after a backoff, and the failure reports as `hook`, never as the push's failure (§7.4).
 class ProductHookFailure(cause: Throwable) : RuntimeException("product-hook", cause)
+// The mark a filed failure carries. Coroutines copy a failure that crosses an `await`, with the original as the copy's cause, so the
+// mark is looked for along the causes.
+private object FiledMark : RuntimeException("filed")
+internal val Throwable.filed: Boolean get() = generateSequence(this) { it.cause }.take(16).any { link -> link.suppressed.any { it === FiledMark } }
 internal inline fun <T> productHook(hook: () -> T): T = try { hook() } catch (failure: Exception) { throw ProductHookFailure(failure) }
 // §7.12: `activeReplica()` answers `replica` where it answered `previous`.
 data class ActiveReplicaChange(val previous: String?, val replica: String)
@@ -151,15 +155,12 @@ class Engine internal constructor(val registry: Registry, internal val store: En
     internal fun opaqueID() = identities.opaqueID()
     internal fun draw(bound: Int) = identities.draw(bound)
     internal fun report(operation: EngineOperation, outcome: EngineOutcome, code: String? = null, count: Int? = null) = telemetry.offer(operation, outcome, code, count = count)
-    // The last failures filed as they were thrown, by identity: a worker that catches one again asks `filed` and files nothing more.
-    private val filedFailures = ArrayDeque<Throwable>()
-    internal fun fileFailure(failure: Throwable, operation: EngineOperation, code: String? = null): Throwable = lock.withLock {
+    // Files `failure` as `operation`'s fault and marks it filed, so whoever catches it later, or a copy of it, files nothing more.
+    internal fun fileFailure(failure: Throwable, operation: EngineOperation, code: String? = null): Throwable {
         telemetry.offer(operation, EngineOutcome.failure, code)
-        filedFailures.addLast(failure)
-        if (filedFailures.size > 8) filedFailures.removeFirst()
-        failure
+        failure.addSuppressed(FiledMark)
+        return failure
     }
-    internal fun filed(failure: Throwable): Boolean = lock.withLock { filedFailures.any { it === failure } }
     internal fun ensureOpen() { if (closed) throw CommitFailure(CommitFailure.Kind.notWritable, "closed") }
     internal fun <T> write(operation: EngineOperation = EngineOperation.commit, body: (ReplicaState) -> T): T {
         val queued = writerObserver?.let { System.nanoTime() }
