@@ -534,6 +534,130 @@ fn every_grant_draw_and_total_is_what_the_shared_allocation_vectors_say() {
 }
 
 #[test]
+fn grants_worth_more_together_than_a_nano_count_holds_still_admit_and_read_a_saturated_allowance() {
+    let pools = Some(PoolRule {
+        name: "shared".to_owned(),
+        limit: NanoUsd::new(1_000_000).unwrap(),
+    });
+    let rule = |tier, pool: &Option<PoolRule>| TierRule {
+        tier,
+        amount: NanoUsd::new(1_000_000).unwrap(),
+        month_pool: pool.clone(),
+        day_pool: pool.clone(),
+        in_flight: 1,
+        calls_per_minute: 30,
+        output_ceiling: 2000,
+        text: [ModelClass::Medium, ModelClass::Medium, ModelClass::Small],
+        transcription: tier == Tier::One,
+    };
+    let accounting = Accounting::new(
+        TierTable {
+            rows: vec![
+                rule(Tier::Anonymous, &pools),
+                rule(Tier::Free, &pools),
+                rule(Tier::One, &None),
+                rule(Tier::Background, &pools),
+            ],
+            models: [ModelClass::Large, ModelClass::Medium, ModelClass::Small]
+                .into_iter()
+                .map(|class| TextModel {
+                    class,
+                    provider: Provider::Anthropic,
+                    model: "test".to_owned(),
+                })
+                .collect(),
+            transcription: LiveModel {
+                provider: Provider::Anthropic,
+                model: "test".to_owned(),
+                delay: "low".to_owned(),
+            },
+            labels: vec!["other".to_owned()],
+            owner_grants_max: 25,
+            hourly_fuse: NanoUsd::new(1_000_000).unwrap(),
+            background_hour: NanoUsd::new(500_000).unwrap(),
+        },
+        PriceBook {
+            version: "test".to_owned(),
+            models: vec![price()],
+        },
+    )
+    .unwrap();
+    let half_and_a_nano = NanoUsd::new(i64::MAX / 2 + 1).unwrap();
+    let grants = GrantsInForce::new(
+        vec![
+            Grant {
+                amount: half_and_a_nano,
+                ..grant(1, 0, 1_000, GrantSource::Subscription)
+            },
+            Grant {
+                amount: half_and_a_nano,
+                ..grant(2, 0, 2_000, GrantSource::Subscription)
+            },
+        ],
+        500,
+    );
+    let scope = accounting.granted(grants, 0).unwrap().unwrap();
+    let request = Admission {
+        attempt: Attempt::new("attempt".to_owned()),
+        identity: Identity {
+            principal: Principal::Account("account".to_owned()),
+            plan: Plan::One,
+            owner_grant: false,
+            installation: None,
+            client: Client::Web,
+        },
+        caller_id: CallerId::new("test_call_identifier_0001".to_owned()).unwrap(),
+        label: "other".to_owned(),
+        requested: ModelClass::Medium,
+        expected_route: ModelRoute {
+            provider: Provider::Anthropic,
+            model: "test".to_owned(),
+            served: ModelClass::Medium,
+        },
+        reservation: Reservation::Text(TextBudget {
+            input_tokens: 10,
+            max_tokens: 10,
+            min_tokens: None,
+            cache: false,
+        }),
+    };
+    let admitted = accounting
+        .route(&scope, &request)
+        .and_then(|route| {
+            accounting.admission(
+                &scope,
+                &request,
+                route,
+                &accounting.fuse(Provider::Anthropic, NanoUsd::ZERO),
+                500,
+            )
+        })
+        .map(|plan| (plan.reservation.nanos(), plan.pins));
+    let allowance = scope.allowance().map(|allowance| {
+        (
+            allowance.limit.nanos(),
+            allowance.used.nanos(),
+            allowance.reserved.nanos(),
+            allowance.remaining.nanos(),
+            allowance.code,
+        )
+    });
+    assert_eq!(
+        (admitted, allowance),
+        (
+            Ok((
+                250_000,
+                vec![Pin {
+                    budget_id: 101,
+                    reserved_before: NanoUsd::ZERO,
+                }]
+            )),
+            Ok((i64::MAX, 0, 0, i64::MAX, StaticCode::Ok)),
+        )
+    );
+}
+
+#[test]
 fn settlement_releases_hold_and_records_whole_excess() {
     let mut call = call(Capability::Text);
     call.reservation = NanoUsd::new(100).unwrap();

@@ -213,10 +213,10 @@ impl GrantsInForce {
             resets_at: Some(resetting.expiry()),
         };
         for grant in &self.0 {
-            balance.limit = balance.limit.checked_add(grant.amount)?;
-            balance.spent = balance.spent.checked_add(grant.spent)?;
-            balance.held = balance.held.checked_add(grant.held)?;
-            balance.remaining = balance.remaining.checked_add(grant.room()?)?;
+            balance.limit = balance.limit.saturating_add(grant.amount);
+            balance.spent = balance.spent.saturating_add(grant.spent);
+            balance.held = balance.held.saturating_add(grant.held);
+            balance.remaining = balance.remaining.saturating_add(grant.room()?);
         }
         Ok(Some(balance))
     }
