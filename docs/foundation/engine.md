@@ -830,7 +830,7 @@ through:
 **INV-3 No silent loss.** While the replica's local store survives, every committed intent still
 owed in its outbox ends in exactly one outcome of D-15, including across a server restore. An intent
 that ends `refused` has a notice holding its content, written in the same local transaction; an
-orphan's content is in its origin's notice (§7.7).
+orphan's content is in its origin's notice, or, when that notice is gone or does not decode, in its own (§7.7).
 
 Storage loss is outside this invariant: uninstall, cleared site data, private windows, and Safari's
 deletion of script-writable storage after 7 days without interaction.
@@ -2098,7 +2098,7 @@ loop while state = bound ∧ ¬authPaused ∧ online:
       an entry whose one-intent body, at that n and the current ackThrough, exceeds PUSH_MAX_BYTES
           is not numbered: it grew after commit (a restamp adds digits, a write map lengthens an
           id), so it ends `refused` `too-large` by §7.7, with its notice (an orphan with none of
-          its own), and its dependents fold
+          its own while its origin's notice decodes), and its dependents fold
   POST push jcs({ replica, account, ackThrough, intents: sent entries by n })
       // the body is its jcs
   network error, or no answer by REQUEST_TIMEOUT_MS → backoff
@@ -2112,7 +2112,7 @@ loop while state = bound ∧ ¬authPaused ∧ online:
   400 or 413, one intent        → nextN := its n, every later sent entry returns to ready, and the
                                   entry is refused by §7.7 (400: invalid, 413: too-large) with its
                                   notice; an orphan ends without its own (its content rides its
-                                  origin's notice), and dependents fold transitively
+                                  origin's notice, while that decodes), and dependents fold transitively
   every 400                     → also emit the telemetry event sync-push-malformed, with no intent
                                   content
   authenticated 200, or 409 replica-forked | replica-foreign | gap:
@@ -2496,8 +2496,8 @@ text writes, a command's `name` and `args`, an integer `at`) and its scope is a 
 declares. One that does not decode (bytes that do not parse among them) hides only itself: every read and dismissal
 passes over it, its id still carries its gesture (§2.5), nothing rewrites or deletes it, a sign-in moves it with the
 anon replica's other notices as stored (§7.10), and the engine reports how many it holds, the count alone, as a
-storage read that did not decode, once each time that count changes to a new non-zero value. An orphan's refusal
-whose origin notice is gone or does not decode cannot fold into it: the transaction applying that answer fails.
+storage read that did not decode, once each time that count changes to a new non-zero value. An orphan whose origin
+notice is gone or does not decode is refused as an entry of its own (§7.7 step 3), and the origin's stays as stored.
 
 ### §7.7 Refusal, rebase, recovery and maps
 
@@ -2547,6 +2547,13 @@ notice of its own, as step 3 states):
      record it creates and every life register it writes make their own dependents. They are held
      back (§7.4) until its result: on `ok` they are numbered as usual; on a refusal they fold by this
      step into `e`'s notice, and a sent one becomes an orphan of `e`.
+   - An orphan whose origin notice the replica no longer holds, or holds in a shape that does not decode
+     (§7.6), is refused as an entry of its own, by these steps: it loses `orphanOf`, its held-back
+     dependents fold into it, and step 4 writes its notice under its own code (the server's, or
+     `too-large` when it outgrew a request). No read reaches its content in that origin, so its own
+     notice is where the person finds it, and no push, pull or commit fails for want of the origin.
+     The code is the orphan's because a notice that does not decode is never read, in part or whole,
+     and a gone one has nothing to read.
 4. **Notice.** Write the notice `notice:<localId of e>` with `e`'s content, and in `dependents` each
    dependent entry's removed or orphaned content (INV-3), each naming in `scope` the scope its entry was
    committed in. A notice's content is a snapshot: no later recovery, restamp or write map changes it.
@@ -3077,14 +3084,14 @@ doubt (§7.9), whether or not its id changed.
 | `held` | `undo` | `undone` |
 | `held` | retired by a commit (§7.1 step 4): no command, and every delta removes a record the commit names | `undone` |
 | `ready` | numbered | `sent` |
-| `ready` | at numbering, its one-intent body over `PUSH_MAX_BYTES` (grown since commit, §7.4) | `refused` (`too-large`, a notice, or none for an orphan) |
+| `ready` | at numbering, its one-intent body over `PUSH_MAX_BYTES` (grown since commit, §7.4) | `refused` (`too-large`, a notice, or none for an orphan whose origin's notice decodes) |
 | `held`, `ready` | anonymous gesture superseded (§7.1 step 4), or emptied by the silent fold of an undo, retire or supersede (§7.3), or a `ready` entry emptied by conformance as it is numbered (§7.4) | `undone` (no notice) |
 | `held`, `ready` | folded as a dependent (§7.7) | `refused` (in the dependency's notice) |
 | `ready` | an inverse slot materialized with nothing left to restore (§7.3 Undo of an act) | `resolved` (vacated, never numbered) |
 | `held`, `ready` | a write map merges its delete target into an existing record (§7.7) | `refused` (`target-merged`, a notice) |
 | `sent` | `ok` | `acked` |
 | `sent` | `clock-skew`, `base-unknown` | `ready` (recovered, same position) |
-| `sent` | another refusal; a 400 or 413 on a one-intent request (§7.4) | `refused` (a notice, or none for an orphan) |
+| `sent` | another refusal; a 400 or 413 on a one-intent request (§7.4) | `refused` (a notice, or none for an orphan whose origin's notice decodes) |
 | `sent` | transport error, 401, 503, `retry`; a 400 or 413 on a several-intent request (halved, §7.4) | `sent` |
 | `sent` | re-identify (fork guard, `replica-forked`, `replica-foreign`, `gap`, epoch change) | `ready` |
 | `sent`, unprocessed | an earlier entry's `clock-skew` recovery (§7.7 step 1); a 400 or 413 on a one-intent request at a lower `n` (§7.4) | `ready` (restamped after a skew) |
