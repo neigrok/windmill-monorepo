@@ -1038,7 +1038,7 @@ async fn text_task(
             TextEvent::ToolCall { id, name, input } => service.results.push(
                 &entry,
                 "toolCall",
-                json!({"id":id,"name":name,"input":input}),
+                wire::ToolCallResponse { id, name, input },
                 false,
             ),
         })

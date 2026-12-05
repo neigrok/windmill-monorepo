@@ -98,6 +98,15 @@ impl Drop for HttpFixture {
     }
 }
 
+fn owned(event: TextEvent<'_>) -> (&'static str, Value) {
+    match event {
+        TextEvent::Text { delta } => ("text", json!(delta)),
+        TextEvent::ToolCall { id, name, input } => {
+            ("toolCall", json!({"id":id,"name":name,"input":input}))
+        }
+    }
+}
+
 fn profile() -> ModelProfile {
     ModelProfile {
         model: "claude-opus-5".into(),
@@ -118,7 +127,7 @@ fn content_has_no_debug_or_display() {
     static_assertions::assert_not_impl_any!(PreparedText: std::fmt::Debug, std::fmt::Display);
     static_assertions::assert_not_impl_any!(AssistantMessage: std::fmt::Debug, std::fmt::Display);
     static_assertions::assert_not_impl_any!(TextOutcome: std::fmt::Debug, std::fmt::Display);
-    static_assertions::assert_not_impl_any!(TextEvent: std::fmt::Debug, std::fmt::Display);
+    static_assertions::assert_not_impl_any!(TextEvent<'static>: std::fmt::Debug, std::fmt::Display);
     static_assertions::assert_not_impl_any!(Part: std::fmt::Debug, std::fmt::Display);
     static_assertions::assert_not_impl_any!(Secret: std::fmt::Debug, std::fmt::Display);
     static_assertions::assert_not_impl_any!(CarryKey: std::fmt::Debug, std::fmt::Display);
@@ -240,7 +249,7 @@ async fn count_has_same_input_as_dispatch_strict_tools_and_exact_cache_breakpoin
     let (sender, mut events) = mpsc::unbounded_channel();
     let outcome = client
         .run(prepared, 1024, move |event| {
-            let _ = sender.send(event);
+            let _ = sender.send(owned(event));
         })
         .await;
     assert_eq!(outcome.stop, Some(Stop::ToolCalls));
@@ -268,11 +277,21 @@ async fn count_has_same_input_as_dispatch_strict_tools_and_exact_cache_breakpoin
         count,
         json!({"model":"claude-opus-5","system":[{"type":"text","text":"system marker","cache_control":{"type":"ephemeral","ttl":"5m"}}],"tools":[{"name":"lookup","description":"tool marker","input_schema":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"],"additionalProperties":false},"strict":true}],"messages":[{"role":"user","content":[{"type":"text","text":"content marker","cache_control":{"type":"ephemeral","ttl":"5m"}}]}],"thinking":{"type":"adaptive"},"output_config":{"effort":"max"}})
     );
-    assert!(matches!(events.recv().await,Some(TextEvent::Text{delta}) if delta=="I can help. "));
-    assert!(
-        matches!(events.recv().await,Some(TextEvent::ToolCall{id,name,input}) if id=="tool_1" && name=="lookup" && input==json!({"query":"one"}))
+    assert_eq!(
+        [
+            events.recv().await,
+            events.recv().await,
+            events.recv().await
+        ],
+        [
+            Some(("text", json!("I can help. "))),
+            Some((
+                "toolCall",
+                json!({"id":"tool_1","name":"lookup","input":{"query":"one"}})
+            )),
+            None
+        ]
     );
-    assert!(events.recv().await.is_none());
     let message = serde_json::to_value(outcome.message.unwrap()).unwrap();
     assert_eq!(
         message["parts"],
@@ -351,7 +370,7 @@ async fn status_refusals_are_unconsumed_and_redirects_are_never_followed() {
                 client.prepare(request(), &profile()).unwrap(),
                 1024,
                 move |event| {
-                    let _ = sender.send(event);
+                    let _ = sender.send(owned(event));
                 },
             )
             .await;
@@ -398,7 +417,7 @@ async fn dropped_reader_does_not_interrupt_and_incomplete_tool_json_is_omitted()
             client.prepare(request(), &profile()).unwrap(),
             1024,
             move |event| {
-                let _ = sender.send(event);
+                let _ = sender.send(owned(event));
             },
         )
         .await;
@@ -436,7 +455,7 @@ async fn broken_stream_is_assumed_even_after_usage_and_disconnect_before_headers
                 client.prepare(request(), &profile()).unwrap(),
                 1024,
                 move |event| {
-                    let _ = sender.send(event);
+                    let _ = sender.send(owned(event));
                 },
             )
             .await;
@@ -472,7 +491,7 @@ async fn unknown_stop_retains_complete_usage_but_fails_with_static_code() {
             client.prepare(request(), &profile()).unwrap(),
             1024,
             move |event| {
-                let _ = sender.send(event);
+                let _ = sender.send(owned(event));
             },
         )
         .await;
@@ -509,7 +528,7 @@ async fn sealed_carry_restores_reasoning_across_models_and_tamper_rebuilds_visib
             client.prepare(request(), &profile()).unwrap(),
             1024,
             move |event| {
-                let _ = sender.send(event);
+                let _ = sender.send(owned(event));
             },
         )
         .await;
@@ -581,7 +600,7 @@ async fn malformed_stream_is_drained_before_the_call_ends() {
             client.prepare(request(), &profile()).unwrap(),
             1024,
             move |event| {
-                let _ = sender.send(event);
+                let _ = sender.send(owned(event));
             },
         )
         .await;
@@ -727,8 +746,15 @@ async fn an_answer_keeps_up_to_the_content_bound_its_max_tokens_sets_and_a_byte_
     let query = "q".repeat(20_000);
     let tool_json = format!("{{\"query\":\"{query}\"}}");
     let (thinking, signature) = ("t".repeat(20_000), "s".repeat(400));
-    let text =
-        "x".repeat(bound.content - started - thinking.len() - signature.len() - tool_json.len());
+    let parsed = tool_json
+        .bytes()
+        .filter(|byte| b"[{,:".contains(byte))
+        .count()
+        * 2
+        * size_of::<Value>();
+    let text = "x".repeat(
+        bound.content - started - thinking.len() - signature.len() - tool_json.len() - parsed,
+    );
     for more in ["", "thinking", "signature", "text", "tool"] {
         let one = |kind: &str, kept: &str| format!("{kept}{}", if more == kind { "z" } else { "" });
         let answer = [
@@ -1647,4 +1673,115 @@ async fn a_byte_ceiling_covers_every_byte_of_dense_text_in_any_script() {
         );
         assert!(count.input_tokens > text.len() as u64);
     }
+}
+
+fn held(value: &Value) -> usize {
+    match value {
+        Value::Array(items) => {
+            items.capacity() * size_of::<Value>() + items.iter().map(held).sum::<usize>()
+        }
+        Value::Object(fields) => fields
+            .iter()
+            .map(|(key, value)| {
+                key.capacity() + size_of::<String>() + size_of::<Value>() + held(value)
+            })
+            .sum(),
+        Value::String(text) => text.capacity(),
+        _ => 0,
+    }
+}
+
+#[tokio::test]
+async fn a_tool_inputs_parsed_form_fits_the_bytes_its_answer_reserves_and_one_element_more_fails_as_limit()
+ {
+    let event = |data: Value| {
+        format!(
+            "event: {}\ndata: {data}\n\n",
+            data["type"].as_str().unwrap()
+        )
+    };
+    let run = async |tokens: u32, input: &str| {
+        let mut answer = [
+            event(json!({"type":"message_start","message":{"id":"msg_input","type":"message","role":"assistant","content":[],"model":"claude-opus-5","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":10,"output_tokens":1}}})),
+            event(json!({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_input","name":"lookup","input":{}}})),
+        ]
+        .concat();
+        for piece in input.as_bytes().chunks(4096) {
+            answer.push_str(&event(json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":std::str::from_utf8(piece).unwrap()}})));
+        }
+        answer.push_str(&event(json!({"type":"content_block_stop","index":0})));
+        answer.push_str(&event(json!({"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":tokens}})));
+        answer.push_str(&event(json!({"type":"message_stop"})));
+        let fixture = HttpFixture::new(vec![(200, answer, Duration::ZERO)]).await;
+        let client = Anthropic::new(
+            &fixture.url,
+            Secret::new("test".into()),
+            CarryKey::new([7; 32]),
+        )
+        .unwrap();
+        let mut asked = serde_json::to_value(request()).unwrap();
+        asked["output"] = json!({"maxTokens":tokens});
+        let asked = TextRequest::parse(asked.to_string().as_bytes()).unwrap();
+        client
+            .run(client.prepare(asked, &profile()).unwrap(), tokens, |_| {})
+            .await
+    };
+    type Shape = (&'static str, fn(usize) -> String);
+    let shapes: [Shape; 2] = [
+        ("zeros", |count| {
+            format!("{{\"a\":[{}0]}}", "0,".repeat(count))
+        }),
+        ("fields", |count| {
+            format!(
+                "{{{}\"z\":0}}",
+                (0..count)
+                    .map(|n| format!("\"{n:x}\":0,"))
+                    .collect::<String>()
+            )
+        }),
+    ];
+    let mut fits = vec![];
+    for tokens in [2_000, 16_000] {
+        let reserved = AnswerBound::new(tokens).content;
+        for (name, shape) in shapes {
+            let (mut kept, mut refused) = (0, reserved / 2);
+            while refused - kept > 1 {
+                let middle = (kept + refused) / 2;
+                if run(tokens, &shape(middle)).await.failure.is_none() {
+                    kept = middle;
+                } else {
+                    refused = middle;
+                }
+            }
+            let outcome = run(tokens, &shape(kept)).await;
+            let input = outcome
+                .message
+                .and_then(|message| message.parts.into_iter().next())
+                .map(|part| {
+                    let Part::ToolCall { tool_call } = part else {
+                        return usize::MAX;
+                    };
+                    held(&tool_call.input)
+                });
+            let more = run(tokens, &shape(kept + 1))
+                .await
+                .failure
+                .map(|failure| failure.kind);
+            fits.push((
+                tokens,
+                name,
+                input.is_some_and(|held| held <= reserved),
+                more,
+            ));
+        }
+    }
+    assert_eq!(
+        fits,
+        [
+            (2_000, "zeros", true, Some(FailureKind::Limit)),
+            (2_000, "fields", true, Some(FailureKind::Limit)),
+            (16_000, "zeros", true, Some(FailureKind::Limit)),
+            (16_000, "fields", true, Some(FailureKind::Limit)),
+        ]
+    );
 }

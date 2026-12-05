@@ -153,6 +153,13 @@ pub struct CorrectRequest {
     pub charged: String,
 }
 #[derive(Serialize)]
+pub struct ToolCallResponse<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    pub input: &'a Value,
+}
+
+#[derive(Serialize)]
 pub struct EndedResponse<'a> {
     pub stop: Option<&'static str>,
     pub message: Option<&'a AssistantMessage>,

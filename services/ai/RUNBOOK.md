@@ -354,9 +354,10 @@ service holds four bounded sets of bytes: bodies still arriving (`ARRIVING_BYTES
 and the answers being read (`ANSWERS_TOTAL`). A text call's answer has two bounds, set by the
 `max_tokens` it is sent with. Its stream is read up to `max_tokens` × `ANSWER_BYTES_PER_TOKEN` +
 `ANSWER_BYTES_BASE` bytes and never more than `MAX_PROVIDER_RESPONSE`; it passes through and most of
-it is framing. What the service keeps of it is held to `max_tokens` × `ANSWER_CONTENT_BYTES_PER_TOKEN`
-+ `ANSWER_CONTENT_BASE`: 528,384 bytes at the highest `output_ceiling`, 16,000 tokens, and 80,384 at
-the anonymous tier's 2,000. The call reserves that kept bound out of `ANSWERS_TOTAL` before it is
+it is framing. What the service keeps of it — the text, reasoning and tool input, a tool's input
+counted also by the parsed form it becomes, 64 bytes for each value or member it opens — is held to
+`max_tokens` × `ANSWER_CONTENT_BYTES_PER_TOKEN` + `ANSWER_CONTENT_BASE`: 528,384 bytes at the highest
+`output_ceiling`, 16,000 tokens, and 80,384 at the anonymous tier's 2,000. The call reserves that kept bound out of `ANSWERS_TOTAL` before it is
 admitted and gives it back once its answer is in its lingering result or the call fails, so 24 MiB
 holds `CALLS_IN_FLIGHT_MAX` answers at 2,000 tokens or 47 at 16,000. A call the total cannot hold is
 refused `busy` with reason `answers` before admission and writes no call.

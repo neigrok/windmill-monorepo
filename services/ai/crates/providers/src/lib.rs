@@ -253,14 +253,14 @@ pub struct Usage {
     pub output_tokens: u64,
 }
 
-pub enum TextEvent {
+pub enum TextEvent<'a> {
     Text {
         delta: String,
     },
     ToolCall {
-        id: String,
-        name: String,
-        input: serde_json::Value,
+        id: &'a str,
+        name: &'a str,
+        input: &'a serde_json::Value,
     },
 }
 

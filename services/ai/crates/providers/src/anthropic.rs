@@ -588,7 +588,7 @@ impl Anthropic {
         fallback(CountFallback::RateLimited)
     }
 
-    pub async fn run<F: FnMut(TextEvent) + Send>(
+    pub async fn run<F: FnMut(TextEvent<'_>) + Send>(
         &self,
         mut prepared: PreparedText,
         max_tokens: u32,
@@ -810,6 +810,29 @@ struct Block {
     invalid_tool: bool,
 }
 
+impl Block {
+    fn parsed_bytes(&self) -> usize {
+        let (mut quoted, mut escaped, mut values) = (false, false, 0usize);
+        for byte in self.json.bytes() {
+            if quoted {
+                match (escaped, byte) {
+                    (true, _) => escaped = false,
+                    (false, b'\\') => escaped = true,
+                    (false, b'"') => quoted = false,
+                    _ => {}
+                }
+            } else {
+                match byte {
+                    b'"' => quoted = true,
+                    b'[' | b'{' | b',' | b':' => values += 1,
+                    _ => {}
+                }
+            }
+        }
+        values.saturating_mul(2 * std::mem::size_of::<Value>())
+    }
+}
+
 struct AnthropicMessage {
     started: bool,
     delta: bool,
@@ -860,7 +883,7 @@ impl AnthropicMessage {
     fn accept(
         &mut self,
         mut value: Value,
-        emit: &mut impl FnMut(TextEvent),
+        emit: &mut impl FnMut(TextEvent<'_>),
     ) -> Result<bool, ProviderFailure> {
         let kind = value["type"]
             .as_str()
@@ -982,10 +1005,16 @@ impl AnthropicMessage {
                 let index = value["index"]
                     .as_u64()
                     .ok_or_else(ProviderFailure::protocol)?;
+                let parsed = self
+                    .blocks
+                    .get(&index)
+                    .filter(|block| !block.complete)
+                    .ok_or_else(ProviderFailure::protocol)?
+                    .parsed_bytes();
+                self.keep(parsed)?;
                 let block = self
                     .blocks
                     .get_mut(&index)
-                    .filter(|block| !block.complete)
                     .ok_or_else(ProviderFailure::protocol)?;
                 block.complete = true;
                 if block.value["type"] == "tool_use" {
@@ -1000,13 +1029,11 @@ impl AnthropicMessage {
                         emit(TextEvent::ToolCall {
                             id: block.value["id"]
                                 .as_str()
-                                .ok_or_else(ProviderFailure::protocol)?
-                                .to_owned(),
+                                .ok_or_else(ProviderFailure::protocol)?,
                             name: block.value["name"]
                                 .as_str()
-                                .ok_or_else(ProviderFailure::protocol)?
-                                .to_owned(),
-                            input: block.value["input"].clone(),
+                                .ok_or_else(ProviderFailure::protocol)?,
+                            input: &block.value["input"],
                         });
                     }
                 }
