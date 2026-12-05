@@ -320,12 +320,12 @@ impl CallSignal {
         outcome: &ai_domain::SettlementOutcome,
         environment: crate::pass::Environment,
     ) {
-        use ai_domain::{Capability, Charge, Stop};
+        use ai_domain::{Charge, Stop};
         let (seconds, turns) = match settlement.charge {
             Charge::Audio { seconds, turns, .. } => (Some(seconds), Some(turns)),
             _ => (None, None),
         };
-        let legs = (call.capability == Capability::Transcription).then_some(outcome.legs);
+        let legs = outcome.legs;
         let duration_ms = self.started.elapsed().as_millis() as u64;
         let late_frames = match self.late_frames {
             Some(count) => count.await.ok(),

@@ -1149,10 +1149,10 @@ Configuration, with the values the service ships with:
   arrived in that time, from a caller that had gone or one still stalled; more means the caller was
   still sending, as a stalled phone is and as one is that had already given the session up and is
   bridging. A cut the phone did not expect shows only on the phone's side, as a take the service
-  ended with `went_away`. A live session adds `legs`: how many legs its money moved through, one
-  more each time its reservation went on from one grant to another (§5.4), so a slice that spans two
-  grants adds one. It counts legs, not grants: a session that went from one grant to another and
-  back counts three.
+  ended with `went_away`. Every call's line carries `legs`: how many legs its money moved through,
+  one more each time its reservation went on from one grant to another (§5.4), so a slice adds one
+  leg for each grant it moves on to. It counts legs, not grants: a session that went from one grant
+  to another and back counts three.
 - A request refused before or at the pass, and one refused as `rate_limited` or `busy`, is counted by
   code; a `busy` count adds its `reason`: `process` for the process's calls, sessions or pictures,
   `draining` when the service is stopping, `arrivals` for the principal's new calls or pictures,
