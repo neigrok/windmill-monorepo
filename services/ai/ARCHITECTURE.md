@@ -32,12 +32,14 @@ as `policy.load`.
 A budget whose limit comes from the tier table, an own budget or a shared pool, takes the limit of
 the table the running service loaded wherever it is read: admission and the allowance decide under
 it, the operator doors show it and threshold crossings are judged against it. One domain rule,
-`TierTable::limit_in_force`, names that limit, and storage applies it to every budget row it reads,
-taking a pool's name from the row's budget key. A grant's budget keeps the amount it was funded
-with. An allowance read runs in a read-only snapshot on a pooled connection and counts a budget not
+`TierTable::limit_in_force`, names that limit while the budget's period is open, and storage applies
+it to every budget row it reads, taking a pool's name from the row's budget key; a key that does not
+parse names no pool. A budget whose period has ended keeps its stored limit, the one it last
+admitted a call under, and a grant's budget keeps the amount it was funded with. An allowance read runs in a read-only snapshot on a pooled connection and counts a budget not
 yet stored as unused; only admission writes a budget, inside the transaction that decides. Loading a
 table writes no stored limit, so a pool's crossings under a lowered limit are judged when money
-next moves on it.
+next moves on it. `ai_thresholds` keys a crossing by the limit it was reached under, so each
+crossing fires once for each limit.
 
 PostgreSQL holds only accounting metadata. A call records its provider, model, price version and
 rate snapshot, budget pins, usage counts, state and charge, and the token of the admission attempt

@@ -364,6 +364,19 @@ impl BudgetKind {
         Self::BackgroundDay,
     ];
 
+    pub fn tier(self) -> Option<Tier> {
+        match self {
+            Self::Installation => Some(Tier::Anonymous),
+            Self::AccountMonth => Some(Tier::Free),
+            Self::BackgroundAccountMonth => Some(Tier::Background),
+            Self::FreeMonth
+            | Self::FreeDay
+            | Self::Grant
+            | Self::BackgroundMonth
+            | Self::BackgroundDay => None,
+        }
+    }
+
     pub fn refusal(self) -> StaticCode {
         match self {
             Self::FreeMonth => StaticCode::FreeMonthExhausted,

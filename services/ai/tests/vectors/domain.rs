@@ -886,7 +886,8 @@ fn a_persons_pool_name_has_one_limit_and_background_work_stays_below_the_fuse() 
 }
 
 #[test]
-fn a_budget_takes_the_limit_its_tier_row_or_pool_sets_and_a_grant_keeps_its_funded_amount() {
+fn a_budget_takes_the_limit_its_tier_row_or_pool_sets_while_its_period_is_open_and_a_grant_keeps_its_funded_amount()
+ {
     let usd = |nanos: i64| NanoUsd::new(nanos).unwrap();
     let pool = |name: &str, limit: i64| {
         Some(PoolRule {
@@ -937,6 +938,7 @@ fn a_budget_takes_the_limit_its_tier_row_or_pool_sets_and_a_grant_keeps_its_fund
         spent: usd(4),
         held: usd(0),
     };
+    let now = 1_794_700_800_000;
     let limits = [
         stored(BudgetKind::Installation, None),
         stored(BudgetKind::AccountMonth, None),
@@ -949,8 +951,35 @@ fn a_budget_takes_the_limit_its_tier_row_or_pool_sets_and_a_grant_keeps_its_fund
         stored(BudgetKind::BackgroundDay, Some("free")),
         stored(BudgetKind::FreeMonth, Some("retired")),
     ]
-    .map(|budget| table.limit_in_force(&budget).nanos());
+    .map(|budget| table.limit_in_force(&budget, now).nanos());
     assert_eq!(limits, [10, 20, 30, 5, 1_000, 2_000, 100, 3_000, 300, 5]);
+    let dated = |kind: BudgetKind, pool: Option<&str>, period: Period| Budget {
+        period: Some(period),
+        ..stored(kind, pool)
+    };
+    let today = Period::day(now).unwrap();
+    let month = Period::month(now).unwrap();
+    let by_period = [
+        dated(BudgetKind::FreeDay, Some("free"), today),
+        dated(
+            BudgetKind::FreeDay,
+            Some("free"),
+            Period::day(today.start - 1).unwrap(),
+        ),
+        dated(BudgetKind::AccountMonth, None, month),
+        dated(
+            BudgetKind::AccountMonth,
+            None,
+            Period::month(month.start - 1).unwrap(),
+        ),
+        dated(
+            BudgetKind::BackgroundDay,
+            Some("free"),
+            Period::day(today.end).unwrap(),
+        ),
+    ]
+    .map(|budget| table.limit_in_force(&budget, now).nanos());
+    assert_eq!(by_period, [100, 5, 20, 5, 5]);
     let reached =
         [(49, 0), (50, 0), (40, 39), (40, 40), (95, 0), (95, 900)].map(|(spent, held)| {
             Budget {

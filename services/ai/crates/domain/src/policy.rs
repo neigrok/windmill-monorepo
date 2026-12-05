@@ -74,8 +74,10 @@ impl TierTable {
         })
     }
 
-    pub fn limit_in_force(&self, budget: &Budget) -> NanoUsd {
-        let amount = |tier| self.row(tier).ok().map(|row| row.amount);
+    pub fn limit_in_force(&self, budget: &Budget, now: i64) -> NanoUsd {
+        if budget.period.is_some_and(|period| !period.contains(now)) {
+            return budget.limit;
+        }
         let pool = |background: bool, pick: fn(&TierRule) -> Option<&PoolRule>| {
             self.rows
                 .iter()
@@ -85,14 +87,14 @@ impl TierTable {
                 .map(|pool| pool.limit)
         };
         match budget.kind {
-            BudgetKind::Installation => amount(Tier::Anonymous),
-            BudgetKind::AccountMonth => amount(Tier::Free),
-            BudgetKind::BackgroundAccountMonth => amount(Tier::Background),
             BudgetKind::FreeMonth => pool(false, |row| row.month_pool.as_ref()),
             BudgetKind::FreeDay => pool(false, |row| row.day_pool.as_ref()),
             BudgetKind::BackgroundMonth => pool(true, |row| row.month_pool.as_ref()),
             BudgetKind::BackgroundDay => pool(true, |row| row.day_pool.as_ref()),
-            BudgetKind::Grant => None,
+            own => own
+                .tier()
+                .and_then(|tier| self.row(tier).ok())
+                .map(|row| row.amount),
         }
         .unwrap_or(budget.limit)
     }

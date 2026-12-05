@@ -285,7 +285,8 @@ change, run the policy and accounting tests, then build a new image. A price is 
 minute as its field states; do not paste a per-million-token price into a per-token field. A changed
 limit decides calls and allowance reads, and shows in the budgets and principal doors, from the
 restart on. A pool's threshold crossings are judged against it when money next moves on the pool, as
-a call is admitted there or settles. A lowered limit refunds nothing: a budget left above it refuses
+a call is admitted there or settles, and a raised limit reports each crossing again as the pool
+reaches it. A budget whose period has ended keeps the limit it last admitted a call under. A lowered limit refunds nothing: a budget left above it refuses
 new calls as exhausted, and the calls it admitted still settle. A grant keeps the amount it was
 funded with.
 
@@ -303,7 +304,7 @@ accepting rebuilt history.
 
 The migrator refuses to start a binary when the database holds a migration the binary does not
 carry: it reports `ledger.connect` and exits with `database_unavailable`. Once
-`0004_grant_requested_start_and_legs.sql` has run, an image built before it does not start, so the
+`0005_threshold_limits.sql` has run, an image built before it does not start, so the
 oldest image a rollback can return to is the one that added that migration. Roll back to that image or a
 later one, and never loosen the migrator or delete a row from `_sqlx_migrations` to start an
 older image.

@@ -214,8 +214,9 @@ budget the table sets from the start of the service that loads it, not from the 
 period: an installation's lifetime allowance, an account's allowance for the month, its background
 month and each pool's current period among them (R-13). The internal doors (§6.5) show that limit,
 and a pool's threshold crossings (§5.7) are judged against it when money next moves on the pool. A
-budget whose new limit is below what it has spent and holds keeps both sums, and nothing is refunded
-or moved:
+budget whose period has ended keeps the limit it last admitted a call under: the doors show that
+one, and a call that settles there after the period is judged against it. A budget whose new limit
+is below what it has spent and holds keeps both sums, and nothing is refunded or moved:
 
 - every new call that would draw on it is refused, with its exhaustion code where no earlier check
   of §5.3 applies, until a raised limit leaves room for a call or, for a budget with a period, the
@@ -455,8 +456,9 @@ Binding mints no allowance and moves no cost into a grant.
   the total cannot hold is refused as `busy` before it is sent; it ends `unconsumed` and costs
   nothing.
 - **Thresholds.** When a free or background pool's `spent + held` first crosses 50%, 80% and 95% of
-  its limit in a period, the crossing is written in the transaction that caused it and reported once,
-  naming the pool's kind (§10). (R-2)
+  its limit in a period, the crossing is written in the transaction that caused it and reported once
+  for each limit it is reached under, naming the pool's kind (§10), so a raised limit warns again as
+  the pool nears it. (R-2)
 
 ### §5.8 The sweep
 

@@ -30,6 +30,14 @@ pub(crate) fn budget_key(kind: BudgetKind, owner: &str, period: Option<Period>) 
     )
 }
 
+pub(crate) fn budget_owner(kind: BudgetKind, key: &str) -> Option<&str> {
+    let (length, rest) = key
+        .strip_prefix(kind.as_str())?
+        .strip_prefix(':')?
+        .split_once(':')?;
+    rest.get(..length.parse().ok()?)
+}
+
 pub(crate) fn grant_budget_key(source: GrantSource, reference: &str, period: Period) -> String {
     budget_key(
         BudgetKind::Grant,
@@ -38,7 +46,7 @@ pub(crate) fn grant_budget_key(source: GrantSource, reference: &str, period: Per
     )
 }
 
-pub(crate) fn budget(row: &PgRow, tiers: &TierTable) -> Result<Budget, LedgerError> {
+pub(crate) fn budget(row: &PgRow, tiers: &TierTable, now: i64) -> Result<Budget, LedgerError> {
     let start: Option<i64> = value(row, "period_start")?;
     let end: Option<i64> = value(row, "period_end")?;
     let period = match (start, end) {
@@ -48,14 +56,7 @@ pub(crate) fn budget(row: &PgRow, tiers: &TierTable) -> Result<Budget, LedgerErr
     };
     let kind = parsed(row, "kind", BudgetKind::parse)?;
     let pool = if BudgetKind::SHARED.contains(&kind) {
-        let key: &str = value(row, "budget_key")?;
-        let owner = key
-            .strip_prefix(kind.as_str())
-            .and_then(|key| key.strip_prefix(':'))
-            .and_then(|key| key.split_once(':'))
-            .and_then(|(length, rest)| rest.get(..length.parse().ok()?))
-            .ok_or(Cause::Decode)?;
-        Some(owner.to_owned())
+        budget_owner(kind, value(row, "budget_key")?).map(str::to_owned)
     } else {
         None
     };
@@ -69,7 +70,7 @@ pub(crate) fn budget(row: &PgRow, tiers: &TierTable) -> Result<Budget, LedgerErr
         held: money(row, "held")?,
     };
     Ok(Budget {
-        limit: tiers.limit_in_force(&stored),
+        limit: tiers.limit_in_force(&stored, now),
         ..stored
     })
 }
@@ -204,4 +205,49 @@ pub(crate) fn price(row: &PgRow, call: &Call) -> Result<ModelPrice, LedgerError>
         source: value(row, "source")?,
         checked_at: value(row, "checked_at")?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_shared_budget_key_parses_back_to_its_pool_name() {
+        let periods = [
+            None,
+            Some(Period::new(0, 1).unwrap()),
+            Some(Period::month(1_794_700_800_000).unwrap()),
+        ];
+        for kind in BudgetKind::SHARED {
+            for name in [
+                "free",
+                "",
+                "7:fr:ee:ü:0",
+                "people:day",
+                "12",
+                ":",
+                "free-2",
+                "ü",
+            ] {
+                for period in periods {
+                    assert_eq!(
+                        budget_owner(kind, &budget_key(kind, name, period)),
+                        Some(name),
+                        "{} {name:?} {period:?}",
+                        kind.as_str()
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            [
+                "shared",
+                "free_month:x:free:0",
+                "free_month:9:free:0",
+                "free_day:4:free:0"
+            ]
+            .map(|key| budget_owner(BudgetKind::FreeMonth, key)),
+            [None, None, None, None]
+        );
+    }
 }
