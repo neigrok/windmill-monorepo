@@ -505,7 +505,7 @@ async fn a_caller_whose_connection_drops_without_closing_is_cut_as_gone_and_a_br
         assert_eq!(
             logs.calls(),
             vec![
-                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"closed","stop":"cut","state":"settled","reservation":17000000,"charged":283334,"http_status":101,"failure_kind":"None","seconds":1,"turns":1})
+                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"closed","stop":"cut","state":"settled","reservation":17000000,"charged":283334,"http_status":101,"failure_kind":"None","seconds":1,"turns":1,"legs":1})
             ]
         );
         live.finish().await;
@@ -804,8 +804,8 @@ async fn a_caller_that_goes_quiet_is_cut_as_gone_after_live_quiet_and_its_place_
             lines,
             vec![
                 json!({"level":"INFO","message":"refused","operation":"call.transcription","product":"ai","door":"public","code":"concurrency_exhausted","client":"ios","tier":"one","label":"talk","environment":"development"}),
-                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":quiet_call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"quiet","late_frames":0,"stop":"cut","state":"settled","reservation":17000000,"charged":283334,"http_status":101,"failure_kind":"None","seconds":1,"turns":1}),
-                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":bridge_call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","stop":"completed","state":"settled","reservation":17000000,"charged":0,"http_status":101,"failure_kind":"None","seconds":0,"turns":0}),
+                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":quiet_call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"quiet","late_frames":0,"stop":"cut","state":"settled","reservation":17000000,"charged":283334,"http_status":101,"failure_kind":"None","seconds":1,"turns":1,"legs":1}),
+                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":bridge_call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","stop":"completed","state":"settled","reservation":17000000,"charged":0,"http_status":101,"failure_kind":"None","seconds":0,"turns":0,"legs":1}),
             ]
         );
         live.finish().await;
@@ -1335,8 +1335,8 @@ async fn a_caller_that_stops_reading_is_cut_as_gone_unread_once_one_write_passes
         assert_eq!(
             logs.calls(),
             vec![
-                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":silent_call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"unread","stop":"cut","state":"settled","reservation":17000000,"charged":283334,"http_status":101,"failure_kind":"None","seconds":1,"turns":1}),
-                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":next_call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","stop":"completed","state":"settled","reservation":17000000,"charged":0,"http_status":101,"failure_kind":"None","seconds":0,"turns":0}),
+                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":silent_call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"unread","stop":"cut","state":"settled","reservation":17000000,"charged":283334,"http_status":101,"failure_kind":"None","seconds":1,"turns":1,"legs":1}),
+                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":next_call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","stop":"completed","state":"settled","reservation":17000000,"charged":0,"http_status":101,"failure_kind":"None","seconds":0,"turns":0,"legs":1}),
             ]
         );
         drop(silent);
@@ -1527,7 +1527,7 @@ async fn a_caller_whose_uplink_stalls_for_what_the_phone_rides_out_is_not_cut_an
             assert_eq!(
                 logs.calls().split_off(earlier),
                 vec![
-                    json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"quiet","late_frames":after_release,"stop":"cut","state":"settled","reservation":17000000,"charged":850000,"http_status":101,"failure_kind":"None","seconds":3,"turns":1})
+                    json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"quiet","late_frames":after_release,"stop":"cut","state":"settled","reservation":17000000,"charged":850000,"http_status":101,"failure_kind":"None","seconds":3,"turns":1,"legs":1})
                 ]
             );
             live.finish().await;
@@ -1637,7 +1637,7 @@ async fn a_caller_that_answers_no_ping_before_its_first_frame_is_cut_as_gone_una
         assert_eq!(
             logs.calls(),
             vec![
-                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"unanswered","stop":"cut","state":"settled","reservation":17000000,"charged":0,"http_status":101,"failure_kind":"None","seconds":0,"turns":0})
+                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"unanswered","stop":"cut","state":"settled","reservation":17000000,"charged":0,"http_status":101,"failure_kind":"None","seconds":0,"turns":0,"legs":1})
             ]
         );
         drop(caller);
@@ -1770,7 +1770,7 @@ async fn a_caller_that_resets_its_connection_while_the_service_waits_to_hand_it_
         assert_eq!(
             logs.calls(),
             vec![
-                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"closed","stop":"cut","state":"settled","reservation":17000000,"charged":283334,"http_status":101,"failure_kind":"None","seconds":1,"turns":1})
+                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"closed","stop":"cut","state":"settled","reservation":17000000,"charged":283334,"http_status":101,"failure_kind":"None","seconds":1,"turns":1,"legs":1})
             ]
         );
         live.finish().await;
@@ -1851,7 +1851,7 @@ async fn frames_a_caller_sends_while_its_quiet_cut_settles_are_counted_as_late()
         assert_eq!(
             logs.calls(),
             vec![
-                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"quiet","late_frames":resumed,"stop":"cut","state":"settled","reservation":17000000,"charged":283334,"http_status":101,"failure_kind":"None","seconds":1,"turns":1})
+                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"quiet","late_frames":resumed,"stop":"cut","state":"settled","reservation":17000000,"charged":283334,"http_status":101,"failure_kind":"None","seconds":1,"turns":1,"legs":1})
             ]
         );
         live.finish().await;

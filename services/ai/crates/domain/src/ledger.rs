@@ -293,24 +293,18 @@ pub enum GrantSource {
 pub enum GrantOutcome {
     Ok,
     Replay,
+    Recorded,
     Conflict,
     NotFound,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Stretch {
-    Whole,
-    Rest(Trim),
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Trim {
-    UnderADay,
-    ADayOrMore,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FundConflict {
-    Reference,
-    Empty,
-    Overlap,
+
+impl GrantOutcome {
+    pub fn answer(self) -> &'static str {
+        match self {
+            Self::Recorded => Self::Replay.as_str(),
+            _ => self.as_str(),
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AllowancePeriod {
@@ -347,9 +341,7 @@ labels!(Client, Client::Ios => "ios", Client::Android => "android", Client::Web 
 labels!(CallState, CallState::Reserved => "reserved", CallState::Dispatched => "dispatched", CallState::Settled => "settled", CallState::Unconsumed => "unconsumed", CallState::Assumed => "assumed");
 labels!(Stop, Stop::Completed => "completed", Stop::ToolCalls => "tool_calls", Stop::Truncated => "truncated", Stop::Declined => "declined", Stop::Cut => "cut");
 labels!(GrantSource, GrantSource::Subscription => "subscription", GrantSource::Owner => "owner");
-labels!(GrantOutcome, GrantOutcome::Ok => "ok", GrantOutcome::Replay => "replay", GrantOutcome::Conflict => "conflict", GrantOutcome::NotFound => "not_found");
-labels!(Trim, Trim::UnderADay => "under_a_day", Trim::ADayOrMore => "a_day_or_more");
-labels!(FundConflict, FundConflict::Reference => "reference", FundConflict::Empty => "empty", FundConflict::Overlap => "overlap");
+labels!(GrantOutcome, GrantOutcome::Ok => "ok", GrantOutcome::Replay => "replay", GrantOutcome::Recorded => "recorded_start", GrantOutcome::Conflict => "conflict", GrantOutcome::NotFound => "not_found");
 labels!(AllowancePeriod, AllowancePeriod::Lifetime => "lifetime", AllowancePeriod::CalendarMonthUtc => "calendar_month_utc", AllowancePeriod::BillingPeriod => "billing_period");
 labels!(BudgetKind, BudgetKind::Installation => "installation", BudgetKind::AccountMonth => "account_month", BudgetKind::FreeMonth => "free_month", BudgetKind::FreeDay => "free_day", BudgetKind::Grant => "grant", BudgetKind::BackgroundAccountMonth => "background_account_month", BudgetKind::BackgroundMonth => "background_month", BudgetKind::BackgroundDay => "background_day");
 
@@ -520,6 +512,7 @@ pub struct SettlementOutcome {
     pub charged: NanoUsd,
     pub excess: NanoUsd,
     pub replay: bool,
+    pub legs: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -543,8 +536,10 @@ pub struct Grant {
     pub reference: String,
     pub account_id: String,
     pub source: GrantSource,
+    pub requested_start: Option<i64>,
     pub period: Period,
     pub closed_at: Option<i64>,
+    pub budget_id: i64,
     pub amount: NanoUsd,
     pub spent: NanoUsd,
     pub held: NanoUsd,
@@ -552,20 +547,23 @@ pub struct Grant {
 
 impl Grant {
     pub fn in_force(&self, now: i64) -> bool {
-        self.period.contains(now) && self.closed_at.is_none_or(|end| now < end)
+        self.period.start <= now && now < self.expiry()
     }
-    pub fn effective_period(&self) -> Option<Period> {
-        let end = self
-            .closed_at
-            .unwrap_or(self.period.end)
-            .min(self.period.end);
-        if end <= self.period.start {
-            return None;
+
+    pub fn expiry(&self) -> i64 {
+        self.closed_at
+            .map_or(self.period.end, |closed_at| closed_at.min(self.period.end))
+    }
+
+    pub fn budget(&self) -> Budget {
+        Budget {
+            id: Some(self.budget_id),
+            kind: BudgetKind::Grant,
+            period: Some(self.period),
+            limit: self.amount,
+            spent: self.spent,
+            held: self.held,
         }
-        Some(Period {
-            start: self.period.start,
-            end,
-        })
     }
 }
 
@@ -607,6 +605,29 @@ pub struct Budget {
     pub limit: NanoUsd,
     pub spent: NanoUsd,
     pub held: NanoUsd,
+}
+
+#[derive(Clone, Debug)]
+pub struct Balance {
+    pub kind: BudgetKind,
+    pub limit: NanoUsd,
+    pub spent: NanoUsd,
+    pub held: NanoUsd,
+    pub remaining: NanoUsd,
+    pub resets_at: Option<i64>,
+}
+
+impl Balance {
+    pub fn of(budget: &Budget) -> Result<Self, StaticCode> {
+        Ok(Self {
+            kind: budget.kind,
+            limit: budget.limit,
+            spent: budget.spent,
+            held: budget.held,
+            remaining: budget.limit.remaining(budget.spent, budget.held)?,
+            resets_at: budget.period.map(|period| period.end),
+        })
+    }
 }
 
 pub struct PrincipalLedger {

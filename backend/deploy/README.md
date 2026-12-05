@@ -195,8 +195,8 @@ must be public.
   `SUBSCRIPTIONS_INTERNAL_ADDRESS`: rolled back to, it exits at start with `SUBSCRIPTIONS_INTERNAL_ADDRESS is
   malformed` and restarts in a loop, the run turns red at its health check, and Caddy answers `/v1/stores/*`
   with 502; dispatch with that commit or a newer one. An `ai-<sha>` built before the AI ledger's
-  `0003_sweep_outbox_and_attempts.sql` (`ai · the sweep reports each end from an outbox written in the
-  end's own transaction, so a sweep cut short loses no report`) refuses a ledger that has applied it:
+  `0004_grant_requested_start_and_legs.sql` (`ai · a call draws on the grant in force that expires soonest
+  with room for it, and every grant keeps the period it was funded for`) refuses a ledger that has applied it:
   rolled back to, it exits at start and restarts in a loop, and `/v1/calls/*` answers 502; dispatch
   with that commit or a newer one ([services/ai/RUNBOOK.md](../../services/ai/RUNBOOK.md)). Only the images go back: the run renders `.env` and ships `docker-compose.yml`, the Caddyfile and
   `deploy-production.sh` from the branch it is dispatched on (`main` only), and `migrate` applies the

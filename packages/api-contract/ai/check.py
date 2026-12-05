@@ -6,6 +6,7 @@ from decimal import Decimal
 import json
 from pathlib import Path
 import re
+import runpy
 
 
 def require(condition, reason):
@@ -49,7 +50,11 @@ def allowance(value, nullable=False):
     require(value['tier'] in {'anonymous', 'free', 'one'}, 'unknown tier')
     require(value['period'] in {'lifetime', 'calendar_month_utc', 'billing_period'}, 'unknown allowance period')
     amounts = {key: money(value[key]) for key in ['limit', 'used', 'reserved', 'remaining']}
-    require(amounts['remaining'] == max(0, amounts['limit'] - amounts['used'] - amounts['reserved']), 'remaining money differs')
+    left = max(0, amounts['limit'] - amounts['used'] - amounts['reserved'])
+    if value['tier'] == 'one':
+        require(left <= amounts['remaining'] <= amounts['limit'], 'remaining money differs')
+    else:
+        require(amounts['remaining'] == left, 'remaining money differs')
     integer(value['resetsAt'], nullable=True)
     integer(value['budgetResetsAt'], nullable=True)
     require((value['resetsAt'] is None) == (value['period'] == 'lifetime'), 'allowance reset differs')
@@ -471,6 +476,148 @@ def quiet_probes(config, talk):
     return len(probes)
 
 
+GRANT_CASES = {
+    'two_overlapping_monthlies_the_soonest_expiring_has_room', 'the_soonest_expiring_without_room_the_next_draws',
+    'a_reservation_equal_to_what_is_left_fits', 'three_grants_the_first_that_fits', 'none_has_room_while_the_sum_is_larger',
+    'every_grant_spent', 'a_grant_past_its_amount_hides_no_room_another_has', 'equal_expiries_go_by_start',
+    'equal_expiries_and_starts_go_by_reference_bytes', 'a_closed_grant_is_not_drawn_on_after_its_close',
+    'a_millisecond_before_the_close', 'at_the_close', 'a_close_after_the_period_end_keeps_the_end',
+    'a_close_brings_a_longer_grant_forward', 'the_refund_reversed', 'an_owner_grant_expiring_first_beside_a_subscription',
+    'an_owner_grant_beside_a_subscription_both_spent', 'a_subscription_expiring_first_beside_an_owner_grant',
+    'a_millisecond_before_the_renewal_starts', 'at_the_renewal_start',
+    'a_millisecond_after_the_renewal_starts', 'a_millisecond_before_the_earlier_expires', 'at_the_earlier_expiry',
+    'a_millisecond_after_the_earlier_expires', 'a_millisecond_before_the_last_expires', 'at_the_last_expiry',
+    'a_row_stored_before_the_migration_before_its_replay', 'a_row_stored_before_the_migration_after_its_replay',
+}
+GRANT_SEQUENCES = {
+    'overlapping_subscriptions_are_each_funded_as_sent', 'a_reference_answers_only_for_its_first_account_and_period',
+    'a_close_keeps_the_earliest_instant_and_a_reopen_clears_it', 'both_refunds_reversed',
+    'a_row_stored_before_the_migration_replays_once_and_takes_the_start_sent',
+}
+
+
+def stored_grant(value):
+    fields(value, 'reference accountId requestedStart period closedAt')
+    for key in ['reference', 'accountId']:
+        require(isinstance(value[key], str) and value[key], 'invalid grant identity')
+    period(value['period'])
+    integer(value['requestedStart'], nullable=True)
+    integer(value['closedAt'], nullable=True)
+    require(value['requestedStart'] in {None, value['period']['start']}, 'a grant stored apart from the start sent')
+
+
+def grant_allocation(vectors):
+    fields(vectors, 'cases sequences')
+    require({case['name'] for case in vectors['cases']} == GRANT_CASES, 'grant allocation cases differ')
+    require({sequence['name'] for sequence in vectors['sequences']} == GRANT_SEQUENCES, 'grant sequences differ')
+    for case in vectors['cases']:
+        fields(case, 'name at grants reservation draws allowance')
+        integer(case['at'])
+        reservation = money(case['reservation'])
+        rows = {}
+        for row in case['grants']:
+            fields(row, 'reference source period closedAt amount spent held')
+            require(row['source'] in {'subscription', 'owner'}, 'unknown grant source')
+            require(isinstance(row['reference'], str) and row['reference'] not in rows, 'a reference repeats')
+            period(row['period'])
+            integer(row['closedAt'], nullable=True)
+            stop = row['period']['end'] if row['closedAt'] is None else min(row['period']['end'], row['closedAt'])
+            amount, spent, held = (money(row[key]) for key in ['amount', 'spent', 'held'])
+            if row['period']['start'] <= case['at'] < stop:
+                rows[row['reference']] = dict(row, stop=stop, amount=amount, spent=spent, held=held, room=amount - spent - held >= reservation)
+        fitting = [row for row in rows.values() if row['room']]
+        if case['draws'] is None:
+            require(not fitting, 'a grant with room was passed over')
+        else:
+            drawn = rows.get(case['draws'])
+            require(drawn is not None and drawn['room'], 'the draw is not an eligible grant with room')
+            key = lambda row: (row['stop'], row['period']['start'], row['reference'].encode())
+            require(all(key(drawn) <= key(row) for row in fitting), 'the draw is not the first fit in expiry order')
+        if not rows:
+            require(case['allowance'] is None, 'an allowance without an eligible grant')
+            continue
+        shown = case['allowance']
+        allowance(dict(shown, capabilities={'text': {'large': 'large', 'medium': 'medium', 'small': 'small'}, 'transcription': True}))
+        subscriptions = [row for row in rows.values() if row['source'] == 'subscription']
+        reset = min(row['stop'] for row in subscriptions or rows.values())
+        require(shown['tier'] == 'one' and shown['resetsAt'] == reset, 'the allowance resets apart from its soonest subscription, or its soonest grant without one')
+        require(shown['period'] == ('billing_period' if subscriptions else 'calendar_month_utc'), 'the allowance period is not its resetting grant')
+        require([money(shown[key]) for key in ['limit', 'used', 'reserved']] == [sum(row[key] for row in rows.values()) for key in ['amount', 'spent', 'held']], 'the allowance is not the sum of its eligible grants')
+        require(money(shown['remaining']) == sum(max(0, row['amount'] - row['spent'] - row['held']) for row in rows.values()), 'the allowance remaining is not what its grants have left')
+        require((shown['code'] == 'subject_exhausted') == (money(shown['remaining']) == 0), 'the allowance code differs')
+        require(shown['budgetResetsAt'] == (reset if shown['code'] == 'subject_exhausted' else None), 'the budget reset differs')
+    for sequence in vectors['sequences']:
+        fields(sequence, 'name stored operations grants')
+        held = {}
+        for row in sequence['stored']:
+            stored_grant(row)
+            held[row['reference']] = dict(row, closes=[row['closedAt']] if row['closedAt'] is not None else [], sent=row['period'] if row['requestedStart'] is not None else None)
+        for operation in sequence['operations']:
+            kind = operation.get('operation')
+            require(kind in {'fund', 'close', 'reopen'}, 'unknown grant operation')
+            fields(operation, {'fund': 'operation reference accountId period answer', 'close': 'operation reference closedAt answer', 'reopen': 'operation reference answer'}[kind])
+            require(operation['answer'] in ({'ok', 'replay', 'conflict'} if kind == 'fund' else {'ok', 'not_found'}), 'unknown grant answer')
+            row = held.get(operation['reference'])
+            if kind == 'fund':
+                period(operation['period'])
+                require((operation['answer'] == 'ok') == (row is None), 'a new reference was not funded, or a held one funded twice')
+                if row is None:
+                    held[operation['reference']] = dict(accountId=operation['accountId'], period=operation['period'], closes=[], sent=operation['period'])
+                    continue
+                sent = operation['period']
+                replays = row['accountId'] == operation['accountId'] and (row['period'] == sent if row['sent'] else row['period']['end'] == sent['end'] and sent['start'] <= row['period']['start'])
+                require((operation['answer'] == 'replay') == replays, 'a fund answered against the period its reference holds')
+                if replays:
+                    row.update(period=sent, sent=sent)
+                continue
+            require((operation['answer'] == 'not_found') == (row is None), 'a door answered for a reference it does not hold')
+            if row is not None:
+                row['closes'] = row['closes'] + [operation['closedAt']] if kind == 'close' else []
+        final = sequence['grants']
+        for row in final:
+            stored_grant(row)
+        require([(row['accountId'].encode(), row['reference'].encode()) for row in final] == sorted((row['accountId'].encode(), row['reference'].encode()) for row in final), 'final grants are not ordered')
+        require({row['reference'] for row in final} == set(held), 'final grants differ from the references held')
+        for row in final:
+            expected = held[row['reference']]
+            require(row['closedAt'] == (min(expected['closes']) if expected['closes'] else None), 'a close kept a later instant')
+            require(row['period'] == expected['period'], 'a grant is stored apart from the period sent')
+            require((row['requestedStart'] is None) == (expected['sent'] is None), 'a grant records a start it was not sent')
+
+
+def grant_probes(vectors):
+    def case(v, name):
+        return next(case for case in v['cases'] if case['name'] == name)
+
+    def sequence(v, name):
+        return next(sequence for sequence in v['sequences'] if sequence['name'] == name)
+
+    probes = [
+        ('a later grant drawn first', lambda v: case(v, 'two_overlapping_monthlies_the_soonest_expiring_has_room').update(draws='second')),
+        ('a draw without room', lambda v: case(v, 'none_has_room_while_the_sum_is_larger').update(draws='first')),
+        ('a closed grant drawn on', lambda v: case(v, 'a_closed_grant_is_not_drawn_on_after_its_close').update(draws='first')),
+        ('a tie broken against the bytes', lambda v: case(v, 'equal_expiries_and_starts_go_by_reference_bytes').update(draws='a')),
+        ('an allowance of one grant', lambda v: case(v, 'two_overlapping_monthlies_the_soonest_expiring_has_room')['allowance'].update(limit='7', remaining='5')),
+        ('a reset at the latest end', lambda v: case(v, 'two_overlapping_monthlies_the_soonest_expiring_has_room')['allowance'].update(resetsAt=1797292800000)),
+        ('an allowance after the last expiry', lambda v: case(v, 'at_the_last_expiry').update(allowance=case(v, 'a_millisecond_before_the_last_expires')['allowance'])),
+        ('an unknown answer', lambda v: v['sequences'][0]['operations'][0].update(answer='funded')),
+        ('a close that conflicts', lambda v: sequence(v, 'both_refunds_reversed')['operations'][2].update(answer='conflict')),
+        ('an overlap refused', lambda v: sequence(v, 'overlapping_subscriptions_are_each_funded_as_sent')['operations'][1].update(answer='conflict')),
+        ('a replayed row that kept its stored start', lambda v: sequence(v, 'a_row_stored_before_the_migration_replays_once_and_takes_the_start_sent')['grants'][1]['period'].update(start=1796083200000)),
+        ('a close that kept the later instant', lambda v: sequence(v, 'a_close_keeps_the_earliest_instant_and_a_reopen_clears_it')['grants'][0].update(closedAt=1797292800000)),
+        ('a missing case', lambda v: v['cases'].pop()),
+    ]
+    for name, mutate in probes:
+        changed = copy.deepcopy(vectors)
+        mutate(changed)
+        try:
+            grant_allocation(changed)
+        except (ValueError, KeyError, TypeError):
+            continue
+        raise ValueError(f'checker accepted {name}')
+    return len(probes)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('path', nargs='?', type=Path, default=Path(__file__).resolve().parent / 'wire' / 'fixtures.json')
@@ -482,7 +629,11 @@ def main():
     config = (root / 'services/ai/crates/server/src/config.rs').read_text()
     talk = (root / 'docs/foundation/journal-talk.md').read_text()
     live_quiet_outlasts_the_phone(config, talk)
-    count = negative_probes(fixture) + quiet_probes(config, talk)
+    grants = Path(__file__).resolve().parent / 'grants'
+    require(runpy.run_path(str(grants / 'generate.py'))['content'] == (grants / 'allocation.json').read_text(), 'grant allocation vectors differ; regenerate with grants/generate.py')
+    vectors = json.loads((grants / 'allocation.json').read_text())
+    grant_allocation(vectors)
+    count = negative_probes(fixture) + quiet_probes(config, talk) + grant_probes(vectors)
     print(f'AI wire contracts verified; {count} independent negative probes rejected')
 
 

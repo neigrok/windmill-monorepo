@@ -82,7 +82,7 @@ tiers, so adding a tier adds a row and a plan value and no code.
 
 | | `anonymous` | `free` | `one` |
 |---|---|---|---|
-| Own budget | allowance of $0.25 for the installation's lifetime | allowance of $0.50 a UTC calendar month | the grant in force: $7 a funded period |
+| Own budget | allowance of $0.25 for the installation's lifetime | allowance of $0.50 a UTC calendar month | the grants in force: $7 a funded period each |
 | Shared budgets | free month $100, free day $5 | free month $100, free day $5 | none |
 | Calls in flight | 1 | 1 | 2 |
 | Calls started a minute | 30 | 30 | 60 |
@@ -205,7 +205,7 @@ A call draws on budgets, each with a limit and a period, and each holding two su
 |---|---|
 | `anonymous` | the installation's allowance, the free month, the free day |
 | `free` | the account's allowance for the month, the free month, the free day |
-| `one` | the grant in force |
+| `one` | the first grant in force with room for it (§5.5) |
 | `background` | the account's background month, the background month, the background day |
 
 A budget takes its limit from the tier table the running service loaded, except a grant's, which
@@ -224,8 +224,9 @@ has spent and holds keeps both sums, and nothing is refunded or moved:
 - a call it already admitted still ends and settles under §5.4, so its cost may take the budget
   further above its limit.
 
-- **INV-4.** A call is pinned to the tier, budgets and grant it was admitted under. Its cost lands in
-  those budgets whenever it ends; a later period or grant never funds it.
+- **INV-4.** A call is pinned to the tier, budgets and grant it was admitted under, and each further
+  slice of a live session to the grant it was reserved from (§6.6). Its cost lands in those budgets
+  whenever it ends; a later period or another grant never funds what was reserved under them.
 - **INV-5.** A call that draws on a grant draws on nothing else, and no other tier's call draws on a
   grant.
 
@@ -272,8 +273,9 @@ A call's reservation (D-12) is computed before admission:
   can hold, sends that cap to the provider, and refuses when `minTokens` does not fit. A `minTokens`
   above `maxTokens` or above the ceiling is `invalid_request`.
 - **Transcription.** A live session reserves one `LIVE_SLICE` of audio at the model's rate, and one
-  more before it forwards audio beyond what it has reserved. Each further slice passes checks 5 to 7
-  below against the budgets the call is pinned to; one that does not fit ends the session (§6.6).
+  more before it forwards audio beyond what it has reserved. Each further slice is reserved from the
+  grant §5.5 chooses for it at that instant; one that finds no grant in force, or none with room,
+  ends the session (§6.6).
 
 Admission is one database transaction that locks the principal's budgets and every shared budget the
 call draws on. It refuses with the first code that applies:
@@ -284,7 +286,7 @@ call draws on. It refuses with the first code that applies:
 | 2 | The installation is known as bound to an account (§5.6) | `device_bound` |
 | 3 | The tier lacks the capability | `funding_required` |
 | 4 | The principal's calls in flight are at the tier's limit, background work's and a person's counted apart | `concurrency_exhausted` |
-| 5 | The reservation fits the principal's own budget | `subject_exhausted` |
+| 5 | The reservation fits the principal's own budget, for a `one` account a grant in force (§5.5) | `subject_exhausted` |
 | 6 | It fits the free month, or for background work the background month | `free_month_exhausted`, `background_exhausted` |
 | 7 | It fits the free day, or for background work the background day | `free_day_exhausted`, `background_exhausted` |
 | 8 | For background work, it fits the background hour (§5.7) | `paused` |
@@ -319,11 +321,18 @@ refuses its next call as exhausted. (R-8)
 
 A live session ends `settled` at the price of the audio the service forwarded, by its own count:
 each turn's audio rounded up to a second, summed, at the model's rate a minute, the product rounded
-up to a nano-USD. Its reservation, in whole minutes, stays the ceiling (§8.2).
+up to a nano-USD. Its reservation, in whole minutes, stays the ceiling (§8.2). A session whose
+slices were reserved from more than one grant (§6.6) moves its money through them in the order its
+slices were reserved: what it spent fills each grant up to what that grant's slices reserved, what
+it holds fills what each has left, and the last grant takes the rest. Every slice is so charged
+once, to the grant it was reserved from, and the same order carries an `assumed` session's
+reservation and an operator's correction of one.
 
 A call that ends `unconsumed` releases its reservation. A call that ends `assumed` moves its whole
 reservation from `held` to `spent`: the service was not told less, so it counts the most. An operator
-who learns the true cost corrects it through the internal door (§6.5), which keeps both amounts.
+who learns the true cost corrects it through the internal door (§6.5), which keeps both amounts. A
+correction above the reservation is written whole, as a settlement's cost is, and its excess is
+reported (§10).
 
 A settlement that cannot be written is tried again for as long as the process lives, by the task
 that owns the call, which keeps the provider's counts and nothing else of the answer. After
@@ -340,38 +349,54 @@ ends a call is conditional on the state it leaves.
 
 ### §5.5 Grants
 
-Three operations, each idempotent, reached through the internal door (§6.5):
+An account can hold more than one grant at the same instant: two subscriptions, as two Apple
+Accounts bound to one Windmill account can ([subscriptions R-8](subscriptions.md#11-rulings)), a
+renewal the store dated before the period it renews ended, or an owner grant beside a subscription.
+Each grant keeps the period it was funded for, as sent.
+
+A grant is in force at an instant `t` while `start ≤ t < min(end, closedAt)`, its `closedAt` counting
+only when set; that bound is its expiry. The grants in force are ordered by expiry, then by start,
+then by reference compared bytewise, and:
+
+- A call draws on the first of them whose `amount − spent − held` is at least what the call
+  reserves, and on that grant alone: a call never splits across grants. A text call's reservation
+  here is the least it accepts, its input and `minTokens` of output (§5.3). The grant it draws on
+  then caps its output at what that grant holds, even when a later grant could hold its whole
+  `maxTokens`. So the grant that expires soonest is spent first, and a later one takes over when it
+  has no room.
+- When grants are in force and none has room, the call is refused `subject_exhausted`, even where
+  together they have more left than it reserves. When none is in force, the account is `free` (§3).
+- A live session chooses the grant for each further slice the same way, at the instant the slice
+  is reserved (§6.6).
+- The allowance sums what every grant in force has left (§6.3).
+
+Owner grants follow the same rule. Its cases are `packages/api-contract/ai/grants/allocation.json`,
+which this service's tests pass.
+
+Three operations, each idempotent, reached through the internal door (§6.5). None moves money:
+what was spent and held stays on the grant it was drawn on, and capacity a grant has left at its
+expiry is gone.
 
 - **Fund** `{reference, accountId, plan, period}` creates one grant of that plan's amount, source
-  `subscription`, and answers `ok`. Where the period's start falls inside the stretch a
-  `subscription` grant of the account holds, from that grant's start up to its `closedAt` or its
-  end, as a renewal the store dated before the period it renews ended does, the grant is funded from
-  that `closedAt` or end to the period's end; otherwise it is funded for the whole period. It answers
-  `conflict` and funds nothing when what would be funded is empty or overlaps another `subscription`
-  grant of the account up to its `closedAt`, and when the reference holds a grant of another
-  account, of another end, or starting earlier than the request's start. Where the reference holds a
-  grant of that account and end starting no earlier than the request's start, Fund answers `replay`
-  after deciding by the same rule, against the account's other `subscription` grants, where the
-  period would be funded from today; where that is earlier than the grant's start, the start moves
-  there: never later, never before the request's start, and never onto another grant's stretch. The
-  end, the amount, what was spent and held, and `closedAt` stay as they are, so a renewal funded from
-  the end of a grant still open here takes its own start back once that grant is closed and the
-  period is sent again.
-- **Close** `{reference, closedAt}` ends the grant at `min(end, closedAt)`. A grant already closed
-  keeps the earlier instant. A closed grant funds nothing after that instant and counts toward the
-  overlap rule only until it. What was spent stays spent. Closing a reference that funded nothing
-  answers `not_found` and changes nothing.
-- **Reopen** `{reference}` clears `closedAt`. It answers `conflict` when the reopened grant would
-  overlap another `subscription` grant, and `not_found` for a reference that funded nothing, so its
-  caller can fund the period instead.
-
-A grant is in force while the clock is inside its period and before its `closedAt`. A `subscription`
-grant and an `owner` grant may cover the same instant; calls then draw on the `subscription` grant,
-and the two are never combined. Capacity a grant has left at its end is gone.
+  `subscription`, for that period, and answers `ok`, whatever other grants the account holds. A
+  Fund of a reference that holds a grant answers `replay` when it names that grant's account and
+  period, and `conflict` otherwise, changing nothing. A grant stored before migration `0004` holds
+  the start it was funded from, which can be later than its period's; a Fund naming its account and
+  end and a start no later than the stored one moves the grant's start to the one sent, records it,
+  and answers `replay`, and from then on only that period replays (I-7).
+- **Close** `{reference, closedAt}` sets `closedAt`; a grant already closed keeps the earlier
+  instant. Closing a reference that funded nothing answers `not_found` and changes nothing.
+- **Reopen** `{reference}` clears `closedAt` and answers `ok`, or `not_found` for a reference that
+  funded nothing, so its caller can fund the period instead.
 
 These are ordered operations, not an unordered event set: Close before Fund returns `not_found`,
-and Reopen after Close restores the period. Replaying an operation is idempotent; reordering
-different operations can change the result.
+and Reopen after Close restores the period. Replaying an operation is idempotent; reordering the
+operations of one reference can change the result, and reordering those of different references
+cannot.
+
+This is this service's rule alone. Until the backend's ledger retires (I-8), an account with two
+subscriptions at once is funded differently in the two ledgers: the backend's funds a renewal dated
+inside a running period only from that period's end, and refuses an overlap.
 
 ### §5.6 An installation that became an account
 
@@ -424,7 +449,9 @@ Binding mints no allowance and moves no cost into a grant.
 One task runs at start and every `SWEEP_EVERY`:
 
 - a call left `reserved` by a task that is gone ends `unconsumed`;
-- a call left `dispatched` by another process instance, or by a task that is gone, ends `assumed`;
+- a call left `dispatched` by another process instance, or by a task that is gone, ends `assumed`,
+  a live session's reservation moving through its grants in the order its slices were reserved
+  (§5.4);
 - a call's row is deleted `CALL_RETENTION` after the call ended; the budgets keep their sums. (R-9)
   A withdrawn call's row is not kept: the withdrawal deletes it at once (§5.3), as a refused
   admission leaves none.
@@ -576,12 +603,23 @@ code, capabilities}`:
 
 - `period` is `lifetime`, `calendar_month_utc` (a free account, and an owner grant) or
   `billing_period` (a subscription grant); `resetsAt` is null for a lifetime.
+- A `one` account's allowance reads every grant in force (§5.5): `limit`, `used` and `reserved` are
+  their sums, and `remaining` sums what each grant has left, its `amount − spent − held` or 0 for a
+  grant past its amount. So `remaining` is `limit − used − reserved` plus `spent + held − amount` for
+  each grant past its amount, and a grant a settlement's or a correction's excess took past its
+  amount hides no room another grant has. Its `code` is `subject_exhausted` exactly when
+  `remaining` is 0.
+- A `one` account's `resetsAt` is the expiry of the soonest-expiring subscription grant in force, or
+  of the soonest-expiring grant when none in force is a subscription: the instant something comes
+  back, a renewal or the next owner grant, since no owner grant is funded while a grant is in force.
+  `period` is that grant's.
 - `code` is `ok`, or the refusal a call would meet now. `budgetResetsAt` is when the budget that code
   names returns: the end of the UTC day or month for a free pool, the end of the principal's own
-  period for its own budget, and null for every other code.
+  period for its own budget, `resetsAt` for a `one` account's grants, and null for every other code.
 - `capabilities` is `{text: {large, medium, small}, transcription}`: for each class, the class that
   would serve it, and whether the tier has transcription.
-- A positive `remaining` does not promise that a given call fits; its reservation may be larger.
+- A positive `remaining` does not promise that a given call fits; its reservation may be larger, and
+  for a `one` account, larger than what any one grant has left (§5.5).
 - No answer states a shared budget's amounts. The output cap admission chose is the one thing a
   caller can infer from: it is never more than the budgets held.
 
@@ -629,7 +667,7 @@ the grant routes' one caller (I-7).
 | `GET /internal/v1/calls/{id}` | operator | One call by the service's own `id`, with its principal. |
 | `GET /internal/v1/calls?state=&since=&callId=&before=` | operator | The calls that ended in a state since an instant, or that carry a caller's `callId`. |
 | `GET /internal/v1/budgets` | operator | The shared budgets, each provider's fuse and the background hour. |
-| `POST /internal/v1/calls/{id}/correct` | operator | State what an `assumed` call really cost, up or down. The budgets it was pinned to move by the difference. |
+| `POST /internal/v1/calls/{id}/correct` | operator | State what an `assumed` call really cost, up or down. The budgets it was pinned to move by the difference, a live session's through its grants in order (§5.4). |
 
 Fund takes `{"accountId":"…","plan":"one","period":{"start":0,"end":1}}`, with epoch
 milliseconds for the period. Close takes `{"closedAt":0}`; Reopen has no body. Their response is
@@ -724,9 +762,14 @@ Money:
 - The service counts the audio it forwards, by its bytes, and forwards none beyond what the call has
   reserved. A frame that would cross into a slice not yet reserved waits for that reservation; the
   service reads nothing more from the socket meanwhile.
-- A further slice is reserved only while the grant the call is pinned to is in force and the
-  provider's fuse is closed. With it the session's cost so far is written as `spent`, so the ledger
-  and the fuse see a long session as it runs and not only at its end.
+- A further slice is reserved from the grant §5.5 chooses at the instant it is reserved, and only
+  while the provider's fuse is closed. A session open when its grant expires, is closed or has no
+  room left goes on while another grant of the account has room: its next slice comes from that
+  grant, which the call is pinned to from then on, while the slices reserved before stay with the
+  grant they came from (§5.4). A session whose next slice finds no grant in force, as at the end of
+  the last funded one, ends `funding_required`; one whose grants in force all lack room ends
+  `subject_exhausted`. With each slice the session's cost so far is written as `spent`, so the
+  ledger and the fuse see a long session as it runs and not only at its end.
 - The service forwards no more audio than the time since `started` plus `LIVE_BURST`, and reads no
   faster. A recording cannot be pushed through at many times its speed.
 - `seconds` on `ended` and `failed` is the audio forwarded, which is what `charged` pays for. Audio
@@ -1047,7 +1090,9 @@ Configuration, with the values the service ships with:
   arrived in that time, from a caller that had gone or one still stalled; more means the caller was
   still sending, as a stalled phone is and as one is that had already given the session up and is
   bridging. A cut the phone did not expect shows only on the phone's side, as a take the service
-  ended with `went_away`.
+  ended with `went_away`. A live session adds `legs`: how many legs its money moved through, one
+  more each time a slice was reserved from another grant than the slice before (§5.4). It counts
+  legs, not grants: a session that went from one grant to another and back counts three.
 - A request refused before or at the pass, and one refused as `rate_limited` or `busy`, is counted by
   code; a `busy` count adds its `reason`: `process` for the process's calls, sessions or pictures,
   `draining` when the service is stopping, `arrivals` for the principal's new calls or pictures,
@@ -1055,31 +1100,29 @@ Configuration, with the values the service ships with:
   `share` for one principal's share of them. A line with
   the counts is written at most once a second and once more as the process exits.
 - The internal doors log `grant.fund`, `grant.close`, `grant.reopen` and `call.correct` with their
-  outcome. A `grant.fund` line also says what the Fund did, in fixed words with no id and no
-  instant: on `ok` and `replay`, `funded` is `whole`, `rest`, `moved` (a start moved back) or `kept`
-  (a replay that changed nothing), and a `rest` adds `trimmed`, `under_a_day` or `a_day_or_more`; on
-  `conflict`, `reason` is `reference`, `empty` or `overlap`. Admission logs `grant.owner` when it
+  outcome. A Fund that records the start of a grant stored before migration `0004` (§5.5) logs
+  `grant.fund` with `recorded_start` and answers `replay`. Admission logs `grant.owner` when it
   funds or refuses an owner grant and `installation.bind` when it records a binding. An admission
   whose ledger write answered `accounting_unavailable` logs `call.withdraw`: `withdrawn` with the
   call's `id`, `none` when its transaction had not committed, or the code when the withdrawal failed.
   The sweep logs `sweep.end` for each call it ends, from its outbox within a second of the end, and
   for each call it cannot end, with its code and, for `accounting_unavailable`, its cause.
 - Reported to Sentry under a static name, as errors: a failed admission, withdrawal or settlement
-  transaction, a settlement's excess, a call that ended `assumed`, a call the sweep cannot end, a
-  provider that refused the service's key or account, a binding the issuer contradicted, an owner
-  grant refused at the cap, a threshold crossing that cannot be read, and a tier table or price book
-  that does not load at start. A storage failure names its `cause`: one of `connection`,
-  `restarting`, `saturated`, `pool_timeout`, `statement_timeout`, `lock_timeout`, `serialization`,
-  `deadlock`, `read_only`, `deadline`, `lock_not_held`, `decode`, `row_not_found`, `protocol`,
-  `configuration`, `migration`, `stale_route`, `invariant` and `other`, or the database's
+  transaction, a settlement's or a correction's excess, a call that ended `assumed`, a call the sweep
+  cannot end, a provider that refused the service's key or account, a binding the issuer
+  contradicted, an owner grant refused at the cap, a threshold crossing that cannot be read, and a
+  tier table or price book that does not load at start. A storage failure names its `cause`: one of
+  `connection`, `restarting`, `saturated`, `pool_timeout`, `statement_timeout`, `lock_timeout`,
+  `serialization`, `deadlock`, `read_only`, `deadline`, `lock_not_held`, `decode`, `row_not_found`,
+  `protocol`, `configuration`, `migration`, `stale_route`, `invariant` and `other`, or the database's
   five-character SQLSTATE for any other database error. Every storage report, and every report of
   the sweep, is sent at most once a minute for each operation, code and cause, so an outage does not
   hide a missing table and a sweep that keeps meeting one refusal opens one report, not one a call. A tier
   table or price book that breaks a rule names the rule; one that cannot be read is
   `tiers_unreadable` or `prices_unreadable`, with no cause. As warnings: a
   threshold crossing, one Issue for each kind of pool, a fuse while it is open, the background hour
-  while it refuses, at most once an hour, `provider.failing`, and a Fund or Reopen that answered
-  `conflict`, since a paid period is then left unfunded. `provider.failing` counts, for each
+  while it refuses, at most once an hour, `provider.failing`, and a Fund that answered `conflict`,
+  since a paid period is then left unfunded. `provider.failing` counts, for each
   provider, the calls it was asked to serve that ended in the last `PROVIDER_TROUBLE_WINDOW`: a text
   call when its answer ends, a live session when it ends or when its provider session does not
   open. When at least `PROVIDER_TROUBLE_CALLS` ended and at least `PROVIDER_TROUBLE_PERCENT` of them
@@ -1142,23 +1185,27 @@ designed when the service is built, one integration at a time.
   queue of that work stays in the backend, and a refusal or an unreachable service leaves the work
   due. Such a call is background work (§3): Windmill's own budget for the account pays for it, and
   it takes the account's background slot, never one of the person's calls in flight. (R-18, R-19)
-- **I-7 Funding.** When a paid period is recorded, one grant is funded for that period, or, by the
-  rule the backend's ledger follows too, for its rest where it starts inside a grant the account
-  holds; its start moves back when a later Fund finds that stretch free (§5.5). When
-  it is refunded the grant is closed, and when the refund is reversed it is reopened
-  ([subscriptions §6.3](subscriptions.md#63-funding-the-ai-allowance)). While the backend's ledger
-  still has a caller, a paid period funds a grant in both ledgers, so nothing a subscriber has stops
-  working and Windmill's most for one subscriber is twice the tier's amount until that ledger
-  retires (R-16). The backend's follower of the subscription feed records the grant each paid
+- **I-7 Funding.** When a paid period is recorded, one grant is funded for that period, beside any
+  other the account holds (§5.5). When it is refunded the grant is closed, and when the refund is
+  reversed it is reopened ([subscriptions §6.3](subscriptions.md#63-funding-the-ai-allowance)).
+  While the backend's ledger still has a caller, a paid period funds a grant in both ledgers, so
+  nothing a subscriber has stops working and Windmill's most for one subscriber is twice the tier's
+  amount until that ledger retires (R-16); the two ledgers fund overlapping periods by their own
+  rules (§5.5). The backend's follower of the subscription feed records the grant each paid
   production period owes this service in the page that reads the period, and its grant sweep calls
   the grants door (§6.5) until this service takes it: soon after that page, every minute while it is
-  owed, once a day again for each grant of a running period, so a ledger of this service restored
-  from a backup is brought back to what the backend holds, and at once again for an account's grants
-  of running periods each time this service takes a Close of one of its grants, so a start that Close
-  frees moves back within a minute. No call waits on it (INV-15). Where this service answers
-  `conflict` (§5.5), that period funds no grant here: the backend reports a warning and asks again
-  each day and whenever this service takes a Close of one of the account's grants, and an erasure
-  closes the account's grants here. The amount a period funds has one
+  owed, and once a day again for each grant of a running period, so a ledger of this service restored
+  from a backup is brought back to what the backend holds. No call waits on it (INV-15). Where this
+  service answers `conflict`, the period's reference was first funded for another account or period
+  (§5.5), and that period funds no grant here: the backend reports a warning and asks again each day,
+  and an erasure closes the account's grants here. A grant stored before migration `0004` can hold
+  a later start than its paid period's, and a period refused then as an overlap holds no grant here;
+  the paid hours before such a start, and the refused period, are not in force until the backend's
+  Fund of that period arrives (§5.5). The backend owes every running period's grant to this service
+  once more, at the first backend deploy that carries the step: a schema step records that it ran,
+  and the migrate log says `period_grants: N grants of running periods owed to the AI service
+  again`. Its daily re-check of each running period's grant sends it again within 24 h as well. The
+  amount a period funds has one
   home, this service's tier table: while both ledgers fund a period, a check fails the build when the
   backend's `AI_ONE_PERIOD_USD` default differs from the `one` row's amount
   (`backend/test/deploy/ai_infrastructure_test.py`), and the buy sheet reads the backend's value until
@@ -1211,6 +1258,9 @@ What this service does differently from the backend's ledger, beyond moving it:
 - Each principal has a rate, and the fuse is kept per provider and survives a restart; the backend
   limits bursts per product and per network, and keeps one fuse in memory.
 - A repeated `callId` is matched by capability; the backend also compares the cost offered.
+- Two subscriptions of one account are each funded for their whole period and a call draws on the
+  grant in force that expires soonest with room for it (§5.5); the backend funds a renewal dated
+  inside a running period only from that period's end, and refuses an overlap.
 - Grants of different sources never conflict, as in the backend, and an account whose plan is `one`
   with no grant in force is `free`, as [subscriptions §6.3](subscriptions.md#63-funding-the-ai-allowance)
   says and the backend's code does not yet do.

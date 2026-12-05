@@ -326,6 +326,7 @@ impl CallSignal {
             Charge::Audio { seconds, turns, .. } => (Some(seconds), Some(turns)),
             _ => (None, None),
         };
+        let legs = (call.capability == Capability::Transcription).then_some(outcome.legs);
         let duration_ms = self.started.elapsed().as_millis() as u64;
         let late_frames = match self.late_frames {
             Some(count) => count.await.ok(),
@@ -364,6 +365,7 @@ impl CallSignal {
             cache_read = self.usage.map(|usage| usage.cache_read),
             seconds,
             turns,
+            legs,
             "call ended"
         );
     }

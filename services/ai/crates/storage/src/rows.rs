@@ -45,9 +45,11 @@ pub(crate) fn grant(row: &PgRow) -> Result<Grant, LedgerError> {
         reference: value(row, "reference")?,
         account_id: value(row, "account_id")?,
         source: parsed(row, "source", GrantSource::parse)?,
+        requested_start: value(row, "requested_start")?,
         period: Period::new(value(row, "period_start")?, value(row, "period_end")?)
             .map_err(|_| Cause::Decode)?,
         closed_at: value(row, "closed_at")?,
+        budget_id: value(row, "budget_id")?,
         amount: money(row, "limit_nanos")?,
         spent: money(row, "spent")?,
         held: money(row, "held")?,

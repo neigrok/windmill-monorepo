@@ -228,7 +228,8 @@ from a missing transcript or a disconnected caller.
 
 Send `POST /internal/v1/calls/<id>/correct` with `{"charged":"<exact USD>"}` and the operator
 secret. Read the call and its budgets again. The original charge remains visible; only the
-difference moves through the original pinned budgets. Repeating the same correction is safe.
+difference moves through the original pinned budgets, a live session's through its grants in the
+order its slices were reserved. Repeating the same correction is safe.
 Funding credentials cannot use this route. Do not repair sums with direct SQL.
 
 ## Fund, close and reopen
@@ -236,26 +237,40 @@ Funding credentials cannot use this route. Do not repair sums with direct SQL.
 The funding bearer can use only the grant routes. Fund with
 `PUT /internal/v1/grants/<reference>` and
 `{"accountId":"<opaque id>","plan":"one","period":{"start":<ms>,"end":<ms>}}`.
-Keep the funding reference stable on retries. A period whose start falls inside the stretch a
-subscription grant of the account holds, up to that grant's close or end, is stored from that close
-or end; read the stored period with `GET /internal/v1/principals/account/<id>` under the operator
-secret. `replay` confirms the same account and end for a start no later than the stored one, and
-moves the stored start back where the stretch before it has since been freed. `conflict` funds
-nothing and needs investigation at the funding source.
+Keep the funding reference stable on retries. A Fund of a new reference funds its whole period as
+sent, beside any other grant of the account. Of the grants in force, a call draws on the one that
+expires soonest with room for it, and the allowance shows what they have left together
+([ai-service.md](../../docs/foundation/ai-service.md) §5.5). Read each grant's period, close and sums
+with `GET /internal/v1/principals/account/<id>` under the operator secret. `replay` confirms the
+account and period the reference was first funded for. `conflict` means the reference was first
+funded for another account or period: it funds nothing and needs investigation at the funding
+source. An account refused `subject_exhausted` while its allowance shows more `remaining` than the
+call reserves holds grants none of which has room for that call alone.
 
-Each `grant.fund` line says what the Fund did. On `ok` and `replay`, `funded` is `whole`, `rest`,
-`moved` or `kept`; a `rest` adds `trimmed`, `under_a_day` or `a_day_or_more`. On `conflict`,
-`reason` is `reference` (the reference holds a grant of another account, of another end, or
-starting before the request), `empty` (nothing is left beside the account's grants) or `overlap`. A store's early
-renewal trims hours, so `rest` with `a_day_or_more` usually means a second subscription over a
-stretch already paid, or a Fund that reached the service before the Close of the grant it starts
-inside; the Close's next pass moves the second case's start back (`moved`).
+Close with `POST .../<reference>/close` and `{"closedAt":<ms>}`; a grant already closed keeps the
+earlier instant. Reopen with `POST .../<reference>/reopen`. An unknown reference returns
+`not_found`. Closing capacity never moves what an admitted call reserved into another grant; a live
+session reserves its next slice from the grant chosen then, or ends `funding_required` when none is
+in force. These routes manage subscription grants; owner grants are created only by verified owner
+access under the monthly cap. Grants change only through Fund, Close and Reopen: never edit
+`ai_grants` or a grant's budget with SQL.
 
-Close with `POST .../<reference>/close` and `{"closedAt":<ms>}`. Reopen with
-`POST .../<reference>/reopen`. An unknown reference returns `not_found`. A reopen that overlaps
-another subscription grant returns `conflict`. Closing capacity never moves an already admitted
-call into another grant. These routes manage subscription grants; owner grants are created only
-by verified owner access under the monthly cap.
+A grant stored before `0004_grant_requested_start_and_legs.sql` can hold a later start than its paid
+period's, and a period refused then as an overlap holds no grant. The paid hours before such a
+start, and the refused period, are not in force until the backend's Fund of that period arrives: a
+replay of such a grant takes the start sent, and the refused period's Fund answers `ok`. The backend
+owes every running period's grant once more at its first deploy that carries the step, which its
+migrate log reports as `period_grants: N grants of running periods owed to the AI service again`,
+and its daily re-check sends each running period's grant again within 24 h. Each Fund that records
+such a grant's start answers `replay` and logs `grant.fund` with `recorded_start`. Count the
+subscription grants of running periods whose start is still unrecorded, read-only:
+
+```sh
+psql "$AI_DATABASE_URL" -c "SELECT count(*) FROM ai_grants WHERE source='subscription' AND requested_start IS NULL AND period_end > (extract(epoch FROM now()) * 1000)::bigint"
+```
+
+A count above 0 a day after the backend's deploy is a grant whose Fund has not arrived, or named
+another account, another end or a later start and answered `conflict`.
 
 ## Change policy or rotate credentials
 
@@ -282,8 +297,8 @@ accepting rebuilt history.
 
 The migrator refuses to start a binary when the database holds a migration the binary does not
 carry: it reports `ledger.connect` and exits with `database_unavailable`. Once
-`0003_sweep_outbox_and_attempts.sql` has run, an image built before it does not start, so the oldest
-image a rollback can return to is the one that added that migration. Roll back to that image or a
+`0004_grant_requested_start_and_legs.sql` has run, an image built before it does not start, so the
+oldest image a rollback can return to is the one that added that migration. Roll back to that image or a
 later one, and never loosen the migrator or delete a row from `_sqlx_migrations` to start an
 older image.
 
