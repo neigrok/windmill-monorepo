@@ -663,10 +663,15 @@ latency intent, not a conformance item (§11):
   cursor covers settle in slices (§7.5 step 2), and a push answer's results apply in batches (§7.4).
   A batch's hold follows what its results name, never what the outbox or the journal holds besides:
   a result reads its own entry, the queued entries whose deltas, predictions or guards name a record
-  its receipt names, and the preimages of those records. A queued entry its receipt's versions move
-  is read and rewritten whole, so a result beside a large later entry that writes the same record
-  holds the writer for that entry's size: each of 1,000 entries of one birth beside a Delete of all
-  1,000 at most 13 ms on the M3 Pro Mac, beside a Delete of 5,000 up to 78 ms. One
+  its receipt names, and the preimages of those records. The Swift store reads and rewrites a queued
+  entry its receipt's versions move at those records alone: it finds their deltas and guards in the
+  stored entry and replaces them where they stand, with SQLite's JSON functions, never decoding or
+  encoding the rest, so the stored entry stays whole for every build that reads it (§7.8). It patches in
+  place only on a SQLite at least the version its byte-fidelity tests have passed on (3.51.0), read at the
+  open, and on any older one reads and writes such an entry whole. What such a
+  result still pays grows with that entry's bytes, which `PUSH_MAX_BYTES` bounds: each of 5,000 entries
+  of one birth beside a Delete of all 5,000 holds the writer at most about 20 ms on the M3 Pro Mac, and
+  beside an unsent Delete of 2 MB, the bound, about 27 ms a result, past the slice. One
   entry's own ACK is never split: its result is one transaction, whose hold grows linearly with that
   entry's own deltas and MAY pass `WRITER_SLICE_MS`: one entry of 5,000 opted births holds it about
   0.8 s on the M3 Pro Mac, and of 1,000 about 0.17 s.

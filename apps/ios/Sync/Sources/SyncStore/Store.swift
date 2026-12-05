@@ -15,6 +15,8 @@ public final class Store: Sendable {
   let planners: Planners
   // The records the open's reindex could not decode, left as they stand (`BatchWriter.reindex`); the engine reports them.
   public let unreadAtOpen: Int
+  // How an ACK restamps a later entry over this store's SQLite, settled at the open.
+  public let restampWrite: RestampWrite
 
   // Classifies the boundary without exposing SQLite messages, SQL arguments, paths or corrupted column values.
   public static func failureKind(_ error: any Error) -> String? {
@@ -28,30 +30,33 @@ public final class Store: Sendable {
   public convenience init(path: String, registry: Registry, limits: Limits = Limits(), crashPoints: CrashPoints = .none,
                           rewriteDeviceValue: @escaping DeviceValueRewrite = PushPlanner.keepDeviceValue,
                           commandResultWrites: @escaping CommandResultDeviceWrites = { _, _, _, _ in [] },
-                          pendingDeviceWork: @escaping PendingDeviceWork = { _, _ in [] }) throws {
+                          pendingDeviceWork: @escaping PendingDeviceWork = { _, _ in [] }, restampWrite: RestampWrite? = nil) throws {
     try self.init(writer: DatabasePool(path: path, configuration: Schema.configuration()), registry: registry, limits: limits,
                   crashPoints: crashPoints, rewriteDeviceValue: rewriteDeviceValue, commandResultWrites: commandResultWrites,
-                  pendingDeviceWork: pendingDeviceWork)
+                  pendingDeviceWork: pendingDeviceWork, restampWrite: restampWrite)
   }
 
   // The same schema, migrations and writer over one in-memory connection, for the step-mode harness.
   public static func inMemory(registry: Registry, limits: Limits = Limits(), crashPoints: CrashPoints = .none,
                               rewriteDeviceValue: @escaping DeviceValueRewrite = PushPlanner.keepDeviceValue,
                               commandResultWrites: @escaping CommandResultDeviceWrites = { _, _, _, _ in [] },
-                              pendingDeviceWork: @escaping PendingDeviceWork = { _, _ in [] }) throws -> Store {
+                              pendingDeviceWork: @escaping PendingDeviceWork = { _, _ in [] }, restampWrite: RestampWrite? = nil) throws -> Store {
     try Store(writer: DatabaseQueue(configuration: Schema.configuration()), registry: registry, limits: limits, crashPoints: crashPoints,
-              rewriteDeviceValue: rewriteDeviceValue, commandResultWrites: commandResultWrites, pendingDeviceWork: pendingDeviceWork)
+              rewriteDeviceValue: rewriteDeviceValue, commandResultWrites: commandResultWrites, pendingDeviceWork: pendingDeviceWork,
+              restampWrite: restampWrite)
   }
 
+  // `restampWrite` nil takes the one the SQLite under `writer` allows (`RestampWrite.allowed`).
   init(writer: any DatabaseWriter, registry: Registry, limits: Limits, crashPoints: CrashPoints,
        rewriteDeviceValue: @escaping DeviceValueRewrite, commandResultWrites: @escaping CommandResultDeviceWrites,
-       pendingDeviceWork: @escaping PendingDeviceWork) throws {
+       pendingDeviceWork: @escaping PendingDeviceWork, restampWrite: RestampWrite?) throws {
     self.writer = writer
     self.registry = registry
     self.limits = limits
     self.crashPoints = crashPoints
     planners = Planners(registry: registry, limits: limits, rewriteDeviceValue: rewriteDeviceValue, commandResultWrites: commandResultWrites,
                         pendingDeviceWork: pendingDeviceWork)
+    self.restampWrite = try restampWrite ?? RestampWrite.allowed(bySQLite: writer.read { try String.fetchOne($0, sql: "SELECT sqlite_version()") ?? "" })
     try Schema.migrator(crashPoints: crashPoints).migrate(writer)
     unreadAtOpen = try writer.write { db in
       let batchWriter = BatchWriter(StoreTransaction(db: db, registry: registry))
@@ -66,7 +71,7 @@ public final class Store: Sendable {
   // One Action: load and plan inside the transaction, write the batch, and commit.
   public func write<Value>(_ tx: TxName, _ body: (StoreTransaction) throws -> Planned<Value>) throws -> Written<Value> {
     try transaction(tx) { db in
-      let tx = StoreTransaction(db: db, registry: registry)
+      let tx = StoreTransaction(db: db, registry: registry, restampWrite: restampWrite)
       let planned = try body(tx)
       try BatchWriter(tx).apply(planned.batch)
       return Written(value: planned.value, events: planned.batch.events, change: planned.batch.change)
@@ -94,7 +99,7 @@ public final class Store: Sendable {
   // A consistent snapshot. Its read point comes once the body has read, while the read still holds its connection.
   public func read<Value>(_ body: (StoreTransaction) throws -> Value) throws -> Value {
     try writer.read { db in
-      let value = try body(StoreTransaction(db: db, registry: registry))
+      let value = try body(StoreTransaction(db: db, registry: registry, restampWrite: restampWrite))
       try crashPoints.hit(.read)
       return value
     }
@@ -105,6 +110,24 @@ public final class Store: Sendable {
   // A connection setting as SQLite reports it.
   func pragma(_ name: String) throws -> String {
     try writer.read { db in try String.fetchOne(db, sql: "PRAGMA \(name)") ?? "" }
+  }
+}
+
+// How an ACK restamps a later queued entry (§2.5, §7.7). `inPlace` reads it at its receipt's records alone and patches
+// those deltas and guards in the stored blobs with SQLite's JSON functions; `whole` reads, patches and writes it as an
+// entry. A patch is byte for byte the blob a whole write leaves only on a SQLite whose JSON rendering the byte-fidelity
+// tests have passed on (`RestampTests`), so in place needs at least that version, and every other SQLite writes whole.
+public enum RestampWrite: Sendable {
+  case inPlace
+  case whole
+
+  // The lowest SQLite version the byte-fidelity tests have passed on: 3.51.0, the iOS 26.3 simulator's.
+  static let provenFrom = [3, 51, 0]
+
+  static func allowed(bySQLite version: String) -> RestampWrite {
+    let parts = version.split(separator: ".").map { Int($0) ?? -1 }
+    guard parts.count == 3, !parts.contains(-1) else { return .whole }
+    return parts.lexicographicallyPrecedes(provenFrom) ? .whole : .inPlace
   }
 }
 

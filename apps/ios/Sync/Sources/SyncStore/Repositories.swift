@@ -28,6 +28,8 @@ public struct ActiveSeat: Hashable, Sendable {
 public struct StoreTransaction {
   let db: Database
   let registry: Registry
+  // How a push result restamps a later entry over this SQLite (`RestampWrite`).
+  var restampWrite = RestampWrite.whole
   // Each outbox entry decoded and indexed by record, by its local id's bytes.
   let decodedEntries = Decoded<[UInt8], IndexedEntry>()
   // Each replica's device rows, decoded whole.
@@ -102,7 +104,8 @@ public struct StoreTransaction {
     }
     let stored = notices ? try self.notices(of: handle) : nil
     return LoadedReplica(
-      meta: meta, outbox: outbox.read, entries: entries, unreadCommitOrder: outbox.unreadCommitOrder, leftReadyUnread: outbox.leftReadyUnread,
+      meta: meta, outbox: outbox.read, excerpts: try outbox.excerpted.map { try excerpt($0.localId, at: entries.records, guarded: $0.guarded) }, entries: entries,
+      unreadCommitOrder: outbox.unreadCommitOrder, leftReadyUnread: outbox.leftReadyUnread,
       projectionTargets: entries.projectionTargets ? try projectionTargets(of: handle) : [], confirmed: confirmed,
       visibleBounds: visibleBounds, staging: staging, spent: spent, cursors: cursors.records, known: try known(of: handle),
       notices: stored?.read, unreadNotices: stored?.unread ?? [], deviceRows: try deviceRows(of: handle), journal: loadedJournal, wholeScopes: false,
@@ -329,35 +332,59 @@ public struct StoreTransaction {
                                 arguments: [handle.value]))
   }
 
-  // The entries `selection` names, each found through an index by its local id alone, and the highest commit order among
-  // those left unread, above every one read.
-  func outbox(of handle: ReplicaHandle, _ selection: EntrySelection,
-              touching reads: [ScopeRef: RowSelection]) throws -> (read: [IndexedEntry], unreadCommitOrder: Int64, leftReadyUnread: Bool) {
-    if selection.all { return (try outbox(of: handle), 0, false) }
-    var queries: [(sql: String, arguments: StatementArguments)] = []
+  // The entries `selection` names, each found through an index by its local id alone; the queued entries only the records
+  // a push answer names name, which it reads at those records alone (`excerpt`) where it restamps in place, and whole
+  // otherwise; and the highest commit order among those left unread whole, above every one read.
+  func outbox(of handle: ReplicaHandle, _ selection: EntrySelection, touching reads: [ScopeRef: RowSelection]) throws
+    -> (read: [IndexedEntry], excerpted: [(localId: String, guarded: Bool)], unreadCommitOrder: Int64, leftReadyUnread: Bool) {
+    if selection.all { return (try outbox(of: handle), [], 0, false) }
+    var named: [[UInt8]: (localId: String, queued: Bool, guarded: Bool)] = [:]
     for record in selection.records {
       for table in ["outbox_touch", "outbox_guard"] {
-        queries.append(("""
-          SELECT outbox.local_id FROM \(table) JOIN outbox USING (local_id)
+        for row in try GRDB.Row.fetchAll(db.cachedStatement(sql: """
+          SELECT outbox.local_id, outbox.state IN ('held', 'ready') AS queued FROM \(table) JOIN outbox USING (local_id)
           WHERE \(table).scope = ? AND \(table).type = ? AND \(table).id = ? AND outbox.replica = ?
-          """, [record.scope.text, record.key.type, record.key.id.text, handle.value]))
+          """), arguments: [record.scope.text, record.key.type, record.key.id.text, handle.value]) {
+          let localId: String = row["local_id"]
+          let guarded = table == "outbox_guard" || named[Array(localId.utf8)]?.guarded == true
+          named[Array(localId.utf8)] = (localId, row["queued"], guarded)
+        }
       }
     }
+    var queries: [(sql: String, arguments: StatementArguments)] = []
     var leftReadyUnread = false
     var read: [[UInt8]: String] = [:]
     if let numbering = selection.numbering {
       queries.append(("SELECT local_id FROM outbox WHERE replica = ? AND state IN ('sent', 'held')", [handle.value]))
       queries.append(("SELECT local_id FROM outbox WHERE replica = ? AND orphan_of IS NOT NULL", [handle.value]))
+      // §7.4 a request ends at its first command entry, which goes or is held back, so numbering reads the ready entries
+      // through that one, `numbering` at most; a walk past them finds the load short and plans over every entry.
+      let next: [GRDB.Row]
+      do {
+        next = try GRDB.Row.fetchAll(db.cachedStatement(sql: """
+          SELECT local_id, json_type(CAST(intent AS TEXT), '$.cmd') IS NOT NULL AS command FROM outbox
+          WHERE replica = ? AND state = 'ready' ORDER BY commit_order LIMIT ?
+          """), arguments: [handle.value, numbering + 1])
+      } catch let error as DatabaseError where error.isMalformedJSON {
+        throw StoreError.corrupt("a ready entry's intent")
+      }
+      let through = next.prefix(numbering).firstIndex { $0["command"] as Bool }.map { $0 + 1 } ?? min(next.count, numbering)
+      let ready = next.prefix(through).map { $0["local_id"] as String }
+      leftReadyUnread = next.count > through
+      for localId in ready { read[Array(localId.utf8)] = localId }
       // §7.7 joined predictions: an acked command with a retained target and a projection no cursor covers yet holds back
-      // the entries that carry what it predicted there.
-      queries.append(("""
-        SELECT DISTINCT outbox.local_id FROM outbox JOIN outbox_projection USING (local_id)
-        WHERE outbox.replica = ? AND outbox.state = 'acked' AND outbox.write_targets IS NOT NULL AND outbox_projection.covered = 0
-        """, [handle.value]))
-      let ready = try String.fetchAll(db.cachedStatement(sql: "SELECT local_id FROM outbox WHERE replica = ? AND state = 'ready' ORDER BY commit_order LIMIT ?"),
-                                      arguments: [handle.value, numbering + 1])
-      leftReadyUnread = ready.count > numbering
-      for localId in ready.prefix(numbering) { read[Array(localId.utf8)] = localId }
+      // the ready entries that carry what it predicted there, so numbering reads those that touch a record a ready entry
+      // it reads touches.
+      if !ready.isEmpty {
+        queries.append(("""
+          SELECT DISTINCT outbox.local_id FROM outbox_touch AS ready CROSS JOIN outbox_touch AS acked
+            ON acked.scope = ready.scope AND acked.type = ready.type AND acked.id = ready.id
+          CROSS JOIN outbox ON outbox.local_id = acked.local_id
+          WHERE ready.local_id IN (SELECT value FROM json_each(?)) AND outbox.replica = ? AND outbox.state = 'acked'
+            AND outbox.write_targets IS NOT NULL
+            AND EXISTS (SELECT 1 FROM outbox_projection WHERE outbox_projection.local_id = outbox.local_id AND outbox_projection.covered = 0)
+          """, [JSON.array(ready.map { .string($0) }).jcsText, handle.value]))
+      }
     }
     for (scope, rows) in reads {
       if rows.all { queries += Self.entries(in: scope, of: handle) }
@@ -405,11 +432,74 @@ public struct StoreTransaction {
         read[Array(localId.utf8)] = localId
       }
     }
+    var excerpted: [(localId: String, guarded: Bool)] = []
+    for (bytes, found) in named where read[bytes] == nil {
+      if found.queued && restampWrite == .inPlace { excerpted.append((found.localId, found.guarded)) } else { read[bytes] = found.localId }
+    }
     let highest = try GRDB.Row.fetchAll(
       db.cachedStatement(sql: "SELECT local_id, commit_order FROM outbox WHERE replica = ? ORDER BY commit_order DESC LIMIT ?"),
       arguments: [handle.value, read.count + 1])
     let unread = highest.first { read[Array(($0["local_id"] as String).utf8)] == nil }
-    return (try entries(Array(read.values)), unread?["commit_order"] ?? 0, leftReadyUnread)
+    return (try entries(Array(read.values)), excerpted, unread?["commit_order"] ?? 0, leftReadyUnread)
+  }
+
+  // §7.7 a queued entry as an ACK restamps it, read at `records` alone: SQLite's JSON functions walk its stored deltas and
+  // guards and return those whose scope, type and id, or for an id that is not a string its scope and type, one of the
+  // records has, and only those are decoded, each kept where the record matches whole; its guards only where the guard
+  // index says one names a record (`guarded`). The entry is never decoded; one whose stored blobs SQLite cannot parse, or
+  // whose deltas or guards do not decode, is corrupt.
+  func excerpt(_ localId: String, at records: Set<RecordAddress>, guarded: Bool) throws -> EntryExcerpt {
+    do {
+      guard let head = try GRDB.Row.fetchOne(db.cachedStatement(sql: "SELECT local_id, commit_order, scope, stamp FROM outbox WHERE local_id = ?"),
+                                             arguments: [localId]) else { throw StoreError.corrupt("outbox entry \(localId)") }
+      let separator = "\u{1F}"
+      let exact = JSON.array(records.compactMap { record in record.key.id.string.map { .string([record.scope.text, record.key.type, $0].joined(separator: separator)) } })
+      let typed = JSON.array(records.filter { $0.key.id.string == nil }.map { .string([$0.scope.text, $0.key.type].joined(separator: separator)) })
+      let matches = { (scope: String, value: String) in """
+        ((\(scope) || char(31) || (\(value) ->> '$.t') || char(31) || (\(value) ->> '$.id')) IN (SELECT value FROM json_each(?2))
+          OR (\(scope) || char(31) || (\(value) ->> '$.t')) IN (SELECT value FROM json_each(?3)))
+        """ }
+      let scopes = try String.fetchAll(db.cachedStatement(sql: """
+        SELECT p.value ->> '$.scope' FROM outbox, json_each(CAST(outbox.predictions AS TEXT)) AS p WHERE outbox.local_id = ? ORDER BY CAST(p.key AS INTEGER)
+        """), arguments: [localId]).map { try ScopeRef($0) }
+      let arguments: StatementArguments = [localId, exact.jcsText, typed.jcsText]
+      let scope = try ScopeRef(head["scope"] as String)
+      var deltas: [DeltaPlace: Delta] = [:]
+      for row in try GRDB.Row.fetchAll(db.cachedStatement(sql: """
+        SELECT 0 AS part, 0 AS projection, CAST(d.key AS INTEGER) AS at, d.value AS item
+          FROM outbox, json_each(CAST(outbox.intent AS TEXT), '$.d') AS d WHERE outbox.local_id = ?1 AND \(matches("outbox.scope", "d.value"))
+        UNION ALL
+        SELECT 1, 0, CAST(d.key AS INTEGER), d.value
+          FROM outbox, json_each(CAST(outbox.predict AS TEXT)) AS d WHERE outbox.local_id = ?1 AND \(matches("outbox.scope", "d.value"))
+        UNION ALL
+        SELECT 2, CAST(p.key AS INTEGER), CAST(d.key AS INTEGER), d.value
+          FROM outbox, json_each(CAST(outbox.predictions AS TEXT)) AS p, json_each(p.value, '$.d') AS d
+          WHERE outbox.local_id = ?1 AND \(matches("(p.value ->> '$.scope')", "d.value"))
+        """), arguments: arguments) {
+        let place: DeltaPlace = switch row["part"] as Int {
+        case 0: .intent(row["at"])
+        case 1: .predict(row["at"])
+        default: .projection(row["projection"], row["at"])
+        }
+        let delta = try Delta(json: JSON(parsing: row["item"] as String))
+        let written = if case .projection(let p, _) = place { scopes[p] } else { scope }
+        if records.contains(RecordAddress(scope: written, key: delta.key)) { deltas[place] = delta }
+      }
+      var guards: [Int: Guard] = [:]
+      for row in !guarded ? [] : try GRDB.Row.fetchAll(db.cachedStatement(sql: """
+        SELECT CAST(g.key AS INTEGER) AS at, g.value AS item
+          FROM outbox, json_each(CAST(outbox.intent AS TEXT), '$.guard') AS g WHERE outbox.local_id = ?1 AND \(matches("outbox.scope", "g.value"))
+        """), arguments: arguments) {
+        let guarded = try Guard(json: JSON(parsing: row["item"] as String))
+        if records.contains(RecordAddress(scope: scope, key: guarded.key)) { guards[row["at"]] = guarded }
+      }
+      return EntryExcerpt(localId: localId, commitOrder: head["commit_order"], scope: scope, stamp: try Stamp(head["stamp"] as String),
+                          projectionScopes: scopes, deltas: deltas, guards: guards)
+    } catch let error as DatabaseError where !error.isMalformedJSON {
+      throw error
+    } catch {
+      throw StoreError.corrupt("outbox entry \(localId)")
+    }
   }
 
   // Every entry with effects in `scope`, by its local id: a legacy entry of it, and an opted entry projecting into it.
@@ -795,6 +885,11 @@ public struct OutboxTally: Sendable, Hashable {
   }
 
   public var isEmpty: Bool { held + ready + sent + acked == 0 }
+}
+
+extension DatabaseError {
+  // SQLite's JSON functions found a stored blob that is not JSON: the store's record is corrupt, not SQLite.
+  var isMalformedJSON: Bool { resultCode == .SQLITE_ERROR && message?.contains("malformed JSON") == true }
 }
 
 public enum StoreError: Error, Hashable, CustomStringConvertible {

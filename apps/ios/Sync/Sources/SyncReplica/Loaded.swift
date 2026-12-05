@@ -11,6 +11,8 @@ public struct LoadedReplica: Sendable {
   // The entries the load read and every one written since, in commit order: the whole outbox, or what `entrySelection`
   // names, and then `unreadCommitOrder` is the highest commit order among the entries it left unread, 0 when none.
   private(set) var loadedEntries: [IndexedEntry]
+  // The queued entries a push answer's load read only at the records its receipts name, in commit order (§7.7).
+  private(set) var loadedExcerpts: [EntryExcerpt]
   let entrySelection: EntrySelection
   let unreadCommitOrder: Int64
   // A numbering load left ready entries unread past the ones it read.
@@ -43,13 +45,15 @@ public struct LoadedReplica: Sendable {
 
   // Cursors, known scopes and staging digests are always loaded whole; rows, outbox entries, notices and the journal as a
   // planner needs, `notices` nil when they were not loaded. Device rows are keyed by product, then by their key's bytes.
-  public init(meta: ReplicaMeta, outbox: [IndexedEntry] = [], entries: EntrySelection = .every, unreadCommitOrder: Int64 = 0, leftReadyUnread: Bool = false,
+  public init(meta: ReplicaMeta, outbox: [IndexedEntry] = [], excerpts: [EntryExcerpt] = [], entries: EntrySelection = .every,
+              unreadCommitOrder: Int64 = 0, leftReadyUnread: Bool = false,
               projectionTargets: [ScopeRef] = [], confirmed: [ScopeRef: Rows] = [:], visibleBounds: [ScopeRef: [String: Int]] = [:],
               staging: [ScopeRef: Staging] = [:], spent: [ScopeRef: [RecordKey: SpentID]] = [:], cursors: [ScopeRef: CursorRecord] = [:],
               known: [ScopeRef: KnownKind] = [:], notices: [Notice]? = [], unreadNotices: [UnreadNotice] = [], deviceRows: [String: JSON.Object] = [:],
               journal: LoadedJournal = .whole(Journal()), wholeScopes: Bool, isActive: Bool = false) {
     self.meta = meta
     loadedEntries = outbox.sorted { $0.entry.commitOrder < $1.entry.commitOrder }
+    loadedExcerpts = excerpts.sorted { $0.commitOrder < $1.commitOrder }
     entrySelection = entries
     self.unreadCommitOrder = unreadCommitOrder
     self.leftReadyUnread = leftReadyUnread
@@ -200,6 +204,14 @@ public struct LoadedReplica: Sendable {
     }.map(\.entry)
   }
 
+  // The queued entries after `commitOrder` that `queued(after:naming:)` finds, each at `records`, with those the load read
+  // only at its receipts' records, in commit order: what an ACK's accepted versions restamp (§7.7).
+  public func excerpts(after commitOrder: Int64, at records: Set<RecordAddress>) -> [EntryExcerpt] {
+    let whole = queued(after: commitOrder, naming: records).map { EntryExcerpt(of: $0, at: records) }
+    let read = loadedExcerpts.filter { $0.commitOrder > commitOrder && $0.names(records) }
+    return (whole + read).sorted { $0.commitOrder < $1.commitOrder }
+  }
+
   // The sent entry numbered `n`, which a push result answers.
   public func sentEntry(numbered n: Int64) -> OutboxEntry? {
     precondition(entrySelection.all || entrySelection.numbered.contains(n), "the sent entry \(n) was read but not loaded")
@@ -328,6 +340,15 @@ public struct LoadedReplica: Sendable {
                    "\(entry.localId) is another entry's local id, which is unique on the device")
       loadedEntries.removeAll { $0.entry.localId.utf8.elementsEqual(entry.localId.utf8) }
       loadedEntries.insert(IndexedEntry(entry), at: loadedEntries.firstIndex { $0.entry.commitOrder > entry.commitOrder } ?? loadedEntries.endIndex)
+    case .patchEntry(let excerpt):
+      if let index = loadedEntries.firstIndex(where: { $0.entry.localId.utf8.elementsEqual(excerpt.localId.utf8) }) {
+        loadedEntries[index] = IndexedEntry(excerpt.patched(loadedEntries[index].entry))
+      } else {
+        guard let index = loadedExcerpts.firstIndex(where: { $0.localId.utf8.elementsEqual(excerpt.localId.utf8) }) else {
+          preconditionFailure("\(excerpt.localId) was patched but not read")
+        }
+        loadedExcerpts[index] = excerpt
+      }
     case .deleteEntry(let localId): loadedEntries.removeAll { $0.entry.localId.utf8.elementsEqual(localId.utf8) }
     case .putRow(let scope, let row):
       precondition(confirmed[scope] != nil || wholeScopes, "the rows of \(scope) were written but not loaded")
@@ -527,6 +548,9 @@ public struct LoadedReplica: Sendable {
       change.outbox = true
       let previous = previousEntry ?? self.entry(entry.localId)
       for effect in entry.effects() + (previous?.effects() ?? []) { change.touch(effect.scope, effect.deltas.map(\.key)) }
+    case .patchEntry(let excerpt):
+      change.outbox = true
+      for (place, delta) in excerpt.deltas { change.touch(excerpt.scope(of: place), [delta.key]) }
     case .deleteEntry(let localId):
       change.outbox = true
       if let entry = entry(localId) { for effect in entry.effects() { change.touch(effect.scope, effect.deltas.map(\.key)) } }

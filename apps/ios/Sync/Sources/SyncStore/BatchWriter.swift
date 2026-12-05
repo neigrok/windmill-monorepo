@@ -13,12 +13,14 @@ import SyncReplica
 // entries and device rows it keeps true: each entry, and each replica's device rows, it writes are marked written there.
 
 struct BatchWriter {
+  let transaction: StoreTransaction
   let db: Database
   let registry: Registry
   let decodedEntries: Decoded<[UInt8], IndexedEntry>
   let decodedDeviceRows: Decoded<ReplicaHandle, [String: JSON.Object]>
 
   init(_ tx: StoreTransaction) {
+    transaction = tx
     db = tx.db
     registry = tx.registry
     decodedEntries = tx.decodedEntries
@@ -61,6 +63,7 @@ struct BatchWriter {
       try db.execute(sql: "UPDATE replica SET id = ? WHERE handle = ?", arguments: [id, replica.value])
       handles.renamed(replica, to: id)
     case .putEntry(let entry): try put(entry, in: replica)
+    case .patchEntry(let excerpt): try patch(excerpt, in: replica)
     case .deleteEntry(let localId):
       decodedEntries.wrote(Array(localId.utf8))
       try db.execute(sql: "DELETE FROM outbox WHERE local_id = ? AND replica = ?", arguments: [localId, replica.value])
@@ -332,6 +335,42 @@ struct BatchWriter {
         .execute(arguments: [entry.localId, projection.scope.text, projection.resultSeq, projection.covered])
     }
   }
+
+  // A queued entry restamped in place (§7.7): each delta and guard of the excerpt replaces the one at its place in the
+  // stored blobs, which SQLite rewrites without the engine decoding the rest, so the blobs read as a put of the whole
+  // entry writes them. A restamp moves stamps only, so the entry's touch, guard and projection rows stand. Over a SQLite
+  // that restamps whole (`RestampWrite`), and for an excerpt past `patchedPlaces` places, the entry is read, patched and
+  // written whole: one pass over the entry, where a patch would take one a statement of places.
+  func patch(_ excerpt: EntryExcerpt, in replica: ReplicaHandle) throws {
+    let count = excerpt.deltas.count + excerpt.guards.count
+    guard transaction.restampWrite == .inPlace, count <= Self.patchedPlaces else {
+      guard let stored = try transaction.entries([excerpt.localId]).first?.entry else { throw StoreError.corrupt("outbox entry \(excerpt.localId)") }
+      return try put(excerpt.patched(stored), in: replica)
+    }
+    decodedEntries.wrote(Array(excerpt.localId.utf8))
+    var paths: [String: [(path: String, value: String)]] = [:]
+    for (place, delta) in excerpt.deltas.sorted(by: { $0.key < $1.key }) {
+      switch place {
+      case .intent(let index): paths["intent", default: []].append(("$.d[\(index)]", delta.json.jcsText))
+      case .predict(let index): paths["predict", default: []].append(("$[\(index)]", delta.json.jcsText))
+      case .projection(let p, let index): paths["predictions", default: []].append(("$[\(p)].d[\(index)]", delta.json.jcsText))
+      }
+    }
+    for (index, guarded) in excerpt.guards.sorted(by: { $0.key < $1.key }) {
+      paths["intent", default: []].append(("$.guard[\(index)]", guarded.json.jcsText))
+    }
+    let columns = paths.keys.sorted()
+    let sets = columns.map { column in
+      "\(column) = CAST(json_replace(CAST(\(column) AS TEXT)\(String(repeating: ", ?, json(?)", count: paths[column]!.count))) AS BLOB)"
+    }
+    let arguments: [(any DatabaseValueConvertible)?] = columns.flatMap { paths[$0]!.flatMap { [$0.path, $0.value] } } + [excerpt.localId, replica.value]
+    try db.execute(sql: "UPDATE outbox SET \(sets.joined(separator: ", ")) WHERE local_id = ? AND replica = ?", arguments: StatementArguments(arguments))
+    guard db.changesCount == 1 else { throw StoreError.corrupt("outbox entry \(excerpt.localId)") }
+    try db.cachedStatement(sql: "DELETE FROM outbox_reindex WHERE local_id = ?").execute(arguments: [excerpt.localId])
+  }
+
+  // The most places one patch replaces: two arguments each to one json_replace, under the 127 arguments SQLite takes.
+  static let patchedPlaces = 60
 
   // The records an entry's guards name, in its scope, in `outbox_guard`; written, the entry leaves `outbox_reindex`.
   func putGuards(of localId: String, in scope: ScopeRef, _ guards: [Guard]) throws {

@@ -183,7 +183,7 @@ struct BatchWriterTests {
     let naming = { (scope: ScopeRef) in
       try store.read { tx in
         try tx.replica(replica, entries: EntrySelection(records: [RecordAddress(scope: scope, key: guarded)]), journal: .unread)!
-          .queued(after: 0, naming: [RecordAddress(scope: scope, key: guarded)]).map(\.localId)
+          .excerpts(after: 0, at: [RecordAddress(scope: scope, key: guarded)]).map(\.localId)
       }
     }
     #expect(try naming(new) == ["g/0"])

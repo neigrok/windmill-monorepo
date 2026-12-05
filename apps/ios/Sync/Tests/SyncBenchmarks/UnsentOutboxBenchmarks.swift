@@ -24,8 +24,9 @@ import Testing
 // 5,000 records or as 1,000 or 5,000 entries of one, then one Delete of all N opted into Undo, which journals N
 // preimages, and the push that acknowledges them all. Each of the ACK's transactions holds the store's writer; the
 // longest of the births' transactions, the Delete still unsent beside them, is held to WRITER_SLICE_MS (§2.5) for the
-// entries of one, since each result batch reads what its receipts name, never the outbox or the act whole. One entry's own
-// ACK, a plant's or the Delete's, is one transaction, which grows with that entry, and is reported.
+// entries of one, since each result batch reads what its receipts name, never the outbox or the act whole, and restamps
+// the Delete at those records in place. One entry's own ACK, a plant's or the Delete's, is one transaction, which grows
+// with that entry, and is reported. And the births' ACKs beside an unsent Delete at the push bound, about 2 MB.
 // And the open of a store of the schema before, v6, holding 10,000 such entries and the Delete's act of 5,000
 // preimages: its migration and the reindex that takes the act in.
 extension Benchmarks {
@@ -370,6 +371,68 @@ extension Benchmarks {
 }
 
 extension Benchmarks.UnsentOutbox {
+  // A later entry at the push bound: about 26,000 days planted in entries of 500 and acknowledged, then 200 opted births,
+  // then one atomic Delete of every day, its intent just under PUSH_MAX_BYTES, still unsent. Each birth's receipt names
+  // a day the Delete removes, so each result restamps the largest entry the outbox can hold; each of the births'
+  // transactions is held to WRITER_SLICE_MS (§2.5), and the machine's load average is printed beside it.
+  @Test func theAckOfABirthBesideALaterEntryAtThePushBound() async throws {
+    let (planted, births) = (25_800, 200)
+    let registry = try Corpus.probeRegistry()
+    let scope = ScopeRef.product("probe")
+    try await Bench.inDirectory { directory in
+      let network = SimNetwork(server: ModelServer(registry: registry, rules: ProbeServerRules(), state: ServerState(epoch: "ep-1")),
+                               clock: SystemClock())
+      let writers = WriterHolds()
+      let phone = try Phone.onDisk(directory.appending(path: "sync.sqlite"), registry: registry, transport: network,
+                                   writerObserver: { writers.record($0) })
+      try await phone.signIn("writer", token: network.server.token(for: "writer"))
+      let days: [RecordID] = (0..<(planted + births)).map { RecordID(String(format: "%04d-%02d-%02d", 3000 + $0 / 100, 1 + $0 / 10 % 10, 1 + $0 % 10)) }
+      for start in stride(from: 0, to: planted, by: 500) {
+        _ = try phone.commit(Gesture(changes: days[start..<min(start + 500, planted)].map { .put("day", $0, present: true, ["score": 1]) }, atomic: true), in: scope)
+      }
+      await phone.push()
+      for day in days[planted...] {
+        let act = try phone.engine.commitAct({ _ in
+          (ActRequest(scopes: [scope], undo: ActUndo(segments: [ActUndo.Segment(index: 0, recipes: [
+            .createdRecord(restoreCommand: "probe.restore", record: RecordAddress(scope: scope, key: RecordKey("day", day))),
+          ])])), ())
+        }, segment: { _, _, _ in Gesture(changes: [.put("day", day, present: true, ["score": 1])]) })
+        guard case .committed(let receipt)? = act.outcome, try phone.engine.releaseReversibleAct(receipt.gestureId) else {
+          throw BenchError("a birth did not commit and release")
+        }
+      }
+      _ = try phone.commit(Gesture(changes: days.map { .delete("day", $0) }, atomic: true), in: scope)
+      let bytes = try phone.store.read { tx in try tx.replica(tx.activeReplica()) }?.outbox.map { $0.intent.json.jcs.count }.max() ?? 0
+
+      _ = writers.take()
+      sending: while true {
+        let unsent = try phone.store.read { tx in try tx.outboxTally(of: tx.activeReplica()) }
+        guard unsent.ready + unsent.sent > 1 else { break }
+        switch await phone.engine.sender.step() {
+        case .again: continue
+        case .wait(let ms): try await Task.sleep(for: .milliseconds(ms))
+        case .idle, .paused, .stopped, .backoff: break sending
+        }
+      }
+      let holds = writers.take().map(Bench.ms)
+      let held = holds.sorted()
+      let unsent = try phone.store.read { tx in try tx.outboxTally(of: tx.activeReplica()) }
+      guard unsent.ready == 1, unsent.sent == 0, held.count >= births else { throw BenchError("the births were not all acknowledged beside the Delete") }
+      var load = [0.0, 0.0, 0.0]
+      _ = getloadavg(&load, 3)
+      let slice = Double(Constants.writerSliceMs)
+      // Each birth's push is its numbering, two offset samples and its result, in that order, so the longest of each four
+      // is its result's.
+      let results = stride(from: 0, to: holds.count - holds.count % 4, by: 4).map { holds[$0..<$0 + 4].max()! }.sorted()
+      Bench.report("ack · \(births) entries of one birth beside an unsent Delete of \(days.count) days, \(Bench.format(bytes: bytes)) of intent", [
+        ("transactions", "\(held.count)"), ("resultsP50", Bench.format(results[results.count / 2])),
+        ("resultsP95", Bench.format(results[results.count * 95 / 100])),
+        ("longestHoldMs", Bench.format(held.last ?? 0)), ("overSlice", "\(held.filter { $0 > slice }.count)"),
+        ("load", load.map { String(format: "%.2f", $0) }.joined(separator: "/")),
+      ], budget: "longest hold ≤ \(Bench.format(slice))", over: (held.last ?? 0) > slice)
+    }
+  }
+
   @Test func theOpenOfAStoreOfTheSchemaBefore() async throws {
     let (entries, preimages) = (10_000, 5_000)
     let registry = try Corpus.probeRegistry()

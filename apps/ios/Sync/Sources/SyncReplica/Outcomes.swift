@@ -731,7 +731,8 @@ public struct PushPlanner: Sendable {
   // those registers the receipt names takes one fresh tick of this instance's clock after them. Sent entries, numbered
   // and immutable, keep their stamps, and so does the command's own intent, which views draw at the accepted versions.
   // Each entry takes every move and follow in the order they are made, in one write: the command first, then each later
-  // entry in commit order, the follows of the entries before it, then its own moves.
+  // entry in commit order, the follows of the entries before it, then its own moves. A later entry is read and written
+  // only at the records the receipt names (`EntryExcerpt`), since no move or follow it takes is of another record.
   func applyAccepted(_ versions: [AcceptedVersion], previous: [EffectReceipt], of commandId: String, in replica: inout LoadedReplica,
                      instance: Instance) {
     guard var command = replica.entry(commandId) else { return }
@@ -744,8 +745,8 @@ public struct PushPlanner: Sendable {
     for version in versions where accepted[ScopedKey(scope: version.scope, key: version.key)] == nil {
       accepted[ScopedKey(scope: version.scope, key: version.key)] = version
     }
-    let later = replica.queued(after: command.commitOrder, naming: Set(accepted.keys.map { RecordAddress(scope: $0.scope, key: $0.key) }))
-    let own = later.map { (entry: OutboxEntry) -> [Restamp.Register] in Restamp.registers(of: entry, acceptedIn: accepted) }
+    let later = replica.excerpts(after: command.commitOrder, at: Set(accepted.keys.map { RecordAddress(scope: $0.scope, key: $0.key) }))
+    let own = later.map { Restamp.registers(of: $0, acceptedIn: accepted) }
     var earlier: [ScopeRef: [RecordKey: EffectRow]] = [:]
     for effect in previous where earlier[effect.scope] == nil {
       earlier[effect.scope] = Dictionary(effect.rows.map { ($0.key, $0) }) { first, _ in first }
@@ -792,7 +793,7 @@ public struct PushPlanner: Sendable {
         }
         replica.update { $0.hlcHigh = max($0.hlcHigh, n) }
       }
-      if moved { replica.apply(.putEntry(next)) }
+      if moved { replica.apply(.patchEntry(next)) }
     }
     replica.update { $0.hlc = clock }
   }
@@ -1170,17 +1171,69 @@ struct JoinedPredictions {
 
 // MARK: - The restamp rule (§7.7)
 
+// What a restamp reads and moves: a whole entry, or an excerpt of one at the records a receipt names. Each delta and guard
+// is found and rewritten by its place, so a move of one touches nothing beside it.
+protocol Restamped {
+  var scope: ScopeRef { get }
+  var stamp: Stamp { get }
+  // The places of every delta it holds, in place order.
+  var places: [DeltaPlace] { get }
+  func delta(at place: DeltaPlace) -> Delta
+  func scope(of place: DeltaPlace) -> ScopeRef
+  mutating func replace(at place: DeltaPlace, with delta: Delta)
+  // The indexes of the intent's guards it holds, in order.
+  var guardIndices: [Int] { get }
+  func guarded(at index: Int) -> Guard
+  mutating func replace(guardAt index: Int, with guarded: Guard)
+}
+
+extension OutboxEntry: Restamped {
+  var places: [DeltaPlace] {
+    intent.deltas.indices.map(DeltaPlace.intent) + predict.indices.map(DeltaPlace.predict)
+      + (predictions ?? []).enumerated().flatMap { p, projection in projection.deltas.indices.map { DeltaPlace.projection(p, $0) } }
+  }
+
+  func delta(at place: DeltaPlace) -> Delta {
+    switch place {
+    case .intent(let index): intent.deltas[index]
+    case .predict(let index): predict[index]
+    case .projection(let p, let index): predictions![p].deltas[index]
+    }
+  }
+
+  func scope(of place: DeltaPlace) -> ScopeRef {
+    if case .projection(let p, _) = place { return predictions![p].scope }
+    return scope
+  }
+
+  mutating func replace(at place: DeltaPlace, with delta: Delta) {
+    switch place {
+    case .intent(let index): intent.deltas[index] = delta
+    case .predict(let index): predict[index] = delta
+    case .projection(let p, let index): predictions![p].deltas[index] = delta
+    }
+  }
+
+  var guardIndices: [Int] { Array(intent.guards.indices) }
+  func guarded(at index: Int) -> Guard { intent.guards[index] }
+  mutating func replace(guardAt index: Int, with guarded: Guard) { intent.guards[index] = guarded }
+}
+
+extension EntryExcerpt: Restamped {
+  var places: [DeltaPlace] { deltas.keys.sorted() }
+  func delta(at place: DeltaPlace) -> Delta { deltas[place]! }
+  mutating func replace(at place: DeltaPlace, with delta: Delta) { deltas[place] = delta }
+  var guardIndices: [Int] { guards.keys.sorted() }
+  func guarded(at index: Int) -> Guard { guards[index]! }
+  mutating func replace(guardAt index: Int, with guarded: Guard) { guards[index] = guarded }
+}
+
 // One primitive, `move`: a register an entry wrote takes a new stamp, and borns, carried lives and guards that named its
 // old stamp follow it in later entries of the same scope: held, ready or sent, or only queued ones when the move is an
 // opted command's or comes from a receipt, since numbered intents are immutable.
 package enum Restamp {
   struct Register: Hashable {
-    enum Part: Hashable {
-      case intent(Int)
-      case predict(Int)
-      // A delta of an opted entry's projection: the projection's index, then the delta's.
-      case projection(Int, Int)
-    }
+    typealias Part = DeltaPlace
 
     enum Name: Hashable {
       case life
@@ -1191,14 +1244,9 @@ package enum Restamp {
     let register: Name
   }
 
-  // Every delta of an entry, where it lives and the scope it writes.
-  static func parts(of entry: OutboxEntry) -> [(part: Register.Part, scope: ScopeRef)] {
-    let intent = entry.intent.deltas.indices.map { (part: Register.Part.intent($0), scope: entry.scope) }
-    let predict = entry.predict.indices.map { (part: Register.Part.predict($0), scope: entry.scope) }
-    let projected = (entry.predictions ?? []).enumerated().flatMap { p, projection in
-      projection.deltas.indices.map { (part: Register.Part.projection(p, $0), scope: projection.scope) }
-    }
-    return intent + predict + projected
+  // Every delta an entry or an excerpt of one holds, where it lives and the scope it writes, in place order.
+  static func parts(of entry: some Restamped) -> [(part: Register.Part, scope: ScopeRef)] {
+    entry.places.map { (part: $0, scope: entry.scope(of: $0)) }
   }
 
   // A command's predicted deltas, by the record and the scope each writes, in the order `parts(of:)` gives them.
@@ -1238,7 +1286,7 @@ package enum Restamp {
 
   // The registers an entry wrote itself, at or after its stamp, whose accepted versions a receipt gives in their scope:
   // each record's first version, by the scope and record it names.
-  static func registers(of entry: OutboxEntry, acceptedIn versions: [ScopedKey: PushPlanner.AcceptedVersion]) -> [Register] {
+  static func registers(of entry: some Restamped, acceptedIn versions: [ScopedKey: PushPlanner.AcceptedVersion]) -> [Register] {
     parts(of: entry).flatMap { part, scope -> [Register] in
       let delta = delta(part, of: entry)
       guard let version = versions[ScopedKey(scope: scope, key: delta.key)] else { return [] }
@@ -1257,25 +1305,16 @@ package enum Restamp {
     }
   }
 
-  static func delta(_ part: Register.Part, of entry: OutboxEntry) -> Delta {
-    switch part {
-    case .intent(let index): entry.intent.deltas[index]
-    case .predict(let index): entry.predict[index]
-    case .projection(let p, let index): entry.predictions![p].deltas[index]
-    }
+  static func delta(_ part: Register.Part, of entry: some Restamped) -> Delta {
+    entry.delta(at: part)
   }
 
-  static func scope(of part: Register.Part, in entry: OutboxEntry) -> ScopeRef {
-    if case .projection(let p, _) = part { return entry.predictions![p].scope }
-    return entry.scope
+  static func scope(of part: Register.Part, in entry: some Restamped) -> ScopeRef {
+    entry.scope(of: part)
   }
 
-  static func replace(_ part: Register.Part, of entry: inout OutboxEntry, with delta: Delta) {
-    switch part {
-    case .intent(let index): entry.intent.deltas[index] = delta
-    case .predict(let index): entry.predict[index] = delta
-    case .projection(let p, let index): entry.predictions![p].deltas[index] = delta
-    }
+  static func replace<Entry: Restamped>(_ part: Register.Part, of entry: inout Entry, with delta: Delta) {
+    entry.replace(at: part, with: delta)
   }
 
   static func move(_ register: Register, of localId: String, to n: Stamp, in replica: inout LoadedReplica, queuedOnly: Bool = false) {
@@ -1288,7 +1327,7 @@ package enum Restamp {
   }
 
   // A register of `entry` takes `n`: the follow it asks of later entries, nil when it holds no such register or holds it at `n`.
-  static func moved(_ register: Register, in entry: inout OutboxEntry, to n: Stamp) -> Follow? {
+  static func moved<Entry: Restamped>(_ register: Register, in entry: inout Entry, to n: Stamp) -> Follow? {
     var delta = delta(register.part, of: entry)
     let o: Stamp
     var createsRecord = false
@@ -1337,32 +1376,28 @@ package enum Restamp {
     }
 
     // Every follow asked so far, in order, on the records `entry` writes or guards. True when one moved a stamp of it.
-    func apply(to entry: inout OutboxEntry) -> Bool {
-      let indexed = { (deltas: [Delta]) -> [RecordKey: [Int]] in Dictionary(grouping: deltas.indices) { deltas[$0].key } }
-      let intent = indexed(entry.intent.deltas), predict = indexed(entry.predict)
-      let projected = (entry.predictions ?? []).map { indexed($0.deltas) }
-      let guards = Dictionary(grouping: entry.intent.guards.indices) { entry.intent.guards[$0].key }
-      var named: Set<RecordKey> = Set(intent.keys).union(predict.keys).union(guards.keys)
-      for deltas in projected { named.formUnion(deltas.keys) }
+    func apply<Entry: Restamped>(to entry: inout Entry) -> Bool {
+      let places = Dictionary(grouping: entry.places) { entry.delta(at: $0).key }
+      let guards = Dictionary(grouping: entry.guardIndices) { entry.guarded(at: $0).key }
+      let named = Set(places.keys).union(guards.keys)
       let order = named.flatMap { byRecord[$0] ?? [] }.sorted()
       var moved = false
       for follow in order.map({ asked[$0] }) {
         switch follow.register {
         case .life:
-          if entry.scope == follow.scope {
-            for index in intent[follow.key] ?? [] { moved = Restamp.follow(&entry.intent.deltas[index], follow) || moved }
-            for index in predict[follow.key] ?? [] { moved = Restamp.follow(&entry.predict[index], follow) || moved }
-          }
-          for p in projected.indices where entry.predictions![p].scope == follow.scope {
-            for index in projected[p][follow.key] ?? [] { moved = Restamp.follow(&entry.predictions![p].deltas[index], follow) || moved }
+          for place in places[follow.key] ?? [] where entry.scope(of: place) == follow.scope {
+            var delta = entry.delta(at: place)
+            guard Restamp.follow(&delta, follow) else { continue }
+            entry.replace(at: place, with: delta)
+            moved = true
           }
         case .field(let name) where entry.scope == follow.scope:
           for index in guards[follow.key] ?? [] {
-            let guarded = entry.intent.guards[index]
-            if guarded.field.utf8.elementsEqual(name.utf8) && guarded.stamp == follow.from {
-              entry.intent.guards[index].stamp = follow.to
-              moved = true
-            }
+            var guarded = entry.guarded(at: index)
+            guard guarded.field.utf8.elementsEqual(name.utf8) && guarded.stamp == follow.from else { continue }
+            guarded.stamp = follow.to
+            entry.replace(guardAt: index, with: guarded)
+            moved = true
           }
         case .field:
           break
