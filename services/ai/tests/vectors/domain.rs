@@ -22,7 +22,6 @@ fn price() -> ModelPrice {
             },
         )),
         audio_per_minute: Some(NanoUsd::new(17_000_000).unwrap()),
-        audio_billing_verified: false,
         source: "test".to_owned(),
         checked_at: "2026-11-15".to_owned(),
     }

@@ -197,7 +197,6 @@ pub(crate) fn price(row: &PgRow, call: &Call) -> Result<ModelPrice, LedgerError>
             .map(NanoUsd::new)
             .transpose()
             .map_err(|_| Cause::Decode)?,
-        audio_billing_verified: false,
         source: value(row, "source")?,
         checked_at: value(row, "checked_at")?,
     })
