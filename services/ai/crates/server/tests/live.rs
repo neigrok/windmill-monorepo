@@ -1666,12 +1666,8 @@ async fn a_caller_that_resets_its_connection_while_the_service_waits_to_hand_it_
     let logs = Captured::new(Keep::EveryLine);
     let _capturing = logs.start();
     let scenario = async {
-        let live = Live::speaking(
-            Arc::new(Notify::new()),
-            false,
-            vec!["word ".repeat(64 * 1024 / 5); 150],
-        )
-        .await;
+        let word = "word ".repeat(64 * 1024 / 5);
+        let live = Live::speaking(Arc::new(Notify::new()), false, vec![word.clone(); 150]).await;
         let fixture = fixtures();
         let socket = TcpSocket::new_v4().unwrap();
         socket.set_recv_buffer_size(8 * 1024).unwrap();
@@ -1686,12 +1682,16 @@ async fn a_caller_that_resets_its_connection_while_the_service_waits_to_hand_it_
             .send(Message::Binary(vec![0; 48000].into()))
             .await
             .unwrap();
-        let committed = Instant::now();
         caller
             .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
             .await
             .unwrap();
-        tokio::time::sleep_until(committed + LIVE_WRITE_DEADLINE / 2).await;
+        // Once the first word arrives, the words behind it fill both buffers and the service's writer waits on the caller.
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"text","turn":1,"delta":word})
+        );
+        tokio::time::sleep(LIVE_WRITE_DEADLINE / 4).await;
         let MaybeTlsStream::Plain(connection) = caller.get_mut() else {
             panic!("the test connection is plain TCP");
         };
