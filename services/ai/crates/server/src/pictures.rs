@@ -18,6 +18,8 @@ use std::{
     time::Instant,
 };
 
+pub const PICTURE_UPLOAD: &str = "picture.upload";
+
 struct PicturePayload {
     media_type: String,
     bytes: Vec<u8>,
@@ -229,23 +231,17 @@ pub async fn upload(
         Err(refusal) => return refusal.into_response(),
     };
     if !service.rates.allow_read(&identity) {
-        return reject(
-            &service,
-            &identity,
-            StaticCode::RateLimited,
-            "picture.upload",
-        )
-        .await;
+        return reject(&service, &identity, StaticCode::RateLimited, PICTURE_UPLOAD).await;
     }
     if service.drain.is_cancelled() {
-        return reject(&service, &identity, StaticCode::Draining, "picture.upload").await;
+        return reject(&service, &identity, StaticCode::Draining, PICTURE_UPLOAD).await;
     }
     if CallerId::new(id.clone()).is_err() {
         return reject(
             &service,
             &identity,
             StaticCode::InvalidRequest,
-            "picture.upload",
+            PICTURE_UPLOAD,
         )
         .await;
     }
@@ -263,18 +259,18 @@ pub async fn upload(
                 &service,
                 &identity,
                 StaticCode::InvalidRequest,
-                "picture.upload",
+                PICTURE_UPLOAD,
             )
             .await;
         }
     };
     let _upload = match service.arrivals.upload(&identity) {
         Ok(upload) => upload,
-        Err(code) => return reject(&service, &identity, code, "picture.upload").await,
+        Err(code) => return reject(&service, &identity, code, PICTURE_UPLOAD).await,
     };
     let bytes = match arriving_body(&service, &identity, request, MAX_PICTURE).await {
         Ok(bytes) => bytes,
-        Err(code) => return reject(&service, &identity, code, "picture.upload").await,
+        Err(code) => return reject(&service, &identity, code, PICTURE_UPLOAD).await,
     };
     match service.pictures.put(
         principal_key(&identity.principal),
@@ -284,6 +280,6 @@ pub async fn upload(
         Instant::now(),
     ) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(code) => reject(&service, &identity, code, "picture.upload").await,
+        Err(code) => reject(&service, &identity, code, PICTURE_UPLOAD).await,
     }
 }

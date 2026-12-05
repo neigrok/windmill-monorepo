@@ -287,6 +287,7 @@ impl WentAway {
 }
 
 pub struct CallSignal {
+    pub operation: &'static str,
     pub started: std::time::Instant,
     pub http_status: Option<u16>,
     pub failure_kind: Option<ai_providers::FailureKind>,
@@ -298,8 +299,9 @@ pub struct CallSignal {
 }
 
 impl CallSignal {
-    pub fn new(started: std::time::Instant) -> Self {
+    pub fn new(operation: &'static str, started: std::time::Instant) -> Self {
         Self {
+            operation,
             started,
             http_status: None,
             failure_kind: None,
@@ -319,10 +321,6 @@ impl CallSignal {
         environment: crate::pass::Environment,
     ) {
         use ai_domain::{Capability, Charge, Stop};
-        let operation = match call.capability {
-            Capability::Text => "call.text",
-            Capability::Transcription => "call.transcription",
-        };
         let (seconds, turns) = match settlement.charge {
             Charge::Audio { seconds, turns, .. } => (Some(seconds), Some(turns)),
             _ => (None, None),
@@ -334,7 +332,7 @@ impl CallSignal {
             None => None,
         };
         tracing::info!(
-            operation,
+            operation = self.operation,
             product = "ai",
             door = "public",
             outcome = outcome.state.as_str(),
@@ -479,8 +477,9 @@ pub fn report_events(events: Vec<LedgerEvent>, duration: Duration) {
                 );
             }
             LedgerEvent::OwnerGrant { outcome } => {
+                let operation = "grant.owner";
                 tracing::info!(
-                    operation = "grant.owner",
+                    operation,
                     product = "ai",
                     door = "public",
                     outcome,
@@ -488,12 +487,13 @@ pub fn report_events(events: Vec<LedgerEvent>, duration: Duration) {
                     "write"
                 );
                 if outcome == StaticCode::OwnerGrantCap.as_str() {
-                    report_failure("grant.owner", outcome, None);
+                    report_failure(operation, outcome, None);
                 }
             }
             LedgerEvent::InstallationBind { outcome } => {
+                let operation = "installation.bind";
                 tracing::info!(
-                    operation = "installation.bind",
+                    operation,
                     product = "ai",
                     door = "public",
                     outcome,
@@ -501,7 +501,7 @@ pub fn report_events(events: Vec<LedgerEvent>, duration: Duration) {
                     "write"
                 );
                 if outcome == StaticCode::BindingContradiction.as_str() {
-                    report_failure("installation.bind", outcome, None);
+                    report_failure(operation, outcome, None);
                 }
             }
             LedgerEvent::SweepEnd { call_id, state } => {

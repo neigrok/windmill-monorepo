@@ -121,7 +121,7 @@ pub fn public_router(service: Arc<Service>) -> Router {
         .route("/v1/allowance", Logged::Read.on(get(public::allowance)))
         .route(
             "/v1/pictures/{pictureId}",
-            Logged::Upload.on(put(pictures::upload)),
+            Logged::Upload(pictures::PICTURE_UPLOAD).on(put(pictures::upload)),
         )
         .fallback(|| async { Refusal::Code(StaticCode::CallUnknown) })
         .layer(middleware::from_fn_with_state(service.clone(), request_log))
@@ -133,15 +133,15 @@ pub fn internal_router(service: Arc<Service>) -> Router {
         .route("/health", Logged::Ready.on(get(health)))
         .route(
             "/internal/v1/grants/{reference}",
-            Logged::InternalWrite("grant.fund").on(put(internal::fund)),
+            Logged::InternalWrite(internal::GRANT_FUND).on(put(internal::fund)),
         )
         .route(
             "/internal/v1/grants/{reference}/close",
-            Logged::InternalWrite("grant.close").on(post(internal::close)),
+            Logged::InternalWrite(internal::GRANT_CLOSE).on(post(internal::close)),
         )
         .route(
             "/internal/v1/grants/{reference}/reopen",
-            Logged::InternalWrite("grant.reopen").on(post(internal::reopen)),
+            Logged::InternalWrite(internal::GRANT_REOPEN).on(post(internal::reopen)),
         )
         .route(
             "/internal/v1/principals/{kind}/{id}",
@@ -154,7 +154,7 @@ pub fn internal_router(service: Arc<Service>) -> Router {
         )
         .route(
             "/internal/v1/calls/{id}/correct",
-            Logged::InternalWrite("call.correct").on(post(internal::correct)),
+            Logged::InternalWrite(internal::CALL_CORRECT).on(post(internal::correct)),
         )
         .route(
             "/internal/v1/budgets",

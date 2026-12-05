@@ -33,6 +33,7 @@ use std::{
 };
 use tokio::sync::{mpsc, oneshot};
 
+const CALL_TRANSCRIPTION: &str = "call.transcription";
 const CHECK_EVERY: Duration = Duration::from_millis(100);
 const PROVIDER_CLOSE_WAIT: Duration = Duration::from_secs(2);
 
@@ -370,7 +371,7 @@ pub async fn upgrade(
                 &service,
                 &identity,
                 StaticCode::InvalidRequest,
-                "call.transcription",
+                CALL_TRANSCRIPTION,
             )
             .await;
         }
@@ -615,7 +616,7 @@ async fn admit(
     };
     if !counted {
         tracing::info!(
-            operation = "call.transcription",
+            operation = CALL_TRANSCRIPTION,
             product = "ai",
             door = "public",
             code = code.wire().as_str(),
@@ -662,7 +663,7 @@ async fn open(
                 provider_request_id: None,
             },
             active,
-            telemetry::CallSignal::new(dispatched),
+            telemetry::CallSignal::new(CALL_TRANSCRIPTION, dispatched),
         )
         .await;
         let message = LiveTerminalResponse::failed(code.wire(), String::new(), 0, charged, None);
@@ -679,6 +680,7 @@ async fn open(
                 service.now(),
             );
             let signal = telemetry::CallSignal {
+                operation: CALL_TRANSCRIPTION,
                 started: dispatched,
                 http_status: failure.http_status,
                 failure_kind: Some(failure.kind),
@@ -932,6 +934,7 @@ impl Live {
             },
             self.active,
             telemetry::CallSignal {
+                operation: CALL_TRANSCRIPTION,
                 started: self.dispatched,
                 http_status: Some(101),
                 failure_kind: self.transcript.failure_kind.or_else(|| {

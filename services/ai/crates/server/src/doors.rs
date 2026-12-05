@@ -22,7 +22,7 @@ use std::{sync::Arc, time::Instant};
 pub enum Logged {
     Ready,
     Read,
-    Upload,
+    Upload(&'static str),
     InternalWrite(&'static str),
 }
 
@@ -77,9 +77,9 @@ pub async fn request_log(
     let extensions = response.extensions();
     let refused = extensions.get::<Refusal>().map(|refusal| refusal.as_str());
     match (extensions.get::<Logged>(), extensions.get::<RefusalLine>()) {
-        (Some(Logged::Upload), _) => {
+        (Some(Logged::Upload(operation)), _) => {
             tracing::info!(
-                operation = "picture.upload",
+                operation,
                 product = "ai",
                 door = "public",
                 outcome = refused.unwrap_or(StaticCode::Ok.as_str()),

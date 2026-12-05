@@ -29,6 +29,8 @@ use axum::{
 use std::{sync::Arc, time::Instant};
 use tokio::sync::{OwnedSemaphorePermit, oneshot};
 
+const CALL_TEXT: &str = "call.text";
+
 pub async fn serve(
     State(service): State<Arc<Service>>,
     Path(id): Path<String>,
@@ -55,7 +57,7 @@ async fn start(
     let candidate = match admission::arrive(&service, &identity, id, Capability::Text).await {
         Ok(Arrived::New(candidate)) => candidate,
         Ok(Arrived::Repeat(call)) => return existing_result(&service, &identity, &call, 0).await,
-        Err(code) => return reject(&service, &identity, code, "call.text").await,
+        Err(code) => return reject(&service, &identity, code, CALL_TEXT).await,
     };
     let label = service
         .policy
@@ -63,12 +65,12 @@ async fn start(
         .label(&query(&request, "label").unwrap_or_default());
     let bytes = match arriving_body(&service, &identity, request, MAX_TEXT_BODY).await {
         Ok(bytes) => bytes,
-        Err(code) => return reject(&service, &identity, code, "call.text").await,
+        Err(code) => return reject(&service, &identity, code, CALL_TEXT).await,
     };
     let mut request = match TextRequest::parse(&bytes) {
         Ok(request) => request,
         Err(_) => {
-            return reject(&service, &identity, StaticCode::InvalidRequest, "call.text").await;
+            return reject(&service, &identity, StaticCode::InvalidRequest, CALL_TEXT).await;
         }
     };
     drop(bytes);
@@ -77,7 +79,7 @@ async fn start(
         &mut request,
         Instant::now(),
     ) {
-        return reject(&service, &identity, code, "call.text").await;
+        return reject(&service, &identity, code, CALL_TEXT).await;
     }
     request.output.max_tokens = request.output.max_tokens.min(candidate.rule.output_ceiling);
     let requested = match request.model {
@@ -91,14 +93,14 @@ async fn start(
         .route(candidate.allowance.tier, requested)
     {
         Ok(route) => route,
-        Err(code) => return reject(&service, &identity, code, "call.text").await,
+        Err(code) => return reject(&service, &identity, code, CALL_TEXT).await,
     };
     let Some(adapter) = service.text.clone() else {
         return reject(
             &service,
             &identity,
             StaticCode::ProviderUnavailable,
-            "call.text",
+            CALL_TEXT,
         )
         .await;
     };
@@ -108,12 +110,12 @@ async fn start(
         .iter()
         .find(|profile| profile.model == route.model)
     else {
-        return reject(&service, &identity, StaticCode::InvalidRequest, "call.text").await;
+        return reject(&service, &identity, StaticCode::InvalidRequest, CALL_TEXT).await;
     };
     let prepared = match adapter.prepare(request, profile) {
         Ok(value) => value,
         Err(_) => {
-            return reject(&service, &identity, StaticCode::InvalidRequest, "call.text").await;
+            return reject(&service, &identity, StaticCode::InvalidRequest, CALL_TEXT).await;
         }
     };
     let count = match adapter.count(&prepared, &rate_key(&identity)).await {
@@ -127,7 +129,7 @@ async fn start(
                 FailureCode::ProviderUnavailable => StaticCode::ProviderUnavailable,
                 FailureCode::ProviderFailed => StaticCode::ProviderFailed,
             };
-            let mut response = reject(&service, &identity, code, "call.text").await;
+            let mut response = reject(&service, &identity, code, CALL_TEXT).await;
             if let Some(line) = response.extensions_mut().get_mut::<RefusalLine>() {
                 line.refusal = failure.refusal;
                 line.provider_request_id = failure.request_id;
@@ -143,17 +145,17 @@ async fn start(
         cache: prepared.cache(),
     });
     if let Err(code) = admission::fuse(&service, route.provider).await {
-        return reject(&service, &identity, code, "call.text").await;
+        return reject(&service, &identity, code, CALL_TEXT).await;
     }
     if service.drain.is_cancelled() {
-        return reject(&service, &identity, StaticCode::Draining, "call.text").await;
+        return reject(&service, &identity, StaticCode::Draining, CALL_TEXT).await;
     }
     let kept = |max_tokens: u32| AnswerBound::new(max_tokens).content;
     let Ok(mut answer) = service.answers.clone().try_acquire_many_owned(
         u32::try_from(kept(prepared.max_tokens()))
             .expect("an answer's kept bound is at most MAX_PROVIDER_RESPONSE"),
     ) else {
-        return reject(&service, &identity, StaticCode::AnswersFull, "call.text").await;
+        return reject(&service, &identity, StaticCode::AnswersFull, CALL_TEXT).await;
     };
     let admitted = match admission::admit(&service, candidate, label, requested, route, reservation)
         .await
@@ -170,11 +172,11 @@ async fn start(
                 &service,
                 &identity,
                 StaticCode::ProviderUnavailable,
-                "call.text",
+                CALL_TEXT,
             )
             .await;
         }
-        Err(code) => return reject(&service, &identity, code, "call.text").await,
+        Err(code) => return reject(&service, &identity, code, CALL_TEXT).await,
     };
     let unused = answer
         .num_permits()
@@ -198,13 +200,13 @@ async fn start(
     });
     match started.await {
         Ok(Ok(())) => event_stream(entry, 0),
-        Ok(Err(code)) => reject(&service, &identity, code, "call.text").await,
+        Ok(Err(code)) => reject(&service, &identity, code, CALL_TEXT).await,
         Err(_) => {
             reject(
                 &service,
                 &identity,
                 StaticCode::AccountingUnavailable,
-                "call.text",
+                CALL_TEXT,
             )
             .await
         }
@@ -254,7 +256,7 @@ async fn respond(
             active,
             telemetry::CallSignal {
                 count_door,
-                ..telemetry::CallSignal::new(start)
+                ..telemetry::CallSignal::new(CALL_TEXT, start)
             },
         )
         .await;
@@ -339,6 +341,7 @@ async fn respond(
         ai_providers::Stop::Declined => Stop::Declined,
     });
     let signal = telemetry::CallSignal {
+        operation: CALL_TEXT,
         started: start,
         http_status: outcome.http_status,
         failure_kind: outcome.failure.as_ref().map(|failure| failure.kind),

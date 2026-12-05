@@ -23,6 +23,10 @@ use axum::{
 use futures_util::stream;
 use std::{convert::Infallible, sync::Arc};
 
+const ALLOWANCE_READ: &str = "allowance.read";
+const CALL_READ: &str = "call.read";
+const CALL_RESULT: &str = "call.result";
+
 pub fn authenticate(service: &Service, headers: &HeaderMap) -> Result<Identity, PassRefusal> {
     let token = bearer(headers).inspect_err(|refusal| {
         service.refusals.count(*refusal, None);
@@ -98,16 +102,10 @@ pub async fn allowance(State(service): State<Arc<Service>>, request: Request) ->
         Err(refusal) => return refusal.into_response(),
     };
     if !service.rates.allow_read(&identity) {
-        return reject(
-            &service,
-            &identity,
-            StaticCode::RateLimited,
-            "allowance.read",
-        )
-        .await;
+        return reject(&service, &identity, StaticCode::RateLimited, ALLOWANCE_READ).await;
     }
     if let Err(code) = prepare(&service, &identity).await {
-        return reject(&service, &identity, code, "allowance.read").await;
+        return reject(&service, &identity, code, ALLOWANCE_READ).await;
     }
     match database(
         "ledger.allowance",
@@ -122,12 +120,12 @@ pub async fn allowance(State(service): State<Arc<Service>>, request: Request) ->
                     &service,
                     &identity,
                     StaticCode::InvalidRequest,
-                    "allowance.read",
+                    ALLOWANCE_READ,
                 )
                 .await
             }
         },
-        Err(code) => reject(&service, &identity, code, "allowance.read").await,
+        Err(code) => reject(&service, &identity, code, ALLOWANCE_READ).await,
     }
 }
 
@@ -141,14 +139,14 @@ pub async fn status(
         Err(refusal) => return refusal.into_response(),
     };
     if !service.rates.allow_read(&identity) {
-        return reject(&service, &identity, StaticCode::RateLimited, "call.read").await;
+        return reject(&service, &identity, StaticCode::RateLimited, CALL_READ).await;
     }
     if let Err(code) = prepare(&service, &identity).await {
-        return reject(&service, &identity, code, "call.read").await;
+        return reject(&service, &identity, code, CALL_READ).await;
     }
     let caller = match CallerId::new(id) {
         Ok(value) => value,
-        Err(code) => return reject(&service, &identity, code, "call.read").await,
+        Err(code) => return reject(&service, &identity, code, CALL_READ).await,
     };
     match database(
         "ledger.lookup",
@@ -157,8 +155,8 @@ pub async fn status(
     .await
     {
         Ok(Some(call)) => Json(StatusResponse::new(&call)).into_response(),
-        Ok(None) => reject(&service, &identity, StaticCode::CallUnknown, "call.read").await,
-        Err(code) => reject(&service, &identity, code, "call.read").await,
+        Ok(None) => reject(&service, &identity, StaticCode::CallUnknown, CALL_READ).await,
+        Err(code) => reject(&service, &identity, code, CALL_READ).await,
     }
 }
 
@@ -172,14 +170,14 @@ pub async fn result(
         Err(refusal) => return refusal.into_response(),
     };
     if !service.rates.allow_read(&identity) {
-        return reject(&service, &identity, StaticCode::RateLimited, "call.result").await;
+        return reject(&service, &identity, StaticCode::RateLimited, CALL_RESULT).await;
     }
     if let Err(code) = prepare(&service, &identity).await {
-        return reject(&service, &identity, code, "call.result").await;
+        return reject(&service, &identity, code, CALL_RESULT).await;
     }
     let caller = match CallerId::new(id) {
         Ok(value) => value,
-        Err(code) => return reject(&service, &identity, code, "call.result").await,
+        Err(code) => return reject(&service, &identity, code, CALL_RESULT).await,
     };
     let after = match query(&request, "after")
         .map(|v| v.parse::<u64>())
@@ -187,18 +185,12 @@ pub async fn result(
     {
         Ok(value) => value.unwrap_or(0),
         Err(_) => {
-            return reject(
-                &service,
-                &identity,
-                StaticCode::InvalidRequest,
-                "call.result",
-            )
-            .await;
+            return reject(&service, &identity, StaticCode::InvalidRequest, CALL_RESULT).await;
         }
     };
     let _lifecycle = match lifecycle(&service).await {
         Ok(guard) => guard,
-        Err(code) => return reject(&service, &identity, code, "call.read").await,
+        Err(code) => return reject(&service, &identity, code, CALL_READ).await,
     };
     match database(
         "ledger.lookup",
@@ -207,8 +199,8 @@ pub async fn result(
     .await
     {
         Ok(Some(call)) => existing_result(&service, &identity, &call, after).await,
-        Ok(None) => reject(&service, &identity, StaticCode::CallUnknown, "call.result").await,
-        Err(code) => reject(&service, &identity, code, "call.result").await,
+        Ok(None) => reject(&service, &identity, StaticCode::CallUnknown, CALL_RESULT).await,
+        Err(code) => reject(&service, &identity, code, CALL_RESULT).await,
     }
 }
 
@@ -219,7 +211,7 @@ pub async fn existing_result(
     after: u64,
 ) -> Response {
     if call.capability == Capability::Transcription && call.state.is_open() {
-        return reject(service, identity, StaticCode::Conflict, "call.result").await;
+        return reject(service, identity, StaticCode::Conflict, CALL_RESULT).await;
     }
     let Some(entry) = service.results.get(&call.id.to_string()) else {
         if call.state == CallState::Reserved {
@@ -227,11 +219,11 @@ pub async fn existing_result(
                 service,
                 identity,
                 StaticCode::AccountingUnavailable,
-                "call.result",
+                CALL_RESULT,
             )
             .await;
         }
-        return reject(service, identity, StaticCode::ResultGone, "call.result").await;
+        return reject(service, identity, StaticCode::ResultGone, CALL_RESULT).await;
     };
     if entry.transcription {
         return match entry.last() {
@@ -239,10 +231,10 @@ pub async fn existing_result(
                 ([(header::CONTENT_TYPE, "application/json")], data).into_response()
             }
             LastMessage::Pending => {
-                reject(service, identity, StaticCode::Conflict, "call.result").await
+                reject(service, identity, StaticCode::Conflict, CALL_RESULT).await
             }
             LastMessage::Gone => {
-                reject(service, identity, StaticCode::ResultGone, "call.result").await
+                reject(service, identity, StaticCode::ResultGone, CALL_RESULT).await
             }
         };
     }

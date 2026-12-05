@@ -22,6 +22,11 @@ use serde::de::DeserializeOwned;
 use std::sync::Arc;
 use subtle::ConstantTimeEq;
 
+pub const GRANT_FUND: &str = "grant.fund";
+pub const GRANT_CLOSE: &str = "grant.close";
+pub const GRANT_REOPEN: &str = "grant.reopen";
+pub const CALL_CORRECT: &str = "call.correct";
+
 pub async fn fund(
     State(service): State<Arc<Service>>,
     Path(reference): Path<String>,
@@ -36,7 +41,7 @@ pub async fn fund(
         period: Period::new(value.period.start, value.period.end)?,
     };
     let outcome = database("ledger.fund", service.ledger.fund(fund, service.now())).await?;
-    Ok(granted("grant.fund", outcome))
+    Ok(granted(GRANT_FUND, outcome))
 }
 
 pub async fn close(
@@ -51,7 +56,7 @@ pub async fn close(
         service.ledger.close(&reference, value.closed_at),
     )
     .await?;
-    Ok(granted("grant.close", outcome))
+    Ok(granted(GRANT_CLOSE, outcome))
 }
 
 pub async fn reopen(
@@ -61,7 +66,7 @@ pub async fn reopen(
 ) -> Result<impl IntoResponse, Refusal> {
     authorize(request.headers(), &service.config.funding_secret)?;
     let outcome = database("ledger.reopen", service.ledger.reopen(&reference)).await?;
-    Ok(granted("grant.reopen", outcome))
+    Ok(granted(GRANT_REOPEN, outcome))
 }
 
 pub async fn principal(
