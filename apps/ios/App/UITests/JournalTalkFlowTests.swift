@@ -44,19 +44,21 @@ import XCTest
   }
 
   // The `finishing` board holds the take's end twelve seconds, so the screen is read while the take ends and not after.
+  // The Talk line is its icon alone, no wider than a target, and its state is VoiceOver's label (R-19).
   func testAPressWritesTheWordsOnTodaysPageAndStopKeepsThemForTypingAfter() {
     let app = launch("finishing")
     let editor = app.textViews["journal-editor"], line = app.descendants(matching: .any)["talk-line"]
     listening(app)
-    XCTAssertTrue(line.label.hasPrefix("Listening"), line.label)
-    XCTAssertTrue(line.label.contains("Windmill keeps no audio. The service that writes it down keeps it for 30 days."), line.label)
+    XCTAssertEqual(line.label, "Listening")
+    XCTAssertLessThanOrEqual(line.frame.width, 44, "The Talk line draws no word beside its icon")
     XCTAssertFalse(app.buttons["write-today"].exists, "The capsule holds Stop alone while the page takes no typing")
     XCTAssertEqual(app.buttons["talk-stop"].label, "Stop")
     editor.tap()
     XCTAssertFalse(app.keyboards.firstMatch.exists, "A tap on the page opens no keyboard during a take")
 
     app.buttons["talk-stop"].tap()
-    XCTAssertTrue(line.waitForLabel(line.label.replacingOccurrences(of: "Listening", with: "Finishing…"), timeout: 5))
+    XCTAssertTrue(line.waitForLabel("Finishing…", timeout: 5), line.label)
+    XCTAssertLessThanOrEqual(line.frame.width, 44, "The Talk line draws no word beside its spinner")
     XCTAssertTrue(app.buttons["write-today"].exists && !app.buttons["write-today"].isEnabled, "Talk and Write wait, disabled, while the take ends")
     XCTAssertTrue(editor.value as? String == Self.settled, "VoiceOver reads the settled words alone while the last turn settles")
     XCTAssertTrue(band(app).waitForExistence(timeout: 20))
