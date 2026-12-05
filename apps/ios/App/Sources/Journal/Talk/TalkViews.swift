@@ -48,9 +48,8 @@ struct TakeStop: View {
   }
 }
 
-// The Talk line (03.13P–03.17P, 03.23P), one stock Label under today's words while a take runs: its icon is the state, the
-// spinner while connecting and finishing and the level while listening, in a column of one width so the title stands at
-// one place whichever is drawn; its title the state word over the disclosure.
+// The Talk line (03.13P–03.17P, 03.23P) under today's words while a take runs is its icon alone (R-19): the spinner while
+// connecting and finishing, the level while listening, ink-dim while bridging. Its state is VoiceOver's label, never drawn.
 struct TalkLine: View {
   let talk: TalkDriver
   let phase: TakePhase
@@ -58,29 +57,25 @@ struct TalkLine: View {
   @ScaledMetric(relativeTo: .subheadline) private var iconWidth: CGFloat = 20
 
   var body: some View {
-    Label {
-      VStack(alignment: .leading, spacing: 2) {
-        Group {
-          switch phase {
-          case .connecting: Text("Connecting…")
-          case .ending: Text("Finishing…")
-          default: Text("Listening")
-          }
-        }.font(ShellType.subheadline).foregroundStyle(JournalPalette.ink)
-        Text("Windmill keeps no audio. The service that writes it down keeps it for 30 days.")
-          .font(ShellType.meta).foregroundStyle(JournalPalette.inkDim).fixedSize(horizontal: false, vertical: true)
+    Group {
+      if phase == .listening || phase == .bridging {
+        TalkLevel(talk: talk, bridging: phase == .bridging, still: still)
+      } else {
+        ProgressView().controlSize(.small)
       }
-    } icon: {
-      Group {
-        if phase == .listening || phase == .bridging {
-          TalkLevel(talk: talk, bridging: phase == .bridging, still: still)
-        } else {
-          ProgressView().controlSize(.small)
-        }
-      }.frame(width: iconWidth).accessibilityHidden(true)
     }
-    .accessibilityElement(children: .combine)
+    .frame(width: iconWidth)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(state)
     .accessibilityIdentifier("talk-line")
+  }
+
+  var state: Text {
+    switch phase {
+    case .connecting: Text("Connecting…")
+    case .ending: Text("Finishing…")
+    default: Text("Listening")
+    }
   }
 }
 

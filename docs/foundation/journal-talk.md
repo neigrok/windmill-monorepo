@@ -128,10 +128,11 @@ both together and reads the rows once both have answered. It stops at the first 
 - On the iPhone a refused upgrade yields its status and no reason: a 401 fetches a new pass and
   tries once more, a second 401 is a defect, and no other status is tried again. A browser cannot
   read even that, so it fetches a new pass and tries once more for any failed upgrade.
-- Wherever Talk is offered, the product says that Windmill keeps no audio and that the service that
-  writes it down keeps it for 30 days. The microphone permission text says the same. Neither names a
-  provider; the privacy page does. (R-3; AI service R-11) The AI service calls one provider and has
-  no fallback, so the sentence has one provider to be true of.
+- Talk says nothing on screen about the audio. The privacy policy says that Windmill keeps no audio,
+  names the service that writes it down and says how long that service keeps what Talk sends it.
+  The microphone permission text says only what Talk uses the microphone for. (R-18; AI service
+  R-11) The AI service calls one provider and has no fallback, so the privacy policy has one
+  provider to name.
 
 ## §5 The take
 
@@ -344,7 +345,8 @@ the phone's account is changing or the room is held for it, a discard of a close
 
 What a person sees on the iPhone is built from [Journal Talk's design](../design/ios/journal-talk.md)
 and its boards, marked ✅ Ready for dev. A refusal is said in the room's band, in one sentence, never
-in a sheet or an alert. (R-12)
+in a sheet or an alert. (R-12) While a take runs the Talk line is its icon alone; its state is given
+to the screen reader and written nowhere on screen. (R-19)
 
 The design MUST draw, for the iPhone and the web: connecting; listening with words arriving;
 unsettled words told apart from settled ones; ending; the last minute; Undo of a take; a take that
@@ -448,7 +450,7 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 ## §12 Gaps this build closes
 
 - The web never marks a page `spoken`, though the journal's architecture says it does.
-- The web's copy says no audio is kept anywhere, which the provider's 30 days makes untrue.
+- The web's Talk sheet still says what happens to the audio, which R-18 leaves to the privacy policy.
 - The floor of §5.2 as written stops counting speech once no whole quiet second is in the last ten.
   It is revised from recordings (roadmap node `m2-revise-the-pause-floor`).
 
@@ -461,7 +463,7 @@ stays a backend route and the journal architecture's account of Talk.
 |---|---|---|
 | R-1 | Whether words appear while a person speaks | They do. The approved boards for a finished recording are replaced. (2026-11-17) |
 | R-2 | How long one take may run | 10 minutes. (2026-11-17) |
-| R-3 | What Talk says about the audio | "Windmill keeps no audio. The service that writes it down keeps it for 30 days." No provider is named where Talk is offered. (2026-11-17) |
+| R-3 | What Talk says about the audio | Replaced by R-18. (2026-11-17, replaced 2026-12-05) |
 | R-4 | Talk signed out | The button is shown and opens sign-in. Brand canon's rule that Windmill One is never shown signed out takes this exception. (2026-11-17) |
 | R-5 | The app leaves the foreground during a take | The take ends and its words stay. Talk never records in the background. (2026-11-17) |
 | R-6 | The web's Talk | The same behaviour through the AI service, built after the iPhone's and before the backend's transcription model shuts down on 2027-02-26. (2026-11-17) |
@@ -476,3 +478,6 @@ stays a backend route and the journal architecture's account of Talk.
 | R-15 | The journal room is left, or a sheet covers it, during a take | The take ends as Stop ends it and its words stay; Talk listens only while its Stop is on screen. (2026-11-30) |
 | R-16 | A recovery's answer arrives while the page is being edited | Unsaved typing is saved first and wins; a recovery's write is read into the editor at once, the caret keeping its place in the text. (2026-11-30) |
 | R-17 | A first press of Talk on a first run | A press that begins a take lifts the first-run notes, as the first keystroke does; one refused, or ended at once, retires nothing, and a sheet it opens lifts the ink notes as any sheet does. (2026-12-01) |
+| R-18 | What Talk says about the audio | Nothing, on any surface: "Windmill keeps no audio. The service that writes it down keeps it for 30 days." leaves the product. The privacy policy says it and names the service. The microphone permission text says only what Talk uses the microphone for: "Talk uses the microphone to write what you say on today’s page." (2026-12-05) |
+| R-19 | What the Talk line shows while a take runs | Its icon alone: the spinner while connecting and finishing, the level while listening, dim while a connection is bridged. No word stands on it; its state is given to the screen reader, as the line's accessibility label, and never written on screen. A refusal, and a take that ended by itself, keep their one sentence in the band (R-12). (2026-12-05) |
+| R-20 | The web's live Talk | Its boards, Journal · Web 03W, are approved, with "Talk is part of Windmill One." on the web as R-13 says it on the iPhone, the web's own wordings, Escape stopping a take, and a screen wake lock held while a take runs. (2026-12-05) |

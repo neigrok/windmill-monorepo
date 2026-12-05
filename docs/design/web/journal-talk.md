@@ -1,7 +1,8 @@
 # Talk — Web Journal
 
-Status: 🧪 Proposal, drawn on 2026-12-05 and awaiting the owner's review. Not built: the web journal's
-Talk is still the finished recording. Behaviour is [Journal Talk](../../foundation/journal-talk.md)'s; this
+Status: ✅ Ready for dev, approved by the owner on 2026-12-05 with the Talk line as its icon alone and no
+sentence about the audio (Journal Talk R-18, R-19, R-20). Not built: the web journal's Talk is still the
+finished recording. Behaviour is [Journal Talk](../../foundation/journal-talk.md)'s; this
 file holds what a person sees in the web journal and every word Talk says there. Where the web says
 what the iPhone says, the words are [the iPhone's](../ios/journal-talk.md).
 
@@ -28,10 +29,11 @@ Talk draws three things and no dialog of its own.
   the right thumb, signed in or out (03W.01, 03W.31). While a take runs the rail holds one button,
   Stop with the take's time: Zoom, Nudges and Search leave it, since a dialog over the room ends the
   take.
-- **The Talk line.** One line under today's words, only while a take runs. Its icon is the state: a
-  turning spinner while connecting and finishing, bars moving with the microphone's level while
-  listening, in a column of one width so the title stands at one place. Its title is the state word
-  over the disclosure.
+- **The Talk line.** One mark under today's words, only while a take runs: its icon alone, in a column
+  of one width. The icon is the state: the microphone while the browser asks, a turning spinner while
+  connecting and finishing, bars moving with the microphone's level while listening, ink-dim and still
+  during a bridge. The state word is the line's accessible name and is never written (R-19). In a tab
+  while another runs the take, the line keeps its words (Only the web).
 - **The band.** The room's band at the foot of the canvas: centred on the column at bottom 24 on the
   desktop; from 16 at the left to 12 short of the rail at bottom 16 on narrow pages, so the rail never
   moves for it. Talk says here what it says when no take runs: why it cannot start, why a take ended,
@@ -48,11 +50,10 @@ to the checks after sign-in. Without Windmill One the band says so until the sto
 ## The take
 
 - **The browser asks** (03W.03). The first time in a browser, once every check on the account has
-  passed, the browser asks for the microphone in its own words. The Talk line stands first, *Waiting
-  for the microphone…* with the disclosure, and the rail holds Stop alone, which cancels.
-- **Connecting** (03W.04, 03W.32). The microphone is closed. The Talk line shows the spinner and
-  *Connecting…* with the disclosure, so a person reads it before a word is spoken. The page takes no
-  typing.
+  passed, the browser asks for the microphone in its own words. The Talk line stands first as the
+  microphone icon alone, and the rail holds Stop alone, which cancels.
+- **Connecting** (03W.04, 03W.32). The microphone is closed. The Talk line is the spinner alone. The
+  page takes no typing.
 - **Listening** (03W.05, 03W.33, and 03W.05 in Day). The spinner becomes the level and Stop grows the
   take's time leftward. Words appear on today's page after a blank line. Settled words are
   `--journal-ink`. Unsettled words are `--journal-ink-dim`, the last run before the Talk line, and turn
@@ -65,7 +66,7 @@ to the checks after sign-in. Without Windmill One the band says so until the sto
   in the same ink, size and place. It is the take's own clock: it changes no colour, does not pulse,
   carries no offer, and Talk can be pressed again as soon as the take ends.
 - **Ending** (03W.09, 03W.35). Stop, or Escape anywhere in the room, closes the microphone at once.
-  The Talk line reads *Finishing…* while the last words settle, and the rail's tools are back, Talk
+  The Talk line is the spinner again while the last words settle, and the rail's tools are back, Talk
   disabled, until they have. Leaving the journal, or a dialog opening over it, ends a take as Stop
   does, since Talk listens only while its Stop is on screen (R-15).
 - **Ended** (03W.10, 03W.36, and 03W.10 in Day). The take's words are lit with the lamp at 18 % for as
@@ -97,12 +98,8 @@ to the checks after sign-in. Without Windmill One the band says so until the sto
 
 ## Words
 
-### The disclosure
-
-*Windmill keeps no audio. The service that writes it down keeps it for 30 days.*
-
-It stands in the Talk line from the moment the browser is asked, or the take connects, until the
-take ends. No provider is named where Talk is offered; the privacy page names it.
+Talk says nothing about the audio or its keeping, and names no provider, wherever it is offered; the
+privacy policy says both (R-18, owner 2026-12-05; [Journal rule 2](../brand-foundations.md#journal)).
 
 ### The sign-in door, opened from Talk
 
@@ -115,18 +112,16 @@ offers nothing to buy.
 
 ### The browser's question
 
-The browser asks in its own words, which a page cannot set. The Talk line says what the iPhone's
-permission text says while it asks (03W.03), so nobody is asked for the microphone without being
-told what happens to the audio.
+The browser asks in its own words, which a page cannot set. The Talk line stands under today's words
+as the microphone icon alone while it asks (03W.03).
 
 ### While a take runs
 
+In the tab that runs the take the Talk line writes no words: its icon is the state, and screen readers
+read the state (R-19).
+
 | Where | Words |
 |---|---|
-| The Talk line, while the browser asks | *Waiting for the microphone…* |
-| The Talk line, connecting | *Connecting…* |
-| The Talk line, listening and during a bridge | *Listening* |
-| The Talk line, ending | *Finishing…* |
 | The Talk line, in another tab | *Talk is running in another tab* · *This page takes typing again when it ends.* |
 | Stop | the time, *0:42*; in the last minute *0:42 left* |
 
@@ -207,7 +202,7 @@ The web's own rows after the account's checks (03W.20–03W.22, 03W.40).
 |---|---|---|
 | Talk | *Talk* | *Writes what you say on today’s page.* |
 | Stop | *Stop* | the time, *42 seconds*, then *42 seconds left*; read on focus, never each second |
-| The Talk line | the state and the disclosure, read in place | not a live region |
+| The Talk line | the state, *Waiting for the microphone*, *Connecting*, *Listening* or *Finishing* (`role="img"` with `aria-label`); in another tab, its words | read in place, not a live region |
 | The band | its sentence, then its control | announced once the microphone has closed |
 
 - Escape anywhere in the room ends a take, as Stop does.
@@ -216,3 +211,13 @@ The web's own rows after the account's checks (03W.20–03W.22, 03W.40).
   be written on the page. Once the microphone has closed, the band's sentence is announced.
 
 The web has no haptics and no sound for Talk.
+
+## The owner's answers
+
+Approved with the boards on 2026-12-05 (R-20):
+
+- R-13's *Talk is part of Windmill One.* stands on the web: as the sign-in door's title and in the band.
+- The web's own words stand: *Press Talk to go on.*, *Talk stopped when you left this tab.*, *Reload
+  Windmill to use Talk.* and the five sentences of the browser's microphone.
+- Escape anywhere in the room stops a take, as Stop does.
+- A screen wake lock holds while a take runs.

@@ -1,12 +1,14 @@
 # Talk — iOS Journal
 
-Status: ✅ Ready for dev, approved by the owner on 2026-11-28, and 03.34P on 2026-11-29. Built on the iPhone: the
-bar, the Talk line, the band and the sign-in door from Talk. Behaviour is [Journal Talk](../../foundation/journal-talk.md)'s; this
+Status: ✅ Ready for dev, approved by the owner on 2026-11-28, 03.34P on 2026-11-29, and the Talk line and the
+microphone permission text revised by the owner on 2026-12-05 (Journal Talk R-18, R-19). Built on the iPhone: the
+bar, the Talk line, the band and the sign-in door from Talk, with the 2026-12-05 revision.
+Behaviour is [Journal Talk](../../foundation/journal-talk.md)'s; this
 file holds what a person sees on the iPhone and every word Talk says there.
 
 The boards are in [03 · Windmill One — Talk and Echoes](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=259-1850)
-on the Journal file's iOS page, each Dark and Light: 03.11P–03.34P, and 03.1Pb, 03.2Pb and 03.7Pb,
-which replace the archived 03.1P, 03.2P and 03.7P. Their [NOTE](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=340-4901)
+on the Journal file's iOS page, each Dark and Light: 03.11P–03.34P, with 03.1Pb, 03.2Pb and 03.7Pb for the
+first ask for the microphone, a refused microphone and offline. Their [NOTE](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=340-4901)
 names the SwiftUI element of every part. The parts are three components on the file's Components
 page: the bottom bar during a take (`336:103`), the Talk line (`336:150`) and the band (`336:168`).
 
@@ -25,10 +27,11 @@ Talk draws three things and no sheet of its own.
 - **The button.** Talk stands beside Write in the bottom bar's one glass capsule, signed in or out
   (03.11P, 03.12P). While a take runs the capsule holds one button, Stop with the take's time, and
   Write is absent because the page takes no typing.
-- **The Talk line.** One stock `Label` under today's words, only while a take runs. Its icon is the
-  state: the system spinner while connecting and finishing, the `waveform` symbol moving with the
-  microphone's level while listening, in a column of one width so the title stands at one place. Its
-  title is the state word over the disclosure.
+- **The Talk line.** One stock `Label` under today's words, only while a take runs, shown as its icon
+  alone (`.labelStyle(.iconOnly)`). The icon is the state: the system spinner while connecting and
+  finishing, the `waveform` symbol moving with the microphone's level while listening, ink-dim while a
+  lost connection is bridged. The title is the state word, *Connecting*, *Listening* or *Finishing*,
+  given to VoiceOver as the line's label and never drawn (R-19).
 - **The band.** The room's `RoomTransient`, above the bottom bar as 02.2P draws it. Talk says here
   what it says when no take runs: why it cannot start, why a take ended, and Undo. One sentence in
   ink and at most one control. It leaves by its control, a swipe down, the next press of Talk or
@@ -43,9 +46,8 @@ nothing in the Dynamic Island, since a take ends when the app leaves the foregro
 
 ## The take
 
-- **Connecting** (03.13P). The microphone is closed. The Talk line shows the spinner and
-  *Connecting…* with the disclosure, so a person reads it before a word is spoken. The capsule holds
-  Stop alone.
+- **Connecting** (03.13P). The microphone is closed. The Talk line is the spinner alone. The capsule
+  holds Stop alone.
 - **Listening** (03.14P, 03.15P). The spinner becomes the level, the capsule grows the take's time
   and one haptic plays. Words appear on today's page after a blank line. Settled words are
   `journal/ink`. Unsettled words are `journal/ink-dim`, the last run before the Talk line, and turn
@@ -57,7 +59,7 @@ nothing in the Dynamic Island, since a take ends when the app leaves the foregro
 - **The last minute** (03.19P). At nine minutes the time in the capsule turns from elapsed to left,
   in the same ink, size and place, with one light haptic. It is the take's own clock: it changes no
   colour, does not pulse, carries no offer, and Talk can be pressed again as soon as the take ends.
-- **Ending** (03.17P). Stop closes the microphone at once. The Talk line reads *Finishing…* while
+- **Ending** (03.17P). Stop closes the microphone at once. The Talk line is the spinner again while
   the last words settle, and Talk and Write are back, disabled, until they have. Leaving the journal
   room, or a sheet rising over it, ends a take as Stop does, since Talk listens only while its Stop is
   on screen (R-15).
@@ -72,17 +74,13 @@ nothing in the Dynamic Island, since a take ends when the app leaves the foregro
   still keeps the phone awake.
 - **The microphone.** With Bluetooth earbuds worn, the earbuds' microphone records; with none, the
   phone's.
-- **Largest text** (03.28P–03.31P). The page and the Talk line scale together, the band stacks its
+- **Largest text** (03.28P–03.31P). The page and the Talk line's icon scale together, the band stacks its
   sentence over its control, and the bar's buttons keep their size with the Large Content Viewer.
 
 ## Words
 
-### The disclosure
-
-*Windmill keeps no audio. The service that writes it down keeps it for 30 days.*
-
-It stands in the Talk line from the moment a take connects until it ends. No provider is named
-where Talk is offered; the privacy page names it.
+Talk says nothing about the audio or its keeping, and names no provider, wherever it is offered; the
+privacy policy says both (R-18, owner 2026-12-05; [Journal rule 2](../brand-foundations.md#journal)).
 
 ### The sign-in door, opened from Talk
 
@@ -97,19 +95,17 @@ offers nothing to buy.
 
 `NSMicrophoneUsageDescription`, shown by the system the first time a take would start (03.1Pb):
 
-*Talk uses the microphone to write what you say on today’s page. Windmill keeps no audio. The
-service that writes it down keeps it for 30 days.*
+*Talk uses the microphone to write what you say on today’s page.*
 
 The system asks only when every check before the microphone has passed, so nobody is asked for the
 microphone and then shown a door.
 
 ### While a take runs
 
+The Talk line writes no words: its icon is the state, and VoiceOver reads the state (R-19).
+
 | Where | Words |
 |---|---|
-| The Talk line, connecting | *Connecting…* |
-| The Talk line, listening and during a bridge | *Listening* |
-| The Talk line, ending | *Finishing…* |
 | The capsule | the time, *0:42*; in the last minute *0:42 left* |
 
 ### When a take ends
@@ -179,7 +175,7 @@ Two more are answered at the press, before the microphone:
 |---|---|---|
 | Talk | *Talk* | hint *Writes what you say on today’s page.* |
 | Stop | *Stop* | value the time, *42 seconds*, then *42 seconds left*; read on focus, never each second |
-| The Talk line | the state and the disclosure as one element | |
+| The Talk line | the state, *Connecting*, *Listening* or *Finishing*, as one element | |
 | The band | its sentence, then its control | |
 
 - Magic Tap starts and ends a take.
