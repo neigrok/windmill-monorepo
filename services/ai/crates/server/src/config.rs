@@ -51,6 +51,11 @@ pub const LIVE_BURST: u64 = 10;
 pub const LIVE_SILENT: u64 = 180;
 pub const MIN_TURN: u64 = AUDIO_BYTES_PER_SECOND;
 pub const MAX_TURN: u64 = 60 * AUDIO_BYTES_PER_SECOND;
+pub const LIVE_QUEUE: usize = 32;
+pub const LIVE_WRITE_DEADLINE: Duration = Duration::from_secs(2);
+pub const LIVE_LATE_WINDOW: Duration = Duration::from_secs(3);
+pub const CONTEXT_KEYWORDS_MAX: usize = 256;
+pub const CONTEXT_KEYWORD_BYTES_MAX: usize = 256;
 
 pub struct Config {
     pub public_address: SocketAddr,

@@ -17,6 +17,10 @@ use std::{
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
+const HOUSEKEEPING_EVERY: Duration = Duration::from_secs(1);
+const DRAIN_CHECK_EVERY: Duration = Duration::from_millis(100);
+const MAINTENANCE_CLOSE_WAIT: Duration = Duration::from_secs(5);
+
 #[tokio::main]
 async fn main() {
     if let Err(code) = run().await {
@@ -125,7 +129,7 @@ async fn run() -> Result<(), &'static str> {
     let cleanup_service = service.clone();
     let cleanup_stop = stop.clone();
     let cleanup = tokio::spawn(async move {
-        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        let mut tick = tokio::time::interval(HOUSEKEEPING_EVERY);
         loop {
             tokio::select! {
                 _=cleanup_stop.cancelled()=>break,
@@ -141,7 +145,7 @@ async fn run() -> Result<(), &'static str> {
     let maintenance_service = service.clone();
     let maintenance_stop = stop.clone();
     let maintenance = tokio::spawn(async move {
-        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        let mut tick = tokio::time::interval(HOUSEKEEPING_EVERY);
         let mut sweep = Instant::now();
         loop {
             tokio::select! {
@@ -208,12 +212,12 @@ async fn run() -> Result<(), &'static str> {
         && (service.calls.available_permits() < CALLS_IN_FLIGHT_MAX
             || service.sessions.available_permits() < LIVE_SESSIONS_MAX)
     {
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::sleep(DRAIN_CHECK_EVERY).await;
     }
     stop.cancel();
     let _ = public_task.await;
     let _ = internal_task.await;
-    let _ = tokio::time::timeout(Duration::from_secs(5), maintenance).await;
+    let _ = tokio::time::timeout(MAINTENANCE_CLOSE_WAIT, maintenance).await;
     let _ = cleanup.await;
     service.refusals.flush();
     Ok(())

@@ -33,6 +33,9 @@ use std::{
 };
 use tokio::sync::{mpsc, oneshot};
 
+const CHECK_EVERY: Duration = Duration::from_millis(100);
+const PROVIDER_CLOSE_WAIT: Duration = Duration::from_secs(2);
+
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 enum Control {
@@ -401,11 +404,11 @@ async fn session(
         return;
     };
     let (mut sink, mut source) = socket.split();
-    let (sender, mut receiver) = mpsc::channel::<Message>(32);
+    let (sender, mut receiver) = mpsc::channel::<Message>(LIVE_QUEUE);
     let (writer_gone, mut gone) = oneshot::channel::<WentAway>();
     let mut writer = tokio::spawn(async move {
         while let Some(message) = receiver.recv().await {
-            match tokio::time::timeout(Duration::from_secs(2), sink.send(message)).await {
+            match tokio::time::timeout(LIVE_WRITE_DEADLINE, sink.send(message)).await {
                 Ok(Ok(())) => {}
                 Ok(Err(_)) => {
                     let _ = writer_gone.send(WentAway::Closed);
@@ -418,7 +421,7 @@ async fn session(
             }
         }
         drop(receiver);
-        let _ = tokio::time::timeout(Duration::from_secs(2), sink.close()).await;
+        let _ = tokio::time::timeout(LIVE_WRITE_DEADLINE, sink.close()).await;
     });
     let remaining = database(
         "ledger.allowance",
@@ -444,7 +447,7 @@ async fn session(
     let _ = sender
         .send(frame(LiveStartedResponse::new(&live.call, remaining)))
         .await;
-    let mut tick = tokio::time::interval(Duration::from_millis(100));
+    let mut tick = tokio::time::interval(CHECK_EVERY);
     let mut last_sent = live.streaming;
     let mut ping: Option<Instant> = None;
     let end = loop {
@@ -538,7 +541,7 @@ async fn session(
     }
     drop(sender);
     let mut written = false;
-    let closing = tokio::time::sleep(Duration::from_secs(3));
+    let closing = tokio::time::sleep(LIVE_LATE_WINDOW);
     tokio::pin!(closing);
     while !written || answering {
         tokio::select! {
@@ -633,8 +636,8 @@ async fn admit(
         None,
         allowance.as_ref().and_then(AllowanceResponse::new),
     );
-    let _ = tokio::time::timeout(Duration::from_secs(2), socket.send(frame(&message))).await;
-    let _ = tokio::time::timeout(Duration::from_secs(2), socket.close()).await;
+    let _ = tokio::time::timeout(LIVE_WRITE_DEADLINE, socket.send(frame(&message))).await;
+    let _ = tokio::time::timeout(LIVE_WRITE_DEADLINE, socket.close()).await;
     None
 }
 
@@ -664,7 +667,7 @@ async fn open(
         .await;
         let message = LiveTerminalResponse::failed(code.wire(), String::new(), 0, charged, None);
         service.results.push(&entry, message.kind(), &message, true);
-        let _ = tokio::time::timeout(Duration::from_secs(2), socket.send(frame(&message))).await;
+        let _ = tokio::time::timeout(LIVE_WRITE_DEADLINE, socket.send(frame(&message))).await;
         return None;
     }
     let provider = match service.live.as_ref().unwrap().open().await {
@@ -716,8 +719,7 @@ async fn open(
                 allowance,
             );
             service.results.push(&entry, message.kind(), &message, true);
-            let _ =
-                tokio::time::timeout(Duration::from_secs(2), socket.send(frame(&message))).await;
+            let _ = tokio::time::timeout(LIVE_WRITE_DEADLINE, socket.send(frame(&message))).await;
             return None;
         }
     };
@@ -826,10 +828,10 @@ impl Live {
         match control {
             Control::Context { keywords } => {
                 if self.transcript.bytes != 0
-                    || keywords.len() > 256
+                    || keywords.len() > CONTEXT_KEYWORDS_MAX
                     || keywords
                         .iter()
-                        .any(|word| word.is_empty() || word.len() > 256)
+                        .any(|word| word.is_empty() || word.len() > CONTEXT_KEYWORD_BYTES_MAX)
                 {
                     return Err(SessionEnd::Failed(StaticCode::InvalidRequest));
                 }
@@ -896,7 +898,7 @@ impl Live {
                 Err(_) => break,
             }
         }
-        let _ = tokio::time::timeout(Duration::from_secs(2), self.provider.close()).await;
+        let _ = tokio::time::timeout(PROVIDER_CLOSE_WAIT, self.provider.close()).await;
         end
     }
 

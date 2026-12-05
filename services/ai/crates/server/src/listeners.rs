@@ -16,6 +16,10 @@ use std::{panic::AssertUnwindSafe, time::Duration};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
+const ACCEPT_RETRY_PAUSE: Duration = Duration::from_secs(1);
+const CONNECTION_CLOSE_WAIT: Duration = Duration::from_secs(5);
+const LISTENER_CLOSE_WAIT: Duration = Duration::from_secs(6);
+
 pub async fn serve(socket: TcpListener, router: Router, stop: CancellationToken) {
     let router = router.layer(middleware::from_fn(panic_boundary));
     let mut http = http1::Builder::new();
@@ -33,7 +37,7 @@ pub async fn serve(socket: TcpListener, router: Router, stop: CancellationToken)
                     code = "accept_failed",
                     "listener failed"
                 );
-                tokio::time::sleep(Duration::from_secs(1)).await;
+                tokio::time::sleep(ACCEPT_RETRY_PAUSE).await;
                 continue;
             }
         };
@@ -50,14 +54,14 @@ pub async fn serve(socket: TcpListener, router: Router, stop: CancellationToken)
                 _=&mut connection=>{},
                 _=connection_stop.cancelled()=>{
                     connection.as_mut().graceful_shutdown();
-                    let _=tokio::time::timeout(Duration::from_secs(5),&mut connection).await;
+                    let _=tokio::time::timeout(CONNECTION_CLOSE_WAIT,&mut connection).await;
                 }
             }
         });
         while connections.try_join_next().is_some() {}
     }
     drop(socket);
-    let _ = tokio::time::timeout(Duration::from_secs(6), async {
+    let _ = tokio::time::timeout(LISTENER_CLOSE_WAIT, async {
         while connections.join_next().await.is_some() {}
     })
     .await;

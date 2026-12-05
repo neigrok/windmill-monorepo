@@ -12,6 +12,8 @@ use std::{
 };
 use tokio::sync::oneshot;
 
+const SETTLE_ATTEMPT_PAUSE: Duration = Duration::from_secs(1);
+
 pub async fn database<T>(
     operation: &'static str,
     request: impl std::future::Future<Output = Result<T, LedgerError>>,
@@ -163,7 +165,7 @@ pub async fn settle(
             {
                 let _ = sender.send(None);
             }
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            tokio::time::sleep(SETTLE_ATTEMPT_PAUSE).await;
         }
     });
     receiver.await.unwrap_or(None)
