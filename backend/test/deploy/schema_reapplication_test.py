@@ -317,6 +317,81 @@ order by 1;
                 migrated = migrated or self.snapshot()
                 self.assertEqual(migrated, self.snapshot())
 
+    def test_the_server_coachs_conversations_and_tending_runs_are_dropped_and_the_rows_beside_them_are_unchanged(self):
+        self.apply_schema()
+        query = ["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c"]
+        command([*query, """
+create table gym_ask_threads (id text primary key, user_id uuid not null references users(id) on delete cascade,
+  title text not null, created_at timestamptz not null, asked_at timestamptz not null);
+create index gym_ask_threads_user on gym_ask_threads (user_id, asked_at desc);
+create index gym_ask_threads_page on gym_ask_threads (user_id, asked_at desc, id desc);
+create table gym_ask_turns (thread_id text not null references gym_ask_threads(id) on delete cascade,
+  position int not null check (position >= 1), user_id uuid not null references users(id) on delete cascade,
+  from_lifter boolean not null, text text not null, said_at timestamptz not null, receipt jsonb, generation_id text,
+  results jsonb, request_id text, status text not null default 'completed', attachments jsonb,
+  primary key (thread_id, position));
+create index gym_ask_turns_user on gym_ask_turns (user_id);
+create table gym_ask_generations (id text primary key,
+  thread_id text not null references gym_ask_threads(id) on delete cascade,
+  user_id uuid not null references users(id) on delete cascade, request_id text not null, payload jsonb not null,
+  operation jsonb, created_at timestamptz not null default now(), stop_requested boolean not null default false,
+  unique (thread_id, request_id));
+create table gym_ask_attachments (id text primary key, user_id uuid not null references users(id) on delete cascade,
+  thread_id text not null, linked_thread_id text references gym_ask_threads(id) on delete cascade,
+  media_type text not null, width int not null, height int not null, data bytea not null,
+  created_at timestamptz not null default now());
+create table gym_ask_deleted_threads (id text primary key, user_id uuid not null references users(id) on delete cascade,
+  deleted_at timestamptz not null default now());
+create table tend_runs (id text primary key, tree_id text not null, user_id uuid not null, prompt text not null,
+  status text not null default 'running', refusal text not null default '', summary text not null default '',
+  detail text not null default '', edits int not null default 0, seq_from bigint not null default 0,
+  seq_to bigint not null default 0, started_at bigint not null default 0, finished_at bigint not null default 0,
+  created_node_ids jsonb not null default '[]', created_at timestamptz not null default now());
+create index tend_runs_user_started on tend_runs (user_id, started_at);
+alter table gym_proposals add constraint gym_proposals_thread_id_fkey
+  foreign key (thread_id) references gym_ask_threads(id) deferrable initially deferred;
+insert into users(id,email,name) values('00000000-0000-4000-8000-0000000000e1','ask@example.invalid','Ask fixture');
+insert into gym_routines(id,user_id,name,position) values
+  ('ask-routine','00000000-0000-4000-8000-0000000000e1','Day A',0);
+insert into gym_ask_threads values('thr_ask','00000000-0000-4000-8000-0000000000e1','Squat form',now(),now());
+insert into gym_ask_turns(thread_id,position,user_id,from_lifter,text,said_at) values
+  ('thr_ask',1,'00000000-0000-4000-8000-0000000000e1',true,'How deep?',now()),
+  ('thr_ask',2,'00000000-0000-4000-8000-0000000000e1',false,'Below parallel.',now());
+insert into gym_ask_generations(id,thread_id,user_id,request_id,payload) values
+  ('gen_ask','thr_ask','00000000-0000-4000-8000-0000000000e1','req_ask','{}');
+insert into gym_ask_attachments(id,user_id,thread_id,linked_thread_id,media_type,width,height,data) values
+  ('att_ask','00000000-0000-4000-8000-0000000000e1','thr_ask','thr_ask','image/png',1,1,'\\x89');
+insert into gym_ask_deleted_threads(id,user_id) values('thr_gone','00000000-0000-4000-8000-0000000000e1');
+insert into tend_runs(id,tree_id,user_id,prompt,status) values
+  ('run_ask','t_00000000000000e1','00000000-0000-4000-8000-0000000000e1','Add a step','done');
+insert into gym_proposals(id,routine_id,user_id,intent,base_revision,base_name,proposed_name,state,door,created_at,
+  thread_id) values('prop_ask','ask-routine','00000000-0000-4000-8000-0000000000e1','revise',1,'Day A','Day A',
+  'pending','ask',now(),'thr_ask');
+"""])
+        retired = """
+select relname from pg_class where relnamespace='public'::regnamespace and relname in
+  ('gym_ask_threads','gym_ask_turns','gym_ask_generations','gym_ask_attachments','gym_ask_deleted_threads','tend_runs')
+union all select conname from pg_constraint where conname='gym_proposals_thread_id_fkey'
+order by 1;
+"""
+        self.assertEqual(7, len(command([*query, retired]).splitlines()))
+        kept_rows = """
+select 'user '||to_jsonb(t)::text from users t where id='00000000-0000-4000-8000-0000000000e1'
+union all select 'routine '||to_jsonb(t)::text from gym_routines t where id='ask-routine'
+union all select 'proposal '||to_jsonb(t)::text from gym_proposals t where id='prop_ask'
+order by 1;
+"""
+        before = command([*query, kept_rows])
+        self.assertEqual(3, len(before.splitlines()))
+        migrated = None
+        for attempt in (1, 2):
+            with self.subTest(attempt=attempt):
+                self.apply_schema()
+                self.assertEqual("", command([*query, retired]))
+                self.assertEqual(before, command([*query, kept_rows]))
+                migrated = migrated or self.snapshot()
+                self.assertEqual(migrated, self.snapshot())
+
     def test_every_running_periods_grant_is_owed_to_the_ai_service_again_once(self):
         self.apply_schema()
         query = ["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c"]

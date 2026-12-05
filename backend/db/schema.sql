@@ -2017,33 +2017,15 @@ create table if not exists gym_preferences (
 alter table gym_preferences drop column if exists bar_weight_kg;
 alter table gym_preferences drop column if exists plates_kg;
 
--- The turns of the server Coach's retired conversations, each lifter's question or its answer. Nothing reads them;
--- they go with the account.
-create table if not exists gym_ask_turns (
-  thread_id   text not null,
-  position    int  not null check (position >= 1),
-  user_id     uuid not null references users(id) on delete cascade,
-  from_lifter boolean not null,
-  text        text not null,
-  said_at     timestamptz not null,
-  receipt     jsonb,
-  generation_id text,
-  results     jsonb,
-  request_id  text,
-  status      text not null default 'completed',
-  attachments jsonb,
-  primary key (thread_id, position)
-);
-create index if not exists gym_ask_turns_user on gym_ask_turns (user_id);
-alter table gym_ask_turns drop constraint if exists gym_ask_turns_thread_id_fkey;
-drop table if exists gym_ask_attachments, gym_ask_generations, gym_ask_deleted_threads, gym_ask_threads;
-
 -- Which conversation minted this proposal: an engine conversation (gym_threads, engine A.2), or one of the server
 -- Coach's retired conversations on a proposal minted before they were, so the column references no table. Null for
 -- every MCP-door proposal and for one whose conversation was deleted; both read to a client as nothing to open.
 alter table gym_proposals add column if not exists thread_id text;
 alter table gym_proposals drop constraint if exists gym_proposals_thread_id_fkey;
 create index if not exists gym_proposals_thread on gym_proposals (thread_id);
+
+-- The server Coach's conversations go with it (gym Coach on the AI service R-6), once no key above points into them.
+drop table if exists gym_ask_turns, gym_ask_attachments, gym_ask_generations, gym_ask_deleted_threads, gym_ask_threads;
 
 -- Which proposal took a pending one's slot: the id the SAME door and connection minted next on the
 -- routine (one pending per (routine, door, connection)). Null on every row superseded because the

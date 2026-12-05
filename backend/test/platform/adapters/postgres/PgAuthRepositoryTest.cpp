@@ -282,7 +282,6 @@ INSERT INTO gym_routines (id, user_id, name) VALUES ('erase-routine', 'SAM', 'Da
 INSERT INTO gym_routine_creations (routine_id, user_id, routine) VALUES ('erase-routine', 'SAM', '{}');
 INSERT INTO gym_routine_entries (routine_id, position, exercise_id) VALUES ('erase-routine', 1, 'erase-lift');
 INSERT INTO gym_routine_entry_sets (routine_id, position, set_index) VALUES ('erase-routine', 1, 1);
-INSERT INTO gym_ask_turns (thread_id, position, user_id, from_lifter, text, said_at) VALUES ('erase-thread', 1, 'SAM', true, 'q', now());
 INSERT INTO gym_threads (id, user_id, title) VALUES ('erase-conversation', 'SAM', 'T');
 INSERT INTO gym_messages (id, user_id, thread_id, role, body, at) VALUES ('erase-message', 'SAM', 'erase-conversation', 'lifter', 'q', 1);
 INSERT INTO gym_proposals (id, routine_id, user_id, intent, base_revision, base_name, proposed_name, state, door, created_at, thread_id) VALUES ('erase-proposal', 'erase-routine', 'SAM', 'revise', 1, 'Day A', 'Day A', 'pending', 'ask', now(), 'erase-thread');

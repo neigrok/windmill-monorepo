@@ -333,11 +333,6 @@ TEST(pg_apple_takeover_preserves_feedback_alone) {
   preservesFootprint("feedback", R"(INSERT INTO feedback(user_id,message) VALUES($1::uuid,'Feedback'))");
 }
 
-TEST(pg_apple_takeover_preserves_gym_ask_turns_alone) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  preservesFootprint("gym_ask_turns", R"(INSERT INTO gym_ask_turns(thread_id,position,user_id,from_lifter,text,said_at) VALUES('pg-apple-thread',1,$1::uuid,true,'Question',now()))");
-}
-
 TEST(pg_apple_takeover_preserves_org_members_alone) {
   if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
   preservesFootprint("org_members", R"(WITH org AS (INSERT INTO orgs(id,name,slug) VALUES('00000000-0000-4000-8000-0000000000a9','Org','pg-apple-org') RETURNING id) INSERT INTO org_members(org_id,user_id,role) SELECT id,$1::uuid,'member' FROM org)");
