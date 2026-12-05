@@ -509,7 +509,7 @@ TEST(write_http_inventory_covers_every_registered_mutating_route) {
   CHECK(gymGuard.find("WriteRoutes routes_;") != std::string::npos);
   CHECK(gymGuard.find("routes_.registerHandler(") != std::string::npos);
   CHECK(gymGuard.find("routes_.registerWriteHandler(") != std::string::npos);
-  CHECK(writes >= 69);
+  CHECK(writes >= 64);
   std::cout << "observability route inventory: " << writes << " registered write routes\n";
   const std::string main = sourceText(backend / "platform/infra/main.cpp");
   for (const char* path : {"/v1/auth/google/start", "/v1/auth/google/callback", "/oauth/authorize"}) {

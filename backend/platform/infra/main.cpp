@@ -781,8 +781,9 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
                                                             *entitlements, aiInstallations, *systemClock,
                                                             gym::coach::coachMaxOutputTokens(std::getenv("COACH_MAX_OUTPUT_TOKENS")), sentry);
   gymTurns->start();
-  lifetime.onStop([gymTurns] { gymTurns->stop(); }, gymCoachModel, gymTools, gymDoor, entitlements, aiInstallations, systemClock,
-                  sentry, aiFuse, aiSpendSink, aiCallBudget);
+  lifetime.onStop([gymTurns] { gymTurns->stop(); }, gymCoachModel, gymTools, gymTrainingService, gymLog, gymProgram,
+                  gymCatalog, gymNotes, gymBodyweight, gymDoor, entitlements, entitlementCopy, aiUsageRepo, aiInstallations,
+                  tokens, systemClock, sentry, aiFuse, aiSpendSink, aiCallBudget);
 
   std::shared_ptr<gym::OnboardingService> gymOnboarding;
   if (aiInstallations) {
