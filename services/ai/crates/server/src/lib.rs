@@ -378,12 +378,14 @@ pub fn report_events(events: Vec<LedgerEvent>, duration: Duration) {
             LedgerEvent::Threshold {
                 budget_id,
                 kind,
+                limit,
                 percent,
             } => {
                 tracing::warn!(
                     operation = "budget.threshold",
                     budget_id,
                     kind = kind.as_str(),
+                    limit_nanos = limit.nanos(),
                     percent,
                     "threshold"
                 );
@@ -391,6 +393,7 @@ pub fn report_events(events: Vec<LedgerEvent>, duration: Duration) {
                     |scope| {
                         scope.set_tag("budget_id", budget_id.to_string());
                         scope.set_tag("kind", kind.as_str());
+                        scope.set_tag("limit_nanos", limit.nanos().to_string());
                         scope.set_tag("percent", percent.to_string());
                         scope.set_fingerprint(Some(&["budget.threshold", kind.as_str()]));
                     },

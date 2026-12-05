@@ -711,7 +711,7 @@ impl Ledger {
     pub async fn drain_events(&self) -> Result<Vec<LedgerEvent>, LedgerError> {
         self.write(async |connection| {
             let mut tx = connection.begin().await?;
-            let thresholds = sqlx::query("DELETE FROM ai_threshold_outbox o USING ai_budgets b WHERE b.id=o.budget_id RETURNING o.budget_id,b.kind,o.percent")
+            let thresholds = sqlx::query("DELETE FROM ai_threshold_outbox o USING ai_budgets b WHERE b.id=o.budget_id RETURNING o.budget_id,b.kind,o.limit_nanos,o.percent")
                 .fetch_all(&mut *tx)
                 .await?;
             let ends = sqlx::query("DELETE FROM ai_sweep_outbox RETURNING call_id,state")
@@ -721,6 +721,7 @@ impl Ledger {
                 Ok(LedgerEvent::Threshold {
                     budget_id: rows::value(row, "budget_id")?,
                     kind: rows::parsed(row, "kind", BudgetKind::parse)?,
+                    limit: rows::money(row, "limit_nanos")?,
                     percent: u8::try_from(rows::value::<i16>(row, "percent")?)
                         .map_err(|_| Cause::Decode)?,
                 })

@@ -459,8 +459,8 @@ Binding mints no allowance and moves no cost into a grant.
   `callId` stays free, so asking again once there is room admits it.
 - **Thresholds.** When a free or background pool's `spent + held` first crosses 50%, 80% and 95% of
   its limit in a period, the crossing is written in the transaction that caused it and reported once
-  for each limit it is reached under, naming the pool's kind (§10), so a raised limit warns again as
-  the pool nears it. (R-2)
+  for each limit it is reached under, naming the pool's kind and that limit (§10), so a raised limit
+  warns again as the pool nears it and its report says which limit it crossed. (R-2)
 
 ### §5.8 The sweep
 

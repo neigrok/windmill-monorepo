@@ -601,6 +601,7 @@ pub enum LedgerEvent {
     Threshold {
         budget_id: i64,
         kind: BudgetKind,
+        limit: NanoUsd,
         percent: u8,
     },
     OwnerGrant {

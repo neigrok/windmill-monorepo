@@ -3532,11 +3532,16 @@ async fn a_raised_limit_warns_again_at_each_crossing_before_the_pool_runs_out() 
         let mut crossed = events
             .into_iter()
             .map(|event| match event {
-                LedgerEvent::Threshold { kind, percent, .. } => (kind, percent),
+                LedgerEvent::Threshold {
+                    kind,
+                    limit,
+                    percent,
+                    ..
+                } => (kind, limit.nanos(), percent),
                 other => panic!("a crossing only: {other:?}"),
             })
             .collect::<Vec<_>>();
-        crossed.sort_by_key(|(_, percent)| *percent);
+        crossed.sort_by_key(|(_, _, percent)| *percent);
         crossed
     };
     let ledger = Ledger::connect(&database.url, day_limit(140_000), prices())
@@ -3563,18 +3568,18 @@ async fn a_raised_limit_warns_again_at_each_crossing_before_the_pool_runs_out() 
     .fetch_all(&control)
     .await
     .unwrap();
-    let crossed = |percents: &[u8]| {
+    let crossed = |limit: i64, percents: &[u8]| {
         percents
             .iter()
-            .map(|percent| (BudgetKind::FreeDay, *percent))
+            .map(|percent| (BudgetKind::FreeDay, limit, *percent))
             .collect::<Vec<_>>()
     };
     assert_eq!(
         (before, raised, nearly, refused, recorded),
         (
-            crossed(&[50, 80, 95]),
-            crossed(&[50]),
-            crossed(&[80, 95]),
+            crossed(140_000, &[50, 80, 95]),
+            crossed(280_000, &[50]),
+            crossed(280_000, &[80, 95]),
             Some(LedgerError::Refused(StaticCode::FreeDayExhausted)),
             vec![
                 (140_000, 50),
@@ -3647,6 +3652,7 @@ async fn crossings_recorded_before_0005_keep_the_limit_they_were_reached_under()
     let threshold = |percent: u8| LedgerEvent::Threshold {
         budget_id: budget,
         kind: BudgetKind::FreeDay,
+        limit: NanoUsd::new(280_000).unwrap(),
         percent,
     };
     assert_eq!(

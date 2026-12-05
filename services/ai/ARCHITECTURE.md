@@ -235,8 +235,9 @@ core dumps are disabled.
 | `provider.failing`: at least half of at least five calls to one provider that ended in five minutes failed at the provider | Warning at most once every five minutes |
 | Ordinary budget, capability, concurrency and request refusals, background work's included | Structured log only |
 
-Shared-pool crossings are recorded transactionally with an outbox and reported with the pool's kind;
-a crossing that does not read is reported and the others still are. A `paused` refusal line names
+Shared-pool crossings are recorded transactionally with an outbox and reported with the pool's kind
+and the limit they were reached under, as `limit_nanos` on the line and as a tag on the Issue; a
+crossing that does not read is reported and the others still are. A `paused` refusal line names
 its `ceiling`: `fuse` or `background_hour`. A live session's terminal line cut `went_away` names how
 in `went_away`: `closed`, `unread`, `unanswered` or `quiet`, and a `quiet` one counts its
 `late_frames`. A text call's terminal line, and a text refusal after its count, names in
