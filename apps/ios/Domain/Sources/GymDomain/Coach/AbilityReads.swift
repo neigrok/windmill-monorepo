@@ -196,7 +196,23 @@ public struct LogRead: Decider {
       let page = log.drawnSessions.sorted { a, b in a.startedAt == b.startedAt ? b.id < a.id : a.startedAt > b.startedAt }
         .filter { $0.startedAt < before || ($0.startedAt == before && $0.id.record < RecordID(beforeId)) }.prefix(limit)
       for session in page { served.saw(session: session) }
-      return .unchanged(AbilityAnswer(["sessions": CoachDocuments.stated(.array(page.map(history.summary)))], served: served))
+      // A row: the workout's summary by the name it went by, without its plan, its top set naming its movement, with a line
+      // per movement it held.
+      let rows = page.map { session -> JSON in
+        let lines = ProgressSession(session, sets: log.sets(session: session.id)).movements
+        guard case .object(var row) = history.summary(session) else { preconditionFailure("a workout's summary is an object") }
+        for key in ["plan", "routineName", "topSet"] { row[key] = nil }
+        if let name = session.name, !name.isEmpty { row["routineName"] = .string(name) }
+        if let top = lines.min(by: { PerformedFact.heavierFirst($0.heaviest, $1.heaviest) }) {
+          row["topSet"] = ["exerciseId": top.exerciseId.json, "weightKg": .of(top.heaviest.weightKg), "reps": JSON(top.heaviest.reps)]
+        }
+        row["movements"] = .array(lines.map { line in
+          ["exerciseId": line.exerciseId.json, "topSet": ["weightKg": .of(line.heaviest.weightKg), "reps": JSON(line.heaviest.reps)],
+           "topE1rm": .of(line.estimate?.e1rm)]
+        })
+        return .object(row)
+      }
+      return .unchanged(AbilityAnswer(["sessions": CoachDocuments.stated(.array(rows))], served: served))
     case .session(let id, let review):
       guard let session = log.drawnSessions.first(where: { $0.id == id }) else { return .refuse(gone(id.ref)) }
       return .unchanged(AbilityAnswer(.object(workout(session, review: review, in: history, served: &served)), served: served))
