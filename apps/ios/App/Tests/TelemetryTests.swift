@@ -11,6 +11,7 @@ import RoadmapDomain
 import SyncModelServer
 import SyncSchema
 import Synchronization
+import SyncAPI
 @testable import Windmill
 
 nonisolated final class TelemetryDelivery: Sendable {
@@ -1015,7 +1016,7 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
   @Test func firstRunReportsChoicesAndSaveWithoutText() throws {
     let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                          commandResultWrites: JournalWriting.resultWrites, pendingDeviceWork: JournalWriting.pendingWork)
+                          deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     let recorder = TelemetryRecorder()
     let model = try AppModel(runner: harness.runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, telemetry: recorder)
     model.openJournal(); model.journal.type("private-marker"); #expect(model.journal.save()); model.journal.done(); model.keep(); model.closeKeep()

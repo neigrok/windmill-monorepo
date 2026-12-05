@@ -42,10 +42,10 @@ public final class SteppedEngine: Sendable {
 
   // A server of `registry`'s products holding nothing, with `rules`, and its first device, the clock at `startMs`,
   // signed in as `account` or signed out when nil. Every id, actor and backoff its devices draw follows `seed`.
-  public convenience init(registry: Registry, startMs: Int64, seed: UInt64 = 1, account: String? = "acct-1", rules: any ServerRules, renameDeviceKey: @escaping DeviceKeyRename = PushPlanner.keepDeviceKey, commandResultWrites: @escaping CommandResultDeviceWrites = { _, _, _, _ in [] }, pendingDeviceWork: @escaping PendingDeviceWork = { _, _ in [] }) {
+  public convenience init(registry: Registry, startMs: Int64, seed: UInt64 = 1, account: String? = "acct-1", rules: any ServerRules, deviceHooks: DeviceHooks = .none) {
     let clock = SimClock(wallMs: startMs)
     let server = ModelServerHandle(ModelServer(registry: registry, rules: rules, state: ServerState(epoch: "ep-1")), clock: clock)
-    self.init(joining: Fleet(registry: registry, network: SimNetwork(server: server), seed: seed, renameDeviceKey: renameDeviceKey, commandResultWrites: commandResultWrites, pendingDeviceWork: pendingDeviceWork), name: "device-1", clock: clock,
+    self.init(joining: Fleet(registry: registry, network: SimNetwork(server: server), seed: seed, deviceHooks: deviceHooks), name: "device-1", clock: clock,
               account: account)
     CallerThread.run { [self] in await startSignedIn() }
   }
@@ -66,8 +66,8 @@ public final class SteppedEngine: Sendable {
         if case .afterCommit = point { commits.committed() }
       })
     let store = Self.surely("open its store") {
-      try copy.map { try Store.inMemory(holding: $0, registry: fleet.registry, crashPoints: ports.crashPoints, renameDeviceKey: fleet.renameDeviceKey, commandResultWrites: fleet.commandResultWrites, pendingDeviceWork: fleet.pendingDeviceWork) }
-        ?? Store.inMemory(registry: fleet.registry, crashPoints: ports.crashPoints, renameDeviceKey: fleet.renameDeviceKey, commandResultWrites: fleet.commandResultWrites, pendingDeviceWork: fleet.pendingDeviceWork)
+      try copy.map { try Store.inMemory(holding: $0, registry: fleet.registry, crashPoints: ports.crashPoints, deviceHooks: fleet.deviceHooks) }
+        ?? Store.inMemory(registry: fleet.registry, crashPoints: ports.crashPoints, deviceHooks: fleet.deviceHooks)
     }
     let forkGuard = InMemoryForkGuardStore()
     let engine = Self.surely("launch its engine") { try ports.launch(over: store, forkGuard: forkGuard) }
@@ -202,7 +202,7 @@ public final class SteppedEngine: Sendable {
   // session in the keychain out of backups, so a restore onto a wiped phone finds neither; a store rolled back in place
   // finds both.
   package func restore(_ backup: LoadedDevice, keepingForkGuardCopy kept: Bool) async throws {
-    let store = try Store.inMemory(holding: backup, registry: fleet.registry, crashPoints: ports.crashPoints, renameDeviceKey: fleet.renameDeviceKey, commandResultWrites: fleet.commandResultWrites, pendingDeviceWork: fleet.pendingDeviceWork)
+    let store = try Store.inMemory(holding: backup, registry: fleet.registry, crashPoints: ports.crashPoints, deviceHooks: fleet.deviceHooks)
     let forkGuard = kept ? process.withLock(\.forkGuard) : InMemoryForkGuardStore()
     if !kept {
       for account in tokens.accounts() { tokens.delete(for: account) }
@@ -331,20 +331,16 @@ final class Fleet: Sendable {
   let registry: Registry
   let network: SimNetwork
   let seed: UInt64
-  let renameDeviceKey: DeviceKeyRename
-  let commandResultWrites: CommandResultDeviceWrites
-  let pendingDeviceWork: PendingDeviceWork
+  let deviceHooks: DeviceHooks
   // The most a sliced step holds a device's writer on its clock, each drawing a seeded 0 to this many ms; 0 leaves the clock alone.
   let slicedHoldMs: Int64
   let members = Mutex(Members())
 
-  init(registry: Registry, network: SimNetwork, seed: UInt64, slicedHoldMs: Int64 = 0, renameDeviceKey: @escaping DeviceKeyRename = PushPlanner.keepDeviceKey, commandResultWrites: @escaping CommandResultDeviceWrites = { _, _, _, _ in [] }, pendingDeviceWork: @escaping PendingDeviceWork = { _, _ in [] }) {
+  init(registry: Registry, network: SimNetwork, seed: UInt64, slicedHoldMs: Int64 = 0, deviceHooks: DeviceHooks = .none) {
     self.registry = registry
     self.network = network
     self.seed = seed
-    self.renameDeviceKey = renameDeviceKey
-    self.commandResultWrites = commandResultWrites
-    self.pendingDeviceWork = pendingDeviceWork
+    self.deviceHooks = deviceHooks
     self.slicedHoldMs = slicedHoldMs
   }
 

@@ -2234,10 +2234,12 @@ batches keeps the batches recorded and loses the rest: their entries stay `sent`
 not moved, and the next push resends them. The server answers them from its stored results (§6.2
 step 4), or `replica-forked` for an entry an earlier batch's `clock-skew` recovery rewrote, which
 re-identifies with nothing lost (§7.7). A product's push-result hook that throws (`onPushResult`, or
-`rewriteDeviceValue` or `renameDeviceKey` in the write map, §7.7 step 1) rolls back its batch the same way: the batches before
+`rewriteDeviceValue`, `renameDeviceKey` or `mergeDeviceRow` in the write map, §7.7 step 1), or whose answer the engine
+cannot apply (a key the product declares no row for), rolls back its batch the same way: the batches before
 it stay recorded, its entries stay `sent`, and the push goes again after a backoff, which the server
-answers from its stored results. The engine reports the throw under its own static operation, never as
-a transport failure, so a broken hook shows as itself. The Swift engine's hooks cannot throw.
+answers from its stored results. The engine reports the failure under its own static operation, never as
+a transport failure, so a broken hook shows as itself. The Swift engine's hooks cannot throw; an answer it cannot apply
+fails the batch as malformed, reported as an unexpected admission.
 
 An opted result applies global-ID remaps first, then stores scope-qualified `acceptedEffects` and
 projection watermarks in one receipt-application step within its ACK transaction, before settlement
@@ -2605,16 +2607,18 @@ write was edited from. A creation leaf moves only with its own command's retaine
    resolved id differs from the id the command was called with,
    which means the record existed before the command (a join). It is replaced by `w.id` in every
    held and ready entry (delta ids and every reference to the record), in `predict`, and
-   in device rows of the command's product and in the rows its acts and cancellations journal, through two product
-   hooks on every client (the reference and web engine's in the write's context, `ctx.rewriteDeviceValue` and
-   `ctx.renameDeviceKey`). First `rewriteDeviceValue(product, key, value, type, from, to)` answers each row's value
-   with the id renamed. Then `renameDeviceKey(product, key, type, from, to)` answers the key each row is kept under:
-   its own key keeps it, another moves it there, none (null) drops it, and a journaled row follows or goes with it. A
-   row already under a key another row moves to stays, and the moved one goes; of two rows moving to one key, the one
-   whose old key sorts first takes it. A key that matches none of the product's device rows fails the
-   result's transaction as malformed, like a command result's undeclared row. Gym moves the rows a device keeps for
-   its open workout to the session a start joined; roadmap moves its landing note to the subtree a
-   `roadmap.createSubtree` joined and drops its row saying it made the minted one. The exception is an entry whose delta
+   in device rows of the command's product and in the rows its acts and cancellations journal, through the product's
+   device hooks, which each client takes once (`DeviceHooks` on Swift and Kotlin; the reference and web engine's in the
+   write's context). First `rewriteDeviceValue(product, key, value, type, from, to)` answers each row's value with the
+   id renamed. Then `renameDeviceKey(product, key, type, from, to)` answers the key each row is kept under: its own key
+   keeps it, another moves it there, none (null) drops it. Rows move in the order of their old keys. A row that moves
+   onto a key a row holds, whether that row stood there or moved there first, is merged into it by
+   `mergeDeviceRow(product, key, kept, moved)`, which answers the row the two become and by default keeps the one there.
+   A row dropped or merged takes its journaled rows with it, and every other journaled row follows its key. A key that
+   matches none of the product's device rows is the hook's own bug: the result's batch rolls back as for a hook that
+   throws. Gym moves the rows a device keeps for its open workout to the session a start joined; roadmap moves its
+   landing note to the subtree a `roadmap.createSubtree` joined, joining it to a note already there, and drops its row
+   saying it made the minted one. The exception is an entry whose delta
    deletes `(w.t, w.from)`:
    it is not rewritten, and is refused `target-merged` by steps 2–4 above.
 2. The command's own `predict` is restamped by the restamp rule, with `n` given by the map:
@@ -3633,8 +3637,9 @@ as ≤200 chars is a bound in that unit, the field's, or its domain's when neste
 with rows `landing:<T>` (`{nodes, edges, revived, names?}`: the device's own new steps and links, the steps its
 own changes revived, and the name of each step it linked from, until the person has been told,
 [Roadmap on the sync engine](roadmap-on-the-engine.md) §6), `carry:<T>` (the carry-over's ledger of what it carried of
-the old bundle's roadmap `T` and the words of each record it set aside, Roadmap on the sync engine §8.2),
-`runningTurn:<turnId>`, `applying:<proposalId>` (`{stamp}`) and `picture:<id>` (`localOnly`), as
+the old bundle's roadmap `T` and the words of each record it set aside, Roadmap on the sync engine §8.2), `made:<T>`
+(`{}`: this device made the roadmap `T`, which reads as read while its scopes boot; an account change lets it go, and a
+subtree the server joins to another loses it, §7.7 step 1), `runningTurn:<turnId>`, `applying:<proposalId>` (`{stamp}`) and `picture:<id>` (`localOnly`), as
 [Roadmap Coach](roadmap-coach.md) §7–§9 use them.
 **Surfaces:** web, iOS. Roadmap's server-origin doors (MCP, tending, the fork) are Roadmap on the sync engine
 §7's. **Subscriptions** (§7.9): a tree and its overlay for each `tree` record the replica holds; a reader's

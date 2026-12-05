@@ -286,7 +286,7 @@ import UIKit
   // The row's time is the log's stamp on the proposal, so a proposal still on the phone says only who proposed it.
   @Test func aWaitingProposalsRowSaysWhenTheLogTookIt() throws {
     let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: "routines-owner",
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry), commandResultWrites: AppRuntime.commandResultWrites)
+                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry), deviceHooks: DeviceHooks(commandResultWrites: AppRuntime.commandResultWrites))
     let gym = GymModel(runner: harness.runner, locale: Locale(identifier: "en_US")); gym.account = "routines-owner"
     gym.run(CreateExercise(Exercise(id: ID("timed-bench"), name: "Bench", pattern: "press", equipment: "barbell", stepKg: 2.5)))
     var routine = Draft(new: Routine(id: ID("timed-routine"), name: "Push A", entries: [RoutineEntry(exerciseId: ID("timed-bench"))]))
@@ -305,7 +305,7 @@ import UIKit
   // refused removal still waits, and is its receipt's row alone.
   @Test func aProposalsRowReadsTheWordItsCardStandsOn() throws {
     let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: "routines-owner",
-                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry), commandResultWrites: AppRuntime.commandResultWrites)
+                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry), deviceHooks: DeviceHooks(commandResultWrites: AppRuntime.commandResultWrites))
     let gym = GymModel(runner: harness.runner, locale: Locale(identifier: "en_US")); gym.account = "routines-owner"
     gym.run(CreateExercise(Exercise(id: ID("word-bench"), name: "Bench", pattern: "press", equipment: "barbell", stepKg: 2.5)))
     var routines = ["push", "pull", "legs"].map { Draft(new: Routine(id: ID(RecordID("word-" + $0)), name: $0.capitalized, entries: [RoutineEntry(exerciseId: ID("word-bench"))])) }

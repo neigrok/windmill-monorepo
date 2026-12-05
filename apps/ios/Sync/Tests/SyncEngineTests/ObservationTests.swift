@@ -483,7 +483,7 @@ struct ObservationTests {
   // the kept work it showed while the connection it shows changes, and the failure reports once, however many reads meet it.
   @Test func aKeptReplicaThatCannotBeReadLeavesTheRestOfTheStatusToMoveOn() async throws {
     let recorder = TelemetryTests.Recorder()
-    let rig = try Rig(account: "A", pendingDeviceWork: { product, rows in product == "probe" ? rows.members.map(\.key) : [] },
+    let rig = try Rig(account: "A", deviceHooks: DeviceHooks(pendingWork: { product, rows in product == "probe" ? rows.members.map(\.key) : [] }),
                       telemetry: recorder)
     let status = rig.engine.status
     rig.connectivity.set(online: false)

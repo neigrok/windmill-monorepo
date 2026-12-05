@@ -348,7 +348,7 @@ struct RoadmapsTests {
   // it added under the joined subtree, where the step went, and no longer says it made a subtree.
   @Test func aSubtreeTheServerJoinsToTheOneAnotherPhonePlantedFirstTakesTheNoteOfWhatTheDeviceAddedThere() throws {
     let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), rules: RoadmapServerRules(),
-                        renameDeviceKey: RoadmapEntry.renameDeviceKey)
+                        deviceHooks: DeviceHooks(renameKey: RoadmapEntry.renameDeviceKey, mergeRow: RoadmapEntry.mergeDeviceRow))
     let (tree, step) = try Self.rooted(on: phone)
     let tablet = phone.device()
     phone.sync()
@@ -368,6 +368,47 @@ struct RoadmapsTests {
     #expect(rows[planted[joined].subtree.made] == nil)
     #expect(rows["landing:\(planted[joined].subtree)"] == nil)
     #expect(try rows["landing:\(kept)"]?.member("nodes") == [planted[joined].step.json])
+  }
+
+  // As above, but each device already holds a note under the other's subtree: the device the server joined joins the two
+  // notes, so it still tells of the step it added.
+  @Test func aSubtreeTheServerJoinsToOneTheDeviceAlreadyHoldsANoteOfJoinsTheTwoNotes() throws {
+    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), rules: RoadmapServerRules(),
+                        deviceHooks: DeviceHooks(renameKey: RoadmapEntry.renameDeviceKey, mergeRow: RoadmapEntry.mergeDeviceRow))
+    let (tree, step) = try Self.rooted(on: phone)
+    let tablet = phone.device()
+    phone.sync()
+    let planted = try [phone, tablet].map { (device: Harness) throws -> (subtree: ID<RoadmapEntry>, step: ID<RoadmapStep>) in
+      guard case .committed(let made, _) = try device.runner.runAct(CreateSubtree(tree: tree, step: step)),
+            case .committed(let added, _) = try device.runner.runAct(CreateStep(tree: made.subtree, step: RoadmapStep.Changes(label: "Knots"))) else {
+        throw ContractError("the subtree or its step was not committed")
+      }
+      return (made.subtree, added)
+    }
+    for (device, other) in [(phone, planted[1].subtree), (tablet, planted[0].subtree)] {
+      guard case .committed = try device.runner.runAct(NoteRow(key: "landing:\(other)", value: ["nodes": ["earlier1"], "edges": [], "revived": [], "names": []])) else {
+        throw ContractError("the earlier note was not written")
+      }
+    }
+    phone.sync()
+    let kept = try #require(try phone.drawn(RoadmapStep.self, in: tree.tree).first?.branch)
+    let joined = try #require(planted.firstIndex { $0.subtree != kept })
+    let note = try [phone, tablet][joined].runner.read(RoadmapEntry.scope) { (read: Reader) throws -> JSON? in try read.device("landing:\(kept)") }
+    #expect(try note?.member("nodes") == ["earlier1", planted[joined].step.json])
+  }
+
+  // A device row of roadmap's account scope written as it stands.
+  struct NoteRow: ActAction {
+    let key: String
+    let value: JSON
+
+    func load(_ read: ActReader) throws {}
+
+    func decide(_ loaded: Void, ids: ActIDSource) -> ActDecision<Void, RoadmapRefusal> {
+      var plan = Plan()
+      plan.device(key, value)
+      return .write(ActPlan([ScopedPlan(RoadmapEntry.scope, plan)]), ())
+    }
   }
 
   // The phone makes the public branch private and public again and, a second later, the tablet makes it private and sends

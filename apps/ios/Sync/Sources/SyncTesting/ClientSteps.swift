@@ -68,14 +68,13 @@ public struct PlannedDevice: ClientDevice {
   let lifecycle: ReplicaLifecycle
   let inverses: Inverses
 
-  public init(_ device: LoadedDevice, registry: Registry, limits: Limits, commandResultWrites: @escaping CommandResultDeviceWrites = { _, _, _, _ in [] },
-              pendingDeviceWork: @escaping PendingDeviceWork = { _, _ in [] }) {
+  public init(_ device: LoadedDevice, registry: Registry, limits: Limits, deviceHooks: DeviceHooks = .none) {
     self.device = device
     commits = CommitPlanner(registry: registry, limits: limits)
     hold = Hold(registry: registry)
-    pushes = PushPlanner(registry: registry, limits: limits, commandResultWrites: commandResultWrites)
+    pushes = PushPlanner(registry: registry, limits: limits, hooks: deviceHooks)
     pages = PageApplier(registry: registry)
-    lifecycle = ReplicaLifecycle(registry: registry, pendingDeviceWork: pendingDeviceWork)
+    lifecycle = ReplicaLifecycle(registry: registry, pendingDeviceWork: deviceHooks.pendingWork)
     inverses = Inverses(registry: registry)
   }
 
@@ -283,14 +282,30 @@ public struct StepContext {
 public enum ClientSteps {
   public static let actor = "r_aaaaaaaaaaaa"
 
+  // A vector's `renameDeviceKeys` table as the write map's key hook (corpus/README.md "Client steps"): each
+  // `{product, type, key, to}` moves the row at `key` to `to`, or drops it where `to` is null, `{from}` and `{to}` in either
+  // standing for the two ids. Without a table every row keeps its key.
+  public static func deviceHooks(_ input: JSON) throws -> DeviceHooks {
+    guard let table = try input["renameDeviceKeys"]?.asArray() else { return .none }
+    let rules = try table.map { rule in
+      (product: try rule.member("product").asString(), type: try rule.member("type").asString(), key: try rule.member("key").asString(),
+       to: rule["to"] == .null ? nil : try rule.member("to").asString())
+    }
+    return DeviceHooks(renameKey: { product, key, type, from, to in
+      let spelled = { (text: String) in text.replacing("{from}", with: from.description).replacing("{to}", with: to.description) }
+      guard let rule = rules.first(where: { $0.product == product && $0.type == type && spelled($0.key) == key }) else { return key }
+      return rule.to.map(spelled)
+    })
+  }
+
   // Runs a vector's steps on a device built from its input, answering `{returns, device, ended, telemetry?, events?}`. A
   // step that throws a commit or transition error answers `{throws: true}` and leaves everything as it was.
   public static func run<Device: ClientDevice>(_ input: JSON, registry: Registry,
-                                               device makeDevice: (LoadedDevice, Limits) throws -> Device) throws -> JSON {
+                                               device makeDevice: (LoadedDevice, Limits, DeviceHooks) throws -> Device) throws -> JSON {
     let limits = Limits(
       pushMaxBytes: Int(try input["limits"]?["PUSH_MAX_BYTES"]?.asInteger() ?? Int64(Constants.pushMaxBytes)),
       effectMaxBytes: Int(try input["limits"]?["EFFECT_MAX_BYTES"]?.asInteger() ?? Int64(Constants.effectMaxBytes)))
-    var device = try makeDevice(try LoadedDevice(json: input.member("device"), registry: registry), limits)
+    var device = try makeDevice(try LoadedDevice(json: input.member("device"), registry: registry), limits, try deviceHooks(input))
     var context = StepContext(
       registry: registry, identities: try QueuedIdentities(input), actor: try Stamp.Actor(input["actor"]?.asString() ?? ClientSteps.actor))
     var returns: [JSON] = []
@@ -777,12 +792,8 @@ extension ReplicaBatch {
 extension Store {
   // An in-memory store holding `device` whole: a device restored from a backup, or one another was cloned into.
   public static func inMemory(holding device: LoadedDevice, registry: Registry, limits: Limits = Limits(),
-                              crashPoints: CrashPoints = .none, renameDeviceKey: @escaping DeviceKeyRename = PushPlanner.keepDeviceKey,
-                              commandResultWrites: @escaping CommandResultDeviceWrites = { _, _, _, _ in [] },
-                              pendingDeviceWork: @escaping PendingDeviceWork = { _, _ in [] }, restampWrite: RestampWrite? = nil) throws -> Store {
-    let store = try Store.inMemory(registry: registry, limits: limits, crashPoints: crashPoints, renameDeviceKey: renameDeviceKey,
-                                   commandResultWrites: commandResultWrites,
-                                   pendingDeviceWork: pendingDeviceWork, restampWrite: restampWrite)
+                              crashPoints: CrashPoints = .none, deviceHooks: DeviceHooks = .none, restampWrite: RestampWrite? = nil) throws -> Store {
+    let store = try Store.inMemory(registry: registry, limits: limits, crashPoints: crashPoints, deviceHooks: deviceHooks, restampWrite: restampWrite)
     _ = try store.write(.firstLaunch) { _ in Planned((), ReplicaBatch(building: device)) }
     return store
   }

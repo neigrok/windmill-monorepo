@@ -27,7 +27,7 @@ struct JournalDomainTests {
     var runner: ActionRunner!
     init() throws {
       let faults = CommitFaults(); self.faults = faults
-      store = try Store.inMemory(registry: SyncSchema.registry, crashPoints: faults.crashPoints, commandResultWrites: JournalWriting.resultWrites, pendingDeviceWork: JournalWriting.pendingWork)
+      store = try Store.inMemory(registry: SyncSchema.registry, crashPoints: faults.crashPoints, deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
       try restart()
     }
     func restart() throws {
@@ -68,7 +68,7 @@ struct JournalDomainTests {
 
   @Test func steppedDevicesShareTheClaimResultBinding() throws {
     let first = SteppedEngine(registry: SyncSchema.registry, startMs: Self.now, account: "A",
-      rules: ComposedServerRules.windmill(registry: SyncSchema.registry), commandResultWrites: JournalWriting.resultWrites, pendingDeviceWork: JournalWriting.pendingWork)
+      rules: ComposedServerRules.windmill(registry: SyncSchema.registry), deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     let device = first.device()
     let document = PageDocument(body: "retained here", mood: 0)
     let pending = PendingClaim(day: Self.day, claimId: "claim-device-2", document: document, retirements: [:])

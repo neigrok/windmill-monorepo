@@ -86,7 +86,7 @@ nonisolated struct WorkoutWalk: Equatable, Sendable {
   static func key(_ session: ID<Session>) -> String { "rack:\(session.record)" }
   // Engine §7.7 write map step 1's keys for gym: a start the server joined to the workout already open takes the walk this
   // phone kept under the id it minted to the joined workout.
-  static let renameDeviceKey: @Sendable (String, String, String, RecordID, RecordID) -> String? = { product, key, type, from, to in
+  static let renameDeviceKey: DeviceKeyRename = { product, key, type, from, to in
     product == "gym" && type == Gym.Types.session && key == Self.key(ID(from)) ? Self.key(ID(to)) : key
   }
   init() {}

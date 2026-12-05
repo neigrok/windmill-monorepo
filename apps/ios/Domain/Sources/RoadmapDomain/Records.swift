@@ -550,7 +550,8 @@ public struct LandingNote: Sendable {
       names: held.names)
   }
 
-  static func key(of tree: ID<RoadmapEntry>) -> String { "landing:\(tree)" }
+  static let keyPrefix = "landing:"
+  static func key(of tree: ID<RoadmapEntry>) -> String { "\(keyPrefix)\(tree)" }
 
   // The note with what the device made or revived added, each once; a step's newer name replaces the one noted before.
   func adding(nodes made: [ID<RoadmapStep>] = [], edges linked: [RoadmapLink] = [], revived brought: [ID<RoadmapStep>] = [],

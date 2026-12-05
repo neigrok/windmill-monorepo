@@ -72,10 +72,10 @@ struct OutcomesTests {
     let start = Gesture(changes: [], command: Command(name: "probe.start", args: ["id": "runmine1", "startedAt": 5000, "join": true]),
       predict: [.create("run", id: .given("runmine1"), ["startedAt": 5000])], local: [DeviceWrite(key: "rack", value: ["deliveries": 0])], gestureId: "start")
     _ = try CommitPlanner(registry: Self.probe).commit(start, in: .product("probe"), to: &replica, as: instance, identities: identities, gestureIdTaken: false)
-    let planner = PushPlanner(registry: Self.probe, commandResultWrites: { _, result, _, rows in
+    let planner = PushPlanner(registry: Self.probe, hooks: DeviceHooks(commandResultWrites: { _, result, _, rows in
       guard case .refused(let code) = result.verdict else { return [] }
       return [DeviceWrite(key: "rack", value: ["deliveries": JSON(((try? rows["rack"]?["deliveries"]?.asInteger()) ?? 0) + 1), "code": code.json])]
-    })
+    }))
     _ = try #require(try planner.number(&replica, at: 5000))
     try planner.apply(.refuseLocally(n: 1, malformed: malformed), to: &replica, instance: &instance,
       timing: .steady(send: 5000, recv: 5010), identities: identities)
@@ -98,7 +98,7 @@ struct OutcomesTests {
       gestureId: "start")
     _ = try CommitPlanner(registry: Self.probe).commit(start, in: .product("probe"), to: &replica, as: instance, identities: identities,
                                                         gestureIdTaken: false)
-    let planner = PushPlanner(registry: Self.probe, rewriteDeviceValue: rewrite)
+    let planner = PushPlanner(registry: Self.probe, hooks: DeviceHooks(rewriteValue: rewrite))
     let request = try #require(try planner.number(&replica, at: 5000))
     let joined = try PushResponse(json: [
       "serverTime": 5010, "epoch": "ep-1", "as": "A", "lastN": 1,
@@ -147,7 +147,7 @@ struct OutcomesTests {
                                                         gestureIdTaken: false)
     let kept = JournaledRow(product: "probe", key: "rack", before: .null, written: ["run": "runmine1"])
     replica.updateJournal { $0.acts.append(ReversibleAct(actId: "act", sourceEntries: [], local: [kept])) }
-    let planner = PushPlanner(registry: Self.probe, rewriteDeviceValue: rewrite)
+    let planner = PushPlanner(registry: Self.probe, hooks: DeviceHooks(rewriteValue: rewrite))
     let request = try #require(try planner.number(&replica, at: 5000))
     let joined = try PushResponse(json: [
       "serverTime": 5010, "epoch": "ep-1", "as": "A", "lastN": 1,
@@ -161,30 +161,41 @@ struct OutcomesTests {
   }
 
   // A join moves the rows keyed by the id it mapped to the key the product's hook answers, or drops them where it answers
-  // none; the rows the journal keeps follow, a row already under a key another row moves to stays, and every other row
-  // keeps its key.
+  // none; of two rows moving to one key the first by key takes it, a row already under a key one moves to stays, every
+  // other row keeps its key, and the journal follows each moved row and loses the rows that went.
   @Test func aJoinMovesTheRowsKeyedByTheIdItMappedThroughTheProductHook() throws {
     let rename: DeviceKeyRename = { product, key, type, from, to in
       guard product == "probe", type == "run" else { return key }
-      if key == "picture:\(from.description)" { return "picture:\(to.description)" }
-      return key == "picture:\(from.description)-copy" ? nil : key
+      switch key {
+      case "picture:\(from.description)", "picture:\(from.description)-a": return "picture:\(to.description)"
+      case "picture:\(from.description)-b": return nil
+      case "picture:\(from.description)-c": return "picture:\(to.description)-c"
+      default: return key
+      }
     }
-    var replica = try Self.joinedStart(rename: rename, rows: ["picture:runmine1": ["lap": 2], "picture:runmine1-copy": ["lap": 2],
-                                                               "picture:other001": ["lap": 9]])
-    #expect(replica.deviceRows["probe"] == ["picture:runtheir": ["lap": 2], "picture:other001": ["lap": 9]])
+    let replica = try Self.joinedStart(hooks: DeviceHooks(renameKey: rename), rows: [
+      "picture:runmine1": ["lap": 2], "picture:runmine1-a": ["lap": 3], "picture:runmine1-b": ["lap": 4], "picture:runmine1-c": ["lap": 5],
+      "picture:runtheir-c": ["lap": 1], "picture:other001": ["lap": 9]])
+    #expect(replica.deviceRows["probe"] == ["picture:runtheir": ["lap": 2], "picture:runtheir-c": ["lap": 1], "picture:other001": ["lap": 9]])
     #expect(replica.journal.act("act")?.local == [JournaledRow(product: "probe", key: "picture:runtheir", before: .null, written: ["lap": 2])])
+  }
 
-    replica = try Self.joinedStart(rename: rename, rows: ["picture:runmine1": ["lap": 2], "picture:runtheir": ["lap": 1]])
-    #expect(replica.deviceRows["probe"] == ["picture:runtheir": ["lap": 1]])
+  // A row moved onto a key a row holds becomes what the product's merge hook answers, and its journaled rows go with it.
+  @Test func aJoinMergesARowMovedOntoAKeyARowHoldsThroughTheProductHook() throws {
+    let hooks = DeviceHooks(renameKey: { _, key, _, from, to in key == "picture:\(from.description)" ? "picture:\(to.description)" : key },
+                            mergeRow: { _, _, kept, moved in ["laps": [kept["lap"] ?? .null, moved["lap"] ?? .null]] })
+    let replica = try Self.joinedStart(hooks: hooks, rows: ["picture:runmine1": ["lap": 2], "picture:runtheir": ["lap": 1]])
+    #expect(replica.deviceRows["probe"] == ["picture:runtheir": ["laps": [1, 2]]])
+    #expect(replica.journal.act("act")?.local == [])
   }
 
   @Test func aJoinRefusesAKeyTheProductDeclaresNoRowFor() throws {
     let rename: DeviceKeyRename = { _, key, _, from, _ in key == "picture:\(from.description)" ? "nowhere:\(from.description)" : key }
-    #expect(throws: CommitFailure.self) { try Self.joinedStart(rename: rename, rows: ["picture:runmine1": ["lap": 2]]) }
+    #expect(throws: CommitFailure.self) { try Self.joinedStart(hooks: DeviceHooks(renameKey: rename), rows: ["picture:runmine1": ["lap": 2]]) }
   }
 
-  // A start of `runmine1` committed with `rows`, each journaled by an act, then answered as joined to `runtheir`.
-  static func joinedStart(rename: @escaping DeviceKeyRename, rows: JSON.Object) throws -> LoadedReplica {
+  // A start of `runmine1` committed with `rows`, the act journaling those keyed by it, then answered as joined to `runtheir`.
+  static func joinedStart(hooks: DeviceHooks, rows: JSON.Object) throws -> LoadedReplica {
     let instance = Instance(actor: try Stamp.Actor("r_aaaaaaaaaaaa"), deviceNow: 5000, appVersion: "1")
     let identities = try QueuedIdentities([:])
     var replica = LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .bound, account: "A"), wholeScopes: true)
@@ -197,7 +208,7 @@ struct OutcomesTests {
     let kept = rows.members.filter { $0.key.hasPrefix("picture:runmine1") }
       .map { JournaledRow(product: "probe", key: $0.key, before: .null, written: $0.value) }
     replica.updateJournal { $0.acts.append(ReversibleAct(actId: "act", sourceEntries: [], local: kept)) }
-    let planner = PushPlanner(registry: probe, renameDeviceKey: rename)
+    let planner = PushPlanner(registry: probe, hooks: hooks)
     let request = try #require(try planner.number(&replica, at: 5000))
     let joined = try PushResponse(json: [
       "serverTime": 5010, "epoch": "ep-1", "as": "A", "lastN": 1,
@@ -422,7 +433,7 @@ struct OutcomesTests {
          {"op": "push", "deviceNow": 5011}
        ]}
       """)
-    let returns = try ClientSteps.run(input, registry: Self.probe) { PlannedDevice($0, registry: Self.probe, limits: $1) }
+    let returns = try ClientSteps.run(input, registry: Self.probe) { PlannedDevice($0, registry: Self.probe, limits: $1, deviceHooks: $2) }
       .member("returns").asArray()
     #expect(returns[4] == ["replica": "rp_1", "account": "A", "ackThrough": 1, "intents": [[
       "n": 2, "scope": "self/probe", "gestureId": "label",
@@ -459,7 +470,7 @@ struct OutcomesTests {
          {"op": "push", "deviceNow": 5013}
        ]}
       """)
-    let returns = try ClientSteps.run(input, registry: Self.probe) { PlannedDevice($0, registry: Self.probe, limits: $1) }
+    let returns = try ClientSteps.run(input, registry: Self.probe) { PlannedDevice($0, registry: Self.probe, limits: $1, deviceHooks: $2) }
       .member("returns").asArray()
     let link = try returns[5].member("intents").asArray()[0]
     #expect(try link.member("guard") == [["t": "link", "id": ["tagB", "tagX"], "field": "strength", "stamp": "1:0:srv"]])
@@ -489,7 +500,7 @@ struct OutcomesTests {
        "deviceNow": 5004}
        ]}
       """)
-    let device = try ClientSteps.run(input, registry: Self.probe) { PlannedDevice($0, registry: Self.probe, limits: $1) }.member("device")
+    let device = try ClientSteps.run(input, registry: Self.probe) { PlannedDevice($0, registry: Self.probe, limits: $1, deviceHooks: $2) }.member("device")
     let card = { (id: String, born: String, title: String, stamp: String, creates: Bool) -> JSON in
       var delta: JSON.Object = ["t": "card", "id": .string(id), "born": .string("\(born):r_aaaaaaaaaaaa"),
                                 "f": ["title": [.string(title), .string("\(stamp):r_aaaaaaaaaaaa")]]]
@@ -554,7 +565,7 @@ struct OutcomesTests {
       "steps": [["op": "push", "deviceNow": 5005]],
       "limits": ["PUSH_MAX_BYTES": 400],
     ]
-    let answer = try ClientSteps.run(input, registry: Self.probe) { PlannedDevice($0, registry: Self.probe, limits: $1) }
+    let answer = try ClientSteps.run(input, registry: Self.probe) { PlannedDevice($0, registry: Self.probe, limits: $1, deviceHooks: $2) }
     let intent: JSON = ["n": 3, "scope": "self/probe", "d": [day], "gestureId": "g3"]
     var numbered = try entry(3, [day], "5003", nil).asObject()
     numbered["state"] = "sent"

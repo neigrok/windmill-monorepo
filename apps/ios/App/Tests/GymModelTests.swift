@@ -26,7 +26,7 @@ import SyncTesting
                connectivity: SwitchedConnectivity = SwitchedConnectivity(), installation: AiInstallation? = nil) throws -> AppRuntime {
     let store = try Store.inMemory(registry: SyncSchema.registry, crashPoints: CrashPoints { point in
       if failing.point.withLock({ $0 == point }) { throw AppFailure(message: "private injected storage detail") }
-    }, commandResultWrites: AppRuntime.commandResultWrites)
+    }, deviceHooks: DeviceHooks(commandResultWrites: AppRuntime.commandResultWrites))
     let tokens = InMemoryTokenStore()
     let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios, drivesLoops: drivesLoops), store: store,
                                 transport: transport, tokens: tokens, forkGuard: InMemoryForkGuardStore(),

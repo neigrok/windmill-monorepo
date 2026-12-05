@@ -167,38 +167,19 @@ public struct PushSteps: Sendable {
   }
 }
 
-// §7.7 write map step 1's product hook: a device row of `product` at `key`, with the id of `type` a join mapped `from`
-// replaced by `to`.
-public typealias DeviceValueRewrite = @Sendable (_ product: String, _ key: String, _ value: JSON, _ type: String,
-                                                 _ from: RecordID, _ to: RecordID) -> JSON
-
-// §7.7 write map step 1's product hook for a row keyed by the id: the key the row of `product` at `key` is kept under,
-// `key` to keep it, another to move it, nil to drop it.
-public typealias DeviceKeyRename = @Sendable (_ product: String, _ key: String, _ type: String, _ from: RecordID, _ to: RecordID) -> String?
-
 public struct PushPlanner: Sendable {
   public let registry: Registry
   public let limits: Limits
   let lifecycle: ReplicaLifecycle
   let inverses: Inverses
-  let rewriteDeviceValue: DeviceValueRewrite
-  let renameDeviceKey: DeviceKeyRename
-  let commandResultWrites: CommandResultDeviceWrites
+  let hooks: DeviceHooks
 
-  // A product without device rows naming ids keeps every value, and one without rows keyed by them every key.
-  public static let keepDeviceValue: DeviceValueRewrite = { _, _, value, _, _, _ in value }
-  public static let keepDeviceKey: DeviceKeyRename = { _, key, _, _, _ in key }
-
-  public init(registry: Registry, limits: Limits = Limits(), rewriteDeviceValue: @escaping DeviceValueRewrite = keepDeviceValue,
-              renameDeviceKey: @escaping DeviceKeyRename = keepDeviceKey,
-              commandResultWrites: @escaping CommandResultDeviceWrites = { _, _, _, _ in [] }) {
+  public init(registry: Registry, limits: Limits = Limits(), hooks: DeviceHooks = .none) {
     self.registry = registry
     self.limits = limits
     lifecycle = ReplicaLifecycle(registry: registry)
     inverses = Inverses(registry: registry)
-    self.rewriteDeviceValue = rewriteDeviceValue
-    self.renameDeviceKey = renameDeviceKey
-    self.commandResultWrites = commandResultWrites
+    self.hooks = hooks
   }
 
   // MARK: Numbering
@@ -481,7 +462,7 @@ public struct PushPlanner: Sendable {
 
   func writeCommandResult(_ entry: OutboxEntry, result: PushResult, epoch: String, in replica: inout LoadedReplica) throws {
     if let command = entry.intent.command, let product = registry.product(of: entry.scope) {
-      for write in commandResultWrites(command, result, epoch, replica.deviceRows[product] ?? [:]) {
+      for write in hooks.commandResultWrites(command, result, epoch, replica.deviceRows[product] ?? [:]) {
         guard registry.product(product)?.device.contains(where: { $0.keyPattern.matches(write.key) }) == true else {
           throw CommitFailure.malformed("a command result wrote an undeclared device row")
         }
@@ -1059,43 +1040,51 @@ public struct PushPlanner: Sendable {
   }
 
   // A write map's joined id in the product's device rows, and alike in the rows the journal keeps of them, so an Undo still
-  // finds the row it takes back (§7.3 Device rows). First each value, through `rewriteDeviceValue`; then each key, through
-  // `renameDeviceKey`: a row moves to the key it answers, or goes where it answers none. A row already under a key another
-  // row moves to stays, and the moved one goes. A key the product declares no row for is malformed.
+  // finds the row it takes back (§7.3 Device rows). First each value, through `hooks.rewriteValue`; then each key, through
+  // `hooks.renameKey`: rows move in the order of their old keys, and a row that moves onto a key a row holds is merged into
+  // it through `hooks.mergeRow`. A row dropped or merged takes its journaled rows with it, and every other journaled row
+  // follows its key. A key the product declares no row for is malformed.
   func rewriteDeviceRows(of commandId: String, type: String, from: RecordID, to: RecordID, in replica: inout LoadedReplica) throws {
     guard let scope = replica.entry(commandId)?.scope, let product = registry.product(of: scope) else { return }
     for (key, value) in replica.deviceRows[product]?.members ?? [] {
-      let rewritten = rewriteDeviceValue(product, key, value, type, from, to)
+      let rewritten = hooks.rewriteValue(product, key, value, type, from, to)
       if rewritten != value { replica.apply(.putDeviceRow(product: product, key: key, rewritten)) }
     }
-    let renamed = { (key: String) throws -> String? in
-      guard let next = renameDeviceKey(product, key, type, from, to) else { return nil }
-      guard next == key || registry.product(product)?.device.contains(where: { $0.keyPattern.matches(next) }) == true else {
+    let journaledKeys = (replica.journal.acts.flatMap(\.local) + replica.journal.cancellations.flatMap(\.local))
+      .filter { $0.product.isSameID(as: product) }.map(\.key)
+    let rows = replica.deviceRows[product] ?? [:]
+    var renamed: [String: String?] = [:]
+    for key in Set(rows.members.map(\.key) + journaledKeys) {
+      let next = hooks.renameKey(product, key, type, from, to)
+      if let next, next != key, registry.product(product)?.device.contains(where: { $0.keyPattern.matches(next) }) != true {
         throw CommitFailure.malformed("a joined id renamed a device row to an undeclared key")
       }
-      return next
+      renamed[key] = next
     }
-    let moves = try (replica.deviceRows[product]?.members ?? []).sorted { $0.key < $1.key }
-      .map { key, value in (key: key, next: try renamed(key), value: value) }.filter { $0.next != $0.key }
+    let moves = rows.members.filter { renamed[$0.key] != .some($0.key) }.sorted { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }
     for move in moves { replica.apply(.deleteDeviceRow(product: product, key: move.key)) }
+    var lost: Set<String> = []
     for move in moves {
-      guard let next = move.next, replica.deviceRows[product]?[next] == nil else { continue }
-      replica.apply(.putDeviceRow(product: product, key: next, move.value))
+      guard let next = renamed[move.key] ?? nil else { lost.insert(move.key); continue }
+      guard let kept = replica.deviceRows[product]?[next] else {
+        replica.apply(.putDeviceRow(product: product, key: next, move.value))
+        continue
+      }
+      replica.apply(.putDeviceRow(product: product, key: next, hooks.mergeRow(product, next, kept, move.value)))
+      lost.insert(move.key)
     }
-    let rewritten = { (key: String, value: JSON) -> JSON in value == .null ? value : rewriteDeviceValue(product, key, value, type, from, to) }
-    let journaled = { (rows: [JournaledRow]) throws -> [JournaledRow] in
-      try rows.compactMap { row in
+    let rewritten = { (key: String, value: JSON) -> JSON in value == .null ? value : hooks.rewriteValue(product, key, value, type, from, to) }
+    let journaled = { (rows: [JournaledRow]) -> [JournaledRow] in
+      rows.compactMap { row in
         guard row.product.isSameID(as: product) else { return row }
-        guard let key = try renamed(row.key) else { return nil }
+        guard !lost.contains(row.key), let key = renamed[row.key] ?? row.key else { return nil }
         return JournaledRow(product: row.product, key: key, before: rewritten(row.key, row.before), written: rewritten(row.key, row.written))
       }
     }
-    let named = replica.journal.acts.contains { $0.local.contains { $0.product.isSameID(as: product) } }
-      || replica.journal.cancellations.contains { $0.local.contains { $0.product.isSameID(as: product) } }
-    guard named else { return }
-    try replica.updateJournal { journal in
-      for index in journal.acts.indices { journal.acts[index].local = try journaled(journal.acts[index].local) }
-      for index in journal.cancellations.indices { journal.cancellations[index].local = try journaled(journal.cancellations[index].local) }
+    guard !journaledKeys.isEmpty else { return }
+    replica.updateJournal { journal in
+      for index in journal.acts.indices { journal.acts[index].local = journaled(journal.acts[index].local) }
+      for index in journal.cancellations.indices { journal.cancellations[index].local = journaled(journal.cancellations[index].local) }
     }
   }
 }

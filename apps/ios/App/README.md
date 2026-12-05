@@ -269,8 +269,8 @@ couldn’t be read.* with *Try Again*, which asks the engine for every view anew
 its `made:<tree>` row says, reads as read while a pull lands its tree scope before its overlay (the domain's
 `RoadmapTree`), so it stays shown with every screen on the stack over it; any other waits until each of its scopes has
 been read whole. A subtree the server joins to the one another device planted under the same step first loses that row,
-and its landing note follows to the joined subtree (`RoadmapEntry.renameDeviceKey`, roadmap's write map hook, composed
-with gym's in `AppRuntime.renameDeviceKey`). The title's progress is joined by
+and its landing note follows to the joined subtree, joining a note already there (`RoadmapEntry.renameDeviceKey` and
+`mergeDeviceRow`, roadmap's write map hooks, composed with every product's in `AppRuntime.deviceHooks`). The title's progress is joined by
 *Offline* while the engine's status says the phone has no connection (10.1). The title's menu (`RoadmapTitle`,
 `.toolbarTitleMenu`) fits the screen of every iPhone (01.3): it leads with *N Set Aside* while a change is set aside
 (10.5a), then lists the three most recent roadmaps by name, the open one checked, with *All Roadmaps…* and *New

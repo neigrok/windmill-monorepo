@@ -88,7 +88,7 @@ public struct ImportCoachRoutineBatch: Action {
   }
 
   // Engine §7.7 write map step 1 for gym: a joined routine or movement id, rewritten in every import receipt.
-  public static let rewriteDeviceValue: @Sendable (String, String, JSON, String, RecordID, RecordID) -> JSON = { product, key, value, type, from, to in
+  public static let rewriteDeviceValue: DeviceValueRewrite = { product, key, value, type, from, to in
     guard product == "gym", key.hasPrefix(receiptPrefix), let receipt = try? CoachImportReceipt(value) else { return value }
     switch type {
     case Gym.Types.routine:
