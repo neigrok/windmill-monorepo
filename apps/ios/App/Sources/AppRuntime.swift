@@ -2,6 +2,7 @@ import Foundation
 import DomainKit
 import JournalDomain
 import GymDomain
+import RoadmapDomain
 import SyncAPI
 import SyncCore
 import SyncEngine
@@ -212,7 +213,7 @@ final class AppRuntime {
     let storage = try ProtectedStorage(directory: storageDirectory, telemetry: telemetry)
     do {
       store = try Store(path: storage.databasePath, registry: SyncSchema.registry, crashPoints: RoadmapFixture.faults(settings),
-                        rewriteDeviceValue: ImportCoachRoutineBatch.rewriteDeviceValue,
+                        rewriteDeviceValue: ImportCoachRoutineBatch.rewriteDeviceValue, renameDeviceKey: Self.renameDeviceKey,
                         commandResultWrites: Self.commandResultWrites, pendingDeviceWork: JournalWriting.pendingWork)
     } catch {
       telemetry.failure("storage_open", kind: Store.failureKind(error) ?? "storage")
@@ -282,6 +283,11 @@ final class AppRuntime {
 
   nonisolated static let commandResultWrites: CommandResultDeviceWrites = { command, result, epoch, rows in
     JournalWriting.resultWrites(command, result, epoch, rows) + RoutineRemovalReceipt.resultWrites(command, result, epoch, rows)
+  }
+
+  // Each product's key for a row keyed by a write map's joined id, in turn, until one drops it (engine §7.7).
+  nonisolated static let renameDeviceKey: DeviceKeyRename = { product, key, type, from, to in
+    [WorkoutWalk.renameDeviceKey, RoadmapEntry.renameDeviceKey].reduce(key) { kept, rename in kept.flatMap { rename(product, $0, type, from, to) } }
   }
 
   func prepareRevocation(account: String) throws -> String? {

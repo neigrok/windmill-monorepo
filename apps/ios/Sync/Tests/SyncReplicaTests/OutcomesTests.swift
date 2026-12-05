@@ -160,6 +160,55 @@ struct OutcomesTests {
     #expect(replica.journal.act("act")?.local == [JournaledRow(product: "probe", key: "rack", before: .null, written: ["run": "runtheir"])])
   }
 
+  // A join moves the rows keyed by the id it mapped to the key the product's hook answers, or drops them where it answers
+  // none; the rows the journal keeps follow, a row already under a key another row moves to stays, and every other row
+  // keeps its key.
+  @Test func aJoinMovesTheRowsKeyedByTheIdItMappedThroughTheProductHook() throws {
+    let rename: DeviceKeyRename = { product, key, type, from, to in
+      guard product == "probe", type == "run" else { return key }
+      if key == "picture:\(from.description)" { return "picture:\(to.description)" }
+      return key == "picture:\(from.description)-copy" ? nil : key
+    }
+    var replica = try Self.joinedStart(rename: rename, rows: ["picture:runmine1": ["lap": 2], "picture:runmine1-copy": ["lap": 2],
+                                                               "picture:other001": ["lap": 9]])
+    #expect(replica.deviceRows["probe"] == ["picture:runtheir": ["lap": 2], "picture:other001": ["lap": 9]])
+    #expect(replica.journal.act("act")?.local == [JournaledRow(product: "probe", key: "picture:runtheir", before: .null, written: ["lap": 2])])
+
+    replica = try Self.joinedStart(rename: rename, rows: ["picture:runmine1": ["lap": 2], "picture:runtheir": ["lap": 1]])
+    #expect(replica.deviceRows["probe"] == ["picture:runtheir": ["lap": 1]])
+  }
+
+  @Test func aJoinRefusesAKeyTheProductDeclaresNoRowFor() throws {
+    let rename: DeviceKeyRename = { _, key, _, from, _ in key == "picture:\(from.description)" ? "nowhere:\(from.description)" : key }
+    #expect(throws: CommitFailure.self) { try Self.joinedStart(rename: rename, rows: ["picture:runmine1": ["lap": 2]]) }
+  }
+
+  // A start of `runmine1` committed with `rows`, each journaled by an act, then answered as joined to `runtheir`.
+  static func joinedStart(rename: @escaping DeviceKeyRename, rows: JSON.Object) throws -> LoadedReplica {
+    let instance = Instance(actor: try Stamp.Actor("r_aaaaaaaaaaaa"), deviceNow: 5000, appVersion: "1")
+    let identities = try QueuedIdentities([:])
+    var replica = LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .bound, account: "A"), wholeScopes: true)
+    let start = Gesture(
+      changes: [], command: Command(name: "probe.start", args: ["id": "runmine1", "startedAt": 5000, "join": true]),
+      predict: [.create("run", id: .given("runmine1"), ["startedAt": 5000])],
+      local: rows.members.map { DeviceWrite(key: $0.key, value: $0.value) }, gestureId: "start")
+    _ = try CommitPlanner(registry: probe).commit(start, in: .product("probe"), to: &replica, as: instance, identities: identities,
+                                                  gestureIdTaken: false)
+    let kept = rows.members.filter { $0.key.hasPrefix("picture:runmine1") }
+      .map { JournaledRow(product: "probe", key: $0.key, before: .null, written: $0.value) }
+    replica.updateJournal { $0.acts.append(ReversibleAct(actId: "act", sourceEntries: [], local: kept)) }
+    let planner = PushPlanner(registry: probe, renameDeviceKey: rename)
+    let request = try #require(try planner.number(&replica, at: 5000))
+    let joined = try PushResponse(json: [
+      "serverTime": 5010, "epoch": "ep-1", "as": "A", "lastN": 1,
+      "results": [["n": 1, "s": "ok", "seq": 3, "write": [["t": "run", "id": "runtheir", "from": "runmine1", "born": "4000:0:srv"]]]],
+    ])
+    var receiving = instance
+    try receive(.ok(joined), to: request, by: planner, in: &replica, instance: &receiving, timing: .steady(send: 5000, recv: 5010),
+                identities: identities)
+    return replica
+  }
+
   @Test(arguments: ["run00001", "run00002"])
   func retainedAliasesReuseTheFirstRecoveredTarget(_ recovered: String) throws {
     let planner = PushPlanner(registry: Self.probe)

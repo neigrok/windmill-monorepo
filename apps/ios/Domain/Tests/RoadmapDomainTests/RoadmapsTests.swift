@@ -343,6 +343,33 @@ struct RoadmapsTests {
     #expect(owner == [[step.json, "The basics", subtree.json]])
   }
 
+  // The phone and the tablet each add a roadmap under the same step, and a step to it, before either hears of the other's.
+  // The server plants the first that reaches it and joins the other to it: the device it joined keeps its note of the step
+  // it added under the joined subtree, where the step went, and no longer says it made a subtree.
+  @Test func aSubtreeTheServerJoinsToTheOneAnotherPhonePlantedFirstTakesTheNoteOfWhatTheDeviceAddedThere() throws {
+    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), rules: RoadmapServerRules(),
+                        renameDeviceKey: RoadmapEntry.renameDeviceKey)
+    let (tree, step) = try Self.rooted(on: phone)
+    let tablet = phone.device()
+    phone.sync()
+    let planted = try [phone, tablet].map { (device: Harness) throws -> (subtree: ID<RoadmapEntry>, step: ID<RoadmapStep>) in
+      guard case .committed(let made, _) = try device.runner.runAct(CreateSubtree(tree: tree, step: step)),
+            case .committed(let added, _) = try device.runner.runAct(CreateStep(tree: made.subtree, step: RoadmapStep.Changes(label: "Knots"))) else {
+        throw ContractError("the subtree or its step was not committed")
+      }
+      return (made.subtree, added)
+    }
+    phone.sync()
+    let kept = try #require(try phone.drawn(RoadmapStep.self, in: tree.tree).first?.branch)
+    let joined = try #require(planted.firstIndex { $0.subtree != kept })
+    let rows = try [phone, tablet][joined].runner.read(RoadmapEntry.scope) { (read: Reader) throws -> [String: JSON] in
+      Dictionary(uniqueKeysWithValues: (try read.devices(prefix: "made:").members + read.devices(prefix: "landing:").members).map { ($0.key, $0.value) })
+    }
+    #expect(rows[planted[joined].subtree.made] == nil)
+    #expect(rows["landing:\(planted[joined].subtree)"] == nil)
+    #expect(try rows["landing:\(kept)"]?.member("nodes") == [planted[joined].step.json])
+  }
+
   // The phone makes the public branch private and public again and, a second later, the tablet makes it private and sends
   // first. The phone's public is sent after it under an older stamp and loses, on the server and on both devices, so the
   // branch stays private.

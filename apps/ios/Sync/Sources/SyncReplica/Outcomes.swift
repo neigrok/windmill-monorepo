@@ -172,24 +172,32 @@ public struct PushSteps: Sendable {
 public typealias DeviceValueRewrite = @Sendable (_ product: String, _ key: String, _ value: JSON, _ type: String,
                                                  _ from: RecordID, _ to: RecordID) -> JSON
 
+// §7.7 write map step 1's product hook for a row keyed by the id: the key the row of `product` at `key` is kept under,
+// `key` to keep it, another to move it, nil to drop it.
+public typealias DeviceKeyRename = @Sendable (_ product: String, _ key: String, _ type: String, _ from: RecordID, _ to: RecordID) -> String?
+
 public struct PushPlanner: Sendable {
   public let registry: Registry
   public let limits: Limits
   let lifecycle: ReplicaLifecycle
   let inverses: Inverses
   let rewriteDeviceValue: DeviceValueRewrite
+  let renameDeviceKey: DeviceKeyRename
   let commandResultWrites: CommandResultDeviceWrites
 
-  // A product without device rows naming ids keeps every value.
+  // A product without device rows naming ids keeps every value, and one without rows keyed by them every key.
   public static let keepDeviceValue: DeviceValueRewrite = { _, _, value, _, _, _ in value }
+  public static let keepDeviceKey: DeviceKeyRename = { _, key, _, _, _ in key }
 
   public init(registry: Registry, limits: Limits = Limits(), rewriteDeviceValue: @escaping DeviceValueRewrite = keepDeviceValue,
+              renameDeviceKey: @escaping DeviceKeyRename = keepDeviceKey,
               commandResultWrites: @escaping CommandResultDeviceWrites = { _, _, _, _ in [] }) {
     self.registry = registry
     self.limits = limits
     lifecycle = ReplicaLifecycle(registry: registry)
     inverses = Inverses(registry: registry)
     self.rewriteDeviceValue = rewriteDeviceValue
+    self.renameDeviceKey = renameDeviceKey
     self.commandResultWrites = commandResultWrites
   }
 
@@ -878,7 +886,7 @@ public struct PushPlanner: Sendable {
     let moved: [RecordMap.Mapping] = joins + replayed.filter { $0.from != $0.to }
     let own = RecordMap(registry: registry, mappings: moved)
     replica.update(entry: commandId) { rewrite(&$0, by: own, predictionsOnly: true) }
-    for mapping in moved { rewriteDeviceRows(of: commandId, type: mapping.type, from: mapping.from, to: mapping.to, in: &replica) }
+    for mapping in moved { try rewriteDeviceRows(of: commandId, type: mapping.type, from: mapping.from, to: mapping.to, in: &replica) }
     for record in records {
       let w = record.w
       if let old = record.previous?.born, let born = w.born, old != born {
@@ -954,6 +962,7 @@ public struct PushPlanner: Sendable {
       }
       replica.update(entry: commandId) { rewrite(&$0, by: map, predictionsOnly: true) }
       replica.remapJournal(by: map, registry: registry)
+      for mapping in mappings { try rewriteDeviceRows(of: commandId, type: mapping.type, from: mapping.from, to: mapping.to, in: &replica) }
     }
     for record in records {
       let w = record.w
@@ -1049,27 +1058,44 @@ public struct PushPlanner: Sendable {
     for e in entry.acceptedEffects?.indices ?? 0..<0 { entry.acceptedEffects![e].scope = map.scope(entry.acceptedEffects![e].scope) }
   }
 
-  // A write map's joined id in the product's device rows, through the product's hook, and alike in the values the journal
-  // keeps of them, so an Undo still finds the row it takes back (§7.3 Device rows).
-  func rewriteDeviceRows(of commandId: String, type: String, from: RecordID, to: RecordID, in replica: inout LoadedReplica) {
+  // A write map's joined id in the product's device rows, and alike in the rows the journal keeps of them, so an Undo still
+  // finds the row it takes back (§7.3 Device rows). First each value, through `rewriteDeviceValue`; then each key, through
+  // `renameDeviceKey`: a row moves to the key it answers, or goes where it answers none. A row already under a key another
+  // row moves to stays, and the moved one goes. A key the product declares no row for is malformed.
+  func rewriteDeviceRows(of commandId: String, type: String, from: RecordID, to: RecordID, in replica: inout LoadedReplica) throws {
     guard let scope = replica.entry(commandId)?.scope, let product = registry.product(of: scope) else { return }
     for (key, value) in replica.deviceRows[product]?.members ?? [] {
       let rewritten = rewriteDeviceValue(product, key, value, type, from, to)
       if rewritten != value { replica.apply(.putDeviceRow(product: product, key: key, rewritten)) }
     }
+    let renamed = { (key: String) throws -> String? in
+      guard let next = renameDeviceKey(product, key, type, from, to) else { return nil }
+      guard next == key || registry.product(product)?.device.contains(where: { $0.keyPattern.matches(next) }) == true else {
+        throw CommitFailure.malformed("a joined id renamed a device row to an undeclared key")
+      }
+      return next
+    }
+    let moves = try (replica.deviceRows[product]?.members ?? []).sorted { $0.key < $1.key }
+      .map { key, value in (key: key, next: try renamed(key), value: value) }.filter { $0.next != $0.key }
+    for move in moves { replica.apply(.deleteDeviceRow(product: product, key: move.key)) }
+    for move in moves {
+      guard let next = move.next, replica.deviceRows[product]?[next] == nil else { continue }
+      replica.apply(.putDeviceRow(product: product, key: next, move.value))
+    }
     let rewritten = { (key: String, value: JSON) -> JSON in value == .null ? value : rewriteDeviceValue(product, key, value, type, from, to) }
-    let journaled = { (rows: [JournaledRow]) -> [JournaledRow] in
-      rows.map { row in
-        row.product.isSameID(as: product)
-          ? JournaledRow(product: row.product, key: row.key, before: rewritten(row.key, row.before), written: rewritten(row.key, row.written)) : row
+    let journaled = { (rows: [JournaledRow]) throws -> [JournaledRow] in
+      try rows.compactMap { row in
+        guard row.product.isSameID(as: product) else { return row }
+        guard let key = try renamed(row.key) else { return nil }
+        return JournaledRow(product: row.product, key: key, before: rewritten(row.key, row.before), written: rewritten(row.key, row.written))
       }
     }
     let named = replica.journal.acts.contains { $0.local.contains { $0.product.isSameID(as: product) } }
       || replica.journal.cancellations.contains { $0.local.contains { $0.product.isSameID(as: product) } }
     guard named else { return }
-    replica.updateJournal { journal in
-      for index in journal.acts.indices { journal.acts[index].local = journaled(journal.acts[index].local) }
-      for index in journal.cancellations.indices { journal.cancellations[index].local = journaled(journal.cancellations[index].local) }
+    try replica.updateJournal { journal in
+      for index in journal.acts.indices { journal.acts[index].local = try journaled(journal.acts[index].local) }
+      for index in journal.cancellations.indices { journal.cancellations[index].local = try journaled(journal.cancellations[index].local) }
     }
   }
 }
