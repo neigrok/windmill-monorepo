@@ -252,8 +252,9 @@ The rules it does not break:
 1. **Free-form or nothing.** No mandatory fields, no forced prompts. Any scaffolding is skippable in
    one gesture and never re-asks.
 2. **Private, structurally.** No share control exists — not disabled, absent — and no share entity
-   exists in the data model. Windmill keeps no audio of Talk. The service that writes it down keeps it
-   for 30 days, and Talk must say so wherever it is offered.
+   exists in the data model. Windmill keeps no audio of Talk, the service that writes it down keeps it
+   for 30 days, and the privacy policy says so; the product does not, and Talk carries no sentence about
+   the audio wherever it is offered.
 3. **No scoring.** No streaks, no percentage, no "you missed 3 days". A day not written is never
    coloured as failure. The product may *state* a pattern; it may not *grade* it.
 4. **Observations must be true and countable.** Anything said back comes from the person's own words
