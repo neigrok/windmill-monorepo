@@ -190,7 +190,7 @@ pub async fn result(
     };
     let _lifecycle = match lifecycle(&service).await {
         Ok(guard) => guard,
-        Err(code) => return reject(&service, &identity, code, CALL_READ).await,
+        Err(code) => return reject(&service, &identity, code, CALL_RESULT).await,
     };
     match database(
         "ledger.lookup",

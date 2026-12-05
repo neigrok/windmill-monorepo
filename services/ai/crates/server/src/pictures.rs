@@ -1,12 +1,16 @@
 use crate::{
     Service,
     config::*,
-    doors::public::{arriving_body, authenticate, reject},
+    doors::{
+        WriteOutcome,
+        public::{arriving_body, authenticate, reject},
+    },
     principal_key,
 };
 use ai_domain::{CallerId, StaticCode};
 use ai_providers::{Image, MAX_TEXT_BODY, Message, Part, TextRequest};
 use axum::{
+    Extension,
     extract::{Path, Request, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
@@ -279,7 +283,11 @@ pub async fn upload(
         bytes.to_vec(),
         Instant::now(),
     ) {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(()) => (
+            Extension(WriteOutcome(StaticCode::Ok.as_str())),
+            StatusCode::NO_CONTENT,
+        )
+            .into_response(),
         Err(code) => reject(&service, &identity, code, PICTURE_UPLOAD).await,
     }
 }

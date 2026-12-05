@@ -2243,3 +2243,67 @@ async fn rejected_count_is_a_complete_prestream_http_refusal_without_a_call() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn a_picture_upload_by_a_method_it_does_not_take_logs_an_invalid_request_write() {
+    let Some(test) = TestService::new(None, None).await else {
+        return;
+    };
+    let logs = Captured::new(Keep::ServiceLines);
+    let capturing = logs.start();
+    let response = public_router(test.service.clone())
+        .oneshot(
+            Request::get("/v1/pictures/abcdefghijklmnopqrstuv")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    drop(capturing);
+    let status = response.status().as_u16();
+    test.finish().await;
+    assert_eq!(
+        (status, logs.calls("picture.upload")),
+        (
+            405,
+            vec![
+                json!({"level":"INFO","message":"write","operation":"picture.upload","product":"ai","door":"public","outcome":"invalid_request"})
+            ]
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_result_read_that_waits_out_the_lifecycle_lock_is_refused_as_call_result() {
+    let Some(test) = TestService::new(None, None).await else {
+        return;
+    };
+    let logs = Captured::new(Keep::ServiceLines);
+    let capturing = logs.start();
+    let held = test.service.lifecycle.lock().await;
+    let response = public_router(test.service.clone())
+        .oneshot(
+            Request::get("/v1/calls/abcdefghijklmnopqrstuv/result")
+                .header(
+                    header::AUTHORIZATION,
+                    format!("Bearer {}", signed_pass("lifecycle-held", "one", false)),
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    drop(held);
+    drop(capturing);
+    let status = response.status().as_u16();
+    test.finish().await;
+    assert_eq!(
+        (status, logs.calls("call.result")),
+        (
+            503,
+            vec![
+                json!({"level":"INFO","message":"refused","operation":"call.result","product":"ai","door":"public","code":"accounting_unavailable","client":"web","label":"other","environment":"development"})
+            ]
+        )
+    );
+}
