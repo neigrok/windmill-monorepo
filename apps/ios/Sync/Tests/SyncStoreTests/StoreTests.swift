@@ -235,6 +235,18 @@ struct StoreTests {
     #expect(try store.read { tx in try #require(try tx.replica("rp_1")).journal.acts.count } == 0)
   }
 
+  // A partial load that leaves its transaction has no transaction left to fail: reading what it did not load traps.
+  @Test func aPartialLoadThatLeftItsTransactionTrapsOnWhatItDidNotLoad() async throws {
+    let store = try Store.inMemory(registry: Self.probe)
+    _ = try store.write(.firstLaunch) { _ in Planned((), try Self.seed()) }
+    #expect(try store.read { try #require(try $0.replica("rp_1", journal: .unread)) }.meta.replica == "rp_1")
+    await #expect(processExitsWith: .failure) {
+      let store = try Store.inMemory(registry: StoreTests.probe)
+      _ = try store.write(.firstLaunch) { _ in Planned((), try StoreTests.seed()) }
+      _ = try store.read { try $0.replica("rp_1", journal: .unread)! }.journal
+    }
+  }
+
   @Test(arguments: [false, true])
   func changedEpochSuccessesAndTheirProductWritesCommitTogetherAcrossSlices(committed: Bool) throws {
     let callbacks: CommandResultDeviceWrites = { _, result, _, rows in

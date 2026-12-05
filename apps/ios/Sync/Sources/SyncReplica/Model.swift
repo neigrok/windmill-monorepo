@@ -1,6 +1,5 @@
 import SyncAPI
 import SyncCore
-import Synchronization
 
 // §2.5 the client's local store table by table, each record in the JSON form the stored blobs and the corpus share, and
 // equal only when that form is, byte for byte.
@@ -787,25 +786,30 @@ public enum LoadedPart: String, Sendable, Hashable {
   case rows, spentIds, entries, notices, journal
 }
 
-// What planners read that their load left out, which is a loader bug. A store transaction records the first such part,
-// lets the planner read on over what was loaded, and fails whatever it planned (`StoreError.unloaded`), so the
-// transaction rolls back and the store stays as it was. Outside a transaction nothing can roll the read back, and it traps.
-public final class UnloadedReads: Sendable {
-  public static let outsideATransaction = UnloadedReads(recording: false)
+// What planners read that their load left out, which is a loader bug. While its store transaction is open it records
+// the first such part, lets the planner read on over what was loaded, and the transaction fails whatever it planned
+// (`StoreError.unloaded`), so it rolls back and the store stays as it was. Closed, as outside any transaction, nothing
+// can roll a read back, and it traps. A recorder changes only on the thread that runs its transaction, which closes it
+// before anything it loaded leaves; it is only read after that.
+public final class UnloadedReads: @unchecked Sendable {
+  public static let outsideATransaction = UnloadedReads(open: false)
 
-  let recording: Bool
-  let first = Mutex<LoadedPart?>(nil)
+  var open: Bool
+  // The first part read but not loaded; nil while every read was loaded.
+  public private(set) var part: LoadedPart?
 
   public convenience init() {
-    self.init(recording: true)
+    self.init(open: true)
   }
 
-  init(recording: Bool) {
-    self.recording = recording
+  init(open: Bool) {
+    self.open = open
   }
 
-  // The first part read but not loaded; nil while every read was loaded.
-  public var part: LoadedPart? { first.withLock { $0 } }
+  // Its transaction ended: a read of what was not loaded traps from now on.
+  public func close() {
+    open = false
+  }
 
   // A read of `part` that `loaded` says the load covered; one it did not is noted.
   func require(_ loaded: Bool, _ part: LoadedPart, _ message: @autoclosure () -> String) {
@@ -814,8 +818,8 @@ public final class UnloadedReads: Sendable {
 
   // A read of `part` the load left out: recorded, or a trap with `message`.
   func note(_ part: LoadedPart, _ message: @autoclosure () -> String) {
-    precondition(recording, message())
-    first.withLock { recorded in recorded = recorded ?? part }
+    precondition(open, message())
+    self.part = self.part ?? part
   }
 }
 

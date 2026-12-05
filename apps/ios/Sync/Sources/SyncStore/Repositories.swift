@@ -38,8 +38,9 @@ public struct StoreTransaction {
   let unloadedReads = UnloadedReads()
 
   // A planner's work in this transaction, failed as `StoreError.unloaded` once any planner read what its load left out,
-  // whatever the work answered or threw, so nothing it planned is written.
+  // whatever the work answered or threw, so nothing it planned is written. What it loaded traps on such a read after.
   func failingOnUnloadedReads<T>(_ work: () throws -> T) throws -> T {
+    defer { unloadedReads.close() }
     let value: T
     do {
       value = try work()
