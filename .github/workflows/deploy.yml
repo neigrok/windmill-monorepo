@@ -82,7 +82,8 @@ jobs:
           AI_FUNDING_SECRET: ${{ secrets.AI_FUNDING_SECRET }}
           AI_OPERATOR_SECRET: ${{ secrets.AI_OPERATOR_SECRET }}
           AI_ANTHROPIC_KEY: ${{ secrets.AI_ANTHROPIC_KEY }}
-          AI_OPENAI_KEY: ${{ secrets.AI_OPENAI_KEY }}
+          # One OpenAI key serves the AI service's live transcription and the backend's Talk.
+          AI_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY }}
           DOMAIN_APP: ${{ vars.DOMAIN_APP }}
           DOMAIN_API: ${{ vars.DOMAIN_API }}
           ACME_EMAIL: ${{ vars.ACME_EMAIL }}
