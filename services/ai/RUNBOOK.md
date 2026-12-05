@@ -383,9 +383,9 @@ the probe three times on Linux. On a Linux machine with a disposable cluster,
 once.
 
 On 2026-12-05, in Docker Desktop's Linux on Apple silicon (linux/arm64, Debian trixie, glibc 2.41),
-the probe peaked at 808, 812 and 814 MiB with `ANSWERS_TOTAL` at 24 MiB; the limit stands 57% above
-the highest peak. The pictures held about 350 MiB, the lingering results 258 to 269 MiB more, the 48
-answers in flight 21 to 30 MiB, the bodies 158 to 164 MiB and the answers ending at once 11 to 13
+the probe peaked at 799, 814 and 817 MiB with `ANSWERS_TOTAL` at 24 MiB; the limit stands 57% above
+the highest peak. The pictures held 347 to 360 MiB, the lingering results 255 to 267 MiB more, the
+48 answers in flight 21 to 31 MiB, the bodies 149 to 166 MiB and the answers ending at once 5 to 15
 MiB. The adapter keeps one copy of an answer while it streams, seals the carry from it and moves its
 text into the finished message, and the `ended` event is written once from that message, only while
 its result is still held. A lingering result holds its answer three times: its deltas, and its
