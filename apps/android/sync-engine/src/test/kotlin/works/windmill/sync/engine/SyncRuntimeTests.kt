@@ -2180,8 +2180,11 @@ class SyncRuntimeTests {
             until { time.rests(EngineOperation.pull) }
             val before = fixture.tokens.reads.get()
             fixture.tokens.failToken = true
-            assertEquals(listOf(1_000L, 2_000, 4_000, 8_000), cadence(time, clock, EngineOperation.pull, { fixture.tokens.reads.get() - before }, first = 0))
-            settles(List(4) { EngineEvent(EngineOperation.lifecycle, EngineOutcome.failure) }) { fixture.events.filter { it.fault } }
+            // The fixture's sign-in wakes the puller, after starting its backoff over, and that wake may land after the store broke: the
+            // first read comes then or at the puller's next turn, and the ladder runs from it.
+            val reads = cadence(time, clock, EngineOperation.pull, { fixture.tokens.reads.get() - before }, first = 0)
+            assertEquals(listOf(0L, 1_000, 3_000, 7_000, 15_000).map { it + reads.first() }.filter { it <= 15_000 }, reads)
+            settles(List(reads.size) { EngineEvent(EngineOperation.lifecycle, EngineOutcome.failure) }) { fixture.events.filter { it.fault } }
         }
     }
 
@@ -2225,6 +2228,34 @@ class SyncRuntimeTests {
         assertEquals(1_099L, wait.until)
         wait.kick(600)
         assertEquals(1_099L, wait.until)
+    }
+
+    // §7.4: a return to the foreground while the leave push is in flight is a kick (wake now, k := 0): the leave push's end does not
+    // put back the backoff it found, and the sender pushes again at once.
+    @Test fun aReturnDuringTheLeavePushKeepsItsKick() = runBlocking {
+        Fixture(draw = { it - 1 }).use { fixture ->
+            fixture.runtime.enter()
+            until { fixture.engine.device.current().meta["serverEpoch"] == Json.of("ep-1") && fixture.runtime.pulls.value.ended >= 1 }
+            fixture.create()
+            fixture.push().answer.complete(Reply.Unreachable)
+            val wait = SyncRuntime::class.java.getDeclaredField("wait").apply { isAccessible = true }.get(fixture.runtime) as SenderWait
+            until { synchronized(wait) { wait.k == 1 } }
+            val leaving = async(Dispatchers.Default) { fixture.runtime.leave() }
+            val leavePush = fixture.push()
+            fixture.runtime.enter()
+            leavePush.answer.complete(Reply.Unreachable)
+            leaving.await()
+            assertNotNull(withTimeoutOrNull(1_500) { fixture.transport.pushes.receive() })
+        }
+    }
+
+    // A return to the foreground or a change of network on an engine already closed does nothing, and throws nothing at its caller.
+    @Test fun enterAndConnectivityOnAClosedEngineThrowNothing() = runBlocking {
+        Fixture().use { fixture ->
+            fixture.engine.close()
+            assertNull(runCatching { fixture.runtime.enter() }.exceptionOrNull())
+            assertNull(runCatching { fixture.runtime.connectivity(false) }.exceptionOrNull())
+        }
     }
 
     // §7.4: a product hook that throws as numbering refuses an entry that outgrew a request files `hook` for each attempt, never `push`, and

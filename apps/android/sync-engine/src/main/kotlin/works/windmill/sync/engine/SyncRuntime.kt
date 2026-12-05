@@ -306,7 +306,9 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
         if (!activityAllowed()) return
         heldWake.trySend(Unit)
         engine.lock.withLock { if (!foreground) { foreground = true; readinessGeneration++ } }
-        senderBackoff { kick(it) }; pullerBackoff { kick(it) }; engine.subscriptions(products).forEach(pullWanted::add); wakeAll()
+        senderBackoff { kick(it) }; pullerBackoff { kick(it) }
+        // The scopes it wants read the engine, which may be closed by now; a worker answers that.
+        launchWorker(EngineOperation.sync) { engine.subscriptions(products).forEach(pullWanted::add); wakeAll() }
     }
     fun connectivity(online: Boolean) {
         if (!activityAllowed()) return
@@ -323,7 +325,9 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
             val account = engine.lock.withLock { engine.device.current().takeIf { it.state == "bound" }?.account }
             account?.let { storageIO { tokens.token(it) } }?.let { hello(it, activityAllowed) }
         }
-        senderBackoff { kick(it) }; pullerBackoff { kick(it) }; engine.subscriptions(products).forEach(pullWanted::add); wakeAll()
+        senderBackoff { kick(it) }; pullerBackoff { kick(it) }
+        // The scopes it wants read the engine, which may be closed by now; a worker answers that.
+        launchWorker(EngineOperation.sync) { engine.subscriptions(products).forEach(pullWanted::add); wakeAll() }
     }
     // A person asked for the account's copy again: each subscribed scope pulls once now, with no seat to pull as nothing is asked, and a failure steps the backoff on from where it stood. A retry-after still holds.
     suspend fun pullAgain(): Boolean {
