@@ -527,11 +527,13 @@ public struct PushPlanner: Sendable {
   // An orphan's refusal ends it by `event` with no notice of its own; its held-back dependents fold into its origin's
   // notice, its whole content their source, and show that notice again if it was dismissed. An origin notice that is
   // gone or does not decode shows nothing, the orphan's content included, so the orphan is refused as an entry of its
-  // own: its notice, under `code`, holds its content and its dependents, and the origin's stays as stored (§7.6).
+  // own: its notice, under `code`, holds its content and its dependents, and the origin's stays as stored (§7.6). A gone
+  // origin is reported, as no notice is ever deleted; one that does not decode is already counted by the reads.
   func refuseOrphan(_ orphan: OutboxEntry, of origin: String, by event: IntentEvent, code: RefusalCode, detail: JSON?,
                     in replica: inout LoadedReplica, at deviceNow: Int64) throws {
     let id = "notice:\(origin)"
     guard let notice = replica.notices.first(where: { $0.id.utf8.elementsEqual(id.utf8) }) else {
+      if !replica.unreadNotices.contains(where: { $0.id?.utf8.elementsEqual(id.utf8) == true }) { replica.record(.orphanOriginGone) }
       replica.update(entry: orphan.localId) { $0.orphanOf = nil }
       return try remove(orphan, by: event, code: code, detail: detail, in: &replica, at: deviceNow)
     }

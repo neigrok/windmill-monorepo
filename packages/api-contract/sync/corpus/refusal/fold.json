@@ -10868,6 +10868,11 @@
           "event": "fold",
           "orphanOf": "g2/0"
         }
+      ],
+      "telemetry": [
+        {
+          "event": "sync-orphan-origin-gone"
+        }
       ]
     }
   },
@@ -11091,6 +11096,11 @@
           "localId": "g2/0",
           "outcome": "refused",
           "event": "outgrown"
+        }
+      ],
+      "telemetry": [
+        {
+          "event": "sync-orphan-origin-gone"
         }
       ]
     }
@@ -11796,6 +11806,11 @@
           "outcome": "refused",
           "event": "fold",
           "orphanOf": "g2/0"
+        }
+      ],
+      "telemetry": [
+        {
+          "event": "sync-orphan-origin-gone"
         }
       ]
     }

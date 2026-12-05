@@ -533,6 +533,23 @@ struct TelemetryTests {
     #expect(recorder.failures == [Recorded(name: "sync_admission", kind: "unexpected_admission", properties: [:], durationMs: nil)])
   }
 
+  // engine.md §7.7 step 3: an orphan whose origin notice the replica holds in no form ends in a notice of its own, and the
+  // engine reports it once, with no content: no notice an orphan names is ever deleted.
+  @Test func anOrphanWhoseOriginNoticeIsGoneReportsOnceAndKeepsItsWorkInANoticeOfItsOwn() async throws {
+    let recorder = Recorder()
+    let rig = try Rig(account: "A", telemetry: recorder)
+    try rig.commit(Gesture(changes: [Rig.card("card0001", "private")], gestureId: "secret-id"))
+    let replica = try rig.active()
+    var orphan = try #require(replica.outbox.first)
+    orphan.orphanOf = "gone/0"
+    _ = try rig.store.write(.commit) { _ in Planned((), ReplicaBatch(writes: [.replica(replica.meta.replica, .putEntry(orphan))])) }
+    rig.transport.willAnswerPush(200, Rig.ok(lastN: 1, [Rig.refused(1, "invalid")]))
+    _ = await rig.engine.sender.step()
+    await drain(rig.engine.core.telemetry)
+    #expect(recorder.failures == [Recorded(name: "sync_refusal", kind: "orphan_origin_gone", properties: [:], durationMs: nil)])
+    #expect(try rig.store.read { try $0.replica($0.activeReplica(), notices: true)!.notices.map(\.id) } == ["notice:\(orphan.localId)"])
+  }
+
   @Test func malformedRecoveryEnvelopeReportsDecodeFailureWithoutItsContent() async throws {
     let recorder = Recorder()
     let rig = try Rig(account: "A", telemetry: recorder)

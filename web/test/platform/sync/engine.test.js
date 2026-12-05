@@ -322,7 +322,7 @@ test('an outgrown orphan whose origin notice is gone ends with a notice of its o
     notices: replica.notices.map(({ id, code, content }) => ({ id, code, content: sameJson(content, { d: [created], dependents: [{ d: [edited], scope: 'self/probe' }] }) })),
     outbox: replica.outbox.map(({ state }) => state),
   }, {
-    failures: [],
+    failures: ['orphan-origin-gone'],
     pushed: [['card0005']],
     notices: [{ id: 'notice:g8/0', code: 'too-large', content: true }],
     outbox: ['acked'],

@@ -229,10 +229,13 @@ function refuse(replica, ctx, entry, event, { code, detail }) {
 // dependents fold into the origin's notice, its whole content their source, and show that notice again
 // if it was dismissed. An origin notice that is gone or does not decode shows nothing, the orphan's content
 // included, so the orphan is refused as an entry of its own: its notice, under its own code, holds its content
-// and its dependents, and the origin's stays as stored (§7.6).
+// and its dependents, and the origin's stays as stored (§7.6). A gone origin is reported, as no notice is ever deleted;
+// one that does not decode is already counted by the reads.
 function refuseOrphan(replica, ctx, orphan, event, result) {
-  const notice = readableNotices(replica, ctx.registry).find((candidate) => candidate.id === `notice:${orphan.orphanOf}`);
+  const originId = `notice:${orphan.orphanOf}`;
+  const notice = readableNotices(replica, ctx.registry).find((candidate) => candidate.id === originId);
   if (!notice) {
+    if (!replica.notices.some((stored) => isObject(stored) && stored.id === originId)) ctx.telemetry.push({ event: 'sync-orphan-origin-gone' });
     delete orphan.orphanOf;
     return refuse(replica, ctx, orphan, event, result);
   }

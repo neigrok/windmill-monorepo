@@ -787,6 +787,9 @@ public enum EngineEvent: Sendable, Hashable {
   // `kind`: product, tree or overlay; no row content.
   case digestMismatch(kind: String, seq: Int64)
   case pushMalformed
+  // An orphan was refused while the replica held its origin's notice in no form (§7.7 step 3): no notice an orphan names is
+  // ever deleted, so a bug or lost storage. No content.
+  case orphanOriginGone
   // `activeReplica()` answers `replica` where it answered `previous`; not durable.
   case activeReplicaChanged(previous: String, replica: String)
   // An inverse request the device sent settled, with its operation counts and why any were skipped; the engine reports it
@@ -804,6 +807,7 @@ public enum EngineEvent: Sendable, Hashable {
       return .object(object)
     case .digestMismatch(let kind, let seq): return ["event": "sync-digest-mismatch", "kind": .string(kind), "seq": JSON(seq)]
     case .pushMalformed: return ["event": "sync-push-malformed"]
+    case .orphanOriginGone: return ["event": "sync-orphan-origin-gone"]
     case .activeReplicaChanged(let previous, let replica):
       return ["event": "activeReplicaChanged", "previous": .string(previous), "replica": .string(replica)]
     case .inverseSettled(let applied, let skipped, let reason):
@@ -816,7 +820,7 @@ public enum EngineEvent: Sendable, Hashable {
   public var isContract: Bool {
     switch self {
     case .inverseSettled, .adoptionGaveUp: false
-    case .ended, .digestMismatch, .pushMalformed, .activeReplicaChanged: true
+    case .ended, .digestMismatch, .pushMalformed, .orphanOriginGone, .activeReplicaChanged: true
     }
   }
 
@@ -827,7 +831,7 @@ public enum EngineEvent: Sendable, Hashable {
 
   public var isTelemetry: Bool {
     switch self {
-    case .digestMismatch, .pushMalformed, .inverseSettled, .adoptionGaveUp: true
+    case .digestMismatch, .pushMalformed, .orphanOriginGone, .inverseSettled, .adoptionGaveUp: true
     case .ended, .activeReplicaChanged: false
     }
   }

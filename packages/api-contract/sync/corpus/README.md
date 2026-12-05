@@ -1175,8 +1175,9 @@ Expect: `{returns, device, ended, telemetry?, events?}`.
   - `orphanOf` names the refused entry whose notice holds this entry's content (a folded or orphaned
     dependent).
 - `telemetry` lists `{event: 'sync-digest-mismatch', kind, seq}` events, `kind` being `product`,
-  `tree` or `overlay`, and `{event: 'sync-push-malformed'}` events, one per push answered 400. It is
-  present only when any were emitted.
+  `tree` or `overlay`, `{event: 'sync-push-malformed'}` events, one per push answered 400, and
+  `{event: 'sync-orphan-origin-gone'}` events, one per orphan refused whose origin notice the replica
+  holds in no form (§7.7 step 3). It is present only when any were emitted.
 - `events` lists the engine's `{event: 'activeReplicaChanged', previous, replica}` events (§7.12), one
   per change of `activeReplica()`, in order. It is present only when any were emitted: a sign-in that
   rebinds the `anon` replica, and a re-identify of a replica that is not active, emit none.

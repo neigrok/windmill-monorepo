@@ -1322,6 +1322,8 @@ package final class Simulator {
         }
       case .digestMismatch(let kind, let seq):
         if !phone.digestCorrupted { found.append("INV-15 \(phone.name): a digest mismatch in a \(kind) scope at \(seq)") }
+      case .orphanOriginGone:
+        found.append("D-17 \(phone.name): an orphan was refused with its origin's notice gone")
       case .pushMalformed, .activeReplicaChanged, .inverseSettled, .adoptionGaveUp:
         break
       }
