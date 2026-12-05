@@ -398,11 +398,58 @@ fn a_reference_replays_only_the_account_and_period_it_was_first_funded_for() {
         ],
         [Ok(150), Ok(120), Ok(500), Err(StaticCode::InvalidRequest)]
     );
+    let pools = Some(PoolRule {
+        name: "shared".to_owned(),
+        limit: NanoUsd::new(1_000_000).unwrap(),
+    });
+    let rule = |tier, pool: &Option<PoolRule>| TierRule {
+        tier,
+        amount: NanoUsd::new(1_000_000).unwrap(),
+        month_pool: pool.clone(),
+        day_pool: pool.clone(),
+        in_flight: 1,
+        calls_per_minute: 30,
+        output_ceiling: 2000,
+        text: [ModelClass::Medium, ModelClass::Medium, ModelClass::Small],
+        transcription: tier == Tier::One,
+    };
+    let accounting = Accounting::new(
+        TierTable {
+            rows: vec![
+                rule(Tier::Anonymous, &pools),
+                rule(Tier::Free, &pools),
+                rule(Tier::One, &None),
+                rule(Tier::Background, &pools),
+            ],
+            models: [ModelClass::Large, ModelClass::Medium, ModelClass::Small]
+                .into_iter()
+                .map(|class| TextModel {
+                    class,
+                    provider: Provider::Anthropic,
+                    model: "test".to_owned(),
+                })
+                .collect(),
+            transcription: LiveModel {
+                provider: Provider::Anthropic,
+                model: "test".to_owned(),
+                delay: "low".to_owned(),
+            },
+            labels: vec!["other".to_owned()],
+            owner_grants_max: 25,
+            hourly_fuse: NanoUsd::new(1_000_000).unwrap(),
+            background_hour: NanoUsd::new(500_000).unwrap(),
+        },
+        PriceBook {
+            version: "test".to_owned(),
+            models: vec![price()],
+        },
+    )
+    .unwrap();
     assert_eq!(
         (
-            owner_grant(false, false, 24, 25),
-            owner_grant(false, false, 25, 25),
-            owner_grant(true, false, 25, 25)
+            accounting.owner_grant(false, false, 24),
+            accounting.owner_grant(false, false, 25),
+            accounting.owner_grant(true, false, 25)
         ),
         (
             OwnerGrantDecision::Fund,
@@ -599,7 +646,7 @@ fn live_slices_price_rounded_turns_and_move_only_incremental_cost() {
     call.audio_bytes = progress.audio_bytes;
     call.audio_seconds = 60;
     call.turns = 30;
-    assert!(progress.is_replay(&call));
+    assert_eq!(progress.replays(&call), Ok(true));
     let change = call
         .settlement(
             Charge::Audio {

@@ -63,14 +63,10 @@ impl LiveProgress {
         if call.state != CallState::Dispatched || call.capability != Capability::Transcription {
             return Err(StaticCode::Conflict);
         }
-        Ok(self.is_replay(call))
-    }
-
-    pub fn is_replay(&self, call: &Call) -> bool {
-        self.slice == call.slices
+        Ok(self.slice == call.slices
             && self.audio_bytes == call.audio_bytes
             && self.audio_seconds == call.audio_seconds
-            && self.turns == call.turns
+            && self.turns == call.turns)
     }
 
     pub fn reserve(

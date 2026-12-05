@@ -187,7 +187,7 @@ impl Ledger {
             .bind(month.start)
             .fetch_one(&mut *tx)
             .await?;
-            match self.accounting.owner_grant_decision(
+            match self.accounting.owner_grant(
                 active,
                 prior,
                 u64::try_from(count).map_err(|_| Cause::Decode)?,

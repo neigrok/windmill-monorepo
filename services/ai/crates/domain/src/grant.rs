@@ -1,6 +1,5 @@
 use crate::{
-    Accounting, Balance, Budget, BudgetKind, NanoUsd, Period, Plan, Principal, StaticCode, Tier,
-    codes::labels,
+    Balance, Budget, BudgetKind, NanoUsd, Period, Plan, Principal, StaticCode, codes::labels,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -204,63 +203,4 @@ pub enum OwnerGrantDecision {
     Existing,
     Fund,
     Cap,
-}
-
-pub fn owner_grant(
-    active: bool,
-    funded_this_month: bool,
-    funded_accounts: u64,
-    cap: u32,
-) -> OwnerGrantDecision {
-    if active || funded_this_month {
-        return OwnerGrantDecision::Existing;
-    }
-    if funded_accounts >= u64::from(cap) {
-        return OwnerGrantDecision::Cap;
-    }
-    OwnerGrantDecision::Fund
-}
-
-pub struct NewGrant {
-    pub reference: String,
-    pub account_id: String,
-    pub source: GrantSource,
-    pub period: Period,
-    pub amount: NanoUsd,
-}
-
-impl Accounting {
-    pub fn subscription_funding(&self, fund: &Fund) -> Result<NewGrant, StaticCode> {
-        Ok(NewGrant {
-            reference: fund.reference.clone(),
-            account_id: fund.account_id.clone(),
-            source: GrantSource::Subscription,
-            period: fund.period,
-            amount: self.tiers.row(Tier::One)?.amount,
-        })
-    }
-
-    pub fn owner_grant_decision(
-        &self,
-        active: bool,
-        funded_this_month: bool,
-        funded_accounts: u64,
-    ) -> OwnerGrantDecision {
-        owner_grant(
-            active,
-            funded_this_month,
-            funded_accounts,
-            self.tiers.owner_grants_max,
-        )
-    }
-
-    pub fn owner_funding(&self, account: &str, month: Period) -> Result<NewGrant, StaticCode> {
-        Ok(NewGrant {
-            reference: format!("{}:{}:{}", account.len(), account, month.start),
-            account_id: account.to_owned(),
-            source: GrantSource::Owner,
-            period: month,
-            amount: self.tiers.row(Tier::One)?.amount,
-        })
-    }
 }

@@ -1,4 +1,4 @@
-use crate::{Accounting, NanoUsd, Period, Provider, StaticCode, Tier, codes::labels};
+use crate::{NanoUsd, Period, Provider, StaticCode, Tier, codes::labels};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BudgetKind {
@@ -184,31 +184,5 @@ pub struct BackgroundCeiling {
 impl BackgroundCeiling {
     pub fn remaining(&self) -> Result<NanoUsd, StaticCode> {
         self.limit.remaining(self.spent, self.held)
-    }
-}
-
-impl Accounting {
-    pub fn in_force(&self, budget: Budget, now: i64) -> Budget {
-        Budget {
-            limit: self.tiers.limit_in_force(&budget, now),
-            ..budget
-        }
-    }
-
-    pub fn fuse(&self, provider: Provider, spent: NanoUsd) -> ProviderFuse {
-        ProviderFuse {
-            provider,
-            spent,
-            limit: self.tiers.hourly_fuse,
-            paused: spent > self.tiers.hourly_fuse,
-        }
-    }
-
-    pub fn background_hour(&self, spent: NanoUsd, held: NanoUsd) -> BackgroundCeiling {
-        BackgroundCeiling {
-            spent,
-            held,
-            limit: self.tiers.background_hour,
-        }
     }
 }
