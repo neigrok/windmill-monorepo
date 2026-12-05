@@ -1002,3 +1002,196 @@ fn a_budget_takes_the_limit_its_tier_row_or_pool_sets_while_its_period_is_open_a
         ]
     );
 }
+
+#[test]
+fn a_closed_call_replays_its_recorded_end_and_a_repeated_correction_moves_nothing() {
+    let mut call = call(Capability::Text);
+    call.state = CallState::Settled;
+    call.charged = Some(NanoUsd::new(2000).unwrap());
+    let end = call
+        .settlement(
+            Charge::Assumed,
+            &price(),
+            NanoUsd::new(2000).unwrap(),
+            NanoUsd::ZERO,
+        )
+        .unwrap();
+    assert_eq!(
+        (
+            end.replay,
+            end.state,
+            end.cost.nanos(),
+            end.from,
+            end.to,
+            end.excess
+        ),
+        (
+            true,
+            CallState::Settled,
+            2000,
+            draw(2000, 0),
+            draw(2000, 0),
+            NanoUsd::ZERO
+        )
+    );
+    call.state = CallState::Assumed;
+    call.ended_at = Some(5);
+    assert_eq!(
+        call.correction(NanoUsd::new(17_000_100).unwrap()),
+        Ok(Correction::Change {
+            from: draw(2000, 0),
+            to: draw(17_000_100, 0),
+            at: 5,
+            excess: NanoUsd::new(100).unwrap(),
+        })
+    );
+    call.original_charge = Some(NanoUsd::new(1000).unwrap());
+    assert_eq!(
+        call.correction(NanoUsd::new(2000).unwrap()),
+        Ok(Correction::Replay(NanoUsd::new(2000).unwrap()))
+    );
+}
+
+#[test]
+fn the_allowance_names_the_refusal_admission_gives_on_the_same_rows() {
+    let row = TierRule {
+        tier: Tier::Anonymous,
+        amount: NanoUsd::new(1_000_000).unwrap(),
+        month_pool: Some(PoolRule {
+            name: "shared".to_owned(),
+            limit: NanoUsd::new(2_000_000).unwrap(),
+        }),
+        day_pool: Some(PoolRule {
+            name: "shared".to_owned(),
+            limit: NanoUsd::new(1_000_000).unwrap(),
+        }),
+        in_flight: 1,
+        calls_per_minute: 30,
+        output_ceiling: 2000,
+        text: [ModelClass::Large, ModelClass::Medium, ModelClass::Small],
+        transcription: false,
+    };
+    let accounting = Accounting::new(
+        TierTable {
+            rows: vec![
+                row.clone(),
+                TierRule {
+                    tier: Tier::Free,
+                    ..row.clone()
+                },
+                TierRule {
+                    tier: Tier::One,
+                    month_pool: None,
+                    day_pool: None,
+                    transcription: true,
+                    ..row.clone()
+                },
+                TierRule {
+                    tier: Tier::Background,
+                    month_pool: Some(PoolRule {
+                        name: "shared".to_owned(),
+                        limit: NanoUsd::new(5_000_000).unwrap(),
+                    }),
+                    text: [ModelClass::Medium, ModelClass::Medium, ModelClass::Small],
+                    ..row
+                },
+            ],
+            models: [ModelClass::Large, ModelClass::Medium, ModelClass::Small]
+                .into_iter()
+                .map(|class| TextModel {
+                    class,
+                    provider: Provider::Anthropic,
+                    model: "test".to_owned(),
+                })
+                .collect(),
+            transcription: LiveModel {
+                provider: Provider::Anthropic,
+                model: "test".to_owned(),
+                delay: "low".to_owned(),
+            },
+            labels: vec!["other".to_owned()],
+            owner_grants_max: 25,
+            hourly_fuse: NanoUsd::new(1_000_000).unwrap(),
+            background_hour: NanoUsd::new(500_000).unwrap(),
+        },
+        PriceBook {
+            version: "test".to_owned(),
+            models: vec![price()],
+        },
+    )
+    .unwrap();
+    let now = 1_794_700_800_000;
+    let identity = Identity {
+        principal: Principal::Account("account".to_owned()),
+        plan: Plan::None,
+        owner_grant: false,
+        installation: None,
+        client: Client::Web,
+    };
+    let request = Admission {
+        attempt: Attempt::new("attempt".to_owned()),
+        identity: identity.clone(),
+        caller_id: CallerId::new("test_call_identifier_0001".to_owned()).unwrap(),
+        label: "other".to_owned(),
+        requested: ModelClass::Medium,
+        expected_route: ModelRoute {
+            provider: Provider::Anthropic,
+            model: "test".to_owned(),
+            served: ModelClass::Medium,
+        },
+        reservation: Reservation::Text(TextBudget {
+            input_tokens: 10,
+            max_tokens: 10,
+            min_tokens: Some(1),
+            cache: false,
+        }),
+    };
+    let fuse = accounting.fuse(Provider::Anthropic, NanoUsd::ZERO);
+    let decide = |own_spent: i64, day_spent: i64, in_flight: u64| {
+        let needs = accounting.needs(&identity, now).unwrap();
+        let stored = |budget: Option<Budget>, id: i64, spent: i64| {
+            budget.map(|budget| Budget {
+                id: Some(id),
+                spent: NanoUsd::new(spent).unwrap(),
+                ..budget
+            })
+        };
+        let rows = ScopeRows {
+            own: stored(Some(needs.own.clone()), 1, own_spent).unwrap(),
+            installations: Draw::default(),
+            month: stored(needs.month.clone(), 2, 0),
+            day: stored(needs.day.clone(), 3, day_spent),
+            bound: false,
+            hour: None,
+            in_flight,
+        };
+        let scope = needs.scope(rows).unwrap();
+        let admitted = accounting
+            .route(&scope, &request)
+            .and_then(|route| accounting.admission(&scope, &request, route, &fuse, now))
+            .map(|plan| plan.reservation.nanos());
+        (scope.allowance().unwrap().code, admitted)
+    };
+    assert_eq!(
+        [
+            decide(1_000_000, 0, 0),
+            decide(0, 1_000_000, 0),
+            decide(0, 0, 1),
+        ],
+        [
+            (
+                StaticCode::SubjectExhausted,
+                Err(StaticCode::SubjectExhausted)
+            ),
+            (
+                StaticCode::FreeDayExhausted,
+                Err(StaticCode::FreeDayExhausted)
+            ),
+            (
+                StaticCode::ConcurrencyExhausted,
+                Err(StaticCode::ConcurrencyExhausted)
+            ),
+        ]
+    );
+    assert_eq!(decide(0, 0, 0), (StaticCode::Ok, Ok(250_000)));
+}
