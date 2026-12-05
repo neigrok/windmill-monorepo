@@ -18,7 +18,6 @@ test('toastSeat — a toast stands where its surface says, and a room toast take
   assert.deepEqual(seats('board'), ['board', 'board', 'board', 'board']);
   assert.deepEqual(seats('graph'), ['room', 'room', null, null]);
   assert.deepEqual(seats('room'), ['room', 'room', 'board', 'room']);
-  assert.deepEqual(seats('tend'), [null, null, null, null]);
   assert.equal(toastSeat(null, { canvasView: true, stepOpen: false }), null);
 });
 
@@ -102,20 +101,6 @@ test('a toast that waits takes the slot at once from any toast that holds no del
   assert.equal(hook.tree.toast.message, 'Marked done');
 });
 
-test('a paused toast holds until it is shown again', (t) => {
-  const hook = slot(t);
-  hook.tree.showToast('Added 2 steps', { holdMs: 6000 });
-  const { key } = hook.tree.toast;
-  hook.tree.toastShown(key);
-  t.mock.timers.tick(1000);
-  hook.tree.pauseToast();
-  t.mock.timers.tick(60000);
-  assert.equal(hook.tree.toast.leaving, false);
-  hook.tree.toastShown(key);
-  t.mock.timers.tick(6000);
-  assert.equal(hook.tree.toast.leaving, true);
-});
-
 test('an action runs before its toast is dismissed, and what the action says stands', (t) => {
   const hook = slot(t);
   const calls = [];
@@ -123,9 +108,9 @@ test('an action runs before its toast is dismissed, and what the action says sta
   hook.tree.runToastAction(hook.tree.toast);
   assert.deepEqual([hook.tree.toast, calls], [null, ['undone', 'left replaced']]);
 
-  hook.tree.showToast('Added 2 steps', { action: { label: 'Undo', run: () => hook.tree.showToast('AI changes reverted') } });
+  hook.tree.showToast('Added 2 steps', { action: { label: 'Undo', run: () => hook.tree.showToast('Steps restored') } });
   hook.tree.runToastAction(hook.tree.toast);
-  assert.equal(hook.tree.toast.message, 'AI changes reverted');
+  assert.equal(hook.tree.toast.message, 'Steps restored');
 });
 
 test('dismissToastIf leaves a toast it does not name, and tells the one it does how it went', (t) => {

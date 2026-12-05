@@ -14,7 +14,7 @@ test('Board groups follow the drawn order and the reader has only navigation and
       ['Close step', [['esc']]], ['Complete step', [['C']]], ['Delete step', [['⌫']]],
       ['Board / Graph', [['G']]],
     ] },
-    { title: 'Edit', rows: [['Ask AI', [['⌘', 'K']]], ['Paste a plan', [['⌘', 'V']]]] },
+    { title: 'Edit', rows: [['Paste a plan', [['⌘', 'V']]]] },
     { title: 'History', rows: [['Undo', [['⌘', 'Z']]], ['Redo', [['⇧', '⌘', 'Z']]]] },
     { title: 'View', rows: [['Keyboard shortcuts', [['?']]]] },
   ]);
@@ -108,7 +108,7 @@ test('graphOnlyKey — select all, delete, the activity feed, Focus, All steps, 
   assert.deepEqual(keys.map(([event]) => graphOnlyKey(event)), keys.map(([, graphOnly]) => graphOnly));
 });
 
-test('boardKey — / finds, G switches and C completes, unmodified and never while typing in a field; ⌘K stays Ask AI', () => {
+test('boardKey — / finds, G switches and C completes, unmodified and never while typing in a field; ⌘K is not the Board\'s', () => {
   const keys = [
     [{ key: '/' }, false, 'find'],
     [{ key: 'g' }, false, 'switch'],
@@ -160,21 +160,20 @@ test('the Graph\'s View names L for the legend and M for the minimap, for an own
   assert.deepEqual(view(true), [['Keyboard shortcuts', [['?']]], ['Legend', [['L']]], ['Minimap', [['M']]]]);
 });
 
-test('the Graph groups read slash as Find a step and leave Ask AI on ⌘K', () => {
+test('the Graph groups read slash as Find a step', () => {
   const rows = (title) => GRAPH_SHORTCUT_GROUPS.find((group) => group.title === title).rows;
   assert.deepEqual(rows('Navigate').at(-1), { label: 'Find a step', chords: [[{ kind: 'key', label: '/' }]] });
-  assert.deepEqual(rows('Edit').find(({ label }) => label === 'Ask AI').chords, [[{ kind: 'key', label: '⌘' }, { kind: 'key', label: 'K' }]]);
   assert.deepEqual(visibleGroups(true, 'graph').map(({ title }) => title), ['Navigate', 'View']);
 });
 
-test('where Coach stands in the room ⌘K is its row under View, for an owner and a reader on either view, and Ask AI has none', () => {
+test('where Coach stands in the room ⌘K is its row under View, for an owner and a reader on either view, and without Coach ⌘K has none', () => {
   const chord = [[{ kind: 'key', label: '⌘' }, { kind: 'key', label: 'K' }]];
   const labels = (groups) => groups.flatMap((group) => group.rows.filter((row) => JSON.stringify(row.chords) === JSON.stringify(chord)).map((row) => `${group.title}: ${row.label}`));
   assert.deepEqual([
     labels(visibleGroups(false, 'graph', true, true, true)), labels(visibleGroups(true, 'graph', false, true, true)),
     labels(visibleGroups(false, 'board', true, true, true)), labels(visibleGroups(true, 'board', false, true, true)),
     labels(visibleGroups(false, 'graph')), labels(visibleGroups(true, 'board', false)),
-  ], [['View: Coach'], ['View: Coach'], ['View: Coach'], ['View: Coach'], ['Edit: Ask AI'], []]);
+  ], [['View: Coach'], ['View: Coach'], ['View: Coach'], ['View: Coach'], [], []]);
 });
 
 test('boardKey gives Activity one unmodified owner-neutral key result for host capability checks', () => {

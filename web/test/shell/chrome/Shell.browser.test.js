@@ -249,7 +249,7 @@ test('the current room\'s tab stands in view as a window narrows from wide to 32
 
 const ownerLease = [
   { id: 'share', label: 'Share roadmap', icon: 'Share2' },
-  { id: 'ask', label: 'Ask AI', icon: 'Sparkles' },
+  { id: 'coach', label: 'Coach', icon: 'Sparkles' },
   { id: 'new-step', label: 'New step', icon: 'Plus', labelled: true },
   { id: 'activity', label: 'Activity', icon: 'Activity', overflow: true, keys: 'A' },
 ];
@@ -334,7 +334,7 @@ test('the icon tooltip closes after four seconds, a second tap, and an outside t
 
 const overflowLease = [
   { id: 'share', label: 'Share roadmap', icon: 'Share2' },
-  { id: 'ask', label: 'Ask AI', icon: 'Sparkles' },
+  { id: 'coach', label: 'Coach', icon: 'Sparkles' },
   { id: 'new-step', label: 'New step', icon: 'Plus', labelled: true },
   { id: 'activity', label: 'Activity', icon: 'Activity', overflow: true, keys: 'A' },
   { id: 'export', label: 'Export', icon: 'Download', overflow: true },
@@ -352,7 +352,7 @@ for (const width of [1440, 390]) {
         name: button.getAttribute('aria-label') ?? button.textContent, popup: button.getAttribute('aria-haspopup'), expanded: button.getAttribute('aria-expanded'),
       }))), width >= 760 ? [
         { name: 'Share roadmap', popup: null, expanded: null },
-        { name: 'Ask AI', popup: null, expanded: null },
+        { name: 'Coach', popup: null, expanded: null },
         { name: 'New step', popup: null, expanded: null },
         { name: 'More actions', popup: 'menu', expanded: 'false' },
       ] : [{ name: 'More actions', popup: 'menu', expanded: 'false' }]);
@@ -376,7 +376,7 @@ for (const width of [1440, 390]) {
         { words: 'Keyboard shortcuts', keys: '?', mark: '?' },
       ] : [
         { words: 'New step', keys: null, mark: null },
-        { words: 'Ask AI', keys: null, mark: null },
+        { words: 'Coach', keys: null, mark: null },
         { words: 'Share roadmap', keys: null, mark: null },
         '—',
         { words: 'Activity', keys: null, mark: null },

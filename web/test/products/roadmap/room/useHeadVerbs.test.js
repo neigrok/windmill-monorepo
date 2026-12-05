@@ -13,8 +13,8 @@ function published(room) {
   const publish = verbs.effectWith('lease.current.publish(actions', {
     ...icons, ROADMAP_VERBS, LABELS, t: (key) => key, select,
     lease: { current: { publish: (actions, { onOverflow }) => leased.push(...actions, { onOverflow }) } },
-    standing: true, shareable: true, owner: true, coachOn: false, canTend: true, canAddStep: true, forkable: false,
-    activityEnabled: true, pointerFine: true, shareOpen: false, coachOpen: false, tendOpen: false, feedVisible: false, ...room,
+    standing: true, shareable: true, owner: true, coachOn: false, canAddStep: true, forkable: false,
+    activityEnabled: true, pointerFine: true, shareOpen: false, coachOpen: false, feedVisible: false, ...room,
   });
   publish();
   const heard = leased.pop();
@@ -24,7 +24,6 @@ function published(room) {
 
 const plain = { labelled: undefined, overflow: undefined, keys: undefined, popup: undefined, expanded: undefined };
 const share = { ...plain, id: 'share', label: ROADMAP_VERBS.shareRoadmap, icon: 'Share2', popup: 'dialog', expanded: false, onSelect: 'select:share' };
-const askAI = { ...plain, id: 'askAI', label: ROADMAP_VERBS.askAI, icon: 'Sparkle', keys: 'Meta+K', expanded: false, onSelect: 'select:askAI' };
 const coach = { ...plain, id: 'coach', label: 'roadmap.coach.title', icon: 'Sparkle', keys: 'Meta+K', expanded: false, onSelect: 'select:coach' };
 const newStep = { ...plain, id: 'newStep', label: LABELS.newStep, icon: 'Plus', labelled: true, onSelect: 'select:newStep' };
 const fork = { ...plain, id: 'fork', label: ROADMAP_VERBS.fork, icon: 'GitFork', labelled: true, onSelect: 'select:fork' };
@@ -34,30 +33,27 @@ const settings = { ...plain, id: 'settings', label: ROADMAP_VERBS.settings, icon
 const shortcuts = { ...plain, id: 'shortcuts', label: ROADMAP_VERBS.keyboardShortcuts, icon: 'Keyboard', overflow: true, keys: '?', onSelect: 'select:shortcuts' };
 const standingOpen = (action) => ({ ...action, expanded: true });
 
-test('an owner\'s head carries Share, ✦ and New step, with Activity, Export, Settings and Keyboard shortcuts behind its ⋯', () => {
-  assert.deepEqual(published({}), [share, askAI, newStep, activity, exporting, settings, shortcuts]);
-  assert.deepEqual(published({ coachOn: true, canTend: false }), [share, coach, newStep, activity, exporting, settings, shortcuts],
-    'where Coach is on, ✦ summons it in Ask AI\'s place');
-  assert.deepEqual(published({ canTend: false }), [share, newStep, activity, exporting, settings, shortcuts], 'with neither, no ✦');
-  assert.deepEqual(published({ pointerFine: false }), [share, askAI, newStep, activity, exporting, settings],
+test('an owner\'s head carries Share, ✦ where Coach is on, and New step, with Activity, Export, Settings and Keyboard shortcuts behind its ⋯', () => {
+  assert.deepEqual(published({ coachOn: true }), [share, coach, newStep, activity, exporting, settings, shortcuts]);
+  assert.deepEqual(published({}), [share, newStep, activity, exporting, settings, shortcuts], 'without Coach, no ✦');
+  assert.deepEqual(published({ pointerFine: false }), [share, newStep, activity, exporting, settings],
     'Keyboard shortcuts stands only where a keyboard or a mouse may be');
-  assert.deepEqual(published({ canAddStep: false, activityEnabled: false, shareable: false }), [askAI, settings, shortcuts],
+  assert.deepEqual(published({ canAddStep: false, activityEnabled: false, shareable: false }), [settings, shortcuts],
     'a roadmap the Board has not read offers no New step or Export, a subtree no Share, and Activity only where it can open');
 });
 
 test('Share says it opens a dialog, and Share, ✦ and Activity each say whether what they opened stands open', () => {
-  assert.deepEqual(published({ shareOpen: true, tendOpen: true, feedVisible: true }),
-    [standingOpen(share), standingOpen(askAI), newStep, standingOpen(activity), exporting, settings, shortcuts]);
+  assert.deepEqual(published({ shareOpen: true, feedVisible: true }),
+    [standingOpen(share), newStep, standingOpen(activity), exporting, settings, shortcuts]);
   assert.deepEqual(published({ coachOn: true, coachOpen: true }), [share, standingOpen(coach), newStep, activity, exporting, settings, shortcuts]);
-  assert.deepEqual(published({ owner: false, canTend: false, canAddStep: false, activityEnabled: false, forkable: true, coachOn: true, coachOpen: true, shareOpen: true }),
+  assert.deepEqual(published({ owner: false, canAddStep: false, activityEnabled: false, forkable: true, coachOn: true, coachOpen: true, shareOpen: true }),
     [standingOpen(coach), standingOpen(share), fork], 'a reader\'s too');
 });
 
 test('a visitor\'s head carries Share and the labelled Fork, Coach\'s ✦ before them where Coach is on, and nothing stands while the roadmap loads', () => {
-  const visitor = { owner: false, canTend: false, canAddStep: false, activityEnabled: false, forkable: true };
+  const visitor = { owner: false, canAddStep: false, activityEnabled: false, forkable: true };
   assert.deepEqual(published(visitor), [share, fork]);
   assert.deepEqual(published({ ...visitor, coachOn: true }), [coach, share, fork], 'a reader reaches Coach from the head as an owner does');
-  assert.deepEqual(published({ ...visitor, coachOn: true, canTend: true }), [coach, share, fork], 'Ask AI is never a reader\'s');
   assert.deepEqual(published({ ...visitor, forkable: false, shareable: false }), []);
   assert.deepEqual(published({ standing: false }), []);
   assert.deepEqual(published({ ...visitor, standing: false }), []);
@@ -72,7 +68,6 @@ test('each verb tells one roadmap_verb, head from its own control and more from 
         coach: { summon: (entry, options) => calls.push(['coach', entry, { ...options }]) },
         openShare: (from) => calls.push(['share dialog', from]),
         copyLink: () => calls.push(['copy link']),
-        openTend: () => calls.push(['ask AI']),
         newStep: (from) => calls.push(['new step', from]),
         openFork: () => calls.push(['fork']),
         openActivity: () => calls.push(['activity']),
@@ -85,13 +80,12 @@ test('each verb tells one roadmap_verb, head from its own control and more from 
         requestNavigation: ({ key, run }) => run({ navigate: (href) => calls.push([key, href]) }),
         ROADMAP_SETTINGS: '/app/settings#roadmap',
       })();
-      for (const id of ['share', 'coach', 'askAI', 'newStep', 'fork', 'activity', 'export', 'settings', 'shortcuts']) select[id](anchor);
+      for (const id of ['share', 'coach', 'newStep', 'fork', 'activity', 'export', 'settings', 'shortcuts']) select[id](anchor);
       if (anchor) select.more();
       const told = (verb) => ['roadmap_verb', { verb, door, view: owner ? 'board' : 'graph', band: owner ? 'desktop' : 'phone' }];
       assert.deepEqual(calls, [
         told('share'), owner ? ['share dialog', anchor] : ['copy link'],
         ['coach', door, anchor ? { opener: anchor } : {}],
-        told('askAI'), ['ask AI'],
         told('newStep'), ['new step', anchor],
         told('fork'), ['fork'],
         told('activity'), ['activity'],

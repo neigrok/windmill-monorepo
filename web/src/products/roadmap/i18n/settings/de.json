@@ -22,20 +22,6 @@
   "roadmap.reminders.suppressedWhy": "Eine E-Mail von uns kam dauerhaft unzustellbar zurück oder wurde als Spam gemeldet. In beiden Fällen schreiben wir nicht mehr an eine Adresse, die nichts empfangen kann, statt es weiter zu versuchen.",
   "roadmap.reminders.turnBackOn": "Erinnerungen einschalten",
   "roadmap.reminders.weekly": "Wöchentliche Erinnerung",
-  "roadmap.settings.purpose": "{rows, select, both {Erinnerungen, KI-Hilfe und deine Bäume als Dateien.} reminders {Erinnerungen und deine Bäume als Dateien.} ai {KI-Hilfe und deine Bäume als Dateien.} other {Deine Bäume, als Dateien.}}",
-  "roadmap.settings.purposeSignedOut": "Deine Bäume in diesem Browser, als Dateien.",
-  "roadmap.tend.couldNotFinish": "Nicht abgeschlossen",
-  "roadmap.tend.notEnabled": "KI-Unterstützung ist für dieses Konto nicht verfügbar.",
-  "roadmap.tend.nothingChanged": "Nichts geändert",
-  "roadmap.tend.outOfAllowance": "Du hast das KI-Kontingent dieses Monats aufgebraucht. Von Hand bearbeiten kannst du weiterhin — nichts ist gesperrt.",
-  "roadmap.tend.outOfBudget": "Dieses Konto hat seine KI-Obergrenze für die letzten 30 Tage erreicht. Von Hand bearbeiten kannst du weiterhin, und die KI-Unterstützung kommt zurück, sobald das Zeitfenster weiterrückt.",
-  "roadmap.tend.promptTooLong": "Das ist viel auf einmal — füge für einen ganzen Plan lieber eine Gliederung ein.",
-  "roadmap.tend.rateLimited": "Das sind viele KI-Anfragen in kurzer Zeit. Dein Baum ist genau so, wie du ihn verlassen hast.",
-  "roadmap.tend.untouched": "Nichts geändert — der Baum ist unberührt.",
-  "roadmap.tend.untouchedSentenceKept": "Nichts geändert — der Baum ist unberührt und dein Satz ist noch da.",
-  "roadmap.tend.working": "Wird bearbeitet…",
-  "roadmap.tending.count": "{count, plural, one {# in diesem Monat} other {# in diesem Monat}}",
-  "roadmap.tending.line": "{mode, select, allowance {Jede verbraucht dein KI-Kontingent. Bearbeiten von Hand nie.} other {Jede zählt zum Limit dieses Monats. Bearbeiten von Hand nie.}}",
-  "roadmap.tending.none": "Noch keine KI-Anfragen in diesem Monat.",
-  "roadmap.tending.requests": "KI-Anfragen"
+  "roadmap.settings.purpose": "{rows, select, reminders {Erinnerungen und deine Bäume als Dateien.} other {Deine Bäume, als Dateien.}}",
+  "roadmap.settings.purposeSignedOut": "Deine Bäume in diesem Browser, als Dateien."
 }

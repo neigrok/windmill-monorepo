@@ -38,7 +38,7 @@ test('with the switch off nothing of Coach is in the room: no door, no key, and 
 test('in a 1440 window the head\'s ✦, ⌘K and a step page\'s Ask Coach each open the panel docked beside the room, which lays out in the 1024 left; Esc and Close Coach close it and focus returns to what opened it', async (t) => {
   const page = await room.ownersRoom(t);
   const width = () => page.locator('.wm-room').evaluate((element) => element.getBoundingClientRect().width);
-  const before = { room: await width(), folded: await page.locator('.st-roadmap-identity--folded').count(), askAI: await page.getByRole('button', { name: 'Ask AI' }).count() };
+  const before = { room: await width(), folded: await page.locator('.st-roadmap-identity--folded').count() };
 
   await page.locator('[data-room-action="coach"]').click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
@@ -72,7 +72,7 @@ test('in a 1440 window the head\'s ✦, ⌘K and a step page\'s Ask Coach each o
   await page.waitForFunction(() => document.activeElement.matches('.st-step-ask-coach'));
 
   assert.deepEqual({ before, docked, afterEsc, aboutStep, events: await coachEvents(page), failures: page.failures }, {
-    before: { room: 1440, folded: 0, askAI: 0 },
+    before: { room: 1440, folded: 0 },
     docked: { room: 1024, panel: 416, folded: 1, focus: 'Ask about your roadmap', scope: 'Learn to sail', tooltips: 0 },
     afterEsc: { room: 1440, focus: 'the Coach button' },
     aboutStep: { scope: 'About Read the wind', placeholder: 'Ask about this step', greeting: ['Read the wind is up next. Leave the dock waits on it.'],

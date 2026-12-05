@@ -1,7 +1,7 @@
 // A toast's Undo reverts its own act on every band; ⌘Z and ⇧⌘Z stay the session's global stack across both views.
 
 import assert from 'node:assert/strict';
-import { headControl, hostTest, landed, openHost, startRoadmapHost } from './skillTreeViewHost.js';
+import { hostTest, landed, openHost, startRoadmapHost } from './skillTreeViewHost.js';
 import { LABELS } from '../../../src/products/roadmap/copy.js';
 
 startRoadmapHost();
@@ -152,28 +152,6 @@ hostTest('Chromium: a revert that throws reports its static operation and claims
     await page.waitForFunction(() => window.issues.length > 0);
     assert.deepEqual(await page.evaluate(() => window.issues), [{ operation: 'roadmap-graph-undo', stack: true }]);
     assert.deepEqual(await toastEvents(page), [{ act: 'delete', step: 'shown' }]);
-    assert.deepEqual(errors, []);
-  } finally { await page.close(); }
-});
-
-hostTest('Chromium: Ask AI answers in its pill, opens its reason, and Undo says what it reverted', async () => {
-  const { page, errors } = await openHost({ width: 1440, broad: true, shell: true });
-  try {
-    await page.route('**/v1/trees/t_5a11000000000001/tend', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
-      status: 'done', summary: 'Added 1 step', edits: 1, created: ['knots'], detail: 'One step fits here.',
-    }) }));
-    await headControl(page, 'Ask AI').click();
-    await page.locator('.st-tend-input, input[placeholder], textarea').last().fill('Add a step');
-    await page.keyboard.press('Enter');
-    const pill = page.locator('.st-toast');
-    await pill.waitFor();
-    assert.equal(await pill.textContent(), 'Added 1 stepWhy?Undo');
-    assert.equal(await page.locator('.st-board-toast').count(), 0);
-    await pill.getByRole('button', { name: 'Why?', exact: true }).click();
-    assert.equal(await pill.textContent(), 'Added 1 stepHideUndoOne step fits here.');
-    await pill.getByRole('button', { name: 'Undo', exact: true }).click();
-    await page.waitForFunction(() => document.querySelector('.st-toast')?.textContent === 'AI changes reverted');
-    assert.equal(Object.keys(await steps(page)).includes('knots'), false);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });

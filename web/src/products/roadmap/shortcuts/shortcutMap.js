@@ -45,7 +45,6 @@ export const GRAPH_SHORTCUT_GROUPS = [
       { label: t('roadmap.shortcuts.renameStep'), chords: [[key('⏎')]] },
       { label: t('roadmap.shortcuts.deleteStep'), chords: [[key('⌫')]] },
       { label: t('roadmap.shortcuts.pastePlanAppend'), chords: [[key('⌘'), key('V')]] },
-      { label: t('roadmap.shortcuts.askAI'), chords: [[key('⌘'), key('K')]], askAI: true },
     ],
   },
   HISTORY_GROUP,
@@ -80,7 +79,6 @@ export const BOARD_SHORTCUT_GROUPS = [
     id: 'edit',
     title: t('roadmap.shortcuts.edit'),
     rows: [
-      { label: t('roadmap.shortcuts.askAI'), chords: [[key('⌘'), key('K')]], askAI: true },
       { label: t('roadmap.shortcuts.pastePlan'), chords: [[key('⌘'), key('V')]] },
     ],
   },
@@ -111,11 +109,10 @@ export function detectPlatform() {
 const COACH_ROW = { label: t('roadmap.coach.title'), chords: [[key('⌘'), key('K')]] };
 
 // Without the desktop editor only navigation and help remain, and a row marked for owners shows to owners alone. With
-// `coach`, ⌘K is Coach's and Ask AI has no row.
+// `coach`, the view's rows end with Coach's ⌘K.
 export function visibleGroups(readOnly, view = 'graph', owner = !readOnly, graphAvailable = true, coach = false) {
   const authored = view === 'board' ? BOARD_SHORTCUT_GROUPS : GRAPH_SHORTCUT_GROUPS;
-  const available = !coach ? authored : authored.map((group) => ({ ...group,
-    rows: [...group.rows.filter((row) => !row.askAI), ...(group.id === 'view' ? [COACH_ROW] : [])] }));
+  const available = !coach ? authored : authored.map((group) => (group.id === 'view' ? { ...group, rows: [...group.rows, COACH_ROW] } : group));
   const groups = graphAvailable ? available : available.map((group) => ({ ...group, rows: group.rows.filter((row) => !row.graph) }));
   if (!readOnly) return groups;
   const reading = view === 'board' ? 'board' : 'navigate';

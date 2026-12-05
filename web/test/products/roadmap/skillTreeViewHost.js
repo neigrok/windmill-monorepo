@@ -577,7 +577,6 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
     if (path.startsWith('/v1/sync/')) return route.continue();
     let body = {};
     if (path === '/v1/me') body = { user: signedIn ? { id: OWNER } : null };
-    if (path === '/v1/tending') body = { enabled: true, runs: [] };
     // What the room shows a reader of the owner's marks.
     if (path === `/v1/trees/${TREE}/progress`) body = { marks: data.nodes.filter((node) => node.status === 'complete').map((node) => ({ node: node.id, status: 'complete', at: '1700000000000:0:srv' })), subtrees: [] };
     if (path.endsWith('/activity')) body = { events: [] };

@@ -22,20 +22,6 @@
   "roadmap.reminders.suppressedWhy": "Mail we sent came back permanently undeliverable, or was reported as spam. Either way we stopped writing to an address that can't receive it, rather than keep trying.",
   "roadmap.reminders.turnBackOn": "Turn reminders back on",
   "roadmap.reminders.weekly": "Weekly reminder",
-  "roadmap.settings.purpose": "{rows, select, both {Reminders, AI help and your trees as files.} reminders {Reminders and your trees as files.} ai {AI help and your trees as files.} other {Your trees, as files.}}",
-  "roadmap.settings.purposeSignedOut": "Your trees in this browser, as files.",
-  "roadmap.tend.couldNotFinish": "Couldn’t finish",
-  "roadmap.tend.notEnabled": "AI assistance is unavailable for this account.",
-  "roadmap.tend.nothingChanged": "Nothing changed",
-  "roadmap.tend.outOfAllowance": "You’ve used this month’s AI request allowance. You can still edit by hand — nothing is gated.",
-  "roadmap.tend.outOfBudget": "This account has reached its AI ceiling for the last 30 days. You can still edit by hand, and AI assistance returns as that window rolls on.",
-  "roadmap.tend.promptTooLong": "That’s a lot at once — paste an outline instead for a whole plan.",
-  "roadmap.tend.rateLimited": "That’s a lot of AI requests quickly. Your tree is exactly as you left it.",
-  "roadmap.tend.untouched": "Nothing changed — the tree is untouched.",
-  "roadmap.tend.untouchedSentenceKept": "Nothing changed — the tree is untouched and your sentence is still here.",
-  "roadmap.tend.working": "Working…",
-  "roadmap.tending.count": "{count, plural, one {# this month} other {# this month}}",
-  "roadmap.tending.line": "{mode, select, allowance {Each one spends your AI allowance. Editing by hand never does.} other {Each one counts toward this month’s limit. Editing by hand never does.}}",
-  "roadmap.tending.none": "No AI requests yet this month.",
-  "roadmap.tending.requests": "AI requests"
+  "roadmap.settings.purpose": "{rows, select, reminders {Reminders and your trees as files.} other {Your trees, as files.}}",
+  "roadmap.settings.purposeSignedOut": "Your trees in this browser, as files."
 }

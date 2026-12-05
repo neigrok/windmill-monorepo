@@ -22,20 +22,6 @@
   "roadmap.reminders.suppressedWhy": "El correo que enviamos volvió como no entregable de forma permanente, o se marcó como spam. En cualquier caso, dejamos de escribir a una dirección que no puede recibirlo, en lugar de seguir intentándolo.",
   "roadmap.reminders.turnBackOn": "Volver a activar los recordatorios",
   "roadmap.reminders.weekly": "Recordatorio semanal",
-  "roadmap.settings.purpose": "{rows, select, both {Recordatorios, ayuda de IA y tus árboles como archivos.} reminders {Recordatorios y tus árboles como archivos.} ai {Ayuda de IA y tus árboles como archivos.} other {Tus árboles, como archivos.}}",
-  "roadmap.settings.purposeSignedOut": "Tus árboles de este navegador, como archivos.",
-  "roadmap.tend.couldNotFinish": "No se pudo terminar",
-  "roadmap.tend.notEnabled": "La asistencia de IA no está disponible para esta cuenta.",
-  "roadmap.tend.nothingChanged": "No cambió nada",
-  "roadmap.tend.outOfAllowance": "Has usado el cupo de solicitudes de IA de este mes. Puedes seguir editando a mano: no hay nada bloqueado.",
-  "roadmap.tend.outOfBudget": "Esta cuenta llegó a su límite de IA de los últimos 30 días. Puedes seguir editando a mano, y la asistencia de IA vuelve a medida que avanza ese periodo.",
-  "roadmap.tend.promptTooLong": "Es mucho de una vez: para un plan completo, pega un esquema.",
-  "roadmap.tend.rateLimited": "Son muchas solicitudes de IA en poco tiempo. Tu árbol está exactamente como lo dejaste.",
-  "roadmap.tend.untouched": "No cambió nada: el árbol está intacto.",
-  "roadmap.tend.untouchedSentenceKept": "No cambió nada: el árbol está intacto y tu frase sigue aquí.",
-  "roadmap.tend.working": "Trabajando…",
-  "roadmap.tending.count": "{count, plural, one {# este mes} many {# este mes} other {# este mes}}",
-  "roadmap.tending.line": "{mode, select, allowance {Cada una gasta tu cupo de IA. Editar a mano, nunca.} other {Cada una cuenta para el límite de este mes. Editar a mano, nunca.}}",
-  "roadmap.tending.none": "Aún no hay solicitudes de IA este mes.",
-  "roadmap.tending.requests": "Solicitudes de IA"
+  "roadmap.settings.purpose": "{rows, select, reminders {Recordatorios y tus árboles como archivos.} other {Tus árboles, como archivos.}}",
+  "roadmap.settings.purposeSignedOut": "Tus árboles de este navegador, como archivos."
 }

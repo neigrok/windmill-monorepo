@@ -38,7 +38,6 @@ export const LABELS = {
 
 export const VIEW_SWITCH = { group: t('roadmap.viewSwitch.group'), board: t('roadmap.viewSwitch.board'), graph: t('roadmap.viewSwitch.graph') };
 export const ROADMAP_VERBS = {
-  askAI: t('roadmap.verb.askAI'),
   shareRoadmap: t('roadmap.verb.shareRoadmap'),
   export: t('roadmap.verb.export'),
   settings: t('roadmap.verb.settings'),
@@ -311,8 +310,6 @@ export const GRAPH_TOAST = {
   undrawnEdit: t('roadmap.graphToast.undrawnEdit'),
 };
 
-export const TEND_TOAST = { why: t('roadmap.tendToast.why'), hide: t('roadmap.tendToast.hide'), reverted: t('roadmap.tendToast.reverted') };
-
 export function deletedSelectionToast({ steps, links }) {
   if (steps > 0 && links > 0) {
     return t('roadmap.toast.deletedStepsAndLinks', { steps, stepsShown: formatCount(steps), links, linksShown: formatCount(links) });
@@ -553,11 +550,6 @@ export function roadmapMatches({ shown, total }) {
 }
 
 export const DEMO_BYLINE = { wide: t('roadmap.demo.bylineWide'), phone: t('roadmap.demo.bylinePhone') };
-export const ASK_AI_PLACEHOLDER = {
-  phone: t('roadmap.askAI.placeholderPhone'),
-  wide: t('roadmap.askAI.placeholderWide'),
-  empty: t('roadmap.askAI.placeholderEmpty'),
-};
 export const OPEN_STEP = t('roadmap.graph.openStep');
 export const ACTIVITY = {
   heading: t('roadmap.activity.heading'),

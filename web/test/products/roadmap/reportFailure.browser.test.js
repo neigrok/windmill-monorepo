@@ -15,7 +15,6 @@ import '/src/products/roadmap/skilltree.css';
 import { BrowsePage } from '/src/products/roadmap/browse/BrowsePage.jsx';
 import { PasteComposer } from '/src/products/roadmap/paste/PasteComposer.jsx';
 import { parsePlan } from '/src/products/roadmap/paste/planGrammar.js';
-import { fetchTending, startTend, fetchRun } from '/src/products/roadmap/tending/tendingClient.js';
 import { BoundaryFailure, reportRoadmapFailure, reportUnexpectedFailure } from '/src/products/roadmap/reportFailure.js';
 import { ReplicaChanged } from '/src/platform/sync/engine.js';
 const doors = {
@@ -28,7 +27,6 @@ const doors = {
 window.issues = [];
 window.events = [];
 window.mount = (door) => createRoot(document.getElementById('fixture')).render(doors[door]());
-window.tend = { fetchTending, startTend, fetchRun };
 window.reporting = { BoundaryFailure, ReplicaChanged, reportRoadmapFailure, reportUnexpectedFailure };
 window.entryReady = true;
 `;
@@ -135,25 +133,6 @@ test("Add to tree wears Plant's style in a room with no birth page mounted", asy
       brand.remove();
       return { padding: style.padding, radius: style.borderRadius !== '0px', font: style.fontWeight, border: style.borderStyle, brand: wears };
     }), { padding: '10px 20px', radius: true, font: '800', border: 'none', brand: true });
-  });
-});
-
-test('Ask AI reports a failed or lost request and an unreadable answer under one name, never a refusal', async () => {
-  const cases = [
-    [json({ error: 'boom' }, 500), 1],
-    ['abort', 1],
-    [{ status: 200, contentType: 'text/html', body: '<!doctype html>' }, 1],
-    [json({ error: 'slow down' }, 429), 0],
-  ];
-  for (const [answer, reported] of cases) {
-    await withDoor(null, { 'POST /v1/trees/t_a/tend': answer }, async (page) => {
-      assert.equal(await page.evaluate(() => window.tend.startTend('t_a', 'Add a step')), null);
-      assert.deepEqual(await said(page), { issues: Array(reported).fill({ operation: 'roadmap-tend', route: '#/app' }), events: [] });
-    });
-  }
-  await withDoor(null, { 'POST /v1/trees/t_a/tend': json({ runId: 'r_1' }, 202) }, async (page) => {
-    assert.deepEqual(await page.evaluate(() => window.tend.startTend('t_a', 'Add a step')), { runId: 'r_1' });
-    assert.deepEqual(await said(page), { issues: [], events: [] });
   });
 });
 

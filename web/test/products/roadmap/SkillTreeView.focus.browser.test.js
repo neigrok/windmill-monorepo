@@ -23,7 +23,7 @@ hostTest('Chromium: Graph Find hands off without replacing the row or losing inp
   } finally { await page.close(); }
 });
 
-hostTest('Chromium: the head\'s Share, Ask AI and ⋯ return focus; Export downloads and Settings opens the page on the roadmap\'s section', async () => {
+hostTest('Chromium: the head\'s Share and ⋯ return focus; Export downloads and Settings opens the page on the roadmap\'s section', async () => {
   const { page, errors } = await openHost({ shell: true });
   const focused = (name) => page.waitForFunction((name) => document.activeElement?.getAttribute('aria-label') === name, name);
   try {
@@ -32,11 +32,6 @@ hostTest('Chromium: the head\'s Share, Ask AI and ⋯ return focus; Export downl
     await page.getByRole('dialog').filter({ hasText: 'Share roadmap' }).waitFor();
     await page.keyboard.press('Escape');
     await focused('Share roadmap');
-    await headControl(page, 'Ask AI').click();
-    const prompt = page.getByRole('textbox', { name: 'Tell the tree what to change' });
-    await prompt.waitFor();
-    await prompt.press('Escape');
-    await focused('Ask AI');
     await chooseInHead(page, 'Keyboard shortcuts');
     await page.getByRole('dialog').filter({ hasText: 'Keyboard shortcuts' }).waitFor();
     await page.keyboard.press('Escape');
@@ -49,7 +44,7 @@ hostTest('Chromium: the head\'s Share, Ask AI and ⋯ return focus; Export downl
     await chooseInHead(page, 'Settings');
     await page.waitForFunction(() => location.pathname === '/app/settings' && location.hash === '#roadmap');
     assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_verb')), [
-      ['share', 'head'], ['askAI', 'head'], ['more', 'head'], ['shortcuts', 'more'], ['more', 'head'], ['export', 'more'], ['more', 'head'], ['settings', 'more'],
+      ['share', 'head'], ['more', 'head'], ['shortcuts', 'more'], ['more', 'head'], ['export', 'more'], ['more', 'head'], ['settings', 'more'],
     ].map(([verb, door]) => ({ name: 'roadmap_verb', props: { verb, door, view: 'graph', band: 'desktop' } })));
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
@@ -74,26 +69,23 @@ for (const [label, expected] of [['Spanish basics', '#/app/t_0e5f000000000001'],
   });
 }
 
-for (const key of ['?', 'Meta+k']) {
-  hostTest(`Chromium: ${key} opened from a Board card restores that card rather than a stale row trigger`, async () => {
-    const { page, errors } = await openHost({ surface: 'board', shell: true });
-    try {
-      await chooseInHead(page, 'Keyboard shortcuts');
-      await page.getByRole('dialog').filter({ hasText: 'Keyboard shortcuts' }).waitFor();
-      await page.keyboard.press('Escape');
-      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More actions');
-      const card = page.locator('.st-board-card[data-step-id="wind"]');
-      await card.focus();
-      await page.keyboard.press(key);
-      if (key === '?') await page.getByRole('dialog').filter({ hasText: 'Keyboard shortcuts' }).waitFor();
-      else await page.getByRole('textbox', { name: 'Tell the tree what to change' }).waitFor();
-      await page.keyboard.press('Escape');
-      await page.waitForFunction(() => document.activeElement?.matches('.st-board-card[data-step-id="wind"]'));
-      assert.equal(await card.evaluate((element) => document.activeElement === element), true);
-      assert.deepEqual(errors, []);
-    } finally { await page.close(); }
-  });
-}
+hostTest('Chromium: ? opened from a Board card restores that card rather than a stale row trigger', async () => {
+  const { page, errors } = await openHost({ surface: 'board', shell: true });
+  try {
+    await chooseInHead(page, 'Keyboard shortcuts');
+    await page.getByRole('dialog').filter({ hasText: 'Keyboard shortcuts' }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More actions');
+    const card = page.locator('.st-board-card[data-step-id="wind"]');
+    await card.focus();
+    await page.keyboard.press('?');
+    await page.getByRole('dialog').filter({ hasText: 'Keyboard shortcuts' }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.activeElement?.matches('.st-board-card[data-step-id="wind"]'));
+    assert.equal(await card.evaluate((element) => document.activeElement === element), true);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
 
 hostTest('Chromium: Graph document completion and Undo recover focus to their status', async () => {
   const { page, errors } = await openHost();
@@ -205,26 +197,6 @@ hostTest('Chromium: tablet Reset uses the canon focus ring after keyboard comple
   } finally { await page.close(); }
 });
 
-hostTest('Chromium: Ask AI dims and covers navigation outside the real shell room', async () => {
-  const { page, errors } = await openHost({ shell: true });
-  try {
-    await headControl(page, 'Ask AI').click();
-    await page.getByRole('textbox', { name: 'Tell the tree what to change' }).waitFor();
-    assert.deepEqual(await page.locator('.st-tend-overlay').evaluate((overlay) => {
-      const rect = overlay.getBoundingClientRect();
-      const head = document.querySelector('.wm-head').getBoundingClientRect();
-      return {
-        parentIsShell: overlay.parentElement === document.querySelector('.wm-shell'),
-        frame: [rect.left, rect.top, rect.right, rect.bottom],
-        viewport: [0, 0, window.innerWidth, window.innerHeight],
-        dims: getComputedStyle(overlay).backgroundColor !== 'rgba(0, 0, 0, 0)',
-        coversNavigation: document.elementFromPoint(head.left + head.width / 2, head.top + head.height / 2) === overlay,
-      };
-    }), { parentIsShell: true, frame: [0, 0, 1440, 1000], viewport: [0, 0, 1440, 1000], dims: true, coversNavigation: true });
-    assert.deepEqual(errors, []);
-  } finally { await page.close(); }
-});
-
 for (const width of [390, 744, 1024, 1440]) {
   hostTest(`Chromium: Fork uses approved presentation and returns to its opener at ${width}px`, async () => {
     const { page, errors } = await openHost({ width, role: 'reader', shell: true });
@@ -265,76 +237,6 @@ for (const width of [744, 1440]) {
         await page.keyboard.press('Tab');
         assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('.st-detail-panel, [inert]'))), false);
       }
-      assert.deepEqual(errors, []);
-    } finally { await page.close(); }
-  });
-}
-
-for (const width of [390, 744, 1440]) for (const dismissal of [null, 'Escape', 'scrim']) {
-  hostTest(`Chromium: Ask AI closes on submit and restores its failed sentence ${dismissal ? `after ${dismissal} dismissal` : 'on failure'} at ${width}px`, async () => {
-    const { page, errors } = await openHost({ width, shell: true });
-    try {
-      const { runFace } = await import('../../../src/products/roadmap/tending/receipts.js');
-      let failed = true;
-      let finish;
-      let started;
-      const requestStarted = new Promise((resolve) => { started = resolve; });
-      await page.route('**/v1/trees/t_5a11000000000001/tend', async (route) => {
-        if (failed) {
-          await new Promise((resolve) => { finish = resolve; started(); });
-          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'failed' }) });
-          return;
-        }
-        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'done', edits: 0 }) });
-      });
-      const openAskAI = async () => {
-        if (width < 760) await chooseInHead(page, 'Ask AI');
-        else await headControl(page, 'Ask AI').click();
-        await page.locator('.st-tend-overlay').waitFor();
-      };
-      await openAskAI();
-      const input = page.getByRole('textbox', { name: 'Tell the tree what to change' });
-      const sentence = '  Add a practice step  ';
-      await input.fill(sentence);
-      await input.press('Enter');
-      await requestStarted;
-      await page.locator('.st-tend-overlay').waitFor({ state: 'detached' });
-      if (dismissal) {
-        await openAskAI();
-        assert.equal(await page.locator('.st-tend-overlay').getByText('Updating roadmap…', { exact: true }).count(), 1);
-        if (dismissal === 'Escape') await page.keyboard.press('Escape');
-        else await page.locator('.st-tend-overlay').click({ position: { x: 4, y: 4 } });
-        await page.locator('.st-tend-overlay').waitFor({ state: 'detached' });
-      }
-      finish();
-      await page.waitForFunction(() => window.events.some(({ name, props }) => name === 'roadmap_verb' && props.verb === 'askAI' && props.outcome === 'failed'));
-      if (dismissal) {
-        assert.equal(await page.locator('.st-tend-overlay').count(), 0);
-        await openAskAI();
-      }
-      await input.waitFor();
-      assert.equal(await input.inputValue(), sentence);
-      const failureLine = runFace({ status: 'failed' }).line;
-      assert.equal(await page.locator('.st-toast-row').getByText(failureLine, { exact: true }).count(), 1);
-      const announcement = page.locator('.st-tend-overlay [role="status"]');
-      assert.deepEqual(await announcement.evaluate((element) => ({
-        text: element.textContent, live: element.getAttribute('aria-live'), atomic: element.getAttribute('aria-atomic'),
-        inDialog: Boolean(element.closest('[role="dialog"]')), inert: Boolean(element.closest('[inert]')),
-        describesInput: element.closest('form').querySelector('input').getAttribute('aria-describedby') === element.id,
-      })), { text: failureLine, live: 'polite', atomic: 'true', inDialog: true, inert: false, describesInput: true });
-      await page.waitForFunction(() => document.activeElement?.tagName === 'INPUT');
-      failed = false;
-      await input.press('Enter');
-      await page.locator('.st-tend-overlay').waitFor({ state: 'detached' });
-      await page.waitForFunction(() => window.events.some(({ name, props }) => name === 'roadmap_verb' && props.verb === 'askAI' && props.outcome === 'receipt'));
-      assert.deepEqual(await page.evaluate(() => window.events.filter(({ name, props }) => name === 'roadmap_verb' && props.verb === 'askAI' && props.step)), [
-        { name: 'roadmap_verb', props: { verb: 'askAI', step: 'send' } },
-        { name: 'roadmap_verb', props: { verb: 'askAI', step: 'answer', outcome: 'failed' } },
-        { name: 'roadmap_verb', props: { verb: 'askAI', step: 'send' } },
-        { name: 'roadmap_verb', props: { verb: 'askAI', step: 'answer', outcome: 'receipt' } },
-      ]);
-      await openAskAI();
-      assert.equal(await input.inputValue(), '');
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });

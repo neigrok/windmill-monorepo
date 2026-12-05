@@ -124,7 +124,7 @@ function lease(chosen) {
   return [
     { id: 'share', label: 'Share roadmap', icon: Share, labelled: false, overflow: false, onSelect: choose('share') },
     { id: 'activity', label: 'Activity', icon: Activity, labelled: false, overflow: true, keys: 'A', onSelect: choose('activity') },
-    { id: 'ask', label: 'Ask AI', icon: Sparkle, labelled: false, overflow: false, keys: 'Meta+K', onSelect: choose('ask') },
+    { id: 'coach', label: 'Coach', icon: Sparkle, labelled: false, overflow: false, keys: 'Meta+K', onSelect: choose('coach') },
     { id: 'export', label: 'Export', icon: Download, labelled: false, overflow: true, onSelect: choose('export') },
     { id: 'new-step', label: 'New step', icon: Plus, labelled: true, overflow: false, onSelect: choose('new-step') },
     { id: 'shortcuts', label: 'Keyboard shortcuts', icon: Keyboard, labelled: false, overflow: true, keys: '?', onSelect: choose('shortcuts') },
@@ -137,7 +137,7 @@ test('wide, the icons and the labelled button stand in published order and one �
   const { wide } = headOf(t, lease(chosen));
   assert.deepEqual(wide.map(drawnOf), [
     { icon: 'Share', name: 'Share roadmap', tooltip: 'Share roadmap', tooltipKeys: undefined, keys: undefined, action: 'share', className: 'wm-head-action' },
-    { icon: 'Sparkle', name: 'Ask AI', tooltip: 'Ask AI', tooltipKeys: 'Meta+K', keys: 'Meta+K', action: 'ask', className: 'wm-head-action' },
+    { icon: 'Sparkle', name: 'Coach', tooltip: 'Coach', tooltipKeys: 'Meta+K', keys: 'Meta+K', action: 'coach', className: 'wm-head-action' },
     { labelled: 'New step', icon: 'Plus', variant: 'secondary', size: 'sm', action: 'new-step' },
     { menu: 'More actions', opener: 'head', rows: [
       { label: 'Activity', icon: 'Activity', keys: 'A', startsGroup: undefined },
@@ -162,12 +162,12 @@ test('wide, a lease with no overflow draws no ⋯: its icons and labelled button
   const { wide, narrow } = headOf(t, lease(chosen).filter((action) => !action.overflow));
   assert.deepEqual(wide.map(drawnOf), [
     { icon: 'Share', name: 'Share roadmap', tooltip: 'Share roadmap', tooltipKeys: undefined, keys: undefined, action: 'share', className: 'wm-head-action' },
-    { icon: 'Sparkle', name: 'Ask AI', tooltip: 'Ask AI', tooltipKeys: 'Meta+K', keys: 'Meta+K', action: 'ask', className: 'wm-head-action' },
+    { icon: 'Sparkle', name: 'Coach', tooltip: 'Coach', tooltipKeys: 'Meta+K', keys: 'Meta+K', action: 'coach', className: 'wm-head-action' },
     { labelled: 'New step', icon: 'Plus', variant: 'secondary', size: 'sm', action: 'new-step' },
   ]);
   assert.deepEqual(drawnOf(narrow), { menu: 'More actions', opener: 'head', rows: [
     { label: 'New step', icon: 'Plus', keys: undefined, startsGroup: undefined },
-    { label: 'Ask AI', icon: 'Sparkle', keys: undefined, startsGroup: undefined },
+    { label: 'Coach', icon: 'Sparkle', keys: undefined, startsGroup: undefined },
     { label: 'Share roadmap', icon: 'Share', keys: undefined, startsGroup: undefined },
   ] });
 });
@@ -180,7 +180,7 @@ test('narrow, one ⋯ holds the head\'s verbs nearest the seat first, a hairline
   assert.deepEqual(openerOf(narrow, true), drawnOpener(true));
   assert.deepEqual(drawnOf(narrow), { menu: 'More actions', opener: 'head', rows: [
     { label: 'New step', icon: 'Plus', keys: undefined, startsGroup: undefined },
-    { label: 'Ask AI', icon: 'Sparkle', keys: undefined, startsGroup: undefined },
+    { label: 'Coach', icon: 'Sparkle', keys: undefined, startsGroup: undefined },
     { label: 'Share roadmap', icon: 'Share', keys: undefined, startsGroup: undefined },
     { label: 'Activity', icon: 'Activity', keys: undefined, startsGroup: true },
     { label: 'Export', icon: 'Download', keys: undefined, startsGroup: false },
@@ -193,11 +193,11 @@ test('narrow, one ⋯ holds the head\'s verbs nearest the seat first, a hairline
   const list = findByClass(menu.tree, 'wm-menu-list')[0];
   assert.deepEqual(elementsOf(list).filter((element) => ['menuitem', 'separator'].includes(element.props.role))
     .map((element) => (element.props.role === 'separator' ? '—' : textOf(element))),
-  ['New step', 'Ask AI', 'Share roadmap', '—', 'Activity', 'Export', 'Keyboard shortcuts']);
+  ['New step', 'Coach', 'Share roadmap', '—', 'Activity', 'Export', 'Keyboard shortcuts']);
   assert.equal(findByClass(list, 'wm-menu-key').length, 0);
 
   for (const item of narrow.props.items) item.run();
-  assert.deepEqual(chosen, [['new-step', null], ['ask', null], ['share', null], ['activity', null], ['export', null], ['shortcuts', null]]);
+  assert.deepEqual(chosen, [['new-step', null], ['coach', null], ['share', null], ['activity', null], ['export', null], ['shortcuts', null]]);
 });
 
 test('an icon\'s tooltip steps aside from its press until the pointer leaves it, so what the press opens stands clear', (t) => {
@@ -208,7 +208,7 @@ test('an icon\'s tooltip steps aside from its press until the pointer leaves it,
   const hidden = () => [0, 1].map((index) => icon(index).props.disabled);
   assert.deepEqual(hidden(), [false, false]);
   icon(0).props.children.props.onClick({ currentTarget: 'the share icon' });
-  assert.deepEqual(hidden(), [true, false], 'Share\'s tooltip stands aside, Ask AI\'s does not');
+  assert.deepEqual(hidden(), [true, false], 'Share\'s tooltip stands aside, Coach\'s does not');
   icon(0).props.children.props.onMouseLeave();
   assert.deepEqual(hidden(), [false, false]);
   assert.deepEqual(chosen, [['share', 'the share icon']]);

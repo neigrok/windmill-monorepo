@@ -1,8 +1,8 @@
-// §2.5 of the wave-8 architecture: the phone's switching has its home in the roadmap sheet, and Ask AI and Share in the head's ⋯.
+// §2.5 of the wave-8 architecture: the phone's switching has its home in the roadmap sheet, and Share in the head's ⋯.
 
 import assert from 'node:assert/strict';
 import { chooseInHead, headMore, hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
-import { ASK_AI_PLACEHOLDER, ROADMAP_SHEET, ROADMAP_VERBS, roadmapMatches, roadmapsHeading } from '../../../src/products/roadmap/copy.js';
+import { ROADMAP_SHEET, ROADMAP_VERBS, roadmapMatches, roadmapsHeading } from '../../../src/products/roadmap/copy.js';
 
 startRoadmapHost();
 
@@ -46,19 +46,7 @@ for (const width of phones) {
     } finally { await page.close(); }
   });
 
-  hostTest(`§2.5 Ask AI on phones: the head's docked bar at ${width}px for owner`, async () => {
-    const { page, errors } = await openHost({ width, shell: true });
-    try {
-      await chooseInHead(page, ROADMAP_VERBS.askAI);
-      const bar = page.getByRole('dialog', { name: ROADMAP_VERBS.askAI, exact: true });
-      await bar.waitFor();
-      assert.equal(await bar.getByRole('textbox').getAttribute('placeholder'), ASK_AI_PLACEHOLDER.phone);
-      assert.equal(await page.locator('.st-tend-overlay').getAttribute('data-presentation'), 'docked');
-      assert.deepEqual(errors, []);
-    } finally { await page.close(); }
-  });
-
-  hostTest(`§2.5 Ask AI · Share on phones: a reader's ⋯ holds Share and Fork, and no Ask AI, at ${width}px`, async () => {
+  hostTest(`§2.5 Share on phones: a reader's ⋯ holds Share and Fork at ${width}px`, async () => {
     const { page, errors } = await openHost({ width, role: 'reader', shell: true });
     try {
       assert.equal(await page.locator('.st-roadmap-title-button').count(), 0);

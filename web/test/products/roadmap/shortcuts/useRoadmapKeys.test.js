@@ -2,16 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handleRoomKey, handleRoomPaste } from '../../../../src/products/roadmap/shortcuts/useRoadmapKeys.js';
 
-function room(t, { covered = false, typing = false, field = typing, boardActive = true, activityEnabled = true, canTend = false, tendOpen = false, findable = true, deleted = true, switches = true, overlays = true, coach = null } = {}) {
+function room(t, { covered = false, typing = false, field = typing, boardActive = true, activityEnabled = true, findable = true, deleted = true, switches = true, overlays = true, coach = null } = {}) {
   const calls = [];
   const realDocument = globalThis.document;
   globalThis.document = { activeElement: typing ? { tagName: field ? 'INPUT' : 'DIV', isContentEditable: !field } : { tagName: 'BUTTON' } };
   t.after(() => { globalThis.document = realDocument; });
   const act = (name) => (...args) => { calls.push(args.length ? [name, ...args] : name); };
   const state = {
-    canTend, tendOpen, desktopEditor: true, boardActive, activityEnabled,
+    desktopEditor: true, boardActive, activityEnabled,
     covered: () => covered,
-    setTendOpen: (value) => calls.push(['tend', typeof value === 'function' ? value(false) : value]),
     openActivity: act('activity'),
     undo: act('undo'), redo: act('redo'), selectEveryStep: act('selectEveryStep'), stepBack: act('stepBack'),
     focusFind: () => { calls.push('find'); return findable; },
@@ -141,16 +140,7 @@ test('/ finds and G switches on either view, each only when it can', (t) => {
   assert.deepEqual(unable.calls, ['find']);
 });
 
-test('⌘K toggles Ask AI where it can, Escape closes it first, and a key already handled goes no further', (t) => {
-  const tending = room(t, { canTend: true });
-  tending.key({ key: 'k', metaKey: true });
-  assert.deepEqual(tending.calls, ['preventDefault', ['tend', true]]);
-  const open = room(t, { canTend: true, tendOpen: true });
-  open.key({ key: 'Escape' });
-  assert.deepEqual(open.calls, ['preventDefault', ['tend', false]]);
-  const covered = room(t, { canTend: true, covered: true });
-  covered.key({ key: 'k', metaKey: true });
-  assert.deepEqual(covered.calls, []);
+test('without Coach ⌘K does nothing, and a key already handled goes no further', (t) => {
   const off = room(t);
   off.key({ key: 'k', metaKey: true });
   assert.deepEqual(off.calls, []);

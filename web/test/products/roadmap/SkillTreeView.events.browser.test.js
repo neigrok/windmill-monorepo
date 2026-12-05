@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { headControl, hostTest, landed, openHost, startRoadmapHost } from './skillTreeViewHost.js';
+import { hostTest, landed, openHost, startRoadmapHost } from './skillTreeViewHost.js';
 
 startRoadmapHost();
 
@@ -51,25 +51,6 @@ hostTest('Chromium: the shared Graph document names complete and reset, and mult
     await page.evaluate(() => window.scene.options.onNodePick(null));
     await page.waitForFunction(() => window.events.filter((event) => event.name === 'roadmap_board_select').length === 2);
     assert.deepEqual(await events(page, 'roadmap_board_select'), [{ step: 'start', view: 'graph' }, { step: 'end', view: 'graph' }]);
-    assert.deepEqual(errors, []);
-  } finally { await page.close(); }
-});
-
-hostTest('Chromium: ⌘K names its door, and an Ask AI question reports its send and its answer without its words', async () => {
-  const { page, errors } = await openHost({ width: 1440, shell: true });
-  try {
-    await headControl(page, 'Ask AI').waitFor();
-    await page.keyboard.press('Meta+k');
-    const field = page.locator('.st-tend-overlay input');
-    await field.waitFor();
-    await field.fill('What am I missing?');
-    await page.keyboard.press('Enter');
-    await page.waitForFunction(() => window.events.some((event) => event.props?.step === 'answer'));
-    assert.deepEqual(await events(page, 'roadmap_verb'), [
-      { verb: 'askAI', door: 'key', view: 'graph', band: 'desktop' },
-      { verb: 'askAI', step: 'send' },
-      { verb: 'askAI', step: 'answer', outcome: 'failed' },
-    ]);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
