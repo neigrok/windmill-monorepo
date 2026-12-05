@@ -2045,7 +2045,7 @@ a.journal-link:focus-visible {
 .journal-talk-stop-mark {
   width: 12px;
   height: 12px;
-  border-radius: 2.5px;
+  border-radius: 20%;
   background: var(--lamp-400);
   flex: none;
 }
@@ -2110,7 +2110,7 @@ a.journal-link:focus-visible {
 .journal-talk-lit {
   background: color-mix(in srgb, var(--lamp-400) 18%, transparent);
   color: inherit;
-  border-radius: 6px;
+  border-radius: var(--radius-mark);
   padding: 0 4px;
   margin: 0 -4px;
   box-decoration-break: clone;
@@ -2135,7 +2135,7 @@ a.journal-link:focus-visible {
   column-gap: 12px;
   padding: 6px 6px 6px 18px;
   border: 1px solid var(--border-default);
-  border-radius: 14px;
+  border-radius: var(--radius-surface);
   background: color-mix(in srgb, var(--surface-card) 88%, transparent);
   backdrop-filter: blur(4px);
   box-shadow: 0 10px 15px rgba(0, 0, 0, 0.28);
@@ -2155,7 +2155,7 @@ a.journal-link:focus-visible {
   height: 44px;
   padding: 0 12px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-pill);
   background: transparent;
   font-family: var(--font-text);
   font-size: 14px;
@@ -2170,7 +2170,7 @@ a.journal-link:focus-visible {
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--journal-ink-dim);
   cursor: pointer;
