@@ -9,7 +9,7 @@ import { bodyBytes, intentDigest } from '../core/wire.js';
 import { pull } from '../server/pull.js';
 import { push } from '../server/push.js';
 import { ServerState } from '../server/state.js';
-import { OTHER, overlayScope, product, productScope, registry, row, serverState, st, treeScope } from './fixtures.js';
+import { OTHER, overlayScope, product, productScope, registry, row, serverState, st, treeScope, withOrigin } from './fixtures.js';
 import { runSteps, settle, stepsVector } from './steps.js';
 
 const REPLICA = 'rp_00000000000000000000000000000001';
@@ -113,19 +113,6 @@ const newCard = (id) => ({ op: 'create', t: 'card', id, f: { title: 'Fourth' } }
 // A create the server refuses `invalid` at §6.1 step 2: a title one character over its 12.
 const tooLong = (id) => ({ op: 'create', t: 'card', id, f: { title: 'Thirteen char' } });
 
-// What a device may hold of an orphan's origin notice: the notice §7.7 wrote, nothing, or the notice as an older build
-// stored it, in a shape that does not decode (§7.6).
-const ORIGINS = {
-  stored: (notice) => [notice],
-  gone: () => [],
-  undecodable: (notice) => [{ ...notice, content: { ...notice.content, dependents: 5 } }],
-  newerStamp: (notice) => [{ ...notice, content: { ...notice.content, d: notice.content.d.map((delta) => ({ ...delta, born: `v2:${delta.born}` })) } }],
-};
-
-function withOrigin(replica, origin) {
-  replica.notices = replica.notices.flatMap((notice) => (notice.id === 'notice:g1/0' ? ORIGINS[origin](notice) : [notice]));
-}
-
 // A client and a server holding the same one card and board, so two creates fit the cap.
 // An orphan returned to ready that has grown past a request alone (a restamp adds digits), with the
 // origin's notice already written as `origin` leaves it, and `later` entries behind it. PUSH_MAX_BYTES sits one byte
@@ -146,7 +133,7 @@ function outgrownOrphan(name, later, origin = 'stored') {
   const limit = bodyBytes({ replica: REPLICA, account: 'A', ackThrough: 0, intents: [{ ...orphan.intent, n: 1 }] }) - 1;
   const base = device({ 'self/probe': rows }, { nextN: 1 });
   Object.assign(base.replicas[0], { outbox, notices: [notice] });
-  withOrigin(base.replicas[0], origin);
+  withOrigin(base.replicas[0], 'g1/0', origin);
   return stepsVector(name, { device: base, limits: { PUSH_MAX_BYTES: limit }, steps: [{ op: 'push', deviceNow: 5004 }] });
 }
 
@@ -162,7 +149,7 @@ function refusedOrphan(name, origin) {
     .pushRound({ deviceNow: 5005 });
   const resend = script.input.steps.length - 2;
   const { device: orphaned } = runSteps({ ...script.input, steps: script.input.steps.slice(0, resend) });
-  withOrigin(orphaned.replicas[0], origin);
+  withOrigin(orphaned.replicas[0], 'g1/0', origin);
   return stepsVector(name, { ...script.input, device: orphaned, steps: script.input.steps.slice(resend) });
 }
 

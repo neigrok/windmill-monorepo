@@ -6,7 +6,7 @@ import { freshMeta } from '../client/replica.js';
 import { widestAloneBytes } from '../core/wire.js';
 import { push } from '../server/push.js';
 import { ServerState } from '../server/state.js';
-import { OTHER, product, productScope, registry, row, serverState, st } from './fixtures.js';
+import { OTHER, product, productScope, registry, row, serverState, st, withOrigin } from './fixtures.js';
 import { runSteps, settle, stepsVector } from './steps.js';
 
 const REPLICA = 'rp_00000000000000000000000000000001';
@@ -86,6 +86,34 @@ function outgrown() {
     .push(5012);
 }
 
+// A start that joins the open run, with later queued entries of the called id, the last a delete of it, `held` or not.
+function joined(held = true) {
+  return new ServerScript({ device: device([OPEN_RUN]), server: server([OPEN_RUN]) })
+    .add(commitStep([], start('run00009'), 5000))
+    .push(5000)
+    .add(commitStep([{ op: 'create', t: 'lap', id: 'lap00001', f: { runId: 'run00009', weight: 40 } }], undefined, 5001))
+    .add(commitStep([{ op: 'update', t: 'run', id: 'run00009', f: { label: 'Mine' } }], { guard: [{ t: 'run', id: 'run00009', field: 'label' }] }, 5002))
+    .add(commitStep([], end('run00009', 5003), 5003))
+    .add(commitStep([{ op: 'delete', t: 'run', id: 'run00009' }], held ? { hold: true } : undefined, 5004))
+    .respond({ serverNow: 5010, tRecv: 5011 });
+}
+
+// The join map refusing its delete g5/0 target-merged, g5/0 a ready orphan of an earlier entry g0/0 refused invalid,
+// whose notice holds g5/0's content as `origin` leaves it: the steps up to the map run first, and the map from the device
+// they leave.
+function mergedOrphan(name, origin) {
+  const script = joined(false);
+  const at = script.input.steps.length - 1;
+  const { device: orphaned } = runSteps({ ...script.input, steps: script.input.steps.slice(0, at) });
+  const replica = orphaned.replicas[0];
+  const orphan = replica.outbox.find((entry) => entry.localId === 'g5/0');
+  orphan.orphanOf = 'g0/0';
+  const lap = { t: 'lap', id: 'lap00000', born: st(4999), life: ['alive', st(4999)], f: { runId: ['run00001', st(4999)], weight: [30, st(4999)] } };
+  replica.notices = [{ id: 'notice:g0/0', scope: 'self/probe', code: 'invalid', content: { d: [lap], dependents: [{ d: structuredClone(orphan.intent.d), scope: orphan.scope }] }, at: 4999 }];
+  withOrigin(replica, 'g0/0', origin);
+  return stepsVector(name, { ...script.input, device: orphaned, steps: script.input.steps.slice(at) });
+}
+
 export function files() {
   const created = new ServerScript({ device: device([]), server: server([]) })
     .add(commitStep([], start('run00009', 'Go'), 5000))
@@ -93,15 +121,6 @@ export function files() {
     .add(commitStep([{ op: 'create', t: 'lap', id: 'lap00001', f: { runId: 'run00009', weight: 40 } }], undefined, 5001))
     .add(commitStep([{ op: 'update', t: 'run', id: 'run00009', f: { label: 'Late' } }], undefined, 5002))
     .add(commitStep([{ op: 'delete', t: 'run', id: 'run00009' }], { hold: true }, 5003))
-    .respond({ serverNow: 5010, tRecv: 5011 });
-
-  const joined = new ServerScript({ device: device([OPEN_RUN]), server: server([OPEN_RUN]) })
-    .add(commitStep([], start('run00009'), 5000))
-    .push(5000)
-    .add(commitStep([{ op: 'create', t: 'lap', id: 'lap00001', f: { runId: 'run00009', weight: 40 } }], undefined, 5001))
-    .add(commitStep([{ op: 'update', t: 'run', id: 'run00009', f: { label: 'Mine' } }], { guard: [{ t: 'run', id: 'run00009', field: 'label' }] }, 5002))
-    .add(commitStep([], end('run00009', 5003), 5003))
-    .add(commitStep([{ op: 'delete', t: 'run', id: 'run00009' }], { hold: true }, 5004))
     .respond({ serverNow: 5010, tRecv: 5011 });
 
   const replayed = new ServerScript({
@@ -134,12 +153,15 @@ export function files() {
   return {
     'write/map.json': [
       created.vector('a create map restamps the prediction to the server born and stamps, and later writes of its registers tick after them'),
-      joined.vector('a join map rewrites the called id in queued deltas, refs, guards, command args and predictions, and refuses a queued delete of it'),
+      joined().vector('a join map rewrites the called id in queued deltas, refs, guards, command args and predictions, and refuses a queued delete of it'),
       replayed.vector('a replayed start maps to its run without from; only the life and born move'),
       ended.vector('an end map restamps the predicted endedAt and leaves other registers alone'),
       guarded.vector('a later guard naming the predicted stamp follows the map to the server stamp, and its write ticks after it'),
       restamped.vector('a map restamps a queued write of a register it names with a fresh tick of the instance that receives the result, in its actor, though another instance committed the write'),
       outgrown().vector('an entry a join map lengthens past a request alone is refused too-large at numbering, with its notice, and never sent'),
+      mergedOrphan('a ready orphan a join map refuses target-merged ends with no notice of its own, its content already in the origin\'s notice', 'stored'),
+      mergedOrphan('a ready orphan a join map refuses target-merged whose origin notice is gone ends with a notice of its own, its code target-merged, holding its content', 'gone'),
+      mergedOrphan('a ready orphan a join map refuses target-merged whose origin notice does not decode ends with a notice of its own and leaves the origin\'s as stored', 'undecodable'),
     ],
   };
 }
