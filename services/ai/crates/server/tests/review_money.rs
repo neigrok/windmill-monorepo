@@ -1,7 +1,7 @@
 mod support;
 
 use ai_domain::*;
-use ai_server::{Service, public_router};
+use ai_server::{Service, config::CALL_TIMEOUT, public_router};
 use ai_storage::{Cause, Ledger, LedgerError};
 use axum::{Json, Router, body::Body, http::header, response::IntoResponse, routing::post};
 use base64::Engine;
@@ -1319,11 +1319,11 @@ async fn an_answer_past_its_kept_bound_settles_from_its_usage_and_is_reported_bu
         .await
         .unwrap();
         let body = tokio::time::timeout(
-            Duration::from_secs(10),
+            CALL_TIMEOUT,
             axum::body::to_bytes(response.into_body(), 1 << 24),
         )
         .await
-        .unwrap()
+        .expect("the answer did not end by its call's deadline")
         .unwrap();
         let body = String::from_utf8_lossy(&body).into_owned();
         let last = body
@@ -1358,7 +1358,6 @@ async fn an_answer_past_its_kept_bound_settles_from_its_usage_and_is_reported_bu
     .await
     .unwrap();
     pool.close().await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
     let lines = |operation: &str| {
         logs.text()
             .lines()
