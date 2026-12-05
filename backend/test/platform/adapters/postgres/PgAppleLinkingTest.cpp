@@ -32,7 +32,6 @@ struct Fixture {
     txn.exec_params("DELETE FROM sync_replicas WHERE account IN (SELECT id FROM users WHERE email=$1)", email);
     txn.exec_params("DELETE FROM node_progress WHERE user_id IN (SELECT id::text FROM users WHERE email=$1)", email);
     txn.exec_params("DELETE FROM feedback WHERE user_id IN (SELECT id FROM users WHERE email=$1)", email);
-    txn.exec_params("DELETE FROM tend_runs WHERE user_id IN (SELECT id FROM users WHERE email=$1)", email);
     txn.exec_params("DELETE FROM users WHERE email=$1", email);
     txn.commit();
     return repo.createUser(Email{email}, "Sam");
@@ -44,7 +43,6 @@ struct Fixture {
     txn.exec("DELETE FROM sync_replicas WHERE account IN (SELECT id FROM users WHERE email LIKE 'pg-apple-%')");
     txn.exec("DELETE FROM node_progress WHERE user_id IN (SELECT id::text FROM users WHERE email LIKE 'pg-apple-%')");
     txn.exec("DELETE FROM feedback WHERE user_id IN (SELECT id FROM users WHERE email LIKE 'pg-apple-%')");
-    txn.exec("DELETE FROM tend_runs WHERE user_id IN (SELECT id FROM users WHERE email LIKE 'pg-apple-%')");
     txn.exec("DELETE FROM org_members WHERE user_id IN (SELECT id FROM users WHERE email LIKE 'pg-apple-%')");
     txn.exec("DELETE FROM orgs WHERE id='00000000-0000-4000-8000-0000000000a9'");
     txn.exec("DELETE FROM users WHERE email LIKE 'pg-apple-%'");
@@ -335,9 +333,9 @@ TEST(pg_apple_takeover_preserves_feedback_alone) {
   preservesFootprint("feedback", R"(INSERT INTO feedback(user_id,message) VALUES($1::uuid,'Feedback'))");
 }
 
-TEST(pg_apple_takeover_preserves_tend_runs_alone) {
+TEST(pg_apple_takeover_preserves_gym_ask_turns_alone) {
   if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  preservesFootprint("tend_runs", R"(INSERT INTO tend_runs(id,tree_id,user_id,prompt) VALUES('pg-apple-tend','public-tree',$1::uuid,'Prompt'))");
+  preservesFootprint("gym_ask_turns", R"(INSERT INTO gym_ask_turns(thread_id,position,user_id,from_lifter,text,said_at) VALUES('pg-apple-thread',1,$1::uuid,true,'Question',now()))");
 }
 
 TEST(pg_apple_takeover_preserves_org_members_alone) {

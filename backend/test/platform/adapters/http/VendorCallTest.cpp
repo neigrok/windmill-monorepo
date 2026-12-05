@@ -44,16 +44,16 @@ TEST(vendor_call_line_carries_the_vendor_operation_status_and_cost) {
 
 // A call that never landed has no status; the word says which leg failed — dns is a config, tls is a cert, timeout is a vendor gone slow.
 TEST(vendor_call_line_names_the_failed_leg_instead_of_inventing_a_status) {
-  CHECK_EQ(vendorCallLine("anthropic", "tend", 0, VendorFault::timeout, 90'000'000),
-           std::string("vendor=anthropic op=tend status=timeout 90000.0ms"));
+  CHECK_EQ(vendorCallLine("anthropic", "messages", 0, VendorFault::timeout, 90'000'000),
+           std::string("vendor=anthropic op=messages status=timeout 90000.0ms"));
   CHECK_EQ(vendorCallLine("google", "exchange", 0, VendorFault::dns, 12'000),
            std::string("vendor=google op=exchange status=dns 12.0ms"));
   CHECK_EQ(vendorCallLine("apple", "exchange", 0, VendorFault::tls, 55'500),
            std::string("vendor=apple op=exchange status=tls 55.5ms"));
   CHECK_EQ(vendorCallLine("amplitude", "forward", 0, VendorFault::network, 3'300),
            std::string("vendor=amplitude op=forward status=network 3.3ms"));
-  CHECK_EQ(vendorCallLine("anthropic", "tend", 0, VendorFault::badReply, 1'700),
-           std::string("vendor=anthropic op=tend status=bad-reply 1.7ms"));
+  CHECK_EQ(vendorCallLine("anthropic", "messages", 0, VendorFault::badReply, 1'700),
+           std::string("vendor=anthropic op=messages status=bad-reply 1.7ms"));
 }
 
 TEST(vendor_call_line_lets_the_fault_take_the_status_field) {

@@ -5,14 +5,12 @@
 #include "platform/domain/sync/Digest.h"
 #include "platform/infra/SyncProducts.h"
 #include "products/gym/adapters/mcp/GymTools.h"
-#include "products/gym/adapters/postgres/PgAskThreadRepository.h"
 #include "products/gym/adapters/postgres/PgLogRepository.h"
 #include "products/gym/adapters/postgres/PgProgramRepository.h"
 #include "products/gym/adapters/postgres/PgCatalogRepository.h"
 #include "products/gym/adapters/postgres/PgNotesRepository.h"
 #include "products/gym/adapters/postgres/PgBodyweightRepository.h"
 #include "products/gym/adapters/postgres/PgPreferencesRepository.h"
-#include "products/gym/application/ThreadService.h"
 #include "products/gym/application/TrainingService.h"
 #include "test/platform/Fakes.h"
 #include "test/products/gym/Fakes.h"
@@ -111,7 +109,6 @@ struct Repositories {
   PgLogRepository log{pool()};
   PgCatalogRepository catalog{pool()};
   PgProgramRepository program{pool()};
-  PgAskThreadRepository threads{pool()};
   PgPreferencesRepository preferences{pool()};
   PgNotesRepository notes{pool()};
   PgBodyweightRepository bodyweight{pool()};
@@ -135,13 +132,12 @@ struct Harness {
   sync::NullChangeFeed feed;
   GymDoor door{pool(), clock, failures, repo.log, repo.program, repo.catalog, sync::productCatalog(), feed};
   TrainingService training{repo.log, clock, tokens, door};
-  ThreadService threads{repo.threads, clock, door};
   GymTools tools{training, door, repo.catalog, repo.program, repo.notes, repo.bodyweight, "https://windmill.works"};
 
   Harness() {
     PgLease lease{*pool()};
     pqxx::work txn{*lease};
-    txn.exec("truncate gym_ask_deleted_threads, gym_ask_threads, gym_threads, gym_messages, gym_note_saves, gym_exercise_updates, gym_write_receipts, gym_proposal_applies, gym_workout_proposal_applies, gym_workout_proposals, gym_correction_receipts, gym_set_revisions, gym_log_shares, gym_session_shares, gym_routine_creations, gym_proposals, gym_routines, gym_sessions, gym_sets, gym_notes, gym_bodyweight, gym_preferences, gym_exercise_names, gym_exercise_aliases, gym_exercises, sync_spent, sync_requests, sync_replicas, sync_scopes cascade");
+    txn.exec("truncate gym_threads, gym_messages, gym_note_saves, gym_exercise_updates, gym_write_receipts, gym_proposal_applies, gym_workout_proposal_applies, gym_workout_proposals, gym_correction_receipts, gym_set_revisions, gym_log_shares, gym_session_shares, gym_routine_creations, gym_proposals, gym_routines, gym_sessions, gym_sets, gym_notes, gym_bodyweight, gym_preferences, gym_exercise_names, gym_exercise_aliases, gym_exercises, sync_spent, sync_requests, sync_replicas, sync_scopes cascade");
     txn.exec(catalogSeed());
     txn.exec("insert into users(id,email) values($1::uuid,'gym-door@example.com'),($2::uuid,'gym-door-other@example.com') on conflict(id) do nothing", pqxx::params{user.str(), other.str()});
     txn.commit();

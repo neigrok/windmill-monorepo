@@ -379,7 +379,7 @@ class LocalStack:
             "RESEND_API_KEY": "local-fixture", "RESEND_FROM": "Windmill <local@example.com>", "AI_INSTALLATIONS_ENABLED": "true",
             "AI_INSTALLATION_PROXY_MODE": "direct", "AI_INSTALLATION_IP_HMAC_KEY": "k" * 40,
             "AI_PASS_PRIVATE_SEED": self.vectors["privateSeed"], "AI_PASS_KID": self.vectors["kid"], "AI_PASS_ENVIRONMENT": "development",
-            "AI_PASS_MIN_VERSIONS": json.dumps({use: 1 for use in uses}), "REMINDERS_ENABLED": "false", "TENDING_ENABLED": "false",
+            "AI_PASS_MIN_VERSIONS": json.dumps({use: 1 for use in uses}), "REMINDERS_ENABLED": "false",
             **(environment or {})}, "backend", ROOT / "backend")
         self.wait_for(backend, lambda: status(port, "/v1/me") == 401, 90, "the backend")
 

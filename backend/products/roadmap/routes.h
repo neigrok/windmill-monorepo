@@ -5,7 +5,6 @@
 #include "platform/ports/TokenGenerator.h"
 #include "products/roadmap/application/EngineReadModels.h"
 #include "products/roadmap/application/ReminderSweep.h"
-#include "products/roadmap/application/TendingService.h"
 #include "products/roadmap/ports/OgImageRepository.h"
 #include "products/roadmap/ports/OgVideoRepository.h"
 #include "products/roadmap/ports/ReminderRepository.h"
@@ -27,7 +26,6 @@ struct RoadmapDeps {
   std::shared_ptr<OgVideoRepository> ogVideos;
   std::string webRoot;
   std::string appBaseUrl;  // the app's public origin, where the share page's own address points
-  std::shared_ptr<TendingService> tendingService;
   std::shared_ptr<ReminderSweep> reminderSweep;
   std::shared_ptr<ReminderRepository> reminderRepo;
   std::shared_ptr<TokenGenerator> tokens;
@@ -38,7 +36,7 @@ struct RoadmapDeps {
 };
 
 // Mounts the roadmap product on the shared app: every roadmap HTTP route (/v1/trees/{id}/…, /gallery, /t/:id,
-// /v1/reminders*, /v1/tend*, …), and the retirement of the routes and the socket roadmap's own sync served.
+// /v1/reminders*, …), and the retirement of the routes and the socket roadmap's own sync served.
 void registerRoutes(drogon::HttpAppFramework& app, const RoadmapDeps& deps);
 
 }

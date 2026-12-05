@@ -134,7 +134,6 @@ add_library(windmill_roadmap
   products/roadmap/domain/WebAddress.cpp
   products/roadmap/domain/TreeSummary.cpp
   products/roadmap/domain/Gallery.cpp
-  products/roadmap/domain/Tending.cpp
   products/roadmap/domain/Reminders.cpp
   products/roadmap/domain/read/RoadmapTree.cpp
   products/roadmap/domain/read/FollowGraph.cpp
@@ -148,8 +147,6 @@ add_library(windmill_roadmap
   products/roadmap/application/RoadmapRows.cpp
   products/roadmap/application/RoadmapDoor.cpp
   products/roadmap/application/DoorForks.cpp
-  products/roadmap/application/ScopedToolHost.cpp
-  products/roadmap/application/TendingService.cpp
   products/roadmap/application/ReminderSweep.cpp
   products/roadmap/sync/RoadmapRules.cpp
   products/roadmap/sync/RoadmapProduct.cpp
@@ -189,7 +186,6 @@ add_library(windmill_gym
   products/gym/domain/Preferences.cpp
   products/gym/domain/Routine.cpp
   products/gym/domain/Proposal.cpp
-  products/gym/domain/Thread.cpp
   products/gym/domain/Progress.cpp
   products/gym/domain/Review.cpp
   products/gym/domain/History.cpp
@@ -199,7 +195,6 @@ add_library(windmill_gym
   products/gym/domain/Note.cpp
   products/gym/domain/Bodyweight.cpp
   products/gym/application/TrainingService.cpp
-  products/gym/application/ThreadService.cpp
   products/gym/sync/GymRules.cpp
   products/gym/sync/GymProduct.cpp
   products/gym/sync/PgGym.cpp
@@ -245,8 +240,8 @@ target_link_libraries(windmill_probe PUBLIC windmill_platform)
 wm_embed_registry(windmill_probe wm::probe registryText "${WM_API_CONTRACT_DIR}/sync/probe.registry.json")
 
 # The vendor edges, every one required. Drogon is its pinned release with the patches in third_party/drogon (README.md
-# there), and it brings Trantor and jsoncpp, which the cores use too: TendingService runs its agent loop on a trantor
-# event loop, and the ToolHost port (platform/ports/ToolHost.h) speaks Json::Value.
+# there), and it brings Trantor and jsoncpp, which the cores use too: the heartbeats of the sweeps run on a trantor
+# event loop (platform/application/Heartbeat.h), and the ToolHost port (platform/ports/ToolHost.h) speaks Json::Value.
 include(third_party/drogon/drogon.cmake)
 # The patched build's own package files, whatever an earlier configure cached: a changed patch builds a new prefix.
 set(Drogon_DIR "${WM_DROGON_PREFIX}/lib/cmake/Drogon" CACHE PATH "The patched Drogon's package" FORCE)
@@ -324,15 +319,12 @@ add_executable(windmill_domain_tests
   test/products/roadmap/domain/TreeSummaryTest.cpp
   test/products/roadmap/adoption/AdoptionTest.cpp
   test/products/roadmap/domain/GalleryTest.cpp
-  test/products/roadmap/domain/TendingTest.cpp
   test/products/roadmap/domain/TreeTest.cpp
   test/products/roadmap/domain/RemindersTest.cpp
   test/products/roadmap/domain/read/ReadVectorsTest.cpp
   test/products/roadmap/application/TreeRoomTest.cpp
   test/products/roadmap/application/ActivityFeedTest.cpp
   test/products/roadmap/application/EngineReadModelsTest.cpp
-  test/products/roadmap/application/ScopedToolHostTest.cpp
-  test/products/roadmap/application/TendingServiceTest.cpp
   test/products/roadmap/application/DoorForksTest.cpp
   test/products/roadmap/application/ReminderSweepTest.cpp
   test/products/roadmap/sync/RoadmapDeedsTest.cpp
@@ -355,7 +347,6 @@ add_executable(windmill_domain_tests
   test/products/gym/domain/PreferencesTest.cpp
   test/products/gym/domain/RoutineTest.cpp
   test/products/gym/domain/ProposalTest.cpp
-  test/products/gym/domain/ThreadTest.cpp
   test/products/gym/domain/ProgressTest.cpp
   test/products/gym/domain/ReviewTest.cpp
   test/products/gym/domain/HistoryTest.cpp
@@ -364,7 +355,6 @@ add_executable(windmill_domain_tests
   test/products/gym/domain/ReadReceiptTest.cpp
   test/products/gym/domain/NoteTest.cpp
   test/products/gym/domain/BodyweightTest.cpp
-  test/products/gym/application/ThreadServiceTest.cpp
   test/products/gym/coach/AbilityCatalogTest.cpp
   test/products/gym/coach/CoachWordsTest.cpp
   test/products/gym/coach/TurnGateTest.cpp
@@ -464,15 +454,12 @@ target_sources(windmill_roadmap PRIVATE
   products/roadmap/adapters/postgres/PgOgVideoRepository.cpp
   products/roadmap/adapters/postgres/PgReminderRepository.cpp
   products/roadmap/adoption/PgAdoption.cpp
-  products/roadmap/adapters/postgres/PgTendRunRepository.cpp
   products/roadmap/adapters/http/TreeApi.cpp
   products/roadmap/adapters/http/SharePageApi.cpp
   products/roadmap/adapters/http/GalleryApi.cpp
   products/roadmap/adapters/http/OgImageApi.cpp
   products/roadmap/adapters/http/OgVideoApi.cpp
-  products/roadmap/adapters/http/TendingApi.cpp
   products/roadmap/adapters/http/RemindersApi.cpp
-  products/roadmap/adapters/llm/AnthropicAgent.cpp
   products/roadmap/adapters/mcp/RoadmapToolCatalog.cpp
   products/roadmap/adapters/mcp/RoadmapResources.cpp
   products/roadmap/adapters/mcp/ReadShape.cpp
@@ -511,7 +498,6 @@ target_sources(windmill_gym PRIVATE
   products/gym/adapters/postgres/PgLogRepository.cpp
   products/gym/adapters/postgres/PgCatalogRepository.cpp
   products/gym/adapters/postgres/PgProgramRepository.cpp
-  products/gym/adapters/postgres/PgAskThreadRepository.cpp
   products/gym/adapters/postgres/PgPreferencesRepository.cpp
   products/gym/adapters/postgres/PgNotesRepository.cpp
   products/gym/adapters/postgres/PgBodyweightRepository.cpp
@@ -523,13 +509,9 @@ target_sources(windmill_gym PRIVATE
   products/gym/adapters/http/PreferencesApi.cpp
   products/gym/adapters/http/NotesApi.cpp
   products/gym/adapters/http/BodyweightApi.cpp
-  products/gym/adapters/http/ThreadsApi.cpp
   products/gym/adapters/http/CoachImage.cpp
-  products/gym/adapters/http/AskApi.cpp
-  products/gym/adapters/llm/AnthropicAsk.cpp
   products/gym/adapters/mcp/GymTools.cpp
   products/gym/adapters/mcp/GymToolCatalog.cpp
-  products/gym/application/AskService.cpp
   products/gym/coach/Turn.cpp
   products/gym/coach/AbilityCatalog.cpp
   products/gym/coach/CoachWords.cpp
@@ -744,7 +726,6 @@ add_executable(windmill_adapters_tests
   test/platform/adapters/llm/AiCallBudgetTest.cpp
   test/platform/adapters/llm/AgentLoopTest.cpp
   test/platform/adapters/llm/AnthropicStreamTest.cpp
-  test/products/roadmap/adapters/llm/AnthropicAgentTest.cpp
   test/products/journal/adapters/http/JournalApiTest.cpp
   test/products/journal/adapters/http/NudgeApiTest.cpp
   test/products/journal/adapters/http/EchoApiTest.cpp
@@ -764,14 +745,10 @@ add_executable(windmill_adapters_tests
   test/products/gym/adapters/http/PreferencesApiTest.cpp
   test/products/gym/adapters/http/NotesApiTest.cpp
   test/products/gym/adapters/http/BodyweightApiTest.cpp
-  test/products/gym/adapters/http/ThreadsApiTest.cpp
   test/products/gym/onboarding/PgOnboardingRepositoryTest.cpp
   test/products/gym/onboarding/OnboardingApiTest.cpp
-  test/products/gym/adapters/http/AskApiTest.cpp
   test/products/gym/coach/TurnApiTest.cpp
   test/products/gym/coach/AnthropicCoachModelTest.cpp
-  test/products/gym/adapters/llm/AnthropicAskTest.cpp
-  test/products/gym/application/AskServiceTest.cpp
   test/products/gym/application/TrainingServiceTest.cpp
   test/products/gym/application/TrainingReadsCorpusTest.cpp
   test/products/gym/sync/GymProgramDoorTest.cpp
@@ -782,7 +759,6 @@ add_executable(windmill_adapters_tests
   test/products/gym/adapters/postgres/PgLogRepositoryTest.cpp
   test/products/gym/adapters/postgres/PgCatalogRepositoryTest.cpp
   test/products/gym/adapters/postgres/PgProgramRepositoryTest.cpp
-  test/products/gym/adapters/postgres/PgAskThreadRepositoryTest.cpp
   test/products/gym/adapters/postgres/PgPreferencesRepositoryTest.cpp
   test/products/gym/adapters/postgres/PgNotesRepositoryTest.cpp
   test/products/gym/adapters/postgres/PgBodyweightRepositoryTest.cpp)

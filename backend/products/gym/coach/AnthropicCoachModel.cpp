@@ -1,7 +1,7 @@
 #include "products/gym/coach/AnthropicCoachModel.h"
 
+#include "platform/adapters/llm/AgentLoop.h"
 #include "platform/adapters/llm/AnthropicStream.h"
-#include "products/gym/adapters/llm/AnthropicAsk.h"
 
 #include <utility>
 

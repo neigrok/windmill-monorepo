@@ -1205,37 +1205,7 @@ end $$;
 
 -- ── Roadmap (products/roadmap), continued ────────────────────────────────────────────────────
 
--- ── Tending runs (server-side agent edits) ──────────────────────────────────────────────────
--- Durable state of a run that outlives its socket: the catch-up endpoint reads a row long after the
--- request that made it is gone. status is running/done/failed/refused; refusal '' = none.
--- started_at/finished_at are epoch ms from the service's clock, not now(). (seq_from, seq_to] is
--- the run's footprint in the tree's op log.
-create table if not exists tend_runs (
-  id           text primary key,
-  tree_id      text not null,
-  user_id      uuid not null,
-  prompt       text not null,
-  status       text not null default 'running',
-  refusal      text not null default '',
-  summary      text not null default '',
-  detail       text not null default '',
-  edits        int not null default 0,
-  seq_from     bigint not null default 0,
-  seq_to       bigint not null default 0,
-  started_at   bigint not null default 0,
-  finished_at  bigint not null default 0,
-  created_node_ids jsonb not null default '[]',
-  created_at   timestamptz not null default now()
-);
-alter table tend_runs add column if not exists refusal text not null default '';
-alter table tend_runs add column if not exists detail text not null default '';
-alter table tend_runs add column if not exists edits int not null default 0;
-alter table tend_runs add column if not exists seq_from bigint not null default 0;
-alter table tend_runs add column if not exists seq_to bigint not null default 0;
-alter table tend_runs add column if not exists finished_at bigint not null default 0;
-alter table tend_runs add column if not exists created_node_ids jsonb not null default '[]';
-create index if not exists tend_runs_user_started on tend_runs (user_id, started_at);
-create index if not exists tend_runs_tree on tend_runs (tree_id);
+drop table if exists tend_runs;
 
 -- ── Weekly reminders (products/roadmap/domain/Reminders.h) ───────────────────────────────────
 -- Do all calendar work in SQL via AT TIME ZONE: macOS and CI's Linux disagree in C++.
@@ -2047,75 +2017,30 @@ create table if not exists gym_preferences (
 alter table gym_preferences drop column if exists bar_weight_kg;
 alter table gym_preferences drop column if exists plates_kg;
 
--- Ask's threads. title is the first message verbatim, written once at creation and never by a
--- model. asked_at is the newest turn's instant and what the list sorts and dates by; created_at
--- dates the question that named the thread. Both are the server's clock, unlike the log's instants.
-create table if not exists gym_ask_threads (
-  id         text primary key,                  -- client-minted 'thr_<hex>', the idempotency key
-  user_id    uuid not null references users(id) on delete cascade,
-  title      text not null,
-  created_at timestamptz not null,
-  asked_at   timestamptz not null
-);
-create index if not exists gym_ask_threads_user on gym_ask_threads (user_id, asked_at desc);
-
--- Terminal exchanges, including failed partial answers. A generation retry updates its same pair.
+-- The turns of the server Coach's retired conversations, each lifter's question or its answer. Nothing reads them;
+-- they go with the account.
 create table if not exists gym_ask_turns (
-  thread_id   text not null references gym_ask_threads(id) on delete cascade,
+  thread_id   text not null,
   position    int  not null check (position >= 1),
   user_id     uuid not null references users(id) on delete cascade,
   from_lifter boolean not null,
   text        text not null,
   said_at     timestamptz not null,
+  receipt     jsonb,
+  generation_id text,
+  results     jsonb,
+  request_id  text,
+  status      text not null default 'completed',
+  attachments jsonb,
   primary key (thread_id, position)
 );
-alter table gym_ask_turns add column if not exists receipt jsonb;
-alter table gym_ask_turns add column if not exists generation_id text;
-alter table gym_ask_turns add column if not exists results jsonb;
-alter table gym_ask_turns add column if not exists request_id text;
-alter table gym_ask_turns add column if not exists status text not null default 'completed';
 create index if not exists gym_ask_turns_user on gym_ask_turns (user_id);
-create index if not exists gym_ask_threads_page on gym_ask_threads (user_id, asked_at desc, id desc);
-create table if not exists gym_ask_generations (
-  id text primary key,
-  thread_id text not null references gym_ask_threads(id) on delete cascade,
-  user_id uuid not null references users(id) on delete cascade,
-  request_id text not null,
-  payload jsonb not null,
-  operation jsonb,
-  created_at timestamptz not null default now(),
-  unique (thread_id, request_id)
-);
-create index if not exists gym_ask_generations_thread on gym_ask_generations(thread_id, created_at desc, id desc);
-create index if not exists gym_ask_generations_user on gym_ask_generations (user_id);
+alter table gym_ask_turns drop constraint if exists gym_ask_turns_thread_id_fkey;
+drop table if exists gym_ask_attachments, gym_ask_generations, gym_ask_deleted_threads, gym_ask_threads;
 
-alter table gym_ask_turns add column if not exists attachments jsonb;
-alter table gym_ask_generations add column if not exists stop_requested boolean not null default false;
-create table if not exists gym_ask_attachments (
-  id text primary key,
-  user_id uuid not null references users(id) on delete cascade,
-  thread_id text not null,
-  linked_thread_id text references gym_ask_threads(id) on delete cascade,
-  media_type text not null check (media_type in ('image/jpeg','image/png')),
-  width int not null check (width between 1 and 4096),
-  height int not null check (height between 1 and 4096),
-  data bytea not null check (octet_length(data) between 1 and 5242880),
-  created_at timestamptz not null default now()
-);
-create index if not exists gym_ask_attachments_owner on gym_ask_attachments(user_id, created_at);
-create index if not exists gym_ask_attachments_cleanup on gym_ask_attachments(created_at) where linked_thread_id is null;
-
-create table if not exists gym_ask_deleted_threads (
-  id text primary key,
-  user_id uuid not null references users(id) on delete cascade,
-  deleted_at timestamptz not null default now()
-);
-create index if not exists gym_ask_deleted_threads_owner on gym_ask_deleted_threads(user_id);
-create index if not exists gym_ask_attachments_thread on gym_ask_attachments(linked_thread_id);
-
--- Which conversation minted this proposal: a server Coach conversation (gym_ask_threads) or an
--- engine conversation (gym_threads, engine A.2), so the column references neither. Null for every
--- MCP-door proposal and for one whose conversation was deleted; both read to a client as nothing to open.
+-- Which conversation minted this proposal: an engine conversation (gym_threads, engine A.2), or one of the server
+-- Coach's retired conversations on a proposal minted before they were, so the column references no table. Null for
+-- every MCP-door proposal and for one whose conversation was deleted; both read to a client as nothing to open.
 alter table gym_proposals add column if not exists thread_id text;
 alter table gym_proposals drop constraint if exists gym_proposals_thread_id_fkey;
 create index if not exists gym_proposals_thread on gym_proposals (thread_id);

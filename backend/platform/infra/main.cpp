@@ -35,7 +35,6 @@
 #include "platform/adapters/http/OAuthApi.h"
 #include "platform/adapters/http/RateLimiter.h"
 #include "platform/adapters/http/ReplyWait.h"
-#include "products/roadmap/adapters/llm/AnthropicAgent.h"
 #include "platform/adapters/mcp/CompositeToolHost.h"
 #include "platform/adapters/mcp/McpHttpEndpoint.h"
 #include "platform/adapters/mcp/McpServer.h"
@@ -60,7 +59,6 @@
 #include "platform/adapters/postgres/PgRetentionStore.h"
 #include "platform/adapters/postgres/PgServerErrorRepository.h"
 #include "platform/adapters/postgres/PgSweepMutex.h"
-#include "products/roadmap/adapters/postgres/PgTendRunRepository.h"
 #include "products/roadmap/adapters/postgres/PgRoadmapErasure.h"
 #include "platform/adapters/postgres/PgPool.h"
 #include "platform/application/AuthService.h"
@@ -71,7 +69,6 @@
 #include "products/roadmap/application/DoorForks.h"
 #include "platform/application/McpKeyService.h"
 #include "platform/application/OAuthService.h"
-#include "products/roadmap/application/TendingService.h"
 #include "platform/application/ClosedAccountSweep.h"
 #include "platform/application/RetentionSweep.h"
 #include "platform/application/ServerEventResender.h"
@@ -92,18 +89,14 @@
 #include "products/journal/sync/JournalFeed.h"
 #include "products/journal/application/WarmEchoRepository.h"
 #include "products/journal/routes.h"
-#include "products/gym/adapters/llm/AnthropicAsk.h"
 #include "products/gym/adapters/mcp/GymToolCatalog.h"
 #include "products/gym/adapters/mcp/GymTools.h"
-#include "products/gym/adapters/postgres/PgAskThreadRepository.h"
 #include "products/gym/adapters/postgres/PgBodyweightRepository.h"
 #include "products/gym/adapters/postgres/PgCatalogRepository.h"
 #include "products/gym/adapters/postgres/PgLogRepository.h"
 #include "products/gym/adapters/postgres/PgNotesRepository.h"
 #include "products/gym/adapters/postgres/PgPreferencesRepository.h"
 #include "products/gym/adapters/postgres/PgProgramRepository.h"
-#include "products/gym/application/AskService.h"
-#include "products/gym/application/ThreadService.h"
 #include "products/gym/application/TrainingService.h"
 #include "products/gym/sync/GymDoor.h"
 #include "platform/infra/AppOrigin.h"
@@ -287,7 +280,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
       pool, std::vector<OwnedTable>{
                 {"trees", "owner_id"},                // roadmap
                 {"node_progress", "user_id", true},
-                {"tend_runs", "user_id"},
                 {"reminder_subscription", "user_id"},
                 {"reminder_week", "user_id"},
                 {"journal_page", "user_id"},          // journal
@@ -313,11 +305,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
                 {"gym_session_shares", "user_id"},
                 {"gym_log_shares", "user_id"},
                 {"gym_correction_receipts", "user_id"},    // gym
-                {"gym_ask_generations", "user_id"},
-                {"gym_ask_attachments", "user_id"},
-                {"gym_ask_deleted_threads", "user_id"},
                 {"gym_routine_creations", "user_id"},
-                {"gym_ask_threads", "user_id"},       // gym
                 {"gym_ask_turns", "user_id"},         // gym
                 {"gym_threads", "user_id"},           // gym
                 {"gym_messages", "user_id"},          // gym
@@ -630,7 +618,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   lifetime.watch(syncEngine, systemClock, sentry);
 
   // Every roadmap write the server makes for a person goes through roadmap's door (Roadmap on the sync engine §7): MCP's
-  // tools, tending, the fork and the fork at sign-up, beside the engine's own admissions on its store and clock.
+  // tools, the fork and the fork at sign-up, beside the engine's own admissions on its store and clock.
   auto roadmapDoor = std::make_shared<roadmap::RoadmapDoor>(*productsCatalog, syncEngine->store, *syncEngine->live,
                                                            syncEngine->serverClock, *systemClock, *sentry);
   lifetime.watch(roadmapDoor, syncEngine, systemClock, sentry);
@@ -748,44 +736,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   const std::set<std::string> mcpOrigins = parseOriginList(mcpOriginsEnv ? mcpOriginsEnv : "");
 
   std::shared_ptr<ToolHost> mcpTools = std::make_shared<RoadmapDoorTools>(*roadmapDoor, *tokens, *systemClock, appBaseUrl);
-  // Who may write a tree, for a tend: from the engine's tables.
-  TendingService::AccessOf treeAccess = [roadmapDoor](const TreeId& tree) { return roadmapDoor->accessOf(tree); };
-
-  // Tending runs a server-side agent over the same tools MCP drives, on ANTHROPIC_API_KEY.
-  // TENDING_ENABLED must be "true"/"1" AND the agent configured to arm it.
-  const char* anthropicKey = std::getenv("ANTHROPIC_API_KEY");
-  const char* tendingEnabledEnv = std::getenv("TENDING_ENABLED");
-  const std::string tendingEnabledFlag = tendingEnabledEnv ? tendingEnabledEnv : "";
-  auto tendRuns = std::make_shared<PgTendRunRepository>(pool);
-  // Runs before the server accepts traffic, so every `running` row is orphaned and safe to fail.
-  {
-    WriteObservation observation("roadmap.tend.reap", "roadmap", "background");
-    WriteContext context(observation);
-    try {
-      const int reaped = tendRuns->failOrphanedRuns();
-      if (reaped == 0) observation.skip();
-      else {
-        observation.wrote();
-        observation.finish();
-        LOG_INFO << "tending: reaped " << reaped << " run(s) stranded by a restart";
-      }
-    } catch (const std::exception& error) {
-      observation.fail(error);
-      throw;
-    } catch (...) {
-      observation.failUnknown();
-      throw;
-    }
-  }
-  auto tendingAgent = std::make_shared<AnthropicAgent>(anthropicKey ? anthropicKey : "", sentry, aiFuse, aiSpendSink, aiCallBudget);
-  lifetime.watch(tendingAgent);
-  const bool tendingEnabled =
-      (tendingEnabledFlag == "true" || tendingEnabledFlag == "1") && tendingAgent->configured();
-  auto tendingService = std::make_shared<TendingService>(*tendRuns, *tendingAgent, *mcpTools, treeAccess,
-                                                         *systemClock, *tokens, *entitlements,
-                                                         tendingEnabled);
-  lifetime.watch(tendingService, tendRuns, tendingAgent, mcpTools, systemClock, tokens, entitlements,
-                 entitlementCopy, aiUsageRepo, roadmapDoor);
 
   // Weekly reminders, on a dedicated thread — never a drogon request loop, which must not block on
   // libpqxx. Dark twice over: REMINDERS_ENABLED must say so AND the user be named in
@@ -808,41 +758,28 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   auto gymLog = std::make_shared<gym::PgLogRepository>(pool);
   auto gymCatalog = std::make_shared<gym::PgCatalogRepository>(pool);
   auto gymProgram = std::make_shared<gym::PgProgramRepository>(pool);
-  auto gymThreads = std::make_shared<gym::PgAskThreadRepository>(pool);
   auto gymPreferences = std::make_shared<gym::PgPreferencesRepository>(pool);
   auto gymNotes = std::make_shared<gym::PgNotesRepository>(pool);
   auto gymBodyweight = std::make_shared<gym::PgBodyweightRepository>(pool);
   auto gymDoor = std::make_shared<gym::GymDoor>(pool, *systemClock, *sentry, *gymLog, *gymProgram,
       *gymCatalog, productsCatalog, *syncEngine->live);
   auto gymTrainingService = std::make_shared<gym::TrainingService>(*gymLog, *systemClock, *tokens, *gymDoor);
-  auto gymThreadService = std::make_shared<gym::ThreadService>(*gymThreads, *systemClock, *gymDoor);
   auto gymTools = std::make_shared<gym::GymTools>(*gymTrainingService, *gymDoor, *gymCatalog,
                                                   *gymProgram, *gymNotes,
                                                   *gymBodyweight, appBaseUrl);
 
-  // AskService retains Stop/recovery without a vendor key; only new asks require configuration.
-  auto gymAskAgent = std::make_shared<gym::AnthropicAsk>(anthropicKey ? anthropicKey : "", sentry, aiFuse, aiSpendSink,
-      std::getenv("COACH_ANTHROPIC_BASE_URL") ? std::getenv("COACH_ANTHROPIC_BASE_URL") : kAnthropicBaseUrl, aiCallBudget,
-      gym::coachMaxOutputTokens(std::getenv("COACH_MAX_OUTPUT_TOKENS")));
-  auto gymAsk = std::make_shared<gym::AskService>(*gymTrainingService, *gymThreads, *systemClock, *gymAskAgent,
-                                               *gymTools, *entitlements, sentry);
-  lifetime.watch(gymAsk, gymTrainingService, gymThreads, systemClock, gymAskAgent, gymTools, entitlements,
-                 entitlementCopy, aiUsageRepo, gymLog, gymProgram, gymCatalog, gymNotes, gymBodyweight, tokens, gymDoor, gymPreferences);
-
-  // The words Coach's model reads parse here, and Ask's prompts with them, so a malformed contract
-  // file stops the start rather than a turn.
+  // The words Coach's model reads parse here, so a malformed contract file stops the start rather than a turn.
   gym::coach::CoachWords::shipped();
-  gym::coachSystemPrompt(gym::CoachRoutineRule::drafts);
-  gym::coachSystemPrompt(gym::CoachRoutineRule::unavailable);
 
-  // The phone Coach's turn wire shares Ask's key, endpoint, fuse, sink and budget; its routes are
-  // mounted under the same condition as Ask's.
+  // The phone Coach's turn wire and anonymous onboarding run on ANTHROPIC_API_KEY, at COACH_ANTHROPIC_BASE_URL when
+  // set, under the platform's fuse, sink and budget.
+  const char* anthropicKey = std::getenv("ANTHROPIC_API_KEY");
   const std::string coachBaseUrl = std::getenv("COACH_ANTHROPIC_BASE_URL") ? std::getenv("COACH_ANTHROPIC_BASE_URL") : kAnthropicBaseUrl;
   auto gymCoachModel = std::make_shared<gym::coach::AnthropicCoachModel>(anthropicKey ? anthropicKey : "", coachBaseUrl,
                                                                          sentry, aiFuse, aiSpendSink, aiCallBudget);
   auto gymTurns = std::make_shared<gym::coach::TurnService>(gymCoachModel, gym::coach::gymCatalogs(), *gymTools, *gymDoor,
                                                             *entitlements, aiInstallations, *systemClock,
-                                                            gym::coachMaxOutputTokens(std::getenv("COACH_MAX_OUTPUT_TOKENS")), sentry);
+                                                            gym::coach::coachMaxOutputTokens(std::getenv("COACH_MAX_OUTPUT_TOKENS")), sentry);
   gymTurns->start();
   lifetime.onStop([gymTurns] { gymTurns->stop(); }, gymCoachModel, gymTools, gymDoor, entitlements, aiInstallations, systemClock,
                   sentry, aiFuse, aiSpendSink, aiCallBudget);
@@ -850,8 +787,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   std::shared_ptr<gym::OnboardingService> gymOnboarding;
   if (aiInstallations) {
     auto repository = std::make_shared<gym::PgOnboardingRepository>(pool);
-    auto messages = std::make_shared<AnthropicClient>(anthropicKey ? anthropicKey : "",
-        std::getenv("COACH_ANTHROPIC_BASE_URL") ? std::getenv("COACH_ANTHROPIC_BASE_URL") : kAnthropicBaseUrl);
+    auto messages = std::make_shared<AnthropicClient>(anthropicKey ? anthropicKey : "", coachBaseUrl);
     auto model = std::make_shared<gym::AnthropicOnboarding>(messages, aiCallBudget, aiSpendSink, sentry);
     gymOnboarding = std::make_shared<gym::OnboardingService>(repository, model, gymCatalog, aiInstallations,
                                                             *tokens, *systemClock, sentry);
@@ -861,8 +797,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   }
 
   // Every product's module behind one host, filtered by the grant the credential carries. A
-  // duplicate tool name across two products refuses to boot. Tending is deliberately NOT given this
-  // host — it keeps *mcpTools directly, so an agent reading node text cannot reach another product.
+  // duplicate tool name across two products refuses to boot.
   const std::vector<ToolModule> mcpModules{{*mcpTools, roadmapInstructions()},
                                            {*gymTools, gym::gymInstructions()}};
   auto mcpComposite = std::make_shared<CompositeToolHost>(mcpModules);
@@ -949,12 +884,10 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   auto magicPerIp = std::make_shared<RateLimiter>(30.0 / 600.0, 30.0);  // ~30 links / 10 min / client
   auto magicGlobal = std::make_shared<RateLimiter>(0.5, 60.0);          // global email send ceiling
   auto codePerIp = std::make_shared<RateLimiter>(10.0 / 60.0, 10.0);    // ~10 code tries / min / client
-  auto tendPerIp = std::make_shared<RateLimiter>(5.0 / 600.0, 3.0);   // ~5 runs / 10 min / client
-  auto tendGlobal = std::make_shared<RateLimiter>(0.2, 8.0);          // global agent-spend ceiling
   auto claimPerIp = std::make_shared<RateLimiter>(20.0 / 60.0, 10.0);  // ~20 App Store claims / min / client
   app.registerSyncAdvice(
-      [apiLimiter, magicPerIp, magicGlobal, codePerIp, tendPerIp,
-       tendGlobal, claimPerIp, writeCors](const drogon::HttpRequestPtr& req) -> drogon::HttpResponsePtr {
+      [apiLimiter, magicPerIp, magicGlobal, codePerIp, claimPerIp,
+       writeCors](const drogon::HttpRequestPtr& req) -> drogon::HttpResponsePtr {
         if (req->method() == drogon::Options) return nullptr;  // preflight already answered above
         if (retiredRoute(req)) return nullptr;
         const std::string ip = clientIp(req);
@@ -972,10 +905,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
         if (ok && path == "/v1/auth/magic-link")
           ok = magicPerIp->allow(ip) && magicGlobal->allow("global");
         if (ok && path == "/v1/auth/verify-code") ok = codePerIp->allow(ip);
-        // Only the POST that starts a run carries the agent cost; the GET catch-up is a plain read.
-        if (ok && path.rfind("/v1/trees/", 0) == 0 && path.size() >= 5 &&
-            path.compare(path.size() - 5, 5, "/tend") == 0)
-          ok = tendPerIp->allow(ip) && tendGlobal->allow("global");
         // Each claim waits on the service and the follower, so one address cannot keep every account's waiting.
         if (ok && path == "/v1/subscription/app-store/claims") ok = claimPerIp->allow(ip);
         if (ok) return nullptr;
@@ -1266,7 +1195,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   RoadmapDeps roadmapDeps{
       .authService = authService, .forkService = forks,
       .ogImages = ogImages, .ogVideos = ogVideos, .webRoot = webRootEnv ? webRootEnv : "", .appBaseUrl = appBaseUrl,
-      .tendingService = tendingService, .reminderSweep = reminderSweep, .reminderRepo = reminderRepo,
+      .reminderSweep = reminderSweep, .reminderRepo = reminderRepo,
       .tokens = tokens, .clock = systemClock,
       .remindersAdminToken = remindersAdminEnv ? remindersAdminEnv : "",
       .engineReads = engineReads};
@@ -1359,12 +1288,10 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
                        .door = gymDoor,
                        .catalog = gymCatalog,
                        .program = gymProgram,
-                       .threadService = gymThreadService,
                        .notes = gymNotes,
                        .preferences = gymPreferences,
                        .bodyweight = gymBodyweight,
                        .authService = authService,
-                       .askService = gymAsk,
                        .appBaseUrl = appBaseUrl,
                        .onShutdown = [&lifetime](std::function<void()> stop) { lifetime.onStop(std::move(stop)); },
                        .onboarding = gymOnboarding, .installations = aiInstallationApi, .turns = gymTurns, .failures = sentry};

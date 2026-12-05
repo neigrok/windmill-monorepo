@@ -5,8 +5,8 @@
 
 namespace wm {
 
-// Handled failures a user can see. `where` names the operation ("tend"), `detail`
-// carries diagnostics — never user content.
+// Handled failures a user can see. `where` names the operation, `detail` carries diagnostics — never
+// user content.
 struct FailureReporter {
   virtual ~FailureReporter() = default;
   virtual void report(const std::string& kind, const std::string& where, const std::string& detail) = 0;

@@ -1,6 +1,5 @@
 #pragma once
 
-#include "products/gym/ports/AskThreadRepository.h"
 #include "products/gym/ports/LogRepository.h"
 #include "products/gym/ports/ProgramRepository.h"
 #include "test/PgTestPool.h"
@@ -31,8 +30,6 @@ inline void reset() {
          "ON CONFLICT (id) DO NOTHING");
   w.exec("INSERT INTO users (id, email) VALUES ('" + kOther + "', 'gym-pgtest-b@example.com') "
          "ON CONFLICT (id) DO NOTHING");
-  w.exec("DELETE FROM gym_ask_attachments WHERE user_id IN ('" + kUser + "', '" + kOther + "')");
-  w.exec("DELETE FROM gym_ask_deleted_threads WHERE user_id IN ('" + kUser + "', '" + kOther + "')");
   w.exec("DELETE FROM gym_routine_creations WHERE user_id IN ('" + kUser + "', '" + kOther + "')");
   w.exec("DELETE FROM gym_write_receipts WHERE user_id IN ('" + kUser + "', '" + kOther + "')");
   w.exec("DELETE FROM gym_proposal_applies WHERE user_id IN ('" + kUser + "', '" + kOther + "')");
@@ -46,8 +43,6 @@ inline void reset() {
   w.exec("DELETE FROM gym_sessions WHERE user_id IN ('" + kUser + "', '" + kOther + "')");
   w.exec("DELETE FROM gym_proposal_changes WHERE user_id IN ('" + kUser + "', '" + kOther + "')");
   w.exec("DELETE FROM gym_proposals WHERE user_id IN ('" + kUser + "', '" + kOther + "')");
-  w.exec("DELETE FROM gym_ask_turns WHERE user_id IN ('" + kUser + "', '" + kOther + "')");
-  w.exec("DELETE FROM gym_ask_threads WHERE user_id IN ('" + kUser + "', '" + kOther + "')");
   w.exec("DELETE FROM gym_routines WHERE user_id IN ('" + kUser + "', '" + kOther + "')");
   w.exec("DELETE FROM gym_exercise_names WHERE user_id IN ('" + kUser + "', '" + kOther + "')");
   w.exec("DELETE FROM gym_exercise_aliases WHERE user_id IN ('" + kUser + "', '" + kOther + "')");
@@ -119,18 +114,5 @@ inline RoutineProposal proposalAt(const std::string& id, const std::string& rout
 
 inline RoutineEntry benchAt(double weightKg, int reps) {
   return RoutineEntry{1, ExerciseId{"bench-press"}, fake::straight(5, reps, weightKg), 180};
-}
-
-// The two writes an ask makes, in order: the thread lands before the model runs, the turns once an answer has.
-inline AskThread openedAt(AskThreadRepository& repo, const std::string& id,
-                          const std::string& title, std::uint64_t atMs = kNow) {
-  const ThreadOpenOutcome opened = repo.openThread(wm::UserId{kUser}, ThreadId{id}, title, atMs);
-  return opened.thread.value();
-}
-
-inline void said(AskThreadRepository& repo, const std::string& id, const std::string& question,
-                 const std::string& answer, std::uint64_t atMs = kNow) {
-  repo.appendTurns(wm::UserId{kUser}, ThreadId{id},
-                   {ThreadTurn{true, question, atMs}, ThreadTurn{false, answer, atMs}});
 }
 }

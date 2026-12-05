@@ -11,13 +11,17 @@ namespace wm::gym::coach {
 
 class CoachWords {
 public:
-  // Throws std::invalid_argument when a file is not the shape its README states.
+  // Throws std::invalid_argument when a file is not the shape its README states, or the prompt has no
+  // create_routine line.
   CoachWords(std::string_view prompt, std::string_view firstContent, std::string_view refusals);
 
   // The words this binary was built with.
   static const CoachWords& shipped();
 
   const std::string& prompt() const { return prompt_; }
+  // prompt.md with its create_routine line saying no routine can be saved: the prompt of a turn whose
+  // catalog offers no create_routine. The rest is the same bytes, so it and the tools never disagree.
+  const std::string& promptWithoutRoutines() const { return promptWithoutRoutines_; }
   // The context reads a turn may carry are the reads that have a lead.
   bool isContextRead(const std::string& ability) const { return contextLeads_.contains(ability); }
   // Throws std::out_of_range for an ability that is not a context read.
@@ -31,6 +35,7 @@ public:
 
 private:
   std::string prompt_;
+  std::string promptWithoutRoutines_;
   std::map<std::string, std::string> contextLeads_;
   std::string earlierMarker_;
   std::string lifter_;

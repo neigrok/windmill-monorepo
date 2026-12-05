@@ -6,7 +6,6 @@
 #include "products/roadmap/adapters/http/OgVideoApi.h"
 #include "products/roadmap/adapters/http/RemindersApi.h"
 #include "products/roadmap/adapters/http/SharePageApi.h"
-#include "products/roadmap/adapters/http/TendingApi.h"
 
 #include "platform/adapters/http/WriteRoutes.h"
 
@@ -27,7 +26,6 @@ void registerRoutes(drogon::HttpAppFramework& app, const RoadmapDeps& deps) {
   auto sharePageApi = std::make_shared<SharePageApi>(deps.authService, deps.ogVideos, deps.webRoot, deps.appBaseUrl,
                                                      deps.engineReads, nullptr);
   auto galleryApi = std::make_shared<GalleryApi>(deps.authService, deps.webRoot, deps.engineReads);
-  auto tendingApi = std::make_shared<TendingApi>(deps.tendingService, deps.authService);
   auto remindersApi = std::make_shared<RemindersApi>(deps.reminderSweep, deps.reminderRepo, deps.authService,
                                                      deps.tokens, deps.clock, deps.remindersAdminToken);
 
@@ -83,31 +81,6 @@ void registerRoutes(drogon::HttpAppFramework& app, const RoadmapDeps& deps) {
       "/v1/trees/{id}/activity",
       [api](const drogon::HttpRequestPtr& req, HttpCallback&& cb, const std::string& id) {
         api->getActivity(req, std::move(cb), id);
-      },
-      {drogon::Get});
-
-  // Tending: POST a sentence to start a server-side agent run — 202 + a run id at once, the loop
-  // carries on without the browser. GET the run by id is the catch-up a returning phone makes long
-  // after its socket died; it never surfaces a run that isn't the caller's. The POST wears the
-  // tending rate-limit pair above; the GET is a plain read under the general ceiling.
-  routes.registerHandler(
-      "/v1/trees/{id}/tend",
-      [tendingApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb, const std::string& id) {
-        tendingApi->tend(req, std::move(cb), id);
-      },
-      {drogon::Post});
-  routes.registerHandler(
-      "/v1/tend/{runId}",
-      [tendingApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb, const std::string& runId) {
-        tendingApi->getRun(req, std::move(cb), runId);
-      },
-      {drogon::Get});
-  // The meter + receipts ledger: this account's month budget, its reset, and its recent runs. A
-  // plain read under the general ceiling, available to any signed-in caller even while tending is dark.
-  routes.registerHandler(
-      "/v1/tending",
-      [tendingApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb) {
-        tendingApi->summary(req, std::move(cb));
       },
       {drogon::Get});
 

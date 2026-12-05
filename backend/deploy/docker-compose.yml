@@ -126,7 +126,7 @@ services:
       # which is an outage that passes every check the owner can run. Empty fails for everyone or not at
       # all; the deploy guard keeps it from ever rendering empty here.
       RESEND_FROM: ${RESEND_FROM:-}
-      # Roadmap tending and gym Coach call Anthropic with this key.
+      # Gym Coach's turn and anonymous onboarding call Anthropic with this key.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       COACH_MAX_OUTPUT_TOKENS: ${COACH_MAX_OUTPUT_TOKENS:-2000}
       AI_ALLOWANCES_ENABLED: ${AI_ALLOWANCES_ENABLED:-false}
@@ -174,9 +174,6 @@ services:
       # every store, and any other name stays closed and is reported at start.
       WINDMILL_SANDBOX_EMAILS: ${WINDMILL_SANDBOX_EMAILS:-}
       SUBSCRIPTIONS_PURCHASABLE_STORES: ${SUBSCRIPTIONS_PURCHASABLE_STORES:-}
-      # Tending (server-side agent edits). Ships DARK: empty/absent → every run refuses with
-      # "not turned on", the designed first face. Set to "true" to arm it once the agent loop lands.
-      TENDING_ENABLED: ${TENDING_ENABLED:-}
       # Resend's Svix signing secret for the delivery webhook: a permanent bounce or a spam complaint
       # suppresses that address's weekly reminder. Empty → POST /v1/resend/webhook refuses every
       # delivery, so the door is dark rather than forgeable.

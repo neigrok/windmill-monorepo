@@ -52,11 +52,9 @@ struct HttpWriteFailure : std::runtime_error {
 const std::set<std::string> refusalCodes{
     "anonymous_ai_unavailable", "installation_already_present", "installation_bound", "installation_rate_limited",
     "request_conflict", "not_found", "invalid_installation", "invalid_client_address", "invalid_network", "invalid_input", "invalid_image", "input_too_large", "request_limit",
-    "access_denied", "account-mismatch", "account-not-empty", "ai_allowance_disabled", "ask-attachment-invalid", "ask-busy",
-    "ask-daily-limit", "ask-generation-active", "ask-image-busy", "ask-image-limit",
-    "ask-not-configured", "ask-out-of-budget", "ask-request-conflict", "ask-request-malformed",
-    "ask-session-open", "ask-thread-taken", "bad-id", "bad_request", "client-update-required",
-    "clock-ahead", "coach-bad-request", "coach-busy", "coach-draft-invalid", "coach-draft-not-found",
+    "access_denied", "account-mismatch", "account-not-empty", "ai_allowance_disabled", "bad-id", "bad_request",
+    "client-update-required",
+    "clock-ahead", "coach-bad-request", "coach-busy",
     "coach-rate-limited", "coach-turn-conflict", "coach-turn-order", "coach-turn-stopped", "coach-turn-unknown", "coach-update-required",
     "no-such-tree",
     "concurrency_exhausted", "debt_outstanding",
@@ -65,7 +63,7 @@ const std::set<std::string> refusalCodes{
     "identity-taken", "invalid_client", "invalid_client_metadata", "invalid_email", "invalid_grant",
     "invalid_redirect_uri", "invalid_request", "login_required", "malformed", "not-a-root",
     "rate_limited", "untrusted-origin", "unsupported-media-type",
-    "replica-foreign", "request-too-large", "routine-save-in-progress", "session-deleted", "session-id-taken",
+    "replica-foreign", "request-too-large", "session-deleted", "session-id-taken",
     "session-overlap", "set-id-taken", "share-id-taken", "subject_exhausted", "subscriptions_unavailable", "temporarily_unavailable",
     "unauthenticated", "unavailable", "unconfigured", "unknown-exercise", "unreachable", "unsupported_ai_pricing",
     "unsupported_grant_type", "unsupported_response_type", "upgrade-required", "voice_busy", "voice_ration_spent",
@@ -226,11 +224,10 @@ std::string writeHttpOutcome(const drogon::HttpResponsePtr& response, const std:
        operation == "platform.GET.v1.ai.installations.current" || operation == "gym.coach.onboarding.start") &&
       code == "anonymous_ai_unavailable") return code;
   if (code == "unavailable" || code == "temporarily_unavailable" || code.rfind("gym-", 0) == 0 ||
-      code.rfind("journal-", 0) == 0 || code == "ask-busy" || code == "ask-not-configured") return code;
+      code.rfind("journal-", 0) == 0) return code;
   const bool coachTurn = operation.rfind("gym.coach.turn.", 0) == 0;
   if (coachTurn && (code == "coach-busy" || code == "anonymous_ai_unavailable")) return code;
-  const bool aiRequest = coachTurn || operation == "gym.POST.v1.gym.ask" || operation == "roadmap.POST.v1.trees.id.tend" ||
-      operation == "journal.POST.v1.journal.transcribe";
+  const bool aiRequest = coachTurn || operation == "journal.POST.v1.journal.transcribe";
   if (aiRequest && aiAllowanceRefusalCodes.count(code)) return code;
   if (operation == "journal.POST.v1.journal.transcribe" &&
       (code == "voice_busy" || code == "voice_unavailable")) return code;

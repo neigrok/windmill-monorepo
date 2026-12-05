@@ -60,7 +60,7 @@ void OnboardingApi::start(const drogon::HttpRequestPtr& request,
         if (!input->imageBase64.empty()) {
           const auto bytes = drogon::utils::base64Decode(input->imageBase64);
           if (bytes.size() > kOnboardingImageBytes || drogon::utils::base64Encode(bytes) != input->imageBase64 ||
-              !decodeCoachImage("onboarding", input->imageMimeType, bytes)) {
+              !validCoachImage(input->imageMimeType, bytes)) {
             (*callback)(refusal(drogon::k400BadRequest, "invalid_image")); return;
           }
         }

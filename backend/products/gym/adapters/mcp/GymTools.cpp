@@ -148,13 +148,12 @@ ToolResult batchLog(GymWriteDoor& door, const UserId& caller, const Json::Value&
   return ToolResult::json(out);
 }
 
-ToolResult getSessions(TrainingService& training, CatalogRepository& catalog, const UserId& caller, const Json::Value& args, ReadReceipt& served) {
+ToolResult getSessions(TrainingService& training, const UserId& caller, const Json::Value& args, ReadReceipt& served) {
   const auto names = batchIds(args, "sessionIds");
   if (!args["review"].isNull() && !args["review"].isBool()) throw InvalidTraining("review must be true or false");
   std::vector<SessionId> ids;
   for (const std::string& name : names) ids.emplace_back(name);
   const std::vector<SessionRows> sessions = training.sessions(caller, ids);
-  const auto exercises = catalog.catalog(caller);
   std::set<std::string> present;
   Json::Value out(Json::objectValue);
   out["sessions"] = Json::Value(Json::arrayValue);
@@ -163,8 +162,6 @@ ToolResult getSessions(TrainingService& training, CatalogRepository& catalog, co
     present.insert(detail.session.id.str());
     served.sawSession(detail.session.id, detail.session.startedAtMs);
     for (const Set& set : detail.sets) served.sawSet(set.id, set.completedAtMs);
-    served.observed(SessionObservation{"get_sessions", detail.session, ReadCoverage::session,
-        static_cast<int>(detail.sets.size()), WorkoutObservation{detail.session, detail.sets, exercises}});
     Json::Value row(Json::objectValue);
     row["session"] = toJson(detail.session);
     row["sets"] = toJson(detail.sets);
@@ -193,8 +190,6 @@ ToolResult getLastTimes(TrainingService& training, const UserId& caller, const J
       row["sets"] = toJson(last.lastTime->sets);
       served.sawSession(last.lastTime->session.id, last.lastTime->session.startedAtMs);
       for (const Set& set : last.lastTime->sets) served.sawSet(set.id, set.completedAtMs);
-      served.observed(SessionObservation{"get_last_times", last.lastTime->session, ReadCoverage::movement,
-          static_cast<int>(last.lastTime->sets.size()), std::nullopt, ExerciseId{id}});
     }
     out["exercises"].append(row);
   }
@@ -265,8 +260,6 @@ ToolResult listSessions(TrainingService& training, const UserId& caller, const J
   for (const LogRow& row : training.log(caller, cursor)) {
     // A page hands over no set rows, so it claims none.
     served.sawSession(row.summary.session.id, row.summary.session.startedAtMs);
-    served.observed(SessionObservation{"list_sessions", row.summary.session, ReadCoverage::summary, 0,
-        WorkoutObservation{row.summary.session, row.summary.workingSetCount, row.summary.tonnageKg}});
     sessions.append(sessionRow(row));
   }
   Json::Value out(Json::objectValue);
@@ -274,7 +267,7 @@ ToolResult listSessions(TrainingService& training, const UserId& caller, const J
   return ToolResult::json(out);
 }
 
-ToolResult getSession(TrainingService& training, CatalogRepository& catalog, const UserId& caller, const Json::Value& args,
+ToolResult getSession(TrainingService& training, const UserId& caller, const Json::Value& args,
                       ReadReceipt& served) {
   std::string id;
   if (std::optional<std::string> bad =
@@ -287,8 +280,6 @@ ToolResult getSession(TrainingService& training, CatalogRepository& catalog, con
   if (!detail) return ToolResult::failure(kNoSession);
   served.sawSession(detail->session.id, detail->session.startedAtMs);
   for (const Set& set : detail->sets) served.sawSet(set.id, set.completedAtMs);
-  served.observed(SessionObservation{"get_session", detail->session, ReadCoverage::session,
-      static_cast<int>(detail->sets.size()), WorkoutObservation{detail->session, detail->sets, catalog.catalog(caller)}});
   Json::Value out(Json::objectValue);
   out["session"] = toJson(detail->session);
   out["sets"] = toJson(detail->sets);
@@ -310,8 +301,6 @@ ToolResult lastTime(TrainingService& training, const UserId& caller, const Json:
   if (outcome.lastTime) {
     served.sawSession(outcome.lastTime->session.id, outcome.lastTime->session.startedAtMs);
     for (const Set& set : outcome.lastTime->sets) served.sawSet(set.id, set.completedAtMs);
-    served.observed(SessionObservation{"last_time", outcome.lastTime->session, ReadCoverage::movement,
-        static_cast<int>(outcome.lastTime->sets.size()), std::nullopt, ExerciseId{id}});
   }
   return ToolResult::json(toJson(ExerciseId{id}, outcome.lastTime));
 }
@@ -766,22 +755,6 @@ ToolResult revokeShare(TrainingService& training, const UserId& caller, const Js
 
 }  // namespace
 
-std::optional<ToolResult> GymTools::completedAction(const UserId& user, const std::string& name, const std::string& id) {
-  if (name == "update_exercise") {
-    if (const auto exercise = catalog_.exerciseUpdate(user, id)) return ToolResult::json(toJson(*exercise));
-    return std::nullopt;
-  }
-  if (name == "create_routine") {
-    if (const auto routine = program_.routineCreation(user, RoutineId{id})) return ToolResult::json(toJson(*routine));
-    return std::nullopt;
-  }
-  if (name == "save_note")
-    if (const auto note = notes_.noteSave(user, NoteId{id})) return noteReceipt(*note);
-  if (mintsProposal(name))
-    if (const auto proposal = program_.proposal(user, ProposalId{id})) return proposalReceipt(*proposal, appBaseUrl_);
-  return std::nullopt;
-}
-
 GymTools::GymTools(TrainingService& training, GymWriteDoor& door, CatalogRepository& catalog, ProgramRepository& program,
                    NotesRepository& notes, BodyweightRepository& bodyweight, std::string appBaseUrl)
     : training_(training), door_(door), catalog_(catalog), program_(program), notes_(notes),
@@ -875,9 +848,9 @@ ToolResult GymTools::dispatch(const std::string& name, const Json::Value& argume
 
   if (name == "list_exercises")  return listExercises(catalog_, caller);
   if (name == "list_sessions")   return listSessions(training_, caller, arguments, served);
-  if (name == "get_sessions")    return getSessions(training_, catalog_, caller, arguments, served);
+  if (name == "get_sessions")    return getSessions(training_, caller, arguments, served);
   if (name == "get_last_times")  return getLastTimes(training_, caller, arguments, served);
-  if (name == "get_session")     return getSession(training_, catalog_, caller, arguments, served);
+  if (name == "get_session")     return getSession(training_, caller, arguments, served);
   if (name == "last_time")       return lastTime(training_, caller, arguments, served);
   if (name == "list_routines")   return listRoutines(program_, caller, arguments);
   if (name == "get_stats")       return getStats(training_, caller, arguments, served);

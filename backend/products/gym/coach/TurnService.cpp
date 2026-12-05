@@ -4,7 +4,6 @@
 #include "platform/adapters/json/JsonText.h"
 #include "platform/adapters/llm/AgentLoop.h"
 #include "platform/application/WriteObservation.h"
-#include "products/gym/adapters/llm/AnthropicAsk.h"
 #include "products/gym/coach/CoachWords.h"
 #include "products/gym/coach/PhoneToolHost.h"
 
@@ -337,7 +336,7 @@ void TurnService::run(const std::shared_ptr<Turn>& turn) {
     spec.effort = chosen.effort;
     spec.maxTokens = chosen.maxOutputTokens;
     spec.maxIterations = kMaxModelCalls;
-    spec.system = coachSystemPrompt(routines ? CoachRoutineRule::runs : CoachRoutineRule::unavailable);
+    spec.system = routines ? CoachWords::shipped().prompt() : CoachWords::shipped().promptWithoutRoutines();
     spec.messages.append(openingMessage(turn->open()));
     spec.answerRequired = false;
     spec.where = "coach_turn.loop";

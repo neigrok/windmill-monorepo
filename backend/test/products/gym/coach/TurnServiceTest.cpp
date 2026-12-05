@@ -3,7 +3,7 @@
 #include "platform/adapters/llm/AgentLoop.h"
 #include "platform/adapters/llm/AiCallBudget.h"
 #include "platform/domain/sync/Jcs.h"
-#include "products/gym/adapters/llm/AnthropicAsk.h"
+#include "products/gym/coach/CoachWords.h"
 
 #include <trantor/utils/Logger.h>
 
@@ -296,7 +296,7 @@ TEST(coach_turn_first_content_is_one_user_message_with_a_cache_point_on_its_last
   const Json::Value& request = h.model->requests[0];
   CHECK_EQ(request["model"].asString(), std::string(kCoachModel));
   CHECK_EQ(request["max_tokens"].asInt(), 2000);
-  CHECK_EQ(request["system"][0]["text"].asString(), coachSystemPrompt(CoachRoutineRule::runs));
+  CHECK_EQ(request["system"][0]["text"].asString(), CoachWords::shipped().prompt());
   CHECK(request["system"][0].isMember("cache_control"));
   REQUIRE_EQ(request["messages"].size(), 1u);
   const Json::Value& content = request["messages"][0]["content"];

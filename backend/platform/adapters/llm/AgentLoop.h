@@ -11,8 +11,6 @@
 
 namespace wm {
 
-// TODO: point products/roadmap/adapters/llm/AnthropicAgent.cpp at this loop (it needs a per-tool callback).
-
 // Translate the MCP tools/list array (`inputSchema`) into the Anthropic Messages `tools` array (`input_schema`).
 Json::Value agentToolCatalog(const Json::Value& mcpTools);
 

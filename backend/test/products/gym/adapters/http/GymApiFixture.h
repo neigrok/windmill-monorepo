@@ -5,7 +5,6 @@
 #include "products/gym/adapters/http/NotesApi.h"
 #include "products/gym/adapters/http/PreferencesApi.h"
 #include "products/gym/adapters/http/ProgramApi.h"
-#include "products/gym/adapters/http/ThreadsApi.h"
 #include "products/gym/adapters/http/TrainingApi.h"
 
 #include "platform/adapters/json/JsonText.h"
@@ -45,13 +44,10 @@ struct Harness {
   ReadOnlyDoor door;
   std::shared_ptr<TrainingService> trainingService =
       std::make_shared<TrainingService>(repo.log, clock, tokens, door);
-  std::shared_ptr<ThreadService> threadService =
-      std::make_shared<ThreadService>(repo.threads, clock, door);
   TrainingApi training{trainingService, doortest::borrowed(door), auth, "https://windmill.works"};
   CatalogApi catalog{doortest::borrowed(repo.catalog), trainingService, auth};
   ProgramApi program{doortest::borrowed(repo.program), auth};
   PreferencesApi preferences{doortest::borrowed(repo.preferences), auth};
-  ThreadsApi threads{threadService, auth};
   NotesApi notes{doortest::borrowed(repo.notes), auth};
   BodyweightApi bodyweight{doortest::borrowed(repo.bodyweight), auth};
 
@@ -88,7 +84,6 @@ struct DoorApis : doortest::Harness {
       std::make_shared<AuthService>(authRepo, email, tokens, clock, footprint, revocations, "https://windmill.works");
   TrainingApi trainingApi{doortest::borrowed(training), doortest::borrowed(door), auth, "https://windmill.works"};
   ProgramApi programApi{doortest::borrowed(repo.program), auth};
-  ThreadsApi threadsApi{doortest::borrowed(threads), auth};
 
   // The cookie stays good for a day of the shared clock, so a case may move it past a stale close.
   DoorApis() {

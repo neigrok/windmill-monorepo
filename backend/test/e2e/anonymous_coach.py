@@ -1,10 +1,13 @@
 import argparse
 import base64
+import hashlib
 import http.client
 import json
 import os
 from pathlib import Path
+import re
 import secrets
+import ssl
 import struct
 import subprocess
 import threading
@@ -13,7 +16,6 @@ import uuid
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import coach_live
 from gym_http import gym_headers
 
 
@@ -84,13 +86,66 @@ def fixture(evidence, port):
     ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
 
 
-class AnonymousCoachProof(coach_live.LiveCoachProof):
+class AnonymousCoachProof:
     def __init__(self, evidence, database, provider):
-        super().__init__(evidence, database)
+        self.evidence = evidence
+        self.database = database
+        self.accounts = json.loads((evidence / "accounts.json").read_text())
         self.provider = provider
         self.results = {"provider": provider, "model": "claude-sonnet-5", "maxOutputTokens": 2000,
                         "generations": [], "checks": {}}
+        self.stage = "initial_allowance"
         self.credentials = []
+
+    def sql(self, statement):
+        result = subprocess.run(["psql", self.database, "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", statement],
+                                check=True, capture_output=True, text=True)
+        return result.stdout.strip()
+
+    def usage(self):
+        return json.loads(self.sql("SELECT json_build_object('rounds',count(*),'costNanos',coalesce(sum(cost_nanos),0),"
+                                   "'unpriced',count(*) FILTER (WHERE cost_nanos IS NULL),'failed',count(*) FILTER "
+                                   "(WHERE outcome <> 'ok')) FROM ai_usage"))
+
+    def check(self, name, condition):
+        self.stage = name
+        self.results["checks"][name] = bool(condition)
+        self.save()
+        if not condition:
+            raise RuntimeError("verification failed: " + name)
+
+    def save(self):
+        (self.evidence / "results.json").write_text(json.dumps(self.results, indent=2))
+
+    def collect_diagnostics(self):
+        self.results["actualCost"] = self.usage()
+        self.results["rounds"] = json.loads(self.sql("SELECT coalesce(json_agg(json_build_object('model',model,'input',input_tokens,'output',output_tokens,'cacheRead',cache_read_tokens,'cacheWrite',cache_write_tokens,'costNanos',cost_nanos) ORDER BY id),'[]') FROM ai_usage"))
+        self.results["reservations"] = json.loads(self.sql("SELECT coalesce(json_agg(json_build_object('tier',tier,'reservedNanos',amount_nanos,'actualNanos',actual_nanos,'state',state,'inputNanos',input_cost_nanos,'outputTokenNanos',output_token_cost_nanos,'minOutputTokens',min_output_tokens,'maxOutputTokens',max_output_tokens,'selectedOutputTokens',(amount_nanos-input_cost_nanos)/output_token_cost_nanos) ORDER BY admitted_at_ms),'[]') FROM ai_budget_reservations"))
+        diagnostics = []
+        admissions = []
+        source = self.evidence / "observer.jsonl"
+        for record in source.read_text().splitlines() if source.exists() else []:
+            envelope = json.loads(record)
+            if "/envelope" not in envelope["path"]:
+                continue
+            for line in envelope["body"].splitlines():
+                try:
+                    payload = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                for item in payload.get("items", []) if isinstance(payload, dict) else []:
+                    admission = re.search(r"ai_output_admission input_nanos=(\d+) output_token_nanos=(\d+) min_tokens=(\d+) max_tokens=(\d+) selected_tokens=(\d+) code=([a-z_]{1,40})", item.get("body", ""))
+                    if admission:
+                        values = admission.groups()
+                        admissions.append(dict(zip(["inputNanos", "outputTokenNanos", "minTokens", "maxTokens", "selectedTokens"], map(int, values[:5])), code=values[5]))
+                    _, marker, data = item.get("body", "").partition("anthropic_stream_diagnostic=")
+                    if marker:
+                        diagnostic, _ = json.JSONDecoder().raw_decode(data)
+                        diagnostics.append({name: value for name, value in diagnostic.items()
+                            if name in {"httpStatus", "curlCode", "providerError", "parserFailure", "messageStarted", "messageComplete", "cancelled", "callbackFailed"}})
+        self.results["providerDiagnostics"] = diagnostics
+        self.results["admissionDiagnostics"] = admissions
+
 
     def call(self, method, path, body=None, credential=None, account=None):
         connection = http.client.HTTPConnection("127.0.0.1", 8088, timeout=30)
@@ -164,7 +219,7 @@ class AnonymousCoachProof(coach_live.LiveCoachProof):
                     [("back-squat", [5, 5, 5]), ("bench-press", [8, 8, 8]), ("barbell-row", [8, 8, 8])],
                     [("deadlift", [5, 5]), ("overhead-press", [8, 8, 8]), ("lat-pulldown", [10, 10, 10])]]))
         self.check("no_account_creation", int(self.sql("SELECT count(*) FROM users")) == initial_users)
-        self.check("no_account_gym_writes_or_images", self.sql("SELECT (SELECT count(*) FROM gym_routines)+(SELECT count(*) FROM gym_sessions)+(SELECT count(*) FROM gym_ask_threads)+(SELECT count(*) FROM gym_ask_attachments)+(SELECT count(*) FROM gym_notes)+(SELECT count(*) FROM gym_write_receipts)") == "0")
+        self.check("no_account_gym_writes", self.sql("SELECT (SELECT count(*) FROM gym_routines)+(SELECT count(*) FROM gym_sessions)+(SELECT count(*) FROM gym_notes)+(SELECT count(*) FROM gym_write_receipts)") == "0")
         self.check("only_digest_and_result_persist", self.sql("SELECT count(*) FROM gym_coach_onboarding WHERE length(input_hash)<>64 OR payload::text LIKE '%ANONYMOUS_PRIVATE_CANARY%' OR payload::text LIKE '%base64%'") == "0")
         own_request, own_result = generations["goal"]
         status, hidden, _ = self.call("GET", "/v1/gym/coach/onboarding/" + own_request["requestId"], credential=issued["program"])
@@ -186,11 +241,9 @@ class AnonymousCoachProof(coach_live.LiveCoachProof):
             _, policy = self.generate("account_required", issued["program"], {"mode": "conversation", "text": "fixture_account_required", "context": []}, expected="failed")
             self.check("typed_account_required_without_account_writes", policy["errorCode"] == "account_required" and policy["message"] == "" and policy["routines"] == [] and
                        all(self.sql("SELECT count(*) FROM " + table) == "0" for table in ("gym_routines", "gym_notes", "gym_proposals")))
-        for path in ("/v1/gym/threads", "/v1/gym/exercises", "/v1/gym/routines", "/v1/gym/threads/thr_private/attachments/img_private"):
+        for path in ("/v1/gym/exercises", "/v1/gym/routines"):
             status, _, _ = self.call("GET", path, credential=issued["goal"])
             self.check("account_route_locked_" + path.split("/")[-1], status == 401)
-        status, _, _ = self.call("POST", "/v1/gym/ask", {"thread": "thr_private", "question": "Read my account"}, issued["goal"])
-        self.check("full_coach_locked", status == 401)
         status, bound, _ = self.call("POST", "/v1/ai/installations/bind", {}, issued["goal"], "free")
         self.check("verified_bind_and_attribution", status == 200 and bound.get("bound") and bound["allowance"]["used"] == own_result["allowance"]["used"] and bound["allowance"]["limit"] == "0.250000000")
         status, current, _ = self.call("GET", "/v1/ai/installations/current", credential=issued["goal"])
@@ -240,6 +293,55 @@ class AnonymousCoachProof(coach_live.LiveCoachProof):
         print(json.dumps({"completed": True, "checks": len(self.results["checks"]), "actualCost": self.results["actualCost"]}))
 
 
+def prepare(evidence, database):
+    evidence.mkdir(parents=True, exist_ok=True)
+    evidence.chmod(0o700)
+    accounts = {}
+    for role in ["free", "free_photo", "owner"]:
+        token, account = secrets.token_hex(32), str(uuid.uuid4())
+        email = "coach-live-" + role + "@example.com"
+        accounts[role] = {"account": account, "token": token, "email": email}
+        statement = (f"INSERT INTO users(id,email) VALUES('{account}','{email}'); INSERT INTO sessions(token_hash,user_id,expires_ms) "
+                     f"VALUES('{hashlib.sha256(token.encode()).hexdigest()}','{account}',{int(time.time()*1000)+3600000});")
+        subprocess.run(["psql", database, "-X", "-v", "ON_ERROR_STOP=1", "-q", "-c", statement], check=True, capture_output=True)
+    (evidence / "accounts.json").write_text(json.dumps(accounts))
+    (evidence / "accounts.json").chmod(0o600)
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(evidence / "key.pem"),
+                    "-out", str(evidence / "cert.pem"), "-days", "1", "-subj", "/CN=localhost",
+                    "-addext", "subjectAltName=DNS:localhost,DNS:api.resend.com,IP:127.0.0.1"], check=True, capture_output=True)
+    ca = Path("/etc/ssl/certs/ca-certificates.crt")
+    if not ca.exists():
+        ca = Path("/etc/ssl/cert.pem")
+    (evidence / "ca-bundle.pem").write_bytes(ca.read_bytes() + (evidence / "cert.pem").read_bytes())
+
+
+def observe(evidence, mail_port):
+    lock = threading.Lock()
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length", "0"))).decode()
+            with lock:
+                with (evidence / "observer.jsonl").open("a") as out:
+                    out.write(json.dumps({"path": self.path, "body": body}) + "\n")
+            answer = b'{"id":"local-mail-receipt","code":200}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(answer)))
+            self.end_headers()
+            self.wfile.write(answer)
+        def log_message(self, *_):
+            pass
+    servers = []
+    for port in ([mail_port] if mail_port else []) + [9443]:
+        server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(evidence / "cert.pem", evidence / "key.pem")
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        servers.append(server)
+    threading.Event().wait()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["prepare", "observe", "fixture", "verify"])
@@ -250,7 +352,7 @@ def main():
     parser.add_argument("--port", type=int, default=8097)
     args = parser.parse_args()
     if args.mode == "observe":
-        coach_live.observe(args.evidence, args.mail_port)
+        observe(args.evidence, args.mail_port)
         return
     if args.mode == "fixture":
         fixture(args.evidence, args.port)
@@ -259,7 +361,7 @@ def main():
     if not (database.startswith("wm_anonymous_coach_") or database == "anonymous_coach_live"):
         raise SystemExit("Use an isolated anonymous Coach verification database.")
     if args.mode == "prepare":
-        coach_live.prepare(args.evidence, args.database)
+        prepare(args.evidence, args.database)
         (args.evidence / "installation-key").write_text(secrets.token_hex(32))
         (args.evidence / "installation-key").chmod(0o600)
         return

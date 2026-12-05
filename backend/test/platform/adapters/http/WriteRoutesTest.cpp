@@ -228,22 +228,6 @@ TEST(write_http_expected_refusals_never_create_issues_and_unsafe_codes_are_disca
            std::string("not-a-root"));
 }
 
-TEST(write_http_coach_routine_confirmation_refusals_log_their_codes) {
-  const std::string confirm = "gym.coach.routine.confirm";
-  CHECK_EQ(writeHttpOutcome(error(drogon::k404NotFound, "private", "coach-draft-not-found"), confirm),
-           std::string("coach-draft-not-found"));
-  CHECK_EQ(writeHttpOutcome(error(drogon::k409Conflict, "private", "ask-generation-active"), confirm),
-           std::string("ask-generation-active"));
-  CHECK_EQ(writeHttpOutcome(error(drogon::k409Conflict, "private", "routine-save-in-progress"), confirm),
-           std::string("routine-save-in-progress"));
-  CHECK_EQ(writeHttpOutcome(error(drogon::k422UnprocessableEntity, "private", "coach-draft-invalid"), confirm),
-           std::string("coach-draft-invalid"));
-  CHECK_EQ(writeHttpOutcome(error(drogon::k503ServiceUnavailable, "private", "gym-engine-unavailable"), confirm),
-           std::string("gym-engine-unavailable"));
-  CHECK_EQ(writeHttpOutcome(error(drogon::k503ServiceUnavailable, "routine could not be saved; try again shortly"), confirm),
-           std::string("failed"));
-}
-
 TEST(write_http_coach_turn_refusals_log_their_codes_and_a_vendor_failure_stays_an_issue) {
   const std::string open = "gym.coach.turn.open";
   for (const char* code : {"coach-busy", "anonymous_ai_unavailable", "concurrency_exhausted", "free_day_exhausted",
@@ -279,9 +263,8 @@ TEST(write_http_ai_allowance_and_funding_refusals_keep_their_codes_without_issue
       {"ai.installation.issue", "installation_rate_limited", drogon::k429TooManyRequests},
       {"ai.installation.bind", "installation_bound", drogon::k409Conflict},
       {"ai.installation.issue", "invalid_installation", drogon::k401Unauthorized},
-      {"gym.POST.v1.gym.ask", "subject_exhausted", drogon::k429TooManyRequests}};
-  for (const auto* operation : {"gym.POST.v1.gym.ask", "roadmap.POST.v1.trees.id.tend",
-                                "journal.POST.v1.journal.transcribe"})
+      {"gym.coach.turn.open", "subject_exhausted", drogon::k429TooManyRequests}};
+  for (const auto* operation : {"gym.coach.turn.open", "journal.POST.v1.journal.transcribe"})
     for (const auto* code : {"free_month_exhausted", "free_day_exhausted", "subject_exhausted",
                              "debt_outstanding", "concurrency_exhausted", "funding_required", "device_bound",
                              "unconfigured", "unsupported_ai_pricing", "device_verification_required"})
@@ -312,9 +295,9 @@ TEST(write_http_accounting_and_unknown_server_failures_still_create_one_issue) {
   std::vector<Failure> failures{
       {"platform.POST.v1.unrelated", "free_day_exhausted"},
       {"platform.POST.v1.unrelated", "subscriptions_unavailable"},
-      {"gym.POST.v1.gym.ask", "free_day_exhausted", drogon::k500InternalServerError}};
-  for (const auto* operation : {"gym.POST.v1.gym.ask", "roadmap.POST.v1.trees.id.tend",
-                                "journal.POST.v1.journal.transcribe", "platform.GET.v1.ai.allowance"})
+      {"gym.coach.turn.open", "free_day_exhausted", drogon::k500InternalServerError}};
+  for (const auto* operation : {"gym.coach.turn.open", "journal.POST.v1.journal.transcribe",
+                                "platform.GET.v1.ai.allowance"})
     for (const auto* code : {"ai_accounting_unavailable", "PRIVATE UNKNOWN CODE", ""})
       failures.push_back({operation, code});
   for (const auto& failure : failures) {
@@ -553,10 +536,8 @@ TEST(write_http_registered_retired_routes_equal_the_gym_retirement_ledger) {
   for (const auto& route : registeredWriteRoutes()) {
     if (!route.retired || (route.product != "gym" && route.product != "journal")) continue;
     CHECK_EQ(route.door, std::string("rest"));
-    for (const auto method : route.methods) {
-      CHECK(mutatingMethod(method));
+    for (const auto method : route.methods)
       CHECK(registered[route.product].emplace(std::string(drogon::to_string_view(method)), route.path).second);
-    }
   }
   CHECK_FALSE(registered.contains("journal"));
 
@@ -568,7 +549,7 @@ TEST(write_http_registered_retired_routes_equal_the_gym_retirement_ledger) {
     if ((*match)[3].str() != "Retire") continue;
     CHECK(ledger.emplace((*match)[1].str(), (*match)[2].str()).second);
   }
-  CHECK_EQ(registered["gym"].size(), std::size_t{20});
+  CHECK_EQ(registered["gym"].size(), std::size_t{28});
   CHECK_EQ(registered["gym"], ledger);
 }
 

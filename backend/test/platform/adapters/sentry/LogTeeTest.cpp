@@ -48,8 +48,8 @@ TEST(log_tee_keeps_the_message_and_moves_the_source_out_of_it) {
 
 // The body is prose and may contain the same separator trantor uses, so the split takes the last one and only when the tail really is file:line.
 TEST(log_tee_does_not_mistake_a_dash_in_the_message_for_a_source) {
-  const TrantorLine spaced = parse(emitted("WARN", "tending: reaped 3 run(s) - stranded by a restart"));
-  CHECK_EQ(spaced.body, std::string("tending: reaped 3 run(s) - stranded by a restart"));
+  const TrantorLine spaced = parse(emitted("WARN", "reminders: swept 3 due - 2 sent"));
+  CHECK_EQ(spaced.body, std::string("reminders: swept 3 due - 2 sent"));
   CHECK_EQ(spaced.source, std::string("Main.cc:42"));
 
   const std::string bare = "20260802 09:12:33.123456 UTC 1234567 ERROR sentry capture dropped\n";

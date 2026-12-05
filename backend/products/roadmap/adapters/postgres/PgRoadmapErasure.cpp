@@ -19,7 +19,6 @@ AccountErasure roadmapAccountErasure() {
       "DELETE FROM tree_og_videos WHERE tree_id IN " + owned,
       "DELETE FROM tree_ops WHERE tree_id IN " + owned,
       "DELETE FROM node_progress WHERE tree_id IN " + owned + " OR user_id = $1::uuid::text",
-      "DELETE FROM tend_runs WHERE tree_id IN " + owned + " OR user_id = $1::uuid",
       "DELETE FROM trees WHERE owner_id = $1::uuid RETURNING id",
   }, {}};
 }
