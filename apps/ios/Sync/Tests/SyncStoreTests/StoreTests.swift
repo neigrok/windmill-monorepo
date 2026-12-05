@@ -181,6 +181,60 @@ struct StoreTests {
     }
   }
 
+  // A planner that reads or writes a part of the replica its load left out fails its transaction with that part, whether
+  // it goes on to plan a write or throws: nothing it planned is written, and the next transaction commits.
+  @Test(arguments: ["row", "view", "row write", "spent ids", "entries", "notices", "journal"])
+  func aPlannerReadingWhatItsLoadLeftOutFailsItsTransaction(_ read: String) throws {
+    struct PlannerFault: Error {}
+    let store = try Store.inMemory(registry: Self.probe)
+    _ = try store.write(.firstLaunch) { _ in Planned((), try Self.seed()) }
+    let before = try store.read { try $0.device(rows: true).json }
+    let unread = RecordKey("card", "card0002")
+    let plan = { (shortRead: Bool, fault: Bool) throws -> Written<Void> in
+      try store.write(.settle) { tx in
+        var replica = try #require(try tx.replica("rp_1", reads: [Self.scope: RowSelection(keys: [RecordKey("card", "card0001")])],
+                                                  entries: EntrySelection(), journal: .unread))
+        if shortRead {
+          switch read {
+          case "row": _ = replica.rows(Self.scope).row(unread)
+          case "view": _ = try ScopeView(replica, Self.scope, .stored, registry: Self.probe).record(unread)
+          case "row write": replica.apply(.deleteRow(.tree("b_00000001"), unread))
+          case "spent ids": _ = replica.spentIDs(.tree("b_00000001"))
+          case "entries": _ = replica.outbox
+          case "notices": _ = replica.notices
+          default: _ = replica.journal
+          }
+        }
+        replica.apply(.putDeviceRow(product: "probe", key: "planned", "yes"))
+        if fault { throw PlannerFault() }
+        return Planned((), replica.batch)
+      }
+    }
+    let part: LoadedPart = switch read {
+    case "row", "view", "row write": .rows
+    case "spent ids": .spentIds
+    case "entries": .entries
+    case "notices": .notices
+    default: .journal
+    }
+    #expect(throws: StoreError.unloaded(part)) { try plan(true, false) }
+    #expect(throws: StoreError.unloaded(part)) { try plan(true, true) }
+    #expect(try store.read { try $0.device(rows: true).json } == before)
+    #expect(Store.failureKind(StoreError.unloaded(part)) == "unloaded")
+    _ = try plan(false, false)
+    #expect(try store.read { try $0.device(rows: true).activeReplica.deviceRows } == ["probe": ["planned": "yes"]])
+  }
+
+  // A read that reads what its load left out fails as a write does, and the next read answers.
+  @Test func aReadOfWhatItsLoadLeftOutFails() throws {
+    let store = try Store.inMemory(registry: Self.probe)
+    _ = try store.write(.firstLaunch) { _ in Planned((), try Self.seed()) }
+    #expect(throws: StoreError.unloaded(.journal)) {
+      try store.read { tx in try #require(try tx.replica("rp_1", entries: EntrySelection(), journal: .unread)).journal.acts.count }
+    }
+    #expect(try store.read { tx in try #require(try tx.replica("rp_1")).journal.acts.count } == 0)
+  }
+
   @Test(arguments: [false, true])
   func changedEpochSuccessesAndTheirProductWritesCommitTogetherAcrossSlices(committed: Bool) throws {
     let callbacks: CommandResultDeviceWrites = { _, result, _, rows in

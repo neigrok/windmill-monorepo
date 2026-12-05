@@ -225,7 +225,7 @@ struct SilentFold {
   }
 
   func apply(to replica: inout LoadedReplica) throws {
-    precondition(!reachesUnreadEntries, "a silent fold of \(replica.id) reaches entries its load did not read")
+    replica.unloadedReads.require(!reachesUnreadEntries, .entries, "a silent fold of \(replica.id) reaches entries its load did not read")
     for (entry, event) in ending { try replica.move(entry.localId, event) }
     for (entry, part) in parts {
       replica.update(entry: entry.localId) { _ = Dependents.remove(part, from: &$0) }

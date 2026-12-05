@@ -58,7 +58,10 @@ capacity is not tried again until the count changes. A push answer to an opted e
 as decode and changes nothing. A push result whose restamp cannot read a later entry at its receipt's records, or
 patch it in place, fails its transaction whole, as any engine write that throws, and reports `storage_write`. A stored
 entry that a push result or numbering finds is not JSON, or does not decode, reports `storage_write` as storage, not
-sqlite. An `ok` whose scoped receipt (engine E-7) or inverse outcomes (K-3) do
+sqlite. A planner that reads or writes a part of a replica its transaction's load left out (rows, spent ids, outbox entries,
+notices or the journal: a loader bug) fails that transaction, which writes nothing, and reports `storage_write` as
+unloaded, or `storage_read` from a read; the part stays in the error and never leaves the phone. The app keeps running
+over the store as it was. An `ok` whose scoped receipt (engine E-7) or inverse outcomes (K-3) do
 not decode still acknowledges its entry with no receipt, ending its predictions until the pull brings
 the rows, and reports `sync_admission` as malformed, as a 400 answer does; a receipt's ids never leave
 the phone. A settling slice (engine §7.5 step 2), after a pull's page or a live frame, that fails other than in storage

@@ -5,7 +5,8 @@ import SyncTesting
 import Testing
 
 // A partially loaded replica answers only for what its Action loaded: a planner reading any other row, outbox entry or
-// notice is a loader bug, and the process traps instead of deciding from what it never saw.
+// notice is a loader bug. Outside a store transaction, as here, the process traps instead of deciding from what it never
+// saw; inside one the read is recorded and the transaction fails (`StoreTests`).
 
 struct ModelTests {
   @Test func bulkEntryMetadataMatchesIndividualUpdatesExactly() throws {
@@ -58,6 +59,26 @@ struct ModelTests {
     #expect(bulk.batch.writes == individual.batch.writes)
     #expect(bulk.batch.events == individual.batch.events)
     #expect(bulk.batch.change == individual.batch.change)
+  }
+
+  // A replica whose reads a transaction records answers what was loaded, and its rows and views report there too: the
+  // first part read but not loaded is the one the transaction fails with.
+  @Test func aRecordedReadAnswersFromWhatWasLoadedAndKeepsTheFirstPart() throws {
+    let unloadedReads = UnloadedReads()
+    let row = Row(key: RecordKey("card", "card0001"), seq: 1)
+    let replica = LoadedReplica(
+      meta: ReplicaMeta(replica: "rp_1", state: .anon), entries: EntrySelection(),
+      confirmed: [.product("probe"): Rows(loaded: [row], keys: [row.key], types: [], empty: false)], notices: nil, journal: .unread,
+      wholeScopes: false, unloadedReads: unloadedReads)
+    #expect(replica.rows(.product("probe")).row(row.key) == row)
+    #expect(unloadedReads.part == nil)
+    #expect(replica.rows(.product("probe")).rows(ofType: "card") == [row])
+    #expect(unloadedReads.part == .rows)
+    #expect(replica.notices == [])
+    #expect(replica.journal.acts == [])
+    #expect(replica.outbox == [])
+    #expect(replica.spentIDs(.product("other")) == [:])
+    #expect(unloadedReads.part == .rows)
   }
 
   @Test func readingARowTheLoadDidNotCoverTraps() async {

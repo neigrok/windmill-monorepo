@@ -84,18 +84,18 @@ public struct ScopeView: Sendable {
 
   // The folded record, visible or not; nil when no row, delta or prediction names it.
   public func record(_ key: RecordKey) -> ViewRecord? {
-    precondition(covers(key), "\(key) was viewed but its row was not loaded")
+    coverage.unloadedReads.require(covers(key), .rows, "\(key) was viewed but its row was not loaded")
     return loaded[key]
   }
 
   // Every record of a type, visible or not, in record order.
   public func records(ofType type: String) -> [ViewRecord] {
-    precondition(covers(type: type), "the records of \(type) were viewed but not loaded")
+    coverage.unloadedReads.require(covers(type: type), .rows, "the records of \(type) were viewed but not loaded")
     return loaded.values.filter { $0.key.type.utf8.elementsEqual(type.utf8) }.sorted { $0.key < $1.key }
   }
 
   public var all: [ViewRecord] {
-    precondition(coverage.coverage == .all, "every record was viewed but not every row was loaded")
+    coverage.unloadedReads.require(coverage.coverage == .all, .rows, "every record was viewed but not every row was loaded")
     return loaded.values.sorted { $0.key < $1.key }
   }
 
@@ -109,7 +109,7 @@ public struct ScopeView: Sendable {
 
   // capCount(t) over this view.
   public func visibleCount(_ type: String) -> Int {
-    precondition(covers(type: type), "the records of \(type) were viewed but not loaded")
+    coverage.unloadedReads.require(covers(type: type), .rows, "the records of \(type) were viewed but not loaded")
     return loaded.values.count { $0.key.type.utf8.elementsEqual(type.utf8) && isVisible($0) }
   }
 

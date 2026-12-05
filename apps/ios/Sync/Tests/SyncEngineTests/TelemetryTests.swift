@@ -763,6 +763,33 @@ struct TelemetryTests {
     #expect(recorder.failures == [Recorded(name: "storage_write", kind: "storage", properties: [:], durationMs: nil)])
   }
 
+  // An engine write whose planner reads what its load left out reports `storage_write` as unloaded, once, with nothing
+  // of the replica, writes nothing, and the next write commits; an engine read that does reports `storage_read`.
+  @Test func aWriteReadingWhatItsLoadLeftOutReportsOnceAsUnloaded() async throws {
+    let recorder = Recorder()
+    let rig = try Rig(account: "A", telemetry: recorder)
+    let before = try rig.store.read { try $0.device(rows: true).json }
+    #expect(throws: StoreError.unloaded(.journal)) {
+      try rig.engine.core.write { store, _ in
+        try store.write(.settle) { tx in
+          var replica = try #require(try tx.replica(try tx.activeReplica(), entries: EntrySelection(), journal: .unread))
+          _ = replica.journal
+          replica.apply(.putDeviceRow(product: "probe", key: "planned", "yes"))
+          return Planned((), replica.batch)
+        }
+      }
+    }
+    #expect(try rig.store.read { try $0.device(rows: true).json } == before)
+    try rig.commit(Gesture(changes: [Rig.card("card0001", "a")], gestureId: "g1"))
+    #expect(try rig.outbox() == ["g1/0 ready"])
+    #expect(throws: StoreError.unloaded(.notices)) {
+      try rig.engine.core.storageRead { tx in try #require(try tx.replica(try tx.activeReplica(), journal: .unread)).notices }
+    }
+    await drain(rig.engine.core.telemetry)
+    #expect(recorder.failures == [Recorded(name: "storage_write", kind: "unloaded", properties: [:], durationMs: nil),
+                                  Recorded(name: "storage_read", kind: "unloaded", properties: [:], durationMs: nil)])
+  }
+
   @Test func doubtAtTheBackoffCeilingReportsOnceUntilARowsPageSettlesIt() async throws {
     let recorder = Recorder()
     let rig = try Rig(account: "A", telemetry: recorder)
