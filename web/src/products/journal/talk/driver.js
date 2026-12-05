@@ -337,6 +337,9 @@ export class TalkDriver {
   async recover() {
     if (this.pressing !== null || this.running || this.recovering || this.seatChanging || this.locking) return;
     this.waitsToRecover = false;
+    let marked = false;
+    try { marked = this.store.read(this.store.binding()).held.mark !== null; } catch { /* Nothing is recovered from a store that cannot be read. */ }
+    if (!marked) return;
     if (!this.holdsLock) {
       this.locking = true;
       const held = await this.tabs.hold(localDay());
