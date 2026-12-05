@@ -4239,8 +4239,9 @@ signed-out written pages to an account that already holds pages; an empty accoun
 stay in today's tables and REST; no first-run iOS screen consumes them. Page admission still
 announces accepted page changes to their existing watcher. Nudge settings, delivery ledger and
 mail sweeps stay on REST; the adaptive rhythm is a device computation, and native first run has
-no nudge surface. Transcription stays REST and creates no page: later voice text saves with
-`source = spoken`, without audio in the engine. Search and threads are device computations;
+no nudge surface. Talk transcribes through the AI service's live door, not the backend, and its
+words save as page writes with `source = spoken`, without audio in the engine
+([Journal Talk](journal-talk.md)). Search and threads are device computations;
 week/year/zoom are read models over pages; export stays its current REST door. None needs an
 extra synced type for first run, and native exposes no placeholder control for a deferred feature.
 

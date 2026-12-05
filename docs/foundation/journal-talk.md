@@ -457,13 +457,8 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 
 ## §12 Gaps this build closes
 
-- The web never marks a page `spoken`, though the journal's architecture says it does.
-- The web's Talk sheet still says what happens to the audio, which R-18 leaves to the privacy policy.
 - The floor of §5.2 as written stops counting speech once no whole quiet second is in the last ten.
   It is revised from recordings (roadmap node `m2-revise-the-pause-floor`).
-
-The build makes false, and corrects in the same change, the sync engine's line that transcription
-stays a backend route and the journal architecture's account of Talk.
 
 ## §13 Rulings
 
