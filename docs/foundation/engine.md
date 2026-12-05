@@ -2711,7 +2711,9 @@ before its own result is recorded; its resend then carries another digest, the s
   it: a scope a peer changed is read again, and one a peer brought to the device after the tab opened is read
   the first time. No read answers a scope whose stored rows the tab has not read. What is whole is the answer:
   a tab holding a scope's rows from its last publication may take only the rows the store wrote since, so a
-  publication costs what its change wrote, not what the scope holds.
+  publication costs what its change wrote, not what the scope holds. A publication after the tab's own write answers
+  what that write committed from what the tab holds, and reads the store only for a scope whose rows it does not
+  hold whole; one after a peer's change reads the store.
 
 #### Downgrades
 
@@ -2739,14 +2741,18 @@ A native build can run over a store a newer build wrote, as a build rolled back 
   which v6 reads and writes, stays and holds nothing v7 wrote. A build of v6 over it reads no act a newer build
   journaled, so its Undo of such an act is unavailable, never a restore from an act it misreads; the acts it journals
   itself go to `journal_act` whole, and the entries it writes, which hold no guard rows, are marked by triggers on the
-  outbox, whose marks outlive the entries. The next open of v7, in one transaction after its migrations, first marks
+  outbox, whose marks outlive the entries. Every build writes an entry by an upsert, and SQLite runs a trigger's insert
+  under the upsert's conflict policy, so since v8 a trigger marks an entry only while it holds no mark: such a build
+  writes an entry again, as its numbering and its ACK do, without meeting the mark its first write left. The next
+  open of v7 or later, in one transaction after its migrations, first marks
   unavailable each source of an act of v7 that such a build answered or removed with no attempt in its replica's
   epoch, since v6 records none for an act it cannot read, so that act's Undo skips the target `history-changed` and
   restores nothing it cannot prove (§7.3); then it splits each act v6 journaled into its head and preimages, writes
   each marked entry's guard rows, and reads every replica's journal flag again, which v6 computes without
   `reversible_act`. A record that open cannot decode is left as it stands and counted, the rest is taken in, the
-  store opens, and the engine reports the count (`storage_read`, `decode`). `MigrationTests` holds the round trip where
-  v6 does not push: every act, preimage and guard reads whole, and each act's Undo answers as on a phone that never
+  store opens, and the engine reports the count (`storage_read`, `decode`). A build of v6 is played by its own entry
+  statements (`BuildOfV6`). `MigrationTests` holds a store of v7 opening at v8 and a build of v6 writing an entry twice
+  over it, and the round trip where v6 does not push: every act, preimage and guard reads whole, and each act's Undo answers as on a phone that never
   left v7; `DowngradeTests` holds the one where v6 pushes and pulls the act's source: its Undo settles with that target
   skipped, where a phone that never left v7 restores it. Kotlin's store keeps an act as one record, and changes no
   schema here.

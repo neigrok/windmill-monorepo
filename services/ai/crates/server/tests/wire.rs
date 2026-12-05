@@ -129,8 +129,10 @@ fn sample_grants() -> Vec<Grant> {
         reference: "period-vector".to_owned(),
         account_id: "account-vector".to_owned(),
         source: GrantSource::Subscription,
+        requested_start: Some(1800000000000),
         period: Period::new(1800000000000, 1802592000000).unwrap(),
         closed_at: None,
+        budget_id: 2,
         amount: usd("7"),
         spent: usd("0.1"),
         held: usd("0.2"),
@@ -642,13 +644,15 @@ async fn funding_and_correction_http_responses_match_shared_contract() {
     };
     let fixture = fixtures();
     let fund = &fixture["internalRequests"]["fund"];
-    for (path, index) in [
-        ("/internal/v1/grants/period-vector", 0),
-        ("/internal/v1/grants/period-vector", 1),
-        ("/internal/v1/grants/overlap", 2),
+    let mut elsewhere = fund.clone();
+    elsewhere["accountId"] = json!("account-other");
+    for (path, body, index) in [
+        ("/internal/v1/grants/period-vector", fund, 0),
+        ("/internal/v1/grants/period-vector", fund, 1),
+        ("/internal/v1/grants/period-vector", &elsewhere, 2),
     ] {
         assert_eq!(
-            test.internal("PUT", path, Some(fund), true).await,
+            test.internal("PUT", path, Some(body), true).await,
             (200, fixture["grantOutcomes"][index].clone())
         );
     }
@@ -664,58 +668,22 @@ async fn funding_and_correction_http_responses_match_shared_contract() {
             (200, fixture["grantOutcomes"][3].clone())
         );
     }
-    assert_eq!(
-        test.internal(
-            "POST",
-            "/internal/v1/grants/period-vector/close",
-            Some(&fixture["internalRequests"]["close"]),
-            true
-        )
-        .await,
-        (200, fixture["grantOutcomes"][0].clone())
-    );
-    let mut replacement = fund.clone();
-    replacement["period"]["start"] = fixture["internalRequests"]["close"]["closedAt"].clone();
-    assert_eq!(
-        test.internal(
-            "PUT",
-            "/internal/v1/grants/replacement",
-            Some(&replacement),
-            true
-        )
-        .await,
-        (200, fixture["grantOutcomes"][0].clone())
-    );
-    assert_eq!(
-        test.internal(
-            "POST",
-            "/internal/v1/grants/period-vector/reopen",
-            None,
-            true
-        )
-        .await,
-        (200, fixture["grantOutcomes"][2].clone())
-    );
-    assert_eq!(
-        test.internal(
-            "POST",
-            "/internal/v1/grants/replacement/close",
-            Some(&fixture["internalRequests"]["close"]),
-            true
-        )
-        .await,
-        (200, fixture["grantOutcomes"][0].clone())
-    );
-    assert_eq!(
-        test.internal(
-            "POST",
-            "/internal/v1/grants/period-vector/reopen",
-            None,
-            true
-        )
-        .await,
-        (200, fixture["grantOutcomes"][0].clone())
-    );
+    for path in [
+        "/internal/v1/grants/period-vector/close",
+        "/internal/v1/grants/period-vector/reopen",
+    ] {
+        assert_eq!(
+            test.internal(
+                "POST",
+                path,
+                path.ends_with("close")
+                    .then_some(&fixture["internalRequests"]["close"]),
+                true
+            )
+            .await,
+            (200, fixture["grantOutcomes"][0].clone())
+        );
+    }
     let identity = Identity {
         principal: Principal::Account("account-vector".to_owned()),
         plan: Plan::None,
@@ -728,6 +696,7 @@ async fn funding_and_correction_http_responses_match_shared_contract() {
         .ledger
         .admit(
             Admission {
+                attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
                 identity,
                 caller_id: CallerId::new("abcdefghijklmnopqrstuv".to_owned()).unwrap(),
                 label: "other".to_owned(),
@@ -803,17 +772,18 @@ async fn funding_and_correction_http_responses_match_shared_contract() {
 }
 
 #[tokio::test]
-async fn the_grants_door_funds_the_rest_of_a_renewal_dated_inside_the_period_it_renews() {
+async fn the_grants_door_stores_each_period_as_sent_and_a_close_until_its_reopen() {
     let Some(test) = TestService::new(None, None).await else {
         return;
     };
     let fixture = fixtures();
-    let (november, charged, refunded, december, renewal_end) = (
+    let (november, november_15, charged, refunded, december, december_15) = (
         1_793_491_200_000_i64,
+        1_794_700_800_000_i64,
         1_796_068_800_000_i64,
         1_796_076_000_000_i64,
         1_796_083_200_000_i64,
-        1_798_660_800_000_i64,
+        1_797_292_800_000_i64,
     );
     let outcome = |index: usize| (200, fixture["grantOutcomes"][index].clone());
     let fund = |start: i64, end: i64| {
@@ -847,23 +817,28 @@ async fn the_grants_door_funds_the_rest_of_a_renewal_dated_inside_the_period_it_
     };
     let funded = json!([
         grant(1, "november", (november, december), None),
-        grant(2, "renewal", (december, renewal_end), None)
+        grant(2, "second", (november_15, december_15), None),
+        grant(3, "inside", (charged, december), None)
     ]);
     for (path, body, answer) in [
         ("/internal/v1/grants/november", fund(november, december), 0),
-        ("/internal/v1/grants/renewal", fund(charged, renewal_end), 0),
-        ("/internal/v1/grants/renewal", fund(charged, renewal_end), 1),
         (
-            "/internal/v1/grants/renewal",
-            fund(december, renewal_end),
+            "/internal/v1/grants/second",
+            fund(november_15, december_15),
+            0,
+        ),
+        (
+            "/internal/v1/grants/second",
+            fund(november_15, december_15),
             1,
         ),
+        ("/internal/v1/grants/second", fund(november, december_15), 2),
         (
-            "/internal/v1/grants/renewal",
-            fund(december + 1, renewal_end),
+            "/internal/v1/grants/second",
+            fund(november_15 + 1, december_15),
             2,
         ),
-        ("/internal/v1/grants/inside", fund(charged, december), 2),
+        ("/internal/v1/grants/inside", fund(charged, december), 0),
     ] {
         assert_eq!(
             test.internal("PUT", path, Some(&body), true).await,
@@ -873,30 +848,36 @@ async fn the_grants_door_funds_the_rest_of_a_renewal_dated_inside_the_period_it_
         );
     }
     assert_eq!(grants().await, (200, funded.clone()));
-    let mut close = fixture["internalRequests"]["close"].clone();
-    close["closedAt"] = json!(refunded);
-    assert_eq!(
-        test.internal(
-            "POST",
-            "/internal/v1/grants/renewal/close",
-            Some(&close),
-            true
-        )
-        .await,
-        outcome(0)
-    );
+    let close = |closed_at: i64| {
+        let mut body = fixture["internalRequests"]["close"].clone();
+        body["closedAt"] = json!(closed_at);
+        body
+    };
+    for closed_at in [refunded, december_15, charged] {
+        assert_eq!(
+            test.internal(
+                "POST",
+                "/internal/v1/grants/second/close",
+                Some(&close(closed_at)),
+                true
+            )
+            .await,
+            outcome(0)
+        );
+    }
     assert_eq!(
         grants().await,
         (
             200,
             json!([
                 grant(1, "november", (november, december), None),
-                grant(2, "renewal", (december, renewal_end), Some(refunded))
+                grant(2, "second", (november_15, december_15), Some(charged)),
+                grant(3, "inside", (charged, december), None)
             ])
         )
     );
     assert_eq!(
-        test.internal("POST", "/internal/v1/grants/renewal/reopen", None, true)
+        test.internal("POST", "/internal/v1/grants/second/reopen", None, true)
             .await,
         outcome(0)
     );
@@ -905,25 +886,19 @@ async fn the_grants_door_funds_the_rest_of_a_renewal_dated_inside_the_period_it_
 }
 
 #[tokio::test]
-async fn the_grants_door_line_says_what_each_fund_did_in_fixed_words() {
+async fn the_grants_door_line_names_the_operation_and_its_answer_in_fixed_words() {
     let Some(test) = TestService::new(None, None).await else {
         return;
     };
     let logs = Captured::new(Keep::EveryLine);
     let _capturing = logs.start();
     let fixture = fixtures();
-    let (october_15, november, november_10, november_25) = (
-        1_792_022_400_000_i64,
+    let (november, november_10, november_15, december, december_15) = (
         1_793_491_200_000_i64,
         1_794_268_800_000_i64,
-        1_795_564_800_000_i64,
-    );
-    let (charged, december, december_15, december_25, renewal_end) = (
-        1_796_068_800_000_i64,
+        1_794_700_800_000_i64,
         1_796_083_200_000_i64,
         1_797_292_800_000_i64,
-        1_798_156_800_000_i64,
-        1_798_660_800_000_i64,
     );
     let fund = |account: &str, start: i64, end: i64| {
         let mut body = fixture["internalRequests"]["fund"].clone();
@@ -933,6 +908,24 @@ async fn the_grants_door_line_says_what_each_fund_did_in_fixed_words() {
     };
     let mut close = fixture["internalRequests"]["close"].clone();
     close["closedAt"] = json!(november_10);
+    let budget: i64 = sqlx::query_scalar("INSERT INTO ai_budgets(budget_key,kind,principal_kind,principal_id,period_start,period_end,limit_nanos) VALUES($1,'grant','account',$2,$3,$4,7000000000) RETURNING id")
+        .bind("pre-migration")
+        .bind("account-vector")
+        .bind(november_10)
+        .bind(december)
+        .fetch_one(&test.pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ai_grants(reference,account_id,source,plan,period_start,period_end,budget_id) VALUES($1,$2,'subscription','one',$3,$4,$5)")
+        .bind("pre-migration")
+        .bind("account-vector")
+        .bind(november_10)
+        .bind(december)
+        .bind(budget)
+        .execute(&test.pool)
+        .await
+        .unwrap();
+    let mut answers = Vec::new();
     for (method, path, body) in [
         (
             "PUT",
@@ -941,54 +934,43 @@ async fn the_grants_door_line_says_what_each_fund_did_in_fixed_words() {
         ),
         (
             "PUT",
-            "renewal",
-            Some(fund("account-vector", charged, renewal_end)),
+            "second",
+            Some(fund("account-vector", november_15, december_15)),
         ),
         (
             "PUT",
-            "renewal",
-            Some(fund("account-vector", charged, renewal_end)),
+            "second",
+            Some(fund("account-vector", november_15, december_15)),
         ),
         (
             "PUT",
-            "renewal",
-            Some(fund("account-vector", december + 1, renewal_end)),
-        ),
-        (
-            "PUT",
-            "inside",
-            Some(fund("account-vector", charged, december)),
-        ),
-        (
-            "PUT",
-            "around",
-            Some(fund("account-vector", october_15, december_15)),
-        ),
-        (
-            "PUT",
-            "other-november",
-            Some(fund("account-other", november, december)),
-        ),
-        (
-            "PUT",
-            "other-renewal",
-            Some(fund("account-other", november_25, december_25)),
+            "second",
+            Some(fund("account-other", november_15, december_15)),
         ),
         ("POST", "november/close", Some(close.clone())),
+        ("POST", "november/reopen", None),
+        ("POST", "unknown/close", Some(close.clone())),
+        ("POST", "unknown/reopen", None),
         (
             "PUT",
-            "renewal",
-            Some(fund("account-vector", charged, renewal_end)),
+            "pre-migration",
+            Some(fund("account-vector", november, december)),
         ),
-        ("POST", "november/reopen", None),
+        (
+            "PUT",
+            "pre-migration",
+            Some(fund("account-vector", november, december)),
+        ),
     ] {
-        test.internal(
-            method,
-            &format!("/internal/v1/grants/{path}"),
-            body.as_ref(),
-            true,
-        )
-        .await;
+        let (_, answer) = test
+            .internal(
+                method,
+                &format!("/internal/v1/grants/{path}"),
+                body.as_ref(),
+                true,
+            )
+            .await;
+        answers.push(answer["outcome"].as_str().unwrap_or_default().to_owned());
     }
     let written = logs.text();
     let lines = written
@@ -996,51 +978,170 @@ async fn the_grants_door_line_says_what_each_fund_did_in_fixed_words() {
         .map(|line| serde_json::from_str::<Value>(line).unwrap())
         .filter(|line| line["message"] == "write")
         .map(|line| {
+            let mut fields = line
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect::<Vec<_>>();
+            fields.sort();
             (
                 line["operation"].as_str().unwrap().to_owned(),
                 line["outcome"].as_str().unwrap().to_owned(),
-                line["funded"].as_str().map(str::to_owned),
-                line["trimmed"].as_str().map(str::to_owned),
-                line["reason"].as_str().map(str::to_owned),
+                fields,
             )
         })
         .collect::<Vec<_>>();
-    let line = |operation: &str, outcome: &str, labels: [Option<&str>; 3]| {
-        (
-            operation.to_owned(),
-            outcome.to_owned(),
-            labels[0].map(str::to_owned),
-            labels[1].map(str::to_owned),
-            labels[2].map(str::to_owned),
-        )
-    };
+    let fields = lines.first().map(|line| line.2.clone()).unwrap_or_default();
+    let line =
+        |operation: &str, outcome: &str| (operation.to_owned(), outcome.to_owned(), fields.clone());
     assert_eq!(
         lines,
         [
-            line("grant.fund", "ok", [Some("whole"), None, None]),
-            line(
-                "grant.fund",
-                "ok",
-                [Some("rest"), Some("under_a_day"), None]
-            ),
-            line("grant.fund", "replay", [Some("kept"), None, None]),
-            line("grant.fund", "conflict", [None, None, Some("reference")]),
-            line("grant.fund", "conflict", [None, None, Some("empty")]),
-            line("grant.fund", "conflict", [None, None, Some("overlap")]),
-            line("grant.fund", "ok", [Some("whole"), None, None]),
-            line(
-                "grant.fund",
-                "ok",
-                [Some("rest"), Some("a_day_or_more"), None]
-            ),
-            line("grant.close", "ok", [None, None, None]),
-            line("grant.fund", "replay", [Some("moved"), None, None]),
-            line("grant.reopen", "conflict", [None, None, None]),
+            line("grant.fund", "ok"),
+            line("grant.fund", "ok"),
+            line("grant.fund", "replay"),
+            line("grant.fund", "conflict"),
+            line("grant.close", "ok"),
+            line("grant.reopen", "ok"),
+            line("grant.close", "not_found"),
+            line("grant.reopen", "not_found"),
+            line("grant.fund", "recorded_start"),
+            line("grant.fund", "replay"),
         ]
     );
-    for private in ["account-vector", "account-other", "november", "renewal"] {
-        assert!(!written.contains(private));
+    assert_eq!(
+        answers,
+        [
+            "ok",
+            "ok",
+            "replay",
+            "conflict",
+            "ok",
+            "ok",
+            "not_found",
+            "not_found",
+            "replay",
+            "replay"
+        ]
+    );
+    assert_eq!(
+        fields,
+        [
+            "door",
+            "duration_ms",
+            "level",
+            "message",
+            "operation",
+            "outcome",
+            "product",
+            "timestamp"
+        ]
+    );
+    for private in [
+        "account-vector",
+        "account-other",
+        "november",
+        "second",
+        "pre-migration",
+    ] {
+        assert!(!written.contains(private), "{private}");
     }
+    test.finish().await;
+}
+
+#[tokio::test]
+async fn a_correction_above_the_reservation_reports_its_excess_once_as_a_settlement_does() {
+    let Some(test) = TestService::new(None, None).await else {
+        return;
+    };
+    let fixture = fixtures();
+    let identity = Identity {
+        principal: Principal::Account("account-vector".to_owned()),
+        plan: Plan::None,
+        owner_grant: false,
+        installation: None,
+        client: Client::Web,
+    };
+    let outcome = test
+        .service
+        .ledger
+        .admit(
+            Admission {
+                attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
+                identity,
+                caller_id: CallerId::new("abcdefghijklmnopqrstuv".to_owned()).unwrap(),
+                label: "other".to_owned(),
+                requested: ModelClass::Small,
+                expected_route: test
+                    .service
+                    .policy
+                    .tiers
+                    .route(Tier::Free, ModelClass::Small)
+                    .unwrap(),
+                reservation: Reservation::Text(TextBudget {
+                    input_tokens: 10,
+                    max_tokens: 100,
+                    min_tokens: None,
+                    cache: false,
+                }),
+            },
+            1800000000000,
+        )
+        .await
+        .unwrap();
+    let call = match outcome {
+        AdmissionOutcome::Admitted(call) => call,
+        AdmissionOutcome::Existing(_) => panic!("new call required"),
+    };
+    test.service
+        .ledger
+        .dispatch(call.id, 1800000000000)
+        .await
+        .unwrap();
+    test.service
+        .ledger
+        .settle(
+            call.id,
+            Settlement {
+                charge: Charge::Assumed,
+                stop: None,
+                code: Some(StaticCode::ProviderFailed),
+                provider_request_id: None,
+            },
+            1800000001000,
+        )
+        .await
+        .unwrap();
+    let logs = Captured::new(Keep::ServiceLines);
+    let capturing = logs.start();
+    for charged in ["0.0005", "0.000575", "0.001", "0.001"] {
+        let mut body = fixture["internalRequests"]["correct"].clone();
+        body["charged"] = json!(charged);
+        assert_eq!(
+            test.internal(
+                "POST",
+                &format!("/internal/v1/calls/{}/correct", call.id),
+                Some(&body),
+                false
+            )
+            .await
+            .0,
+            200
+        );
+    }
+    drop(capturing);
+    let reported = logs
+        .text()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|line| line["level"] == "ERROR")
+        .map(|line| (line["operation"].clone(), line["code"].clone()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        reported,
+        [(json!("ledger.correct"), json!("reservation_excess"))]
+    );
     test.finish().await;
 }
 
@@ -1344,6 +1445,7 @@ async fn complete_text_streams_match_every_stop_and_provider_failure_fixture() {
 
 fn live_admission(identity: &Identity, caller: &str) -> Admission {
     Admission {
+        attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
         expected_route: ModelRoute {
             provider: Provider::OpenAi,
             model: "gpt-live-transcribe".to_owned(),
@@ -1459,6 +1561,9 @@ async fn every_live_first_refusal_matches_its_uncharged_websocket_fixture() {
                         ledger
                             .admit(
                                 Admission {
+                                    attempt: Attempt::new(
+                                        uuid::Uuid::new_v4().simple().to_string(),
+                                    ),
                                     expected_route: ModelRoute {
                                         provider: Provider::Anthropic,
                                         model: "claude-haiku-4-5".to_owned(),
@@ -2005,6 +2110,7 @@ async fn a_result_read_after_settlement_waits_for_the_last_message_and_is_never_
         let live = match ledger
             .admit(
                 Admission {
+                    attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
                     expected_route: ModelRoute {
                         provider: Provider::OpenAi,
                         model: "gpt-live-transcribe".to_owned(),
@@ -2087,6 +2193,7 @@ async fn a_result_read_after_settlement_waits_for_the_last_message_and_is_never_
         let text = match ledger
             .admit(
                 Admission {
+                    attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
                     expected_route: ModelRoute {
                         provider: Provider::Anthropic,
                         model: "claude-haiku-4-5".to_owned(),

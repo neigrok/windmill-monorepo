@@ -235,8 +235,7 @@ impl ModelPrice {
         &self,
         request: TextBudget,
         ceiling: u32,
-        budgets: &[(NanoUsd, StaticCode)],
-    ) -> Result<(u32, NanoUsd), StaticCode> {
+    ) -> Result<TextReservation, StaticCode> {
         let maximum = request.max_tokens.min(ceiling);
         let minimum = request.min_tokens.unwrap_or(maximum);
         if minimum == 0 || maximum == 0 || minimum > maximum {
@@ -256,21 +255,48 @@ impl ModelPrice {
             rates.input
         }
         .checked_mul(input)?;
-        let minimum_cost = input_cost.checked_add(rates.output.checked_mul(u64::from(minimum))?)?;
-        let maximum_cost = input_cost.checked_add(rates.output.checked_mul(u64::from(maximum))?)?;
-        let mut cap = maximum;
+        Ok(TextReservation {
+            input: input_cost,
+            output: rates.output,
+            minimum,
+            maximum,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct TextReservation {
+    input: NanoUsd,
+    output: NanoUsd,
+    minimum: u32,
+    maximum: u32,
+}
+
+impl TextReservation {
+    pub fn least(self) -> Result<NanoUsd, StaticCode> {
+        self.input
+            .checked_add(self.output.checked_mul(u64::from(self.minimum))?)
+    }
+
+    pub fn fit(self, budgets: &[(NanoUsd, StaticCode)]) -> Result<(u32, NanoUsd), StaticCode> {
+        let minimum_cost = self.least()?;
+        let maximum_cost = self
+            .input
+            .checked_add(self.output.checked_mul(u64::from(self.maximum))?)?;
+        let mut cap = self.maximum;
         for (remaining, refusal) in budgets {
             if minimum_cost > *remaining {
                 return Err(*refusal);
             }
-            if maximum_cost > *remaining && rates.output > NanoUsd::ZERO {
-                let affordable = remaining.checked_sub(input_cost)?.nanos() / rates.output.nanos();
+            if maximum_cost > *remaining && self.output > NanoUsd::ZERO {
+                let affordable = remaining.checked_sub(self.input)?.nanos() / self.output.nanos();
                 cap = cap.min(u32::try_from(affordable).unwrap_or(u32::MAX));
             }
         }
         Ok((
             cap,
-            input_cost.checked_add(rates.output.checked_mul(u64::from(cap))?)?,
+            self.input
+                .checked_add(self.output.checked_mul(u64::from(cap))?)?,
         ))
     }
 }

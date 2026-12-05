@@ -412,7 +412,7 @@ extension Benchmarks.UnsentOutbox {
         try db.execute(sql: """
           DROP TRIGGER outbox_written; DROP TRIGGER outbox_rewritten; DROP TABLE outbox_reindex; DROP TABLE act_preimage;
           DROP TABLE act_source; DROP TABLE reversible_act; DROP TABLE outbox_guard; DROP INDEX outbox_orphan;
-          DELETE FROM grdb_migrations WHERE identifier = 'v7';
+          DELETE FROM grdb_migrations WHERE identifier IN ('v7', 'v8');
           """)
       }
       try queue.close()

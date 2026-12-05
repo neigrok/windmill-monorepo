@@ -26,9 +26,17 @@ Bound the complete run with the test runner's timeout; CI also has job deadlines
 need no database, run `cargo test -p ai-domain -p ai-providers --locked`. The process probes also
 need `psql`, `pg_dump` and `openssl` on the path.
 
-The load probe holds 1,000 keep-alive connections of one pass on `GET /v1/allowance` and checks
-that an honest caller's allowance read and text call stay within twice their idle latency. Run it
-against a release build, as production runs; a debug build spends the machine on pass verification:
+The load probe signs its passes, starts the service and measures an honest caller's allowance read
+and text call while idle, then starts an attacker in a process of its own: it reads the allowance
+of 20,000 installations once each, so the rate counters hold that many principals, then holds 1,000
+keep-alive connections of one more pass on `GET /v1/allowance` while 64 more keep reading the
+20,000 allowances again, each at most once a second. It checks that the honest caller is never
+refused and that both medians stay within twice their idle latency or 2 ms above it, whichever is
+larger, and stops measuring once a refusal or a majority of slow samples decides the outcome. The
+counters retire principals at their first rotation, at least 60 s after launch, and under the
+hammer the attacker's readings refill them slowly, so the probe fails a measurement that ends after
+that. Run it against a release build, as production runs; a debug build spends the
+machine on pass verification:
 
 ```sh
 cargo build --locked --release --bin windmill-ai
@@ -133,7 +141,9 @@ A storage Issue's `cause` tag says what failed, and what to do:
 - `read_only`: the database accepts no writes (25006): `AI_DATABASE_URL` reaches a replica or a
   database in recovery. Point it at the primary.
 - `deadline`: a ledger call outlived the service's five-second client deadline. Alone, it means the
-  network to the database is stalling.
+  network to the database is stalling. A `ledger.admit` deadline is followed by a `call.withdraw`
+  line: `withdrawn` means the admission committed late and its call was released, `none` that it
+  did not commit.
 - `lock_not_held`: the service lost its writer session or its advisory lock. The maintenance task
   takes it again within a minute; if it does not, another `ai` process holds the lock.
 - `stale_route`: the tier or model that served a call changed between its count and its admission,
@@ -149,6 +159,25 @@ A storage Issue's `cause` tag says what failed, and what to do:
   code disagrees with the schema. It needs a fix, not a wait.
 - `other`: an error the driver does not classify. Read the service log at the report's time.
 
+A `ledger.withdraw` Issue means an admission whose ledger write answered `accounting_unavailable`
+could not have its call withdrawn either. If that admission had committed, the call holds its
+reservation and a place in flight until the next sweep ends it unconsumed, within a minute, and its
+call ID is spent; until then, asking again for that call ID answers `accounting_unavailable`.
+
+A `ledger.settle` Issue with code `call_unknown` names, by its `id`, a call whose row was gone when
+its settlement was written. A withdrawal deletes only the call its own admission attempt wrote, so
+the row was deleted by hand or by a bug. The settling task gave up the call's place and answered a
+null charge; if the call had been dispatched, what the provider billed for it is in no budget.
+Compare the provider's usage at the report's time and file the bug.
+
+A `sweep.end` Issue other than `assumed` names a call the sweep could not end, by its code and, for
+`accounting_unavailable`, its cause; its log line carries the call's numeric `id`. The sweep went on
+to the other ownerless calls. A failure of the session itself, as a lost connection, stops the sweep
+instead and is reported as `ledger.sweep` with its cause; the calls after it wait for the next
+sweep. With `decode`, the row holds a label this build cannot read, as a provider a later build no
+longer knows: the call stays open and holds its reservation until a build that reads the label is
+deployed, and the sweep then ends it.
+
 A `policy.load` Issue's `cause` names the tier or price rule the configuration broke;
 `tiers_unreadable` and `prices_unreadable` have no cause and mean the file is missing or unreadable.
 
@@ -159,6 +188,21 @@ too many of its requests wait on one call ID, `bodies` when the process's arrivi
 and `share` when one principal's arriving bodies hold its share of them. A steady `share` or
 `arrivals` count is one client holding bodies open; a steady `bodies` count is many principals
 sending bodies at once, whether a burst of real traffic or a spread attack.
+
+A text call's line, or a text refusal line after its count, carries `count_door` when the
+provider's counting door did not count it at the first ask: `retried` when a 429 was waited out and
+the second answer counted it, and when it fell back to one token a byte of text, `rate_limited`,
+`paced`, `deadline` or `unavailable` (spec §8.1). A `busy` or `rate_limited` refusal after the
+count has no line, only the per-second refusal counts, so its `count_door` is not seen. A fallback
+reserves several times the counted input of text, and a call that fits no budget only under it is
+refused as `provider_unavailable` with its `count_door`, never as an exhausted budget. A steady
+`rate_limited`
+stream means the organization's counting limit is below the service's pace: read it on the
+console's rate limits page, then ask for a higher one or lengthen `COUNT_PACE` in the adapter. A
+steady `paced` stream means more principals ask for a count at once than the line serves before
+their deadlines, 121 places at `COUNT_PACE`, or one principal asks for several at once; shorten
+`COUNT_PACE` only as far as that limit allows. A steady `deadline` stream means the provider takes
+longer than `COUNT_ROOM` to answer a count.
 
 A refused call has no ledger row. Investigate its bounded refusal code and time window instead.
 `subject_exhausted` names the principal's own allowance; `free_day_exhausted` and
@@ -184,7 +228,8 @@ from a missing transcript or a disconnected caller.
 
 Send `POST /internal/v1/calls/<id>/correct` with `{"charged":"<exact USD>"}` and the operator
 secret. Read the call and its budgets again. The original charge remains visible; only the
-difference moves through the original pinned budgets. Repeating the same correction is safe.
+difference moves through the original pinned budgets, a live session's through its grants in the
+order its slices were reserved. Repeating the same correction is safe.
 Funding credentials cannot use this route. Do not repair sums with direct SQL.
 
 ## Fund, close and reopen
@@ -192,26 +237,40 @@ Funding credentials cannot use this route. Do not repair sums with direct SQL.
 The funding bearer can use only the grant routes. Fund with
 `PUT /internal/v1/grants/<reference>` and
 `{"accountId":"<opaque id>","plan":"one","period":{"start":<ms>,"end":<ms>}}`.
-Keep the funding reference stable on retries. A period whose start falls inside the stretch a
-subscription grant of the account holds, up to that grant's close or end, is stored from that close
-or end; read the stored period with `GET /internal/v1/principals/account/<id>` under the operator
-secret. `replay` confirms the same account and end for a start no later than the stored one, and
-moves the stored start back where the stretch before it has since been freed. `conflict` funds
-nothing and needs investigation at the funding source.
+Keep the funding reference stable on retries. A Fund of a new reference funds its whole period as
+sent, beside any other grant of the account. Of the grants in force, a call draws on the one that
+expires soonest with room for it, and the allowance shows what they have left together
+([ai-service.md](../../docs/foundation/ai-service.md) §5.5). Read each grant's period, close and sums
+with `GET /internal/v1/principals/account/<id>` under the operator secret. `replay` confirms the
+account and period the reference was first funded for. `conflict` means the reference was first
+funded for another account or period: it funds nothing and needs investigation at the funding
+source. An account refused `subject_exhausted` while its allowance shows more `remaining` than the
+call reserves holds grants none of which has room for that call alone.
 
-Each `grant.fund` line says what the Fund did. On `ok` and `replay`, `funded` is `whole`, `rest`,
-`moved` or `kept`; a `rest` adds `trimmed`, `under_a_day` or `a_day_or_more`. On `conflict`,
-`reason` is `reference` (the reference holds a grant of another account, of another end, or
-starting before the request), `empty` (nothing is left beside the account's grants) or `overlap`. A store's early
-renewal trims hours, so `rest` with `a_day_or_more` usually means a second subscription over a
-stretch already paid, or a Fund that reached the service before the Close of the grant it starts
-inside; the Close's next pass moves the second case's start back (`moved`).
+Close with `POST .../<reference>/close` and `{"closedAt":<ms>}`; a grant already closed keeps the
+earlier instant. Reopen with `POST .../<reference>/reopen`. An unknown reference returns
+`not_found`. Closing capacity never moves what an admitted call reserved into another grant; a live
+session reserves its next slice from the grant chosen then, or ends `funding_required` when none is
+in force. These routes manage subscription grants; owner grants are created only by verified owner
+access under the monthly cap. Grants change only through Fund, Close and Reopen: never edit
+`ai_grants` or a grant's budget with SQL.
 
-Close with `POST .../<reference>/close` and `{"closedAt":<ms>}`. Reopen with
-`POST .../<reference>/reopen`. An unknown reference returns `not_found`. A reopen that overlaps
-another subscription grant returns `conflict`. Closing capacity never moves an already admitted
-call into another grant. These routes manage subscription grants; owner grants are created only
-by verified owner access under the monthly cap.
+A grant stored before `0004_grant_requested_start_and_legs.sql` can hold a later start than its paid
+period's, and a period refused then as an overlap holds no grant. The paid hours before such a
+start, and the refused period, are not in force until the backend's Fund of that period arrives: a
+replay of such a grant takes the start sent, and the refused period's Fund answers `ok`. The backend
+owes every running period's grant once more at its first deploy that carries the step, which its
+migrate log reports as `period_grants: N grants of running periods owed to the AI service again`,
+and its daily re-check sends each running period's grant again within 24 h. Each Fund that records
+such a grant's start answers `replay` and logs `grant.fund` with `recorded_start`. Count the
+subscription grants of running periods whose start is still unrecorded, read-only:
+
+```sh
+psql "$AI_DATABASE_URL" -c "SELECT count(*) FROM ai_grants WHERE source='subscription' AND requested_start IS NULL AND period_end > (extract(epoch FROM now()) * 1000)::bigint"
+```
+
+A count above 0 a day after the backend's deploy is a grant whose Fund has not arrived, or named
+another account, another end or a later start and answered `conflict`.
 
 ## Change policy or rotate credentials
 
@@ -219,8 +278,10 @@ Change tier limits, model mappings and prices through a reviewed configuration d
 source and date for every rate and provider count bound, advance the price version when rates
 change, run the policy and accounting tests, then build a new image. A price is per token or per
 minute as its field states; do not paste a per-million-token price into a per-token field. A changed
-limit decides calls and allowance reads from the restart on; the budgets doors show it once a call
-is admitted on that budget.
+limit decides calls and allowance reads from the restart on. The budgets doors show the stored
+limit, which takes the new one when a call is next admitted on that budget, so a budget that cannot
+admit a call under its new limit goes on showing the old one. A lowered limit refunds nothing: a
+budget left above it refuses new calls as exhausted, and the calls it admitted still settle.
 
 Rotate a pass key by pinning the new public key before the issuer signs under it. Keep the old
 public key through its last pass's expiry, then remove it. Production rejects `test-` key IDs and
@@ -236,8 +297,8 @@ accepting rebuilt history.
 
 The migrator refuses to start a binary when the database holds a migration the binary does not
 carry: it reports `ledger.connect` and exits with `database_unavailable`. Once
-`0002_background.sql` has run, an image built before it does not start, so the oldest image a
-rollback can return to is the one that added that migration. Roll back to that image or a
+`0004_grant_requested_start_and_legs.sql` has run, an image built before it does not start, so the
+oldest image a rollback can return to is the one that added that migration. Roll back to that image or a
 later one, and never loosen the migrator or delete a row from `_sqlx_migrations` to start an
 older image.
 
@@ -261,9 +322,14 @@ transcription billing rule has been checked against a real bill. Local simulated
 establish no claim about that bill or production alert delivery.
 
 Configure alerts for `budget.threshold`, `background.hour`, `provider.fuse`, assumed accounting,
-reservation excess, owner funding refusal, provider credential refusal and `provider.busy`. The
-last reports a three-minute busy streak with gaps no longer than a minute, and resets after
-recovery or a longer gap. `background.hour` reports at most once an hour while background work
+reservation excess, owner funding refusal, provider credential refusal and `provider.failing`.
+The last reports when, of the calls to one provider that ended in the last five minutes, at least
+five ended and at least half of them ended `provider_unavailable` or `provider_failed`; it reports
+again at most once every five minutes while that lasts. Its line counts `failed` and `calls`. The
+terminal lines of that provider's calls say what failed in `http_status` and `failure_kind`: a 429
+or 529 is the provider busy, another 5xx, a failed connection or a timeout is the provider down or
+unreachable, and a protocol or provider error is a stream the provider broke. `background.hour`
+reports at most once an hour while background work
 meets its hourly ceiling. Database errors use static `ledger.*` operations and are reported at most
 once per operation per minute. Test each with harmless controlled fixtures and confirm delivery
 with the owner. Never include a prompt, pass, principal ID or provider key in

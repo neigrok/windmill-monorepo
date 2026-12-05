@@ -123,10 +123,6 @@ impl Period {
         self.start <= now && now < self.end
     }
 
-    pub fn overlaps(self, other: Self) -> bool {
-        self.start < other.end && other.start < self.end
-    }
-
     pub fn day(now: i64) -> Result<Self, StaticCode> {
         if now < 0 {
             return Err(StaticCode::InvalidRequest);

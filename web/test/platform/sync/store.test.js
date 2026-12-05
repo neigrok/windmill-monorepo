@@ -223,6 +223,42 @@ test('a store forgets the rows it held of a generation another tab let go', asyn
   [kept, other].forEach((store) => store.close());
 });
 
+test('a read right after the store\'s own commit answers what that commit wrote with no transaction, and reads IndexedDB once a later commit or another tab\'s scope leaves memory short', async () => {
+  const indexedDB = new IDBFactory();
+  const [store, other] = await Promise.all([1, 2].map(() => IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, newReplicaId: () => id })));
+  const opened = [];
+  const transaction = store.database.transaction.bind(store.database);
+  store.database.transaction = (stores, mode, options) => { opened.push(mode); return transaction(stores, mode, options); };
+  const card = (n) => ({ t: 'card', id: `card000${n}`, seq: 1 });
+  const ids = ({ device }, scope) => device.activeReplica.confirmedRows(scope).map((row) => row.id).sort();
+  const first = await store.transact((device) => device.activeReplica.putConfirmed('self/probe', card(1)));
+  const remembered = await store.read('all', { committed: first.revision });
+  assert.deepEqual([ids(remembered, 'self/probe'), remembered.revision, opened], [['card0001'], first.revision, ['readwrite']]);
+  await store.transact((device) => device.activeReplica.putConfirmed('self/probe', card(2)));
+  assert.deepEqual(ids(await store.read('all', { committed: first.revision }), 'self/probe'), ['card0001', 'card0002']);
+  assert.deepEqual(opened, ['readwrite', 'readwrite', 'readonly']);
+  await other.transact((device) => device.activeReplica.putConfirmed('tree/b_00000001', card(3)));
+  const last = await store.transact((device) => device.activeReplica.putConfirmed('self/probe', card(4)));
+  const read = await store.read('all', { committed: last.revision });
+  assert.deepEqual([ids(read, 'self/probe'), ids(read, 'tree/b_00000001')], [['card0001', 'card0002', 'card0004'], ['card0003']]);
+  assert.deepEqual(opened, ['readwrite', 'readwrite', 'readonly', 'readwrite', 'readonly']);
+  [store, other].forEach((each) => each.close());
+});
+
+test('a cleanup with no generation to delete opens no transaction', async () => {
+  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), newReplicaId: () => id });
+  const opened = [];
+  const transaction = store.database.transaction.bind(store.database);
+  store.database.transaction = (stores, mode, options) => { opened.push(mode); return transaction(stores, mode, options); };
+  assert.equal(await store.cleanup(), 0);
+  await store.transact((device) => device.activeReplica.putConfirmed('self/probe', { t: 'card', id: 'card0001', seq: 1 }));
+  await store.transact((device) => device.activeReplica.forgetScope('self/probe'));
+  assert.equal(await store.cleanup(), 1);
+  assert.equal(await store.cleanup(), 0);
+  assert.deepEqual(opened, ['readwrite', 'readwrite', 'readwrite']);
+  store.close();
+});
+
 test('offline storage denial fails explicitly and never replaces durable work with an empty store', async () => {
   await assert.rejects(IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: null, newReplicaId: () => id }), /unavailable/);
   await assert.rejects(IndexedDBStore.open({ indexedDB: new IDBFactory(), newReplicaId: () => id }), /unavailable/);

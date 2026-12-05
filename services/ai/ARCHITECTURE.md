@@ -37,8 +37,11 @@ transaction, so the stored limit the doors show is the one the budget's last adm
 under. A grant's budget keeps the amount it was funded with.
 
 PostgreSQL holds only accounting metadata. A call records its provider, model, price version and
-rate snapshot, budget pins, usage counts, state and charge. Changing a price file does not reprice
-an existing call. The database holds no request or response JSON.
+rate snapshot, budget pins, usage counts, state and charge, and the token of the admission attempt
+that wrote it. Threshold crossings and the sweep's ends wait in outbox tables
+(`ai_threshold_outbox`, `ai_sweep_outbox`), written in the transaction that made them, until
+`drain_events` reports them. Changing a price file does not reprice an existing call. The database
+holds no request or response JSON.
 
 The ledger holds a dedicated PostgreSQL session's advisory lock. Short mutation transactions run
 on that same session under a mutex; losing the session prevents another mutation from committing
@@ -47,10 +50,30 @@ reads, the allowance among them. A request verifies its pass without the databas
 the read rate before it touches the ledger; a request that brings a call passes the principal's
 gate of `PUTS_PER_MINUTE` before it does, and its exact call-start rate is checked once the
 allowance has named its tier. `rate_limited` and `busy` answer without reading the ledger.
+The rate counters live in memory, split by a hash of their key into 64 shards, each with its own
+lock and two generations. A check locks only its key's shard, moves the counter into that shard's
+current generation and drops the counter's hits older than a minute. Once a minute the cleanup
+timer retires each shard's older generation, whose principals made no request for at least a
+minute, stamps the rotation inside the shard's lock, after every hit it retires, so a retired hit
+is a minute old before the next rotation drops it, and frees the retired generation outside the
+lock. A shard holds a 64th of the active principals, so a check
+waits on a 64th of the work when a generation grows or is replaced, and on nothing outside its
+shard.
 Statement, lock and transaction timeouts bound database work, the statement timeout and the pool's
 acquire timeout below the five-second client deadline each server database boundary has, so a slow
-statement or a full pool is reported as itself. A writer operation abandoned at that deadline marks
-the writer session, and the next use of the session reads the abandoned reply to its end first. Shutdown starts its budget at the signal and never waits for a database-held lock
+statement or a full pool is reported as itself. Every writer operation ends by waiting for the
+session to answer, which also sends the rollback of any transaction the operation dropped on a
+failure, so the writer never sits idle in a transaction holding row locks until
+`idle_in_transaction_session_timeout` ends it and the lock with it. A writer operation abandoned at
+that deadline marks the writer session, and the next use of the session reads the abandoned reply to
+its end first and then rolls back whatever transaction the abandoned operation had opened. An
+admission abandoned there may have committed, so before it answers, the door withdraws its call on
+that session (`Ledger::withdraw`): it waits behind the admission's reply, finds the call by the
+token that attempt wrote if the commit landed, ends it unconsumed and deletes its row. The call
+then holds no reservation or place in flight past its answer, unless the withdrawal fails too: it
+holds both until the sweep ends it. Until it is withdrawn, a request asking again for that
+`reserved` call, which has no answer in memory, is answered `accounting_unavailable` rather than
+`result_gone`. Shutdown starts its budget at the signal and never waits for a database-held lock
 before closing admission.
 
 Admission loads the budgets and identity facts, applies the pure domain decisions, then writes the
@@ -75,7 +98,12 @@ Each `busy` is counted with its reason.
 Settlement changes a call's state and every pinned budget together. Repeating it returns the stored
 outcome. An uncertain text call spends its reservation. An operator correction changes the original
 pinned budgets and retains the earlier charge. Grant operations are ordered and idempotent; Close
-and Reopen do not commute. Subscription and owner references have separate namespaces.
+and Reopen do not commute. Subscription and owner references have separate namespaces. Each grant
+keeps the period it was funded for. `GrantsInForce` in the domain holds an account's grants in force
+at an instant, ordered by expiry, start and reference: admission draws on the first with room for
+the call's least reservation, and the allowance reads their `Balance`, which sums what each has left
+and resets with the soonest subscription grant among them, or the soonest grant without one.
+Storage loads the grants in force and hands them to it.
 
 Installation bindings are permanent. Separate monthly aggregates retain the installation's held
 and spent amounts independently of call-row retention. A free account counts its bound installations'
@@ -94,15 +122,28 @@ Live transcription reserves another slice before forwarding audio that would exc
 billable duration. Billable seconds are the sum of each turn rounded upward, including the current
 turn; rounding only the total byte count would underreserve many short turns. Incremental charges
 make running sessions visible to the provider fuse. Final settlement applies only the remaining
-difference.
+difference. Each slice is reserved from the grant `GrantsInForce` chooses when it is reserved, so a
+session open across the end of one grant takes its next slice from another with room. A pin records
+where in the call's reservation its grant's leg begins (`reserved_before`); every move of the call's
+money, from admission to correction, goes through `Legs`, which fills the legs in order, so each
+grant is charged once and only for the slices it reserved.
 
 ## Task and content lifetimes
 
 A service-owned task retains each admitted call after its HTTP reader disconnects. The provider
-adapter has no retry or redirect policy. A malformed or oversized provider stream is drained with
-content discarded, bounded by the call deadline. Only known unconsumed work releases a reservation.
+adapter follows no redirect. Its counts wait in one line that sends them a pace apart, one place to
+a principal, and turns away at once a count whose turn would leave no room for the answer; a count
+dropped while it waits gives its place back. It retries nothing but a count the provider
+rate-limited, once, when its `retry-after` leaves that room before the count's deadline (spec
+§8.1). A malformed
+or oversized provider stream is drained with content discarded, bounded by the call deadline. Only
+known unconsumed work releases a reservation.
 Live provider writes have a one-second deadline; cancellation drops the unfinished transport write.
-Attempted audio remains accounted even when that write times out. A live session hands each
+Attempted audio remains accounted even when that write times out. A ping from the provider is
+answered by the session's next read or write rather than a write of its own, so a read that loses
+its `select!` branch drops nothing. Unsent pongs are held to 1 MiB: past it, an unanswered pong is
+replaced by the newest one, so a provider that pings and does not read cannot grow the session,
+and the session's own writes stay bound by their deadline. A live session hands each
 message to its connection's writer in order and waits for room rather than dropping one; a write of
 one message to the caller that does not finish within two seconds ends the session as gone, and a
 hand-over waiting on that writer fails at once.
@@ -113,7 +154,13 @@ admission when shutdown begins. The startup sweep runs before the listeners open
 
 Settlement retries retain accounting evidence, not the provider answer. The caller receives a null
 charge if settlement cannot finish within its response window; the owner continues trying. A call
-without an owner is ended by the sweep. A restarted process cannot replay content: the durable call
+without an owner is ended by the sweep, each in a transaction of its own that also writes the end,
+the call's ID and the state it ended in, to `ai_sweep_outbox`. `drain_events` reports the outbox
+every second as it reports threshold crossings, reading no other table, so an end and its report
+commit together and a sweep cut by its deadline loses neither.
+A row the build cannot read stays open, keeps its reservation held and is reported as `sweep.end`
+with its cause, and the others still end. A cause that ends the session (`Cause::ends_session`)
+stops the sweep, which answers it. A restarted process cannot replay content: the durable call
 remains readable, but its result is gone.
 
 Content types implement neither `Debug` nor `Display`. Provider boundaries turn errors into fixed
@@ -154,23 +201,26 @@ core dumps are disabled.
 
 | Signal | Level |
 |---|---|
-| Admission or settlement storage failure | Error |
+| Admission, withdrawal or settlement storage failure | Error |
 | Assumed call or reservation excess | Error |
 | Provider key or account refusal | Error |
 | Contradictory installation binding or owner funding cap | Error |
 | Free or background pool threshold, one Issue per pool kind | Warning |
-| Open provider fuse, conflicting Fund or Reopen | Warning |
+| Open provider fuse, conflicting Fund | Warning |
 | Background hour refusing, `background.hour` | Warning at most once an hour |
 | Unreadable threshold crossing, `ledger.drain_events` | Error |
+| Call the sweep cannot end, `sweep.end` with its code and cause | Error |
 | Invalid tier or price file at start, `policy.load` `policy_invalid` with the broken rule as `cause`; an unreadable one, `tiers_unreadable` or `prices_unreadable` with no cause | Error |
-| Provider busy for three minutes, with no gap longer than a minute | Warning once per continuous streak |
+| `provider.failing`: at least half of at least five calls to one provider that ended in five minutes failed at the provider | Warning at most once every five minutes |
 | Ordinary budget, capability, concurrency and request refusals, background work's included | Structured log only |
 
 Shared-pool crossings are recorded transactionally with an outbox and reported with the pool's kind;
 a crossing that does not read is reported and the others still are. A `paused` refusal line names
 its `ceiling`: `fuse` or `background_hour`. A live session's terminal line cut `went_away` names how
 in `went_away`: `closed`, `unread`, `unanswered` or `quiet`, and a `quiet` one counts its
-`late_frames`. A background call's terminal line and its refusal
+`late_frames`. A text call's terminal line, and a text refusal after its count, names in
+`count_door` a count the provider's first answer did not give: `retried`, `rate_limited`, `paced`,
+`deadline` or `unavailable`. A background call's terminal line and its refusal
 lines carry `client: server` and `tier: background`, except an `accounting_unavailable` refusal,
 whose line has no tier. Pre-authentication refusals, rate refusals and `busy` refusals,
 background work's included, are aggregated by code, `busy` also by its reason, with no tier or
@@ -181,15 +231,17 @@ call either refuses with a code or is unavailable for a `cause`, a fixed label o
 five-character SQLSTATE, never the driver's message, the statement or a value. The server assigns
 two causes of its own: `deadline` when a ledger call outlives the client deadline (`database` in
 `server/src/lib.rs`), and `lock_not_held` for `ledger.lock` when the writer session does not answer.
-A database Issue carries that `cause` as a tag and in its fingerprint, and every `ledger.*` report
-is limited to one per operation, code and cause a minute, so a missing table still opens its own
-Issue during an outage. Either door
+A database Issue carries that `cause` as a tag and in its fingerprint, and every `ledger.*` and
+`sweep.*` report is limited to one per operation, code and cause a minute, so a missing table still
+opens its own Issue during an outage and a sweep meeting one refusal on many calls opens one. Either door
 reports an open fuse as `provider.fuse` once a minute for each provider. A live slice the ledger
 refuses for a fault reports `ledger.extend_live` with the call's numeric ID, the reason and its
 cause, once a minute for each. Storage refusals still reach their callers, and settlement keeps
 retrying after its response deadline. Usage the price book cannot price is refused as
 `unpriced_usage`, and the settling task then ends the call `assumed`; any other refusal ends it
-`assumed` after `SETTLE_REFUSALS` refusals.
+`assumed` after `SETTLE_REFUSALS` refusals. A call whose row is gone, as a withdrawn one, is refused
+`call_unknown`: the settling task reports it once as `ledger.settle` with the call's ID, answers a
+null charge and releases the call's place at once.
 
 The [runbook](RUNBOOK.md) covers local operation, investigation, correction and rotation. Live
 provider billing checks and delivery of production alert rules are deployment acceptance gates;

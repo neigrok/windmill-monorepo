@@ -149,6 +149,21 @@ export function sharedRows(holder, name) {
   return shares.get(holder)?.get(name);
 }
 
+// What `selections` ask of one replica's scope: null when nothing, else whether they ask it whole and which of its keys
+// and types.
+function selectionOf(selections, replica, scope) {
+  const selected = selections === 'all' ? [scope] : selections.filter((item) => (typeof item === 'string' ? item === scope : item.scope === scope && (!item.handle || item.handle === replica.storageHandle)));
+  if (!selected.length) return null;
+  return { full: selected.some((item) => typeof item === 'string' || (!item.keys && !item.type)),
+    keys: [...new Set(selected.flatMap((item) => item.keys ?? []))], types: [...new Set(selected.map((item) => item.type).filter(Boolean))] };
+}
+
+// A read places a scope's rows whole as a share of the generation's current version.
+function shareWhole(replica, kind, scope, generation) {
+  if (kind === 'staging') shareRows(replica.staging[scope], 'rows', generation.share());
+  else shareRows(replica[kind], scope, generation.share());
+}
+
 function controlsOf(device, revision) {
   const records = new Map();
   for (const replica of device.replicas) replica.storageHandle ??= replica.id;
@@ -283,8 +298,25 @@ export class IndexedDBStore {
     catch (error) { store.close(); throw error; }
   }
 
-  read(scopes = 'all') {
-    return this.transact((device) => device, { readonly: true, scopes });
+  // A read answers every selected scope whole. Right after this store's own commit at `committed`, it answers from what
+  // that commit left in memory, with no transaction, while no later commit has moved the store and memory holds each
+  // selected scope whole at the version its pointer names; otherwise it reads IndexedDB.
+  async read(scopes = 'all', { committed } = {}) {
+    const stored = () => this.transact((device) => device, { readonly: true, scopes });
+    if (this.closed || committed === undefined || this.controls?.revision !== committed) return stored();
+    const { device } = deviceOf(this.controls, { shared: true });
+    const selections = typeof scopes === 'function' ? scopes(device) : scopes;
+    for (const replica of device.replicas) for (const kind of caches) for (const scope of Object.keys(replica[kind])) {
+      const selection = selectionOf(selections, replica, scope);
+      if (!selection) continue;
+      const pointer = replica.cachePointers[`${kind}:${scope}`];
+      const generation = this.generations.get(pointer.generation);
+      if (!selection.full || !generation?.complete || generation.version !== (pointer.version ?? 0)) return stored();
+      replica.loadedCaches.add(`${kind}:${scope}`);
+      shareWhole(replica, kind, scope, generation);
+    }
+    const active = device.activeReplica.id;
+    return { result: device, device, revision: committed, changed: false, previous: active, active };
   }
 
   generationOf(pointer) {
@@ -329,8 +361,7 @@ export class IndexedDBStore {
         };
         const fill = () => {
           if (!readonly) { for (const [id, row] of generation.rows) place(id, row); return; }
-          if (kind === 'staging') shareRows(cache, 'rows', generation.share());
-          else shareRows(replica[kind], scope, generation.share());
+          shareWhole(replica, kind, scope, generation);
         };
         if (full) {
           replica.loadedCaches.add(`${kind}:${scope}`);
@@ -377,11 +408,8 @@ export class IndexedDBStore {
         for (const replica of loaded.device.replicas) for (const kind of caches) for (const [scope, cache] of Object.entries(replica[kind])) {
           const pointer = replica.cachePointers[`${kind}:${scope}`];
           tracked.set(kind === 'staging' ? cache.rows : cache, { ...pointer, base: new Map() });
-          const selected = selections === 'all' ? [scope] : selections.filter((item) => (typeof item === 'string' ? item === scope : item.scope === scope && (!item.handle || item.handle === replica.storageHandle)));
-          if (!selected.length) continue;
-          const full = selected.some((item) => typeof item === 'string' || (!item.keys && !item.type));
-          hydrate(replica, kind, scope, { full, keys: [...new Set(selected.flatMap((item) => item.keys ?? []))],
-            types: [...new Set(selected.map((item) => item.type).filter(Boolean))] });
+          const selection = selectionOf(selections, replica, scope);
+          if (selection) hydrate(replica, kind, scope, selection);
         }
         if (--waiting === 0) run();
       };
@@ -508,8 +536,10 @@ export class IndexedDBStore {
     });
   }
 
+  // Deletes the rows of generations no pointer names, at most `limit` of them; with none to delete it opens no transaction.
   cleanup(limit = 128) {
     if (this.closed) return Promise.reject(new Error('sync store closed'));
+    if (!this.garbage.size) return Promise.resolve(0);
     return new Promise((resolve, reject) => {
       const transaction = this.database.transaction(['records', 'rows'], 'readwrite');
       const records = transaction.objectStore('records'), rows = transaction.objectStore('rows');

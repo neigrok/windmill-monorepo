@@ -1,4 +1,5 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -12,6 +13,7 @@ use reqwest::{
     header::{HeaderMap, HeaderValue},
 };
 use serde_json::{Value, json};
+use tokio::{sync::Semaphore, time::Instant};
 use zeroize::Zeroize;
 
 use crate::{
@@ -120,10 +122,37 @@ impl PreparedText {
     }
 }
 
+const COUNT_DEADLINE: Duration = Duration::from_secs(2);
+const COUNT_PACE: Duration = Duration::from_micros(12_500);
+const COUNT_ROOM: Duration = Duration::from_millis(500);
+const COUNT_HOLD_MAX: Duration = Duration::from_secs(60);
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CountSource {
     Provider,
-    Fallback,
+    Retried,
+    Fallback(CountFallback),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CountFallback {
+    RateLimited,
+    Paced,
+    Deadline,
+    Unavailable,
+}
+
+impl CountSource {
+    pub fn label(self) -> Option<&'static str> {
+        match self {
+            Self::Provider => None,
+            Self::Retried => Some("retried"),
+            Self::Fallback(CountFallback::RateLimited) => Some("rate_limited"),
+            Self::Fallback(CountFallback::Paced) => Some("paced"),
+            Self::Fallback(CountFallback::Deadline) => Some("deadline"),
+            Self::Fallback(CountFallback::Unavailable) => Some("unavailable"),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -132,10 +161,111 @@ pub struct InputCount {
     pub source: CountSource,
 }
 
+struct CountDoor {
+    turn: Semaphore,
+    line: Mutex<CountLine>,
+}
+
+struct CountLine {
+    next: Instant,
+    closed_until: Instant,
+    waiting: HashSet<String>,
+}
+
+struct CountPlace<'door> {
+    door: &'door CountDoor,
+    principal: String,
+}
+
+impl CountLine {
+    fn refusal(&self, deadline: Instant) -> CountFallback {
+        if self.closed_until + COUNT_ROOM > deadline {
+            return CountFallback::RateLimited;
+        }
+        CountFallback::Paced
+    }
+}
+
+impl CountDoor {
+    fn new(now: Instant) -> Self {
+        Self {
+            turn: Semaphore::new(1),
+            line: Mutex::new(CountLine {
+                next: now,
+                closed_until: now,
+                waiting: HashSet::new(),
+            }),
+        }
+    }
+
+    fn line(&self) -> MutexGuard<'_, CountLine> {
+        self.line.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    fn enter(
+        &self,
+        principal: &str,
+        now: Instant,
+        deadline: Instant,
+    ) -> Result<CountPlace<'_>, CountFallback> {
+        let mut line = self.line();
+        let turn =
+            now.max(line.next).max(line.closed_until) + COUNT_PACE * line.waiting.len() as u32;
+        if turn + COUNT_ROOM > deadline {
+            return Err(line.refusal(deadline));
+        }
+        if !line.waiting.insert(principal.to_owned()) {
+            return Err(CountFallback::Paced);
+        }
+        Ok(CountPlace {
+            door: self,
+            principal: principal.to_owned(),
+        })
+    }
+
+    fn close(&self, until: Instant) {
+        let mut line = self.line();
+        line.closed_until = line.closed_until.max(until);
+    }
+}
+
+impl CountPlace<'_> {
+    async fn turn(self, deadline: Instant) -> Result<(), CountFallback> {
+        let last_start = deadline - COUNT_ROOM;
+        let Ok(Ok(_turn)) = tokio::time::timeout_at(last_start, self.door.turn.acquire()).await
+        else {
+            return Err(self.door.line().refusal(deadline));
+        };
+        loop {
+            let opens = {
+                let mut line = self.door.line();
+                if line.closed_until > last_start {
+                    return Err(CountFallback::RateLimited);
+                }
+                let opens = line.next.max(line.closed_until);
+                let now = Instant::now();
+                if opens <= now {
+                    line.next = now.max(opens + COUNT_PACE);
+                    return Ok(());
+                }
+                opens
+            };
+            tokio::time::sleep_until(opens).await;
+        }
+    }
+}
+
+impl Drop for CountPlace<'_> {
+    fn drop(&mut self) {
+        self.door.line().waiting.remove(&self.principal);
+    }
+}
+
 pub struct Anthropic {
     client: Client,
     messages_url: Url,
     count_url: Url,
+    count_door: CountDoor,
     carry_key: CarryKey,
 }
 
@@ -182,6 +312,7 @@ impl Anthropic {
             count_url: base
                 .join("v1/messages/count_tokens")
                 .map_err(|_| ProviderFailure::configuration())?,
+            count_door: CountDoor::new(Instant::now()),
             carry_key,
         })
     }
@@ -217,6 +348,7 @@ impl Anthropic {
             .collect();
         let mut messages = Vec::new();
         let mut image_count = 0u64;
+        let mut image_data_bytes = 0u64;
         for message in request.messages {
             let (role, content) = match message {
                 Message::Tool { results } => {
@@ -240,6 +372,7 @@ impl Anthropic {
                             Part::Text { text } => content.push(json!({"type":"text","text":text})),
                             Part::Image { image } => {
                                 image_count += 1;
+                                image_data_bytes += image.data.len() as u64;
                                 content.push(json!({
                                     "type": "image",
                                     "source": {"type":"base64", "media_type":image.media_type, "data":image.data},
@@ -335,11 +468,10 @@ impl Anthropic {
         let mut size = RequestSize(0);
         serde_json::to_writer(&mut size, &body).map_err(|_| ValidationError::TooLarge)?;
         let input = (size.0 as u64)
-            .checked_add(
-                image_count
-                    .checked_mul(profile.image_token_ceiling)
-                    .ok_or(ValidationError::InvalidRequest)?,
-            )
+            .checked_sub(image_data_bytes)
+            .and_then(|text| {
+                text.checked_add(image_count.checked_mul(profile.image_token_ceiling)?)
+            })
             .and_then(|sum| sum.checked_add(tool_overhead))
             .ok_or(ValidationError::InvalidRequest)?;
         Ok(PreparedText {
@@ -355,66 +487,102 @@ impl Anthropic {
         })
     }
 
-    pub async fn count(&self, prepared: &PreparedText) -> Result<InputCount, ProviderFailure> {
-        let count = async {
-            let mut body = prepared.body.clone();
-            let object = body.as_object_mut().ok_or_else(ProviderFailure::protocol)?;
-            object.remove("stream");
-            object.remove("max_tokens");
-            let response = self
-                .client
-                .post(self.count_url.clone())
-                .json(&body)
-                .send()
-                .await
-                .map_err(|_| {
-                    ProviderFailure::new(
-                        FailureCode::ProviderUnavailable,
-                        Certainty::Unconsumed,
-                        FailureKind::Transport,
-                    )
-                })?;
-            let status = response.status().as_u16();
-            let id = request_id(
-                response
-                    .headers()
-                    .get("request-id")
-                    .and_then(|value| value.to_str().ok()),
-            );
-            if !response.status().is_success() {
-                return Err(refused(status, id, response).await);
-            }
-            let mut bytes = Vec::new();
-            let mut stream = response.bytes_stream();
-            while let Some(chunk) = stream.next().await {
-                let chunk = chunk.map_err(|_| ProviderFailure::protocol())?;
-                if bytes.len() + chunk.len() > MAX_PROVIDER_FRAME {
-                    return Err(ProviderFailure::protocol());
-                }
-                bytes.extend_from_slice(&chunk);
-            }
-            let value: Value =
-                serde_json::from_slice(&bytes).map_err(|_| ProviderFailure::protocol())?;
-            let input = value["input_tokens"]
-                .as_u64()
-                .ok_or_else(ProviderFailure::protocol)?;
+    pub async fn count(
+        &self,
+        prepared: &PreparedText,
+        principal: &str,
+    ) -> Result<InputCount, ProviderFailure> {
+        let deadline = Instant::now() + COUNT_DEADLINE;
+        let fallback = |reason| {
             Ok(InputCount {
-                input_tokens: input,
-                source: CountSource::Provider,
+                input_tokens: prepared.fallback_input,
+                source: CountSource::Fallback(reason),
             })
         };
-        match tokio::time::timeout(Duration::from_secs(2), count).await {
-            Ok(Ok(count)) => Ok(count),
-            Ok(Err(failure))
-                if failure.code == FailureCode::ProviderRejected || failure.key_account_fault =>
-            {
-                Err(failure)
+        let mut body = prepared.body.clone();
+        let Some(object) = body.as_object_mut() else {
+            return fallback(CountFallback::Unavailable);
+        };
+        object.remove("stream");
+        object.remove("max_tokens");
+        for attempt in [CountSource::Provider, CountSource::Retried] {
+            let place = match self.count_door.enter(principal, Instant::now(), deadline) {
+                Ok(place) => place,
+                Err(reason) => return fallback(reason),
+            };
+            if let Err(reason) = place.turn(deadline).await {
+                return fallback(reason);
             }
-            _ => Ok(InputCount {
-                input_tokens: prepared.fallback_input,
-                source: CountSource::Fallback,
-            }),
+            let asked = async {
+                let response = self
+                    .client
+                    .post(self.count_url.clone())
+                    .json(&body)
+                    .send()
+                    .await
+                    .map_err(|_| {
+                        let failure = ProviderFailure::new(
+                            FailureCode::ProviderUnavailable,
+                            Certainty::Unconsumed,
+                            FailureKind::Transport,
+                        );
+                        (failure, None)
+                    })?;
+                let status = response.status().as_u16();
+                let id = request_id(
+                    response
+                        .headers()
+                        .get("request-id")
+                        .and_then(|value| value.to_str().ok()),
+                );
+                if !response.status().is_success() {
+                    let retry_after = response
+                        .headers()
+                        .get("retry-after")
+                        .and_then(|value| value.to_str().ok())
+                        .and_then(|value| value.trim().parse::<u64>().ok())
+                        .map(|seconds| Duration::from_secs(seconds).min(COUNT_HOLD_MAX));
+                    return Err((refused(status, id, response).await, retry_after));
+                }
+                let mut bytes = Vec::new();
+                let mut stream = response.bytes_stream();
+                while let Some(chunk) = stream.next().await {
+                    let chunk = chunk.map_err(|_| (ProviderFailure::protocol(), None))?;
+                    if bytes.len() + chunk.len() > MAX_PROVIDER_FRAME {
+                        return Err((ProviderFailure::protocol(), None));
+                    }
+                    bytes.extend_from_slice(&chunk);
+                }
+                let value: Value = serde_json::from_slice(&bytes)
+                    .map_err(|_| (ProviderFailure::protocol(), None))?;
+                value["input_tokens"]
+                    .as_u64()
+                    .ok_or((ProviderFailure::protocol(), None))
+            };
+            match tokio::time::timeout_at(deadline, asked).await {
+                Ok(Ok(input_tokens)) => {
+                    return Ok(InputCount {
+                        input_tokens,
+                        source: attempt,
+                    });
+                }
+                Ok(Err((failure, _)))
+                    if failure.code == FailureCode::ProviderRejected
+                        || failure.key_account_fault =>
+                {
+                    return Err(failure);
+                }
+                Ok(Err((failure, Some(wait)))) if failure.http_status == Some(429) => {
+                    self.count_door.close(Instant::now() + wait)
+                }
+                Ok(Err((failure, None))) if failure.http_status == Some(429) => {
+                    return fallback(CountFallback::RateLimited);
+                }
+                Ok(Err(_)) => return fallback(CountFallback::Unavailable),
+                Err(_) => return fallback(CountFallback::Deadline),
+            }
         }
+        fallback(CountFallback::RateLimited)
     }
 
     pub async fn run<F: FnMut(TextEvent) + Send>(

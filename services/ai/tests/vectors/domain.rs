@@ -34,11 +34,33 @@ fn grant(id: i64, start: i64, end: i64, source: GrantSource) -> Grant {
         reference: format!("reference_{id}"),
         account_id: "account".to_owned(),
         source,
+        requested_start: Some(start),
         period: Period::new(start, end).unwrap(),
         closed_at: None,
+        budget_id: 100 + id,
         amount: NanoUsd::new(7_000_000_000).unwrap(),
         spent: NanoUsd::ZERO,
         held: NanoUsd::ZERO,
+    }
+}
+
+fn with_room(rooms: &[i64]) -> GrantsInForce {
+    GrantsInForce::new(
+        (1..)
+            .zip(rooms)
+            .map(|(id, room)| Grant {
+                amount: NanoUsd::new(*room).unwrap(),
+                ..grant(id, 0, 1_000 + id, GrantSource::Subscription)
+            })
+            .collect(),
+        0,
+    )
+}
+
+fn draw(spent: i64, held: i64) -> Draw {
+    Draw {
+        spent: NanoUsd::new(spent).unwrap(),
+        held: NanoUsd::new(held).unwrap(),
     }
 }
 
@@ -174,10 +196,32 @@ fn admission_chooses_largest_cap_and_preserves_refusal_order() {
             StaticCode::FreeDayExhausted,
         ),
     ];
-    let (cap, reserve) = price().reserve_text(request, 16000, &budgets).unwrap();
-    assert_eq!((cap, reserve.usd()), (108, "0.001495".to_owned()));
+    let reserve = |request: TextBudget, ceiling: u32, budgets: &[(NanoUsd, StaticCode)]| {
+        price()
+            .reserve_text(request, ceiling)
+            .and_then(|text| text.fit(budgets))
+    };
+    let (cap, reserved) = reserve(request, 16000, &budgets).unwrap();
+    assert_eq!((cap, reserved.usd()), (108, "0.001495".to_owned()));
     assert_eq!(
-        price().reserve_text(
+        [
+            TextBudget {
+                min_tokens: Some(100),
+                ..request
+            },
+            TextBudget {
+                min_tokens: None,
+                ..request
+            },
+        ]
+        .map(|request| price()
+            .reserve_text(request, 16000)
+            .and_then(TextReservation::least)
+            .map(NanoUsd::usd)),
+        [Ok("0.001415".to_owned()), Ok("0.010415".to_owned())]
+    );
+    assert_eq!(
+        reserve(
             TextBudget {
                 min_tokens: Some(109),
                 ..request
@@ -188,7 +232,7 @@ fn admission_chooses_largest_cap_and_preserves_refusal_order() {
         Err(StaticCode::FreeDayExhausted)
     );
     assert_eq!(
-        price().reserve_text(
+        reserve(
             request,
             16000,
             &[
@@ -199,7 +243,7 @@ fn admission_chooses_largest_cap_and_preserves_refusal_order() {
         Err(StaticCode::SubjectExhausted)
     );
     assert_eq!(
-        price().reserve_text(
+        reserve(
             TextBudget {
                 input_tokens: u64::MAX,
                 ..request
@@ -210,7 +254,7 @@ fn admission_chooses_largest_cap_and_preserves_refusal_order() {
         Err(StaticCode::InvalidRequest)
     );
     assert_eq!(
-        price().reserve_text(
+        reserve(
             TextBudget {
                 max_tokens: 2001,
                 min_tokens: Some(2001),
@@ -260,49 +304,99 @@ fn fund(reference: &str, start: i64, end: i64) -> Fund {
     }
 }
 
-fn funded(start: i64, end: i64, stretch: Stretch) -> Result<FundDecision, StaticCode> {
-    Ok(FundDecision::Fund(
-        Period::new(start, end).unwrap(),
-        stretch,
-    ))
-}
-
 #[test]
-fn grants_are_idempotent_and_only_same_source_overlaps_conflict() {
-    let existing = grant(1, 100, 200, GrantSource::Subscription);
-    let request = fund(&existing.reference, 100, 200);
-    assert_eq!(request.decide(Some(&existing), &[]), Ok(FundDecision::Keep));
-    assert_eq!(
+fn a_reference_replays_only_the_account_and_period_it_was_first_funded_for() {
+    let held = grant(1, 100, 200, GrantSource::Subscription);
+    let legacy = Grant {
+        requested_start: None,
+        ..held.clone()
+    };
+    let decide = |grant: Option<&Grant>, start: i64, end: i64, account: &str| {
         Fund {
-            account_id: "other".to_owned(),
-            ..request
+            account_id: account.to_owned(),
+            ..fund("reference_1", start, end)
         }
-        .decide(Some(&existing), &[]),
-        Ok(FundDecision::Conflict(FundConflict::Reference))
-    );
-    let request = fund("second", 50, 150);
+        .decide(grant)
+    };
     assert_eq!(
-        request.decide(None, std::slice::from_ref(&existing)),
-        Ok(FundDecision::Conflict(FundConflict::Overlap))
+        [
+            decide(None, 100, 200, "account"),
+            decide(Some(&held), 100, 200, "account"),
+            decide(Some(&held), 99, 200, "account"),
+            decide(Some(&held), 101, 200, "account"),
+            decide(Some(&held), 100, 201, "account"),
+            decide(Some(&held), 100, 200, "other"),
+            decide(Some(&legacy), 100, 200, "account"),
+            decide(Some(&legacy), 40, 200, "account"),
+            decide(Some(&legacy), 101, 200, "account"),
+            decide(Some(&legacy), 40, 199, "account"),
+            decide(Some(&legacy), 40, 200, "other"),
+            Fund {
+                period: Period {
+                    start: 200,
+                    end: 200
+                },
+                ..fund("reference_1", 100, 200)
+            }
+            .decide(None),
+            Fund {
+                plan: Plan::None,
+                ..fund("reference_1", 100, 200)
+            }
+            .decide(None),
+        ],
+        [
+            Ok(FundDecision::Fund),
+            Ok(FundDecision::Replay),
+            Ok(FundDecision::Conflict),
+            Ok(FundDecision::Conflict),
+            Ok(FundDecision::Conflict),
+            Ok(FundDecision::Conflict),
+            Ok(FundDecision::Record {
+                grant: 1,
+                period: Period::new(100, 200).unwrap()
+            }),
+            Ok(FundDecision::Record {
+                grant: 1,
+                period: Period::new(40, 200).unwrap()
+            }),
+            Ok(FundDecision::Conflict),
+            Ok(FundDecision::Conflict),
+            Ok(FundDecision::Conflict),
+            Err(StaticCode::InvalidRequest),
+            Err(StaticCode::InvalidRequest),
+        ]
     );
     assert_eq!(
-        request.decide(None, &[grant(2, 100, 300, GrantSource::Owner)]),
-        funded(50, 150, Stretch::Whole)
+        [
+            FundDecision::Fund,
+            FundDecision::Replay,
+            FundDecision::Record {
+                grant: 1,
+                period: Period::new(40, 200).unwrap()
+            },
+            FundDecision::Conflict
+        ]
+        .map(FundDecision::outcome),
+        [
+            GrantOutcome::Ok,
+            GrantOutcome::Replay,
+            GrantOutcome::Recorded,
+            GrantOutcome::Conflict
+        ]
     );
-    let mut closed = existing.clone();
-    closed.closed_at = Some(existing.close_at(150).unwrap());
-    assert_eq!(closed.close_at(180), Ok(150));
+    let closed = Grant {
+        closed_at: Some(held.close_at(150).unwrap()),
+        ..held.clone()
+    };
     assert_eq!(
-        fund("second", 150, 250).decide(None, &[closed.clone()]),
-        funded(150, 250, Stretch::Whole)
-    );
-    assert_eq!(
-        closed.reopen_outcome(&[grant(3, 150, 250, GrantSource::Subscription)]),
-        GrantOutcome::Conflict
-    );
-    assert_eq!(
-        closed.reopen_outcome(&[grant(3, 150, 250, GrantSource::Owner)]),
-        GrantOutcome::Ok
+        [
+            closed.close_at(180),
+            closed.close_at(120),
+            held.close_at(500),
+            held.close_at(-1)
+        ],
+        [Ok(150), Ok(120), Ok(500), Err(StaticCode::InvalidRequest)]
     );
     assert_eq!(
         (
@@ -319,440 +413,68 @@ fn grants_are_idempotent_and_only_same_source_overlaps_conflict() {
 }
 
 #[test]
-fn a_period_starting_inside_a_held_grant_is_funded_for_the_rest_of_it() {
-    let (october_15, november, november_5, november_15, november_20, november_25) = (
-        1_792_022_400_000,
-        1_793_491_200_000,
-        1_793_836_800_000,
-        1_794_700_800_000,
-        1_795_132_800_000,
-        1_795_564_800_000,
-    );
-    let (charged, december, december_15, december_20, december_25, renewal_end, january_15) = (
-        1_796_068_800_000,
-        1_796_083_200_000,
-        1_797_292_800_000,
-        1_797_724_800_000,
-        1_798_156_800_000,
-        1_798_660_800_000,
-        1_799_971_200_000,
-    );
-    let day = 86_400_000;
-    let held = grant(1, november, december, GrantSource::Subscription);
-    let refunded = Grant {
-        closed_at: Some(november_20),
-        ..held.clone()
-    };
-    let later = grant(3, december_15, january_15, GrantSource::Subscription);
-    let renewed = grant(4, december, renewal_end, GrantSource::Subscription);
-    let elsewhere = [
-        Grant {
-            account_id: "other".to_owned(),
-            ..held.clone()
-        },
-        grant(2, november, december, GrantSource::Owner),
-    ];
-    for (grants, start, end, decision) in [
-        (
-            vec![held.clone()],
-            charged,
-            renewal_end,
-            funded(december, renewal_end, Stretch::Rest(Trim::UnderADay)),
-        ),
-        (
-            vec![held.clone()],
-            december - day + 1,
-            renewal_end,
-            funded(december, renewal_end, Stretch::Rest(Trim::UnderADay)),
-        ),
-        (
-            vec![held.clone()],
-            december - day,
-            renewal_end,
-            funded(december, renewal_end, Stretch::Rest(Trim::ADayOrMore)),
-        ),
-        (
-            elsewhere.to_vec(),
-            charged,
-            renewal_end,
-            funded(charged, renewal_end, Stretch::Whole),
-        ),
-        (
-            vec![refunded.clone()],
-            november_15,
-            december_15,
-            funded(november_20, december_15, Stretch::Rest(Trim::ADayOrMore)),
-        ),
-        (
-            vec![refunded.clone()],
-            november_20,
-            december_20,
-            funded(november_20, december_20, Stretch::Whole),
-        ),
-        (
-            vec![refunded.clone()],
-            november_25,
-            december_25,
-            funded(november_25, december_25, Stretch::Whole),
-        ),
-        (
-            vec![held.clone(), renewed.clone()],
-            december,
-            january_15,
-            funded(renewal_end, january_15, Stretch::Rest(Trim::ADayOrMore)),
-        ),
-        (
-            vec![held.clone()],
-            november_5,
-            november_25,
-            Ok(FundDecision::Conflict(FundConflict::Empty)),
-        ),
-        (
-            vec![held.clone()],
-            november_5,
-            december,
-            Ok(FundDecision::Conflict(FundConflict::Empty)),
-        ),
-        (
-            vec![held.clone()],
-            november,
-            december,
-            Ok(FundDecision::Conflict(FundConflict::Empty)),
-        ),
-        (
-            vec![held.clone(), later.clone()],
-            charged,
-            renewal_end,
-            Ok(FundDecision::Conflict(FundConflict::Overlap)),
-        ),
-        (
-            vec![held.clone()],
-            october_15,
-            november_15,
-            Ok(FundDecision::Conflict(FundConflict::Overlap)),
-        ),
-        (
-            vec![refunded.clone()],
-            october_15,
-            november_15,
-            Ok(FundDecision::Conflict(FundConflict::Overlap)),
-        ),
-        (
-            vec![held.clone()],
-            october_15,
-            december_15,
-            Ok(FundDecision::Conflict(FundConflict::Overlap)),
-        ),
-    ] {
+fn every_grant_draw_and_total_is_what_the_shared_allocation_vectors_say() {
+    let vectors: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../packages/api-contract/ai/grants/allocation.json"
+    ))
+    .unwrap();
+    let money = |value: &serde_json::Value| NanoUsd::from_usd(value.as_str().unwrap()).unwrap();
+    for case in vectors["cases"].as_array().unwrap() {
+        let grants = (1..)
+            .zip(case["grants"].as_array().unwrap())
+            .map(|(id, row)| Grant {
+                id,
+                reference: row["reference"].as_str().unwrap().to_owned(),
+                account_id: "account".to_owned(),
+                source: GrantSource::parse(row["source"].as_str().unwrap()).unwrap(),
+                requested_start: row["period"]["start"].as_i64(),
+                period: Period::new(
+                    row["period"]["start"].as_i64().unwrap(),
+                    row["period"]["end"].as_i64().unwrap(),
+                )
+                .unwrap(),
+                closed_at: row["closedAt"].as_i64(),
+                budget_id: 100 + id,
+                amount: money(&row["amount"]),
+                spent: money(&row["spent"]),
+                held: money(&row["held"]),
+            })
+            .collect();
+        let held = GrantsInForce::new(grants, case["at"].as_i64().unwrap());
+        let shown = &case["allowance"];
+        let balance = held.balance().unwrap();
         assert_eq!(
-            fund("renewal", start, end).decide(None, &grants),
-            decision,
-            "{start}..{end}"
+            (
+                held.draw(money(&case["reservation"]))
+                    .unwrap()
+                    .map(|grant| grant.reference.clone()),
+                held.resetting().map(|grant| grant.source.as_str()),
+                balance.as_ref().map(|balance| (
+                    balance.limit.usd(),
+                    balance.spent.usd(),
+                    balance.held.usd(),
+                    balance.remaining.usd(),
+                    balance.resets_at,
+                )),
+            ),
+            (
+                case["draws"].as_str().map(str::to_owned),
+                shown["period"].as_str().map(|period| match period {
+                    "billing_period" => "subscription",
+                    _ => "owner",
+                }),
+                shown.as_object().map(|_| (
+                    shown["limit"].as_str().unwrap().to_owned(),
+                    shown["used"].as_str().unwrap().to_owned(),
+                    shown["reserved"].as_str().unwrap().to_owned(),
+                    shown["remaining"].as_str().unwrap().to_owned(),
+                    shown["resetsAt"].as_i64(),
+                )),
+            ),
+            "{}",
+            case["name"]
         );
     }
-    let closed_at_its_start = Grant {
-        closed_at: Some(december),
-        ..renewed.clone()
-    };
-    let around = Grant {
-        reference: "around".to_owned(),
-        ..grant(5, november_25, january_15, GrantSource::Subscription)
-    };
-    assert_eq!(
-        fund("around", november_25, january_15)
-            .decide(None, std::slice::from_ref(&closed_at_its_start)),
-        funded(november_25, january_15, Stretch::Whole)
-    );
-    assert_eq!(
-        closed_at_its_start.reopen_outcome(&[closed_at_its_start.clone(), around]),
-        GrantOutcome::Conflict
-    );
-}
-
-#[test]
-fn a_grant_funded_for_the_rest_replays_closes_reopens_and_meets_the_one_before_at_one_seam() {
-    let (november, november_15, november_20, charged, refunded, december) = (
-        1_793_491_200_000,
-        1_794_700_800_000,
-        1_795_132_800_000,
-        1_796_068_800_000,
-        1_796_076_000_000,
-        1_796_083_200_000,
-    );
-    let (december_15, renewal_end) = (1_797_292_800_000, 1_798_660_800_000);
-    let earlier = grant(1, november, december, GrantSource::Subscription);
-    let renewal = Grant {
-        reference: "renewal".to_owned(),
-        ..grant(2, december, renewal_end, GrantSource::Subscription)
-    };
-    let held = [earlier.clone(), renewal.clone()];
-    for (request, decision) in [
-        (fund("renewal", charged, renewal_end), FundDecision::Keep),
-        (fund("renewal", december, renewal_end), FundDecision::Keep),
-        (
-            fund("renewal", december + 1, renewal_end),
-            FundDecision::Conflict(FundConflict::Reference),
-        ),
-        (
-            fund("renewal", charged, renewal_end + 3_600_000),
-            FundDecision::Conflict(FundConflict::Reference),
-        ),
-        (
-            fund("renewal", charged, renewal_end - 3_600_000),
-            FundDecision::Conflict(FundConflict::Reference),
-        ),
-        (
-            Fund {
-                account_id: "other".to_owned(),
-                ..fund("renewal", charged, renewal_end)
-            },
-            FundDecision::Conflict(FundConflict::Reference),
-        ),
-    ] {
-        assert_eq!(
-            request.decide(Some(&renewal), &held),
-            Ok(decision),
-            "{}..{}",
-            request.period.start,
-            request.period.end
-        );
-    }
-    let in_force = |grants: &[Grant], now: i64| {
-        grants
-            .iter()
-            .filter(|grant| grant.in_force(now))
-            .map(|grant| grant.reference.clone())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        [
-            november - 1,
-            november,
-            charged,
-            december - 1,
-            december,
-            renewal_end - 1,
-            renewal_end,
-        ]
-        .map(|now| in_force(&held, now)),
-        [
-            vec![],
-            vec![earlier.reference.clone()],
-            vec![earlier.reference.clone()],
-            vec![earlier.reference.clone()],
-            vec!["renewal".to_owned()],
-            vec!["renewal".to_owned()],
-            vec![],
-        ]
-    );
-    let closed = Grant {
-        closed_at: Some(renewal.close_at(refunded).unwrap()),
-        ..renewal.clone()
-    };
-    assert_eq!(
-        (closed.closed_at, closed.effective_period()),
-        (Some(refunded), None)
-    );
-    let held = [earlier.clone(), closed.clone()];
-    assert_eq!(
-        [refunded, december, december_15, renewal_end - 1].map(|now| in_force(&held, now)),
-        [vec![earlier.reference.clone()], vec![], vec![], vec![]]
-    );
-    assert_eq!(closed.reopen_outcome(&held), GrantOutcome::Ok);
-    assert_eq!(
-        in_force(&[earlier.clone(), renewal.clone()], december),
-        vec!["renewal".to_owned()]
-    );
-    let refunded_earlier = Grant {
-        closed_at: Some(november_20),
-        ..earlier.clone()
-    };
-    let rest = Grant {
-        reference: "rest".to_owned(),
-        ..grant(4, november_20, december_15, GrantSource::Subscription)
-    };
-    assert_eq!(
-        fund("rest", november_15, december_15)
-            .decide(None, std::slice::from_ref(&refunded_earlier)),
-        funded(november_20, december_15, Stretch::Rest(Trim::ADayOrMore))
-    );
-    assert_eq!(
-        refunded_earlier.reopen_outcome(&[refunded_earlier.clone(), rest]),
-        GrantOutcome::Conflict
-    );
-}
-
-#[test]
-fn a_fund_of_a_reference_it_holds_moves_its_start_back_to_where_it_would_be_funded_from_today() {
-    let (november, november_10, november_14, november_15, november_16, november_20) = (
-        1_793_491_200_000,
-        1_794_268_800_000,
-        1_794_614_400_000,
-        1_794_700_800_000,
-        1_794_787_200_000,
-        1_795_132_800_000,
-    );
-    let (charged, refunded, december, december_5, december_15, renewal_end) = (
-        1_796_068_800_000,
-        1_796_076_000_000,
-        1_796_083_200_000,
-        1_796_428_800_000,
-        1_797_292_800_000,
-        1_798_660_800_000,
-    );
-    let earlier = grant(1, november, december, GrantSource::Subscription);
-    let refunded_early = Grant {
-        closed_at: Some(november_10),
-        ..earlier.clone()
-    };
-    let resubscribed = Grant {
-        reference: "resubscribed".to_owned(),
-        ..grant(2, december, december_15, GrantSource::Subscription)
-    };
-    let between = |start, end| Grant {
-        reference: "between".to_owned(),
-        ..grant(3, start, end, GrantSource::Subscription)
-    };
-    for (grants, request, decision) in [
-        (
-            vec![refunded_early.clone(), resubscribed.clone()],
-            fund("resubscribed", november_15, december_15),
-            FundDecision::Move {
-                grant: 2,
-                period: Period::new(november_15, december_15).unwrap(),
-            },
-        ),
-        (
-            vec![earlier.clone(), resubscribed.clone()],
-            fund("resubscribed", november_15, december_15),
-            FundDecision::Keep,
-        ),
-        (
-            vec![
-                refunded_early.clone(),
-                between(november_16, november_20),
-                resubscribed.clone(),
-            ],
-            fund("resubscribed", november_15, december_15),
-            FundDecision::Keep,
-        ),
-        (
-            vec![
-                refunded_early.clone(),
-                between(november_14, november_16),
-                resubscribed.clone(),
-            ],
-            fund("resubscribed", november_15, december_15),
-            FundDecision::Move {
-                grant: 2,
-                period: Period::new(november_16, december_15).unwrap(),
-            },
-        ),
-        (
-            vec![refunded_early.clone(), resubscribed.clone()],
-            fund("resubscribed", november_20, december_15),
-            FundDecision::Move {
-                grant: 2,
-                period: Period::new(november_20, december_15).unwrap(),
-            },
-        ),
-        (
-            vec![refunded_early.clone(), resubscribed.clone()],
-            fund("resubscribed", december + 1, december_15),
-            FundDecision::Conflict(FundConflict::Reference),
-        ),
-        (
-            vec![
-                refunded_early.clone(),
-                Grant {
-                    closed_at: Some(december_5),
-                    ..resubscribed.clone()
-                },
-            ],
-            fund("resubscribed", november_15, december_15),
-            FundDecision::Move {
-                grant: 2,
-                period: Period::new(november_15, december_15).unwrap(),
-            },
-        ),
-    ] {
-        let stored = grants.last().unwrap().clone();
-        assert_eq!(
-            request.decide(Some(&stored), &grants),
-            Ok(decision),
-            "{}..{} against {}",
-            request.period.start,
-            request.period.end,
-            grants.len()
-        );
-    }
-    let renewal = Grant {
-        reference: "renewal".to_owned(),
-        ..grant(2, december, renewal_end, GrantSource::Subscription)
-    };
-    let refunded_late = Grant {
-        closed_at: Some(refunded),
-        ..earlier.clone()
-    };
-    let renew = fund("renewal", charged, renewal_end);
-    assert_eq!(
-        renew.decide(Some(&renewal), &[refunded_late.clone(), renewal.clone()]),
-        Ok(FundDecision::Move {
-            grant: 2,
-            period: Period::new(refunded, renewal_end).unwrap(),
-        })
-    );
-    let moved = Grant {
-        period: Period::new(refunded, renewal_end).unwrap(),
-        ..renewal.clone()
-    };
-    assert_eq!(
-        refunded_late.reopen_outcome(&[refunded_late.clone(), moved.clone()]),
-        GrantOutcome::Conflict
-    );
-    for others in [refunded_late.clone(), earlier.clone()] {
-        assert_eq!(
-            renew.decide(Some(&moved), &[others, moved.clone()]),
-            Ok(FundDecision::Keep)
-        );
-    }
-}
-
-#[test]
-fn a_fund_decision_names_what_it_funded_in_fixed_words() {
-    let period = Period::new(100, 200).unwrap();
-    let words = |decision: FundDecision| {
-        let labels = decision.labels();
-        (
-            decision.outcome(),
-            labels.funded,
-            labels.trimmed,
-            labels.reason,
-        )
-    };
-    assert_eq!(
-        [
-            FundDecision::Fund(period, Stretch::Whole),
-            FundDecision::Fund(period, Stretch::Rest(Trim::UnderADay)),
-            FundDecision::Fund(period, Stretch::Rest(Trim::ADayOrMore)),
-            FundDecision::Move { grant: 1, period },
-            FundDecision::Keep,
-            FundDecision::Conflict(FundConflict::Reference),
-            FundDecision::Conflict(FundConflict::Empty),
-            FundDecision::Conflict(FundConflict::Overlap),
-        ]
-        .map(words),
-        [
-            (GrantOutcome::Ok, Some("whole"), None, None),
-            (GrantOutcome::Ok, Some("rest"), Some("under_a_day"), None),
-            (GrantOutcome::Ok, Some("rest"), Some("a_day_or_more"), None),
-            (GrantOutcome::Replay, Some("moved"), None, None),
-            (GrantOutcome::Replay, Some("kept"), None, None),
-            (GrantOutcome::Conflict, None, None, Some("reference")),
-            (GrantOutcome::Conflict, None, None, Some("empty")),
-            (GrantOutcome::Conflict, None, None, Some("overlap")),
-        ]
-    );
 }
 
 #[test]
@@ -774,23 +496,18 @@ fn settlement_releases_hold_and_records_whole_excess() {
         (
             change.state,
             change.cost.nanos(),
-            change.spent_delta,
-            change.held_delta,
+            change.from,
+            change.to,
             change.excess.nanos()
         ),
-        (CallState::Settled, 2000, 2000, -100, 1900)
+        (CallState::Settled, 2000, draw(0, 100), draw(2000, 0), 1900)
     );
     let change = call
         .settlement(Charge::Assumed, &price(), NanoUsd::ZERO, call.reservation)
         .unwrap();
     assert_eq!(
-        (
-            change.state,
-            change.cost.nanos(),
-            change.spent_delta,
-            change.held_delta
-        ),
-        (CallState::Assumed, 100, 100, -100)
+        (change.state, change.cost.nanos(), change.from, change.to),
+        (CallState::Assumed, 100, draw(0, 100), draw(100, 0))
     );
     call.state = CallState::Reserved;
     assert!(matches!(
@@ -864,20 +581,18 @@ fn live_slices_price_rounded_turns_and_move_only_incremental_cost() {
             LiveCapacity {
                 applied: NanoUsd::ZERO,
                 held: call.reservation,
-                grant_active: true,
+                grants: with_room(&[1_000_000_000]),
                 fuse_open: false,
-                budgets: &[NanoUsd::new(1_000_000_000).unwrap()],
             },
         )
         .unwrap();
     assert_eq!(
+        (slice.reservation.nanos(), slice.from, slice.to),
         (
-            slice.reservation.nanos(),
-            slice.cost.nanos(),
-            slice.spent_delta,
-            slice.held_delta
-        ),
-        (34_000_000, 17_000_000, 17_000_000, 0)
+            34_000_000,
+            draw(0, 17_000_000),
+            draw(17_000_000, 17_000_000)
+        )
     );
     call.slices = 2;
     call.reservation = slice.reservation;
@@ -893,13 +608,17 @@ fn live_slices_price_rounded_turns_and_move_only_incremental_cost() {
                 turns: 31,
             },
             &price(),
-            slice.cost,
-            slice.held,
+            slice.to.spent,
+            slice.to.held,
         )
         .unwrap();
     assert_eq!(
-        (change.cost.nanos(), change.spent_delta, change.held_delta),
-        (17_566_667, 566_667, -17_000_000)
+        (change.cost.nanos(), change.from, change.to),
+        (
+            17_566_667,
+            draw(17_000_000, 17_000_000),
+            draw(17_566_667, 0)
+        )
     );
     assert!(matches!(
         LiveProgress {
@@ -910,11 +629,10 @@ fn live_slices_price_rounded_turns_and_move_only_incremental_cost() {
             &call,
             &price(),
             LiveCapacity {
-                applied: slice.cost,
-                held: slice.held,
-                grant_active: false,
+                applied: slice.to.spent,
+                held: slice.to.held,
+                grants: GrantsInForce::default(),
                 fuse_open: false,
-                budgets: &[NanoUsd::new(1_000_000_000).unwrap()]
             }
         ),
         Err(StaticCode::FundingRequired)
@@ -942,15 +660,98 @@ fn live_slices_price_rounded_turns_and_move_only_incremental_cost() {
                 LiveCapacity {
                     applied: NanoUsd::new(918_000_000).unwrap(),
                     held: NanoUsd::new(17_000_000).unwrap(),
-                    grant_active: true,
+                    grants: with_room(&[1_000_000_000]),
                     fuse_open: false,
-                    budgets: &[NanoUsd::new(1_000_000_000).unwrap()]
                 }
             )
             .unwrap()
             .reservation
             .nanos(),
         952_000_000
+    );
+}
+
+#[test]
+fn a_live_sessions_money_fills_the_grants_its_slices_were_reserved_from_in_order() {
+    let money = |nanos: i64| NanoUsd::new(nanos).unwrap();
+    let leg = |reserved_before: i64, spent: i64, held: i64| LegMove {
+        reserved_before: money(reserved_before),
+        spent,
+        held,
+    };
+    let one = Legs::new(vec![NanoUsd::ZERO]).unwrap();
+    let across = Legs::new(vec![NanoUsd::ZERO, money(34_000_000)]).unwrap();
+    let early = Legs::new(vec![NanoUsd::ZERO, money(17_000_000)]).unwrap();
+    assert_eq!(
+        [
+            one.moves(draw(0, 100), draw(2000, 0)),
+            across.moves(draw(17_000_000, 17_000_000), draw(34_000_000, 17_000_000)),
+            across.moves(draw(51_000_000, 17_000_000), draw(56_666_667, 0)),
+            across.moves(draw(51_000_000, 17_000_000), draw(68_000_000, 0)),
+            across.moves(draw(68_000_000, 0), draw(80_000_000, 0)),
+            across.moves(draw(68_000_000, 0), draw(20_000_000, 0)),
+            early.moves(draw(16_433_334, 17_566_666), draw(16_433_334, 0)),
+        ],
+        [
+            Ok(vec![leg(0, 2000, -100)]),
+            Ok(vec![
+                leg(0, 17_000_000, -17_000_000),
+                leg(34_000_000, 0, 17_000_000)
+            ]),
+            Ok(vec![leg(0, 0, 0), leg(34_000_000, 5_666_667, -17_000_000)]),
+            Ok(vec![leg(0, 0, 0), leg(34_000_000, 17_000_000, -17_000_000)]),
+            Ok(vec![leg(0, 0, 0), leg(34_000_000, 12_000_000, 0)]),
+            Ok(vec![
+                leg(0, -14_000_000, 0),
+                leg(34_000_000, -34_000_000, 0)
+            ]),
+            Ok(vec![leg(0, 0, -566_666), leg(17_000_000, 0, -17_000_000)]),
+        ]
+    );
+    assert_eq!(
+        [
+            vec![],
+            vec![money(17_000_000)],
+            vec![NanoUsd::ZERO, NanoUsd::ZERO],
+            vec![NanoUsd::ZERO, money(34_000_000), money(17_000_000)],
+        ]
+        .map(Legs::new),
+        [const { Err(StaticCode::InvalidRequest) }; 4]
+    );
+    let call = call(Capability::Transcription);
+    let progress = LiveProgress {
+        slice: 2,
+        audio_bytes: 48_002 * 30,
+        audio_seconds: 60,
+        turns: 30,
+    };
+    assert_eq!(
+        [
+            (&[17_000_000][..], false),
+            (&[16_999_999, 17_000_000, 17_000_000], false),
+            (&[16_999_999], false),
+            (&[17_000_000], true),
+            (&[], false),
+        ]
+        .map(|(rooms, fuse_open)| progress
+            .reserve(
+                &call,
+                &price(),
+                LiveCapacity {
+                    applied: NanoUsd::ZERO,
+                    held: call.reservation,
+                    grants: with_room(rooms),
+                    fuse_open,
+                },
+            )
+            .map(|slice| (slice.reservation.nanos(), slice.budget_id))),
+        [
+            Ok((34_000_000, 101)),
+            Ok((34_000_000, 102)),
+            Err(StaticCode::SubjectExhausted),
+            Err(StaticCode::Paused),
+            Err(StaticCode::FundingRequired),
+        ]
     );
 }
 
@@ -971,25 +772,30 @@ fn ten_thousand_reservations_are_maximal_and_never_exceed_any_budget() {
             min_tokens: Some(minimum),
             cache: seed & 1 == 0,
         };
-        match price().reserve_text(request, 16_000, &[(money, StaticCode::SubjectExhausted)]) {
+        let text = price().reserve_text(request, 16_000).unwrap();
+        match text.fit(&[(money, StaticCode::SubjectExhausted)]) {
             Ok((cap, reservation)) => {
                 assert!((minimum..=maximum).contains(&cap));
-                assert!(reservation <= money);
+                assert!(text.least().unwrap() <= reservation && reservation <= money);
                 if cap < maximum {
                     assert_eq!(
-                        price().reserve_text(
-                            TextBudget {
-                                min_tokens: Some(cap + 1),
-                                ..request
-                            },
-                            16_000,
-                            &[(money, StaticCode::SubjectExhausted)]
-                        ),
+                        price()
+                            .reserve_text(
+                                TextBudget {
+                                    min_tokens: Some(cap + 1),
+                                    ..request
+                                },
+                                16_000,
+                            )
+                            .and_then(|text| text.fit(&[(money, StaticCode::SubjectExhausted)])),
                         Err(StaticCode::SubjectExhausted)
                     );
                 }
             }
-            Err(code) => assert_eq!(code, StaticCode::SubjectExhausted),
+            Err(code) => {
+                assert_eq!(code, StaticCode::SubjectExhausted);
+                assert!(text.least().unwrap() > money);
+            }
         }
     }
 }

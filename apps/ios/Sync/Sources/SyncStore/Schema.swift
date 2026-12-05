@@ -96,8 +96,26 @@ enum Schema {
       try db.execute(sql: v7)
       try crashPoints.hit(.open("v7"))
     }
+    // §7.8 Downgrades: the outbox's triggers mark an entry only while it holds no mark. Every build writes an entry by an
+    // upsert, and SQLite runs a trigger's insert under the upsert's conflict policy, not its own OR IGNORE, so a mark
+    // standing when a build without the index (v6) wrote the entry again failed that build's write.
+    migrator.registerMigration("v8") { db in
+      try db.execute(sql: v8)
+      try crashPoints.hit(.open("v8"))
+    }
     return migrator
   }
+
+  static let v8 = """
+    DROP TRIGGER outbox_written;
+    DROP TRIGGER outbox_rewritten;
+    CREATE TRIGGER outbox_written AFTER INSERT ON outbox
+      WHEN NOT EXISTS (SELECT 1 FROM outbox_reindex WHERE local_id = new.local_id)
+      BEGIN INSERT INTO outbox_reindex (local_id) VALUES (new.local_id); END;
+    CREATE TRIGGER outbox_rewritten AFTER UPDATE OF intent ON outbox
+      WHEN NOT EXISTS (SELECT 1 FROM outbox_reindex WHERE local_id = new.local_id)
+      BEGIN INSERT INTO outbox_reindex (local_id) VALUES (new.local_id); END;
+    """
 
   static let v7 = """
     CREATE TABLE outbox_guard (
