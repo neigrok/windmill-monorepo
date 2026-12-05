@@ -1640,14 +1640,12 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 - **Talk on the web is drawn, not built.** The web's live Talk is drawn in Journal · Web 03W.01–03W.41, ✅ Ready
   for dev (owner 2026-12-05), and worded in [Talk — Web Journal](web/journal-talk.md); the web still ships the
   finished recording. The iPhone's live Talk is drawn in Journal · iOS 03.11P–03.34P with 03.1Pb, 03.2Pb and 03.7Pb,
-  worded in [Talk — iOS Journal](ios/journal-talk.md), and built, all but the owner's revision of 2026-12-05.
-- **Talk · the sentence about the audio in the build.** The owner's ruling of 2026-12-05 (Journal Talk R-18, R-19)
-  takes every sentence about the audio out of Talk and the words out of the Talk line; the boards carry neither. The
-  code still does: the iPhone's Talk line draws its state word over *Windmill keeps no audio. The service that writes
-  it down keeps it for 30 days.* (`TalkViews.swift`), and `NSMicrophoneUsageDescription` carries the same two
-  sentences after its first (`project.yml`, `InfoPlist.xcstrings`); the web's finished-recording sheet says
-  `journal.talk.promise` in every face, the locked one included (`TalkButton.jsx`), which boards 61, 62 and 🚀 04
-  of Talk · when the allowance says no no longer draw. Bring the build to the boards.
+  worded in [Talk — iOS Journal](ios/journal-talk.md), and built, the owner's revision of 2026-12-05 included.
+- **Talk · the sentence about the audio in the web's build.** The owner's ruling of 2026-12-05 (Journal Talk R-18)
+  takes every sentence about the audio out of Talk; the boards carry none, and the iPhone no longer says it. The web's
+  finished-recording sheet still says `journal.talk.promise` in every face, the locked one included (`TalkButton.jsx`),
+  which boards 61, 62 and 🚀 04 of Talk · when the allowance says no no longer draw. It goes with the web's move to
+  live Talk.
 - **Talk · the sign-in door's chrome.** 03.12P draws the Shell's room sign-in under an xmark circle with no title and a
   white *Use email instead*; the built door is the Shell's own, as Roadmap's Fork opens it: *Close*, the title *Sign in*
   and the email door in the Shell's brand. Talk's reason over it is as drawn. Redraw 03.12P on the Shell's door, or rule

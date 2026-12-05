@@ -2,8 +2,7 @@
 
 Status: ✅ Ready for dev, approved by the owner on 2026-11-28, 03.34P on 2026-11-29, and the Talk line and the
 microphone permission text revised by the owner on 2026-12-05 (Journal Talk R-18, R-19). Built on the iPhone: the
-bar, the Talk line, the band and the sign-in door from Talk; the 2026-12-05 revision is not built yet, so the app still
-draws the Talk line's words and its sentence about the audio, and the permission text still carries that sentence.
+bar, the Talk line, the band and the sign-in door from Talk, with the 2026-12-05 revision.
 Behaviour is [Journal Talk](../../foundation/journal-talk.md)'s; this
 file holds what a person sees on the iPhone and every word Talk says there.
 
