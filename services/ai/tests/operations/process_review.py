@@ -34,10 +34,15 @@ def b64(value):
     return base64.urlsafe_b64encode(value).decode().rstrip("=")
 
 
-def port():
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        return listener.getsockname()[1]
+def ports(count):
+    listeners = [socket.socket() for _ in range(count)]
+    try:
+        for listener in listeners:
+            listener.bind(("127.0.0.1", 0))
+        return [listener.getsockname()[1] for listener in listeners]
+    finally:
+        for listener in listeners:
+            listener.close()
 
 
 def wait_for(check, seconds=10):
@@ -252,7 +257,7 @@ class ProcessReview(unittest.TestCase):
         return signed + "." + b64(signature)
 
     def start(self, changes=None, ready=True, folder=ROOT):
-        public, internal = port(), port()
+        public, internal = ports(2)
         env = {"PATH": os.environ["PATH"], "AI_ENVIRONMENT": "development", "AI_DATABASE_URL": self.database,
                "AI_PUBLIC_ADDRESS": "127.0.0.1:" + str(public), "AI_INTERNAL_ADDRESS": "127.0.0.1:" + str(internal),
                "AI_PASS_KEYS": json.dumps({"test-rfc8032": PUBLIC_KEY}), "AI_CARRY_KEY": b64(bytes(32)),
@@ -440,7 +445,7 @@ class ProcessReview(unittest.TestCase):
         self.assertEqual(self.provider.dispatches, 1)
 
     def test_startup_database_failure_emits_an_issue(self):
-        process, _, _ = self.start({"AI_DATABASE_URL": "postgresql://fixture@127.0.0.1:" + str(port()) + "/missing"}, ready=False)
+        process, _, _ = self.start({"AI_DATABASE_URL": "postgresql://fixture@127.0.0.1:" + str(ports(1)[0]) + "/missing"}, ready=False)
         self.assertEqual(process.wait(timeout=15), 1)
         self.assertIn("windmill-ai: database_unavailable", self.logs[-1].read_text())
         time.sleep(1)
