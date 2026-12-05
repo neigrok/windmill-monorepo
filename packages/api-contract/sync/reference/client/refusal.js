@@ -526,7 +526,7 @@ function rewriteDeviceRows(replica, ctx, command, mappings) {
         if (next === undefined) return key;
         if (next === null || next === key) return next;
         if (!Object.values(registry.products[product]?.device ?? {}).some((row) => new RegExp(row.keyPattern, 'u').test(next))) {
-          throw new CommitError(`a joined id renamed device row ${key} to ${next}, which matches no row of ${product}`);
+          throw new CommitError(`a joined id renamed a device row of ${product} to a key it declares no row for`);
         }
         return next;
       };
