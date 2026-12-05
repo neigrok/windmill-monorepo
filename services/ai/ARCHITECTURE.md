@@ -22,6 +22,11 @@ The server owns its listener and telemetry modules. A separate implementation ke
 provider calls, long drain and content restrictions independent of the subscription service's
 request lifetime. It does not introduce a shared runtime crate between the services.
 
+In `server/src`, `lib.rs` holds the service and both routers. `text.rs`, `live.rs` and
+`pictures.rs` are the call kinds, each with its handler and its pipeline, which the public router
+mounts. `doors/` holds what each door shares (authentication, the reads and the request log) and
+the internal door's grant and correction writes.
+
 ## Accounting
 
 Money is a checked, nonnegative integer number of nano-USD. HTTP amounts are exact decimal strings.
