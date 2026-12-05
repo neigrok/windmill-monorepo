@@ -848,4 +848,63 @@ struct TelemetryTests {
     await drain(rig.engine.core.telemetry)
     #expect(recorder.failures.filter { $0.name == "sync_joined" } == [])
   }
+
+  // A settling slice that fails in storage reports `storage_write` as storage; one that fails otherwise reports
+  // `sync_pull` as settle, and the pull's outcome names the settle, never an unexpected admission. The slice is the one
+  // after the page, which settles the first covered entry with its cursor.
+  @Test(arguments: [("storage", "storage_write"), ("settle", "sync_pull")])
+  func aSettlingSliceAfterAPageThatFailsReportsAsTheSettle(_ kind: String, _ operation: String) async throws {
+    let recorder = Recorder()
+    let armed = Mutex(false)
+    let rig = try Rig(account: "A", slicing: .fixed(.init(settleEntries: 1)), crashPoints: CrashPoints { point in
+      guard point == .beforeCommit(.settle), armed.withLock({ $0 }) else { return }
+      if kind == "storage" { throw StoreError.corrupt("private stored value") }
+      throw SettleFault()
+    }, telemetry: recorder)
+    try rig.commit(Gesture(changes: [Rig.card("card0001", "a")], gestureId: "g1"))
+    try rig.commit(Gesture(changes: [Rig.card("card0002", "b")], gestureId: "g2"))
+    rig.transport.willAnswerPush(200, Rig.ok(lastN: 2, [Rig.admitted(1, seq: 1), Rig.admitted(2, seq: 2)]))
+    _ = await rig.engine.sender.step()
+    await drain(rig.engine.core.telemetry)
+    recorder.records.withLock { $0 = [] }
+    armed.withLock { $0 = true }
+    let rows = [try Rig.cardRow("card0001", "a", seq: 1), try Rig.cardRow("card0002", "b", seq: 2)]
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(rows, seq: 2)]))
+    _ = await rig.engine.puller.step()
+    await drain(rig.engine.core.telemetry)
+    #expect(try rig.outbox() == ["g2/0 acked 2"])
+    #expect(recorder.failures == [Recorded(name: operation, kind: kind, properties: [:], durationMs: nil)])
+    #expect(recorder.events == [Recorded(name: "sync_pull_outcome", kind: nil, properties: ["outcome": "failed", "failure_kind": kind], durationMs: 0)])
+  }
+
+  // A live frame's settling slice that fails reports as the settle's, and a frame's own transaction that fails other than
+  // in storage reports `sync_pull` as frame; a frame has no request outcome to carry either.
+  @Test(arguments: [(TxName.settle, "storage", "storage_write"), (.settle, "settle", "sync_pull"), (.liveFrame, "frame", "sync_pull")])
+  func aLiveFrameThatFailsReportsTheStepThatFailed(_ tx: TxName, _ kind: String, _ operation: String) async throws {
+    let recorder = Recorder()
+    let armed = Mutex(false)
+    let rig = try Rig(account: "A", slicing: .fixed(.init(settleEntries: 1)), crashPoints: CrashPoints { point in
+      guard point == .beforeCommit(tx), armed.withLock({ $0 }) else { return }
+      if kind == "storage" { throw StoreError.corrupt("private stored value") }
+      throw SettleFault()
+    }, telemetry: recorder)
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 0)]))
+    _ = await rig.engine.puller.step()
+    try rig.commit(Gesture(changes: (1...2).map { .put("day", RecordID("2026-09-0\($0)"), present: true, ["score": JSON($0)]) }, gestureId: "g1"))
+    rig.transport.willAnswerPush(200, Rig.ok(lastN: 2, (1...2).map { Rig.admitted($0, seq: 1) }))
+    _ = await rig.engine.sender.step()
+    await drain(rig.engine.core.telemetry)
+    recorder.records.withLock { $0 = [] }
+    armed.withLock { $0 = true }
+    await rig.engine.puller.enqueue(try Rig.change(rows: [], seq: 1, digestOf: []), for: try rig.meta().replica)
+    let step = await rig.engine.puller.step()
+    #expect({ if case .backoff = step { true } else { false } }(), "\(step)")
+    await drain(rig.engine.core.telemetry)
+    #expect(try rig.outbox().count == (tx == .settle ? 1 : 2))
+    #expect(recorder.failures == [Recorded(name: operation, kind: kind, properties: [:], durationMs: nil)])
+    #expect(recorder.events == [])
+  }
 }
+
+// A fault a test throws inside a transaction that is not the store's.
+struct SettleFault: Error {}

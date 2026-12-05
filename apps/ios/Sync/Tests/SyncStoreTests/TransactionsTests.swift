@@ -597,6 +597,70 @@ struct TransactionsTests {
     #expect(stored == planned, "\(vector)")
   }
 
+  // §7.7 joined predictions settled in slices alone: each joined sub-roadmap vector again with every page leaving the
+  // entries its cursor covers to settling slices of one, so each joined projection is rebased by a slice's read of the
+  // records queued entries write, through the store, which must agree exactly with the planners settling as the vector
+  // does.
+  @Test(arguments: joined)
+  func aJoinedSubRoadmapSettledInSlicesAloneHoldsThroughTheStore(_ vector: CorpusVector) throws {
+    var input = try vector.input.asObject()
+    input["steps"] = .array(try input.member("steps").asArray().map { (step: JSON) throws -> JSON in
+      guard try step.member("op").asString() == "pullResponse" else { return step }
+      var sliced = try step.asObject()
+      sliced["settle"] = 1
+      return .object(sliced)
+    })
+    let planned = try ClientSteps.run(.object(input), registry: Self.roadmap) { PlannedDevice($0, registry: Self.roadmap, limits: $1) }
+    let stored = try ClientSteps.run(.object(input), registry: Self.roadmap) {
+      try StoredDevice(seeding: $0, registry: Self.roadmap, limits: $1, settlesInSlicesAlone: true)
+    }
+    #expect(stored == planned, "\(vector)")
+  }
+
+  // Settling slices beside the rest of the journal: an inverse request still waiting, a held entry, and the ready entry
+  // of the request's inverse act, beside an act whose sources two acked entries are. The slices resolve the acked
+  // entries one at a time and leave the others queued, and the journal stays exactly as it was, the request waiting.
+  @Test func settlingSlicesLeaveAWaitingRequestAndItsInverseEntryAsTheyWere() throws {
+    let product = ScopeRef.product("probe")
+    let stamp = try Stamp("1000:0:r_aaaaaaaaaaaa")
+    var meta = ReplicaMeta(replica: "rp_1", state: .bound, account: "A")
+    meta.serverEpoch = "ep-1"
+    let entry = { (localId: String, order: Int64, state: EntryState) in
+      var entry = OutboxEntry(
+        localId: localId, gestureId: String(localId.dropLast(2)), lineage: "A", scope: product, state: state, commitOrder: order,
+        releaseAt: state == .held ? 99_999_999 : 0, stamp: stamp,
+        intent: Intent(n: state == .acked ? order : nil, scope: product, command: Command(name: "probe.capture", args: [:])))
+      if state == .acked {
+        entry.digest = entry.intent.digest
+        entry.resultSeq = 1
+        entry.resultEpoch = "ep-1"
+      }
+      return entry
+    }
+    var inverse = entry("inv/0", 4, .ready)
+    inverse.inverseOf = "req"
+    let act = ReversibleAct(actId: "a", sourceEntries: ["a/0", "b/0", "h/0"].map {
+      JournalSource(localId: $0, originScope: product, recipes: [], preimages: [])
+    })
+    let request = try InverseRequest(json: [
+      "version": 1, "requestId": "req", "sourceActId": "a", "inverseActId": "inv", "state": "waiting", "requestedAt": 1,
+      "slots": [["localId": "inv/0", "commitOrder": 4, "originScope": product.json, "recipe": ["kind": "withdrawn", "command": "probe.capture"], "state": "waiting"]],
+    ])
+    let journal = Journal(acts: [act], inverses: [request])
+    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+      LoadedReplica(meta: meta, outbox: [entry("a/0", 1, .acked), entry("b/0", 2, .acked), entry("h/0", 3, .held), inverse].map(IndexedEntry.init),
+                    cursors: [product: CursorRecord(cursor: Cursor(epoch: "ep-1", mode: .live, seq: 5).text, booted: true)],
+                    journal: .whole(journal), wholeScopes: true),
+    ]), registry: Self.probe)
+    let first = try #require(try store.settle(product, replica: "rp_1", count: 1).value)
+    let second = try #require(try store.settle(product, replica: "rp_1", count: 1).value)
+    let after = try store.read { try $0.device(rows: true).activeReplica }
+    #expect(first.resolved == 1 && first.left && second.resolved == 1 && !second.left)
+    #expect(after.outbox.map(\.localId) == ["h/0", "inv/0"])
+    #expect(after.journal == journal)
+    #expect(after.journal.inverses.map(\.state) == [.waiting])
+  }
+
   // A commit whose gesture mints any number of ids loads the replica twice: once for what the gesture names, and once
   // more with every id it drew.
   @Test func aCommitMintingAnyNumberOfIdsLoadsTheReplicaTwice() throws {
@@ -1157,9 +1221,12 @@ struct TransactionsTests {
 struct StoredDevice: ClientDevice {
   let store: Store
   var events: [EngineEvent] = []
+  // A page's transaction settles none of the entries its cursor covers, leaving every one to the settling slices.
+  var settlesInSlicesAlone = false
 
-  init(seeding device: LoadedDevice, registry: Registry, limits: Limits) throws {
+  init(seeding device: LoadedDevice, registry: Registry, limits: Limits, settlesInSlicesAlone: Bool = false) throws {
     store = try Store.inMemory(holding: device, registry: registry, limits: limits)
+    self.settlesInSlicesAlone = settlesInSlicesAlone
   }
 
   mutating func take<Value>(_ written: Written<Value>) -> Value {
@@ -1222,6 +1289,10 @@ struct StoredDevice: ClientDevice {
   mutating func apply(_ step: PullStep, subscribed: [ScopeRef], instance: inout Instance, timing: Timing,
                       identities: IdentitySource) throws -> (outcome: PageOutcome?, unsettled: Bool) {
     let replica = try activeReplica().meta
+    var step = step
+    if settlesInSlicesAlone, case .page(let page, let requested, let chunk) = step {
+      step = .page(page, requested: requested, chunk: PageChunk(rows: chunk.rows, isLast: chunk.isLast, settles: 0))
+    }
     let applied = take(try store.apply(step, replica: replica.replica, account: replica.account, subscribed: .given(subscribed),
                                        instance: &instance, timing: timing, identities: identities))
     guard let applied else { throw VectorError("the store dropped a step of the active replica") }
