@@ -404,7 +404,7 @@ impl Identity {
         self.client == Client::Server
     }
 
-    pub fn lookup_principals(&self) -> Vec<Principal> {
+    pub fn named_principals(&self) -> Vec<Principal> {
         match (&self.principal, &self.installation) {
             (Principal::Account(_), Some(installation)) => vec![
                 self.principal.clone(),

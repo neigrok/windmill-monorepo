@@ -5,8 +5,11 @@ use crate::{
 use ai_domain::{CallerId, Identity, StaticCode};
 use std::{
     collections::{HashMap, VecDeque, hash_map::Entry},
+    future::Future,
     hash::{BuildHasher, RandomState},
+    pin::Pin,
     sync::{Arc, Mutex},
+    task::{Context, Poll},
     time::{Duration, Instant},
 };
 use tokio::sync::{Notify, futures::OwnedNotified};
@@ -156,14 +159,22 @@ pub struct Ticket {
     lobby: Arc<Mutex<Lobby>>,
     principal: String,
     background: bool,
-    claimed: Vec<String>,
+    under: Vec<String>,
     caller: String,
     released: Arc<Notify>,
 }
 
 pub struct Waiter {
-    pub released: OwnedNotified,
+    released: Pin<Box<OwnedNotified>>,
     _place: Place,
+}
+
+impl Future for Waiter {
+    type Output = ();
+
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<()> {
+        self.released.as_mut().poll(context)
+    }
 }
 
 pub struct Upload {
@@ -185,13 +196,13 @@ pub struct Intake {
 impl Arrivals {
     pub fn enter(&self, identity: &Identity, caller: &CallerId) -> Arrival {
         let principal = principal_key(&identity.principal);
-        let claimed: Vec<String> = identity
-            .lookup_principals()
+        let under: Vec<String> = identity
+            .named_principals()
             .iter()
             .map(principal_key)
             .collect();
         let mut lobby = self.lobby.lock().unwrap_or_else(|e| e.into_inner());
-        let held = claimed.iter().find_map(|key| {
+        let held = under.iter().find_map(|key| {
             lobby
                 .principals
                 .get(key)
@@ -206,7 +217,7 @@ impl Arrivals {
             }
             arriving.waiting += 1;
             return Arrival::Behind(Waiter {
-                released: held.notified_owned(),
+                released: Box::pin(held.notified_owned()),
                 _place: self.place(principal, Seat::Waiting),
             });
         }
@@ -215,7 +226,7 @@ impl Arrivals {
         }
         *arriving.arrivals_of(background) += 1;
         let released = Arc::new(Notify::new());
-        for key in &claimed {
+        for key in &under {
             lobby
                 .principals
                 .entry(key.clone())
@@ -227,7 +238,7 @@ impl Arrivals {
             lobby: self.lobby.clone(),
             principal,
             background,
-            claimed,
+            under,
             caller: caller.as_str().to_owned(),
             released,
         })
@@ -300,7 +311,7 @@ fn leave(lobby: &mut Lobby, principal: &str, depart: impl FnOnce(&mut Arriving))
 impl Drop for Ticket {
     fn drop(&mut self) {
         let mut lobby = self.lobby.lock().unwrap_or_else(|e| e.into_inner());
-        for key in &self.claimed {
+        for key in &self.under {
             leave(&mut lobby, key, |arriving| {
                 arriving.claimed.remove(&self.caller);
             });
@@ -437,7 +448,7 @@ mod tests {
         drop(beside);
         drop(claim);
         let released = behind.map(|waiting| match waiting {
-            Arrival::Behind(waiter) => waiter.released.now_or_never().is_some(),
+            Arrival::Behind(waiter) => waiter.now_or_never().is_some(),
             _ => false,
         });
         let device_again = arrivals.enter(&device, &call("one"));
@@ -450,6 +461,29 @@ mod tests {
                 arrivals.lobby.lock().unwrap().principals.len()
             ),
             ([true, true, true], "entered", 0)
+        );
+    }
+
+    #[test]
+    fn a_pass_naming_an_installation_bound_to_another_account_holds_its_call_id_until_it_ends() {
+        let arrivals = Arrivals::default();
+        let stranger = pass(Principal::Account("stranger".into()), Some("owners-device"));
+        let owner = pass(Principal::Account("owner".into()), Some("owners-device"));
+        let held = arrivals.enter(&stranger, &call("one"));
+        let owners = arrivals.enter(&owner, &call("one"));
+        let states = [arrival(&held), arrival(&owners)];
+        drop(held);
+        let released = match owners {
+            Arrival::Behind(waiter) => waiter.now_or_never().is_some(),
+            _ => false,
+        };
+        assert_eq!(
+            (
+                states,
+                released,
+                arrivals.lobby.lock().unwrap().principals.len()
+            ),
+            (["entered", "behind"], true, 0)
         );
     }
 

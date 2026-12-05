@@ -95,10 +95,11 @@ existing call; it never dispatches another request within call retention.
 Text and live share one prelude in `server/src/admission.rs`, in this order: the gate of
 `PUTS_PER_MINUTE`; the caller ID's form; the binding and owner grant, so an account sees the calls
 of the installation its pass names; the lookup, where a known ID attaches whatever new calls the
-principal is bringing; then the claim. A claim holds the ID under every principal the lookup reaches
-as far as the pass names it (`Identity::lookup_principals`): the principal, and for an account's pass
-the installation it names. Installations bound to the account that its pass does not name are
-reached by the lookup but not claimed, since the lobby reads no binding. A request for an ID claimed
+principal is bringing; then the claim. A claim holds the ID under its own principal and, for an
+account's pass, the installation the pass names (`Identity::named_principals`), whatever account
+that installation is bound to, since the lobby reads no binding. Installations bound to the account
+that its pass does not name are reached by the lookup but not claimed, and a pass naming an
+installation bound to another account can make that account wait on the same ID. A request for an ID claimed
 under one of its principals waits for that claim and then looks the ID up again, so simultaneous
 first requests attach to one call; at most eight wait for one principal, each for at most
 `WAITING_BOUND`. A principal holds at most four claims at once, background work's counted apart,
