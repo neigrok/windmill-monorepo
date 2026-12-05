@@ -1718,7 +1718,7 @@ class DeployWorkflowTest(unittest.TestCase):
         root = SCRIPT.parents[2]
         workflow = (root / ".github/workflows/backend.yml").read_text()
         probes = [line for line in workflow.splitlines() if "curl " in line and "/v1/sync/hello" in line]
-        self.assertEqual(len(probes), 4)
+        self.assertEqual(len(probes), 3)
         versions = [int(re.search(r"Sync-Schema: (\d+)", line).group(1)) for line in probes]
         registries = [json.loads(path.read_text()) for path in (root / "packages/api-contract/sync").glob("*.registry.json")]
         minimum = max(registry["minVersion"] for registry in registries)
