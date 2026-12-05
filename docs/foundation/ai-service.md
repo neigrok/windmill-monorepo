@@ -212,8 +212,10 @@ A budget takes its limit from the tier table the running service loaded, except 
 keeps the amount it was funded with. A changed tier amount or pool limit governs every existing
 budget the table sets from the start of the service that loads it, not from the budget's next
 period: an installation's lifetime allowance, an account's allowance for the month, its background
-month and each pool's current period among them (R-13). A budget whose new limit is below what it
-has spent and holds keeps both sums, and nothing is refunded or moved:
+month and each pool's current period among them (R-13). The internal doors (§6.5) show that limit,
+and a pool's threshold crossings (§5.7) are judged against it when money next moves on the pool. A
+budget whose new limit is below what it has spent and holds keeps both sums, and nothing is refunded
+or moved:
 
 - every new call that would draw on it is refused, with its exhaustion code where no earlier check
   of §5.3 applies, until a raised limit leaves room for a call or, for a budget with a period, the

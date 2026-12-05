@@ -559,6 +559,7 @@ impl Grant {
         Budget {
             id: Some(self.budget_id),
             kind: BudgetKind::Grant,
+            pool: None,
             period: Some(self.period),
             limit: self.amount,
             spent: self.spent,
@@ -601,10 +602,23 @@ pub struct Preparation {
 pub struct Budget {
     pub id: Option<i64>,
     pub kind: BudgetKind,
+    pub pool: Option<String>,
     pub period: Option<Period>,
     pub limit: NanoUsd,
     pub spent: NanoUsd,
     pub held: NanoUsd,
+}
+
+impl Budget {
+    pub const THRESHOLDS: [u8; 3] = [50, 80, 95];
+
+    pub fn thresholds_reached(&self) -> Vec<u8> {
+        let used = i128::from(self.spent.nanos()) + i128::from(self.held.nanos());
+        Self::THRESHOLDS
+            .into_iter()
+            .filter(|percent| used * 100 >= i128::from(self.limit.nanos()) * i128::from(*percent))
+            .collect()
+    }
 }
 
 #[derive(Clone, Debug)]

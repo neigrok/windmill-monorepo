@@ -278,10 +278,11 @@ Change tier limits, model mappings and prices through a reviewed configuration d
 source and date for every rate and provider count bound, advance the price version when rates
 change, run the policy and accounting tests, then build a new image. A price is per token or per
 minute as its field states; do not paste a per-million-token price into a per-token field. A changed
-limit decides calls and allowance reads from the restart on. The budgets doors show the stored
-limit, which takes the new one when a call is next admitted on that budget, so a budget that cannot
-admit a call under its new limit goes on showing the old one. A lowered limit refunds nothing: a
-budget left above it refuses new calls as exhausted, and the calls it admitted still settle.
+limit decides calls and allowance reads, and shows in the budgets and principal doors, from the
+restart on. A pool's threshold crossings are judged against it when money next moves on the pool, as
+a call is admitted there or settles. A lowered limit refunds nothing: a budget left above it refuses
+new calls as exhausted, and the calls it admitted still settle. A grant keeps the amount it was
+funded with.
 
 Rotate a pass key by pinning the new public key before the issuer signs under it. Keep the old
 public key through its last pass's expiry, then remove it. Production rejects `test-` key IDs and

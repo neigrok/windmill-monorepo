@@ -367,6 +367,7 @@ impl Ledger {
             snapshot_price(&mut tx, call.id, price).await?;
             move_money(
                 &mut tx,
+                &self.tiers,
                 &call,
                 month.start,
                 Draw::default(),
@@ -397,6 +398,7 @@ impl Ledger {
             let id: i64 = rows::value(&row, "id")?;
             settle(
                 &mut tx,
+                &self.tiers,
                 &row,
                 Settlement {
                     charge: Charge::Unconsumed,
@@ -450,7 +452,7 @@ impl Ledger {
                     sqlx::query("UPDATE ai_budgets SET period_start=$2,budget_key=$3 WHERE id=$1")
                         .bind(budget_id)
                         .bind(period.start)
-                        .bind(grant_budget_key(
+                        .bind(rows::grant_budget_key(
                             GrantSource::Subscription,
                             &request.reference,
                             period,
@@ -512,7 +514,7 @@ impl Ledger {
         self.write(async |connection| {
             let mut tx = connection.begin().await?;
             let row = call_row(&mut tx, id).await?;
-            let result = settle(&mut tx, &row, settlement, now).await?;
+            let result = settle(&mut tx, &self.tiers, &row, settlement, now).await?;
             tx.commit().await?;
             Ok(result)
         })
@@ -566,6 +568,7 @@ impl Ledger {
             }
             move_money(
                 &mut tx,
+                &self.tiers,
                 &call,
                 rows::value(&row, "month_start")?,
                 slice.from,
@@ -596,6 +599,7 @@ impl Ledger {
             if !replay {
                 move_money(
                     &mut tx,
+                    &self.tiers,
                     &call,
                     rows::value(&row, "month_start")?,
                     Draw {
@@ -666,7 +670,7 @@ impl Ledger {
         Ok(PrincipalLedger {
             budgets: budget_rows
                 .iter()
-                .map(rows::budget)
+                .map(|row| rows::budget(row, &self.tiers))
                 .collect::<Result<_, _>>()?,
             grants: grant_rows
                 .iter()
@@ -687,7 +691,10 @@ impl Ledger {
             .bind(BudgetKind::SHARED.map(BudgetKind::as_str))
             .fetch_all(&self.pool)
             .await?;
-        let budgets = rows.iter().map(rows::budget).collect::<Result<_, _>>()?;
+        let budgets = rows
+            .iter()
+            .map(|row| rows::budget(row, &self.tiers))
+            .collect::<Result<_, _>>()?;
         let mut fuses = Vec::new();
         for provider in [Provider::Anthropic, Provider::OpenAi] {
             fuses.push(self.fuse(provider, now).await?);
@@ -762,6 +769,7 @@ impl Ledger {
                     };
                     let outcome = settle(
                         &mut tx,
+                        &self.tiers,
                         &row,
                         Settlement {
                             charge,
@@ -921,11 +929,11 @@ async fn scope(
     let rule = tiers.row(tier)?;
     let mut own = configured_budget(
         connection,
+        tiers,
         own_kind,
         principal.id(),
         Some(principal),
         own_period,
-        rule.amount,
         purpose,
     )
     .await?;
@@ -936,6 +944,7 @@ async fn scope(
     }
     let month_budget = pool_budget(
         connection,
+        tiers,
         BudgetKind::FreeMonth,
         rule.month_pool.as_ref(),
         month,
@@ -944,6 +953,7 @@ async fn scope(
     .await?;
     let day_budget = pool_budget(
         connection,
+        tiers,
         BudgetKind::FreeDay,
         rule.day_pool.as_ref(),
         day,
@@ -981,16 +991,17 @@ async fn background_scope(
     let rule = tiers.row(Tier::Background)?;
     let own = configured_budget(
         connection,
+        tiers,
         BudgetKind::BackgroundAccountMonth,
         principal.id(),
         Some(principal),
         Some(month),
-        rule.amount,
         purpose,
     )
     .await?;
     let month_budget = pool_budget(
         connection,
+        tiers,
         BudgetKind::BackgroundMonth,
         rule.month_pool.as_ref(),
         month,
@@ -999,6 +1010,7 @@ async fn background_scope(
     .await?;
     let day_budget = pool_budget(
         connection,
+        tiers,
         BudgetKind::BackgroundDay,
         rule.day_pool.as_ref(),
         Period::day(now)?,
@@ -1040,6 +1052,7 @@ async fn in_flight(
 
 async fn pool_budget(
     connection: &mut PgConnection,
+    tiers: &TierTable,
     kind: BudgetKind,
     pool: Option<&PoolRule>,
     period: Period,
@@ -1051,66 +1064,49 @@ async fn pool_budget(
     Ok(Some(
         configured_budget(
             connection,
+            tiers,
             kind,
             &pool.name,
             None,
             Some(period),
-            pool.limit,
             purpose,
         )
         .await?,
     ))
 }
 
-fn budget_key(kind: BudgetKind, owner: &str, period: Option<Period>) -> String {
-    format!(
-        "{}:{}:{owner}:{}",
-        kind.as_str(),
-        owner.len(),
-        period.map_or(0, |period| period.start)
-    )
-}
-
-fn grant_budget_key(source: GrantSource, reference: &str, period: Period) -> String {
-    budget_key(
-        BudgetKind::Grant,
-        &format!("{}:{}:{reference}", source.as_str(), reference.len()),
-        Some(period),
-    )
-}
-
 async fn configured_budget(
     connection: &mut PgConnection,
+    tiers: &TierTable,
     kind: BudgetKind,
     owner: &str,
     principal: Option<&Principal>,
     period: Option<Period>,
-    limit: NanoUsd,
     purpose: Purpose,
 ) -> Result<Budget, LedgerError> {
-    let key = budget_key(kind, owner, period);
+    let key = rows::budget_key(kind, owner, period);
+    let mut unused = Budget {
+        id: None,
+        kind,
+        pool: BudgetKind::SHARED.contains(&kind).then(|| owner.to_owned()),
+        period,
+        limit: NanoUsd::ZERO,
+        spent: NanoUsd::ZERO,
+        held: NanoUsd::ZERO,
+    };
+    unused.limit = tiers.limit_in_force(&unused);
     if purpose == Purpose::Read {
         let row = sqlx::query("SELECT * FROM ai_budgets WHERE budget_key=$1")
             .bind(key)
             .fetch_optional(&mut *connection)
             .await?;
-        return Ok(match row {
-            Some(row) => Budget {
-                limit,
-                ..rows::budget(&row)?
-            },
-            None => Budget {
-                id: None,
-                kind,
-                period,
-                limit,
-                spent: NanoUsd::ZERO,
-                held: NanoUsd::ZERO,
-            },
-        });
+        return match row {
+            Some(row) => rows::budget(&row, tiers),
+            None => Ok(unused),
+        };
     }
-    let row = sqlx::query("INSERT INTO ai_budgets(budget_key,kind,principal_kind,principal_id,period_start,period_end,limit_nanos) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(budget_key) DO UPDATE SET limit_nanos=EXCLUDED.limit_nanos RETURNING *").bind(key).bind(kind.as_str()).bind(principal.map(Principal::kind)).bind(principal.map(Principal::id)).bind(period.map(|period| period.start)).bind(period.map(|period| period.end)).bind(limit.nanos()).fetch_one(&mut *connection).await?;
-    rows::budget(&row)
+    let row = sqlx::query("INSERT INTO ai_budgets(budget_key,kind,principal_kind,principal_id,period_start,period_end,limit_nanos) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(budget_key) DO UPDATE SET limit_nanos=EXCLUDED.limit_nanos RETURNING *").bind(key).bind(kind.as_str()).bind(principal.map(Principal::kind)).bind(principal.map(Principal::id)).bind(period.map(|period| period.start)).bind(period.map(|period| period.end)).bind(unused.limit.nanos()).fetch_one(&mut *connection).await?;
+    rows::budget(&row, tiers)
 }
 
 async fn grants_in_force(
@@ -1146,7 +1142,7 @@ async fn create_grant(
     period: Period,
     amount: NanoUsd,
 ) -> Result<(), LedgerError> {
-    let budget_id: i64 = sqlx::query_scalar("INSERT INTO ai_budgets(budget_key,kind,principal_kind,principal_id,period_start,period_end,limit_nanos) VALUES($1,$2,'account',$3,$4,$5,$6) RETURNING id").bind(grant_budget_key(source, reference, period)).bind(BudgetKind::Grant.as_str()).bind(account).bind(period.start).bind(period.end).bind(amount.nanos()).fetch_one(&mut *connection).await?;
+    let budget_id: i64 = sqlx::query_scalar("INSERT INTO ai_budgets(budget_key,kind,principal_kind,principal_id,period_start,period_end,limit_nanos) VALUES($1,$2,'account',$3,$4,$5,$6) RETURNING id").bind(rows::grant_budget_key(source, reference, period)).bind(BudgetKind::Grant.as_str()).bind(account).bind(period.start).bind(period.end).bind(amount.nanos()).fetch_one(&mut *connection).await?;
     sqlx::query("INSERT INTO ai_grants(reference,account_id,source,plan,requested_start,period_start,period_end,budget_id) VALUES($1,$2,$3,'one',$4,$4,$5,$6)").bind(reference).bind(account).bind(source.as_str()).bind(period.start).bind(period.end).bind(budget_id).execute(connection).await?;
     Ok(())
 }
@@ -1192,6 +1188,7 @@ async fn legs(connection: &mut PgConnection, call: i64) -> Result<Legs, LedgerEr
 
 async fn move_money(
     connection: &mut PgConnection,
+    tiers: &TierTable,
     call: &Call,
     month: i64,
     from: Draw,
@@ -1216,7 +1213,16 @@ async fn move_money(
             .execute(&mut *connection)
             .await?;
     }
-    sqlx::query("WITH crossed AS (INSERT INTO ai_thresholds(budget_id,percent) SELECT b.id,p.percent FROM ai_budgets b CROSS JOIN (VALUES(50),(80),(95)) p(percent) WHERE b.id IN (SELECT budget_id FROM ai_call_budgets WHERE call_id=$1) AND b.kind=ANY($2) AND (b.spent::numeric+b.held::numeric)*100>=b.limit_nanos::numeric*p.percent ON CONFLICT DO NOTHING RETURNING budget_id,percent) INSERT INTO ai_threshold_outbox(budget_id,percent) SELECT budget_id,percent FROM crossed").bind(call.id).bind(BudgetKind::SHARED.map(BudgetKind::as_str)).execute(connection).await?;
+    let pools = sqlx::query("SELECT * FROM ai_budgets WHERE id IN (SELECT budget_id FROM ai_call_budgets WHERE call_id=$1) AND kind=ANY($2) ORDER BY id").bind(call.id).bind(BudgetKind::SHARED.map(BudgetKind::as_str)).fetch_all(&mut *connection).await?;
+    for row in &pools {
+        let pool = rows::budget(row, tiers)?;
+        let reached: Vec<i16> = pool
+            .thresholds_reached()
+            .into_iter()
+            .map(i16::from)
+            .collect();
+        sqlx::query("WITH crossed AS (INSERT INTO ai_thresholds(budget_id,percent) SELECT $1,unnest($2::smallint[]) ON CONFLICT DO NOTHING RETURNING budget_id,percent) INSERT INTO ai_threshold_outbox(budget_id,percent) SELECT budget_id,percent FROM crossed").bind(pool.id.ok_or(Cause::Invariant)?).bind(reached).execute(&mut *connection).await?;
+    }
     Ok(())
 }
 
@@ -1246,6 +1252,7 @@ async fn call_row(connection: &mut PgConnection, id: i64) -> Result<PgRow, Ledge
 
 async fn settle(
     connection: &mut PgConnection,
+    tiers: &TierTable,
     row: &PgRow,
     settlement: Settlement,
     now: i64,
@@ -1288,6 +1295,7 @@ async fn settle(
     let audio = (change.audio_bytes, change.audio_seconds, change.turns);
     move_money(
         connection,
+        tiers,
         &call,
         rows::value(row, "month_start")?,
         change.from,

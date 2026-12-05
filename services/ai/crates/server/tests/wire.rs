@@ -107,6 +107,7 @@ fn sample_budgets() -> Vec<Budget> {
         Budget {
             id: Some(1),
             kind: BudgetKind::AccountMonth,
+            pool: None,
             period: Some(Period::new(1798761600000, 1801440000000).unwrap()),
             limit: usd("0.5"),
             spent: usd("0.01"),
@@ -115,6 +116,7 @@ fn sample_budgets() -> Vec<Budget> {
         Budget {
             id: Some(2),
             kind: BudgetKind::Grant,
+            pool: None,
             period: Some(Period::new(1800000000000, 1802592000000).unwrap()),
             limit: usd("7"),
             spent: usd("0.1"),
@@ -437,6 +439,7 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
             Budget {
                 id: Some(5),
                 kind: BudgetKind::BackgroundDay,
+                pool: Some("background".to_owned()),
                 period: Some(Period::new(1799971200000, 1800057600000).unwrap()),
                 limit: usd("3"),
                 spent: usd("0.5"),
@@ -1151,7 +1154,7 @@ async fn internal_metadata_and_thousand_row_cursors_match_complete_http_contract
         return;
     };
     let fixture = fixtures();
-    sqlx::query("INSERT INTO ai_budgets(id,budget_key,kind,principal_kind,principal_id,period_start,period_end,limit_nanos,spent,held) VALUES(1,'account','account_month','account','account-vector',1798761600000,1801440000000,500000000,10000000,20000000),(2,'grant','grant','account','account-vector',1800000000000,1802592000000,7000000000,100000000,200000000),(3,'shared','free_month',NULL,NULL,1798761600000,1801440000000,100000000000,50000000000,1000000000),(4,'background-month','background_month',NULL,NULL,1798761600000,1801440000000,30000000000,1500000000,250000000),(5,'background-day','background_day',NULL,NULL,1799971200000,1800057600000,3000000000,500000000,250000000)").execute(&test.pool).await.unwrap();
+    sqlx::query("INSERT INTO ai_budgets(id,budget_key,kind,principal_kind,principal_id,period_start,period_end,limit_nanos,spent,held) VALUES(1,'account','account_month','account','account-vector',1798761600000,1801440000000,500000000,10000000,20000000),(2,'grant','grant','account','account-vector',1800000000000,1802592000000,7000000000,100000000,200000000),(3,'free_month:4:free:1798761600000','free_month',NULL,NULL,1798761600000,1801440000000,100000000000,50000000000,1000000000),(4,'background_month:10:background:1798761600000','background_month',NULL,NULL,1798761600000,1801440000000,30000000000,1500000000,250000000),(5,'background_day:10:background:1799971200000','background_day',NULL,NULL,1799971200000,1800057600000,3000000000,500000000,250000000)").execute(&test.pool).await.unwrap();
     sqlx::query("INSERT INTO ai_grants(id,reference,account_id,source,plan,period_start,period_end,budget_id) VALUES(2,'period-vector','account-vector','subscription','one',1800000000000,1802592000000,2)").execute(&test.pool).await.unwrap();
     sqlx::query("INSERT INTO ai_bindings(installation_id,account_id,bound_at) VALUES('installation-vector','account-vector',1800000000000)").execute(&test.pool).await.unwrap();
     sqlx::query("INSERT INTO ai_calls(id,principal_kind,principal_id,caller_id,capability,tier,requested,provider,model,served,price_version,label,client,state,reservation,applied,held,charged,max_tokens,input_tokens,output_tokens,cache_write_tokens,cache_write_1h_tokens,cache_read_tokens,provider_request_id,stop,month_start,instance,created_at,ended_at) SELECT id,'account','account-vector',CASE WHEN id=41 THEN 'abcdefghijklmnopqrstuv' ELSE lpad(id::text,22,'0') END,'text','free','small','anthropic','claude-haiku-4-5','small','2026-11-15','other','web','settled',2000000,232500,0,232500,100,10,20,30,40,50,'req_vector','completed',1798761600000,'fixture',1800000000000,1800000001000 FROM generate_series(1,1001) id").execute(&test.pool).await.unwrap();

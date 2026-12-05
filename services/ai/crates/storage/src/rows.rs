@@ -21,7 +21,24 @@ pub(crate) fn money(row: &PgRow, name: &str) -> Result<NanoUsd, LedgerError> {
     NanoUsd::new(value(row, name)?).map_err(|_| Cause::Decode.into())
 }
 
-pub(crate) fn budget(row: &PgRow) -> Result<Budget, LedgerError> {
+pub(crate) fn budget_key(kind: BudgetKind, owner: &str, period: Option<Period>) -> String {
+    format!(
+        "{}:{}:{owner}:{}",
+        kind.as_str(),
+        owner.len(),
+        period.map_or(0, |period| period.start)
+    )
+}
+
+pub(crate) fn grant_budget_key(source: GrantSource, reference: &str, period: Period) -> String {
+    budget_key(
+        BudgetKind::Grant,
+        &format!("{}:{}:{reference}", source.as_str(), reference.len()),
+        Some(period),
+    )
+}
+
+pub(crate) fn budget(row: &PgRow, tiers: &TierTable) -> Result<Budget, LedgerError> {
     let start: Option<i64> = value(row, "period_start")?;
     let end: Option<i64> = value(row, "period_end")?;
     let period = match (start, end) {
@@ -29,13 +46,31 @@ pub(crate) fn budget(row: &PgRow) -> Result<Budget, LedgerError> {
         (None, None) => None,
         _ => return Err(Cause::Decode.into()),
     };
-    Ok(Budget {
+    let kind = parsed(row, "kind", BudgetKind::parse)?;
+    let pool = if BudgetKind::SHARED.contains(&kind) {
+        let key: &str = value(row, "budget_key")?;
+        let owner = key
+            .strip_prefix(kind.as_str())
+            .and_then(|key| key.strip_prefix(':'))
+            .and_then(|key| key.split_once(':'))
+            .and_then(|(length, rest)| rest.get(..length.parse().ok()?))
+            .ok_or(Cause::Decode)?;
+        Some(owner.to_owned())
+    } else {
+        None
+    };
+    let stored = Budget {
         id: Some(value(row, "id")?),
-        kind: parsed(row, "kind", BudgetKind::parse)?,
+        kind,
+        pool,
         period,
         limit: money(row, "limit_nanos")?,
         spent: money(row, "spent")?,
         held: money(row, "held")?,
+    };
+    Ok(Budget {
+        limit: tiers.limit_in_force(&stored),
+        ..stored
     })
 }
 

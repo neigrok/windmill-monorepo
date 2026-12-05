@@ -2976,8 +2976,7 @@ async fn background_work_draws_only_on_windmills_budgets_with_a_slot_of_its_own(
 }
 
 #[tokio::test]
-async fn a_changed_limit_decides_at_once_reaches_the_stored_budget_at_its_next_call_and_never_a_grant()
- {
+async fn a_changed_limit_decides_and_shows_at_once_and_never_reaches_a_grant() {
     let database = Database::new().await;
     let control = sqlx::PgPool::connect(&database.url).await.unwrap();
     let now = 1_794_700_800_000;
@@ -3037,15 +3036,15 @@ async fn a_changed_limit_decides_at_once_reaches_the_stored_budget_at_its_next_c
         .unwrap()
         .limit = NanoUsd::new(100_000).unwrap();
     let mut ledger = ledger;
-    let stored = |free_month: i64| {
+    let shown = |background_month: i64, background_day: i64, free_month: i64| {
         vec![
-            (BudgetKind::BackgroundMonth, 30_000_000_000),
-            (BudgetKind::BackgroundDay, 3_000_000_000),
+            (BudgetKind::BackgroundMonth, background_month),
+            (BudgetKind::BackgroundDay, background_day),
             (BudgetKind::FreeMonth, free_month),
             (BudgetKind::FreeDay, 5_000_000_000),
         ]
     };
-    for (table, refusals, own) in [
+    for (table, refusals, own, pools) in [
         (
             lowered,
             vec![
@@ -3054,6 +3053,7 @@ async fn a_changed_limit_decides_at_once_reaches_the_stored_budget_at_its_next_c
                 ("other", StaticCode::FreeMonthExhausted),
             ],
             vec![(69_000, 0), (69_000, 69_000), (500_000_000, 500_000_000)],
+            shown(100_000, 3_000_000_000, 100_000),
         ),
         (
             day,
@@ -3063,6 +3063,7 @@ async fn a_changed_limit_decides_at_once_reaches_the_stored_budget_at_its_next_c
                 (2_000_000_000, 2_000_000_000),
                 (500_000_000, 500_000_000),
             ],
+            shown(30_000_000_000, 100_000, 100_000_000_000),
         ),
     ] {
         sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())").execute(&control).await.unwrap();
@@ -3102,7 +3103,7 @@ async fn a_changed_limit_decides_at_once_reaches_the_stored_budget_at_its_next_c
                 .iter()
                 .map(|budget| (budget.kind, budget.limit.nanos()))
                 .collect::<Vec<_>>(),
-            stored(100_000_000_000)
+            pools
         );
         let paid = ledger.allowance(&account("paid", Plan::One), now + 2).await;
         assert_eq!(
@@ -3122,13 +3123,7 @@ async fn a_changed_limit_decides_at_once_reaches_the_stored_budget_at_its_next_c
         .await
         .unwrap();
     assert!(ledger.acquire_lock().await.unwrap());
-    admitted(
-        ledger
-            .admit(text(&account("other", Plan::None), "raised", 0, 1), now + 2)
-            .await
-            .unwrap(),
-    );
-    assert_eq!(
+    let pools = async || {
         ledger
             .shared(now + 2)
             .await
@@ -3136,15 +3131,28 @@ async fn a_changed_limit_decides_at_once_reaches_the_stored_budget_at_its_next_c
             .budgets
             .iter()
             .map(|budget| (budget.kind, budget.limit.nanos()))
-            .collect::<Vec<_>>(),
-        stored(200_000_000_000)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        pools().await,
+        shown(30_000_000_000, 3_000_000_000, 200_000_000_000)
+    );
+    admitted(
+        ledger
+            .admit(text(&account("other", Plan::None), "raised", 0, 1), now + 2)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(
+        pools().await,
+        shown(30_000_000_000, 3_000_000_000, 200_000_000_000)
     );
     control.close().await;
     database.finish(ledger).await;
 }
 
 #[tokio::test]
-async fn a_limit_lowered_below_what_a_budget_spent_refuses_at_once_reads_zero_left_and_lets_admitted_calls_settle()
+async fn a_limit_lowered_below_what_a_budget_spent_refuses_shows_and_judges_at_once_and_lets_admitted_calls_settle()
  {
     let database = Database::new().await;
     let control = sqlx::PgPool::connect(&database.url).await.unwrap();
@@ -3246,7 +3254,50 @@ async fn a_limit_lowered_below_what_a_budget_spent_refuses_at_once_reads_zero_le
             .budgets
             .into_iter()
             .find(|budget| budget.kind == BudgetKind::FreeDay)
-            .map(|budget| (budget.spent.nanos(), budget.held.nanos()));
+            .map(|budget| {
+                (
+                    budget.limit.nanos(),
+                    budget.spent.nanos(),
+                    budget.held.nanos(),
+                )
+            });
+        let own = ledger
+            .principal(&device.principal, now + 3, None)
+            .await
+            .unwrap()
+            .budgets
+            .into_iter()
+            .map(|budget| {
+                (
+                    budget.kind,
+                    budget.limit.nanos(),
+                    budget.spent.nanos(),
+                    budget.held.nanos(),
+                )
+            })
+            .collect::<Vec<_>>();
+        let mut crossings = ledger
+            .drain_events()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|event| match event {
+                LedgerEvent::Threshold { kind, percent, .. } => (kind, percent),
+                _ => panic!("threshold only"),
+            })
+            .collect::<Vec<_>>();
+        crossings.sort_by_key(|(_, percent)| *percent);
+        assert_eq!(
+            (own, crossings),
+            (
+                vec![(BudgetKind::Installation, 50_000, 69_000, 0)],
+                vec![
+                    (BudgetKind::FreeDay, 50),
+                    (BudgetKind::FreeDay, 80),
+                    (BudgetKind::FreeDay, 95)
+                ]
+            )
+        );
         assert_eq!(
             ((settled.state, settled.charged.nanos()), standing, day),
             (
@@ -3262,7 +3313,7 @@ async fn a_limit_lowered_below_what_a_budget_spent_refuses_at_once_reads_zero_le
                     ),
                     (500_000_000, 0, 0, 500_000_000, StaticCode::FreeDayExhausted),
                 ],
-                Some((138_000, 0))
+                Some((50_000, 138_000, 0))
             )
         );
     }

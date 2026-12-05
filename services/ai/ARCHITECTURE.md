@@ -29,12 +29,15 @@ Neither parsing, reservation nor settlement uses floating point. The tier and pr
 startup inputs; a missing rate or unsupported model configuration prevents startup and is reported
 as `policy.load`.
 
-A budget whose limit comes from the tier table, an own budget or a shared pool, is decided under the
-configured limit whenever a call or an allowance read draws on it. An allowance read runs in a
-read-only snapshot on a pooled connection and counts a budget not yet stored as unused; only
-admission writes a budget, inside the transaction that decides. A refusal rolls back with its
-transaction, so the stored limit the doors show is the one the budget's last admitted call drew
-under. A grant's budget keeps the amount it was funded with.
+A budget whose limit comes from the tier table, an own budget or a shared pool, takes the limit of
+the table the running service loaded wherever it is read: admission and the allowance decide under
+it, the operator doors show it and threshold crossings are judged against it. One domain rule,
+`TierTable::limit_in_force`, names that limit, and storage applies it to every budget row it reads,
+taking a pool's name from the row's budget key. A grant's budget keeps the amount it was funded
+with. An allowance read runs in a read-only snapshot on a pooled connection and counts a budget not
+yet stored as unused; only admission writes a budget, inside the transaction that decides. Loading a
+table writes no stored limit, so a pool's crossings under a lowered limit are judged when money
+next moves on it.
 
 PostgreSQL holds only accounting metadata. A call records its provider, model, price version and
 rate snapshot, budget pins, usage counts, state and charge, and the token of the admission attempt
