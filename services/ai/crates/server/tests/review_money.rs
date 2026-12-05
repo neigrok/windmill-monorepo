@@ -536,18 +536,18 @@ async fn a_rate_limited_count_is_named_on_the_call_line_and_on_the_refusal_its_b
     let address = listener.local_addr().unwrap();
     let provider = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     let service = service(&db, None, Some(format!("http://{address}"))).await;
-    let ask = |id: &str, text: String| {
+    let ask = |id: &str, model: &str, text: String| {
         axum::http::Request::put(format!("/v1/calls/{id}/text"))
             .header(header::AUTHORIZATION, format!("Bearer {}", pass("ceiling")))
             .body(Body::from(
-                json!({"model":"small","messages":[{"role":"user","parts":[{"text":text}]}],"output":{"maxTokens":10},"cache":false})
+                json!({"model":model,"messages":[{"role":"user","parts":[{"text":text}]}],"output":{"maxTokens":10},"cache":false})
                     .to_string(),
             ))
             .unwrap()
     };
     let small = tower::ServiceExt::oneshot(
         public_router(service.clone()),
-        ask("ceiling_small_count_review", "hello".into()),
+        ask("ceiling_small_count_review", "small", "hello".into()),
     )
     .await
     .unwrap();
@@ -561,7 +561,7 @@ async fn a_rate_limited_count_is_named_on_the_call_line_and_on_the_refusal_its_b
     .unwrap();
     let large = tower::ServiceExt::oneshot(
         public_router(service.clone()),
-        ask("ceiling_large_count_review", "a".repeat(7_500_000)),
+        ask("ceiling_large_count_review", "large", "a".repeat(2_000_000)),
     )
     .await
     .unwrap();
