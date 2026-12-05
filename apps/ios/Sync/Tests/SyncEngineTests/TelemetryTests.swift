@@ -763,6 +763,57 @@ struct TelemetryTests {
     #expect(recorder.failures == [Recorded(name: "storage_write", kind: "storage", properties: [:], durationMs: nil)])
   }
 
+  // An engine write whose planner reads what its load left out reports `storage_write` as unloaded, once, with nothing
+  // of the replica, writes nothing, and the next write commits; an engine read that does reports `storage_read`.
+  @Test func aWriteReadingWhatItsLoadLeftOutReportsOnceAsUnloaded() async throws {
+    let recorder = Recorder()
+    let rig = try Rig(account: "A", telemetry: recorder)
+    let before = try rig.store.read { try $0.device(rows: true).json }
+    #expect(throws: StoreError.unloaded(.journal)) {
+      try rig.engine.core.write { store, _ in
+        try store.write(.settle) { tx in
+          var replica = try #require(try tx.replica(try tx.activeReplica(), entries: EntrySelection(), journal: .unread))
+          _ = replica.journal
+          replica.apply(.putDeviceRow(product: "probe", key: "planned", "yes"))
+          return Planned((), replica.batch)
+        }
+      }
+    }
+    #expect(try rig.store.read { try $0.device(rows: true).json } == before)
+    try rig.commit(Gesture(changes: [Rig.card("card0001", "a")], gestureId: "g1"))
+    #expect(try rig.outbox() == ["g1/0 ready"])
+    #expect(throws: StoreError.unloaded(.notices)) {
+      try rig.engine.core.storageRead { tx in try #require(try tx.replica(try tx.activeReplica(), journal: .unread)).notices }
+    }
+    await drain(rig.engine.core.telemetry)
+    #expect(recorder.failures == [Recorded(name: "storage_write", kind: "unloaded", properties: [:], durationMs: nil),
+                                  Recorded(name: "storage_read", kind: "unloaded", properties: [:], durationMs: nil)])
+  }
+
+  // A commit whose store failed is a store failure the engine has reported, which a product does not report again; a
+  // failure of the commit's own body, or one the engine did not report, is the product's to report.
+  @Test func aProductReportsOnlyTheCommitFailuresTheEngineDidNotReport() async throws {
+    let recorder = Recorder()
+    let armed = Mutex(false)
+    let rig = try Rig(crashPoints: CrashPoints { point in
+      if point == .beforeCommit(.commit), armed.withLock({ $0 }) { throw StoreError.unloaded(.journal) }
+    }, telemetry: recorder)
+    let body = #expect(throws: RigError.self) {
+      try rig.engine.commit(Rig.scope) { _ -> (Gesture?, ()) in throw RigError("private body") }
+    }
+    armed.withLock { $0 = true }
+    let store = #expect(throws: CommitFailure.self) { try rig.commit(Gesture(changes: [Rig.card("card0001", "private")])) }
+    #expect(store?.kind == .storeFailure)
+    #expect(store?.alreadyReported == true)
+    #expect(SyncEngine.reported(try #require(store)))
+    #expect(SyncEngine.reported(StoreError.unloaded(.rows)))
+    #expect(!SyncEngine.reported(try #require(body)))
+    #expect(!SyncEngine.reported(CommitFailure(.storeFailure, "not through the engine")))
+    #expect(!SyncEngine.reported(CommitFailure.malformed("a body's misuse")))
+    await drain(rig.engine.core.telemetry)
+    #expect(recorder.failures == [Recorded(name: "storage_write", kind: "unloaded", properties: [:], durationMs: nil)])
+  }
+
   @Test func doubtAtTheBackoffCeilingReportsOnceUntilARowsPageSettlesIt() async throws {
     let recorder = Recorder()
     let rig = try Rig(account: "A", telemetry: recorder)

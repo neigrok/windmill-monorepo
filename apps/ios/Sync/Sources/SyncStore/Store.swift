@@ -5,7 +5,8 @@ import SyncReplica
 
 // The local store (§2.5): one SQLite database, WAL with `synchronous=FULL`, behind GRDB. Every Action is one
 // transaction: its loaders read through a `StoreTransaction`, a pure planner decides, and the batch it returns is
-// written before the transaction commits.
+// written before the transaction commits. A planner that read what its load left out fails its transaction
+// (`StoreError.unloaded`), which then writes nothing.
 
 public final class Store: Sendable {
   let writer: any DatabaseWriter
@@ -21,8 +22,11 @@ public final class Store: Sendable {
   // Classifies the boundary without exposing SQLite messages, SQL arguments, paths or corrupted column values.
   public static func failureKind(_ error: any Error) -> String? {
     if error is DatabaseError { return "sqlite" }
-    if let storeError = error as? StoreError, case .corrupt = storeError { return "storage" }
-    return nil
+    switch error as? StoreError {
+    case .corrupt?: return "storage"
+    case .unloaded?: return "unloaded"
+    default: return nil
+    }
   }
 
   // A file store: a `DatabasePool` in WAL mode. `rewriteDeviceValue` is the products' hook for a write map's joined id
@@ -72,7 +76,7 @@ public final class Store: Sendable {
   public func write<Value>(_ tx: TxName, _ body: (StoreTransaction) throws -> Planned<Value>) throws -> Written<Value> {
     try transaction(tx) { db in
       let tx = StoreTransaction(db: db, registry: registry, restampWrite: restampWrite)
-      let planned = try body(tx)
+      let planned = try tx.failingOnUnloadedReads { try body(tx) }
       try BatchWriter(tx).apply(planned.batch)
       return Written(value: planned.value, events: planned.batch.events, change: planned.batch.change)
     }
@@ -99,7 +103,8 @@ public final class Store: Sendable {
   // A consistent snapshot. Its read point comes once the body has read, while the read still holds its connection.
   public func read<Value>(_ body: (StoreTransaction) throws -> Value) throws -> Value {
     try writer.read { db in
-      let value = try body(StoreTransaction(db: db, registry: registry, restampWrite: restampWrite))
+      let tx = StoreTransaction(db: db, registry: registry, restampWrite: restampWrite)
+      let value = try tx.failingOnUnloadedReads { try body(tx) }
       try crashPoints.hit(.read)
       return value
     }

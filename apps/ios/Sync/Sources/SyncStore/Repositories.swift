@@ -34,6 +34,36 @@ public struct StoreTransaction {
   let decodedEntries = Decoded<[UInt8], IndexedEntry>()
   // Each replica's device rows, decoded whole.
   let decodedDeviceRows = Decoded<ReplicaHandle, [String: JSON.Object]>()
+  // What this transaction's planners read that their loads left out (`StoreError.unloaded`).
+  var unloadedReads = UnloadedReads()
+
+  // A planner's work in this transaction, failed as `StoreError.unloaded` once any planner read what its load left out,
+  // whatever the work answered or threw, so nothing it planned is written. What it loaded traps on such a read after.
+  func failingOnUnloadedReads<T>(_ work: () throws -> T) throws -> T {
+    defer { unloadedReads.close() }
+    let value: T
+    do {
+      value = try work()
+    } catch {
+      try checkLoads()
+      throw error
+    }
+    try checkLoads()
+    return value
+  }
+
+  // `work` over this transaction, its loads reporting apart: a read of what they left out fails `work` alone, as
+  // `StoreError.unloaded`, and the rest of the transaction stands, as it would beside any error `work` throws.
+  public func isolatingUnloadedReads<T>(_ work: (StoreTransaction) throws -> T) throws -> T {
+    var isolated = self
+    isolated.unloadedReads = UnloadedReads()
+    return try isolated.failingOnUnloadedReads { try work(isolated) }
+  }
+
+  // Throws `StoreError.unloaded` once any planner read what its load left out.
+  func checkLoads() throws {
+    if let part = unloadedReads.part { throw StoreError.unloaded(part) }
+  }
 
   // MARK: Device and replicas
 
@@ -109,7 +139,7 @@ public struct StoreTransaction {
       projectionTargets: entries.projectionTargets ? try projectionTargets(of: handle) : [], confirmed: confirmed,
       visibleBounds: visibleBounds, staging: staging, spent: spent, cursors: cursors.records, known: try known(of: handle),
       notices: stored, deviceRows: try deviceRows(of: handle), journal: loadedJournal, wholeScopes: false,
-      isActive: try isActive(handle))
+      isActive: try isActive(handle), unloadedReads: unloadedReads)
   }
 
   // K-3 what `selection` names of a replica's journal, each record by its id; `journaled` is the replica row's word that
@@ -212,7 +242,8 @@ public struct StoreTransaction {
     return LoadedReplica(
       meta: meta, outbox: try outbox(of: handle), confirmed: confirmed, staging: staging, spent: spent, cursors: cursors.records,
       known: try known(of: handle), notices: stored, deviceRows: try deviceRows(of: handle),
-      journal: try journal(of: handle, .whole, journaled: journaled), wholeScopes: true, isActive: try isActive(handle))
+      journal: try journal(of: handle, .whole, journaled: journaled), wholeScopes: true, isActive: try isActive(handle),
+      unloadedReads: unloadedReads)
   }
 
   public func holdsScope(_ scope: ScopeRef, in id: String) throws -> Bool {
@@ -898,6 +929,8 @@ public enum StoreError: Error, Hashable, CustomStringConvertible {
   case corrupt(String)
   case notARefField(type: String, field: String)
   case localIdTaken(String)
+  // A planner read a part of a replica its load left out, a loader bug: the transaction failed and wrote nothing.
+  case unloaded(LoadedPart)
 
   public var description: String {
     switch self {
@@ -906,6 +939,7 @@ public enum StoreError: Error, Hashable, CustomStringConvertible {
     case .corrupt(let column): "the store holds an unreadable \(column)"
     case .notARefField(let type, let field): "\(type).\(field) is not a top-level ref field"
     case .localIdTaken(let localId): "another entry or notice holds the local id \(localId), which is unique on the device"
+    case .unloaded(let part): "a planner read the \(part.rawValue) its load left out"
     }
   }
 }

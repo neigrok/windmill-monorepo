@@ -214,7 +214,7 @@ struct SilentFold {
       }
       let part = dependents.part(of: entry)
       guard part.any else { continue }
-      precondition(entry.isQueued, "\(entry.localId) is \(entry.state) and depends on a held entry")
+      replica.unloadedReads.invariant(entry.isQueued, "\(entry.localId) is \(entry.state) and depends on a held entry")
       dependents.absorb(part, of: entry)
       parts.append((entry, part))
     }
@@ -225,11 +225,15 @@ struct SilentFold {
   }
 
   func apply(to replica: inout LoadedReplica) throws {
-    precondition(!reachesUnreadEntries, "a silent fold of \(replica.id) reaches entries its load did not read")
+    replica.unloadedReads.require(!reachesUnreadEntries, .entries, "a silent fold of \(replica.id) reaches entries its load did not read")
     for (entry, event) in ending { try replica.move(entry.localId, event) }
     for (entry, part) in parts {
       replica.update(entry: entry.localId) { _ = Dependents.remove(part, from: &$0) }
-      if replica.entry(entry.localId)!.isEmpty(in: registry) { try replica.move(entry.localId, .silentFold) }
+      guard let updated = replica.entry(entry.localId) else {
+        replica.unloadedReads.invariant(false, "no entry \(entry.localId)")
+        continue
+      }
+      if updated.isEmpty(in: registry) { try replica.move(entry.localId, .silentFold) }
     }
     replica.settleEnded(code: "undone")
   }

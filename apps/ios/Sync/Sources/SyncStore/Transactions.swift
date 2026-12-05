@@ -86,75 +86,77 @@ extension Store {
     do {
       return try transaction(.commit) { db in
         let tx = StoreTransaction(db: db, registry: registry, restampWrite: restampWrite)
-        let active = try tx.activeReplica()
-        guard let meta = try tx.meta(of: active) else { throw StoreError.noReplica(active) }
-        try planners.commits.checkWritable(meta)
-        let identities = UniqueGestureIDs(identities, carries: tx.carries(gestureId:))
-        let firstOrder = try loaded(active, in: tx, entries: EntrySelection(), journal: .unread).nextCommitOrder
-        var preparation: (request: ActRequest?, value: T)?
-        try tx.inSavepoint {
-          let staging = ActStaging { (gesture: Gesture, scope: ScopeRef, offset: Int) throws -> (outcome: CommitOutcome, written: Bool) in
-            let (outcome, batch) = try self.commitSegment(gesture, in: scope, of: active, tx: tx, instance: instance, identities: identities,
-                                                          offset: offset, firstOrder: firstOrder, capture: nil, views: nil)
-            guard case .committed = outcome, !batch.writes.isEmpty else { return (outcome, false) }
-            try BatchWriter(tx).apply(batch)
-            return (outcome, true)
-          }
-          preparation = try prepare(tx, staging)
-          return staging.hasStaged ? .rollback : .commit
-        }
-        guard case let (request, prepared)? = preparation else { preconditionFailure("an act prepares before it commits") }
-        value = prepared
-        guard let request, !request.scopes.isEmpty else { return Written(value: (nil, prepared), events: [], change: StoreChange()) }
-        if let id = request.gestureId, try tx.carries(gestureId: id) { throw CommitFailure.malformed("the act gesture id is taken") }
-        let undoReads = UndoPlan.reads(of: request.undo, scopes: request.scopes)
-        let undoPlan = try planners.commits.undoPlan(
-          request.undo, scopes: request.scopes, in: try loaded(active, in: tx, reads: undoReads, entries: EntrySelection(), journal: .unread))
-        let gestureId = try request.gestureId ?? identities.gestureID()
-        var receipts: [ActSegmentReceipt] = []
-        var retired: [String] = [], superseded: [String] = []
-        var localCount = 0
-        var events: [EngineEvent] = []
-        var change = StoreChange()
-        var wrote = false
-        var wroteRows: [String: String] = [:]
-        let views = ActViews()
-        for (index, scope) in request.scopes.enumerated() {
-          var gesture = try segment(prepared, index, scope, tx)
-          guard gesture.gestureId == nil || gesture.gestureId == gestureId, !gesture.hold || request.hold else {
-            throw CommitFailure.malformed("a segment must use its act's identity and hold")
-          }
-          gesture.gestureId = gestureId
-          gesture.hold = request.hold
-          let capture = undoPlan?.opts(index) == true ? try planners.commits.capture(for: gesture, in: scope) : nil
-          let (outcome, batch) = try commitSegment(gesture, in: scope, of: active, tx: tx, instance: instance, identities: identities,
-                                                   offset: localCount, firstOrder: firstOrder, capture: capture, views: views)
-          switch outcome {
-          case .refused(let code, let detail, _): throw ActRefusal(segment: index, code: code, detail: detail)
-          case .committed(let receipt):
-            let changed = !receipt.localIds.isEmpty || !receipt.retired.isEmpty || !receipt.superseded.isEmpty || !gesture.local.isEmpty
-            receipts.append(ActSegmentReceipt(scope: scope, stamp: changed ? receipt.stamp : nil, localIds: receipt.localIds, ids: receipt.ids))
-            if changed {
+        return try tx.failingOnUnloadedReads {
+          let active = try tx.activeReplica()
+          guard let meta = try tx.meta(of: active) else { throw StoreError.noReplica(active) }
+          try planners.commits.checkWritable(meta)
+          let identities = UniqueGestureIDs(identities, carries: tx.carries(gestureId:))
+          let firstOrder = try loaded(active, in: tx, entries: EntrySelection(), journal: .unread).nextCommitOrder
+          var preparation: (request: ActRequest?, value: T)?
+          try tx.inSavepoint {
+            let staging = ActStaging { (gesture: Gesture, scope: ScopeRef, offset: Int) throws -> (outcome: CommitOutcome, written: Bool) in
+              let (outcome, batch) = try self.commitSegment(gesture, in: scope, of: active, tx: tx, instance: instance, identities: identities,
+                                                            offset: offset, firstOrder: firstOrder, capture: nil, views: nil)
+              guard case .committed = outcome, !batch.writes.isEmpty else { return (outcome, false) }
               try BatchWriter(tx).apply(batch)
-              events += batch.events
-              change.merge(batch.change)
-              wrote = true
+              return (outcome, true)
             }
-            if let product = registry.product(of: scope) { for row in gesture.local { wroteRows[row.key] = product } }
-            localCount += receipt.localIds.count
-            for id in receipt.retired where !retired.contains(id) { retired.append(id) }
-            for id in receipt.superseded where !superseded.contains(id) { superseded.append(id) }
+            preparation = try prepare(tx, staging)
+            return staging.hasStaged ? .rollback : .commit
           }
+          guard case let (request, prepared)? = preparation else { preconditionFailure("an act prepares before it commits") }
+          value = prepared
+          guard let request, !request.scopes.isEmpty else { return Written(value: (nil, prepared), events: [], change: StoreChange()) }
+          if let id = request.gestureId, try tx.carries(gestureId: id) { throw CommitFailure.malformed("the act gesture id is taken") }
+          let undoReads = UndoPlan.reads(of: request.undo, scopes: request.scopes)
+          let undoPlan = try planners.commits.undoPlan(
+            request.undo, scopes: request.scopes, in: try loaded(active, in: tx, reads: undoReads, entries: EntrySelection(), journal: .unread))
+          let gestureId = try request.gestureId ?? identities.gestureID()
+          var receipts: [ActSegmentReceipt] = []
+          var retired: [String] = [], superseded: [String] = []
+          var localCount = 0
+          var events: [EngineEvent] = []
+          var change = StoreChange()
+          var wrote = false
+          var wroteRows: [String: String] = [:]
+          let views = ActViews()
+          for (index, scope) in request.scopes.enumerated() {
+            var gesture = try segment(prepared, index, scope, tx)
+            guard gesture.gestureId == nil || gesture.gestureId == gestureId, !gesture.hold || request.hold else {
+              throw CommitFailure.malformed("a segment must use its act's identity and hold")
+            }
+            gesture.gestureId = gestureId
+            gesture.hold = request.hold
+            let capture = undoPlan?.opts(index) == true ? try planners.commits.capture(for: gesture, in: scope) : nil
+            let (outcome, batch) = try commitSegment(gesture, in: scope, of: active, tx: tx, instance: instance, identities: identities,
+                                                     offset: localCount, firstOrder: firstOrder, capture: capture, views: views)
+            switch outcome {
+            case .refused(let code, let detail, _): throw ActRefusal(segment: index, code: code, detail: detail)
+            case .committed(let receipt):
+              let changed = !receipt.localIds.isEmpty || !receipt.retired.isEmpty || !receipt.superseded.isEmpty || !gesture.local.isEmpty
+              receipts.append(ActSegmentReceipt(scope: scope, stamp: changed ? receipt.stamp : nil, localIds: receipt.localIds, ids: receipt.ids))
+              if changed {
+                try BatchWriter(tx).apply(batch)
+                events += batch.events
+                change.merge(batch.change)
+                wrote = true
+              }
+              if let product = registry.product(of: scope) { for row in gesture.local { wroteRows[row.key] = product } }
+              localCount += receipt.localIds.count
+              for id in receipt.retired where !retired.contains(id) { retired.append(id) }
+              for id in receipt.superseded where !superseded.contains(id) { superseded.append(id) }
+            }
+          }
+          if wrote, undoPlan != nil {
+            var replica = try loaded(active, in: tx, reads: undoReads, entries: EntrySelection())
+            try planners.commits.record(act: gestureId, plan: undoPlan, receipts: receipts, wroteRows: wroteRows, in: &replica)
+            try BatchWriter(tx).apply(replica.batch)
+            change.merge(replica.batch.change)
+          }
+          let receipt = ActReceipt(gestureId: gestureId, segments: receipts, retired: retired, superseded: superseded,
+            releaseAt: request.hold && localCount > 0 ? instance.deviceNow + limits.holdMs : nil)
+          return Written(value: (wrote ? .committed(receipt) : nil, prepared), events: events, change: change)
         }
-        if wrote, undoPlan != nil {
-          var replica = try loaded(active, in: tx, reads: undoReads, entries: EntrySelection())
-          try planners.commits.record(act: gestureId, plan: undoPlan, receipts: receipts, wroteRows: wroteRows, in: &replica)
-          try BatchWriter(tx).apply(replica.batch)
-          change.merge(replica.batch.change)
-        }
-        let receipt = ActReceipt(gestureId: gestureId, segments: receipts, retired: retired, superseded: superseded,
-          releaseAt: request.hold && localCount > 0 ? instance.deviceNow + limits.holdMs : nil)
-        return Written(value: (wrote ? .committed(receipt) : nil, prepared), events: events, change: change)
       }
     } catch let refusal as ActRefusal {
       return Written(value: (.refused(segment: refusal.segment, code: refusal.code, detail: refusal.detail), value!), events: [], change: StoreChange())
@@ -175,8 +177,9 @@ extension Store {
   // A commit's plan over the rows its gesture reads and the entries that touch them, and of the journal only what settles
   // an ended entry's slot; a plan that found it needed more (`UnreadRows`: the records of ids it drew, a capped type it may
   // grow, every entry a silent fold may reach) is planned again over the same draws with those read too. Each plan reads
-  // more than the one before, or the planner asked again for what it read, which traps. A type an act's views carry whole
-  // in the scope (`carried`) is not read. Its outcome, and the batch it would write.
+  // more than the one before, or the planner asked again for what it read, which traps; a plan that read what its load left
+  // out is not planned again. A type an act's views carry whole in the scope (`carried`) is not read. Its outcome, and the
+  // batch it would write.
   func planOverReads(_ gesture: Gesture, in scope: ScopeRef, of active: String, tx: StoreTransaction, carried: Set<String> = [],
                      _ commit: (inout LoadedReplica, [Draw]) throws -> CommitOutcome) throws -> (outcome: CommitOutcome, batch: ReplicaBatch) {
     var reads = planners.commits.reads(of: gesture, in: scope)
@@ -190,6 +193,7 @@ extension Store {
         let outcome = try commit(&replica, draws)
         return (outcome, replica.batch)
       } catch let unread as UnreadRows {
+        try tx.checkLoads()
         let read = reads[scope, default: RowSelection()]
         var next = read.union(RowSelection(keys: Set(unread.keys), types: Set(unread.types)))
         next.counts.subtract(next.types)

@@ -22,6 +22,16 @@ public typealias WriterObserver = @Sendable (WriterTiming) -> Void
 // `start()` says hello and starts the loops.
 
 public final class SyncEngine: Replica {
+  // Whether the engine's storage boundary has already reported `error`: a store failure it classifies, or a commit
+  // failure wrapping one. A product reports only what this leaves out.
+  public static func reported(_ error: any Error) -> Bool {
+    Store.failureKind(error) != nil || (error as? CommitFailure)?.alreadyReported == true
+  }
+
+  // A write that failed below the commit, as the commit's store failure; the storage boundary reported a store failure.
+  static func storeFailure(_ error: any Error) -> CommitFailure {
+    CommitFailure(.storeFailure, "\(error)", alreadyReported: Store.failureKind(error) != nil)
+  }
   @TaskLocal package static var taskExecutor: (any TaskExecutor)?
 
   // iOS 18's Swift runtime crashes on a task created with a nil executor preference, so only a set one is passed.
@@ -174,7 +184,7 @@ public final class SyncEngine: Replica {
     } catch let changed as ReplicaChanged {
       throw changed
     } catch {
-      throw CommitFailure(.storeFailure, "\(error)")
+      throw SyncEngine.storeFailure(error)
     }
     if case .committed(let receipt)? = committed.outcome {
       core.wakes.sender.kick()
@@ -226,7 +236,7 @@ public final class SyncEngine: Replica {
     } catch let own as BodyError { throw own.error }
     catch let failure as CommitFailure { throw failure }
     catch let changed as ReplicaChanged { throw changed }
-    catch { throw CommitFailure(.storeFailure, "\(error)") }
+    catch { throw SyncEngine.storeFailure(error) }
     if case .committed(let receipt)? = committed.outcome {
       core.wakes.sender.kick()
       if receipt.releaseAt != nil { core.wakes.releaser.kick() }
@@ -254,7 +264,7 @@ public final class SyncEngine: Replica {
       }
     } catch {
       core.telemetry.event("sync_inverse", properties: ["outcome": "failed"])
-      throw error as? CommitFailure ?? CommitFailure(.storeFailure, "\(error)")
+      throw error as? CommitFailure ?? SyncEngine.storeFailure(error)
     }
     let outcome: String = switch result {
     case .cancelled, .settled: "ok"

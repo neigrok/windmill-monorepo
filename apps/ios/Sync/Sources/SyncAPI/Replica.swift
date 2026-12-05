@@ -90,10 +90,13 @@ public struct CommitFailure: Error, Hashable, Sendable, CustomStringConvertible 
 
   public let kind: Kind
   public let description: String
+  // The engine has already reported the store failure this wraps, so a product reports it no more.
+  public let alreadyReported: Bool
 
-  public init(_ kind: Kind, _ description: String) {
+  public init(_ kind: Kind, _ description: String, alreadyReported: Bool = false) {
     self.kind = kind
     self.description = description
+    self.alreadyReported = alreadyReported
   }
 
   public static func malformed(_ description: String) -> CommitFailure {

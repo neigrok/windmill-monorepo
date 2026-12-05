@@ -596,7 +596,8 @@ public enum KnownKind: String, Sendable, Hashable {
 }
 
 // One scope's rows as an Action loaded them: every row, or the rows of some keys and some whole types. Reading a row
-// the load did not cover is a loader bug, and traps.
+// the load did not cover is a loader bug, which its replica's `UnloadedReads` records; rows of no replica trap. Rows are
+// equal by what they hold and cover.
 public struct Rows: Sendable, Hashable {
   public enum Coverage: Sendable, Hashable {
     case all
@@ -615,6 +616,7 @@ public struct Rows: Sendable, Hashable {
   public private(set) var coverage: Coverage
   // What the load read, whose touching entries loaded with it (`EntrySelection`); a write never widens it.
   public let read: Coverage
+  var unloadedReads = UnloadedReads.outsideATransaction
 
   // Every row of the scope.
   public init(_ rows: [Row] = []) {
@@ -647,19 +649,36 @@ public struct Rows: Sendable, Hashable {
   }
 
   public func row(_ key: RecordKey) -> Row? {
-    precondition(covers(key), "\(key) was read but not loaded")
+    unloadedReads.require(covers(key), .rows, "\(key) was read but not loaded")
     return loaded[key]
   }
 
   public func rows(ofType type: String) -> [Row] {
-    precondition(covers(type: type), "the rows of \(type) were read but not loaded")
+    unloadedReads.require(covers(type: type), .rows, "the rows of \(type) were read but not loaded")
     return loaded.values.filter { $0.key.type.utf8.elementsEqual(type.utf8) }.sorted { $0.key < $1.key }
   }
 
   // Every row of the scope, in record order.
   public var all: [Row] {
-    precondition(coverage == .all, "every row was read but not every row was loaded")
+    unloadedReads.require(coverage == .all, .rows, "every row was read but not every row was loaded")
     return loaded.values.sorted { $0.key < $1.key }
+  }
+
+  // The same rows, their reads recorded by `unloadedReads`.
+  func reporting(to unloadedReads: UnloadedReads) -> Rows {
+    var rows = self
+    rows.unloadedReads = unloadedReads
+    return rows
+  }
+
+  public static func == (lhs: Rows, rhs: Rows) -> Bool {
+    lhs.loaded == rhs.loaded && lhs.coverage == rhs.coverage && lhs.read == rhs.read
+  }
+
+  public func hash(into hasher: inout Hasher) {
+    hasher.combine(loaded)
+    hasher.combine(coverage)
+    hasher.combine(read)
   }
 
   public var isEmpty: Bool {
@@ -760,6 +779,62 @@ public enum JournalSelection: Sendable, Hashable {
 // or a refusal folding dependents a partial load left unread): the Action loads every entry and plans again.
 public struct LoadShort: Error, Hashable {
   public init() {}
+}
+
+// The parts of a replica an Action loads in part, by a static name.
+public enum LoadedPart: String, Sendable, Hashable {
+  case rows, spentIds, entries, notices, journal
+}
+
+// What planners read that their load left out, which is a loader bug. While its store transaction is open it records
+// the first such part, lets the planner read on over what was loaded, and the transaction fails whatever it planned
+// (`StoreError.unloaded`), so it rolls back and the store stays as it was. Closed, as outside any transaction, nothing
+// can roll a read back, and it traps. A recorder changes only on the thread that runs its transaction, which closes it
+// before anything it loaded leaves; it is only read after that. A replica a read returns carries its closed recorder, so
+// reading what it did not load traps wherever it goes, a later transaction included.
+//
+// Once a short read is recorded, the guarantee is that the transaction fails `unloaded` and the process lives: the
+// working copy's own invariants (`invariant`), which an answer from what was loaded can break, no longer trap, and the
+// step that met one does nothing or throws. With nothing recorded they trap as preconditions.
+public final class UnloadedReads: @unchecked Sendable {
+  public static let outsideATransaction = UnloadedReads(open: false)
+
+  var open: Bool
+  // The first part read but not loaded; nil while every read was loaded.
+  public private(set) var part: LoadedPart?
+
+  public convenience init() {
+    self.init(open: true)
+  }
+
+  init(open: Bool) {
+    self.open = open
+  }
+
+  // Its transaction ended: a read of what was not loaded traps from now on.
+  public func close() {
+    open = false
+  }
+
+  // A read of `part` that `loaded` says the load covered; one it did not is noted.
+  func require(_ loaded: Bool, _ part: LoadedPart, _ message: @autoclosure () -> String) {
+    if !loaded { note(part, message()) }
+  }
+
+  // A read of `part` the load left out: recorded, or a trap with `message`.
+  func note(_ part: LoadedPart, _ message: @autoclosure () -> String) {
+    precondition(open, message())
+    self.part = self.part ?? part
+  }
+
+  // Whether an invariant of the working copy `holds`; one that does not traps with `message` unless a short read is
+  // recorded, which may have broken it, and then answers false for the caller to step over.
+  @discardableResult
+  func invariant(_ holds: Bool, _ message: @autoclosure () -> String) -> Bool {
+    if holds { return true }
+    precondition(part != nil, message())
+    return false
+  }
 }
 
 // §7.5 step 2 the acked entries with an uncovered effect in `scope` that a cursor live at `cleanSeq` covers in `epoch`,
