@@ -7,8 +7,8 @@ use ai_domain::{
 use ai_server::{
     Service,
     config::{
-        HEARTBEAT, LIVE_BURST, LIVE_CLOSE_WAIT, LIVE_EXTEND, LIVE_IDLE, LIVE_PONG, LIVE_QUIET,
-        LIVE_WRITE_DEADLINE,
+        DATABASE_DEADLINE, HEARTBEAT, LIVE_BURST, LIVE_CLOSE_WAIT, LIVE_EXTEND, LIVE_IDLE,
+        LIVE_PONG, LIVE_QUIET, LIVE_WRITE_DEADLINE,
     },
     public_router,
 };
@@ -47,6 +47,7 @@ struct Live {
     url: String,
     received_audio: Arc<AtomicUsize>,
     received_commits: Arc<AtomicUsize>,
+    received_closes: Arc<AtomicUsize>,
     address: SocketAddr,
     server: tokio::task::JoinHandle<()>,
     provider: tokio::task::JoinHandle<()>,
@@ -64,14 +65,17 @@ impl Live {
         let provider_address = provider_listener.local_addr().unwrap();
         let received_audio = Arc::new(AtomicUsize::new(0));
         let received_commits = Arc::new(AtomicUsize::new(0));
+        let received_closes = Arc::new(AtomicUsize::new(0));
         let provider_audio = received_audio.clone();
         let provider_commits = received_commits.clone();
+        let provider_closes = received_closes.clone();
         let words = Arc::new(words);
         let provider = tokio::spawn(async move {
             loop {
                 let (socket, _) = provider_listener.accept().await.unwrap();
                 let provider_audio = provider_audio.clone();
                 let provider_commits = provider_commits.clone();
+                let provider_closes = provider_closes.clone();
                 let release_final = release_final.clone();
                 let words = words.clone();
                 tokio::spawn(async move {
@@ -79,6 +83,7 @@ impl Live {
                     let mut items = 0;
                     while let Some(Ok(message)) = socket.next().await {
                         if message.is_close() {
+                            provider_closes.fetch_add(1, Ordering::SeqCst);
                             break;
                         }
                         if !message.is_text() {
@@ -155,6 +160,7 @@ impl Live {
             url: database.url.clone(),
             received_audio,
             received_commits,
+            received_closes,
             address,
             server,
             provider,
@@ -1528,15 +1534,8 @@ async fn a_caller_that_answers_no_ping_before_its_first_frame_is_cut_as_gone_una
         tokio::time::timeout_at(
             started + HEARTBEAT + LIVE_PONG + Duration::from_millis(1500),
             async {
-                while !live
-                    .service
-                    .ledger
-                    .lookup(&principal, &id)
-                    .await
-                    .unwrap()
-                    .is_some_and(|call| call.state == CallState::Settled)
-                {
-                    tokio::time::sleep(Duration::from_millis(100)).await;
+                while live.received_closes.load(Ordering::SeqCst) == 0 {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
                 }
             },
         )
@@ -1547,6 +1546,25 @@ async fn a_caller_that_answers_no_ping_before_its_first_frame_is_cut_as_gone_una
             "a caller that answered no ping was cut {:?} after it opened",
             opened.elapsed()
         );
+        assert_eq!(
+            (HEARTBEAT, LIVE_PONG),
+            (Duration::from_secs(15), Duration::from_secs(20)),
+            "the contract pings a caller after 15 s without a message and cuts it when no pong comes within 20 s"
+        );
+        tokio::time::timeout(DATABASE_DEADLINE + Duration::from_secs(1), async {
+            while !live
+                .service
+                .ledger
+                .lookup(&principal, &id)
+                .await
+                .unwrap()
+                .is_some_and(|call| call.state == CallState::Settled)
+            {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .expect("a cut caller's call was not settled within the database's deadline");
         assert_eq!(
             live.stored_result("a_caller_that_answers_no_ping").await,
             json!({"type":"ended","stop":"cut","code":"went_away","text":"","seconds":0,"charged":"0","allowance":fixture["allowances"]["one_owner"]})
