@@ -44,13 +44,12 @@ public struct LoadedReplica: Sendable {
   public internal(set) var isActive: Bool
 
   // Cursors, known scopes and staging digests are always loaded whole; rows, outbox entries, notices and the journal as a
-  // planner needs, `notices` nil when they were not loaded; `unreadNotices` stand after them. Device rows are keyed by
-  // product, then by their key's bytes.
+  // planner needs, `notices` nil when they were not loaded. Device rows are keyed by product, then by their key's bytes.
   public init(meta: ReplicaMeta, outbox: [IndexedEntry] = [], excerpts: [EntryExcerpt] = [], entries: EntrySelection = .every,
               unreadCommitOrder: Int64 = 0, leftReadyUnread: Bool = false,
               projectionTargets: [ScopeRef] = [], confirmed: [ScopeRef: Rows] = [:], visibleBounds: [ScopeRef: [String: Int]] = [:],
               staging: [ScopeRef: Staging] = [:], spent: [ScopeRef: [RecordKey: SpentID]] = [:], cursors: [ScopeRef: CursorRecord] = [:],
-              known: [ScopeRef: KnownKind] = [:], notices: [Notice]? = [], unreadNotices: [UnreadNotice] = [], deviceRows: [String: JSON.Object] = [:],
+              known: [ScopeRef: KnownKind] = [:], notices: [StoredNotice]? = [], deviceRows: [String: JSON.Object] = [:],
               journal: LoadedJournal = .whole(Journal()), wholeScopes: Bool, isActive: Bool = false) {
     self.meta = meta
     loadedEntries = outbox.sorted { $0.entry.commitOrder < $1.entry.commitOrder }
@@ -65,7 +64,7 @@ public struct LoadedReplica: Sendable {
     self.spent = spent
     self.cursors = cursors
     self.known = known
-    storedNotices = notices.map { $0.map(StoredNotice.read) + unreadNotices.map(StoredNotice.unread) }
+    storedNotices = notices
     self.deviceRows = deviceRows
     loadedJournal = journal
     loadedUnsettledRequests = (journal.readJournal?.inverses ?? []).filter { $0.state != .settled }.map(\.requestId)
@@ -721,7 +720,7 @@ extension LoadedReplica {
         guard let known = KnownKind(rawValue: try kind.asString()) else { throw JSONError.shape("not a known-scope kind") }
         return (scope, known)
       }),
-      deviceRows: try JSON.map(object["device"]) { try $0.asObject() },
+      notices: notices, deviceRows: try JSON.map(object["device"]) { try $0.asObject() },
       journal: .whole(Journal(
         acts: try (object["journal"]?.asArray() ?? []).map { (act: JSON) throws -> ReversibleAct in try ReversibleAct(json: act) },
         inverses: try (object["inverses"]?.asArray() ?? []).map { (request: JSON) throws -> InverseRequest in try InverseRequest(json: request) },
@@ -729,7 +728,6 @@ extension LoadedReplica {
           try CancellationReceipt(json: receipt)
         })),
       wholeScopes: true)
-    storedNotices = notices
   }
 
   // Empty parts are left out; rows sort by record, the outbox by commit order, notices in the order they were written.

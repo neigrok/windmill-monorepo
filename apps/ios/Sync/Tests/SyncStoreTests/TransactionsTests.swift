@@ -1031,7 +1031,7 @@ struct TransactionsTests {
                                                   gestureId: "g1"))
     let notice = Notice(id: "notice:g1/0", product: "probe", scope: scope, code: .invalid, detail: nil, content: NoticeContent(), at: 900)
     let replica = holder == "a notice"
-      ? LoadedReplica(meta: meta, confirmed: [scope: Rows([run])], notices: [notice], wholeScopes: true)
+      ? LoadedReplica(meta: meta, confirmed: [scope: Rows([run])], notices: [.read(notice)], wholeScopes: true)
       : LoadedReplica(meta: meta, outbox: [IndexedEntry(entry)], confirmed: [scope: Rows([run])], wholeScopes: true)
     let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [replica]), registry: Self.probe)
     let change: Change = holder == "an entry the commit loads" ? .update("run", "run00001", ["label": "Y"]) : .put("day", "2026-09-02", present: true, ["score": 3])
