@@ -67,10 +67,6 @@ bool PeriodGrant::holdsWhatItWants() const {
   return known->answer == Settled::closed && known->closedAtMs && *known->closedAtMs <= *close;
 }
 
-bool PeriodGrant::owesTheAccountsGrantsAgain() const {
-  return account && known && (known->answer == Settled::closed || known->answer == Settled::unchanged);
-}
-
 Restatement PeriodGrant::restatedBy(const FeedEntry& entry, PeriodStatement next, std::int64_t nowMs) const {
   if (!next.after(statement)) return {Restatement::Verdict::unchanged, std::nullopt};
   if (account && entry.type == "period_recorded" && entry.accountId && *entry.accountId != *account)

@@ -496,26 +496,26 @@ so the follower never waits on that service (its INV-15):
 - The grant sweep claims each owed row, clearing what is known, calls the grants door and writes the
   answer whatever the row has become meanwhile, still owed if the row now wants else: Fund, then Reopen
   where the service answers `replay`, for a grant wanted in force, or Close. Within a pass every Close
-  goes before any Fund, and rows go by period start, then by the statement that recorded them, so of two
-  subscriptions over one stretch both ledgers fund the one recorded first. A grant the service does not
-  answer stays owed, tried again after a wait that doubles from one minute to at most an hour (§10). A
-  row a page holds is left to the next pass.
+  goes before any Fund, and rows go by period start, then by the statement that recorded them. A grant
+  the service does not answer stays owed, tried again after a wait that doubles from one minute to at
+  most an hour (§10). A row a page holds is left to the next pass.
 - No answer is final while the period runs: once a day the sweep brings the service again to every
   settled grant of a running period, whatever it answered, so a restored AI ledger is brought back, a
   refusal is asked again, and a Fund that reached the service after its Close found nothing there is
-  closed. A Close the service takes also owes that account's other grants of running periods again at
-  once, those answered `funded` and `conflict` alike.
-- The AI service decides each grant by its own rules (AI service §5.5). Like the backend, it funds a
-  period whose start falls inside a grant the account holds for the rest of it, and the period as the
-  store states it replays that rest; unlike it, a restated refund keeps the earliest close, and it
-  knows no erasure. A `conflict` is reported as a warning once, and a repeat of it is a line.
-- Each Fund of a grant the AI service holds moves the grant's start back to where the period would be
-  funded from today, so a period funded there only from the end of a refunded grant whose Close had
-  not landed, as when that Close waits out a missed attempt or a restored ledger is sent the Fund
-  first, is funded from its own start in the pass after the service takes that Close. The backend's
-  ledger never moves a start, so the service can then hold a period from an earlier instant than the
-  backend's ledger does, from the refund's instant of the period before it: a reversal of that refund
-  is a `conflict` there and reopens in the backend's ledger, and the person's cover is whole in both.
+  closed.
+- The AI service decides each grant by its own rules (AI service §5.5). Unlike the backend, it keeps
+  every period as its Fund states it, beside any grant the account holds, overlapping or not, so a
+  renewal dated inside the period it renews and a second subscription over the same stretch are funded
+  whole. A Fund under a reference it holds replays the same account and period and is a `conflict` for
+  any other; a Close keeps the earliest close and a Reopen clears it, and neither is ever a `conflict`.
+  It knows no erasure. A `conflict` is reported as a warning once, and a repeat of it is a line.
+- A grant the AI service stored before its `0004_grant_requested_start_and_legs.sql` may start later
+  than the period it was funded for, until a replayed Fund of it reaches a service that carries that
+  migration, which records the start. The first apply of `db/schema.sql` that meets its step
+  `period_grants_owed_for_ai_grant_starts` owes every running period's grant once more, so the sweep's
+  next passes bring each one to the service; those may reach a service the deploy has not replaced yet,
+  which records nothing. The daily re-check, which brings each open grant again within 24 h, is what
+  records every start.
 - A subscription ledger restored from a backup older than a refund leaves the grant closed in both
   ledgers: the period's last statement there is its recording, which reopens nothing.
 

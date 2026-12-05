@@ -3,6 +3,13 @@
 
 create extension if not exists citext;
 
+-- The one-time data steps of this file: each runs in the first apply that meets it, which records it here, and in no
+-- apply after.
+create table if not exists schema_steps (
+  step      text primary key,
+  ran_at_ms bigint not null
+);
+
 -- ── Platform (platform/) ─────────────────────────────────────────────────────────────────────
 
 create table if not exists users (
@@ -1178,6 +1185,23 @@ begin
 end $$;
 create or replace trigger users_close_period_grants before delete on users
   for each row execute function close_period_grants();
+-- A grant the AI service stored before its 0004_grant_requested_start_and_legs.sql may start later than the period it
+-- was funded for, until a replayed Fund of it reaches a service that carries that migration (docs/foundation/
+-- subscriptions.md §6.3). Once, every running period's grant is owed again, so the grant sweep brings each one to the
+-- service in its next passes; the daily re-check brings each again within 24 h.
+do $$
+declare
+  owed_at bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint;
+  owed integer;
+begin
+  if not exists (select 1 from schema_steps where step = 'period_grants_owed_for_ai_grant_starts') then
+    update period_grants set owed_since_ms = owed_at, attempts = 0, next_attempt_ms = null, reported_at_ms = null
+      where owed_since_ms is null and period_end_ms > owed_at;
+    get diagnostics owed = row_count;
+    insert into schema_steps (step, ran_at_ms) values ('period_grants_owed_for_ai_grant_starts', owed_at);
+    raise notice 'period_grants: % grants of running periods owed to the AI service again', owed;
+  end if;
+end $$;
 
 -- ── Roadmap (products/roadmap), continued ────────────────────────────────────────────────────
 

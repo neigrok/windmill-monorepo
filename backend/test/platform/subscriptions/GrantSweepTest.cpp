@@ -62,12 +62,6 @@ struct FakeGrants : PeriodGrants {
     const PeriodGrant written = change(found->second);
     if (written.forgotten()) rows.erase(found);
     else found->second = written;
-    if (written.owesTheAccountsGrantsAgain())
-      for (auto& [id, grant] : rows)
-        if (grant.account == written.account && grant.known &&
-            (grant.known->answer == Settled::funded || grant.known->answer == Settled::conflict) && !grant.owed &&
-            grant.endMs > nowMs)
-          grant.owed = Owed{nowMs};
     return Rewrite::written;
   }
   int owedSince(std::int64_t sinceMs) override {
@@ -216,13 +210,11 @@ TEST(grant_sweep_brings_each_grant_to_what_its_answer_says_closes_first_and_reop
   FakeLock lock;
   hold(grants, grantOf("a-new", kNow - 3 * kDay, std::nullopt, 3, Owed{kNow}));
   hold(grants, grantOf("b-funded-before", kNow - 2 * kDay, std::nullopt, 4, Owed{kNow}));
-  hold(grants, grantOf("c-overlapping", kNow - kDay, std::nullopt, 5, Owed{kNow}));
+  hold(grants, grantOf("c-held-elsewhere", kNow - kDay, std::nullopt, 5, Owed{kNow}));
   hold(grants, grantOf("d-refunded", kNow, kNow + kDay, 6, Owed{kNow}));
   hold(grants, grantOf("e-refunded-unknown", kNow + kDay, kNow + 40 * kDay, 7, Owed{kNow}));
-  hold(grants, grantOf("f-reopened-into-another", kNow + 2 * kDay, std::nullopt, 8, Owed{kNow}));
   door.answers = {said(Outcome::ok, "ok"),           said(Outcome::notFound, "not_found"), said(Outcome::ok, "ok"),
-                  said(Outcome::replay, "replay"),   said(Outcome::ok, "ok"),              said(Outcome::conflict, "conflict"),
-                  said(Outcome::replay, "replay"),   said(Outcome::conflict, "conflict")};
+                  said(Outcome::replay, "replay"),   said(Outcome::ok, "ok"),              said(Outcome::conflict, "conflict")};
   GrantSweep sweep{grants, &door, lock, clock};
 
   clock.now += 1000;
@@ -233,20 +225,18 @@ TEST(grant_sweep_brings_each_grant_to_what_its_answer_says_closes_first_and_reop
       "close d-refunded 1800086400000", "close e-refunded-unknown 1802678400000",
       "fund a-new 3f6c2a1e 1799740800000-1802332800000",
       "fund b-funded-before 3f6c2a1e 1799827200000-1802419200000", "reopen b-funded-before",
-      "fund c-overlapping 3f6c2a1e 1799913600000-1802505600000",
-      "fund f-reopened-into-another 3f6c2a1e 1800172800000-1802764800000", "reopen f-reopened-into-another"}));
+      "fund c-held-elsewhere 3f6c2a1e 1799913600000-1802505600000"}));
   CHECK_EQ(lines.taken(), (std::vector<std::string>{
       "closed/info step=close code=ok", "unchanged/info step=close code=not_found", "funded/info step=fund code=ok",
-      "funded/info step=reopen code=ok", "conflict/warn step=fund code=conflict", "conflict/warn step=reopen code=conflict"}));
+      "funded/info step=reopen code=ok", "conflict/warn step=fund code=conflict"}));
   const std::int64_t at = clock.at();
   CHECK(grants.rows.at("a-new") == grantOf("a-new", kNow - 3 * kDay, std::nullopt, 3, std::nullopt,
                                             Known{Settled::funded, at, std::nullopt}));
-  CHECK(grants.rows.at("c-overlapping").known == (Known{Settled::conflict, at, std::nullopt}));
+  CHECK(grants.rows.at("c-held-elsewhere").known == (Known{Settled::conflict, at, std::nullopt}));
   CHECK(grants.rows.at("d-refunded").known == (Known{Settled::closed, at, kNow + kDay}));
   CHECK(grants.rows.at("e-refunded-unknown").known == (Known{Settled::unchanged, at, std::nullopt}));
   for (const auto& [id, grant] : grants.rows) CHECK(!grant.owed);
-  CHECK_EQ(lines.reports(), (std::vector<std::string>{"warning subscription.grant.deliver conflict step=fund",
-                                                      "warning subscription.grant.deliver conflict step=reopen"}));
+  CHECK_EQ(lines.reports(), (std::vector<std::string>{"warning subscription.grant.deliver conflict step=fund"}));
 }
 
 TEST(grant_sweep_a_grant_the_service_gave_no_answer_for_knows_nothing_waits_a_doubled_time_and_ends_the_pass) {
@@ -390,59 +380,16 @@ TEST(grant_sweep_brings_the_service_again_each_day_to_every_settled_grant_of_a_r
                                                     "conflict/warn step=fund code=conflict"}));
   CHECK(lines.reports().empty());
 
-  // A Close the service took owes the account's other grants of running periods again at once, so the grant funded an
-  // hour ago is brought to the service in the next pass. Settled again, each waits another day; one the service did
-  // not answer then is owed from that attempt.
-  CHECK(grants.rows.at("c-funded-an-hour-ago").owed == (Owed{kNow}));
+  // Settled again, each waits another day, as the grant settled an hour ago does; one the service did not answer then is
+  // owed from that attempt.
+  CHECK(!grants.rows.at("c-funded-an-hour-ago").owed);
   CHECK(!grants.rows.at("d-ended").owed);
-  door.answers = {said(Outcome::replay, "replay"), said(Outcome::ok, "ok")};
   sweep.pass();
-  CHECK_EQ(std::vector<std::string>(door.asked.begin() + 5, door.asked.end()),
-           (std::vector<std::string>{"fund c-funded-an-hour-ago 3f6c2a1e 1799308800000-1801900800000",
-                                     "reopen c-funded-an-hour-ago"}));
-  CHECK(grants.rows.at("c-funded-an-hour-ago").known == (Known{Settled::funded, kNow, std::nullopt}));
-  sweep.pass();
-  CHECK_EQ(door.asked.size(), std::size_t{7});
+  CHECK_EQ(door.asked.size(), std::size_t{5});
   clock.now += kDay;
   door.answers = {said(Outcome::unanswered, "unreachable")};
   sweep.pass();
   CHECK(grants.rows.at("b-closed-a-day-ago").owed == (Owed{clock.at(), 1, clock.at() + kMinute, std::nullopt}));
-}
-
-TEST(grant_sweep_a_close_the_service_takes_owes_the_accounts_running_funded_and_conflict_grants_again_at_once) {
-  DeliverLines lines;
-  FakeClock clock;
-  FakeGrants grants;
-  FakeDoor door;
-  FakeLock lock;
-  hold(grants, grantOf("a-refunded", kNow - 2 * kDay, kNow - kDay, 3, Owed{kNow},
-                       Known{Settled::funded, kNow - kDay, std::nullopt}));
-  hold(grants, grantOf("b-resubscribed", kNow - kDay + 1, std::nullopt, 4, std::nullopt,
-                       Known{Settled::conflict, kNow, std::nullopt}));
-  hold(grants, grantOf("c-funded-its-rest", kNow - kDay + 2, std::nullopt, 5, std::nullopt,
-                       Known{Settled::funded, kNow, std::nullopt}));
-  hold(grants, grantOf("d-ended", kNow - 40 * kDay, std::nullopt, 6, std::nullopt,
-                       Known{Settled::funded, kNow, std::nullopt}));
-  door.answers = {said(Outcome::ok, "ok"), said(Outcome::ok, "ok"), said(Outcome::replay, "replay"),
-                  said(Outcome::ok, "ok")};
-  GrantSweep sweep{grants, &door, lock, clock};
-
-  sweep.pass();
-  CHECK(grants.rows.at("b-resubscribed").owed == (Owed{kNow}));
-  CHECK(grants.rows.at("c-funded-its-rest").owed == (Owed{kNow}));
-  CHECK(!grants.rows.at("d-ended").owed);
-  sweep.pass();
-
-  CHECK_EQ(door.asked, (std::vector<std::string>{"close a-refunded 1799913600000",
-                                                 "fund b-resubscribed 3f6c2a1e 1799913600001-1802505600001",
-                                                 "fund c-funded-its-rest 3f6c2a1e 1799913600002-1802505600002",
-                                                 "reopen c-funded-its-rest"}));
-  for (const char* id : {"b-resubscribed", "c-funded-its-rest", "d-ended"}) {
-    CHECK(grants.rows.at(id).known == (Known{Settled::funded, kNow, std::nullopt}));
-    CHECK(!grants.rows.at(id).owed);
-  }
-  CHECK_EQ(lines.taken(), (std::vector<std::string>{"closed/info step=close code=ok", "funded/info step=fund code=ok",
-                                                    "funded/info step=reopen code=ok"}));
 }
 
 TEST(grant_sweep_a_row_a_page_holds_is_left_to_the_next_pass_as_a_line_and_no_issue) {

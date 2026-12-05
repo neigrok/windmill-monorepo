@@ -34,8 +34,9 @@ from, the doors a device calls (`SubscriptionApi`, §5.3): `GET /v1/subscription
 at a time, and answers from the copy once the follower brings it there, or 202 as the copy stands, and the unbind each
 deleted account owes the service (§6.4): recorded by a trigger on every delete of a `users` row (`db/schema.sql`),
 tried once an erasure commits (`PgOwedUnbinds`, the share `main.cpp` hands `PgAuthRepository`) and every minute until
-the service takes it (`AccountUnbinds.h`, `UnbindSweep`). Both sweeps pace a delivery still owed, its doubling wait
-and its windowed report, by `domain/Owed.h`. The follower and the unbind sweep are off while
+the service takes it (`AccountUnbinds.h`, `UnbindSweep`). Both sweeps are instances of one sweep of what the backend
+owes another service (`OwedSweep.h`), which holds an attempt's line, its failure and its windowed report and paces a
+delivery still owed by `domain/Owed.h`; each supplies what is due, how one is delivered and its words. The follower and the unbind sweep are off while
 `SUBSCRIPTIONS_INTERNAL_URL` and `SUBSCRIPTIONS_INTERNAL_TOKEN` are unset, and then a claim answers 503; the server
 refuses to start with them set and `AI_ALLOWANCES_ENABLED` off; the copy is read and a deleted account's unbind
 recorded either way.
@@ -81,7 +82,7 @@ receipts and retained journal revisions stay in place.
 ```sh
 cmake -S . -B build                             # RelWithDebInfo by default (CMakeLists.txt:15)
 cmake --build build -j8
-ctest --test-dir build --output-on-failure      # four C++ suites and fourteen script checks (RUNNING.md §7)
+ctest --test-dir build --output-on-failure      # five C++ suites and fourteen script checks (RUNNING.md §7)
 ```
 
 Drogon and libpqxx are the two vendor dependencies, and the configure fails without either. libpqxx
@@ -92,7 +93,7 @@ keeps a cookie per name, domain and path, and a request whose field lines or fra
 invalid is refused. Its headers come first on every include path, so an unpatched Drogon installed
 beside the others never shadows them.
 
-Every C++ test file is named by hand in one of four `add_executable` lists in `CMakeLists.txt`. A test
+Every C++ test file is named by hand in one of five `add_executable` lists in `CMakeLists.txt`. A test
 file not in a list never runs.
 
 The sync engine (`docs/foundation/engine.md`) is a platform feature: `domain/sync/` (pure: records,

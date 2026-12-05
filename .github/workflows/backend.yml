@@ -177,9 +177,9 @@ jobs:
           cache-to: type=gha,mode=max
 
   # The suites with WM_PG_TEST cases, run over the builder stage the build job compiled against a Postgres service: the
-  # domain, mcp, sync and adapters suites, the domain suite's pattern fuzz over cases the JS reference generated and
-  # answered for a fresh seed, and the Python suites that drive the tools and the server. The suites share tables, so
-  # each runner holds a Postgres of its own.
+  # domain, mcp, sync, adapters and period grants suites, the domain suite's pattern fuzz over cases the JS reference
+  # generated and answered for a fresh seed, and the Python suites that drive the tools and the server. The suites share
+  # tables, so each runner holds a Postgres of its own.
   postgres:
     name: postgres (${{ matrix.suites }})
     needs: build
@@ -189,7 +189,7 @@ jobs:
       fail-fast: false
       matrix:
         suites:
-          - adapters
+          - adapters|period_grants
           - sync|mcp
           - domain|sync_epoch|subtree_inventory|roadmap_seed_demo|roadmap_routes|server_stop
     services:
@@ -237,6 +237,66 @@ jobs:
           docker run --rm --network host -e WM_PG_TEST=1 -e DATABASE_URL -e WM_SYNC_DATABASE_URL \
             -e WM_PATTERN_CASES=/cases/pattern-cases.json -v "$RUNNER_TEMP:/cases:ro" \
             windmill-backend-build ctest --test-dir build -R '^(${{ matrix.suites }})$' --no-tests=error --timeout 600 --output-on-failure
+
+  # The period grants suite with the AI service's own ledger behind the grant sweep in place of the model of it:
+  # windmill-ai built from this commit's services/ai and started on a database of its own beside the backend's, and the
+  # suite from the builder stage the build job compiled (RUNNING.md §7).
+  period-grants-on-windmill-ai:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: windmill_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/windmill_test
+      AI_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/windmill_ai_test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v4
+      # Loading takes under a minute from the layer cache; a miss would compile everything again, so it fails instead.
+      - name: Load the builder stage
+        timeout-minutes: 10
+        uses: docker/build-push-action@v7
+        with:
+          context: backend
+          build-contexts: contract=packages/api-contract
+          target: build
+          load: true
+          tags: windmill-backend-build
+          cache-from: type=gha
+      - name: Install the AI service's pinned toolchain
+        working-directory: services/ai
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: services/ai
+      - name: Build windmill-ai
+        timeout-minutes: 15
+        working-directory: services/ai
+        run: cargo build --locked --bin windmill-ai
+      - name: Prepare the backend's database and an empty one for the AI service
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/db/schema.sql
+          createdb --maintenance-db="$DATABASE_URL" windmill_ai_test
+      - name: Run the period grants suite against windmill-ai
+        timeout-minutes: 10
+        run: |
+          python3 backend/test/platform/subscriptions/with_windmill_ai.py \
+            --binary services/ai/target/debug/windmill-ai --database "$AI_DATABASE_URL" --deadline 300 -- \
+            docker run --rm --network host -e WM_PG_TEST=1 -e DATABASE_URL \
+              -e WM_AI_GRANTS_URL -e WM_AI_FUNDING_SECRET -e WM_AI_DATABASE_URL \
+              windmill-backend-build build/windmill_period_grants_tests
 
   # What engine.md asks of a deployment (§9.1's credential cases and §6.8's idle live socket), against the builder
   # stage's windmill_server_probe and windmill_server, directly and through the production Caddyfile over HTTP/1.1 and
@@ -517,7 +577,7 @@ jobs:
     uses: ./.github/workflows/ai.yml
 
   build-and-push:
-    needs: [check, test, postgres, e2e, subscriptions-db, subscriptions, ai]
+    needs: [check, test, postgres, period-grants-on-windmill-ai, e2e, subscriptions-db, subscriptions, ai]
     if: github.event_name != 'pull_request' && !inputs.verify_live_coach && !inputs.verify_live_anonymous_coach
     runs-on: ubuntu-latest
     permissions:

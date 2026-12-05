@@ -317,6 +317,40 @@ order by 1;
                 migrated = migrated or self.snapshot()
                 self.assertEqual(migrated, self.snapshot())
 
+    def test_every_running_periods_grant_is_owed_to_the_ai_service_again_once(self):
+        self.apply_schema()
+        query = ["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c"]
+        command([*query, """
+delete from schema_steps where step = 'period_grants_owed_for_ai_grant_starts';
+insert into users(id,email) values('00000000-0000-4000-8000-000000000046','grants@example.invalid');
+insert into period_grants(period_id,account_id,period_start_ms,period_end_ms,recorded_seq,statement_epoch,statement_seq,
+  owed_since_ms,attempts,next_attempt_ms,reported_at_ms,answer,answered_at_ms) values
+  ('00000000-0000-4000-8000-0000000000a1','00000000-0000-4000-8000-000000000046',1000,4102444800000,1,'e',1,
+   null,2,null,7,'funded',5),
+  ('00000000-0000-4000-8000-0000000000a2','00000000-0000-4000-8000-000000000046',1000,4102444800000,2,'e',2,
+   11,2,99,null,null,null),
+  ('00000000-0000-4000-8000-0000000000a3','00000000-0000-4000-8000-000000000046',1000,2000,3,'e',3,
+   null,0,null,null,'funded',5);
+"""])
+        grants = """
+select right(period_id::text,2)||' owed='||case when owed_since_ms is null then '-'
+  when owed_since_ms > 1000000000000 then 'now' else owed_since_ms::text end||' attempts='||attempts||
+  ' next='||coalesce(next_attempt_ms::text,'-')||' reported='||coalesce(reported_at_ms::text,'-')||
+  ' answer='||coalesce(answer,'-') from period_grants order by period_id;
+"""
+        self.apply_schema()
+        self.assertEqual("a1 owed=now attempts=0 next=- reported=- answer=funded\n"
+                         "a2 owed=11 attempts=2 next=99 reported=- answer=-\n"
+                         "a3 owed=- attempts=0 next=- reported=- answer=funded\n", command([*query, grants]))
+        command([*query, "update period_grants set owed_since_ms = null where right(period_id::text,2) = 'a1';"])
+        self.apply_schema()
+        self.assertEqual("a1 owed=- attempts=0 next=- reported=- answer=funded\n"
+                         "a2 owed=11 attempts=2 next=99 reported=- answer=-\n"
+                         "a3 owed=- attempts=0 next=- reported=- answer=funded\n", command([*query, grants]))
+        self.assertEqual("1", command([*query, """
+select count(*) from schema_steps where step = 'period_grants_owed_for_ai_grant_starts';
+"""]).strip())
+
     def test_trees_stored_before_subtrees_become_roots_once_and_keep_every_other_column(self):
         self.apply_schema()
         query = ["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c"]
