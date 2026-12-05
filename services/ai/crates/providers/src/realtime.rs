@@ -1,11 +1,12 @@
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::{SinkExt, StreamExt};
+use rustls::{ClientConfig, RootCertStore, crypto::aws_lc_rs};
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio_tungstenite::{
-    MaybeTlsStream, WebSocketStream, connect_async_with_config,
+    Connector, MaybeTlsStream, WebSocketStream, connect_async_tls_with_config,
     tungstenite::{
         Message, client::IntoClientRequest, http::HeaderValue, protocol::WebSocketConfig,
     },
@@ -25,6 +26,7 @@ pub struct LiveConfig {
 
 pub struct LiveClient {
     config: LiveConfig,
+    tls: Arc<ClientConfig>,
 }
 
 pub const LIVE_WRITE_TIMEOUT: Duration = Duration::from_secs(1);
@@ -81,7 +83,17 @@ impl LiveClient {
         {
             return Err(ProviderFailure::configuration());
         }
-        Ok(Self { config })
+        let tls = ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
+            .with_safe_default_protocol_versions()
+            .map_err(|_| ProviderFailure::configuration())?
+            .with_root_certificates(RootCertStore::from_iter(
+                webpki_roots::TLS_SERVER_ROOTS.iter().cloned(),
+            ))
+            .with_no_client_auth();
+        Ok(Self {
+            config,
+            tls: Arc::new(tls),
+        })
     }
 
     pub async fn open(&self) -> Result<LiveSession, ProviderFailure> {
@@ -101,27 +113,32 @@ impl LiveClient {
                 .max_message_size(Some(MAX_PROVIDER_FRAME))
                 .max_frame_size(Some(MAX_PROVIDER_FRAME))
                 .max_write_buffer_size(LIVE_WRITE_BUFFER);
-            let (socket, response) = connect_async_with_config(request, Some(config), true)
-                .await
-                .map_err(|error| {
-                    if let tokio_tungstenite::tungstenite::Error::Http(response) = error {
-                        return ProviderFailure::status(
-                            response.status().as_u16(),
-                            request_id(
-                                response
-                                    .headers()
-                                    .get("x-request-id")
-                                    .and_then(|header| header.to_str().ok()),
-                            ),
-                            response.body().as_deref().unwrap_or_default(),
-                        );
-                    }
-                    ProviderFailure::new(
-                        FailureCode::ProviderUnavailable,
-                        Certainty::Unconsumed,
-                        FailureKind::Connect,
-                    )
-                })?;
+            let (socket, response) = connect_async_tls_with_config(
+                request,
+                Some(config),
+                true,
+                Some(Connector::Rustls(self.tls.clone())),
+            )
+            .await
+            .map_err(|error| {
+                if let tokio_tungstenite::tungstenite::Error::Http(response) = error {
+                    return ProviderFailure::status(
+                        response.status().as_u16(),
+                        request_id(
+                            response
+                                .headers()
+                                .get("x-request-id")
+                                .and_then(|header| header.to_str().ok()),
+                        ),
+                        response.body().as_deref().unwrap_or_default(),
+                    );
+                }
+                ProviderFailure::new(
+                    FailureCode::ProviderUnavailable,
+                    Certainty::Unconsumed,
+                    FailureKind::Connect,
+                )
+            })?;
             let id = request_id(
                 response
                     .headers()

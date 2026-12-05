@@ -331,3 +331,46 @@ async fn audio_the_provider_does_not_read_fails_the_session_within_its_write_dea
     );
     assert!(session.is_closed());
 }
+
+#[tokio::test]
+async fn a_secure_provider_url_opens_tls_in_a_build_that_carries_both_crypto_backends() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let client = LiveClient::new(LiveConfig {
+        url: format!(
+            "wss://{}/v1/realtime?intent=transcription",
+            listener.local_addr().unwrap()
+        ),
+        key: Secret::new("test".into()),
+        model: "gpt-live-transcribe".into(),
+        delay: "low".into(),
+    })
+    .unwrap();
+    let provider = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        drop(socket);
+    });
+
+    let failure = client.open().await.err().unwrap();
+
+    assert_eq!(
+        (
+            failure.code,
+            failure.certainty,
+            failure.kind,
+            failure.http_status,
+            failure.request_id,
+            failure.key_account_fault,
+            failure.refusal,
+        ),
+        (
+            FailureCode::ProviderUnavailable,
+            Certainty::Unconsumed,
+            FailureKind::Connect,
+            None,
+            None,
+            false,
+            None,
+        )
+    );
+    provider.await.unwrap();
+}
