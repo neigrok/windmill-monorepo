@@ -1,3 +1,5 @@
+mod support;
+
 use ai_domain::StaticCode;
 use ai_providers::TextRequest;
 use ai_server::{config::PICTURE_HOLD, pictures::Pictures};
@@ -151,10 +153,7 @@ fn quotas_evict_oldest_and_missing_reference_never_renews_a_partial_request() {
 
 #[test]
 fn strict_picture_references_preserve_inline_images_and_reject_mixed_shapes() {
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../packages/api-contract/ai/wire/fixtures.json"
-    ))
-    .unwrap();
+    let fixture = support::fixtures();
     for key in ["textRequest", "textPictureRequest"] {
         assert!(TextRequest::parse(fixture[key].to_string().as_bytes()).is_ok());
     }

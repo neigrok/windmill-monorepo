@@ -1,14 +1,6 @@
-use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
-use ai_server::{
-    Service,
-    config::Config,
-    guards::{Arrivals, Rates, Refusals},
-    internal_router,
-    policy::Policy,
-    public_router,
-    results::Results,
-};
-use ai_storage::Ledger;
+mod support;
+
+use ai_server::{internal_router, public_router};
 use axum::{
     Json, Router,
     body::{Body, to_bytes},
@@ -16,48 +8,29 @@ use axum::{
     response::IntoResponse,
     routing::post,
 };
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use ed25519_dalek::{Signer, SigningKey};
+use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use std::{
-    collections::HashSet,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
-    },
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
 };
-use tokio::sync::{Notify, Semaphore};
+use support::{Database, NOW, sign};
+use tokio::sync::Notify;
 use tokio_tungstenite::tungstenite::{Message as SocketMessage, client::IntoClientRequest};
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 
 fn pass(account: &str) -> String {
-    let seed = URL_SAFE_NO_PAD
-        .decode("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
-        .unwrap();
-    let key = SigningKey::from_bytes(&seed.try_into().unwrap());
-    let payload = json!({"aud":"ai","env":"development","iat":1800000000000i64,"exp":1800000600000i64,"sub":{"account":account},"plan":"one","ownerGrant":true,"client":"web"});
-    let signed = format!(
-        "wm-pass.v1.test-rfc8032.{}",
-        URL_SAFE_NO_PAD.encode(payload.to_string())
-    );
-    format!(
-        "{signed}.{}",
-        URL_SAFE_NO_PAD.encode(key.sign(signed.as_bytes()).to_bytes())
+    sign(
+        json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600_000,"sub":{"account":account},"plan":"one","ownerGrant":true,"client":"web"}),
     )
 }
 
 #[tokio::test]
 async fn detached_text_replay_and_internal_secrets_on_real_ledger() {
-    let source = std::env::var("AI_TEST_DATABASE_URL")
-        .expect("AI_TEST_DATABASE_URL is required for server PostgreSQL tests");
     tokio::time::timeout(std::time::Duration::from_secs(60),async {
-    let admin=sqlx::PgPool::connect(&source).await.unwrap();
-    let database_name=format!("ai_server_{}",uuid::Uuid::new_v4().simple());
-    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {database_name}"))).execute(&admin).await.unwrap();
-    let mut database_url=url::Url::parse(&source).unwrap();database_url.set_path(&database_name);
-    let database=database_url.to_string();
+    let database = Database::new().await;
     let dispatches = Arc::new(AtomicUsize::new(0));
     let finish = Arc::new(Notify::new());
     let count_status = Arc::new(AtomicUsize::new(200));
@@ -123,64 +96,18 @@ async fn detached_text_replay_and_internal_secrets_on_real_ledger() {
             }
         }
     });
-    let variables = std::collections::HashMap::from([
-        ("AI_ENVIRONMENT", "development".to_owned()),
-        ("AI_DATABASE_URL", database.clone()),
-        (
-            "AI_PASS_KEYS",
-            r#"{"test-rfc8032":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}"#.to_owned(),
-        ),
-        ("AI_CARRY_KEY", URL_SAFE_NO_PAD.encode([42; 32])),
-        ("AI_FUNDING_SECRET", "f".repeat(32)),
-        ("AI_OPERATOR_SECRET", "o".repeat(32)),
-        ("AI_ANTHROPIC_URL", format!("http://{address}")),
-    ]);
-    let config = Arc::new(Config::from_environment(|key| variables.get(key).cloned()).unwrap());
-    let policy = Arc::new(
-        Policy::parse(
-            include_str!("../../../config/tiers.toml"),
-            include_str!("../../../config/prices.toml"),
-        )
-        .unwrap(),
+    let service = Arc::new(
+        database
+            .service(
+                support::policy(),
+                Some(support::anthropic(&format!("http://{address}"), "mock")),
+                Some(support::live_client(
+                    format!("ws://{live_address}/v1/realtime?intent=transcription"),
+                    "mock",
+                )),
+            )
+            .await,
     );
-    let ledger = Ledger::connect(&database, policy.tiers.clone(), policy.prices.clone())
-        .await
-        .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
-    let adapter = Anthropic::new(
-        &format!("http://{address}"),
-        Secret::new("mock".to_owned()),
-        CarryKey::new([42; 32]),
-    )
-    .unwrap();
-    let service = Arc::new(Service {
-        config,
-        ledger,
-        policy,
-        text: Some(Arc::new(adapter)),
-        live: Some(Arc::new(
-            LiveClient::new(LiveConfig {
-                url: format!("ws://{live_address}/v1/realtime?intent=transcription"),
-                key: Secret::new("mock".to_owned()),
-                model: "gpt-live-transcribe".to_owned(),
-                delay: "low".to_owned(),
-            })
-            .unwrap(),
-        )),
-        results: Results::default(),
-        pictures: ai_server::pictures::Pictures::default(),
-        rates: Rates::default(),
-        arrivals: Arrivals::default(),
-        refusals: Refusals::default(),
-        provider_health: ai_server::telemetry::ProviderHealth::default(),
-        calls: Arc::new(Semaphore::new(256)),
-        answers: Arc::new(Semaphore::new(ai_server::config::ANSWERS_TOTAL)),
-        sessions: Arc::new(Semaphore::new(64)),
-        active: Mutex::new(HashSet::new()),
-        drain: CancellationToken::new(),
-        lifecycle: tokio::sync::Mutex::new(()),
-        clock: Arc::new(|| 1800000000000),
-    });
     let router = public_router(service.clone());
     let internal = internal_router(service.clone());
     let account = format!("scenario-{}", uuid::Uuid::new_v4());
@@ -392,8 +319,6 @@ async fn detached_text_replay_and_internal_secrets_on_real_ledger() {
     live_provider.await.unwrap();
     provider_task.abort();
     drop(router);drop(internal);drop(service);
-    sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'").bind(&database_name).execute(&admin).await.unwrap();
-    sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {database_name}"))).execute(&admin).await.unwrap();
-    admin.close().await;
+    database.finish().await;
     }).await.expect("server pipeline exceeded60seconds");
 }

@@ -17,6 +17,7 @@ use tracing_subscriber::prelude::*;
 use tracing_subscriber::registry::LookupSpan;
 
 use crate::config::Config;
+use ai_domain::{CallState, LedgerEvent, StaticCode};
 
 pub const SERVICE_CRATES: [&str; 5] = [
     "ai_providers",
@@ -117,7 +118,7 @@ pub fn report_failure(operation: &'static str, code: &'static str, cause: Option
         LazyLock::new(|| BoundedReports::new(crate::config::DATABASE_REPORT_INTERVAL));
     if (operation.starts_with("ledger.")
         || operation.starts_with("sweep.")
-        || code == "accounting_unavailable")
+        || code == StaticCode::AccountingUnavailable.as_str())
         && !STORAGE.admit((operation, code, cause.map(str::to_owned)), Instant::now())
     {
         tracing::error!(operation, code, cause, "{operation} failed");
@@ -286,6 +287,7 @@ impl WentAway {
 }
 
 pub struct CallSignal {
+    pub operation: &'static str,
     pub started: std::time::Instant,
     pub http_status: Option<u16>,
     pub failure_kind: Option<ai_providers::FailureKind>,
@@ -297,8 +299,9 @@ pub struct CallSignal {
 }
 
 impl CallSignal {
-    pub fn new(started: std::time::Instant) -> Self {
+    pub fn new(operation: &'static str, started: std::time::Instant) -> Self {
         Self {
+            operation,
             started,
             http_status: None,
             failure_kind: None,
@@ -317,11 +320,7 @@ impl CallSignal {
         outcome: &ai_domain::SettlementOutcome,
         environment: crate::pass::Environment,
     ) {
-        use ai_domain::{Capability, Charge, StaticCode, Stop};
-        let operation = match call.capability {
-            Capability::Text => "call.text",
-            Capability::Transcription => "call.transcription",
-        };
+        use ai_domain::{Capability, Charge, Stop};
         let (seconds, turns) = match settlement.charge {
             Charge::Audio { seconds, turns, .. } => (Some(seconds), Some(turns)),
             _ => (None, None),
@@ -333,7 +332,7 @@ impl CallSignal {
             None => None,
         };
         tracing::info!(
-            operation,
+            operation = self.operation,
             product = "ai",
             door = "public",
             outcome = outcome.state.as_str(),
@@ -393,7 +392,7 @@ impl ProviderHealth {
         use crate::config::{
             PROVIDER_TROUBLE_CALLS, PROVIDER_TROUBLE_PERCENT, PROVIDER_TROUBLE_WINDOW,
         };
-        use ai_domain::{Provider, StaticCode};
+        use ai_domain::Provider;
         let failed = matches!(
             code,
             Some(StaticCode::ProviderUnavailable | StaticCode::ProviderFailed)
@@ -445,6 +444,101 @@ impl ProviderHealth {
             "the provider failed at least half its calls in the window"
         );
         true
+    }
+}
+
+pub fn report_events(events: Vec<LedgerEvent>, duration: Duration) {
+    let duration_ms = duration.as_millis() as u64;
+    for event in events {
+        match event {
+            LedgerEvent::Threshold {
+                budget_id,
+                kind,
+                limit,
+                percent,
+            } => {
+                tracing::warn!(
+                    operation = "budget.threshold",
+                    budget_id,
+                    kind = kind.as_str(),
+                    limit_nanos = limit.nanos(),
+                    percent,
+                    "threshold"
+                );
+                sentry::with_scope(
+                    |scope| {
+                        scope.set_tag("budget_id", budget_id.to_string());
+                        scope.set_tag("kind", kind.as_str());
+                        scope.set_tag("limit_nanos", limit.nanos().to_string());
+                        scope.set_tag("percent", percent.to_string());
+                        scope.set_fingerprint(Some(&["budget.threshold", kind.as_str()]));
+                    },
+                    || sentry::capture_message("budget.threshold", sentry::Level::Warning),
+                );
+            }
+            LedgerEvent::OwnerGrant { outcome } => {
+                let operation = "grant.owner";
+                tracing::info!(
+                    operation,
+                    product = "ai",
+                    door = "public",
+                    outcome,
+                    duration_ms,
+                    "write"
+                );
+                if outcome == StaticCode::OwnerGrantCap.as_str() {
+                    report_failure(operation, outcome, None);
+                }
+            }
+            LedgerEvent::InstallationBind { outcome } => {
+                let operation = "installation.bind";
+                tracing::info!(
+                    operation,
+                    product = "ai",
+                    door = "public",
+                    outcome,
+                    duration_ms,
+                    "write"
+                );
+                if outcome == StaticCode::BindingContradiction.as_str() {
+                    report_failure(operation, outcome, None);
+                }
+            }
+            LedgerEvent::SweepEnd { call_id, state } => {
+                tracing::info!(
+                    operation = "sweep.end",
+                    product = "ai",
+                    door = "background",
+                    duration_ms,
+                    id = call_id,
+                    outcome = state.as_str(),
+                    "write"
+                );
+                if state == CallState::Assumed {
+                    report_failure("sweep.end", "assumed", None);
+                }
+            }
+            LedgerEvent::SweepFailed {
+                call_id,
+                code,
+                cause,
+            } => {
+                tracing::error!(
+                    operation = "sweep.end",
+                    product = "ai",
+                    door = "background",
+                    duration_ms,
+                    id = call_id,
+                    outcome = code.as_str(),
+                    cause = cause.as_deref(),
+                    "write"
+                );
+                report_failure("sweep.end", code.as_str(), cause.as_deref());
+            }
+            LedgerEvent::ThresholdUnreadable => {
+                report_failure("ledger.drain_events", "threshold_unreadable", None);
+            }
+        }
     }
 }
 

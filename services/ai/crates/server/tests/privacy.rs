@@ -1,17 +1,13 @@
-mod capture;
+mod support;
 
-use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
     config::Config,
-    guards::{Arrivals, Rates, Refusals},
-    pass::{Environment, PassVerifier},
-    policy::Policy,
+    pass::{Environment, PassRefusal, PassVerifier},
     public_router,
     results::Results,
     telemetry,
 };
-use ai_storage::Ledger;
 use axum::{
     Json, Router,
     body::{Body, to_bytes},
@@ -23,24 +19,25 @@ use base64::{
     Engine,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
-use capture::{Captured, Keep};
-use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, HashMap},
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
 };
-use tokio::sync::Semaphore;
+use support::{
+    Database, NOW,
+    capture::{Captured, Keep},
+    sign_encoded,
+};
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 
-const NOW: i64 = 1_800_000_000_000;
 const PUBLIC: &str = "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo";
 const MARKER: &str = "PRIVATE_CONTENT_e21cc1d2";
 const PRINCIPAL: &str = "PRIVATE_PRINCIPAL_2ee44caf";
@@ -52,17 +49,6 @@ const OPERATOR_KEY: &str = "PRIVATE_OPERATOR_KEY_20b16ce4xxxxxxx";
 fn sign_payload(payload: &str, kid: &str) -> String {
     sign_encoded(&URL_SAFE_NO_PAD.encode(payload), kid)
 }
-fn sign_encoded(payload: &str, kid: &str) -> String {
-    let seed = URL_SAFE_NO_PAD
-        .decode("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
-        .unwrap();
-    let key = SigningKey::from_bytes(&seed.try_into().unwrap());
-    let signed = format!("wm-pass.v1.{kid}.{payload}");
-    format!(
-        "{signed}.{}",
-        URL_SAFE_NO_PAD.encode(key.sign(signed.as_bytes()).to_bytes())
-    )
-}
 fn claims(account: &str) -> Value {
     json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600_000,"sub":{"account":account},"plan":"one","ownerGrant":true,"client":"web"})
 }
@@ -73,7 +59,7 @@ fn result_code(verifier: &PassVerifier, pass: Option<&str>) -> &'static str {
     verifier
         .verify(pass, NOW)
         .map(|_| "ok")
-        .unwrap_or_else(|code| code)
+        .unwrap_or_else(PassRefusal::as_str)
 }
 
 #[test]
@@ -316,8 +302,6 @@ async fn call(
 
 #[test]
 fn content_stays_out_of_logs_sentry_database_and_provider_identity() {
-    let source =
-        std::env::var("AI_TEST_DATABASE_URL").expect("privacy review requires disposable Postgres");
     let logs = Captured::new(Keep::ServiceLinesAndSentryLogs);
     let envelopes = sentry::test::with_captured_envelopes(|| {
         logs.during(|| {
@@ -333,7 +317,7 @@ fn content_stays_out_of_logs_sentry_database_and_provider_identity() {
                 .build()
                 .unwrap()
                 .block_on(async {
-                    tokio::time::timeout(Duration::from_secs(90), privacy_pipeline(&source, false))
+                    tokio::time::timeout(Duration::from_secs(90), privacy_pipeline(false))
                         .await
                         .expect("privacy pipeline exceeded90seconds");
                 });
@@ -424,8 +408,6 @@ fn recovered_orphan_does_not_retain_content_past_linger() {
             std::thread::sleep(Duration::from_millis(25));
         }
     }
-    let source =
-        std::env::var("AI_TEST_DATABASE_URL").expect("privacy review requires disposable Postgres");
     let previous = std::panic::take_hook();
     telemetry::report_panics();
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -434,7 +416,7 @@ fn recovered_orphan_does_not_retain_content_past_linger() {
         .unwrap();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         runtime.block_on(async {
-            tokio::time::timeout(Duration::from_secs(90), privacy_pipeline(&source, true))
+            tokio::time::timeout(Duration::from_secs(90), privacy_pipeline(true))
                 .await
                 .expect("orphan privacy pipeline exceeded90seconds");
         })
@@ -446,18 +428,8 @@ fn recovered_orphan_does_not_retain_content_past_linger() {
     );
 }
 
-async fn privacy_pipeline(source: &str, probe_orphan: bool) {
-    let admin = sqlx::PgPool::connect(source).await.unwrap();
-    let database_name = format!("ai_privacy_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "CREATE DATABASE {database_name}"
-    )))
-    .execute(&admin)
-    .await
-    .unwrap();
-    let mut database_url = url::Url::parse(source).unwrap();
-    database_url.set_path(&database_name);
-    let database = database_url.to_string();
+async fn privacy_pipeline(probe_orphan: bool) {
+    let database = Database::new().await;
     let seen = Arc::new(Mutex::new(Vec::<Value>::new()));
     let mode = Arc::new(AtomicUsize::new(0));
     let provider = Router::new()
@@ -559,7 +531,7 @@ async fn privacy_pipeline(source: &str, probe_orphan: bool) {
     });
     let variables = HashMap::from([
         ("AI_ENVIRONMENT", "development".to_owned()),
-        ("AI_DATABASE_URL", database.clone()),
+        ("AI_DATABASE_URL", database.url.clone()),
         ("AI_PASS_KEYS", format!(r#"{{"test-rfc8032":"{PUBLIC}"}}"#)),
         ("AI_CARRY_KEY", URL_SAFE_NO_PAD.encode([42; 32])),
         ("AI_FUNDING_SECRET", FUNDING_KEY.to_owned()),
@@ -567,52 +539,21 @@ async fn privacy_pipeline(source: &str, probe_orphan: bool) {
         ("AI_ANTHROPIC_URL", format!("http://{address}")),
     ]);
     let config = Arc::new(Config::from_environment(|key| variables.get(key).cloned()).unwrap());
-    let policy = Arc::new(
-        Policy::parse(
-            include_str!("../../../config/tiers.toml"),
-            include_str!("../../../config/prices.toml"),
-        )
-        .unwrap(),
-    );
-    let ledger = Ledger::connect(&database, policy.tiers.clone(), policy.prices.clone())
-        .await
-        .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
-    let service = Arc::new(Service {
+    let policy = support::policy();
+    let service = Arc::new(Service::new(
         config,
-        ledger,
-        policy,
-        text: Some(Arc::new(
-            Anthropic::new(
-                &format!("http://{address}"),
-                Secret::new(PROVIDER_KEY.to_owned()),
-                CarryKey::new([42; 32]),
-            )
-            .unwrap(),
+        database.ledger(&policy).await,
+        Arc::new(policy),
+        Some(support::anthropic(
+            &format!("http://{address}"),
+            PROVIDER_KEY,
         )),
-        live: Some(Arc::new(
-            LiveClient::new(LiveConfig {
-                url: format!("ws://{live_address}/v1/realtime?intent=transcription"),
-                key: Secret::new(PROVIDER_KEY.to_owned()),
-                model: "gpt-live-transcribe".to_owned(),
-                delay: "low".to_owned(),
-            })
-            .unwrap(),
+        Some(support::live_client(
+            format!("ws://{live_address}/v1/realtime?intent=transcription"),
+            PROVIDER_KEY,
         )),
-        results: Results::default(),
-        pictures: ai_server::pictures::Pictures::default(),
-        rates: Rates::default(),
-        arrivals: Arrivals::default(),
-        refusals: Refusals::default(),
-        provider_health: ai_server::telemetry::ProviderHealth::default(),
-        calls: Arc::new(Semaphore::new(256)),
-        answers: Arc::new(Semaphore::new(ai_server::config::ANSWERS_TOTAL)),
-        sessions: Arc::new(Semaphore::new(64)),
-        active: Mutex::new(HashSet::new()),
-        drain: CancellationToken::new(),
-        lifecycle: tokio::sync::Mutex::new(()),
-        clock: Arc::new(|| NOW),
-    });
+        Arc::new(|| NOW),
+    ));
     let router = public_router(service.clone());
     let mut request = text_request();
     let image_data = request["messages"][0]["parts"][1]["image"]["data"]
@@ -899,7 +840,7 @@ async fn privacy_pipeline(source: &str, probe_orphan: bool) {
         assert!(!live_bodies.contains(private));
     }
     let dump = std::process::Command::new("pg_dump")
-        .args(["--data-only", "--inserts", &database])
+        .args(["--data-only", "--inserts", &database.url])
         .output()
         .unwrap();
     assert!(dump.status.success());
@@ -966,7 +907,7 @@ async fn privacy_pipeline(source: &str, probe_orphan: bool) {
             service
                 .results
                 .create(orphan.id.to_string(), format!("account:{PRINCIPAL}"), false);
-        let active = ai_server::ActiveCall::new(
+        let active = ai_server::admission::ActiveCall::new(
             service.clone(),
             orphan.id,
             service.calls.clone().try_acquire_owned().unwrap(),
@@ -1013,18 +954,7 @@ async fn privacy_pipeline(source: &str, probe_orphan: bool) {
     provider_task.abort();
     drop(router);
     drop(service);
-    sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'")
-        .bind(&database_name)
-        .execute(&admin)
-        .await
-        .unwrap();
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "DROP DATABASE {database_name}"
-    )))
-    .execute(&admin)
-    .await
-    .unwrap();
-    admin.close().await;
+    database.finish().await;
     assert!(
         !orphan_retained,
         "recovered orphan retained content beyond linger"

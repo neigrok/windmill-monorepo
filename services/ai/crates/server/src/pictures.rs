@@ -1,9 +1,16 @@
 use crate::{
-    Service, arriving_body, authenticate, config::*, principal_key, read_rate, refusal, reject,
+    Service,
+    config::*,
+    doors::{
+        WriteOutcome,
+        public::{arriving_body, authenticate, reject},
+    },
+    principal_key,
 };
 use ai_domain::{CallerId, StaticCode};
 use ai_providers::{Image, MAX_TEXT_BODY, Message, Part, TextRequest};
 use axum::{
+    Extension,
     extract::{Path, Request, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
@@ -14,6 +21,8 @@ use std::{
     sync::{Arc, Mutex},
     time::Instant,
 };
+
+pub const PICTURE_UPLOAD: &str = "picture.upload";
 
 struct PicturePayload {
     media_type: String,
@@ -223,26 +232,20 @@ pub async fn upload(
 ) -> Response {
     let identity = match authenticate(&service, request.headers()) {
         Ok(identity) => identity,
-        Err(code) => return refusal(code, None),
+        Err(refusal) => return refusal.into_response(),
     };
-    if !read_rate(&service, &identity) {
-        return reject(
-            &service,
-            &identity,
-            StaticCode::RateLimited,
-            "picture.upload",
-        )
-        .await;
+    if !service.rates.allow_read(&identity) {
+        return reject(&service, &identity, StaticCode::RateLimited, PICTURE_UPLOAD).await;
     }
     if service.drain.is_cancelled() {
-        return reject(&service, &identity, StaticCode::Draining, "picture.upload").await;
+        return reject(&service, &identity, StaticCode::Draining, PICTURE_UPLOAD).await;
     }
     if CallerId::new(id.clone()).is_err() {
         return reject(
             &service,
             &identity,
             StaticCode::InvalidRequest,
-            "picture.upload",
+            PICTURE_UPLOAD,
         )
         .await;
     }
@@ -260,18 +263,18 @@ pub async fn upload(
                 &service,
                 &identity,
                 StaticCode::InvalidRequest,
-                "picture.upload",
+                PICTURE_UPLOAD,
             )
             .await;
         }
     };
     let _upload = match service.arrivals.upload(&identity) {
         Ok(upload) => upload,
-        Err(code) => return reject(&service, &identity, code, "picture.upload").await,
+        Err(code) => return reject(&service, &identity, code, PICTURE_UPLOAD).await,
     };
     let bytes = match arriving_body(&service, &identity, request, MAX_PICTURE).await {
         Ok(bytes) => bytes,
-        Err(code) => return reject(&service, &identity, code, "picture.upload").await,
+        Err(code) => return reject(&service, &identity, code, PICTURE_UPLOAD).await,
     };
     match service.pictures.put(
         principal_key(&identity.principal),
@@ -280,7 +283,11 @@ pub async fn upload(
         bytes.to_vec(),
         Instant::now(),
     ) {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(code) => reject(&service, &identity, code, "picture.upload").await,
+        Ok(()) => (
+            Extension(WriteOutcome(StaticCode::Ok.as_str())),
+            StatusCode::NO_CONTENT,
+        )
+            .into_response(),
+        Err(code) => reject(&service, &identity, code, PICTURE_UPLOAD).await,
     }
 }

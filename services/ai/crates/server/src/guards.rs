@@ -1,5 +1,8 @@
 use crate::{
-    config::{ARRIVALS_PER_PRINCIPAL, ARRIVING_BYTES, ARRIVING_SHARE, WAITING_PER_PRINCIPAL},
+    config::{
+        ARRIVALS_PER_PRINCIPAL, ARRIVING_BYTES, ARRIVING_SHARE, READS_PER_MINUTE,
+        WAITING_PER_PRINCIPAL,
+    },
     principal_key,
 };
 use ai_domain::{CallerId, Identity, StaticCode};
@@ -58,7 +61,19 @@ impl Default for Rates {
     }
 }
 
+pub fn rate_key(identity: &Identity) -> String {
+    let principal = principal_key(&identity.principal);
+    if identity.background() {
+        return format!("background:{principal}");
+    }
+    principal
+}
+
 impl Rates {
+    pub fn allow_read(&self, identity: &Identity) -> bool {
+        self.allow(rate_key(identity), Window::Read, READS_PER_MINUTE)
+    }
+
     pub fn allow(&self, principal: String, window: Window, limit: usize) -> bool {
         let key = (principal, window);
         let mut shard = self.shards[self.spread.hash_one(&key) as usize % RATE_SHARDS]
@@ -340,50 +355,6 @@ impl Drop for Intake {
         leave(&mut lobby, &self.principal, |arriving| {
             arriving.bytes -= self.bytes
         });
-    }
-}
-
-pub struct Refusals {
-    counts: Mutex<HashMap<(&'static str, Option<&'static str>), u64>>,
-}
-impl Default for Refusals {
-    fn default() -> Self {
-        Self {
-            counts: Mutex::new(HashMap::new()),
-        }
-    }
-}
-impl Refusals {
-    pub fn count(&self, code: &'static str, reason: Option<&'static str>) {
-        *self
-            .counts
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .entry((code, reason))
-            .or_default() += 1;
-    }
-    pub fn count_code(&self, code: StaticCode) -> bool {
-        let counted = matches!(code.wire(), StaticCode::Busy | StaticCode::RateLimited);
-        if counted {
-            self.count(code.wire().as_str(), code.reason());
-        }
-        counted
-    }
-    pub fn flush(&self) {
-        for ((code, reason), count) in self
-            .counts
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .drain()
-        {
-            tracing::info!(
-                operation = "request.refused",
-                code,
-                reason,
-                count,
-                "refusals"
-            );
-        }
     }
 }
 

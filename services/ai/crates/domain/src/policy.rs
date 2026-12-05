@@ -59,6 +59,16 @@ pub struct LiveModel {
     pub delay: String,
 }
 
+impl LiveModel {
+    pub fn route(&self) -> ModelRoute {
+        ModelRoute {
+            provider: self.provider,
+            model: self.model.clone(),
+            served: ModelClass::Small,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct TierTable {
     pub rows: Vec<TierRule>,

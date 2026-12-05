@@ -1,18 +1,17 @@
-mod capture;
+mod support;
 
 use ai_domain::*;
-use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret, TextRequest};
+use ai_providers::TextRequest;
 use ai_server::{
     Service,
-    config::Config,
-    guards::{Arrivals, Rates, Refusals, Window},
-    internal_router,
-    policy::Policy,
-    public_router, refusal,
-    results::Results,
-    wire,
+    guards::Window,
+    internal_router, public_router,
+    refusals::Refusal,
+    wire::{
+        self, AllowanceResponse, CallResponse, PrincipalLedgerResponse, SharedLedgerResponse,
+        StatusResponse,
+    },
 };
-use ai_storage::Ledger;
 use axum::{
     Json, Router,
     body::{Body, to_bytes},
@@ -21,25 +20,23 @@ use axum::{
     routing::post,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use capture::{Captured, Keep};
-use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashSet,
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::sync::Semaphore;
+use support::{
+    Database, NOW,
+    capture::{Captured, Keep},
+    fixtures, sign,
+};
 use tokio_tungstenite::tungstenite::{Message as SocketMessage, client::IntoClientRequest};
-use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 
-fn fixtures() -> Value {
-    serde_json::from_str(include_str!(
-        "../../../../../packages/api-contract/ai/wire/fixtures.json"
-    ))
-    .unwrap()
+fn body(response: impl serde::Serialize) -> Value {
+    serde_json::to_value(response).unwrap()
 }
 
 fn usd(value: &str) -> NanoUsd {
@@ -97,8 +94,8 @@ fn sample_call() -> Call {
         provider_request_id: Some("req_vector".to_owned()),
         stop: Some(Stop::Completed),
         code: None,
-        created_at: 1800000000000,
-        ended_at: Some(1800000001000),
+        created_at: NOW,
+        ended_at: Some(NOW + 1000),
     }
 }
 
@@ -117,7 +114,7 @@ fn sample_budgets() -> Vec<Budget> {
             id: Some(2),
             kind: BudgetKind::Grant,
             pool: None,
-            period: Some(Period::new(1800000000000, 1802592000000).unwrap()),
+            period: Some(Period::new(NOW, NOW + 2_592_000_000).unwrap()),
             limit: usd("7"),
             spent: usd("0.1"),
             held: usd("0.2"),
@@ -131,8 +128,8 @@ fn sample_grants() -> Vec<Grant> {
         reference: "period-vector".to_owned(),
         account_id: "account-vector".to_owned(),
         source: GrantSource::Subscription,
-        requested_start: Some(1800000000000),
-        period: Period::new(1800000000000, 1802592000000).unwrap(),
+        requested_start: Some(NOW),
+        period: Period::new(NOW, NOW + 2_592_000_000).unwrap(),
         closed_at: None,
         budget_id: 2,
         amount: usd("7"),
@@ -145,19 +142,13 @@ fn sample_grants() -> Vec<Grant> {
 async fn every_refusal_status_and_whole_body_matches_shared_contract() {
     let fixture = fixtures();
     for case in fixture["refusals"].as_array().unwrap() {
-        let code: &'static str = Box::leak(
-            case["body"]["code"]
-                .as_str()
-                .unwrap()
-                .to_owned()
-                .into_boxed_str(),
-        );
-        let response = refusal(
-            code,
-            (!case["body"]["allowance"].is_null())
-                .then(|| wire::allowance(&free_allowance()))
-                .flatten(),
-        );
+        let response = Refusal::parse(case["body"]["code"].as_str().unwrap())
+            .unwrap()
+            .answer(
+                (!case["body"]["allowance"].is_null())
+                    .then(|| AllowanceResponse::new(&free_allowance()))
+                    .flatten(),
+            );
         assert_eq!(
             response.status().as_u16(),
             case["status"].as_u64().unwrap() as u16
@@ -188,7 +179,7 @@ fn every_tier_grace_period_and_exhaustion_serializes_the_whole_allowance() {
         used: usd("0.1"),
         reserved: usd("0.2"),
         remaining: usd("6.7"),
-        resets_at: Some(1802592000000),
+        resets_at: Some(NOW + 2_592_000_000),
         transcription: true,
         ..free.clone()
     };
@@ -257,16 +248,17 @@ fn every_tier_grace_period_and_exhaustion_serializes_the_whole_allowance() {
     ];
     for (name, value) in cases {
         assert_eq!(
-            wire::allowance(&value),
+            AllowanceResponse::new(&value).map(body),
             Some(fixture["allowances"][name].clone()),
             "{name}"
         );
     }
     assert_eq!(
-        wire::allowance(&Allowance {
+        AllowanceResponse::new(&Allowance {
             tier: Tier::Background,
             ..free_allowance()
-        }),
+        })
+        .map(body),
         None
     );
 }
@@ -327,24 +319,9 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
     for (index, state, charge, end) in [
         (0, CallState::Reserved, None, None),
         (1, CallState::Dispatched, None, None),
-        (
-            2,
-            CallState::Settled,
-            Some(usd("0.001")),
-            Some(1800000001000),
-        ),
-        (
-            3,
-            CallState::Unconsumed,
-            Some(usd("0")),
-            Some(1800000001000),
-        ),
-        (
-            4,
-            CallState::Assumed,
-            Some(usd("0.002")),
-            Some(1800000001000),
-        ),
+        (2, CallState::Settled, Some(usd("0.001")), Some(NOW + 1000)),
+        (3, CallState::Unconsumed, Some(usd("0")), Some(NOW + 1000)),
+        (4, CallState::Assumed, Some(usd("0.002")), Some(NOW + 1000)),
     ] {
         let call = Call {
             state,
@@ -354,10 +331,10 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
             code: None,
             ..sample_call()
         };
-        assert_eq!(wire::status(&call), fixture["calls"][index]);
+        assert_eq!(body(StatusResponse::new(&call)), fixture["calls"][index]);
     }
     assert_eq!(
-        wire::call(&sample_call()),
+        body(CallResponse::new(&sample_call())),
         fixture["internalCalls"]["settled"]
     );
     let corrected = Call {
@@ -370,7 +347,7 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
         ..sample_call()
     };
     assert_eq!(
-        wire::call(&corrected),
+        body(CallResponse::new(&corrected)),
         fixture["internalCalls"]["corrected"]
     );
     let live = Call {
@@ -392,7 +369,10 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
         slices: 1,
         ..sample_call()
     };
-    assert_eq!(wire::call(&live), fixture["internalCalls"]["transcription"]);
+    assert_eq!(
+        body(CallResponse::new(&live)),
+        fixture["internalCalls"]["transcription"]
+    );
     let background = Call {
         id: 43,
         caller_id: CallerId::new("backgroundcallvector00".to_owned()).unwrap(),
@@ -408,7 +388,7 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
         ..sample_call()
     };
     assert_eq!(
-        wire::call(&background),
+        body(CallResponse::new(&background)),
         fixture["internalCalls"]["background"]
     );
     let principal = PrincipalLedger {
@@ -417,7 +397,10 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
         installations: vec!["installation-vector".to_owned()],
         calls: vec![sample_call()],
     };
-    assert_eq!(wire::principal(principal), fixture["internalPrincipal"]);
+    assert_eq!(
+        body(PrincipalLedgerResponse::new(principal)),
+        fixture["internalPrincipal"]
+    );
     let shared = SharedLedger {
         budgets: vec![
             Budget {
@@ -466,119 +449,45 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
             limit: usd("1"),
         },
     };
-    assert_eq!(wire::shared(shared), fixture["shared"]);
+    assert_eq!(body(SharedLedgerResponse::new(shared)), fixture["shared"]);
 }
 
 fn signed_pass(principal: &str, plan: &str, owner: bool) -> String {
-    let key = SigningKey::from_bytes(
-        &URL_SAFE_NO_PAD
-            .decode("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
-            .unwrap()
-            .try_into()
-            .unwrap(),
-    );
-    let mut payload = json!({ "aud":"ai","env":"development","iat":1800000000000i64,"exp":1800000600000i64,"sub":{ "account":principal } ,"plan":plan,"client":"web" } );
+    let mut payload = json!({ "aud":"ai","env":"development","iat":NOW,"exp":NOW+600_000,"sub":{ "account":principal } ,"plan":plan,"client":"web" } );
     if owner {
         payload["ownerGrant"] = json!(true);
     }
-    let signed = format!(
-        "wm-pass.v1.test-rfc8032.{}",
-        URL_SAFE_NO_PAD.encode(payload.to_string())
-    );
-    format!(
-        "{signed}.{}",
-        URL_SAFE_NO_PAD.encode(key.sign(signed.as_bytes()).to_bytes())
-    )
+    sign(payload)
 }
 
 struct TestService {
     service: Arc<Service>,
-    admin: sqlx::PgPool,
-    database: String,
     pool: sqlx::PgPool,
+    database: Database,
 }
 
 impl TestService {
     async fn new(provider_url: Option<&str>, live_url: Option<&str>) -> Option<Self> {
-        let Ok(source) = std::env::var("AI_TEST_DATABASE_URL") else {
+        if std::env::var("AI_TEST_DATABASE_URL").is_err() {
             assert!(
                 std::env::var("CI").is_err(),
                 "AI_TEST_DATABASE_URL required in CI"
             );
             return None;
-        };
-        let admin = sqlx::PgPool::connect(&source).await.unwrap();
-        let database = format!("ai_wire_{}", uuid::Uuid::new_v4().simple());
-        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {database}")))
-            .execute(&admin)
-            .await
-            .unwrap();
-        let mut url = url::Url::parse(&source).unwrap();
-        url.set_path(&database);
-        let variables = HashMap::from([
-            ("AI_ENVIRONMENT", "development".to_owned()),
-            ("AI_DATABASE_URL", url.to_string()),
-            (
-                "AI_PASS_KEYS",
-                r#"{"test-rfc8032":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}"#.to_owned(),
-            ),
-            ("AI_CARRY_KEY", URL_SAFE_NO_PAD.encode([42; 32])),
-            ("AI_FUNDING_SECRET", "f".repeat(32)),
-            ("AI_OPERATOR_SECRET", "o".repeat(32)),
-        ]);
-        let config = Arc::new(Config::from_environment(|key| variables.get(key).cloned()).unwrap());
-        let policy = Arc::new(
-            Policy::parse(
-                include_str!("../../../config/tiers.toml"),
-                include_str!("../../../config/prices.toml"),
+        }
+        let database = Database::new().await;
+        let service = database
+            .service(
+                support::policy(),
+                provider_url.map(|url| support::anthropic(url, "mock")),
+                live_url.map(|url| support::live_client(url.to_owned(), "mock")),
             )
-            .unwrap(),
-        );
-        let ledger = Ledger::connect(url.as_ref(), policy.tiers.clone(), policy.prices.clone())
-            .await
-            .unwrap();
-        assert!(ledger.acquire_lock().await.unwrap());
-        let service = Arc::new(Service {
-            config,
-            ledger,
-            policy,
-            text: provider_url.map(|url| {
-                Arc::new(
-                    Anthropic::new(url, Secret::new("mock".to_owned()), CarryKey::new([42; 32]))
-                        .unwrap(),
-                )
-            }),
-            live: live_url.map(|url| {
-                Arc::new(
-                    LiveClient::new(LiveConfig {
-                        url: url.to_owned(),
-                        key: Secret::new("mock".to_owned()),
-                        model: "gpt-live-transcribe".to_owned(),
-                        delay: "low".to_owned(),
-                    })
-                    .unwrap(),
-                )
-            }),
-            results: Results::default(),
-            pictures: ai_server::pictures::Pictures::default(),
-            rates: Rates::default(),
-            arrivals: Arrivals::default(),
-            refusals: Refusals::default(),
-            provider_health: Default::default(),
-            calls: Arc::new(Semaphore::new(256)),
-            answers: Arc::new(Semaphore::new(ai_server::config::ANSWERS_TOTAL)),
-            sessions: Arc::new(Semaphore::new(64)),
-            active: Mutex::new(HashSet::new()),
-            drain: CancellationToken::new(),
-            lifecycle: tokio::sync::Mutex::new(()),
-            clock: Arc::new(|| 1800000000000),
-        });
-        let pool = sqlx::PgPool::connect(url.as_ref()).await.unwrap();
+            .await;
+        let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
         Some(Self {
-            service,
-            admin,
-            database,
+            service: Arc::new(service),
             pool,
+            database,
         })
     }
     async fn internal(
@@ -625,19 +534,7 @@ impl TestService {
         self.service.drain.cancel();
         self.pool.close().await;
         drop(self.service);
-        sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'")
-            .bind(&self.database)
-            .execute(&self.admin)
-            .await
-            .unwrap();
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "DROP DATABASE {}",
-            self.database
-        )))
-        .execute(&self.admin)
-        .await
-        .unwrap();
-        self.admin.close().await;
+        self.database.finish().await;
     }
 }
 
@@ -718,7 +615,7 @@ async fn funding_and_correction_http_responses_match_shared_contract() {
                     cache: false,
                 }),
             },
-            1800000000000,
+            NOW,
         )
         .await
         .unwrap();
@@ -726,11 +623,7 @@ async fn funding_and_correction_http_responses_match_shared_contract() {
         AdmissionOutcome::Admitted(call) => call,
         AdmissionOutcome::Existing(_) => panic!("new call required"),
     };
-    test.service
-        .ledger
-        .dispatch(call.id, 1800000000000)
-        .await
-        .unwrap();
+    test.service.ledger.dispatch(call.id, NOW).await.unwrap();
     test.service
         .ledger
         .settle(
@@ -741,7 +634,7 @@ async fn funding_and_correction_http_responses_match_shared_contract() {
                 code: Some(StaticCode::ProviderFailed),
                 provider_request_id: None,
             },
-            1800000001000,
+            NOW + 1000,
         )
         .await
         .unwrap();
@@ -1090,7 +983,7 @@ async fn a_correction_above_the_reservation_reports_its_excess_once_as_a_settlem
                     cache: false,
                 }),
             },
-            1800000000000,
+            NOW,
         )
         .await
         .unwrap();
@@ -1098,11 +991,7 @@ async fn a_correction_above_the_reservation_reports_its_excess_once_as_a_settlem
         AdmissionOutcome::Admitted(call) => call,
         AdmissionOutcome::Existing(_) => panic!("new call required"),
     };
-    test.service
-        .ledger
-        .dispatch(call.id, 1800000000000)
-        .await
-        .unwrap();
+    test.service.ledger.dispatch(call.id, NOW).await.unwrap();
     test.service
         .ledger
         .settle(
@@ -1113,7 +1002,7 @@ async fn a_correction_above_the_reservation_reports_its_excess_once_as_a_settlem
                 code: Some(StaticCode::ProviderFailed),
                 provider_request_id: None,
             },
-            1800000001000,
+            NOW + 1000,
         )
         .await
         .unwrap();
@@ -1517,7 +1406,6 @@ async fn every_live_first_refusal_matches_its_uncharged_websocket_fixture() {
             return;
         };
         let fixture = fixtures();
-        let now = 1800000000000;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let router = public_router(test.service.clone());
@@ -1560,7 +1448,7 @@ async fn every_live_first_refusal_matches_its_uncharged_websocket_fixture() {
             match code {
                 "invalid_request" => caller = "short",
                 "conflict" => {
-                    ledger.prepare(&identity, now).await.unwrap();
+                    ledger.prepare(&identity, NOW).await.unwrap();
                     let earlier = admitted(
                         ledger
                             .admit(
@@ -1584,13 +1472,13 @@ async fn every_live_first_refusal_matches_its_uncharged_websocket_fixture() {
                                         cache: false,
                                     }),
                                 },
-                                now,
+                                NOW,
                             )
                             .await
                             .unwrap(),
                     );
-                    ledger.dispatch(earlier.id, now).await.unwrap();
-                    ledger.settle(earlier.id, unconsumed(), now).await.unwrap();
+                    ledger.dispatch(earlier.id, NOW).await.unwrap();
+                    ledger.settle(earlier.id, unconsumed(), NOW).await.unwrap();
                 }
                 "rate_limited" => {
                     for _ in 0..60 {
@@ -1611,18 +1499,18 @@ async fn every_live_first_refusal_matches_its_uncharged_websocket_fixture() {
                     );
                 }
                 "concurrency_exhausted" => {
-                    ledger.prepare(&identity, now).await.unwrap();
+                    ledger.prepare(&identity, NOW).await.unwrap();
                     for held in ["the_first_held_session", "the_second_held_sessio"] {
                         admitted(
                             ledger
-                                .admit(live_admission(&identity, held), now)
+                                .admit(live_admission(&identity, held), NOW)
                                 .await
                                 .unwrap(),
                         );
                     }
                 }
                 "subject_exhausted" => {
-                    ledger.prepare(&identity, now).await.unwrap();
+                    ledger.prepare(&identity, NOW).await.unwrap();
                     sqlx::query("UPDATE ai_budgets SET spent=limit_nanos WHERE id=(SELECT budget_id FROM ai_grants WHERE account_id=$1)")
                         .bind(code)
                         .execute(&test.pool)
@@ -1631,7 +1519,7 @@ async fn every_live_first_refusal_matches_its_uncharged_websocket_fixture() {
                 }
                 "paused" => {
                     sqlx::query("INSERT INTO ai_spend_events(provider,at,delta) VALUES('openai',$1,20000000001)")
-                        .bind(now)
+                        .bind(NOW)
                         .execute(&test.pool)
                         .await
                         .unwrap();
@@ -1695,7 +1583,6 @@ async fn a_call_id_refused_before_admission_opens_a_session_once_the_refusal_cle
             return;
         };
         let fixture = fixtures();
-        let now = 1800000000000;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let router = public_router(test.service.clone());
@@ -1711,12 +1598,12 @@ async fn a_call_id_refused_before_admission_opens_a_session_once_the_refusal_cle
         };
         let pass = signed_pass("bridging", "one", true);
         let ledger = &test.service.ledger;
-        ledger.prepare(&identity, now).await.unwrap();
+        ledger.prepare(&identity, NOW).await.unwrap();
         let mut held = Vec::new();
         for caller in ["the_first_held_session", "the_second_held_sessio"] {
             held.push(admitted(
                 ledger
-                    .admit(live_admission(&identity, caller), now)
+                    .admit(live_admission(&identity, caller), NOW)
                     .await
                     .unwrap(),
             ));
@@ -1726,8 +1613,8 @@ async fn a_call_id_refused_before_admission_opens_a_session_once_the_refusal_cle
             next_live_message(&mut refused).await,
             fixture["liveFirstFailures"]["concurrency_exhausted"]
         );
-        ledger.dispatch(held[0].id, now).await.unwrap();
-        ledger.settle(held[0].id, unconsumed(), now).await.unwrap();
+        ledger.dispatch(held[0].id, NOW).await.unwrap();
+        ledger.settle(held[0].id, unconsumed(), NOW).await.unwrap();
         let mut admitted_again = open_live(address, "the_bridging_session_0", &pass).await;
         assert_eq!(
             next_live_message(&mut admitted_again).await,
@@ -2090,7 +1977,6 @@ async fn a_result_read_after_settlement_waits_for_the_last_message_and_is_never_
             return;
         };
         let fixture = fixtures();
-        let now = 1800000000000;
         let authorization = format!("Bearer {}", signed_pass("settling", "one", true));
         let identity = Identity {
             principal: Principal::Account("settling".to_owned()),
@@ -2109,7 +1995,7 @@ async fn a_result_read_after_settlement_waits_for_the_last_message_and_is_never_
                     .unwrap(),
             )
         };
-        ledger.prepare(&identity, now).await.unwrap();
+        ledger.prepare(&identity, NOW).await.unwrap();
 
         let live = match ledger
             .admit(
@@ -2126,7 +2012,7 @@ async fn a_result_read_after_settlement_waits_for_the_last_message_and_is_never_
                     requested: ModelClass::Small,
                     reservation: Reservation::Transcription,
                 },
-                now,
+                NOW,
             )
             .await
             .unwrap()
@@ -2134,7 +2020,7 @@ async fn a_result_read_after_settlement_waits_for_the_last_message_and_is_never_
             AdmissionOutcome::Admitted(call) => call,
             AdmissionOutcome::Existing(_) => panic!("a fresh callId attached to a call"),
         };
-        ledger.dispatch(live.id, now).await.unwrap();
+        ledger.dispatch(live.id, NOW).await.unwrap();
         let session = results.create(
             live.id.to_string(),
             ai_server::principal_key(&live.principal),
@@ -2154,7 +2040,7 @@ async fn a_result_read_after_settlement_waits_for_the_last_message_and_is_never_
                     code: None,
                     provider_request_id: None,
                 },
-                now,
+                NOW,
             )
             .await
             .unwrap();
@@ -2214,7 +2100,7 @@ async fn a_result_read_after_settlement_waits_for_the_last_message_and_is_never_
                         cache: false,
                     }),
                 },
-                now,
+                NOW,
             )
             .await
             .unwrap()
@@ -2222,7 +2108,7 @@ async fn a_result_read_after_settlement_waits_for_the_last_message_and_is_never_
             AdmissionOutcome::Admitted(call) => call,
             AdmissionOutcome::Existing(_) => panic!("a fresh callId attached to a call"),
         };
-        ledger.dispatch(text.id, now).await.unwrap();
+        ledger.dispatch(text.id, NOW).await.unwrap();
         let answer = results.create(
             text.id.to_string(),
             ai_server::principal_key(&text.principal),
@@ -2250,7 +2136,7 @@ async fn a_result_read_after_settlement_waits_for_the_last_message_and_is_never_
                     code: None,
                     provider_request_id: None,
                 },
-                now,
+                NOW,
             )
             .await
             .unwrap();
@@ -2356,4 +2242,68 @@ async fn rejected_count_is_a_complete_prestream_http_refusal_without_a_call() {
     tokio::time::timeout(Duration::from_secs(30), scenario)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn a_picture_upload_by_a_method_it_does_not_take_logs_an_invalid_request_write() {
+    let Some(test) = TestService::new(None, None).await else {
+        return;
+    };
+    let logs = Captured::new(Keep::ServiceLines);
+    let capturing = logs.start();
+    let response = public_router(test.service.clone())
+        .oneshot(
+            Request::get("/v1/pictures/abcdefghijklmnopqrstuv")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    drop(capturing);
+    let status = response.status().as_u16();
+    test.finish().await;
+    assert_eq!(
+        (status, logs.calls("picture.upload")),
+        (
+            405,
+            vec![
+                json!({"level":"INFO","message":"write","operation":"picture.upload","product":"ai","door":"public","outcome":"invalid_request"})
+            ]
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_result_read_that_waits_out_the_lifecycle_lock_is_refused_as_call_result() {
+    let Some(test) = TestService::new(None, None).await else {
+        return;
+    };
+    let logs = Captured::new(Keep::ServiceLines);
+    let capturing = logs.start();
+    let held = test.service.lifecycle.lock().await;
+    let response = public_router(test.service.clone())
+        .oneshot(
+            Request::get("/v1/calls/abcdefghijklmnopqrstuv/result")
+                .header(
+                    header::AUTHORIZATION,
+                    format!("Bearer {}", signed_pass("lifecycle-held", "one", false)),
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    drop(held);
+    drop(capturing);
+    let status = response.status().as_u16();
+    test.finish().await;
+    assert_eq!(
+        (status, logs.calls("call.result")),
+        (
+            503,
+            vec![
+                json!({"level":"INFO","message":"refused","operation":"call.result","product":"ai","door":"public","code":"accounting_unavailable","client":"web","label":"other","environment":"development"})
+            ]
+        )
+    );
 }

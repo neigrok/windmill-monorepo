@@ -1,7 +1,6 @@
-#![allow(dead_code)]
-
 use ai_server::telemetry;
 use sentry::integrations::tracing::LogLayer;
+use serde_json::Value;
 use std::{
     cell::RefCell,
     io,
@@ -82,6 +81,26 @@ impl Captured {
 
     pub fn text(&self) -> String {
         String::from_utf8(self.text.lock().unwrap().clone()).unwrap()
+    }
+
+    pub fn lines(&self, operation: &str) -> Vec<Value> {
+        self.text()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|line| line["operation"] == operation)
+            .collect()
+    }
+
+    pub fn calls(&self, operation: &str) -> Vec<Value> {
+        self.lines(operation)
+            .into_iter()
+            .map(|mut line| {
+                let fields = line.as_object_mut().unwrap();
+                fields.remove("timestamp");
+                assert!(fields.remove("duration_ms").unwrap().is_u64());
+                line
+            })
+            .collect()
     }
 
     fn current(read: impl FnOnce(&Captured) -> bool) -> bool {

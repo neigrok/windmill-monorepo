@@ -1,4 +1,4 @@
-use ai_server::pass::{Environment, PassVerifier};
+use ai_server::pass::{Environment, PassRefusal, PassVerifier};
 use std::collections::BTreeMap;
 
 #[test]
@@ -16,7 +16,9 @@ fn every_shared_pass_vector_verifies() {
     )
     .unwrap();
     for case in vectors["cases"].as_array().unwrap() {
-        let result = verifier.verify(case["passValue"].as_str(), case["now"].as_i64().unwrap());
+        let result = verifier
+            .verify(case["passValue"].as_str(), case["now"].as_i64().unwrap())
+            .map_err(PassRefusal::as_str);
         assert_eq!(
             result.map(|_| "ok").unwrap_or_else(|code| code),
             case["expected"].as_str().unwrap(),

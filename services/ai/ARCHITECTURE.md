@@ -22,6 +22,11 @@ The server owns its listener and telemetry modules. A separate implementation ke
 provider calls, long drain and content restrictions independent of the subscription service's
 request lifetime. It does not introduce a shared runtime crate between the services.
 
+In `server/src`, `lib.rs` holds the service and both routers. `text.rs`, `live.rs` and
+`pictures.rs` are the call kinds, each with its handler and its pipeline, which the public router
+mounts. `doors/` holds what each door shares (authentication, the reads and the request log) and
+the internal door's grant and correction writes.
+
 ## Accounting
 
 Money is a checked, nonnegative integer number of nano-USD. HTTP amounts are exact decimal strings.
@@ -262,7 +267,7 @@ Storage classifies a database error where it is raised (`crates/storage/src/erro
 call either refuses with a code or is unavailable for a `cause`, a fixed label or the
 five-character SQLSTATE, never the driver's message, the statement or a value. The server assigns
 two causes of its own: `deadline` when a ledger call outlives the client deadline (`database` in
-`server/src/lib.rs`), and `lock_not_held` for `ledger.lock` when the writer session does not answer.
+`server/src/ledger.rs`), and `lock_not_held` for `ledger.lock` when the writer session does not answer.
 A database Issue carries that `cause` as a tag and in its fingerprint, and every `ledger.*` and
 `sweep.*` report is limited to one per operation, code and cause a minute, so a missing table still
 opens its own Issue during an outage and a sweep meeting one refusal on many calls opens one. Either door

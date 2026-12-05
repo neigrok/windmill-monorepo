@@ -1,16 +1,6 @@
-mod capture;
+mod support;
 
-use ai_providers::{Anthropic, CarryKey, Secret};
-use ai_server::{
-    Service,
-    config::Config,
-    guards::{Arrivals, Rates, Refusals},
-    internal_router,
-    policy::Policy,
-    public_router,
-    results::Results,
-};
-use ai_storage::Ledger;
+use ai_server::{internal_router, policy::Policy, public_router};
 use axum::{
     Json, Router,
     body::{Body, to_bytes},
@@ -18,39 +8,28 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use capture::{Captured, Keep};
-use ed25519_dalek::{Signer, SigningKey};
 use serde_json::{Value, json};
 use std::{
-    collections::{HashMap, HashSet},
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
 };
-use tokio::sync::{Notify, Semaphore};
-use tokio_util::sync::CancellationToken;
+use support::{
+    Database, NOW, PRICES, TIERS,
+    capture::{Captured, Keep},
+    sign,
+};
+use tokio::sync::Notify;
 use tower::ServiceExt;
 
-const NOW: i64 = 1_800_000_000_000;
 const ACCOUNT: &str = "PRIVATE_ACCOUNT_5d1c0b7e";
 const OTHER: &str = "PRIVATE_ACCOUNT_0e7f42a9";
 
 fn pass(account: &str, client: &str) -> String {
-    let seed = URL_SAFE_NO_PAD
-        .decode("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
-        .unwrap();
-    let key = SigningKey::from_bytes(&seed.try_into().unwrap());
-    let payload = json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600_000,"sub":{"account":account},"plan":"none","client":client});
-    let signed = format!(
-        "wm-pass.v1.test-rfc8032.{}",
-        URL_SAFE_NO_PAD.encode(payload.to_string())
-    );
-    format!(
-        "{signed}.{}",
-        URL_SAFE_NO_PAD.encode(key.sign(signed.as_bytes()).to_bytes())
+    sign(
+        json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600_000,"sub":{"account":account},"plan":"none","client":client}),
     )
 }
 
@@ -129,18 +108,8 @@ fn provider_answer() -> String {
     .collect()
 }
 
-async fn background_beside_a_person(source: &str) {
-    let admin = sqlx::PgPool::connect(source).await.unwrap();
-    let database_name = format!("ai_background_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "CREATE DATABASE {database_name}"
-    )))
-    .execute(&admin)
-    .await
-    .unwrap();
-    let mut database_url = url::Url::parse(source).unwrap();
-    database_url.set_path(&database_name);
-    let database = database_url.to_string();
+async fn background_beside_a_person() {
+    let database = Database::new().await;
     let messages = Arc::new(AtomicUsize::new(0));
     let release = Arc::new(Notify::new());
     let provider = Router::new()
@@ -174,57 +143,16 @@ async fn background_beside_a_person(source: &str) {
     let provider_task = tokio::spawn(async move {
         axum::serve(listener, provider).await.unwrap();
     });
-    let variables = HashMap::from([
-        ("AI_ENVIRONMENT", "development".to_owned()),
-        ("AI_DATABASE_URL", database.clone()),
-        (
-            "AI_PASS_KEYS",
-            r#"{"test-rfc8032":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}"#.to_owned(),
-        ),
-        ("AI_CARRY_KEY", URL_SAFE_NO_PAD.encode([42; 32])),
-        ("AI_FUNDING_SECRET", "f".repeat(32)),
-        ("AI_OPERATOR_SECRET", "o".repeat(32)),
-        ("AI_ANTHROPIC_URL", format!("http://{address}")),
-    ]);
-    let config = Arc::new(Config::from_environment(|key| variables.get(key).cloned()).unwrap());
-    let policy = Arc::new(
-        Policy::parse(
-            &include_str!("../../../config/tiers.toml").replace("hour = \"1\"", "hour = \"0.2\""),
-            include_str!("../../../config/prices.toml"),
-        )
-        .unwrap(),
-    );
-    let ledger = Ledger::connect(&database, policy.tiers.clone(), policy.prices.clone())
-        .await
-        .unwrap();
-    assert!(ledger.acquire_lock().await.unwrap());
-    let service = Arc::new(Service {
-        config,
-        ledger,
-        policy,
-        text: Some(Arc::new(
-            Anthropic::new(
-                &format!("http://{address}"),
-                Secret::new("mock".to_owned()),
-                CarryKey::new([42; 32]),
+    let policy = Policy::parse(&TIERS.replace("hour = \"1\"", "hour = \"0.2\""), PRICES).unwrap();
+    let service = Arc::new(
+        database
+            .service(
+                policy,
+                Some(support::anthropic(&format!("http://{address}"), "mock")),
+                None,
             )
-            .unwrap(),
-        )),
-        live: None,
-        results: Results::default(),
-        pictures: ai_server::pictures::Pictures::default(),
-        rates: Rates::default(),
-        arrivals: Arrivals::default(),
-        refusals: Refusals::default(),
-        provider_health: ai_server::telemetry::ProviderHealth::default(),
-        calls: Arc::new(Semaphore::new(256)),
-        answers: Arc::new(Semaphore::new(ai_server::config::ANSWERS_TOTAL)),
-        sessions: Arc::new(Semaphore::new(64)),
-        active: Mutex::new(HashSet::new()),
-        drain: CancellationToken::new(),
-        lifecycle: tokio::sync::Mutex::new(()),
-        clock: Arc::new(|| NOW),
-    });
+            .await,
+    );
     let router = public_router(service.clone());
     let echo = json!({"model":"medium","system":["Cut the page into passages."],"messages":[{"role":"user","parts":[{"text":"A page."}]}],"output":{"maxTokens":16000,"schema":{"type":"object","properties":{"passages":{"type":"array","items":{"type":"string"}}},"required":["passages"],"additionalProperties":false}},"effort":"low","cache":false});
     let coach = json!({"model":"small","messages":[{"role":"user","parts":[{"text":"Hello"}]}],"output":{"maxTokens":20},"cache":false});
@@ -374,24 +302,11 @@ async fn background_beside_a_person(source: &str) {
     drop(router);
     drop(service);
     provider_task.abort();
-    sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'")
-        .bind(&database_name)
-        .execute(&admin)
-        .await
-        .unwrap();
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "DROP DATABASE {database_name}"
-    )))
-    .execute(&admin)
-    .await
-    .unwrap();
-    admin.close().await;
+    database.finish().await;
 }
 
 #[test]
 fn a_server_pass_is_background_work_beside_the_persons_own_call() {
-    let source = std::env::var("AI_TEST_DATABASE_URL")
-        .expect("AI_TEST_DATABASE_URL is required for server PostgreSQL tests");
     let logs = Captured::new(Keep::ServiceLines);
     let events = sentry::test::with_captured_events(|| {
         logs.during(|| {
@@ -400,12 +315,9 @@ fn a_server_pass_is_background_work_beside_the_persons_own_call() {
                 .build()
                 .unwrap()
                 .block_on(async {
-                    tokio::time::timeout(
-                        Duration::from_secs(60),
-                        background_beside_a_person(&source),
-                    )
-                    .await
-                    .expect("the background story exceeded 60 seconds");
+                    tokio::time::timeout(Duration::from_secs(60), background_beside_a_person())
+                        .await
+                        .expect("the background story exceeded 60 seconds");
                 });
         });
     });

@@ -30,6 +30,8 @@ pub const MAX_AUDIO_FRAME: usize = 64 * 1024;
 pub const LINGER_PER_PRINCIPAL: usize = 16 * 1024 * 1024;
 pub const LINGER_TOTAL: usize = 256 * 1024 * 1024;
 pub const READS_PER_MINUTE: usize = 120;
+pub const CALLS_PAGE: usize = 1_000;
+pub const MAX_INTERNAL_BODY: usize = 64 * 1024;
 pub const CALLS_IN_FLIGHT_MAX: usize = 256;
 pub const ANSWERS_TOTAL: usize = 24 * 1024 * 1024;
 pub const ARRIVALS_PER_PRINCIPAL: usize = 4;
@@ -47,7 +49,13 @@ pub const LIVE_QUIET: Duration = Duration::from_secs(5);
 pub const LIVE_PONG: Duration = Duration::from_secs(20);
 pub const LIVE_BURST: u64 = 10;
 pub const LIVE_SILENT: u64 = 180;
+pub const MIN_TURN: u64 = AUDIO_BYTES_PER_SECOND;
 pub const MAX_TURN: u64 = 60 * AUDIO_BYTES_PER_SECOND;
+pub const LIVE_QUEUE: usize = 32;
+pub const LIVE_WRITE_DEADLINE: Duration = Duration::from_secs(2);
+pub const LIVE_LATE_WINDOW: Duration = Duration::from_secs(3);
+pub const CONTEXT_KEYWORDS_MAX: usize = 256;
+pub const CONTEXT_KEYWORD_BYTES_MAX: usize = 256;
 
 pub struct Config {
     pub public_address: SocketAddr,
