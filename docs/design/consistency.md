@@ -1637,9 +1637,10 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 
 ## Journal
 
-- **Talk on the web is not drawn.** The iPhone's live Talk is drawn in Journal · iOS 03.11P–03.34P with 03.1Pb,
-  03.2Pb and 03.7Pb, worded in [Talk — iOS Journal](ios/journal-talk.md), and built; the finished recording of
-  03.1P–03.8P is 🗄 archived. The web's Talk is still the finished recording, and is not drawn live.
+- **Talk on the web is drawn, not built.** The web's live Talk is drawn in Journal · Web 03W.01–03W.41, 🧪 awaiting
+  the owner, and worded in [Talk — Web Journal](web/journal-talk.md); the web still ships the finished recording.
+  The iPhone's live Talk is drawn in Journal · iOS 03.11P–03.34P with 03.1Pb, 03.2Pb and 03.7Pb, worded in
+  [Talk — iOS Journal](ios/journal-talk.md), and built; the finished recording of 03.1P–03.8P is 🗄 archived.
   `web/public/privacy.html` names OpenAI for Talk without the service's 30 days; it changes with the build that ships
   live Talk.
 - **Talk · the sign-in door's chrome.** 03.12P draws the Shell's room sign-in under an xmark circle with no title and a
@@ -1734,7 +1735,9 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 - **F34 · Type roles.** Reconcile the journal's unassigned first-run, talk, verdict, nudge,
   week-count and narrow scale styles with the named type ramp.
 - **F36 · Phone tools.** Check the fixed `.journal-tools` rail against the writing measure at
-  narrow widths; reserve space or move the rail so it cannot cover text.
+  narrow widths; reserve space or move the rail so it cannot cover text. Journal · Web 03W.31, 03W.37 and 03W.25 (a
+  1280 window at 200 % zoom) draw the rail over the end of today's lines and the scale strip as it stands; during a
+  take the rail holds Stop alone and covers little.
 - **1j · Today's glyphs.** Web `DayMarker` draws no glyphs for today. Decide whether today draws
   glyphs, a breathing mood pip, on any surface. The motion budget is at most one infinite loop, not a
   requirement to add one.

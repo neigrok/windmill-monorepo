@@ -1,8 +1,8 @@
 # Flow index
 
 Where each user flow is drawn. Each section reads left to right; every board's caption names the code
-that ships it. Status lives in the Figma layer names. Roadmap on web, Journal on iOS and Gym on the web, iOS and
-Android are indexed here, with the public pages.
+that ships it. Status lives in the Figma layer names. Roadmap on web, Journal on iOS and the web, and Gym on the web,
+iOS and Android are indexed here, with the public pages.
 
 ## Roadmap · Web
 
@@ -115,6 +115,16 @@ rulings of 2026-11-08: the room is calm and private, and mood and energy are not
 | 03 · Windmill One — Talk and Echoes | [`259:1850`](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=259-1850) | 🗄 Talk as a finished recording in a sheet 03.1P–03.8P, replaced by live Talk. ✅ [Live Talk](design/ios/journal-talk.md), Talk in the bottom bar → connecting → words on today's page → Stop → Undo: the bar signed in and out, with the sign-in door Talk opens, 03.11P–03.12P, the take 03.13P–03.19P, a take that ended by itself 03.20P–03.22P, a quiet bridge 03.23P, the page full 03.24P and 03.32P, who may talk 03.25P–03.27P and 03.33P, the largest text 03.28P–03.31P, and 03.1Pb, 03.2Pb and 03.7Pb in place of 03.1P, 03.2P and 03.7P — [note 340:4901](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=340-4901). 🧪 An Undo that changed nothing 03.34P. ❌ 03.9P; 🗄 03.10P |
 | 04 · Windmill One — the honest teaser and the purchase | [`266:2808`](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=266-2808) | 🧪 the teaser, the store sheet and the second door 04.1P–04.8P |
 | 05 · No TabView — the bottom bar | [`277:3241`](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=277-3241) | Today → Write in the bottom bar → keyboard → Done. 🚀 In production (2026-11-08): today with Write alone at the bottom bar's trailing end 05.1A, reading back with nothing shrinking 05.2P, writing with Done alone in the keyboard's bar 05.3P, the bar's one state 05.4P, the largest text 05.5P, iOS 18's classic bar 05.6P, first open's ink notes at the pencil 05.8P — [note 281:3863](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=281-3863); 🧪 Search top right 05.7P; 🗄 05.1B, 05.1C |
+
+## Journal · Web
+
+Figma: Journal file, page [Web](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=203-3). Code: `web/src/products/journal/`. Talk is
+indexed here; the page's sections Journal, States, Mood and energy, Scale motion and the type study are not.
+
+| Flow | Section | Entry → exit |
+|---|---|---|
+| Talk · when the allowance says no | [`296:837`](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=296-837) | 🚀 The finished recording refused by the allowance, its take kept, as the web ships it 01–12; it retires with the backend route (§7 of Journal Talk) once 03W is built |
+| 03W · Talk is live — the web journal | [`384:2550`](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=384-2550) | 🧪 [Live Talk](design/web/journal-talk.md), Talk in the rail → connecting → words on today's page → Stop → Undo: desktop 03W.01–03W.22, the largest text 03W.23–03W.25, Day 03W.05 and 03W.10, narrow 03W.31–03W.41 — [note 395:3808](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=395-3808). Not built: the web ships the finished recording |
 
 ## Gym · Web
 
