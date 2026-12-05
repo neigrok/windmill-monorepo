@@ -1035,32 +1035,46 @@ async fn a_caller_that_sends_controls_and_no_audio_still_ends_idle_at_live_idle(
         );
         let started = Instant::now();
         let mut commits = tokio::time::interval(LIVE_QUIET / 3);
-        let ended = loop {
-            tokio::select! {
-                message = caller.next() => match message.unwrap().unwrap() {
-                    message @ Message::Text(_) => break text(message),
-                    Message::Ping(_) => {}
-                    _ => panic!("the service sent a frame other than a message or a ping"),
-                },
-                _ = commits.tick() => caller
-                    .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
-                    .await
-                    .unwrap(),
+        let speaking = async {
+            loop {
+                tokio::select! {
+                    message = caller.next() => match message.unwrap().unwrap() {
+                        message @ Message::Text(_) => break text(message),
+                        Message::Ping(_) => {}
+                        _ => panic!("the service sent a frame other than a message or a ping"),
+                    },
+                    _ = commits.tick() => caller
+                        .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
+                        .await
+                        .unwrap(),
+                }
             }
         };
+        let closing = async {
+            while live.received_closes.load(Ordering::SeqCst) == 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Instant::now()
+        };
+        let (ended, cut) = tokio::join!(speaking, closing);
         assert_eq!(
             ended,
             json!({"type":"ended","stop":"cut","code":"idle","text":"","seconds":0,"charged":"0","allowance":fixture["allowances"]["one_owner"]})
         );
         assert!(
-            opened.elapsed() >= LIVE_IDLE,
+            cut - opened >= LIVE_IDLE,
             "a caller sending only controls was cut {:?} after it opened",
-            opened.elapsed()
+            cut - opened
         );
         assert!(
-            started.elapsed() <= LIVE_IDLE + Duration::from_millis(100 + 1000),
+            cut - started <= LIVE_IDLE + Duration::from_millis(100 + 1000),
             "a caller sending only controls was cut {:?} after started",
-            started.elapsed()
+            cut - started
+        );
+        assert_eq!(
+            LIVE_IDLE,
+            Duration::from_secs(60),
+            "the contract cuts a session idle when no audio arrived for 60 s"
         );
         live.finish().await;
     };
