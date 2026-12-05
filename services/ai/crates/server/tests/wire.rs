@@ -11,7 +11,10 @@ use ai_server::{
     public_router,
     refusals::{Refusal, Refusals},
     results::Results,
-    wire,
+    wire::{
+        self, AllowanceResponse, CallResponse, PrincipalLedgerResponse, SharedLedgerResponse,
+        StatusResponse,
+    },
 };
 use ai_storage::Ledger;
 use axum::{
@@ -41,6 +44,10 @@ fn fixtures() -> Value {
         "../../../../../packages/api-contract/ai/wire/fixtures.json"
     ))
     .unwrap()
+}
+
+fn body(response: impl serde::Serialize) -> Value {
+    serde_json::to_value(response).unwrap()
 }
 
 fn usd(value: &str) -> NanoUsd {
@@ -150,7 +157,7 @@ async fn every_refusal_status_and_whole_body_matches_shared_contract() {
             .unwrap()
             .answer(
                 (!case["body"]["allowance"].is_null())
-                    .then(|| wire::allowance(&free_allowance()))
+                    .then(|| AllowanceResponse::new(&free_allowance()))
                     .flatten(),
             );
         assert_eq!(
@@ -252,16 +259,17 @@ fn every_tier_grace_period_and_exhaustion_serializes_the_whole_allowance() {
     ];
     for (name, value) in cases {
         assert_eq!(
-            wire::allowance(&value),
+            AllowanceResponse::new(&value).map(body),
             Some(fixture["allowances"][name].clone()),
             "{name}"
         );
     }
     assert_eq!(
-        wire::allowance(&Allowance {
+        AllowanceResponse::new(&Allowance {
             tier: Tier::Background,
             ..free_allowance()
-        }),
+        })
+        .map(body),
         None
     );
 }
@@ -349,10 +357,10 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
             code: None,
             ..sample_call()
         };
-        assert_eq!(wire::status(&call), fixture["calls"][index]);
+        assert_eq!(body(StatusResponse::new(&call)), fixture["calls"][index]);
     }
     assert_eq!(
-        wire::call(&sample_call()),
+        body(CallResponse::new(&sample_call())),
         fixture["internalCalls"]["settled"]
     );
     let corrected = Call {
@@ -365,7 +373,7 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
         ..sample_call()
     };
     assert_eq!(
-        wire::call(&corrected),
+        body(CallResponse::new(&corrected)),
         fixture["internalCalls"]["corrected"]
     );
     let live = Call {
@@ -387,7 +395,10 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
         slices: 1,
         ..sample_call()
     };
-    assert_eq!(wire::call(&live), fixture["internalCalls"]["transcription"]);
+    assert_eq!(
+        body(CallResponse::new(&live)),
+        fixture["internalCalls"]["transcription"]
+    );
     let background = Call {
         id: 43,
         caller_id: CallerId::new("backgroundcallvector00".to_owned()).unwrap(),
@@ -403,7 +414,7 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
         ..sample_call()
     };
     assert_eq!(
-        wire::call(&background),
+        body(CallResponse::new(&background)),
         fixture["internalCalls"]["background"]
     );
     let principal = PrincipalLedger {
@@ -412,7 +423,10 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
         installations: vec!["installation-vector".to_owned()],
         calls: vec![sample_call()],
     };
-    assert_eq!(wire::principal(principal), fixture["internalPrincipal"]);
+    assert_eq!(
+        body(PrincipalLedgerResponse::new(principal)),
+        fixture["internalPrincipal"]
+    );
     let shared = SharedLedger {
         budgets: vec![
             Budget {
@@ -461,7 +475,7 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
             limit: usd("1"),
         },
     };
-    assert_eq!(wire::shared(shared), fixture["shared"]);
+    assert_eq!(body(SharedLedgerResponse::new(shared)), fixture["shared"]);
 }
 
 fn signed_pass(principal: &str, plan: &str, owner: bool) -> String {

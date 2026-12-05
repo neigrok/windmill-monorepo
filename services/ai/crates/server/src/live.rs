@@ -6,7 +6,7 @@ use crate::{
     pass::PassRefusal,
     reject, settle,
     telemetry::{self, WentAway},
-    wire,
+    wire::{AllowanceResponse, LiveStartedResponse, LiveTerminalResponse, LiveTranscriptResponse},
 };
 use ai_domain::*;
 use ai_providers::{FailureKind, LiveEvent, LiveSession, ProviderFailure};
@@ -20,8 +20,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use futures_util::{SinkExt, StreamExt};
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, VecDeque},
     sync::Arc,
@@ -155,7 +154,7 @@ impl Transcript {
         self.pending_commit = false;
         Ok(())
     }
-    fn event(&mut self, event: LiveEvent) -> Result<Option<Value>, StaticCode> {
+    fn event(&mut self, event: LiveEvent) -> Result<Option<LiveTranscriptResponse>, StaticCode> {
         match event {
             LiveEvent::Committed { item_id, .. } => {
                 let index = self.commits.pop_front().ok_or(StaticCode::ProviderFailed)?;
@@ -193,7 +192,7 @@ impl Transcript {
                 }
                 self.turns[index].text.push_str(&delta);
                 self.last_text_bytes = self.bytes;
-                Ok(Some(json!({"type":"text","turn":index+1,"delta":delta})))
+                Ok(Some(LiveTranscriptResponse::text(index + 1, delta)))
             }
             LiveEvent::Completed { item_id, text } => {
                 let index = *self.items.get(&item_id).ok_or(StaticCode::ProviderFailed)?;
@@ -216,12 +215,20 @@ impl Transcript {
                 self.turns[index].text.clear();
                 self.turns[index].final_text = Some(text.clone());
                 self.last_text_bytes = self.bytes;
-                Ok(Some(json!({"type":"turn","turn":index+1,"text":text})))
+                Ok(Some(LiveTranscriptResponse::turn(index + 1, text)))
             }
             LiveEvent::Failed { failure, .. } => Err(self.provider_error(failure)),
             LiveEvent::Closed => Err(StaticCode::ProviderFailed),
         }
     }
+}
+
+fn frame(message: impl Serialize) -> Message {
+    Message::Text(
+        serde_json::to_string(&message)
+            .expect("a live message is a JSON object with string keys")
+            .into(),
+    )
 }
 
 fn socket_error(error: axum::Error) -> SessionEnd {
@@ -405,12 +412,14 @@ async fn first_failure(
             "refused"
         );
     }
-    let message = json!({"type":"failed","code":code.wire().as_str(),"text":"","seconds":0,"charged":null,"allowance":allowance.as_ref().and_then(wire::allowance)});
-    let _ = tokio::time::timeout(
-        Duration::from_secs(2),
-        socket.send(Message::Text(message.to_string().into())),
-    )
-    .await;
+    let message = LiveTerminalResponse::failed(
+        code.wire(),
+        String::new(),
+        0,
+        None,
+        allowance.as_ref().and_then(AllowanceResponse::new),
+    );
+    let _ = tokio::time::timeout(Duration::from_secs(2), socket.send(frame(&message))).await;
     let _ = tokio::time::timeout(Duration::from_secs(2), socket.close()).await;
 }
 
@@ -491,15 +500,9 @@ async fn session(
             telemetry::CallSignal::new(call_start),
         )
         .await;
-        let message = json!({"type":"failed","code":code.wire().as_str(),"text":"","seconds":0,"charged":charged.map(NanoUsd::usd),"allowance":null});
-        service
-            .results
-            .push(&entry, "failed", message.clone(), true);
-        let _ = tokio::time::timeout(
-            Duration::from_secs(2),
-            socket.send(Message::Text(message.to_string().into())),
-        )
-        .await;
+        let message = LiveTerminalResponse::failed(code.wire(), String::new(), 0, charged, None);
+        service.results.push(&entry, message.kind(), &message, true);
+        let _ = tokio::time::timeout(Duration::from_secs(2), socket.send(frame(&message))).await;
         return;
     }
     let mut provider = match service.live.as_ref().unwrap().open().await {
@@ -542,16 +545,17 @@ async fn session(
             )
             .await
             .ok()
-            .and_then(|value| wire::allowance(&value));
-            let message = json!({"type":"failed","code":StaticCode::ProviderUnavailable.as_str(),"text":"","seconds":0,"charged":charged.map(NanoUsd::usd),"allowance":allowance});
-            service
-                .results
-                .push(&entry, "failed", message.clone(), true);
-            let _ = tokio::time::timeout(
-                Duration::from_secs(2),
-                socket.send(Message::Text(message.to_string().into())),
-            )
-            .await;
+            .and_then(|value| AllowanceResponse::new(&value));
+            let message = LiveTerminalResponse::failed(
+                StaticCode::ProviderUnavailable,
+                String::new(),
+                0,
+                charged,
+                allowance,
+            );
+            service.results.push(&entry, message.kind(), &message, true);
+            let _ =
+                tokio::time::timeout(Duration::from_secs(2), socket.send(frame(&message))).await;
             return;
         }
     };
@@ -601,11 +605,7 @@ async fn session(
     })
     .unwrap_or(LIVE_SLICE);
     let _ = sender
-        .send(Message::Text(
-            json!({"type":"started","callId":call.caller_id.as_str(),"remainingSeconds":remaining})
-                .to_string()
-                .into(),
-        ))
+        .send(frame(LiveStartedResponse::new(&call, remaining)))
         .await;
     let mut transcript = Transcript::new();
     let mut tick = tokio::time::interval(Duration::from_millis(100));
@@ -624,7 +624,7 @@ async fn session(
             },
             event=provider.next_event()=>{
                 match event.map_err(|failure|transcript.provider_error(failure)).and_then(|event|transcript.event(event)){
-                    Ok(Some(message))=>{if let Err(stopped)=hand_over(&sender,&mut gone,Message::Text(message.to_string().into()),&mut quiet_since).await{break stopped;}last_sent=Instant::now();},Ok(None)=>{},Err(code)=>break SessionEnd::Failed(code),
+                    Ok(Some(message))=>{if let Err(stopped)=hand_over(&sender,&mut gone,frame(message),&mut quiet_since).await{break stopped;}last_sent=Instant::now();},Ok(None)=>{},Err(code)=>break SessionEnd::Failed(code),
                 }
             },
             frame=source.next()=>{
@@ -694,7 +694,7 @@ async fn session(
                 {
                     Ok(Ok(event)) => match transcript.event(event) {
                         Ok(Some(message)) => {
-                            let _ = sender.send(Message::Text(message.to_string().into())).await;
+                            let _ = sender.send(frame(message)).await;
                         }
                         Ok(None) => {}
                         Err(_) => {
@@ -715,7 +715,6 @@ async fn session(
             service
                 .provider_health
                 .observe(call.route.provider, code, service.now());
-            let failed = matches!(end, SessionEnd::Failed(_));
             let stop = if code.is_none() {
                 Stop::Completed
             } else {
@@ -759,19 +758,26 @@ async fn session(
             )
             .await
             .ok()
-            .and_then(|value| wire::allowance(&value));
-            let message = if failed {
-                json!({"type":"failed","code":code.map(StaticCode::as_str),"text":transcript.text(),"seconds":transcript.seconds(),"charged":charged.map(NanoUsd::usd),"allowance":allowance})
-            } else {
-                json!({"type":"ended","stop":stop.as_str(),"code":code.map(StaticCode::as_str),"text":transcript.text(),"seconds":transcript.seconds(),"charged":charged.map(NanoUsd::usd),"allowance":allowance})
+            .and_then(|value| AllowanceResponse::new(&value));
+            let message = match end {
+                SessionEnd::Failed(code) => LiveTerminalResponse::failed(
+                    code,
+                    transcript.text(),
+                    transcript.seconds(),
+                    charged,
+                    allowance,
+                ),
+                _ => LiveTerminalResponse::ended(
+                    stop,
+                    code,
+                    transcript.text(),
+                    transcript.seconds(),
+                    charged,
+                    allowance,
+                ),
             };
-            service.results.push(
-                &entry,
-                if failed { "failed" } else { "ended" },
-                message.clone(),
-                true,
-            );
-            let _ = sender.send(Message::Text(message.to_string().into())).await;
+            service.results.push(&entry, message.kind(), &message, true);
+            let _ = sender.send(frame(&message)).await;
         });
         loop {
             tokio::select! {
@@ -798,6 +804,7 @@ async fn session(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{Value, json};
     use tokio_util::sync::CancellationToken;
 
     #[tokio::test]
@@ -1028,7 +1035,8 @@ mod tests {
                     item_id: "second".to_owned(),
                     text: "world".to_owned()
                 })
-                .unwrap(),
+                .unwrap()
+                .map(|message| serde_json::to_value(message).unwrap()),
             Some(json!({"type":"turn","turn":2,"text":"world"}))
         );
         assert_eq!(
@@ -1037,7 +1045,8 @@ mod tests {
                     item_id: "first".to_owned(),
                     delta: "Hello".to_owned()
                 })
-                .unwrap(),
+                .unwrap()
+                .map(|message| serde_json::to_value(message).unwrap()),
             Some(json!({"type":"text","turn":1,"delta":"Hello"}))
         );
         assert_eq!(transcript.text(), "Hello world");

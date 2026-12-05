@@ -36,7 +36,6 @@ use pass::PassRefusal;
 use policy::Policy;
 use refusals::{Refusal, Refusals};
 use results::{LastMessage, ResultEntry, Results};
-use serde_json::json;
 use std::{
     collections::HashSet,
     convert::Infallible,
@@ -46,6 +45,12 @@ use std::{
 use subtle::ConstantTimeEq;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 use tokio_util::sync::CancellationToken;
+use wire::{
+    AllowanceResponse, CallResponse, CallsResponse, CorrectionResponse, GrantOutcomeResponse,
+    HealthResponse, PrincipalLedgerResponse, SharedLedgerResponse, StatusResponse,
+    TextDeltaResponse, TextEndedResponse, TextFailedResponse, TextStartedResponse,
+    ToolCallResponse,
+};
 
 pub struct Service {
     pub config: Arc<Config>,
@@ -487,7 +492,7 @@ pub async fn reject(
         None
     };
     let mut response =
-        Refusal::Code(code.wire()).answer(allowance.as_ref().and_then(wire::allowance));
+        Refusal::Code(code.wire()).answer(allowance.as_ref().and_then(AllowanceResponse::new));
     if !counted {
         response.extensions_mut().insert(RefusalLine {
             operation,
@@ -564,11 +569,13 @@ fn query(request: &Request, name: &str) -> Option<String> {
 
 async fn health(State(service): State<Arc<Service>>) -> Response {
     if crate::ledger_ready(&service.ledger).await {
-        Json(json!({"status":"ready"})).into_response()
+        Json(HealthResponse { status: "ready" }).into_response()
     } else {
         (
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({"status":"unavailable"})),
+            Json(HealthResponse {
+                status: "unavailable",
+            }),
         )
             .into_response()
     }
@@ -597,7 +604,7 @@ async fn allowance(State(service): State<Arc<Service>>, request: Request) -> Res
     )
     .await
     {
-        Ok(value) => match wire::allowance(&value) {
+        Ok(value) => match AllowanceResponse::new(&value) {
             Some(body) => Json(body).into_response(),
             None => {
                 reject(
@@ -638,7 +645,7 @@ async fn status(
     )
     .await
     {
-        Ok(Some(call)) => Json(wire::status(&call)).into_response(),
+        Ok(Some(call)) => Json(StatusResponse::new(&call)).into_response(),
         Ok(None) => reject(&service, &identity, StaticCode::CallUnknown, "call.read").await,
         Err(code) => reject(&service, &identity, code, "call.read").await,
     }
@@ -997,25 +1004,31 @@ async fn text_task(
         service.results.push(
             &entry,
             "failed",
-            json!({"code":code.wire().as_str(),"charged":charged.map(NanoUsd::usd),"allowance":null}),
+            TextFailedResponse {
+                allowance: None,
+                charged: charged.map(NanoUsd::usd),
+                code: code.wire().as_str(),
+            },
             true,
         );
         let _ = ready.send(Err(code));
         return;
     }
     let _ = ready.send(Ok(()));
-    service.results.push(&entry,"started",json!({"callId":call.caller_id.as_str(),"served":call.route.served.as_str(),"maxTokens":call.max_tokens}),false);
+    service
+        .results
+        .push(&entry, "started", TextStartedResponse::new(&call), false);
     let outcome = adapter
         .run(prepared, max_tokens, |event| match event {
             TextEvent::Text { delta } => {
                 service
                     .results
-                    .push(&entry, "text", json!({"delta":delta}), false)
+                    .push(&entry, "text", TextDeltaResponse { delta }, false)
             }
             TextEvent::ToolCall { id, name, input } => service.results.push(
                 &entry,
                 "toolCall",
-                wire::ToolCallResponse { id, name, input },
+                ToolCallResponse { id, name, input },
                 false,
             ),
         })
@@ -1097,16 +1110,20 @@ async fn text_task(
     )
     .await
     .ok()
-    .and_then(|value| wire::allowance(&value));
+    .and_then(|value| AllowanceResponse::new(&value));
     if let Some(code) = code {
         service.results.push(
             &entry,
             "failed",
-            json!({"code":code.as_str(),"charged":charged.map(NanoUsd::usd),"allowance":allowance}),
+            TextFailedResponse {
+                allowance,
+                charged: charged.map(NanoUsd::usd),
+                code: code.as_str(),
+            },
             true,
         );
     } else {
-        let ended = wire::EndedResponse {
+        let ended = TextEndedResponse {
             stop: stop.map(Stop::as_str),
             message: outcome.message.as_ref(),
             charged: charged.map(NanoUsd::usd),
@@ -1287,7 +1304,10 @@ fn grant_response(operation: &'static str, result: Result<GrantOutcome, StaticCo
             if outcome == GrantOutcome::Conflict {
                 sentry::capture_message(operation, sentry::Level::Warning);
             }
-            let mut response = Json(json!({"outcome":outcome.answer()})).into_response();
+            let mut response = Json(GrantOutcomeResponse {
+                outcome: outcome.answer(),
+            })
+            .into_response();
             response
                 .extensions_mut()
                 .insert(WriteOutcome(outcome.as_str()));
@@ -1321,7 +1341,7 @@ async fn principal(
     )
     .await
     {
-        Ok(value) => Json(wire::principal(value)).into_response(),
+        Ok(value) => Json(PrincipalLedgerResponse::new(value)).into_response(),
         Err(code) => Refusal::Code(code).into_response(),
     }
 }
@@ -1338,7 +1358,7 @@ async fn internal_call(
         Err(_) => return Refusal::Code(StaticCode::InvalidRequest).into_response(),
     };
     match crate::database("ledger.call", service.ledger.call(id)).await {
-        Ok(Some(value)) => Json(wire::call(&value)).into_response(),
+        Ok(Some(value)) => Json(CallResponse::new(&value)).into_response(),
         Ok(None) => Refusal::Code(StaticCode::CallUnknown).into_response(),
         Err(code) => Refusal::Code(code).into_response(),
     }
@@ -1378,16 +1398,7 @@ async fn calls(State(service): State<Arc<Service>>, request: Request) -> Respons
     )
     .await
     {
-        Ok(mut value) => {
-            let more = value.len() > 1000;
-            value.truncate(1000);
-            let next_before_id = if more {
-                value.last().map(|call| call.id)
-            } else {
-                None
-            };
-            Json(json!({"calls":value.iter().map(wire::call).collect::<Vec<_>>(),"nextBeforeId":next_before_id})).into_response()
-        }
+        Ok(value) => Json(CallsResponse::new(value)).into_response(),
         Err(code) => Refusal::Code(code).into_response(),
     }
 }
@@ -1396,7 +1407,7 @@ async fn budgets(State(service): State<Arc<Service>>, request: Request) -> Respo
         return PassRefusal::Signature.into_response();
     }
     match crate::database("ledger.shared", service.ledger.shared(service.now())).await {
-        Ok(value) => Json(wire::shared(value)).into_response(),
+        Ok(value) => Json(SharedLedgerResponse::new(value)).into_response(),
         Err(code) => Refusal::Code(code).into_response(),
     }
 }
@@ -1433,7 +1444,12 @@ async fn correct(
             if value.excess > NanoUsd::ZERO {
                 telemetry::report_failure("ledger.correct", "reservation_excess", None);
             }
-            let mut response=Json(json!({"state":value.state.as_str(),"charged":value.charged.usd(),"replay":value.replay})).into_response();
+            let mut response = Json(CorrectionResponse {
+                charged: value.charged.usd(),
+                replay: value.replay,
+                state: value.state.as_str(),
+            })
+            .into_response();
             response
                 .extensions_mut()
                 .insert(WriteOutcome(StaticCode::Ok.as_str()));

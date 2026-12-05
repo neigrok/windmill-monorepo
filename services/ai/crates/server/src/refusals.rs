@@ -1,11 +1,13 @@
-use crate::pass::PassRefusal;
+use crate::{
+    pass::PassRefusal,
+    wire::{AllowanceResponse, RefusalResponse},
+};
 use ai_domain::StaticCode;
 use axum::{
     Json,
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use serde_json::{Value, json};
 use std::{collections::HashMap, sync::Mutex};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,10 +54,13 @@ impl Refusal {
         }
     }
 
-    pub fn answer(self, allowance: Option<Value>) -> Response {
+    pub fn answer(self, allowance: Option<AllowanceResponse>) -> Response {
         let mut response = (
             self.status(),
-            Json(json!({"code":self.as_str(),"allowance":allowance})),
+            Json(RefusalResponse {
+                allowance,
+                code: self.as_str(),
+            }),
         )
             .into_response();
         response.extensions_mut().insert(self);
