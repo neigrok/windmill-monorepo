@@ -4,7 +4,7 @@ import { t } from '../i18n/entry/index.js';
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export function SignInDialog({ open, onClose, onSend, onGoogle, resume = null }) {
+export function SignInDialog({ open, onClose, onSend, onGoogle, resume = null, reason = null }) {
   const titleId = React.useId();
   const [email, setEmail] = React.useState('');
   const [phase, setPhase] = React.useState('idle'); // idle | sending | wait | error
@@ -92,8 +92,8 @@ export function SignInDialog({ open, onClose, onSend, onGoogle, resume = null })
 
       {(phase === 'idle' || phase === 'sending') && (
         <form onSubmit={submit} style={column}>
-          <h2 id={titleId} style={title}>{t('shell.auth.signIn')}</h2>
-          <p style={oneDoor}>{t('shell.signIn.oneDoor')}</p>
+          <h2 id={titleId} style={title}>{reason?.title ?? t('shell.auth.signIn')}</h2>
+          <p style={oneDoor}>{reason?.line ?? t('shell.signIn.oneDoor')}</p>
 
           <div style={{ ...field, boxShadow: typo ? GOLD_RING : 'none' }}>
             <Input

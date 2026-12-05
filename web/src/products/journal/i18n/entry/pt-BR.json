@@ -28,8 +28,6 @@
   "journal.product.tagline": "Perceba o que aconteceu",
   "journal.signedOutWork.counted": "{count, plural, one {# página} many {# de páginas} other {# páginas}}",
   "journal.signedOutWork.many": "páginas",
-  "journal.talk.act.download": "Baixar gravação",
-  "journal.talk.signOutDiscards": "Uma gravação esperando no Talk será descartada.",
   "journal.landingHead.title": "Diário com busca por significado | Windmill Diário",
   "journal.landingHead.description": "Uma página contínua por noite. A busca encontra o que você escreveu pelo significado, no seu dispositivo. Sem sequências, sem pontuação, sem compartilhamento.",
   "journal.landingHead.operatingSystem": "Navegador"

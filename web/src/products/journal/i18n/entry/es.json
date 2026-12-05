@@ -28,8 +28,6 @@
   "journal.product.tagline": "Fíjate en lo que pasó",
   "journal.signedOutWork.counted": "{count, plural, one {# página} many {# de páginas} other {# páginas}}",
   "journal.signedOutWork.many": "páginas",
-  "journal.talk.act.download": "Descargar grabación",
-  "journal.talk.signOutDiscards": "Se descartará la grabación que está esperando en Talk.",
   "journal.landingHead.title": "App de diario con búsqueda por significado | Diario de Windmill",
   "journal.landingHead.description": "Una página continua cada noche. La búsqueda encuentra lo que escribiste por su significado, en tu dispositivo. Sin rachas, sin puntuaciones, sin compartir.",
   "journal.landingHead.operatingSystem": "Navegador web"

@@ -1,0 +1,402 @@
+// The browser's Talk driver over played parts: a page store, the AI client's live door, the microphone, the day's lock and the
+// screen's wake, on a clock the test moves. The journal domain's own Talk decides; these hold what the driver carries out around it.
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { ReplicaChanged } from '../../../../src/platform/sync/engine.js';
+import { PageDocument } from '../../../../src/products/journal/domain/page.js';
+import { HeldPage } from '../../../../src/products/journal/domain/talkWriting.js';
+import { TalkRefusal, TalkTelemetry } from '../../../../src/products/journal/talk/access.js';
+import { TabLock, TalkDriver } from '../../../../src/products/journal/talk/driver.js';
+
+const settled = async () => { for (let turn = 0; turn < 6; turn++) await new Promise((resolve) => setImmediate(resolve)); };
+
+class PlayedClock {
+  constructor() { this.at = 0; this.timers = []; }
+  now() { return this.at; }
+  setTimeout(callback, ms) { const timer = { due: this.at + ms, callback }; this.timers.push(timer); return timer; }
+  clearTimeout(timer) { this.timers = this.timers.filter((other) => other !== timer); }
+  async advance(ms) {
+    const until = this.at + ms;
+    for (let due = this.next(until); due; due = this.next(until)) {
+      this.at = due.due;
+      this.clearTimeout(due);
+      due.callback();
+      await settled();
+    }
+    this.at = until;
+    await settled();
+  }
+  next(until) { return this.timers.filter((timer) => timer.due <= until).sort((a, b) => a.due - b.due)[0] ?? null; }
+}
+
+// Today's page and the mark as a store holds them, each save run as the journal's write would: a guard that no longer holds
+// writes nothing.
+class PageStore {
+  constructor(clock, body) {
+    this.clock = clock;
+    this.page = new PageDocument({ body });
+    this.mark = null;
+    this.account = 'account-a';
+    this.bound = 'binding-a';
+    this.refusing = false;
+  }
+
+  session() { return this.account === null ? null : { account: this.account, paused: false }; }
+  binding() { return this.bound; }
+  get text() { return this.page.body; }
+
+  read(binding) {
+    if (binding !== this.bound) throw new ReplicaChanged();
+    return { at: Date.UTC(2026, 11, 6, 12) + this.clock.now(), held: new HeldPage(this.page, this.mark), whole: true };
+  }
+
+  async run(save, binding) {
+    if (binding !== this.bound) throw new ReplicaChanged();
+    if (this.refusing) return { kind: 'refused', refusal: { kind: 'tooLarge' } };
+    if (!save.admits(new HeldPage(this.page, null))) return { kind: 'unchanged' };
+    if (save.body !== null) this.page = new PageDocument({ body: save.body, source: save.source });
+    this.mark = save.mark;
+    return { kind: 'committed' };
+  }
+}
+
+class PlayedConnection {
+  constructor() { this.sent = []; this.messages = []; this.waiting = null; this.closed = false; }
+  send(bytes) { this.sent.push(bytes.length); }
+  commit() { this.sent.push('commit'); }
+  end() { this.sent.push('end'); }
+  close() { this.closed = true; this.say({ type: 'lost', loss: 'cancelled' }); }
+  say(message) {
+    if (this.waiting === null) return this.messages.push(message);
+    const waiting = this.waiting;
+    this.waiting = null;
+    return waiting(message);
+  }
+  next() {
+    if (this.messages.length > 0) return Promise.resolve(this.messages.shift());
+    return new Promise((resolve) => { this.waiting = resolve; });
+  }
+}
+
+class PlayedClient {
+  constructor() { this.doors = []; this.reads = []; this.cleared = 0; }
+  openLive({ callId, use, version, label }) {
+    return new Promise((answer) => this.doors.push({ callId, use: `${use}/${version}/${label}`, answer }));
+  }
+  liveResult({ callId }) { return new Promise((answer) => this.reads.push({ callId, answer })); }
+  clearPass() { this.cleared += 1; }
+  forgetPass() {}
+  // The last door opened, answered as started, with its connection.
+  start() {
+    const connection = new PlayedConnection();
+    this.doors.at(-1).answer({ kind: 'started', connection });
+    return connection;
+  }
+}
+
+class PlayedCapture {
+  constructor() { this.answer = null; this.listener = null; this.prepared = 0; this.acquired = 0; this.released = 0; }
+  prepare() { this.prepared += 1; }
+  async acquire() { this.acquired += 1; return this.answer; }
+  listen(listener) { this.listener = listener; }
+  release() { this.listener = null; this.released += 1; }
+  frames(energy, count) { for (let frame = 0; frame < count; frame++) this.listener?.({ kind: 'frame', bytes: new Uint8Array(4_800), energy }); }
+  stop(stop) { this.listener?.({ kind: 'stopped', stop }); }
+}
+
+function talking({ body = 'Up early.', refusal = null } = {}) {
+  const clock = new PlayedClock();
+  const store = new PageStore(clock, body);
+  const client = new PlayedClient();
+  const capture = new PlayedCapture();
+  const events = [];
+  const failures = [];
+  const telemetry = new TalkTelemetry({ event: (name, properties) => events.push([name, properties]),
+    report: (operation, tags) => failures.push([operation, tags]) });
+  const tabs = { held: 0, released: 0, free: true, async hold() { this.held += 1; return this.free; }, release() { this.released += 1; } };
+  const awake = { kept: [], keep(kept) { this.kept.push(kept); } };
+  let minted = 0;
+  const driver = new TalkDriver({ store, client, telemetry, capture, tabs, awake, clock,
+    access: { async check() { return refusal; } }, mint: () => `call-${++minted}-aaaaaaaaaaaaaaa`, offsetSeconds: () => 0 });
+  const room = { settles: 0, began: 0, saved: true, async settle() { this.settles += 1; return this.saved; }, takeBegan() { this.began += 1; } };
+  driver.attach(room);
+  return { clock, store, client, capture, events, failures, tabs, awake, driver, room };
+}
+
+const named = (events, name) => events.filter(([event]) => event === name).map(([, properties]) => properties);
+
+test('a take writes what is said on today’s page as it settles, Stop ends it, and Undo takes it back', async () => {
+  const { clock, store, client, capture, events, tabs, awake, driver, room } = talking();
+  driver.press();
+  await settled();
+  assert.deepEqual([room.settles, capture.prepared, capture.acquired, tabs.held, room.began], [1, 1, 1, 1, 1]);
+  assert.deepEqual(client.doors.map((door) => door.use), ['journal.talk/1/talk']);
+  assert.equal(driver.getSnapshot().phase, 'connecting');
+
+  const connection = client.start();
+  await settled();
+  assert.equal(driver.getSnapshot().phase, 'listening');
+  capture.frames(1_000_000, 10);
+  capture.frames(0, 7);
+  await settled();
+  assert.deepEqual(connection.sent, [...Array(17).fill(4_800), 'commit']);
+  assert.equal(driver.getSnapshot().level, 0);
+
+  connection.say({ type: 'text', turn: 1, delta: 'Walked to the river' });
+  await settled();
+  assert.deepEqual({ ...driver.getSnapshot().page }, { text: 'Up early.\n\nWalked to the river', unsettled: [[11, 30]], passage: [11, 30] });
+  assert.equal(store.text, 'Up early.');
+  connection.say({ type: 'turn', turn: 1, text: 'Walked to the river.' });
+  await settled();
+  assert.equal(store.text, 'Up early.\n\nWalked to the river.');
+
+  await clock.advance(1_000);
+  driver.end();
+  await settled();
+  assert.equal(driver.getSnapshot().phase, 'ending');
+  assert.deepEqual(connection.sent.slice(-2), ['commit', 'end']);
+  connection.say({ type: 'end', end: { stop: 'completed', code: null, text: 'Walked to the river.', allowance: null } });
+  await settled();
+  const ended = driver.getSnapshot();
+  assert.deepEqual([ended.phase, ended.ended.end.cause, ended.ended.opened, ended.offersUndo, ended.band], ['ended', 'person', true, true, { day: '2026-12-06' }]);
+  assert.deepEqual([awake.kept, tabs.released, capture.listener, store.mark], [[true, false], 1, null, null]);
+
+  await driver.undo();
+  await settled();
+  assert.equal(store.text, 'Up early.');
+  assert.deepEqual([driver.getSnapshot().undone, driver.getSnapshot().band], [true, null]);
+  assert.deepEqual(events.map(([name]) => name), ['journal_talk_started', 'journal_talk_ended', 'journal_talk_undone']);
+  assert.deepEqual(named(events, 'journal_talk_ended'), [{ cause: 'person', bridges: '0', reads_failed: '0', turns: '1', commits: '1', seconds: '0-10' }]);
+  assert.deepEqual(named(events, 'journal_talk_undone'), [{ outcome: 'removed' }]);
+});
+
+test('a refusal of the check is published with its day and opens neither the microphone nor a door', async () => {
+  const { capture, client, tabs, driver } = talking({ refusal: new TalkRefusal('noWindmillOne') });
+  driver.press();
+  await settled();
+  const snapshot = driver.getSnapshot();
+  assert.deepEqual([snapshot.refusal.reason, snapshot.checking, snapshot.phase], ['noWindmillOne', false, null]);
+  assert.match(snapshot.band.day, /^\d{4}-\d{2}-\d{2}$/);
+  assert.deepEqual([capture.acquired, client.doors.length, tabs.held], [0, 0, 0]);
+});
+
+test('the browser’s answer on the microphone is the band’s row, told before the take, and the lock is never taken', async () => {
+  for (const answer of ['microphone', 'noMicrophone', 'microphoneInUse', 'needsPress', 'unsupported']) {
+    const { capture, client, tabs, events, driver } = talking();
+    capture.answer = answer;
+    driver.press();
+    await settled();
+    assert.equal(driver.getSnapshot().refusal.reason, answer);
+    assert.deepEqual(named(events, 'journal_talk_refused'), [{ reason: answer, phase: 'before' }]);
+    assert.deepEqual([client.doors.length, tabs.held, capture.released > 0], [0, 0, true]);
+  }
+});
+
+test('a press another tab’s take holds the day against is busy, and the tab lets go of nothing it did not take', async () => {
+  const { tabs, client, driver } = talking();
+  tabs.free = false;
+  driver.press();
+  await settled();
+  assert.deepEqual([driver.getSnapshot().refusal.reason, client.doors.length, tabs.released], ['busy', 0, 0]);
+});
+
+test('a room whose typing did not save opens no take', async () => {
+  const { room, client, capture, driver } = talking();
+  room.saved = false;
+  driver.press();
+  await settled();
+  assert.deepEqual([client.doors.length, capture.acquired, driver.getSnapshot().phase], [0, 0, null]);
+});
+
+test('a hidden tab ends the take, and no audio reaches the door after it', async () => {
+  const { client, capture, driver } = talking();
+  driver.press();
+  await settled();
+  const connection = client.start();
+  await settled();
+  capture.frames(1_000_000, 3);
+  await settled();
+  driver.background();
+  await settled();
+  const sent = connection.sent.length;
+  capture.frames(1_000_000, 3);
+  await settled();
+  assert.equal(connection.sent.length, sent);
+  assert.equal(driver.getSnapshot().phase, 'ending');
+  connection.say({ type: 'end', end: { stop: 'completed', code: null, text: '', allowance: null } });
+  await settled();
+  assert.equal(driver.getSnapshot().ended.end.cause, 'background');
+});
+
+test('the microphone taken by something else ends the take with that cause, published with its stop', async () => {
+  const { client, capture, driver } = talking();
+  driver.press();
+  await settled();
+  const connection = client.start();
+  await settled();
+  capture.stop('gone');
+  await settled();
+  connection.say({ type: 'end', end: { stop: 'completed', code: null, text: '', allowance: null } });
+  await settled();
+  const snapshot = driver.getSnapshot();
+  assert.deepEqual([snapshot.ended.end.cause, snapshot.stop], ['microphone', 'gone']);
+});
+
+test('a session lost mid-take bridges to a new door that is sent what was kept, and the lost words are read', async () => {
+  const { clock, store, client, capture, events, driver } = talking();
+  driver.press();
+  await settled();
+  const first = client.start();
+  await settled();
+  capture.frames(1_000_000, 12);
+  await settled();
+  first.say({ type: 'turn', turn: 1, text: 'Walked to the river.' });
+  await settled();
+  first.say({ type: 'lost', loss: 'transport' });
+  await settled();
+  assert.equal(driver.getSnapshot().phase, 'bridging');
+  capture.frames(1_000_000, 5);
+  await clock.advance(2_000);
+  assert.deepEqual(client.doors.map((door) => door.callId), ['call-1-aaaaaaaaaaaaaaa', 'call-2-aaaaaaaaaaaaaaa']);
+  assert.deepEqual(client.reads.map((read) => read.callId), ['call-1-aaaaaaaaaaaaaaa']);
+  const second = client.start();
+  await settled();
+  assert.equal(driver.getSnapshot().phase, 'listening');
+  assert.deepEqual(second.sent, Array(5).fill(4_800));
+  client.reads[0].answer({ kind: 'answered', end: { stop: 'completed', code: null, text: 'Walked to the river.', allowance: null } });
+  await settled();
+  assert.equal(store.text, 'Up early.\n\nWalked to the river.');
+  driver.end();
+  await settled();
+  second.say({ type: 'end', end: { stop: 'completed', code: null, text: '', allowance: null } });
+  await settled();
+  assert.deepEqual(named(events, 'journal_talk_ended').map(({ cause, bridge_1: bridge }) => [cause, bridge]), [['person', 'transport']]);
+});
+
+test('a door the service refuses as it opens ends the take as that row, told during the take', async () => {
+  const { client, events, driver } = talking();
+  driver.press();
+  await settled();
+  client.doors[0].answer({ kind: 'failed', end: { stop: 'failed', code: 'subject_exhausted', text: '', allowance: { budgetResetsAt: 1_801_440_000_000 } } });
+  await settled();
+  const snapshot = driver.getSnapshot();
+  assert.deepEqual([snapshot.ended.end.cause, snapshot.refusal.reason, snapshot.refusal.returnsAt], ['refused', 'allowanceUsed', 1_801_440_000_000]);
+  assert.deepEqual(named(events, 'journal_talk_refused'), [{ reason: 'allowanceUsed', phase: 'during', code: 'subject_exhausted' }]);
+});
+
+test('an Undo after the page changed elsewhere removes nothing and the offer goes', async () => {
+  const { store, client, driver } = talking();
+  driver.press();
+  await settled();
+  const connection = client.start();
+  await settled();
+  connection.say({ type: 'turn', turn: 1, text: 'Walked.' });
+  await settled();
+  driver.end();
+  await settled();
+  connection.say({ type: 'end', end: { stop: 'completed', code: null, text: 'Walked.', allowance: null } });
+  await settled();
+  store.page = new PageDocument({ body: 'Up early.\n\nWalked. And typed on.' });
+  await driver.undo();
+  await settled();
+  assert.equal(store.text, 'Up early.\n\nWalked. And typed on.');
+  assert.deepEqual([driver.getSnapshot().undone, driver.getSnapshot().offersUndo], [false, false]);
+});
+
+test('a change of seat saves the running take’s end under the seat it began under and forgets it', async () => {
+  const { store, client, events, awake, driver } = talking();
+  driver.press();
+  await settled();
+  const connection = client.start();
+  await settled();
+  connection.say({ type: 'turn', turn: 1, text: 'Walked.' });
+  await settled();
+  await driver.seatWillChange();
+  driver.seatSettled();
+  store.bound = 'binding-b';
+  assert.equal(store.text, 'Up early.\n\nWalked.');
+  assert.deepEqual([driver.getSnapshot().phase, driver.running, connection.closed, awake.kept.at(-1), client.cleared], [null, false, true, false, 1]);
+  assert.equal(named(events, 'journal_talk_ended')[0].cause, 'seat');
+});
+
+test('nothing the driver tells carries a word, a callId or the account', async () => {
+  const { client, capture, events, failures, driver } = talking();
+  driver.press();
+  await settled();
+  const connection = client.start();
+  await settled();
+  capture.frames(1_000_000, 12);
+  connection.say({ type: 'turn', turn: 1, text: 'Walked to the river.' });
+  await settled();
+  driver.end();
+  await settled();
+  connection.say({ type: 'end', end: { stop: 'completed', code: null, text: 'Walked to the river.', allowance: null } });
+  await settled();
+  const told = JSON.stringify([events, failures]);
+  for (const secret of ['Walked', 'river', 'call-1', 'account-a']) assert.ok(!told.includes(secret), secret);
+});
+
+test('a live door’s opening, its messages and a result read as Talk’s inputs', () => {
+  const end = (stop, code) => ({ stop, code, text: 'words', allowance: null });
+  assert.deepEqual([
+    TalkDriver.openingInput({ kind: 'failed', end: end('failed', 'busy') }, 'c'),
+    TalkDriver.openingInput({ kind: 'refused', failure: { code: null } }, 'c'),
+    TalkDriver.openingInput({ kind: 'lost', loss: 'refused' }, 'c'),
+    TalkDriver.openingInput({ kind: 'lost', loss: 'offline' }, 'c'),
+    TalkDriver.openingInput({ kind: 'lost', loss: 'cancelled' }, 'c'),
+    TalkDriver.openingInput({ kind: 'dropped', loss: 'wire' }, 'c'),
+    TalkDriver.openingInput({ kind: 'dropped', loss: 'transport' }, 'c'),
+  ], [
+    { kind: 'heard', callId: 'c', message: { type: 'failed', code: 'busy', text: 'words' } },
+    { kind: 'unopened', callId: 'c', code: 'offline' },
+    { kind: 'unopened', callId: 'c', code: 'busy' },
+    { kind: 'unopened', callId: 'c', code: 'offline' },
+    null,
+    { kind: 'unreadable', callId: 'c' },
+    { kind: 'lost', callId: 'c' },
+  ]);
+  assert.deepEqual([
+    TalkDriver.messageInput({ type: 'end', end: end('completed', null) }, 'c'),
+    TalkDriver.messageInput({ type: 'end', end: end('cut', 'idle') }, 'c'),
+    TalkDriver.messageInput({ type: 'end', end: end('failed', 'provider_failed') }, 'c'),
+    TalkDriver.messageInput({ type: 'lost', loss: 'backlog' }, 'c'),
+  ], [
+    { kind: 'heard', callId: 'c', message: { type: 'ended', code: null, text: 'words' } },
+    { kind: 'heard', callId: 'c', message: { type: 'ended', code: 'idle', text: 'words' } },
+    { kind: 'heard', callId: 'c', message: { type: 'failed', code: 'provider_failed', text: 'words' } },
+    { kind: 'lost', callId: 'c' },
+  ]);
+  assert.deepEqual(['answered', 'open', 'gone', 'unknown', 'unread'].map((kind) => TalkDriver.resultAnswer({ kind, end: end('completed', null) })),
+    [{ kind: 'message', text: 'words' }, { kind: 'conflict' }, { kind: 'resultGone' }, { kind: 'callUnknown' }, { kind: 'unread' }]);
+});
+
+test('the day’s lock is another tab’s while it holds it, and this tab’s own lock is not another’s', async () => {
+  const held = new Set();
+  const locks = {
+    async request(name, options, body) {
+      if (held.has(name)) return body(null);
+      held.add(name);
+      await body({ name });
+      held.delete(name);
+      return undefined;
+    },
+    async query() { return { held: [...held].map((name) => ({ name })) }; },
+  };
+  const timers = { setTimeout: (callback) => setImmediate(callback), setInterval: () => 1, clearInterval() {} };
+  const mine = new TabLock({ locks, Channel: null, timers });
+  const theirs = new TabLock({ locks, Channel: null, timers });
+  const seen = [];
+  theirs.watch('2026-12-06', (elsewhere) => seen.push(elsewhere));
+  assert.equal(await mine.hold('2026-12-06'), true);
+  assert.equal(await theirs.hold('2026-12-06'), false);
+  await theirs.look();
+  const own = [];
+  mine.watch('2026-12-06', (elsewhere) => own.push(elsewhere));
+  await settled();
+  mine.release();
+  await settled();
+  await theirs.look();
+  assert.deepEqual(seen, [false, true, false]);
+  assert.deepEqual(own, [false]);
+});

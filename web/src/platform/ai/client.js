@@ -51,6 +51,9 @@ export class AiClient {
     this.connections.clear();
   }
 
+  // A pass kept from before states the plan the seat held then: the next ask fetches a new one, and nothing under way is fenced.
+  forgetPass() { this.pass = null; this.passTask = null; }
+
   // `asking` says the pass is for a question not yet sent, the one request a signed-out seat's installation is issued for.
   async credential(use, version, generation, force = false, signal, asking = false) {
     if (generation !== this.generation) throw new TransportFailure('seat-changed');

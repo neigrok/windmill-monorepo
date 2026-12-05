@@ -29,7 +29,7 @@ const deviceZone = { offsetSeconds: (instant) => -new Date(instant.ms).getTimezo
 // The journal's runner over the engine, fenced on the binding (`activeBinding()`) its writer planned under: a write that
 // lands after a sign-in or a sign-out moved the seat, another tab's or the one that binds the anon replica in place
 // included, throws `ReplicaChanged` and writes nothing; a re-identify moves nothing.
-function journalRunner(engine, binding = engine.activeBinding(), snapshot) {
+export function journalRunner(engine, binding = engine.activeBinding(), snapshot) {
   const port = new EngineReplica(engine);
   return new ActionRunner({
     commit: (scope, body) => port.commit(scope, (views) => {
