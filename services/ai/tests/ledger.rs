@@ -1671,6 +1671,178 @@ async fn a_live_slice_the_soonest_grant_holds_only_part_of_spans_it_and_the_next
 }
 
 #[tokio::test]
+async fn a_session_that_returns_to_a_sooner_grant_gives_the_later_grant_two_legs() {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
+    let (november, november_15, december, december_15) = (
+        1_793_491_200_000,
+        1_794_700_800_000,
+        1_796_083_200_000,
+        1_797_292_800_000,
+    );
+    let now = november + 20 * 86_400_000;
+    for (reference, start, end, left) in [
+        ("sooner", november, december, 30_000_000_i64),
+        ("later", november_15, december_15, 7_000_000_000),
+    ] {
+        ledger
+            .fund(
+                Fund {
+                    reference: reference.to_owned(),
+                    account_id: "reenter".to_owned(),
+                    plan: Plan::One,
+                    period: Period::new(start, end).unwrap(),
+                },
+                start,
+            )
+            .await
+            .unwrap();
+        sqlx::query("UPDATE ai_budgets SET limit_nanos=$2 WHERE id=(SELECT budget_id FROM ai_grants WHERE reference=$1)")
+            .bind(reference)
+            .bind(left)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let identity = account("reenter", Plan::One);
+    let money = async || {
+        StoredGrant::of(&ledger, "reenter")
+            .await
+            .into_iter()
+            .map(|grant| (grant.reference, grant.spent.nanos(), grant.held.nanos()))
+            .collect::<Vec<_>>()
+    };
+    let pins = async |call: i64| {
+        sqlx::query_as::<_, (i64, String)>("SELECT p.reserved_before,g.reference FROM ai_call_budgets p JOIN ai_grants g ON g.budget_id=p.budget_id WHERE p.call_id=$1 ORDER BY p.reserved_before")
+            .bind(call)
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+    };
+    let other = admitted(
+        ledger
+            .admit(text(&identity, "other", 40_000, 1), now)
+            .await
+            .unwrap(),
+    );
+    ledger.dispatch(other.id, now).await.unwrap();
+    let session = admitted(
+        ledger
+            .admit(
+                Admission {
+                    attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
+                    identity: identity.clone(),
+                    caller_id: CallerId::new("live_call_identifier_back".to_owned()).unwrap(),
+                    label: "talk".to_owned(),
+                    requested: ModelClass::Small,
+                    expected_route: ModelRoute {
+                        provider: Provider::OpenAi,
+                        model: "gpt-live-transcribe".to_owned(),
+                        served: ModelClass::Small,
+                    },
+                    reservation: Reservation::Transcription,
+                },
+                now,
+            )
+            .await
+            .unwrap(),
+    );
+    ledger.dispatch(session.id, now).await.unwrap();
+    let opened = (pins(other.id).await, pins(session.id).await, money().await);
+    ledger
+        .settle(
+            other.id,
+            settlement(Charge::Usage(TokenUsage {
+                input: 20_000,
+                output: 0,
+                ..TokenUsage::default()
+            })),
+            now + 1_000,
+        )
+        .await
+        .unwrap();
+    let freed = money().await;
+    let extended = ledger
+        .extend_live(
+            session.id,
+            LiveProgress {
+                slice: 2,
+                audio_bytes: 48_002 * 30,
+                audio_seconds: 60,
+                turns: 30,
+            },
+            now + 60_000,
+        )
+        .await
+        .unwrap();
+    let after_slice = (pins(session.id).await, money().await);
+    let settled = ledger
+        .settle(
+            session.id,
+            settlement(Charge::Audio {
+                bytes: 48_002 * 45,
+                seconds: 90,
+                turns: 45,
+            }),
+            now + 90_000,
+        )
+        .await
+        .unwrap();
+    let result = (
+        opened,
+        freed,
+        extended.reservation.nanos(),
+        after_slice,
+        (settled.charged.nanos(), settled.legs),
+        money().await,
+        database.conservation().await,
+        budgets_out_of_step_with_their_calls(&pool, "reenter").await,
+    );
+    pool.close().await;
+    database.finish(ledger).await;
+    assert_eq!(
+        result,
+        (
+            (
+                vec![(0, "sooner".to_owned()), (30_000_000, "later".to_owned())],
+                vec![(0, "later".to_owned())],
+                vec![
+                    ("sooner".to_owned(), 0, 30_000_000),
+                    ("later".to_owned(), 0, 10_869_000 + 17_000_000),
+                ],
+            ),
+            vec![
+                ("sooner".to_owned(), 20_000_000, 0),
+                ("later".to_owned(), 0, 17_000_000),
+            ],
+            34_000_000,
+            (
+                vec![
+                    (0, "later".to_owned()),
+                    (17_000_000, "sooner".to_owned()),
+                    (27_000_000, "later".to_owned()),
+                ],
+                vec![
+                    ("sooner".to_owned(), 20_000_000, 10_000_000),
+                    ("later".to_owned(), 17_000_000, 7_000_000),
+                ],
+            ),
+            (25_500_000, 3),
+            vec![
+                ("sooner".to_owned(), 28_500_000, 0),
+                ("later".to_owned(), 17_000_000, 0),
+            ],
+            Vec::<String>::new(),
+            Vec::<String>::new(),
+        )
+    );
+}
+
+#[tokio::test]
 async fn a_grant_closed_while_a_call_holds_on_it_keeps_its_share_of_the_settlement() {
     let database = Database::new().await;
     let ledger = Ledger::connect(&database.url, tiers(), prices())

@@ -142,8 +142,8 @@ to it. `GrantsInForce::draw` fills the grants in order with the reservation, eac
 left and the next the rest, and `GrantsInForce::pins` turns that draw into the call's pins, one for
 each grant's share, which storage writes. A pin records where in the call's reservation its grant's
 leg begins (`reserved_before`). Every move of a call's money, from admission to correction, goes
-through `Legs`, which fills the legs in order, so each grant is charged once and only for the part
-of the reservation it gave.
+through `Legs`, which fills the legs in order, so each part of the reservation is charged once, to
+the grant that gave it, and a cost above the reservation to the last leg.
 
 Installation bindings are permanent. Separate monthly aggregates retain the installation's held
 and spent amounts independently of call-row retention. A free account counts its bound installations'

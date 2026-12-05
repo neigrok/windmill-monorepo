@@ -374,8 +374,8 @@ then by reference compared bytewise. Together they are what a call draws on:
 - When grants are in force and together they have less left than the call's least reservation,
   the call is refused `subject_exhausted`. When none is in force, the account is `free` (§3).
 - A live session draws each further slice the same way, at the instant the slice is reserved, so
-  one slice can span two grants (§6.6). A slice's share on the grant of the session's last leg
-  lengthens that leg.
+  one slice can span two grants (§6.6). A slice whose first share is on the grant of the
+  session's last leg lengthens that leg; every other share starts a leg.
 - The allowance sums what every grant in force has left (§6.3), which is the most a call can
   reserve.
 
@@ -1307,6 +1307,7 @@ The owner's rulings. All are settled.
 | R-17 | The order of the moves onto this service | Coach first; Talk on the iPhone and Echoes before the iOS release; the web's Talk after it. (2026-11-15, completed 2026-11-17) |
 | R-18 | Whose budget pays for work nobody waits on | Budgets of Windmill's own: one for each account, and shared ones across all accounts, apart from the person's allowance, a grant and the free budgets. Their amounts are the tier table's: $2 an account a month, $30 a month and $3 a day across all accounts, under a $1 hourly ceiling. (2026-11-17; amounts 2026-11-23) |
 | R-19 | Whether background work shares a person's calls in flight | It does not: one background call in flight an account, counted apart, with rate counters of its own. (2026-11-17) |
+| R-20 | How a call draws on the grants in force | As one group: a reservation fills them soonest-expiring first, each giving what it has left; a call is refused only when they hold less together than its least reservation. (2026-12-05) |
 
 What this service does differently from the backend's ledger, beyond moving it:
 
