@@ -680,7 +680,10 @@ latency intent, not a conformance item (§11):
   the entries the journal's acts name, since resolving an entry changes neither. A slice resolves one
   entry at least, whose own read grows with its deltas: in the pull after 5,000 entries of one birth and a Delete of all 5,000,
   each slice of the births holds the writer at most about 18 ms on the M3 Pro Mac, and the slice that
-  resolves the Delete about 50 ms.
+  resolves the Delete about 50 ms. The Swift store's page chunk and live frame read the journal only
+  where they may end a scope (a gone or not-found page, or a dead governing row among their rows), which
+  takes that scope's values out of it; any other reads its rows and entries alone, so beside the
+  Delete of 5,000 journaled the chunk of that pull holds the writer about 13 ms on the M3 Pro Mac.
   Every other step stays one transaction, an epoch change (§7.5 step 1), a staging swap and the
   transactions of §7.10 and §7.11 among them. The rule bounds a transaction's time, not its rows: how
   many rows a chunk takes, or entries a slice or batch, is the implementation's.
