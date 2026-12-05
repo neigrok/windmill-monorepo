@@ -494,7 +494,9 @@ public struct PushPlanner: Sendable {
   func refuse(_ localId: String, code: RefusalCode, detail: JSON?, lastN: Int64, in replica: inout LoadedReplica,
               instance: Instance) throws {
     guard let entry = replica.entry(localId) else { return }
-    if let origin = entry.orphanOf { return try refuseOrphan(entry, of: origin, by: .refuse, in: &replica) }
+    if let origin = entry.orphanOf {
+      return try refuseOrphan(entry, of: origin, by: .refuse, code: code, detail: detail, in: &replica, at: instance.deviceNow)
+    }
     if code == .clockSkew { return try recoverSkew(localId, lastN: lastN, in: &replica, instance: instance) }
     if code == .baseUnknown { return try recoverBase(localId, in: &replica) }
     try remove(entry, by: .refuse, code: code, detail: detail, in: &replica, at: instance.deviceNow)
@@ -504,7 +506,9 @@ public struct PushPlanner: Sendable {
   // would end it: an orphan into its origin's notice, any other entry with a notice of its own.
   func refuseOutgrown(_ entry: OutboxEntry, in replica: inout LoadedReplica, at deviceNow: Int64) throws {
     try writeCommandRefusal(entry, code: .tooLarge, in: &replica)
-    if let origin = entry.orphanOf { return try refuseOrphan(entry, of: origin, by: .outgrown, in: &replica) }
+    if let origin = entry.orphanOf {
+      return try refuseOrphan(entry, of: origin, by: .outgrown, code: .tooLarge, detail: nil, in: &replica, at: deviceNow)
+    }
     try remove(entry, by: .outgrown, code: .tooLarge, detail: nil, in: &replica, at: deviceNow)
   }
 
@@ -521,17 +525,20 @@ public struct PushPlanner: Sendable {
   }
 
   // An orphan's refusal ends it by `event` with no notice of its own; its held-back dependents fold into its origin's
-  // notice, its whole content their source. That notice is never deleted while an orphan names it (D-17), and new
-  // dependents show it again if it was dismissed.
-  func refuseOrphan(_ orphan: OutboxEntry, of origin: String, by event: IntentEvent, in replica: inout LoadedReplica) throws {
+  // notice, its whole content their source, and show that notice again if it was dismissed. An origin notice that is
+  // gone or does not decode shows nothing, the orphan's content included, so the orphan is refused as an entry of its
+  // own: its notice, under `code`, holds its content and its dependents, and the origin's stays as stored (§7.6).
+  func refuseOrphan(_ orphan: OutboxEntry, of origin: String, by event: IntentEvent, code: RefusalCode, detail: JSON?,
+                    in replica: inout LoadedReplica, at deviceNow: Int64) throws {
+    let id = "notice:\(origin)"
+    guard let notice = replica.notices.first(where: { $0.id.utf8.elementsEqual(id.utf8) }) else {
+      replica.update(entry: orphan.localId) { $0.orphanOf = nil }
+      return try remove(orphan, by: event, code: code, detail: detail, in: &replica, at: deviceNow)
+    }
     try replica.move(orphan.localId, event)
     let dependents = try foldDependents(of: orphan, into: origin, in: &replica)
     replica.settleEnded(code: "refused")
     guard !dependents.isEmpty else { return }
-    let id = "notice:\(origin)"
-    guard let notice = replica.notices.first(where: { $0.id.utf8.elementsEqual(id.utf8) }) else {
-      throw TransitionError(description: "\(id), which \(orphan.localId)'s orphanOf names, is gone (D-17 keeps it)")
-    }
     var content = notice.content
     content.dependents += dependents
     replica.apply(.putNotice(Notice(

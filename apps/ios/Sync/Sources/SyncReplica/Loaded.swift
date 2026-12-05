@@ -27,9 +27,9 @@ public struct LoadedReplica: Sendable {
   public private(set) var spent: [ScopeRef: [RecordKey: SpentID]]
   public private(set) var cursors: [ScopeRef: CursorRecord]
   public private(set) var known: [ScopeRef: KnownKind]
-  private(set) var loadedNotices: [Notice]?
-  // The stored notices the load could not decode, which no read shows and no write touches (engine.md §7.6).
-  public private(set) var unreadNotices: [UnreadNotice]
+  // Every stored notice in the order they were written, those that decode and those that do not (engine.md §7.6); nil
+  // when the load did not read them.
+  public private(set) var storedNotices: [StoredNotice]?
   public private(set) var deviceRows: [String: JSON.Object]
   // K-3 the journal (§7.3 Undo of an act) as the load read it.
   private(set) var loadedJournal: LoadedJournal
@@ -44,7 +44,8 @@ public struct LoadedReplica: Sendable {
   public internal(set) var isActive: Bool
 
   // Cursors, known scopes and staging digests are always loaded whole; rows, outbox entries, notices and the journal as a
-  // planner needs, `notices` nil when they were not loaded. Device rows are keyed by product, then by their key's bytes.
+  // planner needs, `notices` nil when they were not loaded; `unreadNotices` stand after them. Device rows are keyed by
+  // product, then by their key's bytes.
   public init(meta: ReplicaMeta, outbox: [IndexedEntry] = [], excerpts: [EntryExcerpt] = [], entries: EntrySelection = .every,
               unreadCommitOrder: Int64 = 0, leftReadyUnread: Bool = false,
               projectionTargets: [ScopeRef] = [], confirmed: [ScopeRef: Rows] = [:], visibleBounds: [ScopeRef: [String: Int]] = [:],
@@ -64,8 +65,7 @@ public struct LoadedReplica: Sendable {
     self.spent = spent
     self.cursors = cursors
     self.known = known
-    loadedNotices = notices
-    self.unreadNotices = unreadNotices
+    storedNotices = notices.map { $0.map(StoredNotice.read) + unreadNotices.map(StoredNotice.unread) }
     self.deviceRows = deviceRows
     loadedJournal = journal
     loadedUnsettledRequests = (journal.readJournal?.inverses ?? []).filter { $0.state != .settled }.map(\.requestId)
@@ -278,9 +278,12 @@ public struct LoadedReplica: Sendable {
 
   // Reading notices a load did not cover is a loader bug, and traps.
   public var notices: [Notice] {
-    guard let loadedNotices else { preconditionFailure("the notices of \(meta.replica) were read but not loaded") }
-    return loadedNotices
+    guard let storedNotices else { preconditionFailure("the notices of \(meta.replica) were read but not loaded") }
+    return storedNotices.compactMap(\.read)
   }
+
+  // The stored notices the load could not decode, which no read shows and no write touches (engine.md §7.6).
+  public var unreadNotices: [UnreadNotice] { storedNotices?.compactMap(\.unread) ?? [] }
 
   // §7.6: one product's notices, but those dismissed (D-17); `unreadNotices` holds the ones no read can decode.
   public func notices(of product: String) -> [Notice] {
@@ -403,15 +406,15 @@ public struct LoadedReplica: Sendable {
       }
     case .deleteCancellation(let id): journal.cancellations.removeAll { $0.inverseActId.isSameID(as: id) }
     case .putNotice(let notice):
-      if let index = loadedNotices?.firstIndex(where: { $0.id.utf8.elementsEqual(notice.id.utf8) }) {
-        loadedNotices?[index] = notice
+      if let index = storedNotices?.firstIndex(where: { $0.read?.id.utf8.elementsEqual(notice.id.utf8) == true }) {
+        storedNotices?[index] = .read(notice)
       } else {
-        loadedNotices?.append(notice)
+        storedNotices?.append(.read(notice))
       }
     case .moveNotice(let notice):
-      loadedNotices?.removeAll { $0.id.utf8.elementsEqual(notice.id.utf8) }
-      loadedNotices?.append(notice)
-    case .moveUnreadNotice(let notice), .restoreUnreadNotice(let notice): unreadNotices.append(notice)
+      storedNotices?.removeAll { $0.read?.id.utf8.elementsEqual(notice.id.utf8) == true }
+      storedNotices?.append(.read(notice))
+    case .moveUnreadNotice(let notice), .restoreUnreadNotice(let notice): storedNotices?.append(.unread(notice))
     case .putDeviceRow(let product, let key, let value): deviceRows[product, default: JSON.Object()][key] = value
     case .deleteDeviceRow(let product, let key): deviceRows[product]?[key] = nil
     case .deleteDeviceRows(let product): deviceRows[product] = nil
@@ -699,9 +702,11 @@ extension LoadedReplica {
         rows: Rows(try staged.member("rows").asArray().map { try Row(json: $0) }))
     }
     // A stored notice that does not decode is kept apart, as stored (§7.6).
-    let notices = try (object["notices"]?.asArray() ?? []).map { stored -> (read: Notice?, unread: UnreadNotice?) in
-      guard let notice = try? Notice(json: stored, registry: registry) else { return (nil, UnreadNotice(id: try? stored["id"]?.asString(), stored: stored)) }
-      return (notice, nil)
+    let notices = try (object["notices"]?.asArray() ?? []).map { stored -> StoredNotice in
+      guard let notice = try? Notice(json: stored, registry: registry) else {
+        return .unread(UnreadNotice(id: try? stored["id"]?.asString(), stored: stored))
+      }
+      return .read(notice)
     }
     self.init(
       meta: try ReplicaMeta(json: object.member("meta")),
@@ -716,7 +721,6 @@ extension LoadedReplica {
         guard let known = KnownKind(rawValue: try kind.asString()) else { throw JSONError.shape("not a known-scope kind") }
         return (scope, known)
       }),
-      notices: notices.compactMap(\.read), unreadNotices: notices.compactMap(\.unread),
       deviceRows: try JSON.map(object["device"]) { try $0.asObject() },
       journal: .whole(Journal(
         acts: try (object["journal"]?.asArray() ?? []).map { (act: JSON) throws -> ReversibleAct in try ReversibleAct(json: act) },
@@ -725,6 +729,7 @@ extension LoadedReplica {
           try CancellationReceipt(json: receipt)
         })),
       wholeScopes: true)
+    storedNotices = notices
   }
 
   // Empty parts are left out; rows sort by record, the outbox by commit order, notices in the order they were written.
@@ -739,8 +744,8 @@ extension LoadedReplica {
     object["staging"] = byScope(staging.mapValues { ["digest": .string($0.digest.hex), "rows": .array($0.rows.all.map(\.json))] })
     object["known"] = byScope(known.mapValues { .string($0.rawValue) })
     object["outbox"] = outbox.isEmpty ? nil : .array(outbox.map(\.json))
-    let storedNotices = notices.map(\.storedJSON) + unreadNotices.compactMap(\.stored)
-    object["notices"] = storedNotices.isEmpty ? nil : .array(storedNotices)
+    let notices = (storedNotices ?? []).compactMap { $0.read?.storedJSON ?? $0.unread?.stored }
+    object["notices"] = notices.isEmpty ? nil : .array(notices)
     let device = deviceRows.compactMapValues { $0.isEmpty ? nil : JSON.object($0) }
     object["device"] = JSON.object(from: device) { $0 }
     let stored = journal.json

@@ -902,6 +902,16 @@ public struct UnreadNotice: Sendable, Hashable {
   }
 }
 
+// A replica's stored notice as a load found it, kept in the order notices were written: one that decodes, or one that
+// does not, as stored.
+public enum StoredNotice: Sendable, Hashable {
+  case read(Notice)
+  case unread(UnreadNotice)
+
+  public var read: Notice? { if case .read(let notice) = self { notice } else { nil } }
+  public var unread: UnreadNotice? { if case .unread(let notice) = self { notice } else { nil } }
+}
+
 // MARK: - What planners are given
 
 // A planner's bounds.

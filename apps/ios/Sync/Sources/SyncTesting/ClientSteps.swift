@@ -759,7 +759,12 @@ extension ReplicaBatch {
       }
       for (scope, ids) in replica.spent { writes += ids.values.map { .putSpent(scope, $0) } }
       for (scope, kind) in replica.known { writes.append(.putKnown(scope, kind)) }
-      writes += replica.notices.map { .putNotice($0) } + replica.unreadNotices.map { .restoreUnreadNotice($0) }
+      writes += (replica.storedNotices ?? []).map { stored in
+        switch stored {
+        case .read(let notice): .putNotice(notice)
+        case .unread(let notice): .restoreUnreadNotice(notice)
+        }
+      }
       writes += replica.journal.acts.map { .putAct($0) } + replica.journal.inverses.map { .putInverse($0) }
         + replica.journal.cancellations.map { .putCancellation($0) }
       for (product, rows) in replica.deviceRows { writes += rows.members.map { .putDeviceRow(product: product, key: $0.key, $0.value) } }
