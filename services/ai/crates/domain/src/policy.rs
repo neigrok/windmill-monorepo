@@ -1,7 +1,30 @@
 use crate::{
-    Budget, BudgetKind, ModelClass, ModelRoute, NanoUsd, Provider, StaticCode, TextBudget, Tier,
-    TokenUsage,
+    Budget, BudgetKind, LIVE_SLICE, ModelRoute, NanoUsd, StaticCode, TextBudget, TokenUsage,
+    codes::labels,
 };
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tier {
+    Anonymous,
+    Free,
+    One,
+    Background,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModelClass {
+    Large,
+    Medium,
+    Small,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Provider {
+    Anthropic,
+    OpenAi,
+}
+
+labels!(Tier, Tier::Anonymous => "anonymous", Tier::Free => "free", Tier::One => "one", Tier::Background => "background");
+labels!(ModelClass, ModelClass::Large => "large", ModelClass::Medium => "medium", ModelClass::Small => "small");
+labels!(Provider, Provider::Anthropic => "anthropic", Provider::OpenAi => "openai");
 
 #[derive(Clone, Debug)]
 pub struct PoolRule {
@@ -196,6 +219,8 @@ impl TierTable {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PolicyRule(pub &'static str);
 
+const SECONDS_PER_MINUTE: u64 = 60;
+
 #[derive(Clone, Copy, Debug)]
 pub struct TokenRates {
     pub input: NanoUsd,
@@ -256,7 +281,19 @@ impl ModelPrice {
     }
 
     pub fn audio_cost(&self, seconds: u64) -> Result<NanoUsd, StaticCode> {
-        self.audio_rate()?.ratio_ceil(seconds, 60)
+        self.audio_rate()?.ratio_ceil(seconds, SECONDS_PER_MINUTE)
+    }
+
+    pub fn reserve_audio(&self, slices: u32) -> Result<NanoUsd, StaticCode> {
+        self.audio_cost(u64::from(slices) * LIVE_SLICE)
+    }
+
+    pub fn audio_seconds(&self, amount: NanoUsd) -> Result<u64, StaticCode> {
+        let rate = self.audio_rate()?.nanos().max(1);
+        Ok(u64::try_from(
+            i128::from(amount.nanos()) * i128::from(SECONDS_PER_MINUTE) / i128::from(rate),
+        )
+        .unwrap_or(u64::MAX))
     }
 
     pub fn reserve_text(
@@ -365,34 +402,4 @@ impl PriceBook {
         }
         Ok(())
     }
-}
-
-pub fn rounded_audio_seconds(turn_bytes: &[u64]) -> Result<u64, StaticCode> {
-    turn_bytes.iter().try_fold(0_u64, |total, bytes| {
-        if bytes % 2 != 0 {
-            return Err(StaticCode::InvalidRequest);
-        }
-        let seconds = bytes
-            .checked_add(47_999)
-            .ok_or(StaticCode::InvalidRequest)?
-            / 48_000;
-        total.checked_add(seconds).ok_or(StaticCode::InvalidRequest)
-    })
-}
-
-pub fn validate_audio(bytes: u64, seconds: u64, turns: u32) -> Result<(), StaticCode> {
-    if bytes == 0 {
-        if seconds == 0 && turns == 0 {
-            return Ok(());
-        }
-        return Err(StaticCode::InvalidRequest);
-    }
-    let minimum = rounded_audio_seconds(&[bytes])?;
-    let maximum = minimum
-        .checked_add(u64::from(turns.saturating_sub(1)))
-        .ok_or(StaticCode::InvalidRequest)?;
-    if turns == 0 || seconds < minimum || seconds > maximum || u64::from(turns) > seconds {
-        return Err(StaticCode::InvalidRequest);
-    }
-    Ok(())
 }

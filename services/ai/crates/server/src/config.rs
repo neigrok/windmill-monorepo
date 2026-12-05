@@ -1,4 +1,5 @@
 use crate::pass::{Environment, PassVerifier};
+use ai_domain::AUDIO_BYTES_PER_SECOND;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sentry::types::Dsn;
 use std::{collections::BTreeMap, net::SocketAddr, sync::Arc, time::Duration};
@@ -37,7 +38,6 @@ pub const ARRIVING_SHARE: usize = 16 * 1024 * 1024;
 pub const WAITING_PER_PRINCIPAL: usize = 8;
 pub const WAITING_BOUND: Duration = Duration::from_secs(BODY_DEADLINE.as_secs() + 5);
 pub const LIVE_SESSIONS_MAX: usize = 64;
-pub const LIVE_SLICE: u64 = 60;
 pub const MAX_SESSION: Duration = Duration::from_secs(55 * 60);
 pub const LIVE_IDLE: Duration = Duration::from_secs(60);
 pub const LIVE_EXTEND: Duration = Duration::from_secs(5);
@@ -47,7 +47,7 @@ pub const LIVE_QUIET: Duration = Duration::from_secs(5);
 pub const LIVE_PONG: Duration = Duration::from_secs(20);
 pub const LIVE_BURST: u64 = 10;
 pub const LIVE_SILENT: u64 = 180;
-pub const AUDIO_BYTES_PER_SECOND: u64 = 48_000;
+pub const MAX_TURN: u64 = 60 * AUDIO_BYTES_PER_SECOND;
 
 pub struct Config {
     pub public_address: SocketAddr,

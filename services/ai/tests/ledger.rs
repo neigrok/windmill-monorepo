@@ -4239,6 +4239,72 @@ async fn a_write_abandoned_while_its_transaction_opened_leaves_none_open_for_the
 }
 
 #[tokio::test]
+async fn a_settled_call_whose_price_row_is_gone_still_replays_and_a_reserved_one_still_conflicts() {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let identity = account(&uuid::Uuid::new_v4().to_string(), Plan::None);
+    let now = 1_794_700_800_000;
+    let usage = Charge::Usage(TokenUsage {
+        input: 900,
+        output: 200,
+        ..TokenUsage::default()
+    });
+    let settled = admitted(
+        ledger
+            .admit(text(&identity, "settled", 900, 200), now)
+            .await
+            .unwrap(),
+    );
+    ledger.dispatch(settled.id, now + 1).await.unwrap();
+    let first = ledger
+        .settle(settled.id, settlement(usage), now + 2)
+        .await
+        .unwrap();
+    let reserved = admitted(
+        ledger
+            .admit(text(&identity, "reserved", 10, 10), now + 3)
+            .await
+            .unwrap(),
+    );
+    let control = sqlx::PgPool::connect(&database.url).await.unwrap();
+    sqlx::query("DELETE FROM ai_call_prices WHERE call_id = ANY($1)")
+        .bind(vec![settled.id, reserved.id])
+        .execute(&control)
+        .await
+        .unwrap();
+    control.close().await;
+    let replay = ledger
+        .settle(settled.id, settlement(usage), now + 4)
+        .await
+        .map(|outcome| {
+            (
+                outcome.state,
+                outcome.charged.nanos(),
+                outcome.excess.nanos(),
+                outcome.replay,
+                outcome.legs,
+            )
+        });
+    let conflict = ledger
+        .settle(reserved.id, settlement(usage), now + 5)
+        .await
+        .map(|outcome| outcome.state);
+    assert_eq!(
+        ((first.charged.nanos(), first.replay), replay, conflict),
+        (
+            (1_900_000, false),
+            Ok((CallState::Settled, 1_900_000, 0, true, 1)),
+            Err(LedgerError::Refused(StaticCode::Conflict))
+        )
+    );
+    assert_eq!(database.conservation().await, Vec::<String>::new());
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
 async fn settlement_transaction_failure_rolls_back_money_and_retries_once() {
     let database = Database::new().await;
     let ledger = Ledger::connect(&database.url, tiers(), prices())

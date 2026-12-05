@@ -84,6 +84,10 @@ impl NanoUsd {
         )
     }
 
+    pub fn saturating_add(self, other: Self) -> Self {
+        Self(self.0.saturating_add(other.0))
+    }
+
     pub fn ratio_ceil(self, numerator: u64, denominator: u64) -> Result<Self, StaticCode> {
         if denominator == 0 {
             return Err(StaticCode::InvalidRequest);

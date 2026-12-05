@@ -88,20 +88,11 @@ impl Transcript {
         }
     }
     fn seconds(&self) -> u64 {
-        self.turns
-            .iter()
-            .map(|turn| turn.bytes.div_ceil(AUDIO_BYTES_PER_SECOND))
-            .sum()
+        self.turns.iter().map(|turn| turn_seconds(turn.bytes)).sum()
     }
     fn candidate_seconds(&self, bytes: u64) -> u64 {
-        self.seconds()
-            - self
-                .turns
-                .last()
-                .unwrap()
-                .bytes
-                .div_ceil(AUDIO_BYTES_PER_SECOND)
-            + (self.turns.last().unwrap().bytes + bytes).div_ceil(AUDIO_BYTES_PER_SECOND)
+        let last = self.turns.last().unwrap().bytes;
+        self.seconds() - turn_seconds(last) + turn_seconds(last + bytes)
     }
     fn text(&self) -> String {
         self.turns
@@ -601,15 +592,10 @@ async fn session(
             .prices
             .model(call.route.provider, &call.route.model)
             .ok()
-            .and_then(|price| price.audio_rate().ok())
-            .map(|rate| {
-                u64::try_from(
-                    u128::try_from(a.remaining.nanos().saturating_add(call.reservation.nanos()))
-                        .unwrap_or_default()
-                        * 60
-                        / u128::try_from(rate.nanos().max(1)).unwrap_or(1),
-                )
-                .unwrap_or(u64::MAX)
+            .and_then(|price| {
+                price
+                    .audio_seconds(a.remaining.saturating_add(call.reservation))
+                    .ok()
             })
     })
     .unwrap_or(LIVE_SLICE);
@@ -652,10 +638,10 @@ async fn session(
                         }
                         let mut offset=0;let mut fault=None;
                         while offset<bytes.len(){
-                            let room=(60*AUDIO_BYTES_PER_SECOND-transcript.turns.last().unwrap().bytes) as usize;
+                            let room=(MAX_TURN-transcript.turns.last().unwrap().bytes) as usize;
                             let length=(bytes.len()-offset).min(room);
                             let candidate=transcript.candidate_seconds(length as u64);
-                            if candidate>u64::from(call.slices)*LIVE_SLICE{
+                            if candidate>call.reserved_seconds(){
                                 let progress=LiveProgress{slice:call.slices+1,audio_bytes:transcript.bytes,audio_seconds:transcript.seconds(),turns:transcript.completed_turns()};
                                 match tokio::time::timeout(LIVE_EXTEND,service.ledger.extend_live(call.id,progress,service.now())).await{
                                     Ok(Ok(value))=>call=value,Ok(Err(code))=>{fault=Some(slice_refusal(code,call.id,call.route.provider));break;},Err(_)=>{fault=Some(slice_refusal(Cause::Deadline.into(),call.id,call.route.provider));break;}
@@ -663,7 +649,7 @@ async fn session(
                             }
                             if let Err(stopped)=write_while_active(&service,deadline,transcript.forward(&mut provider,&bytes[offset..offset+length])).await{fault=Some(stopped);break;}
                             offset+=length;
-                            if (transcript.turns.last().unwrap().bytes==60*AUDIO_BYTES_PER_SECOND||(transcript.pending_commit&&transcript.turns.last().unwrap().bytes>=AUDIO_BYTES_PER_SECOND)) && let Err(stopped)=write_while_active(&service,deadline,transcript.commit(&mut provider,false)).await{fault=Some(stopped);break;}
+                            if (transcript.turns.last().unwrap().bytes==MAX_TURN||(transcript.pending_commit&&transcript.turns.last().unwrap().bytes>=AUDIO_BYTES_PER_SECOND)) && let Err(stopped)=write_while_active(&service,deadline,transcript.commit(&mut provider,false)).await{fault=Some(stopped);break;}
                         }
                         if let Some(stopped)=fault{break stopped;}
                         quiet_since=Some(Instant::now());

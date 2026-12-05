@@ -39,8 +39,7 @@ impl Session {
 pub struct Ledger {
     pool: PgPool,
     writer: Arc<Mutex<Option<Session>>>,
-    tiers: Arc<TierTable>,
-    prices: Arc<PriceBook>,
+    accounting: Arc<Accounting>,
     instance: Arc<String>,
 }
 
@@ -50,9 +49,7 @@ impl Ledger {
         tiers: TierTable,
         prices: PriceBook,
     ) -> Result<Self, LedgerError> {
-        tiers
-            .validate(&prices)
-            .map_err(|_| StaticCode::InvalidRequest)?;
+        let accounting = Accounting::new(tiers, prices).map_err(|_| StaticCode::InvalidRequest)?;
         let options = PgConnectOptions::from_str(url)?.disable_statement_logging();
         let pool = PgPoolOptions::new()
             .max_connections(8)
@@ -80,8 +77,7 @@ impl Ledger {
         Ok(Self {
             pool,
             writer: Arc::new(Mutex::new(None)),
-            tiers: Arc::new(tiers),
-            prices: Arc::new(prices),
+            accounting: Arc::new(accounting),
             instance: Arc::new(uuid::Uuid::new_v4().to_string()),
         })
     }
@@ -139,14 +135,8 @@ impl Ledger {
 
     pub async fn prepare(&self, identity: &Identity, now: i64) -> Result<Preparation, LedgerError> {
         let mut result = Preparation::default();
-        if identity.background() {
-            return Ok(result);
-        }
-        let Principal::Account(account) = &identity.principal else {
-            return Ok(result);
-        };
-        if let Some(installation) = &identity.installation {
-            Principal::new("installation", installation.clone())?;
+        if let Some(installation) = identity.binding()? {
+            let account = identity.principal.id();
             let binding = "SELECT account_id FROM ai_bindings WHERE installation_id=$1";
             let mut bound: Option<String> = sqlx::query_scalar(binding)
                 .bind(installation)
@@ -167,15 +157,15 @@ impl Ledger {
                 })
                 .await?;
             }
-            if bound.is_some_and(|existing| existing != *account) {
+            if bound.is_some_and(|existing| existing != account) {
                 result.events.push(LedgerEvent::InstallationBind {
                     outcome: "binding_contradiction",
                 });
             }
         }
-        if !(identity.owner_grant && identity.plan == Plan::One) {
+        let Some(account) = identity.owner_grant_account() else {
             return Ok(result);
-        }
+        };
         let mut connection = self.pool.acquire().await?;
         if !grants_in_force(&mut connection, account, now, Purpose::Read)
             .await?
@@ -197,27 +187,17 @@ impl Ledger {
             .bind(month.start)
             .fetch_one(&mut *tx)
             .await?;
-            match owner_grant(
+            match self.accounting.owner_grant(
                 active,
                 prior,
                 u64::try_from(count).map_err(|_| Cause::Decode)?,
-                self.tiers.owner_grants_max,
             ) {
                 OwnerGrantDecision::Existing => {}
                 OwnerGrantDecision::Cap => result.events.push(LedgerEvent::OwnerGrant {
                     outcome: "owner_grant_cap",
                 }),
                 OwnerGrantDecision::Fund => {
-                    let reference = format!("{}:{}:{}", account.len(), account, month.start);
-                    create_grant(
-                        &mut tx,
-                        &reference,
-                        account,
-                        GrantSource::Owner,
-                        month,
-                        self.tiers.row(Tier::One)?.amount,
-                    )
-                    .await?;
+                    create_grant(&mut tx, &self.accounting.owner_funding(account, month)?).await?;
                     result
                         .events
                         .push(LedgerEvent::OwnerGrant { outcome: "ok" });
@@ -243,52 +223,11 @@ impl Ledger {
             .pool
             .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .await?;
-        let scope = scope(&mut tx, &self.tiers, identity, now, Purpose::Read).await?;
-        let own = scope.own.balance()?;
-        let row = self.tiers.row(scope.tier)?;
-        let mut code = StaticCode::Ok;
-        let mut budget_resets_at = None;
-        if scope.bound {
-            code = StaticCode::DeviceBound;
-        } else if scope.in_flight >= i64::from(row.in_flight) {
-            code = StaticCode::ConcurrencyExhausted;
-        } else if own.remaining == NanoUsd::ZERO {
-            code = own.kind.refusal();
-            budget_resets_at = own.resets_at;
-        } else {
-            for budget in scope.month.iter().chain(&scope.day) {
-                if budget.limit.remaining(budget.spent, budget.held)? == NanoUsd::ZERO {
-                    code = budget.kind.refusal();
-                    budget_resets_at = budget.period.map(|period| period.end);
-                    break;
-                }
-            }
-            if code == StaticCode::Ok
-                && scope
-                    .hour
-                    .as_ref()
-                    .map(BackgroundCeiling::remaining)
-                    .transpose()?
-                    == Some(NanoUsd::ZERO)
-            {
-                code = StaticCode::BackgroundHour;
-            }
-        }
-        let result = Allowance {
-            tier: scope.tier,
-            period: scope.period,
-            limit: own.limit,
-            used: own.spent,
-            reserved: own.held,
-            remaining: own.remaining,
-            resets_at: own.resets_at,
-            budget_resets_at,
-            code,
-            text: row.text,
-            transcription: row.transcription,
-        };
+        let allowance = scope(&mut tx, &self.accounting, identity, now, Purpose::Read)
+            .await?
+            .allowance()?;
         tx.commit().await?;
-        Ok(result)
+        Ok(allowance)
     }
 
     pub async fn admit(
@@ -304,76 +243,33 @@ impl Ledger {
                 replay_call(call.capability, capability)?;
                 return Ok(AdmissionOutcome::Existing(call));
             }
-            let scope = scope(&mut tx, &self.tiers, &request.identity, now, Purpose::Admit).await?;
-            let rule = self.tiers.row(scope.tier)?;
-            admission_gate(
-                scope.bound,
-                capability,
-                rule,
-                u64::try_from(scope.in_flight).map_err(|_| Cause::Decode)?,
-            )?;
-            let route = match capability {
-                Capability::Text => self.tiers.route(scope.tier, request.requested)?,
-                Capability::Transcription => ModelRoute {
-                    provider: self.tiers.transcription.provider,
-                    model: self.tiers.transcription.model.clone(),
-                    served: request.requested,
-                },
-            };
+            let scope = scope(&mut tx, &self.accounting, &request.identity, now, Purpose::Admit).await?;
+            let route = self.accounting.route(&scope, &request)?;
             if route != request.expected_route {
                 return Err(Cause::StaleRoute.into());
             }
-            if fuse(&mut tx, route.provider, self.tiers.hourly_fuse, now)
-                .await?
-                .paused
-            {
-                return Err(StaticCode::Paused.into());
-            }
-            let price = self.prices.model(route.provider, &route.model)?;
-            let (max_tokens, reservation, slices, own) = match request.reservation {
-                Reservation::Text(text) => {
-                    let text = price.reserve_text(text, rule.output_ceiling)?;
-                    let own = scope.own.draw(text.least()?)?;
-                    let (cap, cost) = text.fit(&scope.limits(&own)?)?;
-                    (
-                        Some(i32::try_from(cap).map_err(|_| StaticCode::InvalidRequest)?),
-                        cost,
-                        0_i32,
-                        own,
-                    )
-                }
-                Reservation::Transcription => {
-                    let cost = price.audio_rate()?;
-                    let own = scope.own.draw(cost)?;
-                    for (remaining, refusal) in &scope.limits(&own)? {
-                        if cost > *remaining {
-                            return Err((*refusal).into());
-                        }
-                    }
-                    (None, cost, 1_i32, own)
-                }
-            };
-            let month = Period::month(now)?;
+            let fuse = fuse(&mut tx, &self.accounting, route.provider, now).await?;
+            let plan = self.accounting.admission(&scope, &request, route, &fuse, now)?;
             let row = sqlx::query("INSERT INTO ai_calls(principal_kind,principal_id,caller_id,capability,tier,requested,provider,model,served,price_version,label,client,state,reservation,held,max_tokens,slices,month_start,instance,created_at,attempt) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'reserved',$13,$13,$14,$15,$16,$17,$18,$19) RETURNING *")
-                .bind(request.identity.principal.kind()).bind(request.identity.principal.id()).bind(request.caller_id.as_str()).bind(capability.as_str()).bind(scope.tier.as_str()).bind(request.requested.as_str()).bind(route.provider.as_str()).bind(&route.model).bind(route.served.as_str()).bind(&self.prices.version).bind(self.tiers.label(&request.label)).bind(request.identity.client.as_str()).bind(reservation.nanos()).bind(max_tokens).bind(slices).bind(month.start).bind(self.instance.as_str()).bind(now).bind(request.attempt.as_str()).fetch_one(&mut *tx).await?;
+                .bind(request.identity.principal.kind()).bind(request.identity.principal.id()).bind(request.caller_id.as_str()).bind(capability.as_str()).bind(plan.tier.as_str()).bind(request.requested.as_str()).bind(plan.route.provider.as_str()).bind(&plan.route.model).bind(plan.route.served.as_str()).bind(plan.price_version).bind(&plan.label).bind(request.identity.client.as_str()).bind(plan.reservation.nanos()).bind(plan.max_tokens.map(i32::try_from).transpose().map_err(|_| StaticCode::InvalidRequest)?).bind(i32::try_from(plan.slices).map_err(|_| StaticCode::InvalidRequest)?).bind(plan.month.start).bind(self.instance.as_str()).bind(now).bind(request.attempt.as_str()).fetch_one(&mut *tx).await?;
             let call = rows::call(&row)?;
-            for budget in scope.budgets(&own) {
+            for budget in &plan.budgets {
                 sqlx::query("INSERT INTO ai_call_budgets(call_id,budget_id) VALUES($1,$2)")
                     .bind(call.id)
                     .bind(budget.id.ok_or(Cause::Invariant)?)
                     .execute(&mut *tx)
                     .await?;
             }
-            snapshot_price(&mut tx, call.id, price).await?;
+            snapshot_price(&mut tx, call.id, plan.price).await?;
             move_money(
                 &mut tx,
-                &self.tiers,
+                &self.accounting,
                 &call,
-                month.start,
+                plan.month.start,
                 Draw::default(),
                 Draw {
                     spent: NanoUsd::ZERO,
-                    held: reservation,
+                    held: plan.reservation,
                 },
                 now,
             )
@@ -396,19 +292,7 @@ impl Ledger {
                 return Ok(None);
             };
             let id: i64 = rows::value(&row, "id")?;
-            settle(
-                &mut tx,
-                &self.tiers,
-                &row,
-                Settlement {
-                    charge: Charge::Unconsumed,
-                    stop: None,
-                    code: Some(StaticCode::AccountingUnavailable),
-                    provider_request_id: None,
-                },
-                now,
-            )
-            .await?;
+            settle(&mut tx, &self.accounting, &row, Settlement::withdrawn(), now).await?;
             sqlx::query("DELETE FROM ai_calls WHERE id=$1")
                 .bind(id)
                 .execute(&mut *tx)
@@ -437,15 +321,7 @@ impl Ledger {
             let decision = request.decide(existing.as_ref())?;
             match decision {
                 FundDecision::Fund => {
-                    create_grant(
-                        &mut tx,
-                        &request.reference,
-                        &request.account_id,
-                        GrantSource::Subscription,
-                        request.period,
-                        self.tiers.row(Tier::One)?.amount,
-                    )
-                    .await?
+                    create_grant(&mut tx, &self.accounting.subscription_funding(&request)?).await?
                 }
                 FundDecision::Record { grant, period } => {
                     let budget_id: i64 = sqlx::query_scalar("UPDATE ai_grants SET period_start=$2,requested_start=$2 WHERE id=$1 RETURNING budget_id").bind(grant).bind(period.start).fetch_one(&mut *tx).await?;
@@ -514,7 +390,7 @@ impl Ledger {
         self.write(async |connection| {
             let mut tx = connection.begin().await?;
             let row = call_row(&mut tx, id).await?;
-            let result = settle(&mut tx, &self.tiers, &row, settlement, now).await?;
+            let result = settle(&mut tx, &self.accounting, &row, settlement, now).await?;
             tx.commit().await?;
             Ok(result)
         })
@@ -532,19 +408,14 @@ impl Ledger {
             let mut tx = connection.begin().await?;
             let row = call_row(&mut tx, id).await?;
             let call = rows::call(&row)?;
-            if call.state != CallState::Dispatched || call.capability != Capability::Transcription {
-                return Err(StaticCode::Conflict.into());
-            }
-            if progress.is_replay(&call) {
+            if progress.replays(&call)? {
                 return Ok(call);
             }
-            let grants = match (&call.principal, call.tier) {
-                (Principal::Account(account), Tier::One) => {
-                    grants_in_force(&mut tx, account, now, Purpose::Admit).await?
-                }
-                _ => GrantsInForce::default(),
+            let grants = match call.grant_account() {
+                Some(account) => grants_in_force(&mut tx, account, now, Purpose::Admit).await?,
+                None => GrantsInForce::default(),
             };
-            let fuse_open = fuse(&mut tx, call.route.provider, self.tiers.hourly_fuse, now)
+            let fuse_open = fuse(&mut tx, &self.accounting, call.route.provider, now)
                 .await?
                 .paused;
             let price_row = sqlx::query("SELECT * FROM ai_call_prices WHERE call_id=$1")
@@ -568,7 +439,7 @@ impl Ledger {
             }
             move_money(
                 &mut tx,
-                &self.tiers,
+                &self.accounting,
                 &call,
                 rows::value(&row, "month_start")?,
                 slice.from,
@@ -594,40 +465,23 @@ impl Ledger {
             let mut tx = connection.begin().await?;
             let row = call_row(&mut tx, id).await?;
             let call = rows::call(&row)?;
-            let delta = call.correction(cost)?;
-            let replay = delta == 0 && call.original_charge.is_some();
-            if !replay {
+            let correction = call.correction(cost)?;
+            if let Correction::Change { from, to, at, .. } = correction {
                 move_money(
                     &mut tx,
-                    &self.tiers,
+                    &self.accounting,
                     &call,
                     rows::value(&row, "month_start")?,
-                    Draw {
-                        spent: call.charged.ok_or(Cause::Invariant)?,
-                        held: NanoUsd::ZERO,
-                    },
-                    Draw {
-                        spent: cost,
-                        held: NanoUsd::ZERO,
-                    },
-                    call.ended_at.ok_or(Cause::Invariant)?,
+                    from,
+                    to,
+                    at,
                 )
                 .await?;
                 sqlx::query("UPDATE ai_calls SET original_charge=COALESCE(original_charge,charged),charged=$2,applied=$2 WHERE id=$1 AND state='assumed'").bind(id).bind(cost.nanos()).execute(&mut *tx).await?;
             }
-            let legs = legs(&mut tx, call.id).await?.count();
+            let legs = legs(&mut tx, call.id).await?;
             tx.commit().await?;
-            Ok(SettlementOutcome {
-                state: CallState::Assumed,
-                charged: cost,
-                excess: if replay {
-                    NanoUsd::ZERO
-                } else {
-                    NanoUsd::new(cost.nanos().saturating_sub(call.reservation.nanos()).max(0))?
-                },
-                replay,
-                legs,
-            })
+            Ok(correction.outcome(&legs))
         })
         .await
     }
@@ -670,7 +524,7 @@ impl Ledger {
         Ok(PrincipalLedger {
             budgets: budget_rows
                 .iter()
-                .map(|row| rows::budget(row, &self.tiers, now))
+                .map(|row| rows::budget(row).map(|budget| self.accounting.in_force(budget, now)))
                 .collect::<Result<_, _>>()?,
             grants: grant_rows
                 .iter()
@@ -683,7 +537,7 @@ impl Ledger {
 
     pub async fn fuse(&self, provider: Provider, now: i64) -> Result<ProviderFuse, LedgerError> {
         let mut connection = self.pool.acquire().await?;
-        fuse(&mut connection, provider, self.tiers.hourly_fuse, now).await
+        fuse(&mut connection, &self.accounting, provider, now).await
     }
 
     pub async fn shared(&self, now: i64) -> Result<SharedLedger, LedgerError> {
@@ -693,7 +547,7 @@ impl Ledger {
             .await?;
         let budgets = rows
             .iter()
-            .map(|row| rows::budget(row, &self.tiers, now))
+            .map(|row| rows::budget(row).map(|budget| self.accounting.in_force(budget, now)))
             .collect::<Result<_, _>>()?;
         let mut fuses = Vec::new();
         for provider in [Provider::Anthropic, Provider::OpenAi] {
@@ -703,8 +557,7 @@ impl Ledger {
         Ok(SharedLedger {
             budgets,
             fuses,
-            background_hour: background_hour(&mut connection, self.tiers.background_hour, now)
-                .await?,
+            background_hour: background_hour(&mut connection, &self.accounting, now).await?,
         })
     }
 
@@ -763,24 +616,8 @@ impl Ledger {
                     let Some(row) = sqlx::query("SELECT * FROM ai_calls WHERE id=$1 AND state IN ('reserved','dispatched') FOR UPDATE").bind(id).fetch_optional(&mut *tx).await? else {
                         return Ok(());
                     };
-                    let charge = if rows::call(&row)?.state == CallState::Reserved {
-                        Charge::Unconsumed
-                    } else {
-                        Charge::Assumed
-                    };
-                    let outcome = settle(
-                        &mut tx,
-                        &self.tiers,
-                        &row,
-                        Settlement {
-                            charge,
-                            stop: None,
-                            code: Some(StaticCode::ProviderFailed),
-                            provider_request_id: None,
-                        },
-                        now,
-                    )
-                    .await?;
+                    let settlement = Settlement::orphaned(&rows::call(&row)?);
+                    let outcome = settle(&mut tx, &self.accounting, &row, settlement, now).await?;
                     sqlx::query("INSERT INTO ai_sweep_outbox(call_id,state) VALUES($1,$2)")
                         .bind(id)
                         .bind(outcome.state.as_str())
@@ -817,306 +654,123 @@ enum Purpose {
     Read,
 }
 
-enum Owner<'a> {
-    Principal(&'a Principal),
-    Pool(&'a str),
-}
-
-enum Own {
-    Budget(Budget),
-    Grants(GrantsInForce),
-}
-
-impl Own {
-    fn balance(&self) -> Result<Balance, LedgerError> {
-        match self {
-            Self::Budget(budget) => Ok(Balance::of(budget)?),
-            Self::Grants(grants) => grants.balance()?.ok_or_else(|| Cause::Invariant.into()),
-        }
-    }
-
-    fn draw(&self, reservation: NanoUsd) -> Result<Budget, LedgerError> {
-        match self {
-            Self::Budget(budget) => Ok(budget.clone()),
-            Self::Grants(grants) => Ok(grants
-                .draw(reservation)?
-                .ok_or(StaticCode::SubjectExhausted)?
-                .budget()),
-        }
-    }
-}
-
-struct Scope {
-    tier: Tier,
-    period: AllowancePeriod,
-    own: Own,
-    month: Option<Budget>,
-    day: Option<Budget>,
-    hour: Option<BackgroundCeiling>,
-    in_flight: i64,
-    bound: bool,
-}
-
-impl Scope {
-    fn budgets<'a>(&'a self, own: &'a Budget) -> Vec<&'a Budget> {
-        [Some(own), self.month.as_ref(), self.day.as_ref()]
-            .into_iter()
-            .flatten()
-            .collect()
-    }
-
-    fn limits(&self, own: &Budget) -> Result<Vec<(NanoUsd, StaticCode)>, LedgerError> {
-        let mut limits = self
-            .budgets(own)
-            .into_iter()
-            .map(|budget| {
-                Ok((
-                    budget.limit.remaining(budget.spent, budget.held)?,
-                    budget.kind.refusal(),
-                ))
-            })
-            .collect::<Result<Vec<_>, LedgerError>>()?;
-        if let Some(hour) = &self.hour {
-            limits.push((hour.remaining()?, StaticCode::BackgroundHour));
-        }
-        Ok(limits)
-    }
-}
-
 async fn scope(
     connection: &mut PgConnection,
-    tiers: &TierTable,
+    accounting: &Accounting,
     identity: &Identity,
     now: i64,
     purpose: Purpose,
 ) -> Result<Scope, LedgerError> {
-    if identity.background() {
-        return background_scope(connection, tiers, &identity.principal, now, purpose).await;
-    }
-    let month = Period::month(now)?;
-    let day = Period::day(now)?;
+    let needs = accounting.needs(identity, now)?;
     let principal = &identity.principal;
-    let in_flight = in_flight(connection, principal, false).await?;
-    if let Principal::Account(account) = principal
-        && identity.plan == Plan::One
-    {
+    let in_flight: i64 = sqlx::query_scalar("SELECT count(*) FROM ai_calls c WHERE c.state IN ('reserved','dispatched') AND (c.tier='background')=$3 AND ((c.principal_kind=$1 AND c.principal_id=$2) OR ($1='account' AND c.principal_kind='installation' AND EXISTS(SELECT 1 FROM ai_bindings b WHERE b.installation_id=c.principal_id AND b.account_id=$2)))").bind(principal.kind()).bind(principal.id()).bind(identity.background()).fetch_one(&mut *connection).await?;
+    let in_flight = u64::try_from(in_flight).map_err(|_| Cause::Decode)?;
+    if let Some(account) = &needs.grants {
         let grants = grants_in_force(connection, account, now, purpose).await?;
-        if let Some(source) = grants.resetting().map(|grant| grant.source) {
-            return Ok(Scope {
-                tier: Tier::One,
-                period: if source == GrantSource::Owner {
-                    AllowancePeriod::CalendarMonthUtc
-                } else {
-                    AllowancePeriod::BillingPeriod
-                },
-                own: Own::Grants(grants),
-                month: None,
-                day: None,
-                hour: None,
-                in_flight,
-                bound: false,
-            });
+        if let Some(scope) = accounting.granted(grants, in_flight)? {
+            return Ok(scope);
         }
     }
-    let (own_kind, own_period, period) = match principal {
-        Principal::Installation(_) => (BudgetKind::Installation, None, AllowancePeriod::Lifetime),
-        Principal::Account(_) => (
-            BudgetKind::AccountMonth,
-            Some(month),
-            AllowancePeriod::CalendarMonthUtc,
-        ),
+    let own = stored_budget(connection, accounting, &needs.own, principal, now, purpose).await?;
+    let installations = match needs.installations {
+        Some(month) => {
+            let row = sqlx::query("SELECT COALESCE(sum(m.spent),0)::bigint AS spent,COALESCE(sum(m.held),0)::bigint AS held FROM ai_installation_months m JOIN ai_bindings b ON b.installation_id=m.installation_id WHERE b.account_id=$1 AND m.month_start=$2").bind(principal.id()).bind(month.start).fetch_one(&mut *connection).await?;
+            Draw {
+                spent: rows::money(&row, "spent")?,
+                held: rows::money(&row, "held")?,
+            }
+        }
+        None => Draw::default(),
     };
-    let tier = own_kind.tier().ok_or(Cause::Invariant)?;
-    let rule = tiers.row(tier)?;
-    let mut own = configured_budget(
+    let month = pool_budget(
         connection,
-        tiers,
-        own_kind,
-        Owner::Principal(principal),
-        own_period,
+        accounting,
+        needs.month.as_ref(),
+        principal,
         now,
         purpose,
     )
     .await?;
-    if tier == Tier::Free {
-        let row = sqlx::query("SELECT COALESCE(sum(m.spent),0)::bigint AS spent,COALESCE(sum(m.held),0)::bigint AS held FROM ai_installation_months m JOIN ai_bindings b ON b.installation_id=m.installation_id WHERE b.account_id=$1 AND m.month_start=$2").bind(principal.id()).bind(month.start).fetch_one(&mut *connection).await?;
-        own.spent = own.spent.checked_add(rows::money(&row, "spent")?)?;
-        own.held = own.held.checked_add(rows::money(&row, "held")?)?;
-    }
-    let month_budget = pool_budget(
+    let day = pool_budget(
         connection,
-        tiers,
-        BudgetKind::FreeMonth,
-        rule.month_pool.as_ref().map(|pool| pool.name.as_str()),
-        month,
+        accounting,
+        needs.day.as_ref(),
+        principal,
         now,
         purpose,
     )
     .await?;
-    let day_budget = pool_budget(
-        connection,
-        tiers,
-        BudgetKind::FreeDay,
-        rule.day_pool.as_ref().map(|pool| pool.name.as_str()),
-        day,
-        now,
-        purpose,
-    )
-    .await?;
-    let bound = if tier == Tier::Anonymous {
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM ai_bindings WHERE installation_id=$1)")
+    let bound = needs.binding
+        && sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM ai_bindings WHERE installation_id=$1)")
             .bind(principal.id())
             .fetch_one(&mut *connection)
-            .await?
+            .await?;
+    let hour = if needs.hour {
+        Some(background_hour(connection, accounting, now).await?)
     } else {
-        false
+        None
     };
-    Ok(Scope {
-        tier,
-        period,
-        own: Own::Budget(own),
-        month: month_budget,
-        day: day_budget,
-        hour: None,
-        in_flight,
-        bound,
-    })
-}
-
-async fn background_scope(
-    connection: &mut PgConnection,
-    tiers: &TierTable,
-    principal: &Principal,
-    now: i64,
-    purpose: Purpose,
-) -> Result<Scope, LedgerError> {
-    let month = Period::month(now)?;
-    let rule = tiers.row(Tier::Background)?;
-    let own = configured_budget(
-        connection,
-        tiers,
-        BudgetKind::BackgroundAccountMonth,
-        Owner::Principal(principal),
-        Some(month),
-        now,
-        purpose,
-    )
-    .await?;
-    let month_budget = pool_budget(
-        connection,
-        tiers,
-        BudgetKind::BackgroundMonth,
-        rule.month_pool.as_ref().map(|pool| pool.name.as_str()),
+    Ok(needs.scope(ScopeRows {
+        own,
+        installations,
         month,
-        now,
-        purpose,
-    )
-    .await?;
-    let day_budget = pool_budget(
-        connection,
-        tiers,
-        BudgetKind::BackgroundDay,
-        rule.day_pool.as_ref().map(|pool| pool.name.as_str()),
-        Period::day(now)?,
-        now,
-        purpose,
-    )
-    .await?;
-    Ok(Scope {
-        tier: Tier::Background,
-        period: AllowancePeriod::CalendarMonthUtc,
-        own: Own::Budget(own),
-        month: month_budget,
-        day: day_budget,
-        hour: Some(background_hour(connection, tiers.background_hour, now).await?),
-        in_flight: in_flight(connection, principal, true).await?,
-        bound: false,
-    })
+        day,
+        bound,
+        hour,
+        in_flight,
+    })?)
 }
 
 async fn background_hour(
     connection: &mut PgConnection,
-    limit: NanoUsd,
+    accounting: &Accounting,
     now: i64,
 ) -> Result<BackgroundCeiling, LedgerError> {
     let row = sqlx::query("SELECT (SELECT GREATEST(COALESCE(sum(e.delta),0),0) FROM ai_spend_events e JOIN ai_calls c ON c.id=e.call_id WHERE c.tier='background' AND e.at>$1 AND e.at<=$2)::bigint AS spent,(SELECT COALESCE(sum(held),0) FROM ai_calls WHERE tier='background' AND state IN ('reserved','dispatched'))::bigint AS held").bind(now.saturating_sub(3_600_000)).bind(now).fetch_one(connection).await?;
-    Ok(BackgroundCeiling {
-        spent: rows::money(&row, "spent")?,
-        held: rows::money(&row, "held")?,
-        limit,
-    })
-}
-
-async fn in_flight(
-    connection: &mut PgConnection,
-    principal: &Principal,
-    background: bool,
-) -> Result<i64, LedgerError> {
-    sqlx::query_scalar("SELECT count(*) FROM ai_calls c WHERE c.state IN ('reserved','dispatched') AND (c.tier='background')=$3 AND ((c.principal_kind=$1 AND c.principal_id=$2) OR ($1='account' AND c.principal_kind='installation' AND EXISTS(SELECT 1 FROM ai_bindings b WHERE b.installation_id=c.principal_id AND b.account_id=$2)))").bind(principal.kind()).bind(principal.id()).bind(background).fetch_one(connection).await.map_err(LedgerError::from)
+    Ok(accounting.background_hour(rows::money(&row, "spent")?, rows::money(&row, "held")?))
 }
 
 async fn pool_budget(
     connection: &mut PgConnection,
-    tiers: &TierTable,
-    kind: BudgetKind,
-    pool: Option<&str>,
-    period: Period,
+    accounting: &Accounting,
+    pool: Option<&Budget>,
+    principal: &Principal,
     now: i64,
     purpose: Purpose,
 ) -> Result<Option<Budget>, LedgerError> {
-    let Some(pool) = pool else {
+    let Some(unused) = pool else {
         return Ok(None);
     };
     Ok(Some(
-        configured_budget(
-            connection,
-            tiers,
-            kind,
-            Owner::Pool(pool),
-            Some(period),
-            now,
-            purpose,
-        )
-        .await?,
+        stored_budget(connection, accounting, unused, principal, now, purpose).await?,
     ))
 }
 
-async fn configured_budget(
+async fn stored_budget(
     connection: &mut PgConnection,
-    tiers: &TierTable,
-    kind: BudgetKind,
-    owner: Owner<'_>,
-    period: Option<Period>,
+    accounting: &Accounting,
+    unused: &Budget,
+    principal: &Principal,
     now: i64,
     purpose: Purpose,
 ) -> Result<Budget, LedgerError> {
-    let (name, principal, pool) = match owner {
-        Owner::Principal(principal) => (principal.id(), Some(principal), None),
-        Owner::Pool(name) => (name, None, Some(name.to_owned())),
+    let (owner, holder) = match &unused.pool {
+        Some(pool) => (pool.as_str(), None),
+        None => (principal.id(), Some(principal)),
     };
-    let key = rows::budget_key(kind, name, period);
-    let mut unused = Budget {
-        id: None,
-        kind,
-        pool,
-        period,
-        limit: NanoUsd::ZERO,
-        spent: NanoUsd::ZERO,
-        held: NanoUsd::ZERO,
-    };
-    unused.limit = tiers.limit_in_force(&unused, now);
+    let key = rows::budget_key(unused.kind, owner, unused.period);
     if purpose == Purpose::Read {
         let row = sqlx::query("SELECT * FROM ai_budgets WHERE budget_key=$1")
             .bind(key)
             .fetch_optional(&mut *connection)
             .await?;
         return match row {
-            Some(row) => rows::budget(&row, tiers, now),
-            None => Ok(unused),
+            Some(row) => Ok(accounting.in_force(rows::budget(&row)?, now)),
+            None => Ok(unused.clone()),
         };
     }
-    let row = sqlx::query("INSERT INTO ai_budgets(budget_key,kind,principal_kind,principal_id,period_start,period_end,limit_nanos) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(budget_key) DO UPDATE SET limit_nanos=EXCLUDED.limit_nanos RETURNING *").bind(key).bind(kind.as_str()).bind(principal.map(Principal::kind)).bind(principal.map(Principal::id)).bind(period.map(|period| period.start)).bind(period.map(|period| period.end)).bind(unused.limit.nanos()).fetch_one(&mut *connection).await?;
-    rows::budget(&row, tiers, now)
+    let row = sqlx::query("INSERT INTO ai_budgets(budget_key,kind,principal_kind,principal_id,period_start,period_end,limit_nanos) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(budget_key) DO UPDATE SET limit_nanos=EXCLUDED.limit_nanos RETURNING *").bind(key).bind(unused.kind.as_str()).bind(holder.map(Principal::kind)).bind(holder.map(Principal::id)).bind(unused.period.map(|period| period.start)).bind(unused.period.map(|period| period.end)).bind(unused.limit.nanos()).fetch_one(&mut *connection).await?;
+    Ok(accounting.in_force(rows::budget(&row)?, now))
 }
 
 async fn grants_in_force(
@@ -1144,16 +798,9 @@ async fn grants_in_force(
     ))
 }
 
-async fn create_grant(
-    connection: &mut PgConnection,
-    reference: &str,
-    account: &str,
-    source: GrantSource,
-    period: Period,
-    amount: NanoUsd,
-) -> Result<(), LedgerError> {
-    let budget_id: i64 = sqlx::query_scalar("INSERT INTO ai_budgets(budget_key,kind,principal_kind,principal_id,period_start,period_end,limit_nanos) VALUES($1,$2,'account',$3,$4,$5,$6) RETURNING id").bind(rows::grant_budget_key(source, reference, period)).bind(BudgetKind::Grant.as_str()).bind(account).bind(period.start).bind(period.end).bind(amount.nanos()).fetch_one(&mut *connection).await?;
-    sqlx::query("INSERT INTO ai_grants(reference,account_id,source,plan,requested_start,period_start,period_end,budget_id) VALUES($1,$2,$3,'one',$4,$4,$5,$6)").bind(reference).bind(account).bind(source.as_str()).bind(period.start).bind(period.end).bind(budget_id).execute(connection).await?;
+async fn create_grant(connection: &mut PgConnection, grant: &NewGrant) -> Result<(), LedgerError> {
+    let budget_id: i64 = sqlx::query_scalar("INSERT INTO ai_budgets(budget_key,kind,principal_kind,principal_id,period_start,period_end,limit_nanos) VALUES($1,$2,'account',$3,$4,$5,$6) RETURNING id").bind(rows::grant_budget_key(grant.source, &grant.reference, grant.period)).bind(BudgetKind::Grant.as_str()).bind(&grant.account_id).bind(grant.period.start).bind(grant.period.end).bind(grant.amount.nanos()).fetch_one(&mut *connection).await?;
+    sqlx::query("INSERT INTO ai_grants(reference,account_id,source,plan,requested_start,period_start,period_end,budget_id) VALUES($1,$2,$3,'one',$4,$4,$5,$6)").bind(&grant.reference).bind(&grant.account_id).bind(grant.source.as_str()).bind(grant.period.start).bind(grant.period.end).bind(budget_id).execute(connection).await?;
     Ok(())
 }
 
@@ -1198,7 +845,7 @@ async fn legs(connection: &mut PgConnection, call: i64) -> Result<Legs, LedgerEr
 
 async fn move_money(
     connection: &mut PgConnection,
-    tiers: &TierTable,
+    accounting: &Accounting,
     call: &Call,
     month: i64,
     from: Draw,
@@ -1225,7 +872,7 @@ async fn move_money(
     }
     let pools = sqlx::query("SELECT * FROM ai_budgets WHERE id IN (SELECT budget_id FROM ai_call_budgets WHERE call_id=$1) AND kind=ANY($2) ORDER BY id").bind(call.id).bind(BudgetKind::SHARED.map(BudgetKind::as_str)).fetch_all(&mut *connection).await?;
     for row in &pools {
-        let pool = rows::budget(row, tiers, at)?;
+        let pool = accounting.in_force(rows::budget(row)?, at);
         let reached: Vec<i16> = pool
             .thresholds_reached()
             .into_iter()
@@ -1241,18 +888,12 @@ async fn move_money(
 
 async fn fuse(
     connection: &mut PgConnection,
+    accounting: &Accounting,
     provider: Provider,
-    limit: NanoUsd,
     now: i64,
 ) -> Result<ProviderFuse, LedgerError> {
     let spent: i64 = sqlx::query_scalar("SELECT GREATEST(COALESCE(sum(delta),0),0)::bigint FROM ai_spend_events WHERE provider=$1 AND at>$2 AND at<=$3").bind(provider.as_str()).bind(now.saturating_sub(3_600_000)).bind(now).fetch_one(connection).await?;
-    let spent = NanoUsd::new(spent)?;
-    Ok(ProviderFuse {
-        provider,
-        spent,
-        limit,
-        paused: spent > limit,
-    })
+    Ok(accounting.fuse(provider, NanoUsd::new(spent)?))
 }
 
 async fn call_row(connection: &mut PgConnection, id: i64) -> Result<PgRow, LedgerError> {
@@ -1265,54 +906,32 @@ async fn call_row(connection: &mut PgConnection, id: i64) -> Result<PgRow, Ledge
 
 async fn settle(
     connection: &mut PgConnection,
-    tiers: &TierTable,
+    accounting: &Accounting,
     row: &PgRow,
     settlement: Settlement,
     now: i64,
 ) -> Result<SettlementOutcome, LedgerError> {
     let call = rows::call(row)?;
-    if !call.state.is_open() {
-        return Ok(SettlementOutcome {
-            state: call.state,
-            charged: call.charged.ok_or(Cause::Invariant)?,
-            excess: NanoUsd::ZERO,
-            replay: true,
-            legs: legs(connection, call.id).await?.count(),
-        });
-    }
-    if call.state == CallState::Reserved && !matches!(settlement.charge, Charge::Unconsumed) {
-        return Err(StaticCode::Conflict.into());
-    }
-    if let Some(id) = &settlement.provider_request_id
-        && (id.len() > 256
-            || !id
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.' | b':')))
-    {
-        return Err(StaticCode::InvalidRequest.into());
+    if let Some(end) = call.replay(&settlement)? {
+        return Ok(end.outcome(&legs(connection, call.id).await?));
     }
     let price_row = sqlx::query("SELECT * FROM ai_call_prices WHERE call_id=$1")
         .bind(call.id)
         .fetch_one(&mut *connection)
         .await?;
-    let price = rows::price(&price_row, &call)?;
-    let change = call.settlement(
-        settlement.charge,
-        &price,
+    let end = call.settlement(
+        settlement,
+        &rows::price(&price_row, &call)?,
         rows::money(row, "applied")?,
         rows::money(row, "held")?,
     )?;
-    let state = change.state;
-    let cost = change.cost;
-    let usage = change.usage;
-    let audio = (change.audio_bytes, change.audio_seconds, change.turns);
     move_money(
         connection,
-        tiers,
+        accounting,
         &call,
         rows::value(row, "month_start")?,
-        change.from,
-        change.to,
+        end.from,
+        end.to,
         now,
     )
     .await?;
@@ -1320,22 +939,16 @@ async fn settle(
         .bind(call.id)
         .execute(&mut *connection)
         .await?;
-    if cost != NanoUsd::ZERO {
+    if end.cost != NanoUsd::ZERO {
         sqlx::query("INSERT INTO ai_spend_events(call_id,provider,at,delta) VALUES($1,$2,$3,$4)")
             .bind(call.id)
             .bind(call.route.provider.as_str())
             .bind(now)
-            .bind(cost.nanos())
+            .bind(end.cost.nanos())
             .execute(&mut *connection)
             .await?;
     }
     sqlx::query("UPDATE ai_calls SET state=$2,charged=$3,applied=$3,held=0,input_tokens=$4,output_tokens=$5,cache_write_tokens=$6,cache_write_1h_tokens=$7,cache_read_tokens=$8,audio_bytes=$9,audio_seconds=$10,turns=$11,provider_request_id=$12,stop=$13,code=$14,ended_at=$15 WHERE id=$1 AND state=$16")
-        .bind(call.id).bind(state.as_str()).bind(cost.nanos()).bind(usage.map(|usage| i64::try_from(usage.input)).transpose().map_err(|_| StaticCode::UnpricedUsage)?).bind(usage.map(|usage| i64::try_from(usage.output)).transpose().map_err(|_| StaticCode::UnpricedUsage)?).bind(usage.map(|usage| i64::try_from(usage.cache_write)).transpose().map_err(|_| StaticCode::UnpricedUsage)?).bind(usage.map(|usage| i64::try_from(usage.cache_write_1h)).transpose().map_err(|_| StaticCode::UnpricedUsage)?).bind(usage.map(|usage| i64::try_from(usage.cache_read)).transpose().map_err(|_| StaticCode::UnpricedUsage)?).bind(i64::try_from(audio.0).map_err(|_| StaticCode::InvalidRequest)?).bind(i64::try_from(audio.1).map_err(|_| StaticCode::InvalidRequest)?).bind(i32::try_from(audio.2).map_err(|_| StaticCode::InvalidRequest)?).bind(settlement.provider_request_id).bind(settlement.stop.map(Stop::as_str)).bind(settlement.code.map(StaticCode::as_str)).bind(now).bind(call.state.as_str()).execute(&mut *connection).await?;
-    Ok(SettlementOutcome {
-        state,
-        charged: cost,
-        excess: NanoUsd::new(cost.nanos().saturating_sub(call.reservation.nanos()).max(0))?,
-        replay: false,
-        legs: legs(connection, call.id).await?.count(),
-    })
+        .bind(call.id).bind(end.state.as_str()).bind(end.cost.nanos()).bind(end.usage.map(|usage| i64::try_from(usage.input)).transpose().map_err(|_| StaticCode::UnpricedUsage)?).bind(end.usage.map(|usage| i64::try_from(usage.output)).transpose().map_err(|_| StaticCode::UnpricedUsage)?).bind(end.usage.map(|usage| i64::try_from(usage.cache_write)).transpose().map_err(|_| StaticCode::UnpricedUsage)?).bind(end.usage.map(|usage| i64::try_from(usage.cache_write_1h)).transpose().map_err(|_| StaticCode::UnpricedUsage)?).bind(end.usage.map(|usage| i64::try_from(usage.cache_read)).transpose().map_err(|_| StaticCode::UnpricedUsage)?).bind(i64::try_from(end.audio_bytes).map_err(|_| StaticCode::InvalidRequest)?).bind(i64::try_from(end.audio_seconds).map_err(|_| StaticCode::InvalidRequest)?).bind(i32::try_from(end.turns).map_err(|_| StaticCode::InvalidRequest)?).bind(&end.provider_request_id).bind(end.stop.map(Stop::as_str)).bind(end.code.map(StaticCode::as_str)).bind(now).bind(call.state.as_str()).execute(&mut *connection).await?;
+    Ok(end.outcome(&legs(connection, call.id).await?))
 }
