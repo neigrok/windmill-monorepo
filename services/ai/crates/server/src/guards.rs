@@ -123,21 +123,27 @@ struct Lobby {
 
 #[derive(Default)]
 struct Arriving {
-    calls: HashMap<String, Claim>,
+    claimed: HashMap<String, Arc<Notify>>,
+    arrivals: usize,
+    background_arrivals: usize,
     waiting: usize,
     pictures: usize,
     bytes: usize,
+}
+
+impl Arriving {
+    fn arrivals_of(&mut self, background: bool) -> &mut usize {
+        if background {
+            return &mut self.background_arrivals;
+        }
+        &mut self.arrivals
+    }
 }
 
 #[derive(Clone, Copy)]
 enum Seat {
     Waiting,
     Picture,
-}
-
-struct Claim {
-    background: bool,
-    released: Arc<Notify>,
 }
 
 pub enum Arrival {
@@ -149,7 +155,10 @@ pub enum Arrival {
 pub struct Ticket {
     lobby: Arc<Mutex<Lobby>>,
     principal: String,
+    background: bool,
+    claimed: Vec<String>,
     caller: String,
+    released: Arc<Notify>,
 }
 
 pub struct Waiter {
@@ -176,40 +185,51 @@ pub struct Intake {
 impl Arrivals {
     pub fn enter(&self, identity: &Identity, caller: &CallerId) -> Arrival {
         let principal = principal_key(&identity.principal);
+        let claimed: Vec<String> = identity
+            .lookup_principals()
+            .iter()
+            .map(principal_key)
+            .collect();
         let mut lobby = self.lobby.lock().unwrap_or_else(|e| e.into_inner());
+        let held = claimed.iter().find_map(|key| {
+            lobby
+                .principals
+                .get(key)
+                .and_then(|arriving| arriving.claimed.get(caller.as_str()))
+                .cloned()
+        });
+        let background = identity.background();
         let arriving = lobby.principals.entry(principal.clone()).or_default();
-        if let Some(claim) = arriving.calls.get(caller.as_str()) {
+        if let Some(held) = held {
             if arriving.waiting >= WAITING_PER_PRINCIPAL {
                 return Arrival::Full(StaticCode::WaitingFull);
             }
-            let released = claim.released.clone().notified_owned();
             arriving.waiting += 1;
             return Arrival::Behind(Waiter {
-                released,
+                released: held.notified_owned(),
                 _place: self.place(principal, Seat::Waiting),
             });
         }
-        let background = identity.background();
-        if arriving
-            .calls
-            .values()
-            .filter(|claim| claim.background == background)
-            .count()
-            >= ARRIVALS_PER_PRINCIPAL
-        {
+        if *arriving.arrivals_of(background) >= ARRIVALS_PER_PRINCIPAL {
             return Arrival::Full(StaticCode::ArrivalsFull);
         }
-        arriving.calls.insert(
-            caller.as_str().to_owned(),
-            Claim {
-                background,
-                released: Arc::new(Notify::new()),
-            },
-        );
+        *arriving.arrivals_of(background) += 1;
+        let released = Arc::new(Notify::new());
+        for key in &claimed {
+            lobby
+                .principals
+                .entry(key.clone())
+                .or_default()
+                .claimed
+                .insert(caller.as_str().to_owned(), released.clone());
+        }
         Arrival::Entered(Ticket {
             lobby: self.lobby.clone(),
             principal,
+            background,
+            claimed,
             caller: caller.as_str().to_owned(),
+            released,
         })
     }
 
@@ -266,7 +286,9 @@ fn leave(lobby: &mut Lobby, principal: &str, depart: impl FnOnce(&mut Arriving))
         return;
     };
     depart(arriving);
-    if arriving.calls.is_empty()
+    if arriving.claimed.is_empty()
+        && arriving.arrivals == 0
+        && arriving.background_arrivals == 0
         && arriving.waiting == 0
         && arriving.pictures == 0
         && arriving.bytes == 0
@@ -278,11 +300,15 @@ fn leave(lobby: &mut Lobby, principal: &str, depart: impl FnOnce(&mut Arriving))
 impl Drop for Ticket {
     fn drop(&mut self) {
         let mut lobby = self.lobby.lock().unwrap_or_else(|e| e.into_inner());
+        for key in &self.claimed {
+            leave(&mut lobby, key, |arriving| {
+                arriving.claimed.remove(&self.caller);
+            });
+        }
         leave(&mut lobby, &self.principal, |arriving| {
-            if let Some(claim) = arriving.calls.remove(&self.caller) {
-                claim.released.notify_waiters();
-            }
+            *arriving.arrivals_of(self.background) -= 1
         });
+        self.released.notify_waiters();
     }
 }
 
@@ -346,6 +372,114 @@ impl Refusals {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ai_domain::{Client, Plan, Principal};
+    use futures_util::FutureExt;
+
+    fn pass(principal: Principal, installation: Option<&str>) -> Identity {
+        Identity {
+            principal,
+            plan: Plan::None,
+            owner_grant: false,
+            installation: installation.map(str::to_owned),
+            client: Client::Ios,
+        }
+    }
+
+    fn call(name: &str) -> CallerId {
+        CallerId::new(format!("lobby_claim_{name:0>12}")).unwrap()
+    }
+
+    fn arrival(arrival: &Arrival) -> &'static str {
+        match arrival {
+            Arrival::Entered(_) => "entered",
+            Arrival::Behind(_) => "behind",
+            Arrival::Full(code) => code.as_str(),
+        }
+    }
+
+    #[test]
+    fn an_account_naming_its_installation_claims_a_call_id_under_both_and_releases_both() {
+        let arrivals = Arrivals::default();
+        let account = pass(Principal::Account("account".into()), Some("device"));
+        let device = pass(Principal::Installation("device".into()), None);
+        let other_device = pass(Principal::Installation("other-device".into()), None);
+        let bare_account = pass(Principal::Account("account".into()), None);
+        let claim = arrivals.enter(&account, &call("one"));
+        let behind = [
+            arrivals.enter(&device, &call("one")),
+            arrivals.enter(&bare_account, &call("one")),
+            arrivals.enter(&account, &call("one")),
+        ];
+        let beside = [
+            arrivals.enter(&other_device, &call("one")),
+            arrivals.enter(&device, &call("two")),
+            arrivals.enter(&account, &call("three")),
+        ];
+        assert_eq!(
+            (
+                arrival(&claim),
+                behind.each_ref().map(arrival),
+                beside.each_ref().map(arrival)
+            ),
+            (
+                "entered",
+                ["behind", "behind", "behind"],
+                ["entered", "entered", "entered"]
+            )
+        );
+        drop(beside);
+        drop(claim);
+        let released = behind.map(|waiting| match waiting {
+            Arrival::Behind(waiter) => waiter.released.now_or_never().is_some(),
+            _ => false,
+        });
+        let device_again = arrivals.enter(&device, &call("one"));
+        let device_claim = arrival(&device_again);
+        drop(device_again);
+        assert_eq!(
+            (
+                released,
+                device_claim,
+                arrivals.lobby.lock().unwrap().principals.len()
+            ),
+            ([true, true, true], "entered", 0)
+        );
+    }
+
+    #[test]
+    fn a_claim_under_two_keys_counts_once_against_the_principal_that_brings_it() {
+        let arrivals = Arrivals::default();
+        let account = pass(Principal::Account("account".into()), Some("device"));
+        let device = pass(Principal::Installation("device".into()), None);
+        let mut held = (0..ARRIVALS_PER_PRINCIPAL)
+            .map(|n| arrivals.enter(&account, &call(&format!("account{n}"))))
+            .collect::<Vec<_>>();
+        let account_full = arrivals.enter(&account, &call("account_more"));
+        held.extend(
+            (0..ARRIVALS_PER_PRINCIPAL)
+                .map(|n| arrivals.enter(&device, &call(&format!("device{n}")))),
+        );
+        let waiting = (0..=WAITING_PER_PRINCIPAL)
+            .map(|_| arrivals.enter(&account, &call("device0")))
+            .collect::<Vec<_>>();
+        let device_waits = arrivals.enter(&device, &call("account0"));
+        assert_eq!(
+            (
+                held.iter().map(arrival).collect::<Vec<_>>(),
+                arrival(&account_full),
+                waiting.iter().map(arrival).collect::<Vec<_>>(),
+                arrival(&device_waits),
+            ),
+            (
+                vec!["entered"; 2 * ARRIVALS_PER_PRINCIPAL],
+                "arrivals_full",
+                [vec!["behind"; WAITING_PER_PRINCIPAL], vec!["waiting_full"]].concat(),
+                "behind",
+            )
+        );
+        drop((held, account_full, waiting, device_waits));
+        assert!(arrivals.lobby.lock().unwrap().principals.is_empty());
+    }
 
     fn age(rates: &Rates, by: Duration) {
         for shard in &rates.shards {

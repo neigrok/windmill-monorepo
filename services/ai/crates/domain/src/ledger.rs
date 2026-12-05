@@ -385,6 +385,16 @@ impl Identity {
     pub fn background(&self) -> bool {
         self.client == Client::Server
     }
+
+    pub fn lookup_principals(&self) -> Vec<Principal> {
+        match (&self.principal, &self.installation) {
+            (Principal::Account(_), Some(installation)) => vec![
+                self.principal.clone(),
+                Principal::Installation(installation.clone()),
+            ],
+            _ => vec![self.principal.clone()],
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

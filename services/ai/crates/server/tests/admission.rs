@@ -27,6 +27,7 @@ use futures_util::{StreamExt, stream};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
+    convert::Infallible,
     io,
     sync::{
         Arc, Mutex,
@@ -661,6 +662,112 @@ async fn an_account_asking_again_for_its_installations_running_call_attaches() {
     provider.task.abort();
     ledgered.finish().await;
     assert_eq!((first, again, calls), (200, 200, 1));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_call_id_an_installation_and_its_account_bring_at_once_waits_behind_the_first_and_is_admitted_once()
+ {
+    let device = pass(json!({"installation":"claiming-installation"}), None);
+    let account = account_pass("claiming-account", "claiming-installation");
+    let body = text_request().to_string();
+    for (first, second, answers) in [
+        (&device, &account, [403, 200]),
+        (&account, &device, [200, 403]),
+    ] {
+        let provider = Provider::start(false).await;
+        let ledgered = Ledgered::start(&provider, 256).await;
+        let router = public_router(ledgered.service.clone());
+        let reading = Arc::new(AtomicUsize::new(0));
+        let release = Arc::new(Notify::new());
+        let held_body = {
+            let (head, tail) = body.split_at(body.len() - 1);
+            let (head, tail) = (Bytes::from(head.to_owned()), Bytes::from(tail.to_owned()));
+            let (reading, release) = (reading.clone(), release.clone());
+            Body::from_stream(stream::once(async move { Ok::<_, io::Error>(head) }).chain(
+                stream::once(async move {
+                    reading.fetch_add(1, Ordering::SeqCst);
+                    release.notified().await;
+                    Ok(tail)
+                }),
+            ))
+        };
+        let holder = tokio::spawn(router.clone().oneshot(put(
+            "one_call_two_principals",
+            first,
+            held_body,
+            body.len(),
+        )));
+        wait_for_reading(&reading, 1).await;
+        let mut behind = tokio::spawn(router.clone().oneshot(put(
+            "one_call_two_principals",
+            second,
+            Body::from(body.clone()),
+            body.len(),
+        )));
+        let beside = tokio::time::timeout(
+            Duration::from_secs(10),
+            router.clone().oneshot(put(
+                "another_call_beside_it",
+                &account,
+                Body::from(body.clone()),
+                body.len(),
+            )),
+        )
+        .await
+        .expect("another call ID waited on the held one")
+        .unwrap();
+        let beside = (
+            beside.status().as_u16(),
+            String::from_utf8_lossy(&to_bytes(beside.into_body(), 1 << 20).await.unwrap())
+                .contains("event: ended"),
+        );
+        let early = tokio::time::timeout(Duration::from_millis(500), &mut behind)
+            .await
+            .ok();
+        let waited = early.is_none();
+        release.notify_one();
+        let answer = async |request: tokio::task::JoinHandle<Result<Response, Infallible>>| {
+            tokio::time::timeout(Duration::from_secs(10), request)
+                .await
+                .expect("a request was not answered within 10 s of the claim clearing")
+                .unwrap()
+        };
+        let statuses = [
+            answer(holder).await,
+            match early {
+                Some(answered) => answered.unwrap(),
+                None => answer(behind).await,
+            },
+        ]
+        .map(|response| response.unwrap().status().as_u16());
+        let calls: Vec<(String, String)> =
+            sqlx::query_as("SELECT caller_id,principal_kind FROM ai_calls ORDER BY caller_id")
+                .fetch_all(&ledgered.pool)
+                .await
+                .unwrap();
+        let dispatches = provider.dispatches.load(Ordering::SeqCst);
+        provider.task.abort();
+        ledgered.finish().await;
+        assert_eq!(
+            (beside, waited, statuses, calls, dispatches),
+            (
+                (200, true),
+                true,
+                answers,
+                vec![
+                    ("another_call_beside_it".to_owned(), "account".to_owned()),
+                    ("one_call_two_principals".to_owned(), "account".to_owned()),
+                ],
+                2
+            ),
+            "{}",
+            if first == &device {
+                "installation first"
+            } else {
+                "account first"
+            }
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

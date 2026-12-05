@@ -434,9 +434,12 @@ Binding mints no allowance and moves no cost into a grant.
   most `ARRIVALS_PER_PRINCIPAL` new calls from its pass to admission at once, background work's
   counted apart. Beyond either a new call is refused as `busy`. The process's load is checked before
   the body is read and the call takes its place at admission, so a body still arriving holds none.
-  A request for a `callId` another of the principal's requests is still bringing waits for it; at
-  most `WAITING_PER_PRINCIPAL` wait at once, each for at most `WAITING_BOUND`, and beyond either a
-  request is refused as `busy`. Bodies arriving across the process hold at most `ARRIVING_BYTES`,
+  A request bringing a `callId` claims it under every principal its lookup reaches that its pass
+  names: its own, and for an account's pass the installation it names (§5.6). A request for a
+  `callId` another request has claimed under one of those principals waits for that claim; at most
+  `WAITING_PER_PRINCIPAL` of a principal's requests wait at once, each for at most `WAITING_BOUND`,
+  and beyond either a request is refused as `busy`. A claim counts once, against the principal
+  whose request brings it. Bodies arriving across the process hold at most `ARRIVING_BYTES`,
   and one principal's arriving bodies and pictures at most `ARRIVING_SHARE` of them. A body is
   charged as its bytes arrive, so it holds only what it has brought, and it gives them back once it
   is read whole, refused or abandoned. A body whose next bytes do not fit is refused as `busy`. A

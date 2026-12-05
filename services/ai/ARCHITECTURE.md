@@ -87,10 +87,14 @@ attaches to the existing call; it never dispatches another request within call r
 Text and live share one prelude in `server/src/admission.rs`, in this order: the gate of
 `PUTS_PER_MINUTE`; the caller ID's form; the binding and owner grant, so an account sees the calls
 of the installation its pass names; the lookup, where a known ID attaches whatever new calls the
-principal is bringing; then the claim. A request for an ID another request is still bringing to
-admission waits for that claim and then looks the ID up again, so simultaneous first requests
-attach to one call; at most eight wait for one principal, each for at most `WAITING_BOUND`. A
-principal holds at most four claims at once, background work's counted apart. The load, the tier,
+principal is bringing; then the claim. A claim holds the ID under every principal the lookup reaches
+as far as the pass names it (`Identity::lookup_principals`): the principal, and for an account's pass
+the installation it names. Installations bound to the account that its pass does not name are
+reached by the lookup but not claimed, since the lobby reads no binding. A request for an ID claimed
+under one of its principals waits for that claim and then looks the ID up again, so simultaneous
+first requests attach to one call; at most eight wait for one principal, each for at most
+`WAITING_BOUND`. A principal holds at most four claims at once, background work's counted apart,
+and a claim held under two principals counts once, against the one that brings it. The load, the tier,
 the call-start rate, the writer lock, the capability and the allowance's code follow. The body is
 read last, before the call takes a process place. Its bytes are charged as they arrive, to a
 process-wide budget that picture uploads share and to the principal's share of it, and given back
