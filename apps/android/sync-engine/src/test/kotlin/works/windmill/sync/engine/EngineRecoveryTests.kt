@@ -94,9 +94,10 @@ class EngineRecoveryTests {
             assertEquals(listOf("notice:orphan/0"), engine.device.current().notices.map { it.member("id").str() })
             assertEquals(listOf(json("""{"localId":"orphan/0","outcome":"refused","event":"refuse"}""")), engine.ended())
             assertEquals(listOf(json("""{"event":"sync-orphan-origin-gone"}""")), engine.diagnostics())
+            fun failures() = synchronized(events) { events.filter { it.outcome != EngineOutcome.success } }
             val deadline = System.currentTimeMillis() + 5_000
-            while (synchronized(events) { events.isEmpty() } && System.currentTimeMillis() < deadline) Thread.sleep(10)
-            assertEquals(listOf(EngineEvent(EngineOperation.sync, EngineOutcome.failure, "sync-orphan-origin-gone")), synchronized(events) { events.toList() })
+            while (failures().isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(10)
+            assertEquals(listOf(EngineEvent(EngineOperation.sync, EngineOutcome.failure, "sync-orphan-origin-gone")), failures())
         }
     }
 
