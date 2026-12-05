@@ -253,13 +253,7 @@ impl Ledger {
             let row = sqlx::query("INSERT INTO ai_calls(principal_kind,principal_id,caller_id,capability,tier,requested,provider,model,served,price_version,label,client,state,reservation,held,max_tokens,slices,month_start,instance,created_at,attempt) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'reserved',$13,$13,$14,$15,$16,$17,$18,$19) RETURNING *")
                 .bind(request.identity.principal.kind()).bind(request.identity.principal.id()).bind(request.caller_id.as_str()).bind(capability.as_str()).bind(plan.tier.as_str()).bind(request.requested.as_str()).bind(plan.route.provider.as_str()).bind(&plan.route.model).bind(plan.route.served.as_str()).bind(plan.price_version).bind(&plan.label).bind(request.identity.client.as_str()).bind(plan.reservation.nanos()).bind(plan.max_tokens.map(i32::try_from).transpose().map_err(|_| StaticCode::InvalidRequest)?).bind(i32::try_from(plan.slices).map_err(|_| StaticCode::InvalidRequest)?).bind(plan.month.start).bind(self.instance.as_str()).bind(now).bind(request.attempt.as_str()).fetch_one(&mut *tx).await?;
             let call = rows::call(&row)?;
-            for budget in &plan.budgets {
-                sqlx::query("INSERT INTO ai_call_budgets(call_id,budget_id) VALUES($1,$2)")
-                    .bind(call.id)
-                    .bind(budget.id.ok_or(Cause::Invariant)?)
-                    .execute(&mut *tx)
-                    .await?;
-            }
+            pin(&mut tx, call.id, &plan.pins).await?;
             snapshot_price(&mut tx, call.id, plan.price).await?;
             move_money(
                 &mut tx,
@@ -423,20 +417,19 @@ impl Ledger {
                 .fetch_one(&mut *tx)
                 .await?;
             let price = rows::price(&price_row, &call)?;
+            let last_leg: i64 = sqlx::query_scalar("SELECT budget_id FROM ai_call_budgets WHERE call_id=$1 ORDER BY reserved_before DESC LIMIT 1").bind(id).fetch_one(&mut *tx).await?;
             let slice = progress.reserve(
                 &call,
                 &price,
                 LiveCapacity {
                     applied: rows::money(&row, "applied")?,
                     held: rows::money(&row, "held")?,
+                    last_leg,
                     grants,
                     fuse_open,
                 },
             )?;
-            let last_leg: i64 = sqlx::query_scalar("SELECT budget_id FROM ai_call_budgets WHERE call_id=$1 ORDER BY reserved_before DESC LIMIT 1").bind(id).fetch_one(&mut *tx).await?;
-            if last_leg != slice.budget_id {
-                sqlx::query("INSERT INTO ai_call_budgets(call_id,budget_id,reserved_before) VALUES($1,$2,$3)").bind(id).bind(slice.budget_id).bind(call.reservation.nanos()).execute(&mut *tx).await?;
-            }
+            pin(&mut tx, id, &slice.pins).await?;
             move_money(
                 &mut tx,
                 &self.accounting,
@@ -829,6 +822,20 @@ async fn snapshot_price(
     let long = price.long_prompt.map(|(_, rates)| rates);
     sqlx::query("INSERT INTO ai_call_prices(call_id,input_rate,output_rate,cache_write_rate,cache_write_1h_rate,cache_read_rate,long_threshold,long_input_rate,long_output_rate,long_cache_write_rate,long_cache_write_1h_rate,long_cache_read_rate,audio_rate,source,checked_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)")
         .bind(id).bind(price.tokens.map(|rates| rates.input.nanos())).bind(price.tokens.map(|rates| rates.output.nanos())).bind(price.tokens.map(|rates| rates.cache_write.nanos())).bind(price.tokens.map(|rates| rates.cache_write_1h.nanos())).bind(price.tokens.map(|rates| rates.cache_read.nanos())).bind(price.long_prompt.map(|(threshold, _)| i64::try_from(threshold).map_err(|_| StaticCode::InvalidRequest)).transpose()?).bind(long.map(|rates| rates.input.nanos())).bind(long.map(|rates| rates.output.nanos())).bind(long.map(|rates| rates.cache_write.nanos())).bind(long.map(|rates| rates.cache_write_1h.nanos())).bind(long.map(|rates| rates.cache_read.nanos())).bind(price.audio_per_minute.map(NanoUsd::nanos)).bind(&price.source).bind(&price.checked_at).execute(connection).await?;
+    Ok(())
+}
+
+async fn pin(connection: &mut PgConnection, call: i64, pins: &[Pin]) -> Result<(), LedgerError> {
+    for pin in pins {
+        sqlx::query(
+            "INSERT INTO ai_call_budgets(call_id,budget_id,reserved_before) VALUES($1,$2,$3)",
+        )
+        .bind(call)
+        .bind(pin.budget_id)
+        .bind(pin.reserved_before.nanos())
+        .execute(&mut *connection)
+        .await?;
+    }
     Ok(())
 }
 

@@ -29,7 +29,7 @@ impl Database {
     async fn conservation(&self) -> Vec<String> {
         let control = sqlx::PgPool::connect(&self.url).await.unwrap();
         let mut broken = vec![];
-        let budgets: Vec<(String, i64, i64, i64, i64)> = sqlx::query_as("SELECT b.budget_key, b.spent, b.held, COALESCE(s.applied,0)::bigint, COALESCE(s.held,0)::bigint FROM ai_budgets b LEFT JOIN (SELECT p.budget_id, sum(c.applied) applied, sum(c.held) held FROM ai_call_budgets p JOIN ai_calls c ON c.id=p.call_id GROUP BY p.budget_id) s ON s.budget_id=b.id WHERE b.spent<>COALESCE(s.applied,0) OR b.held<>COALESCE(s.held,0)").fetch_all(&control).await.unwrap();
+        let budgets: Vec<(String, i64, i64, i64, i64)> = sqlx::query_as("SELECT b.budget_key, b.spent, b.held, COALESCE(s.spent,0)::bigint, COALESCE(s.held,0)::bigint FROM ai_budgets b LEFT JOIN (SELECT budget_id, sum(spent) spent, sum(filled-spent) held FROM (SELECT p.budget_id, GREATEST(LEAST(c.applied,n.next)-p.reserved_before,0) spent, GREATEST(LEAST(c.applied+c.held,n.next)-p.reserved_before,0) filled FROM ai_call_budgets p JOIN ai_calls c ON c.id=p.call_id LEFT JOIN LATERAL (SELECT min(q.reserved_before) next FROM ai_call_budgets q WHERE q.call_id=p.call_id AND q.reserved_before>p.reserved_before) n ON true) legs GROUP BY budget_id) s ON s.budget_id=b.id WHERE b.spent<>COALESCE(s.spent,0) OR b.held<>COALESCE(s.held,0)").fetch_all(&control).await.unwrap();
         broken.extend(budgets.iter().map(|budget| format!("budget {budget:?}")));
         let months: Vec<(String, i64, i64, i64, i64, i64)> = sqlx::query_as("SELECT m.installation_id, m.month_start, m.spent, m.held, COALESCE(s.applied,0)::bigint, COALESCE(s.held,0)::bigint FROM ai_installation_months m LEFT JOIN (SELECT principal_id, month_start, sum(applied) applied, sum(held) held FROM ai_calls WHERE principal_kind='installation' GROUP BY 1,2) s ON s.principal_id=m.installation_id AND s.month_start=m.month_start WHERE m.spent<>COALESCE(s.applied,0) OR m.held<>COALESCE(s.held,0)").fetch_all(&control).await.unwrap();
         broken.extend(months.iter().map(|month| format!("month {month:?}")));
@@ -719,11 +719,27 @@ async fn every_grant_operation_answers_and_stores_what_the_shared_sequences_say(
 }
 
 #[tokio::test]
-async fn every_allowance_the_ledger_reads_is_what_the_shared_allocation_vectors_say() {
+async fn every_draw_and_allowance_the_ledger_makes_is_what_the_shared_allocation_vectors_say() {
     let database = Database::new().await;
-    let ledger = Ledger::connect(&database.url, tiers(), prices())
-        .await
-        .unwrap();
+    let mut table = tiers();
+    for row in &mut table.rows {
+        if row.tier == Tier::One {
+            row.output_ceiling = i32::MAX as u32;
+        }
+    }
+    let mut book = prices();
+    for model in &mut book.models {
+        if let Some(rates) = model.tokens.as_mut() {
+            *rates = TokenRates {
+                input: NanoUsd::ZERO,
+                output: NanoUsd::new(1).unwrap(),
+                cache_write: NanoUsd::ZERO,
+                cache_write_1h: NanoUsd::ZERO,
+                cache_read: NanoUsd::ZERO,
+            };
+        }
+    }
+    let ledger = Ledger::connect(&database.url, table, book).await.unwrap();
     assert!(ledger.acquire_lock().await.unwrap());
     let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
     let vectors: serde_json::Value = serde_json::from_str(include_str!(
@@ -735,6 +751,12 @@ async fn every_allowance_the_ledger_reads_is_what_the_shared_allocation_vectors_
     let cases = vectors["cases"].as_array().unwrap();
     for (index, case) in cases.iter().enumerate() {
         let owner = format!("case-{index}");
+        let named = |reference: &str| {
+            reference
+                .strip_prefix(&format!("{owner}-"))
+                .unwrap()
+                .to_owned()
+        };
         for row in case["grants"].as_array().unwrap() {
             let reference = format!("{owner}-{}", row["reference"].as_str().unwrap());
             let (start, end) = (
@@ -764,10 +786,9 @@ async fn every_allowance_the_ledger_reads_is_what_the_shared_allocation_vectors_
                 .await
                 .unwrap();
         }
-        let shown = ledger
-            .allowance(&account(&owner, Plan::One), case["at"].as_i64().unwrap())
-            .await
-            .unwrap();
+        let identity = account(&owner, Plan::One);
+        let at = case["at"].as_i64().unwrap();
+        let shown = ledger.allowance(&identity, at).await.unwrap();
         let read = (shown.tier == Tier::One).then(|| {
             serde_json::json!({
                 "tier": shown.tier.as_str(),
@@ -781,21 +802,89 @@ async fn every_allowance_the_ledger_reads_is_what_the_shared_allocation_vectors_
                 "code": shown.code.as_str(),
             })
         });
+        let reservation = nanos(&case["reservation"]);
+        let admission = ledger
+            .admit(
+                text(&identity, &owner, 0, u32::try_from(reservation).unwrap()),
+                at,
+            )
+            .await;
+        let (admitted, drawn) = match admission {
+            Ok(AdmissionOutcome::Admitted(call)) if call.tier == Tier::One => {
+                let pins: Vec<(i64, String)> = sqlx::query_as("SELECT p.reserved_before,g.reference FROM ai_call_budgets p JOIN ai_grants g ON g.budget_id=p.budget_id WHERE p.call_id=$1 ORDER BY p.reserved_before")
+                    .bind(call.id)
+                    .fetch_all(&pool)
+                    .await
+                    .unwrap();
+                let ends = pins
+                    .iter()
+                    .skip(1)
+                    .map(|pin| pin.0)
+                    .chain([call.reservation.nanos()]);
+                let legs: Vec<serde_json::Value> = pins
+                    .iter()
+                    .zip(ends)
+                    .map(|((reserved_before, reference), end)| {
+                        serde_json::json!({
+                            "reference": named(reference),
+                            "amount": NanoUsd::new(end - reserved_before).unwrap().usd(),
+                        })
+                    })
+                    .collect();
+                (Ok(call.tier), serde_json::Value::Array(legs))
+            }
+            Ok(AdmissionOutcome::Admitted(call)) => (Ok(call.tier), serde_json::Value::Null),
+            Ok(AdmissionOutcome::Existing(_)) => panic!("new call required"),
+            Err(LedgerError::Refused(code)) => (Err(code), serde_json::Value::Null),
+            Err(error) => panic!("{}: {error:?}", case["name"]),
+        };
+        let held: Vec<(String, String)> = StoredGrant::of(&ledger, &owner)
+            .await
+            .into_iter()
+            .map(|grant| (named(&grant.reference), grant.held.usd()))
+            .collect();
+        let expected_held: Vec<(String, String)> = case["grants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                let reference = row["reference"].as_str().unwrap();
+                let leg = case["draws"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|leg| leg["reference"] == reference)
+                    .map_or(0, |leg| nanos(&leg["amount"]));
+                (
+                    reference.to_owned(),
+                    NanoUsd::new(nanos(&row["held"]) + leg).unwrap().usd(),
+                )
+            })
+            .collect();
         assert_eq!(
-            (shown.tier, read.unwrap_or_default()),
+            (shown.tier, read.unwrap_or_default(), admitted, drawn, held),
             (
                 if case["allowance"].is_null() {
                     Tier::Free
                 } else {
                     Tier::One
                 },
-                case["allowance"].clone()
+                case["allowance"].clone(),
+                if case["allowance"].is_null() {
+                    Ok(Tier::Free)
+                } else if case["draws"].is_null() {
+                    Err(StaticCode::SubjectExhausted)
+                } else {
+                    Ok(Tier::One)
+                },
+                case["draws"].clone(),
+                expected_held
             ),
             "{}",
             case["name"]
         );
     }
-    assert_eq!(cases.len(), 28);
+    assert_eq!(cases.len(), 32);
     pool.close().await;
     database.finish(ledger).await;
 }
@@ -1003,8 +1092,7 @@ async fn rows_written_before_0004_are_in_force_from_their_stored_start_until_the
 }
 
 #[tokio::test]
-async fn a_call_draws_on_the_soonest_expiring_grant_with_room_and_keeps_what_it_drew_through_a_close()
- {
+async fn a_call_fills_the_soonest_expiring_grant_first_and_keeps_what_it_drew_through_a_close() {
     let database = Database::new().await;
     let ledger = Ledger::connect(&database.url, tiers(), prices())
         .await
@@ -1104,7 +1192,7 @@ async fn a_call_draws_on_the_soonest_expiring_grant_with_room_and_keeps_what_it_
         .unwrap();
     assert_eq!(
         money().await,
-        grants((0, 17_000_000), (17_000_000, 17_000_000))
+        grants((0, 11_000_000), (17_000_000, 23_000_000))
     );
     ledger
         .settle(short, spoken(10), now + 70_000)
@@ -1116,7 +1204,7 @@ async fn a_call_draws_on_the_soonest_expiring_grant_with_room_and_keeps_what_it_
         .unwrap();
     assert_eq!(
         money().await,
-        grants((17_000_000, 0), (19_833_334, 17_000_000))
+        grants((11_000_000, 2_833_334), (25_833_334, 14_166_666))
     );
     let settled = ledger
         .settle(session, spoken(150), now + 150_000)
@@ -1124,7 +1212,7 @@ async fn a_call_draws_on_the_soonest_expiring_grant_with_room_and_keeps_what_it_
         .unwrap();
     assert_eq!(
         (settled.charged.nanos(), settled.legs, money().await),
-        (42_500_000, 3, grants((17_000_000, 0), (28_333_334, 0)))
+        (42_500_000, 4, grants((11_000_000, 0), (34_333_334, 0)))
     );
 
     ledger.close("sooner", now + 200_000).await.unwrap();
@@ -1136,7 +1224,7 @@ async fn a_call_draws_on_the_soonest_expiring_grant_with_room_and_keeps_what_it_
     let closed = ledger.allowance(&speaker, now + 300_000).await.unwrap();
     ledger.reopen("sooner").await.unwrap();
     let reopened = ledger.allowance(&speaker, now + 300_000).await.unwrap();
-    let passed_over = open(&speaker, "passed_over", now + 301_000).await;
+    let after_reopen = open(&speaker, "after_reopen", now + 301_000).await;
     assert_eq!(
         (
             (closed.limit.usd(), closed.resets_at),
@@ -1146,15 +1234,15 @@ async fn a_call_draws_on_the_soonest_expiring_grant_with_room_and_keeps_what_it_
         (
             ("7".to_owned(), Some(december_15)),
             ("7.04".to_owned(), Some(december)),
-            grants((34_000_000, 17_000_000), (28_333_334, 0)),
+            grants((28_000_000, 11_333_334), (34_333_334, 5_666_666)),
         )
     );
     ledger
-        .settle(passed_over, spoken(60), now + 361_000)
+        .settle(after_reopen, spoken(60), now + 361_000)
         .await
         .unwrap();
 
-    funded("edge", "edge-sooner", november, december, 10_000_000).await;
+    funded("edge", "edge-sooner", november, december, 5_000_000).await;
     funded("edge", "edge-later", november_15, december_15, 10_000_000).await;
     let edge = account("edge", Plan::One);
     let refused = ledger
@@ -1194,7 +1282,7 @@ async fn a_call_draws_on_the_soonest_expiring_grant_with_room_and_keeps_what_it_
         ),
         (
             true,
-            ("0.02".to_owned(), StaticCode::Ok),
+            ("0.015".to_owned(), StaticCode::Ok),
             Tier::Free,
             Vec::<String>::new(),
         )
@@ -1204,8 +1292,498 @@ async fn a_call_draws_on_the_soonest_expiring_grant_with_room_and_keeps_what_it_
 }
 
 #[tokio::test]
-async fn random_grant_histories_draw_first_fit_keep_every_paid_instant_in_force_and_the_money_true()
-{
+async fn a_call_neither_grant_holds_alone_draws_across_both_and_settles_in_the_order_it_drew() {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
+    let (november, november_15, december, december_15) = (
+        1_793_491_200_000,
+        1_794_700_800_000,
+        1_796_083_200_000,
+        1_797_292_800_000,
+    );
+    let now = november + 20 * 86_400_000;
+    for (reference, start, end, left) in [
+        ("sooner", november, december, 300_000_000),
+        ("later", november_15, december_15, 400_000_000),
+    ] {
+        ledger
+            .fund(
+                Fund {
+                    reference: reference.to_owned(),
+                    account_id: "pair".to_owned(),
+                    plan: Plan::One,
+                    period: Period::new(start, end).unwrap(),
+                },
+                start,
+            )
+            .await
+            .unwrap();
+        sqlx::query("UPDATE ai_budgets SET limit_nanos=$2 WHERE id=(SELECT budget_id FROM ai_grants WHERE reference=$1)")
+            .bind(reference)
+            .bind(left)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let pair = account("pair", Plan::One);
+    let money = async || {
+        StoredGrant::of(&ledger, "pair")
+            .await
+            .into_iter()
+            .map(|grant| (grant.reference, grant.spent.nanos(), grant.held.nanos()))
+            .collect::<Vec<_>>()
+    };
+    let used = settlement(Charge::Usage(TokenUsage {
+        input: 410_000,
+        output: 8_000,
+        ..TokenUsage::default()
+    }));
+
+    let call = admitted(
+        ledger
+            .admit(text(&pair, "across", 401_898, 16_000), now)
+            .await
+            .unwrap(),
+    );
+    let legs: Vec<(i64, String)> = sqlx::query_as("SELECT p.reserved_before,g.reference FROM ai_call_budgets p JOIN ai_grants g ON g.budget_id=p.budget_id WHERE p.call_id=$1 ORDER BY p.reserved_before")
+        .bind(call.id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    let admitted_money = money().await;
+    ledger.dispatch(call.id, now).await.unwrap();
+    let settled = ledger
+        .settle(call.id, used.clone(), now + 1_000)
+        .await
+        .unwrap();
+    let settled_money = money().await;
+    let replayed = ledger.settle(call.id, used, now + 2_000).await.unwrap();
+    let shown = ledger.allowance(&pair, now + 3_000).await.unwrap();
+    let past_the_grants = ledger
+        .admit(text(&pair, "past", 300_000, 1), now + 4_000)
+        .await;
+
+    assert_eq!(
+        (
+            (call.tier, call.reservation.usd(), call.max_tokens),
+            legs,
+            admitted_money,
+            (
+                settled.state,
+                settled.charged.usd(),
+                settled.legs,
+                settled.replay
+            ),
+            settled_money.clone(),
+            (
+                replayed.state,
+                replayed.charged.usd(),
+                replayed.legs,
+                replayed.replay
+            ),
+            money().await,
+            (shown.remaining.usd(), shown.code),
+            matches!(
+                past_the_grants,
+                Err(LedgerError::Refused(StaticCode::SubjectExhausted))
+            ),
+            database.conservation().await,
+            budgets_out_of_step_with_their_calls(&pool, "pair").await,
+        ),
+        (
+            (Tier::One, "0.49".to_owned(), Some(16_000)),
+            vec![(0, "sooner".to_owned()), (300_000_000, "later".to_owned())],
+            vec![
+                ("sooner".to_owned(), 0, 300_000_000),
+                ("later".to_owned(), 0, 190_000_000)
+            ],
+            (CallState::Settled, "0.45".to_owned(), 2, false),
+            vec![
+                ("sooner".to_owned(), 300_000_000, 0),
+                ("later".to_owned(), 150_000_000, 0)
+            ],
+            (CallState::Settled, "0.45".to_owned(), 2, true),
+            settled_money,
+            ("0.25".to_owned(), StaticCode::Ok),
+            true,
+            Vec::<String>::new(),
+            Vec::<String>::new(),
+        )
+    );
+    pool.close().await;
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn an_assumed_call_capped_by_what_two_grants_hold_together_is_corrected_through_both() {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
+    let (november, november_15, december, december_15) = (
+        1_793_491_200_000,
+        1_794_700_800_000,
+        1_796_083_200_000,
+        1_797_292_800_000,
+    );
+    let now = november + 20 * 86_400_000;
+    for (reference, start, end, left) in [
+        ("sooner", november, december, 300_000_000),
+        ("later", november_15, december_15, 400_000_000),
+    ] {
+        ledger
+            .fund(
+                Fund {
+                    reference: reference.to_owned(),
+                    account_id: "corrected".to_owned(),
+                    plan: Plan::One,
+                    period: Period::new(start, end).unwrap(),
+                },
+                start,
+            )
+            .await
+            .unwrap();
+        sqlx::query("UPDATE ai_budgets SET limit_nanos=$2 WHERE id=(SELECT budget_id FROM ai_grants WHERE reference=$1)")
+            .bind(reference)
+            .bind(left)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let identity = account("corrected", Plan::One);
+    let money = async || {
+        StoredGrant::of(&ledger, "corrected")
+            .await
+            .into_iter()
+            .map(|grant| (grant.reference, grant.spent.nanos(), grant.held.nanos()))
+            .collect::<Vec<_>>()
+    };
+    let mut capped = text(&identity, "capped", 650_000, 16_000);
+    if let Reservation::Text(budget) = &mut capped.reservation {
+        budget.min_tokens = Some(1);
+    }
+
+    let call = admitted(ledger.admit(capped, now).await.unwrap());
+    let legs: Vec<(i64, String)> = sqlx::query_as("SELECT p.reserved_before,g.reference FROM ai_call_budgets p JOIN ai_grants g ON g.budget_id=p.budget_id WHERE p.call_id=$1 ORDER BY p.reserved_before")
+        .bind(call.id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    ledger.dispatch(call.id, now).await.unwrap();
+    let assumed = ledger
+        .settle(call.id, settlement(Charge::Assumed), now + 1_000)
+        .await
+        .unwrap();
+    let assumed_money = money().await;
+    let lowered = NanoUsd::new(200_000_000).unwrap();
+    let corrected = ledger.correct(call.id, lowered, now + 2_000).await.unwrap();
+    let corrected_money = money().await;
+    let repeated = ledger.correct(call.id, lowered, now + 3_000).await.unwrap();
+    let shown = ledger.allowance(&identity, now + 4_000).await.unwrap();
+
+    assert_eq!(
+        (
+            (call.reservation.nanos(), call.max_tokens),
+            legs,
+            (assumed.state, assumed.charged.nanos(), assumed.legs),
+            assumed_money,
+            (
+                corrected.state,
+                corrected.charged.usd(),
+                corrected.replay,
+                corrected.legs
+            ),
+            corrected_money.clone(),
+            (
+                repeated.state,
+                repeated.charged.usd(),
+                repeated.replay,
+                repeated.legs
+            ),
+            money().await,
+            (shown.remaining.usd(), shown.code),
+            database.conservation().await,
+            budgets_out_of_step_with_their_calls(&pool, "corrected").await,
+        ),
+        (
+            (699_999_000, Some(7_387)),
+            vec![(0, "sooner".to_owned()), (300_000_000, "later".to_owned())],
+            (CallState::Assumed, 699_999_000, 2),
+            vec![
+                ("sooner".to_owned(), 300_000_000, 0),
+                ("later".to_owned(), 399_999_000, 0)
+            ],
+            (CallState::Assumed, "0.2".to_owned(), false, 2),
+            vec![
+                ("sooner".to_owned(), 200_000_000, 0),
+                ("later".to_owned(), 0, 0)
+            ],
+            (CallState::Assumed, "0.2".to_owned(), true, 2),
+            corrected_money,
+            ("0.5".to_owned(), StaticCode::Ok),
+            Vec::<String>::new(),
+            Vec::<String>::new(),
+        )
+    );
+    pool.close().await;
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn a_live_slice_the_soonest_grant_holds_only_part_of_spans_it_and_the_next() {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
+    let (november, november_15, december, december_15) = (
+        1_793_491_200_000,
+        1_794_700_800_000,
+        1_796_083_200_000,
+        1_797_292_800_000,
+    );
+    let now = november + 20 * 86_400_000;
+    for (reference, start, end, left) in [
+        ("sooner", november, december, 25_000_000_i64),
+        ("later", november_15, december_15, 7_000_000_000),
+    ] {
+        ledger
+            .fund(
+                Fund {
+                    reference: reference.to_owned(),
+                    account_id: "spanning".to_owned(),
+                    plan: Plan::One,
+                    period: Period::new(start, end).unwrap(),
+                },
+                start,
+            )
+            .await
+            .unwrap();
+        sqlx::query("UPDATE ai_budgets SET limit_nanos=$2 WHERE id=(SELECT budget_id FROM ai_grants WHERE reference=$1)")
+            .bind(reference)
+            .bind(left)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let money = async || {
+        StoredGrant::of(&ledger, "spanning")
+            .await
+            .into_iter()
+            .map(|grant| (grant.reference, grant.spent.nanos(), grant.held.nanos()))
+            .collect::<Vec<_>>()
+    };
+    let call = admitted(
+        ledger
+            .admit(
+                Admission {
+                    attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
+                    identity: account("spanning", Plan::One),
+                    caller_id: CallerId::new("live_call_identifier_span".to_owned()).unwrap(),
+                    label: "talk".to_owned(),
+                    requested: ModelClass::Small,
+                    expected_route: ModelRoute {
+                        provider: Provider::OpenAi,
+                        model: "gpt-live-transcribe".to_owned(),
+                        served: ModelClass::Small,
+                    },
+                    reservation: Reservation::Transcription,
+                },
+                now,
+            )
+            .await
+            .unwrap(),
+    );
+    ledger.dispatch(call.id, now).await.unwrap();
+    let opened_money = money().await;
+    let spanned = ledger
+        .extend_live(
+            call.id,
+            LiveProgress {
+                slice: 2,
+                audio_bytes: 48_002 * 30,
+                audio_seconds: 60,
+                turns: 30,
+            },
+            now + 60_000,
+        )
+        .await
+        .unwrap();
+    let legs: Vec<(i64, String)> = sqlx::query_as("SELECT p.reserved_before,g.reference FROM ai_call_budgets p JOIN ai_grants g ON g.budget_id=p.budget_id WHERE p.call_id=$1 ORDER BY p.reserved_before")
+        .bind(call.id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    let spanned_money = money().await;
+    let settled = ledger
+        .settle(
+            call.id,
+            settlement(Charge::Audio {
+                bytes: 48_002 * 45,
+                seconds: 90,
+                turns: 45,
+            }),
+            now + 90_000,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        (
+            opened_money,
+            (spanned.slices, spanned.reservation.nanos()),
+            legs,
+            spanned_money,
+            (settled.charged.nanos(), settled.legs),
+            money().await,
+            database.conservation().await,
+            budgets_out_of_step_with_their_calls(&pool, "spanning").await,
+        ),
+        (
+            vec![
+                ("sooner".to_owned(), 0, 17_000_000),
+                ("later".to_owned(), 0, 0)
+            ],
+            (2, 34_000_000),
+            vec![(0, "sooner".to_owned()), (25_000_000, "later".to_owned())],
+            vec![
+                ("sooner".to_owned(), 17_000_000, 8_000_000),
+                ("later".to_owned(), 0, 9_000_000)
+            ],
+            (25_500_000, 2),
+            vec![
+                ("sooner".to_owned(), 25_000_000, 0),
+                ("later".to_owned(), 500_000, 0)
+            ],
+            Vec::<String>::new(),
+            Vec::<String>::new(),
+        )
+    );
+    pool.close().await;
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn a_grant_closed_while_a_call_holds_on_it_keeps_its_share_of_the_settlement() {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
+    let (november, november_15, december, december_15) = (
+        1_793_491_200_000,
+        1_794_700_800_000,
+        1_796_083_200_000,
+        1_797_292_800_000,
+    );
+    let now = november + 20 * 86_400_000;
+    for (reference, start, end, left) in [
+        ("sooner", november, december, 300_000_000),
+        ("later", november_15, december_15, 400_000_000),
+    ] {
+        ledger
+            .fund(
+                Fund {
+                    reference: reference.to_owned(),
+                    account_id: "closing".to_owned(),
+                    plan: Plan::One,
+                    period: Period::new(start, end).unwrap(),
+                },
+                start,
+            )
+            .await
+            .unwrap();
+        sqlx::query("UPDATE ai_budgets SET limit_nanos=$2 WHERE id=(SELECT budget_id FROM ai_grants WHERE reference=$1)")
+            .bind(reference)
+            .bind(left)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let identity = account("closing", Plan::One);
+    let money = async || {
+        StoredGrant::of(&ledger, "closing")
+            .await
+            .into_iter()
+            .map(|grant| (grant.reference, grant.spent.nanos(), grant.held.nanos()))
+            .collect::<Vec<_>>()
+    };
+    let call = admitted(
+        ledger
+            .admit(text(&identity, "held", 401_898, 16_000), now)
+            .await
+            .unwrap(),
+    );
+    ledger.dispatch(call.id, now).await.unwrap();
+    let closed = ledger.close("later", now + 1_000).await.unwrap();
+    let while_closed = ledger.allowance(&identity, now + 2_000).await.unwrap();
+    let settled = ledger
+        .settle(
+            call.id,
+            settlement(Charge::Usage(TokenUsage {
+                input: 410_000,
+                output: 8_000,
+                ..TokenUsage::default()
+            })),
+            now + 3_000,
+        )
+        .await
+        .unwrap();
+    let settled_money = money().await;
+    let after_settlement = ledger.allowance(&identity, now + 4_000).await.unwrap();
+    ledger.reopen("later").await.unwrap();
+    let reopened = ledger.allowance(&identity, now + 5_000).await.unwrap();
+
+    assert_eq!(
+        (
+            closed,
+            (
+                while_closed.limit.usd(),
+                while_closed.reserved.usd(),
+                while_closed.remaining.usd(),
+                while_closed.code
+            ),
+            (settled.charged.usd(), settled.legs),
+            settled_money,
+            (after_settlement.remaining.usd(), after_settlement.code),
+            (reopened.remaining.usd(), reopened.code),
+            database.conservation().await,
+            budgets_out_of_step_with_their_calls(&pool, "closing").await,
+        ),
+        (
+            GrantOutcome::Ok,
+            (
+                "0.3".to_owned(),
+                "0.3".to_owned(),
+                "0".to_owned(),
+                StaticCode::SubjectExhausted
+            ),
+            ("0.45".to_owned(), 2),
+            vec![
+                ("sooner".to_owned(), 300_000_000, 0),
+                ("later".to_owned(), 150_000_000, 0)
+            ],
+            ("0".to_owned(), StaticCode::SubjectExhausted),
+            ("0.25".to_owned(), StaticCode::Ok),
+            Vec::<String>::new(),
+            Vec::<String>::new(),
+        )
+    );
+    pool.close().await;
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn random_grant_histories_draw_in_expiry_order_keep_every_paid_instant_in_force_and_the_money_true()
+ {
     #[derive(Clone, Copy, Debug)]
     enum Change {
         Fund(usize, i64),
@@ -1283,7 +1861,7 @@ async fn random_grant_histories_draw_first_fit_keep_every_paid_instant_in_force_
             })
             .collect::<std::collections::BTreeMap<_, _>>()
     };
-    let first_fit = async |owner: &str, prefix: &str, at: i64| {
+    let group_draw = async |owner: &str, prefix: &str, at: i64| {
         let mut held: Vec<(i64, i64, String, i64)> = StoredGrant::of(&ledger, owner)
             .await
             .into_iter()
@@ -1291,7 +1869,7 @@ async fn random_grant_histories_draw_first_fit_keep_every_paid_instant_in_force_
                 let stop = grant.closed_at.map_or(grant.period.end, |closed_at| {
                     closed_at.min(grant.period.end)
                 });
-                let room = grant.amount.nanos() - grant.spent.nanos() - grant.held.nanos();
+                let room = (grant.amount.nanos() - grant.spent.nanos() - grant.held.nanos()).max(0);
                 (grant.period.start <= at && at < stop).then_some((
                     stop,
                     grant.period.start,
@@ -1306,29 +1884,41 @@ async fn random_grant_histories_draw_first_fit_keep_every_paid_instant_in_force_
         if held.is_empty() {
             return Err(StaticCode::FundingRequired);
         }
-        held.into_iter()
-            .find(|grant| grant.3 >= slice)
-            .map(|grant| {
-                grant
-                    .2
-                    .strip_prefix(prefix)
-                    .unwrap()
-                    .parse::<usize>()
-                    .unwrap()
-            })
-            .ok_or(StaticCode::SubjectExhausted)
+        let mut left = slice;
+        let mut shares = std::collections::BTreeMap::new();
+        for (_, _, reference, room) in held {
+            let amount = room.min(left);
+            if amount > 0 {
+                shares.insert(
+                    reference
+                        .strip_prefix(prefix)
+                        .unwrap()
+                        .parse::<usize>()
+                        .unwrap(),
+                    amount,
+                );
+                left -= amount;
+            }
+            if left == 0 {
+                return Ok(shares);
+            }
+        }
+        Err(StaticCode::SubjectExhausted)
     };
-    let drawn_on = async |call: i64, prefix: &str| {
-        let reference: String = sqlx::query_scalar("SELECT g.reference FROM ai_call_budgets p JOIN ai_grants g ON g.budget_id=p.budget_id WHERE p.call_id=$1 ORDER BY p.reserved_before DESC LIMIT 1")
-            .bind(call)
-            .fetch_one(&pool)
+    let taken = async |owner: &str, prefix: &str| {
+        stored(owner, prefix)
             .await
-            .unwrap();
-        reference
-            .strip_prefix(prefix)
-            .unwrap()
-            .parse::<usize>()
-            .unwrap()
+            .into_iter()
+            .map(|(r, grant)| (r, grant.spent.nanos() + grant.held.nanos()))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let moved = |before: &std::collections::BTreeMap<usize, i64>,
+                 after: std::collections::BTreeMap<usize, i64>| {
+        after
+            .into_iter()
+            .map(|(r, amount)| (r, amount - before.get(&r).copied().unwrap_or(0)))
+            .filter(|(_, amount)| *amount != 0)
+            .collect::<std::collections::BTreeMap<_, _>>()
     };
     let heard = |slice: u32| LiveProgress {
         slice,
@@ -1336,8 +1926,9 @@ async fn random_grant_histories_draw_first_fit_keep_every_paid_instant_in_force_
         audio_seconds: 60 * u64::from(slice - 1),
         turns: 30 * (slice - 1),
     };
-    let (mut operations, mut sessions, mut slices, mut refusals, mut crossings, mut probes) =
+    let (mut operations, mut sessions, mut slices, mut refusals, mut spans, mut crossings) =
         (0, 0, 0, 0, 0, 0);
+    let mut probes = 0;
     for run in 0..200 {
         let owner = format!("payer-{run}");
         let prefix = format!("r{run}-");
@@ -1414,15 +2005,17 @@ async fn random_grant_histories_draw_first_fit_keep_every_paid_instant_in_force_
                 Step::Speak => {
                     if let Some(id) = call {
                         let at = opened + 60_000 * i64::from(spoken);
-                        let expected = first_fit(&owner, &prefix, at).await;
+                        let expected = group_draw(&owner, &prefix, at).await;
+                        let before = taken(&owner, &prefix).await;
                         let extended = ledger.extend_live(id, heard(spoken + 1), at).await;
                         match (extended, expected) {
-                            (Ok(_), Ok(r)) => {
+                            (Ok(_), Ok(shares)) => {
                                 assert_eq!(
-                                    drawn_on(id, &prefix).await,
-                                    r,
+                                    moved(&before, taken(&owner, &prefix).await),
+                                    shares,
                                     "run {run} step {index}"
                                 );
+                                spans += usize::from(shares.len() > 1);
                                 spoken += 1;
                                 slices += 1;
                             }
@@ -1431,7 +2024,7 @@ async fn random_grant_histories_draw_first_fit_keep_every_paid_instant_in_force_
                                 refusals += 1;
                             }
                             (extended, expected) => panic!(
-                                "run {run} step {index}: extend {:?} where first fit is {expected:?}",
+                                "run {run} step {index}: extend {:?} where the draw is {expected:?}",
                                 extended.map(|call| call.slices)
                             ),
                         }
@@ -1449,7 +2042,8 @@ async fn random_grant_histories_draw_first_fit_keep_every_paid_instant_in_force_
                             continue;
                         };
                         opened = expiry - 150_000 + 30_000 * random(5) as i64;
-                        let expected = first_fit(&owner, &prefix, opened).await;
+                        let expected = group_draw(&owner, &prefix, opened).await;
+                        let before = taken(&owner, &prefix).await;
                         let admission = Admission {
                             attempt: Attempt::new(uuid::Uuid::new_v4().simple().to_string()),
                             identity: identity.clone(),
@@ -1467,13 +2061,14 @@ async fn random_grant_histories_draw_first_fit_keep_every_paid_instant_in_force_
                             reservation: Reservation::Transcription,
                         };
                         match (ledger.admit(admission, opened).await, expected) {
-                            (Ok(outcome), Ok(r)) => {
+                            (Ok(outcome), Ok(shares)) => {
                                 let admitted = admitted(outcome);
                                 assert_eq!(
-                                    drawn_on(admitted.id, &prefix).await,
-                                    r,
+                                    moved(&before, taken(&owner, &prefix).await),
+                                    shares,
                                     "run {run} step {index}"
                                 );
+                                spans += usize::from(shares.len() > 1);
                                 ledger.dispatch(admitted.id, opened).await.unwrap();
                                 (call, spoken) = (Some(admitted.id), 1);
                                 sessions += 1;
@@ -1483,7 +2078,7 @@ async fn random_grant_histories_draw_first_fit_keep_every_paid_instant_in_force_
                                 refusals += 1;
                             }
                             (admitted, expected) => panic!(
-                                "run {run} step {index}: admission {:?} where first fit is {expected:?}",
+                                "run {run} step {index}: admission {:?} where the draw is {expected:?}",
                                 admitted.map(|_| ())
                             ),
                         }
@@ -1600,7 +2195,7 @@ async fn random_grant_histories_draw_first_fit_keep_every_paid_instant_in_force_
         }
     }
     println!(
-        "200 histories: {operations} grant operations, {sessions} sessions admitted, {slices} slices reserved, {refusals} admissions or slices refused, {crossings} sessions crossed to another grant, {probes} paid-instant probes"
+        "200 histories: {operations} grant operations, {sessions} sessions admitted, {slices} slices reserved, {spans} admissions or slices spanned grants, {refusals} admissions or slices refused, {crossings} sessions crossed to another grant, {probes} paid-instant probes"
     );
     pool.close().await;
     database.finish(ledger).await;

@@ -42,7 +42,16 @@ def remaining(grant):
 
 
 def draw(grants, instant, reservation):
-    return next((grant['reference'] for grant in eligible(grants, instant) if remaining(grant) >= nanos(reservation)), None)
+    left, legs = nanos(reservation), []
+    for grant in eligible(grants, instant):
+        amount = min(remaining(grant), left)
+        if amount == 0 and left > 0:
+            continue
+        legs.append(dict(reference=grant['reference'], amount=usd(amount)))
+        left -= amount
+        if left == 0:
+            return legs
+    return None
 
 
 def allowance(grants, instant):
@@ -116,19 +125,27 @@ def generate():
 
     case('two_overlapping_monthlies_the_soonest_expiring_has_room', november + 20 * DAY, '0.5',
          [grant('second', november_15, december_15), grant('first', november, december, spent='2')])
-    case('the_soonest_expiring_without_room_the_next_draws', november + 20 * DAY, '0.5',
+    case('the_soonest_expiring_gives_what_it_has_left_and_the_next_the_rest', november + 20 * DAY, '0.5',
          [grant('second', november_15, december_15, spent='1'), grant('first', november, december, spent='6.6', held='0.2')])
     case('a_reservation_equal_to_what_is_left_fits', november + 20 * DAY, '0.5',
          [grant('second', november_15, december_15), grant('first', november, december, spent='6', held='0.5')])
-    case('three_grants_the_first_that_fits', november + 20 * DAY, '0.25',
+    case('three_grants_the_two_soonest_hold_it', november + 20 * DAY, '0.25',
          [grant('yearly', at(2026, 3, 1), at(2027, 3, 1), amount='80', spent='12'), grant('second', november_15, december_15, spent='6.7'),
           grant('first', november, december, spent='6.9')])
-    case('none_has_room_while_the_sum_is_larger', november + 20 * DAY, '0.5',
-         [grant('first', november, december, spent='6.7'), grant('second', november_15, december_15, spent='6.6')])
+    case('three_grants_spill_through_all_three', november + 20 * DAY, '0.5',
+         [grant('yearly', at(2026, 3, 1), at(2027, 3, 1), amount='80', spent='12'), grant('second', november_15, december_15, spent='6.7'),
+          grant('first', november, december, spent='6.9')])
+    two_short = [grant('first', november, december, spent='6.7'), grant('second', november_15, december_15, spent='6.6')]
+    case('neither_holds_it_alone_and_both_together_do', november + 20 * DAY, '0.49', two_short)
+    case('what_both_have_left_together_fits_exactly', november + 20 * DAY, '0.7', two_short)
+    case('a_reservation_past_what_both_have_left_is_refused', november + 20 * DAY, '0.700000001', two_short)
     case('every_grant_spent', november + 20 * DAY, '0.000000001',
          [grant('first', november, december, spent='7'), grant('second', november_15, december_15, spent='6.5', held='0.5')])
     case('a_grant_past_its_amount_hides_no_room_another_has', november + 20 * DAY, '0.25',
          [grant('first', november, december, spent='7.5'), grant('second', november_15, december_15, spent='6.6')])
+    case('a_grant_past_its_amount_hides_none_of_the_room_the_others_share', november + 20 * DAY, '0.5',
+         [grant('first', november, december, spent='7.5'), grant('second', november_15, december_15, spent='6.7'),
+          grant('yearly', at(2026, 3, 1), at(2027, 3, 1), amount='80', spent='79.8')])
     case('equal_expiries_go_by_start', november + 20 * DAY, '0.5',
          [grant('a-starts-later', november + 9 * DAY, december), grant('b-starts-earlier', november, december)])
     case('equal_expiries_and_starts_go_by_reference_bytes', november + 20 * DAY, '0.5',

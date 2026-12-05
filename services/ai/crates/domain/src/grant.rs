@@ -1,5 +1,5 @@
 use crate::{
-    Balance, Budget, BudgetKind, NanoUsd, Period, Plan, Principal, StaticCode, codes::labels,
+    Balance, BudgetKind, NanoUsd, Period, Pin, Plan, Principal, StaticCode, codes::labels,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,16 +109,8 @@ impl Grant {
             .map_or(self.period.end, |closed_at| closed_at.min(self.period.end))
     }
 
-    pub fn budget(&self) -> Budget {
-        Budget {
-            id: Some(self.budget_id),
-            kind: BudgetKind::Grant,
-            pool: None,
-            period: Some(self.period),
-            limit: self.amount,
-            spent: self.spent,
-            held: self.held,
-        }
+    pub fn room(&self) -> Result<NanoUsd, StaticCode> {
+        self.amount.remaining(self.spent, self.held)
     }
 
     pub fn close_at(&self, instant: i64) -> Result<i64, StaticCode> {
@@ -133,6 +125,12 @@ impl Grant {
 
 #[derive(Clone, Default)]
 pub struct GrantsInForce(Vec<Grant>);
+
+#[derive(Clone, Copy)]
+pub struct Share<'a> {
+    pub grant: &'a Grant,
+    pub amount: NanoUsd,
+}
 
 impl GrantsInForce {
     pub fn new(grants: Vec<Grant>, now: i64) -> Self {
@@ -161,17 +159,45 @@ impl GrantsInForce {
             .or(self.0.first())
     }
 
-    pub fn draw(&self, reservation: NanoUsd) -> Result<Option<&Grant>, StaticCode> {
+    pub fn draw(&self, reservation: NanoUsd) -> Result<Option<Vec<Share<'_>>>, StaticCode> {
+        let mut shares = Vec::new();
+        let mut left = reservation;
         for grant in &self.0 {
-            if grant.amount.remaining(grant.spent, grant.held)? >= reservation {
-                return Ok(Some(grant));
+            let amount = grant.room()?.min(left);
+            if amount == NanoUsd::ZERO && left != NanoUsd::ZERO {
+                continue;
+            }
+            shares.push(Share { grant, amount });
+            left = left.checked_sub(amount)?;
+            if left == NanoUsd::ZERO {
+                return Ok(Some(shares));
             }
         }
         Ok(None)
     }
 
-    pub fn grant_for(&self, reservation: NanoUsd) -> Result<&Grant, StaticCode> {
-        self.draw(reservation)?.ok_or(BudgetKind::Grant.refusal())
+    pub fn pins(
+        &self,
+        reservation: NanoUsd,
+        reserved: NanoUsd,
+        last_leg: Option<i64>,
+    ) -> Result<Vec<Pin>, StaticCode> {
+        let shares = self.draw(reservation)?.ok_or(BudgetKind::Grant.refusal())?;
+        let mut pins = Vec::with_capacity(shares.len());
+        let mut reserved_before = reserved;
+        for share in shares {
+            pins.push(Pin {
+                budget_id: share.grant.budget_id,
+                reserved_before,
+            });
+            reserved_before = reserved_before.checked_add(share.amount)?;
+        }
+        if let Some(last_leg) = last_leg
+            && pins.first().is_some_and(|pin| pin.budget_id == last_leg)
+        {
+            pins.remove(0);
+        }
+        Ok(pins)
     }
 
     pub fn balance(&self) -> Result<Option<Balance>, StaticCode> {
@@ -190,9 +216,7 @@ impl GrantsInForce {
             balance.limit = balance.limit.checked_add(grant.amount)?;
             balance.spent = balance.spent.checked_add(grant.spent)?;
             balance.held = balance.held.checked_add(grant.held)?;
-            balance.remaining = balance
-                .remaining
-                .checked_add(grant.amount.remaining(grant.spent, grant.held)?)?;
+            balance.remaining = balance.remaining.checked_add(grant.room()?)?;
         }
         Ok(Some(balance))
     }

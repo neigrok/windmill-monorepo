@@ -494,7 +494,10 @@ fn every_grant_draw_and_total_is_what_the_shared_allocation_vectors_say() {
             (
                 held.draw(money(&case["reservation"]))
                     .unwrap()
-                    .map(|grant| grant.reference.clone()),
+                    .map(|shares| shares
+                        .iter()
+                        .map(|share| (share.grant.reference.clone(), share.amount.usd()))
+                        .collect::<Vec<_>>()),
                 held.resetting().map(|grant| grant.source.as_str()),
                 balance.as_ref().map(|balance| (
                     balance.limit.usd(),
@@ -505,7 +508,13 @@ fn every_grant_draw_and_total_is_what_the_shared_allocation_vectors_say() {
                 )),
             ),
             (
-                case["draws"].as_str().map(str::to_owned),
+                case["draws"].as_array().map(|legs| legs
+                    .iter()
+                    .map(|leg| (
+                        leg["reference"].as_str().unwrap().to_owned(),
+                        leg["amount"].as_str().unwrap().to_owned()
+                    ))
+                    .collect::<Vec<_>>()),
                 shown["period"].as_str().map(|period| match period {
                     "billing_period" => "subscription",
                     _ => "owner",
@@ -628,6 +637,7 @@ fn live_slices_price_rounded_turns_and_move_only_incremental_cost() {
             LiveCapacity {
                 applied: NanoUsd::ZERO,
                 held: call.reservation,
+                last_leg: 101,
                 grants: with_room(&[1_000_000_000]),
                 fuse_open: false,
             },
@@ -678,6 +688,7 @@ fn live_slices_price_rounded_turns_and_move_only_incremental_cost() {
             LiveCapacity {
                 applied: slice.to.spent,
                 held: slice.to.held,
+                last_leg: 101,
                 grants: GrantsInForce::default(),
                 fuse_open: false,
             }
@@ -707,6 +718,7 @@ fn live_slices_price_rounded_turns_and_move_only_incremental_cost() {
                 LiveCapacity {
                     applied: NanoUsd::new(918_000_000).unwrap(),
                     held: NanoUsd::new(17_000_000).unwrap(),
+                    last_leg: 101,
                     grants: with_room(&[1_000_000_000]),
                     fuse_open: false,
                 }
@@ -772,29 +784,49 @@ fn a_live_sessions_money_fills_the_grants_its_slices_were_reserved_from_in_order
         audio_seconds: 60,
         turns: 30,
     };
+    let pin = |budget_id: i64, reserved_before: i64| Pin {
+        budget_id,
+        reserved_before: money(reserved_before),
+    };
     assert_eq!(
         [
-            (&[17_000_000][..], false),
-            (&[16_999_999, 17_000_000, 17_000_000], false),
-            (&[16_999_999], false),
-            (&[17_000_000], true),
-            (&[], false),
+            (&[17_000_000][..], 101, false),
+            (&[16_999_999, 17_000_000, 17_000_000], 101, false),
+            (&[0, 17_000_000], 101, false),
+            (&[10_000_000, 17_000_000], 102, false),
+            (&[5_000_000, 5_000_000, 7_000_000], 103, false),
+            (&[16_999_999], 101, false),
+            (&[10_000_000, 6_999_999], 101, false),
+            (&[17_000_000], 101, true),
+            (&[], 101, false),
         ]
-        .map(|(rooms, fuse_open)| progress
+        .map(|(rooms, last_leg, fuse_open)| progress
             .reserve(
                 &call,
                 &price(),
                 LiveCapacity {
                     applied: NanoUsd::ZERO,
                     held: call.reservation,
+                    last_leg,
                     grants: with_room(rooms),
                     fuse_open,
                 },
             )
-            .map(|slice| (slice.reservation.nanos(), slice.budget_id))),
+            .map(|slice| (slice.reservation.nanos(), slice.pins))),
         [
-            Ok((34_000_000, 101)),
-            Ok((34_000_000, 102)),
+            Ok((34_000_000, vec![])),
+            Ok((34_000_000, vec![pin(102, 33_999_999)])),
+            Ok((34_000_000, vec![pin(102, 17_000_000)])),
+            Ok((34_000_000, vec![pin(101, 17_000_000), pin(102, 27_000_000)])),
+            Ok((
+                34_000_000,
+                vec![
+                    pin(101, 17_000_000),
+                    pin(102, 22_000_000),
+                    pin(103, 27_000_000)
+                ]
+            )),
+            Err(StaticCode::SubjectExhausted),
             Err(StaticCode::SubjectExhausted),
             Err(StaticCode::Paused),
             Err(StaticCode::FundingRequired),
