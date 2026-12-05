@@ -233,8 +233,8 @@ from a missing transcript or a disconnected caller.
 
 Send `POST /internal/v1/calls/<id>/correct` with `{"charged":"<exact USD>"}` and the operator
 secret. Read the call and its budgets again. The original charge remains visible; only the
-difference moves through the original pinned budgets, a live session's through its grants in the
-order its slices were reserved. Repeating the same correction is safe.
+difference moves through the original pinned budgets; a call drawn from more than one grant moves
+it through its legs in the order they were drawn. Repeating the same correction is safe.
 Funding credentials cannot use this route. Do not repair sums with direct SQL.
 
 ## Fund, close and reopen
@@ -243,19 +243,19 @@ The funding bearer can use only the grant routes. Fund with
 `PUT /internal/v1/grants/<reference>` and
 `{"accountId":"<opaque id>","plan":"one","period":{"start":<ms>,"end":<ms>}}`.
 Keep the funding reference stable on retries. A Fund of a new reference funds its whole period as
-sent, beside any other grant of the account. Of the grants in force, a call draws on the one that
-expires soonest with room for it, and the allowance shows what they have left together
-([ai-service.md](../../docs/foundation/ai-service.md) §5.5). Read each grant's period, close and sums
-with `GET /internal/v1/principals/account/<id>` under the operator secret. `replay` confirms the
-account and period the reference was first funded for. `conflict` means the reference was first
+sent, beside any other grant of the account. A call draws across the grants in force, the one that
+expires soonest first, each giving what it has left, and the allowance shows what they have left
+together ([ai-service.md](../../docs/foundation/ai-service.md) §5.5). Read each grant's period, close
+and sums with `GET /internal/v1/principals/account/<id>` under the operator secret. `replay` confirms
+the account and period the reference was first funded for. `conflict` means the reference was first
 funded for another account or period: it funds nothing and needs investigation at the funding
-source. An account refused `subject_exhausted` while its allowance shows more `remaining` than the
-call reserves holds grants none of which has room for that call alone.
+source. An account refused `subject_exhausted` while its allowance shows a positive `remaining` made
+a call whose least reservation is more than its grants in force hold together.
 
 Close with `POST .../<reference>/close` and `{"closedAt":<ms>}`; a grant already closed keeps the
 earlier instant. Reopen with `POST .../<reference>/reopen`. An unknown reference returns
 `not_found`. Closing capacity never moves what an admitted call reserved into another grant; a live
-session reserves its next slice from the grant chosen then, or ends `funding_required` when none is
+session draws its next slice from the grants in force then, or ends `funding_required` when none is
 in force. These routes manage subscription grants; owner grants are created only by verified owner
 access under the monthly cap. Grants change only through Fund, Close and Reopen: never edit
 `ai_grants` or a grant's budget with SQL.

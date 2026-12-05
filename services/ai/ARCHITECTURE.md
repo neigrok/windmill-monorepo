@@ -135,10 +135,15 @@ operator correction changes the original pinned budgets and retains the earlier 
 operations are ordered and idempotent; Close and Reopen do not commute. Subscription and owner
 references have separate namespaces. Each grant keeps the period it was funded for. `GrantsInForce`
 in the domain holds an account's grants in force at an instant, ordered by expiry, start and
-reference: admission draws on the first with room for the call's least reservation, and the
-allowance reads their `Balance`, which sums what each has left and resets with the soonest
-subscription grant among them, or the soonest grant without one. Storage loads the grants in force
-and hands them to it.
+reference; storage loads them and hands them to it. A call draws on them as one group. Their
+`Balance` sums what each has left, and resets with the soonest subscription grant among them, or
+the soonest grant without one; the allowance reads it, and admission fits a text call's output cap
+to it. `GrantsInForce::draw` fills the grants in order with the reservation, each giving what it has
+left and the next the rest, and `GrantsInForce::pins` turns that draw into the call's pins, one for
+each grant's share, which storage writes. A pin records where in the call's reservation its grant's
+leg begins (`reserved_before`). Every move of a call's money, from admission to correction, goes
+through `Legs`, which fills the legs in order, so each grant is charged once and only for the part
+of the reservation it gave.
 
 Installation bindings are permanent. Separate monthly aggregates retain the installation's held
 and spent amounts independently of call-row retention. A free account counts its bound installations'
@@ -157,11 +162,10 @@ Live transcription reserves another slice before forwarding audio that would exc
 billable duration. Billable seconds are the sum of each turn rounded upward, including the current
 turn; rounding only the total byte count would underreserve many short turns. Incremental charges
 make running sessions visible to the provider fuse. Final settlement applies only the remaining
-difference. Each slice is reserved from the grant `GrantsInForce` chooses when it is reserved, so a
-session open across the end of one grant takes its next slice from another with room. A pin records
-where in the call's reservation its grant's leg begins (`reserved_before`); every move of the call's
-money, from admission to correction, goes through `Legs`, which fills the legs in order, so each
-grant is charged once and only for the slices it reserved.
+difference. Each slice is drawn from the grants in force when it is reserved, so a session open
+across the end of one grant takes its next slice from the others, and a slice can span two grants.
+Storage hands the domain the grant of the call's last leg (`LiveCapacity::last_leg`), and a slice's
+first share on that grant extends the leg rather than pinning a new one.
 
 ## Task and content lifetimes
 

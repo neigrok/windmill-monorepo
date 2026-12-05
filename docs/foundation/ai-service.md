@@ -205,7 +205,7 @@ A call draws on budgets, each with a limit and a period, and each holding two su
 |---|---|
 | `anonymous` | the installation's allowance, the free month, the free day |
 | `free` | the account's allowance for the month, the free month, the free day |
-| `one` | the first grant in force with room for it (§5.5) |
+| `one` | the grants in force, the soonest-expiring first (§5.5) |
 | `background` | the account's background month, the background month, the background day |
 
 A budget takes its limit from the tier table the running service loaded, except a grant's, which
@@ -227,10 +227,11 @@ is below what it has spent and holds keeps both sums, and nothing is refunded or
 - a call it already admitted still ends and settles under §5.4, so its cost may take the budget
   further above its limit.
 
-- **INV-4.** A call is pinned to the tier, budgets and grant it was admitted under, and each further
-  slice of a live session to the grant it was reserved from (§6.6). Its cost lands in those budgets
-  whenever it ends; a later period or another grant never funds what was reserved under them.
-- **INV-5.** A call that draws on a grant draws on nothing else, and no other tier's call draws on a
+- **INV-4.** A call is pinned to the tier and budgets it was admitted under, and to every grant its
+  reservation drew on, at admission or with a further slice of a live session (§5.5, §6.6). Its cost
+  lands in those budgets whenever it ends; a later period or another grant never funds what was
+  reserved under them.
+- **INV-5.** A call that draws on grants draws on nothing else, and no other tier's call draws on a
   grant.
 
 ### §5.2 A call's life
@@ -272,13 +273,14 @@ A call's reservation (D-12) is computed before admission:
   the rates that apply to a prompt of that size.
 - A text request states `maxTokens` and MAY state `minTokens`, which defaults to `maxTokens`. A
   `maxTokens` above the tier's ceiling is taken as the ceiling. Admission picks the largest output
-  cap between the two that every budget of the call, and for background work the background hour,
-  can hold, sends that cap to the provider, and refuses when `minTokens` does not fit. A `minTokens`
+  cap between the two that every budget of the call, for a `one` account the grants in force
+  together (§5.5), and for background work the background hour, can hold, sends that cap to the
+  provider, and refuses when `minTokens` does not fit. A `minTokens`
   above `maxTokens` or above the ceiling is `invalid_request`.
 - **Transcription.** A live session reserves one `LIVE_SLICE` of audio at the model's rate, and one
-  more before it forwards audio beyond what it has reserved. Each further slice is reserved from the
-  grant §5.5 chooses for it at that instant; one that finds no grant in force, or none with room,
-  ends the session (§6.6).
+  more before it forwards audio beyond what it has reserved. Each further slice is drawn from the
+  grants in force at that instant, as §5.5 says; one that finds no grant in force, or less left
+  among them than the slice, ends the session (§6.6).
 
 Admission is one database transaction that locks the principal's budgets and every shared budget the
 call draws on. It refuses with the first code that applies:
@@ -289,7 +291,7 @@ call draws on. It refuses with the first code that applies:
 | 2 | The installation is known as bound to an account (§5.6) | `device_bound` |
 | 3 | The tier lacks the capability | `funding_required` |
 | 4 | The principal's calls in flight are at the tier's limit, background work's and a person's counted apart | `concurrency_exhausted` |
-| 5 | The reservation fits the principal's own budget, for a `one` account a grant in force (§5.5) | `subject_exhausted` |
+| 5 | The reservation fits the principal's own budget, for a `one` account the grants in force together (§5.5) | `subject_exhausted` |
 | 6 | It fits the free month, or for background work the background month | `free_month_exhausted`, `background_exhausted` |
 | 7 | It fits the free day, or for background work the background day | `free_day_exhausted`, `background_exhausted` |
 | 8 | For background work, it fits the background hour (§5.7) | `paused` |
@@ -324,12 +326,14 @@ refuses its next call as exhausted. (R-8)
 
 A live session ends `settled` at the price of the audio the service forwarded, by its own count:
 each turn's audio rounded up to a second, summed, at the model's rate a minute, the product rounded
-up to a nano-USD. Its reservation, in whole minutes, stays the ceiling (§8.2). A session whose
-slices were reserved from more than one grant (§6.6) moves its money through them in the order its
-slices were reserved: what it spent fills each grant up to what that grant's slices reserved, what
-it holds fills what each has left, and the last grant takes the rest. Every slice is so charged
-once, to the grant it was reserved from, and the same order carries an `assumed` session's
-reservation and an operator's correction of one.
+up to a nano-USD. Its reservation, in whole minutes, stays the ceiling (§8.2).
+
+A call whose reservation was drawn from more than one grant (§5.5), at admission or with a live
+session's further slices, moves its money through its legs, each the part of the reservation one
+grant gave, in the order they were drawn: what it spent fills each leg up to what that leg reserved,
+what it holds fills what each has left, and the last leg takes the rest. Every part of the
+reservation is so charged once, to the grant it was drawn from, and the same order carries an
+`assumed` call's reservation and an operator's correction of one.
 
 A call that ends `unconsumed` releases its reservation. A call that ends `assumed` moves its whole
 reservation from `held` to `spent`: the service was not told less, so it counts the most. An operator
@@ -359,19 +363,21 @@ Each grant keeps the period it was funded for, as sent.
 
 A grant is in force at an instant `t` while `start ≤ t < min(end, closedAt)`, its `closedAt` counting
 only when set; that bound is its expiry. The grants in force are ordered by expiry, then by start,
-then by reference compared bytewise, and:
+then by reference compared bytewise. Together they are what a call draws on:
 
-- A call draws on the first of them whose `amount − spent − held` is at least what the call
-  reserves, and on that grant alone: a call never splits across grants. A text call's reservation
-  here is the least it accepts, its input and `minTokens` of output (§5.3). The grant it draws on
-  then caps its output at what that grant holds, even when a later grant could hold its whole
-  `maxTokens`. So the grant that expires soonest is spent first, and a later one takes over when it
-  has no room.
-- When grants are in force and none has room, the call is refused `subject_exhausted`, even where
-  together they have more left than it reserves. When none is in force, the account is `free` (§3).
-- A live session chooses the grant for each further slice the same way, at the instant the slice
-  is reserved (§6.6).
-- The allowance sums what every grant in force has left (§6.3).
+- A reservation fills them in that order. Each grant gives what it has left, its
+  `amount − spent − held` or nothing for a grant past its amount, and the next takes the rest. So
+  the grant that expires soonest is spent first, and one call can draw on two grants or more. Each
+  grant's share is a leg of the call, in the order drawn (§5.4).
+- A text call reserves its whole `maxTokens` when the grants in force hold it together, and
+  otherwise the largest output cap they hold, down to its input and `minTokens` of output (§5.3).
+- When grants are in force and together they have less left than the call's least reservation,
+  the call is refused `subject_exhausted`. When none is in force, the account is `free` (§3).
+- A live session draws each further slice the same way, at the instant the slice is reserved, so
+  one slice can span two grants (§6.6). A slice's share on the grant of the session's last leg
+  lengthens that leg.
+- The allowance sums what every grant in force has left (§6.3), which is the most a call can
+  reserve.
 
 Owner grants follow the same rule. Its cases are `packages/api-contract/ai/grants/allocation.json`,
 which this service's tests pass.
@@ -468,7 +474,7 @@ One task runs at start and every `SWEEP_EVERY`:
 
 - a call left `reserved` by a task that is gone ends `unconsumed`;
 - a call left `dispatched` by another process instance, or by a task that is gone, ends `assumed`,
-  a live session's reservation moving through its grants in the order its slices were reserved
+  a reservation drawn from more than one grant moving through its legs in the order they were drawn
   (§5.4);
 - a call's row is deleted `CALL_RETENTION` after the call ended; the budgets keep their sums. (R-9)
   A withdrawn call's row is not kept: the withdrawal deletes it at once (§5.3), as a refused
@@ -639,8 +645,9 @@ code, capabilities}`:
   for its own budget, `resetsAt` for a `one` account's grants, and null for every other code.
 - `capabilities` is `{text: {large, medium, small}, transcription}`: for each class, the class that
   would serve it, and whether the tier has transcription.
-- A positive `remaining` does not promise that a given call fits; its reservation may be larger, and
-  for a `one` account, larger than what any one grant has left (§5.5).
+- A positive `remaining` does not promise that a given call fits; its least reservation may be
+  larger. A `one` account's call draws across every grant in force (§5.5), so it is refused
+  `subject_exhausted` only when it needs more than they hold together.
 - No answer states a shared budget's amounts. The output cap admission chose is the one thing a
   caller can infer from: it is never more than the budgets held.
 
@@ -688,7 +695,7 @@ the grant routes' one caller (I-7).
 | `GET /internal/v1/calls/{id}` | operator | One call by the service's own `id`, with its principal. |
 | `GET /internal/v1/calls?state=&since=&callId=&before=` | operator | The calls that ended in a state since an instant, or that carry a caller's `callId`. |
 | `GET /internal/v1/budgets` | operator | The shared budgets, each provider's fuse and the background hour. |
-| `POST /internal/v1/calls/{id}/correct` | operator | State what an `assumed` call really cost, up or down. The budgets it was pinned to move by the difference, a live session's through its grants in order (§5.4). |
+| `POST /internal/v1/calls/{id}/correct` | operator | State what an `assumed` call really cost, up or down. The budgets it was pinned to move by the difference; a call drawn from more than one grant moves it through its legs in order (§5.4). |
 
 Fund takes `{"accountId":"…","plan":"one","period":{"start":0,"end":1}}`, with epoch
 milliseconds for the period. Close takes `{"closedAt":0}`; Reopen has no body. Their response is
@@ -783,12 +790,13 @@ Money:
 - The service counts the audio it forwards, by its bytes, and forwards none beyond what the call has
   reserved. A frame that would cross into a slice not yet reserved waits for that reservation; the
   service reads nothing more from the socket meanwhile.
-- A further slice is reserved from the grant §5.5 chooses at the instant it is reserved, and only
-  while the provider's fuse is closed. A session open when its grant expires, is closed or has no
-  room left goes on while another grant of the account has room: its next slice comes from that
-  grant, which the call is pinned to from then on, while the slices reserved before stay with the
-  grant they came from (§5.4). A session whose next slice finds no grant in force, as at the end of
-  the last funded one, ends `funding_required`; one whose grants in force all lack room ends
+- A further slice is drawn from the grants in force at the instant it is reserved (§5.5), and only
+  while the provider's fuse is closed. A session open when its grant expires, is closed or runs out
+  of room goes on while other grants of the account have room: its next slice draws on them, one
+  slice spanning two grants where the first holds only part of it, and the call is pinned to each
+  grant a slice drew on, while what earlier slices reserved stays with the grants it came from
+  (§5.4). A session whose next slice finds no grant in force, as at the end of the last funded one,
+  ends `funding_required`; one whose grants in force together have less left than the slice ends
   `subject_exhausted`. With each slice the session's cost so far is written as `spent`, so the
   ledger and the fuse see a long session as it runs and not only at its end.
 - The service forwards no more audio than the time since `started` plus `LIVE_BURST`, and reads no
@@ -1142,8 +1150,9 @@ Configuration, with the values the service ships with:
   still sending, as a stalled phone is and as one is that had already given the session up and is
   bridging. A cut the phone did not expect shows only on the phone's side, as a take the service
   ended with `went_away`. A live session adds `legs`: how many legs its money moved through, one
-  more each time a slice was reserved from another grant than the slice before (§5.4). It counts
-  legs, not grants: a session that went from one grant to another and back counts three.
+  more each time its reservation went on from one grant to another (§5.4), so a slice that spans two
+  grants adds one. It counts legs, not grants: a session that went from one grant to another and
+  back counts three.
 - A request refused before or at the pass, and one refused as `rate_limited` or `busy`, is counted by
   code; a `busy` count adds its `reason`: `process` for the process's calls, sessions or pictures,
   `draining` when the service is stopping, `arrivals` for the principal's new calls or pictures,
@@ -1311,8 +1320,8 @@ What this service does differently from the backend's ledger, beyond moving it:
 - Each principal has a rate, and the fuse is kept per provider and survives a restart; the backend
   limits bursts per product and per network, and keeps one fuse in memory.
 - A repeated `callId` is matched by capability; the backend also compares the cost offered.
-- Two subscriptions of one account are each funded for their whole period and a call draws on the
-  grant in force that expires soonest with room for it (§5.5); the backend funds a renewal dated
+- Two subscriptions of one account are each funded for their whole period and a call draws across
+  the grants in force, the soonest-expiring first (§5.5); the backend funds a renewal dated
   inside a running period only from that period's end, and refuses an overlap.
 - Grants of different sources never conflict, as in the backend, and an account whose plan is `one`
   with no grant in force is `free`, as [subscriptions §6.3](subscriptions.md#63-funding-the-ai-allowance)
