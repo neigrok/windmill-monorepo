@@ -788,7 +788,7 @@ An inactive scene persists Journal drafts while Gym live sync and REST work cont
 Gym's `accountTransition` pauses training only while sign-out is open (`accountChanging`, set by the
 app) and while the engine changes the replica (`replicaChanging`, set by `GymBinding`). Pending
 sign-in, hello and adoption questions leave training available. `rest` is the authenticated
-client handle for shares and Connected log; Coach speaks the turn wire through `coachTurns`, and engine-backed training writes use domain actions.
+client handle for shares, Coach's share calls and Connected log, and engine-backed training writes use domain actions.
 Gym includes routine planning and movement creation, the live set rack and finish receipt, session history/sharing and strength/bodyweight charts, and Coach, account-only proposal review, Notes and Connected log.
 Tapping a routine opens a native summary sheet with Edit and Start. Movements are reached through a
 routine or its editor. Coach has a direct History button, listing the engine's conversations beside this phone's drafts;
@@ -827,14 +827,21 @@ without saving the weight. The calendar dismisses the keyboard and expands withi
 its day fixed.
 
 A conversation's messages are engine records (`thread`, `message`; Coach §9.1) that sync for an account and
-stay on the phone signed out. Each turn runs on this phone (`Coach/Turn/`): admitted locally (a connection, no
-workout open, the replica's first pull, 8,000 bytes, one picture), recorded in one engine gesture as the lifter
-message and the running Coach message, opened over `POST /v1/gym/coach/turns` with the four context reads, the
-newest completed turns and the pictures' model copies, its batches of ability calls run on the replica through
-`GymDomain.AbilityExecutor` and answered on `…/results`, its text streamed onto the Coach message in
-coalesced commits, and ended with its state and the receipt its calls derive. A dropped stream resumes from the
-server's `snapshot` after 1, 2, 4 and 8 beats; a turn the process died under ends interrupted at engine start;
-only the replica named on the message writes it, and another phone shows the turn as answering elsewhere.
+stay on the phone signed out. Each turn runs on this phone on the Coach engine (`apps/ios/Agent`) with gym's host
+and profile (`Coach/Turn/`; gym Coach on the AI service §4): admitted locally (a connection, the replica's first
+pull, 8,000 bytes, one picture), recorded in one engine gesture as the lifter message and the running Coach
+message, and opened with the four context reads (and `get_session` of the open workout during one), the newest
+completed turns and the question, led by the words the bundle carries under `gym/coach`. A picture's model copy is
+uploaded to the AI service once and named in every round. Each round is one call to the service's text door under a
+pass the backend signs, asked with the session and the installation credential beside it signed in and the
+installation alone signed out. The model's calls run on the replica through `GymDomain.AbilityExecutor` under ids
+minted from the turn, the engine's gate refusing a second proposal or note in one turn; a share goes through the
+door the Share sheet calls. The text streams onto the Coach message in coalesced commits, and the turn ends with
+its state and the receipt its calls derive. The mark (`runningTurn`, `runningRound`) names the round in flight: a
+dropped stream is read again from the round's result, showing *Reconnecting…* until the service answers; a turn
+the process died under is read back from its last round at start, or ends interrupted where the service no longer
+holds it; a sign-in, a sign-out or a rebind ends the running turn interrupted before the seat changes. Only the
+replica named on the message writes it, and another phone shows the turn as answering elsewhere.
 Draft text and photos, the drafts a signed-out start left, the signed-out onboarding answers earlier
 versions kept and the acceptance marks live in an account- or replica-scoped Coach archive, out of
 backups. Deliberately entering the Coach tab opens a fresh canvas; History lists every conversation
@@ -856,31 +863,30 @@ yet reads *New movement*. After sign-in and *Add* the adopted conversation stays
 question goes to the account's seat, which can answer it with a change to a routine the conversation
 created. Existing routine changes are decided on their proposal card.
 
-Allowance refusals keep the draft, with no balance indicator: a refusal before the stream withdraws the
+Allowance refusals keep the draft, with no balance indicator: a refusal before the first round withdraws the
 turn's records so the refused question stays in the field, and the refusal is drawn once, centred in
 the conversation — the sentence for its code — with *Sign in to continue.* and Sign in only signed out,
 where the phone's own AI allowance refused the send or its AI access belongs to an account; a shared free
 day's pause and concurrency refusals offer nothing to do. A `subject_exhausted` refusal says what the
-allowance its body or `error` frame carries shows holds the request: *You have used all of your AI
+allowance the service answered beside it shows holds the request: *You have used all of your AI
 allowance.* with nothing left or reserved, *Your earlier AI requests hold the rest of your AI allowance
 until their cost is confirmed, at most 10 minutes after each began.* with nothing left but something
 reserved, *This request needs more AI capacity than your remaining allowance.* with something left, and
 *Your AI allowance has no room for this request.* where no allowance came. A turn the allowance refuses
-mid-way ends failed with its partial text and the sentence its frame's allowance gives. A paused shared month says
+mid-way ends failed with its partial text and the sentence its allowance gives. A paused shared month says
 *Coach is paused for everyone this month.* over *Use your own AI agent*, and *It comes back on Nov 1.*, in the phone's
-zone and date order, where the server names the moment: the refusal's allowance before the stream, the `error`
-frame's own `budgetResetsAtMs` mid-way. The reset line of an
+zone and date order, where the service's allowance names the moment. The reset line of an
 archived signed-out answer stands where its allowance named a reset. Signed in there is no upgrade
-while paid plans are closed (01.12 is not built). `coach-rate-limited` reads *You can ask again later.*,
-since the turn wire names no moment, with *Use your own AI agent*. A capped or refused question is never
+while paid plans are closed (01.12 is not built). The service's rate limit, and a service busy or paused, read
+*You can ask again later.*, since none names a moment, with *Use your own AI agent*. A capped or refused question is never
 sent again on its own: it stays in the field, and only Send asks again, with what the field then holds.
 
 Signed out, Coach is the same turn against the `anon` replica (Coach §8): the server issues a separate
-installation credential in device-only Keychain storage and applies installation, IP and shared
-budgets; an unreadable or rejected credential never creates a replacement. The abilities that need the
-account (`save_note`, the shares) are refused `seat-required` on the phone, and the newest answer that
-met one offers Sign in under it. A picture leaves the phone only as its model copy inside the open
-request, on every seat. Open and Start work before sign-in
+installation credential in device-only Keychain storage, the pass names it, and the AI service applies the
+installation's allowance and the shared budgets; an unreadable or rejected credential never creates a replacement. The abilities that need the
+account (`save_note`, the shares) are not offered to the model and are refused `seat-required` on the phone
+if asked, and the newest answer that met one offers Sign in under it. A picture leaves the phone only as its
+model copy, uploaded to the AI service, on every seat. Open and Start work before sign-in
 once a routine is created. Keep uses existing account adoption; usage binds before the account's seat is
 used, independently of Add/Discard. A binding outage leaves authentication and manual Gym available.
 Local drafts and archived answers transfer to the account archive on Add or empty-account adoption and
@@ -960,15 +966,18 @@ leaves the shell's transient *Couldn't open the update. Try again.* The rooms ke
 `update-required` board signs in against a model server that answers 426 (and keeps answering it across
 `-restore-board`); `update-sign-in` answers 426 only to the sign-in; `keep-gym` opens the gym's Keep sheet.
 
-`GymAnonymousCoachFlowTests` runs one flow in the standard Coach UI through the deterministic installation and turn
-fixture and the real local engine: signed out, one question creates three routines on the phone, Keep your routines
+`GymAnonymousCoachFlowTests` runs one flow in the standard Coach UI through the deterministic installation fixture,
+the played AI service and the real local engine: signed out, one question creates three routines on the phone, Keep your routines
 signs in, and the same conversation goes on. Set `TEST_RUNNER_WM_ANONYMOUS_COACH_SERVER` for its signed-out half
-against an isolated backend and `TEST_RUNNER_WM_ANONYMOUS_COACH_SHOTS` for PNG captures. `CoachTurnTests` replays every
-exchange of `packages/api-contract/gym/turns/` against a scripted server as the phone. Neither standard suite skips tests.
+against an isolated backend and `TEST_RUNNER_WM_ANONYMOUS_COACH_SHOTS` for PNG captures. `CoachTurnTests` runs turns on
+the engine against an AI service the test scripts in the shapes of `packages/api-contract/ai/wire/fixtures.json`. Neither standard suite skips tests.
+`GymCoachIntegrationFlowTests` runs gym Coach against `tools/coach-e2e/gym_stack.py`, the AI service and a provider the
+stack plays: a question answered, calls that write on the phone, a proposal applied, a share, a picture, Stop, a cut
+round read again, an app ended in its last round and a month's allowance used up. Without the stack's variables it skips.
 
-Debug simulator Coach launches add `-coach-fixture`: a signed-in account with a routine, a workout and notes, and a
-scripted Coach server over the turn wire whose batch of ability calls the phone's executor runs for real — the default
-conversation reads that workout and proposes a change to Push A. Startup prepares the account and fixture before
+Debug simulator Coach launches add `-coach-fixture`: a signed-in account with a routine, a workout and notes, and an AI
+service played inside the app (`Coach/PlayedCoachService.swift`) whose first round of a turn asks the calls the phone's
+executor runs for real — the default conversation reads that workout and proposes a change to Push A. Startup prepares the account and fixture before
 publishing the app model. Scenarios prefixed `gym-e2e-anonymous` remain anonymous until the test signs in through the
 account flow; view-time preparation can seed an existing account but cannot sign in. Add `-coach-setup-fixture` for an
 empty signed-in account, and `-coach-archived-answer` beside it for one holding an archived signed-out answer with routine
@@ -979,15 +988,17 @@ and saves a note, `-coach-out-of-date` has a newer proposal replace the turn's o
 four seconds in flight, then unanswered, `-coach-markdown` answers in Markdown, `-coach-streaming` holds Coach mid-answer,
 `-coach-thinking` holds it before its first word, `-coach-board <name>` (`CoachBoard.all`) seeds the routines of a board and
 answers its questions with the proposals, routines and note the board names, `-coach-draft-photo` puts a program screenshot
-in the composer, `-coach-daily-cap` refuses every question after the first `coach-rate-limited`, `-coach-board needs-account`
-answers a signed-out question with a note the phone refuses `seat-required`, `-coach-allowance-spent` answers the first
+in the composer, `-coach-daily-cap` refuses every question after the first at the pass door's rate limit, `-coach-board needs-account`
+answers a signed-out question with a note, which a signed-out turn is not offered, `-coach-allowance-spent` answers the first
 question and refuses the next `subject_exhausted`, `-coach-history` seeds four conversations in History, `-coach-one-draft`
 makes the setup fixture's drafts one routine, `-coach-kept-draft` keeps a signed-out start's draft on the phone beside the
 account's own, `-coach-board after-sign-in` creates three full-body days signed out and answers a signed-in *Swap chin-ups
 for pulldowns* with a change to *Full body B*, `-coach-offline` takes Coach and its REST reads offline and
 `-coach-unavailable` answers as a deployment without Coach. The local Coach's boards are `-coach-board` cases too: `steps`
-holds a turn after its batch with the step line under it, `resume` drops that stream and answers the resume with a
-snapshot, `movement` makes a movement, `truncated`, `declined`, `failed`, `stopped` and `interrupted` end a turn each way,
+holds a turn after its calls with the step line under it, `resume` cuts that stream and answers the read of its result
+from where it broke, `movement` makes a movement, `truncated`, `declined`, `failed` and `stopped` end a turn each way,
+`interrupted` cuts its stream so that a launch again (`-restore-board`, the fixture's account kept) reads the round back,
+finds it gone and ends it,
 `no-connection`, `log-arriving` and `too-long` refuse the send after the first answer on this phone,
 `invalid-installation`, `device-bound`, `free-month` and `update-required` refuse it from the server, `signed-out-reads`
 seeds two workouts on the anonymous replica, `another-device` seeds a turn another phone is answering, and

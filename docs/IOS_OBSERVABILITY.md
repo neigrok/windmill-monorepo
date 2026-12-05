@@ -97,12 +97,9 @@ to the local store. Expected statuses 400, 401, 403, 404, 409, 410, 422, 426 and
 not Sentry Issues, and so is a sync push's 413, which the engine halves or refuses too-large, the server's own 503
 `unavailable` in the sync envelope, and any 503 at the upgrade of sync's live socket, whose body is not read; a bare or foreign
 503 (an edge, a maintenance page) is reportable. A deployment without Coach
-does not mount `POST /v1/gym/coach/turns`, so a send meets the server's 404 page: `api_request_failed` carries status `404`
-under operation `gym_coach_turn`, `gym_ask_outcome` carries `absent`, and the room states the unavailable stance with no
-composer and no retry. A turn stream that drops resumes after 1, 2, 4 and 8 beats through `GET …/turns/{turnId}`; a fifth
-loss ends the turn `interrupted` and reports once under `gym_coach_turn` (kind transport), a frame the phone cannot read
-reports as decode, a 5xx as http, a replica that refuses the turn's own record (kind refusal) is a defect of this phone's turn, a `coach-turn-unknown` on resume or a `coach-turn-order` on a timed-out batch is an expected refusal that ends the turn interrupted with that code on `coach_turn`,
-and a stream's closing `error coach-stream-replaced` (another stream of the turn took over) resumes like a drop.
+has no pass door, so a gym Coach send meets a 404 at `POST /v1/ai/passes`: the turn is withdrawn with code `not-found`,
+`gym_ask_outcome` carries `absent`, and the room states the unavailable stance with no composer and no retry. Gym
+Coach's rounds report through the Coach engine's ports (Coach engine libraries, below).
 Known USD allowance refusal codes at status 503 are also expected refusals; accounting failures remain
 reportable. The typed allowance state retains partial creation receipts and the editable draft without
 an automatic retry. Amounts, reset timestamps and request IDs never enter telemetry.
@@ -232,7 +229,7 @@ rules refuse, records `journal_save_refused` with its reason alone.
 | Receipt plan save | `gym_receipt_plan_saved` | outcome: ok (Done with *Save to ‹routine›* on saved the plan to the routine), refused (the routine changed since the start, or the log refused the save), failed (the phone could not save it); nothing is sent with the switch off. Storage failures report under gym_action. No routine name or change count is sent. |
 | Exercise editor | `gym_exercise_updated` | screen: movement; action: rename (only the name changed), equipment (the equipment or the dumbbell count changed); outcome: ok, refused, failed. No exercise name, weight, quantity or identifier is sent. |
 | Coach navigation | `gym_action` | screen: coach or history; action: new_chat, view_answer, open_conversation, delete_conversation; door on new_chat: tab, history, handoff, new_chat, workout (Coach opened over the open workout); outcome: ok, failed or refused. Archive failures use static gym_read/gym_action reports. No conversation text, photo, owner, thread or request identifier is sent. |
-| Coach | `gym_ask_started`, `gym_ask_outcome`, `coach_turn`, `coach_ability` | screen: coach. `gym_ask_started` once a turn is recorded on the replica; `gym_ask_outcome` once it ended or was refused: answered (completed), cancelled (stopped), refused (declined, a refusal before the stream, or the local admission of a log still arriving), failed (failed or interrupted), capped with cap: allowance (an allowance code) or daily (`coach-rate-limited`), absent (a deployment without the turn route), offline (a send held back with no network); duration_ms. `coach_turn` once per turn that opened (Coach §10.2): state (completed, declined, failed, stopped, interrupted), seat (anon, bound), code (the §6.5 code a failed turn ended on; on an interrupted turn its cause: a §6.5 code the server refused a turn request with, or transport, decode, storage, refusal, other), ability_calls, refusals and answer_bytes as bounded counts, duration_ms. `coach_ability` once per ability call the phone ran, the context reads included (the four list reads and, while a workout is open, its `get_session`): name (the catalog name), outcome (ok, or the refusal code: not-offered, seat-required, invalid-input, invalid-arguments, refused, load-floor, result-too-large, coach-turn-volume). Never the question, the answer, a result, a picture or an id. |
+| Coach | `gym_ask_started`, `gym_ask_outcome`, `coach_turn`, `coach_ability` | screen: coach. `gym_ask_started` once a turn is recorded on the replica; `gym_ask_outcome` once it ended or was refused: answered (completed), cancelled (stopped), refused (declined, a refusal before the first round that names no cap, or the local admission of a log still arriving), failed (failed or interrupted), capped with cap: allowance (an allowance code, before the first round or ending a later one failed) or daily (the AI service's `rate_limited`, `busy` or `paused`), absent (a deployment without the pass door), offline (a send held back with no network); duration_ms. `coach_turn` once per turn the engine ran, from its telemetry port (gym Coach on the AI service §11): state (completed, declined, failed, stopped, interrupted), seat (anon, bound), code (the AI service's code or the engine's own a turn ended or was withdrawn on, bounded to the label set, `unknown` for any other; none on an interrupted turn the connection or the seat ended), ability_calls, refusals and answer_bytes as bounded counts, duration_ms. `coach_ability` once per ability call the engine ran, the context reads included (the four list reads and, while a workout is open, its `get_session`): name (the catalog name, `unoffered` for one the profile does not offer), outcome (ok, or the refusal code: the gate's one-proposal, one-note, not-offered, invalid-input, and the executor's seat-required, invalid-arguments, refused, load-floor, result-too-large). Never the question, the answer, a result, a picture or an id. |
 | Proposals | `gym_proposal_outcome` | screen: coach (the card in the conversation, or the Routines row's sheet, whose toolbar Apply and Reject row record the same events); target: workout (a change to the open workout, decided on its own card, which records apply or reject as decided, refused or failed and no stall or retry) or routine; action: apply, reject (Android records the same turn-down as dismiss), retry; outcome: decided, refused, failed, stalled, ok, offline (a decision is decided when the log took it, refused when the phone's rules refuse it, as a target under its movement's load floor, and failed when the log refused it, stalled once a launch when unanswered after 15 seconds, however many Try agains then wait, with no action when the queue cannot be read; action retry is a Try again on a decision still queued, ok when the log took it, offline when its push got no answer — no network, a refused connection, a deadline — and failed when the log answered with a failure; a Try again after the log refused an Apply decides afresh and records apply). Failures report under `gym_action`; offline is this event, never a Sentry Issue |
 | Connected log | `gym_connect_tool` | action: connect, manage (Connect a tool, a connected credential's row); outcome: ok, failed (whether the browser opened) |
 | Gym actions | `gym_action` | screen: gym, session_share, history, workout, log, session, on_this_phone, review (the Remove that a connected tool's routine removal asks before, on its proposal sheet; Remove routine then records the Apply's `gym_proposal_outcome`); outcome: ok, refused, failed, cancelled. Receipt Share uses action share. Destructive confirmations use action discard + state shown, then action cancel + outcome cancelled on dismissal; committed removals use their existing outcome. No action payloads |
@@ -391,10 +388,9 @@ cause and the frames a take let go when it ended are events or nothing. The driv
 its sessions by their phase and counts; no `callId`, pass, audio, level, word or account enters any of these.
 
 Coach archive migration and read failures report under `gym_read`; save, selection and removal
-failures use `gym_action`. A turn's failures at the wire or the store report under `gym_coach_turn`
-with kinds transport, timeout, http (a 5xx), decode and storage; expected refusals (installation,
-update-required, a lost turn, any other 4xx) are `api_request_failed` metrics, and an allowance or the
-daily cap is told by `gym_ask_outcome` `capped` alone.
+failures use `gym_action`. A gym Coach turn's failures report as the Coach engine libraries section
+below says, under `gym_coach_turn`, `ai-call` and `ai-pass`; expected refusals (the installation, an update
+required, a round gone, any allowance or rate code) are `coach_turn` codes and `gym_ask_outcome` alone.
 Conversation content, draft text, photo data, archive paths and thread, message, turn or call
 identifiers stay out of these reports.
 
@@ -545,12 +541,13 @@ Screen and choice events also record visits when the same screens are revisited 
 Apple auth operations use static labels `auth_apple`, `auth_apple_create`, `auth_verify_code`,
 `auth_methods` and `auth_apple_remove`. Removal uses method `DELETE`; reading methods uses `GET`.
 Gym REST uses `GET` for reads, `POST` for share creation and `DELETE` for share revocation; gym records,
-conversations included, are written only through the engine. A Coach turn uses the turn routes:
-`POST /v1/gym/coach/turns` opens a stream, `GET …/{turnId}` resumes it, `POST …/results` answers a batch
-of ability calls the phone ran on its replica, `POST …/stop` asks for Stop. A signed-out turn
-authenticates with the installation credential (POST to issue it, GET to read its allowance, POST to
-bind its cost after verified sign-in). Installation calls use `ai_installation` and the `/v1/ai` route
-family; turn calls use `gym_coach_turn` and `/v1/gym`. The separate installation Keychain service
+conversations included, are written only through the engine. A Coach turn runs on the phone: each model
+round is a call to the AI service (`PUT /v1/calls/{callId}`, its result read again with `GET …/result` where the
+stream broke, a picture's model copy put once to `/v1/pictures/{id}`) under a pass the backend signs
+(`POST /v1/ai/passes`, with the session and the installation credential signed in, the installation alone signed
+out), and a share calls `POST` or `DELETE /v1/gym/sessions/{id}/share` as the Share sheet does. The installation
+credential is issued with a POST and bound after verified sign-in with another. Installation calls use
+`ai_installation` and the `/v1/ai` route family; the AI client reports under `ai-pass` and `ai-call`. The separate installation Keychain service
 reports read/write failures with `keychain_read`/`keychain_save` and never replaces an unreadable or
 rejected credential. Expected installation, rate and allowance refusals are metrics; accounting and
 unexpected transport/decoding failures report to Sentry. Stop records `gym_ask_outcome:cancelled` once
@@ -743,7 +740,13 @@ forwarding or production Sentry receipt.
 
 ## Coach engine libraries
 
-The `Agent` and `WindmillPlatform` packages expose telemetry ports for their library integration. The App's Roadmap Coach
+The `Agent` and `WindmillPlatform` packages expose telemetry ports for their library integration. The App's gym Coach
+routes them through `GymCoachTelemetry` (`App/Sources/Gym/Coach/Turn/GymCoach.swift`): `hostFailure()` reports
+`gym_coach_turn` (kind host), `AiDiagnostics` reports `ai-call` and `ai-pass` with their kinds (transport, wire, code,
+refusal; a connection the phone knows is gone reports nothing), the ability and turn outcomes become `coach_ability` and
+`coach_turn` above, and its own wiring reports `gym_coach_turn`: storage where a turn's records cannot be written or
+withdrawn or a mark cannot be read back, decode where the Share door answers a body the phone cannot read, and
+unexpected where its seat or profile cannot be built. The App's Roadmap Coach
 routes them (`App/Sources/Roadmap/Coach/RoadmapTurnHost.swift`, `CoachTelemetry`): `hostFailure()` reports `agent-host`
 (kind host), `AiDiagnostics` reports `ai-call` and `ai-pass` with their kinds, the ability and turn outcomes become
 `roadmap_coach_ability` and `roadmap_coach_turn` above, a failure of the App's own wiring around a turn (a seat it

@@ -273,8 +273,8 @@ Read as a test — each from this file in the repo, never a bundled copy — by:
 
 Scripted exchanges over the Coach turn wire ([gym_coach.md](../../docs/foundation/mobile/gym_coach.md)
 §3.5, §6, §10.1), one JSON file per case. The backend replays each against its loop with a scripted
-model and the test as the phone (`backend/test/products/gym/coach/TurnServiceTest.cpp`); a phone's
-turn driver replays the same file against a fake server that emits `events` and expects `results`.
+model and the test as the phone (`backend/test/products/gym/coach/TurnServiceTest.cpp`). No app replays
+them: each runs its turn on the Coach engine, held to `agent/turns/`.
 
 | Field | Meaning |
 |---|---|

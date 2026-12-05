@@ -6,8 +6,10 @@ code can cite them.
 
 ## §0 Status and scope
 
-**Status:** Implemented on the backend, iOS and Android. The backend serves the turn routes (§6.1), and
-iOS and Android run every Coach turn, signed out and signed in, as the tool host over their replica. The
+**Status:** Implemented on the backend, and in the iOS and Android builds released before their Coach
+moved onto the device ([gym Coach on the AI service](../gym-coach-on-ai-service.md)). The backend serves the
+turn routes (§6.1) to those builds, which run every Coach turn, signed out and signed in, as the tool host over
+their replica; the phones' source runs its turn on the Coach engine instead. The
 web keeps the server Coach of [gym-coach-contract.md](../../gym-coach-contract.md): the server
 reads and writes the log itself. Anonymous onboarding (`POST /v1/gym/coach/onboarding`) is a
 separate, narrower route: one installation-authenticated request produces a bounded routine
@@ -213,8 +215,7 @@ The corpora hold `abilities/` (18 files), `rules/bodyweight.json`, `rules/collat
 executors claim every case of the `abilities/` files, catalog/2's `propose_workout_change.json` included; the share cases, which run on the server executor (§4.3),
 they check as refused on the phone. The Swift, Kotlin and web domain suites claim
 `rules/bodyweight.json`; the Swift and Kotlin suites claim `rules/collation.json`, the order `list_exercises` reads on a
-phone, and the Kotlin suite reads `catalog.json` through the kit's `Catalog`. The server loop, the iOS turn driver and the
-Android turn driver and gym host replay `turns/`.
+phone, and the Kotlin suite reads `catalog.json` through the kit's `Catalog`. The server loop replays `turns/`.
 
 ---
 
@@ -750,8 +751,6 @@ the server Coach's legacy conversations stay in the gym backend's Coach tables a
 
 - The server loop runs in tests against the fake model provider, with a fake tool host playing
   phone results.
-- Each phone's turn driver passes `turns/` against a fake server: text, batches, parallel calls,
-  resume from `snapshot`, Stop, `max_tokens`, `refusal`, `error`, a lost turn and a result timeout.
 - Each executor passes `abilities/` and `rules/` (§3.5).
 
 ### §10.2 Telemetry
