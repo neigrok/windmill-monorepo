@@ -95,7 +95,7 @@ fn a_count_door_keeps_one_place_a_principal_and_turns_away_at_once_what_its_line
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_count_in_line_leaves_a_pace_after_the_last_and_a_hold_that_begins_while_it_waits_stops_it()
  {
     let door = CountDoor::new(Instant::now());
@@ -115,4 +115,151 @@ async fn a_count_in_line_leaves_a_pace_after_the_last_and_a_hold_that_begins_whi
     });
     assert_eq!(third, Err(CountFallback::RateLimited));
     assert!(door.line().waiting.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn counts_arriving_faster_than_the_pace_take_turns_a_pace_apart_with_room_to_answer_or_are_turned_away_at_once()
+ {
+    let start = Instant::now();
+    let door = std::sync::Arc::new(CountDoor::new(start));
+    let mut counts = Vec::new();
+    for index in 0..1_000u32 {
+        let arrives = start + Duration::from_millis(10) * index;
+        tokio::time::sleep_until(arrives).await;
+        let door = door.clone();
+        counts.push(tokio::spawn(async move {
+            let deadline = arrives + COUNT_DEADLINE;
+            let place = door.enter(&format!("installation:{index}"), arrives, deadline)?;
+            Ok::<_, CountFallback>(
+                place
+                    .turn(deadline)
+                    .await
+                    .map(|()| (door.line().next - COUNT_PACE, deadline)),
+            )
+        }));
+    }
+    let mut turns = Vec::new();
+    let mut turned_away = Vec::new();
+    for count in counts {
+        match count.await.unwrap() {
+            Ok(turn) => turns.push(turn),
+            Err(fallback) => turned_away.push(fallback),
+        }
+    }
+    println!(
+        "{} took a turn, {} were turned away",
+        turns.len(),
+        turned_away.len()
+    );
+    assert!(!turned_away.is_empty());
+    assert!(
+        turned_away
+            .iter()
+            .all(|fallback| *fallback == CountFallback::Paced),
+        "what the line cannot serve is turned away paced when it arrives"
+    );
+    let turns: Vec<_> = turns
+        .into_iter()
+        .map(|turn| turn.expect("a count let into the line takes its turn"))
+        .collect();
+    assert!(
+        turns
+            .iter()
+            .all(|(opened, deadline)| *opened + COUNT_ROOM <= *deadline),
+        "every turn leaves the answer its room before the deadline"
+    );
+    let mut opened: Vec<_> = turns.into_iter().map(|(opened, _)| opened).collect();
+    opened.sort();
+    assert!(
+        opened
+            .windows(2)
+            .all(|pair| pair[1] - pair[0] >= COUNT_PACE),
+        "turns open a pace apart"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hold_that_leaves_room_before_the_deadline_opens_the_next_turn_when_it_ends() {
+    let start = Instant::now();
+    let door = CountDoor::new(start);
+    let deadline = start + COUNT_DEADLINE;
+    let ends = start + Duration::from_secs(1);
+    door.close(ends);
+    let place = door.enter("account:a", start, deadline).unwrap();
+    assert_eq!(place.turn(deadline).await, Ok(()));
+    assert_eq!(
+        door.line().next - COUNT_PACE,
+        ends,
+        "the turn opened when the hold ended"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hold_that_begins_while_counts_wait_stops_every_one_of_them_within_a_pace() {
+    let start = Instant::now();
+    let door = CountDoor::new(start);
+    let deadline = start + COUNT_DEADLINE;
+    let places: Vec<_> = (0..100)
+        .map(|index| {
+            door.enter(&format!("installation:{index}"), start, deadline)
+                .unwrap()
+        })
+        .collect();
+    let begins = start + COUNT_PACE * 10 + COUNT_PACE / 2;
+    let (turns, ()) = tokio::join!(
+        futures_util::future::join_all(
+            places
+                .into_iter()
+                .map(|place| async { (place.turn(deadline).await, Instant::now()) })
+        ),
+        async {
+            tokio::time::sleep_until(begins).await;
+            door.close(start + Duration::from_secs(30));
+        }
+    );
+    assert_eq!(
+        turns
+            .iter()
+            .filter(|(turn, at)| *turn == Ok(()) && *at < begins)
+            .count(),
+        11,
+        "the turns that opened before the hold"
+    );
+    assert!(
+        turns[11..].iter().all(
+            |(turn, at)| *turn == Err(CountFallback::RateLimited) && *at <= begins + COUNT_PACE
+        ),
+        "the hold stops the rest of the line within a pace, long before their last start"
+    );
+    assert!(door.line().waiting.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn counts_dropped_before_their_turn_leave_the_next_count_no_wait() {
+    let start = Instant::now();
+    let door = CountDoor::new(start);
+    let deadline = start + COUNT_DEADLINE;
+    let first = door.enter("account:first", start, deadline).unwrap();
+    assert_eq!(first.turn(deadline).await, Ok(()));
+    let mut dropped: Vec<_> = (0..119)
+        .map(|index| {
+            Box::pin(
+                door.enter(&format!("installation:{index}"), start, deadline)
+                    .unwrap()
+                    .turn(deadline),
+            )
+        })
+        .collect();
+    for turn in &mut dropped {
+        assert!(futures_util::poll!(turn.as_mut()).is_pending());
+    }
+    drop(dropped);
+    assert!(door.line().waiting.is_empty(), "every place is given back");
+    let next = door.enter("account:next", start, deadline).unwrap();
+    assert_eq!(next.turn(deadline).await, Ok(()));
+    assert_eq!(
+        door.line().next - COUNT_PACE,
+        start + COUNT_PACE,
+        "the next count's turn opened a pace after the first, as if the dropped ones never came"
+    );
 }

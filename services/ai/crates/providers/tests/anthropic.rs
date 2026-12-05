@@ -1,6 +1,11 @@
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex},
+    pin::pin,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+    task::Poll,
     time::{Duration, Instant},
 };
 
@@ -9,6 +14,7 @@ use ai_providers::{
     Effort, FailureCode, FailureKind, InputCount, ModelProfile, Part, PreparedText, Reasoning,
     RefusalReason, Secret, Stop, TextEvent, TextOutcome, TextRequest, Usage, ValidationError,
 };
+use futures_util::FutureExt;
 use serde_json::{Value, json};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -305,7 +311,7 @@ async fn count_deadline_covers_response_body_and_falls_back_to_conservative_raw_
     let mut fixture = HttpFixture::new(vec![(
         200,
         "{\"input_tokens\":1}".into(),
-        Duration::from_secs(3),
+        Duration::from_secs(3600),
     )])
     .await;
     let client = Anthropic::new(
@@ -315,10 +321,12 @@ async fn count_deadline_covers_response_body_and_falls_back_to_conservative_raw_
     )
     .unwrap();
     let prepared = client.prepare(request(), &profile()).unwrap();
-    let start = Instant::now();
     let count = client.count(&prepared, "account:fixture").await.unwrap();
-    assert_eq!(count.source, CountSource::Fallback(CountFallback::Deadline));
-    assert!(start.elapsed() < Duration::from_millis(2500));
+    assert_eq!(
+        count.source,
+        CountSource::Fallback(CountFallback::Deadline),
+        "the count fell back while the provider still held its answer"
+    );
     let (_, mut body) = fixture.requests.recv().await.unwrap();
     body["max_tokens"] = json!(2048);
     body["stream"] = json!(true);
@@ -573,6 +581,8 @@ async fn sealed_carry_restores_reasoning_across_models_and_tamper_rebuilds_visib
 async fn malformed_stream_is_drained_before_the_call_ends() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
+    let tail_sent = Arc::new(AtomicBool::new(false));
+    let sending = tail_sent.clone();
     let task = tokio::spawn(async move {
         let (mut socket, _) = listener.accept().await.unwrap();
         let mut buffer = [0u8; 8192];
@@ -590,11 +600,11 @@ async fn malformed_stream_is_drained_before_the_call_ends() {
             .await
             .unwrap();
         tokio::time::sleep(Duration::from_millis(250)).await;
+        sending.store(true, Ordering::SeqCst);
         socket.write_all(tail.as_bytes()).await.unwrap();
     });
     let client = Anthropic::new(&url, Secret::new("test".into()), CarryKey::new([7; 32])).unwrap();
     let (sender, _) = mpsc::unbounded_channel();
-    let start = Instant::now();
     let outcome = client
         .run(
             client.prepare(request(), &profile()).unwrap(),
@@ -604,7 +614,10 @@ async fn malformed_stream_is_drained_before_the_call_ends() {
             },
         )
         .await;
-    assert!(start.elapsed() >= Duration::from_millis(250));
+    assert!(
+        tail_sent.load(Ordering::SeqCst),
+        "the call ended before the provider sent the rest of its stream"
+    );
     assert_eq!(outcome.failure.unwrap().certainty, Certainty::Assumed);
     task.await.unwrap();
 }
@@ -1142,9 +1155,7 @@ async fn a_rate_limited_count_is_asked_once_more_when_its_retry_after_fits_the_d
     )
     .unwrap();
     let prepared = client.prepare(request(), &profile()).unwrap();
-    let start = Instant::now();
     let count = client.count(&prepared, "account:fixture").await.unwrap();
-    let elapsed = start.elapsed();
     assert_eq!(
         count,
         InputCount {
@@ -1152,7 +1163,6 @@ async fn a_rate_limited_count_is_asked_once_more_when_its_retry_after_fits_the_d
             source: CountSource::Retried,
         }
     );
-    assert!(elapsed >= Duration::from_secs(1) && elapsed < Duration::from_secs(2));
     let (_, first) = fixture.requests.recv().await.unwrap();
     let (_, second) = fixture.requests.recv().await.unwrap();
     assert_eq!(first, second);
@@ -1172,10 +1182,12 @@ async fn a_retry_after_past_the_deadline_falls_back_at_once_and_keeps_later_coun
     )
     .unwrap();
     let prepared = client.prepare(request(), &profile()).unwrap();
-    let start = Instant::now();
     let first = client.count(&prepared, "account:fixture").await.unwrap();
-    let second = client.count(&prepared, "account:fixture").await.unwrap();
-    assert!(start.elapsed() < Duration::from_millis(500));
+    let second = client
+        .count(&prepared, "account:fixture")
+        .now_or_never()
+        .expect("a count behind a hold past its deadline is answered at once")
+        .unwrap();
     let ceiling = first.input_tokens;
     assert_eq!(
         [first, second],
@@ -1222,7 +1234,7 @@ async fn a_429_without_retry_after_and_a_second_429_both_fall_back_rate_limited(
 
 struct CountingDoor {
     url: String,
-    asked: Arc<Mutex<Vec<Instant>>>,
+    asked: Arc<AtomicUsize>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -1230,12 +1242,12 @@ impl CountingDoor {
     async fn new(answer: fn(usize) -> (u16, &'static str, Duration)) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
-        let asked = Arc::new(Mutex::new(Vec::new()));
-        let log = asked.clone();
+        let asked = Arc::new(AtomicUsize::new(0));
+        let counter = asked.clone();
         let task = tokio::spawn(async move {
             loop {
                 let (mut socket, _) = listener.accept().await.unwrap();
-                let log = log.clone();
+                let counter = counter.clone();
                 tokio::spawn(async move {
                     let mut data = Vec::new();
                     let mut buffer = [0u8; 4096];
@@ -1261,12 +1273,7 @@ impl CountingDoor {
                         }
                         data.extend_from_slice(&buffer[..read]);
                     }
-                    let index = {
-                        let mut log = log.lock().unwrap();
-                        log.push(Instant::now());
-                        log.len() - 1
-                    };
-                    let (status, headers, delay) = answer(index);
+                    let (status, headers, delay) = answer(counter.fetch_add(1, Ordering::SeqCst));
                     tokio::time::sleep(delay).await;
                     if status == 0 {
                         return;
@@ -1298,8 +1305,8 @@ impl CountingDoor {
         )
     }
 
-    fn asked(&self) -> Vec<Instant> {
-        self.asked.lock().unwrap().clone()
+    fn asked(&self) -> usize {
+        self.asked.load(Ordering::SeqCst)
     }
 }
 
@@ -1309,34 +1316,23 @@ impl Drop for CountingDoor {
     }
 }
 
-fn most_in_a_second(asked: &[Instant]) -> usize {
-    let mut asked = asked.to_vec();
-    asked.sort();
-    let mut first = 0;
-    (0..asked.len())
-        .map(|last| {
-            while asked[last].duration_since(asked[first]) >= Duration::from_secs(1) {
-                first += 1;
-            }
-            last - first + 1
-        })
-        .max()
-        .unwrap_or(0)
+async fn answered(
+    client: Arc<Anthropic>,
+    prepared: Arc<PreparedText>,
+    principal: String,
+) -> (CountSource, bool) {
+    let mut count = pin!(client.count(&prepared, &principal));
+    if let Poll::Ready(count) = futures_util::poll!(count.as_mut()) {
+        return (count.unwrap().source, true);
+    }
+    (count.await.unwrap().source, false)
 }
 
-async fn burst(client: &Arc<Anthropic>, principals: Vec<String>) -> Vec<(CountSource, Duration)> {
+async fn burst(client: &Arc<Anthropic>, principals: Vec<String>) -> Vec<(CountSource, bool)> {
     let prepared = Arc::new(client.prepare(request(), &profile()).unwrap());
     let counts: Vec<_> = principals
         .into_iter()
-        .map(|principal| {
-            let client = client.clone();
-            let prepared = prepared.clone();
-            tokio::spawn(async move {
-                let start = Instant::now();
-                let count = client.count(&prepared, &principal).await.unwrap();
-                (count.source, start.elapsed())
-            })
-        })
+        .map(|principal| tokio::spawn(answered(client.clone(), prepared.clone(), principal)))
         .collect();
     let mut sources = Vec::new();
     for count in counts {
@@ -1345,7 +1341,7 @@ async fn burst(client: &Arc<Anthropic>, principals: Vec<String>) -> Vec<(CountSo
     sources
 }
 
-fn tally(counts: &[(CountSource, Duration)]) -> BTreeMap<&'static str, usize> {
+fn tally(counts: &[(CountSource, bool)]) -> BTreeMap<&'static str, usize> {
     let mut tally = BTreeMap::new();
     for (source, _) in counts {
         *tally
@@ -1356,7 +1352,7 @@ fn tally(counts: &[(CountSource, Duration)]) -> BTreeMap<&'static str, usize> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn counts_arriving_faster_than_the_pace_are_answered_with_room_to_spare_or_fall_back_paced_at_once()
+async fn counts_arriving_faster_than_the_pace_are_answered_by_the_provider_in_time_or_fall_back_paced()
  {
     let door = CountingDoor::new(|_| (200, "", Duration::from_millis(50))).await;
     let client = door.client();
@@ -1365,44 +1361,32 @@ async fn counts_arriving_faster_than_the_pace_are_answered_with_room_to_spare_or
     let mut counts = Vec::new();
     for index in 0..1_000u32 {
         tokio::time::sleep_until((start + Duration::from_millis(10) * index).into()).await;
-        let client = client.clone();
-        let prepared = prepared.clone();
-        counts.push(tokio::spawn(async move {
-            let began = Instant::now();
-            let count = client
-                .count(&prepared, &format!("installation:{index}"))
-                .await
-                .unwrap();
-            (count.source, began.elapsed())
-        }));
+        counts.push(tokio::spawn(answered(
+            client.clone(),
+            prepared.clone(),
+            format!("installation:{index}"),
+        )));
     }
     let mut sources = Vec::new();
     for count in counts {
         sources.push(count.await.unwrap());
     }
     let counted = tally(&sources);
-    let slowest_fallback = sources
-        .iter()
-        .filter(|(source, _)| *source != CountSource::Provider)
-        .map(|(_, waited)| *waited)
-        .max()
-        .unwrap();
-    println!("sources {counted:?}, slowest fallback {slowest_fallback:?}");
+    println!("sources {counted:?}");
     assert_eq!(
         counted.keys().copied().collect::<Vec<_>>(),
         ["paced", "provider"]
     );
     assert_eq!(
         counted["provider"],
-        door.asked().len(),
+        door.asked(),
         "every count the provider was asked is answered in time"
     );
-    assert!(slowest_fallback < Duration::from_millis(100));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_burst_leaves_the_door_one_count_a_pace_and_what_its_line_cannot_serve_falls_back_paced_at_once()
- {
+async fn a_burst_asks_the_provider_no_more_counts_than_the_line_holds_and_the_rest_fall_back_paced()
+{
     let door = CountingDoor::new(|_| (200, "", Duration::ZERO)).await;
     let sources = burst(
         &door.client(),
@@ -1413,20 +1397,12 @@ async fn a_burst_leaves_the_door_one_count_a_pace_and_what_its_line_cannot_serve
     .await;
     let asked = door.asked();
     let counted = tally(&sources);
-    println!(
-        "sources {counted:?}, asked {}, most in a second {}",
-        asked.len(),
-        most_in_a_second(&asked)
-    );
-    assert_eq!(counted["provider"], asked.len());
-    assert_eq!(counted["paced"], 400 - asked.len());
-    assert!(asked.len() <= 121);
-    assert!(most_in_a_second(&asked) <= 81);
+    println!("sources {counted:?}, asked {asked}");
+    assert_eq!(counted["provider"], asked);
+    assert_eq!(counted["paced"], 400 - asked);
     assert!(
-        sources
-            .iter()
-            .filter(|(source, _)| *source != CountSource::Provider)
-            .all(|(_, waited)| *waited < Duration::from_millis(100))
+        asked <= 121,
+        "the provider is asked no more than the line holds"
     );
 }
 
@@ -1447,19 +1423,16 @@ async fn counts_asked_again_after_a_429_wait_their_turn_in_the_same_line() {
     )
     .await;
     let asked = door.asked();
-    println!(
-        "sources {:?}, asked {}, most in a second {}",
-        tally(&sources),
-        asked.len(),
-        most_in_a_second(&asked)
+    println!("sources {:?}, asked {asked}", tally(&sources));
+    assert!(
+        asked <= 121,
+        "a count asked again takes a place in the same line, so the provider is asked no more than the line holds"
     );
-    assert!(most_in_a_second(&asked) <= 81);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_hold_stops_the_counts_already_in_line_before_they_are_sent() {
     let door = CountingDoor::new(|_| (429, "Retry-After: 30\r\n", Duration::ZERO)).await;
-    let start = Instant::now();
     let sources = burst(
         &door.client(),
         (0..200)
@@ -1467,19 +1440,14 @@ async fn a_hold_stops_the_counts_already_in_line_before_they_are_sent() {
             .collect(),
     )
     .await;
-    let asked = door.asked().len();
-    println!(
-        "sources {:?}, asked {asked}, took {:?}",
-        tally(&sources),
-        start.elapsed()
-    );
+    let asked = door.asked();
+    println!("sources {:?}, asked {asked}", tally(&sources));
     assert!(asked <= 3, "only counts sent before the first 429 arrived");
     assert_eq!(
         tally(&sources).into_keys().collect::<Vec<_>>(),
         ["paced", "rate_limited"]
     );
     assert!(tally(&sources)["rate_limited"] >= 100, "the counts in line");
-    assert!(start.elapsed() < Duration::from_secs(1));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1505,16 +1473,13 @@ async fn a_count_dropped_before_its_turn_gives_its_place_back() {
     for count in abandoned {
         let _ = count.await;
     }
-    let start = Instant::now();
     let honest = client.count(&prepared, "account:honest").await.unwrap();
-    let waited = start.elapsed();
     println!(
-        "asked {} before the honest count, which was {:?} after {waited:?}",
-        door.asked().len() - 1,
+        "asked {} before the honest count, which was {:?}",
+        door.asked() - 1,
         honest.source
     );
     assert_eq!(honest.source, CountSource::Provider);
-    assert!(waited < Duration::from_millis(300));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1535,9 +1500,10 @@ async fn a_principal_holds_one_place_in_line_so_its_flood_leaves_room_for_anothe
             .iter()
             .filter(|(source, _)| *source != CountSource::Provider)
             .all(
-                |(source, waited)| *source == CountSource::Fallback(CountFallback::Paced)
-                    && *waited < Duration::from_millis(100)
-            )
+                |(source, at_once)| *source == CountSource::Fallback(CountFallback::Paced)
+                    && *at_once
+            ),
+        "every count of the flood that finds its principal in line falls back at once"
     );
 }
 
@@ -1600,7 +1566,7 @@ async fn a_dispatched_request_is_never_sent_again_whatever_its_failure() {
             .await;
         tokio::time::sleep(Duration::from_millis(1_500)).await;
         let failure = outcome.failure.expect("the request failed");
-        sent.push((failure.code, failure.certainty, door.asked().len()));
+        sent.push((failure.code, failure.certainty, door.asked()));
     }
     assert_eq!(
         sent,
