@@ -213,21 +213,14 @@ impl Call {
         NanoUsd::new(cost.nanos().saturating_sub(self.reservation.nanos()).max(0))
     }
 
-    pub fn settlement(
-        &self,
-        settlement: impl Into<Settlement>,
-        price: &ModelPrice,
-        applied: NanoUsd,
-        held: NanoUsd,
-    ) -> Result<CallEnd, StaticCode> {
-        let settlement = settlement.into();
+    pub fn replay(&self, settlement: &Settlement) -> Result<Option<CallEnd>, StaticCode> {
         if !self.state.is_open() {
             let cost = self.charged.ok_or(StaticCode::AccountingUnavailable)?;
             let recorded = Draw {
                 spent: cost,
                 held: NanoUsd::ZERO,
             };
-            return Ok(CallEnd {
+            return Ok(Some(CallEnd {
                 state: self.state,
                 cost,
                 from: recorded,
@@ -241,7 +234,7 @@ impl Call {
                 provider_request_id: self.provider_request_id.clone(),
                 stop: self.stop,
                 code: self.code,
-            });
+            }));
         }
         if self.state == CallState::Reserved && !matches!(settlement.charge, Charge::Unconsumed) {
             return Err(StaticCode::Conflict);
@@ -253,6 +246,20 @@ impl Call {
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.' | b':')))
         {
             return Err(StaticCode::InvalidRequest);
+        }
+        Ok(None)
+    }
+
+    pub fn settlement(
+        &self,
+        settlement: impl Into<Settlement>,
+        price: &ModelPrice,
+        applied: NanoUsd,
+        held: NanoUsd,
+    ) -> Result<CallEnd, StaticCode> {
+        let settlement = settlement.into();
+        if let Some(end) = self.replay(&settlement)? {
+            return Ok(end);
         }
         let mut usage = None;
         let mut audio = (self.audio_bytes, self.audio_seconds, self.turns);

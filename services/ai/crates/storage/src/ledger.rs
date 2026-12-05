@@ -912,6 +912,9 @@ async fn settle(
     now: i64,
 ) -> Result<SettlementOutcome, LedgerError> {
     let call = rows::call(row)?;
+    if let Some(end) = call.replay(&settlement)? {
+        return Ok(end.outcome(&legs(connection, call.id).await?));
+    }
     let price_row = sqlx::query("SELECT * FROM ai_call_prices WHERE call_id=$1")
         .bind(call.id)
         .fetch_one(&mut *connection)
@@ -922,9 +925,6 @@ async fn settle(
         rows::money(row, "applied")?,
         rows::money(row, "held")?,
     )?;
-    if end.replay {
-        return Ok(end.outcome(&legs(connection, call.id).await?));
-    }
     move_money(
         connection,
         accounting,
