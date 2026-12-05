@@ -80,6 +80,33 @@ struct PullFailure: Error, Hashable {
   }
 }
 
+// The failure last reported at each site of the active replica whose transaction has not landed since: one report per
+// stuck run. A change of the active replica ends every run (`clear`).
+struct StuckPulls {
+  var reported: [PullFailure.Site: PullFailure] = [:]
+
+  // Whether `failure` differs from the one last reported at its site, which holds it from now on.
+  mutating func isNew(_ failure: PullFailure) -> Bool {
+    reported.updateValue(failure, forKey: failure.site) != failure
+  }
+
+  // `transaction` of `scope` landed. A page landed whole repairs its scope, so it ends the scope's frame run too: a failed
+  // frame is never tried again, its scope is pulled instead.
+  mutating func landed(_ transaction: PullTransaction, of scope: ScopeRef) {
+    reported[PullFailure.Site(scope: scope, transaction: transaction)] = nil
+    guard transaction == .pageChunk else { return }
+    reported[PullFailure.Site(scope: scope, transaction: .frame)] = nil
+  }
+
+  mutating func keep(_ scopes: Set<ScopeRef>) {
+    reported = reported.filter { scopes.contains($0.key.scope) }
+  }
+
+  mutating func clear() {
+    reported = [:]
+  }
+}
+
 // The scopes the puller is asked to pull next, which any thread adds to: every subscribed scope, or some. Beside them, the
 // tree and overlay scopes that wait for their governing record's create (§7.9), or that a round is reading and may find
 // waiting: while any is marked, an outbox change wakes the puller, which pulls each once it waits no more. A round marks
@@ -149,8 +176,6 @@ package actor Puller {
   var fallbackDue: Int64?
   // One report per unbroken doubt, after re-pulls reach the 30-second retry ceiling.
   var reportedDoubts: Set<ScopeRef> = []
-  // The failure last reported at each site whose transaction has not landed since: one report per stuck run.
-  var stuck: [PullFailure.Site: PullFailure] = [:]
   // Whether the last request was a batch, so a scope that holds joined predictions takes the next turn (§7.7).
   var batchPulledLast = false
 
@@ -208,7 +233,7 @@ package actor Puller {
                         instance: instance)
       }.value
       guard let applied else { return .frame(scope, nil) }
-      landed(.frame, of: scope)
+      core.stuckPulls.withLock { $0.landed(.frame, of: scope) }
       if applied.unsettled { _ = try settle(scope, in: queued.replica) }
       wants.add(applied.next)
       if applied.outcome == .ignored { core.doubts.withLock { $0.end(scope, at: now(), random: core.random) } }
@@ -227,14 +252,9 @@ package actor Puller {
   func reported(_ error: any Error, in transaction: PullTransaction, of scope: ScopeRef) -> any Error {
     if let failure = error as? PullFailure { return failure }
     let failure = PullFailure(error, at: PullFailure.Site(scope: scope, transaction: transaction))
-    guard stuck.updateValue(failure, forKey: failure.site) != failure else { return failure }
+    guard core.stuckPulls.withLock({ $0.isNew(failure) }) else { return failure }
     core.telemetry.failure("sync_pull", kind: failure.kind, properties: failure.properties)
     return failure
-  }
-
-  // `transaction` of `scope` landed: its next failure reports again.
-  func landed(_ transaction: PullTransaction, of scope: ScopeRef) {
-    stuck[PullFailure.Site(scope: scope, transaction: transaction)] = nil
   }
 
   // MARK: One request
@@ -280,7 +300,7 @@ package actor Puller {
       repulling.formIntersection(set)
       wants.add(Set(set).subtracting(joined))
       joined = Set(set)
-      stuck = stuck.filter { joined.contains($0.key.scope) }
+      core.stuckPulls.withLock { $0.keep(joined) }
       let wanted = wants.take()
       taken = wanted.all ? set : set.filter(wanted.scopes.contains)
       if wanted.all { fallbackDue = set.isEmpty ? nil : mono + Constants.pullFallbackMs }
@@ -345,7 +365,7 @@ package actor Puller {
       core.slices.withLock { $0.record(.chunk(page.scope), took: took, held: held) }
       wants.add(applied.next)
       guard let outcome = applied.outcome else { continue }
-      landed(.pageChunk, of: page.scope)
+      core.stuckPulls.withLock { $0.landed(.pageChunk, of: page.scope) }
       core.pullFaults.withLock { $0.ended(page.scope) }
       if !chunk.isLast { steps.skipRest(of: page.scope) }
       reports.append(PageReport(scope: page.scope, outcome: outcome))
@@ -387,7 +407,7 @@ package actor Puller {
         guard let settled else { return false }
         core.slices.withLock { $0.record(.settle, took: settled.resolved, held: held) }
         guard settled.left else {
-          landed(.settle, of: scope)
+          core.stuckPulls.withLock { $0.landed(.settle, of: scope) }
           return true
         }
       }

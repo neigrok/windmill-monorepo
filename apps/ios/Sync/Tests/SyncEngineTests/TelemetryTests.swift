@@ -934,6 +934,57 @@ struct TelemetryTests {
     #expect(recorder.failures == [stuck, stuck, Recorded(name: "sync_pull", kind: "storage", properties: ["pull_step": "page_chunk"], durationMs: nil)])
   }
 
+  // The stuck runs belong to the replica: after a sign-out taken offline and a sign-in as another account, that
+  // account's first failure of the same chunk reports again.
+  @Test func aStuckRunEndsWithTheReplicaThatHadIt() async throws {
+    let recorder = Recorder()
+    let rig = try Rig(account: "A", crashPoints: CrashPoints { point in
+      if point == .beforeCommit(.pullPage) { throw StoreError.unloaded(.spentIds) }
+    }, telemetry: recorder)
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([], seq: 1)]))
+    _ = await rig.engine.puller.step()
+    rig.connectivity.set(online: false)
+    try await rig.engine.signOut().finish(.keep)
+    _ = await rig.engine.puller.step()
+    rig.connectivity.set(online: true)
+    _ = try await rig.signIn("B", holds: ["probe": false])
+    for _ in 0..<2 {
+      rig.engine.core.pullWants.all()
+      rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([], seq: 1)], as: "B"))
+      guard case .backoff = await rig.engine.puller.step() else { Issue.record("a failed chunk backs off"); return }
+      rig.clock.advance(ms: 60_000)
+    }
+    await drain(rig.engine.core.telemetry)
+    let stuck = Recorded(name: "sync_pull", kind: "unloaded", properties: ["pull_step": "page_chunk", "unloaded_part": "spent_ids"],
+                         durationMs: nil)
+    #expect(recorder.failures == [stuck, stuck])
+  }
+
+  // A failed frame is not tried again; the pull it asks for repairs the scope, and a landed page ends the frame's stuck
+  // run, so a later frame that fails the same way reports again.
+  @Test func aLandedPageEndsItsScopesStuckFrame() async throws {
+    let recorder = Recorder()
+    let armed = Mutex(false)
+    let rig = try Rig(account: "A", crashPoints: CrashPoints { point in
+      if point == .beforeCommit(.liveFrame), armed.withLock({ $0 }) { throw StoreError.corrupt("private stored value") }
+    }, telemetry: recorder)
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 0)]))
+    _ = await rig.engine.puller.step()
+    armed.withLock { $0 = true }
+    await rig.engine.puller.enqueue(try Rig.change(rows: [], seq: 1, digestOf: []), for: try rig.meta().replica)
+    #expect({ if case .backoff = $0 { true } else { false } }(await rig.engine.puller.step()))
+    armed.withLock { $0 = false }
+    rig.clock.advance(ms: 60_000)
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 1)]))
+    #expect(await rig.engine.puller.step() == .pulled([PageReport(scope: Rig.scope, outcome: .applied)]))
+    armed.withLock { $0 = true }
+    await rig.engine.puller.enqueue(try Rig.change(rows: [], seq: 2, digestOf: []), for: try rig.meta().replica)
+    #expect({ if case .backoff = $0 { true } else { false } }(await rig.engine.puller.step()))
+    await drain(rig.engine.core.telemetry)
+    let frame = Recorded(name: "sync_pull", kind: "storage", properties: ["pull_step": "frame"], durationMs: nil)
+    #expect(recorder.failures == [frame, frame])
+  }
+
   // A settling slice that fails reports `sync_pull` naming the settle, as storage or unexpected, and the pull's outcome
   // carries that kind, never an unexpected admission. The slice is the one after the page, which settles the first
   // covered entry with its cursor.
