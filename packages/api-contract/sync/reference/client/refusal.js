@@ -7,7 +7,7 @@ import { jcs, sameJson } from '../core/jcs.js';
 import { moveEntry } from '../core/machines.js';
 import { Stamp } from '../core/stamp.js';
 import { RecordMap } from '../core/references.js';
-import { baseTextKey } from './commit.js';
+import { CommitError, baseTextKey } from './commit.js';
 import { Dependents, deltasOf, isEmpty, removeDependent } from './dependents.js';
 import { remapJournal, settleEnded } from './journal.js';
 import { effectsOf, mergePredictions, predictionsOf } from './projections.js';
@@ -489,30 +489,60 @@ function applyScopedWriteMap(replica, ctx, command, write) {
   }
 }
 
-// §7.7 write map step 1's product hook: each id a command's write map moved (`mappings`, none to itself), renamed
-// through `ctx.rewriteDeviceValue(product, key, value, type, from, to)` in the device rows of the command's product, and
-// alike in the rows its acts and cancellations journal, so an Undo still finds the row it takes back (§7.3 Device rows).
-// A context with no hook renames nothing, and a hook that answers nothing leaves the value as it was.
+// §7.7 write map step 1's product hooks: each id a command's write map moved (`mappings`, none to itself), renamed in
+// the device rows of the command's product, and alike in the rows its acts and cancellations journal, so an Undo still
+// finds the row it takes back (§7.3 Device rows). First each value, through
+// `ctx.rewriteDeviceValue(product, key, value, type, from, to)`; a hook that answers nothing leaves the value as it was.
+// Then each key, through `ctx.renameDeviceKey(product, key, type, from, to)`: the key the row is kept under, its own to
+// keep it, another to move it, null to drop it. A row already under a key another row moves to stays, and the moved one
+// goes. A key the product declares no row for is malformed. A context with no hook renames nothing.
 function rewriteDeviceRows(replica, ctx, command, mappings) {
-  const { rewriteDeviceValue } = ctx;
-  const product = ctx.registry.productOfRef(command.scope);
-  if (!rewriteDeviceValue || !product) return;
+  const { registry, rewriteDeviceValue, renameDeviceKey } = ctx;
+  const product = registry.productOfRef(command.scope);
+  if (!product) return;
+  const journaled = () => [...replica.journal, ...replica.cancellations].filter((each) => each.local?.some((row) => row.product === product));
   for (const { t, from, id } of mappings) {
-    const rewritten = (key, value) => {
-      if (value === null || value === undefined) return value;
-      const next = rewriteDeviceValue(product, key, structuredClone(value), t, from, id);
-      return next === undefined ? value : next;
-    };
-    const rows = replica.device[product] ?? {};
-    for (const [key, value] of Object.entries(rows)) {
-      const next = rewritten(key, value);
-      if (!sameJson(next, value)) rows[key] = next;
+    if (rewriteDeviceValue) {
+      const rewritten = (key, value) => {
+        if (value === null || value === undefined) return value;
+        const next = rewriteDeviceValue(product, key, structuredClone(value), t, from, id);
+        return next === undefined ? value : next;
+      };
+      const rows = replica.device[product] ?? {};
+      for (const [key, value] of Object.entries(rows)) {
+        const next = rewritten(key, value);
+        if (!sameJson(next, value)) rows[key] = next;
+      }
+      for (const each of journaled()) {
+        for (const row of each.local.filter((row) => row.product === product)) {
+          row.before = rewritten(row.key, row.before);
+          row.written = rewritten(row.key, row.written);
+        }
+      }
     }
-    for (const journaled of [...replica.journal, ...replica.cancellations]) {
-      for (const row of journaled.local ?? []) {
-        if (row.product !== product) continue;
-        row.before = rewritten(row.key, row.before);
-        row.written = rewritten(row.key, row.written);
+    if (renameDeviceKey) {
+      const renamed = (key) => {
+        const next = renameDeviceKey(product, key, t, from, id);
+        if (next === undefined) return key;
+        if (next === null || next === key) return next;
+        if (!Object.values(registry.products[product]?.device ?? {}).some((row) => new RegExp(row.keyPattern, 'u').test(next))) {
+          throw new CommitError(`a joined id renamed device row ${key} to ${next}, which matches no row of ${product}`);
+        }
+        return next;
+      };
+      const rows = replica.device[product] ?? {};
+      const moves = Object.keys(rows).sort().map((key) => ({ key, next: renamed(key) })).filter(({ key, next }) => next !== key);
+      const values = Object.fromEntries(moves.map(({ key }) => [key, rows[key]]));
+      for (const { key } of moves) delete rows[key];
+      for (const { key, next } of moves) if (next !== null && !Object.hasOwn(rows, next)) rows[next] = values[key];
+      for (const each of journaled()) {
+        const local = each.local.flatMap((row) => {
+          if (row.product !== product) return [row];
+          const next = renamed(row.key);
+          return next === null ? [] : [{ ...row, key: next }];
+        });
+        if (local.length) each.local = local;
+        else delete each.local;
       }
     }
   }

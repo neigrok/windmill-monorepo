@@ -17,7 +17,7 @@ import { FinishSession } from '../../../../src/products/gym/domain/trainingActio
 import { PlanOperations } from '../../../../src/products/gym/domain/workoutPlan.js';
 import { DeleteRoutine } from '../../../../src/products/gym/domain/routines.js';
 import {
-  FinishWorkout, LogRackSet, RackRows, ReviseWorkout, SettleRack, StartWorkout, TurnRack, WorkoutRack,
+  FinishWorkout, LogRackSet, RackRows, ReviseWorkout, SettleRack, StartWorkout, TurnRack, WorkoutRack, renameDeviceKey,
 } from '../../../../src/products/gym/domain/workoutRack.js';
 import { Harness } from '../../../platform/domain-kit/harness.js';
 
@@ -149,6 +149,30 @@ test('the rows a workout that ended elsewhere left are cleared by the next worko
   ended(await a.runner.run(TurnRack(next, { adding: dip })), 'committed');
   assert.deepEqual(left().map((row) => row ?? null), [null, null, null, null]);
   assert.deepEqual(a.runner.read(Session.scope, (read) => WorkoutRack.of(read, next).rows.order.map((id) => id.record)), ['dip']);
+});
+
+test('a start the server joins to the workout another phone opened first takes the rows this device kept for it to the joined workout', async (t) => {
+  const a = await Harness.open({ registry, product: new GymProduct(), scope: Session.scope, renameDeviceKey });
+  t.after(() => a.close());
+  a.server.product.seeds = Object.fromEntries(SeedExercises.all.map((seed) => [String(seed.id.record), seed.fields()]));
+  const b = await a.device();
+  ended(await b.runner.run(StartWorkout({ id: sessionId, routineId: null })), 'committed');
+  assert.equal(await b.senderStep(), true);
+
+  // A start an earlier build queued, which joins the open workout rather than being refused.
+  const minted = new Id('session2', Session);
+  await a.engine.commit(Session.scope, [], { cmd: { name: 'gym.start', args: { id: minted.json, startedAt: a.world.now, joinOpenSession: true } },
+    predict: [{ op: 'create', t: Session.type, id: minted.json, f: { startedAt: a.world.now } }] });
+  ended(await a.runner.run(TurnRack(minted, { adding: dip })), 'committed');
+  ended(await a.runner.run(TurnRack(minted, { adding: bench })), 'committed');
+  ended(await a.runner.run(TurnRack(minted, { movement: dip })), 'committed');
+  const kept = a.runner.read(Session.scope, (read) => RackRows.of(read, minted)).rows;
+  await a.sync();
+
+  assert.deepEqual({ joined: a.runner.read(Session.scope, (read) => RackRows.of(read, sessionId)).rows,
+    minted: a.runner.read(Session.scope, (read) => Object.values(RackRows.keys(minted.record)).map((key) => read.device(key) ?? null)) },
+  { joined: kept, minted: [null, null, null, null] });
+  assert.deepEqual([kept.order, kept.movement], [['dip', 'bench-press'], 'dip']);
 });
 
 test('a start from a routine the log no longer draws is refused, and an added movement is refused stale on a workout with a plan', async (t) => {

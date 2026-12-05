@@ -9,6 +9,7 @@ import { adoptGymDeviceRows, createGymApi, gymCommandResult, gymDeviceWork, gymL
 import { frontPicture } from './marketing/frontPicture.js';
 import { t } from './i18n/entry/index.js';
 import { forgetRetiredCoach } from './coach/retiredCoach.js';
+import { renameDeviceKey } from './domain/workoutRack.js';
 
 const importGymApp = () => import('./GymApp.jsx').then((m) => ({ default: m.GymApp }));
 const GymApp = lazy(importGymApp);
@@ -70,6 +71,7 @@ export const gymRoutes = {
     prepare: (engine) => watchBrowserCopies(engine),
     pendingDeviceWork: gymDeviceWork,
     adoptDeviceRows: adoptGymDeviceRows,
+    renameDeviceKey,
     signInWork,
     seatWillChange: (engine) => (holdsSignedOutTraining(engine) ? createGymApi(engine).saveSignedOutWorkouts() : null),
     signOutBegins: (engine) => {

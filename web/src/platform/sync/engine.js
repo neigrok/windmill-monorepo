@@ -49,8 +49,9 @@ const openFailure = (error) => (error instanceof StoreOpenFailure ? error.operat
 // to. A sign-in or a sign-out changes it, the sign-in that binds the anon replica in place included (engine.md §7.12).
 const bindingOf = (replica) => JSON.stringify([replica.storageHandle, replica.meta.account ?? null]);
 
-// A product's push-result hook (`onPushResult`, `rewriteDeviceValue`) that threw inside the transaction applying a result:
-// the transaction rolls back and the push is retried after a backoff, reported as `hook`, not as the transport's failure.
+// A product's push-result hook (`onPushResult`, `rewriteDeviceValue`, `renameDeviceKey`) that threw inside the transaction
+// applying a result: the transaction rolls back and the push is retried after a backoff, reported as `hook`, not as the
+// transport's failure.
 class ProductHookFailure extends Error {
   constructor(cause) {
     super('a product push-result hook threw', { cause });
@@ -107,9 +108,10 @@ export class BrowserSyncEngine {
     monotonic = () => Math.floor(performance.now()), newReplicaId = replicaId, newActor = actorId,
     draw = secureDraw, limits = CONSTANTS, appVersion = import.meta.env?.VITE_RELEASE ?? '1', liveHint = () => false,
     pendingDeviceWork = () => [], adoptDeviceRows = () => undefined, rewriteDeviceValue = (product, key, value) => value,
-    onPushResult = () => {}, credentials, base }) {
+    renameDeviceKey = (product, key) => key, onPushResult = () => {}, credentials, base }) {
     Object.assign(this, { registry, navigator, document, window, timers, now, monotonic,
-      newReplicaId, newActor, draw, appVersion, liveHint, pendingDeviceWork, adoptDeviceRows, rewriteDeviceValue, onPushResult, credentials });
+      newReplicaId, newActor, draw, appVersion, liveHint, pendingDeviceWork, adoptDeviceRows, rewriteDeviceValue, renameDeviceKey,
+      onPushResult, credentials });
     this.attach(store);
     this.limits = { ...CONSTANTS, ...limits };
     this.telemetry = syncTelemetry(telemetry);
@@ -182,7 +184,7 @@ export class BrowserSyncEngine {
       device, ended: [], telemetry: [], events: [], limits: this.limits, draw: this.draw,
       newReplicaId: this.newReplicaId, newActor: this.newActor,
       nextGestureId: () => this.newGestureId(), pendingDeviceWork: this.pendingDeviceWork, adoptDeviceRows: this.adoptDeviceRows,
-      rewriteDeviceValue: hooked(this.rewriteDeviceValue) };
+      rewriteDeviceValue: hooked(this.rewriteDeviceValue), renameDeviceKey: hooked(this.renameDeviceKey) };
   }
 
   // One transaction over the device. A failure of the store reports `storage` once and reaches the caller as a
