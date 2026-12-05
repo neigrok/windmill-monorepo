@@ -798,7 +798,14 @@ impl EventStream {
         self.bytes.drain(..start);
         // A separator the next chunk completes can begin in the last three bytes, so they are scanned again.
         self.scanned = self.bytes.len().saturating_sub(b"\r\n\r\n".len() - 1);
-        if self.bytes.len() > MAX_PROVIDER_FRAME {
+        let begun_separator = Self::SEPARATORS
+            .into_iter()
+            .flat_map(|separator| (1..separator.len()).map(move |length| &separator[..length]))
+            .filter(|begun| self.bytes.ends_with(begun))
+            .map(<[u8]>::len)
+            .max()
+            .unwrap_or(0);
+        if self.bytes.len() - begun_separator > MAX_PROVIDER_FRAME {
             return Err(ProviderFailure::protocol());
         }
         Ok(frames)

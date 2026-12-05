@@ -41,7 +41,8 @@ fn a_frame_of_max_provider_frame_bytes_parses_and_one_byte_more_fails_whether_it
  {
     let opening = b"data: {\"type\":\"ping\",\"pad\":\"";
     let pad = |length: usize| "a".repeat(length - opening.len() - 2);
-    let frame = |length: usize| [opening, pad(length).as_bytes(), b"\"}\n\n"].concat();
+    let content = |length: usize| [opening, pad(length).as_bytes(), b"\"}"].concat();
+    let frame = |length: usize| [content(length), b"\n\n".to_vec()].concat();
     let push = |bytes: &[u8], piece: usize| {
         let mut stream = EventStream::default();
         let mut events = Vec::new();
@@ -60,6 +61,49 @@ fn a_frame_of_max_provider_frame_bytes_parses_and_one_byte_more_fails_whether_it
             push(&frame(MAX_PROVIDER_FRAME + 1), piece).is_err(),
             "pieces of {piece} bytes"
         );
+    }
+    for separator in [&b"\n\n"[..], b"\r\n\r\n"] {
+        let followed = |length: usize| {
+            [
+                &content(length)[..],
+                separator,
+                b"data: {\"type\":\"ping\"}",
+                separator,
+            ]
+            .concat()
+        };
+        let (legal, too_long) = (
+            followed(MAX_PROVIDER_FRAME),
+            followed(MAX_PROVIDER_FRAME + 1),
+        );
+        for cut in MAX_PROVIDER_FRAME - 5..=MAX_PROVIDER_FRAME + 8 {
+            let mut stream = EventStream::default();
+            let parsed = stream.push(&legal[..cut]).and_then(|mut events| {
+                events.extend(stream.push(&legal[cut..])?);
+                Ok(events)
+            });
+            assert_eq!(
+                parsed.ok(),
+                Some(vec![
+                    json!({"type":"ping","pad":pad(MAX_PROVIDER_FRAME)}),
+                    json!({"type":"ping"})
+                ]),
+                "a frame of the bound cut {cut} bytes in, separated by {separator:?}"
+            );
+            let mut stream = EventStream::default();
+            let first = stream.push(&too_long[..cut]);
+            assert_eq!(
+                first.is_err(),
+                cut > MAX_PROVIDER_FRAME,
+                "a frame one byte past the bound cut {cut} bytes in, separated by {separator:?}"
+            );
+            if first.is_ok() {
+                assert!(
+                    stream.push(&too_long[cut..]).is_err(),
+                    "a frame one byte past the bound cut {cut} bytes in, separated by {separator:?}"
+                );
+            }
+        }
     }
     let mut stream = EventStream::default();
     assert_eq!(
