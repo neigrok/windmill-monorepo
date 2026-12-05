@@ -20,6 +20,16 @@ nonisolated struct WorkoutActivityRecord: Equatable, Sendable {
   var dismissed = false
   var activityID: String?
   static let key = "rack:liveactivity"
+  // Engine §7.7 write map step 1's values for gym: a start the server joined to the workout already open takes this phone's
+  // record to the joined workout, keeping its dismissal. Its offer and its Activity named the id the start minted, and an
+  // Activity's attributes cannot change, so both go: the next reconcile asks for them afresh.
+  static let rewriteDeviceValue: DeviceValueRewrite = { product, key, value, type, from, to in
+    guard product == "gym", type == Gym.Types.session, key == Self.key, let record = try? WorkoutActivityRecord(value),
+          record.sessionID == from.description else { return value }
+    var moved = WorkoutActivityRecord(sessionID: to.description, replica: record.replica, anonymous: record.anonymous)
+    moved.dismissed = record.dismissed
+    return moved.json
+  }
   static func snapshot(session: Session, sets: [TrainingSet]) -> JSON {
     .object(["session": .object(omittingNil: session.fields), "sets": .array(sets.sorted { $0.id < $1.id }.map { .object(omittingNil: $0.fields) })])
   }

@@ -924,7 +924,9 @@ Save to ‹routine›. A set logged before the clock passes the latest set compl
 after it, so every surface draws sets in logged order. Before the engine changes the replica,
 `GymBinding` saves the rack's pending value, ends the Live Activity and snapshots each signed-out workout for recovery; a failed
 snapshot aborts the account change. `WorkoutActivityController` keeps the Live Activity's
-pre-minted offer and its dismissal in the device row `rack:liveactivity`; the widget's
+pre-minted offer and its dismissal in the device row `rack:liveactivity`, which a start the server joins to the workout
+already open takes to the joined session with its dismissal, dropping the offer and the Activity drawn for the id the start
+minted (`WorkoutActivityRecord.rewriteDeviceValue`); the widget's
 `WorkoutLogSetIntent` runs in the app and logs through the same runner as the rack only while the
 offer still matches this phone's open workout, its owner and a resolved identity, and otherwise
 opens the workout. A set logged outside the app (the Live Activity's or the control's *Log set*, or the shortcut's) that
