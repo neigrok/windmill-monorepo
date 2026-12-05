@@ -884,3 +884,121 @@ fn a_persons_pool_name_has_one_limit_and_background_work_stays_below_the_fuse() 
     table.rows.pop();
     assert_eq!(table.validate(&book), Err(PolicyRule("tier_rows")));
 }
+
+#[test]
+fn a_budget_takes_the_limit_its_tier_row_or_pool_sets_while_its_period_is_open_and_a_grant_keeps_its_funded_amount()
+ {
+    let usd = |nanos: i64| NanoUsd::new(nanos).unwrap();
+    let pool = |name: &str, limit: i64| {
+        Some(PoolRule {
+            name: name.to_owned(),
+            limit: usd(limit),
+        })
+    };
+    let row = |tier: Tier, amount: i64, month: Option<PoolRule>, day: Option<PoolRule>| TierRule {
+        tier,
+        amount: usd(amount),
+        month_pool: month,
+        day_pool: day,
+        in_flight: 1,
+        calls_per_minute: 30,
+        output_ceiling: 2000,
+        text: [ModelClass::Medium, ModelClass::Medium, ModelClass::Small],
+        transcription: tier == Tier::One,
+    };
+    let table = TierTable {
+        rows: vec![
+            row(
+                Tier::Anonymous,
+                10,
+                pool("device", 1_000),
+                pool("free", 100),
+            ),
+            row(Tier::Free, 20, pool("free", 2_000), pool("free", 100)),
+            row(Tier::One, 7_000, None, None),
+            row(Tier::Background, 30, pool("free", 3_000), pool("free", 300)),
+        ],
+        models: vec![],
+        transcription: LiveModel {
+            provider: Provider::OpenAi,
+            model: "test".to_owned(),
+            delay: "low".to_owned(),
+        },
+        labels: vec!["other".to_owned()],
+        owner_grants_max: 25,
+        hourly_fuse: usd(1_000_000),
+        background_hour: usd(500_000),
+    };
+    let stored = |kind: BudgetKind, pool: Option<&str>| Budget {
+        id: Some(1),
+        kind,
+        pool: pool.map(str::to_owned),
+        period: None,
+        limit: usd(5),
+        spent: usd(4),
+        held: usd(0),
+    };
+    let now = 1_794_700_800_000;
+    let limits = [
+        stored(BudgetKind::Installation, None),
+        stored(BudgetKind::AccountMonth, None),
+        stored(BudgetKind::BackgroundAccountMonth, None),
+        stored(BudgetKind::Grant, None),
+        stored(BudgetKind::FreeMonth, Some("device")),
+        stored(BudgetKind::FreeMonth, Some("free")),
+        stored(BudgetKind::FreeDay, Some("free")),
+        stored(BudgetKind::BackgroundMonth, Some("free")),
+        stored(BudgetKind::BackgroundDay, Some("free")),
+        stored(BudgetKind::FreeMonth, Some("retired")),
+    ]
+    .map(|budget| table.limit_in_force(&budget, now).nanos());
+    assert_eq!(limits, [10, 20, 30, 5, 1_000, 2_000, 100, 3_000, 300, 5]);
+    let dated = |kind: BudgetKind, pool: Option<&str>, period: Period| Budget {
+        period: Some(period),
+        ..stored(kind, pool)
+    };
+    let today = Period::day(now).unwrap();
+    let month = Period::month(now).unwrap();
+    let by_period = [
+        dated(BudgetKind::FreeDay, Some("free"), today),
+        dated(
+            BudgetKind::FreeDay,
+            Some("free"),
+            Period::day(today.start - 1).unwrap(),
+        ),
+        dated(BudgetKind::AccountMonth, None, month),
+        dated(
+            BudgetKind::AccountMonth,
+            None,
+            Period::month(month.start - 1).unwrap(),
+        ),
+        dated(
+            BudgetKind::BackgroundDay,
+            Some("free"),
+            Period::day(today.end).unwrap(),
+        ),
+    ]
+    .map(|budget| table.limit_in_force(&budget, now).nanos());
+    assert_eq!(by_period, [100, 5, 20, 5, 5]);
+    let reached =
+        [(49, 0), (50, 0), (40, 39), (40, 40), (95, 0), (95, 900)].map(|(spent, held)| {
+            Budget {
+                limit: usd(100),
+                spent: usd(spent),
+                held: usd(held),
+                ..stored(BudgetKind::FreeDay, Some("free"))
+            }
+            .thresholds_reached()
+        });
+    assert_eq!(
+        reached,
+        [
+            vec![],
+            vec![50],
+            vec![50],
+            vec![50, 80],
+            vec![50, 80, 95],
+            vec![50, 80, 95]
+        ]
+    );
+}

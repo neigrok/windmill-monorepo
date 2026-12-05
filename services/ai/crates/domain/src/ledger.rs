@@ -37,6 +37,7 @@ pub enum StaticCode {
     WaitingFull,
     BodiesFull,
     ShareFull,
+    AnswersFull,
     BodyBroken,
     CallIdMalformed,
 }
@@ -79,6 +80,7 @@ impl StaticCode {
             Self::WaitingFull,
             Self::BodiesFull,
             Self::ShareFull,
+            Self::AnswersFull,
             Self::BodyBroken,
             Self::CallIdMalformed,
         ]
@@ -123,6 +125,7 @@ impl StaticCode {
             Self::WaitingFull => "waiting_full",
             Self::BodiesFull => "bodies_full",
             Self::ShareFull => "share_full",
+            Self::AnswersFull => "answers_full",
             Self::BodyBroken => "body_broken",
             Self::CallIdMalformed => "call_id_malformed",
         }
@@ -135,7 +138,8 @@ impl StaticCode {
             | Self::ArrivalsFull
             | Self::WaitingFull
             | Self::BodiesFull
-            | Self::ShareFull => Self::Busy,
+            | Self::ShareFull
+            | Self::AnswersFull => Self::Busy,
             Self::BodyBroken | Self::CallIdMalformed => Self::InvalidRequest,
             code => code,
         }
@@ -156,6 +160,7 @@ impl StaticCode {
             Self::WaitingFull => Some("waiting"),
             Self::BodiesFull => Some("bodies"),
             Self::ShareFull => Some("share"),
+            Self::AnswersFull => Some("answers"),
             Self::BodyBroken => Some("body_broken"),
             Self::CallIdMalformed => Some("call_id"),
             _ => None,
@@ -359,6 +364,19 @@ impl BudgetKind {
         Self::BackgroundDay,
     ];
 
+    pub fn tier(self) -> Option<Tier> {
+        match self {
+            Self::Installation => Some(Tier::Anonymous),
+            Self::AccountMonth => Some(Tier::Free),
+            Self::BackgroundAccountMonth => Some(Tier::Background),
+            Self::FreeMonth
+            | Self::FreeDay
+            | Self::Grant
+            | Self::BackgroundMonth
+            | Self::BackgroundDay => None,
+        }
+    }
+
     pub fn refusal(self) -> StaticCode {
         match self {
             Self::FreeMonth => StaticCode::FreeMonthExhausted,
@@ -384,6 +402,16 @@ pub struct Identity {
 impl Identity {
     pub fn background(&self) -> bool {
         self.client == Client::Server
+    }
+
+    pub fn named_principals(&self) -> Vec<Principal> {
+        match (&self.principal, &self.installation) {
+            (Principal::Account(_), Some(installation)) => vec![
+                self.principal.clone(),
+                Principal::Installation(installation.clone()),
+            ],
+            _ => vec![self.principal.clone()],
+        }
     }
 }
 
@@ -559,6 +587,7 @@ impl Grant {
         Budget {
             id: Some(self.budget_id),
             kind: BudgetKind::Grant,
+            pool: None,
             period: Some(self.period),
             limit: self.amount,
             spent: self.spent,
@@ -572,6 +601,7 @@ pub enum LedgerEvent {
     Threshold {
         budget_id: i64,
         kind: BudgetKind,
+        limit: NanoUsd,
         percent: u8,
     },
     OwnerGrant {
@@ -601,10 +631,23 @@ pub struct Preparation {
 pub struct Budget {
     pub id: Option<i64>,
     pub kind: BudgetKind,
+    pub pool: Option<String>,
     pub period: Option<Period>,
     pub limit: NanoUsd,
     pub spent: NanoUsd,
     pub held: NanoUsd,
+}
+
+impl Budget {
+    pub const THRESHOLDS: [u8; 3] = [50, 80, 95];
+
+    pub fn thresholds_reached(&self) -> Vec<u8> {
+        let used = i128::from(self.spent.nanos()) + i128::from(self.held.nanos());
+        Self::THRESHOLDS
+            .into_iter()
+            .filter(|percent| used * 100 >= i128::from(self.limit.nanos()) * i128::from(*percent))
+            .collect()
+    }
 }
 
 #[derive(Clone, Debug)]

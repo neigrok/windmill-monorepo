@@ -21,7 +21,32 @@ pub(crate) fn money(row: &PgRow, name: &str) -> Result<NanoUsd, LedgerError> {
     NanoUsd::new(value(row, name)?).map_err(|_| Cause::Decode.into())
 }
 
-pub(crate) fn budget(row: &PgRow) -> Result<Budget, LedgerError> {
+pub(crate) fn budget_key(kind: BudgetKind, owner: &str, period: Option<Period>) -> String {
+    format!(
+        "{}:{}:{owner}:{}",
+        kind.as_str(),
+        owner.len(),
+        period.map_or(0, |period| period.start)
+    )
+}
+
+pub(crate) fn budget_owner(kind: BudgetKind, key: &str) -> Option<&str> {
+    let (length, rest) = key
+        .strip_prefix(kind.as_str())?
+        .strip_prefix(':')?
+        .split_once(':')?;
+    rest.get(..length.parse().ok()?)
+}
+
+pub(crate) fn grant_budget_key(source: GrantSource, reference: &str, period: Period) -> String {
+    budget_key(
+        BudgetKind::Grant,
+        &format!("{}:{}:{reference}", source.as_str(), reference.len()),
+        Some(period),
+    )
+}
+
+pub(crate) fn budget(row: &PgRow, tiers: &TierTable, now: i64) -> Result<Budget, LedgerError> {
     let start: Option<i64> = value(row, "period_start")?;
     let end: Option<i64> = value(row, "period_end")?;
     let period = match (start, end) {
@@ -29,13 +54,24 @@ pub(crate) fn budget(row: &PgRow) -> Result<Budget, LedgerError> {
         (None, None) => None,
         _ => return Err(Cause::Decode.into()),
     };
-    Ok(Budget {
+    let kind = parsed(row, "kind", BudgetKind::parse)?;
+    let pool = if BudgetKind::SHARED.contains(&kind) {
+        budget_owner(kind, value(row, "budget_key")?).map(str::to_owned)
+    } else {
+        None
+    };
+    let stored = Budget {
         id: Some(value(row, "id")?),
-        kind: parsed(row, "kind", BudgetKind::parse)?,
+        kind,
+        pool,
         period,
         limit: money(row, "limit_nanos")?,
         spent: money(row, "spent")?,
         held: money(row, "held")?,
+    };
+    Ok(Budget {
+        limit: tiers.limit_in_force(&stored, now),
+        ..stored
     })
 }
 
@@ -169,4 +205,49 @@ pub(crate) fn price(row: &PgRow, call: &Call) -> Result<ModelPrice, LedgerError>
         source: value(row, "source")?,
         checked_at: value(row, "checked_at")?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_shared_budget_key_parses_back_to_its_pool_name() {
+        let periods = [
+            None,
+            Some(Period::new(0, 1).unwrap()),
+            Some(Period::month(1_794_700_800_000).unwrap()),
+        ];
+        for kind in BudgetKind::SHARED {
+            for name in [
+                "free",
+                "",
+                "7:fr:ee:ü:0",
+                "people:day",
+                "12",
+                ":",
+                "free-2",
+                "ü",
+            ] {
+                for period in periods {
+                    assert_eq!(
+                        budget_owner(kind, &budget_key(kind, name, period)),
+                        Some(name),
+                        "{} {name:?} {period:?}",
+                        kind.as_str()
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            [
+                "shared",
+                "free_month:x:free:0",
+                "free_month:9:free:0",
+                "free_day:4:free:0"
+            ]
+            .map(|key| budget_owner(BudgetKind::FreeMonth, key)),
+            [None, None, None, None]
+        );
+    }
 }

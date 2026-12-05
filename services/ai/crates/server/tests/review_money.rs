@@ -205,6 +205,7 @@ async fn service(
         refusals: Refusals::default(),
         provider_health: ai_server::telemetry::ProviderHealth::default(),
         calls: Arc::new(Semaphore::new(256)),
+        answers: Arc::new(Semaphore::new(ai_server::config::ANSWERS_TOTAL)),
         sessions: Arc::new(Semaphore::new(64)),
         active: Mutex::new(HashSet::new()),
         drain: CancellationToken::new(),
@@ -1260,5 +1261,153 @@ async fn each_failed_text_call_and_live_open_counts_once_toward_provider_failing
             json!({"level":"WARN","message":"the provider failed at least half its calls in the window","operation":"provider.failing","provider":"anthropic","failed":5,"calls":5}),
             json!({"level":"WARN","message":"the provider failed at least half its calls in the window","operation":"provider.failing","provider":"openai","failed":5,"calls":5}),
         ]
+    );
+}
+
+#[tokio::test]
+async fn an_answer_past_its_kept_bound_settles_from_its_usage_and_is_reported_but_never_counted_against_the_provider()
+ {
+    let logs = Captured::new(Keep::EveryLine);
+    let _capturing = logs.start();
+    let db = Database::new().await;
+    let event = |data: Value| {
+        format!(
+            "event: {}\ndata: {data}\n\n",
+            data["type"].as_str().unwrap()
+        )
+    };
+    let mut answer = [
+        event(
+            json!({"type":"message_start","message":{"id":"msg_bound","type":"message","role":"assistant","content":[],"model":"claude-haiku-4-5","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":10,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":1}}}),
+        ),
+        event(
+            json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}),
+        ),
+    ]
+    .concat();
+    let indentation = " ".repeat(64);
+    for _ in 0..1_300 {
+        answer.push_str(&event(
+            json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":indentation}}),
+        ));
+    }
+    answer.push_str(&event(json!({"type":"content_block_stop","index":0})));
+    answer.push_str(&event(
+        json!({"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":1_300}}),
+    ));
+    answer.push_str(&event(json!({"type":"message_stop"})));
+    assert!(64 * 1_300 > ai_providers::AnswerBound::new(2_000).content);
+    let answer: &'static str = Box::leak(answer.into_boxed_str());
+    let router = Router::new()
+        .route(
+            "/v1/messages/count_tokens",
+            post(|| async { Json(json!({"input_tokens":10})) }),
+        )
+        .route(
+            "/v1/messages",
+            post(move || async move {
+                ([(header::CONTENT_TYPE, "text/event-stream")], answer).into_response()
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let provider = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let service = service(&db, None, Some(format!("http://{address}"))).await;
+    let mut ends = vec![];
+    for index in 0..5 {
+        let response = tower::ServiceExt::oneshot(
+            public_router(service.clone()),
+            axum::http::Request::put(format!("/v1/calls/review_bound_text_call_{index}/text"))
+                .header(
+                    header::AUTHORIZATION,
+                    format!("Bearer {}", pass(&format!("bound_text_{index}"))),
+                )
+                .body(Body::from(
+                    json!({"model":"small","messages":[{"role":"user","parts":[{"text":"hello"}]}],"output":{"maxTokens":2_000},"cache":false})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+        let body = tokio::time::timeout(
+            Duration::from_secs(10),
+            axum::body::to_bytes(response.into_body(), 1 << 24),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let body = String::from_utf8_lossy(&body).into_owned();
+        let last = body
+            .split("\n\n")
+            .filter_map(|frame| {
+                let name = frame
+                    .lines()
+                    .find_map(|line| line.strip_prefix("event: "))?;
+                let data = frame.lines().find_map(|line| line.strip_prefix("data: "))?;
+                ["failed", "ended"].contains(&name).then(|| {
+                    (
+                        name.to_owned(),
+                        serde_json::from_str::<Value>(data).unwrap()["code"].clone(),
+                    )
+                })
+            })
+            .collect::<Vec<_>>();
+        ends.push(last);
+    }
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    type Ended = (
+        String,
+        Option<i64>,
+        Option<i64>,
+        Option<i64>,
+        Option<String>,
+    );
+    let calls: Vec<Ended> = sqlx::query_as(
+        "SELECT state, charged, input_tokens, output_tokens, code FROM ai_calls ORDER BY caller_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let lines = |operation: &str| {
+        logs.text()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|line| line["operation"] == operation)
+            .map(|mut line| {
+                let fields = line.as_object_mut().unwrap();
+                fields.remove("timestamp");
+                fields.remove("sentry_event_id");
+                line
+            })
+            .collect::<Vec<_>>()
+    };
+    let reported = lines("provider.text");
+    let failing = lines("provider.failing").len();
+    provider.abort();
+    drop(service);
+    db.finish().await;
+    assert_eq!(
+        (ends, calls, reported, failing),
+        (
+            vec![vec![("failed".to_owned(), json!("provider_failed"))]; 5],
+            vec![
+                (
+                    "settled".to_owned(),
+                    Some(6_510_000),
+                    Some(10),
+                    Some(1_300),
+                    Some("provider_failed".to_owned())
+                );
+                5
+            ],
+            vec![
+                json!({"level":"ERROR","message":"provider.text failed","operation":"provider.text","code":"answer_bound"});
+                5
+            ],
+            0
+        )
     );
 }

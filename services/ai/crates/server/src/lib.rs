@@ -13,7 +13,8 @@ pub mod wire;
 use admission::{Admitted, Arrived};
 use ai_domain::*;
 use ai_providers::{
-    Anthropic, Certainty, CountSource, FailureCode, LiveClient, TextClass, TextEvent, TextRequest,
+    AnswerBound, Anthropic, Certainty, CountSource, FailureCode, FailureKind, LiveClient,
+    TextClass, TextEvent, TextRequest,
 };
 use ai_storage::{Cause, Ledger, LedgerError};
 use axum::{
@@ -56,6 +57,7 @@ pub struct Service {
     pub refusals: Refusals,
     pub provider_health: telemetry::ProviderHealth,
     pub calls: Arc<Semaphore>,
+    pub answers: Arc<Semaphore>,
     pub sessions: Arc<Semaphore>,
     pub active: Mutex<HashSet<i64>>,
     pub drain: CancellationToken,
@@ -117,7 +119,7 @@ pub async fn database<T>(
 
 pub async fn dispatch(service: &Service, id: i64) -> Result<(), StaticCode> {
     if service.drain.is_cancelled() {
-        return Err(StaticCode::Busy);
+        return Err(StaticCode::Draining);
     }
     database(
         "ledger.dispatch",
@@ -376,12 +378,14 @@ pub fn report_events(events: Vec<LedgerEvent>, duration: Duration) {
             LedgerEvent::Threshold {
                 budget_id,
                 kind,
+                limit,
                 percent,
             } => {
                 tracing::warn!(
                     operation = "budget.threshold",
                     budget_id,
                     kind = kind.as_str(),
+                    limit_nanos = limit.nanos(),
                     percent,
                     "threshold"
                 );
@@ -389,6 +393,7 @@ pub fn report_events(events: Vec<LedgerEvent>, duration: Duration) {
                     |scope| {
                         scope.set_tag("budget_id", budget_id.to_string());
                         scope.set_tag("kind", kind.as_str());
+                        scope.set_tag("limit_nanos", limit.nanos().to_string());
                         scope.set_tag("percent", percent.to_string());
                         scope.set_fingerprint(Some(&["budget.threshold", kind.as_str()]));
                     },
@@ -491,10 +496,7 @@ pub async fn reject(
     code: StaticCode,
     operation: &'static str,
 ) -> Response {
-    let counted = matches!(code.wire(), StaticCode::Busy | StaticCode::RateLimited);
-    if counted {
-        service.refusals.count(code.wire().as_str(), code.reason());
-    }
+    let counted = service.refusals.count_code(code);
     if code == StaticCode::BackgroundHour {
         telemetry::report_background_hour();
     }
@@ -905,6 +907,16 @@ async fn serve_text(
     if let Err(code) = admission::fuse(&service, route.provider).await {
         return reject(&service, &identity, code, "call.text").await;
     }
+    if service.drain.is_cancelled() {
+        return reject(&service, &identity, StaticCode::Draining, "call.text").await;
+    }
+    let kept = |max_tokens: u32| AnswerBound::new(max_tokens).content;
+    let Ok(mut answer) = service.answers.clone().try_acquire_many_owned(
+        u32::try_from(kept(prepared.max_tokens()))
+            .expect("an answer's kept bound is at most MAX_PROVIDER_RESPONSE"),
+    ) else {
+        return reject(&service, &identity, StaticCode::AnswersFull, "call.text").await;
+    };
     let admitted = match admission::admit(&service, candidate, label, requested, route, reservation)
         .await
     {
@@ -926,7 +938,11 @@ async fn serve_text(
         }
         Err(code) => return reject(&service, &identity, code, "call.text").await,
     };
-    let (ready, answer) = oneshot::channel();
+    let unused = answer
+        .num_permits()
+        .saturating_sub(kept(admitted.call.max_tokens.unwrap_or(1)));
+    drop(answer.split(unused));
+    let (ready, started) = oneshot::channel();
     let entry = admitted.entry.clone();
     let task = TextCall {
         producer: entry.producer(),
@@ -935,13 +951,14 @@ async fn serve_text(
         prepared,
         entry: admitted.entry,
         active: admitted.active,
+        answer,
         count_door: count.source.label(),
     };
     let task_service = service.clone();
     tokio::spawn(async move {
         text_task(task_service, adapter, task, ready).await;
     });
-    match answer.await {
+    match started.await {
         Ok(Ok(())) => event_stream(entry, 0),
         Ok(Err(code)) => reject(&service, &identity, code, "call.text").await,
         Err(_) => {
@@ -963,6 +980,7 @@ struct TextCall {
     prepared: ai_providers::PreparedText,
     entry: Arc<ResultEntry>,
     active: ActiveCall,
+    answer: OwnedSemaphorePermit,
     count_door: Option<&'static str>,
 }
 
@@ -979,14 +997,16 @@ async fn text_task(
         prepared,
         entry,
         active,
+        answer: _answer,
         count_door,
     } = task;
     let start = Instant::now();
+    let max_tokens = call.max_tokens.unwrap_or(1);
     if let Err(code) = dispatch(&service, call.id).await {
         let settlement = Settlement {
             charge: Charge::Unconsumed,
             stop: None,
-            code: Some(code),
+            code: Some(code.wire()),
             provider_request_id: None,
         };
         let charged = settle(
@@ -1003,7 +1023,7 @@ async fn text_task(
         service.results.push(
             &entry,
             "failed",
-            json!({"code":code.as_str(),"charged":charged.map(NanoUsd::usd),"allowance":null}),
+            json!({"code":code.wire().as_str(),"charged":charged.map(NanoUsd::usd),"allowance":null}),
             true,
         );
         let _ = ready.send(Err(code));
@@ -1012,23 +1032,19 @@ async fn text_task(
     let _ = ready.send(Ok(()));
     service.results.push(&entry,"started",json!({"callId":call.caller_id.as_str(),"served":call.route.served.as_str(),"maxTokens":call.max_tokens}),false);
     let outcome = adapter
-        .run(
-            prepared,
-            call.max_tokens.unwrap_or(1),
-            |event| match event {
-                TextEvent::Text { delta } => {
-                    service
-                        .results
-                        .push(&entry, "text", json!({"delta":delta}), false)
-                }
-                TextEvent::ToolCall { id, name, input } => service.results.push(
-                    &entry,
-                    "toolCall",
-                    json!({"id":id,"name":name,"input":input}),
-                    false,
-                ),
-            },
-        )
+        .run(prepared, max_tokens, |event| match event {
+            TextEvent::Text { delta } => {
+                service
+                    .results
+                    .push(&entry, "text", json!({"delta":delta}), false)
+            }
+            TextEvent::ToolCall { id, name, input } => service.results.push(
+                &entry,
+                "toolCall",
+                wire::ToolCallResponse { id, name, input },
+                false,
+            ),
+        })
         .await;
     let usage = outcome.usage.map(|usage| TokenUsage {
         input: usage.input_tokens,
@@ -1042,9 +1058,18 @@ async fn text_task(
         FailureCode::ProviderUnavailable => StaticCode::ProviderUnavailable,
         FailureCode::ProviderFailed => StaticCode::ProviderFailed,
     });
-    service
-        .provider_health
-        .observe(call.route.provider, code, service.now());
+    let past_bound = outcome
+        .failure
+        .as_ref()
+        .is_some_and(|failure| failure.kind == FailureKind::Limit);
+    if past_bound {
+        telemetry::report_failure("provider.text", "answer_bound", None);
+    }
+    service.provider_health.observe(
+        call.route.provider,
+        code.filter(|_| !past_bound),
+        service.now(),
+    );
     if outcome
         .failure
         .as_ref()
@@ -1107,7 +1132,13 @@ async fn text_task(
             true,
         );
     } else {
-        service.results.push(&entry,"ended",json!({"stop":stop.map(Stop::as_str),"message":outcome.message,"charged":charged.map(NanoUsd::usd),"allowance":allowance}),true);
+        let ended = wire::EndedResponse {
+            stop: stop.map(Stop::as_str),
+            message: outcome.message.as_ref(),
+            charged: charged.map(NanoUsd::usd),
+            allowance,
+        };
+        service.results.push(&entry, "ended", ended, true);
     }
 }
 

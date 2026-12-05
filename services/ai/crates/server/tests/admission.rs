@@ -3,7 +3,7 @@ mod capture;
 use ai_domain::{
     Admission, Attempt, CallerId, Fund, ModelClass, Period, Plan, Reservation, TextBudget, Tier,
 };
-use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
+use ai_providers::{AnswerBound, Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
     config::Config,
@@ -27,6 +27,7 @@ use futures_util::{StreamExt, stream};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
+    convert::Infallible,
     io,
     sync::{
         Arc, Mutex,
@@ -41,15 +42,11 @@ use tower::ServiceExt;
 
 const NOW: i64 = 1_800_000_000_000;
 
-fn pass(subject: Value, plan: Option<&str>) -> String {
+fn sign(payload: Value) -> String {
     let seed = URL_SAFE_NO_PAD
         .decode("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
         .unwrap();
     let key = SigningKey::from_bytes(&seed.try_into().unwrap());
-    let mut payload = json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600000,"sub":subject,"client":"ios"});
-    if let Some(plan) = plan {
-        payload["plan"] = json!(plan);
-    }
     let signed = format!(
         "wm-pass.v1.test-rfc8032.{}",
         URL_SAFE_NO_PAD.encode(payload.to_string())
@@ -60,19 +57,17 @@ fn pass(subject: Value, plan: Option<&str>) -> String {
     )
 }
 
+fn pass(subject: Value, plan: Option<&str>) -> String {
+    let mut payload = json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600000,"sub":subject,"client":"ios"});
+    if let Some(plan) = plan {
+        payload["plan"] = json!(plan);
+    }
+    sign(payload)
+}
+
 fn account_pass(account: &str, installation: &str) -> String {
-    let seed = URL_SAFE_NO_PAD
-        .decode("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
-        .unwrap();
-    let key = SigningKey::from_bytes(&seed.try_into().unwrap());
-    let payload = json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600000,"sub":{"account":account},"plan":"none","installation":installation,"client":"ios"});
-    let signed = format!(
-        "wm-pass.v1.test-rfc8032.{}",
-        URL_SAFE_NO_PAD.encode(payload.to_string())
-    );
-    format!(
-        "{signed}.{}",
-        URL_SAFE_NO_PAD.encode(key.sign(signed.as_bytes()).to_bytes())
+    sign(
+        json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600000,"sub":{"account":account},"plan":"none","installation":installation,"client":"ios"}),
     )
 }
 
@@ -277,6 +272,7 @@ impl Ledgered {
             refusals: Refusals::default(),
             provider_health: ai_server::telemetry::ProviderHealth::default(),
             calls: Arc::new(Semaphore::new(calls_in_flight)),
+            answers: Arc::new(Semaphore::new(ai_server::config::ANSWERS_TOTAL)),
             sessions: Arc::new(Semaphore::new(64)),
             active: Mutex::new(HashSet::new()),
             drain: CancellationToken::new(),
@@ -531,6 +527,139 @@ async fn a_body_still_arriving_when_drain_starts_is_answered_busy_at_once() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_call_admitted_as_drain_starts_is_refused_busy_before_dispatch_and_counted_draining_on_both_doors()
+ {
+    let mut doors = vec![];
+    for door in ["text", "transcription"] {
+        let provider = Provider::start(false).await;
+        let ledgered = Ledgered::start(&provider, 256).await;
+        ledgered
+            .service
+            .ledger
+            .fund(
+                Fund {
+                    reference: "drain-at-admission-grant".to_owned(),
+                    account_id: "drain-at-admission-account".to_owned(),
+                    plan: Plan::One,
+                    period: Period::new(NOW - 1, NOW + 86_400_000).unwrap(),
+                },
+                NOW,
+            )
+            .await
+            .unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let router = public_router(ledgered.service.clone());
+        let server = tokio::spawn({
+            let router = router.clone();
+            async move { axum::serve(listener, router).await.unwrap() }
+        });
+        sqlx::raw_sql("CREATE FUNCTION held_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(4242); RETURN NEW; END $$; CREATE TRIGGER held_insert BEFORE INSERT ON ai_calls FOR EACH ROW EXECUTE FUNCTION held_insert();")
+            .execute(&ledgered.pool)
+            .await
+            .unwrap();
+        let mut holder = ledgered.pool.acquire().await.unwrap();
+        sqlx::query("SELECT pg_advisory_lock(4242)")
+            .execute(&mut *holder)
+            .await
+            .unwrap();
+        let bearer = pass(json!({"account":"drain-at-admission-account"}), Some("one"));
+        let answer = tokio::spawn(async move {
+            if door == "text" {
+                let body = text_request().to_string();
+                let (status, body) = code(
+                    router
+                        .oneshot(put(
+                            "drain_at_admission_fixture",
+                            &bearer,
+                            Body::from(body.clone()),
+                            body.len(),
+                        ))
+                        .await
+                        .unwrap(),
+                )
+                .await;
+                return json!({"status":status,"body":body});
+            }
+            let mut request =
+                format!("ws://{address}/v1/calls/drain_at_admission_fixture/transcription")
+                    .into_client_request()
+                    .unwrap();
+            request.headers_mut().insert(
+                header::AUTHORIZATION,
+                format!("Bearer {bearer}").parse().unwrap(),
+            );
+            request.headers_mut().insert(
+                header::SEC_WEBSOCKET_PROTOCOL,
+                "wm-live.v1".parse().unwrap(),
+            );
+            let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+            serde_json::from_str(socket.next().await.unwrap().unwrap().to_text().unwrap()).unwrap()
+        });
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted",
+            )
+            .fetch_one(&ledgered.pool)
+            .await
+            .unwrap()
+                == 0
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("the {door} admission was not writing its call within 10 s"));
+        ledgered.service.drain.cancel();
+        sqlx::query("SELECT pg_advisory_unlock(4242)")
+            .execute(&mut *holder)
+            .await
+            .unwrap();
+        drop(holder);
+        let answer = tokio::time::timeout(Duration::from_secs(10), answer)
+            .await
+            .unwrap_or_else(|_| panic!("the {door} door answered nothing within 10 s"))
+            .unwrap();
+        let calls: Vec<(String, String, Option<String>)> =
+            sqlx::query_as("SELECT capability, state, code FROM ai_calls")
+                .fetch_all(&ledgered.pool)
+                .await
+                .unwrap();
+        let refusals = counted_refusals(&ledgered.service);
+        let dispatches = provider.dispatches.load(Ordering::SeqCst);
+        server.abort();
+        provider.task.abort();
+        ledgered.finish().await;
+        doors.push((answer, calls, refusals, dispatches));
+    }
+    let refused = |capability: &str| {
+        vec![(
+            capability.to_owned(),
+            "unconsumed".to_owned(),
+            Some("busy".to_owned()),
+        )]
+    };
+    let counted = vec![json!({"code":"busy","reason":"draining","count":1})];
+    assert_eq!(
+        doors,
+        vec![
+            (
+                json!({"status":503,"body":{"code":"busy","allowance":null}}),
+                refused("text"),
+                counted.clone(),
+                0
+            ),
+            (
+                json!({"type":"failed","code":"busy","text":"","seconds":0,"charged":"0","allowance":null}),
+                refused("transcription"),
+                counted,
+                0
+            ),
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_declared_body_above_the_text_limit_is_refused_before_a_byte_arrives() {
     let provider = Provider::start(false).await;
     let ledgered = Ledgered::start(&provider, 256).await;
@@ -661,6 +790,112 @@ async fn an_account_asking_again_for_its_installations_running_call_attaches() {
     provider.task.abort();
     ledgered.finish().await;
     assert_eq!((first, again, calls), (200, 200, 1));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_call_id_an_installation_and_its_account_bring_at_once_waits_behind_the_first_and_is_admitted_once()
+ {
+    let device = pass(json!({"installation":"claiming-installation"}), None);
+    let account = account_pass("claiming-account", "claiming-installation");
+    let body = text_request().to_string();
+    for (first, second, answers) in [
+        (&device, &account, [403, 200]),
+        (&account, &device, [200, 403]),
+    ] {
+        let provider = Provider::start(false).await;
+        let ledgered = Ledgered::start(&provider, 256).await;
+        let router = public_router(ledgered.service.clone());
+        let reading = Arc::new(AtomicUsize::new(0));
+        let release = Arc::new(Notify::new());
+        let held_body = {
+            let (head, tail) = body.split_at(body.len() - 1);
+            let (head, tail) = (Bytes::from(head.to_owned()), Bytes::from(tail.to_owned()));
+            let (reading, release) = (reading.clone(), release.clone());
+            Body::from_stream(stream::once(async move { Ok::<_, io::Error>(head) }).chain(
+                stream::once(async move {
+                    reading.fetch_add(1, Ordering::SeqCst);
+                    release.notified().await;
+                    Ok(tail)
+                }),
+            ))
+        };
+        let holder = tokio::spawn(router.clone().oneshot(put(
+            "one_call_two_principals",
+            first,
+            held_body,
+            body.len(),
+        )));
+        wait_for_reading(&reading, 1).await;
+        let mut behind = tokio::spawn(router.clone().oneshot(put(
+            "one_call_two_principals",
+            second,
+            Body::from(body.clone()),
+            body.len(),
+        )));
+        let beside = tokio::time::timeout(
+            Duration::from_secs(10),
+            router.clone().oneshot(put(
+                "another_call_beside_it",
+                &account,
+                Body::from(body.clone()),
+                body.len(),
+            )),
+        )
+        .await
+        .expect("another call ID waited on the held one")
+        .unwrap();
+        let beside = (
+            beside.status().as_u16(),
+            String::from_utf8_lossy(&to_bytes(beside.into_body(), 1 << 20).await.unwrap())
+                .contains("event: ended"),
+        );
+        let early = tokio::time::timeout(Duration::from_millis(500), &mut behind)
+            .await
+            .ok();
+        let waited = early.is_none();
+        release.notify_one();
+        let answer = async |request: tokio::task::JoinHandle<Result<Response, Infallible>>| {
+            tokio::time::timeout(Duration::from_secs(10), request)
+                .await
+                .expect("a request was not answered within 10 s of the claim clearing")
+                .unwrap()
+        };
+        let statuses = [
+            answer(holder).await,
+            match early {
+                Some(answered) => answered.unwrap(),
+                None => answer(behind).await,
+            },
+        ]
+        .map(|response| response.unwrap().status().as_u16());
+        let calls: Vec<(String, String)> =
+            sqlx::query_as("SELECT caller_id,principal_kind FROM ai_calls ORDER BY caller_id")
+                .fetch_all(&ledgered.pool)
+                .await
+                .unwrap();
+        let dispatches = provider.dispatches.load(Ordering::SeqCst);
+        provider.task.abort();
+        ledgered.finish().await;
+        assert_eq!(
+            (beside, waited, statuses, calls, dispatches),
+            (
+                (200, true),
+                true,
+                answers,
+                vec![
+                    ("another_call_beside_it".to_owned(), "account".to_owned()),
+                    ("one_call_two_principals".to_owned(), "account".to_owned()),
+                ],
+                2
+            ),
+            "{}",
+            if first == &device {
+                "installation first"
+            } else {
+                "account first"
+            }
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1084,6 +1319,166 @@ async fn one_principal_bringing_more_pictures_than_its_arrivals_cap_is_answered_
     );
 }
 
+#[test]
+fn a_call_whose_answer_the_answers_in_flight_cannot_hold_is_refused_busy_before_admission_and_writes_no_call()
+ {
+    let logs = Captured::new(Keep::ServiceLines);
+    let events = sentry::test::with_captured_events(|| {
+        logs.during(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async {
+                    tokio::time::timeout(Duration::from_secs(60), async {
+                        let provider = Provider::start(true).await;
+                        let ledgered = Ledgered::start(&provider, 256).await;
+                        let service = ledgered.service.clone();
+                        let router = public_router(service.clone());
+                        let call = |id: &str, bearer: &str, parts: Value, max_tokens: u32| {
+                            let body = json!({"model":"small","messages":[{"role":"user","parts":parts}],"output":{"maxTokens":max_tokens},"cache":false}).to_string();
+                            let length = body.len();
+                            router
+                                .clone()
+                                .oneshot(put(id, bearer, Body::from(body), length))
+                        };
+                        let dispatched = async |count: usize| {
+                            tokio::time::timeout(Duration::from_secs(10), async {
+                                while provider.dispatches.load(Ordering::SeqCst) < count {
+                                    tokio::time::sleep(Duration::from_millis(10)).await;
+                                }
+                            })
+                            .await
+                            .unwrap_or_else(|_| panic!("{count} calls were not dispatched within 10 s"));
+                        };
+                        let text = json!([{"text":"fixture"}]);
+                        let held = tokio::spawn(call(
+                            "answer_held_call_fixture",
+                            &pass(json!({"installation":"answer-held-installation"}), None),
+                            text.clone(),
+                            2_000,
+                        ));
+                        dispatched(1).await;
+                        let bound = AnswerBound::new(2_000).content;
+                        let others = service
+                            .answers
+                            .try_acquire_many(
+                                u32::try_from(service.answers.available_permits() - (bound - 1))
+                                    .unwrap(),
+                            )
+                            .unwrap();
+                        let picture_bearer =
+                            pass(json!({"installation":"answer-picture-installation"}), None);
+                        let uploaded = router
+                            .clone()
+                            .oneshot(
+                                Request::put("/v1/pictures/answer_picture_fixture_0001")
+                                    .header(header::AUTHORIZATION, format!("Bearer {picture_bearer}"))
+                                    .header(header::CONTENT_TYPE, "image/png")
+                                    .header(header::CONTENT_LENGTH, 8)
+                                    .body(Body::from(&b"\x89PNG\r\n\x1a\n"[..]))
+                                    .unwrap(),
+                            )
+                            .await
+                            .unwrap()
+                            .status()
+                            .as_u16();
+                        let mut refused = vec![];
+                        for (id, bearer, parts) in [
+                            (
+                                "answer_person_call_fixture",
+                                pass(json!({"installation":"answer-person-installation"}), None),
+                                text.clone(),
+                            ),
+                            (
+                                "answer_background_call_fixture",
+                                sign(json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600000,"sub":{"account":"answer-background-account"},"plan":"none","client":"server"})),
+                                text.clone(),
+                            ),
+                            (
+                                "answer_picture_call_fixture",
+                                picture_bearer.clone(),
+                                json!([{"image":{"picture":"answer_picture_fixture_0001"}}]),
+                            ),
+                        ] {
+                            refused.push(
+                                tokio::time::timeout(Duration::from_secs(5), async {
+                                    code(call(id, &bearer, parts, 2_000).await.unwrap()).await
+                                })
+                                .await
+                                .ok(),
+                            );
+                        }
+                        let beside = tokio::spawn(call(
+                            "answer_beside_call_fixture",
+                            &pass(json!({"installation":"answer-beside-installation"}), None),
+                            text.clone(),
+                            1_999,
+                        ));
+                        dispatched(2).await;
+                        let refusals = counted_refusals(&service);
+                        let in_flight: Vec<(String, String, Option<i64>, Option<String>)> =
+                            sqlx::query_as(
+                                "SELECT caller_id, state, charged, code FROM ai_calls ORDER BY caller_id",
+                            )
+                            .fetch_all(&ledgered.pool)
+                            .await
+                            .unwrap();
+                        drop(others);
+                        provider.release.notify_waiters();
+                        let mut ended = vec![];
+                        for answer in [held, beside] {
+                            let response = answer.await.unwrap().unwrap();
+                            let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+                            ended.push(String::from_utf8_lossy(&body).contains("event: ended"));
+                        }
+                        let all_free = tokio::time::timeout(Duration::from_secs(5), async {
+                            while service.answers.available_permits()
+                                < ai_server::config::ANSWERS_TOTAL
+                            {
+                                tokio::time::sleep(Duration::from_millis(10)).await;
+                            }
+                        })
+                        .await
+                        .is_ok();
+                        let dispatches = provider.dispatches.load(Ordering::SeqCst);
+                        provider.task.abort();
+                        drop(service);
+                        ledgered.finish().await;
+                        let busy = Some((503, json!({"code":"busy","allowance":null})));
+                        let dispatched = |id: &str| (id.to_owned(), "dispatched".to_owned(), None, None);
+                        assert_eq!(
+                            (uploaded, refused, refusals, in_flight, ended, all_free, dispatches),
+                            (
+                                204,
+                                vec![busy.clone(), busy.clone(), busy],
+                                vec![json!({"code":"busy","reason":"answers","count":3})],
+                                vec![
+                                    dispatched("answer_beside_call_fixture"),
+                                    dispatched("answer_held_call_fixture"),
+                                ],
+                                vec![true, true],
+                                true,
+                                2,
+                            )
+                        );
+                    })
+                    .await
+                    .expect("the answers story exceeded 60 seconds");
+                });
+        });
+    });
+    let ended = logs
+        .lines("call.text")
+        .into_iter()
+        .map(|line| line["outcome"].clone())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        (events.len(), ended),
+        (0, vec![json!("settled"), json!("settled")])
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_settlement_the_ledger_keeps_refusing_ends_the_call_assumed() {
     let provider = Provider::start(true).await;
@@ -1488,6 +1883,73 @@ async fn asking_again_for_a_call_whose_admission_is_being_withdrawn_is_answered_
             200,
             true,
             1
+        )
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_call_id_refused_for_the_answers_in_flight_writes_no_call_and_is_admitted_once_room_frees()
+ {
+    let provider = Provider::start(false).await;
+    let ledgered = Ledgered::start(&provider, 256).await;
+    let service = ledgered.service.clone();
+    let router = public_router(service.clone());
+    let bearer = pass(json!({"installation":"answers-retry-installation"}), None);
+    let body = text_request().to_string();
+    let send = || {
+        router.clone().oneshot(put(
+            "answers_retry_call_fixture",
+            &bearer,
+            Body::from(body.clone()),
+            body.len(),
+        ))
+    };
+    let calls = async || -> Vec<(String, String, Option<i64>, Option<String>)> {
+        sqlx::query_as("SELECT caller_id, state, charged, code FROM ai_calls ORDER BY caller_id")
+            .fetch_all(&ledgered.pool)
+            .await
+            .unwrap()
+    };
+    let everything = service
+        .answers
+        .try_acquire_many(u32::try_from(ai_server::config::ANSWERS_TOTAL).unwrap())
+        .unwrap();
+    let refused = code(send().await.unwrap()).await;
+    let while_full = calls().await;
+    drop(everything);
+    let response = send().await.unwrap();
+    let status = response.status().as_u16();
+    let stream = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    let events = String::from_utf8_lossy(&stream)
+        .lines()
+        .filter_map(|line| line.strip_prefix("event: "))
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    let after = calls().await;
+    let refusals = counted_refusals(&service);
+    let dispatches = provider.dispatches.load(Ordering::SeqCst);
+    let free = service.answers.available_permits();
+    provider.task.abort();
+    drop(service);
+    ledgered.finish().await;
+    assert_eq!(
+        (
+            refused, while_full, status, events, after, refusals, dispatches, free
+        ),
+        (
+            (503, json!({"code":"busy","allowance":null})),
+            vec![],
+            200,
+            vec!["started".to_owned(), "text".to_owned(), "ended".to_owned()],
+            vec![(
+                "answers_retry_call_fixture".to_owned(),
+                "settled".to_owned(),
+                Some(15_000),
+                None
+            )],
+            vec![json!({"code":"busy","reason":"answers","count":1})],
+            1,
+            ai_server::config::ANSWERS_TOTAL
         )
     );
 }

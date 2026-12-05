@@ -2976,8 +2976,7 @@ async fn background_work_draws_only_on_windmills_budgets_with_a_slot_of_its_own(
 }
 
 #[tokio::test]
-async fn a_changed_limit_decides_at_once_reaches_the_stored_budget_at_its_next_call_and_never_a_grant()
- {
+async fn a_changed_limit_decides_and_shows_at_once_and_never_reaches_a_grant() {
     let database = Database::new().await;
     let control = sqlx::PgPool::connect(&database.url).await.unwrap();
     let now = 1_794_700_800_000;
@@ -3037,15 +3036,15 @@ async fn a_changed_limit_decides_at_once_reaches_the_stored_budget_at_its_next_c
         .unwrap()
         .limit = NanoUsd::new(100_000).unwrap();
     let mut ledger = ledger;
-    let stored = |free_month: i64| {
+    let shown = |background_month: i64, background_day: i64, free_month: i64| {
         vec![
-            (BudgetKind::BackgroundMonth, 30_000_000_000),
-            (BudgetKind::BackgroundDay, 3_000_000_000),
+            (BudgetKind::BackgroundMonth, background_month),
+            (BudgetKind::BackgroundDay, background_day),
             (BudgetKind::FreeMonth, free_month),
             (BudgetKind::FreeDay, 5_000_000_000),
         ]
     };
-    for (table, refusals, own) in [
+    for (table, refusals, own, pools) in [
         (
             lowered,
             vec![
@@ -3054,6 +3053,7 @@ async fn a_changed_limit_decides_at_once_reaches_the_stored_budget_at_its_next_c
                 ("other", StaticCode::FreeMonthExhausted),
             ],
             vec![(69_000, 0), (69_000, 69_000), (500_000_000, 500_000_000)],
+            shown(100_000, 3_000_000_000, 100_000),
         ),
         (
             day,
@@ -3063,6 +3063,7 @@ async fn a_changed_limit_decides_at_once_reaches_the_stored_budget_at_its_next_c
                 (2_000_000_000, 2_000_000_000),
                 (500_000_000, 500_000_000),
             ],
+            shown(30_000_000_000, 100_000, 100_000_000_000),
         ),
     ] {
         sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())").execute(&control).await.unwrap();
@@ -3102,7 +3103,7 @@ async fn a_changed_limit_decides_at_once_reaches_the_stored_budget_at_its_next_c
                 .iter()
                 .map(|budget| (budget.kind, budget.limit.nanos()))
                 .collect::<Vec<_>>(),
-            stored(100_000_000_000)
+            pools
         );
         let paid = ledger.allowance(&account("paid", Plan::One), now + 2).await;
         assert_eq!(
@@ -3122,13 +3123,7 @@ async fn a_changed_limit_decides_at_once_reaches_the_stored_budget_at_its_next_c
         .await
         .unwrap();
     assert!(ledger.acquire_lock().await.unwrap());
-    admitted(
-        ledger
-            .admit(text(&account("other", Plan::None), "raised", 0, 1), now + 2)
-            .await
-            .unwrap(),
-    );
-    assert_eq!(
+    let pools = async || {
         ledger
             .shared(now + 2)
             .await
@@ -3136,15 +3131,28 @@ async fn a_changed_limit_decides_at_once_reaches_the_stored_budget_at_its_next_c
             .budgets
             .iter()
             .map(|budget| (budget.kind, budget.limit.nanos()))
-            .collect::<Vec<_>>(),
-        stored(200_000_000_000)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        pools().await,
+        shown(30_000_000_000, 3_000_000_000, 200_000_000_000)
+    );
+    admitted(
+        ledger
+            .admit(text(&account("other", Plan::None), "raised", 0, 1), now + 2)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(
+        pools().await,
+        shown(30_000_000_000, 3_000_000_000, 200_000_000_000)
     );
     control.close().await;
     database.finish(ledger).await;
 }
 
 #[tokio::test]
-async fn a_limit_lowered_below_what_a_budget_spent_refuses_at_once_reads_zero_left_and_lets_admitted_calls_settle()
+async fn a_limit_lowered_below_what_a_budget_spent_refuses_shows_and_judges_at_once_and_lets_admitted_calls_settle()
  {
     let database = Database::new().await;
     let control = sqlx::PgPool::connect(&database.url).await.unwrap();
@@ -3246,7 +3254,50 @@ async fn a_limit_lowered_below_what_a_budget_spent_refuses_at_once_reads_zero_le
             .budgets
             .into_iter()
             .find(|budget| budget.kind == BudgetKind::FreeDay)
-            .map(|budget| (budget.spent.nanos(), budget.held.nanos()));
+            .map(|budget| {
+                (
+                    budget.limit.nanos(),
+                    budget.spent.nanos(),
+                    budget.held.nanos(),
+                )
+            });
+        let own = ledger
+            .principal(&device.principal, now + 3, None)
+            .await
+            .unwrap()
+            .budgets
+            .into_iter()
+            .map(|budget| {
+                (
+                    budget.kind,
+                    budget.limit.nanos(),
+                    budget.spent.nanos(),
+                    budget.held.nanos(),
+                )
+            })
+            .collect::<Vec<_>>();
+        let mut crossings = ledger
+            .drain_events()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|event| match event {
+                LedgerEvent::Threshold { kind, percent, .. } => (kind, percent),
+                _ => panic!("threshold only"),
+            })
+            .collect::<Vec<_>>();
+        crossings.sort_by_key(|(_, percent)| *percent);
+        assert_eq!(
+            (own, crossings),
+            (
+                vec![(BudgetKind::Installation, 50_000, 69_000, 0)],
+                vec![
+                    (BudgetKind::FreeDay, 50),
+                    (BudgetKind::FreeDay, 80),
+                    (BudgetKind::FreeDay, 95)
+                ]
+            )
+        );
         assert_eq!(
             ((settled.state, settled.charged.nanos()), standing, day),
             (
@@ -3262,10 +3313,380 @@ async fn a_limit_lowered_below_what_a_budget_spent_refuses_at_once_reads_zero_le
                     ),
                     (500_000_000, 0, 0, 500_000_000, StaticCode::FreeDayExhausted),
                 ],
-                Some((138_000, 0))
+                Some((50_000, 138_000, 0))
             )
         );
     }
+    control.close().await;
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn a_closed_periods_budget_shows_the_limit_it_last_admitted_under_and_an_open_one_the_tables()
+{
+    let database = Database::new().await;
+    let control = sqlx::PgPool::connect(&database.url).await.unwrap();
+    let now = 1_794_700_800_000;
+    let month = Period::month(now).unwrap();
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let person = account("closed", Plan::None);
+    let call = admitted(
+        ledger
+            .admit(text(&person, "closed", 0, 1), now)
+            .await
+            .unwrap(),
+    );
+    ledger.dispatch(call.id, now).await.unwrap();
+    ledger
+        .settle(call.id, settlement(Charge::Assumed), now + 1)
+        .await
+        .unwrap();
+    let mut changed = tiers();
+    for row in &mut changed.rows {
+        if row.tier == Tier::Free {
+            row.amount = NanoUsd::new(60_000).unwrap();
+        }
+        if let Some(pool) = row.day_pool.as_mut().filter(|pool| pool.name == "free") {
+            pool.limit = NanoUsd::new(100_000).unwrap();
+        }
+    }
+    sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())").execute(&control).await.unwrap();
+    drop(ledger);
+    let ledger = Ledger::connect(&database.url, changed, prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let mut shown = vec![];
+    for at in [now + 2, month.end + 1] {
+        let day = ledger
+            .shared(at)
+            .await
+            .unwrap()
+            .budgets
+            .into_iter()
+            .filter(|budget| budget.kind == BudgetKind::FreeDay);
+        let own = ledger
+            .principal(&person.principal, at, None)
+            .await
+            .unwrap()
+            .budgets
+            .into_iter();
+        shown.push(
+            day.chain(own)
+                .map(|budget| {
+                    (
+                        budget.kind,
+                        budget.period.unwrap().start,
+                        budget.limit.nanos(),
+                        budget.spent.nanos(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+        );
+    }
+    assert_eq!(
+        shown,
+        vec![
+            vec![
+                (BudgetKind::FreeDay, now, 100_000, 69_000),
+                (BudgetKind::AccountMonth, month.start, 60_000, 69_000)
+            ],
+            vec![
+                (BudgetKind::FreeDay, now, 5_000_000_000, 69_000),
+                (BudgetKind::AccountMonth, month.start, 500_000_000, 69_000)
+            ]
+        ]
+    );
+    control.close().await;
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn a_call_settling_after_its_day_judges_its_closed_pool_under_the_limit_it_ran_under() {
+    let database = Database::new().await;
+    let control = sqlx::PgPool::connect(&database.url).await.unwrap();
+    let now = 1_794_700_800_000;
+    let tomorrow = Period::day(now).unwrap().end + 1;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let spent = admitted(
+        ledger
+            .admit(text(&account("spent", Plan::None), "spent", 0, 1), now)
+            .await
+            .unwrap(),
+    );
+    ledger.dispatch(spent.id, now).await.unwrap();
+    ledger
+        .settle(spent.id, settlement(Charge::Assumed), now + 1)
+        .await
+        .unwrap();
+    let late = admitted(
+        ledger
+            .admit(text(&account("late", Plan::None), "late", 0, 1), now + 2)
+            .await
+            .unwrap(),
+    );
+    ledger.dispatch(late.id, now + 2).await.unwrap();
+    let crossings = |events: Vec<LedgerEvent>| {
+        let mut crossed = events
+            .into_iter()
+            .map(|event| match event {
+                LedgerEvent::Threshold { kind, percent, .. } => (kind, percent),
+                other => panic!("a crossing only: {other:?}"),
+            })
+            .collect::<Vec<_>>();
+        crossed.sort_by_key(|(_, percent)| *percent);
+        crossed
+    };
+    let on_the_day = crossings(ledger.drain_events().await.unwrap());
+    let mut lowered = tiers();
+    for row in &mut lowered.rows {
+        if let Some(pool) = row.day_pool.as_mut().filter(|pool| pool.name == "free") {
+            pool.limit = NanoUsd::new(140_000).unwrap();
+        }
+    }
+    sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())").execute(&control).await.unwrap();
+    drop(ledger);
+    let ledger = Ledger::connect(&database.url, lowered, prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let settled = ledger
+        .settle(late.id, settlement(Charge::Assumed), tomorrow)
+        .await
+        .unwrap();
+    let next_day = crossings(ledger.drain_events().await.unwrap());
+    let shown = ledger
+        .shared(tomorrow)
+        .await
+        .unwrap()
+        .budgets
+        .into_iter()
+        .filter(|budget| budget.kind == BudgetKind::FreeDay)
+        .map(|budget| {
+            (
+                budget.period.unwrap().start,
+                budget.limit.nanos(),
+                budget.spent.nanos(),
+                budget.held.nanos(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let today = ledger
+        .allowance(&account("fresh", Plan::None), tomorrow)
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            on_the_day,
+            settled.charged.nanos(),
+            next_day,
+            shown,
+            today.code
+        ),
+        (
+            vec![],
+            69_000,
+            vec![],
+            vec![(now, 5_000_000_000, 138_000, 0)],
+            StaticCode::Ok
+        )
+    );
+    control.close().await;
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn a_raised_limit_warns_again_at_each_crossing_before_the_pool_runs_out() {
+    let database = Database::new().await;
+    let control = sqlx::PgPool::connect(&database.url).await.unwrap();
+    let now = 1_794_700_800_000;
+    let day_limit = |limit: i64| {
+        let mut table = tiers();
+        for row in &mut table.rows {
+            if let Some(pool) = row.day_pool.as_mut().filter(|pool| pool.name == "free") {
+                pool.limit = NanoUsd::new(limit).unwrap();
+            }
+        }
+        table
+    };
+    let spend = async |ledger: &Ledger, name: &str, at: i64| -> Result<(), LedgerError> {
+        let call = admitted(
+            ledger
+                .admit(text(&account(name, Plan::None), name, 0, 1), at)
+                .await?,
+        );
+        ledger.dispatch(call.id, at).await.unwrap();
+        ledger
+            .settle(call.id, settlement(Charge::Assumed), at + 1)
+            .await
+            .unwrap();
+        Ok(())
+    };
+    let crossings = |events: Vec<LedgerEvent>| {
+        let mut crossed = events
+            .into_iter()
+            .map(|event| match event {
+                LedgerEvent::Threshold {
+                    kind,
+                    limit,
+                    percent,
+                    ..
+                } => (kind, limit.nanos(), percent),
+                other => panic!("a crossing only: {other:?}"),
+            })
+            .collect::<Vec<_>>();
+        crossed.sort_by_key(|(_, _, percent)| *percent);
+        crossed
+    };
+    let ledger = Ledger::connect(&database.url, day_limit(140_000), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    spend(&ledger, "one", now).await.unwrap();
+    spend(&ledger, "two", now + 2).await.unwrap();
+    let before = crossings(ledger.drain_events().await.unwrap());
+    sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())").execute(&control).await.unwrap();
+    drop(ledger);
+    let ledger = Ledger::connect(&database.url, day_limit(280_000), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    spend(&ledger, "three", now + 4).await.unwrap();
+    let raised = crossings(ledger.drain_events().await.unwrap());
+    spend(&ledger, "four", now + 6).await.unwrap();
+    let nearly = crossings(ledger.drain_events().await.unwrap());
+    let refused = spend(&ledger, "five", now + 8).await.err();
+    let recorded: Vec<(i64, i16)> = sqlx::query_as(
+        "SELECT limit_nanos,percent FROM ai_thresholds ORDER BY limit_nanos,percent",
+    )
+    .fetch_all(&control)
+    .await
+    .unwrap();
+    let crossed = |limit: i64, percents: &[u8]| {
+        percents
+            .iter()
+            .map(|percent| (BudgetKind::FreeDay, limit, *percent))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        (before, raised, nearly, refused, recorded),
+        (
+            crossed(140_000, &[50, 80, 95]),
+            crossed(280_000, &[50]),
+            crossed(280_000, &[80, 95]),
+            Some(LedgerError::Refused(StaticCode::FreeDayExhausted)),
+            vec![
+                (140_000, 50),
+                (140_000, 80),
+                (140_000, 95),
+                (280_000, 50),
+                (280_000, 80),
+                (280_000, 95)
+            ]
+        )
+    );
+    control.close().await;
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn crossings_recorded_before_0005_keep_the_limit_they_were_reached_under() {
+    let database = Database::new().await;
+    let pool = sqlx::PgPool::connect(&database.url).await.unwrap();
+    sqlx::migrate!("../../migrations")
+        .run_to(4, &pool)
+        .await
+        .unwrap();
+    let now = 1_794_700_800_000;
+    let day = Period::day(now).unwrap();
+    let budget: i64 = sqlx::query_scalar("INSERT INTO ai_budgets(budget_key,kind,period_start,period_end,limit_nanos,spent) VALUES($1,'free_day',$2,$3,280000,207000) RETURNING id")
+        .bind(format!("free_day:4:free:{}", day.start))
+        .bind(day.start)
+        .bind(day.end)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ai_thresholds(budget_id,percent) VALUES($1,50)")
+        .bind(budget)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ai_threshold_outbox(budget_id,percent) VALUES($1,50)")
+        .bind(budget)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut table = tiers();
+    for row in &mut table.rows {
+        if let Some(pool) = row.day_pool.as_mut().filter(|pool| pool.name == "free") {
+            pool.limit = NanoUsd::new(280_000).unwrap();
+        }
+    }
+    let ledger = Ledger::connect(&database.url, table, prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let migrated: Vec<(i64, i16)> =
+        sqlx::query_as("SELECT limit_nanos,percent FROM ai_threshold_outbox")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    let pending = ledger.drain_events().await.unwrap();
+    admitted(
+        ledger
+            .admit(text(&account("after", Plan::None), "after", 0, 1), now)
+            .await
+            .unwrap(),
+    );
+    let mut after = ledger.drain_events().await.unwrap();
+    after.sort_by_key(|event| match event {
+        LedgerEvent::Threshold { percent, .. } => *percent,
+        _ => 0,
+    });
+    let threshold = |percent: u8| LedgerEvent::Threshold {
+        budget_id: budget,
+        kind: BudgetKind::FreeDay,
+        limit: NanoUsd::new(280_000).unwrap(),
+        percent,
+    };
+    assert_eq!(
+        (migrated, pending, after),
+        (
+            vec![(280_000, 50)],
+            vec![threshold(50)],
+            vec![threshold(80), threshold(95)]
+        )
+    );
+    pool.close().await;
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn a_shared_budget_key_that_does_not_parse_keeps_its_stored_limit() {
+    let database = Database::new().await;
+    let control = sqlx::PgPool::connect(&database.url).await.unwrap();
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    sqlx::query("INSERT INTO ai_budgets(budget_key,kind,period_start,period_end,limit_nanos) VALUES('shared','free_month',1793491200000,1796083200000,1)")
+        .execute(&control)
+        .await
+        .unwrap();
+    let shown = ledger.shared(1_794_700_800_000).await.map(|ledger| {
+        ledger
+            .budgets
+            .into_iter()
+            .map(|budget| (budget.kind, budget.pool, budget.limit.nanos()))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(shown, Ok(vec![(BudgetKind::FreeMonth, None, 1)]));
     control.close().await;
     database.finish(ledger).await;
 }
@@ -3363,7 +3784,7 @@ async fn an_unreadable_crossing_reports_without_losing_the_others() {
             .unwrap(),
     );
     let control = sqlx::PgPool::connect(&database.url).await.unwrap();
-    sqlx::query("INSERT INTO ai_threshold_outbox(budget_id,percent) SELECT id,300 FROM ai_budgets WHERE kind='free_month'").execute(&control).await.unwrap();
+    sqlx::query("INSERT INTO ai_threshold_outbox(budget_id,limit_nanos,percent) SELECT id,limit_nanos,300 FROM ai_budgets WHERE kind='free_month'").execute(&control).await.unwrap();
     let mut events = ledger
         .drain_events()
         .await

@@ -212,8 +212,11 @@ A budget takes its limit from the tier table the running service loaded, except 
 keeps the amount it was funded with. A changed tier amount or pool limit governs every existing
 budget the table sets from the start of the service that loads it, not from the budget's next
 period: an installation's lifetime allowance, an account's allowance for the month, its background
-month and each pool's current period among them (R-13). A budget whose new limit is below what it
-has spent and holds keeps both sums, and nothing is refunded or moved:
+month and each pool's current period among them (R-13). The internal doors (§6.5) show that limit,
+and a pool's threshold crossings (§5.7) are judged against it when money next moves on the pool. A
+budget whose period has ended keeps the limit it last admitted a call under: the doors show that
+one, and a call that settles there after the period is judged against it. A budget whose new limit
+is below what it has spent and holds keeps both sums, and nothing is refunded or moved:
 
 - every new call that would draw on it is refused, with its exhaustion code where no earlier check
   of §5.3 applies, until a raised limit leaves room for a call or, for a budget with a period, the
@@ -432,17 +435,32 @@ Binding mints no allowance and moves no cost into a grant.
   most `ARRIVALS_PER_PRINCIPAL` new calls from its pass to admission at once, background work's
   counted apart. Beyond either a new call is refused as `busy`. The process's load is checked before
   the body is read and the call takes its place at admission, so a body still arriving holds none.
-  A request for a `callId` another of the principal's requests is still bringing waits for it; at
-  most `WAITING_PER_PRINCIPAL` wait at once, each for at most `WAITING_BOUND`, and beyond either a
-  request is refused as `busy`. Bodies arriving across the process hold at most `ARRIVING_BYTES`,
+  A request bringing a `callId` claims it under its own principal and, for an account's pass, the
+  installation the pass names (§5.6), whatever account that installation is bound to. A request for
+  a `callId` another request has claimed under one of those principals waits for that claim, so a
+  pass naming an installation bound to another account can make that account wait; at most
+  `WAITING_PER_PRINCIPAL` of a principal's requests wait at once, each for at most `WAITING_BOUND`,
+  and beyond either a request is refused as `busy`. A claim counts once, against the principal
+  whose request brings it. Bodies arriving across the process hold at most `ARRIVING_BYTES`,
   and one principal's arriving bodies and pictures at most `ARRIVING_SHARE` of them. A body is
   charged as its bytes arrive, so it holds only what it has brought, and it gives them back once it
   is read whole, refused or abandoned. A body whose next bytes do not fit is refused as `busy`. A
   picture upload takes from the same bytes, and each principal brings at most
-  `ARRIVALS_PER_PRINCIPAL` pictures at once.
+  `ARRIVALS_PER_PRINCIPAL` pictures at once. A text call's answer is bounded twice by the
+  `max_tokens` it is sent with (§8.1): the provider's stream at `max_tokens` ×
+  `ANSWER_BYTES_PER_TOKEN` + `ANSWER_BYTES_BASE` bytes, never more than `MAX_PROVIDER_RESPONSE`, and
+  what the service keeps of it at `max_tokens` × `ANSWER_CONTENT_BYTES_PER_TOKEN` +
+  `ANSWER_CONTENT_BASE`, never more than its stream. The answers being read keep at most
+  `ANSWERS_TOTAL` of their kept bounds together, enough for `CALLS_IN_FLIGHT_MAX` answers at 2,000
+  tokens or 47 at 16,000: a call reserves its kept bound before it is admitted, gives back at once
+  what a lower admitted `max_tokens` does not keep, and gives the rest back once its answer is read
+  and handed to the caller and its lingering result, or the call fails. A call the total cannot
+  hold is refused as `busy` before admission, as a full process is: no call is written and its
+  `callId` stays free, so asking again once there is room admits it.
 - **Thresholds.** When a free or background pool's `spent + held` first crosses 50%, 80% and 95% of
-  its limit in a period, the crossing is written in the transaction that caused it and reported once,
-  naming the pool's kind (§10). (R-2)
+  its limit in a period, the crossing is written in the transaction that caused it and reported once
+  for each limit it is reached under, naming the pool's kind and that limit (§10), so a raised limit
+  warns again as the pool nears it and its report says which limit it crossed. (R-2)
 
 ### §5.8 The sweep
 
@@ -863,7 +881,8 @@ session runs steps 1 to 5 and then §6.6.
    `invalid_request`. One still arriving when the service begins to stop is refused as `busy`.
    Validate it (§6.2).
 7. Build the provider's request. Count its input and compute the reservation (§5.3).
-8. Check the provider's fuse (§5.7).
+8. Check the provider's fuse (§5.7) and reserve the answer's kept bound among the answers being read
+   (§5.7).
 9. Take the call's place in the process (§5.7) and admit (§5.3), which looks the `callId` up again
    under its lock.
 10. Mark the call `dispatched` and send it.
@@ -879,7 +898,7 @@ Where a dispatched call ends:
 | No byte of the request was written, or the provider answered an error status before any event | `unconsumed` | `failed`: `provider_rejected` for a refused request, else `provider_unavailable` |
 | The answer arrived whole and its usage is missing or cannot be priced | `assumed` | `ended`, charged its reservation |
 | Anything else: the stream broke, the reply could not be read, the time ran out | `assumed` | `failed`, `provider_failed` |
-| The provider stopped for a reason §8 does not map | `settled` from its usage | `failed`, `provider_failed` |
+| The provider stopped for a reason §8 does not map, or the answer passed a bound (§8.1) and the rest of its stream stated its usage | `settled` from its usage | `failed`, `provider_failed` |
 | The settlement could not be written within `SETTLE_RETRY` | `settled` once the database returns | `ended`, `charged` null |
 | The ledger refused the settlement `SETTLE_REFUSALS` times | `assumed` | `ended`, charged its reservation |
 | The service stopped mid-call | `assumed`, by the sweep | the connection closes |
@@ -939,6 +958,30 @@ principal.
   no `retry-after`, a hold that leaves no room before the deadline, or a second 429), `paced` (no
   place in the line with room before the deadline, or a principal's second place), `deadline` (no
   answer before the deadline) or `unavailable` (any other failure).
+- An answer is read up to two bounds its `max_tokens` sets, and one that passes either fails as
+  `provider_failed`. Past a bound the adapter drops what it kept and keeps nothing more of the
+  answer, but reads the rest of its stream, a frame at a time within `MAX_PROVIDER_FRAME`, for its
+  usage and stop reason, so the call settles from its usage (§7). Its stream is read up to
+  `max_tokens` × `ANSWER_BYTES_PER_TOKEN` + `ANSWER_BYTES_BASE` bytes, never more than
+  `MAX_PROVIDER_RESPONSE`, and what is kept of it — each block's start, its text, a tool's input,
+  reasoning and its signature — up to `max_tokens` × `ANSWER_CONTENT_BYTES_PER_TOKEN` +
+  `ANSWER_CONTENT_BASE` bytes, never more than the stream's bound. A tool's input is counted twice,
+  by its bytes as they arrive and, before it is parsed, by the form it is parsed into: each `[`,
+  `{`, `,` and `:` outside a string counts 64 bytes, twice the 32 bytes of a parsed value, since an
+  array may hold twice its length; a member, opened by `{` or `,` and again by `:`, counts 128 for
+  the 56 bytes its key and value take in a map's node, which may be half empty. Read on Anthropic's
+  streaming documentation (platform.claude.com/docs/en/build-with-claude/streaming) on 2026-12-05:
+  text, thinking and a tool's input arrive in `content_block_delta` events, its raw example sends
+  one token an event, its other examples write the same events with a space after each colon and
+  comma, and a stream may hold any number of `ping` events. The largest frame, an `input_json_delta`
+  at a three-digit index in the spaced form, is 139 bytes, so one token an event at 256 bytes leaves
+  117 bytes for the token's text, JSON-escaped, twice for a tool's input. The base covers the events
+  that carry no token: the message's start, its blocks' starts and stops, its last delta and stop,
+  pings and an error. Most of a stream is framing the service drops; what it keeps is the tokens'
+  text. A token is about 3.5 English characters (Anthropic's glossary, read 2026-12-05, fewer on the
+  tokenizer of Claude 4.7 and later), code and a tool's input are ASCII text alike, and a CJK
+  character is 3 bytes of UTF-8 and an emoji 4, so an answer keeps well under 8 bytes a token. 32 a
+  token is four times that, and the 16 KiB base holds the blocks' starts beside a short answer.
 - With `cache` on, it places a five-minute cache breakpoint after the tools and system prompt and one
   at the end of the conversation so far, and no other kind.
 - Each model in the tier table has a profile saying how it takes reasoning and effort; the adapter
@@ -1063,6 +1106,8 @@ Configuration, with the values the service ships with:
 | `PUTS_PER_MINUTE` | the highest tier's calls a minute + `READS_PER_MINUTE` | `ARRIVING_BYTES`, `ARRIVING_SHARE` | 128 MiB, 16 MiB |
 | `WAITING_PER_PRINCIPAL`, `WAITING_BOUND` | 8, `BODY_DEADLINE` + 5 s | `SETTLE_REFUSALS` | 3 |
 | `PROVIDER_TROUBLE_WINDOW`, `PROVIDER_TROUBLE_CALLS` | 5 min, 5 | `PROVIDER_TROUBLE_PERCENT` | 50% |
+| `ANSWER_BYTES_PER_TOKEN`, `ANSWER_BYTES_BASE` | 256 B, 64 KiB | `ANSWERS_TOTAL`, `MAX_PROVIDER_RESPONSE` | 24 MiB, 16 MiB |
+| `ANSWER_CONTENT_BYTES_PER_TOKEN`, `ANSWER_CONTENT_BASE` | 32 B, 16 KiB | | |
 
 ## §10 Observability
 
@@ -1079,7 +1124,10 @@ Configuration, with the values the service ships with:
   `request_too_large`, `unparsed`). The provider's error text is never kept. A text call's line,
   and the line of a refusal that follows its count, add `count_door` when the input count did not
   come from the provider's first answer (§8.1). A `busy` or `rate_limited` refusal after the count
-  has no line of its own, so its `count_door` is not recorded; it is counted with the others below.
+  and before admission has no line of its own, so its `count_door` is not recorded; it is counted
+  with the others below; a refusal for the answers being read is one of these. A call refused `busy`
+  after admission because the service is stopping ends `unconsumed` with its line and is counted
+  too, on either door.
   A `paused` refusal adds `ceiling`: `fuse` or `background_hour`. An `invalid_request` adds
   `reason` `body_broken` for a body that did not arrive whole and `call_id` for a `callId` of the wrong form. A live session cut `went_away` adds `went_away`:
   `closed` when its connection closed or dropped, `unread` when a write of one message to it did not
@@ -1096,8 +1144,8 @@ Configuration, with the values the service ships with:
 - A request refused before or at the pass, and one refused as `rate_limited` or `busy`, is counted by
   code; a `busy` count adds its `reason`: `process` for the process's calls, sessions or pictures,
   `draining` when the service is stopping, `arrivals` for the principal's new calls or pictures,
-  `waiting` for requests waiting on one `callId`, `bodies` for the process's arriving bytes and
-  `share` for one principal's share of them. A line with
+  `waiting` for requests waiting on one `callId`, `bodies` for the process's arriving bytes,
+  `share` for one principal's share of them and `answers` for the answers being read. A line with
   the counts is written at most once a second and once more as the process exits.
 - The internal doors log `grant.fund`, `grant.close`, `grant.reopen` and `call.correct` with their
   outcome. A Fund that records the start of a grant stored before migration `0004` (§5.5) logs
@@ -1108,27 +1156,29 @@ Configuration, with the values the service ships with:
   The sweep logs `sweep.end` for each call it ends, from its outbox within a second of the end, and
   for each call it cannot end, with its code and, for `accounting_unavailable`, its cause.
 - Reported to Sentry under a static name, as errors: a failed admission, withdrawal or settlement
-  transaction, a settlement's or a correction's excess, a call that ended `assumed`, a call the sweep
-  cannot end, a provider that refused the service's key or account, a binding the issuer
-  contradicted, an owner grant refused at the cap, a threshold crossing that cannot be read, and a
-  tier table or price book that does not load at start. A storage failure names its `cause`: one of
-  `connection`, `restarting`, `saturated`, `pool_timeout`, `statement_timeout`, `lock_timeout`,
-  `serialization`, `deadlock`, `read_only`, `deadline`, `lock_not_held`, `decode`, `row_not_found`,
-  `protocol`, `configuration`, `migration`, `stale_route`, `invariant` and `other`, or the database's
-  five-character SQLSTATE for any other database error. Every storage report, and every report of
-  the sweep, is sent at most once a minute for each operation, code and cause, so an outage does not
-  hide a missing table and a sweep that keeps meeting one refusal opens one report, not one a call. A tier
-  table or price book that breaks a rule names the rule; one that cannot be read is
-  `tiers_unreadable` or `prices_unreadable`, with no cause. As warnings: a
-  threshold crossing, one Issue for each kind of pool, a fuse while it is open, the background hour
-  while it refuses, at most once an hour, `provider.failing`, and a Fund that answered `conflict`,
-  since a paid period is then left unfunded. `provider.failing` counts, for each
-  provider, the calls it was asked to serve that ended in the last `PROVIDER_TROUBLE_WINDOW`: a text
-  call when its answer ends, a live session when it ends or when its provider session does not
-  open. When at least `PROVIDER_TROUBLE_CALLS` ended and at least `PROVIDER_TROUBLE_PERCENT` of them
-  ended `provider_unavailable` or `provider_failed`, it is reported, and again at most once a window
-  while that lasts; a single success resets nothing (R-15). A call whose end is stamped before the
-  last one counted, as calls ending at once on several threads are, counts at the last one's time.
+  transaction, a settlement's or a correction's excess, a call that ended `assumed`, a call the
+  sweep cannot end, a provider that refused the service's key or account, an answer that passed a
+  bound (`provider.text` `answer_bound`, §8.1), a binding the issuer contradicted, an owner grant
+  refused at the cap, a threshold crossing that cannot be read, and a tier table or price book that
+  does not load at start. A storage failure names its `cause`: one of `connection`, `restarting`,
+  `saturated`, `pool_timeout`, `statement_timeout`, `lock_timeout`, `serialization`, `deadlock`,
+  `read_only`, `deadline`, `lock_not_held`, `decode`, `row_not_found`, `protocol`, `configuration`,
+  `migration`, `stale_route`, `invariant` and `other`, or the database's five-character SQLSTATE for
+  any other database error. Every storage report, and every report of the sweep, is sent at most
+  once a minute for each operation, code and cause, so an outage does not hide a missing table and a
+  sweep that keeps meeting one refusal opens one report, not one a call. A tier table or price book
+  that breaks a rule names the rule; one that cannot be read is `tiers_unreadable` or
+  `prices_unreadable`, with no cause. As warnings: a threshold crossing, one Issue for each kind of
+  pool, a fuse while it is open, the background hour while it refuses, at most once an hour,
+  `provider.failing`, and a Fund that answered `conflict`, since a paid period is then left
+  unfunded. `provider.failing` counts, for each provider, the calls it was asked to serve that ended
+  in the last `PROVIDER_TROUBLE_WINDOW`: a text call when its answer ends, a live session when it
+  ends or when its provider session does not open. When at least `PROVIDER_TROUBLE_CALLS` ended and
+  at least `PROVIDER_TROUBLE_PERCENT` of them ended `provider_unavailable` or `provider_failed`, an
+  answer past a bound not among them since the bound is the service's, it is reported, and again at
+  most once a window while that lasts; a single success resets nothing (R-15). A call whose end is
+  stamped before the last one counted, as calls ending at once on several threads are, counts at the
+  last one's time.
 - An expected refusal is a log line and never an Issue.
 - Nothing logs or reports content (INV-13), a pass, a principal's id, a caller's `callId`, a
   provider key, the internal doors' secrets, the key that seals `carry`, or a provider's error text,

@@ -76,7 +76,7 @@ pub async fn arrive(
         match service.arrivals.enter(identity, &caller) {
             Arrival::Entered(ticket) => break ticket,
             Arrival::Behind(waiter) => tokio::select! {
-                () = waiter.released => {}
+                () = waiter => {}
                 () = tokio::time::sleep(WAITING_BOUND) => return Err(StaticCode::WaitingFull),
                 () = service.drain.cancelled() => return Err(StaticCode::Draining),
             },

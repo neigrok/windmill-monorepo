@@ -19,6 +19,10 @@ pub const MAX_TEXT_BODY: usize = 8 * 1024 * 1024;
 pub const MAX_AUDIO_FRAME: usize = 64 * 1024;
 pub(crate) const MAX_PROVIDER_FRAME: usize = 1024 * 1024;
 pub(crate) const MAX_PROVIDER_RESPONSE: usize = 16 * 1024 * 1024;
+pub(crate) const ANSWER_BYTES_PER_TOKEN: usize = 256;
+pub(crate) const ANSWER_BYTES_BASE: usize = 64 * 1024;
+pub(crate) const ANSWER_CONTENT_BYTES_PER_TOKEN: usize = 32;
+pub(crate) const ANSWER_CONTENT_BASE: usize = 16 * 1024;
 pub(crate) const MAX_REFUSAL_BODY: usize = 16 * 1024;
 
 pub struct Secret(String);
@@ -178,6 +182,14 @@ impl ProviderFailure {
         )
     }
 
+    pub(crate) fn limit() -> Self {
+        Self::new(
+            FailureCode::ProviderFailed,
+            Certainty::Assumed,
+            FailureKind::Limit,
+        )
+    }
+
     pub(crate) fn configuration() -> Self {
         Self::new(
             FailureCode::ProviderUnavailable,
@@ -241,15 +253,38 @@ pub struct Usage {
     pub output_tokens: u64,
 }
 
-pub enum TextEvent {
+pub enum TextEvent<'a> {
     Text {
         delta: String,
     },
     ToolCall {
-        id: String,
-        name: String,
-        input: serde_json::Value,
+        id: &'a str,
+        name: &'a str,
+        input: &'a serde_json::Value,
     },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AnswerBound {
+    pub stream: usize,
+    pub content: usize,
+}
+
+impl AnswerBound {
+    pub fn new(max_tokens: u32) -> Self {
+        let tokens = usize::try_from(max_tokens).unwrap_or(usize::MAX);
+        let stream = tokens
+            .saturating_mul(ANSWER_BYTES_PER_TOKEN)
+            .saturating_add(ANSWER_BYTES_BASE)
+            .min(MAX_PROVIDER_RESPONSE);
+        Self {
+            stream,
+            content: tokens
+                .saturating_mul(ANSWER_CONTENT_BYTES_PER_TOKEN)
+                .saturating_add(ANSWER_CONTENT_BASE)
+                .min(stream),
+        }
+    }
 }
 
 pub struct TextOutcome {

@@ -1,6 +1,8 @@
 mod capture;
 
-use ai_domain::{BudgetKind, Client, Identity, LedgerEvent, Plan, Principal, Provider, StaticCode};
+use ai_domain::{
+    BudgetKind, Client, Identity, LedgerEvent, NanoUsd, Plan, Principal, Provider, StaticCode,
+};
 use ai_server::{
     database, now, policy::Policy, report_events, telemetry, telemetry::ProviderHealth,
 };
@@ -139,11 +141,13 @@ fn each_shared_budget_kind_crosses_into_its_own_issue_and_an_unreadable_crossing
                     LedgerEvent::Threshold {
                         budget_id: 4,
                         kind: BudgetKind::BackgroundDay,
+                        limit: NanoUsd::new(3_000_000_000).unwrap(),
                         percent: 80,
                     },
                     LedgerEvent::Threshold {
                         budget_id: 2,
                         kind: BudgetKind::FreeDay,
+                        limit: NanoUsd::new(5_000_000_000).unwrap(),
                         percent: 95,
                     },
                     LedgerEvent::ThresholdUnreadable,
@@ -160,6 +164,7 @@ fn each_shared_budget_kind_crosses_into_its_own_issue_and_an_unreadable_crossing
                 event.level,
                 event.fingerprint.to_vec(),
                 event.tags.get("kind").cloned(),
+                event.tags.get("limit_nanos").cloned(),
             ))
             .collect::<Vec<_>>(),
         vec![
@@ -168,17 +173,20 @@ fn each_shared_budget_kind_crosses_into_its_own_issue_and_an_unreadable_crossing
                 sentry::Level::Warning,
                 vec!["budget.threshold".into(), "background_day".into()],
                 Some("background_day".to_owned()),
+                Some("3000000000".to_owned()),
             ),
             (
                 Some("budget.threshold".to_owned()),
                 sentry::Level::Warning,
                 vec!["budget.threshold".into(), "free_day".into()],
                 Some("free_day".to_owned()),
+                Some("5000000000".to_owned()),
             ),
             (
                 Some("ledger.drain_events".to_owned()),
                 sentry::Level::Error,
                 vec!["ledger.drain_events".into(), "threshold_unreadable".into()],
+                None,
                 None,
             ),
         ]
@@ -190,6 +198,7 @@ fn each_shared_budget_kind_crosses_into_its_own_issue_and_an_unreadable_crossing
             .map(|line| (
                 line["operation"].clone(),
                 line["kind"].clone(),
+                line["limit_nanos"].clone(),
                 line["percent"].clone(),
                 line["code"].clone(),
             ))
@@ -198,17 +207,20 @@ fn each_shared_budget_kind_crosses_into_its_own_issue_and_an_unreadable_crossing
             (
                 json!("budget.threshold"),
                 json!("background_day"),
+                json!(3_000_000_000_i64),
                 json!(80),
                 Value::Null
             ),
             (
                 json!("budget.threshold"),
                 json!("free_day"),
+                json!(5_000_000_000_i64),
                 json!(95),
                 Value::Null
             ),
             (
                 json!("ledger.drain_events"),
+                Value::Null,
                 Value::Null,
                 Value::Null,
                 json!("threshold_unreadable")

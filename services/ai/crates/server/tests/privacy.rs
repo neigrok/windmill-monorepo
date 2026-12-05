@@ -606,6 +606,7 @@ async fn privacy_pipeline(source: &str, probe_orphan: bool) {
         refusals: Refusals::default(),
         provider_health: ai_server::telemetry::ProviderHealth::default(),
         calls: Arc::new(Semaphore::new(256)),
+        answers: Arc::new(Semaphore::new(ai_server::config::ANSWERS_TOTAL)),
         sessions: Arc::new(Semaphore::new(64)),
         active: Mutex::new(HashSet::new()),
         drain: CancellationToken::new(),

@@ -1,4 +1,5 @@
 use crate::config::{LINGER_PER_PRINCIPAL, LINGER_TOTAL, RESULT_LINGER};
+use serde::Serialize;
 use std::{
     collections::HashMap,
     sync::{
@@ -162,14 +163,13 @@ impl Results {
             .cloned()
     }
 
-    pub fn push(
-        &self,
-        entry: &ResultEntry,
-        name: &'static str,
-        value: serde_json::Value,
-        end: bool,
-    ) {
-        let data = value.to_string();
+    pub fn push(&self, entry: &ResultEntry, name: &'static str, value: impl Serialize, end: bool) {
+        if entry.data.lock().unwrap_or_else(|e| e.into_inner()).evicted {
+            return;
+        }
+        let mut data =
+            serde_json::to_string(&value).expect("an event is a JSON object with string keys");
+        data.shrink_to_fit();
         {
             let mut state = entry.data.lock().unwrap_or_else(|e| e.into_inner());
             if state.evicted {

@@ -5,7 +5,7 @@ use std::time::Duration;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chacha20poly1305::{
     XChaCha20Poly1305, XNonce,
-    aead::{Aead, KeyInit, OsRng, rand_core::RngCore},
+    aead::{Aead, AeadInPlace, KeyInit, OsRng, rand_core::RngCore},
 };
 use futures_util::StreamExt;
 use reqwest::{
@@ -17,9 +17,9 @@ use tokio::{sync::Semaphore, time::Instant};
 use zeroize::Zeroize;
 
 use crate::{
-    AssistantMessage, Certainty, Effort, FailureCode, FailureKind, MAX_PROVIDER_FRAME,
-    MAX_PROVIDER_RESPONSE, MAX_REFUSAL_BODY, MAX_TEXT_BODY, Message, Part, ProviderFailure, Secret,
-    Stop, TextEvent, TextOutcome, TextRequest, ToolCall, Usage, ValidationError, request_id,
+    AnswerBound, AssistantMessage, Certainty, Effort, FailureCode, FailureKind, MAX_PROVIDER_FRAME,
+    MAX_REFUSAL_BODY, MAX_TEXT_BODY, Message, Part, ProviderFailure, Secret, Stop, TextEvent,
+    TextOutcome, TextRequest, ToolCall, Usage, ValidationError, request_id,
 };
 
 pub struct CarryKey([u8; 32]);
@@ -30,25 +30,28 @@ impl CarryKey {
     }
 
     fn seal(&self, content: &[Value]) -> Result<String, ProviderFailure> {
-        let bytes = serde_json::to_vec(content).map_err(|_| ProviderFailure::protocol())?;
         let mut nonce = [0u8; 24];
         OsRng
             .try_fill_bytes(&mut nonce)
             .map_err(|_| ProviderFailure::configuration())?;
+        let mut sealed = nonce.to_vec();
+        serde_json::to_writer(&mut sealed, content).map_err(|_| ProviderFailure::protocol())?;
         let cipher = XChaCha20Poly1305::new((&self.0).into());
-        let ciphertext = cipher
-            .encrypt(
+        let tag = cipher
+            .encrypt_in_place_detached(
                 XNonce::from_slice(&nonce),
-                chacha20poly1305::aead::Payload {
-                    msg: &bytes,
-                    aad: b"windmill-ai-carry.v1",
-                },
+                b"windmill-ai-carry.v1",
+                &mut sealed[nonce.len()..],
             )
             .map_err(|_| ProviderFailure::protocol())?;
-        let mut sealed = Vec::with_capacity(nonce.len() + ciphertext.len());
-        sealed.extend_from_slice(&nonce);
-        sealed.extend_from_slice(&ciphertext);
-        Ok(format!("wm-carry.v1.{}", URL_SAFE_NO_PAD.encode(sealed)))
+        sealed.extend_from_slice(&tag);
+        let prefix = "wm-carry.v1.";
+        let mut carry = String::with_capacity(
+            prefix.len() + base64::encoded_len(sealed.len(), false).unwrap_or_default(),
+        );
+        carry.push_str(prefix);
+        URL_SAFE_NO_PAD.encode_string(&sealed, &mut carry);
+        Ok(carry)
     }
 
     fn open(&self, carry: &str) -> Option<Vec<Value>> {
@@ -585,7 +588,7 @@ impl Anthropic {
         fallback(CountFallback::RateLimited)
     }
 
-    pub async fn run<F: FnMut(TextEvent) + Send>(
+    pub async fn run<F: FnMut(TextEvent<'_>) + Send>(
         &self,
         mut prepared: PreparedText,
         max_tokens: u32,
@@ -599,6 +602,7 @@ impl Anthropic {
             ));
         }
         prepared.body["max_tokens"] = json!(max_tokens);
+        let bound = AnswerBound::new(max_tokens);
         let response = self
             .client
             .post(self.messages_url.clone())
@@ -649,7 +653,7 @@ impl Anthropic {
             return TextOutcome::failed(refused(status, id, response).await);
         }
         let mut parser = EventStream::default();
-        let mut message = AnthropicMessage::default();
+        let mut message = AnthropicMessage::new(bound.content);
         let mut stream = response.bytes_stream();
         let mut total = 0usize;
         let mut failure = None;
@@ -659,11 +663,11 @@ impl Anthropic {
                     Ok(chunk) => chunk,
                     Err(_) => {
                         return Err(failure.unwrap_or_else(|| {
-                            ProviderFailure::new(
+                            message.first_failure(ProviderFailure::new(
                                 FailureCode::ProviderFailed,
                                 Certainty::Assumed,
                                 FailureKind::Transport,
-                            )
+                            ))
                         }));
                     }
                 };
@@ -671,35 +675,31 @@ impl Anthropic {
                     continue;
                 }
                 total = total.saturating_add(chunk.len());
-                if total > MAX_PROVIDER_RESPONSE {
-                    failure = Some(ProviderFailure::new(
-                        FailureCode::ProviderFailed,
-                        Certainty::Assumed,
-                        FailureKind::Limit,
-                    ));
-                } else {
-                    match parser.push(&chunk) {
-                        Ok(frames) => {
-                            for frame in frames {
-                                match message.accept(frame, &mut emit) {
-                                    Ok(true) => return message.finish(&self.carry_key),
-                                    Ok(false) => {}
-                                    Err(error) => {
-                                        failure = Some(error);
-                                        break;
-                                    }
+                if total > bound.stream {
+                    message.trip();
+                }
+                match parser.push(&chunk) {
+                    Ok(frames) => {
+                        for frame in frames {
+                            match message.accept(frame, &mut emit) {
+                                Ok(true) => return message.finish(&self.carry_key),
+                                Ok(false) => {}
+                                Err(error) if error.kind == FailureKind::Limit => message.trip(),
+                                Err(error) => {
+                                    failure = Some(message.first_failure(error));
+                                    break;
                                 }
                             }
                         }
-                        Err(error) => failure = Some(error),
                     }
+                    Err(error) => failure = Some(message.first_failure(error)),
                 }
                 if failure.is_some() {
-                    parser.bytes.clear();
-                    message = AnthropicMessage::default();
+                    parser = EventStream::default();
+                    message = AnthropicMessage::new(bound.content);
                 }
             }
-            Err(failure.unwrap_or_else(ProviderFailure::protocol))
+            Err(failure.unwrap_or_else(|| message.first_failure(ProviderFailure::protocol())))
         };
         let mut outcome = match tokio::time::timeout_at(deadline, result).await {
             Ok(Ok(outcome)) => outcome,
@@ -810,26 +810,87 @@ struct Block {
     invalid_tool: bool,
 }
 
-#[derive(Default)]
+impl Block {
+    fn parsed_bytes(&self) -> usize {
+        let (mut quoted, mut escaped, mut values) = (false, false, 0usize);
+        for byte in self.json.bytes() {
+            if quoted {
+                match (escaped, byte) {
+                    (true, _) => escaped = false,
+                    (false, b'\\') => escaped = true,
+                    (false, b'"') => quoted = false,
+                    _ => {}
+                }
+            } else {
+                match byte {
+                    b'"' => quoted = true,
+                    b'[' | b'{' | b',' | b':' => values += 1,
+                    _ => {}
+                }
+            }
+        }
+        values.saturating_mul(2 * std::mem::size_of::<Value>())
+    }
+}
+
 struct AnthropicMessage {
     started: bool,
     delta: bool,
     blocks: BTreeMap<u64, Block>,
+    kept: usize,
+    bound: usize,
+    tripped: bool,
     usage: Option<Usage>,
     stop: Option<Stop>,
     unknown_stop: bool,
 }
 
 impl AnthropicMessage {
+    fn new(bound: usize) -> Self {
+        Self {
+            started: false,
+            delta: false,
+            blocks: BTreeMap::new(),
+            kept: 0,
+            bound,
+            tripped: false,
+            usage: None,
+            stop: None,
+            unknown_stop: false,
+        }
+    }
+
+    fn trip(&mut self) {
+        self.tripped = true;
+        self.blocks = BTreeMap::new();
+    }
+
+    fn first_failure(&self, failure: ProviderFailure) -> ProviderFailure {
+        if self.tripped {
+            return ProviderFailure::limit();
+        }
+        failure
+    }
+
+    fn keep(&mut self, bytes: usize) -> Result<(), ProviderFailure> {
+        self.kept = self.kept.saturating_add(bytes);
+        if self.kept > self.bound {
+            return Err(ProviderFailure::limit());
+        }
+        Ok(())
+    }
+
     fn accept(
         &mut self,
-        value: Value,
-        emit: &mut impl FnMut(TextEvent),
+        mut value: Value,
+        emit: &mut impl FnMut(TextEvent<'_>),
     ) -> Result<bool, ProviderFailure> {
         let kind = value["type"]
             .as_str()
             .ok_or_else(ProviderFailure::protocol)?;
         match kind {
+            "content_block_start" | "content_block_delta" | "content_block_stop"
+                if self.tripped => {}
             "ping" => {}
             "error" => {
                 return Err(ProviderFailure::new(
@@ -862,7 +923,7 @@ impl AnthropicMessage {
                 {
                     return Err(ProviderFailure::protocol());
                 }
-                let block = value["content_block"].clone();
+                let block = value["content_block"].take();
                 match block["type"].as_str() {
                     Some("text") => {
                         let text = block["text"]
@@ -894,6 +955,11 @@ impl AnthropicMessage {
                     }
                     _ => return Err(ProviderFailure::protocol()),
                 }
+                self.keep(
+                    serde_json::to_vec(&block)
+                        .map_err(|_| ProviderFailure::protocol())?
+                        .len(),
+                )?;
                 self.blocks.insert(
                     index,
                     Block {
@@ -908,51 +974,53 @@ impl AnthropicMessage {
                 let index = value["index"]
                     .as_u64()
                     .ok_or_else(ProviderFailure::protocol)?;
-                let block = self
-                    .blocks
-                    .get_mut(&index)
-                    .filter(|block| !block.complete)
-                    .ok_or_else(ProviderFailure::protocol)?;
-                let delta = &value["delta"];
-                let (field, expected) = match delta["type"].as_str() {
+                let (field, expected) = match value["delta"]["type"].as_str() {
                     Some("text_delta") => ("text", "text"),
                     Some("thinking_delta") => ("thinking", "thinking"),
                     Some("signature_delta") => ("signature", "thinking"),
                     Some("input_json_delta") => ("partial_json", "tool_use"),
                     _ => return Err(ProviderFailure::protocol()),
                 };
-                if block.value["type"] != expected {
+                let Value::String(text) = value["delta"][field].take() else {
                     return Err(ProviderFailure::protocol());
-                }
-                let text = delta[field]
-                    .as_str()
+                };
+                self.keep(text.len())?;
+                let block = self
+                    .blocks
+                    .get_mut(&index)
+                    .filter(|block| !block.complete && block.value["type"] == expected)
                     .ok_or_else(ProviderFailure::protocol)?;
                 if field == "partial_json" {
-                    block.json.push_str(text);
+                    block.json.push_str(&text);
+                } else if let Value::String(whole) = &mut block.value[field] {
+                    whole.push_str(&text);
                 } else {
-                    let mut whole = block.value[field].as_str().unwrap_or_default().to_owned();
-                    whole.push_str(text);
-                    block.value[field] = Value::String(whole);
-                    if field == "text" {
-                        emit(TextEvent::Text {
-                            delta: text.to_owned(),
-                        });
-                    }
+                    block.value[field] = Value::String(text.clone());
+                }
+                if field == "text" {
+                    emit(TextEvent::Text { delta: text });
                 }
             }
             "content_block_stop" => {
                 let index = value["index"]
                     .as_u64()
                     .ok_or_else(ProviderFailure::protocol)?;
+                let parsed = self
+                    .blocks
+                    .get(&index)
+                    .filter(|block| !block.complete)
+                    .ok_or_else(ProviderFailure::protocol)?
+                    .parsed_bytes();
+                self.keep(parsed)?;
                 let block = self
                     .blocks
                     .get_mut(&index)
-                    .filter(|block| !block.complete)
                     .ok_or_else(ProviderFailure::protocol)?;
                 block.complete = true;
                 if block.value["type"] == "tool_use" {
-                    if !block.json.is_empty() {
-                        match serde_json::from_str::<Value>(&block.json) {
+                    let json = std::mem::take(&mut block.json);
+                    if !json.is_empty() {
+                        match serde_json::from_str::<Value>(&json) {
                             Ok(input) if input.is_object() => block.value["input"] = input,
                             _ => block.invalid_tool = true,
                         }
@@ -961,13 +1029,11 @@ impl AnthropicMessage {
                         emit(TextEvent::ToolCall {
                             id: block.value["id"]
                                 .as_str()
-                                .ok_or_else(ProviderFailure::protocol)?
-                                .to_owned(),
+                                .ok_or_else(ProviderFailure::protocol)?,
                             name: block.value["name"]
                                 .as_str()
-                                .ok_or_else(ProviderFailure::protocol)?
-                                .to_owned(),
-                            input: block.value["input"].clone(),
+                                .ok_or_else(ProviderFailure::protocol)?,
+                            input: &block.value["input"],
                         });
                     }
                 }
@@ -1011,37 +1077,42 @@ impl AnthropicMessage {
     }
 
     fn finish(self, key: &CarryKey) -> Result<TextOutcome, ProviderFailure> {
+        if self.tripped {
+            return Ok(TextOutcome {
+                usage: self.usage,
+                message: None,
+                stop: self.stop,
+                failure: Some(ProviderFailure::limit()),
+                request_id: None,
+                http_status: None,
+            });
+        }
         let invalid_tool = self.blocks.values().any(|block| block.invalid_tool);
-        let mut content = Vec::new();
-        let mut parts = Vec::new();
-        for block in self
+        let content: Vec<Value> = self
             .blocks
             .into_values()
             .filter(|block| block.complete && !block.invalid_tool)
-        {
-            match block.value["type"].as_str() {
+            .map(|block| block.value)
+            .collect();
+        let carry = key.seal(&content)?;
+        let owned = |value: Value| {
+            serde_json::from_value::<String>(value).map_err(|_| ProviderFailure::protocol())
+        };
+        let mut parts = Vec::new();
+        for mut block in content {
+            match block["type"].as_str() {
                 Some("text") => parts.push(Part::Text {
-                    text: block.value["text"]
-                        .as_str()
-                        .ok_or_else(ProviderFailure::protocol)?
-                        .to_owned(),
+                    text: owned(block["text"].take())?,
                 }),
                 Some("tool_use") => parts.push(Part::ToolCall {
                     tool_call: ToolCall {
-                        id: block.value["id"]
-                            .as_str()
-                            .ok_or_else(ProviderFailure::protocol)?
-                            .to_owned(),
-                        name: block.value["name"]
-                            .as_str()
-                            .ok_or_else(ProviderFailure::protocol)?
-                            .to_owned(),
-                        input: block.value["input"].clone(),
+                        id: owned(block["id"].take())?,
+                        name: owned(block["name"].take())?,
+                        input: block["input"].take(),
                     },
                 }),
                 _ => {}
             }
-            content.push(block.value);
         }
         let failure = if self.unknown_stop || (invalid_tool && self.stop != Some(Stop::Truncated)) {
             Some(ProviderFailure::protocol())
@@ -1053,7 +1124,7 @@ impl AnthropicMessage {
             message: Some(AssistantMessage {
                 role: "assistant",
                 parts,
-                carry: key.seal(&content)?,
+                carry,
             }),
             stop: self.stop,
             failure,

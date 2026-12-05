@@ -185,15 +185,20 @@ A `request.refused` line counts refusals by code each second. A `busy` count nam
 `process` when the process's calls, live sessions or held pictures are full, `draining` while it
 stops, `arrivals` when one principal brings too many new calls or pictures at once, `waiting` when
 too many of its requests wait on one call ID, `bodies` when the process's arriving bytes are spent,
-and `share` when one principal's arriving bodies hold its share of them. A steady `share` or
-`arrivals` count is one client holding bodies open; a steady `bodies` count is many principals
-sending bodies at once, whether a burst of real traffic or a spread attack.
+`share` when one principal's arriving bodies hold its share of them, and `answers` when the answers
+being read hold `ANSWERS_TOTAL`. A steady `share` or `arrivals` count is one client holding bodies
+open; a steady `bodies` count is many principals sending bodies at once, whether a burst of real
+traffic or a spread attack. A steady `answers` count is more long answers at once than the process
+holds; a call refused that way is refused before admission, writes no call and leaves its call ID
+free, so the client's retry of the same call ID is admitted once there is room. Raising
+`ANSWERS_TOTAL` means measuring the memory limit again ([Memory limit](#memory-limit)).
 
 A text call's line, or a text refusal line after its count, carries `count_door` when the
 provider's counting door did not count it at the first ask: `retried` when a 429 was waited out and
 the second answer counted it, and when it fell back to one token a byte of text, `rate_limited`,
 `paced`, `deadline` or `unavailable` (spec §8.1). A `busy` or `rate_limited` refusal after the
-count has no line, only the per-second refusal counts, so its `count_door` is not seen. A fallback
+count and before admission has no line, only the per-second refusal counts, so its `count_door` is
+not seen; one refused after admission, for `draining`, has its call's line. A fallback
 reserves several times the counted input of text, and a call that fits no budget only under it is
 refused as `provider_unavailable` with its `count_door`, never as an exhausted budget. A steady
 `rate_limited`
@@ -278,10 +283,12 @@ Change tier limits, model mappings and prices through a reviewed configuration d
 source and date for every rate and provider count bound, advance the price version when rates
 change, run the policy and accounting tests, then build a new image. A price is per token or per
 minute as its field states; do not paste a per-million-token price into a per-token field. A changed
-limit decides calls and allowance reads from the restart on. The budgets doors show the stored
-limit, which takes the new one when a call is next admitted on that budget, so a budget that cannot
-admit a call under its new limit goes on showing the old one. A lowered limit refunds nothing: a
-budget left above it refuses new calls as exhausted, and the calls it admitted still settle.
+limit decides calls and allowance reads, and shows in the budgets and principal doors, from the
+restart on. A pool's threshold crossings are judged against it when money next moves on the pool, as
+a call is admitted there or settles, and a raised limit reports each crossing again as the pool
+reaches it. A budget whose period has ended keeps the limit it last admitted a call under. A lowered
+limit refunds nothing: a budget left above it refuses new calls as exhausted, and the calls it
+admitted still settle. A grant keeps the amount it was funded with.
 
 Rotate a pass key by pinning the new public key before the issuer signs under it. Keep the old
 public key through its last pass's expiry, then remove it. Production rejects `test-` key IDs and
@@ -297,7 +304,7 @@ accepting rebuilt history.
 
 The migrator refuses to start a binary when the database holds a migration the binary does not
 carry: it reports `ledger.connect` and exits with `database_unavailable`. Once
-`0004_grant_requested_start_and_legs.sql` has run, an image built before it does not start, so the
+`0005_threshold_limits.sql` has run, an image built before it does not start, so the
 oldest image a rollback can return to is the one that added that migration. Roll back to that image or a
 later one, and never loosen the migrator or delete a row from `_sqlx_migrations` to start an
 older image.
@@ -322,7 +329,11 @@ transcription billing rule has been checked against a real bill. Local simulated
 establish no claim about that bill or production alert delivery.
 
 Configure alerts for `budget.threshold`, `background.hour`, `provider.fuse`, assumed accounting,
-reservation excess, owner funding refusal, provider credential refusal and `provider.failing`.
+reservation excess, owner funding refusal, provider credential refusal, `provider.text`
+`answer_bound` and `provider.failing`. `answer_bound` is an answer that passed a bound its
+`max_tokens` sets: a degenerate answer, such as a run of whitespace, or a bound that needs measuring
+again ([Memory limit](#memory-limit)); the call settles from the usage the provider stated and does
+not count toward `provider.failing`.
 The last reports when, of the calls to one provider that ended in the last five minutes, at least
 five ended and at least half of them ended `provider_unavailable` or `provider_failed`; it reports
 again at most once every five minutes while that lasts. Its line counts `failed` and `calls`. The
@@ -338,30 +349,58 @@ the acceptance record.
 ## Memory limit
 
 Production runs the container under `mem_limit: 1280m` (`backend/deploy/docker-compose.yml`). The
-service holds three bounded sets of bytes: bodies still arriving (`ARRIVING_BYTES`, at most
-`ARRIVING_SHARE` a principal), lingering results (`LINGER_TOTAL`) and held pictures
-(`PICTURES_TOTAL`), 640 MiB together. A release build driven to all three bounds at once peaked at
-873 to 912 MiB resident (`VmHWM`) over three runs on Linux with glibc 2.41, Debian trixie's as in
-the runtime image, and at 965 MiB on macOS. In each run, 136 pictures of just under 2 MiB came from
-34 principals, and 18 principals each took one answer of 4.5 MiB, which 17 of them still held as a
-lingering result. Then 16 bodies of 8 MiB, two from each of eight principals, were held one byte
-short of their end while a seventeenth was refused `busy`. A lingering result weighs over three
-times its answer: its deltas, then its `ended` event, which holds the text again with its sealed
-carry. The limit is 40% above the highest run. The load held no live session; up to
-`LIVE_SESSIONS_MAX` of them come on top of it, unmeasured.
+service holds four bounded sets of bytes: bodies still arriving (`ARRIVING_BYTES`, at most
+`ARRIVING_SHARE` a principal), lingering results (`LINGER_TOTAL`), held pictures (`PICTURES_TOTAL`)
+and the answers being read (`ANSWERS_TOTAL`). A text call's answer has two bounds, set by the
+`max_tokens` it is sent with. Its stream is read up to `max_tokens` × `ANSWER_BYTES_PER_TOKEN` +
+`ANSWER_BYTES_BASE` bytes and never more than `MAX_PROVIDER_RESPONSE`; it passes through and most of
+it is framing. What the service keeps of it — the text, reasoning and tool input, a tool's input
+counted also by the parsed form it becomes, 64 bytes for each `[`, `{`, `,` and `:` outside a string
+— is held to `max_tokens` × `ANSWER_CONTENT_BYTES_PER_TOKEN` + `ANSWER_CONTENT_BASE`: 528,384 bytes
+at the highest `output_ceiling`, 16,000 tokens, and 80,384 at the anonymous tier's 2,000. The call
+reserves that kept bound out of `ANSWERS_TOTAL` before it is admitted and gives it back once its
+answer is in its lingering result or the call fails, so 24 MiB holds `CALLS_IN_FLIGHT_MAX` answers
+at 2,000 tokens or 47 at 16,000. A call the total cannot hold is refused `busy` with reason
+`answers` before admission and writes no call.
 
-The answers being read are bounded one at a time (`MAX_PROVIDER_RESPONSE`), not together. With those
-18 answers read at once rather than one after another, the same load peaked at 1038 to 1094 MiB on
-Linux, so many long answers in flight on top of full bounds can reach the limit. A provider stops an
-answer at its tier's `output_ceiling` in tokens, far below `MAX_PROVIDER_RESPONSE`; the measurement's
-stub provider did not, and up to `CALLS_IN_FLIGHT_MAX` calls can be in flight at once. Bounding the
-answers in flight together is the node `bound-provider-answers-in-flight` in the AI service's tree
-(`t_a5720f70278c1833`).
+`tests/operations/memory_probe.py` drives a release build to every bound at once and reports its
+peak resident size (`VmHWM`). It reads the bounds from the source, so it measures the tree it runs
+in. It uploads pictures of just under `MAX_PICTURE` until `PICTURES_TOTAL` is full (136 from 34
+principals), takes one answer at its kept bound from each of 171 principals so the lingering
+results fill `LINGER_TOTAL`, holds answers at their kept bound in flight until `ANSWERS_TOTAL` is
+full (47 at 16,000 tokens and one at 9,856) and sees the next one refused, holds 16 bodies of
+`MAX_TEXT_BODY` one byte short of their end and sees a seventeenth refused, then lets the answers
+end at once. Its stub provider fills each answer with plain text in 32 KiB deltas up to its kept
+bound. From `services/ai`:
+
+```sh
+python3 tests/operations/memory_probe.py --docker 3
+```
+
+builds the runtime image from the `Dockerfile`, adds Python and PostgreSQL to a copy of it, and runs
+the probe three times on Linux. On a Linux machine with a disposable cluster,
+`AI_TEST_DATABASE_URL=… python3 tests/operations/memory_probe.py --binary <release build>` runs it
+once.
+
+On 2026-12-05, in Docker Desktop's Linux on Apple silicon (linux/arm64, Debian trixie, glibc 2.41),
+the probe peaked at 799, 814 and 817 MiB with `ANSWERS_TOTAL` at 24 MiB; the limit stands 57% above
+the highest peak. The pictures held 347 to 360 MiB, the lingering results 255 to 267 MiB more, the
+48 answers in flight 21 to 31 MiB, the bodies 149 to 166 MiB and the answers ending at once 5 to 15
+MiB. The adapter keeps one copy of an answer while it streams, seals the carry from it and moves its
+text into the finished message, and the `ended` event is written once from that message, only while
+its result is still held. A lingering result holds its answer three times: its deltas, and its
+`ended` event's text and sealed carry. The probe's 32 KiB deltas each hold about what
+`LINGER_TOTAL` counts of them; a provider sends a token or a few a delta, and such an event holds
+about twice what it counts (its 48-byte place among its result's events and its smallest
+allocation, against its text and 32 bytes), so lingering results of real answers may hold up to
+about twice `LINGER_TOTAL`, unmeasured. The load held no live session; up to `LIVE_SESSIONS_MAX` of
+them come on top of it, unmeasured. An amd64 host was not measured.
 
 `backend/test/deploy/ai_infrastructure_test.py` holds the limit, these bounds, `LINGER_PER_PRINCIPAL`,
-`CALLS_IN_FLIGHT_MAX`, `LIVE_SESSIONS_MAX`, `MAX_PROVIDER_RESPONSE` and each tier's `output_ceiling`
-at the values the limit was measured with, and fails when one of them changes, for the limit to be
-measured again.
+`CALLS_IN_FLIGHT_MAX`, `LIVE_SESSIONS_MAX`, `MAX_PROVIDER_RESPONSE`, `ANSWER_BYTES_PER_TOKEN`,
+`ANSWER_BYTES_BASE`, `ANSWER_CONTENT_BYTES_PER_TOKEN`, `ANSWER_CONTENT_BASE` and each tier's
+`output_ceiling` at the values the limit was measured with, and fails when one of them changes, for
+the limit to be measured again with the probe.
 
 At the limit the kernel kills the process as `kill -9` would, and Docker starts it again under
 `restart: unless-stopped`. No drain runs, so it ends as a forced kill does, not as a restart

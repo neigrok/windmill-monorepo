@@ -5,8 +5,8 @@ use std::{
 };
 
 use ai_providers::{
-    Anthropic, AssistantMessage, CarryKey, Certainty, CountFallback, CountSource, Effort,
-    FailureCode, FailureKind, InputCount, ModelProfile, Part, PreparedText, Reasoning,
+    AnswerBound, Anthropic, AssistantMessage, CarryKey, Certainty, CountFallback, CountSource,
+    Effort, FailureCode, FailureKind, InputCount, ModelProfile, Part, PreparedText, Reasoning,
     RefusalReason, Secret, Stop, TextEvent, TextOutcome, TextRequest, Usage, ValidationError,
 };
 use serde_json::{Value, json};
@@ -98,6 +98,15 @@ impl Drop for HttpFixture {
     }
 }
 
+fn owned(event: TextEvent<'_>) -> (&'static str, Value) {
+    match event {
+        TextEvent::Text { delta } => ("text", json!(delta)),
+        TextEvent::ToolCall { id, name, input } => {
+            ("toolCall", json!({"id":id,"name":name,"input":input}))
+        }
+    }
+}
+
 fn profile() -> ModelProfile {
     ModelProfile {
         model: "claude-opus-5".into(),
@@ -118,7 +127,7 @@ fn content_has_no_debug_or_display() {
     static_assertions::assert_not_impl_any!(PreparedText: std::fmt::Debug, std::fmt::Display);
     static_assertions::assert_not_impl_any!(AssistantMessage: std::fmt::Debug, std::fmt::Display);
     static_assertions::assert_not_impl_any!(TextOutcome: std::fmt::Debug, std::fmt::Display);
-    static_assertions::assert_not_impl_any!(TextEvent: std::fmt::Debug, std::fmt::Display);
+    static_assertions::assert_not_impl_any!(TextEvent<'static>: std::fmt::Debug, std::fmt::Display);
     static_assertions::assert_not_impl_any!(Part: std::fmt::Debug, std::fmt::Display);
     static_assertions::assert_not_impl_any!(Secret: std::fmt::Debug, std::fmt::Display);
     static_assertions::assert_not_impl_any!(CarryKey: std::fmt::Debug, std::fmt::Display);
@@ -240,7 +249,7 @@ async fn count_has_same_input_as_dispatch_strict_tools_and_exact_cache_breakpoin
     let (sender, mut events) = mpsc::unbounded_channel();
     let outcome = client
         .run(prepared, 1024, move |event| {
-            let _ = sender.send(event);
+            let _ = sender.send(owned(event));
         })
         .await;
     assert_eq!(outcome.stop, Some(Stop::ToolCalls));
@@ -268,11 +277,21 @@ async fn count_has_same_input_as_dispatch_strict_tools_and_exact_cache_breakpoin
         count,
         json!({"model":"claude-opus-5","system":[{"type":"text","text":"system marker","cache_control":{"type":"ephemeral","ttl":"5m"}}],"tools":[{"name":"lookup","description":"tool marker","input_schema":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"],"additionalProperties":false},"strict":true}],"messages":[{"role":"user","content":[{"type":"text","text":"content marker","cache_control":{"type":"ephemeral","ttl":"5m"}}]}],"thinking":{"type":"adaptive"},"output_config":{"effort":"max"}})
     );
-    assert!(matches!(events.recv().await,Some(TextEvent::Text{delta}) if delta=="I can help. "));
-    assert!(
-        matches!(events.recv().await,Some(TextEvent::ToolCall{id,name,input}) if id=="tool_1" && name=="lookup" && input==json!({"query":"one"}))
+    assert_eq!(
+        [
+            events.recv().await,
+            events.recv().await,
+            events.recv().await
+        ],
+        [
+            Some(("text", json!("I can help. "))),
+            Some((
+                "toolCall",
+                json!({"id":"tool_1","name":"lookup","input":{"query":"one"}})
+            )),
+            None
+        ]
     );
-    assert!(events.recv().await.is_none());
     let message = serde_json::to_value(outcome.message.unwrap()).unwrap();
     assert_eq!(
         message["parts"],
@@ -351,7 +370,7 @@ async fn status_refusals_are_unconsumed_and_redirects_are_never_followed() {
                 client.prepare(request(), &profile()).unwrap(),
                 1024,
                 move |event| {
-                    let _ = sender.send(event);
+                    let _ = sender.send(owned(event));
                 },
             )
             .await;
@@ -398,7 +417,7 @@ async fn dropped_reader_does_not_interrupt_and_incomplete_tool_json_is_omitted()
             client.prepare(request(), &profile()).unwrap(),
             1024,
             move |event| {
-                let _ = sender.send(event);
+                let _ = sender.send(owned(event));
             },
         )
         .await;
@@ -436,7 +455,7 @@ async fn broken_stream_is_assumed_even_after_usage_and_disconnect_before_headers
                 client.prepare(request(), &profile()).unwrap(),
                 1024,
                 move |event| {
-                    let _ = sender.send(event);
+                    let _ = sender.send(owned(event));
                 },
             )
             .await;
@@ -472,7 +491,7 @@ async fn unknown_stop_retains_complete_usage_but_fails_with_static_code() {
             client.prepare(request(), &profile()).unwrap(),
             1024,
             move |event| {
-                let _ = sender.send(event);
+                let _ = sender.send(owned(event));
             },
         )
         .await;
@@ -509,7 +528,7 @@ async fn sealed_carry_restores_reasoning_across_models_and_tamper_rebuilds_visib
             client.prepare(request(), &profile()).unwrap(),
             1024,
             move |event| {
-                let _ = sender.send(event);
+                let _ = sender.send(owned(event));
             },
         )
         .await;
@@ -581,13 +600,235 @@ async fn malformed_stream_is_drained_before_the_call_ends() {
             client.prepare(request(), &profile()).unwrap(),
             1024,
             move |event| {
-                let _ = sender.send(event);
+                let _ = sender.send(owned(event));
             },
         )
         .await;
     assert!(start.elapsed() >= Duration::from_millis(250));
     assert_eq!(outcome.failure.unwrap().certainty, Certainty::Assumed);
     task.await.unwrap();
+}
+
+#[tokio::test]
+async fn an_answer_sent_a_token_a_delta_fits_the_stream_bound_its_max_tokens_sets_and_a_byte_past_it_fails_as_limit()
+ {
+    assert_eq!(
+        [0, 1, 2_000, 16_000, 65_280, 65_281, u32::MAX].map(|tokens| {
+            let bound = AnswerBound::new(tokens);
+            (bound.stream, bound.content)
+        }),
+        [
+            (65_536, 16_384),
+            (65_792, 16_416),
+            (577_536, 80_384),
+            (4_161_536, 528_384),
+            (16_777_216, 2_105_344),
+            (16_777_216, 2_105_376),
+            (16_777_216, 16_777_216),
+        ]
+    );
+    let delta = |index: usize, kind: &str, field: &str, text: &str| {
+        format!(
+            "event: content_block_delta\ndata: {{\"type\": \"content_block_delta\", \"index\": {index}, \"delta\": {{\"type\": \"{kind}\", \"{field}\": {}}}}}\n\n",
+            serde_json::to_string(text).unwrap()
+        )
+    };
+    let per_token = AnswerBound::new(1).stream - AnswerBound::new(0).stream;
+    let frames = [
+        ("text_delta", "text"),
+        ("thinking_delta", "thinking"),
+        ("signature_delta", "signature"),
+        ("input_json_delta", "partial_json"),
+    ]
+    .map(|(kind, field)| delta(999, kind, field, "").len());
+    assert_eq!((per_token, frames), (256, [125, 133, 135, 139]));
+    let token = format!("{}x", "\u{1}".repeat(22));
+    assert_eq!(delta(0, "text_delta", "text", &token).len(), per_token);
+    let head = concat!(
+        "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_bound\", \"type\": \"message\", \"role\": \"assistant\", \"content\": [], \"model\": \"claude-opus-5\", \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 10, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\n",
+        "event: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\n",
+    );
+    let tail = concat!(
+        "event: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\n",
+        "event: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 2000}}\n\n",
+        "event: message_stop\ndata: {\"type\": \"message_stop\"}\n\n",
+    );
+    let bound = AnswerBound::new(2_000);
+    let padding = bound.stream - head.len() - 2_000 * per_token - tail.len();
+    for (extra, expected) in [
+        (0, (None, Some(Stop::Completed), Some(2_000))),
+        (
+            1,
+            (
+                Some((FailureKind::Limit, Certainty::Assumed)),
+                Some(Stop::Completed),
+                Some(2_000),
+            ),
+        ),
+    ] {
+        let first = format!(
+            "{token}{}{}",
+            "\u{1}".repeat(padding / 6),
+            "x".repeat(padding % 6 + extra)
+        );
+        assert!(first.len() + 1_999 * token.len() < bound.content);
+        let answer = [head.to_owned(), delta(0, "text_delta", "text", &first)]
+            .into_iter()
+            .chain((1..2_000).map(|_| delta(0, "text_delta", "text", &token)))
+            .chain([tail.to_owned()])
+            .collect::<String>();
+        assert_eq!(answer.len(), bound.stream + extra);
+        let fixture = HttpFixture::new(vec![(200, answer, Duration::ZERO)]).await;
+        let client = Anthropic::new(
+            &fixture.url,
+            Secret::new("test".into()),
+            CarryKey::new([7; 32]),
+        )
+        .unwrap();
+        let mut text = String::new();
+        let outcome = client
+            .run(
+                client.prepare(request(), &profile()).unwrap(),
+                2_000,
+                |event| {
+                    if let TextEvent::Text { delta } = event {
+                        text.push_str(&delta);
+                    }
+                },
+            )
+            .await;
+        assert_eq!(
+            (
+                outcome
+                    .failure
+                    .map(|failure| (failure.kind, failure.certainty)),
+                outcome.stop,
+                outcome.usage.map(|usage| usage.output_tokens),
+            ),
+            expected
+        );
+        if extra == 0 {
+            assert_eq!(text, format!("{first}{}", token.repeat(1_999)));
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_answer_keeps_up_to_the_content_bound_its_max_tokens_sets_and_a_byte_more_of_any_kind_fails_as_limit()
+ {
+    // Spec §8.1 says why 32 bytes a token and a 16 KiB base hold an answer.
+    let bound = AnswerBound::new(2_000);
+    let event = |data: Value| {
+        format!(
+            "event: {}\ndata: {data}\n\n",
+            data["type"].as_str().unwrap()
+        )
+    };
+    let block = |index: usize, start: Value, kinds: &[(&str, &str, &str)]| {
+        let mut events = vec![event(
+            json!({"type":"content_block_start","index":index,"content_block":start}),
+        )];
+        for (kind, field, kept) in kinds {
+            for piece in kept.as_bytes().chunks(64) {
+                let piece = std::str::from_utf8(piece).unwrap();
+                events.push(event(json!({"type":"content_block_delta","index":index,"delta":{"type":kind,(*field):piece}})));
+            }
+        }
+        events.push(event(json!({"type":"content_block_stop","index":index})));
+        events.concat()
+    };
+    let starts = [
+        json!({"type":"thinking","thinking":""}),
+        json!({"type":"text","text":""}),
+        json!({"type":"tool_use","id":"toolu_kept","name":"lookup","input":{}}),
+    ];
+    let started: usize = starts.iter().map(|start| start.to_string().len()).sum();
+    let query = "q".repeat(20_000);
+    let tool_json = format!("{{\"query\":\"{query}\"}}");
+    let (thinking, signature) = ("t".repeat(20_000), "s".repeat(400));
+    let parsed = tool_json
+        .bytes()
+        .filter(|byte| b"[{,:".contains(byte))
+        .count()
+        * 2
+        * size_of::<Value>();
+    let text = "x".repeat(
+        bound.content - started - thinking.len() - signature.len() - tool_json.len() - parsed,
+    );
+    for more in ["", "thinking", "signature", "text", "tool"] {
+        let one = |kind: &str, kept: &str| format!("{kept}{}", if more == kind { "z" } else { "" });
+        let answer = [
+            event(json!({"type":"message_start","message":{"id":"msg_kept","type":"message","role":"assistant","content":[],"model":"claude-opus-5","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":10,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":1}}})),
+            block(
+                0,
+                starts[0].clone(),
+                &[
+                    ("thinking_delta", "thinking", &one("thinking", &thinking)),
+                    ("signature_delta", "signature", &one("signature", &signature)),
+                ],
+            ),
+            block(1, starts[1].clone(), &[("text_delta", "text", &one("text", &text))]),
+            block(
+                2,
+                starts[2].clone(),
+                &[(
+                    "input_json_delta",
+                    "partial_json",
+                    &format!("{{\"query\":\"{}\"}}", one("tool", &query)),
+                )],
+            ),
+            event(json!({"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":2000}})),
+            event(json!({"type":"message_stop"})),
+        ]
+        .concat();
+        assert!(answer.len() < bound.stream);
+        let fixture = HttpFixture::new(vec![(200, answer, Duration::ZERO)]).await;
+        let client = Anthropic::new(
+            &fixture.url,
+            Secret::new("test".into()),
+            CarryKey::new([7; 32]),
+        )
+        .unwrap();
+        let outcome = client
+            .run(
+                client.prepare(request(), &profile()).unwrap(),
+                2_000,
+                |_| {},
+            )
+            .await;
+        let failure = outcome
+            .failure
+            .map(|failure| (failure.kind, failure.certainty));
+        let parts = outcome
+            .message
+            .map(|message| serde_json::to_value(message).unwrap()["parts"].take());
+        let output = outcome.usage.map(|usage| usage.output_tokens);
+        if more.is_empty() {
+            assert_eq!(
+                (failure, outcome.stop, output, parts),
+                (
+                    None,
+                    Some(Stop::ToolCalls),
+                    Some(2_000),
+                    Some(json!([
+                        {"text":text},
+                        {"toolCall":{"id":"toolu_kept","name":"lookup","input":{"query":query}}}
+                    ]))
+                )
+            );
+        } else {
+            assert_eq!(
+                (failure, outcome.stop, output, parts),
+                (
+                    Some((FailureKind::Limit, Certainty::Assumed)),
+                    Some(Stop::ToolCalls),
+                    Some(2_000),
+                    None
+                ),
+                "{more}"
+            );
+        }
+    }
 }
 
 #[tokio::test]
@@ -1432,4 +1673,115 @@ async fn a_byte_ceiling_covers_every_byte_of_dense_text_in_any_script() {
         );
         assert!(count.input_tokens > text.len() as u64);
     }
+}
+
+fn held(value: &Value) -> usize {
+    match value {
+        Value::Array(items) => {
+            items.capacity() * size_of::<Value>() + items.iter().map(held).sum::<usize>()
+        }
+        Value::Object(fields) => fields
+            .iter()
+            .map(|(key, value)| {
+                key.capacity() + size_of::<String>() + size_of::<Value>() + held(value)
+            })
+            .sum(),
+        Value::String(text) => text.capacity(),
+        _ => 0,
+    }
+}
+
+#[tokio::test]
+async fn a_tool_inputs_parsed_form_fits_the_bytes_its_answer_reserves_and_one_element_more_fails_as_limit()
+ {
+    let event = |data: Value| {
+        format!(
+            "event: {}\ndata: {data}\n\n",
+            data["type"].as_str().unwrap()
+        )
+    };
+    let run = async |tokens: u32, input: &str| {
+        let mut answer = [
+            event(json!({"type":"message_start","message":{"id":"msg_input","type":"message","role":"assistant","content":[],"model":"claude-opus-5","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":10,"output_tokens":1}}})),
+            event(json!({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_input","name":"lookup","input":{}}})),
+        ]
+        .concat();
+        for piece in input.as_bytes().chunks(4096) {
+            answer.push_str(&event(json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":std::str::from_utf8(piece).unwrap()}})));
+        }
+        answer.push_str(&event(json!({"type":"content_block_stop","index":0})));
+        answer.push_str(&event(json!({"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":tokens}})));
+        answer.push_str(&event(json!({"type":"message_stop"})));
+        let fixture = HttpFixture::new(vec![(200, answer, Duration::ZERO)]).await;
+        let client = Anthropic::new(
+            &fixture.url,
+            Secret::new("test".into()),
+            CarryKey::new([7; 32]),
+        )
+        .unwrap();
+        let mut asked = serde_json::to_value(request()).unwrap();
+        asked["output"] = json!({"maxTokens":tokens});
+        let asked = TextRequest::parse(asked.to_string().as_bytes()).unwrap();
+        client
+            .run(client.prepare(asked, &profile()).unwrap(), tokens, |_| {})
+            .await
+    };
+    type Shape = (&'static str, fn(usize) -> String);
+    let shapes: [Shape; 2] = [
+        ("zeros", |count| {
+            format!("{{\"a\":[{}0]}}", "0,".repeat(count))
+        }),
+        ("fields", |count| {
+            format!(
+                "{{{}\"z\":0}}",
+                (0..count)
+                    .map(|n| format!("\"{n:x}\":0,"))
+                    .collect::<String>()
+            )
+        }),
+    ];
+    let mut fits = vec![];
+    for tokens in [2_000, 16_000] {
+        let reserved = AnswerBound::new(tokens).content;
+        for (name, shape) in shapes {
+            let (mut kept, mut refused) = (0, reserved / 2);
+            while refused - kept > 1 {
+                let middle = (kept + refused) / 2;
+                if run(tokens, &shape(middle)).await.failure.is_none() {
+                    kept = middle;
+                } else {
+                    refused = middle;
+                }
+            }
+            let outcome = run(tokens, &shape(kept)).await;
+            let input = outcome
+                .message
+                .and_then(|message| message.parts.into_iter().next())
+                .map(|part| {
+                    let Part::ToolCall { tool_call } = part else {
+                        return usize::MAX;
+                    };
+                    held(&tool_call.input)
+                });
+            let more = run(tokens, &shape(kept + 1))
+                .await
+                .failure
+                .map(|failure| failure.kind);
+            fits.push((
+                tokens,
+                name,
+                input.is_some_and(|held| held <= reserved),
+                more,
+            ));
+        }
+    }
+    assert_eq!(
+        fits,
+        [
+            (2_000, "zeros", true, Some(FailureKind::Limit)),
+            (2_000, "fields", true, Some(FailureKind::Limit)),
+            (16_000, "zeros", true, Some(FailureKind::Limit)),
+            (16_000, "fields", true, Some(FailureKind::Limit)),
+        ]
+    );
 }

@@ -1,4 +1,7 @@
-use crate::{ModelClass, ModelRoute, NanoUsd, Provider, StaticCode, TextBudget, Tier, TokenUsage};
+use crate::{
+    Budget, BudgetKind, ModelClass, ModelRoute, NanoUsd, Provider, StaticCode, TextBudget, Tier,
+    TokenUsage,
+};
 
 #[derive(Clone, Debug)]
 pub struct PoolRule {
@@ -69,6 +72,31 @@ impl TierTable {
             model: model.model.clone(),
             served,
         })
+    }
+
+    pub fn limit_in_force(&self, budget: &Budget, now: i64) -> NanoUsd {
+        if budget.period.is_some_and(|period| !period.contains(now)) {
+            return budget.limit;
+        }
+        let pool = |background: bool, pick: fn(&TierRule) -> Option<&PoolRule>| {
+            self.rows
+                .iter()
+                .filter(|row| (row.tier == Tier::Background) == background)
+                .filter_map(pick)
+                .find(|pool| budget.pool.as_deref() == Some(pool.name.as_str()))
+                .map(|pool| pool.limit)
+        };
+        match budget.kind {
+            BudgetKind::FreeMonth => pool(false, |row| row.month_pool.as_ref()),
+            BudgetKind::FreeDay => pool(false, |row| row.day_pool.as_ref()),
+            BudgetKind::BackgroundMonth => pool(true, |row| row.month_pool.as_ref()),
+            BudgetKind::BackgroundDay => pool(true, |row| row.day_pool.as_ref()),
+            own => own
+                .tier()
+                .and_then(|tier| self.row(tier).ok())
+                .map(|row| row.amount),
+        }
+        .unwrap_or(budget.limit)
     }
 
     pub fn label(&self, label: &str) -> String {
