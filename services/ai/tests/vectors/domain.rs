@@ -1100,7 +1100,7 @@ fn a_closed_call_replays_its_recorded_end_and_a_repeated_correction_moves_nothin
 }
 
 #[test]
-fn the_allowance_names_the_refusal_admission_gives_on_the_same_rows() {
+fn for_a_call_that_fits_the_allowance_and_admission_name_the_same_spent_budget_or_full_slot() {
     let row = TierRule {
         tier: Tier::Anonymous,
         amount: NanoUsd::new(1_000_000).unwrap(),

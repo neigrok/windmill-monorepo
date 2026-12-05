@@ -33,14 +33,14 @@ A budget whose limit comes from the tier table, an own budget or a shared pool, 
 the table the running service loaded wherever it is read: admission and the allowance decide under
 it, the operator doors show it and threshold crossings are judged against it. One domain rule,
 `TierTable::limit_in_force`, names that limit while the budget's period is open, and storage passes
-every budget row it reads through `Accounting::in_force`, which applies it, taking a pool's name from
-the row's budget key; a key that does not parse names no pool. A budget whose period has ended keeps its stored limit, the one it last
-admitted a call under, and a grant's budget keeps the amount it was funded with. An allowance read
-runs in a read-only snapshot on a pooled connection and counts a budget not yet stored as unused;
-only admission writes a budget, inside the transaction that decides. Loading a table writes no
-stored limit, so a pool's crossings under a lowered limit are judged when money next moves on it.
-`ai_thresholds` keys a crossing by the limit it was reached under, so each crossing fires once for
-each limit.
+every budget row it reads through `Accounting::in_force`, which applies it, taking a pool's name
+from the row's budget key; a key that does not parse names no pool. A budget whose period has ended
+keeps its stored limit, the one it last admitted a call under, and a grant's budget keeps the amount
+it was funded with. An allowance read runs in a read-only snapshot on a pooled connection and counts
+a budget not yet stored as unused; only admission writes a budget, inside the transaction that
+decides. Loading a table writes no stored limit, so a pool's crossings under a lowered limit are
+judged when money next moves on it. `ai_thresholds` keys a crossing by the limit it was reached
+under, so each crossing fires once for each limit.
 
 PostgreSQL holds only accounting metadata. A call records its provider, model, price version and
 rate snapshot, budget pins, usage counts, state and charge, and the token of the admission attempt
@@ -86,8 +86,11 @@ The ledger holds no policy. `Accounting` in the domain holds the tier table and 
 each ledger operation loads rows, has the domain plan, then persists the plan. Admission asks
 `Accounting::needs` which budgets and identity facts its scope reads, loads them, builds the `Scope`
 from them, and writes the reservation and pins that `Accounting::admission` plans in one
-transaction. The allowance's code is the first refusal `admission_gate` gives a text call, else the
-first of its budgets with nothing left, so the allowance and admission cannot disagree. A separate conditional update changes `reserved` to
+transaction. The allowance's code is the first refusal, in admission's order and with its codes,
+that does not depend on the call: the first refusal `admission_gate` gives a text call, else the
+first of its budgets with nothing left. A call can still be refused, or refused with an earlier
+code, when a budget or the background hour has less room than its least reservation, or when its
+provider's fuse is open. A separate conditional update changes `reserved` to
 `dispatched`. The provider adapter is called only after that update succeeds. Before admission, a
 text call reserves the bytes its answer may keep (`AnswerBound::new(max_tokens).content`) from
 `Service::answers`, a semaphore of `ANSWERS_TOTAL` bytes, gives back what its admitted `max_tokens`
@@ -122,14 +125,15 @@ once the body is read whole, refused or dropped; a declared length holds nothing
 arriving when shutdown begins answers `busy` at once. Each `busy` is counted with its reason.
 
 Settlement changes a call's state and every pinned budget together. Repeating it returns the stored
-outcome; `Call::settlement` decides which. An uncertain text call spends its reservation. An operator correction changes the original
-pinned budgets and retains the earlier charge. Grant operations are ordered and idempotent; Close
-and Reopen do not commute. Subscription and owner references have separate namespaces. Each grant
-keeps the period it was funded for. `GrantsInForce` in the domain holds an account's grants in force
-at an instant, ordered by expiry, start and reference: admission draws on the first with room for
-the call's least reservation, and the allowance reads their `Balance`, which sums what each has left
-and resets with the soonest subscription grant among them, or the soonest grant without one.
-Storage loads the grants in force and hands them to it.
+outcome; `Call::settlement` decides which. An uncertain text call spends its reservation. An
+operator correction changes the original pinned budgets and retains the earlier charge. Grant
+operations are ordered and idempotent; Close and Reopen do not commute. Subscription and owner
+references have separate namespaces. Each grant keeps the period it was funded for. `GrantsInForce`
+in the domain holds an account's grants in force at an instant, ordered by expiry, start and
+reference: admission draws on the first with room for the call's least reservation, and the
+allowance reads their `Balance`, which sums what each has left and resets with the soonest
+subscription grant among them, or the soonest grant without one. Storage loads the grants in force
+and hands them to it.
 
 Installation bindings are permanent. Separate monthly aggregates retain the installation's held
 and spent amounts independently of call-row retention. A free account counts its bound installations'

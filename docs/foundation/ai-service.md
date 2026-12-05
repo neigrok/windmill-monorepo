@@ -631,9 +631,12 @@ code, capabilities}`:
   of the soonest-expiring grant when none in force is a subscription: the instant something comes
   back, a renewal or the next owner grant, since no owner grant is funded while a grant is in force.
   `period` is that grant's.
-- `code` is `ok`, or the refusal a call would meet now. `budgetResetsAt` is when the budget that code
-  names returns: the end of the UTC day or month for a free pool, the end of the principal's own
-  period for its own budget, `resetsAt` for a `one` account's grants, and null for every other code.
+- `code` is `ok`, or the first refusal, in admission's order and with its codes, that does not
+  depend on the call: a gate the principal fails, else the first budget with nothing left. A call
+  can still be refused, or refused with an earlier code, when a budget has less room than its
+  reservation or its provider's fuse is open. `budgetResetsAt` is when the budget that code names
+  returns: the end of the UTC day or month for a free pool, the end of the principal's own period
+  for its own budget, `resetsAt` for a `one` account's grants, and null for every other code.
 - `capabilities` is `{text: {large, medium, small}, transcription}`: for each class, the class that
   would serve it, and whether the tier has transcription.
 - A positive `remaining` does not promise that a given call fits; its reservation may be larger, and
