@@ -7,9 +7,9 @@ doors. This package supplies executable examples for issuers and callers.
   refusals. The published test key cannot open a production service.
 - `wire/fixtures.json` covers allowances, public refusals, text requests and events, live controls and
   events, call states, grants, corrections and operator inspection.
-- `grants/allocation.json` pins which grant of an account a call draws on, what the account's
-  allowance reads, and what each Fund, Close and Reopen answers and stores. The AI service's tests
-  pass it.
+- `grants/allocation.json` pins which grants of an account a call draws on and how much from each,
+  what the account's allowance reads, and what each Fund, Close and Reopen answers and stores. The
+  AI service's tests pass it.
 - `wire/generate.py` writes deterministic wire examples. `check.py` independently checks their fields,
   states, integer counts, exact money, pagination and scenario coverage. Its negative probes must
   reject malformed examples. It also fails unless the service's `LIVE_QUIET`, read from
@@ -66,20 +66,24 @@ mixed references, invalid picture IDs, unknown upload fields and mismatched medi
 
 A grant is in force at an instant while its period's `start` is at or before it and its expiry,
 `min(end, closedAt)` or `end` when `closedAt` is null, is after it. The grants in force are ordered
-by expiry, then start, then reference compared bytewise. A call draws on the first whose
-`amount − spent − held` is at least its reservation, and on that grant alone; when grants are in force
-and none has room it is refused `subject_exhausted`. The allowance sums what every grant in force
-has left.
+by expiry, then start, then reference compared bytewise. A call's reservation fills them in that
+order: each gives what it has left, its `amount − spent − held` or nothing for a grant past its
+amount, and the next takes the rest. When grants are in force and together they have less left than
+the reservation, the call is refused `subject_exhausted`. The allowance sums what every grant in
+force has left.
 `grants/generate.py` is the reference model of that rule and of the three operations;
-`allocation.json` is its output and the contract. `check.py` checks each draw independently: the
-grant drawn is in force with room, and no grant in force with room comes before it.
+`allocation.json` is its output and the contract. `check.py` checks each draw independently: its
+legs are grants in force in expiry order, each giving more than nothing and no more than it has
+left, together the reservation, and every grant expiring before the last leg's gives all it has
+left; a refused reservation is more than the grants in force have left together.
 
 Every instant is an integer of milliseconds since the Unix epoch, a period `{start, end}` holds
 `start` and excludes `end`, and every amount is an exact decimal USD string as on the wire.
 
 - `cases[]`: `name`; `at`, the instant; `grants[]` of `{reference, source, period, closedAt, amount,
   spent, held}`, `source` being `subscription` or `owner` and `closedAt` an instant or null;
-  `reservation`, what the call reserves; `draws`, the reference of the grant it draws on or null;
+  `reservation`, what the call reserves, more than nothing; `draws`, the legs it draws in order,
+  each `{reference, amount}`, or null;
   and `allowance`, null when no grant is in force, and otherwise `{tier, period, limit, used,
   reserved, remaining, resetsAt, budgetResetsAt, code}` as `AllowanceResponse` holds them for a
   `one` account. `limit`, `used` and `reserved` are sums; `remaining` is the sum of each grant's
@@ -107,25 +111,30 @@ other Fund answers `conflict` and changes nothing. A Close keeps the earlier of 
 the one held; a Reopen clears it. Both answer `ok`, or `not_found` for a reference that funded
 nothing.
 
-Seven cases worked by hand, dates UTC in 2026, each grant of $7 unless stated:
+Cases worked by hand, dates UTC in 2026, each grant of $7 unless stated:
 
 - `two_overlapping_monthlies_the_soonest_expiring_has_room`: at Nov 21, `first` (Nov 1 to Dec 1,
   $2 spent) and `second` (Nov 15 to Dec 15) are both in force. `first` expires first and has $5 left,
-  at least the $0.50 reserved, so the call draws on it. The allowance sums both: limit 14, used 2,
-  remaining 12, and it resets on Dec 1, `first`'s expiry.
-- `three_grants_the_first_that_fits`: at Nov 21 with $0.25 reserved, the order is `first` (expires
-  Dec 1, $0.10 left), `second` (Dec 15, $0.30 left) and `yearly` ($80, expires Mar 1 2027, $68 left).
-  `first` has no room; `second` is the first that fits and the call draws on it, though `yearly` has
-  far more. The allowance reads limit 94, used 25.6, remaining 68.4.
-- `none_has_room_while_the_sum_is_larger`: at Nov 21 `first` has $0.30 left and `second` $0.40.
-  Neither holds the $0.50 reserved, so the call is refused `subject_exhausted` while the allowance
-  shows remaining 0.7, since a call never splits across grants. Its `code` is `ok`: a smaller call
-  still fits.
+  so it gives the whole $0.50 reserved. The allowance sums both: limit 14, used 2, remaining 12, and
+  it resets on Dec 1, `first`'s expiry.
+- `three_grants_the_two_soonest_hold_it` and `three_grants_spill_through_all_three`: at Nov 21 the
+  order is `first` (expires Dec 1, $0.10 left), `second` (Dec 15, $0.30 left) and `yearly` ($80,
+  expires Mar 1 2027, $68 left). $0.25 reserved takes `first`'s $0.10 and $0.15 of `second`; $0.50
+  takes `first`'s $0.10, `second`'s $0.30 and $0.10 of `yearly`. The allowance reads limit 94, used
+  25.6, remaining 68.4.
+- `neither_holds_it_alone_and_both_together_do`, `what_both_have_left_together_fits_exactly` and
+  `a_reservation_past_what_both_have_left_is_refused`: at Nov 21 `first` has $0.30 left and `second`
+  $0.40. $0.49 reserved draws $0.30 on `first` and $0.19 on `second`; $0.70 draws all that both have
+  left; $0.700000001 is more than they hold together and is refused `subject_exhausted`. The
+  allowance shows remaining 0.7 with `code` `ok` in all three.
 - `a_grant_past_its_amount_hides_no_room_another_has`: at Nov 21 a settlement's excess has taken
   `first` (Nov 1 to Dec 1) to $7.50 spent, and `second` (Nov 15 to Dec 15) has $6.60 spent. `first`
-  has nothing left and `second` $0.40, so the $0.25 reserved draws on `second`. The allowance reads
-  limit 14, used 14.1 and remaining 0.4, not 0: `first`'s $0.50 overspend takes nothing from
-  `second`. Its `code` is `ok`.
+  has nothing left and `second` $0.40, so `second` gives the whole $0.25 reserved. The allowance
+  reads limit 14, used 14.1 and remaining 0.4, not 0: `first`'s $0.50 overspend takes nothing from
+  `second`. Its `code` is `ok`. In `a_grant_past_its_amount_hides_none_of_the_room_the_others_share`
+  `second` has $0.30 left and `yearly` ($80, $79.80 spent) $0.20 beside the same `first`: $0.50
+  reserved draws $0.30 on `second` and $0.20 on `yearly`, though the three have spent their whole
+  limit of 94 between them.
 - `an_owner_grant_beside_a_subscription_both_spent`: at Dec 20 the owner grant (Dec 1 to Jan 1 2027)
   and `subscription` (Dec 10 to Jan 10 2027) are both spent, so the call is refused and the allowance
   reads remaining 0, `subject_exhausted`. It resets on Jan 10, the subscription's expiry, with
@@ -133,9 +142,9 @@ Seven cases worked by hand, dates UTC in 2026, each grant of $7 unless stated:
   subscription is in force, so nothing comes back until Jan 10.
 - `at_the_earlier_expiry`: `november` (Nov 1 to Dec 1, $5 spent) and `renewal` (Nov 30 20:00 to
   Dec 30 20:00). A millisecond before Dec 1 both are in force, `november` expires first and has room,
-  and the allowance reads limit 14, remaining 9. At Dec 1 `november` has expired: the call draws on
-  `renewal` and the allowance reads limit 7, remaining 7, resetting on Dec 30 20:00. The $2 left on
-  `november` is gone.
+  and the allowance reads limit 14, remaining 9. At Dec 1 `november` has expired: `renewal` gives
+  the whole reservation and the allowance reads limit 7, remaining 7, resetting on Dec 30 20:00. The
+  $2 left on `november` is gone.
 - `a_row_stored_before_the_migration_before_its_replay` and `…_after_its_replay`: `november` was
   refunded at Nov 30 22:00, and `renewal` was stored from Dec 1 though its period starts Nov 30
   20:00. At Nov 30 23:00, before the replay, no grant is in force: both `draws` and `allowance` are

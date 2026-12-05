@@ -30,7 +30,12 @@
         }
       ],
       "reservation": "0.5",
-      "draws": "first",
+      "draws": [
+        {
+          "reference": "first",
+          "amount": "0.5"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -44,7 +49,7 @@
       }
     },
     {
-      "name": "the_soonest_expiring_without_room_the_next_draws",
+      "name": "the_soonest_expiring_gives_what_it_has_left_and_the_next_the_rest",
       "at": 1795219200000,
       "grants": [
         {
@@ -73,7 +78,16 @@
         }
       ],
       "reservation": "0.5",
-      "draws": "second",
+      "draws": [
+        {
+          "reference": "first",
+          "amount": "0.2"
+        },
+        {
+          "reference": "second",
+          "amount": "0.3"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -116,7 +130,12 @@
         }
       ],
       "reservation": "0.5",
-      "draws": "first",
+      "draws": [
+        {
+          "reference": "first",
+          "amount": "0.5"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -130,7 +149,7 @@
       }
     },
     {
-      "name": "three_grants_the_first_that_fits",
+      "name": "three_grants_the_two_soonest_hold_it",
       "at": 1795219200000,
       "grants": [
         {
@@ -171,7 +190,16 @@
         }
       ],
       "reservation": "0.25",
-      "draws": "second",
+      "draws": [
+        {
+          "reference": "first",
+          "amount": "0.1"
+        },
+        {
+          "reference": "second",
+          "amount": "0.15"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -185,7 +213,75 @@
       }
     },
     {
-      "name": "none_has_room_while_the_sum_is_larger",
+      "name": "three_grants_spill_through_all_three",
+      "at": 1795219200000,
+      "grants": [
+        {
+          "reference": "yearly",
+          "source": "subscription",
+          "period": {
+            "start": 1772323200000,
+            "end": 1803859200000
+          },
+          "closedAt": null,
+          "amount": "80",
+          "spent": "12",
+          "held": "0"
+        },
+        {
+          "reference": "second",
+          "source": "subscription",
+          "period": {
+            "start": 1794700800000,
+            "end": 1797292800000
+          },
+          "closedAt": null,
+          "amount": "7",
+          "spent": "6.7",
+          "held": "0"
+        },
+        {
+          "reference": "first",
+          "source": "subscription",
+          "period": {
+            "start": 1793491200000,
+            "end": 1796083200000
+          },
+          "closedAt": null,
+          "amount": "7",
+          "spent": "6.9",
+          "held": "0"
+        }
+      ],
+      "reservation": "0.5",
+      "draws": [
+        {
+          "reference": "first",
+          "amount": "0.1"
+        },
+        {
+          "reference": "second",
+          "amount": "0.3"
+        },
+        {
+          "reference": "yearly",
+          "amount": "0.1"
+        }
+      ],
+      "allowance": {
+        "tier": "one",
+        "period": "billing_period",
+        "limit": "94",
+        "used": "25.6",
+        "reserved": "0",
+        "remaining": "68.4",
+        "resetsAt": 1796083200000,
+        "budgetResetsAt": null,
+        "code": "ok"
+      }
+    },
+    {
+      "name": "neither_holds_it_alone_and_both_together_do",
       "at": 1795219200000,
       "grants": [
         {
@@ -213,7 +309,111 @@
           "held": "0"
         }
       ],
-      "reservation": "0.5",
+      "reservation": "0.49",
+      "draws": [
+        {
+          "reference": "first",
+          "amount": "0.3"
+        },
+        {
+          "reference": "second",
+          "amount": "0.19"
+        }
+      ],
+      "allowance": {
+        "tier": "one",
+        "period": "billing_period",
+        "limit": "14",
+        "used": "13.3",
+        "reserved": "0",
+        "remaining": "0.7",
+        "resetsAt": 1796083200000,
+        "budgetResetsAt": null,
+        "code": "ok"
+      }
+    },
+    {
+      "name": "what_both_have_left_together_fits_exactly",
+      "at": 1795219200000,
+      "grants": [
+        {
+          "reference": "first",
+          "source": "subscription",
+          "period": {
+            "start": 1793491200000,
+            "end": 1796083200000
+          },
+          "closedAt": null,
+          "amount": "7",
+          "spent": "6.7",
+          "held": "0"
+        },
+        {
+          "reference": "second",
+          "source": "subscription",
+          "period": {
+            "start": 1794700800000,
+            "end": 1797292800000
+          },
+          "closedAt": null,
+          "amount": "7",
+          "spent": "6.6",
+          "held": "0"
+        }
+      ],
+      "reservation": "0.7",
+      "draws": [
+        {
+          "reference": "first",
+          "amount": "0.3"
+        },
+        {
+          "reference": "second",
+          "amount": "0.4"
+        }
+      ],
+      "allowance": {
+        "tier": "one",
+        "period": "billing_period",
+        "limit": "14",
+        "used": "13.3",
+        "reserved": "0",
+        "remaining": "0.7",
+        "resetsAt": 1796083200000,
+        "budgetResetsAt": null,
+        "code": "ok"
+      }
+    },
+    {
+      "name": "a_reservation_past_what_both_have_left_is_refused",
+      "at": 1795219200000,
+      "grants": [
+        {
+          "reference": "first",
+          "source": "subscription",
+          "period": {
+            "start": 1793491200000,
+            "end": 1796083200000
+          },
+          "closedAt": null,
+          "amount": "7",
+          "spent": "6.7",
+          "held": "0"
+        },
+        {
+          "reference": "second",
+          "source": "subscription",
+          "period": {
+            "start": 1794700800000,
+            "end": 1797292800000
+          },
+          "closedAt": null,
+          "amount": "7",
+          "spent": "6.6",
+          "held": "0"
+        }
+      ],
+      "reservation": "0.700000001",
       "draws": null,
       "allowance": {
         "tier": "one",
@@ -300,7 +500,12 @@
         }
       ],
       "reservation": "0.25",
-      "draws": "second",
+      "draws": [
+        {
+          "reference": "second",
+          "amount": "0.25"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -308,6 +513,70 @@
         "used": "14.1",
         "reserved": "0",
         "remaining": "0.4",
+        "resetsAt": 1796083200000,
+        "budgetResetsAt": null,
+        "code": "ok"
+      }
+    },
+    {
+      "name": "a_grant_past_its_amount_hides_none_of_the_room_the_others_share",
+      "at": 1795219200000,
+      "grants": [
+        {
+          "reference": "first",
+          "source": "subscription",
+          "period": {
+            "start": 1793491200000,
+            "end": 1796083200000
+          },
+          "closedAt": null,
+          "amount": "7",
+          "spent": "7.5",
+          "held": "0"
+        },
+        {
+          "reference": "second",
+          "source": "subscription",
+          "period": {
+            "start": 1794700800000,
+            "end": 1797292800000
+          },
+          "closedAt": null,
+          "amount": "7",
+          "spent": "6.7",
+          "held": "0"
+        },
+        {
+          "reference": "yearly",
+          "source": "subscription",
+          "period": {
+            "start": 1772323200000,
+            "end": 1803859200000
+          },
+          "closedAt": null,
+          "amount": "80",
+          "spent": "79.8",
+          "held": "0"
+        }
+      ],
+      "reservation": "0.5",
+      "draws": [
+        {
+          "reference": "second",
+          "amount": "0.3"
+        },
+        {
+          "reference": "yearly",
+          "amount": "0.2"
+        }
+      ],
+      "allowance": {
+        "tier": "one",
+        "period": "billing_period",
+        "limit": "94",
+        "used": "94",
+        "reserved": "0",
+        "remaining": "0.5",
         "resetsAt": 1796083200000,
         "budgetResetsAt": null,
         "code": "ok"
@@ -343,7 +612,12 @@
         }
       ],
       "reservation": "0.5",
-      "draws": "b-starts-earlier",
+      "draws": [
+        {
+          "reference": "b-starts-earlier",
+          "amount": "0.5"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -386,7 +660,12 @@
         }
       ],
       "reservation": "0.5",
-      "draws": "B",
+      "draws": [
+        {
+          "reference": "B",
+          "amount": "0.5"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -429,7 +708,12 @@
         }
       ],
       "reservation": "0.5",
-      "draws": "second",
+      "draws": [
+        {
+          "reference": "second",
+          "amount": "0.5"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -472,7 +756,12 @@
         }
       ],
       "reservation": "0.5",
-      "draws": "first",
+      "draws": [
+        {
+          "reference": "first",
+          "amount": "0.5"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -515,7 +804,12 @@
         }
       ],
       "reservation": "0.5",
-      "draws": "second",
+      "draws": [
+        {
+          "reference": "second",
+          "amount": "0.5"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -558,7 +852,12 @@
         }
       ],
       "reservation": "0.5",
-      "draws": "first",
+      "draws": [
+        {
+          "reference": "first",
+          "amount": "0.5"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -601,7 +900,12 @@
         }
       ],
       "reservation": "0.5",
-      "draws": "yearly",
+      "draws": [
+        {
+          "reference": "yearly",
+          "amount": "0.5"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -644,7 +948,12 @@
         }
       ],
       "reservation": "0.5",
-      "draws": "second",
+      "draws": [
+        {
+          "reference": "second",
+          "amount": "0.5"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -687,7 +996,12 @@
         }
       ],
       "reservation": "0.5",
-      "draws": "owner",
+      "draws": [
+        {
+          "reference": "owner",
+          "amount": "0.5"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -773,7 +1087,12 @@
         }
       ],
       "reservation": "0.5",
-      "draws": "subscription",
+      "draws": [
+        {
+          "reference": "subscription",
+          "amount": "0.5"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -816,7 +1135,12 @@
         }
       ],
       "reservation": "0.5",
-      "draws": "november",
+      "draws": [
+        {
+          "reference": "november",
+          "amount": "0.5"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -859,7 +1183,12 @@
         }
       ],
       "reservation": "0.5",
-      "draws": "november",
+      "draws": [
+        {
+          "reference": "november",
+          "amount": "0.5"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -902,7 +1231,12 @@
         }
       ],
       "reservation": "0.5",
-      "draws": "november",
+      "draws": [
+        {
+          "reference": "november",
+          "amount": "0.5"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -945,7 +1279,12 @@
         }
       ],
       "reservation": "0.5",
-      "draws": "november",
+      "draws": [
+        {
+          "reference": "november",
+          "amount": "0.5"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -988,7 +1327,12 @@
         }
       ],
       "reservation": "0.5",
-      "draws": "renewal",
+      "draws": [
+        {
+          "reference": "renewal",
+          "amount": "0.5"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -1031,7 +1375,12 @@
         }
       ],
       "reservation": "0.5",
-      "draws": "renewal",
+      "draws": [
+        {
+          "reference": "renewal",
+          "amount": "0.5"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -1074,7 +1423,12 @@
         }
       ],
       "reservation": "0.5",
-      "draws": "renewal",
+      "draws": [
+        {
+          "reference": "renewal",
+          "amount": "0.5"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",
@@ -1183,7 +1537,12 @@
         }
       ],
       "reservation": "0.5",
-      "draws": "renewal",
+      "draws": [
+        {
+          "reference": "renewal",
+          "amount": "0.5"
+        }
+      ],
       "allowance": {
         "tier": "one",
         "period": "billing_period",

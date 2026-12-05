@@ -1,7 +1,7 @@
 use crate::{
     Admission, AllowancePeriod, BackgroundCeiling, Budget, BudgetKind, Draw, Fund, GrantSource,
-    GrantsInForce, Identity, ModelPrice, ModelRoute, NanoUsd, OwnerGrantDecision, Period, Plan,
-    PolicyRule, PoolRule, PriceBook, Principal, Provider, ProviderFuse, Reservation, Scope,
+    GrantsInForce, Identity, ModelPrice, ModelRoute, NanoUsd, OwnerGrantDecision, Period, Pin,
+    Plan, PolicyRule, PoolRule, PriceBook, Principal, Provider, ProviderFuse, Reservation, Scope,
     StaticCode, Tier, TierRule, TierTable, admission::Own, admission_gate,
 };
 
@@ -62,7 +62,7 @@ pub struct AdmissionPlan<'a> {
     pub reservation: NanoUsd,
     pub max_tokens: Option<u32>,
     pub slices: u32,
-    pub budgets: Vec<Budget>,
+    pub pins: Vec<Pin>,
     pub month: Period,
 }
 
@@ -210,24 +210,22 @@ impl Accounting {
             return Err(StaticCode::Paused);
         }
         let price = self.prices.model(route.provider, &route.model)?;
-        let (max_tokens, reservation, slices, own) = match request.reservation {
+        let limits = scope.limits()?;
+        let (max_tokens, reservation, slices) = match request.reservation {
             Reservation::Text(text) => {
-                let text = price.reserve_text(text, scope.rule.output_ceiling)?;
-                let own = scope.own.draw(text.least()?)?;
-                let (cap, cost) = text.fit(&scope.limits(&own)?)?;
-                (Some(cap), cost, 0, own)
+                let (cap, cost) = price
+                    .reserve_text(text, scope.rule.output_ceiling)?
+                    .fit(&limits)?;
+                (Some(cap), cost, 0)
             }
             Reservation::Transcription => {
                 let cost = price.reserve_audio(1)?;
-                let own = scope.own.draw(cost)?;
-                if let Some((_, refusal)) = scope
-                    .limits(&own)?
-                    .into_iter()
-                    .find(|(remaining, _)| cost > *remaining)
+                if let Some((_, refusal)) =
+                    limits.into_iter().find(|(remaining, _)| cost > *remaining)
                 {
                     return Err(refusal);
                 }
-                (None, cost, 1, own)
+                (None, cost, 1)
             }
         };
         Ok(AdmissionPlan {
@@ -239,10 +237,7 @@ impl Accounting {
             reservation,
             max_tokens,
             slices,
-            budgets: [Some(own), scope.month.clone(), scope.day.clone()]
-                .into_iter()
-                .flatten()
-                .collect(),
+            pins: scope.pins(reservation)?,
             month: Period::month(now)?,
         })
     }

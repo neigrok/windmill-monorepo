@@ -1,6 +1,6 @@
 use crate::{
     Attempt, BackgroundCeiling, Balance, Budget, Call, CallerId, Capability, GrantsInForce,
-    Identity, ModelClass, ModelRoute, NanoUsd, StaticCode, Tier, TierRule, codes::labels,
+    Identity, ModelClass, ModelRoute, NanoUsd, Pin, StaticCode, Tier, TierRule, codes::labels,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -130,13 +130,6 @@ impl Own {
             Self::Grants(grants) => grants.balance()?.ok_or(StaticCode::AccountingUnavailable),
         }
     }
-
-    pub(crate) fn draw(&self, reservation: NanoUsd) -> Result<Budget, StaticCode> {
-        match self {
-            Self::Budget(budget) => Ok(budget.clone()),
-            Self::Grants(grants) => Ok(grants.grant_for(reservation)?.budget()),
-        }
-    }
 }
 
 struct Room {
@@ -199,11 +192,22 @@ impl Scope {
         Ok(rooms)
     }
 
-    pub(crate) fn limits(&self, own: &Budget) -> Result<Vec<(NanoUsd, StaticCode)>, StaticCode> {
+    pub(crate) fn limits(&self) -> Result<Vec<(NanoUsd, StaticCode)>, StaticCode> {
         Ok(self
-            .rooms(&Balance::of(own)?)?
+            .rooms(&self.own.balance()?)?
             .into_iter()
             .map(|room| (room.remaining, room.refusal))
             .collect())
+    }
+
+    pub(crate) fn pins(&self, reservation: NanoUsd) -> Result<Vec<Pin>, StaticCode> {
+        let mut pins = match &self.own {
+            Own::Budget(budget) => vec![budget.pin()?],
+            Own::Grants(grants) => grants.pins(reservation, NanoUsd::ZERO, None)?,
+        };
+        for pool in self.month.iter().chain(&self.day) {
+            pins.push(pool.pin()?);
+        }
+        Ok(pins)
     }
 }

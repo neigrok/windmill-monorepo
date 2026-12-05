@@ -488,7 +488,8 @@ async fn unpriceable_usage_is_assumed_and_does_not_retry_forever() {
             "tier":"one", "provider":"anthropic", "requested":"small", "served":"small",
             "stop":"completed", "state":"assumed", "reservation":call.reservation.nanos(),
             "charged":call.reservation.nanos(), "http_status":200, "failure_kind":"None",
-            "input":10, "output":u64::MAX, "cache_write":0, "cache_write_1h":0, "cache_read":0
+            "input":10, "output":u64::MAX, "cache_write":0, "cache_write_1h":0, "cache_read":0,
+            "legs":1
         })]
     );
     provider.abort();
@@ -592,7 +593,8 @@ async fn a_rate_limited_count_is_named_on_the_call_line_and_on_the_refusal_its_b
             "stop":"completed", "state":"settled", "reservation":call.reservation.nanos(),
             "charged":call.charged.unwrap().nanos(), "http_status":200, "failure_kind":"None",
             "count_door":"rate_limited",
-            "input":10, "output":1, "cache_write":0, "cache_write_1h":0, "cache_read":0
+            "input":10, "output":1, "cache_write":0, "cache_write_1h":0, "cache_read":0,
+            "legs":1
         })]
     );
     assert_eq!(
@@ -604,6 +606,121 @@ async fn a_rate_limited_count_is_named_on_the_call_line_and_on_the_refusal_its_b
             "level":"INFO", "message":"refused", "operation":"call.text", "product":"ai",
             "door":"public", "code":"provider_unavailable", "client":"web", "tier":"one",
             "count_door":"rate_limited", "label":"other", "environment":"development"
+        })]
+    );
+}
+
+#[tokio::test]
+async fn a_text_call_drawn_across_two_grants_names_both_legs_on_its_line() {
+    let logs = Captured::new(Keep::EveryLine);
+    let _capturing = logs.start();
+    let db = Database::new().await;
+    let answer = concat!(
+        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"role\":\"assistant\",\"content\":[],\"usage\":{\"input_tokens\":10}}}\n\n",
+        "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":55}}\n\n",
+        "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+    );
+    let router = Router::new()
+        .route(
+            "/v1/messages/count_tokens",
+            post(|| async { Json(json!({"input_tokens":10})) }),
+        )
+        .route(
+            "/v1/messages",
+            post(move || async move { ([(header::CONTENT_TYPE, "text/event-stream")], answer) }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let provider = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let service = service(&db, None, Some(format!("http://{address}"))).await;
+    let who = identity("split");
+    service.ledger.prepare(&who, NOW).await.unwrap();
+    service
+        .ledger
+        .fund(
+            Fund {
+                reference: "subscription-split".into(),
+                account_id: "split".into(),
+                plan: Plan::One,
+                period: Period::new(NOW - 86_400_000, NOW + 60 * 86_400_000).unwrap(),
+            },
+            NOW,
+        )
+        .await
+        .unwrap();
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    sqlx::query("UPDATE ai_budgets SET limit_nanos=CASE WHEN g.source='owner' THEN 50000 ELSE 300000 END FROM ai_grants g WHERE g.budget_id=ai_budgets.id AND g.account_id='split'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let id = "split_text_call_review";
+    let response = tower::ServiceExt::oneshot(
+        public_router(service.clone()),
+        axum::http::Request::put(format!("/v1/calls/{id}/text"))
+            .header(header::AUTHORIZATION, format!("Bearer {}", pass("split")))
+            .body(Body::from(
+                json!({"model":"small","messages":[{"role":"user","parts":[{"text":"hello"}]}],"output":{"maxTokens":100,"minTokens":1},"cache":false})
+                    .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    let status = response.status();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        axum::body::to_bytes(response.into_body(), 65536),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let call = service
+        .ledger
+        .lookup(&who.principal, &CallerId::new(id.into()).unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    let pins: Vec<(i64, String)> = sqlx::query_as("SELECT p.reserved_before,g.source FROM ai_call_budgets p JOIN ai_grants g ON g.budget_id=p.budget_id WHERE p.call_id=$1 ORDER BY p.reserved_before")
+        .bind(call.id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    let grants: Vec<(String, i64, i64, i64)> = sqlx::query_as("SELECT g.source,b.limit_nanos,b.spent,b.held FROM ai_grants g JOIN ai_budgets b ON b.id=g.budget_id WHERE g.account_id='split' ORDER BY g.period_end")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    let lines = logs.calls("call.text");
+    provider.abort();
+    pool.close().await;
+    drop(service);
+    db.finish().await;
+    assert_eq!(
+        (status.as_u16(), call.state, call.max_tokens, pins, grants),
+        (
+            200,
+            CallState::Settled,
+            Some(55),
+            vec![(0, "owner".to_owned()), (50_000, "subscription".to_owned())],
+            vec![
+                ("owner".to_owned(), 50_000, 50_000, 0),
+                ("subscription".to_owned(), 300_000, 235_000, 0),
+            ],
+        )
+    );
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line["message"] == "call ended")
+            .collect::<Vec<_>>(),
+        [&json!({
+            "level":"INFO", "message":"call ended", "operation":"call.text",
+            "product":"ai", "door":"public", "outcome":"settled",
+            "id":call.id, "label":"other", "client":"web", "environment":"development",
+            "tier":"one", "provider":"anthropic", "requested":"small", "served":"small",
+            "stop":"completed", "state":"settled", "reservation":350_000,
+            "charged":285_000, "http_status":200, "failure_kind":"None",
+            "input":10, "output":55, "cache_write":0, "cache_write_1h":0, "cache_read":0,
+            "legs":2
         })]
     );
 }

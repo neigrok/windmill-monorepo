@@ -477,9 +477,12 @@ def quiet_probes(config, talk):
 
 
 GRANT_CASES = {
-    'two_overlapping_monthlies_the_soonest_expiring_has_room', 'the_soonest_expiring_without_room_the_next_draws',
-    'a_reservation_equal_to_what_is_left_fits', 'three_grants_the_first_that_fits', 'none_has_room_while_the_sum_is_larger',
-    'every_grant_spent', 'a_grant_past_its_amount_hides_no_room_another_has', 'equal_expiries_go_by_start',
+    'two_overlapping_monthlies_the_soonest_expiring_has_room', 'the_soonest_expiring_gives_what_it_has_left_and_the_next_the_rest',
+    'a_reservation_equal_to_what_is_left_fits', 'three_grants_the_two_soonest_hold_it', 'three_grants_spill_through_all_three',
+    'neither_holds_it_alone_and_both_together_do', 'what_both_have_left_together_fits_exactly',
+    'a_reservation_past_what_both_have_left_is_refused', 'every_grant_spent',
+    'a_grant_past_its_amount_hides_no_room_another_has', 'a_grant_past_its_amount_hides_none_of_the_room_the_others_share',
+    'equal_expiries_go_by_start',
     'equal_expiries_and_starts_go_by_reference_bytes', 'a_closed_grant_is_not_drawn_on_after_its_close',
     'a_millisecond_before_the_close', 'at_the_close', 'a_close_after_the_period_end_keeps_the_end',
     'a_close_brings_a_longer_grant_forward', 'the_refund_reversed', 'an_owner_grant_expiring_first_beside_a_subscription',
@@ -514,6 +517,7 @@ def grant_allocation(vectors):
         fields(case, 'name at grants reservation draws allowance')
         integer(case['at'])
         reservation = money(case['reservation'])
+        require(reservation > 0, 'a reservation of nothing')
         rows = {}
         for row in case['grants']:
             fields(row, 'reference source period closedAt amount spent held')
@@ -524,15 +528,24 @@ def grant_allocation(vectors):
             stop = row['period']['end'] if row['closedAt'] is None else min(row['period']['end'], row['closedAt'])
             amount, spent, held = (money(row[key]) for key in ['amount', 'spent', 'held'])
             if row['period']['start'] <= case['at'] < stop:
-                rows[row['reference']] = dict(row, stop=stop, amount=amount, spent=spent, held=held, room=amount - spent - held >= reservation)
-        fitting = [row for row in rows.values() if row['room']]
+                rows[row['reference']] = dict(row, stop=stop, amount=amount, spent=spent, held=held, room=max(0, amount - spent - held))
         if case['draws'] is None:
-            require(not fitting, 'a grant with room was passed over')
+            require(sum(row['room'] for row in rows.values()) < reservation, 'the grants in force could hold a refused reservation')
         else:
-            drawn = rows.get(case['draws'])
-            require(drawn is not None and drawn['room'], 'the draw is not an eligible grant with room')
+            require(isinstance(case['draws'], list) and case['draws'], 'a draw without legs')
             key = lambda row: (row['stop'], row['period']['start'], row['reference'].encode())
-            require(all(key(drawn) <= key(row) for row in fitting), 'the draw is not the first fit in expiry order')
+            legs = []
+            for leg in case['draws']:
+                fields(leg, 'reference amount')
+                drawn = rows.get(leg['reference'])
+                require(drawn is not None, 'a leg on a grant not in force')
+                legs.append((drawn, money(leg['amount'])))
+            require(sum(amount for _, amount in legs) == reservation, 'the legs do not add up to the reservation')
+            require(all(0 < amount <= drawn['room'] for drawn, amount in legs), 'a leg past what its grant has left')
+            require(all(key(left) < key(right) for (left, _), (right, _) in zip(legs, legs[1:])), 'the legs are not in expiry order')
+            last = legs[-1][0]
+            given = {drawn['reference']: amount for drawn, amount in legs}
+            require(all(given.get(row['reference'], 0) == row['room'] for row in rows.values() if key(row) < key(last)), 'a grant expiring sooner kept room')
         if not rows:
             require(case['allowance'] is None, 'an allowance without an eligible grant')
             continue
@@ -593,10 +606,16 @@ def grant_probes(vectors):
         return next(sequence for sequence in v['sequences'] if sequence['name'] == name)
 
     probes = [
-        ('a later grant drawn first', lambda v: case(v, 'two_overlapping_monthlies_the_soonest_expiring_has_room').update(draws='second')),
-        ('a draw without room', lambda v: case(v, 'none_has_room_while_the_sum_is_larger').update(draws='first')),
-        ('a closed grant drawn on', lambda v: case(v, 'a_closed_grant_is_not_drawn_on_after_its_close').update(draws='first')),
-        ('a tie broken against the bytes', lambda v: case(v, 'equal_expiries_and_starts_go_by_reference_bytes').update(draws='a')),
+        ('a later grant drawn first', lambda v: case(v, 'two_overlapping_monthlies_the_soonest_expiring_has_room').update(draws=[{'reference': 'second', 'amount': '0.5'}])),
+        ('a call held on one grant without room', lambda v: case(v, 'neither_holds_it_alone_and_both_together_do').update(draws=[{'reference': 'second', 'amount': '0.49'}])),
+        ('a split that leaves the soonest room', lambda v: case(v, 'neither_holds_it_alone_and_both_together_do').update(draws=[{'reference': 'first', 'amount': '0.2'}, {'reference': 'second', 'amount': '0.29'}])),
+        ('legs out of expiry order', lambda v: case(v, 'what_both_have_left_together_fits_exactly').update(draws=[{'reference': 'second', 'amount': '0.4'}, {'reference': 'first', 'amount': '0.3'}])),
+        ('legs short of the reservation', lambda v: case(v, 'three_grants_spill_through_all_three')['draws'].pop()),
+        ('a refusal the grants could hold', lambda v: case(v, 'neither_holds_it_alone_and_both_together_do').update(draws=None)),
+        ('a draw past what the grants hold', lambda v: case(v, 'a_reservation_past_what_both_have_left_is_refused').update(draws=[{'reference': 'first', 'amount': '0.3'}, {'reference': 'second', 'amount': '0.400000001'}])),
+        ('a leg on a grant past its amount', lambda v: case(v, 'a_grant_past_its_amount_hides_none_of_the_room_the_others_share').update(draws=[{'reference': 'first', 'amount': '0.1'}, {'reference': 'second', 'amount': '0.2'}, {'reference': 'yearly', 'amount': '0.2'}])),
+        ('a closed grant drawn on', lambda v: case(v, 'a_closed_grant_is_not_drawn_on_after_its_close').update(draws=[{'reference': 'first', 'amount': '0.5'}])),
+        ('a tie broken against the bytes', lambda v: case(v, 'equal_expiries_and_starts_go_by_reference_bytes').update(draws=[{'reference': 'a', 'amount': '0.5'}])),
         ('an allowance of one grant', lambda v: case(v, 'two_overlapping_monthlies_the_soonest_expiring_has_room')['allowance'].update(limit='7', remaining='5')),
         ('a reset at the latest end', lambda v: case(v, 'two_overlapping_monthlies_the_soonest_expiring_has_room')['allowance'].update(resetsAt=1797292800000)),
         ('an allowance after the last expiry', lambda v: case(v, 'at_the_last_expiry').update(allowance=case(v, 'a_millisecond_before_the_last_expires')['allowance'])),

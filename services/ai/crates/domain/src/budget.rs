@@ -74,6 +74,13 @@ impl Budget {
         }
     }
 
+    pub fn pin(&self) -> Result<Pin, StaticCode> {
+        Ok(Pin {
+            budget_id: self.id.ok_or(StaticCode::AccountingUnavailable)?,
+            reserved_before: NanoUsd::ZERO,
+        })
+    }
+
     pub fn thresholds_reached(&self) -> Vec<u8> {
         let used = i128::from(self.spent.nanos()) + i128::from(self.held.nanos());
         Self::THRESHOLDS
@@ -110,6 +117,12 @@ impl Balance {
 pub struct Draw {
     pub spent: NanoUsd,
     pub held: NanoUsd,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pin {
+    pub budget_id: i64,
+    pub reserved_before: NanoUsd,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

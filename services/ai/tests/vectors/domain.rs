@@ -494,7 +494,10 @@ fn every_grant_draw_and_total_is_what_the_shared_allocation_vectors_say() {
             (
                 held.draw(money(&case["reservation"]))
                     .unwrap()
-                    .map(|grant| grant.reference.clone()),
+                    .map(|shares| shares
+                        .iter()
+                        .map(|share| (share.grant.reference.clone(), share.amount.usd()))
+                        .collect::<Vec<_>>()),
                 held.resetting().map(|grant| grant.source.as_str()),
                 balance.as_ref().map(|balance| (
                     balance.limit.usd(),
@@ -505,7 +508,13 @@ fn every_grant_draw_and_total_is_what_the_shared_allocation_vectors_say() {
                 )),
             ),
             (
-                case["draws"].as_str().map(str::to_owned),
+                case["draws"].as_array().map(|legs| legs
+                    .iter()
+                    .map(|leg| (
+                        leg["reference"].as_str().unwrap().to_owned(),
+                        leg["amount"].as_str().unwrap().to_owned()
+                    ))
+                    .collect::<Vec<_>>()),
                 shown["period"].as_str().map(|period| match period {
                     "billing_period" => "subscription",
                     _ => "owner",
@@ -522,6 +531,130 @@ fn every_grant_draw_and_total_is_what_the_shared_allocation_vectors_say() {
             case["name"]
         );
     }
+}
+
+#[test]
+fn grants_worth_more_together_than_a_nano_count_holds_still_admit_and_read_a_saturated_allowance() {
+    let pools = Some(PoolRule {
+        name: "shared".to_owned(),
+        limit: NanoUsd::new(1_000_000).unwrap(),
+    });
+    let rule = |tier, pool: &Option<PoolRule>| TierRule {
+        tier,
+        amount: NanoUsd::new(1_000_000).unwrap(),
+        month_pool: pool.clone(),
+        day_pool: pool.clone(),
+        in_flight: 1,
+        calls_per_minute: 30,
+        output_ceiling: 2000,
+        text: [ModelClass::Medium, ModelClass::Medium, ModelClass::Small],
+        transcription: tier == Tier::One,
+    };
+    let accounting = Accounting::new(
+        TierTable {
+            rows: vec![
+                rule(Tier::Anonymous, &pools),
+                rule(Tier::Free, &pools),
+                rule(Tier::One, &None),
+                rule(Tier::Background, &pools),
+            ],
+            models: [ModelClass::Large, ModelClass::Medium, ModelClass::Small]
+                .into_iter()
+                .map(|class| TextModel {
+                    class,
+                    provider: Provider::Anthropic,
+                    model: "test".to_owned(),
+                })
+                .collect(),
+            transcription: LiveModel {
+                provider: Provider::Anthropic,
+                model: "test".to_owned(),
+                delay: "low".to_owned(),
+            },
+            labels: vec!["other".to_owned()],
+            owner_grants_max: 25,
+            hourly_fuse: NanoUsd::new(1_000_000).unwrap(),
+            background_hour: NanoUsd::new(500_000).unwrap(),
+        },
+        PriceBook {
+            version: "test".to_owned(),
+            models: vec![price()],
+        },
+    )
+    .unwrap();
+    let half_and_a_nano = NanoUsd::new(i64::MAX / 2 + 1).unwrap();
+    let grants = GrantsInForce::new(
+        vec![
+            Grant {
+                amount: half_and_a_nano,
+                ..grant(1, 0, 1_000, GrantSource::Subscription)
+            },
+            Grant {
+                amount: half_and_a_nano,
+                ..grant(2, 0, 2_000, GrantSource::Subscription)
+            },
+        ],
+        500,
+    );
+    let scope = accounting.granted(grants, 0).unwrap().unwrap();
+    let request = Admission {
+        attempt: Attempt::new("attempt".to_owned()),
+        identity: Identity {
+            principal: Principal::Account("account".to_owned()),
+            plan: Plan::One,
+            owner_grant: false,
+            installation: None,
+            client: Client::Web,
+        },
+        caller_id: CallerId::new("test_call_identifier_0001".to_owned()).unwrap(),
+        label: "other".to_owned(),
+        requested: ModelClass::Medium,
+        expected_route: ModelRoute {
+            provider: Provider::Anthropic,
+            model: "test".to_owned(),
+            served: ModelClass::Medium,
+        },
+        reservation: Reservation::Text(TextBudget {
+            input_tokens: 10,
+            max_tokens: 10,
+            min_tokens: None,
+            cache: false,
+        }),
+    };
+    let admitted = accounting
+        .route(&scope, &request)
+        .and_then(|route| {
+            accounting.admission(
+                &scope,
+                &request,
+                route,
+                &accounting.fuse(Provider::Anthropic, NanoUsd::ZERO),
+                500,
+            )
+        })
+        .map(|plan| (plan.reservation.nanos(), plan.pins));
+    let allowance = scope.allowance().map(|allowance| {
+        (
+            allowance.limit.nanos(),
+            allowance.used.nanos(),
+            allowance.reserved.nanos(),
+            allowance.remaining.nanos(),
+            allowance.code,
+        )
+    });
+    assert_eq!(
+        (admitted, allowance),
+        (
+            Ok((
+                250_000,
+                vec![Pin {
+                    budget_id: 101,
+                    reserved_before: NanoUsd::ZERO,
+                }]
+            )),
+            Ok((i64::MAX, 0, 0, i64::MAX, StaticCode::Ok)),
+        )
+    );
 }
 
 #[test]
@@ -628,6 +761,7 @@ fn live_slices_price_rounded_turns_and_move_only_incremental_cost() {
             LiveCapacity {
                 applied: NanoUsd::ZERO,
                 held: call.reservation,
+                last_leg: 101,
                 grants: with_room(&[1_000_000_000]),
                 fuse_open: false,
             },
@@ -678,6 +812,7 @@ fn live_slices_price_rounded_turns_and_move_only_incremental_cost() {
             LiveCapacity {
                 applied: slice.to.spent,
                 held: slice.to.held,
+                last_leg: 101,
                 grants: GrantsInForce::default(),
                 fuse_open: false,
             }
@@ -707,6 +842,7 @@ fn live_slices_price_rounded_turns_and_move_only_incremental_cost() {
                 LiveCapacity {
                     applied: NanoUsd::new(918_000_000).unwrap(),
                     held: NanoUsd::new(17_000_000).unwrap(),
+                    last_leg: 101,
                     grants: with_room(&[1_000_000_000]),
                     fuse_open: false,
                 }
@@ -772,29 +908,49 @@ fn a_live_sessions_money_fills_the_grants_its_slices_were_reserved_from_in_order
         audio_seconds: 60,
         turns: 30,
     };
+    let pin = |budget_id: i64, reserved_before: i64| Pin {
+        budget_id,
+        reserved_before: money(reserved_before),
+    };
     assert_eq!(
         [
-            (&[17_000_000][..], false),
-            (&[16_999_999, 17_000_000, 17_000_000], false),
-            (&[16_999_999], false),
-            (&[17_000_000], true),
-            (&[], false),
+            (&[17_000_000][..], 101, false),
+            (&[16_999_999, 17_000_000, 17_000_000], 101, false),
+            (&[0, 17_000_000], 101, false),
+            (&[10_000_000, 17_000_000], 102, false),
+            (&[5_000_000, 5_000_000, 7_000_000], 103, false),
+            (&[16_999_999], 101, false),
+            (&[10_000_000, 6_999_999], 101, false),
+            (&[17_000_000], 101, true),
+            (&[], 101, false),
         ]
-        .map(|(rooms, fuse_open)| progress
+        .map(|(rooms, last_leg, fuse_open)| progress
             .reserve(
                 &call,
                 &price(),
                 LiveCapacity {
                     applied: NanoUsd::ZERO,
                     held: call.reservation,
+                    last_leg,
                     grants: with_room(rooms),
                     fuse_open,
                 },
             )
-            .map(|slice| (slice.reservation.nanos(), slice.budget_id))),
+            .map(|slice| (slice.reservation.nanos(), slice.pins))),
         [
-            Ok((34_000_000, 101)),
-            Ok((34_000_000, 102)),
+            Ok((34_000_000, vec![])),
+            Ok((34_000_000, vec![pin(102, 33_999_999)])),
+            Ok((34_000_000, vec![pin(102, 17_000_000)])),
+            Ok((34_000_000, vec![pin(101, 17_000_000), pin(102, 27_000_000)])),
+            Ok((
+                34_000_000,
+                vec![
+                    pin(101, 17_000_000),
+                    pin(102, 22_000_000),
+                    pin(103, 27_000_000)
+                ]
+            )),
+            Err(StaticCode::SubjectExhausted),
             Err(StaticCode::SubjectExhausted),
             Err(StaticCode::Paused),
             Err(StaticCode::FundingRequired),

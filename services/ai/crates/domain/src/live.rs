@@ -1,4 +1,6 @@
-use crate::{Call, CallState, Capability, Draw, GrantsInForce, ModelPrice, NanoUsd, StaticCode};
+use crate::{
+    Call, CallState, Capability, Draw, GrantsInForce, ModelPrice, NanoUsd, Pin, StaticCode,
+};
 
 pub const LIVE_SLICE: u64 = 60;
 pub const AUDIO_BYTES_PER_SECOND: u64 = 48_000;
@@ -48,12 +50,13 @@ pub struct LiveSlice {
     pub reservation: NanoUsd,
     pub from: Draw,
     pub to: Draw,
-    pub budget_id: i64,
+    pub pins: Vec<Pin>,
 }
 
 pub struct LiveCapacity {
     pub applied: NanoUsd,
     pub held: NanoUsd,
+    pub last_leg: i64,
     pub grants: GrantsInForce,
     pub fuse_open: bool,
 }
@@ -98,9 +101,11 @@ impl LiveProgress {
             return Err(StaticCode::Paused);
         }
         let reservation = price.reserve_audio(self.slice)?;
-        let grant = capacity
-            .grants
-            .grant_for(reservation.checked_sub(call.reservation)?)?;
+        let pins = capacity.grants.pins(
+            reservation.checked_sub(call.reservation)?,
+            call.reservation,
+            Some(capacity.last_leg),
+        )?;
         let cost = price.audio_cost(self.audio_seconds)?;
         if cost < capacity.applied {
             return Err(StaticCode::InvalidRequest);
@@ -115,7 +120,7 @@ impl LiveProgress {
                 spent: cost,
                 held: reservation.checked_sub(cost)?,
             },
-            budget_id: grant.budget_id,
+            pins,
         })
     }
 }
