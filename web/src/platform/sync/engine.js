@@ -1,4 +1,4 @@
-import { IndexedDBStore, WriterSlice, frozen } from './store.js';
+import { IndexedDBStore, StoreOpenFailure, WriterSlice, frozen } from './store.js';
 import { ProductNotices, ScopeObservation } from './observation.js';
 import { TabLeadership } from './leadership.js';
 import { HttpTransport, LiveChannel } from './transport.js';
@@ -42,6 +42,8 @@ const RELOAD_IDLE_MS = 3000;
 const FORMER_REPLICAS_KEPT = 32;
 // The fields whose words a reload would lose while they hold the focus.
 const TEXT_FIELDS = new Set(['text', 'search', 'email', 'url', 'tel', 'password', 'number']);
+// The operation a store that did not open or reopen reports under: its own reason when it names one, else `storage`.
+const openFailure = (error) => (error instanceof StoreOpenFailure ? error.operation : 'storage');
 
 // What a commit, a pull or a frame lands in: the replica's storage, which a re-identify keeps, and the account it is bound
 // to. A sign-in or a sign-out changes it, the sign-in that binds the anon replica in place included (engine.md §7.12).
@@ -169,7 +171,7 @@ export class BrowserSyncEngine {
       await engine.refresh();
       return engine;
     } catch (error) {
-      syncTelemetry(options.telemetry).failure('storage');
+      syncTelemetry(options.telemetry).failure(openFailure(error));
       store?.close();
       throw error;
     }
@@ -1590,7 +1592,7 @@ export class BrowserSyncEngine {
         this.restoration = null;
       } catch (error) {
         if (generation !== this.lifecycleGeneration) throw error;
-        this.telemetry.failure('storage');
+        this.telemetry.failure(openFailure(error));
         const failed = this.restoration;
         this.restoration = null;
         this.close({ persisted: true });

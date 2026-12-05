@@ -226,9 +226,18 @@ function deviceOf(controls, { shared }) {
 
 // The device store's IndexedDB version. Raising it shuts out every older bundle: an older tab's connection closes at the
 // upgrade and an older bundle's open fails, so two versions never hold the store open together (engine.md §7.8).
-// Version 3 adds no object store: it shuts out every bundle older than Undo of an act (§7.3), whose writes would drop
-// the journal's control records and number its waiting slots unbound.
-export const STORE_VERSION = 3;
+// Version 4 keeps cached rows under one index, `type`: generation ranges read the primary key `[generation, id]`, and
+// IndexedDB's commit pays for every index entry a row writes.
+export const STORE_VERSION = 4;
+
+// The device store did not open, for a reason its report names apart from a failing store: `store-version`, the store is
+// of a newer bundle than this one; `store-upgrade`, this bundle's upgrade of an older store aborted and left it as it was.
+export class StoreOpenFailure extends Error {
+  constructor(operation, cause) {
+    super(`sync ${operation}`, { cause });
+    this.operation = operation;
+  }
+}
 
 export class IndexedDBStore {
   constructor(database, keyRange) {
@@ -249,15 +258,19 @@ export class IndexedDBStore {
     if (!indexedDB || !keyRange) throw new Error('sync storage unavailable');
     const database = await new Promise((resolve, reject) => {
       const request = indexedDB.open(name, version);
-      let abandoned = false;
+      let abandoned = false, upgrading = false;
       request.onupgradeneeded = ({ oldVersion }) => {
         const database = request.result, transaction = request.transaction;
         transaction.onabort = () => database.close();
         if (abandoned) { transaction.abort(); return; }
-        if (oldVersion >= 2) return;
+        upgrading = true;
+        if (oldVersion >= 2) {
+          const rows = transaction.objectStore('rows');
+          if (rows.indexNames.contains('generation')) rows.deleteIndex('generation');
+          return;
+        }
         const records = oldVersion === 0 ? database.createObjectStore('records', { keyPath: 'key' }) : transaction.objectStore('records');
         const rows = database.createObjectStore('rows', { keyPath: 'key' });
-        rows.createIndex('generation', 'generation');
         rows.createIndex('type', 'type');
         if (oldVersion === 0) return;
         const pointers = new Map();
@@ -289,7 +302,11 @@ export class IndexedDBStore {
         if (abandoned) { request.result.close(); return; }
         resolve(request.result);
       };
-      request.onerror = () => reject(request.error);
+      request.onerror = () => {
+        if (request.error?.name === 'VersionError') reject(new StoreOpenFailure('store-version', request.error));
+        else if (upgrading) reject(new StoreOpenFailure('store-upgrade', request.error));
+        else reject(request.error);
+      };
       request.onblocked = () => { abandoned = true; reject(new Error('sync storage blocked')); };
     });
     const store = new IndexedDBStore(database, keyRange);

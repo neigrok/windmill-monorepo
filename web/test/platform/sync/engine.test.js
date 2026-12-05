@@ -9,6 +9,7 @@ import { nextPush } from '../../../../packages/api-contract/sync/reference/clien
 import { Cursor } from '../../../../packages/api-contract/sync/reference/core/wire.js';
 import { scopeDigest } from '../../../../packages/api-contract/sync/reference/core/digest.js';
 import { hashText } from '../../../src/platform/sync/core/encoding.js';
+import { STORE_VERSION } from '../../../src/platform/sync/store.js';
 import { jcs, sameJson } from '../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
@@ -385,6 +386,29 @@ test('the engine’s own release, which no caller hears, reports its broken step
     await releaseDue(2);
     assert.deepEqual(env.failures, ['storage', 'storage']);
   } finally { Replica.prototype.entries = entries; engine.close(); }
+});
+
+// A bundle of the version before meets the store this one upgraded; this bundle's own upgrade of a store aborts. Each
+// open fails reporting its own operation once, and the store keeps what it held.
+test('an older bundle meeting a newer store reports store-version, an aborted upgrade store-upgrade, each once, and the store keeps its work', async () => {
+  const env = environment(), engine = await open(env);
+  await engine.commit('self/probe', card('card0001'));
+  const expected = (await engine.store.read()).device.toJSON();
+  engine.close();
+  const older = { open: (name) => env.indexedDB.open(name, STORE_VERSION - 1) };
+  await assert.rejects(BrowserSyncEngine.open({ ...env.options, indexedDB: older }), (error) => error.operation === 'store-version');
+  assert.deepEqual(env.failures, ['store-version']);
+  const newer = { open(name) {
+    const request = env.indexedDB.open(name, STORE_VERSION + 1);
+    request.addEventListener('upgradeneeded', () => { request.transaction.abort(); });
+    return request;
+  } };
+  await assert.rejects(BrowserSyncEngine.open({ ...env.options, indexedDB: newer }), (error) => error.operation === 'store-upgrade');
+  assert.deepEqual(env.failures, ['store-version', 'store-upgrade']);
+  const reopened = await open(env);
+  try {
+    assert.deepEqual({ version: reopened.store.version, device: (await reopened.store.read()).device.toJSON() }, { version: STORE_VERSION, device: expected });
+  } finally { reopened.close(); }
 });
 
 test('dismissing a notice the active replica does not hold answers false, changes nothing and reports nothing', async () => {

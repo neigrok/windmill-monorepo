@@ -83,7 +83,8 @@ test('every event and failure the engine may send has its row in OBSERVABILITY.m
   // A reference event the engine forwards as a failure (`sync-orphan-origin-gone`) is a failure, not a step.
   const sent = [...new Set([...code.matchAll(/(?:event\(|event: |write\()'(sync-[a-z-]+)'/g)].map((match) => match[1]))]
     .filter((name) => !OPERATIONS.has(name.slice('sync-'.length))).sort();
-  const failed = [...new Set([...code.matchAll(/[fF]ailure\('([a-z-]+)'\)/g)].map((match) => match[1]))].sort();
+  // A store that does not open names its operation in its `StoreOpenFailure`, which the engine reports.
+  const failed = [...new Set([...code.matchAll(/[fF]ailure\('([a-z-]+)'[,)]/g)].map((match) => match[1]))].sort();
   assert.deepEqual({ events: named('| Events | Meaning |'), failures: named('| Failure | When |'), sent, failed }, {
     events: [...EVENTS].sort(),
     failures: [...OPERATIONS].map((operation) => `sync-${operation}`).sort(),

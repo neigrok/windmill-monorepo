@@ -170,17 +170,22 @@ IndexedDB store versions are independent of the wire registry version:
 | Store version | Layout | Release evidence |
 |---|---|---|
 | 1 | Control and cache rows together in `records` | Legacy upgrade input; its shipping date is not recorded in the retained Git history. |
-| 2 | Control records plus generation-indexed `rows` | The browser sync release, `082e971d`, dated 2026-10-05; the earliest retained implementation, `76b82e9c` on 2026-10-04, already opens version 2. |
+| 2 | Control records in `records`; cached rows in `rows`, keyed `[generation, id]`, indexed by `generation` and `type` | The browser sync release, `082e971d`, dated 2026-10-05; the earliest retained implementation, `76b82e9c` on 2026-10-04, already opens version 2. |
 | 3 | Version 2's layout, holding Undo of an act's `journal`, `inverse` and `cancellation` control records | Introduced with Undo of an act (engine.md §7.3, K-3). |
+| 4 | Version 3's records; `rows` indexed by `type` alone | Introduced with the `generation` index's removal, 2026-12-05. |
 
-Version 3 changes no object store. It shuts out every bundle older than Undo of an act, whose writes
-would drop the journal's control records and number its waiting inverse slots unbound: such a tab
-closes at the upgrade's `versionchange`, and such a bundle's later open fails with `VersionError`. A
-version-two database upgrades with every record unchanged. A version-one database upgrades in one atomic
-IndexedDB version-change transaction. Every replica's
-confirmed, spent and staged rows move to their cache generations; controls, outboxes, notices and device
-work survive unchanged. An aborted upgrade closes its connection and retains the complete version-one
-store for retry. A blocked open rejects and abandons its request: a later upgrade aborts before migration,
+Version 4 deletes the `generation` index of `rows`, which nothing read: a whole generation is read and
+cleaned along the primary key, and IndexedDB's commit pays for every index entry a row writes. A row
+still carries its `generation`. Version 3 changes no object store; it shuts out every bundle older than
+Undo of an act, whose writes would drop the journal's control records and number its waiting inverse
+slots unbound. Each raise shuts out every older bundle: its open tab closes at the upgrade's
+`versionchange`, and its later open fails with `VersionError`, reported as `sync-store-version`, leaving
+every record and row as they are, while the shell says the device's saved work could not open and to
+reload. A version-two or version-three database upgrades by deleting the index, every record and row
+unchanged. A version-one database upgrades in one atomic IndexedDB version-change transaction. Every
+replica's confirmed, spent and staged rows move to their cache generations; controls, outboxes, notices
+and device work survive unchanged. An aborted upgrade closes its connection, reports
+`sync-store-upgrade` and retains the complete older store for retry. A blocked open rejects and abandons its request: a later upgrade aborts before migration,
 and a late successful connection closes. Open stores close on `versionchange`, and their engine steps aside
 (engine.md §7.8): it releases its tab locks and channel, publishes `upgradeRequired` and `superseded` for the
 shell's update prompt and reloads only when nothing on the screen would be lost. Lock and channel names carry the store version, so a tab of an older version, the
