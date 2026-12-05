@@ -9,6 +9,7 @@ import SyncEngine
 import SyncSchema
 import SyncStore
 import SyncTesting
+import SyncAPI
 @testable import Windmill
 
 // `GET /v1/subscription` as a test plays it: one route for each test's own host, so tests run side by side. Each request
@@ -127,8 +128,7 @@ extension Contract {
   func rig(_ reply: PlayedSubscriptionRoute.Reply, signedIn: Bool = true, deadline: TimeInterval = 10) async throws -> Rig {
     let host = UUID().uuidString.lowercased() + ".invalid"
     let server = JournalModelTransport(), tokens = InMemoryTokenStore(), network = SwitchedConnectivity()
-    let store = try Store.inMemory(registry: SyncSchema.registry, commandResultWrites: JournalWriting.resultWrites,
-                                   pendingDeviceWork: JournalWriting.pendingWork)
+    let store = try Store.inMemory(registry: SyncSchema.registry, deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios, drivesLoops: false), store: store,
                                 transport: server, tokens: tokens, forkGuard: InMemoryForkGuardStore(), clock: .system,
                                 random: SeededRandomSource(seed: 17), connectivity: network)

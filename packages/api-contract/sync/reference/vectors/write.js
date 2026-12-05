@@ -41,6 +41,12 @@ class ServerScript {
     return this;
   }
 
+  // The table the write map's key hook answers from (corpus/README.md, `renameDeviceKeys`).
+  renaming(table) {
+    this.input.renameDeviceKeys = table;
+    return this;
+  }
+
   vector(name) {
     return stepsVector(name, this.input);
   }
@@ -114,6 +120,28 @@ function mergedOrphan(name, origin) {
   return stepsVector(name, { ...script.input, device: orphaned, steps: script.input.steps.slice(at) });
 }
 
+// A start that joins the open run, after an act that wrote device rows keyed by the called id and journaled them for its
+// Undo, under the key table `renames`: a row the run already keys stands before the act.
+function keyedRows(renames) {
+  const title = { scope: 'self/probe', t: 'card', id: 'card0001', slot: { kind: 'field', name: 'title' } };
+  const keyed = { 'picture:run00009': { lap: 2 }, 'picture:run00009-a': { lap: 3 }, 'picture:run00009-b': { lap: 4 }, 'picture:run00009-c': { lap: 5 } };
+  return new ServerScript({ device: device([OPEN_RUN]), server: server([OPEN_RUN]) })
+    .renaming(renames)
+    .add(commitStep([{ op: 'create', t: 'card', id: 'card0001', f: { title: 'Plan' } }], { local: { 'picture:run00001-c': { lap: 1 } } }, 4999))
+    .add({ op: 'commitAct', deviceNow: 5000, segments: [
+      { scope: 'self/probe', changes: [{ op: 'update', t: 'card', id: 'card0001', f: { title: 'Race' } }], opts: { local: { ...keyed, 'picture:other0001': { lap: 9 } } } },
+      { scope: 'self/probe', changes: [], opts: start('run00009') },
+    ], opts: { undo: { version: 1, local: Object.keys(keyed), segments: [{ index: 0, recipes: [{ kind: 'fields', restoreCommand: 'probe.restore', targets: [{ target: title }] }] }] } } })
+    .push(5000)
+    .respond({ serverNow: 5010, tRecv: 5011 })
+    .push(5012)
+    .respond({ serverNow: 5020, tRecv: 5021 })
+    .push(5022)
+    .respond({ serverNow: 5030, tRecv: 5031 });
+}
+
+const rename = (key, to) => ({ product: 'probe', type: 'run', key, to });
+
 export function files() {
   const created = new ServerScript({ device: device([]), server: server([]) })
     .add(commitStep([], start('run00009', 'Go'), 5000))
@@ -158,6 +186,9 @@ export function files() {
       ended.vector('an end map restamps the predicted endedAt and leaves other registers alone'),
       guarded.vector('a later guard naming the predicted stamp follows the map to the server stamp, and its write ticks after it'),
       restamped.vector('a map restamps a queued write of a register it names with a fresh tick of the instance that receives the result, in its actor, though another instance committed the write'),
+      keyedRows([rename('picture:{from}', 'picture:{to}'), rename('picture:{from}-a', 'picture:{to}'), rename('picture:{from}-b', null),
+        rename('picture:{from}-c', 'picture:{to}-c')])
+        .vector('a join moves the device rows keyed by the called id where the key table says, the first by key taking a key two rows move to, drops a row it says to drop, keeps a row already under the key one moves to, and the journal follows each row and loses the rows that went'),
       outgrown().vector('an entry a join map lengthens past a request alone is refused too-large at numbering, with its notice, and never sent'),
       mergedOrphan('a ready orphan a join map refuses target-merged ends with no notice of its own, its content already in the origin\'s notice', 'stored'),
       mergedOrphan('a ready orphan a join map refuses target-merged whose origin notice is gone ends with a notice of its own, its code target-merged, holding its content', 'gone'),

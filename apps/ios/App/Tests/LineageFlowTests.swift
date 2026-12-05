@@ -16,7 +16,7 @@ import Synchronization
 
 @Suite @MainActor struct LineageFlowTests {
   func fixture(_ transport: JournalModelTransport, syncTransport: (any SyncTransport)? = nil, tokens: InMemoryTokenStore = InMemoryTokenStore(), revocations: InMemoryTokenStore = InMemoryTokenStore(), auth: NativeAuth? = nil, seed: UInt64 = 17, connectivity: SwitchedConnectivity = SwitchedConnectivity(), crashPoints: CrashPoints = .none, bindings: [any ProductBinding] = [], telemetry: any Telemetry = NoopTelemetry(), authRetryNow: @escaping () -> Date = Date.init) throws -> AppModel {
-    let store = try Store.inMemory(registry: SyncSchema.registry, crashPoints: crashPoints, commandResultWrites: JournalWriting.resultWrites, pendingDeviceWork: JournalWriting.pendingWork)
+    let store = try Store.inMemory(registry: SyncSchema.registry, crashPoints: crashPoints, deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     let binding = GymBinding()
     let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios), bindings: [binding] + bindings, store: store,
                                 transport: syncTransport ?? transport, tokens: tokens, forkGuard: InMemoryForkGuardStore(),

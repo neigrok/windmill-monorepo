@@ -35,6 +35,8 @@ A workout on the web (web-device-parity §4) is those actions on the browser's c
 what a phone keeps beside them: the four device rows a browser keeps for its open workout, keyed by the session —
 `movementOrder` (the movements in their order), `movement` (the one in hand), `rack` (its load and reps, whether the
 lifter set them, and the slot and plan entry that filled them) and `offer` (the id of the set Log set writes next).
+A start the server joins to the workout already open takes the four rows to the joined session (`renameDeviceKey`, gym's
+write map hook, engine.md §7.7).
 `WorkoutRack` settles them against the workout as it stands: the plan's movements, then any other one logged or added to
 a workout with no plan; the one in hand, else the latest set's; its rack, kept while its slot holds and filled again from
 `Prefill` once a set lands or the plan changes a rack the lifter did not set; and the set on offer, kept while the rack

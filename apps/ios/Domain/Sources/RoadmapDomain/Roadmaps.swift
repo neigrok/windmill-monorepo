@@ -54,6 +54,26 @@ extension ID where E == RoadmapEntry {
   public var made: String { "made:\(description)" }
 }
 
+extension RoadmapEntry {
+  // Engine §7.7 write map step 1's keys for roadmap: a subtree the server joined to the one another device planted under the
+  // same step first. The device's note of what it added there follows to the joined subtree, where its steps went, and
+  // where a note of the joined subtree stands already the two become one (`mergeDeviceRow`), so the device still tells of
+  // each step it added; its row saying it made the subtree goes, as this device did not make the joined one and reads it
+  // as read only once it has pulled it.
+  public static let renameDeviceKey: DeviceKeyRename = { product, key, type, from, to in
+    guard product == "roadmap", type == Self.type else { return key }
+    let minted = ID<RoadmapEntry>(from), joined = ID<RoadmapEntry>(to)
+    if key == minted.made { return nil }
+    return key == LandingNote.key(of: minted) ? LandingNote.key(of: joined) : key
+  }
+
+  public static let mergeDeviceRow: DeviceRowMerge = { product, key, kept, moved in
+    guard product == "roadmap", key.hasPrefix(LandingNote.keyPrefix) else { return kept }
+    let note = LandingNote(row: moved)
+    return LandingNote(row: kept).adding(nodes: note.nodes, edges: note.edges, revived: note.revived, names: note.names).json
+  }
+}
+
 // A roadmap's own words and a root's visibility, the singleton of its tree scope. Its place, its reach, whether its guide
 // is inherited and the roadmap a fork was copied from are the server's.
 public struct RoadmapMeta: Writable {

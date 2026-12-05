@@ -17,7 +17,7 @@ import Synchronization
   func fixture(account: String? = nil, telemetry: any Telemetry = NoopTelemetry()) throws -> (Harness, AppModel) {
     let harness = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: account,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                          commandResultWrites: JournalWriting.resultWrites, pendingDeviceWork: JournalWriting.pendingWork)
+                          deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     let preferences = UserDefaults(suiteName: UUID().uuidString)!
     return (harness, try AppModel(runner: harness.runner, preferences: preferences, telemetry: telemetry))
   }
@@ -25,7 +25,7 @@ import Synchronization
   func inkFixture(account: String? = nil, telemetry: any Telemetry = NoopTelemetry()) throws -> (Harness, JournalModel) {
     let harness = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: account,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                          commandResultWrites: JournalWriting.resultWrites, pendingDeviceWork: JournalWriting.pendingWork)
+                          deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     return (harness, try JournalModel(runner: harness.runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, telemetry: telemetry))
   }
 
@@ -93,7 +93,7 @@ import Synchronization
   @Test func priorWritingRetiresInkEligibilityEvenAfterHistoryIsClearedAndFlagsAreAbsent() throws {
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: nil,
                               rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                              commandResultWrites: JournalWriting.resultWrites, pendingDeviceWork: JournalWriting.pendingWork)
+                              deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     let runner = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
     let pending = PendingClaim(day: try runner.moment().today, claimId: "prior-ink-history", document: PageDocument(body: "Earlier writing."), retirements: [:])
     _ = try engine.replica.commit(Journal.scope, Gesture(changes: [], local: [DeviceWrite(key: pending.key, value: pending.json)]))
@@ -193,7 +193,7 @@ import Synchronization
   @Test(arguments: [false, true]) func existingAnonymousWritingNeverShowsInkWhenPreferenceIsAbsent(saved: Bool) throws {
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: nil,
                               rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                              commandResultWrites: JournalWriting.resultWrites, pendingDeviceWork: JournalWriting.pendingWork)
+                              deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     let runner = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
     let model = try JournalModel(runner: runner, preferences: UserDefaults(suiteName: UUID().uuidString)!)
     model.preferences.set(true, forKey: "journalOpened")
@@ -510,7 +510,7 @@ import Synchronization
     let zone = ChangingZone()
     let harness = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), zone: zone, account: nil,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                          commandResultWrites: JournalWriting.resultWrites, pendingDeviceWork: JournalWriting.pendingWork)
+                          deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     let model = try AppModel(runner: harness.runner, preferences: UserDefaults(suiteName: UUID().uuidString)!)
     model.journal.type("Destination page"); model.journal.save()
     zone.seconds.withLock { $0 = 14 * 3_600 }; model.refresh()
@@ -531,7 +531,7 @@ import Synchronization
     let preferences = UserDefaults(suiteName: UUID().uuidString)!
     func reopen() throws -> AppModel {
       let store = try Store(path: directory.appending(path: "sync.sqlite").path, registry: SyncSchema.registry,
-                            commandResultWrites: JournalWriting.resultWrites, pendingDeviceWork: JournalWriting.pendingWork)
+                            deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
       let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios, drivesLoops: false), store: store, transport: JournalModelTransport(),
                                   tokens: tokens, forkGuard: guardStore, clock: EngineClock(wall: clock, sleeper: ContinuousClock()),
                                   random: SeededRandomSource(seed: 71), connectivity: SwitchedConnectivity())
@@ -550,7 +550,7 @@ import Synchronization
     let zone = ChangingZone()
     let harness = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), zone: zone, account: nil,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                          commandResultWrites: JournalWriting.resultWrites, pendingDeviceWork: JournalWriting.pendingWork)
+                          deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     let model = try AppModel(runner: harness.runner, preferences: UserDefaults(suiteName: UUID().uuidString)!)
     let destination = String(repeating: "A", count: 80_000), draft = String(repeating: "B", count: 80_000)
     model.journal.type(destination); model.journal.save()

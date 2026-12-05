@@ -18,6 +18,22 @@ object NetworkCorpus {
 
     fun handler(registry: Registry): Handler = { input -> run(registry, input) }
 
+    // A vector's `renameDeviceKeys` table as the write map's key hook (corpus/README.md "Client steps"): each `{product, type, key, to}` moves
+    // the row at `key` to `to`, or drops it where `to` is null, `{from}` and `{to}` in either standing for the two ids. Without a table every
+    // row keeps its key.
+    fun deviceHooks(input: Json): DeviceHooks {
+        val table = input["renameDeviceKeys"]?.arr() ?: return DeviceHooks.none
+        return DeviceHooks(renameKey = { product, key, type, from, to ->
+            fun spelled(text: String) = text.replace("{from}", from.json.str()).replace("{to}", to.json.str())
+            val rule = table.firstOrNull { it.member("product").str() == product && it.member("type").str() == type && spelled(it.member("key").str()) == key }
+            when {
+                rule == null -> key
+                rule.member("to") == Json.Null -> null
+                else -> spelled(rule.member("to").str())
+            }
+        })
+    }
+
     private fun run(registry: Registry, input: Json): Json {
         var wall = 0L
         var gestures = 0
@@ -47,7 +63,8 @@ object NetworkCorpus {
             override fun forkGuard() = take("forkGuards").str()
         }
         val limits = ClientCorpus.limits(input)
-        Engine.memory(registry, input.member("device"), clock, identities, current, limits.pushMaxBytes, effectMaxBytes = limits.effectMaxBytes).also { opened = it }.use { engine ->
+        Engine.memory(registry, input.member("device"), clock, identities, current, limits.pushMaxBytes, deviceHooks = deviceHooks(input),
+            effectMaxBytes = limits.effectMaxBytes).also { opened = it }.use { engine ->
             var lastPush: Json? = null
             var lastPull: Json? = null
             var pulledFor: String? = null
@@ -128,6 +145,9 @@ object NetworkCorpus {
                     if (engine.actor != stepActor) current = engine.actor
                     value
                 } catch (_: CommitFailure) {
+                    gestures = beforeGestures; consumed.putAll(beforeConsumed); current = beforeActor
+                    Json.objectOf("throws" to Json.of(true))
+                } catch (_: ProductHookFailure) {
                     gestures = beforeGestures; consumed.putAll(beforeConsumed); current = beforeActor
                     Json.objectOf("throws" to Json.of(true))
                 } catch (_: TransitionError) {

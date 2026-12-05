@@ -10,7 +10,7 @@ enum JournalHandlers {
   static let scope = ScopeRef.product("journal")
 
   static func client(_ input: JSON) throws -> JSON {
-    var answer = try ClientSteps.run(input, registry: registry) { PlannedDevice($0, registry: registry, limits: $1) }.asObject()
+    var answer = try ClientSteps.run(input, registry: registry) { PlannedDevice($0, registry: registry, limits: $1, deviceHooks: $2) }.asObject()
     answer["events"] = answer["events"] ?? []
     answer["telemetry"] = answer["telemetry"] ?? []
     let steps = try input.member("steps").asArray(), returns = try answer.member("returns").asArray()
@@ -61,7 +61,7 @@ enum JournalHandlers {
     let skewMs = try input["skewMs"]?.asInteger() ?? 0
     let identities = try QueuedIdentities(["ids": ["rp_00000000000000000000000000000002"], "actors": [.string(ClientSteps.actor)]])
     var instance = Instance(actor: try Stamp.Actor(ClientSteps.actor), deviceNow: now, appVersion: "1")
-    var device = PlannedDevice(LoadedDevice(meta: DeviceMeta(), active: try input.member("replica").asString(), replicas: [.fresh(ReplicaMeta(replica: try input.member("replica").asString(), state: .anon))]), registry: registry, limits: Limits(), commandResultWrites: resultWrites, pendingDeviceWork: pendingWork)
+    var device = PlannedDevice(LoadedDevice(meta: DeviceMeta(), active: try input.member("replica").asString(), replicas: [.fresh(ReplicaMeta(replica: try input.member("replica").asString(), state: .anon))]), registry: registry, limits: Limits(), deviceHooks: DeviceHooks(commandResultWrites: resultWrites, pendingWork: pendingWork))
     let rules: any ServerRules = serverRegistry.products.count == 1 ? JournalServerRules() : ComposedServerRules.windmill(registry: serverRegistry)
     var server = ModelServer(registry: serverRegistry, rules: rules, state: try ServerState(json: input.member("server")))
     var trace: [JSON] = []
@@ -71,7 +71,7 @@ enum JournalHandlers {
       return ClientSteps.json(try device.commit(gesture, in: scope, instance: instance, identities: identities)!)
     }
     func restart() throws {
-      device = PlannedDevice(try LoadedDevice(json: device.dump(), registry: registry), registry: registry, limits: Limits(), commandResultWrites: resultWrites, pendingDeviceWork: pendingWork)
+      device = PlannedDevice(try LoadedDevice(json: device.dump(), registry: registry), registry: registry, limits: Limits(), deviceHooks: DeviceHooks(commandResultWrites: resultWrites, pendingWork: pendingWork))
     }
     func pushResult(_ response: JSON, request: PushRequest, at: Int64) throws {
       instance.deviceNow = now + at + skewMs
@@ -143,7 +143,7 @@ enum JournalHandlers {
         let limits = Limits(pushMaxBytes: 1)
         let outcome = try CommitPlanner(registry: registry, limits: limits).commit(gesture, in: scope, to: &loaded, as: instance, identities: identities, gestureIdTaken: false)
         // The failed local commit retains the original durable device, including the pending draft.
-        device = PlannedDevice(try LoadedDevice(json: replacingActive(loaded, in: device.dump()), registry: registry), registry: registry, limits: Limits(), commandResultWrites: resultWrites, pendingDeviceWork: pendingWork)
+        device = PlannedDevice(try LoadedDevice(json: replacingActive(loaded, in: device.dump()), registry: registry), registry: registry, limits: Limits(), deviceHooks: DeviceHooks(commandResultWrites: resultWrites, pendingWork: pendingWork))
         return ClientSteps.json(outcome)
       }
       return try commit(gesture, at: at)

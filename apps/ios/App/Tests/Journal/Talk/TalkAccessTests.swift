@@ -11,6 +11,7 @@ import SyncSchema
 import SyncStore
 import SyncTesting
 import WindmillPlatform
+import SyncAPI
 @testable import Windmill
 
 // The pass door and the AI service as a test plays them: each request kept, and each route answered by the next of its
@@ -104,8 +105,7 @@ extension Contract {
            wait: Duration = .seconds(10), server origin: String? = nil) async throws -> Rig {
     let host = UUID().uuidString.lowercased() + ".invalid"
     let server = JournalModelTransport(), tokens = InMemoryTokenStore(), network = SwitchedConnectivity()
-    let store = try Store.inMemory(registry: SyncSchema.registry, commandResultWrites: JournalWriting.resultWrites,
-                                   pendingDeviceWork: JournalWriting.pendingWork)
+    let store = try Store.inMemory(registry: SyncSchema.registry, deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios, drivesLoops: false), store: store,
                                 transport: server, tokens: tokens, forkGuard: InMemoryForkGuardStore(), clock: .system,
                                 random: SeededRandomSource(seed: 17), connectivity: network)

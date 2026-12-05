@@ -106,7 +106,7 @@ class CoachTurnsLiveWireTests {
     private fun Wire.phone(name: String, token: String?, telemetry: Telemetry, scope: CoroutineScope, existing: Boolean = false): Phone {
         val file = File(evidence, "$name.sqlite")
         if (!existing) file.delete()
-        val engine = AndroidSqlite.open(file, SyncSchema.registry, initial, clock, ids, ids.actorID(), rewriteDeviceValue = EngineTraining.rewriteDeviceValue)
+        val engine = AndroidSqlite.open(file, SyncSchema.registry, initial, clock, ids, ids.actorID(), deviceHooks = DeviceHooks(rewriteValue = EngineTraining.deviceHooks.rewriteValue))
         val prefs = context.getSharedPreferences("wire-installation-$name", Context.MODE_PRIVATE)
         if (!existing) assertTrue(prefs.edit().clear().commit())
         val kept = object : KeptValues {

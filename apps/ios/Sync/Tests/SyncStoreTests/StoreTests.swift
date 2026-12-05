@@ -321,7 +321,7 @@ struct StoreTests {
       return [DeviceWrite(key: "rack", value: .array(((try? rows["rack"]?.asArray()) ?? []) + [status]))]
     }
     try Self.inFreshDirectory { path in
-      let seed = try Store(path: path, registry: Self.probe, commandResultWrites: callbacks)
+      let seed = try Store(path: path, registry: Self.probe, deviceHooks: DeviceHooks(commandResultWrites: callbacks))
       _ = try seed.write(.firstLaunch) { _ in Planned((), try Self.seed()) }
       _ = try seed.commit(Gesture(changes: (1...2).map { .put("day", RecordID("2026-09-0\($0)"), present: true, ["score": JSON($0)]) }, gestureId: "days"),
         in: Self.scope, instance: Self.at(5000), identities: try Self.none())
@@ -340,13 +340,13 @@ struct StoreTests {
       let resultStep = steps.next(sizes: sizes)
       let first = try #require(resultStep)
       let point: CrashPoint = committed ? .afterCommit(.results) : .beforeCommit(.results)
-      let killing = try Store(path: path, registry: Self.probe, crashPoints: CrashPoints { if $0 == point { throw Killed() } }, commandResultWrites: callbacks)
+      let killing = try Store(path: path, registry: Self.probe, crashPoints: CrashPoints { if $0 == point { throw Killed() } }, deviceHooks: DeviceHooks(commandResultWrites: callbacks))
       let identities = { try QueuedIdentities(["ids": ["rp_2"], "actors": ["r_bbbbbbbbbbbb"]]) }
       var instance = Self.at(5020)
       #expect(throws: Killed.self) {
         try killing.apply(first, replica: "rp_1", instance: &instance, timing: .steady(send: 5010, recv: 5020), identities: identities())
       }
-      let reopened = try Store(path: path, registry: Self.probe, commandResultWrites: callbacks)
+      let reopened = try Store(path: path, registry: Self.probe, deviceHooks: DeviceHooks(commandResultWrites: callbacks))
       if !committed {
         #expect(try reopened.read { try $0.device(rows: true).json } == before)
         _ = try reopened.apply(first, replica: "rp_1", instance: &instance, timing: .steady(send: 5010, recv: 5020), identities: identities())

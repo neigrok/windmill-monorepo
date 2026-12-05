@@ -49,9 +49,7 @@ class EngineLifecycleStoreTests {
         Account("https://windmill.works", id?.let { User(it, "$it@example.com") }, verified = verified)
     private fun engine(snapshot: Json? = null) = Engine.memory(SyncSchema.registry, snapshot,
         clock = object : EngineClock { override fun now() = clockMs },
-        intentResultWrites = EngineTraining.intentResultWrites,
-        pendingDeviceWork = WorkoutImports.pendingDeviceWork,
-        rewriteDeviceValue = WorkoutImports.rewriteDeviceValue)
+        deviceHooks = EngineTraining.deviceHooks)
     private data class Room(val gym: EngineTraining, val store: TrainingStore)
     private fun TestScope.room(engine: Engine): Room {
         val gym = EngineTraining(engine)

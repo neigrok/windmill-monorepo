@@ -280,7 +280,7 @@ internal fun Engine.applyIntentResultDeviceWrites(replica: ReplicaState, intent:
     result: PushResult, epoch: String) {
     val product = registry.product(intent.scope) ?: return
     val rows = replica.device[product]?.obj().orEmpty().toMutableMap()
-    for (write in productHook { intentResultWrites(intent, result, epoch, gestureId, rows.toMap()) }) {
+    for (write in productHook { deviceHooks.intentResultWrites(intent, result, epoch, gestureId, rows.toMap()) }) {
         if (registry.products[product]?.get("device")?.obj()?.values?.none { Pattern(it.member("keyPattern").str()).matches(write.key) } != false)
             throw works.windmill.sync.api.CommitFailure.malformed("device-key")
         if (write.value == null) rows.remove(write.key) else rows[write.key] = write.value!!

@@ -2,6 +2,7 @@ import Foundation
 import DomainKit
 import JournalDomain
 import GymDomain
+import RoadmapDomain
 import SyncAPI
 import SyncCore
 import SyncEngine
@@ -212,8 +213,7 @@ final class AppRuntime {
     let storage = try ProtectedStorage(directory: storageDirectory, telemetry: telemetry)
     do {
       store = try Store(path: storage.databasePath, registry: SyncSchema.registry, crashPoints: RoadmapFixture.faults(settings),
-                        rewriteDeviceValue: ImportCoachRoutineBatch.rewriteDeviceValue,
-                        commandResultWrites: Self.commandResultWrites, pendingDeviceWork: JournalWriting.pendingWork)
+                        deviceHooks: Self.deviceHooks)
     } catch {
       telemetry.failure("storage_open", kind: Store.failureKind(error) ?? "storage")
       throw error
@@ -283,6 +283,17 @@ final class AppRuntime {
   nonisolated static let commandResultWrites: CommandResultDeviceWrites = { command, result, epoch, rows in
     JournalWriting.resultWrites(command, result, epoch, rows) + RoutineRemovalReceipt.resultWrites(command, result, epoch, rows)
   }
+
+  // What every product does to its own device rows as the engine applies the server's answers: gym's coach-import
+  // receipts follow a joined routine or movement; each product's key for a row keyed by a write map's joined id, in turn,
+  // until one drops it, and roadmap's two landing notes become one (engine §7.7); the result writes above; and the
+  // journal's unsaved work.
+  nonisolated static let deviceHooks = DeviceHooks(
+    rewriteValue: ImportCoachRoutineBatch.rewriteDeviceValue,
+    renameKey: { product, key, type, from, to in
+      [WorkoutWalk.renameDeviceKey, RoadmapEntry.renameDeviceKey].reduce(key) { kept, rename in kept.flatMap { rename(product, $0, type, from, to) } }
+    },
+    mergeRow: RoadmapEntry.mergeDeviceRow, commandResultWrites: commandResultWrites, pendingWork: JournalWriting.pendingWork)
 
   func prepareRevocation(account: String) throws -> String? {
     guard let token = tokens.token(for: account) else { return nil }

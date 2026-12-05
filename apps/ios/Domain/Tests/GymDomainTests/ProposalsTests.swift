@@ -38,7 +38,7 @@ struct ProposalsTests {
   static let after = [RoutineEntry(exerciseId: exerciseId, sets: [SetTarget(reps: 5, weightKg: 85)], restSeconds: 120)]
 
   static func phone() throws -> Harness {
-    let h = Harness(registry: SyncSchema.registry, start: Instant(ms: now), rules: GymServerRules(), commandResultWrites: RoutineRemovalReceipt.resultWrites)
+    let h = Harness(registry: SyncSchema.registry, start: Instant(ms: now), rules: GymServerRules(), deviceHooks: DeviceHooks(commandResultWrites: RoutineRemovalReceipt.resultWrites))
     _ = try h.runner.run(CreateExercise(Exercise(id: exerciseId, name: "Bench", pattern: "press", equipment: "barbell", stepKg: 2.5)))
     var routine = Draft(new: Routine(id: routineId, name: "Strength", entries: before))
     try #require(saved(h.runner.save(&routine, SaveRoutine.self)))

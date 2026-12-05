@@ -106,8 +106,7 @@ internal class EngineRoomFixture(
     private var nextSession = mintedSessions
     private val engineClock = object : EngineClock { override fun now() = now }
     val engine = createEngine?.invoke(snapshot, engineClock) ?: Engine.memory(SyncSchema.registry, snapshot, clock = engineClock,
-        intentResultWrites = EngineTraining.intentResultWrites, pendingDeviceWork = WorkoutImports.pendingDeviceWork,
-        rewriteDeviceValue = WorkoutImports.rewriteDeviceValue)
+        deviceHooks = EngineTraining.deviceHooks)
     val training = EngineTraining(engine, writeAuthority = writeAuthority)
     val coachTurns: CoachTurns? = coachServer?.let { server ->
         val dispatcher = scope.coroutineContext[ContinuationInterceptor] as CoroutineDispatcher

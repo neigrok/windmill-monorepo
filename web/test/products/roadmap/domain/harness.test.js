@@ -8,6 +8,7 @@ import { ChangeKind, DeleteKind, RoadmapKind } from '../../../../src/products/ro
 import { landingOf } from '../../../../src/products/roadmap/domain/landing.js';
 import { ChangeStep, CreateStep, DeleteStep, RoadmapStep } from '../../../../src/products/roadmap/domain/steps.js';
 import { RoadmapScopes } from '../../../../src/products/roadmap/domain/roadmapRules.js';
+import { mergeDeviceRow, renameDeviceKey } from '../../../../src/products/roadmap/domain/records.js';
 import { Harness } from '../../../platform/domain-kit/harness.js';
 import { roadmapRegistry } from './vectors.js';
 import { RoadmapProduct } from '../../../../../packages/api-contract/sync/reference/roadmap/product.js';
@@ -232,6 +233,59 @@ test('a subtree made with no connection lands as the server plants it, and a vis
     await a.sync();
     assert.deepEqual(a.server.row(`tree:${subtree}`, 'meta', 'meta').f.reach[0], 'public');
     assert.deepEqual(drawn().meta, [[tree, 1, 'public']]);
+  } finally {
+    a.close();
+  }
+});
+
+test('a subtree the server joins to the one another device planted under the step first takes the device\'s note of what it added there, and the device no longer says it made one', async () => {
+  const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account, deviceHooks: { renameDeviceKey, mergeDeviceRow } });
+  try {
+    const tree = committed(await a.runner.runAct(new CreateRoadmap('Learn Rust'))).result.tree;
+    const basics = committed(await a.runner.runAct(new CreateStep(tree, { label: 'Basics' }))).result;
+    for (const scope of [RoadmapScopes.tree(tree), RoadmapScopes.overlay(tree)]) a.observe(scope);
+    await a.sync();
+    const b = await a.device();
+    await b.sync();
+    const planted = committed(await b.runner.runAct(new CreateSubtree(tree, basics))).result.subtree;
+    assert.equal(await b.senderStep(), true);
+
+    const minted = committed(await a.runner.runAct(new CreateSubtree(tree, basics))).result.subtree;
+    const knots = committed(await a.runner.runAct(new CreateStep(minted, { label: 'Knots' }))).result;
+    assert.notEqual(minted, planted);
+    for (const scope of [RoadmapScopes.tree(planted), RoadmapScopes.overlay(planted)]) a.observe(scope);
+    await a.sync();
+
+    const rows = a.runner.read(RoadmapScopes.account, (read) => ({ ...read.devices('made:'), ...read.devices('landing:') }));
+    assert.deepEqual(rows, { [RoadmapScopes.made(tree)]: {},
+      [RoadmapScopes.landing(tree)]: { nodes: [basics], edges: [], revived: [], names: [] },
+      [RoadmapScopes.landing(planted)]: { nodes: [knots], edges: [], revived: [], names: [] } });
+    assert.deepEqual(steps(a, planted), [knots]);
+  } finally {
+    a.close();
+  }
+});
+
+test('a subtree the server joins to one the device already holds a note of joins the two notes, so it still tells of the steps it added', async () => {
+  const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account, deviceHooks: { renameDeviceKey, mergeDeviceRow } });
+  try {
+    const tree = committed(await a.runner.runAct(new CreateRoadmap('Learn Rust'))).result.tree;
+    const basics = committed(await a.runner.runAct(new CreateStep(tree, { label: 'Basics' }))).result;
+    for (const scope of [RoadmapScopes.tree(tree), RoadmapScopes.overlay(tree)]) a.observe(scope);
+    await a.sync();
+    const b = await a.device();
+    await b.sync();
+    const planted = committed(await b.runner.runAct(new CreateSubtree(tree, basics))).result.subtree;
+    assert.equal(await b.senderStep(), true);
+
+    await a.engine.commit(RoadmapScopes.account, [], { local: { [RoadmapScopes.landing(planted)]: { nodes: ['earlier1'], edges: [], revived: ['back0001'], names: [] } } });
+    const minted = committed(await a.runner.runAct(new CreateSubtree(tree, basics))).result.subtree;
+    const knots = committed(await a.runner.runAct(new CreateStep(minted, { label: 'Knots' }))).result;
+    for (const scope of [RoadmapScopes.tree(planted), RoadmapScopes.overlay(planted)]) a.observe(scope);
+    await a.sync();
+
+    assert.deepEqual(a.runner.read(RoadmapScopes.account, (read) => ({ minted: read.device(RoadmapScopes.landing(minted)), planted: read.device(RoadmapScopes.landing(planted)) })),
+      { minted: null, planted: { nodes: ['earlier1', knots], edges: [], revived: ['back0001'], names: [] } });
   } finally {
     a.close();
   }

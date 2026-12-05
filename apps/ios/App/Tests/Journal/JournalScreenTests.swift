@@ -51,7 +51,7 @@ nonisolated final class ClockCountingReplica: Replica {
     func clockReadsOfOneRender(pastPages count: Int) async throws -> Int {
       let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: nil,
                                  rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                                 commandResultWrites: JournalWriting.resultWrites, pendingDeviceWork: JournalWriting.pendingWork)
+                                 deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
       let replica = ClockCountingReplica(engine.replica)
       let runner = ActionRunner(replica: replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
       for _ in 0..<count {

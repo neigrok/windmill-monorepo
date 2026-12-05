@@ -29,37 +29,29 @@ public final class Store: Sendable {
     }
   }
 
-  // A file store: a `DatabasePool` in WAL mode. `rewriteDeviceValue` is the products' hook for a write map's joined id
-  // in their device rows (§7.7 write map step 1).
+  // A file store: a `DatabasePool` in WAL mode. `deviceHooks` are what the products do to their own device rows as the
+  // engine applies the server's answers (§7.7 write map step 1, command results) and asks the seat's questions.
   public convenience init(path: String, registry: Registry, limits: Limits = Limits(), crashPoints: CrashPoints = .none,
-                          rewriteDeviceValue: @escaping DeviceValueRewrite = PushPlanner.keepDeviceValue,
-                          commandResultWrites: @escaping CommandResultDeviceWrites = { _, _, _, _ in [] },
-                          pendingDeviceWork: @escaping PendingDeviceWork = { _, _ in [] }, restampWrite: RestampWrite? = nil) throws {
+                          deviceHooks: DeviceHooks = .none, restampWrite: RestampWrite? = nil) throws {
     try self.init(writer: DatabasePool(path: path, configuration: Schema.configuration()), registry: registry, limits: limits,
-                  crashPoints: crashPoints, rewriteDeviceValue: rewriteDeviceValue, commandResultWrites: commandResultWrites,
-                  pendingDeviceWork: pendingDeviceWork, restampWrite: restampWrite)
+                  crashPoints: crashPoints, deviceHooks: deviceHooks, restampWrite: restampWrite)
   }
 
   // The same schema, migrations and writer over one in-memory connection, for the step-mode harness.
   public static func inMemory(registry: Registry, limits: Limits = Limits(), crashPoints: CrashPoints = .none,
-                              rewriteDeviceValue: @escaping DeviceValueRewrite = PushPlanner.keepDeviceValue,
-                              commandResultWrites: @escaping CommandResultDeviceWrites = { _, _, _, _ in [] },
-                              pendingDeviceWork: @escaping PendingDeviceWork = { _, _ in [] }, restampWrite: RestampWrite? = nil) throws -> Store {
+                              deviceHooks: DeviceHooks = .none, restampWrite: RestampWrite? = nil) throws -> Store {
     try Store(writer: DatabaseQueue(configuration: Schema.configuration()), registry: registry, limits: limits, crashPoints: crashPoints,
-              rewriteDeviceValue: rewriteDeviceValue, commandResultWrites: commandResultWrites, pendingDeviceWork: pendingDeviceWork,
-              restampWrite: restampWrite)
+              deviceHooks: deviceHooks, restampWrite: restampWrite)
   }
 
   // `restampWrite` nil takes the one the SQLite under `writer` allows (`RestampWrite.allowed`).
-  init(writer: any DatabaseWriter, registry: Registry, limits: Limits, crashPoints: CrashPoints,
-       rewriteDeviceValue: @escaping DeviceValueRewrite, commandResultWrites: @escaping CommandResultDeviceWrites,
-       pendingDeviceWork: @escaping PendingDeviceWork, restampWrite: RestampWrite?) throws {
+  init(writer: any DatabaseWriter, registry: Registry, limits: Limits, crashPoints: CrashPoints, deviceHooks: DeviceHooks,
+       restampWrite: RestampWrite?) throws {
     self.writer = writer
     self.registry = registry
     self.limits = limits
     self.crashPoints = crashPoints
-    planners = Planners(registry: registry, limits: limits, rewriteDeviceValue: rewriteDeviceValue, commandResultWrites: commandResultWrites,
-                        pendingDeviceWork: pendingDeviceWork)
+    planners = Planners(registry: registry, limits: limits, deviceHooks: deviceHooks)
     self.restampWrite = try restampWrite ?? RestampWrite.allowed(bySQLite: writer.read { try String.fetchOne($0, sql: "SELECT sqlite_version()") ?? "" })
     try Schema.migrator(crashPoints: crashPoints).migrate(writer)
     unreadAtOpen = try writer.write { db in
@@ -199,13 +191,12 @@ struct Planners: Sendable {
   let lifecycle: ReplicaLifecycle
   let inverses: Inverses
 
-  init(registry: Registry, limits: Limits, rewriteDeviceValue: @escaping DeviceValueRewrite, commandResultWrites: @escaping CommandResultDeviceWrites,
-       pendingDeviceWork: @escaping PendingDeviceWork) {
+  init(registry: Registry, limits: Limits, deviceHooks: DeviceHooks) {
     commits = CommitPlanner(registry: registry, limits: limits)
     hold = Hold(registry: registry)
-    pushes = PushPlanner(registry: registry, limits: limits, rewriteDeviceValue: rewriteDeviceValue, commandResultWrites: commandResultWrites)
+    pushes = PushPlanner(registry: registry, limits: limits, hooks: deviceHooks)
     pages = PageApplier(registry: registry)
-    lifecycle = ReplicaLifecycle(registry: registry, pendingDeviceWork: pendingDeviceWork)
+    lifecycle = ReplicaLifecycle(registry: registry, pendingDeviceWork: deviceHooks.pendingWork)
     inverses = Inverses(registry: registry)
   }
 }

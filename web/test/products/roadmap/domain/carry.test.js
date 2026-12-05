@@ -40,7 +40,7 @@ const committed = (outcome) => {
 };
 
 async function phone() {
-  return Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account, rewriteDeviceValue });
+  return Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account, deviceHooks: { rewriteDeviceValue } });
 }
 
 const records = (a, scope, type) => a.runner.read(scope, (read) => read.views.visible('drawn', type.type))

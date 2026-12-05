@@ -31,7 +31,7 @@ struct CorpusTests {
     step["dieAfter"] = 2
     steps[index] = .object(step)
     input["steps"] = .array(steps)
-    let answer = try ClientSteps.run(.object(input), registry: Handlers.probe) { PlannedDevice($0, registry: Handlers.probe, limits: $1) }
+    let answer = try ClientSteps.run(.object(input), registry: Handlers.probe) { PlannedDevice($0, registry: Handlers.probe, limits: $1, deviceHooks: $2) }
     #expect(try answer.member("returns").asArray()[index] == [["scope": "self/probe", "outcome": "unsettled"]])
     let outbox = try answer.member("device").member("replicas").asArray()[0].member("outbox").asArray()
     #expect(try outbox.map { "\(try $0.member("localId").asString()) \(try $0.member("state").asString())" } == ["g3/0 acked"])

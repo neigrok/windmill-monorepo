@@ -1305,6 +1305,70 @@ test('a join renames the id it mapped in the product\'s device rows and in the r
   engine.close();
 });
 
+test('a join moves the rows keyed by the id it mapped, and the rows an act journals, to the key the product\'s hook answers', async () => {
+  const env = environment();
+  env.options.renameDeviceKey = (product, key, type, from, to) => {
+    if (product !== 'probe' || type !== 'run') return key;
+    if (key === `picture:${from}`) return `picture:${to}`;
+    return key === `picture:${from}-copy` ? null : key;
+  };
+  const engine = await open(env);
+  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  const start = (id) => ({ cmd: { name: 'probe.start', args: { id, startedAt: env.timers.time, join: true } },
+    predict: [{ op: 'create', t: 'run', id, f: { startedAt: env.timers.time } }] });
+  await engine.commit('self/probe', card(), start('run00001'));
+  await engine.send();
+  await engine.commitAct([
+    { scope: 'self/probe', changes: [{ op: 'update', t: 'card', id: 'card0001', f: { title: 'renamed' } }],
+      opts: { local: { 'picture:run00002': { lap: 2 }, 'picture:run00002-copy': { lap: 2 }, 'picture:other0001': { lap: 9 } } } },
+    { scope: 'self/probe', changes: [], opts: start('run00002') },
+  ], { undo: { version: 1, local: ['picture:run00002', 'picture:run00002-copy'], segments: [{ index: 0, recipes: [{ kind: 'fields',
+    restoreCommand: 'probe.restore', targets: [{ target: { scope: 'self/probe', t: 'card', id: 'card0001', slot: { kind: 'field', name: 'title' } } }] }] }] } });
+  await engine.send();
+  await engine.send();
+
+  const replica = engine.device.activeReplica;
+  assert.equal(replica.entries().find((entry) => entry.intent.cmd?.args.id === 'run00002').writeTargets[0].id, 'run00001',
+    'the server joined the second start to the first run');
+  assert.deepEqual({ rows: replica.deviceRows('probe'), journaled: replica.journal.flatMap((act) => act.local ?? []) }, {
+    rows: { 'picture:run00001': { lap: 2 }, 'picture:other0001': { lap: 9 } },
+    journaled: [{ product: 'probe', key: 'picture:run00001', before: null, written: { lap: 2 } }],
+  });
+  assert.deepEqual((await engine.store.read()).device.activeReplica.deviceRows('probe'), replica.deviceRows('probe'));
+  engine.close();
+});
+
+test('a join merges a row moved onto a key a row holds through the product\'s merge hook, keeps the row there without one, and reports a key the product declares no row for as the hook\'s failure', async () => {
+  const run = async (hooks) => {
+    const env = environment();
+    Object.assign(env.options, hooks);
+    const engine = await open(env);
+    env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+    const start = (id, local) => ({ cmd: { name: 'probe.start', args: { id, startedAt: env.timers.time, join: true } },
+      predict: [{ op: 'create', t: 'run', id, f: { startedAt: env.timers.time } }], local });
+    await engine.commit('self/probe', card(), start('run00001', { 'picture:run00001': { lap: 1 } }));
+    await engine.send();
+    await engine.commit('self/probe', [], start('run00002', { 'picture:run00002': { lap: 2 } }));
+    await engine.send();
+    await engine.send();
+    return { engine, env };
+  };
+  const follow = (product, key, type, from, to) => (key === `picture:${from}` ? `picture:${to}` : key);
+  const kept = await run({ renameDeviceKey: follow });
+  assert.deepEqual(kept.engine.device.activeReplica.deviceRows('probe'), { 'picture:run00001': { lap: 1 } });
+  kept.engine.close();
+
+  const merged = await run({ renameDeviceKey: follow, mergeDeviceRow: (product, key, held, moved) => ({ laps: [held.lap, moved.lap] }) });
+  assert.deepEqual(merged.engine.device.activeReplica.deviceRows('probe'), { 'picture:run00001': { laps: [1, 2] } });
+  merged.engine.close();
+
+  const undeclared = await run({ renameDeviceKey: (product, key, type, from) => (key === `picture:${from}` ? `nowhere:${from}` : key) });
+  const second = undeclared.engine.device.activeReplica.entries().find((entry) => entry.intent.cmd?.args.id === 'run00002');
+  assert.deepEqual({ state: second.state, rows: undeclared.engine.device.activeReplica.deviceRows('probe'), failures: undeclared.env.failures },
+    { state: 'sent', rows: { 'picture:run00001': { lap: 1 }, 'picture:run00002': { lap: 2 } }, failures: ['hook'] });
+  undeclared.engine.close();
+});
+
 test('changed-epoch successes and product receipts commit together, survive reload, and discard only untrusted refusals', async () => {
   const env = environment();
   let engine = await open(env);

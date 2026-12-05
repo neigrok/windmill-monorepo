@@ -9,6 +9,7 @@ import SyncEngine
 import SyncModelServer
 import SyncSchema
 import SyncTesting
+import SyncAPI
 @testable import Windmill
 
 @MainActor final class JournalEchoServiceFake: JournalEchoServing {
@@ -651,7 +652,7 @@ import SyncTesting
     let fixture = Fixture(); defer { fixture.close() }
     let harness = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                          commandResultWrites: JournalWriting.resultWrites, pendingDeviceWork: JournalWriting.pendingWork)
+                          deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     let journal = try JournalModel(runner: harness.runner, preferences: fixture.preferences, echoService: fixture.service)
     defer { journal.saveTask?.cancel(); journal.echoes.suspend() }
     journal.echoes.activate(JournalEchoAccess(account: "account-a", today: journal.today.text, available: true))

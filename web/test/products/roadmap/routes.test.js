@@ -23,6 +23,6 @@ test('every roadmap room reads the device’s copy: the page of the person’s r
   const workflows = new URL('../../../../.github/workflows/', import.meta.url);
   const setting = readdirSync(workflows).filter((name) => readFileSync(new URL(name, workflows), 'utf8').includes('VITE_ROADMAP_REPLICA_ROOM'));
   assert.deepEqual({ roadmaps: roadmaps.props, inRoom: roadmaps.inRoom, sync: Object.keys(roadmapRoutes.sync).sort(), setting },
-    { roadmaps: {}, inRoom: true, sync: ['adoptionAnswer', 'rewriteDeviceValue', 'signInWords', 'signOutWords'], setting: [] });
+    { roadmaps: {}, inRoom: true, sync: ['adoptionAnswer', 'mergeDeviceRow', 'renameDeviceKey', 'rewriteDeviceValue', 'signInWords', 'signOutWords'], setting: [] });
   assert.equal(roadmapRoutes.render({ hash: '#/app/t_mine', pathname: '/', search: '' }).props.replica, undefined);
 });

@@ -60,7 +60,7 @@ class CoachRoutineImportsTests {
     @get:Rule val temporary = TemporaryFolder()
     private fun engine(initial: Json? = null) = Engine.memory(SyncSchema.registry, initial,
         clock = object : EngineClock { override fun now() = 1_800_000_000_000L },
-        rewriteDeviceValue = EngineTraining.rewriteDeviceValue)
+        deviceHooks = DeviceHooks(rewriteValue = EngineTraining.deviceHooks.rewriteValue))
     private fun routine(name: String, movement: String = "bench-press", reps: Int = 5) = CoachOnboardingResponse.Routine(name, listOf(CoachOnboardingResponse.Entry(movement,
         listOf(CoachOnboardingResponse.Target(reps, 0.0)), 90)))
     private fun record(replica: String, routines: List<CoachOnboardingResponse.Routine> = listOf(routine("Upper"))) = CoachOnboardingRecord("anonymous:fixture", "original-chat", replica,
@@ -203,15 +203,15 @@ class CoachRoutineImportsTests {
 
     @Test fun adoptionHookRewritesOnlyRecordReferencesAndPreservesTheFingerprintAndOtherReceipts() {
         val receipt = CoachImportReceipt("result", "a".repeat(64), listOf(Id("routineA", Routine), Id("routineB", Routine)), listOf(Id("movement1", Exercise)))
-        val routine = EngineTraining.rewriteDeviceValue("gym", CoachRoutineImports.receiptKey("result"), receipt.json,
+        val routine = EngineTraining.deviceHooks.rewriteValue("gym", CoachRoutineImports.receiptKey("result"), receipt.json,
             Gym.Types.routine, RecordID("routineA"), RecordID("adopted-routine"))
-        val movement = EngineTraining.rewriteDeviceValue("gym", CoachRoutineImports.receiptKey("result"), routine,
+        val movement = EngineTraining.deviceHooks.rewriteValue("gym", CoachRoutineImports.receiptKey("result"), routine,
             Gym.Types.exercise, RecordID("movement1"), RecordID("adopted-movement"))
         assertEquals(receipt.copy(routines = listOf(Id("adopted-routine", Routine), Id("routineB", Routine)),
             movements = listOf(Id("adopted-movement", Exercise))).json, movement)
-        assertEquals(receipt.json, EngineTraining.rewriteDeviceValue("gym", "unrelated", receipt.json,
+        assertEquals(receipt.json, EngineTraining.deviceHooks.rewriteValue("gym", "unrelated", receipt.json,
             Gym.Types.routine, RecordID("routineA"), RecordID("adopted-routine")))
-        assertEquals(receipt.json, EngineTraining.rewriteDeviceValue("journal", CoachRoutineImports.receiptKey("result"), receipt.json,
+        assertEquals(receipt.json, EngineTraining.deviceHooks.rewriteValue("journal", CoachRoutineImports.receiptKey("result"), receipt.json,
             Gym.Types.routine, RecordID("routineA"), RecordID("adopted-routine")))
     }
 
@@ -224,7 +224,7 @@ class CoachRoutineImportsTests {
         }
         val clock = object : EngineClock { override fun now() = 1_800_000_000_000L }
         fun open() = AndroidSqlite.open(database, SyncSchema.registry, initial, clock, identities, identities.actorID(),
-            rewriteDeviceValue = EngineTraining.rewriteDeviceValue)
+            deviceHooks = DeviceHooks(rewriteValue = EngineTraining.deviceHooks.rewriteValue))
         open().use { engine ->
             val record = recordOfTwo(engine.activeReplica())
             val imports = CoachRoutineImports(engine, { CoachOnboardingSeat(record.owner, record.replica) }, backgroundScope, mintRoutine = minting())
@@ -351,7 +351,7 @@ class CoachRoutineImportsTests {
 
     @Test fun parallelAndRetriedAppliesWithFreshlyMintedIdsImportOnce() = runBlocking {
         Engine.memory(SyncSchema.registry, null as Json?, clock = object : EngineClock { override fun now() = 1_800_000_000_000L },
-            rewriteDeviceValue = EngineTraining.rewriteDeviceValue).use { engine ->
+            deviceHooks = DeviceHooks(rewriteValue = EngineTraining.deviceHooks.rewriteValue)).use { engine ->
             val record = recordOfTwo(engine.activeReplica())
             val minted = AtomicInteger()
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
