@@ -401,7 +401,9 @@ final class ViewHub {
       account: meta.state == .bound ? meta.account : nil, authPaused: meta.authPaused,
       upgradeRequired: core.upgradeRequired, online: core.connectivity.isOnline, pendingSignIn: device.meta.pendingSignIn,
       ready: tally.ready, sent: tally.sent, failedPushes: failedPushes, unansweredPushes: unansweredPushes)
-    return StatusRead(snapshot: snapshot, keptWork: Result { try DormantWork.all(in: tx, store: core.store).contains(where: \.keepsWork) })
+    return StatusRead(snapshot: snapshot, keptWork: Result {
+      try tx.isolatingUnloadedReads { try DormantWork.all(in: $0, store: core.store) }.contains(where: \.keepsWork)
+    })
   }
 }
 

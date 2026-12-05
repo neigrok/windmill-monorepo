@@ -235,6 +235,73 @@ struct StoreTests {
     #expect(try store.read { tx in try #require(try tx.replica("rp_1")).journal.acts.count } == 0)
   }
 
+  // Once a short read is recorded, a working-copy invariant the answer from what was loaded can break steps aside: the
+  // planner's next step does nothing or throws, the process lives, and the write fails `unloaded` with nothing written.
+  @Test(arguments: ["move", "update", "put entry", "meta", "begin staging", "put staged row", "delete staged row", "staging digest",
+                    "swap staging", "update entries"])
+  func anInvariantAShortReadBrokeFailsTheWriteAsUnloaded(_ step: String) throws {
+    let store = try Store.inMemory(registry: Self.probe)
+    _ = try store.write(.firstLaunch) { _ in Planned((), try Self.seed()) }
+    _ = try store.commit(Gesture(changes: [.update("card", "card0001", ["title": "X"])], gestureId: "g1"), in: Self.scope,
+                         instance: Self.at(5000), identities: try Self.none())
+    let before = try store.read { try $0.device(rows: true).json }
+    let staged = Self.scope
+    #expect(throws: StoreError.unloaded(.entries)) {
+      try store.write(.settle) { tx in
+        let held = step == "put entry" || step == "update entries" ? EntrySelection(localIds: ["g1/0"]) : EntrySelection()
+        var replica = try #require(try tx.replica("rp_1", entries: held, journal: .unread))
+        let known = replica.outbox.first?.localId ?? "g1/0"
+        switch step {
+        case "move": try replica.move(known, .release)
+        case "update": replica.update(entry: known) { $0.releaseAt = 1 }
+        case "put entry":
+          var other = try #require(replica.entry(known))
+          other.commitOrder += 100
+          replica.apply(.putEntry(other))
+        case "meta":
+          var meta = replica.meta
+          meta.replica = "rp_9"
+          replica.apply(.meta(meta))
+        case "begin staging": replica.apply(.beginStaging(.tree("b_00000001")))
+        case "put staged row": replica.apply(.putStagedRow(staged, Row(key: RecordKey("card", "card0002"), seq: 1)))
+        case "delete staged row": replica.apply(.deleteStagedRow(staged, RecordKey("card", "card0001")))
+        case "staging digest": replica.apply(.stagingDigest(staged, .zero))
+        case "swap staging": replica.apply(.swapStaging(staged))
+        default: replica.updateEntries { $0.localId = "g2/0" }
+        }
+        replica.apply(.putDeviceRow(product: "probe", key: "planned", "yes"))
+        return Planned((), replica.batch)
+      }
+    }
+    #expect(try store.read { try $0.device(rows: true).json } == before)
+  }
+
+  // With no short read recorded, a broken invariant of the working copy is a planner bug, and traps.
+  @Test func anInvariantBrokenWithNoShortReadTraps() async {
+    await #expect(processExitsWith: .failure) {
+      let store = try Store.inMemory(registry: StoreTests.probe)
+      _ = try store.write(.firstLaunch) { _ in Planned((), try StoreTests.seed()) }
+      _ = try? store.write(.settle) { tx in
+        var replica = try #require(try tx.replica("rp_1", journal: .unread))
+        try replica.move("g9/0", .release)
+        return Planned((), replica.batch)
+      }
+    }
+  }
+
+  // Work isolated inside a transaction fails alone on a read of what its loads left out, as it would on any error it
+  // throws, and the rest of the transaction answers.
+  @Test func isolatedWorkFailsAloneOnWhatItsLoadLeftOut() throws {
+    let store = try Store.inMemory(registry: Self.probe)
+    _ = try store.write(.firstLaunch) { _ in Planned((), try Self.seed()) }
+    let (isolated, rest) = try store.read { tx in
+      let isolated = Result { try tx.isolatingUnloadedReads { try #require(try $0.replica("rp_1", journal: .unread)).journal.acts.count } }
+      return (isolated, try #require(try tx.replica("rp_1")).journal.acts.count)
+    }
+    #expect(throws: StoreError.unloaded(.journal)) { try isolated.get() }
+    #expect(rest == 0)
+  }
+
   // A partial load that leaves its transaction has no transaction left to fail: reading what it did not load traps.
   @Test func aPartialLoadThatLeftItsTransactionTrapsOnWhatItDidNotLoad() async throws {
     let store = try Store.inMemory(registry: Self.probe)

@@ -341,14 +341,14 @@ public struct LoadedReplica: Sendable {
     note(write)
     switch write {
     case .meta(let meta):
-      precondition(meta.replica.utf8.elementsEqual(self.meta.replica.utf8), "a replica's id changes only by a rename")
+      unloadedReads.invariant(meta.replica.utf8.elementsEqual(self.meta.replica.utf8), "a replica's id changes only by a rename")
       self.meta = meta
     case .rename(let id):
       if isActive { record(.activeReplicaChanged(previous: meta.replica, replica: id)) }
       meta.replica = id
     case .putEntry(let entry):
-      precondition(self.entry(entry.localId).map { $0.commitOrder == entry.commitOrder } ?? true,
-                   "\(entry.localId) is another entry's local id, which is unique on the device")
+      unloadedReads.invariant(self.entry(entry.localId).map { $0.commitOrder == entry.commitOrder } ?? true,
+                              "\(entry.localId) is another entry's local id, which is unique on the device")
       loadedEntries.removeAll { $0.entry.localId.utf8.elementsEqual(entry.localId.utf8) }
       loadedEntries.insert(IndexedEntry(entry), at: loadedEntries.firstIndex { $0.entry.commitOrder > entry.commitOrder } ?? loadedEntries.endIndex)
     case .patchEntry(let excerpt):
@@ -369,13 +369,20 @@ public struct LoadedReplica: Sendable {
       unloadedReads.require(confirmed[scope] != nil || wholeScopes, .rows, "the rows of \(scope) were written but not loaded")
       confirmed[scope, default: Rows()].remove(key)
     case .beginStaging(let scope):
-      precondition(cursors[scope] != nil, "staging of \(scope) begins after its cursor record")
+      unloadedReads.invariant(cursors[scope] != nil, "staging of \(scope) begins after its cursor record")
       staging[scope] = Staging()
-    case .putStagedRow(let scope, let row): staging[scope]!.rows.put(row)
-    case .deleteStagedRow(let scope, let key): staging[scope]!.rows.remove(key)
-    case .stagingDigest(let scope, let digest): staging[scope]!.digest = digest
+    case .putStagedRow(let scope, let row):
+      guard unloadedReads.invariant(staging[scope] != nil, "\(scope) stages no rows") else { break }
+      staging[scope]!.rows.put(row)
+    case .deleteStagedRow(let scope, let key):
+      guard unloadedReads.invariant(staging[scope] != nil, "\(scope) stages no rows") else { break }
+      staging[scope]!.rows.remove(key)
+    case .stagingDigest(let scope, let digest):
+      guard unloadedReads.invariant(staging[scope] != nil, "\(scope) stages no rows") else { break }
+      staging[scope]!.digest = digest
     case .dropStaging(let scope): staging[scope] = nil
     case .swapStaging(let scope):
+      guard unloadedReads.invariant(staging[scope] != nil, "\(scope) stages no rows") else { break }
       confirmed[scope] = staging[scope]!.rows
       staging[scope] = nil
     case .putSpent(let scope, let id):
@@ -445,7 +452,10 @@ public struct LoadedReplica: Sendable {
   }
 
   public mutating func update(entry localId: String, _ change: (inout OutboxEntry) throws -> Void) rethrows {
-    guard var entry = entry(localId) else { preconditionFailure("no entry \(localId)") }
+    guard var entry = entry(localId) else {
+      unloadedReads.invariant(false, "no entry \(localId)")
+      return
+    }
     let before = entry
     try change(&entry)
     if entry != before { apply(.putEntry(entry)) }
@@ -458,8 +468,8 @@ public struct LoadedReplica: Sendable {
       let before = loadedEntries[index].entry
       var entry = before
       try update(&entry)
-      precondition(entry.localId.utf8.elementsEqual(before.localId.utf8) && entry.commitOrder == before.commitOrder,
-                   "bulk entry updates preserve identity and order")
+      unloadedReads.invariant(entry.localId.utf8.elementsEqual(before.localId.utf8) && entry.commitOrder == before.commitOrder,
+                              "bulk entry updates preserve identity and order")
       guard entry != before else { continue }
       let write = ReplicaWrite.putEntry(entry)
       writes.append(.replica(meta.replica, write))
@@ -511,11 +521,15 @@ public struct LoadedReplica: Sendable {
   }
 
   // §8.1 an entry's move by the machine: a terminal outcome removes it and is reported; a return to ready clears
-  // its number and result. `change` is written with the new state, in the same write.
+  // its number and result. `change` is written with the new state, in the same write. An entry the copy does not hold
+  // is a planner bug, which throws once a short read is recorded (`UnloadedReads.invariant`).
   @discardableResult
   public mutating func move(_ localId: String, _ event: IntentEvent, to target: IntentNode? = nil,
                             with change: (inout OutboxEntry) -> Void = { _ in }) throws(TransitionError) -> IntentNode {
-    guard var entry = entry(localId) else { preconditionFailure("no entry \(localId)") }
+    guard var entry = entry(localId) else {
+      unloadedReads.invariant(false, "no entry \(localId)")
+      throw TransitionError(description: "no entry")
+    }
     let next = try Machines.intent.transition(from: entry.state, event, to: target)
     switch next {
     case .ended(let outcome):

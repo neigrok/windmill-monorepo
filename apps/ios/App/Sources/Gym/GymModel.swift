@@ -388,7 +388,7 @@ final class GymModel {
   // A read failure reports once per launch, since views read on every render; every failed write reports.
   @ObservationIgnored var reportedReadFailures: Set<String> = []
   func report(_ operation: String, _ error: any Error) {
-    guard Store.failureKind(error) == nil else { return }
+    guard !SyncEngine.reported(error) else { return }
     let kind = (error as? CommitFailure)?.kind == .storeFailure ? "storage" : "unexpected"
     if operation == "gym_read" { guard reportedReadFailures.insert("\(kind) \(String(reflecting: error))").inserted else { return } }
     telemetry.failure(operation, kind: kind)

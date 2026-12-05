@@ -35,7 +35,7 @@ public struct StoreTransaction {
   // Each replica's device rows, decoded whole.
   let decodedDeviceRows = Decoded<ReplicaHandle, [String: JSON.Object]>()
   // What this transaction's planners read that their loads left out (`StoreError.unloaded`).
-  let unloadedReads = UnloadedReads()
+  var unloadedReads = UnloadedReads()
 
   // A planner's work in this transaction, failed as `StoreError.unloaded` once any planner read what its load left out,
   // whatever the work answered or threw, so nothing it planned is written. What it loaded traps on such a read after.
@@ -50,6 +50,14 @@ public struct StoreTransaction {
     }
     try checkLoads()
     return value
+  }
+
+  // `work` over this transaction, its loads reporting apart: a read of what they left out fails `work` alone, as
+  // `StoreError.unloaded`, and the rest of the transaction stands, as it would beside any error `work` throws.
+  public func isolatingUnloadedReads<T>(_ work: (StoreTransaction) throws -> T) throws -> T {
+    var isolated = self
+    isolated.unloadedReads = UnloadedReads()
+    return try isolated.failingOnUnloadedReads { try work(isolated) }
   }
 
   // Throws `StoreError.unloaded` once any planner read what its load left out.

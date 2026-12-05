@@ -1321,7 +1321,7 @@ final class RoadmapModel {
 
   // Every failed write reports under the room's one operation, with the write it was.
   func report(_ error: any Error, write name: String) {
-    guard Store.failureKind(error) == nil else { return }
+    guard !SyncEngine.reported(error) else { return }
     telemetry.failure("roadmap_write", kind: (error as? CommitFailure)?.kind == .storeFailure ? "storage" : "unexpected", properties: ["write": name])
   }
 }

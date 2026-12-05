@@ -790,7 +790,12 @@ public enum LoadedPart: String, Sendable, Hashable {
 // the first such part, lets the planner read on over what was loaded, and the transaction fails whatever it planned
 // (`StoreError.unloaded`), so it rolls back and the store stays as it was. Closed, as outside any transaction, nothing
 // can roll a read back, and it traps. A recorder changes only on the thread that runs its transaction, which closes it
-// before anything it loaded leaves; it is only read after that.
+// before anything it loaded leaves; it is only read after that. A replica a read returns carries its closed recorder, so
+// reading what it did not load traps wherever it goes, a later transaction included.
+//
+// Once a short read is recorded, the guarantee is that the transaction fails `unloaded` and the process lives: the
+// working copy's own invariants (`invariant`), which an answer from what was loaded can break, no longer trap, and the
+// step that met one does nothing or throws. With nothing recorded they trap as preconditions.
 public final class UnloadedReads: @unchecked Sendable {
   public static let outsideATransaction = UnloadedReads(open: false)
 
@@ -820,6 +825,15 @@ public final class UnloadedReads: @unchecked Sendable {
   func note(_ part: LoadedPart, _ message: @autoclosure () -> String) {
     precondition(open, message())
     self.part = self.part ?? part
+  }
+
+  // Whether an invariant of the working copy `holds`; one that does not traps with `message` unless a short read is
+  // recorded, which may have broken it, and then answers false for the caller to step over.
+  @discardableResult
+  func invariant(_ holds: Bool, _ message: @autoclosure () -> String) -> Bool {
+    if holds { return true }
+    precondition(part != nil, message())
+    return false
   }
 }
 
