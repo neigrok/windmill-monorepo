@@ -219,6 +219,8 @@ impl TierTable {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PolicyRule(pub &'static str);
 
+const SECONDS_PER_MINUTE: u64 = 60;
+
 #[derive(Clone, Copy, Debug)]
 pub struct TokenRates {
     pub input: NanoUsd,
@@ -279,7 +281,7 @@ impl ModelPrice {
     }
 
     pub fn audio_cost(&self, seconds: u64) -> Result<NanoUsd, StaticCode> {
-        self.audio_rate()?.ratio_ceil(seconds, 60)
+        self.audio_rate()?.ratio_ceil(seconds, SECONDS_PER_MINUTE)
     }
 
     pub fn reserve_audio(&self, slices: u32) -> Result<NanoUsd, StaticCode> {
@@ -288,7 +290,10 @@ impl ModelPrice {
 
     pub fn audio_seconds(&self, amount: NanoUsd) -> Result<u64, StaticCode> {
         let rate = self.audio_rate()?.nanos().max(1);
-        Ok(u64::try_from(i128::from(amount.nanos()) * 60 / i128::from(rate)).unwrap_or(u64::MAX))
+        Ok(u64::try_from(
+            i128::from(amount.nanos()) * i128::from(SECONDS_PER_MINUTE) / i128::from(rate),
+        )
+        .unwrap_or(u64::MAX))
     }
 
     pub fn reserve_text(

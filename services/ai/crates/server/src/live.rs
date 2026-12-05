@@ -638,7 +638,7 @@ async fn session(
                         }
                         let mut offset=0;let mut fault=None;
                         while offset<bytes.len(){
-                            let room=(60*AUDIO_BYTES_PER_SECOND-transcript.turns.last().unwrap().bytes) as usize;
+                            let room=(MAX_TURN-transcript.turns.last().unwrap().bytes) as usize;
                             let length=(bytes.len()-offset).min(room);
                             let candidate=transcript.candidate_seconds(length as u64);
                             if candidate>call.reserved_seconds(){
@@ -649,7 +649,7 @@ async fn session(
                             }
                             if let Err(stopped)=write_while_active(&service,deadline,transcript.forward(&mut provider,&bytes[offset..offset+length])).await{fault=Some(stopped);break;}
                             offset+=length;
-                            if (transcript.turns.last().unwrap().bytes==60*AUDIO_BYTES_PER_SECOND||(transcript.pending_commit&&transcript.turns.last().unwrap().bytes>=AUDIO_BYTES_PER_SECOND)) && let Err(stopped)=write_while_active(&service,deadline,transcript.commit(&mut provider,false)).await{fault=Some(stopped);break;}
+                            if (transcript.turns.last().unwrap().bytes==MAX_TURN||(transcript.pending_commit&&transcript.turns.last().unwrap().bytes>=AUDIO_BYTES_PER_SECOND)) && let Err(stopped)=write_while_active(&service,deadline,transcript.commit(&mut provider,false)).await{fault=Some(stopped);break;}
                         }
                         if let Some(stopped)=fault{break stopped;}
                         quiet_since=Some(Instant::now());
