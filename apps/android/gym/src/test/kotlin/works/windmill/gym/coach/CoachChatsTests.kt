@@ -64,6 +64,7 @@ import works.windmill.sync.api.RecordRef
 import works.windmill.sync.core.Json
 import works.windmill.sync.core.RecordID
 import works.windmill.sync.core.ScopeRef
+import works.windmill.sync.engine.DeviceHooks
 import works.windmill.sync.engine.Engine
 import works.windmill.sync.engine.EngineClock
 import works.windmill.sync.engine.EngineError
@@ -934,14 +935,14 @@ class CoachChatsTests {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val clock = object : EngineClock { override fun now(): Long { onMain += Looper.myLooper() == Looper.getMainLooper(); return 1_800_000_000_000L } }
         val file = File(folder.newFolder(), LocalCoach.fileName)
-        val engine = Engine.memory(SyncSchema.registry, null, clock = clock, rewriteDeviceValue = EngineTraining.rewriteDeviceValue)
+        val engine = Engine.memory(SyncSchema.registry, null, clock = clock, deviceHooks = DeviceHooks(rewriteValue = EngineTraining.deviceHooks.rewriteValue))
         val replica = engine.activeReplica()
         val snapshot = engine.snapshot()
         engine.close()
         file.writeText("""{"anonymousId":"anonymous:phone","selected":{"anonymous:phone":"c"},"onboarding":{"anonymous:phone":{"r":{"owner":"anonymous:phone","chat":"c","replica":"$replica","requestId":"r","body":"{\"text\":\"Q\"}","createdAtMs":5,
             "response":{"requestId":"r","resultId":"result-1","status":"completed","routines":[{"name":"Day 1","entries":[{"exerciseId":"bench-press","sets":[]}]}],"message":"m"}}}}}""")
         EngineRoomFixture(folder.newFolder(), scope, snapshot = snapshot, localCoach = LocalCoach(file), coachStorage = Dispatchers.IO, readDispatcher = Dispatchers.Default,
-            createEngine = { held, _ -> Engine.memory(SyncSchema.registry, held, clock = clock, rewriteDeviceValue = EngineTraining.rewriteDeviceValue) },
+            createEngine = { held, _ -> Engine.memory(SyncSchema.registry, held, clock = clock, deviceHooks = DeviceHooks(rewriteValue = EngineTraining.deviceHooks.rewriteValue)) },
             coachImports = { live -> CoachRoutineImports(live, { CoachOnboardingSeat("anonymous:phone", replica) }, scope) }).use { room ->
             val coach = room.store.coach
             assertEquals("c", coach.selectedChatId)

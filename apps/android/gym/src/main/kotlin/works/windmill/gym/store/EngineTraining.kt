@@ -71,12 +71,18 @@ import works.windmill.sync.api.ScopeReader
 import works.windmill.sync.api.Record
 import works.windmill.sync.api.ViewMode
 import works.windmill.sync.core.*
-import works.windmill.sync.engine.DeviceKeyRename
-import works.windmill.sync.engine.DeviceValueRewrite
+import works.windmill.sync.engine.DeviceHooks
 import works.windmill.sync.engine.Engine
 import works.windmill.sync.schema.Gym
 
 private val <E : Entity<E>> Id<E>.text: String get() = record.string ?: error("gym-string-identity")
+
+// The rows the open workout's controls keep on this phone, each keyed by its session: the movements in their order, the one in hand, and
+// the controls' own state.
+internal enum class ControlsRow(private val kind: String) {
+    order("movementOrder"), movement("movement"), workout("rack");
+    fun key(session: String) = "$kind:$session"
+}
 
 // The seat a turn holds to: its replica, and whether that replica is anonymous, since a sign-in can rebind it under the same id.
 data class ReplicaPin(val replica: String, val anonymous: Boolean)
@@ -84,22 +90,23 @@ data class ReplicaPin(val replica: String, val anonymous: Boolean)
 class EngineTraining(val engine: Engine, private val releaseIntent: (String) -> Boolean = engine::release,
     private val writeAuthority: () -> Boolean = { true }, private val telemetry: Telemetry = Telemetry.None) {
     companion object {
-        val rewriteDeviceValue: DeviceValueRewrite = { product, key, value, type, from, to ->
-            CoachRoutineImports.rewriteDeviceValue(product, key,
-                WorkoutImports.rewriteDeviceValue(product, key, value, type, from, to), type, from, to)
-        }
         val intentResultWrites: IntentResultDeviceWrites = { intent, result, epoch, gestureId, values ->
             WorkoutImports.intentResultWrites(intent, result, epoch, gestureId, values) +
                 RemovalReceipts.intentResultWrites(intent, result, epoch, gestureId, values)
         }
-        // The rows the workout's controls keep on this phone, each `<kind>:<session>` (`controls`, `restoreControls`).
-        private val controlsRows = listOf("movementOrder", "movement", "rack")
-        // Engine §7.7 write map step 1's keys for gym: a start the server joined to the workout already open takes the controls this phone
-        // kept under the id it minted to the joined workout.
-        val renameDeviceKey: DeviceKeyRename = { product, key, type, from, to ->
-            val kind = controlsRows.firstOrNull { key == "$it:${from.json.str()}" }
-            if (product != "gym" || type != Gym.Types.session || kind == null) key else "$kind:${to.json.str()}"
-        }
+        // What gym does to its own device rows as the engine applies the server's answers: a joined routine or movement renamed in the
+        // coach-import receipts and a joined session in the adoption journal (`rewriteValue`); the workout controls this phone kept under
+        // the id a start minted moved to the workout the server joined it to (`renameKey`, engine §7.7); the result writes above; and the
+        // rows holding unsaved work.
+        val deviceHooks = DeviceHooks(
+            rewriteValue = { product, key, value, type, from, to ->
+                CoachRoutineImports.rewriteDeviceValue(product, key, WorkoutImports.rewriteDeviceValue(product, key, value, type, from, to), type, from, to)
+            },
+            renameKey = { product, key, type, from, to ->
+                if (product != "gym" || type != Gym.Types.session) key
+                else ControlsRow.entries.firstOrNull { it.key(from.json.str()) == key }?.key(to.json.str()) ?: key
+            },
+            intentResultWrites = intentResultWrites, pendingWork = WorkoutImports.pendingDeviceWork)
     }
     private data class ParsedLog(val replica: String, val revision: Long, val at: Long, val until: Long,
         val details: List<SessionDetail>, val openId: String?, val lastTrainedAt: Map<String, Long>,
@@ -1003,9 +1010,9 @@ class EngineTraining(val engine: Engine, private val releaseIntent: (String) -> 
         for (set in missing) controls.store(commitAccepted(controls, set, session.id), session.id)
     }
     private fun controls(controls: WorkoutControls): List<DeviceWrite> = controls.session?.let { session -> listOf(
-        DeviceWrite("movementOrder:${session.id}", Json.Arr(controls.order.map(Json::of))),
-        DeviceWrite("movement:${session.id}", controls.chosenMovement?.let(Json::of)),
-        DeviceWrite("rack:${session.id}", Json.parse(WindmillJson.encodeToString(WorkoutState.serializer(), controls.workout))),
+        DeviceWrite(ControlsRow.order.key(session.id), Json.Arr(controls.order.map(Json::of))),
+        DeviceWrite(ControlsRow.movement.key(session.id), controls.chosenMovement?.let(Json::of)),
+        DeviceWrite(ControlsRow.workout.key(session.id), Json.parse(WindmillJson.encodeToString(WorkoutState.serializer(), controls.workout))),
     ) }.orEmpty()
     fun persistControls(controls: WorkoutControls) {
         if (controls.engineReplica != engine.activeReplica()) return
@@ -1020,10 +1027,10 @@ class EngineTraining(val engine: Engine, private val releaseIntent: (String) -> 
     fun restoreControls(controls: WorkoutControls) {
         val session = controls.session ?: return
         engine.read(EngineSession.scope) { reader ->
-            fun device(kind: String) = reader.device("$kind:${session.id}")
-            device("movementOrder")?.arr()?.map(Json::str)?.let(controls::hold)
-            device("movement")?.str()?.let(controls::choose)
-            device("rack")?.let { value -> controls.control(WindmillJson.decodeFromString(WorkoutState.serializer(), value.jcs).invalidate()) }
+            fun device(row: ControlsRow) = reader.device(row.key(session.id))
+            device(ControlsRow.order)?.arr()?.map(Json::str)?.let(controls::hold)
+            device(ControlsRow.movement)?.str()?.let(controls::choose)
+            device(ControlsRow.workout)?.let { value -> controls.control(WindmillJson.decodeFromString(WorkoutState.serializer(), value.jcs).invalidate()) }
         }
     }
 

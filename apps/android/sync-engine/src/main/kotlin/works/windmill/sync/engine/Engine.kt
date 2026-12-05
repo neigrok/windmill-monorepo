@@ -22,8 +22,10 @@ interface EngineClock {
 }
 internal object ProcessClock { val boot = java.util.UUID.randomUUID().toString() }
 class EngineCrash : RuntimeException("simulated-process-death")
-// A product's push-result hook (`intentResultWrites`, `rewriteDeviceValue`, `renameDeviceKey`) that threw inside the transaction applying a result: the transaction rolls back, the push goes again after a backoff, and the throw reports as `hook`, never as the push's failure (§7.4).
-internal class ProductHookFailure(cause: Throwable) : RuntimeException("product-hook", cause)
+// A product's push-result hook (`DeviceHooks`: `intentResultWrites`, `rewriteValue`, `renameKey`, `mergeRow`) that threw inside the
+// transaction applying a result, or answered what the engine cannot apply (a key the product declares no row for): the transaction rolls
+// back, the push goes again after a backoff, and the failure reports as `hook`, never as the push's failure (§7.4).
+class ProductHookFailure(cause: Throwable) : RuntimeException("product-hook", cause)
 internal inline fun <T> productHook(hook: () -> T): T = try { hook() } catch (failure: Exception) { throw ProductHookFailure(failure) }
 // §7.12: `activeReplica()` answers `replica` where it answered `previous`.
 data class ActiveReplicaChange(val previous: String?, val replica: String)
@@ -44,10 +46,7 @@ fun interface WriterObserver { fun record(timing: WriterTiming) }
 class Engine internal constructor(val registry: Registry, internal val store: EngineStore,
     internal val clock: EngineClock, internal val identities: IdentitySource, var actor: String,
     internal val pushMaxBytes: Int = Constants.PUSH_MAX_BYTES, telemetry: EngineTelemetry = NoEngineTelemetry,
-    internal val rewriteDeviceValue: DeviceValueRewrite = { _, _, value, _, _, _ -> value },
-    internal val renameDeviceKey: DeviceKeyRename = { _, key, _, _, _ -> key },
-    internal val intentResultWrites: IntentResultDeviceWrites = { _, _, _, _, _ -> emptyList() },
-    internal val pendingDeviceWork: PendingDeviceWork = { _, _ -> emptyList() },
+    internal val deviceHooks: DeviceHooks = DeviceHooks.none,
     private val writerObserver: WriterObserver? = null,
     internal val effectMaxBytes: Int = Constants.EFFECT_MAX_BYTES) : Replica, AutoCloseable {
     init { require(effectMaxBytes in 1..Constants.EFFECT_MAX_BYTES) }
@@ -507,14 +506,11 @@ class Engine internal constructor(val registry: Registry, internal val store: En
                 override fun opaqueID() = buildString { repeat(32) { append("0123456789abcdef"[random.nextInt(16)]) } }
                 override fun draw(bound: Int) = random.nextInt(bound)
             }, actor: String = "r_" + identities.opaqueID().take(12), pushMaxBytes: Int = Constants.PUSH_MAX_BYTES, telemetry: EngineTelemetry = NoEngineTelemetry,
-            rewriteDeviceValue: DeviceValueRewrite = { _, _, value, _, _, _ -> value },
-            renameDeviceKey: DeviceKeyRename = { _, key, _, _, _ -> key },
-            intentResultWrites: IntentResultDeviceWrites = { _, _, _, _, _ -> emptyList() },
-            pendingDeviceWork: PendingDeviceWork = { _, _ -> emptyList() }, writerObserver: WriterObserver? = null, effectMaxBytes: Int = Constants.EFFECT_MAX_BYTES): Engine {
+            deviceHooks: DeviceHooks = DeviceHooks.none, writerObserver: WriterObserver? = null, effectMaxBytes: Int = Constants.EFFECT_MAX_BYTES): Engine {
             val device = snapshot ?: Json.objectOf("active" to Json.of("rp_" + buildString { repeat(32) { append("0123456789abcdef"[identities.draw(16)]) } }), "replicas" to Json.array())
             val initial = if (snapshot != null) device else device.with("replicas" to Json.array(freshReplica(device.member("active").str()).json()))
             return Engine(registry, MemoryStore(registry, initial), clock, identities, actor, pushMaxBytes, telemetry,
-                rewriteDeviceValue, renameDeviceKey, intentResultWrites, pendingDeviceWork, writerObserver, effectMaxBytes)
+                deviceHooks, writerObserver, effectMaxBytes)
         }
     }
 }

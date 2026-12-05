@@ -341,28 +341,44 @@ internal fun Engine.recoverWriteTargets(command: Entry) {
 }
 
 // A write map's joined id in the product's device rows, and alike in the rows the journal keeps of them, so an Undo still finds the row it
-// takes back (§7.3 Device rows). First each value, through `rewriteDeviceValue`; then each key, through `renameDeviceKey`: a row moves to the
-// key it answers, or goes where it answers none. A row already under a key another row moves to stays, and the moved one goes. A key the
-// product declares no row for is malformed.
+// takes back (§7.3 Device rows). First each value, through `deviceHooks.rewriteValue`; then each key, through `deviceHooks.renameKey`: rows
+// move in the order of their old keys, and a row that moves onto a key a row holds is merged into it through `deviceHooks.mergeRow`. A row
+// dropped or merged takes its journaled rows with it, and every other journaled row follows its key. A key the product declares no row for
+// is the hook's own failure.
 private fun Engine.rewriteDeviceValues(replica: ReplicaState, command: Entry, mappings: List<Mapping>) {
     val product = registry.product(command.scope) ?: return
     val declared = registry.products[product]?.get("device")?.obj()?.values.orEmpty().map { Pattern(it.member("keyPattern").str()) }
     for (mapping in mappings.filter { it.from != it.id }) {
-        fun rewritten(key: String, value: Json) = if (value == Json.Null) value else productHook { rewriteDeviceValue(product, key, value, mapping.type, mapping.from, mapping.id) }
-        fun renamed(key: String): String? {
-            val next = productHook { renameDeviceKey(product, key, mapping.type, mapping.from, mapping.id) } ?: return null
-            if (next != key && declared.none { it.matches(next) }) throw works.windmill.sync.api.CommitFailure.malformed("device-key")
-            return next
-        }
-        fun journaled(rows: List<JournaledRow>) = rows.mapNotNull { row ->
-            if (row.product != product) row
-            else renamed(row.key)?.let { key -> JournaledRow(row.product, key, rewritten(row.key, row.before), rewritten(row.key, row.written)) }
-        }
+        fun rewritten(key: String, value: Json) =
+            if (value == Json.Null) value else productHook { deviceHooks.rewriteValue(product, key, value, mapping.type, mapping.from, mapping.id) }
         val rows = replica.device[product]?.obj().orEmpty().map { (key, value) -> key to rewritten(key, value) }
-        val moves = rows.sortedBy { it.first }.map { (key, value) -> Triple(key, renamed(key), value) }.filter { it.second != it.first }
+        val journaledKeys = (replica.journal.flatMap { it.local } + replica.cancellations.flatMap { it.local }).filter { it.product == product }.map { it.key }
+        val renamed = (rows.map { it.first } + journaledKeys).distinct().associateWith { key ->
+            productHook {
+                deviceHooks.renameKey(product, key, mapping.type, mapping.from, mapping.id)?.also { next ->
+                    if (next != key && declared.none { it.matches(next) }) throw works.windmill.sync.api.CommitFailure.malformed("device-key")
+                }
+            }
+        }
+        val moves = rows.filter { (key, _) -> renamed[key] != key }.sortedBy { it.first }
         val kept = rows.toMap(LinkedHashMap()).apply { moves.forEach { remove(it.first) } }
-        for ((_, next, value) in moves) if (next != null && next !in kept) kept[next] = value
+        val lost = mutableSetOf<String>()
+        for ((key, value) in moves) {
+            val next = renamed[key]
+            val held = next?.let(kept::get)
+            when {
+                next == null -> lost += key
+                held == null -> kept[next] = value
+                else -> { kept[next] = productHook { deviceHooks.mergeRow(product, next, held, value) }; lost += key }
+            }
+        }
         if (kept.isEmpty()) replica.device.remove(product) else replica.device[product] = Json.Obj(kept.toList())
+        fun journaled(rows: List<JournaledRow>) = rows.mapNotNull { row ->
+            val key = renamed[row.key]
+            if (row.product != product) row
+            else if (key == null || row.key in lost) null
+            else JournaledRow(row.product, key, rewritten(row.key, row.before), rewritten(row.key, row.written))
+        }
         for (act in replica.journal) act.local = journaled(act.local)
         for (cancellation in replica.cancellations) cancellation.local = journaled(cancellation.local)
     }

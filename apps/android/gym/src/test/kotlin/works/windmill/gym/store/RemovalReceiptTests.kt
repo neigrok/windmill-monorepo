@@ -127,8 +127,7 @@ class RemovalReceiptTests {
         }
         val open: (Json?, EngineClock) -> Engine = { _, clock ->
             AndroidSqlite.open(database, SyncSchema.registry, initial, clock, identities, identities.actorID(),
-                intentResultWrites = EngineTraining.intentResultWrites,
-                rewriteDeviceValue = WorkoutImports.rewriteDeviceValue, pendingDeviceWork = WorkoutImports.pendingDeviceWork)
+                deviceHooks = EngineTraining.deviceHooks)
         }
         val server = EngineRoomFixture.server()
         val pending = EngineRoomFixture(directory, backgroundScope, createEngine = open).use { room ->
@@ -299,10 +298,10 @@ class RemovalReceiptTests {
             val snapshot = EngineRoomFixture(tmp.newFolder(), backgroundScope, createEngine = { state, clock ->
                 lateinit var engine: Engine
                 engine = Engine.memory(SyncSchema.registry, state, clock,
-                    intentResultWrites = { intent, result, epoch, gesture, values ->
+                    deviceHooks = DeviceHooks(intentResultWrites = { intent, result, epoch, gesture, values ->
                         if (failResult) { failResult = false; engine.failNextCommit() }
                         EngineTraining.intentResultWrites(intent, result, epoch, gesture, values)
-                    }, pendingDeviceWork = WorkoutImports.pendingDeviceWork, rewriteDeviceValue = WorkoutImports.rewriteDeviceValue)
+                    }, rewriteValue = WorkoutImports.rewriteDeviceValue, pendingWork = WorkoutImports.pendingDeviceWork))
                 engine
             }).use { room ->
                 pending = seed(room, server)

@@ -162,9 +162,9 @@ recomposition. A refusal by the log's rules is said on screen and is not reporte
 shared `GymRuntime` and notification receivers: movement order, the movement in hand, the rack's
 offer and the clock each set was logged at. It is a projection of the selected replica, rebuilt
 when the replica changes. It also retains accepted sets until their engine commit succeeds. The engine keeps the
-controls in the device rows `movementOrder:`, `movement:` and `rack:<session>` (`EngineTraining.persistControls`,
+controls in the device rows `movementOrder:`, `movement:` and `rack:<session>` (`ControlsRow`, through `EngineTraining.persistControls`,
 `restoreControls`); a start the server joins to the workout already open, as one an earlier build queued can be, takes
-them to the joined session (`EngineTraining.renameDeviceKey`, gym's write map hook, engine.md §7.7).
+them to the joined session (the `renameKey` of `EngineTraining.deviceHooks`, gym's device hooks, engine.md §7.7).
 Finish and projection refreshes recover those sets before clearing the controls; a failed recovery
 keeps them for retry. An adopted workout's Finish also waits for its start acknowledgment and
 commits its owed sets before the finish command; while waiting, it retains the controls for Retry.

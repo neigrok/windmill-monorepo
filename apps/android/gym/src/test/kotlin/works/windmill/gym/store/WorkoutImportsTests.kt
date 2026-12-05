@@ -49,11 +49,9 @@ class WorkoutImportsTests {
     private val timing get() = RequestTiming(ClockReading(testNow, testNow, "boot"), ClockReading(testNow, testNow, "boot"))
     private fun engine(snapshot: Json? = null, pushMaxBytes: Int? = null) = if (pushMaxBytes == null) Engine.memory(SyncSchema.registry, snapshot,
         clock = object : EngineClock { override fun now() = testNow },
-        intentResultWrites = EngineTraining.intentResultWrites,
-        pendingDeviceWork = WorkoutImports.pendingDeviceWork, rewriteDeviceValue = WorkoutImports.rewriteDeviceValue)
+        deviceHooks = EngineTraining.deviceHooks)
         else Engine.memory(SyncSchema.registry, snapshot, clock = object : EngineClock { override fun now() = testNow }, pushMaxBytes = pushMaxBytes,
-        intentResultWrites = EngineTraining.intentResultWrites,
-        pendingDeviceWork = WorkoutImports.pendingDeviceWork, rewriteDeviceValue = WorkoutImports.rewriteDeviceValue)
+        deviceHooks = EngineTraining.deviceHooks)
     private fun finished(id: String = "session01", start: Long = 1_000, finish: Long = 3_000) =
         SavedWorkout(Session(id, start, finish), listOf(TrainingSet("set00001", "back-squat", weightKg = 60.0,
             reps = 5, completedAtMs = 2_000)), deleted = listOf("deleted01"))
@@ -90,8 +88,7 @@ class WorkoutImportsTests {
         }
         val registry = Registry(Json.Obj((definition.obj() + ("commands" to Json.Arr(commands))).toList()))
         val held = Engine.memory(registry, original, clock = object : EngineClock { override fun now() = testNow },
-            intentResultWrites = EngineTraining.intentResultWrites, pendingDeviceWork = WorkoutImports.pendingDeviceWork,
-            rewriteDeviceValue = WorkoutImports.rewriteDeviceValue).use { local ->
+            deviceHooks = EngineTraining.deviceHooks).use { local ->
             val imports = WorkoutImports(local)
             val opening = imports.opening("session01")
             val before = sources(local).map(Json::jcs)
@@ -141,7 +138,7 @@ class WorkoutImportsTests {
         }
         val registry = Registry(Json.Obj((definition.obj() + ("commands" to Json.Arr(commands))).toList()))
         Engine.memory(registry, original, clock = object : EngineClock { override fun now() = testNow },
-            pendingDeviceWork = WorkoutImports.pendingDeviceWork).use { local ->
+            deviceHooks = DeviceHooks(pendingWork = WorkoutImports.pendingDeviceWork)).use { local ->
             val imports = WorkoutImports(local)
             val before = sources(local).map(Json::jcs)
             assertTrue(imports.prepareForAdoption(row) is PlanError)
@@ -162,7 +159,7 @@ class WorkoutImportsTests {
         }
         val registry = Registry(Json.Obj((definition.obj() + ("commands" to Json.Arr(commands))).toList()))
         Engine.memory(registry, clock = object : EngineClock { override fun now() = testNow },
-            pendingDeviceWork = WorkoutImports.pendingDeviceWork).use { local ->
+            deviceHooks = DeviceHooks(pendingWork = WorkoutImports.pendingDeviceWork)).use { local ->
             val imports = WorkoutImports(local)
             assertTrue(imports.prepareForAdoption(finished()) is PlanError)
             val source = sources(local).single().member("source").jcs
@@ -864,7 +861,7 @@ class WorkoutImportsTests {
             push(other, server)
         }
         Engine.memory(SyncSchema.registry, clock = object : EngineClock { override fun now() = testNow },
-            renameDeviceKey = EngineTraining.renameDeviceKey).use { local ->
+            deviceHooks = DeviceHooks(renameKey = EngineTraining.deviceHooks.renameKey)).use { local ->
             signIn(local, server)
             val controls = mapOf("movementOrder" to Json.array(Json.of("back-squat")), "movement" to Json.of("back-squat"),
                 "rack" to Json.objectOf("version" to Json.of(1), "hidden" to Json.of(true)))

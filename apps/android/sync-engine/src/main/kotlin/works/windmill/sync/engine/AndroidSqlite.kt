@@ -409,10 +409,7 @@ private class JournalTable(val member: String, val table: String, val column: St
 object AndroidSqlite {
     fun open(file: File, registry: Registry, initial: Json, clock: EngineClock, identities: IdentitySource, actor: String,
         telemetry: EngineTelemetry = NoEngineTelemetry,
-        rewriteDeviceValue: DeviceValueRewrite = { _, _, value, _, _, _ -> value },
-        renameDeviceKey: DeviceKeyRename = { _, key, _, _, _ -> key },
-        intentResultWrites: works.windmill.sync.api.IntentResultDeviceWrites = { _, _, _, _, _ -> emptyList() },
-        pendingDeviceWork: works.windmill.sync.api.PendingDeviceWork = { _, _ -> emptyList() },
+        deviceHooks: DeviceHooks = DeviceHooks.none,
         writerObserver: WriterObserver? = null): Engine {
         val db = try {
             val handler = DatabaseErrorHandler { }
@@ -436,8 +433,7 @@ object AndroidSqlite {
                     }
                 }
             }
-            return Engine(registry, store, clock, identities, actor, telemetry = telemetry, rewriteDeviceValue = rewriteDeviceValue,
-                renameDeviceKey = renameDeviceKey, intentResultWrites = intentResultWrites, pendingDeviceWork = pendingDeviceWork, writerObserver = writerObserver)
+            return Engine(registry, store, clock, identities, actor, telemetry = telemetry, deviceHooks = deviceHooks, writerObserver = writerObserver)
         } catch (failure: Throwable) {
             db.close()
             if (failure is StoreFailure || failure is SQLiteException || failure is IllegalArgumentException) {

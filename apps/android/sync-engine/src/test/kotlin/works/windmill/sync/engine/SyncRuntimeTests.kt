@@ -172,7 +172,7 @@ class SyncRuntimeTests {
         val tokens = Tokens()
         val identities = Identities(draw)
         val engine = Engine.memory(registry, snapshot, clock, identities, "r_aaaaaaaaaaaa", pushMaxBytes = pushMaxBytes, telemetry = EngineTelemetry { events.add(it) },
-            intentResultWrites = intentResultWrites, pendingDeviceWork = pendingDeviceWork)
+            deviceHooks = DeviceHooks(intentResultWrites = intentResultWrites, pendingWork = pendingDeviceWork))
         val transport = Transport()
         val runtime = SyncRuntime(engine, transport, tokens, "1", sleeper, listOf("probe"), activityAllowed = activityAllowed, signOutDrainAllowed = signOutDrainAllowed)
         init { if (bound) tokens.save("A", "token:A"); if (bound && snapshot == null) engine.signIn("A", mapOf("probe" to false)) }

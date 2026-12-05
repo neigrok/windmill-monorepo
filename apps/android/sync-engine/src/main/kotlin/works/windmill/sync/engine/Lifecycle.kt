@@ -3,14 +3,30 @@ package works.windmill.sync.engine
 import works.windmill.sync.api.ViewMode
 import kotlin.concurrent.withLock
 import works.windmill.sync.core.*
+import works.windmill.sync.api.IntentResultDeviceWrites
 import works.windmill.sync.api.PendingDeviceWork
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-typealias DeviceValueRewrite = (String, String, Json, String, RecordID, RecordID) -> Json
-// §7.7 write map step 1's product hook for a row keyed by the id: the key the row of `product` at `key` is kept under, `key` to keep it,
-// another to move it, null to drop it.
+// §7.7 write map step 1's product hooks, for an id of `type` a join or a replay moved `from` one `to` another: a device row's value with the
+// id renamed; the key a row keyed by the id is kept under, `key` to keep it, another to move it, null to drop it; and the row a moved row
+// and the row already under its new key become.
+typealias DeviceValueRewrite = (product: String, key: String, value: Json, type: String, from: RecordID, to: RecordID) -> Json
 typealias DeviceKeyRename = (product: String, key: String, type: String, from: RecordID, to: RecordID) -> String?
+typealias DeviceRowMerge = (product: String, key: String, kept: Json, moved: Json) -> Json
+
+// What the products do to their own device rows as the engine applies the server's answers and asks the seat's questions, taken once by an
+// engine: a write map's renames (`rewriteValue`, `renameKey`, `mergeRow`), a result's device writes and the rows holding unsaved work.
+// `none` keeps every row as it is.
+class DeviceHooks(
+    val rewriteValue: DeviceValueRewrite = { _, _, value, _, _, _ -> value },
+    val renameKey: DeviceKeyRename = { _, key, _, _, _ -> key },
+    val mergeRow: DeviceRowMerge = { _, _, kept, _ -> kept },
+    val intentResultWrites: IntentResultDeviceWrites = { _, _, _, _, _ -> emptyList() },
+    val pendingWork: PendingDeviceWork = { _, _ -> emptyList() },
+) {
+    companion object { val none = DeviceHooks() }
+}
 
 class EngineError(val code: Code, val account: String? = null, val product: String? = null,
     val ready: Int = 0, val sent: Int = 0, val pending: Int = 0) : IllegalStateException(code.name) {
@@ -122,7 +138,7 @@ fun Engine.start(backupGuard: Json? = null): Json = write(EngineOperation.lifecy
 internal fun Engine.entriesOf(replica: ReplicaState, product: String) = replica.entries().filter { registry.product(it.scope) == product }
 internal fun Engine.pendingKeys(replica: ReplicaState, product: String): List<String> {
     val rows = replica.device[product]?.obj().orEmpty()
-    return pendingDeviceWork(product, rows).distinct().sorted().filter { it in rows }
+    return deviceHooks.pendingWork(product, rows).distinct().sorted().filter { it in rows }
 }
 internal fun Engine.lineageWork(replica: ReplicaState, product: String): List<String> =
     entriesOf(replica, product).map { it.id } + pendingKeys(replica, product).map { key ->
@@ -226,7 +242,7 @@ internal fun Engine.dropPendingSignIn(account: String) {
     decisionAsked = false
 }
 fun Engine.signOut(choice: String? = null, counted: List<String>? = null,
-    pendingDeviceWork: PendingDeviceWork = this.pendingDeviceWork): Json = write(EngineOperation.lifecycle) { bound ->
+    pendingDeviceWork: PendingDeviceWork = deviceHooks.pendingWork): Json = write(EngineOperation.lifecycle) { bound ->
     Machines.replica.transition(bound.state, "sign-out-keep", "dormant")
     val previous = bound.id
     bound.entries().filter { it.state == "held" }.forEach { bound.move(it, "release", ended) }
@@ -259,7 +275,7 @@ fun Engine.discardUnsent(replica: String) { write(EngineOperation.lifecycle) {
 fun Engine.dormantReplicas(): List<DormantReplica> = lock.withLock {
     ensureOpen()
     device.replicas.filter { it.state == "dormant" }.map { replica ->
-        val pending = replica.device.entries.sumOf { (product, rows) -> pendingDeviceWork(product, rows.obj()).toSet().count { it in rows.obj() } }
+        val pending = replica.device.entries.sumOf { (product, rows) -> deviceHooks.pendingWork(product, rows.obj()).toSet().count { it in rows.obj() } }
         DormantReplica(replica.account!!, replica.outbox.count { it.state == "ready" }, replica.outbox.count { it.state == "sent" }, pending)
     }
 }

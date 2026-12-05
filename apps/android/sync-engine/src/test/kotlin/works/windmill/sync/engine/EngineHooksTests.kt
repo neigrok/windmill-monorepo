@@ -16,9 +16,10 @@ class EngineHooksTests {
     private val timing = RequestTiming(ClockReading(5_000, 5_000, "boot"), ClockReading(5_000, 5_000, "boot"))
     private fun engine(writes: IntentResultDeviceWrites = { _, _, _, _, _ -> emptyList() },
         rewrite: DeviceValueRewrite = { _, _, value, _, _, _ -> value }, rename: DeviceKeyRename = { _, key, _, _, _ -> key },
-        telemetry: EngineTelemetry = NoEngineTelemetry) = Engine.memory(registry,
+        merge: DeviceRowMerge = { _, _, kept, _ -> kept }, telemetry: EngineTelemetry = NoEngineTelemetry) = Engine.memory(registry,
         clock = object : EngineClock { override fun now() = 5_000L }, actor = "r_aaaaaaaaaaaa",
-        intentResultWrites = writes, rewriteDeviceValue = rewrite, renameDeviceKey = rename, telemetry = telemetry).also { it.signIn("A", mapOf("probe" to false)) }
+        deviceHooks = DeviceHooks(rewriteValue = rewrite, renameKey = rename, mergeRow = merge, intentResultWrites = writes),
+        telemetry = telemetry).also { it.signIn("A", mapOf("probe" to false)) }
     private fun number(engine: Engine): Json {
         engine.commit(scope, Gesture(emptyList(), command = Command("probe.start", Json.objectOf(
             "id" to Json.of("run00001"), "startedAt" to Json.of(5_000), "join" to Json.of(false))),
@@ -64,7 +65,7 @@ class EngineHooksTests {
                 assertEquals(before, local.snapshot())
                 local.crashAfterTransactions(2)
                 assertThrows(EngineCrash::class.java) { local.onPushResponse(request, response(request, refused), timing) }
-                Engine.memory(registry, local.snapshot(), intentResultWrites = writes).use { reopened ->
+                Engine.memory(registry, local.snapshot(), deviceHooks = DeviceHooks(intentResultWrites = writes)).use { reopened ->
                     assertEquals(Json.of(if (refused) "refused" else "accepted"), reopened.read(scope) { it.device("rack") })
                     assertEquals(if (refused) emptyList<String>() else listOf("acked"), reopened.device.current().entries().map { it.state })
                     assertEquals(if (refused) listOf("invalid") else emptyList<String>(), reopened.device.current().notices.map { it.member("code").str() })
@@ -102,7 +103,7 @@ class EngineHooksTests {
             assertEquals(EngineEvent(EngineOperation.storage, EngineOutcome.failure, "store-failure"), failure)
             local.crashAfterTransactions(1)
             assertThrows(EngineCrash::class.java) { local.onPushResponse(request, response, timing) }
-            Engine.memory(registry, local.snapshot(), intentResultWrites = writes).use { reopened ->
+            Engine.memory(registry, local.snapshot(), deviceHooks = DeviceHooks(intentResultWrites = writes)).use { reopened ->
                 assertEquals(Json.of("accepted"), reopened.read(scope) { it.device("rack") })
                 val replica = reopened.device.current()
                 assertEquals(Json.of("ep-2"), replica.meta["serverEpoch"])
@@ -143,7 +144,7 @@ class EngineHooksTests {
         }
         val snapshot = engine().use { local -> saveDelta(local); local.snapshot() }
         var calls = 0
-        Engine.memory(registry, snapshot, pushMaxBytes = 1, intentResultWrites = { intent, result, _, gestureId, rows ->
+        Engine.memory(registry, snapshot, pushMaxBytes = 1, deviceHooks = DeviceHooks(intentResultWrites = { intent, result, _, gestureId, rows ->
             calls++
             assertNull(intent.command)
             assertNull(intent.n)
@@ -152,7 +153,7 @@ class EngineHooksTests {
             assertEquals(RefusalCode.tooLarge, (result.verdict as PushResult.Verdict.Refused).code)
             assertEquals(mapOf("rack" to Json.of("pending")), rows)
             listOf(DeviceWrite("rack", Json.of("too-large")))
-        }).use { reopened ->
+        })).use { reopened ->
             assertNull(reopened.nextPush())
             assertEquals(1, calls)
             assertEquals(Json.of("too-large"), reopened.read(scope) { it.device("rack") })
@@ -318,18 +319,10 @@ class EngineHooksTests {
         }
     }
 
-    // A join moves the rows keyed by the id it mapped to the key the product's hook answers, or drops them where it answers none; the rows the
-    // journal keeps follow, a row already under a key another row moves to stays, and every other row keeps its key.
-    @Test fun writeMapMovesTheRowsKeyedByTheIdItMappedThroughTheProductHook() {
-        val rename: DeviceKeyRename = { _, key, type, from, to ->
-            when {
-                type != "run" -> key
-                key == "picture:${from.json.str()}" -> "picture:${to.json.str()}"
-                key == "picture:${from.json.str()}-copy" -> null
-                else -> key
-            }
-        }
-        fun joined(rows: Map<String, Json>) = engine(rename = rename).use { engine ->
+    // A start of `run00001` committed with `rows`, the act journaling those keyed by it, then answered as joined to `run00002`: the rows and
+    // the journal it leaves.
+    private fun joined(rows: Map<String, Json>, rename: DeviceKeyRename, merge: DeviceRowMerge = { _, _, kept, _ -> kept }) =
+        engine(rename = rename, merge = merge).use { engine ->
             engine.commit(scope, Gesture(emptyList(), command = Command("probe.start", Json.objectOf(
                 "id" to Json.of("run00001"), "startedAt" to Json.of(5_000), "join" to Json.of(true))),
                 predict = listOf(Change.create("run", NewID.Given(RecordID("run00001")), mapOf("label" to Json.of("Run")))),
@@ -340,20 +333,49 @@ class EngineHooksTests {
             engine.onPushResponse(request, response(request, write = true), timing)
             engine.device.current().device["probe"] to engine.device.current().journal.single().local.map { it.json }
         }
-        val lap = { n: Int -> Json.objectOf("lap" to Json.of(n)) }
-        assertEquals(Json.objectOf("picture:other001" to lap(9), "picture:run00002" to lap(2)) to
-            listOf(Json.objectOf("product" to Json.of("probe"), "key" to Json.of("picture:run00002"), "before" to Json.Null, "written" to lap(2))),
-            joined(mapOf("picture:run00001" to lap(2), "picture:run00001-copy" to lap(2), "picture:other001" to lap(9))))
-        assertEquals(Json.objectOf("picture:run00002" to lap(1)), joined(mapOf("picture:run00001" to lap(2), "picture:run00002" to lap(1))).first)
+    private val lap = { n: Int -> Json.objectOf("lap" to Json.of(n)) }
+
+    // A join moves the rows keyed by the id it mapped to the key the product's hook answers, or drops them where it answers none; of two rows
+    // moving to one key the first by key takes it, a row already under a key one moves to stays, every other row keeps its key, and the
+    // journal follows each moved row and loses the rows that went.
+    @Test fun writeMapMovesTheRowsKeyedByTheIdItMappedThroughTheProductHook() {
+        val rename: DeviceKeyRename = { _, key, type, from, to ->
+            val (mine, theirs) = from.json.str() to to.json.str()
+            when {
+                type != "run" -> key
+                key == "picture:$mine" || key == "picture:$mine-a" -> "picture:$theirs"
+                key == "picture:$mine-b" -> null
+                key == "picture:$mine-c" -> "picture:$theirs-c"
+                else -> key
+            }
+        }
+        val (rows, journal) = joined(mapOf("picture:run00001" to lap(2), "picture:run00001-a" to lap(3), "picture:run00001-b" to lap(4),
+            "picture:run00001-c" to lap(5), "picture:run00002-c" to lap(1), "picture:other001" to lap(9)), rename)
+        assertEquals(mapOf("picture:run00002" to lap(2), "picture:run00002-c" to lap(1), "picture:other001" to lap(9)), rows?.obj())
+        assertEquals(listOf(Json.objectOf("product" to Json.of("probe"), "key" to Json.of("picture:run00002"), "before" to Json.Null, "written" to lap(2))),
+            journal)
     }
 
-    @Test fun writeMapRefusesAKeyTheProductDeclaresNoRowForAndRollsBack() {
-        engine(rename = { _, key, _, _, _ -> if (key == "rack") "nowhere" else key }).use { engine ->
+    // A row moved onto a key a row holds becomes what the product's merge hook answers, and its journaled rows go with it.
+    @Test fun writeMapMergesARowMovedOntoAKeyARowHoldsThroughTheProductHook() {
+        val (rows, journal) = joined(mapOf("picture:run00001" to lap(2), "picture:run00002" to lap(1)),
+            rename = { _, key, _, from, to -> if (key == "picture:${from.json.str()}") "picture:${to.json.str()}" else key },
+            merge = { _, _, kept, moved -> Json.objectOf("laps" to Json.array(kept.member("lap"), moved.member("lap"))) })
+        assertEquals(mapOf("picture:run00002" to Json.objectOf("laps" to Json.array(Json.of(1), Json.of(2)))), rows?.obj())
+        assertEquals(emptyList<Json>(), journal)
+    }
+
+    // A key the product declares no row for is the hook's own failure: the result rolls back and reports as `hook`.
+    @Test fun writeMapRefusesAKeyTheProductDeclaresNoRowForAsTheHooksFailure() {
+        val events = LinkedBlockingQueue<EngineEvent>()
+        engine(rename = { _, key, _, _, _ -> if (key == "rack") "nowhere" else key }, telemetry = EngineTelemetry { events.add(it) }).use { engine ->
             val request = number(engine)
             val before = engine.snapshot()
-            assertEquals(CommitFailure.Kind.malformed,
-                assertThrows(CommitFailure::class.java) { engine.onPushResponse(request, response(request, write = true), timing) }.kind)
+            val failure = assertThrows(ProductHookFailure::class.java) { engine.onPushResponse(request, response(request, write = true), timing) }
+            assertEquals(CommitFailure.Kind.malformed, (failure.cause as CommitFailure).kind)
             assertEquals(before, engine.snapshot())
+            val reported = generateSequence { events.poll(2, TimeUnit.SECONDS) }.first { it.outcome != EngineOutcome.success }
+            assertEquals(EngineEvent(EngineOperation.hook, EngineOutcome.failure), reported)
         }
     }
 
@@ -391,7 +413,7 @@ class EngineHooksTests {
 
     private fun anonymousPending() = Engine.memory(registry,
         clock = object : EngineClock { override fun now() = 5_000L }, actor = "r_aaaaaaaaaaaa",
-        pendingDeviceWork = { _, rows -> rows.keys.toList() + "missing" }).also {
+        deviceHooks = DeviceHooks(pendingWork = { _, rows -> rows.keys.toList() + "missing" })).also {
         it.commit(scope, Gesture(emptyList(), local = listOf(DeviceWrite("rack", Json.objectOf("pending" to Json.of(true))))))
     }
 
@@ -407,7 +429,7 @@ class EngineHooksTests {
             assertEquals(source, engine.activeReplica())
             assertEquals(Json.objectOf("pending" to Json.of(true)), engine.read(scope) { it.device("rack") })
             assertTrue(engine.signOut("keep").flag("complete"))
-            Engine.memory(registry, engine.snapshot(), pendingDeviceWork = { _, rows -> rows.keys.toList() }).use { reopened ->
+            Engine.memory(registry, engine.snapshot(), deviceHooks = DeviceHooks(pendingWork = { _, rows -> rows.keys.toList() })).use { reopened ->
                 assertTrue(reopened.signIn("A", mapOf("probe" to true)).flag("complete"))
                 assertEquals(Json.objectOf("pending" to Json.of(true)), reopened.read(scope) { it.device("rack") })
             }

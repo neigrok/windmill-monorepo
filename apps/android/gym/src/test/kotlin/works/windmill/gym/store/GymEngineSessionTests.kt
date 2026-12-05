@@ -204,7 +204,7 @@ class GymEngineSessionTests {
     }
 
     @Test fun deletionCountObservesDeviceWorkWithoutChangingSyncStatusOrWriting() = runBlocking {
-        val engine = Engine.memory(SyncSchema.registry, pendingDeviceWork = WorkoutImports.pendingDeviceWork)
+        val engine = Engine.memory(SyncSchema.registry, deviceHooks = DeviceHooks(pendingWork = WorkoutImports.pendingDeviceWork))
         engine.signIn("A", mapOf("gym" to false))
         val tokens = Tokens().apply { save("A", "token-A") }
         val runtime = SyncRuntime(engine, transport(false), tokens, "test", activityAllowed = { false })
@@ -386,8 +386,7 @@ class GymEngineSessionTests {
             override fun failure(operation: String, error: Throwable, properties: Map<String, String>) { failures += operation }
         }
         val clock = object : EngineClock { override fun now() = now }
-        val local = Engine.memory(registry, original, clock = clock, intentResultWrites = EngineTraining.intentResultWrites,
-            pendingDeviceWork = WorkoutImports.pendingDeviceWork, rewriteDeviceValue = WorkoutImports.rewriteDeviceValue)
+        val local = Engine.memory(registry, original, clock = clock, deviceHooks = EngineTraining.deviceHooks)
         val retained: Json
         val sourceBytes: String
         GymEngineSession(local, SyncRuntime(local, transport(false, clock::now), Tokens(), "test", activityAllowed = { false }), telemetry).use { session ->
@@ -405,8 +404,7 @@ class GymEngineSessionTests {
                 .flatMap { it.member("items").obj().values }.single { it["id"] == Json.of(finished.session.id) }.member("source").jcs }
             retained = local.snapshot()
         }
-        Engine.memory(SyncSchema.registry, retained, clock = clock, intentResultWrites = EngineTraining.intentResultWrites,
-            pendingDeviceWork = WorkoutImports.pendingDeviceWork, rewriteDeviceValue = WorkoutImports.rewriteDeviceValue).use { restored ->
+        Engine.memory(SyncSchema.registry, retained, clock = clock, deviceHooks = EngineTraining.deviceHooks).use { restored ->
             val request = requireNotNull(restored.pullRequest(listOf(gym)))
             val response = EngineRoomFixture.server().pull(request, Credential.Account("A"), now)
             assertEquals(200, response.status)
@@ -438,8 +436,7 @@ class GymEngineSessionTests {
             override fun failure(operation: String, error: Throwable, properties: Map<String, String>) { failures += operation }
         }
         val clock = object : EngineClock { override fun now() = requireNotNull(workout.session.finishedAtMs) + 1000 }
-        val local = Engine.memory(SyncSchema.registry, original, clock = clock, intentResultWrites = EngineTraining.intentResultWrites,
-            pendingDeviceWork = WorkoutImports.pendingDeviceWork, rewriteDeviceValue = WorkoutImports.rewriteDeviceValue)
+        val local = Engine.memory(SyncSchema.registry, original, clock = clock, deviceHooks = EngineTraining.deviceHooks)
         val anonymous = active(local)
         val anonymousId = anonymous.member("meta").member("replica")
         val retained: Json
@@ -458,8 +455,7 @@ class GymEngineSessionTests {
             assertEquals(emptyList<ImportRefusal>(), WorkoutImports(local).refusals())
             retained = local.snapshot()
         }
-        Engine.memory(SyncSchema.registry, retained, clock = clock, intentResultWrites = EngineTraining.intentResultWrites,
-            pendingDeviceWork = WorkoutImports.pendingDeviceWork, rewriteDeviceValue = WorkoutImports.rewriteDeviceValue).use { restored ->
+        Engine.memory(SyncSchema.registry, retained, clock = clock, deviceHooks = EngineTraining.deviceHooks).use { restored ->
             restored.commit(gym, Gesture(emptyList(), local = listOf(DeviceWrite("rack:deletedSetmalformed", null))))
             assertTrue(EngineTraining(restored).prepareAdoption())
             assertEquals(listOf(SavedWorkout(workout.session, workout.sets)), WorkoutImports(restored).retainedWorkouts())
