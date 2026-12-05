@@ -441,7 +441,7 @@ test('versionchange releases every open store so a later upgrade can complete', 
 
 // A store of version 2 or 3 as their bundles left it: their layout, both `rows` indexes, and the records and rows this
 // version writes for one gesture, which carry the same fields.
-async function olderStore(older) {
+async function olderStore(older, indexes = ['generation', 'type']) {
   const indexedDB = new IDBFactory();
   const all = (database, name) => new Promise((resolve, reject) => {
     const transaction = database.transaction(name);
@@ -459,8 +459,7 @@ async function olderStore(older) {
     request.onupgradeneeded = () => {
       request.result.createObjectStore('records', { keyPath: 'key' });
       const rows = request.result.createObjectStore('rows', { keyPath: 'key' });
-      rows.createIndex('generation', 'generation');
-      rows.createIndex('type', 'type');
+      for (const index of indexes) rows.createIndex(index, index);
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -489,6 +488,16 @@ for (const older of [2, 3]) test(`a version-${older} store upgrades to four by d
     await assert.rejects(IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: 'upgrade', version: older, newReplicaId: () => assert.fail('a refused open must not initialize storage') }),
       (error) => error instanceof StoreOpenFailure && error.operation === 'store-version' && error.cause.name === 'VersionError');
     assert.deepEqual(await contents(store.database), { version: 4, indexes: ['type'], ...stored });
+  } finally { store.close(); }
+});
+
+test('a version-3 store already without the generation index upgrades to four, every record and row kept', async () => {
+  const { indexedDB, database, expected, stored, contents } = await olderStore(3, ['type']);
+  database.close();
+  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: 'upgrade', newReplicaId: () => assert.fail('existing device must survive') });
+  try {
+    assert.deepEqual(await contents(store.database), { version: 4, indexes: ['type'], ...stored });
+    assert.deepEqual((await store.read()).device.toJSON(), expected);
   } finally { store.close(); }
 });
 

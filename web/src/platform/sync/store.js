@@ -265,7 +265,8 @@ export class IndexedDBStore {
         if (abandoned) { transaction.abort(); return; }
         upgrading = true;
         if (oldVersion >= 2) {
-          if (oldVersion < 4) transaction.objectStore('rows').deleteIndex('generation');
+          const rows = transaction.objectStore('rows');
+          if (rows.indexNames.contains('generation')) rows.deleteIndex('generation');
           return;
         }
         const records = oldVersion === 0 ? database.createObjectStore('records', { keyPath: 'key' }) : transaction.objectStore('records');
