@@ -94,8 +94,9 @@ tool's input counts, before it is parsed, 64 bytes for each value or member its 
 `toolCall` event borrows the parsed input instead of copying it. Past either bound it drops what it
 kept and reads the rest of the stream only for the usage and stop reason, so the call settles from
 its usage. It seals the carry from the kept blocks and then moves their text into the finished
-message, and `Results::push` serialises an event once, only while its entry is held. A repeated
-caller ID attaches to the existing call; it never dispatches another request within call retention.
+message, and `Results::push` serialises an event once, only while its entry is kept and outside its
+lock, which it takes again to store the event if the entry is still kept. A repeated caller ID
+attaches to the existing call; it never dispatches another request within call retention.
 
 Text and live share one prelude in `server/src/admission.rs`, in this order: the gate of
 `PUTS_PER_MINUTE`; the caller ID's form; the binding and owner grant, so an account sees the calls

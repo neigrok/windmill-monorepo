@@ -164,14 +164,17 @@ impl Results {
     }
 
     pub fn push(&self, entry: &ResultEntry, name: &'static str, value: impl Serialize, end: bool) {
+        if entry.data.lock().unwrap_or_else(|e| e.into_inner()).evicted {
+            return;
+        }
+        let mut data =
+            serde_json::to_string(&value).expect("an event is a JSON object with string keys");
+        data.shrink_to_fit();
         {
             let mut state = entry.data.lock().unwrap_or_else(|e| e.into_inner());
             if state.evicted {
                 return;
             }
-            let mut data =
-                serde_json::to_string(&value).expect("an event is a JSON object with string keys");
-            data.shrink_to_fit();
             let id = state.events.last().map_or(1, |event| event.id + 1);
             state.bytes += data.len() + name.len() + 32;
             state.events.push(Event { id, name, data });
