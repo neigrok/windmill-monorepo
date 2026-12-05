@@ -21,6 +21,7 @@ tokens = { input = "0.000001", output = "0.000005", cache_write = "0.00000125", 
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
 checked_at = "2026-11-15"
 
+# Billed per committed turn, each rounded up to a whole second, silence included (ai-service.md §8.2).
 [[models]]
 provider = "openai"
 model = "gpt-live-transcribe"
