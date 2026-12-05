@@ -247,7 +247,11 @@ export class BrowserSyncEngine {
         await this.refresh({ committed: answer.revision });
         this.scheduleCleanup();
       }
-      for (const event of context.telemetry) this.telemetry.event(event.event, { ...event, scopeKind: event.kind });
+      // An orphan refused whose origin notice is gone is a failure, not a step: no notice an orphan names is ever deleted.
+      for (const event of context.telemetry) {
+        if (event.event === 'sync-orphan-origin-gone') this.telemetry.failure('orphan-origin-gone');
+        else this.telemetry.event(event.event, { ...event, scopeKind: event.kind });
+      }
       for (const ended of context.ended) if (ended.outcome === 'refused') this.telemetry.event('sync-refused');
       if (answer.previous !== answer.active) {
         this.doubts.clear();

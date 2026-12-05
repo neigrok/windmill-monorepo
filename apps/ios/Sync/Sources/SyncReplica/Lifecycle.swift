@@ -298,8 +298,12 @@ public struct ReplicaLifecycle: Sendable {
             target.apply(.putDeviceRow(product: product, key: key, value))
           }
         }
-        for notice in anon.notices { target.apply(.moveNotice(notice)) }
-        for notice in anon.unreadNotices { target.apply(.moveUnreadNotice(notice)) }
+        for stored in anon.storedNotices ?? [] {
+          switch stored {
+          case .read(let notice): target.apply(.moveNotice(notice))
+          case .unread(let notice): target.apply(.moveUnreadNotice(notice))
+          }
+        }
         target.updateJournal { journal in
           journal.acts += adopted.journal.acts
           journal.inverses += adopted.journal.inverses

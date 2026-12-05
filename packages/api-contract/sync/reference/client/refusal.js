@@ -227,14 +227,22 @@ function refuse(replica, ctx, entry, event, { code, detail }) {
 
 // An orphan's refusal, by the server or as outgrown, ends it with no notice of its own; its held-back
 // dependents fold into the origin's notice, its whole content their source, and show that notice again
-// if it was dismissed.
-function refuseOrphan(replica, ctx, orphan, event = 'refuse') {
+// if it was dismissed. An origin notice that is gone or does not decode shows nothing, the orphan's content
+// included, so the orphan is refused as an entry of its own: its notice, under its own code, holds its content
+// and its dependents, and the origin's stays as stored (§7.6). A gone origin is reported, as no notice is ever deleted;
+// one that does not decode is already counted by the reads.
+function refuseOrphan(replica, ctx, orphan, event, result) {
+  const originId = `notice:${orphan.orphanOf}`;
+  const notice = readableNotices(replica, ctx.registry).find((candidate) => candidate.id === originId);
+  if (!notice) {
+    if (!replica.notices.some((stored) => isObject(stored) && stored.id === originId)) ctx.telemetry.push({ event: 'sync-orphan-origin-gone' });
+    delete orphan.orphanOf;
+    return refuse(replica, ctx, orphan, event, result);
+  }
   moveEntry(replica, ctx.ended, orphan, event);
   const dependents = foldDependents(replica, ctx, orphan, orphan.orphanOf);
   settleEnded(replica, 'refused');
   if (dependents.length === 0) return;
-  const notice = readableNotices(replica, ctx.registry).find((candidate) => candidate.id === `notice:${orphan.orphanOf}`);
-  if (!notice) throw new Error(`notice:${orphan.orphanOf}, which ${orphan.localId}'s orphanOf names, is gone (D-17 keeps it)`);
   notice.content.dependents = [...(notice.content.dependents ?? []), ...dependents];
   delete notice.dismissed;
 }
@@ -282,13 +290,13 @@ export function noticesInScope(replica, registry, scope) {
 // §7.4: a ready entry that grew after commit past a request alone ends too-large before it is numbered,
 // with its notice, or, an orphan, with none of its own, as a one-intent 413 would end it.
 export function refuseOutgrown(replica, ctx, entry) {
-  if (entry.orphanOf !== undefined) return refuseOrphan(replica, ctx, entry, 'outgrown');
+  if (entry.orphanOf !== undefined) return refuseOrphan(replica, ctx, entry, 'outgrown', { code: 'too-large' });
   return refuse(replica, ctx, entry, 'outgrown', { code: 'too-large' });
 }
 
 // A refusal of a sent entry: automatic recovery, or removal, folding and a notice (§7.7 steps 1-5).
 export function onRefused(replica, ctx, entry, result, response) {
-  if (entry.orphanOf !== undefined) return refuseOrphan(replica, ctx, entry);
+  if (entry.orphanOf !== undefined) return refuseOrphan(replica, ctx, entry, 'refuse', result);
   if (result.code === 'clock-skew') return recoverSkew(replica, ctx, entry, response.lastN);
   if (result.code === 'base-unknown') return recoverBase(replica, ctx, entry);
   refuse(replica, ctx, entry, 'refuse', result);

@@ -46,7 +46,10 @@ enumeration, session restoration, code authentication, Apple ticket creation/lin
 reads, Apple removal, adoption and sign-out. The sync engine
 reports unexpected admission results, digest resets and doubts that reach the backoff ceiling,
 once per doubt episode, and as `sync_joined` pull_fault, with the scope kind, once per release transaction: a joined scope
-pulled alone whose pulls the server answered 5xx for `JOINED_PULL_FAULT_MS` while it answered other requests (engine §7.7). A product's push-result hooks cannot throw in Swift. An open whose reindex leaves stored records it cannot decode (an outbox entry or a journaled act,
+pulled alone whose pulls the server answered 5xx for `JOINED_PULL_FAULT_MS` while it answered other requests (engine §7.7). It
+reports `sync_refusal` as orphan_origin_gone, with no content, once per orphan refused while the replica holds its origin's
+notice in no form: no notice an orphan names is ever deleted, so a bug or lost storage; the orphan's work goes to a notice of
+its own, and an origin held but undecodable is the reads' count instead (engine §7.7 step 3). A product's push-result hooks cannot throw in Swift. An open whose reindex leaves stored records it cannot decode (an outbox entry or a journaled act,
 in any replica) opens anyway and reports `storage_read` as decode with `reads_failed`, the count alone, once per open. A
 notices view that finds stored notices it cannot decode lists the rest and reports `storage_read` as decode with `reads_failed`,
 their count alone (at most 1,000), once that count changes to a new non-zero value (engine §7.6). Only a notices view's read

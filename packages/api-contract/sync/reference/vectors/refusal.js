@@ -113,11 +113,24 @@ const newCard = (id) => ({ op: 'create', t: 'card', id, f: { title: 'Fourth' } }
 // A create the server refuses `invalid` at §6.1 step 2: a title one character over its 12.
 const tooLong = (id) => ({ op: 'create', t: 'card', id, f: { title: 'Thirteen char' } });
 
+// What a device may hold of an orphan's origin notice: the notice §7.7 wrote, nothing, or the notice as an older build
+// stored it, in a shape that does not decode (§7.6).
+const ORIGINS = {
+  stored: (notice) => [notice],
+  gone: () => [],
+  undecodable: (notice) => [{ ...notice, content: { ...notice.content, dependents: 5 } }],
+  newerStamp: (notice) => [{ ...notice, content: { ...notice.content, d: notice.content.d.map((delta) => ({ ...delta, born: `v2:${delta.born}` })) } }],
+};
+
+function withOrigin(replica, origin) {
+  replica.notices = replica.notices.flatMap((notice) => (notice.id === 'notice:g1/0' ? ORIGINS[origin](notice) : [notice]));
+}
+
 // A client and a server holding the same one card and board, so two creates fit the cap.
 // An orphan returned to ready that has grown past a request alone (a restamp adds digits), with the
-// origin's notice already written, and `later` entries behind it. PUSH_MAX_BYTES sits one byte under the
-// orphan's one-intent body, which a long body text makes the largest of all.
-function outgrownOrphan(name, later) {
+// origin's notice already written as `origin` leaves it, and `later` entries behind it. PUSH_MAX_BYTES sits one byte
+// under the orphan's one-intent body, which a long body text makes the largest of all.
+function outgrownOrphan(name, later, origin = 'stored') {
   const rows = [row({ t: 'card', id: 'card0001', life: ['alive', st(1001)], born: st(1001), f: { title: ['Card 1', st(1001)] }, seq: 1 })];
   const entry = (k, d, extra = {}) => ({
     localId: `g${k}/0`, gestureId: `g${k}`, lineage: 'A', scope: 'self/probe', state: 'ready', commitOrder: k, releaseAt: 0, stamp: st(5000 + k),
@@ -133,7 +146,24 @@ function outgrownOrphan(name, later) {
   const limit = bodyBytes({ replica: REPLICA, account: 'A', ackThrough: 0, intents: [{ ...orphan.intent, n: 1 }] }) - 1;
   const base = device({ 'self/probe': rows }, { nextN: 1 });
   Object.assign(base.replicas[0], { outbox, notices: [notice] });
+  withOrigin(base.replicas[0], origin);
   return stepsVector(name, { device: base, limits: { PUSH_MAX_BYTES: limit }, steps: [{ op: 'push', deviceNow: 5004 }] });
+}
+
+// An orphan the server refuses, with an edit held back behind it of the record it created, on a device whose origin
+// notice `origin` leaves: the steps up to the orphan's resend run first, and the rest from the device they leave.
+function refusedOrphan(name, origin) {
+  const script = inStep()
+    .add(commitStep('self/probe', [tooLong('card0009')], undefined, 5000))
+    .add(commitStep('self/probe', [{ op: 'update', t: 'card', id: 'card0009', f: { title: 'Fixed' } }, newCard('card0010')], { atomic: true }, 5001))
+    .push(5002)
+    .respond({ serverNow: 5003, budget: 1 })
+    .add(commitStep('self/probe', [{ op: 'update', t: 'card', id: 'card0010', f: { title: 'Edited' } }], undefined, 5004))
+    .pushRound({ deviceNow: 5005 });
+  const resend = script.input.steps.length - 2;
+  const { device: orphaned } = runSteps({ ...script.input, steps: script.input.steps.slice(0, resend) });
+  withOrigin(orphaned.replicas[0], origin);
+  return stepsVector(name, { ...script.input, device: orphaned, steps: script.input.steps.slice(resend) });
 }
 
 function inStep() {
@@ -995,6 +1025,16 @@ export function files() {
         [{ t: 'card', id: 'card0010', born: st(5002), f: { title: ['Tenth', st(5003)] } }, { t: 'card', id: 'card0001', born: st(1001), f: { title: ['Uno', st(5003)] } }],
         [{ t: 'card', id: 'card0001', born: st(1001), f: { tier: ['done', st(5004)] } }],
       ]),
+      outgrownOrphan('an outgrown orphan whose origin notice is gone ends with a notice of its own, its code too-large, holding its content and its held-back dependent', [
+        [{ t: 'card', id: 'card0010', born: st(5002), f: { title: ['Tenth', st(5003)] } }],
+      ], 'gone'),
+      outgrownOrphan('an outgrown orphan with nothing held back whose origin notice is gone still ends with a notice of its own, its content kept', [], 'gone'),
+      outgrownOrphan('an outgrown orphan whose origin notice does not decode ends with a notice of its own and leaves the origin\'s as stored', [
+        [{ t: 'card', id: 'card0010', born: st(5002), f: { title: ['Tenth', st(5003)] } }],
+      ], 'undecodable'),
+      refusedOrphan('an orphan the server refuses whose origin notice is gone ends with a notice of its own, its code the server\'s, holding its content and its held-back dependent', 'gone'),
+      refusedOrphan('an orphan the server refuses whose origin notice does not decode ends with a notice of its own and leaves the origin\'s as stored', 'undecodable'),
+      refusedOrphan('an orphan whose origin notice does not decode only by a stamp in a newer spelling ends with a notice of its own, while the origin as stored still holds the orphan\'s content: a build that reads that origin shows the work twice, never losing it', 'newerStamp'),
     ],
     'refusal/pull-faults.json': pullFaults(),
     'refusal/restamp.json': restamps(),

@@ -108,7 +108,7 @@ public struct StoreTransaction {
       unreadCommitOrder: outbox.unreadCommitOrder, leftReadyUnread: outbox.leftReadyUnread,
       projectionTargets: entries.projectionTargets ? try projectionTargets(of: handle) : [], confirmed: confirmed,
       visibleBounds: visibleBounds, staging: staging, spent: spent, cursors: cursors.records, known: try known(of: handle),
-      notices: stored?.read, unreadNotices: stored?.unread ?? [], deviceRows: try deviceRows(of: handle), journal: loadedJournal, wholeScopes: false,
+      notices: stored, deviceRows: try deviceRows(of: handle), journal: loadedJournal, wholeScopes: false,
       isActive: try isActive(handle))
   }
 
@@ -211,7 +211,7 @@ public struct StoreTransaction {
     let stored = try notices(of: handle)
     return LoadedReplica(
       meta: meta, outbox: try outbox(of: handle), confirmed: confirmed, staging: staging, spent: spent, cursors: cursors.records,
-      known: try known(of: handle), notices: stored.read, unreadNotices: stored.unread, deviceRows: try deviceRows(of: handle),
+      known: try known(of: handle), notices: stored, deviceRows: try deviceRows(of: handle),
       journal: try journal(of: handle, .whole, journaled: journaled), wholeScopes: true, isActive: try isActive(handle))
   }
 
@@ -604,18 +604,18 @@ public struct StoreTransaction {
   }
 
   // In the order they were written. A row whose scope, detail or content does not decode, or whose scope belongs to no product
-  // the registry declares, is unread (engine.md §7.6): it is kept apart, with its stored form where its blobs are JSON, and only
+  // the registry declares, is unread (engine.md §7.6): it keeps its place, with its stored form where its blobs are JSON, and only
   // a sign-in's move touches it, moving it as it is stored.
-  func notices(of handle: ReplicaHandle) throws -> (read: [Notice], unread: [UnreadNotice]) {
-    var read: [Notice] = [], unread: [UnreadNotice] = []
+  func notices(of handle: ReplicaHandle) throws -> [StoredNotice] {
+    var notices: [StoredNotice] = []
     for record in try GRDB.Row.fetchAll(db, sql: "SELECT * FROM notice WHERE replica = ? ORDER BY rowid", arguments: [handle.value]) {
       let detail = { try (record["detail"] as Data?).map(Blob.json) }, content = { try Blob.json(record["content"]) }
       do {
         let scope = try ScopeRef(record["scope"] as String)
         guard let product = registry.product(of: scope) else { throw StoreError.corrupt("notice of no product") }
-        read.append(Notice(
+        notices.append(.read(Notice(
           id: record["id"], product: product, scope: scope, code: RefusalCode(record["code"] as String),
-          detail: try detail(), content: try NoticeContent(json: content()), at: record["at"], isDismissed: record["dismissed"]))
+          detail: try detail(), content: try NoticeContent(json: content()), at: record["at"], isDismissed: record["dismissed"])))
       } catch {
         let stored = { () throws -> JSON in
           var object: JSON.Object = ["id": .string(record["id"]), "scope": .string(record["scope"]), "code": .string(record["code"]),
@@ -624,10 +624,10 @@ public struct StoreTransaction {
           object["dismissed"] = record["dismissed"] as Bool ? true : nil
           return .object(object)
         }
-        unread.append(UnreadNotice(id: record["id"], stored: try? stored()))
+        notices.append(.unread(UnreadNotice(id: record["id"], stored: try? stored())))
       }
     }
-    return (read, unread)
+    return notices
   }
 
   // A replica's device rows by product, read and decoded once a transaction until it writes them.

@@ -82,6 +82,25 @@ class EngineRecoveryTests {
         }
     }
 
+    // §7.7 step 3: an orphan whose origin notice the replica holds in no form ends in a notice of its own, and the engine
+    // reports it once, with no content.
+    @Test fun anOrphanWhoseOriginNoticeIsGoneEndsInItsOwnNoticeAndIsReported() {
+        val events = mutableListOf<EngineEvent>()
+        Engine.memory(registry, clock = object : EngineClock { override fun now() = 100L }, actor = "recovering",
+            telemetry = EngineTelemetry { synchronized(events) { events.add(it) } }).use { engine ->
+            val orphan = entry("orphan", 0, "sent", "101:0:old", intent("""[{"t":"run","id":"run00001","born":"101:0:old","life":["alive","101:0:old"]}]"""))
+                .apply { json = json.with("orphanOf" to Json.of("gone/0")) }
+            engine.write { r -> replica(engine, listOf(orphan)); engine.onRefused(r, orphan, json("""{"code":"invalid"}"""), json("""{"lastN":1}""")) }
+            assertEquals(listOf("notice:orphan/0"), engine.device.current().notices.map { it.member("id").str() })
+            assertEquals(listOf(json("""{"localId":"orphan/0","outcome":"refused","event":"refuse"}""")), engine.ended())
+            assertEquals(listOf(json("""{"event":"sync-orphan-origin-gone"}""")), engine.diagnostics())
+            fun failures() = synchronized(events) { events.filter { it.outcome != EngineOutcome.success } }
+            val deadline = System.currentTimeMillis() + 5_000
+            while (failures().isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(10)
+            assertEquals(listOf(EngineEvent(EngineOperation.sync, EngineOutcome.failure, "sync-orphan-origin-gone")), failures())
+        }
+    }
+
     @Test fun refusalFoldsQueuedDependentsTransitivelyAndSentOrphansWaitForTheirOwnRefusal() {
         engine().use { engine ->
             val source = entry("source", 0, "sent", "101:0:old", intent("""[{"t":"run","id":"run00001","born":"101:0:old","life":["alive","101:0:old"]}]"""))

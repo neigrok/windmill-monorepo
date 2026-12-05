@@ -57,6 +57,7 @@ Failures reach Sentry with kind `sync`, route `/sync` and no stack, under these 
 | `sync-transport` | A hello, push or pull failed or answered what the engine cannot read, while the replica could sync; a store failure on the way is `sync-storage` alone, and a product hook's throw is `sync-hook` |
 | `sync-hook` | A product's push-result hook (`onPushResult`, `rewriteDeviceValue`) threw inside the transaction applying a result: nothing of that answer is recorded, and the push goes again after a backoff (engine.md §7.4) |
 | `sync-joined` | A joined scope, pulled alone, was answered 5xx for `JOINED_PULL_FAULT_MS` while the server answered other requests, and the entries waiting on its joined predictions were released unchanged to meet the server's refusal; one per release transaction (engine.md §7.7) |
+| `sync-orphan-origin-gone` | An orphan was refused while the replica held its origin's notice in no form, so the orphan's work went to a notice of its own; one per orphan, no content. No notice an orphan names is ever deleted, so this means a bug or lost storage; an origin held but undecodable is `sync-storage`'s count instead (engine.md §7.7 step 3) |
 | `sync-live` | The live socket ended or failed while it was wanted |
 | `sync-leadership` | The tab lock or the channel between tabs failed |
 | `sync-observer` | A listener of the engine, of a scope's observation or of its events threw |

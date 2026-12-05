@@ -16,7 +16,7 @@ fun interface EngineTelemetry { suspend fun record(event: EngineEvent) }
 object NoEngineTelemetry : EngineTelemetry { override suspend fun record(event: EngineEvent) = Unit }
 
 internal class TelemetryQueue(private val sink: EngineTelemetry) {
-    private val codes = setOf("malformed", "not-writable", "store-failure", "cap", "too-large", "scope-dead", "sync-digest-mismatch", "sync-push-malformed",
+    private val codes = setOf("malformed", "not-writable", "store-failure", "cap", "too-large", "scope-dead", "sync-digest-mismatch", "sync-push-malformed", "sync-orphan-origin-gone",
         "unreachable", "http", "tls", "protocol", "limit", "transport", "pull-fault", "decode")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val events = Channel<EngineEvent>(64, BufferOverflow.DROP_OLDEST)

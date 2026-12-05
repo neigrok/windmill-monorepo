@@ -139,7 +139,9 @@ struct BatchWriter {
       try db.execute(sql: "DELETE FROM notice WHERE id = ?", arguments: [notice.id])
       try put(notice, in: replica)
     case .moveUnreadNotice(let notice):
-      try db.execute(sql: "UPDATE notice SET replica = ? WHERE id = ?", arguments: [replica.value, notice.id])
+      // Moved as stored, to the end, as a read notice's delete and insert moves it: notices keep their written order.
+      try db.execute(sql: "UPDATE notice SET replica = ?, rowid = (SELECT max(rowid) + 1 FROM notice) WHERE id = ?",
+                     arguments: [replica.value, notice.id])
     case .restoreUnreadNotice(let notice):
       guard let stored = notice.stored, let id = notice.id, let content = stored["content"] else { break }
       let text = { (key: String) in (try? stored[key]?.asString()) ?? "" }
