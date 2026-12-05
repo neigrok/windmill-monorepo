@@ -70,6 +70,8 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
     private enum class SenderTurn { rest, again, helloAgain }
     private val heldWake = Channel<Unit>(Channel.CONFLATED)
     private val pullWaits = mutableMapOf<ScopeRef, SenderWait>()
+    // The puller's own backoff, after a step that failed in a way it did not expect: no scope pulls until it is due.
+    private val pullerWait = SenderWait()
     @Volatile private var pullFloor = 0L
     private val nextPull = mutableMapOf<ScopeRef, Long>()
     private val pullWanted = ConcurrentHashMap.newKeySet<ScopeRef>()
@@ -188,24 +190,42 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
                 }
             }
         }
+        // A step of the sweep, the sender or the puller that fails in a way it did not expect is filed once, unless what threw it filed it
+        // already, and its worker waits out its own backoff: no step goes again at every turn, whatever it throws.
         launchWorker(EngineOperation.storage) {
+            val sweepWait = SenderWait()
             while (isActive && !closed) {
-                try { while (engine.lock.withLock { activityAllowed() && engine.sweepReleased() }) { yield() } }
+                try {
+                    // A sweep that has not failed reads no clock.
+                    if (sweepWait.k == 0 || sweepWait.due(mono())) {
+                        while (engine.lock.withLock { activityAllowed() && engine.sweepReleased() }) { yield() }
+                        if (sweepWait.k > 0) sweepWait.kick(mono())
+                    }
+                }
                 catch (cancelled: CancellationException) { if (!isActive) throw cancelled }
-                catch (_: Exception) { engine.report(EngineOperation.storage, EngineOutcome.failure) }
+                catch (failure: Exception) {
+                    if (!engine.filed(failure)) engine.report(EngineOperation.storage, EngineOutcome.failure)
+                    sweepWait.backoff(mono(), engine::draw)
+                }
                 sleeper.sleep(1_000)
             }
         }
         launchWorker(EngineOperation.push) { while (isActive && !closed) {
             try { if (activityAllowed() && foreground && online) senderStep() }
             catch (cancelled: CancellationException) { if (!isActive) throw cancelled }
-            catch (_: Exception) { engine.report(EngineOperation.push, EngineOutcome.failure) }
+            catch (failure: Exception) {
+                if (!engine.filed(failure)) engine.report(EngineOperation.push, EngineOutcome.failure)
+                senderTurn.withLock { wait.backoff(mono(), engine::draw, hint()) }
+            }
             wait(senderWake, 1_000)
         } }
         launchWorker(EngineOperation.pull) { while (isActive && !closed) {
             try { publishPullable(); if (activityAllowed() && foreground && online) pullerStep() }
             catch (cancelled: CancellationException) { if (!isActive) throw cancelled }
-            catch (_: Exception) { engine.report(EngineOperation.pull, EngineOutcome.failure) }
+            catch (failure: Exception) {
+                if (!engine.filed(failure)) engine.report(EngineOperation.pull, EngineOutcome.failure)
+                pullerTurn.withLock { pullerWait.backoff(mono(), engine::draw, socket != null) }
+            }
             wait(pullerWake, 1_000)
         } }
         launchWorker(EngineOperation.live) { var readiness = readinessGeneration; var reopenNow = false; var faulted = false
@@ -241,7 +261,7 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
     }
     private fun hint(): Boolean = try { liveHint() } catch (_: Exception) { engine.report(EngineOperation.push, EngineOutcome.failure); false }
     private fun <T> storageIO(body: () -> T): T = try { body() }
-        catch (failure: Exception) { engine.report(EngineOperation.lifecycle, EngineOutcome.failure); throw failure }
+        catch (failure: Exception) { throw engine.fileFailure(failure, EngineOperation.lifecycle) }
     // §9.6 426 upgrade-required: nothing more is sent or pulled until the app is upgraded; the status says so.
     private fun requireUpgrade() { upgradeRequired = true; engine.networkStatus(upgradeRequired = true) }
     @Synchronized fun launch(forkGuard: ForkGuardStore) {
@@ -292,6 +312,7 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
     suspend fun pullAgain(): Boolean {
         if (!pulling() || pullSeat() == null) return false
         pullerTurn.withLock {
+            pullerWait.ask(mono())
             engine.subscriptions(products).forEach { target -> pullWaits.getOrPut(target, ::SenderWait).ask(mono()); pullWanted.add(target) }
         }
         pullerWake.trySend(Unit)
@@ -586,7 +607,7 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
         endedPulls.update { it.of(replica).copy(blocked = blocked) }
     }
     suspend fun pullerStep(): Boolean = pullerTurn.withLock {
-        if (!pulling() || mono() < pullFloor) return@withLock false
+        if (!pulling() || mono() < pullFloor || !pullerWait.due(mono())) return@withLock false
         val seat = pullSeat() ?: return@withLock false
         val scopes = engine.subscriptions(products)
         engine.reconcile(scopes)
@@ -598,7 +619,7 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
             val cooldown = pullWaits.getOrPut(target, ::SenderWait)
             (target in dueDoubts || cooldown.due(mono())) && (target in pullWanted || socket == null && (nextPull[target] ?: 0) <= mono())
         }
-        if (due.isEmpty()) return@withLock false
+        if (due.isEmpty()) { pullerWait.kick(mono()); return@withLock false }
         // §7.7: a scope that holds joined predictions goes alone, so a failure of its pull is its own; it takes turns with the batch at the
         // head of the step, so a 503 that ends the step holds neither back for good.
         val joined = engine.lock.withLock { engine.waitingJoins(engine.device.current()) }.let { waiting -> due.filter { it in waiting && it !in dueDoubts } }
@@ -672,9 +693,14 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
                         if (response.status == 503) break
                     }
                 } else for (target in pulled) { pullWanted.add(target); pullWaits.getValue(target).backoff(mono(), engine::draw, socket != null) }
+            } catch (failure: Exception) {
+                // A pull that failed in a way it did not expect leaves its scopes wanted for the puller's next step.
+                if (failure !is CancellationException) pullWanted.addAll(pulled)
+                throw failure
             } finally { endedPulls.update { it.ending(seat.replica, number, landed, caughtUp) } }
             engine.lock.withLock { for (target in dueDoubts.filter { it in pulled }) engine.doubts.repulled(target, mono(), engine::draw) }
         }
+        pullerWait.kick(mono())
         true
     }
     // One open of the live socket and its life, run by the live worker. An exception it did not expect is reported here and ends the step as a socket that failed.

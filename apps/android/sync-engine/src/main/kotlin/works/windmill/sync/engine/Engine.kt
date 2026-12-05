@@ -151,6 +151,15 @@ class Engine internal constructor(val registry: Registry, internal val store: En
     internal fun opaqueID() = identities.opaqueID()
     internal fun draw(bound: Int) = identities.draw(bound)
     internal fun report(operation: EngineOperation, outcome: EngineOutcome, code: String? = null, count: Int? = null) = telemetry.offer(operation, outcome, code, count = count)
+    // The last failures filed as they were thrown, by identity: a worker that catches one again asks `filed` and files nothing more.
+    private val filedFailures = ArrayDeque<Throwable>()
+    internal fun fileFailure(failure: Throwable, operation: EngineOperation, code: String? = null): Throwable = lock.withLock {
+        telemetry.offer(operation, EngineOutcome.failure, code)
+        filedFailures.addLast(failure)
+        if (filedFailures.size > 8) filedFailures.removeFirst()
+        failure
+    }
+    internal fun filed(failure: Throwable): Boolean = lock.withLock { filedFailures.any { it === failure } }
     internal fun ensureOpen() { if (closed) throw CommitFailure(CommitFailure.Kind.notWritable, "closed") }
     internal fun <T> write(operation: EngineOperation = EngineOperation.commit, body: (ReplicaState) -> T): T {
         val queued = writerObserver?.let { System.nanoTime() }
@@ -224,13 +233,10 @@ class Engine internal constructor(val registry: Registry, internal val store: En
                     while (events.size > eventsBefore) events.removeAt(events.lastIndex)
                     while (diagnostics.size > diagnosticsBefore) diagnostics.removeAt(diagnostics.lastIndex)
                     while (ended.size > endedBefore) ended.removeAt(ended.lastIndex)
-                    if (failure is StoreFailure) {
-                        telemetry.offer(EngineOperation.storage, EngineOutcome.failure, "store-failure")
-                        throw CommitFailure(CommitFailure.Kind.storeFailure, "transaction")
-                    }
+                    if (failure is StoreFailure) throw fileFailure(CommitFailure(CommitFailure.Kind.storeFailure, "transaction"), EngineOperation.storage, "store-failure")
                     if (failure is ReplicaChanged) telemetry.offer(operation, EngineOutcome.refused, CommitFailure.Kind.notWritable.wire)
-                    else if (failure is ProductHookFailure) telemetry.offer(EngineOperation.hook, EngineOutcome.failure)
-                    else if (failure !is ActRefusal && failure !is ActBodyError) telemetry.offer(operation, EngineOutcome.failure, (failure as? CommitFailure)?.kind?.wire)
+                    else if (failure is ProductHookFailure) fileFailure(failure, EngineOperation.hook)
+                    else if (failure !is ActRefusal && failure !is ActBodyError) fileFailure(failure, operation, (failure as? CommitFailure)?.kind?.wire)
                     throw failure
                 } finally {
                     writing = false
@@ -266,7 +272,7 @@ class Engine internal constructor(val registry: Registry, internal val store: En
         ensureOpen()
         val reader = Reader(device.current(), scope, now(device.current()))
         try { store.read { body(reader) } }
-        catch (_: StoreFailure) { telemetry.offer(EngineOperation.read, EngineOutcome.failure, "store-failure"); throw CommitFailure(CommitFailure.Kind.storeFailure, "read") }
+        catch (_: StoreFailure) { throw fileFailure(CommitFailure(CommitFailure.Kind.storeFailure, "read"), EngineOperation.read, "store-failure") }
         finally { reader.end() }
     }
     // Refused source remains durable after its notice is dismissed, even without a drawn record.
