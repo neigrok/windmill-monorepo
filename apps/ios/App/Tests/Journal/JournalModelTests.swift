@@ -296,6 +296,22 @@ import Synchronization
     #expect(model.journal.save()); #expect(!model.journal.dirty)
   }
 
+  // A save whose store failed is reported once, by the engine as `storage_write`; the room files nothing more.
+  @Test func aSaveWhoseStoreFailedReportsOnceByTheEngine() async throws {
+    let fault = GymStoreFault(), recorder = TelemetryRecorder()
+    let model = try LineageFlowTests().fixture(JournalModelTransport(), crashPoints: CrashPoints { point in
+      if fault.point.withLock({ $0 == point }) { throw StoreError.corrupt("private injected storage detail") }
+    }, telemetry: recorder)
+    defer { model.gym.stop() }
+    let failures = { recorder.entries.withLock { $0.filter { $0.name == "client_error" }.map(\.properties) } }
+    model.journal.type("Still mine"); model.journal.saveTask?.cancel()
+    fault.point.withLock { $0 = .beforeCommit(.commit) }
+    #expect(!model.journal.save())
+    #expect(model.journal.dirty && model.journal.document.body == "Still mine")
+    for _ in 0..<500 where !failures().contains(where: { $0["operation"] == "storage_write" }) { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(failures() == [["operation": "storage_write", "failure_kind": "storage"]])
+  }
+
   // Ratings written elsewhere ride along untouched when the phone saves the page's words.
   // A rating another surface sets mid-sentence arrives through sync, and the next save of the words keeps it.
   @Test func aRatingThatArrivesMidEditSurvivesTheWordsSavedHere() throws {
