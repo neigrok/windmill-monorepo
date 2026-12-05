@@ -282,16 +282,6 @@ std::vector<RoutineEvent> PgProgramRepository::routineHistory(const UserId& user
   return history;
 }
 
-std::optional<Routine> PgProgramRepository::routineCreation(const UserId& user, const RoutineId& id) {
-  PgLease conn{*pool_};
-  pqxx::work txn{*conn};
-  const auto rows = txn.exec_params("SELECT routine::text FROM gym_routine_creations WHERE routine_id=$1 AND user_id=$2::uuid",
-                                    id.str(), user.str());
-  if (rows.empty()) return std::nullopt;
-  const auto document = parseRoutineWrite(parse(rows[0][0].as<std::string>()));
-  return Routine{Stored{}, document.id, user, document.name, document.position, document.entries};
-}
-
 std::vector<ProposalHead> PgProgramRepository::proposalHeads(const UserId& user,
                                                               const ProposalQuery& query) {
   // Newest first; both filters are optional, so one statement serves all three questions. The empty

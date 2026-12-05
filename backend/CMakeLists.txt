@@ -745,6 +745,7 @@ add_executable(windmill_adapters_tests
   test/products/gym/adapters/http/PreferencesApiTest.cpp
   test/products/gym/adapters/http/NotesApiTest.cpp
   test/products/gym/adapters/http/BodyweightApiTest.cpp
+  test/products/gym/adapters/http/CoachImageTest.cpp
   test/products/gym/onboarding/PgOnboardingRepositoryTest.cpp
   test/products/gym/onboarding/OnboardingApiTest.cpp
   test/products/gym/coach/TurnApiTest.cpp

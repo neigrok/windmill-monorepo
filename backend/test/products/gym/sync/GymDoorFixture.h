@@ -1,6 +1,8 @@
 #pragma once
 
 #include "products/gym/sync/GymDoor.h"
+#include "platform/adapters/json/JsonText.h"
+#include "platform/adapters/postgres/PgPool.h"
 #include "platform/adapters/postgres/PgSyncStore.h"
 #include "platform/domain/sync/Digest.h"
 #include "platform/infra/SyncProducts.h"
@@ -21,6 +23,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -102,6 +105,19 @@ inline void seed(const UserId& account, const Json::Value& given) {
     }
   store.saveScope(*txn, stored);
   txn->commit();
+}
+
+// What one insight save stored, by the save's own id, read from the receipt the door wrote: it survives a later edit and
+// deletion of the note.
+inline std::optional<Note> noteSaved(const UserId& user, const NoteId& id) {
+  PgLease conn{*pool()};
+  pqxx::work txn{*conn};
+  const pqxx::result rows =
+      txn.exec("select note::text from gym_note_saves where id=$1 and user_id=$2::uuid", pqxx::params{id.str(), user.str()});
+  if (rows.empty()) return std::nullopt;
+  const Json::Value value = parse(rows[0][0].as<std::string>());
+  return Note{Stored{}, NoteId{value["id"].asString()}, user, value["title"].asString(), value["body"].asString(),
+              value["position"].asInt(), value["updatedAt"].asUInt64()};
 }
 
 // The gym's Postgres repositories, under the names FakeGym gives its in-memory ones.

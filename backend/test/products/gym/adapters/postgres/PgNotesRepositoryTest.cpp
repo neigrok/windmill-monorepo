@@ -152,7 +152,7 @@ TEST(pg_gym_a_blank_stored_note_title_reads_as_stored) {
   CHECK_EQ(h.repo.notes.notes(h.user),
            (std::vector<Note>{Note{Stored{}, NoteId{"note_pg00001"}, h.user, "", "Blunt.", 0, kNow},
                               Note{Stored{}, NoteId{"note_pg00002"}, h.user, "\xEF\xBB\xBF", "A 140 squat.", 1, kNow}}));
-  CHECK_EQ(h.repo.notes.noteSave(h.user, NoteId{"note_pg00002"}),
+  CHECK_EQ(doortest::noteSaved(h.user, NoteId{"note_pg00002"}),
            std::optional<Note>(Note{Stored{}, NoteId{"note_pg00002"}, h.user, "", "A 140 squat.", 1, kNow}));
 }
 
@@ -233,7 +233,7 @@ TEST(pg_gym_insight_save_survives_lost_ack_user_edit_and_delete_without_overwrit
   h.clock.now = kNow + 2;
   CHECK_EQ(h.door.saveInsight(input).note, first.note);
   CHECK_EQ(h.repo.notes.notes(h.user), (std::vector<Note>{hand, *first.note}));
-  CHECK_FALSE(h.repo.notes.noteSave(h.other, input.id).has_value());
+  CHECK_FALSE(doortest::noteSaved(h.other, input.id).has_value());
   h.clock.now = kNow + 3;
   CHECK(h.door.saveInsight(Note{input.id, h.other, input.title, input.body}).error == NoteWriteError::idTaken);
   h.clock.now = kNow + 4;
@@ -245,7 +245,7 @@ TEST(pg_gym_insight_save_survives_lost_ack_user_edit_and_delete_without_overwrit
   h.kill(h.user, "note", input.id.str());
   h.clock.now = kNow + 6;
   CHECK_EQ(h.door.saveInsight(input).note, first.note);
-  CHECK_EQ(h.repo.notes.noteSave(h.user, input.id), first.note);
+  CHECK_EQ(doortest::noteSaved(h.user, input.id), first.note);
   CHECK_EQ(h.repo.notes.notes(h.user), std::vector<Note>{hand});
   h.clock.now = kNow + 7;
   CHECK(h.door.saveInsight(Note{NoteId{"note_hand001"}, h.user, "Changed", "Not allowed"}).error ==
@@ -284,6 +284,6 @@ TEST(pg_gym_insight_exact_text_deduplicates_at_capacity_and_concurrent_saves_app
   CHECK_EQ(h.repo.notes.notes(h.user).size(), 10u);
   CHECK(h.door.saveInsight(Note{NoteId{"note_new0001"}, h.user, "New insight", "Different."}).error ==
         NoteWriteError::full);
-  CHECK_FALSE(h.repo.notes.noteSave(h.user, NoteId{"note_new0001"}).has_value());
+  CHECK_FALSE(doortest::noteSaved(h.user, NoteId{"note_new0001"}).has_value());
   CHECK(h.door.saveInsight(Note{input.id, h.user, "Different", "Changed payload."}).error == NoteWriteError::idTaken);
 }

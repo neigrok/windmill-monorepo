@@ -351,7 +351,7 @@ TEST(pg_gym_a_proposal_round_trips_its_typed_diff_with_every_absence_intact) {
            std::optional<EntryTargets>(EntryTargets{fake::straight(3, std::nullopt, std::nullopt), std::nullopt}));
 }
 
-// Blank names the store holds read as stored: the routines, one routine, its Coach creation and a proposal.
+// Blank names the store holds read as stored: the routines, one routine and a proposal.
 TEST(pg_gym_blank_stored_routine_and_proposal_names_read_as_stored) {
   if (!std::getenv("WM_PG_TEST")) SKIP("set WM_PG_TEST=1 for Postgres");
   for (const std::string name : {"", " \t ", "\xC2\xA0\xE2\x80\x83\xEF\xBB\xBF"}) {
@@ -367,8 +367,6 @@ TEST(pg_gym_blank_stored_routine_and_proposal_names_read_as_stored) {
       PgLease lease{*doortest::pool()};
       pqxx::work txn{*lease};
       txn.exec("UPDATE gym_routines SET name = $1 WHERE id IN ('rt_pg000001', 'rt_pg000002')", pqxx::params{name});
-      txn.exec("UPDATE gym_routine_creations SET routine = jsonb_set(routine, '{name}', to_jsonb($1::text)) "
-               "WHERE routine_id = 'rt_pg000002'", pqxx::params{name});
       txn.exec("UPDATE gym_proposals SET base_name = $1, proposed_name = $1 WHERE id = 'prop_pg00001'", pqxx::params{name});
       txn.commit();
     }
@@ -378,7 +376,6 @@ TEST(pg_gym_blank_stored_routine_and_proposal_names_read_as_stored) {
 
     CHECK_EQ(h.repo.program.routines(h.user), (std::vector<Routine>{push, pull}));
     CHECK_EQ(h.repo.program.routine(h.user, RoutineId{"rt_pg000001"}), std::optional<Routine>(push));
-    CHECK_EQ(h.repo.program.routineCreation(h.user, RoutineId{"rt_pg000002"}), std::optional<Routine>(pull));
     CHECK_EQ(h.repo.program.proposal(h.user, ProposalId{"prop_pg00001"}),
              std::optional<RoutineProposal>(
                  RoutineProposal{Stored{}, minted.head, minted.baseRevision, name, name, minted.changes}));

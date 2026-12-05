@@ -14,7 +14,6 @@ public:
   explicit PgNotesRepository(std::shared_ptr<PgPool> pool);
 
   std::vector<Note> notes(const UserId& user) override;
-  std::optional<Note> noteSave(const UserId& user, const NoteId& id) override;
 
 private:
   std::shared_ptr<PgPool> pool_;

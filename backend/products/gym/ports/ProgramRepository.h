@@ -40,7 +40,6 @@ constexpr int kRoutineHistoryProposals = 20;
 // the UserId it carries; absent is byte-identical to forbidden.
 struct ProgramRepository {
   virtual ~ProgramRepository() = default;
-  virtual std::optional<Routine> routineCreation(const UserId& user, const RoutineId& id) = 0;
 
   // Both reads carry lastTrainedAtMs, an aggregate over the log rather than a column; its absence is
   // the whole of `untested`.

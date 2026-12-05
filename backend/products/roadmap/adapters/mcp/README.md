@@ -17,8 +17,7 @@ platform/adapters/mcp/
                            binds, AND the grant gate: filters tools/list, refuses an
                            out-of-scope call, a colliding public name or alias at construction, and a key no
                            schema declares at any depth it closes with `additionalProperties:false`
-                           (named by JSON path: `nodes[3].deleted`) — that last check is
-                           `undeclaredArgument` on the ToolHost port itself. Before that check it
+                           (named by JSON path: `nodes[3].deleted`). Before that check it
                            drops the fields a declaration names as `readBack` (`withoutReadBack`,
                            gym's routine writes; gym's turn gate drops them too). A retired name answers with the sentence
                            naming its replacement, consulted only after a catalog miss;

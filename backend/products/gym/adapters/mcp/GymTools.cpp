@@ -503,9 +503,6 @@ ToolResult createRoutine(ProgramRepository& program, GymWriteDoor& door, const U
                          const Json::Value& args, ProposalDoor source) {
   static_assert(classify(Subject::program, Standing::fresh) == Mutation::record);
   const RoutineWrite incoming = parseRoutineWrite(args);
-  if (source == ProposalDoor::ask)
-    if (const auto creation = program.routineCreation(caller, incoming.id))
-      return ToolResult::json(toJson(*creation));
   if (std::optional<Routine> standing = program.routine(caller, incoming.id)) {
     const Routine sent{incoming.id, caller, incoming.name, incoming.position, incoming.entries};
     if (standing->name == sent.name && standing->position == sent.position &&
@@ -593,13 +590,9 @@ ToolResult mintOutcome(const ProposalMintOutcome& outcome, const std::string& ap
   return proposalReceipt(*outcome.proposal, appBaseUrl);
 }
 
-ToolResult proposeRoutineChange(ProgramRepository& program, GymWriteDoor& door, const UserId& caller, const Json::Value& args,
+ToolResult proposeRoutineChange(GymWriteDoor& door, const UserId& caller, const Json::Value& args,
                                 const ProposalSource& source, const std::string& appBaseUrl) {
   static_assert(classify(Subject::program, Standing::existing) == Mutation::intent);
-  if (source.door == ProposalDoor::ask && args["id"].isString())
-    if (const auto proposal = program.proposal(caller, ProposalId{args["id"].asString()}))
-      return proposalReceipt(*proposal, appBaseUrl);
-
   return mintOutcome(door.propose(caller, parseProposalWrite(args, source)), appBaseUrl);
 }
 
@@ -713,12 +706,9 @@ ToolResult discardSession(GymWriteDoor& door, const UserId& caller, const Json::
 }
 
 // `gym:delete` buys the right to propose a destructive change and nothing else.
-ToolResult proposeRoutineRemoval(ProgramRepository& program, GymWriteDoor& door, const UserId& caller, const Json::Value& args,
+ToolResult proposeRoutineRemoval(GymWriteDoor& door, const UserId& caller, const Json::Value& args,
                                  const ProposalSource& source, const std::string& appBaseUrl) {
   static_assert(classify(Subject::program, Standing::existing) == Mutation::intent);
-  if (source.door == ProposalDoor::ask && args["id"].isString())
-    if (const auto proposal = program.proposal(caller, ProposalId{args["id"].asString()}))
-      return proposalReceipt(*proposal, appBaseUrl);
 
   std::string id;
   if (std::optional<std::string> bad =
@@ -865,7 +855,7 @@ ToolResult GymTools::dispatch(const std::string& name, const Json::Value& argume
   if (name == "finish_session")  return finishSession(door_, caller, arguments);
   if (name == "create_routine")  return createRoutine(program_, door_, caller, arguments, source.door);
   if (name == "propose_routine_change")
-    return proposeRoutineChange(program_, door_, caller, arguments, source, appBaseUrl_);
+    return proposeRoutineChange(door_, caller, arguments, source, appBaseUrl_);
   if (name == "propose_workout_change") return proposeWorkoutChange(door_, caller, arguments, source);
   if (name == "update_exercise") {
     if (!arguments["exerciseId"].isString()) return ToolResult::failure("exerciseId must name an existing movement");
@@ -896,7 +886,7 @@ ToolResult GymTools::dispatch(const std::string& name, const Json::Value& argume
 
   if (name == "discard_session") return discardSession(door_, caller, arguments);
   if (name == "propose_routine_removal")
-    return proposeRoutineRemoval(program_, door_, caller, arguments, source, appBaseUrl_);
+    return proposeRoutineRemoval(door_, caller, arguments, source, appBaseUrl_);
   if (name == "revoke_share")    return revokeShare(training_, caller, arguments);
 
   // A retired name never reaches here; the host answers retiredTools() first.

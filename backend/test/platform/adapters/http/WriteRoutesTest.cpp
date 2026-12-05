@@ -126,6 +126,32 @@ TEST(write_http_a_retired_path_answers_410_before_auth_body_parsing_or_handler_w
   CHECK(capture.issues.empty());
 }
 
+// A retired path names at most three parameters, the most a retired gym path does; a fourth is a mistake at boot.
+TEST(write_http_retire_mounts_a_path_of_three_parameters_and_refuses_a_fourth) {
+  WriteRoutes routes{drogon::app(), "test"};
+  const std::size_t before = registeredWriteRoutes().size();
+  routes.retire(drogon::Post, "/v1/test/tomb/{thread}/{request}/{operation}");
+  const std::vector<WriteRoute> mounted = registeredWriteRoutes();
+  REQUIRE_EQ(mounted.size(), before + 1);
+  const WriteRoute& tomb = mounted.back();
+  CHECK_EQ(tomb.path, std::string("/v1/test/tomb/{thread}/{request}/{operation}"));
+  CHECK_EQ(tomb.operation, std::string("test.POST.v1.test.tomb.thread.request.operation"));
+  CHECK_EQ(tomb.product, std::string("test"));
+  CHECK_EQ(tomb.door, std::string("rest"));
+  CHECK(tomb.methods == std::vector<drogon::HttpMethod>{drogon::Post});
+  CHECK(tomb.retired);
+  std::size_t handlers = 0;
+  for (const auto& [path, method, description] : drogon::app().getHandlersInfo())
+    if (path == tomb.path && method == drogon::Post) ++handlers;
+  CHECK_EQ(handlers, std::size_t{1});
+
+  bool refused = false;
+  try { routes.retire(drogon::Post, "/v1/test/tomb/{a}/{b}/{c}/{d}"); }
+  catch (const std::logic_error&) { refused = true; }
+  CHECK(refused);
+  CHECK_EQ(registeredWriteRoutes().size(), before + 1);
+}
+
 TEST(write_http_a_retired_socket_refuses_its_upgrade_with_the_retired_answer_and_one_line_before_any_credential) {
   HttpWriteCapture capture;
   installWriteReporter(std::shared_ptr<FailureReporter>(&capture, [](FailureReporter*) {}));

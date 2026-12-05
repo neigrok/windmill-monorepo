@@ -77,10 +77,8 @@ struct FakeGymStore {
   std::vector<Routine> routineRows;   // the stored rows; lastTrainedAtMs is derived on every read
   // gym_proposals + gym_proposal_changes as one value: the rows are one document (domain/Proposal.h).
   std::vector<RoutineProposal> proposalRows;
-  std::vector<Routine> routineCreations;
   std::vector<SessionShare> shares;   // one per session at most, exactly as the primary key says
   std::vector<GymPreferences> preferenceRows;   // one per account at most, likewise
-  std::map<std::string, Note> noteSaves;
   std::vector<Note> noteRows;                   // gym_notes: dense on position per account
   std::vector<Bodyweight> bodyweightRows;       // gym_bodyweight: one per (account, local day)
   // gym_exercise_names: what one account calls one SEED, keyed (owner, movement) and coalesced over it.
@@ -659,11 +657,6 @@ public:
 
 class FakeProgramRepository : public ProgramRepository {
 public:
-  std::optional<Routine> routineCreation(const UserId& user, const RoutineId& id) override {
-    for (const auto& row : db.routineCreations) if (row.user == user && row.id == id) return row;
-    return std::nullopt;
-  }
-
   explicit FakeProgramRepository(FakeGymStore& db) : db(db) {}
 
   FakeGymStore& db;
@@ -778,12 +771,6 @@ public:
     std::sort(out.begin(), out.end(),
               [](const Note& a, const Note& b) { return a.position < b.position; });
     return out;
-  }
-
-  std::optional<Note> noteSave(const UserId& user, const NoteId& id) override {
-    const auto saved = db.noteSaves.find(id.str());
-    if (saved == db.noteSaves.end() || saved->second.user != user) return std::nullopt;
-    return saved->second;
   }
 
 };

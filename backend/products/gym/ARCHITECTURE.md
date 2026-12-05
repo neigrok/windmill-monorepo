@@ -364,8 +364,7 @@ routine is deleted.
 
 ### 3.8 Coach's records
 
-`gym_ask_turns` holds the questions and answers of the server Coach's conversations, which are gone
-(§12). Nothing reads or writes it; its rows go with the account, and `PgAccountFootprint` counts them.
+The server Coach's conversations are deleted with it (§12): `schema.sql` drops their tables.
 
 `gym_routine_creations` holds the `routineCreation` record GymRules writes in the admission that
 creates a routine through Coach (`createdDoor` `ask`): the routine document as created. It has no
@@ -991,9 +990,8 @@ between a door's read and its admission reaches the engine's own refusal.
 An engine refusal a door does not map is `GymUnavailable` (`gym-engine-unavailable`); an internal
 one is a failure. The outcomes reach callers in two shapes: `POST /v1/gym/sessions/import` answers on
 the ladder (§8.3) — 201 `{session, sets}` when it landed now, 200 when it replays — and every tool
-answers in sentences (§9). `create_routine` resolves its replay before the door: Coach's creation
-record under the id, else the standing routine when the document is equal, refused when it differs;
-Coach's two proposal tools answer a proposal already under the id with its receipt.
+answers in sentences (§9). `create_routine` resolves its replay before the door: the standing routine
+when the document is equal, refused when it differs.
 
 The REST reads project the engine's registers:
 - a routine's `position` is its register (0 while unset), its `revision` the server-authored register, its entries
@@ -1209,9 +1207,9 @@ documentation.
 Gym Coach runs on the device. The server keeps three parts of it: the phone Coach's turn wire in `coach/`
 ([Gym Coach on the client](../../../docs/foundation/mobile/gym_coach.md)), anonymous onboarding in `onboarding/` (§9),
 and the read receipt every gym tool answers with (§12.1). The server Coach's conversation is gone:
-`POST /v1/gym/ask` and the `/v1/gym/threads` routes are tombstones (§8.1), and `gym_ask_turns` keeps the questions and
-answers of its conversations, read by nothing (§3.8). A proposal that conversation minted keeps `door` `ask` and its
-`threadId`, and a routine it created keeps `createdDoor` `ask`, so each still says it came from Coach.
+`POST /v1/gym/ask` and the `/v1/gym/threads` routes are tombstones (§8.1), and its conversations are deleted (§3.8).
+A proposal that conversation minted keeps `door` `ask` and its `threadId`, and a routine it created keeps `createdDoor`
+`ask`, so each still says it came from Coach.
 
 The Coach drawings are the Gym file's
 [section 08](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1117-1703), and its standing

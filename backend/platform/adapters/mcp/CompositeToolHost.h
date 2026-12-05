@@ -22,8 +22,8 @@ struct ToolModule {
 // same scope filters the catalog through ToolHost::listTools.
 // Canonical names carry the product prefix; unambiguous local names remain compatibility aliases.
 // A duplicate canonical name is a construction failure. A field a declaration names as read back
-// is dropped, and then a key no schema declares is refused before dispatch by `undeclaredArgument`,
-// the one check every dispatching host runs.
+// is dropped, and then a key the schema does not declare, at any depth it closes, is refused before
+// dispatch, named by its JSON path, so a misnamed argument is never dropped in silence.
 class CompositeToolHost : public ToolHost {
 public:
   explicit CompositeToolHost(const std::vector<ToolModule>& modules);
