@@ -1,10 +1,14 @@
 use crate::{
     Service,
     admission::{self, Admitted, AdmittedCall, Arrived},
-    authenticate_token, bearer,
     config::*,
+    doors::{
+        bearer,
+        public::{authenticate_token, reject},
+        query,
+    },
+    ledger::{database, dispatch, settle},
     pass::PassRefusal,
-    reject, settle,
     telemetry::{self, WentAway},
     wire::{AllowanceResponse, LiveStartedResponse, LiveTerminalResponse, LiveTranscriptResponse},
 };
@@ -350,12 +354,10 @@ pub async fn upgrade(
         Ok(identity) => identity,
         Err(refusal) => return refusal.into_response(),
     };
-    let label = service.policy.tiers.label(
-        &url::form_urlencoded::parse(request.uri().query().unwrap_or("").as_bytes())
-            .find(|(key, _)| key == "label")
-            .map(|(_, value)| value.into_owned())
-            .unwrap_or_default(),
-    );
+    let label = service
+        .policy
+        .tiers
+        .label(&query(&request, "label").unwrap_or_default());
     let (mut parts, _) = request.into_parts();
     let socket = match WebSocketUpgrade::from_request_parts(&mut parts, &service).await {
         Ok(socket) => socket,
@@ -387,7 +389,7 @@ async fn first_failure(
 ) {
     let counted = service.refusals.count_code(code);
     let allowance = if code.answers_allowance() {
-        crate::database(
+        database(
             "ledger.allowance",
             service.ledger.allowance(identity, service.now()),
         )
@@ -485,7 +487,7 @@ async fn session(
     };
     let _producer = entry.producer();
     let call_start = Instant::now();
-    if let Err(code) = crate::dispatch(&service, call.id).await {
+    if let Err(code) = dispatch(&service, call.id).await {
         service.refusals.count_code(code);
         let charged = settle(
             service.clone(),
@@ -539,7 +541,7 @@ async fn session(
                 signal,
             )
             .await;
-            let allowance = crate::database(
+            let allowance = database(
                 "ledger.allowance",
                 service.ledger.allowance(&identity, service.now()),
             )
@@ -585,7 +587,7 @@ async fn session(
         drop(receiver);
         let _ = tokio::time::timeout(Duration::from_secs(2), sink.close()).await;
     });
-    let remaining = crate::database(
+    let remaining = database(
         "ledger.allowance",
         service.ledger.allowance(&identity, service.now()),
     )
@@ -752,7 +754,7 @@ async fn session(
                 },
             )
             .await;
-            let allowance = crate::database(
+            let allowance = database(
                 "ledger.allowance",
                 service.ledger.allowance(&identity, service.now()),
             )

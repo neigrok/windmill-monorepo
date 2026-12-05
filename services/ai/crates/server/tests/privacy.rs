@@ -967,7 +967,7 @@ async fn privacy_pipeline(source: &str, probe_orphan: bool) {
             service
                 .results
                 .create(orphan.id.to_string(), format!("account:{PRINCIPAL}"), false);
-        let active = ai_server::ActiveCall::new(
+        let active = ai_server::admission::ActiveCall::new(
             service.clone(),
             orphan.id,
             service.calls.clone().try_acquire_owned().unwrap(),

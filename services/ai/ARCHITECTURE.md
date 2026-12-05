@@ -262,7 +262,7 @@ Storage classifies a database error where it is raised (`crates/storage/src/erro
 call either refuses with a code or is unavailable for a `cause`, a fixed label or the
 five-character SQLSTATE, never the driver's message, the statement or a value. The server assigns
 two causes of its own: `deadline` when a ledger call outlives the client deadline (`database` in
-`server/src/lib.rs`), and `lock_not_held` for `ledger.lock` when the writer session does not answer.
+`server/src/ledger.rs`), and `lock_not_held` for `ledger.lock` when the writer session does not answer.
 A database Issue carries that `cause` as a tag and in its fingerprint, and every `ledger.*` and
 `sweep.*` report is limited to one per operation, code and cause a minute, so a missing table still
 opens its own Issue during an outage and a sweep meeting one refusal on many calls opens one. Either door

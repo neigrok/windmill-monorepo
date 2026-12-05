@@ -1,5 +1,8 @@
 use crate::{
-    config::{ARRIVALS_PER_PRINCIPAL, ARRIVING_BYTES, ARRIVING_SHARE, WAITING_PER_PRINCIPAL},
+    config::{
+        ARRIVALS_PER_PRINCIPAL, ARRIVING_BYTES, ARRIVING_SHARE, READS_PER_MINUTE,
+        WAITING_PER_PRINCIPAL,
+    },
     principal_key,
 };
 use ai_domain::{CallerId, Identity, StaticCode};
@@ -58,7 +61,19 @@ impl Default for Rates {
     }
 }
 
+pub fn rate_key(identity: &Identity) -> String {
+    let principal = principal_key(&identity.principal);
+    if identity.background() {
+        return format!("background:{principal}");
+    }
+    principal
+}
+
 impl Rates {
+    pub fn allow_read(&self, identity: &Identity) -> bool {
+        self.allow(rate_key(identity), Window::Read, READS_PER_MINUTE)
+    }
+
     pub fn allow(&self, principal: String, window: Window, limit: usize) -> bool {
         let key = (principal, window);
         let mut shard = self.shards[self.spread.hash_one(&key) as usize % RATE_SHARDS]

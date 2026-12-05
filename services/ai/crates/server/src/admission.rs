@@ -1,15 +1,46 @@
 use crate::{
-    ActiveCall, Service,
+    Service,
     config::{READS_PER_MINUTE, WAITING_BOUND},
-    database,
-    guards::{Arrival, Ticket, Window},
-    ledger_ready, lifecycle, prepare, principal_key, rate_key, read_rate,
+    guards::{Arrival, Ticket, Window, rate_key},
+    ledger::{database, ledger_ready, lifecycle, prepare},
+    principal_key,
     results::ResultEntry,
     telemetry,
 };
 use ai_domain::*;
 use std::sync::Arc;
 use tokio::sync::OwnedSemaphorePermit;
+
+pub struct ActiveCall {
+    service: Arc<Service>,
+    id: i64,
+    _permit: OwnedSemaphorePermit,
+}
+
+impl ActiveCall {
+    pub fn new(service: Arc<Service>, id: i64, permit: OwnedSemaphorePermit) -> Self {
+        service
+            .active
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(id);
+        Self {
+            service,
+            id,
+            _permit: permit,
+        }
+    }
+}
+
+impl Drop for ActiveCall {
+    fn drop(&mut self) {
+        self.service
+            .active
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.id);
+    }
+}
 
 pub enum Arrived {
     Repeat(Call),
@@ -67,7 +98,7 @@ pub async fn arrive(
         )
         .await?
         {
-            if !read_rate(service, identity) {
+            if !service.rates.allow_read(identity) {
                 return Err(StaticCode::RateLimited);
             }
             replay_call(call.capability, capability)?;

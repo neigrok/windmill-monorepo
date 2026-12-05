@@ -1,23 +1,20 @@
 use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
-    config::{ANSWERS_TOTAL, CALLS_IN_FLIGHT_MAX, Config, DRAIN, LIVE_SESSIONS_MAX, SWEEP_EVERY},
-    guards::{Arrivals, Rates},
-    internal_router, listeners, now,
+    config::{CALLS_IN_FLIGHT_MAX, Config, DRAIN, LIVE_SESSIONS_MAX, SWEEP_EVERY},
+    internal_router,
+    ledger::{database, ledger_ready, lifecycle},
+    listeners, now,
     policy::Policy,
     public_router,
-    refusals::Refusals,
-    report_events,
-    results::Results,
-    telemetry,
+    telemetry::{self, report_events},
 };
 use ai_storage::Ledger;
 use std::{
-    collections::HashSet,
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::{Duration, Instant},
 };
-use tokio::{net::TcpListener, sync::Semaphore};
+use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
 #[tokio::main]
@@ -43,7 +40,7 @@ async fn run() -> Result<(), &'static str> {
             code
         })?;
     let policy = Arc::new(policy);
-    let ledger = ai_server::database(
+    let ledger = database(
         "ledger.connect",
         Ledger::connect(
             &config.database_url,
@@ -53,7 +50,7 @@ async fn run() -> Result<(), &'static str> {
     )
     .await
     .map_err(|_| "database_unavailable")?;
-    if !ai_server::database("ledger.acquire_lock", ledger.acquire_lock())
+    if !database("ledger.acquire_lock", ledger.acquire_lock())
         .await
         .map_err(|_| "lock_unavailable")?
     {
@@ -61,7 +58,7 @@ async fn run() -> Result<(), &'static str> {
     }
     let sweep_start = Instant::now();
     report_events(
-        ai_server::database("ledger.sweep", ledger.sweep(&[], now()))
+        database("ledger.sweep", ledger.sweep(&[], now()))
             .await
             .map_err(|_| "sweep_unavailable")?
             .failures,
@@ -94,26 +91,14 @@ async fn run() -> Result<(), &'static str> {
         .transpose()
         .map_err(|_| "live_configuration")?
         .map(Arc::new);
-    let service = Arc::new(Service {
-        config: config.clone(),
+    let service = Arc::new(Service::new(
+        config.clone(),
         ledger,
         policy,
         text,
         live,
-        results: Results::default(),
-        pictures: ai_server::pictures::Pictures::default(),
-        rates: Rates::default(),
-        arrivals: Arrivals::default(),
-        refusals: Refusals::default(),
-        provider_health: ai_server::telemetry::ProviderHealth::default(),
-        calls: Arc::new(Semaphore::new(CALLS_IN_FLIGHT_MAX)),
-        answers: Arc::new(Semaphore::new(ANSWERS_TOTAL)),
-        sessions: Arc::new(Semaphore::new(LIVE_SESSIONS_MAX)),
-        active: Mutex::new(HashSet::new()),
-        drain: CancellationToken::new(),
-        lifecycle: tokio::sync::Mutex::new(()),
-        clock: Arc::new(now),
-    });
+        Arc::new(now),
+    ));
     let public = TcpListener::bind(config.public_address)
         .await
         .map_err(|_| {
@@ -164,15 +149,15 @@ async fn run() -> Result<(), &'static str> {
                 _ = tick.tick() => {
                     if sweep.elapsed() >= SWEEP_EVERY {
                         sweep = Instant::now();
-                        let ready = ai_server::ledger_ready(&maintenance_service.ledger).await;
+                        let ready = ledger_ready(&maintenance_service.ledger).await;
                         if !ready {
-                            let _ = ai_server::database(
+                            let _ = database(
                                 "ledger.acquire_lock",
                                 maintenance_service.ledger.acquire_lock(),
                             ).await;
                         }
-                        if ready || ai_server::ledger_ready(&maintenance_service.ledger).await {
-                            let _lifecycle = match ai_server::lifecycle(&maintenance_service).await {
+                        if ready || ledger_ready(&maintenance_service.ledger).await {
+                            let _lifecycle = match lifecycle(&maintenance_service).await {
                                 Ok(guard) => guard,
                                 Err(_) => continue,
                             };
@@ -180,7 +165,7 @@ async fn run() -> Result<(), &'static str> {
                                 .unwrap_or_else(|error| error.into_inner())
                                 .iter().copied().collect::<Vec<_>>();
                             let sweep_start = Instant::now();
-                            if let Ok(outcome) = ai_server::database(
+                            if let Ok(outcome) = database(
                                 "ledger.sweep",
                                 maintenance_service.ledger.sweep(&active, maintenance_service.now()),
                             ).await {
@@ -189,7 +174,7 @@ async fn run() -> Result<(), &'static str> {
                         }
                     }
                     let events_start = Instant::now();
-                    if let Ok(events) = ai_server::database(
+                    if let Ok(events) = database(
                         "ledger.drain_events",
                         maintenance_service.ledger.drain_events(),
                     ).await {
