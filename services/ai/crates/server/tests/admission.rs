@@ -48,7 +48,7 @@ fn account_pass(account: &str, installation: &str) -> String {
 
 fn counted_refusals(service: &Service) -> Vec<Value> {
     let logs = Captured::new(Keep::EveryLine);
-    logs.during(|| service.refusals.flush());
+    logs.during(|| service.refusal_counts.flush());
     logs.lines("request.refused")
         .into_iter()
         .map(|line| json!({"code":line["code"],"reason":line["reason"],"count":line["count"]}))

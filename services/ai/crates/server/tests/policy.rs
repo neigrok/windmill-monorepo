@@ -1,15 +1,16 @@
+mod support;
+
 use ai_domain::{ModelClass, PolicyRule, Tier};
 use ai_server::policy::Policy;
+use support::{PRICES, TIERS};
 
 #[test]
 fn shipped_configuration_is_complete_and_rejects_provider_mismatch() {
-    let tiers = include_str!("../../../config/tiers.toml");
-    let prices = include_str!("../../../config/prices.toml");
-    assert!(Policy::parse(tiers, prices).is_ok());
+    assert!(Policy::parse(TIERS, PRICES).is_ok());
     assert_eq!(
         Policy::parse(
-            &tiers.replacen("provider = \"anthropic\"", "provider = \"openai\"", 1),
-            prices
+            &TIERS.replacen("provider = \"anthropic\"", "provider = \"openai\"", 1),
+            PRICES
         )
         .err(),
         Some(PolicyRule("text_provider"))
@@ -17,28 +18,26 @@ fn shipped_configuration_is_complete_and_rejects_provider_mismatch() {
     for transcription in ["anthropic", "azure"] {
         assert_eq!(
             Policy::parse(
-                &tiers.replacen(
+                &TIERS.replacen(
                     "provider = \"openai\"",
                     &format!("provider = \"{transcription}\""),
                     1
                 ),
-                prices
+                PRICES
             )
             .err(),
             Some(PolicyRule("transcription_provider"))
         );
     }
     assert_eq!(
-        Policy::parse(tiers, &prices.replace("cache_read =", "unknown_rate =")).err(),
+        Policy::parse(TIERS, &PRICES.replace("cache_read =", "unknown_rate =")).err(),
         Some(PolicyRule("prices_format"))
     );
 }
 
 #[test]
 fn background_work_has_its_own_section_with_an_hour_below_the_fuse() {
-    let tiers = include_str!("../../../config/tiers.toml");
-    let prices = include_str!("../../../config/prices.toml");
-    let policy = Policy::parse(tiers, prices).unwrap();
+    let policy = support::policy();
     let background = policy.tiers.row(Tier::Background).unwrap();
     assert_eq!(
         (
@@ -66,9 +65,9 @@ fn background_work_has_its_own_section_with_an_hour_below_the_fuse() {
             false,
         )
     );
-    let (rows, section) = tiers.split_once("[background]").unwrap();
+    let (rows, section) = TIERS.split_once("[background]").unwrap();
     assert_eq!(
-        Policy::parse(rows, prices).err(),
+        Policy::parse(rows, PRICES).err(),
         Some(PolicyRule("tiers_format"))
     );
     for (invalid, rule) in [
@@ -91,14 +90,14 @@ fn background_work_has_its_own_section_with_an_hour_below_the_fuse() {
         (format!("{section}transcription = false\n"), "tiers_format"),
     ] {
         assert_eq!(
-            Policy::parse(&format!("{rows}[background]{invalid}"), prices).err(),
+            Policy::parse(&format!("{rows}[background]{invalid}"), PRICES).err(),
             Some(PolicyRule(rule))
         );
     }
     assert_eq!(
         Policy::parse(
-            &tiers.replacen("tier = \"free\"", "tier = \"background\"", 1),
-            prices
+            &TIERS.replacen("tier = \"free\"", "tier = \"background\"", 1),
+            PRICES
         )
         .err(),
         Some(PolicyRule("tier_rows"))

@@ -6,13 +6,15 @@ use ai_domain::{
 use ai_server::{
     ledger::database,
     now,
-    policy::Policy,
     telemetry::{self, ProviderHealth, report_events},
 };
 use ai_storage::Ledger;
 use serde_json::{Value, json};
 use std::time::Duration;
-use support::capture::{Captured, Keep};
+use support::{
+    Database,
+    capture::{Captured, Keep},
+};
 use tokio::{net::TcpListener, sync::oneshot, task::JoinSet};
 
 #[test]
@@ -361,23 +363,14 @@ fn calls_the_sweep_cannot_end_for_one_refusal_are_a_line_each_and_one_issue_a_mi
 #[test]
 fn a_missing_table_and_a_lost_database_report_their_own_causes_and_no_statement_value_or_url() {
     let logs = Captured::new(Keep::ServiceLines);
-    let source = std::env::var("AI_TEST_DATABASE_URL").expect("this review requires PostgreSQL");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
     let _context = runtime.enter();
-    let name = format!("ai_telemetry_{}", uuid::Uuid::new_v4().simple());
-    let admin = runtime.block_on(async {
-        let admin = sqlx::PgPool::connect(&source).await.unwrap();
-        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
-            .execute(&admin)
-            .await
-            .unwrap();
-        admin
-    });
-    let mut direct = url::Url::parse(&source).unwrap();
-    direct.set_path(&name);
+    let disposable = runtime.block_on(Database::new());
+    let name = disposable.name.clone();
+    let direct = url::Url::parse(&disposable.url).unwrap();
     let upstream = format!(
         "{}:{}",
         direct.host_str().unwrap(),
@@ -411,11 +404,7 @@ fn a_missing_table_and_a_lost_database_report_their_own_causes_and_no_statement_
         }
         links.shutdown().await;
     });
-    let policy = Policy::parse(
-        include_str!("../../../config/tiers.toml"),
-        include_str!("../../../config/prices.toml"),
-    )
-    .unwrap();
+    let policy = support::policy();
     let ledger = runtime.block_on(async {
         let ledger = Ledger::connect(proxied.as_str(), policy.tiers, policy.prices)
             .await
@@ -447,18 +436,7 @@ fn a_missing_table_and_a_lost_database_report_their_own_causes_and_no_statement_
             });
         });
     });
-    runtime.block_on(async {
-        sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'")
-            .bind(&name)
-            .execute(&admin)
-            .await
-            .unwrap();
-        sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {name}")))
-            .execute(&admin)
-            .await
-            .unwrap();
-        admin.close().await;
-    });
+    runtime.block_on(disposable.finish());
     let report = |cause: &str| {
         (
             Some("ledger.sweep".to_owned()),
@@ -573,35 +551,13 @@ fn a_ledger_report_repeated_within_a_minute_reaches_sentry_once_for_each_cause()
 
 #[test]
 fn a_slow_statement_is_reported_by_its_own_operation_and_leaves_the_next_one_clean() {
-    let source = std::env::var("AI_TEST_DATABASE_URL").expect("this review requires PostgreSQL");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
     let _context = runtime.enter();
-    let name = format!("ai_telemetry_{}", uuid::Uuid::new_v4().simple());
-    let admin = runtime.block_on(async {
-        let admin = sqlx::PgPool::connect(&source).await.unwrap();
-        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
-            .execute(&admin)
-            .await
-            .unwrap();
-        admin
-    });
-    let mut url = url::Url::parse(&source).unwrap();
-    url.set_path(&name);
-    let policy = Policy::parse(
-        include_str!("../../../config/tiers.toml"),
-        include_str!("../../../config/prices.toml"),
-    )
-    .unwrap();
-    let ledger = runtime.block_on(async {
-        let ledger = Ledger::connect(url.as_str(), policy.tiers, policy.prices)
-            .await
-            .unwrap();
-        assert!(ledger.acquire_lock().await.unwrap());
-        ledger
-    });
+    let disposable = runtime.block_on(Database::new());
+    let ledger = runtime.block_on(disposable.ledger(&support::policy()));
     let bound = |name: &str| Identity {
         principal: Principal::Account(format!("slow-account-{name}")),
         plan: Plan::None,
@@ -614,7 +570,7 @@ fn a_slow_statement_is_reported_by_its_own_operation_and_leaves_the_next_one_cle
     let mut answers = None;
     let events = sentry::test::with_captured_events(|| {
         answers = Some(runtime.block_on(async {
-            let control = sqlx::PgPool::connect(url.as_str()).await.unwrap();
+            let control = sqlx::PgPool::connect(&disposable.url).await.unwrap();
             sqlx::raw_sql("CREATE FUNCTION slow_binding() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(8); RETURN NEW; END $$; CREATE TRIGGER slow_binding BEFORE INSERT ON ai_bindings FOR EACH ROW EXECUTE FUNCTION slow_binding()")
                 .execute(&control)
                 .await
@@ -641,18 +597,7 @@ fn a_slow_statement_is_reported_by_its_own_operation_and_leaves_the_next_one_cle
         }));
     });
     drop(ledger);
-    runtime.block_on(async {
-        sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'")
-            .bind(&name)
-            .execute(&admin)
-            .await
-            .unwrap();
-        sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {name}")))
-            .execute(&admin)
-            .await
-            .unwrap();
-        admin.close().await;
-    });
+    runtime.block_on(disposable.finish());
     assert_eq!(
         (
             answers,

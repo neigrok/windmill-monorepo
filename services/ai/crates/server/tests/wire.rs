@@ -28,7 +28,7 @@ use std::{
     time::Duration,
 };
 use support::{
-    Database,
+    Database, NOW,
     capture::{Captured, Keep},
     fixtures, sign,
 };
@@ -94,8 +94,8 @@ fn sample_call() -> Call {
         provider_request_id: Some("req_vector".to_owned()),
         stop: Some(Stop::Completed),
         code: None,
-        created_at: 1800000000000,
-        ended_at: Some(1800000001000),
+        created_at: NOW,
+        ended_at: Some(NOW + 1000),
     }
 }
 
@@ -114,7 +114,7 @@ fn sample_budgets() -> Vec<Budget> {
             id: Some(2),
             kind: BudgetKind::Grant,
             pool: None,
-            period: Some(Period::new(1800000000000, 1802592000000).unwrap()),
+            period: Some(Period::new(NOW, NOW + 2_592_000_000).unwrap()),
             limit: usd("7"),
             spent: usd("0.1"),
             held: usd("0.2"),
@@ -128,8 +128,8 @@ fn sample_grants() -> Vec<Grant> {
         reference: "period-vector".to_owned(),
         account_id: "account-vector".to_owned(),
         source: GrantSource::Subscription,
-        requested_start: Some(1800000000000),
-        period: Period::new(1800000000000, 1802592000000).unwrap(),
+        requested_start: Some(NOW),
+        period: Period::new(NOW, NOW + 2_592_000_000).unwrap(),
         closed_at: None,
         budget_id: 2,
         amount: usd("7"),
@@ -179,7 +179,7 @@ fn every_tier_grace_period_and_exhaustion_serializes_the_whole_allowance() {
         used: usd("0.1"),
         reserved: usd("0.2"),
         remaining: usd("6.7"),
-        resets_at: Some(1802592000000),
+        resets_at: Some(NOW + 2_592_000_000),
         transcription: true,
         ..free.clone()
     };
@@ -319,24 +319,9 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
     for (index, state, charge, end) in [
         (0, CallState::Reserved, None, None),
         (1, CallState::Dispatched, None, None),
-        (
-            2,
-            CallState::Settled,
-            Some(usd("0.001")),
-            Some(1800000001000),
-        ),
-        (
-            3,
-            CallState::Unconsumed,
-            Some(usd("0")),
-            Some(1800000001000),
-        ),
-        (
-            4,
-            CallState::Assumed,
-            Some(usd("0.002")),
-            Some(1800000001000),
-        ),
+        (2, CallState::Settled, Some(usd("0.001")), Some(NOW + 1000)),
+        (3, CallState::Unconsumed, Some(usd("0")), Some(NOW + 1000)),
+        (4, CallState::Assumed, Some(usd("0.002")), Some(NOW + 1000)),
     ] {
         let call = Call {
             state,
@@ -468,7 +453,7 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
 }
 
 fn signed_pass(principal: &str, plan: &str, owner: bool) -> String {
-    let mut payload = json!({ "aud":"ai","env":"development","iat":1800000000000i64,"exp":1800000600000i64,"sub":{ "account":principal } ,"plan":plan,"client":"web" } );
+    let mut payload = json!({ "aud":"ai","env":"development","iat":NOW,"exp":NOW+600_000,"sub":{ "account":principal } ,"plan":plan,"client":"web" } );
     if owner {
         payload["ownerGrant"] = json!(true);
     }
@@ -630,7 +615,7 @@ async fn funding_and_correction_http_responses_match_shared_contract() {
                     cache: false,
                 }),
             },
-            1800000000000,
+            NOW,
         )
         .await
         .unwrap();
@@ -638,11 +623,7 @@ async fn funding_and_correction_http_responses_match_shared_contract() {
         AdmissionOutcome::Admitted(call) => call,
         AdmissionOutcome::Existing(_) => panic!("new call required"),
     };
-    test.service
-        .ledger
-        .dispatch(call.id, 1800000000000)
-        .await
-        .unwrap();
+    test.service.ledger.dispatch(call.id, NOW).await.unwrap();
     test.service
         .ledger
         .settle(
@@ -653,7 +634,7 @@ async fn funding_and_correction_http_responses_match_shared_contract() {
                 code: Some(StaticCode::ProviderFailed),
                 provider_request_id: None,
             },
-            1800000001000,
+            NOW + 1000,
         )
         .await
         .unwrap();
@@ -1002,7 +983,7 @@ async fn a_correction_above_the_reservation_reports_its_excess_once_as_a_settlem
                     cache: false,
                 }),
             },
-            1800000000000,
+            NOW,
         )
         .await
         .unwrap();
@@ -1010,11 +991,7 @@ async fn a_correction_above_the_reservation_reports_its_excess_once_as_a_settlem
         AdmissionOutcome::Admitted(call) => call,
         AdmissionOutcome::Existing(_) => panic!("new call required"),
     };
-    test.service
-        .ledger
-        .dispatch(call.id, 1800000000000)
-        .await
-        .unwrap();
+    test.service.ledger.dispatch(call.id, NOW).await.unwrap();
     test.service
         .ledger
         .settle(
@@ -1025,7 +1002,7 @@ async fn a_correction_above_the_reservation_reports_its_excess_once_as_a_settlem
                 code: Some(StaticCode::ProviderFailed),
                 provider_request_id: None,
             },
-            1800000001000,
+            NOW + 1000,
         )
         .await
         .unwrap();
@@ -1429,7 +1406,6 @@ async fn every_live_first_refusal_matches_its_uncharged_websocket_fixture() {
             return;
         };
         let fixture = fixtures();
-        let now = 1800000000000;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let router = public_router(test.service.clone());
@@ -1472,7 +1448,7 @@ async fn every_live_first_refusal_matches_its_uncharged_websocket_fixture() {
             match code {
                 "invalid_request" => caller = "short",
                 "conflict" => {
-                    ledger.prepare(&identity, now).await.unwrap();
+                    ledger.prepare(&identity, NOW).await.unwrap();
                     let earlier = admitted(
                         ledger
                             .admit(
@@ -1496,13 +1472,13 @@ async fn every_live_first_refusal_matches_its_uncharged_websocket_fixture() {
                                         cache: false,
                                     }),
                                 },
-                                now,
+                                NOW,
                             )
                             .await
                             .unwrap(),
                     );
-                    ledger.dispatch(earlier.id, now).await.unwrap();
-                    ledger.settle(earlier.id, unconsumed(), now).await.unwrap();
+                    ledger.dispatch(earlier.id, NOW).await.unwrap();
+                    ledger.settle(earlier.id, unconsumed(), NOW).await.unwrap();
                 }
                 "rate_limited" => {
                     for _ in 0..60 {
@@ -1523,18 +1499,18 @@ async fn every_live_first_refusal_matches_its_uncharged_websocket_fixture() {
                     );
                 }
                 "concurrency_exhausted" => {
-                    ledger.prepare(&identity, now).await.unwrap();
+                    ledger.prepare(&identity, NOW).await.unwrap();
                     for held in ["the_first_held_session", "the_second_held_sessio"] {
                         admitted(
                             ledger
-                                .admit(live_admission(&identity, held), now)
+                                .admit(live_admission(&identity, held), NOW)
                                 .await
                                 .unwrap(),
                         );
                     }
                 }
                 "subject_exhausted" => {
-                    ledger.prepare(&identity, now).await.unwrap();
+                    ledger.prepare(&identity, NOW).await.unwrap();
                     sqlx::query("UPDATE ai_budgets SET spent=limit_nanos WHERE id=(SELECT budget_id FROM ai_grants WHERE account_id=$1)")
                         .bind(code)
                         .execute(&test.pool)
@@ -1543,7 +1519,7 @@ async fn every_live_first_refusal_matches_its_uncharged_websocket_fixture() {
                 }
                 "paused" => {
                     sqlx::query("INSERT INTO ai_spend_events(provider,at,delta) VALUES('openai',$1,20000000001)")
-                        .bind(now)
+                        .bind(NOW)
                         .execute(&test.pool)
                         .await
                         .unwrap();
@@ -1607,7 +1583,6 @@ async fn a_call_id_refused_before_admission_opens_a_session_once_the_refusal_cle
             return;
         };
         let fixture = fixtures();
-        let now = 1800000000000;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let router = public_router(test.service.clone());
@@ -1623,12 +1598,12 @@ async fn a_call_id_refused_before_admission_opens_a_session_once_the_refusal_cle
         };
         let pass = signed_pass("bridging", "one", true);
         let ledger = &test.service.ledger;
-        ledger.prepare(&identity, now).await.unwrap();
+        ledger.prepare(&identity, NOW).await.unwrap();
         let mut held = Vec::new();
         for caller in ["the_first_held_session", "the_second_held_sessio"] {
             held.push(admitted(
                 ledger
-                    .admit(live_admission(&identity, caller), now)
+                    .admit(live_admission(&identity, caller), NOW)
                     .await
                     .unwrap(),
             ));
@@ -1638,8 +1613,8 @@ async fn a_call_id_refused_before_admission_opens_a_session_once_the_refusal_cle
             next_live_message(&mut refused).await,
             fixture["liveFirstFailures"]["concurrency_exhausted"]
         );
-        ledger.dispatch(held[0].id, now).await.unwrap();
-        ledger.settle(held[0].id, unconsumed(), now).await.unwrap();
+        ledger.dispatch(held[0].id, NOW).await.unwrap();
+        ledger.settle(held[0].id, unconsumed(), NOW).await.unwrap();
         let mut admitted_again = open_live(address, "the_bridging_session_0", &pass).await;
         assert_eq!(
             next_live_message(&mut admitted_again).await,
@@ -2002,7 +1977,6 @@ async fn a_result_read_after_settlement_waits_for_the_last_message_and_is_never_
             return;
         };
         let fixture = fixtures();
-        let now = 1800000000000;
         let authorization = format!("Bearer {}", signed_pass("settling", "one", true));
         let identity = Identity {
             principal: Principal::Account("settling".to_owned()),
@@ -2021,7 +1995,7 @@ async fn a_result_read_after_settlement_waits_for_the_last_message_and_is_never_
                     .unwrap(),
             )
         };
-        ledger.prepare(&identity, now).await.unwrap();
+        ledger.prepare(&identity, NOW).await.unwrap();
 
         let live = match ledger
             .admit(
@@ -2038,7 +2012,7 @@ async fn a_result_read_after_settlement_waits_for_the_last_message_and_is_never_
                     requested: ModelClass::Small,
                     reservation: Reservation::Transcription,
                 },
-                now,
+                NOW,
             )
             .await
             .unwrap()
@@ -2046,7 +2020,7 @@ async fn a_result_read_after_settlement_waits_for_the_last_message_and_is_never_
             AdmissionOutcome::Admitted(call) => call,
             AdmissionOutcome::Existing(_) => panic!("a fresh callId attached to a call"),
         };
-        ledger.dispatch(live.id, now).await.unwrap();
+        ledger.dispatch(live.id, NOW).await.unwrap();
         let session = results.create(
             live.id.to_string(),
             ai_server::principal_key(&live.principal),
@@ -2066,7 +2040,7 @@ async fn a_result_read_after_settlement_waits_for_the_last_message_and_is_never_
                     code: None,
                     provider_request_id: None,
                 },
-                now,
+                NOW,
             )
             .await
             .unwrap();
@@ -2126,7 +2100,7 @@ async fn a_result_read_after_settlement_waits_for_the_last_message_and_is_never_
                         cache: false,
                     }),
                 },
-                now,
+                NOW,
             )
             .await
             .unwrap()
@@ -2134,7 +2108,7 @@ async fn a_result_read_after_settlement_waits_for_the_last_message_and_is_never_
             AdmissionOutcome::Admitted(call) => call,
             AdmissionOutcome::Existing(_) => panic!("a fresh callId attached to a call"),
         };
-        ledger.dispatch(text.id, now).await.unwrap();
+        ledger.dispatch(text.id, NOW).await.unwrap();
         let answer = results.create(
             text.id.to_string(),
             ai_server::principal_key(&text.principal),
@@ -2162,7 +2136,7 @@ async fn a_result_read_after_settlement_waits_for_the_last_message_and_is_never_
                     code: None,
                     provider_request_id: None,
                 },
-                now,
+                NOW,
             )
             .await
             .unwrap();

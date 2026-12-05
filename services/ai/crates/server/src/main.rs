@@ -137,7 +137,7 @@ async fn run() -> Result<(), &'static str> {
                     cleanup_service.results.prune();
                     cleanup_service.pictures.prune(Instant::now());
                     cleanup_service.rates.prune();
-                    cleanup_service.refusals.flush();
+                    cleanup_service.refusal_counts.flush();
                 }
             }
         }
@@ -219,6 +219,6 @@ async fn run() -> Result<(), &'static str> {
     let _ = internal_task.await;
     let _ = tokio::time::timeout(MAINTENANCE_CLOSE_WAIT, maintenance).await;
     let _ = cleanup.await;
-    service.refusals.flush();
+    service.refusal_counts.flush();
     Ok(())
 }

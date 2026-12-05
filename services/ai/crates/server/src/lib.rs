@@ -26,7 +26,7 @@ use doors::{Logged, health, internal, public, request_log};
 use guards::{Arrivals, Rates};
 use pictures::Pictures;
 use policy::Policy;
-use refusals::{Refusal, Refusals};
+use refusals::{Refusal, RefusalCounts};
 use results::Results;
 use std::{
     collections::HashSet,
@@ -47,7 +47,7 @@ pub struct Service {
     pub pictures: Pictures,
     pub rates: Rates,
     pub arrivals: Arrivals,
-    pub refusals: Refusals,
+    pub refusal_counts: RefusalCounts,
     pub provider_health: ProviderHealth,
     pub calls: Arc<Semaphore>,
     pub answers: Arc<Semaphore>,
@@ -77,7 +77,7 @@ impl Service {
             pictures: Pictures::default(),
             rates: Rates::default(),
             arrivals: Arrivals::default(),
-            refusals: Refusals::default(),
+            refusal_counts: RefusalCounts::default(),
             provider_health: ProviderHealth::default(),
             calls: Arc::new(Semaphore::new(CALLS_IN_FLIGHT_MAX)),
             answers: Arc::new(Semaphore::new(ANSWERS_TOTAL)),

@@ -345,7 +345,7 @@ pub async fn upgrade(
     let header_pass = match bearer(request.headers()) {
         Ok(token) => token,
         Err(refusal) => {
-            service.refusals.count(refusal, None);
+            service.refusal_counts.count(refusal, None);
             return refusal.into_response();
         }
     };
@@ -354,7 +354,7 @@ pub async fn upgrade(
         || (header_pass.is_some() && !offered_passes.is_empty())
         || protocols.len() > 1 + offered_passes.len()
     {
-        service.refusals.count(PassRefusal::Malformed, None);
+        service.refusal_counts.count(PassRefusal::Malformed, None);
         return PassRefusal::Malformed.into_response();
     }
     let token = header_pass.or(offered_passes.first().copied());
@@ -528,7 +528,7 @@ async fn admit(
         Ok(admitted) => return Some(admitted),
         Err(code) => code,
     };
-    let counted = service.refusals.count_code(code);
+    let counted = service.refusal_counts.count_code(code);
     let allowance = if code.answers_allowance() {
         database(
             "ledger.allowance",
@@ -577,7 +577,7 @@ async fn open(
 ) -> Option<Live> {
     let dispatched = Instant::now();
     if let Err(code) = dispatch(&service, call.id).await {
-        service.refusals.count_code(code);
+        service.refusal_counts.count_code(code);
         let charged = settle(
             service.clone(),
             call.clone(),

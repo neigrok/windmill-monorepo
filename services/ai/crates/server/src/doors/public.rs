@@ -29,7 +29,7 @@ const CALL_RESULT: &str = "call.result";
 
 pub fn authenticate(service: &Service, headers: &HeaderMap) -> Result<Identity, PassRefusal> {
     let token = bearer(headers).inspect_err(|refusal| {
-        service.refusals.count(*refusal, None);
+        service.refusal_counts.count(*refusal, None);
     })?;
     authenticate_token(service, token)
 }
@@ -40,7 +40,7 @@ pub fn authenticate_token(service: &Service, token: Option<&str>) -> Result<Iden
         .verifier
         .verify(token, service.now())
         .inspect_err(|refusal| {
-            service.refusals.count(*refusal, None);
+            service.refusal_counts.count(*refusal, None);
         })?;
     Ok(wire::identity(claims))
 }
@@ -51,7 +51,7 @@ pub async fn reject(
     code: StaticCode,
     operation: &'static str,
 ) -> Response {
-    let counted = service.refusals.count_code(code);
+    let counted = service.refusal_counts.count_code(code);
     if code == StaticCode::BackgroundHour {
         telemetry::report_background_hour();
     }

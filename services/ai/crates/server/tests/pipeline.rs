@@ -15,7 +15,7 @@ use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
 };
-use support::{Database, sign};
+use support::{Database, NOW, sign};
 use tokio::sync::Notify;
 use tokio_tungstenite::tungstenite::{Message as SocketMessage, client::IntoClientRequest};
 use tokio_util::sync::CancellationToken;
@@ -23,7 +23,7 @@ use tower::ServiceExt;
 
 fn pass(account: &str) -> String {
     sign(
-        json!({"aud":"ai","env":"development","iat":1800000000000i64,"exp":1800000600000i64,"sub":{"account":account},"plan":"one","ownerGrant":true,"client":"web"}),
+        json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600_000,"sub":{"account":account},"plan":"one","ownerGrant":true,"client":"web"}),
     )
 }
 

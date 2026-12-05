@@ -93,11 +93,11 @@ impl IntoResponse for PassRefusal {
 }
 
 #[derive(Default)]
-pub struct Refusals {
+pub struct RefusalCounts {
     counts: Mutex<HashMap<(&'static str, Option<&'static str>), u64>>,
 }
 
-impl Refusals {
+impl RefusalCounts {
     pub fn count(&self, refusal: impl Into<Refusal>, reason: Option<&'static str>) {
         *self
             .counts

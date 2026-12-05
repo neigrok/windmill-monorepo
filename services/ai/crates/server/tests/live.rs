@@ -21,7 +21,7 @@ use std::{
     time::Duration,
 };
 use support::{
-    Database,
+    Database, NOW,
     capture::{Captured, Keep},
     fixtures, sign,
 };
@@ -223,7 +223,7 @@ impl Live {
 
 fn pass() -> String {
     sign(
-        json!({"aud":"ai","env":"development","iat":1800000000000i64,"exp":1800000600000i64,"sub":{"account":"pinging"},"plan":"one","ownerGrant":true,"client":"ios"}),
+        json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600_000,"sub":{"account":"pinging"},"plan":"one","ownerGrant":true,"client":"ios"}),
     )
 }
 
@@ -444,7 +444,7 @@ fn an_open_transcription_fuse_is_reported_once_from_the_live_door() {
                     let fixture = fixtures();
                     let pool = sqlx::PgPool::connect(&live.url).await.unwrap();
                     sqlx::query("INSERT INTO ai_spend_events(provider,at,delta) VALUES('openai',$1,20000000001)")
-                        .bind(1800000000000i64)
+                        .bind(NOW)
                         .execute(&pool)
                         .await
                         .unwrap();
@@ -597,11 +597,7 @@ async fn a_caller_that_goes_quiet_is_cut_as_gone_after_live_quiet_and_its_place_
             installation: None,
             client: Client::Ios,
         };
-        live.service
-            .ledger
-            .prepare(&identity, 1800000000000)
-            .await
-            .unwrap();
+        live.service.ledger.prepare(&identity, NOW).await.unwrap();
         assert!(matches!(
             live.service
                 .ledger
@@ -619,7 +615,7 @@ async fn a_caller_that_goes_quiet_is_cut_as_gone_after_live_quiet_and_its_place_
                         requested: ModelClass::Small,
                         reservation: Reservation::Transcription,
                     },
-                    1800000000000,
+                    NOW,
                 )
                 .await
                 .unwrap(),
@@ -1116,11 +1112,7 @@ async fn a_caller_that_stops_reading_is_cut_as_gone_unread_once_one_write_passes
             installation: None,
             client: Client::Ios,
         };
-        live.service
-            .ledger
-            .prepare(&identity, 1800000000000)
-            .await
-            .unwrap();
+        live.service.ledger.prepare(&identity, NOW).await.unwrap();
         assert!(matches!(
             live.service
                 .ledger
@@ -1138,7 +1130,7 @@ async fn a_caller_that_stops_reading_is_cut_as_gone_unread_once_one_write_passes
                         requested: ModelClass::Small,
                         reservation: Reservation::Transcription,
                     },
-                    1800000000000,
+                    NOW,
                 )
                 .await
                 .unwrap(),
