@@ -1306,10 +1306,14 @@ async fn a_caller_that_pauses_its_reading_within_the_writers_deadline_hears_ever
             .unwrap();
         let mut heard = vec![text(next(&mut caller).await)];
         let first_word = Instant::now();
-        while first_word.elapsed() < LIVE_QUIET + LIVE_WRITE_DEADLINE / 2 {
-            tokio::time::sleep(LIVE_WRITE_DEADLINE / 2).await;
+        let mut pauses_past_quiet = 0;
+        while pauses_past_quiet < 2 {
+            tokio::time::sleep(LIVE_WRITE_DEADLINE * 3 / 4).await;
             for _ in 0..4 {
                 heard.push(text(next(&mut caller).await));
+            }
+            if first_word.elapsed() > LIVE_QUIET {
+                pauses_past_quiet += 1;
             }
         }
         caller
