@@ -215,9 +215,8 @@ class ProcessReview(unittest.TestCase):
         self.capture.shutdown()
         self.provider.server_close()
         self.capture.server_close()
-        self.sql("ALTER DATABASE " + self.database_name + " ALLOW_CONNECTIONS true", admin=True)
-        self.sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='" + self.database_name + "'", admin=True)
-        self.sql("DROP DATABASE " + self.database_name, admin=True)
+        self.sql("ALTER DATABASE " + self.database_name + " ALLOW_CONNECTIONS false", admin=True)
+        self.sql("DROP DATABASE " + self.database_name + " WITH (FORCE)", admin=True)
         self.folder.cleanup()
 
     def sql(self, query, admin=False):
