@@ -311,7 +311,7 @@ nonisolated final class CaptureReports: Telemetry {
   // The microphone's purpose is the words the owner approved for Talk, in the Info.plist itself and as the catalog
   // localizes it: the localized lookup alone answers from the catalog even when the Info.plist lacks the key.
   @Test func theAppAsksForTheMicrophoneInTalksWordsAndNeverRecordsInTheBackground() {
-    let purpose = "Talk uses the microphone to write what you say on today’s page. Windmill keeps no audio. The service that writes it down keeps it for 30 days."
+    let purpose = "Talk uses the microphone to write what you say on today’s page."
     let modes = Bundle.main.infoDictionary?["UIBackgroundModes"] as? [String] ?? []
     #expect(!modes.contains("audio"))
     #expect(Bundle.main.infoDictionary?["NSMicrophoneUsageDescription"] as? String == purpose)

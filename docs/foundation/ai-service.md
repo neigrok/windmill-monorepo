@@ -1237,9 +1237,9 @@ designed when the service is built, one integration at a time.
   abilities on the browser's own copy of a roadmap, and its changes travel by synchronization, as
   [Roadmap Coach](roadmap-coach.md) specifies.
 - **I-5 Talk.** Journal Talk streams the microphone to the live transcription door from the device,
-  detecting the person's pauses there and naming no language. It is part of Windmill One. Where Talk
-  is offered, the product tells the person that their speech is sent to the provider and kept there
-  for 30 days (R-11). [Journal Talk](journal-talk.md) specifies it.
+  detecting the person's pauses there and naming no language. It is part of Windmill One. The
+  privacy policy tells a person that their speech is sent to the provider and kept there for 30 days
+  (R-11); Talk says nothing of it on screen. [Journal Talk](journal-talk.md) specifies it.
 - **I-6 Work nobody waits on.** When the backend has AI work for an account with no device present,
   it calls the same doors with a pass it signs for that account, whose `client` is `server`. The
   queue of that work stays in the backend, and a refusal or an unreachable service leaves the work
@@ -1291,12 +1291,12 @@ The owner's rulings. All are settled.
 | R-3 | The ledger rows the backend holds at cutover | Dropped. No subscription has been sold, so no paid grant is lost; each installation's lifetime spend and each account's month start again. (2026-11-14) |
 | R-4 | The amounts and limits of each tier | One table with a row a tier, holding the backend's amounts as they stand. The output ceilings, the calls a minute and `OWNER_GRANTS_MAX` are values this document sets. (2026-11-14) |
 | R-5 | Who may use transcription | Windmill One only, from a grant. (2026-11-14) |
-| R-6 | The model that serves transcription | Live, word by word, on `gpt-live-transcribe` at OpenAI, with no language named: the model decides what it hears. There is no fallback provider: a second one would hold people's speech under terms Talk cannot state. (2026-11-14, revised 2026-11-17) |
+| R-6 | The model that serves transcription | Live, word by word, on `gpt-live-transcribe` at OpenAI, with no language named: the model decides what it hears. There is no fallback provider: a second one would hold people's speech under terms the privacy policy does not state. (2026-11-14, revised 2026-11-17) |
 | R-7 | Whose prompts the service accepts | Any. It enforces money rules only. (2026-11-14) |
 | R-8 | A call the provider billed above its reservation | The whole cost is spent and reported, and nobody is locked out. (2026-11-14) |
 | R-9 | How long a call's row is kept | 90 days, after which only the budgets' sums remain. (2026-11-14) |
 | R-10 | Whether installations and free accounts share one daily pool | Shared. The tier table can give each its own. (2026-11-14) |
-| R-11 | Whether the transcription provider may keep what a session carried | Zero data retention is not arranged; the owner cannot arrange it. What a Talk session carried is kept at the provider for 30 days for abuse monitoring and is not used for training, as its data page said on 2026-11-14. The product says so wherever Talk is offered (I-5). (2026-11-14) |
+| R-11 | Whether the transcription provider may keep what a session carried | Zero data retention is not arranged; the owner cannot arrange it. What a Talk session carried is kept at the provider for 30 days for abuse monitoring and is not used for training, as its data page said on 2026-11-14. The privacy policy says so, and Talk says nothing of it on screen ([Journal Talk](journal-talk.md) R-18). (2026-11-14, revised 2026-12-05) |
 | R-12 | Whether the service may hold a picture between calls | Yes, in memory only and for a short time, so that a device uploads a picture once for a turn of several rounds (§6.7). (2026-11-15) |
 | R-13 | Whether a changed tier amount or pool limit reaches budgets that exist | It applies at once to every budget the tier table sets, an installation's lifetime budget and a pool's current period included, so a limit lowered in an emergency holds from the moment it is set. (2026-11-17) |
 | R-14 | Whether a `carry` is bound to the principal that received it | It is not. Any caller may send any sealed `carry`; none can read one, and no money is at risk. (2026-11-17) |

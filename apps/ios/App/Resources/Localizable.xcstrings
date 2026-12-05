@@ -72677,52 +72677,6 @@
         }
       }
     },
-    "Windmill keeps no audio. The service that writes it down keeps it for 30 days." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Windmill কোনো অডিও রাখে না। যে সেবা এটি লিখে দেয়, সেটি তা 30 দিন রেখে দেয়।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Windmill speichert kein Audio. Der Transkriptionsdienst bewahrt das Audio 30 Tage lang auf."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Windmill no guarda audio. El servicio que lo transcribe lo conserva durante 30 días."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Windmill ne garde aucun audio. Le service qui le transcrit le conserve 30 jours."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Windmill tidak menyimpan audio. Layanan yang menuliskannya menyimpan audio itu selama 30 hari."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Windmill não guarda nenhum áudio. O serviço que transcreve guarda por 30 dias."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Windmill не хранит аудио. Сервис, который переводит его в текст, хранит его 30 дней."
-          }
-        }
-      }
-    },
     "Window" : {
       "comment" : "The chart's window picker, read by VoiceOver: the stretch of time the chart shows",
       "localizations" : {

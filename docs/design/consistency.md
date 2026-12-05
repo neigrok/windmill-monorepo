@@ -1637,11 +1637,14 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 
 ## Journal
 
-- **Talk on the web is drawn, not built.** The web's live Talk is drawn in Journal · Web 03W.01–03W.41, 🧪 awaiting
-  the owner, and worded in [Talk — Web Journal](web/journal-talk.md); the web still ships the finished recording.
-  The iPhone's live Talk is drawn in Journal · iOS 03.11P–03.34P with 03.1Pb, 03.2Pb and 03.7Pb, worded in
-  [Talk — iOS Journal](ios/journal-talk.md), and built; the finished recording of 03.1P–03.8P is 🗄 archived.
-  `web/public/privacy.html` names OpenAI for Talk without the service's 30 days; it changes with the build that ships
+- **Talk on the web is drawn, not built.** The web's live Talk is drawn in Journal · Web 03W.01–03W.41, ✅ Ready
+  for dev (owner 2026-12-05), and worded in [Talk — Web Journal](web/journal-talk.md); the web still ships the
+  finished recording. The iPhone's live Talk is drawn in Journal · iOS 03.11P–03.34P with 03.1Pb, 03.2Pb and 03.7Pb,
+  worded in [Talk — iOS Journal](ios/journal-talk.md), and built, the owner's revision of 2026-12-05 included.
+- **Talk · the sentence about the audio in the web's build.** The owner's ruling of 2026-12-05 (Journal Talk R-18)
+  takes every sentence about the audio out of Talk; the boards carry none, and the iPhone no longer says it. The web's
+  finished-recording sheet still says `journal.talk.promise` in every face, the locked one included (`TalkButton.jsx`),
+  which boards 61, 62 and 🚀 04 of Talk · when the allowance says no no longer draw. It goes with the web's move to
   live Talk.
 - **Talk · the sign-in door's chrome.** 03.12P draws the Shell's room sign-in under an xmark circle with no title and a
   white *Use email instead*; the built door is the Shell's own, as Roadmap's Fork opens it: *Close*, the title *Sign in*
@@ -1654,8 +1657,6 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 - **Talk · VoiceOver and the open microphone.** A take captures with echo cancellation off (§5.2), so VoiceOver's
   speech can be heard by the microphone and written on the page. The boards announce nothing while a take runs and
   carry its start, last minute and end by haptics. Not checked on a device.
-- **Talk · the store door's sentence.** 04.3P offers Talk with *Windmill keeps no audio.* alone. R-3's second
-  sentence belongs wherever Talk is offered; the board is the subscriptions work's.
 - **Talk · the system's microphone dot.** The Design System's Theme has no `ios/system/orange`, so no board draws
   the dot iOS shows while the microphone is open; the NOTE names it.
 - **Talk · the band without Windmill One.** 03.26P's row 4 and the NOTE say a press without Windmill One opens the

@@ -1208,8 +1208,9 @@ press (`talkPressable`), which Magic Tap asks too. Write tonight, the home scree
 the room is `writable`. The bar holds Talk beside Write; while a
 take runs, Stop alone (`TakeStop`), then with the take's time on the take's own clock in a timeline of its own, the time
 left in the last minute; while it ends, Talk and Write, disabled. The Talk line (`TalkLine`) stands under today's words
-while a take runs: the spinner or the waveform symbol's own variable value, held whole under Reduce Motion and ink-dim
-during a bridge, over the disclosure. The band (`TalkBand`, `Sources/Journal/Talk/TalkWords.swift`, which holds every
+while a take runs as its icon alone: the spinner or the waveform symbol's own variable value, held whole under Reduce
+Motion and ink-dim during a bridge; its state is VoiceOver's label and is never drawn. The band (`TalkBand`,
+`Sources/Journal/Talk/TalkWords.swift`, which holds every
 sentence of the design's tables) says why the last press could not start, which wins over an earlier take's end, why a
 take ended, and Undo while it is offered, with the passage lit in lamp-soft behind its lines, and after an Undo a change
 made elsewhere refused, that the page changed; an Undo that wrote takes it away. It leaves by its control, a swipe, Talk,
