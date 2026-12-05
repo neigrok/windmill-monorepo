@@ -1280,23 +1280,25 @@ async fn a_caller_that_pauses_its_reading_within_the_writers_deadline_hears_ever
             .send(Message::Binary(vec![0; 48000].into()))
             .await
             .unwrap();
-        let committed = Instant::now();
         caller
             .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
             .await
             .unwrap();
-        tokio::time::sleep_until(committed + Duration::from_secs(2) - Duration::from_millis(500))
-            .await;
-        let mut heard = Vec::new();
-        for _ in 0..=words.len() {
-            heard.push(text(next(&mut caller).await));
+        let mut heard = vec![text(next(&mut caller).await)];
+        let first_word = Instant::now();
+        while first_word.elapsed() < LIVE_QUIET + LIVE_WRITE_DEADLINE / 2 {
+            tokio::time::sleep(LIVE_WRITE_DEADLINE / 2).await;
+            for _ in 0..4 {
+                heard.push(text(next(&mut caller).await));
+            }
         }
-        tokio::time::sleep_until(committed + LIVE_QUIET + Duration::from_millis(500)).await;
         caller
             .send(Message::Text(fixture["liveFrames"][2].to_string().into()))
             .await
             .unwrap();
-        heard.push(text(next(&mut caller).await));
+        while heard.len() < words.len() + 2 {
+            heard.push(text(next(&mut caller).await));
+        }
         let mut expected = words
             .iter()
             .map(|word| json!({"type":"text","turn":1,"delta":word}))
