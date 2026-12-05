@@ -375,14 +375,11 @@ extension Benchmarks {
     }
 
     // The pull after the push of `count` entries of one opted birth and the Delete of them all, journaled (§7.5 step 2):
-    // its page stores the cursor that covers every entry, and the settling slices resolve them in commit order. A slice
-    // reads the entries it settles and one more, never the journal or the outbox whole, so each slice of the births holds
-    // the writer within WRITER_SLICE_MS. The last slice resolves the Delete, whose own read grows with its deltas as its
-    // own ACK does (engine.md §2.5 The writer), and is reported beside the page's chunks and the machine's load average.
-    @Test(arguments: [1_000, 5_000])
-    func theSettleOfThePullAfterALargePush(_ count: Int) async throws {
+    // its page stores the cursor that covers every entry, and the settling slices resolve them in commit order. How long
+    // the pull took, each of its transactions' holds of the writer by the transaction, and the machine's load average.
+    static func pullAfterALargePush(_ count: Int) async throws -> (took: Duration, holds: [TxName?: [Duration]], load: String) {
       let registry = try Corpus.probeRegistry()
-      try await Bench.inDirectory { directory in
+      return try await Bench.inDirectory { directory in
         let network = SimNetwork(server: ModelServer(registry: registry, rules: ProbeServerRules(), state: ServerState(epoch: "ep-1")),
                                  clock: SystemClock())
         let writers = WriterHolds()
@@ -398,23 +395,49 @@ extension Benchmarks {
         let began = ContinuousClock.now
         await phone.pull()
         let took = ContinuousClock.now - began
-        let holds = writers.takeByTransaction()
-        let slices = (holds[.settle] ?? []).map(Bench.ms)
-        let chunks = (holds[.pullPage] ?? []).map(Bench.ms)
         let left = try phone.store.read { tx in try tx.replica(tx.activeReplica()) }?.outbox.count
-        guard left == 0, let deleteSlice = slices.last else { throw BenchError("the pull did not settle every entry") }
+        guard left == 0 else { throw BenchError("the pull did not settle every entry") }
         var load = [0.0, 0.0, 0.0]
         _ = getloadavg(&load, 3)
-        let births = slices.dropLast().sorted()
-        let slice = Double(Constants.writerSliceMs)
-        let at = { (p: Int) in Bench.format(births.isEmpty ? 0 : births[min(births.count - 1, births.count * p / 100)]) }
-        Bench.report("settle · the pull after \(count) entries of one birth and the Delete of \(count) journaled", [
-          ("pullMs", Bench.format(Bench.ms(took))), ("slices", "\(slices.count)"), ("birthsSliceP50", at(50)), ("birthsSliceP95", at(95)),
-          ("birthsLongestSliceMs", Bench.format(births.last ?? 0)), ("birthsOverSlice", "\(births.filter { $0 > slice }.count)"),
-          ("deleteSliceMs", Bench.format(deleteSlice)), ("chunks", "\(chunks.count)"), ("longestChunkMs", Bench.format(chunks.max() ?? 0)),
-          ("load", load.map { String(format: "%.2f", $0) }.joined(separator: "/")),
-        ], budget: "births' longest slice ≤ \(Bench.format(slice))", over: (births.last ?? 0) > slice)
+        return (took, writers.takeByTransaction(), load.map { String(format: "%.2f", $0) }.joined(separator: "/"))
       }
+    }
+
+    // A settling slice reads the entries it settles and one more, never the journal or the outbox whole, so each slice of
+    // the births holds the writer within WRITER_SLICE_MS. The last slice resolves the Delete, whose own read grows with its
+    // deltas as its own ACK does (engine.md §2.5 The writer), and is reported beside the page's chunks.
+    @Test(arguments: [1_000, 5_000])
+    func theSettleOfThePullAfterALargePush(_ count: Int) async throws {
+      let pulled = try await Self.pullAfterALargePush(count)
+      let slices = pulled.holds[.settle] ?? []
+      let chunks = (pulled.holds[.pullPage] ?? []).map(Bench.ms)
+      guard let deleteSlice = slices.last else { throw BenchError("the pull settled in no slice") }
+      var births = Samples("birthsSlice")
+      for held in slices.dropLast() { births.add(held) }
+      let (longest, slice) = (births.ms.max() ?? 0, Double(Constants.writerSliceMs))
+      Bench.report("settle · the pull after \(count) entries of one birth and the Delete of \(count) journaled", [
+        ("pullMs", Bench.format(Bench.ms(pulled.took))), ("slices", "\(slices.count)"), ("birthsSliceP50", Bench.format(births.percentile(50))),
+        ("birthsSliceP95", Bench.format(births.percentile(95))), ("birthsLongestSliceMs", Bench.format(longest)),
+        ("birthsOverSlice", "\(births.ms.filter { $0 > slice }.count)"), ("deleteSliceMs", Bench.format(Bench.ms(deleteSlice))),
+        ("chunks", "\(chunks.count)"), ("longestChunkMs", Bench.format(chunks.max() ?? 0)), ("load", pulled.load),
+      ], budget: "births' longest slice ≤ \(Bench.format(slice))", over: longest > slice)
+    }
+
+    // A page chunk reads the journal only when its page ends a scope, which rewrites what the journal holds there; a page
+    // of births and their deaths ends none, so each chunk holds the writer within WRITER_SLICE_MS beside the Delete's
+    // `count` preimages journaled.
+    @Test(arguments: [1_000, 5_000])
+    func theChunksOfThePullAfterALargePush(_ count: Int) async throws {
+      let pulled = try await Self.pullAfterALargePush(count)
+      var chunks = Samples("chunk")
+      for held in pulled.holds[.pullPage] ?? [] { chunks.add(held) }
+      guard let longest = chunks.ms.max() else { throw BenchError("the pull applied no page chunk") }
+      let slice = Double(Constants.writerSliceMs)
+      Bench.report("chunks · the pull after \(count) entries of one birth and the Delete of \(count) journaled", [
+        ("pullMs", Bench.format(Bench.ms(pulled.took))), ("chunks", "\(chunks.ms.count)"), ("chunkP50", Bench.format(chunks.percentile(50))),
+        ("chunkP95", Bench.format(chunks.percentile(95))), ("longestChunkMs", Bench.format(longest)),
+        ("chunksOverSlice", "\(chunks.ms.filter { $0 > slice }.count)"), ("load", pulled.load),
+      ], budget: "longest chunk ≤ \(Bench.format(slice))", over: longest > slice)
     }
   }
 }

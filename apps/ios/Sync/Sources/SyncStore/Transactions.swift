@@ -365,6 +365,8 @@ extension Store {
   }
 
   // One pull answer step, nil once its replica is not active or not of `account` (§7.12); a page checked against the set (§7.9).
+  // A chunk reads the journal only where it may end a scope, so one that ends none costs what its rows and entries do,
+  // whatever acts are journaled.
   public func apply(_ step: PullStep, replica id: String, account: String?, subscribed: SubscriptionSet, instance: inout Instance,
                     timing: Timing, identities: IdentitySource)
     throws -> Written<(outcome: PageOutcome?, unsettled: Bool, next: [ScopeRef], replica: String)?> {
@@ -374,7 +376,7 @@ extension Store {
       guard try tx.activeReplica().utf8.elementsEqual(id.utf8), let meta = try tx.meta(of: id) else { return Planned(nil, ReplicaBatch()) }
       var entries = planners.pages.entries(of: step, in: meta)
       entries.projectionTargets = page != nil
-      guard var replica = try tx.replica(id, reads: reads, entries: entries),
+      guard var replica = try tx.replica(id, reads: reads, entries: entries, journal: planners.pages.journal(of: step, in: meta)),
             replica.meta.account.map({ Array($0.utf8) }) == account.map({ Array($0.utf8) })
       else { return Planned(nil, ReplicaBatch()) }
       let set = page == nil ? [] : Set(try planners.lifecycle.subscriptionSet(of: replica, subscribed))
@@ -393,7 +395,8 @@ extension Store {
       let reads = planners.pages.reads(of: frame).merging(planners.lifecycle.reads(of: subscribed)) { $0.union($1) }
       var entries = planners.pages.entries(of: frame, settling: count)
       entries.projectionTargets = true
-      guard try tx.activeReplica().utf8.elementsEqual(id.utf8), var replica = try tx.replica(id, reads: reads, entries: entries) else {
+      guard try tx.activeReplica().utf8.elementsEqual(id.utf8),
+            var replica = try tx.replica(id, reads: reads, entries: entries, journal: planners.pages.journal(of: frame)) else {
         return Planned(nil, ReplicaBatch())
       }
       let set = Set(try planners.lifecycle.subscriptionSet(of: replica, subscribed))

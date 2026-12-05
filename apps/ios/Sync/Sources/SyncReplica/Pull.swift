@@ -235,7 +235,32 @@ public struct PageApplier: Sendable {
     }
   }
 
-  // What of the outbox a step reads in `meta`'s replica: a last chunk what it settles and one more, a tree end also its own overlay's, an epoch change all.
+  // The scopes a step may end, each forgotten with what the journal holds there (`forget`, `receive`): a gone or
+  // not-found page's scope, a tree's with its own overlay, and the trees and overlays a dead governing row of its chunk ends.
+  public func ends(of step: PullStep) -> Set<ScopeRef> {
+    guard case .page(let page, _, let chunk) = step else { return [] }
+    switch page.body {
+    case .reset: return []
+    case .gone, .notFound: return withOverlay(page.scope)
+    case .rows(let rows): return Set(ended(by: Array(rows.rows[chunk.rows])))
+    }
+  }
+
+  // The scopes a frame may end, as a page's (`ends(of:)`).
+  public func ends(of frame: LiveFrame) -> Set<ScopeRef> {
+    switch frame {
+    case .change(let change): Set(ended(by: change.rows ?? []))
+    case .gone(let scope, _), .notFound(let scope, _): withOverlay(scope)
+    case .pong, .other: []
+    }
+  }
+
+  func withOverlay(_ scope: ScopeRef) -> Set<ScopeRef> {
+    if case .tree(let id) = scope.kind { return [scope, .overlay(id)] }
+    return [scope]
+  }
+
+  // What of the outbox a step reads in `meta`'s replica: a last chunk what it settles and one more, the entries of the scopes it ends, an epoch change all.
   public func entries(of step: PullStep, in meta: ReplicaMeta) -> EntrySelection {
     switch step {
     case .sample, .pauseAuth:
@@ -244,32 +269,30 @@ public struct PageApplier: Sendable {
       guard let held = meta.serverEpoch, !held.utf8.elementsEqual(epoch.utf8) else { return EntrySelection() }
       return .every
     case .page(let page, _, let chunk):
-      switch page.body {
-      case .reset: return EntrySelection()
-      case .gone, .notFound:
-        if case .tree(let id) = page.scope.kind { return EntrySelection(scopes: [page.scope, .overlay(id)]) }
-        return EntrySelection(scopes: [page.scope])
-      case .rows(let rows):
-        let ended = Set(ended(by: Array(rows.rows[chunk.rows])))
-        guard chunk.isLast, let cursor = Cursor(decoding: rows.cursor), let cleanSeq = cursor.cleanSeq else { return EntrySelection(scopes: ended) }
-        return EntrySelection(
-          covered: CoveredEntries(scope: page.scope, epoch: cursor.epoch, cleanSeq: cleanSeq, limit: chunk.settles.onePast), scopes: ended)
+      guard case .rows(let rows) = page.body, chunk.isLast, let cursor = Cursor(decoding: rows.cursor), let cleanSeq = cursor.cleanSeq else {
+        return EntrySelection(scopes: ends(of: step))
       }
+      return EntrySelection(
+        covered: CoveredEntries(scope: page.scope, epoch: cursor.epoch, cleanSeq: cleanSeq, limit: chunk.settles.onePast), scopes: ends(of: step))
     }
   }
 
-  // What of the outbox a frame reads (§7.5 step 3): a change what it settles and one more, a tree end also its own overlay's, never every entry.
+  // What of the journal a step reads (K-3): all of it where the step may end a scope, whose values it forgets there, or
+  // changes the epoch; none of it otherwise, since rows, a cursor and the entries a page settles change nothing there.
+  public func journal(of step: PullStep, in meta: ReplicaMeta) -> JournalSelection {
+    entries(of: step, in: meta).all || !ends(of: step).isEmpty ? .whole : .unread
+  }
+
+  // What of the outbox a frame reads (§7.5 step 3): a change what it settles and one more, the entries of the scopes it ends, never every entry.
   public func entries(of frame: LiveFrame, settling count: Int) -> EntrySelection {
-    switch frame {
-    case .change(let change):
-      return EntrySelection(covered: CoveredEntries(scope: change.scope, epoch: change.epoch, cleanSeq: change.seq, limit: count.onePast),
-                            scopes: Set(ended(by: change.rows ?? [])))
-    case .gone(let scope, _), .notFound(let scope, _):
-      if case .tree(let id) = scope.kind { return EntrySelection(scopes: [scope, .overlay(id)]) }
-      return EntrySelection(scopes: [scope])
-    case .pong, .other:
-      return EntrySelection()
-    }
+    guard case .change(let change) = frame else { return EntrySelection(scopes: ends(of: frame)) }
+    return EntrySelection(covered: CoveredEntries(scope: change.scope, epoch: change.epoch, cleanSeq: change.seq, limit: count.onePast),
+                          scopes: ends(of: frame))
+  }
+
+  // What of the journal a frame reads: all of it where the frame may end a scope, as a page's (`journal(of:in:)`).
+  public func journal(of frame: LiveFrame) -> JournalSelection {
+    ends(of: frame).isEmpty ? .unread : .whole
   }
 
   // What a settling slice of `scope` reads: the first `count` entries its stored cursor covers, and one more.
