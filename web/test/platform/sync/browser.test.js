@@ -184,7 +184,7 @@ test('Chromium: a blocked open abandons its upgrade, preserves v1 rows and relea
     await page.goto(`${origin}/sync-test`);
     const { records, expected } = versionOneFixture();
     const result = await page.evaluate(async ({ records }) => {
-      const { IndexedDBStore } = await import('/src/platform/sync/store.js');
+      const { IndexedDBStore, STORE_VERSION } = await import('/src/platform/sync/store.js');
       const { BrowserSyncEngine } = await import('/src/platform/sync/engine.js');
       const name = 'blocked-migration';
       const database = await new Promise((resolve, reject) => {
@@ -248,7 +248,7 @@ test('Chromium: a blocked open abandons its upgrade, preserves v1 rows and relea
       const stores = await Promise.all([1, 2].map(() => IndexedDBStore.open({ name, newReplicaId })));
       const snapshots = await Promise.all(stores.map(async (store) => (await store.read()).device.toJSON()));
       await new Promise((resolve, reject) => {
-        const request = indexedDB.open(name, 4);
+        const request = indexedDB.open(name, STORE_VERSION + 1);
         request.onsuccess = () => { request.result.close(); resolve(); };
         request.onerror = () => reject(request.error);
         request.onblocked = () => reject(new Error('retry connections did not close on versionchange'));
