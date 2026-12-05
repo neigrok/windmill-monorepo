@@ -225,18 +225,22 @@ private fun Engine.foldDependents(replica: ReplicaState, source: Entry, origin: 
     }
 }
 
+// An orphan's refusal folds its held-back dependents into its origin's notice. An origin notice that is gone or does not
+// decode shows nothing, the orphan's content included, so the orphan is refused as an entry of its own: its notice, under
+// its own code, holds its content and its dependents, and the origin's stays as stored (§7.6).
 internal fun Engine.refuse(replica: ReplicaState, entry: Entry, event: String, code: String, detail: Json? = null) {
     applyIntentResultDeviceWrites(replica, entry.intent, entry.gestureId,
         PushResult(entry.intent.n ?: 0, PushResult.Verdict.Refused(RefusalCode(code))),
         replica.meta["serverEpoch"]?.orNull()?.str() ?: "")
-    val orphan = entry.json["orphanOf"]?.str()
+    val origin = entry.json["orphanOf"]?.str()
+    val index = replica.notices.indexOfFirst { origin != null && StoredNotice.decode(it, registry)?.id == "notice:$origin" }
+    if (origin != null && index < 0) entry.json = entry.json.with("orphanOf" to null)
+    val orphan = origin.takeIf { index >= 0 }
     replica.move(entry, event, ended, orphan)
     val folded = foldDependents(replica, entry, orphan ?: entry.id)
     replica.settleEnded(if (orphan != null) "refused" else code)
     if (orphan != null) {
         if (folded.isEmpty()) return
-        val index = replica.notices.indexOfFirst { StoredNotice.decode(it, registry)?.id == "notice:$orphan" }
-        if (index < 0) throw TransitionError()
         val notice = replica.notices[index]
         val content = notice.member("content")
         replica.notices[index] = notice.with("content" to content.with("dependents" to Json.Arr(content.items("dependents") + folded)), "dismissed" to null)
