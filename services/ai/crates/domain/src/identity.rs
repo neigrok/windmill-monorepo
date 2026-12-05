@@ -92,6 +92,26 @@ impl Identity {
         self.client == Client::Server
     }
 
+    pub fn binding(&self) -> Result<Option<&str>, StaticCode> {
+        let (Some(_), Some(installation)) = (self.person_account(), &self.installation) else {
+            return Ok(None);
+        };
+        Principal::new("installation", installation.clone())?;
+        Ok(Some(installation))
+    }
+
+    pub fn owner_grant_account(&self) -> Option<&str> {
+        self.person_account()
+            .filter(|_| self.owner_grant && self.plan == Plan::One)
+    }
+
+    fn person_account(&self) -> Option<&str> {
+        match &self.principal {
+            Principal::Account(account) if !self.background() => Some(account),
+            _ => None,
+        }
+    }
+
     pub fn named_principals(&self) -> Vec<Principal> {
         match (&self.principal, &self.installation) {
             (Principal::Account(_), Some(installation)) => vec![

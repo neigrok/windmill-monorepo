@@ -218,6 +218,18 @@ impl TierTable {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PolicyRule(pub &'static str);
 
+pub struct Accounting {
+    pub(crate) tiers: TierTable,
+    pub(crate) prices: PriceBook,
+}
+
+impl Accounting {
+    pub fn new(tiers: TierTable, prices: PriceBook) -> Result<Self, PolicyRule> {
+        tiers.validate(&prices)?;
+        Ok(Self { tiers, prices })
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct TokenRates {
     pub input: NanoUsd,

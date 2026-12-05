@@ -46,7 +46,7 @@ pub(crate) fn grant_budget_key(source: GrantSource, reference: &str, period: Per
     )
 }
 
-pub(crate) fn budget(row: &PgRow, tiers: &TierTable, now: i64) -> Result<Budget, LedgerError> {
+pub(crate) fn budget(row: &PgRow) -> Result<Budget, LedgerError> {
     let start: Option<i64> = value(row, "period_start")?;
     let end: Option<i64> = value(row, "period_end")?;
     let period = match (start, end) {
@@ -60,7 +60,7 @@ pub(crate) fn budget(row: &PgRow, tiers: &TierTable, now: i64) -> Result<Budget,
     } else {
         None
     };
-    let stored = Budget {
+    Ok(Budget {
         id: Some(value(row, "id")?),
         kind,
         pool,
@@ -68,10 +68,6 @@ pub(crate) fn budget(row: &PgRow, tiers: &TierTable, now: i64) -> Result<Budget,
         limit: money(row, "limit_nanos")?,
         spent: money(row, "spent")?,
         held: money(row, "held")?,
-    };
-    Ok(Budget {
-        limit: tiers.limit_in_force(&stored, now),
-        ..stored
     })
 }
 
