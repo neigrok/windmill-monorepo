@@ -47,6 +47,39 @@ package struct PageReport: Sendable, Hashable {
   }
 }
 
+// The puller's transactions a failure names: a chunk of a pull's page, a live frame's own, and a settling slice after
+// either.
+enum PullTransaction: String, Sendable, Hashable {
+  case pageChunk = "page_chunk"
+  case frame
+  case settle
+}
+
+// A failure of one of the puller's transactions, as `sync_pull` reports it and the request's outcome carries its kind:
+// sqlite, storage, unloaded with the part of the replica its planner read that its load left out, or unexpected. Its
+// site stays on the phone: no record, scope id or error text leaves it.
+struct PullFailure: Error, Hashable {
+  struct Site: Hashable {
+    let scope: ScopeRef
+    let transaction: PullTransaction
+  }
+
+  let site: Site
+  let kind: String
+  let unloaded: LoadedPart?
+
+  init(_ error: any Error, at site: Site) {
+    self.site = site
+    kind = Store.failureKind(error) ?? "unexpected"
+    if case .unloaded(let part)? = error as? StoreError { unloaded = part } else { unloaded = nil }
+  }
+
+  var properties: [String: String] {
+    guard let unloaded else { return ["pull_step": site.transaction.rawValue] }
+    return ["pull_step": site.transaction.rawValue, "unloaded_part": unloaded.telemetryLabel]
+  }
+}
+
 // The scopes the puller is asked to pull next, which any thread adds to: every subscribed scope, or some. Beside them, the
 // tree and overlay scopes that wait for their governing record's create (§7.9), or that a round is reading and may find
 // waiting: while any is marked, an outbox change wakes the puller, which pulls each once it waits no more. A round marks
@@ -116,6 +149,8 @@ package actor Puller {
   var fallbackDue: Int64?
   // One report per unbroken doubt, after re-pulls reach the 30-second retry ceiling.
   var reportedDoubts: Set<ScopeRef> = []
+  // The failure last reported at each site whose transaction has not landed since: one report per stuck run.
+  var stuck: [PullFailure.Site: PullFailure] = [:]
   // Whether the last request was a batch, so a scope that holds joined predictions takes the next turn (§7.7).
   var batchPulledLast = false
 
@@ -168,11 +203,12 @@ package actor Puller {
   func apply(_ queued: (frame: LiveFrame, replica: String)) -> PullerStep {
     guard let scope = queued.frame.scope else { return .again }
     do {
-      let applied = try core.write { store, instance in
+      let applied = try core.timedWrite(reportsStorage: false) { store, instance in
         try store.apply(queued.frame, replica: queued.replica, subscribed: core.subscriptions(), settling: Self.settledWithCursor,
                         instance: instance)
-      }
+      }.value
       guard let applied else { return .frame(scope, nil) }
+      landed(.frame, of: scope)
       if applied.unsettled { _ = try settle(scope, in: queued.replica) }
       wants.add(applied.next)
       if applied.outcome == .ignored { core.doubts.withLock { $0.end(scope, at: now(), random: core.random) } }
@@ -180,19 +216,25 @@ package actor Puller {
       if brought || [.gone, .notFound, .ignored, .paused, .outside].contains(applied.outcome) { core.wakes.live.kick() }
       return .frame(scope, applied.outcome)
     } catch {
-      _ = reported(error, as: "frame")
+      _ = reported(error, in: .frame, of: scope)
       wants.add([scope])
       return .backoff(ms: nextBackoff(floorMs: 0))
     }
   }
 
-  // A failure applying a pull's answer or a frame that storage did not report (`storage_write` reports its own): reported
-  // once as `sync_pull` with `kind`, the step that failed, and carried on as a `PullApplyFailure`, which reports nothing
-  // more. No record, scope id or error text leaves the phone.
-  func reported(_ error: any Error, as kind: String) -> any Error {
-    guard Store.failureKind(error) == nil, !(error is PullApplyFailure) else { return error }
-    core.telemetry.failure("sync_pull", kind: kind)
-    return PullApplyFailure(kind: kind)
+  // A failure of `transaction` of `scope`, reported as `sync_pull` once per stuck run: one like the failure last reported
+  // at its site files nothing until that transaction lands. It goes on as a `PullFailure`, which reports nothing more.
+  func reported(_ error: any Error, in transaction: PullTransaction, of scope: ScopeRef) -> any Error {
+    if let failure = error as? PullFailure { return failure }
+    let failure = PullFailure(error, at: PullFailure.Site(scope: scope, transaction: transaction))
+    guard stuck.updateValue(failure, forKey: failure.site) != failure else { return failure }
+    core.telemetry.failure("sync_pull", kind: failure.kind, properties: failure.properties)
+    return failure
+  }
+
+  // `transaction` of `scope` landed: its next failure reports again.
+  func landed(_ transaction: PullTransaction, of scope: ScopeRef) {
+    stuck[PullFailure.Site(scope: scope, transaction: transaction)] = nil
   }
 
   // MARK: One request
@@ -238,6 +280,7 @@ package actor Puller {
       repulling.formIntersection(set)
       wants.add(Set(set).subtracting(joined))
       joined = Set(set)
+      stuck = stuck.filter { joined.contains($0.key.scope) }
       let wanted = wants.take()
       taken = wanted.all ? set : set.filter(wanted.scopes.contains)
       if wanted.all { fallbackDue = set.isEmpty ? nil : mono + Constants.pullFallbackMs }
@@ -284,10 +327,14 @@ package actor Puller {
         return try unauthenticated(replica, under: token)
       }
       let asked = replica
-      let (applied, held) = try core.timedWrite { store, instance in
-        try store.apply(step, replica: asked, account: meta.account, subscribed: core.subscriptions(), instance: &instance,
-                        timing: timing, identities: core.identities)
-      }
+      let chunkOf: ScopeRef? = if case .page(let page, _, _) = step { page.scope } else { nil }
+      let written = try Result {
+        try core.timedWrite(reportsStorage: chunkOf == nil) { store, instance in
+          try store.apply(step, replica: asked, account: meta.account, subscribed: core.subscriptions(), instance: &instance,
+                          timing: timing, identities: core.identities)
+        }
+      }.mapError { error in chunkOf.map { reported(error, in: .pageChunk, of: $0) } ?? error }.get()
+      let (applied, held) = written
       guard let applied else { return .again }
       replica = applied.replica
       // §7.5 step 1: an epoch the replica did not hold wakes the sender, for a slot that waited for one and for the
@@ -298,6 +345,7 @@ package actor Puller {
       core.slices.withLock { $0.record(.chunk(page.scope), took: took, held: held) }
       wants.add(applied.next)
       guard let outcome = applied.outcome else { continue }
+      landed(.pageChunk, of: page.scope)
       core.pullFaults.withLock { $0.ended(page.scope) }
       if !chunk.isLast { steps.skipRest(of: page.scope) }
       reports.append(PageReport(scope: page.scope, outcome: outcome))
@@ -333,13 +381,18 @@ package actor Puller {
     do {
       while true {
         let count = core.slices.withLock { $0.size(.settle) }
-        let (settled, held) = try core.timedWrite { store, _ in try store.settle(scope, replica: replica, count: count) }
+        let (settled, held) = try core.timedWrite(reportsStorage: false) { store, _ in
+          try store.settle(scope, replica: replica, count: count)
+        }
         guard let settled else { return false }
         core.slices.withLock { $0.record(.settle, took: settled.resolved, held: held) }
-        guard settled.left else { return true }
+        guard settled.left else {
+          landed(.settle, of: scope)
+          return true
+        }
       }
     } catch {
-      throw reported(error, as: "settle")
+      throw reported(error, in: .settle, of: scope)
     }
   }
 
@@ -399,6 +452,19 @@ package actor Puller {
 
   func now() -> Int64 {
     core.clock.wall.reading().mono
+  }
+}
+
+extension LoadedPart {
+  // The part as a failure's `unloaded_part` names it.
+  var telemetryLabel: String {
+    switch self {
+    case .rows: "rows"
+    case .spentIds: "spent_ids"
+    case .entries: "entries"
+    case .notices: "notices"
+    case .journal: "journal"
+    }
   }
 }
 

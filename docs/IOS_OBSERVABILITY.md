@@ -60,15 +60,19 @@ patch it in place, fails its transaction whole, as any engine write that throws,
 entry that a push result or numbering finds is not JSON, or does not decode, reports `storage_write` as storage, not
 sqlite. A planner that reads or writes a part of a replica its transaction's load left out (rows, spent ids, outbox entries,
 notices or the journal: a loader bug) fails that transaction, which writes nothing, and reports `storage_write` as
-unloaded, or `storage_read` from a read; the part stays in the error and never leaves the phone. The app keeps running
-over the store as it was. Gym and Roadmap writes report a commit's failure only where the engine did not: a store
+unloaded, or `storage_read` from a read, neither naming the part; a pull's page chunk, a live frame or a settling slice
+reports as below. The app keeps running over the store as it was. Gym and Roadmap writes report a commit's failure only where the engine did not: a store
 failure it reported as `storage_write` (sqlite, storage, unloaded) reaches the product as a `CommitFailure` that says so,
 and the product files nothing more. An `ok` whose scoped receipt (engine E-7) or inverse outcomes (K-3) do
 not decode still acknowledges its entry with no receipt, ending its predictions until the pull brings
 the rows, and reports `sync_admission` as malformed, as a 400 answer does; a receipt's ids never leave
-the phone. A settling slice (engine §7.5 step 2), after a pull's page or a live frame, that fails other than in storage
-reports `sync_pull` as settle, and a live frame's own transaction that does reports `sync_pull` as frame; the pull's
-`sync_pull_outcome` then carries failure_kind settle. Either failing in storage reports `storage_write` alone. The status reads apart whether a replica a sign-out kept still holds work (`keptWork`): where a kept
+the phone. A pull's page chunk, a live frame's own transaction or a settling slice after either (engine §7.5) that fails
+reports `sync_pull` and no `storage_write`, with failure_kind sqlite, storage, unloaded or unexpected (any failure not of
+storage) and `pull_step`, which transaction it was: page_chunk, frame or settle; an unloaded one adds `unloaded_part`:
+rows, spent_ids, entries, notices or journal. The pull's `sync_pull_outcome` carries the same failure_kind. A transaction
+stuck failing reports once per stuck run, however many backoff rounds retry it: a failure like the one last reported for
+that transaction of that scope reports nothing until the transaction lands (its page whole, the frame, the scope's
+settling), and a different failure reports again. The status reads apart whether a replica a sign-out kept still holds work (`keptWork`): where a kept
 replica cannot be read, the status keeps the kept work it showed while the rest of it moves on, and reports
 `sync_kept_work` once until a read of it lands again, with failure_kind sqlite, storage, unloaded (a read of what
 its load left out, which fails the kept-work read alone), decode (a stored value that does not parse) or unexpected. Engine and app runtime adapters enqueue static diagnostics through

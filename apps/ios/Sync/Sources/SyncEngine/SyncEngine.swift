@@ -542,8 +542,9 @@ final class EngineCore: Sendable {
     try timedWrite(operation: operation, action).value
   }
 
-  // The same, and how long it held the writer on the engine's clock, which sizes the next sliced step (§2.5).
-  func timedWrite<Value>(operation: WriterTiming.Operation = .engine,
+  // The same, and how long it held the writer on the engine's clock, which sizes the next sliced step (§2.5). A store
+  // failure reports `storage_write`, unless the caller reports its own (`reportsStorage` false).
+  func timedWrite<Value>(operation: WriterTiming.Operation = .engine, reportsStorage: Bool = true,
                          _ action: (Store, inout Instance) throws -> Written<Value>) throws -> (value: Value, held: Duration) {
     var thread: UInt64 = 0
     pthread_threadid_np(nil, &thread)
@@ -575,7 +576,7 @@ final class EngineCore: Sendable {
         }
       }
     } catch {
-      reportStorage(error, operation: "storage_write")
+      if reportsStorage { reportStorage(error, operation: "storage_write") }
       throw error
     }
     let (value, change) = written!
@@ -773,7 +774,7 @@ final class EngineCore: Sendable {
 
   func failedOutcome(_ name: String, error: any Error, since start: Int64) {
     guard !Task.isCancelled else { return }
-    let kind = (error as? PullApplyFailure)?.kind ?? Store.failureKind(error) ?? "unexpected_admission"
+    let kind = (error as? PullFailure)?.kind ?? Store.failureKind(error) ?? "unexpected_admission"
     telemetry.event(name, properties: ["outcome": "failed", "failure_kind": kind],
                     durationMs: max(0, clock.wall.reading().mono - start))
     if kind == "unexpected_admission" { telemetry.failure("sync_admission", kind: kind) }
