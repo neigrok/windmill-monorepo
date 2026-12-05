@@ -209,7 +209,7 @@ final class JournalModel {
   func done() { if dirty { _ = save() }; editing = false; refresh() }
 
   func reportBoundary(_ operation: String, error: any Error) {
-    guard Store.failureKind(error) == nil, !(error is KeychainError) else { return }
+    guard !SyncEngine.reported(error), !(error is KeychainError) else { return }
     telemetry.failure(operation, kind: "unexpected")
   }
 

@@ -1,6 +1,5 @@
 import SwiftUI
 import SyncEngine
-import SyncStore
 
 // Delete account (27a–27g): the sign-out flush, DELETE /v1/me naming the signed-in id, then this phone's discard.
 enum AccountDeletion: Equatable {
@@ -128,7 +127,7 @@ extension AppModel {
       if bound { runtime.updateTelemetryIdentity(); forgetAccount(owed.account) }
       return true
     } catch {
-      telemetry.failure("account_delete", kind: Store.failureKind(error) ?? "unexpected")
+      if !SyncEngine.reported(error) { telemetry.failure("account_delete", kind: "unexpected") }
       return false
     }
   }
