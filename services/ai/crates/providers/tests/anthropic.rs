@@ -5,8 +5,8 @@ use std::{
 };
 
 use ai_providers::{
-    Anthropic, AssistantMessage, CarryKey, Certainty, CountFallback, CountSource, Effort,
-    FailureCode, FailureKind, InputCount, ModelProfile, Part, PreparedText, Reasoning,
+    AnswerBound, Anthropic, AssistantMessage, CarryKey, Certainty, CountFallback, CountSource,
+    Effort, FailureCode, FailureKind, InputCount, ModelProfile, Part, PreparedText, Reasoning,
     RefusalReason, Secret, Stop, TextEvent, TextOutcome, TextRequest, Usage, ValidationError,
 };
 use serde_json::{Value, json};
@@ -591,12 +591,21 @@ async fn malformed_stream_is_drained_before_the_call_ends() {
 }
 
 #[tokio::test]
-async fn an_answer_sent_a_token_a_delta_fits_the_bound_its_max_tokens_sets_and_a_byte_past_it_fails_as_limit()
+async fn an_answer_sent_a_token_a_delta_fits_the_stream_bound_its_max_tokens_sets_and_a_byte_past_it_fails_as_limit()
  {
     assert_eq!(
-        [0, 1, 2_000, 16_000, 65_280, 65_281, u32::MAX].map(Anthropic::answer_bound),
+        [0, 1, 2_000, 16_000, 65_280, 65_281, u32::MAX].map(|tokens| {
+            let bound = AnswerBound::new(tokens);
+            (bound.stream, bound.content)
+        }),
         [
-            65_536, 65_792, 577_536, 4_161_536, 16_777_216, 16_777_216, 16_777_216
+            (65_536, 16_384),
+            (65_792, 16_416),
+            (577_536, 80_384),
+            (4_161_536, 528_384),
+            (16_777_216, 2_105_344),
+            (16_777_216, 2_105_376),
+            (16_777_216, 16_777_216),
         ]
     );
     let delta = |index: usize, kind: &str, field: &str, text: &str| {
@@ -605,7 +614,7 @@ async fn an_answer_sent_a_token_a_delta_fits_the_bound_its_max_tokens_sets_and_a
             serde_json::to_string(text).unwrap()
         )
     };
-    let per_token = Anthropic::answer_bound(1) - Anthropic::answer_bound(0);
+    let per_token = AnswerBound::new(1).stream - AnswerBound::new(0).stream;
     let frames = [
         ("text_delta", "text"),
         ("thinking_delta", "thinking"),
@@ -625,8 +634,8 @@ async fn an_answer_sent_a_token_a_delta_fits_the_bound_its_max_tokens_sets_and_a
         "event: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 2000}}\n\n",
         "event: message_stop\ndata: {\"type\": \"message_stop\"}\n\n",
     );
-    let bound = Anthropic::answer_bound(2_000);
-    let padding = bound - head.len() - 2_000 * per_token - tail.len();
+    let bound = AnswerBound::new(2_000);
+    let padding = bound.stream - head.len() - 2_000 * per_token - tail.len();
     for (extra, expected) in [
         (0, (None, Some(Stop::Completed), Some(2_000))),
         (
@@ -634,13 +643,18 @@ async fn an_answer_sent_a_token_a_delta_fits_the_bound_its_max_tokens_sets_and_a
             (Some((FailureKind::Limit, Certainty::Assumed)), None, None),
         ),
     ] {
-        let first = format!("{token}{}", "x".repeat(padding + extra));
+        let first = format!(
+            "{token}{}{}",
+            "\u{1}".repeat(padding / 6),
+            "x".repeat(padding % 6 + extra)
+        );
+        assert!(first.len() + 1_999 * token.len() < bound.content);
         let answer = [head.to_owned(), delta(0, "text_delta", "text", &first)]
             .into_iter()
             .chain((1..2_000).map(|_| delta(0, "text_delta", "text", &token)))
             .chain([tail.to_owned()])
             .collect::<String>();
-        assert_eq!(answer.len(), bound + extra);
+        assert_eq!(answer.len(), bound.stream + extra);
         let fixture = HttpFixture::new(vec![(200, answer, Duration::ZERO)]).await;
         let client = Anthropic::new(
             &fixture.url,
@@ -672,6 +686,112 @@ async fn an_answer_sent_a_token_a_delta_fits_the_bound_its_max_tokens_sets_and_a
         );
         if extra == 0 {
             assert_eq!(text, format!("{first}{}", token.repeat(1_999)));
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_answer_keeps_up_to_the_content_bound_its_max_tokens_sets_and_a_byte_more_of_any_kind_fails_as_limit()
+ {
+    // A token is about 3.5 English characters (Anthropic's glossary, fewer on the 4.7 tokenizer); code and tool JSON
+    // are ASCII text alike, a CJK character 3 UTF-8 bytes and an emoji 4. Answers average well under 8 bytes a token,
+    // so 32 a token holds four times that, and the 16 KiB base holds an answer's block starts beside a short reply.
+    let bound = AnswerBound::new(2_000);
+    let event = |data: Value| {
+        format!(
+            "event: {}\ndata: {data}\n\n",
+            data["type"].as_str().unwrap()
+        )
+    };
+    let block = |index: usize, start: Value, kinds: &[(&str, &str, &str)]| {
+        let mut events = vec![event(
+            json!({"type":"content_block_start","index":index,"content_block":start}),
+        )];
+        for (kind, field, kept) in kinds {
+            for piece in kept.as_bytes().chunks(64) {
+                let piece = std::str::from_utf8(piece).unwrap();
+                events.push(event(json!({"type":"content_block_delta","index":index,"delta":{"type":kind,(*field):piece}})));
+            }
+        }
+        events.push(event(json!({"type":"content_block_stop","index":index})));
+        events.concat()
+    };
+    let starts = [
+        json!({"type":"thinking","thinking":""}),
+        json!({"type":"text","text":""}),
+        json!({"type":"tool_use","id":"toolu_kept","name":"lookup","input":{}}),
+    ];
+    let started: usize = starts.iter().map(|start| start.to_string().len()).sum();
+    let query = "q".repeat(20_000);
+    let tool_json = format!("{{\"query\":\"{query}\"}}");
+    let (thinking, signature) = ("t".repeat(20_000), "s".repeat(400));
+    let text =
+        "x".repeat(bound.content - started - thinking.len() - signature.len() - tool_json.len());
+    for more in ["", "thinking", "signature", "text", "tool"] {
+        let one = |kind: &str, kept: &str| format!("{kept}{}", if more == kind { "z" } else { "" });
+        let answer = [
+            event(json!({"type":"message_start","message":{"id":"msg_kept","type":"message","role":"assistant","content":[],"model":"claude-opus-5","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":10,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":1}}})),
+            block(
+                0,
+                starts[0].clone(),
+                &[
+                    ("thinking_delta", "thinking", &one("thinking", &thinking)),
+                    ("signature_delta", "signature", &one("signature", &signature)),
+                ],
+            ),
+            block(1, starts[1].clone(), &[("text_delta", "text", &one("text", &text))]),
+            block(
+                2,
+                starts[2].clone(),
+                &[(
+                    "input_json_delta",
+                    "partial_json",
+                    &format!("{{\"query\":\"{}\"}}", one("tool", &query)),
+                )],
+            ),
+            event(json!({"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":2000}})),
+            event(json!({"type":"message_stop"})),
+        ]
+        .concat();
+        assert!(answer.len() < bound.stream);
+        let fixture = HttpFixture::new(vec![(200, answer, Duration::ZERO)]).await;
+        let client = Anthropic::new(
+            &fixture.url,
+            Secret::new("test".into()),
+            CarryKey::new([7; 32]),
+        )
+        .unwrap();
+        let outcome = client
+            .run(
+                client.prepare(request(), &profile()).unwrap(),
+                2_000,
+                |_| {},
+            )
+            .await;
+        let failure = outcome
+            .failure
+            .map(|failure| (failure.kind, failure.certainty));
+        let parts = outcome
+            .message
+            .map(|message| serde_json::to_value(message).unwrap()["parts"].take());
+        if more.is_empty() {
+            assert_eq!(
+                (failure, outcome.stop, parts),
+                (
+                    None,
+                    Some(Stop::ToolCalls),
+                    Some(json!([
+                        {"text":text},
+                        {"toolCall":{"id":"toolu_kept","name":"lookup","input":{"query":query}}}
+                    ]))
+                )
+            );
+        } else {
+            assert_eq!(
+                (failure, outcome.stop, parts),
+                (Some((FailureKind::Limit, Certainty::Assumed)), None, None),
+                "{more}"
+            );
         }
     }
 }

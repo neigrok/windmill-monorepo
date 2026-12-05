@@ -13,7 +13,8 @@ pub mod wire;
 use admission::{Admitted, Arrived};
 use ai_domain::*;
 use ai_providers::{
-    Anthropic, Certainty, CountSource, FailureCode, LiveClient, TextClass, TextEvent, TextRequest,
+    AnswerBound, Anthropic, Certainty, CountSource, FailureCode, LiveClient, TextClass, TextEvent,
+    TextRequest,
 };
 use ai_storage::{Cause, Ledger, LedgerError};
 use axum::{
@@ -985,7 +986,7 @@ async fn text_task(
     let start = Instant::now();
     let max_tokens = call.max_tokens.unwrap_or(1);
     let dispatched = async {
-        let bound = u32::try_from(Anthropic::answer_bound(max_tokens))
+        let bound = u32::try_from(AnswerBound::new(max_tokens).content)
             .map_err(|_| StaticCode::AnswersFull)?;
         let answer = service
             .answers
@@ -1119,7 +1120,13 @@ async fn text_task(
             true,
         );
     } else {
-        service.results.push(&entry,"ended",json!({"stop":stop.map(Stop::as_str),"message":outcome.message,"charged":charged.map(NanoUsd::usd),"allowance":allowance}),true);
+        let ended = wire::EndedResponse {
+            stop: stop.map(Stop::as_str),
+            message: outcome.message.as_ref(),
+            charged: charged.map(NanoUsd::usd),
+            allowance,
+        };
+        service.results.push(&entry, "ended", ended, true);
     }
 }
 

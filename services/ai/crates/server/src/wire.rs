@@ -1,5 +1,6 @@
 use ai_domain::*;
-use serde::Deserialize;
+use ai_providers::AssistantMessage;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub fn allowance(value: &Allowance) -> Option<Value> {
@@ -150,6 +151,13 @@ pub struct CloseRequest {
 #[serde(deny_unknown_fields)]
 pub struct CorrectRequest {
     pub charged: String,
+}
+#[derive(Serialize)]
+pub struct EndedResponse<'a> {
+    pub stop: Option<&'static str>,
+    pub message: Option<&'a AssistantMessage>,
+    pub charged: Option<String>,
+    pub allowance: Option<Value>,
 }
 
 pub fn identity(claims: crate::pass::Claims) -> Identity {

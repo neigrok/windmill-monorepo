@@ -346,22 +346,25 @@ the acceptance record.
 Production runs the container under `mem_limit: 1280m` (`backend/deploy/docker-compose.yml`). The
 service holds four bounded sets of bytes: bodies still arriving (`ARRIVING_BYTES`, at most
 `ARRIVING_SHARE` a principal), lingering results (`LINGER_TOTAL`), held pictures (`PICTURES_TOTAL`)
-and the answers being read (`ANSWERS_TOTAL`). A text call's answer is bounded by the `max_tokens` it
-is sent with, `max_tokens` × `ANSWER_BYTES_PER_TOKEN` + `ANSWER_BYTES_BASE` bytes of the provider's
-stream and never more than `MAX_PROVIDER_RESPONSE`: 4,161,536 bytes at the highest `output_ceiling`,
-16,000 tokens, and 577,536 at the anonymous tier's 2,000. The call reserves its bound out of
-`ANSWERS_TOTAL` before it is sent and gives it back once its answer is in its lingering result or
-the call fails; a call the total cannot hold is refused `busy` with reason `answers`, ends
-`unconsumed` and costs nothing.
+and the answers being read (`ANSWERS_TOTAL`). A text call's answer has two bounds, set by the
+`max_tokens` it is sent with. Its stream is read up to `max_tokens` × `ANSWER_BYTES_PER_TOKEN` +
+`ANSWER_BYTES_BASE` bytes and never more than `MAX_PROVIDER_RESPONSE`; it passes through and most of
+it is framing. What the service keeps of it is held to `max_tokens` × `ANSWER_CONTENT_BYTES_PER_TOKEN`
++ `ANSWER_CONTENT_BASE`: 528,384 bytes at the highest `output_ceiling`, 16,000 tokens, and 80,384 at
+the anonymous tier's 2,000. The call reserves that kept bound out of `ANSWERS_TOTAL` before it is
+sent and gives it back once its answer is in its lingering result or the call fails, so 24 MiB holds
+`CALLS_IN_FLIGHT_MAX` answers at 2,000 tokens or 47 at 16,000. A call the total cannot hold is
+refused `busy` with reason `answers`, ends `unconsumed` and costs nothing.
 
 `tests/operations/memory_probe.py` drives a release build to every bound at once and reports its
 peak resident size (`VmHWM`). It reads the bounds from the source, so it measures the tree it runs
 in. It uploads pictures of just under `MAX_PICTURE` until `PICTURES_TOTAL` is full (136 from 34
-principals), takes one answer at its bound from each of 23 principals so the lingering results fill
-`LINGER_TOTAL`, holds as many answers at their bound in flight as `ANSWERS_TOTAL` allows and sees the
-next one refused, holds 16 bodies of `MAX_TEXT_BODY` one byte short of their end and sees a
-seventeenth refused, then lets the answers end at once. Its stub provider fills each answer with
-plain text up to its bound, the most text the bound lets through. From `services/ai`:
+principals), takes one answer at its kept bound from each of 171 principals so the lingering
+results fill `LINGER_TOTAL`, holds answers at their kept bound in flight until `ANSWERS_TOTAL` is
+full (47 at 16,000 tokens and one at 9,856) and sees the next one refused, holds 16 bodies of
+`MAX_TEXT_BODY` one byte short of their end and sees a seventeenth refused, then lets the answers
+end at once. Its stub provider fills each answer with plain text in 32 KiB deltas up to its kept
+bound. From `services/ai`:
 
 ```sh
 python3 tests/operations/memory_probe.py --docker 3
@@ -373,20 +376,24 @@ the probe three times on Linux. On a Linux machine with a disposable cluster,
 once.
 
 On 2026-12-05, in Docker Desktop's Linux on Apple silicon (linux/arm64, Debian trixie, glibc 2.41),
-the probe peaked at 972, 1005 and 998 MiB with `ANSWERS_TOTAL` at 8 MiB, 21% below the limit. Just
-before its two answers ended, with every other bound full, the load stood at 937 to 974 MiB. An
-answer at its bound weighs about six times its bytes by the time it ends: the adapter holds its
-text, the finished message copies it and seals it again in its carry, and the `ended` event is
-built from both. With `ANSWERS_TOTAL` at 64 MiB, sixteen such answers added 398 MiB and the load
-peaked at 1318 MiB. So the process reads two answers at the highest `output_ceiling` at once, or
-fourteen at the anonymous ceiling, and refuses a call past that. A lingering result weighs over three times its answer: its deltas, then its `ended` event,
-which holds the text again with its sealed carry. The load held no live session; up to
-`LIVE_SESSIONS_MAX` of them come on top of it, unmeasured. An amd64 host was not measured.
+the probe peaked at 808, 812 and 814 MiB with `ANSWERS_TOTAL` at 24 MiB; the limit stands 57% above
+the highest peak. The pictures held about 350 MiB, the lingering results 258 to 269 MiB more, the 48
+answers in flight 21 to 30 MiB, the bodies 158 to 164 MiB and the answers ending at once 11 to 13
+MiB. The adapter keeps one copy of an answer while it streams, seals the carry from it and moves its
+text into the finished message, and the `ended` event is written once from that message, only while
+its result is still held. A lingering result holds its answer three times: its deltas, and its
+`ended` event's text and sealed carry. The probe's 32 KiB deltas each hold about what
+`LINGER_TOTAL` counts of them; a provider sends a token or a few a delta, and such an event holds
+about twice what it counts (its 48-byte place among its result's events and its smallest
+allocation, against its text and 32 bytes), so lingering results of real answers may hold up to
+about twice `LINGER_TOTAL`, unmeasured. The load held no live session; up to `LIVE_SESSIONS_MAX` of
+them come on top of it, unmeasured. An amd64 host was not measured.
 
 `backend/test/deploy/ai_infrastructure_test.py` holds the limit, these bounds, `LINGER_PER_PRINCIPAL`,
 `CALLS_IN_FLIGHT_MAX`, `LIVE_SESSIONS_MAX`, `MAX_PROVIDER_RESPONSE`, `ANSWER_BYTES_PER_TOKEN`,
-`ANSWER_BYTES_BASE` and each tier's `output_ceiling` at the values the limit was measured with, and
-fails when one of them changes, for the limit to be measured again with the probe.
+`ANSWER_BYTES_BASE`, `ANSWER_CONTENT_BYTES_PER_TOKEN`, `ANSWER_CONTENT_BASE` and each tier's
+`output_ceiling` at the values the limit was measured with, and fails when one of them changes, for
+the limit to be measured again with the probe.
 
 At the limit the kernel kills the process as `kill -9` would, and Docker starts it again under
 `restart: unless-stopped`. No drain runs, so it ends as a forced kill does, not as a restart

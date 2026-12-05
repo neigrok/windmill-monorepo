@@ -132,7 +132,8 @@ class AiInfrastructureTest(unittest.TestCase):
                                ("ARRIVING_BYTES", "ARRIVING_SHARE", "LINGER_TOTAL", "LINGER_PER_PRINCIPAL",
                                 "PICTURES_TOTAL", "CALLS_IN_FLIGHT_MAX", "LIVE_SESSIONS_MAX", "ANSWERS_TOTAL")),
                               ("services/ai/crates/providers/src/lib.rs",
-                               ("MAX_PROVIDER_RESPONSE", "ANSWER_BYTES_PER_TOKEN", "ANSWER_BYTES_BASE"))):
+                               ("MAX_PROVIDER_RESPONSE", "ANSWER_BYTES_PER_TOKEN", "ANSWER_BYTES_BASE",
+                                "ANSWER_CONTENT_BYTES_PER_TOKEN", "ANSWER_CONTENT_BASE"))):
             text = (root / source).read_text()
             for name in names:
                 factors = re.search(rf"^pub(?:\(crate\))? const {name}: usize = ([\d *]+);$", text, re.MULTILINE)[1]
@@ -145,8 +146,9 @@ class AiInfrastructureTest(unittest.TestCase):
         self.assertEqual((bounds, ceilings, limit), (
             {"ARRIVING_BYTES": 128 * mib, "ARRIVING_SHARE": 16 * mib, "LINGER_TOTAL": 256 * mib,
              "LINGER_PER_PRINCIPAL": 16 * mib, "PICTURES_TOTAL": 256 * mib, "CALLS_IN_FLIGHT_MAX": 256,
-             "LIVE_SESSIONS_MAX": 64, "ANSWERS_TOTAL": 8 * mib, "MAX_PROVIDER_RESPONSE": 16 * mib,
-             "ANSWER_BYTES_PER_TOKEN": 256, "ANSWER_BYTES_BASE": 64 * 1024},
+             "LIVE_SESSIONS_MAX": 64, "ANSWERS_TOTAL": 24 * mib, "MAX_PROVIDER_RESPONSE": 16 * mib,
+             "ANSWER_BYTES_PER_TOKEN": 256, "ANSWER_BYTES_BASE": 64 * 1024,
+             "ANSWER_CONTENT_BYTES_PER_TOKEN": 32, "ANSWER_CONTENT_BASE": 16 * 1024},
             {"anonymous": 2000, "free": 16000, "one": 16000, "background": 16000}, 1280),
             "the limit is measured again with the bounds, as services/ai/RUNBOOK.md, Memory limit, describes")
 

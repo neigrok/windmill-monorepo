@@ -41,8 +41,12 @@ def read_bounds():
 BOUNDS = read_bounds()
 
 
-def answer_bound(max_tokens):
+def stream_bound(max_tokens):
     return min(max_tokens * BOUNDS["ANSWER_BYTES_PER_TOKEN"] + BOUNDS["ANSWER_BYTES_BASE"], BOUNDS["MAX_PROVIDER_RESPONSE"])
+
+
+def content_bound(max_tokens):
+    return min(max_tokens * BOUNDS["ANSWER_CONTENT_BYTES_PER_TOKEN"] + BOUNDS["ANSWER_CONTENT_BASE"], stream_bound(max_tokens))
 
 
 def event(value):
@@ -72,23 +76,21 @@ class Provider(http.server.BaseHTTPRequestHandler):
             self.wfile.write(data)
             return
         max_tokens = json.loads(body)["max_tokens"]
+        start = {"type": "text", "text": ""}
         head = event({"type": "message_start", "message": {"id": "msg_memory_probe", "role": "assistant", "content": [], "usage": {"input_tokens": 10, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}})
-        head += event({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})
+        head += event({"type": "content_block_start", "index": 0, "content_block": start})
         tail = event({"type": "content_block_stop", "index": 0})
         tail += event({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": max_tokens}})
         tail += event({"type": "message_stop"})
-        room = answer_bound(max_tokens) - len(head) - len(tail)
+        room = content_bound(max_tokens) - len(json.dumps(start, separators=(",", ":")))
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
         try:
             self.wfile.write(head)
-            full = delta("x" * 32768)
-            while room >= len(full):
-                self.wfile.write(full)
-                room -= len(full)
-            if room > len(delta("x")):
-                self.wfile.write(delta("x" * (room - len(delta("")))))
+            while room > 0:
+                self.wfile.write(delta("x" * min(room, 32768)))
+                room -= min(room, 32768)
             if HOLD.encode() in body:
                 with self.server.lock:
                     self.server.holding += 1
@@ -159,7 +161,7 @@ class MemoryProbe(process_review.ProcessReview):
         return principals * per_principal, len(picture)
 
     def fill_lingering(self, public, internal):
-        count = BOUNDS["LINGER_TOTAL"] // (3 * answer_bound(BOUNDS["output_ceiling"])) + 2
+        count = BOUNDS["LINGER_TOTAL"] // (3 * content_bound(BOUNDS["output_ceiling"])) + 2
         answers = []
         for index in range(count):
             account = "memory-probe-linger-%02d" % index
@@ -201,8 +203,8 @@ class MemoryProbe(process_review.ProcessReview):
         resident["pictures"] = rss()
         lingering = self.fill_lingering(public, internal)
         resident["lingering"] = rss()
-        ceiling = answer_bound(BOUNDS["output_ceiling"])
-        rest = (BOUNDS["ANSWERS_TOTAL"] % ceiling - BOUNDS["ANSWER_BYTES_BASE"]) // BOUNDS["ANSWER_BYTES_PER_TOKEN"]
+        ceiling = content_bound(BOUNDS["output_ceiling"])
+        rest = (BOUNDS["ANSWERS_TOTAL"] % ceiling - BOUNDS["ANSWER_CONTENT_BASE"]) // BOUNDS["ANSWER_CONTENT_BYTES_PER_TOKEN"]
         sizes = [BOUNDS["output_ceiling"]] * (BOUNDS["ANSWERS_TOTAL"] // ceiling) + ([rest] if rest > 0 else [])
         count = len(sizes)
         tokens = [self.funded(internal, "memory-probe-answer-%02d" % index) for index in range(count + 1)]
@@ -226,9 +228,9 @@ class MemoryProbe(process_review.ProcessReview):
             "VmHWM": peak,
             "VmRSS": resident,
             "pictures": {"held": pictures[0], "bytes": pictures[1]},
-            "lingering": {"answers": lingering[0], "ended": lingering[1], "bytes": answer_bound(BOUNDS["output_ceiling"])},
+            "lingering": {"answers": lingering[0], "ended": lingering[1], "bytes": content_bound(BOUNDS["output_ceiling"])},
             "bodies": {"held": held_bodies[0], "bytes": held_bodies[1]},
-            "answers in flight": {"held": count, "bytes": sum(map(answer_bound, sizes)), "ANSWERS_TOTAL": BOUNDS["ANSWERS_TOTAL"]},
+            "answers in flight": {"held": count, "bytes": sum(map(content_bound, sizes)), "ANSWERS_TOTAL": BOUNDS["ANSWERS_TOTAL"]},
         }
         print("memory-probe " + json.dumps(summary), flush=True)
         self.assertEqual(past, (503, {"code": "busy", "allowance": None}))

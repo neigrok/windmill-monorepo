@@ -3,7 +3,7 @@ mod capture;
 use ai_domain::{
     Admission, Attempt, CallerId, Fund, ModelClass, Period, Plan, Reservation, TextBudget, Tier,
 };
-use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
+use ai_providers::{AnswerBound, Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
     config::Config,
@@ -1226,7 +1226,7 @@ fn a_call_whose_answer_the_answers_in_flight_cannot_hold_is_refused_busy_before_
                             2_000,
                         ));
                         dispatched(1).await;
-                        let bound = Anthropic::answer_bound(2_000);
+                        let bound = AnswerBound::new(2_000).content;
                         let others = service
                             .answers
                             .try_acquire_many(
