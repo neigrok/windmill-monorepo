@@ -1,6 +1,6 @@
 use crate::{
     Service,
-    admission::{self, Admitted, AdmittedCall, Arrived},
+    admission::{self, ActiveCall, Admitted, AdmittedCall, Arrived},
     config::*,
     doors::{
         bearer,
@@ -8,7 +8,8 @@ use crate::{
         query,
     },
     ledger::{database, dispatch, settle},
-    pass::PassRefusal,
+    pass::{Environment, PassRefusal},
+    results::ResultEntry,
     telemetry::{self, WentAway},
     wire::{AllowanceResponse, LiveStartedResponse, LiveTerminalResponse, LiveTranscriptResponse},
 };
@@ -139,7 +140,7 @@ impl Transcript {
         if bytes == 0 {
             return Ok(());
         }
-        if !force && bytes < AUDIO_BYTES_PER_SECOND {
+        if !force && bytes < MIN_TURN {
             self.pending_commit = true;
             return Ok(());
         }
@@ -379,14 +380,225 @@ pub async fn upgrade(
         .into_response()
 }
 
-async fn first_failure(
-    service: &Service,
-    identity: &Identity,
-    label: &str,
-    started: Instant,
-    socket: &mut WebSocket,
-    code: StaticCode,
+async fn session(
+    service: Arc<Service>,
+    identity: Identity,
+    id: String,
+    label: String,
+    mut socket: WebSocket,
 ) {
+    let Some(AdmittedCall {
+        call,
+        active,
+        entry,
+        session: _session,
+    }) = admit(&service, &identity, id, &label, &mut socket).await
+    else {
+        return;
+    };
+    let _producer = entry.producer();
+    let Some(mut live) = open(service, identity, call, active, entry, &mut socket).await else {
+        return;
+    };
+    let (mut sink, mut source) = socket.split();
+    let (sender, mut receiver) = mpsc::channel::<Message>(32);
+    let (writer_gone, mut gone) = oneshot::channel::<WentAway>();
+    let mut writer = tokio::spawn(async move {
+        while let Some(message) = receiver.recv().await {
+            match tokio::time::timeout(Duration::from_secs(2), sink.send(message)).await {
+                Ok(Ok(())) => {}
+                Ok(Err(_)) => {
+                    let _ = writer_gone.send(WentAway::Closed);
+                    break;
+                }
+                Err(_) => {
+                    let _ = writer_gone.send(WentAway::Unread);
+                    break;
+                }
+            }
+        }
+        drop(receiver);
+        let _ = tokio::time::timeout(Duration::from_secs(2), sink.close()).await;
+    });
+    let remaining = database(
+        "ledger.allowance",
+        live.service
+            .ledger
+            .allowance(&live.identity, live.service.now()),
+    )
+    .await
+    .ok()
+    .and_then(|a| {
+        live.service
+            .policy
+            .prices
+            .model(live.call.route.provider, &live.call.route.model)
+            .ok()
+            .and_then(|price| {
+                price
+                    .audio_seconds(a.remaining.saturating_add(live.call.reservation))
+                    .ok()
+            })
+    })
+    .unwrap_or(LIVE_SLICE);
+    let _ = sender
+        .send(frame(LiveStartedResponse::new(&live.call, remaining)))
+        .await;
+    let mut tick = tokio::time::interval(Duration::from_millis(100));
+    let mut last_sent = live.streaming;
+    let mut ping: Option<Instant> = None;
+    let end = loop {
+        tokio::select! {
+            _ = live.service.drain.cancelled() => break SessionEnd::Cut(StaticCode::Restarting),
+            how = &mut gone => break SessionEnd::Gone(how.unwrap_or(WentAway::Closed)),
+            _ = tick.tick() => {
+                if live.streaming.elapsed() >= MAX_SESSION {
+                    break SessionEnd::Cut(StaticCode::SessionLimit);
+                }
+                if live.last_audio.elapsed() >= LIVE_IDLE
+                    || live.transcript.bytes.saturating_sub(live.transcript.last_text_bytes)
+                        >= LIVE_SILENT * AUDIO_BYTES_PER_SECOND
+                {
+                    break SessionEnd::Cut(StaticCode::Idle);
+                }
+                if live.transcript.timed_out() {
+                    live.transcript.failure_kind = Some(FailureKind::Timeout);
+                    break SessionEnd::Failed(StaticCode::ProviderFailed);
+                }
+                if ping.is_some_and(|at| at.elapsed() >= LIVE_PONG) {
+                    break SessionEnd::Gone(WentAway::Unanswered);
+                }
+                if live.quiet_since.is_some_and(|at| at.elapsed() >= LIVE_QUIET) {
+                    break SessionEnd::Gone(WentAway::Quiet);
+                }
+                if last_sent.elapsed() >= HEARTBEAT && ping.is_none() {
+                    let ping_frame = Message::Ping(Vec::new().into());
+                    if let Err(stopped) =
+                        hand_over(&sender, &mut gone, ping_frame, &mut live.quiet_since).await
+                    {
+                        break stopped;
+                    }
+                    ping = Some(Instant::now());
+                    last_sent = Instant::now();
+                }
+            },
+            event = live.provider.next_event() => {
+                let heard = event
+                    .map_err(|failure| live.transcript.provider_error(failure))
+                    .and_then(|event| live.transcript.event(event));
+                match heard {
+                    Ok(Some(message)) => {
+                        let message = frame(message);
+                        if let Err(stopped) =
+                            hand_over(&sender, &mut gone, message, &mut live.quiet_since).await
+                        {
+                            break stopped;
+                        }
+                        last_sent = Instant::now();
+                    }
+                    Ok(None) => {}
+                    Err(code) => break SessionEnd::Failed(code),
+                }
+            },
+            frame = source.next() => match frame {
+                Some(Ok(Message::Binary(bytes))) => {
+                    if let Err(stopped) = live.forward(&bytes).await {
+                        break stopped;
+                    }
+                }
+                Some(Ok(Message::Text(text))) => {
+                    if let Err(stopped) = live.control(&text).await {
+                        break stopped;
+                    }
+                }
+                Some(Ok(Message::Pong(_))) => ping = None,
+                Some(Ok(Message::Close(_))) | None => break SessionEnd::Gone(WentAway::Closed),
+                Some(Ok(Message::Ping(_))) => {}
+                Some(Err(error)) => break socket_error(error),
+            },
+        }
+    };
+    let (late_sender, late_receiver) = oneshot::channel::<u64>();
+    let mut late_frames = 0u64;
+    let mut answering = true;
+    {
+        let mut tail = std::pin::pin!(async {
+            let end = live.close(end, &sender).await;
+            live.finish(end, late_receiver, &sender).await;
+        });
+        loop {
+            tokio::select! {
+                biased;
+                () = &mut tail => break,
+                frame = source.next(), if answering => {
+                    answering = still_answering(frame, &mut late_frames);
+                }
+            }
+        }
+    }
+    drop(sender);
+    let mut written = false;
+    let closing = tokio::time::sleep(Duration::from_secs(3));
+    tokio::pin!(closing);
+    while !written || answering {
+        tokio::select! {
+            _ = &mut writer, if !written => written = true,
+            frame = source.next(), if answering => {
+                answering = still_answering(frame, &mut late_frames);
+            }
+            () = &mut closing => break,
+        }
+    }
+    let _ = late_sender.send(late_frames);
+}
+
+async fn admit(
+    service: &Arc<Service>,
+    identity: &Identity,
+    id: String,
+    label: &str,
+    socket: &mut WebSocket,
+) -> Option<AdmittedCall> {
+    let started = Instant::now();
+    let admission = async {
+        let candidate =
+            match admission::arrive(service, identity, id, Capability::Transcription).await? {
+                Arrived::New(candidate) => candidate,
+                Arrived::Repeat(_) => return Err(StaticCode::Conflict),
+            };
+        let route = service.policy.tiers.transcription.route();
+        admission::fuse(service, route.provider).await?;
+        if service.live.is_none() {
+            return Err(StaticCode::ProviderUnavailable);
+        }
+        if service.config.environment == Environment::Production
+            && !service
+                .policy
+                .prices
+                .model(route.provider, &route.model)?
+                .audio_billing_verified
+        {
+            return Err(StaticCode::ProviderUnavailable);
+        }
+        match admission::admit(
+            service,
+            candidate,
+            label.to_owned(),
+            ModelClass::Small,
+            route,
+            Reservation::Transcription,
+        )
+        .await?
+        {
+            Admitted::New(admitted) => Ok(admitted),
+            Admitted::Repeat(_) => Err(StaticCode::Conflict),
+        }
+    }
+    .await;
+    let code = match admission {
+        Ok(admitted) => return Some(admitted),
+        Err(code) => code,
+    };
     let counted = service.refusals.count_code(code);
     let allowance = if code.answers_allowance() {
         database(
@@ -423,70 +635,18 @@ async fn first_failure(
     );
     let _ = tokio::time::timeout(Duration::from_secs(2), socket.send(frame(&message))).await;
     let _ = tokio::time::timeout(Duration::from_secs(2), socket.close()).await;
+    None
 }
 
-async fn session(
+async fn open(
     service: Arc<Service>,
     identity: Identity,
-    id: String,
-    label: String,
-    mut socket: WebSocket,
-) {
-    let started = Instant::now();
-    let admission = async {
-        let candidate =
-            match admission::arrive(&service, &identity, id, Capability::Transcription).await? {
-                Arrived::New(candidate) => candidate,
-                Arrived::Repeat(_) => return Err(StaticCode::Conflict),
-            };
-        let provider = service.policy.tiers.transcription.provider;
-        admission::fuse(&service, provider).await?;
-        if service.live.is_none() {
-            return Err(StaticCode::ProviderUnavailable);
-        }
-        if service.config.environment == crate::pass::Environment::Production
-            && !service
-                .policy
-                .prices
-                .model(provider, &service.policy.tiers.transcription.model)?
-                .audio_billing_verified
-        {
-            return Err(StaticCode::ProviderUnavailable);
-        }
-        let route = ModelRoute {
-            provider,
-            model: service.policy.tiers.transcription.model.clone(),
-            served: ModelClass::Small,
-        };
-        match admission::admit(
-            &service,
-            candidate,
-            label.clone(),
-            ModelClass::Small,
-            route,
-            Reservation::Transcription,
-        )
-        .await?
-        {
-            Admitted::New(admitted) => Ok(admitted),
-            Admitted::Repeat(_) => Err(StaticCode::Conflict),
-        }
-    }
-    .await;
-    let AdmittedCall {
-        mut call,
-        active,
-        entry,
-        session: _session,
-    } = match admission {
-        Ok(admitted) => admitted,
-        Err(code) => {
-            first_failure(&service, &identity, &label, started, &mut socket, code).await;
-            return;
-        }
-    };
-    let _producer = entry.producer();
-    let call_start = Instant::now();
+    call: Call,
+    active: ActiveCall,
+    entry: Arc<ResultEntry>,
+    socket: &mut WebSocket,
+) -> Option<Live> {
+    let dispatched = Instant::now();
     if let Err(code) = dispatch(&service, call.id).await {
         service.refusals.count_code(code);
         let charged = settle(
@@ -499,15 +659,15 @@ async fn session(
                 provider_request_id: None,
             },
             active,
-            telemetry::CallSignal::new(call_start),
+            telemetry::CallSignal::new(dispatched),
         )
         .await;
         let message = LiveTerminalResponse::failed(code.wire(), String::new(), 0, charged, None);
         service.results.push(&entry, message.kind(), &message, true);
         let _ = tokio::time::timeout(Duration::from_secs(2), socket.send(frame(&message))).await;
-        return;
+        return None;
     }
-    let mut provider = match service.live.as_ref().unwrap().open().await {
+    let provider = match service.live.as_ref().unwrap().open().await {
         Ok(provider) => provider,
         Err(failure) => {
             service.provider_health.observe(
@@ -516,7 +676,7 @@ async fn session(
                 service.now(),
             );
             let signal = telemetry::CallSignal {
-                started: call_start,
+                started: dispatched,
                 http_status: failure.http_status,
                 failure_kind: Some(failure.kind),
                 refusal: failure.refusal,
@@ -558,249 +718,265 @@ async fn session(
             service.results.push(&entry, message.kind(), &message, true);
             let _ =
                 tokio::time::timeout(Duration::from_secs(2), socket.send(frame(&message))).await;
-            return;
+            return None;
         }
     };
-    let provider_request_id = provider.request_id.clone();
-    let start = Instant::now();
-    let deadline = tokio::time::Instant::now() + MAX_SESSION;
-    let mut last_audio = start;
-    let mut last_sent = start;
-    let mut ping: Option<Instant> = None;
-    let (mut sink, mut source) = socket.split();
-    let (sender, mut receiver) = mpsc::channel::<Message>(32);
-    let (writer_gone, mut gone) = oneshot::channel::<WentAway>();
-    let mut writer = tokio::spawn(async move {
-        while let Some(message) = receiver.recv().await {
-            match tokio::time::timeout(Duration::from_secs(2), sink.send(message)).await {
-                Ok(Ok(())) => {}
-                Ok(Err(_)) => {
-                    let _ = writer_gone.send(WentAway::Closed);
-                    break;
-                }
-                Err(_) => {
-                    let _ = writer_gone.send(WentAway::Unread);
-                    break;
-                }
-            }
-        }
-        drop(receiver);
-        let _ = tokio::time::timeout(Duration::from_secs(2), sink.close()).await;
-    });
-    let remaining = database(
-        "ledger.allowance",
-        service.ledger.allowance(&identity, service.now()),
-    )
-    .await
-    .ok()
-    .and_then(|a| {
-        service
-            .policy
-            .prices
-            .model(call.route.provider, &call.route.model)
-            .ok()
-            .and_then(|price| {
-                price
-                    .audio_seconds(a.remaining.saturating_add(call.reservation))
-                    .ok()
-            })
+    let streaming = Instant::now();
+    Some(Live {
+        provider_request_id: provider.request_id.clone(),
+        deadline: tokio::time::Instant::now() + MAX_SESSION,
+        service,
+        identity,
+        call,
+        active,
+        entry,
+        provider,
+        transcript: Transcript::new(),
+        dispatched,
+        streaming,
+        last_audio: streaming,
+        quiet_since: None,
     })
-    .unwrap_or(LIVE_SLICE);
-    let _ = sender
-        .send(frame(LiveStartedResponse::new(&call, remaining)))
-        .await;
-    let mut transcript = Transcript::new();
-    let mut tick = tokio::time::interval(Duration::from_millis(100));
-    let mut quiet_since: Option<Instant> = None;
-    let mut end = loop {
-        tokio::select! {
-            _=service.drain.cancelled()=>break SessionEnd::Cut(StaticCode::Restarting),
-            how=&mut gone=>break SessionEnd::Gone(how.unwrap_or(WentAway::Closed)),
-            _=tick.tick()=>{
-                if start.elapsed()>=MAX_SESSION{break SessionEnd::Cut(StaticCode::SessionLimit);}
-                if last_audio.elapsed()>=LIVE_IDLE||transcript.bytes.saturating_sub(transcript.last_text_bytes)>=LIVE_SILENT*AUDIO_BYTES_PER_SECOND{break SessionEnd::Cut(StaticCode::Idle);}
-                if transcript.timed_out(){transcript.failure_kind=Some(FailureKind::Timeout);break SessionEnd::Failed(StaticCode::ProviderFailed);}
-                if ping.is_some_and(|at|at.elapsed()>=LIVE_PONG){break SessionEnd::Gone(WentAway::Unanswered);}
-                if quiet_since.is_some_and(|at|at.elapsed()>=LIVE_QUIET){break SessionEnd::Gone(WentAway::Quiet);}
-                if last_sent.elapsed()>=HEARTBEAT&&ping.is_none(){if let Err(stopped)=hand_over(&sender,&mut gone,Message::Ping(Vec::new().into()),&mut quiet_since).await{break stopped;}ping=Some(Instant::now());last_sent=Instant::now();}
-            },
-            event=provider.next_event()=>{
-                match event.map_err(|failure|transcript.provider_error(failure)).and_then(|event|transcript.event(event)){
-                    Ok(Some(message))=>{if let Err(stopped)=hand_over(&sender,&mut gone,frame(message),&mut quiet_since).await{break stopped;}last_sent=Instant::now();},Ok(None)=>{},Err(code)=>break SessionEnd::Failed(code),
-                }
-            },
-            frame=source.next()=>{
-                match frame{
-                    Some(Ok(Message::Binary(bytes)))=>{
-                        if bytes.is_empty()||bytes.len()%2!=0||bytes.len()>MAX_AUDIO_FRAME{break SessionEnd::Failed(StaticCode::InvalidRequest);}
-                        last_audio=Instant::now();
-                        let duration=Duration::from_nanos((transcript.bytes+bytes.len() as u64).saturating_mul(1_000_000_000)/AUDIO_BYTES_PER_SECOND);
-                        if duration>start.elapsed()+Duration::from_secs(LIVE_BURST){
-                            let wait=duration.saturating_sub(start.elapsed()+Duration::from_secs(LIVE_BURST));
-                            tokio::select!{_=tokio::time::sleep(wait)=>{},_=service.drain.cancelled()=>break SessionEnd::Cut(StaticCode::Restarting)}
-                        }
-                        let mut offset=0;let mut fault=None;
-                        while offset<bytes.len(){
-                            let room=(MAX_TURN-transcript.turns.last().unwrap().bytes) as usize;
-                            let length=(bytes.len()-offset).min(room);
-                            let candidate=transcript.candidate_seconds(length as u64);
-                            if candidate>call.reserved_seconds(){
-                                let progress=LiveProgress{slice:call.slices+1,audio_bytes:transcript.bytes,audio_seconds:transcript.seconds(),turns:transcript.completed_turns()};
-                                match tokio::time::timeout(LIVE_EXTEND,service.ledger.extend_live(call.id,progress,service.now())).await{
-                                    Ok(Ok(value))=>call=value,Ok(Err(code))=>{fault=Some(slice_refusal(code,call.id,call.route.provider));break;},Err(_)=>{fault=Some(slice_refusal(Cause::Deadline.into(),call.id,call.route.provider));break;}
-                                }
-                            }
-                            if let Err(stopped)=write_while_active(&service,deadline,transcript.forward(&mut provider,&bytes[offset..offset+length])).await{fault=Some(stopped);break;}
-                            offset+=length;
-                            if (transcript.turns.last().unwrap().bytes==MAX_TURN||(transcript.pending_commit&&transcript.turns.last().unwrap().bytes>=AUDIO_BYTES_PER_SECOND)) && let Err(stopped)=write_while_active(&service,deadline,transcript.commit(&mut provider,false)).await{fault=Some(stopped);break;}
-                        }
-                        if let Some(stopped)=fault{break stopped;}
-                        quiet_since=Some(Instant::now());
-                    },
-                    Some(Ok(Message::Text(text)))=>{
-                        let control=match serde_json::from_str::<Control>(&text){Ok(control)=>control,Err(_)=>break SessionEnd::Failed(StaticCode::InvalidRequest)};
-                        match control{
-                            Control::Context{keywords}=>{if transcript.bytes!=0||keywords.len()>256||keywords.iter().any(|word|word.is_empty()||word.len()>256){break SessionEnd::Failed(StaticCode::InvalidRequest);}
-                            if let Err(stopped)=write_while_active(&service,deadline,async{provider.context(&keywords).await.map_err(|failure|transcript.provider_error(failure))}).await{break stopped;}},
-                            Control::Commit=>if let Err(stopped)=write_while_active(&service,deadline,transcript.commit(&mut provider,false)).await{break stopped;},
-                            Control::End=>break SessionEnd::Ended,
-                        }
-                        quiet_since=quiet_since.map(|_|Instant::now());
-                    },Some(Ok(Message::Pong(_)))=>{ping=None;},Some(Ok(Message::Close(_)))|None=>break SessionEnd::Gone(WentAway::Closed),
-                    Some(Ok(Message::Ping(_)))=>{},Some(Err(error))=>break socket_error(error),
+}
+
+struct Live {
+    service: Arc<Service>,
+    identity: Identity,
+    call: Call,
+    active: ActiveCall,
+    entry: Arc<ResultEntry>,
+    provider: LiveSession,
+    provider_request_id: Option<String>,
+    transcript: Transcript,
+    dispatched: Instant,
+    streaming: Instant,
+    deadline: tokio::time::Instant,
+    last_audio: Instant,
+    quiet_since: Option<Instant>,
+}
+
+impl Live {
+    async fn forward(&mut self, bytes: &[u8]) -> Result<(), SessionEnd> {
+        if bytes.is_empty() || !bytes.len().is_multiple_of(2) || bytes.len() > MAX_AUDIO_FRAME {
+            return Err(SessionEnd::Failed(StaticCode::InvalidRequest));
+        }
+        self.last_audio = Instant::now();
+        let duration = Duration::from_nanos(
+            (self.transcript.bytes + bytes.len() as u64).saturating_mul(1_000_000_000)
+                / AUDIO_BYTES_PER_SECOND,
+        );
+        if duration > self.streaming.elapsed() + Duration::from_secs(LIVE_BURST) {
+            let wait =
+                duration.saturating_sub(self.streaming.elapsed() + Duration::from_secs(LIVE_BURST));
+            tokio::select! {
+                _ = tokio::time::sleep(wait) => {}
+                _ = self.service.drain.cancelled() => {
+                    return Err(SessionEnd::Cut(StaticCode::Restarting));
                 }
             }
         }
-    };
-    let (late_sender, late_receiver) = oneshot::channel::<u64>();
-    let mut late_frames = 0u64;
-    let mut answering = true;
-    {
-        let mut tail = std::pin::pin!(async {
-            if !provider.is_closed()
-                && transcript.commit(&mut provider, true).await.is_err()
-                && !matches!(end, SessionEnd::Failed(_))
-            {
-                end = SessionEnd::Failed(StaticCode::ProviderFailed);
-            }
-            let close_start = Instant::now();
-            while !provider.is_closed()
-                && transcript.outstanding()
-                && close_start.elapsed() < LIVE_CLOSE_WAIT
-            {
-                match tokio::time::timeout(
-                    LIVE_CLOSE_WAIT.saturating_sub(close_start.elapsed()),
-                    provider.next_event(),
+        let mut offset = 0;
+        while offset < bytes.len() {
+            let room = (MAX_TURN - self.transcript.turns.last().unwrap().bytes) as usize;
+            let length = (bytes.len() - offset).min(room);
+            if self.transcript.candidate_seconds(length as u64) > self.call.reserved_seconds() {
+                let progress = LiveProgress {
+                    slice: self.call.slices + 1,
+                    audio_bytes: self.transcript.bytes,
+                    audio_seconds: self.transcript.seconds(),
+                    turns: self.transcript.completed_turns(),
+                };
+                let extended = tokio::time::timeout(
+                    LIVE_EXTEND,
+                    self.service
+                        .ledger
+                        .extend_live(self.call.id, progress, self.service.now()),
                 )
                 .await
+                .unwrap_or(Err(Cause::Deadline.into()));
+                self.call = extended.map_err(|error| {
+                    slice_refusal(error, self.call.id, self.call.route.provider)
+                })?;
+            }
+            write_while_active(
+                &self.service,
+                self.deadline,
+                self.transcript
+                    .forward(&mut self.provider, &bytes[offset..offset + length]),
+            )
+            .await?;
+            offset += length;
+            let turn = self.transcript.turns.last().unwrap().bytes;
+            if turn == MAX_TURN || (self.transcript.pending_commit && turn >= MIN_TURN) {
+                write_while_active(
+                    &self.service,
+                    self.deadline,
+                    self.transcript.commit(&mut self.provider, false),
+                )
+                .await?;
+            }
+        }
+        self.quiet_since = Some(Instant::now());
+        Ok(())
+    }
+
+    async fn control(&mut self, text: &str) -> Result<(), SessionEnd> {
+        let control = serde_json::from_str::<Control>(text)
+            .map_err(|_| SessionEnd::Failed(StaticCode::InvalidRequest))?;
+        match control {
+            Control::Context { keywords } => {
+                if self.transcript.bytes != 0
+                    || keywords.len() > 256
+                    || keywords
+                        .iter()
+                        .any(|word| word.is_empty() || word.len() > 256)
                 {
-                    Ok(Ok(event)) => match transcript.event(event) {
-                        Ok(Some(message)) => {
-                            let _ = sender.send(frame(message)).await;
-                        }
-                        Ok(None) => {}
-                        Err(_) => {
-                            end = SessionEnd::Failed(StaticCode::ProviderFailed);
-                            break;
-                        }
-                    },
-                    Ok(Err(failure)) => {
-                        transcript.provider_error(failure);
+                    return Err(SessionEnd::Failed(StaticCode::InvalidRequest));
+                }
+                let (provider, transcript) = (&mut self.provider, &mut self.transcript);
+                let context = async move {
+                    provider
+                        .context(&keywords)
+                        .await
+                        .map_err(|failure| transcript.provider_error(failure))
+                };
+                write_while_active(&self.service, self.deadline, context).await?;
+            }
+            Control::Commit => {
+                write_while_active(
+                    &self.service,
+                    self.deadline,
+                    self.transcript.commit(&mut self.provider, false),
+                )
+                .await?;
+            }
+            Control::End => return Err(SessionEnd::Ended),
+        }
+        self.quiet_since = self.quiet_since.map(|_| Instant::now());
+        Ok(())
+    }
+
+    async fn close(&mut self, mut end: SessionEnd, sender: &mpsc::Sender<Message>) -> SessionEnd {
+        if !self.provider.is_closed()
+            && self
+                .transcript
+                .commit(&mut self.provider, true)
+                .await
+                .is_err()
+            && !matches!(end, SessionEnd::Failed(_))
+        {
+            end = SessionEnd::Failed(StaticCode::ProviderFailed);
+        }
+        let close_start = Instant::now();
+        while !self.provider.is_closed()
+            && self.transcript.outstanding()
+            && close_start.elapsed() < LIVE_CLOSE_WAIT
+        {
+            match tokio::time::timeout(
+                LIVE_CLOSE_WAIT.saturating_sub(close_start.elapsed()),
+                self.provider.next_event(),
+            )
+            .await
+            {
+                Ok(Ok(event)) => match self.transcript.event(event) {
+                    Ok(Some(message)) => {
+                        let _ = sender.send(frame(message)).await;
+                    }
+                    Ok(None) => {}
+                    Err(_) => {
                         end = SessionEnd::Failed(StaticCode::ProviderFailed);
                         break;
                     }
-                    Err(_) => break,
+                },
+                Ok(Err(failure)) => {
+                    self.transcript.provider_error(failure);
+                    end = SessionEnd::Failed(StaticCode::ProviderFailed);
+                    break;
                 }
-            }
-            let _ = tokio::time::timeout(Duration::from_secs(2), provider.close()).await;
-            let code = end.code();
-            service
-                .provider_health
-                .observe(call.route.provider, code, service.now());
-            let stop = if code.is_none() {
-                Stop::Completed
-            } else {
-                Stop::Cut
-            };
-            let charged = settle(
-                service.clone(),
-                call.clone(),
-                Settlement {
-                    charge: Charge::Audio {
-                        bytes: transcript.bytes,
-                        seconds: transcript.seconds(),
-                        turns: transcript.completed_turns(),
-                    },
-                    stop: Some(stop),
-                    code,
-                    provider_request_id,
-                },
-                active,
-                telemetry::CallSignal {
-                    started: call_start,
-                    http_status: Some(101),
-                    failure_kind: transcript.failure_kind.or_else(|| {
-                        (code == Some(StaticCode::ProviderFailed)).then_some(FailureKind::Protocol)
-                    }),
-                    refusal: None,
-                    usage: None,
-                    went_away: match end {
-                        SessionEnd::Gone(how) => Some(how),
-                        _ => None,
-                    },
-                    late_frames: (end == SessionEnd::Gone(WentAway::Quiet))
-                        .then_some(late_receiver),
-                    count_door: None,
-                },
-            )
-            .await;
-            let allowance = database(
-                "ledger.allowance",
-                service.ledger.allowance(&identity, service.now()),
-            )
-            .await
-            .ok()
-            .and_then(|value| AllowanceResponse::new(&value));
-            let message = match end {
-                SessionEnd::Failed(code) => LiveTerminalResponse::failed(
-                    code,
-                    transcript.text(),
-                    transcript.seconds(),
-                    charged,
-                    allowance,
-                ),
-                _ => LiveTerminalResponse::ended(
-                    stop,
-                    code,
-                    transcript.text(),
-                    transcript.seconds(),
-                    charged,
-                    allowance,
-                ),
-            };
-            service.results.push(&entry, message.kind(), &message, true);
-            let _ = sender.send(frame(&message)).await;
-        });
-        loop {
-            tokio::select! {
-                biased;
-                () = &mut tail => break,
-                frame = source.next(), if answering => answering = still_answering(frame, &mut late_frames),
+                Err(_) => break,
             }
         }
+        let _ = tokio::time::timeout(Duration::from_secs(2), self.provider.close()).await;
+        end
     }
-    drop(sender);
-    let mut written = false;
-    let closing = tokio::time::sleep(Duration::from_secs(3));
-    tokio::pin!(closing);
-    while !written || answering {
-        tokio::select! {
-            _ = &mut writer, if !written => written = true,
-            frame = source.next(), if answering => answering = still_answering(frame, &mut late_frames),
-            () = &mut closing => break,
-        }
+
+    async fn finish(
+        self,
+        end: SessionEnd,
+        late_frames: oneshot::Receiver<u64>,
+        sender: &mpsc::Sender<Message>,
+    ) {
+        let code = end.code();
+        self.service
+            .provider_health
+            .observe(self.call.route.provider, code, self.service.now());
+        let stop = if code.is_none() {
+            Stop::Completed
+        } else {
+            Stop::Cut
+        };
+        let charged = settle(
+            self.service.clone(),
+            self.call.clone(),
+            Settlement {
+                charge: Charge::Audio {
+                    bytes: self.transcript.bytes,
+                    seconds: self.transcript.seconds(),
+                    turns: self.transcript.completed_turns(),
+                },
+                stop: Some(stop),
+                code,
+                provider_request_id: self.provider_request_id,
+            },
+            self.active,
+            telemetry::CallSignal {
+                started: self.dispatched,
+                http_status: Some(101),
+                failure_kind: self.transcript.failure_kind.or_else(|| {
+                    (code == Some(StaticCode::ProviderFailed)).then_some(FailureKind::Protocol)
+                }),
+                refusal: None,
+                usage: None,
+                went_away: match end {
+                    SessionEnd::Gone(how) => Some(how),
+                    _ => None,
+                },
+                late_frames: (end == SessionEnd::Gone(WentAway::Quiet)).then_some(late_frames),
+                count_door: None,
+            },
+        )
+        .await;
+        let allowance = database(
+            "ledger.allowance",
+            self.service
+                .ledger
+                .allowance(&self.identity, self.service.now()),
+        )
+        .await
+        .ok()
+        .and_then(|value| AllowanceResponse::new(&value));
+        let message = match end {
+            SessionEnd::Failed(code) => LiveTerminalResponse::failed(
+                code,
+                self.transcript.text(),
+                self.transcript.seconds(),
+                charged,
+                allowance,
+            ),
+            _ => LiveTerminalResponse::ended(
+                stop,
+                code,
+                self.transcript.text(),
+                self.transcript.seconds(),
+                charged,
+                allowance,
+            ),
+        };
+        self.service
+            .results
+            .push(&self.entry, message.kind(), &message, true);
+        let _ = sender.send(frame(&message)).await;
     }
-    let _ = late_sender.send(late_frames);
 }
 
 #[cfg(test)]

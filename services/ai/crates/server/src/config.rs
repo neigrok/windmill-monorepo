@@ -49,6 +49,7 @@ pub const LIVE_QUIET: Duration = Duration::from_secs(5);
 pub const LIVE_PONG: Duration = Duration::from_secs(20);
 pub const LIVE_BURST: u64 = 10;
 pub const LIVE_SILENT: u64 = 180;
+pub const MIN_TURN: u64 = AUDIO_BYTES_PER_SECOND;
 pub const MAX_TURN: u64 = 60 * AUDIO_BYTES_PER_SECOND;
 
 pub struct Config {
