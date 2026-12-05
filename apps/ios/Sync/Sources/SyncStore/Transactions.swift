@@ -401,13 +401,15 @@ extension Store {
   }
 
   // §7.5 step 2 one settling slice of `scope`: how many covered entries it resolved and whether any are left; nil once `replica` is not active.
+  // Resolving an entry reads and writes nothing of the journal, so a slice leaves it unread, with the entries it names:
+  // a slice costs what its entries do, whatever acts are journaled.
   public func settle(_ scope: ScopeRef, replica id: String, count: Int) throws -> Written<(resolved: Int, left: Bool)?> {
     try write(.settle) { tx in
-      guard try tx.activeReplica().utf8.elementsEqual(id.utf8), let cursors = try tx.replica(id, entries: EntrySelection()) else {
+      guard try tx.activeReplica().utf8.elementsEqual(id.utf8), let cursors = try tx.replica(id, entries: EntrySelection(), journal: .unread) else {
         return Planned(nil, ReplicaBatch())
       }
       let entries = planners.pages.entries(settling: scope, count: count, in: cursors)
-      guard entries.covered != nil, var replica = try tx.replica(id, entries: entries) else { return Planned((0, false), ReplicaBatch()) }
+      guard entries.covered != nil, var replica = try tx.replica(id, entries: entries, journal: .unread) else { return Planned((0, false), ReplicaBatch()) }
       let settled = try planners.pages.settle(scope, count: count, in: &replica)
       return Planned(settled, replica.batch)
     }

@@ -547,6 +547,56 @@ struct TransactionsTests {
     return (reads, settled, projections)
   }
 
+  // §7.5 step 2: a settling slice reads none of the journal, nor the entries its acts name, so a slice holds the writer for
+  // its entries alone, whatever acts are journaled beside them. Here an act names an acked entry the slice does not cover.
+  @Test func aSettlingSliceReadsNoneOfTheJournal() throws {
+    let product = ScopeRef.product("probe")
+    let stamp = try Stamp("1000:0:r_aaaaaaaaaaaa")
+    var meta = ReplicaMeta(replica: "rp_1", state: .bound, account: "A")
+    meta.serverEpoch = "ep-1"
+    let entry = { (localId: String, order: Int64, covered: Bool) in
+      var entry = OutboxEntry(
+        localId: localId, gestureId: String(localId.dropLast(2)), lineage: "A", scope: product, state: .acked, commitOrder: order,
+        releaseAt: 0, stamp: stamp, intent: Intent(n: order, scope: product, command: Command(name: "probe.capture", args: [:])),
+        predictions: [Projection(scope: product, resultSeq: 1, covered: covered), Projection(scope: .tree("b_00000001"), resultSeq: 9)])
+      entry.digest = entry.intent.digest
+      entry.resultSeq = 1
+      entry.resultEpoch = "ep-1"
+      return entry
+    }
+    let act = ReversibleAct(actId: "act", sourceEntries: [JournalSource(localId: "act/0", originScope: product, recipes: [], preimages: [])])
+    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+      LoadedReplica(meta: meta, outbox: [entry("act/0", 1, true), entry("x/0", 2, false)].map(IndexedEntry.init),
+                    cursors: [product: CursorRecord(cursor: Cursor(epoch: "ep-1", mode: .live, seq: 1).text, booted: true)],
+                    journal: .whole(Journal(acts: [act])), wholeScopes: true),
+    ]), registry: Self.probe)
+    let taken = try Self.readsRecorded(by: store)
+    let settled = try #require(try store.settle(product, replica: "rp_1", count: 1).value)
+    let reads = taken()
+    #expect(settled.resolved == 1 && !settled.left)
+    #expect(!reads.contains { $0.contains("reversible_act") || $0.contains("act_preimage") || $0.contains("act_source") || $0.contains("'act/0'") })
+    #expect(try store.read { try $0.device(rows: true).activeReplica.journal.acts } == [act])
+  }
+
+  // §7.5 step 2 beside the journal: each undo vector again with every pull page settling one entry as it stores its cursor
+  // and the rest in slices of one, run through the planners and through the store, which must agree exactly; the Undo
+  // after a slice finds its act's history as the planners do.
+  static let journaled = vectors.filter { $0.file.hasPrefix("undo/") && $0.input.jcsText.contains("\"pullResponse\"") }
+
+  @Test(arguments: journaled)
+  func anUndoVectorSettlingInSlicesHoldsThroughTheStore(_ vector: CorpusVector) throws {
+    var input = try vector.input.asObject()
+    input["steps"] = .array(try input.member("steps").asArray().map { (step: JSON) throws -> JSON in
+      guard try step.member("op").asString() == "pullResponse" else { return step }
+      var sliced = try step.asObject()
+      sliced["settle"] = 1
+      return .object(sliced)
+    })
+    let planned = try ClientSteps.run(.object(input), registry: Self.probe) { PlannedDevice($0, registry: Self.probe, limits: $1) }
+    let stored = try ClientSteps.run(.object(input), registry: Self.probe) { try StoredDevice(seeding: $0, registry: Self.probe, limits: $1) }
+    #expect(stored == planned, "\(vector)")
+  }
+
   // A commit whose gesture mints any number of ids loads the replica twice: once for what the gesture names, and once
   // more with every id it drew.
   @Test func aCommitMintingAnyNumberOfIdsLoadsTheReplicaTwice() throws {

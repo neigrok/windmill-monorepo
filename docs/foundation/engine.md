@@ -675,6 +675,12 @@ latency intent, not a conformance item (§11):
   entry's own ACK is never split: its result is one transaction, whose hold grows linearly with that
   entry's own deltas and MAY pass `WRITER_SLICE_MS`: one entry of 5,000 opted births holds it about
   0.8 s on the M3 Pro Mac, and of 1,000 about 0.17 s.
+  The Swift store's settling slice holds the writer for the entries it settles: it reads those
+  entries, one more, and for a joined projection the queued entries it rebases, never the journal or
+  the entries the journal's acts name, since resolving an entry changes neither. A slice resolves one
+  entry at least, whose own read grows with its deltas: in the pull after 5,000 entries of one birth and a Delete of all 5,000,
+  each slice of the births holds the writer at most about 18 ms on the M3 Pro Mac, and the slice that
+  resolves the Delete about 50 ms.
   Every other step stays one transaction, an epoch change (§7.5 step 1), a staging swap and the
   transactions of §7.10 and §7.11 among them. The rule bounds a transaction's time, not its rows: how
   many rows a chunk takes, or entries a slice or batch, is the implementation's.
