@@ -932,20 +932,23 @@ class SyncRuntimeTests {
                 }
             }
         }
-        val engine = Engine(registry, store, clock, Identities(), "r_aaaaaaaaaaaa")
+        val engine = Engine(registry, store, clock, Identities { it - 1 }, "r_aaaaaaaaaaaa")
         val runtime = SyncRuntime(engine, transport, Tokens().also { it.save("A", "token:A") }, "1", sleeper, listOf("probe"))
         override fun close() { runtime.close(); engine.close() }
     }
 
-    @Test fun releaseTimerRetriesStorageFailuresAtOneSecondAndEventuallySendsTheHeldGesture() = runBlocking {
+    // A release the store fails goes again on the backoff ladder, never sooner than a second.
+    @Test fun releaseTimerRetriesStorageFailuresOnTheBackoffLadderAndEventuallySendsTheHeldGesture() = runBlocking {
         FailedReleaseFixture(failures = 3).use { fixture ->
+            val retries = mutableListOf<Long>()
             repeat(3) { index ->
                 until { fixture.attempts.get() == index + 1 }
                 val retry = withTimeout(2_000) { fixture.sleeper.retries.receive() }
-                assertEquals(Constants.BACKOFF_BASE_MS, retry.ms)
+                retries.add(retry.ms)
                 assertEquals("held", fixture.engine.snapshot().let { snapshot -> snapshot.member("replicas").arr().single { it.member("meta").member("replica") == snapshot.member("active") } }.member("outbox").arr().single().member("state").str())
                 retry.resume.complete(Unit)
             }
+            assertEquals(listOf(1_000L, 1_999, 3_999), retries)
             until { fixture.attempts.get() == 4 }
             fixture.runtime.enter()
             val push = withTimeout(2_000) { fixture.transport.pushes.receive() }

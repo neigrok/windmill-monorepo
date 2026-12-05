@@ -44,7 +44,7 @@ with no notice, while the intent-result hook answers its gesture `ok`. Views dra
 declared fields only. A restore built at Reserve or Materialize names only declared fields; a restore an
 older build already bound is sent as bound, and admission's `invalid` settles its slot skipped.
 
-The release timer retries recoverable commit failures after a fixed, bounded one-second delay and
+The release timer retries a store failure on its own backoff ladder, never sooner than a second, and
 preserves cancellation. Removal predictions stamp life dead, retain a minted/derived record's born,
 and carry no born for keyed records. Seven deterministic public-path regressions cover the queued
 partial-refresh/sign-out race, clearing snapshots when the new account's read fails, three failed

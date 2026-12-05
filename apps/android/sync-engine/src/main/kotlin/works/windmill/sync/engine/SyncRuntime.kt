@@ -181,18 +181,24 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
                 else -> Unit
             }
         } }
+        // A release the store failed goes again on its own backoff, never sooner than a second; one that lands starts it over.
         launchWorker(EngineOperation.release) {
+            val releaseWait = SenderWait()
             while (isActive && !closed) {
                 try {
                     if (!activityAllowed()) { wait(heldWake, 1_000); continue }
                     val due = engine.lock.withLock { engine.device.current().entries().filter { it.state == "held" }.minOfOrNull { it.json.member("releaseAt").long() } }
                     if (due == null) { heldWake.receiveCatching(); continue }
                     val remaining = due - engine.clock.now()
-                    if (remaining > 0) wait(heldWake, remaining) else engine.lock.withLock { if (activityAllowed()) engine.releaseHeld() }
+                    if (remaining > 0) { wait(heldWake, remaining); continue }
+                    engine.lock.withLock { if (activityAllowed()) engine.releaseHeld() }
+                    if (releaseWait.k > 0) releaseWait.kick(mono())
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: CommitFailure) {
                     if (failure.kind != CommitFailure.Kind.storeFailure) throw failure
-                    sleeper.sleep(Constants.BACKOFF_BASE_MS)
+                    val now = mono()
+                    releaseWait.failed(now, engine::draw)
+                    sleeper.sleep(maxOf(Constants.BACKOFF_BASE_MS, releaseWait.until - now))
                 }
             }
         }
