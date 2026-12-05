@@ -24,7 +24,10 @@ use axum::{
     http::header,
     response::{IntoResponse, Response},
 };
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{
+    SinkExt, StreamExt,
+    stream::{SplitSink, SplitStream},
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, VecDeque},
@@ -404,10 +407,29 @@ async fn session(
     let Some(mut live) = open(service, identity, call, active, entry, &mut socket).await else {
         return;
     };
-    let (mut sink, mut source) = socket.split();
+    let (sink, mut source) = socket.split();
+    let (sender, mut gone, writer) = spawn_writer(sink);
+    let end = live.run(&sender, &mut gone, &mut source).await;
+    let (late_sender, late_receiver) = oneshot::channel::<u64>();
+    let ending = async move {
+        let end = live.close(end, &sender).await;
+        live.finish(end, late_receiver, &sender).await;
+        drop(sender);
+    };
+    let late_frames = discard_late_frames(&mut source, ending, writer).await;
+    let _ = late_sender.send(late_frames);
+}
+
+fn spawn_writer(
+    mut sink: SplitSink<WebSocket, Message>,
+) -> (
+    mpsc::Sender<Message>,
+    oneshot::Receiver<WentAway>,
+    tokio::task::JoinHandle<()>,
+) {
     let (sender, mut receiver) = mpsc::channel::<Message>(LIVE_QUEUE);
-    let (writer_gone, mut gone) = oneshot::channel::<WentAway>();
-    let mut writer = tokio::spawn(async move {
+    let (writer_gone, gone) = oneshot::channel::<WentAway>();
+    let writer = tokio::spawn(async move {
         while let Some(message) = receiver.recv().await {
             match tokio::time::timeout(LIVE_WRITE_DEADLINE, sink.send(message)).await {
                 Ok(Ok(())) => {}
@@ -424,123 +446,26 @@ async fn session(
         drop(receiver);
         let _ = tokio::time::timeout(LIVE_WRITE_DEADLINE, sink.close()).await;
     });
-    let remaining = database(
-        "ledger.allowance",
-        live.service
-            .ledger
-            .allowance(&live.identity, live.service.now()),
-    )
-    .await
-    .ok()
-    .and_then(|a| {
-        live.service
-            .policy
-            .prices
-            .model(live.call.route.provider, &live.call.route.model)
-            .ok()
-            .and_then(|price| {
-                price
-                    .audio_seconds(a.remaining.saturating_add(live.call.reservation))
-                    .ok()
-            })
-    })
-    .unwrap_or(LIVE_SLICE);
-    let _ = sender
-        .send(frame(LiveStartedResponse::new(&live.call, remaining)))
-        .await;
-    let mut tick = tokio::time::interval(CHECK_EVERY);
-    let mut last_sent = live.streaming;
-    let mut ping: Option<Instant> = None;
-    let end = loop {
-        tokio::select! {
-            _ = live.service.drain.cancelled() => break SessionEnd::Cut(StaticCode::Restarting),
-            how = &mut gone => break SessionEnd::Gone(how.unwrap_or(WentAway::Closed)),
-            _ = tick.tick() => {
-                if live.streaming.elapsed() >= MAX_SESSION {
-                    break SessionEnd::Cut(StaticCode::SessionLimit);
-                }
-                if live.last_audio.elapsed() >= LIVE_IDLE
-                    || live.transcript.bytes.saturating_sub(live.transcript.last_text_bytes)
-                        >= LIVE_SILENT * AUDIO_BYTES_PER_SECOND
-                {
-                    break SessionEnd::Cut(StaticCode::Idle);
-                }
-                if live.transcript.timed_out() {
-                    live.transcript.failure_kind = Some(FailureKind::Timeout);
-                    break SessionEnd::Failed(StaticCode::ProviderFailed);
-                }
-                if ping.is_some_and(|at| at.elapsed() >= LIVE_PONG) {
-                    break SessionEnd::Gone(WentAway::Unanswered);
-                }
-                if live.quiet_since.is_some_and(|at| at.elapsed() >= LIVE_QUIET) {
-                    break SessionEnd::Gone(WentAway::Quiet);
-                }
-                if last_sent.elapsed() >= HEARTBEAT && ping.is_none() {
-                    let ping_frame = Message::Ping(Vec::new().into());
-                    if let Err(stopped) =
-                        hand_over(&sender, &mut gone, ping_frame, &mut live.quiet_since).await
-                    {
-                        break stopped;
-                    }
-                    ping = Some(Instant::now());
-                    last_sent = Instant::now();
-                }
-            },
-            event = live.provider.next_event() => {
-                let heard = event
-                    .map_err(|failure| live.transcript.provider_error(failure))
-                    .and_then(|event| live.transcript.event(event));
-                match heard {
-                    Ok(Some(message)) => {
-                        let message = frame(message);
-                        if let Err(stopped) =
-                            hand_over(&sender, &mut gone, message, &mut live.quiet_since).await
-                        {
-                            break stopped;
-                        }
-                        last_sent = Instant::now();
-                    }
-                    Ok(None) => {}
-                    Err(code) => break SessionEnd::Failed(code),
-                }
-            },
-            frame = source.next() => match frame {
-                Some(Ok(Message::Binary(bytes))) => {
-                    if let Err(stopped) = live.forward(&bytes).await {
-                        break stopped;
-                    }
-                }
-                Some(Ok(Message::Text(text))) => {
-                    if let Err(stopped) = live.control(&text).await {
-                        break stopped;
-                    }
-                }
-                Some(Ok(Message::Pong(_))) => ping = None,
-                Some(Ok(Message::Close(_))) | None => break SessionEnd::Gone(WentAway::Closed),
-                Some(Ok(Message::Ping(_))) => {}
-                Some(Err(error)) => break socket_error(error),
-            },
-        }
-    };
-    let (late_sender, late_receiver) = oneshot::channel::<u64>();
+    (sender, gone, writer)
+}
+
+async fn discard_late_frames(
+    source: &mut SplitStream<WebSocket>,
+    ending: impl Future<Output = ()>,
+    mut writer: tokio::task::JoinHandle<()>,
+) -> u64 {
     let mut late_frames = 0u64;
     let mut answering = true;
-    {
-        let mut tail = std::pin::pin!(async {
-            let end = live.close(end, &sender).await;
-            live.finish(end, late_receiver, &sender).await;
-        });
-        loop {
-            tokio::select! {
-                biased;
-                () = &mut tail => break,
-                frame = source.next(), if answering => {
-                    answering = still_answering(frame, &mut late_frames);
-                }
+    let mut ending = std::pin::pin!(ending);
+    loop {
+        tokio::select! {
+            biased;
+            () = &mut ending => break,
+            frame = source.next(), if answering => {
+                answering = still_answering(frame, &mut late_frames);
             }
         }
     }
-    drop(sender);
     let mut written = false;
     let closing = tokio::time::sleep(LIVE_LATE_WINDOW);
     tokio::pin!(closing);
@@ -553,7 +478,7 @@ async fn session(
             () = &mut closing => break,
         }
     }
-    let _ = late_sender.send(late_frames);
+    late_frames
 }
 
 async fn admit(
@@ -760,6 +685,112 @@ struct Live {
 }
 
 impl Live {
+    async fn run(
+        &mut self,
+        sender: &mpsc::Sender<Message>,
+        gone: &mut oneshot::Receiver<WentAway>,
+        source: &mut SplitStream<WebSocket>,
+    ) -> SessionEnd {
+        let remaining = database(
+            "ledger.allowance",
+            self.service
+                .ledger
+                .allowance(&self.identity, self.service.now()),
+        )
+        .await
+        .ok()
+        .and_then(|allowance| {
+            self.service
+                .policy
+                .prices
+                .model(self.call.route.provider, &self.call.route.model)
+                .ok()
+                .and_then(|price| {
+                    price
+                        .audio_seconds(allowance.remaining.saturating_add(self.call.reservation))
+                        .ok()
+                })
+        })
+        .unwrap_or(LIVE_SLICE);
+        let _ = sender
+            .send(frame(LiveStartedResponse::new(&self.call, remaining)))
+            .await;
+        let mut tick = tokio::time::interval(CHECK_EVERY);
+        let mut last_sent = self.streaming;
+        let mut ping: Option<Instant> = None;
+        loop {
+            tokio::select! {
+                _ = self.service.drain.cancelled() => break SessionEnd::Cut(StaticCode::Restarting),
+                how = &mut *gone => break SessionEnd::Gone(how.unwrap_or(WentAway::Closed)),
+                _ = tick.tick() => {
+                    if self.streaming.elapsed() >= MAX_SESSION {
+                        break SessionEnd::Cut(StaticCode::SessionLimit);
+                    }
+                    if self.last_audio.elapsed() >= LIVE_IDLE
+                        || self.transcript.bytes.saturating_sub(self.transcript.last_text_bytes)
+                            >= LIVE_SILENT * AUDIO_BYTES_PER_SECOND
+                    {
+                        break SessionEnd::Cut(StaticCode::Idle);
+                    }
+                    if self.transcript.timed_out() {
+                        self.transcript.failure_kind = Some(FailureKind::Timeout);
+                        break SessionEnd::Failed(StaticCode::ProviderFailed);
+                    }
+                    if ping.is_some_and(|at| at.elapsed() >= LIVE_PONG) {
+                        break SessionEnd::Gone(WentAway::Unanswered);
+                    }
+                    if self.quiet_since.is_some_and(|at| at.elapsed() >= LIVE_QUIET) {
+                        break SessionEnd::Gone(WentAway::Quiet);
+                    }
+                    if last_sent.elapsed() >= HEARTBEAT && ping.is_none() {
+                        let ping_frame = Message::Ping(Vec::new().into());
+                        if let Err(stopped) =
+                            hand_over(sender, gone, ping_frame, &mut self.quiet_since).await
+                        {
+                            break stopped;
+                        }
+                        ping = Some(Instant::now());
+                        last_sent = Instant::now();
+                    }
+                },
+                event = self.provider.next_event() => {
+                    let heard = event
+                        .map_err(|failure| self.transcript.provider_error(failure))
+                        .and_then(|event| self.transcript.event(event));
+                    match heard {
+                        Ok(Some(message)) => {
+                            let message = frame(message);
+                            if let Err(stopped) =
+                                hand_over(sender, gone, message, &mut self.quiet_since).await
+                            {
+                                break stopped;
+                            }
+                            last_sent = Instant::now();
+                        }
+                        Ok(None) => {}
+                        Err(code) => break SessionEnd::Failed(code),
+                    }
+                },
+                frame = source.next() => match frame {
+                    Some(Ok(Message::Binary(bytes))) => {
+                        if let Err(stopped) = self.forward(&bytes).await {
+                            break stopped;
+                        }
+                    }
+                    Some(Ok(Message::Text(text))) => {
+                        if let Err(stopped) = self.control(&text).await {
+                            break stopped;
+                        }
+                    }
+                    Some(Ok(Message::Pong(_))) => ping = None,
+                    Some(Ok(Message::Close(_))) | None => break SessionEnd::Gone(WentAway::Closed),
+                    Some(Ok(Message::Ping(_))) => {}
+                    Some(Err(error)) => break socket_error(error),
+                },
+            }
+        }
+    }
+
     async fn forward(&mut self, bytes: &[u8]) -> Result<(), SessionEnd> {
         if bytes.is_empty() || !bytes.len().is_multiple_of(2) || bytes.len() > MAX_AUDIO_FRAME {
             return Err(SessionEnd::Failed(StaticCode::InvalidRequest));
