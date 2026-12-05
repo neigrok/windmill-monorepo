@@ -6,7 +6,10 @@ use ai_domain::{
 };
 use ai_server::{
     Service,
-    config::{HEARTBEAT, LIVE_BURST, LIVE_EXTEND, LIVE_IDLE, LIVE_PONG, LIVE_QUIET},
+    config::{
+        HEARTBEAT, LIVE_BURST, LIVE_CLOSE_WAIT, LIVE_EXTEND, LIVE_IDLE, LIVE_PONG, LIVE_QUIET,
+        LIVE_WRITE_DEADLINE,
+    },
     public_router,
 };
 use base64::Engine;
@@ -1154,7 +1157,6 @@ async fn a_caller_that_stops_reading_is_cut_as_gone_unread_once_one_write_passes
             .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
             .await
             .unwrap();
-        let writer_deadline = Duration::from_secs(2);
         let principal = Principal::Account("pinging".to_owned());
         let silent_id = CallerId::new("a_caller_that_stops_reading".to_owned()).unwrap();
         let mut duty = tokio::time::interval(LIVE_QUIET / 6);
@@ -1177,10 +1179,16 @@ async fn a_caller_that_stops_reading_is_cut_as_gone_unread_once_one_write_passes
                     .unwrap(),
             }
         }
-        let cut = committed.elapsed();
+        let settled = committed.elapsed();
+        assert_eq!(
+            LIVE_WRITE_DEADLINE,
+            Duration::from_secs(2),
+            "the contract ends a session as gone when a write to its caller does not finish within 2 s"
+        );
         assert!(
-            cut >= writer_deadline,
-            "a caller that stopped reading was cut {cut:?} after its commit"
+            (LIVE_WRITE_DEADLINE..LIVE_WRITE_DEADLINE + LIVE_CLOSE_WAIT + Duration::from_secs(2))
+                .contains(&settled),
+            "a caller that stopped reading settled {settled:?} after its commit"
         );
         let stored = live.stored_result("a_caller_that_stops_reading").await;
         let mut gone = fixture["liveTerminals"]["went_away"].clone();
@@ -1612,29 +1620,38 @@ async fn a_caller_that_resets_its_connection_while_the_service_waits_to_hand_it_
             .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
             .await
             .unwrap();
-        let writer_deadline = Duration::from_secs(2);
-        tokio::time::sleep_until(committed + writer_deadline / 2).await;
+        tokio::time::sleep_until(committed + LIVE_WRITE_DEADLINE / 2).await;
         let MaybeTlsStream::Plain(connection) = caller.get_mut() else {
             panic!("the test connection is plain TCP");
         };
         #[allow(deprecated)]
         connection.set_linger(Some(Duration::ZERO)).unwrap();
         drop(caller);
+        let reset = Instant::now();
+        let principal = Principal::Account("pinging".to_owned());
+        let id = CallerId::new("a_caller_that_resets_its_link".to_owned()).unwrap();
+        let call = loop {
+            if let Some(call) = live
+                .service
+                .ledger
+                .lookup(&principal, &id)
+                .await
+                .unwrap()
+                .filter(|call| call.state == CallState::Settled)
+            {
+                break call;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        let settled = reset.elapsed();
+        assert!(
+            settled < LIVE_CLOSE_WAIT + Duration::from_secs(2),
+            "a caller that reset its connection settled {settled:?} after the reset"
+        );
         assert_eq!(
             live.stored_result("a_caller_that_resets_its_link").await,
             fixture["liveTerminals"]["went_away"]
         );
-        let call = live
-            .service
-            .ledger
-            .lookup(
-                &Principal::Account("pinging".to_owned()),
-                &CallerId::new("a_caller_that_resets_its_link".to_owned()).unwrap(),
-            )
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(call.state, CallState::Settled);
         assert_eq!(
             logs.calls("call.transcription"),
             vec![
