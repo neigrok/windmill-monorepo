@@ -80,8 +80,10 @@ test('every event and failure the engine may send has its row in OBSERVABILITY.m
   };
   const code = [new URL('../../../src/platform/sync/', import.meta.url), new URL('../../../../packages/api-contract/sync/reference/client/', import.meta.url)]
     .flatMap((folder) => readdirSync(folder).filter((name) => name.endsWith('.js')).map((name) => readFileSync(new URL(name, folder), 'utf8'))).join('\n');
-  const sent = [...new Set([...code.matchAll(/(?:event\(|event: |write\()'(sync-[a-z-]+)'/g)].map((match) => match[1]))].sort();
-  const failed = [...new Set([...code.matchAll(/[fF]ailure\('([a-z]+)'\)/g)].map((match) => match[1]))].sort();
+  // A reference event the engine forwards as a failure (`sync-orphan-origin-gone`) is a failure, not a step.
+  const sent = [...new Set([...code.matchAll(/(?:event\(|event: |write\()'(sync-[a-z-]+)'/g)].map((match) => match[1]))]
+    .filter((name) => !OPERATIONS.has(name.slice('sync-'.length))).sort();
+  const failed = [...new Set([...code.matchAll(/[fF]ailure\('([a-z-]+)'\)/g)].map((match) => match[1]))].sort();
   assert.deepEqual({ events: named('| Events | Meaning |'), failures: named('| Failure | When |'), sent, failed }, {
     events: [...EVENTS].sort(),
     failures: [...OPERATIONS].map((operation) => `sync-${operation}`).sort(),
