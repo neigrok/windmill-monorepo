@@ -291,8 +291,9 @@ class Origin(http.server.BaseHTTPRequestHandler):
 
 
 class LocalStack:
-    def __init__(self, scratch, database_prefix, backend_binary, ai_binary, ports):
+    def __init__(self, scratch, database_prefix, backend_binary, ai_binary, ports, database_port=5432):
         self.scratch = scratch.resolve()
+        self.database_port = database_port
         self.scratch.mkdir(parents=True, exist_ok=True)
         self.database_prefix = database_prefix
         self.backend_binary, self.ai_binary = backend_binary.resolve(), ai_binary.resolve()
@@ -323,7 +324,7 @@ class LocalStack:
             log.write(time.strftime("%H:%M:%S ") + " ".join(str(word) for word in words) + "\n")
 
     def sql(self, database, query):
-        result = subprocess.run(["psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-h", "/tmp", "-d", database], input=query,
+        result = subprocess.run(["psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-h", "/tmp", "-p", str(self.database_port), "-d", database], input=query,
                                 capture_output=True, text=True, timeout=60)
         if result.returncode != 0:
             raise SystemExit("SQL failed on " + database + ": " + result.stderr[-400:])
@@ -371,7 +372,7 @@ class LocalStack:
         for name in (rest, sync):
             self.sql(name, (ROOT / "backend/db/schema.sql").read_text())
         self.rest = rest
-        socket_url = lambda name: "postgresql:///" + name + "?host=/tmp"
+        socket_url = lambda name: "postgresql:///" + name + "?host=/tmp&port=" + str(self.database_port)
         backend = self.start_process([str(self.backend_binary)], {
             "PATH": os.environ["PATH"], "TZ": "UTC", "DATABASE_URL": socket_url(rest), "WM_SYNC_DATABASE_URL": socket_url(sync),
             "PORT": str(port), "WINDMILL_HOST": "127.0.0.1", "WINDMILL_APP_URL": origin, "WINDMILL_ALLOWED_ORIGINS": origin,
@@ -388,7 +389,7 @@ class LocalStack:
         self.ai_database = self.database("ai")
         ai = self.start_process([str(self.ai_binary)], {
             "PATH": os.environ["PATH"], "TZ": "UTC", "AI_ENVIRONMENT": "development",
-            "AI_DATABASE_URL": "postgres://" + getpass.getuser() + "@localhost/" + self.ai_database + "?host=/tmp",
+            "AI_DATABASE_URL": "postgres://" + getpass.getuser() + "@localhost:" + str(self.database_port) + "/" + self.ai_database + "?host=/tmp",
             "AI_PUBLIC_ADDRESS": "127.0.0.1:" + str(public), "AI_INTERNAL_ADDRESS": "127.0.0.1:" + str(internal),
             "AI_PASS_KEYS": json.dumps({self.vectors["kid"]: self.vectors["publicKey"]}),
             "AI_CARRY_KEY": base64.urlsafe_b64encode(bytes(32)).decode().rstrip("="),
