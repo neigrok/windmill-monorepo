@@ -1338,10 +1338,10 @@ test('a join moves the rows keyed by the id it mapped, and the rows an act journ
   engine.close();
 });
 
-test('a join keeps a row already under the key a moved row would take, and refuses a key the product declares no row for', async () => {
-  const run = async (rename) => {
+test('a join merges a row moved onto a key a row holds through the product\'s merge hook, keeps the row there without one, and reports a key the product declares no row for as the hook\'s failure', async () => {
+  const run = async (hooks) => {
     const env = environment();
-    env.options.renameDeviceKey = rename;
+    Object.assign(env.options, hooks);
     const engine = await open(env);
     env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
     const start = (id, local) => ({ cmd: { name: 'probe.start', args: { id, startedAt: env.timers.time, join: true } },
@@ -1354,14 +1354,18 @@ test('a join keeps a row already under the key a moved row would take, and refus
     return { engine, env };
   };
   const follow = (product, key, type, from, to) => (key === `picture:${from}` ? `picture:${to}` : key);
-  const kept = await run(follow);
+  const kept = await run({ renameDeviceKey: follow });
   assert.deepEqual(kept.engine.device.activeReplica.deviceRows('probe'), { 'picture:run00001': { lap: 1 } });
   kept.engine.close();
 
-  const undeclared = await run((product, key, type, from) => (key === `picture:${from}` ? `nowhere:${from}` : key));
+  const merged = await run({ renameDeviceKey: follow, mergeDeviceRow: (product, key, held, moved) => ({ laps: [held.lap, moved.lap] }) });
+  assert.deepEqual(merged.engine.device.activeReplica.deviceRows('probe'), { 'picture:run00001': { laps: [1, 2] } });
+  merged.engine.close();
+
+  const undeclared = await run({ renameDeviceKey: (product, key, type, from) => (key === `picture:${from}` ? `nowhere:${from}` : key) });
   const second = undeclared.engine.device.activeReplica.entries().find((entry) => entry.intent.cmd?.args.id === 'run00002');
-  assert.deepEqual({ state: second.state, rows: undeclared.engine.device.activeReplica.deviceRows('probe') },
-    { state: 'sent', rows: { 'picture:run00001': { lap: 1 }, 'picture:run00002': { lap: 2 } } });
+  assert.deepEqual({ state: second.state, rows: undeclared.engine.device.activeReplica.deviceRows('probe'), failures: undeclared.env.failures },
+    { state: 'sent', rows: { 'picture:run00001': { lap: 1 }, 'picture:run00002': { lap: 2 } }, failures: ['hook'] });
   undeclared.engine.close();
 });
 

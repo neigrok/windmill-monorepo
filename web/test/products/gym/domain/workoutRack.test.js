@@ -152,7 +152,7 @@ test('the rows a workout that ended elsewhere left are cleared by the next worko
 });
 
 test('a start the server joins to the workout another phone opened first takes the rows this device kept for it to the joined workout', async (t) => {
-  const a = await Harness.open({ registry, product: new GymProduct(), scope: Session.scope, renameDeviceKey });
+  const a = await Harness.open({ registry, product: new GymProduct(), scope: Session.scope, deviceHooks: { renameDeviceKey } });
   t.after(() => a.close());
   a.server.product.seeds = Object.fromEntries(SeedExercises.all.map((seed) => [String(seed.id.record), seed.fields()]));
   const b = await a.device();

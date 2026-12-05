@@ -46,17 +46,6 @@ export const RoadmapScopes = Object.freeze({
   made: (tree) => `made:${tree}`,
 });
 
-// Roadmap's hook for engine.md §7.7 write map step 1's keys: a subtree the server joined to the one another device planted
-// under the same step first. The device's note of what it added there follows to the joined subtree, where its steps
-// went; its row saying it made the subtree goes, as this device did not make the joined one and reads it as read only
-// once it has pulled it.
-/** @param {string} product @param {string} key @param {string} type @param {unknown} from @param {unknown} to @returns {string | null} */
-export function renameDeviceKey(product, key, type, from, to) {
-  if (product !== 'roadmap' || type !== 'tree' || typeof from !== 'string' || typeof to !== 'string') return key;
-  if (key === RoadmapScopes.made(from)) return null;
-  return key === RoadmapScopes.landing(from) ? RoadmapScopes.landing(to) : key;
-}
-
 /** @param {string} path @param {number} max @param {{ min?: number, trim?: boolean }} [rule] */
 function chars(path, max, { min = 0, trim = false } = {}) {
   return new TextSpec(path, { unit: 'chars', min, max, trim, nfc: false });

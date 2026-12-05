@@ -9,7 +9,7 @@ import { recordKey } from '../../../../packages/api-contract/sync/reference/core
 import { bodyBytes, Cursor } from '../../../../packages/api-contract/sync/reference/core/wire.js';
 import { Stamp } from '../../../../packages/api-contract/sync/reference/core/stamp.js';
 import { Offset } from '../../../../packages/api-contract/sync/reference/core/clock.js';
-import { CommitError, commit } from '../../../../packages/api-contract/sync/reference/client/commit.js';
+import { CommitError, DeviceHookError, commit } from '../../../../packages/api-contract/sync/reference/client/commit.js';
 import { ActCommit } from '../../../../packages/api-contract/sync/reference/client/acts.js';
 import { release, releaseAll, releaseDue, undo } from '../../../../packages/api-contract/sync/reference/client/hold.js';
 import { readInverseResult, requestInverse } from '../../../../packages/api-contract/sync/reference/client/inverse.js';
@@ -49,9 +49,10 @@ const openFailure = (error) => (error instanceof StoreOpenFailure ? error.operat
 // to. A sign-in or a sign-out changes it, the sign-in that binds the anon replica in place included (engine.md §7.12).
 const bindingOf = (replica) => JSON.stringify([replica.storageHandle, replica.meta.account ?? null]);
 
-// A product's push-result hook (`onPushResult`, `rewriteDeviceValue`, `renameDeviceKey`) that threw inside the transaction
-// applying a result: the transaction rolls back and the push is retried after a backoff, reported as `hook`, not as the
-// transport's failure.
+// A product's push-result hook (`onPushResult`, `rewriteDeviceValue`, `renameDeviceKey`, `mergeDeviceRow`) that threw
+// inside the transaction applying a result, or answered what the engine cannot apply (`DeviceHookError`, a key the
+// product declares no row for): the transaction rolls back and the push is retried after a backoff, reported as `hook`,
+// not as the transport's failure.
 class ProductHookFailure extends Error {
   constructor(cause) {
     super('a product push-result hook threw', { cause });
@@ -108,10 +109,11 @@ export class BrowserSyncEngine {
     monotonic = () => Math.floor(performance.now()), newReplicaId = replicaId, newActor = actorId,
     draw = secureDraw, limits = CONSTANTS, appVersion = import.meta.env?.VITE_RELEASE ?? '1', liveHint = () => false,
     pendingDeviceWork = () => [], adoptDeviceRows = () => undefined, rewriteDeviceValue = (product, key, value) => value,
-    renameDeviceKey = (product, key) => key, onPushResult = () => {}, credentials, base }) {
+    renameDeviceKey = (product, key) => key, mergeDeviceRow = (product, key, kept) => kept, onPushResult = () => {},
+    credentials, base }) {
     Object.assign(this, { registry, navigator, document, window, timers, now, monotonic,
       newReplicaId, newActor, draw, appVersion, liveHint, pendingDeviceWork, adoptDeviceRows, rewriteDeviceValue, renameDeviceKey,
-      onPushResult, credentials });
+      mergeDeviceRow, onPushResult, credentials });
     this.attach(store);
     this.limits = { ...CONSTANTS, ...limits };
     this.telemetry = syncTelemetry(telemetry);
@@ -184,7 +186,8 @@ export class BrowserSyncEngine {
       device, ended: [], telemetry: [], events: [], limits: this.limits, draw: this.draw,
       newReplicaId: this.newReplicaId, newActor: this.newActor,
       nextGestureId: () => this.newGestureId(), pendingDeviceWork: this.pendingDeviceWork, adoptDeviceRows: this.adoptDeviceRows,
-      rewriteDeviceValue: hooked(this.rewriteDeviceValue), renameDeviceKey: hooked(this.renameDeviceKey) };
+      rewriteDeviceValue: hooked(this.rewriteDeviceValue), renameDeviceKey: hooked(this.renameDeviceKey),
+      mergeDeviceRow: hooked(this.mergeDeviceRow) };
   }
 
   // One transaction over the device. A failure of the store reports `storage` once and reaches the caller as a
@@ -941,7 +944,7 @@ export class BrowserSyncEngine {
       } else if (![400, 401, 409, 413].includes(response.status)) this.wait.backoff(time, this.draw, hint);
     } catch (error) {
       if (this.canSync()) {
-        if (error instanceof ProductHookFailure) this.telemetry.failure('hook');
+        if (error instanceof ProductHookFailure || error instanceof DeviceHookError) this.telemetry.failure('hook');
         else if (!(error instanceof CommitError && error.kind === 'store')) this.telemetry.failure('transport');
         this.wait.backoff(this.monotonic(), this.draw, { liveHint: this.liveHint(this.device.activeReplica) });
       }

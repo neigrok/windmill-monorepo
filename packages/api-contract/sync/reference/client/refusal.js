@@ -7,7 +7,7 @@ import { jcs, sameJson } from '../core/jcs.js';
 import { moveEntry } from '../core/machines.js';
 import { Stamp } from '../core/stamp.js';
 import { RecordMap } from '../core/references.js';
-import { CommitError, baseTextKey } from './commit.js';
+import { DeviceHookError, baseTextKey } from './commit.js';
 import { Dependents, deltasOf, isEmpty, removeDependent } from './dependents.js';
 import { remapJournal, settleEnded } from './journal.js';
 import { effectsOf, mergePredictions, predictionsOf } from './projections.js';
@@ -494,13 +494,16 @@ function applyScopedWriteMap(replica, ctx, command, write) {
 // finds the row it takes back (§7.3 Device rows). First each value, through
 // `ctx.rewriteDeviceValue(product, key, value, type, from, to)`; a hook that answers nothing leaves the value as it was.
 // Then each key, through `ctx.renameDeviceKey(product, key, type, from, to)`: the key the row is kept under, its own to
-// keep it, another to move it, null to drop it. A row already under a key another row moves to stays, and the moved one
-// goes. A key the product declares no row for is malformed. A context with no hook renames nothing.
+// keep it, another to move it, null to drop it. Rows move in the order of their old keys. A row that moves onto a key a
+// row holds is merged into it, through `ctx.mergeDeviceRow(product, key, kept, moved)`, and without that hook the row
+// there stays as it was. A row dropped or merged takes its journaled rows with it, and every other journaled row follows
+// its key. A key the product declares no row for is the hook's bug. A context with no hook renames nothing.
 function rewriteDeviceRows(replica, ctx, command, mappings) {
-  const { registry, rewriteDeviceValue, renameDeviceKey } = ctx;
+  const { registry, rewriteDeviceValue, renameDeviceKey, mergeDeviceRow } = ctx;
   const product = registry.productOfRef(command.scope);
   if (!product) return;
   const journaled = () => [...replica.journal, ...replica.cancellations].filter((each) => each.local?.some((row) => row.product === product));
+  const declared = (key) => Object.values(registry.products[product]?.device ?? {}).some((row) => new RegExp(row.keyPattern, 'u').test(key));
   for (const { t, from, id } of mappings) {
     if (rewriteDeviceValue) {
       const rewritten = (key, value) => {
@@ -521,25 +524,30 @@ function rewriteDeviceRows(replica, ctx, command, mappings) {
       }
     }
     if (renameDeviceKey) {
-      const renamed = (key) => {
-        const next = renameDeviceKey(product, key, t, from, id);
-        if (next === undefined) return key;
-        if (next === null || next === key) return next;
-        if (!Object.values(registry.products[product]?.device ?? {}).some((row) => new RegExp(row.keyPattern, 'u').test(next))) {
-          throw new CommitError(`a joined id renamed a device row of ${product} to a key it declares no row for`);
-        }
-        return next;
-      };
       const rows = replica.device[product] ?? {};
-      const moves = Object.keys(rows).sort().map((key) => ({ key, next: renamed(key) })).filter(({ key, next }) => next !== key);
-      const values = Object.fromEntries(moves.map(({ key }) => [key, rows[key]]));
+      const keys = [...new Set([...Object.keys(rows), ...journaled().flatMap((each) => each.local.filter((row) => row.product === product).map((row) => row.key))])].sort();
+      const renamed = new Map(keys.map((key) => {
+        const next = renameDeviceKey(product, key, t, from, id);
+        if (next !== undefined && next !== null && next !== key && !declared(next)) {
+          throw new DeviceHookError(`a joined id renamed a device row of ${product} to a key it declares no row for`);
+        }
+        return [key, next === undefined ? key : next];
+      }));
+      const moves = keys.filter((key) => Object.hasOwn(rows, key) && renamed.get(key) !== key).map((key) => ({ key, next: renamed.get(key), value: rows[key] }));
       for (const { key } of moves) delete rows[key];
-      for (const { key, next } of moves) if (next !== null && !Object.hasOwn(rows, next)) rows[next] = values[key];
+      const lost = new Set();
+      for (const { key, next, value } of moves) {
+        if (next !== null && !Object.hasOwn(rows, next)) rows[next] = value;
+        else {
+          if (next !== null && mergeDeviceRow) rows[next] = mergeDeviceRow(product, next, structuredClone(rows[next]), structuredClone(value)) ?? rows[next];
+          lost.add(key);
+        }
+      }
       for (const each of journaled()) {
         const local = each.local.flatMap((row) => {
           if (row.product !== product) return [row];
-          const next = renamed(row.key);
-          return next === null ? [] : [{ ...row, key: next }];
+          const next = renamed.get(row.key);
+          return next === null || lost.has(row.key) ? [] : [{ ...row, key: next }];
         });
         if (local.length) each.local = local;
         else delete each.local;

@@ -1098,7 +1098,7 @@ Client vectors drive one device through **client steps**. `reference/vectors/ste
 
 ### Client steps
 
-Input: `{device, ids?, actors?, forkGuards?, draws?, actor?, limits?, steps}`.
+Input: `{device, ids?, actors?, forkGuards?, draws?, actor?, limits?, renameDeviceKeys?, steps}`.
 
 - `device`: `{meta?, active, replicas: [Replica]}`, where `active` is the id of the replica the steps act
   on and `meta` is §2.5 `DeviceMeta` `{forkGuard?, pendingSignIn?: {account}}`, present when not empty.
@@ -1136,6 +1136,11 @@ Input: `{device, ids?, actors?, forkGuards?, draws?, actor?, limits?, steps}`.
   - `draws`: CSPRNG draws, each an index below the alphabet's length (§7.1 step 5, D-8).
 - `limits` (optional): constants overriding `constants.json` for the vector, e.g. `{PUSH_MAX_BYTES: 150}`.
   A runner that cannot shrink a named limit fails the vector.
+- `renameDeviceKeys` (optional): the table the runner answers the write map's key hook from (engine.md §7.7 step 1,
+  `renameDeviceKey`), a list of `{product, type, key, to}`. For a mapping of `type` from one id to another, a row of
+  `product` whose key is `key` moves to `to`, or is dropped where `to` is null; `{from}` and `{to}` in `key` and `to`
+  stand for the two ids. The first entry that matches answers; a row no entry matches keeps its key. Without a table
+  the runner installs no key hook, and no vector installs a merge hook, so a row already under a key stays.
 - Every input device is **reachable**: no dead confirmed row (a dead row deletes it, §7.5); every scope
   with confirmed rows has a cursor record; every cursor record's `digest` is the §6.12 sum of its
   scope's confirmed rows, and every staging digest the sum of its staged rows. The JS runner checks
@@ -1546,6 +1551,11 @@ from the previous resolved target to its new one. Later retained commands that s
 target rebind their source arguments to it, even if its id stayed the same. The restore cases in
 `refusal/transport.json` exercise multiple joined targets, legacy prediction recovery, commands
 without predictions and partially restored receipts in both reconnect orders.
+
+Two cases carry a `renameDeviceKeys` table over device rows an act wrote and journaled, keyed by the called run: rows
+move, two rows moving to one key leave it to the first by key, a dropped row goes, a row already under a key one moves
+to stays, and the journal follows each moved row and loses the rows that went; a table that moves a row to a key the
+probe declares no row for throws, and the result changes nothing.
 
 `probe.adopt` resolves a tag, a type that `mark`'s key and `link`'s key parts name, so
 `write/references.json` rewrites key parts through a write map.

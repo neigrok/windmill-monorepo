@@ -1992,6 +1992,1837 @@
     }
   },
   {
+    "name": "a join moves the device rows keyed by the called id where the key table says, the first by key taking a key two rows move to, drops a row it says to drop, keeps a row already under the key one moves to, and the journal follows each row and loses the rows that went",
+    "input": {
+      "device": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "confirmed": {
+              "self/probe": [
+                {
+                  "t": "run",
+                  "id": "run00001",
+                  "life": [
+                    "alive",
+                    "1300:0:srv"
+                  ],
+                  "born": "1300:0:srv",
+                  "f": {
+                    "label": [
+                      "Early",
+                      "1300:0:srv"
+                    ],
+                    "startedAt": [
+                      1300,
+                      "1300:0:srv"
+                    ]
+                  },
+                  "seq": 1,
+                  "rc": 1000,
+                  "ru": 1000
+                }
+              ]
+            },
+            "cursors": {
+              "self/probe": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
+                "digest": "825b67cdcdc976612e2a2b52491b3dbd6be626a4cd7304dfb29e5ebf4aee67e8",
+                "booted": true
+              }
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "commit",
+          "scope": "self/probe",
+          "changes": [
+            {
+              "op": "create",
+              "t": "card",
+              "id": "card0001",
+              "f": {
+                "title": "Plan"
+              }
+            }
+          ],
+          "opts": {
+            "local": {
+              "picture:run00001-c": {
+                "lap": 1
+              }
+            }
+          },
+          "deviceNow": 4999
+        },
+        {
+          "op": "commitAct",
+          "deviceNow": 5000,
+          "segments": [
+            {
+              "scope": "self/probe",
+              "changes": [
+                {
+                  "op": "update",
+                  "t": "card",
+                  "id": "card0001",
+                  "f": {
+                    "title": "Race"
+                  }
+                }
+              ],
+              "opts": {
+                "local": {
+                  "picture:run00009": {
+                    "lap": 2
+                  },
+                  "picture:run00009-a": {
+                    "lap": 3
+                  },
+                  "picture:run00009-b": {
+                    "lap": 4
+                  },
+                  "picture:run00009-c": {
+                    "lap": 5
+                  },
+                  "picture:other0001": {
+                    "lap": 9
+                  }
+                }
+              }
+            },
+            {
+              "scope": "self/probe",
+              "changes": [],
+              "opts": {
+                "cmd": {
+                  "name": "probe.start",
+                  "args": {
+                    "id": "run00009",
+                    "startedAt": 5000,
+                    "join": true
+                  }
+                },
+                "predict": [
+                  {
+                    "op": "create",
+                    "t": "run",
+                    "id": "run00009",
+                    "f": {
+                      "startedAt": 5000
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "opts": {
+            "undo": {
+              "version": 1,
+              "local": [
+                "picture:run00009",
+                "picture:run00009-a",
+                "picture:run00009-b",
+                "picture:run00009-c"
+              ],
+              "segments": [
+                {
+                  "index": 0,
+                  "recipes": [
+                    {
+                      "kind": "fields",
+                      "restoreCommand": "probe.restore",
+                      "targets": [
+                        {
+                          "target": {
+                            "scope": "self/probe",
+                            "t": "card",
+                            "id": "card0001",
+                            "slot": {
+                              "kind": "field",
+                              "name": "title"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "op": "push",
+          "deviceNow": 5000
+        },
+        {
+          "op": "pushResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5010,
+              "epoch": "ep-1",
+              "as": "A",
+              "lastN": 1,
+              "results": [
+                {
+                  "n": 1,
+                  "s": "ok",
+                  "seq": 2,
+                  "write": [],
+                  "detail": {
+                    "windmillKit": {
+                      "v": 1,
+                      "effects": [
+                        {
+                          "scope": "self/probe",
+                          "beforeSeq": 1,
+                          "seq": 2,
+                          "rows": [
+                            {
+                              "t": "card",
+                              "id": "card0001",
+                              "beforeRowSeq": null,
+                              "rowSeq": 2,
+                              "slots": [
+                                {
+                                  "slot": {
+                                    "kind": "born"
+                                  },
+                                  "version": {
+                                    "kind": "stamp",
+                                    "stamp": "4999:0:r_aaaaaaaaaaaa"
+                                  }
+                                },
+                                {
+                                  "slot": {
+                                    "kind": "life"
+                                  },
+                                  "version": {
+                                    "kind": "stamp",
+                                    "stamp": "4999:0:r_aaaaaaaaaaaa"
+                                  }
+                                },
+                                {
+                                  "slot": {
+                                    "kind": "field",
+                                    "name": "title"
+                                  },
+                                  "version": {
+                                    "kind": "stamp",
+                                    "stamp": "4999:0:r_aaaaaaaaaaaa"
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "deviceNow": 5011,
+          "tSend": 5000,
+          "tRecv": 5011
+        },
+        {
+          "op": "push",
+          "deviceNow": 5012
+        },
+        {
+          "op": "pushResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5020,
+              "epoch": "ep-1",
+              "as": "A",
+              "lastN": 2,
+              "results": [
+                {
+                  "n": 2,
+                  "s": "ok",
+                  "seq": 3,
+                  "write": [],
+                  "detail": {
+                    "windmillKit": {
+                      "v": 1,
+                      "effects": [
+                        {
+                          "scope": "self/probe",
+                          "beforeSeq": 2,
+                          "seq": 3,
+                          "rows": [
+                            {
+                              "t": "card",
+                              "id": "card0001",
+                              "beforeRowSeq": 2,
+                              "rowSeq": 3,
+                              "slots": [
+                                {
+                                  "slot": {
+                                    "kind": "field",
+                                    "name": "title"
+                                  },
+                                  "version": {
+                                    "kind": "stamp",
+                                    "stamp": "5016:0:r_aaaaaaaaaaaa"
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "deviceNow": 5021,
+          "tSend": 5012,
+          "tRecv": 5021
+        },
+        {
+          "op": "push",
+          "deviceNow": 5022
+        },
+        {
+          "op": "pushResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5030,
+              "epoch": "ep-1",
+              "as": "A",
+              "lastN": 3,
+              "results": [
+                {
+                  "n": 3,
+                  "s": "ok",
+                  "seq": 3,
+                  "write": [
+                    {
+                      "t": "run",
+                      "id": "run00001",
+                      "from": "run00009",
+                      "born": "1300:0:srv"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "deviceNow": 5031,
+          "tSend": 5022,
+          "tRecv": 5031
+        }
+      ],
+      "renameDeviceKeys": [
+        {
+          "product": "probe",
+          "type": "run",
+          "key": "picture:{from}",
+          "to": "picture:{to}"
+        },
+        {
+          "product": "probe",
+          "type": "run",
+          "key": "picture:{from}-a",
+          "to": "picture:{to}"
+        },
+        {
+          "product": "probe",
+          "type": "run",
+          "key": "picture:{from}-b",
+          "to": null
+        },
+        {
+          "product": "probe",
+          "type": "run",
+          "key": "picture:{from}-c",
+          "to": "picture:{to}-c"
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        {
+          "localIds": [
+            "g1/0"
+          ],
+          "retired": [],
+          "stamp": "4999:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "gestureId": "g2",
+          "segments": [
+            {
+              "scope": "self/probe",
+              "stamp": "5000:0:r_aaaaaaaaaaaa",
+              "localIds": [
+                "g2/0"
+              ],
+              "ids": [
+                "card0001"
+              ]
+            },
+            {
+              "scope": "self/probe",
+              "stamp": "5000:1:r_aaaaaaaaaaaa",
+              "localIds": [
+                "g2/1"
+              ],
+              "ids": []
+            }
+          ],
+          "retired": [],
+          "superseded": [],
+          "releaseAt": null
+        },
+        {
+          "replica": "rp_00000000000000000000000000000001",
+          "account": "A",
+          "ackThrough": 0,
+          "intents": [
+            {
+              "scope": "self/probe",
+              "d": [
+                {
+                  "t": "card",
+                  "id": "card0001",
+                  "born": "4999:0:r_aaaaaaaaaaaa",
+                  "life": [
+                    "alive",
+                    "4999:0:r_aaaaaaaaaaaa"
+                  ],
+                  "f": {
+                    "title": [
+                      "Plan",
+                      "4999:0:r_aaaaaaaaaaaa"
+                    ]
+                  }
+                }
+              ],
+              "gestureId": "g1",
+              "cmd": {
+                "name": "probe.capture",
+                "args": {}
+              },
+              "n": 1
+            }
+          ]
+        },
+        null,
+        {
+          "replica": "rp_00000000000000000000000000000001",
+          "account": "A",
+          "ackThrough": 1,
+          "intents": [
+            {
+              "scope": "self/probe",
+              "d": [
+                {
+                  "t": "card",
+                  "id": "card0001",
+                  "born": "4999:0:r_aaaaaaaaaaaa",
+                  "f": {
+                    "title": [
+                      "Race",
+                      "5016:0:r_aaaaaaaaaaaa"
+                    ]
+                  }
+                }
+              ],
+              "cmd": {
+                "name": "probe.capture",
+                "args": {}
+              },
+              "gestureId": "g2",
+              "n": 2
+            }
+          ]
+        },
+        null,
+        {
+          "replica": "rp_00000000000000000000000000000001",
+          "account": "A",
+          "ackThrough": 2,
+          "intents": [
+            {
+              "scope": "self/probe",
+              "cmd": {
+                "name": "probe.start",
+                "args": {
+                  "id": "run00009",
+                  "startedAt": 5000,
+                  "join": true
+                }
+              },
+              "gestureId": "g2",
+              "n": 3
+            }
+          ]
+        },
+        null
+      ],
+      "device": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 4,
+              "hlc": {
+                "ms": 5016,
+                "counter": 0
+              },
+              "hlcHigh": "5016:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "5016:0:r_aaaaaaaaaaaa",
+              "serverOffsetMs": 4,
+              "offsetSamples": [
+                {
+                  "offset": 5,
+                  "rtt": 11
+                },
+                {
+                  "offset": 4,
+                  "rtt": 9
+                },
+                {
+                  "offset": 4,
+                  "rtt": 9
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 3,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 5031,
+                "mono": 5031,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/probe": [
+                {
+                  "t": "run",
+                  "id": "run00001",
+                  "life": [
+                    "alive",
+                    "1300:0:srv"
+                  ],
+                  "born": "1300:0:srv",
+                  "f": {
+                    "label": [
+                      "Early",
+                      "1300:0:srv"
+                    ],
+                    "startedAt": [
+                      1300,
+                      "1300:0:srv"
+                    ]
+                  },
+                  "seq": 1,
+                  "rc": 1000,
+                  "ru": 1000
+                }
+              ]
+            },
+            "cursors": {
+              "self/probe": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
+                "digest": "825b67cdcdc976612e2a2b52491b3dbd6be626a4cd7304dfb29e5ebf4aee67e8",
+                "booted": true
+              }
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "acked",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "4999:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "4999:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "4999:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Plan",
+                          "4999:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1",
+                  "cmd": {
+                    "name": "probe.capture",
+                    "args": {}
+                  },
+                  "n": 1
+                },
+                "predictions": [
+                  {
+                    "scope": "self/probe",
+                    "d": [],
+                    "resultSeq": 2
+                  }
+                ],
+                "n": 1,
+                "digest": "c2704adb8ea33ab90cece77c9c7bc47b954d4086cac91f8d2fead03800b26b49",
+                "resultSeq": 2,
+                "resultEpoch": "ep-1",
+                "writeTargets": [],
+                "acceptedEffects": [
+                  {
+                    "scope": "self/probe",
+                    "beforeSeq": 1,
+                    "seq": 2,
+                    "rows": [
+                      {
+                        "t": "card",
+                        "id": "card0001",
+                        "beforeRowSeq": null,
+                        "rowSeq": 2,
+                        "slots": [
+                          {
+                            "slot": {
+                              "kind": "born"
+                            },
+                            "version": {
+                              "kind": "stamp",
+                              "stamp": "4999:0:r_aaaaaaaaaaaa"
+                            }
+                          },
+                          {
+                            "slot": {
+                              "kind": "life"
+                            },
+                            "version": {
+                              "kind": "stamp",
+                              "stamp": "4999:0:r_aaaaaaaaaaaa"
+                            }
+                          },
+                          {
+                            "slot": {
+                              "kind": "field",
+                              "name": "title"
+                            },
+                            "version": {
+                              "kind": "stamp",
+                              "stamp": "4999:0:r_aaaaaaaaaaaa"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "localId": "g2/0",
+                "gestureId": "g2",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "acked",
+                "commitOrder": 2,
+                "releaseAt": 0,
+                "stamp": "5000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "4999:0:r_aaaaaaaaaaaa",
+                      "f": {
+                        "title": [
+                          "Race",
+                          "5016:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "cmd": {
+                    "name": "probe.capture",
+                    "args": {}
+                  },
+                  "gestureId": "g2",
+                  "n": 2
+                },
+                "predictions": [
+                  {
+                    "scope": "self/probe",
+                    "d": [],
+                    "resultSeq": 3
+                  }
+                ],
+                "n": 2,
+                "digest": "3248a4fb0662f4240f9ba092fa6a15378958e77e8bb1f754a947a777010758a4",
+                "resultSeq": 3,
+                "resultEpoch": "ep-1",
+                "writeTargets": [],
+                "acceptedEffects": [
+                  {
+                    "scope": "self/probe",
+                    "beforeSeq": 2,
+                    "seq": 3,
+                    "rows": [
+                      {
+                        "t": "card",
+                        "id": "card0001",
+                        "beforeRowSeq": 2,
+                        "rowSeq": 3,
+                        "slots": [
+                          {
+                            "slot": {
+                              "kind": "field",
+                              "name": "title"
+                            },
+                            "version": {
+                              "kind": "stamp",
+                              "stamp": "5016:0:r_aaaaaaaaaaaa"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "localId": "g2/1",
+                "gestureId": "g2",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "acked",
+                "commitOrder": 3,
+                "releaseAt": 0,
+                "stamp": "5000:1:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "cmd": {
+                    "name": "probe.start",
+                    "args": {
+                      "id": "run00009",
+                      "startedAt": 5000,
+                      "join": true
+                    }
+                  },
+                  "gestureId": "g2",
+                  "n": 3
+                },
+                "predict": [
+                  {
+                    "t": "run",
+                    "id": "run00001",
+                    "born": "1300:0:srv",
+                    "life": [
+                      "alive",
+                      "1300:0:srv"
+                    ],
+                    "f": {
+                      "startedAt": [
+                        5000,
+                        "5000:1:r_aaaaaaaaaaaa"
+                      ]
+                    }
+                  }
+                ],
+                "n": 3,
+                "digest": "b916d0b562f8c61dd55ac805ced12f94a4e49508b58e14dcff552cb33a11dd9b",
+                "resultSeq": 3,
+                "resultEpoch": "ep-1",
+                "writeTargets": [
+                  {
+                    "t": "run",
+                    "from": "run00009",
+                    "id": "run00001",
+                    "born": "1300:0:srv"
+                  }
+                ]
+              }
+            ],
+            "device": {
+              "probe": {
+                "picture:other0001": {
+                  "lap": 9
+                },
+                "picture:run00001": {
+                  "lap": 2
+                },
+                "picture:run00001-c": {
+                  "lap": 1
+                }
+              }
+            },
+            "journal": [
+              {
+                "version": 1,
+                "actId": "g2",
+                "retained": true,
+                "sourceEntries": [
+                  {
+                    "localId": "g2/0",
+                    "originScope": "self/probe",
+                    "recipes": [
+                      {
+                        "kind": "fields",
+                        "restoreCommand": "probe.restore",
+                        "targets": [
+                          {
+                            "target": {
+                              "scope": "self/probe",
+                              "t": "card",
+                              "id": "card0001",
+                              "slot": {
+                                "kind": "field",
+                                "name": "title"
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "preimages": [
+                      {
+                        "target": {
+                          "scope": "self/probe",
+                          "t": "card",
+                          "id": "card0001",
+                          "slot": {
+                            "kind": "field",
+                            "name": "title"
+                          }
+                        },
+                        "value": "Plan",
+                        "rowSeq": 2,
+                        "epoch": "ep-1"
+                      }
+                    ],
+                    "written": [
+                      {
+                        "target": {
+                          "scope": "self/probe",
+                          "t": "card",
+                          "id": "card0001",
+                          "slot": {
+                            "kind": "field",
+                            "name": "title"
+                          }
+                        },
+                        "value": "Race"
+                      }
+                    ],
+                    "attempts": [
+                      {
+                        "epoch": "ep-1",
+                        "n": 2,
+                        "outcome": "ok",
+                        "acceptedEffects": [
+                          {
+                            "scope": "self/probe",
+                            "beforeSeq": 2,
+                            "seq": 3,
+                            "rows": [
+                              {
+                                "t": "card",
+                                "id": "card0001",
+                                "beforeRowSeq": 2,
+                                "rowSeq": 3,
+                                "slots": [
+                                  {
+                                    "slot": {
+                                      "kind": "field",
+                                      "name": "title"
+                                    },
+                                    "version": {
+                                      "kind": "stamp",
+                                      "stamp": "5016:0:r_aaaaaaaaaaaa"
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "local": [
+                  {
+                    "product": "probe",
+                    "key": "picture:run00001",
+                    "before": null,
+                    "written": {
+                      "lap": 2
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "ended": []
+    }
+  },
+  {
+    "name": "a join whose key table moves a row to a key the product declares no row for throws, and the result changes nothing",
+    "input": {
+      "device": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "confirmed": {
+              "self/probe": [
+                {
+                  "t": "run",
+                  "id": "run00001",
+                  "life": [
+                    "alive",
+                    "1300:0:srv"
+                  ],
+                  "born": "1300:0:srv",
+                  "f": {
+                    "label": [
+                      "Early",
+                      "1300:0:srv"
+                    ],
+                    "startedAt": [
+                      1300,
+                      "1300:0:srv"
+                    ]
+                  },
+                  "seq": 1,
+                  "rc": 1000,
+                  "ru": 1000
+                }
+              ]
+            },
+            "cursors": {
+              "self/probe": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
+                "digest": "825b67cdcdc976612e2a2b52491b3dbd6be626a4cd7304dfb29e5ebf4aee67e8",
+                "booted": true
+              }
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "commit",
+          "scope": "self/probe",
+          "changes": [
+            {
+              "op": "create",
+              "t": "card",
+              "id": "card0001",
+              "f": {
+                "title": "Plan"
+              }
+            }
+          ],
+          "opts": {
+            "local": {
+              "picture:run00001-c": {
+                "lap": 1
+              }
+            }
+          },
+          "deviceNow": 4999
+        },
+        {
+          "op": "commitAct",
+          "deviceNow": 5000,
+          "segments": [
+            {
+              "scope": "self/probe",
+              "changes": [
+                {
+                  "op": "update",
+                  "t": "card",
+                  "id": "card0001",
+                  "f": {
+                    "title": "Race"
+                  }
+                }
+              ],
+              "opts": {
+                "local": {
+                  "picture:run00009": {
+                    "lap": 2
+                  },
+                  "picture:run00009-a": {
+                    "lap": 3
+                  },
+                  "picture:run00009-b": {
+                    "lap": 4
+                  },
+                  "picture:run00009-c": {
+                    "lap": 5
+                  },
+                  "picture:other0001": {
+                    "lap": 9
+                  }
+                }
+              }
+            },
+            {
+              "scope": "self/probe",
+              "changes": [],
+              "opts": {
+                "cmd": {
+                  "name": "probe.start",
+                  "args": {
+                    "id": "run00009",
+                    "startedAt": 5000,
+                    "join": true
+                  }
+                },
+                "predict": [
+                  {
+                    "op": "create",
+                    "t": "run",
+                    "id": "run00009",
+                    "f": {
+                      "startedAt": 5000
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "opts": {
+            "undo": {
+              "version": 1,
+              "local": [
+                "picture:run00009",
+                "picture:run00009-a",
+                "picture:run00009-b",
+                "picture:run00009-c"
+              ],
+              "segments": [
+                {
+                  "index": 0,
+                  "recipes": [
+                    {
+                      "kind": "fields",
+                      "restoreCommand": "probe.restore",
+                      "targets": [
+                        {
+                          "target": {
+                            "scope": "self/probe",
+                            "t": "card",
+                            "id": "card0001",
+                            "slot": {
+                              "kind": "field",
+                              "name": "title"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "op": "push",
+          "deviceNow": 5000
+        },
+        {
+          "op": "pushResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5010,
+              "epoch": "ep-1",
+              "as": "A",
+              "lastN": 1,
+              "results": [
+                {
+                  "n": 1,
+                  "s": "ok",
+                  "seq": 2,
+                  "write": [],
+                  "detail": {
+                    "windmillKit": {
+                      "v": 1,
+                      "effects": [
+                        {
+                          "scope": "self/probe",
+                          "beforeSeq": 1,
+                          "seq": 2,
+                          "rows": [
+                            {
+                              "t": "card",
+                              "id": "card0001",
+                              "beforeRowSeq": null,
+                              "rowSeq": 2,
+                              "slots": [
+                                {
+                                  "slot": {
+                                    "kind": "born"
+                                  },
+                                  "version": {
+                                    "kind": "stamp",
+                                    "stamp": "4999:0:r_aaaaaaaaaaaa"
+                                  }
+                                },
+                                {
+                                  "slot": {
+                                    "kind": "life"
+                                  },
+                                  "version": {
+                                    "kind": "stamp",
+                                    "stamp": "4999:0:r_aaaaaaaaaaaa"
+                                  }
+                                },
+                                {
+                                  "slot": {
+                                    "kind": "field",
+                                    "name": "title"
+                                  },
+                                  "version": {
+                                    "kind": "stamp",
+                                    "stamp": "4999:0:r_aaaaaaaaaaaa"
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "deviceNow": 5011,
+          "tSend": 5000,
+          "tRecv": 5011
+        },
+        {
+          "op": "push",
+          "deviceNow": 5012
+        },
+        {
+          "op": "pushResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5020,
+              "epoch": "ep-1",
+              "as": "A",
+              "lastN": 2,
+              "results": [
+                {
+                  "n": 2,
+                  "s": "ok",
+                  "seq": 3,
+                  "write": [],
+                  "detail": {
+                    "windmillKit": {
+                      "v": 1,
+                      "effects": [
+                        {
+                          "scope": "self/probe",
+                          "beforeSeq": 2,
+                          "seq": 3,
+                          "rows": [
+                            {
+                              "t": "card",
+                              "id": "card0001",
+                              "beforeRowSeq": 2,
+                              "rowSeq": 3,
+                              "slots": [
+                                {
+                                  "slot": {
+                                    "kind": "field",
+                                    "name": "title"
+                                  },
+                                  "version": {
+                                    "kind": "stamp",
+                                    "stamp": "5016:0:r_aaaaaaaaaaaa"
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "deviceNow": 5021,
+          "tSend": 5012,
+          "tRecv": 5021
+        },
+        {
+          "op": "push",
+          "deviceNow": 5022
+        },
+        {
+          "op": "pushResponse",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5030,
+              "epoch": "ep-1",
+              "as": "A",
+              "lastN": 3,
+              "results": [
+                {
+                  "n": 3,
+                  "s": "ok",
+                  "seq": 3,
+                  "write": [
+                    {
+                      "t": "run",
+                      "id": "run00001",
+                      "from": "run00009",
+                      "born": "1300:0:srv"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "deviceNow": 5031,
+          "tSend": 5022,
+          "tRecv": 5031
+        }
+      ],
+      "renameDeviceKeys": [
+        {
+          "product": "probe",
+          "type": "run",
+          "key": "picture:{from}",
+          "to": "nowhere:{from}"
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        {
+          "localIds": [
+            "g1/0"
+          ],
+          "retired": [],
+          "stamp": "4999:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "gestureId": "g2",
+          "segments": [
+            {
+              "scope": "self/probe",
+              "stamp": "5000:0:r_aaaaaaaaaaaa",
+              "localIds": [
+                "g2/0"
+              ],
+              "ids": [
+                "card0001"
+              ]
+            },
+            {
+              "scope": "self/probe",
+              "stamp": "5000:1:r_aaaaaaaaaaaa",
+              "localIds": [
+                "g2/1"
+              ],
+              "ids": []
+            }
+          ],
+          "retired": [],
+          "superseded": [],
+          "releaseAt": null
+        },
+        {
+          "replica": "rp_00000000000000000000000000000001",
+          "account": "A",
+          "ackThrough": 0,
+          "intents": [
+            {
+              "scope": "self/probe",
+              "d": [
+                {
+                  "t": "card",
+                  "id": "card0001",
+                  "born": "4999:0:r_aaaaaaaaaaaa",
+                  "life": [
+                    "alive",
+                    "4999:0:r_aaaaaaaaaaaa"
+                  ],
+                  "f": {
+                    "title": [
+                      "Plan",
+                      "4999:0:r_aaaaaaaaaaaa"
+                    ]
+                  }
+                }
+              ],
+              "gestureId": "g1",
+              "cmd": {
+                "name": "probe.capture",
+                "args": {}
+              },
+              "n": 1
+            }
+          ]
+        },
+        null,
+        {
+          "replica": "rp_00000000000000000000000000000001",
+          "account": "A",
+          "ackThrough": 1,
+          "intents": [
+            {
+              "scope": "self/probe",
+              "d": [
+                {
+                  "t": "card",
+                  "id": "card0001",
+                  "born": "4999:0:r_aaaaaaaaaaaa",
+                  "f": {
+                    "title": [
+                      "Race",
+                      "5016:0:r_aaaaaaaaaaaa"
+                    ]
+                  }
+                }
+              ],
+              "cmd": {
+                "name": "probe.capture",
+                "args": {}
+              },
+              "gestureId": "g2",
+              "n": 2
+            }
+          ]
+        },
+        null,
+        {
+          "replica": "rp_00000000000000000000000000000001",
+          "account": "A",
+          "ackThrough": 2,
+          "intents": [
+            {
+              "scope": "self/probe",
+              "cmd": {
+                "name": "probe.start",
+                "args": {
+                  "id": "run00009",
+                  "startedAt": 5000,
+                  "join": true
+                }
+              },
+              "gestureId": "g2",
+              "n": 3
+            }
+          ]
+        },
+        {
+          "throws": true
+        }
+      ],
+      "device": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 4,
+              "hlc": {
+                "ms": 5016,
+                "counter": 0
+              },
+              "hlcHigh": "5016:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "5016:0:r_aaaaaaaaaaaa",
+              "serverOffsetMs": 4,
+              "offsetSamples": [
+                {
+                  "offset": 5,
+                  "rtt": 11
+                },
+                {
+                  "offset": 4,
+                  "rtt": 9
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 2,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 5021,
+                "mono": 5021,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/probe": [
+                {
+                  "t": "run",
+                  "id": "run00001",
+                  "life": [
+                    "alive",
+                    "1300:0:srv"
+                  ],
+                  "born": "1300:0:srv",
+                  "f": {
+                    "label": [
+                      "Early",
+                      "1300:0:srv"
+                    ],
+                    "startedAt": [
+                      1300,
+                      "1300:0:srv"
+                    ]
+                  },
+                  "seq": 1,
+                  "rc": 1000,
+                  "ru": 1000
+                }
+              ]
+            },
+            "cursors": {
+              "self/probe": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
+                "digest": "825b67cdcdc976612e2a2b52491b3dbd6be626a4cd7304dfb29e5ebf4aee67e8",
+                "booted": true
+              }
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "acked",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "4999:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "4999:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "4999:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Plan",
+                          "4999:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1",
+                  "cmd": {
+                    "name": "probe.capture",
+                    "args": {}
+                  },
+                  "n": 1
+                },
+                "predictions": [
+                  {
+                    "scope": "self/probe",
+                    "d": [],
+                    "resultSeq": 2
+                  }
+                ],
+                "n": 1,
+                "digest": "c2704adb8ea33ab90cece77c9c7bc47b954d4086cac91f8d2fead03800b26b49",
+                "resultSeq": 2,
+                "resultEpoch": "ep-1",
+                "writeTargets": [],
+                "acceptedEffects": [
+                  {
+                    "scope": "self/probe",
+                    "beforeSeq": 1,
+                    "seq": 2,
+                    "rows": [
+                      {
+                        "t": "card",
+                        "id": "card0001",
+                        "beforeRowSeq": null,
+                        "rowSeq": 2,
+                        "slots": [
+                          {
+                            "slot": {
+                              "kind": "born"
+                            },
+                            "version": {
+                              "kind": "stamp",
+                              "stamp": "4999:0:r_aaaaaaaaaaaa"
+                            }
+                          },
+                          {
+                            "slot": {
+                              "kind": "life"
+                            },
+                            "version": {
+                              "kind": "stamp",
+                              "stamp": "4999:0:r_aaaaaaaaaaaa"
+                            }
+                          },
+                          {
+                            "slot": {
+                              "kind": "field",
+                              "name": "title"
+                            },
+                            "version": {
+                              "kind": "stamp",
+                              "stamp": "4999:0:r_aaaaaaaaaaaa"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "localId": "g2/0",
+                "gestureId": "g2",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "acked",
+                "commitOrder": 2,
+                "releaseAt": 0,
+                "stamp": "5000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "4999:0:r_aaaaaaaaaaaa",
+                      "f": {
+                        "title": [
+                          "Race",
+                          "5016:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "cmd": {
+                    "name": "probe.capture",
+                    "args": {}
+                  },
+                  "gestureId": "g2",
+                  "n": 2
+                },
+                "predictions": [
+                  {
+                    "scope": "self/probe",
+                    "d": [],
+                    "resultSeq": 3
+                  }
+                ],
+                "n": 2,
+                "digest": "3248a4fb0662f4240f9ba092fa6a15378958e77e8bb1f754a947a777010758a4",
+                "resultSeq": 3,
+                "resultEpoch": "ep-1",
+                "writeTargets": [],
+                "acceptedEffects": [
+                  {
+                    "scope": "self/probe",
+                    "beforeSeq": 2,
+                    "seq": 3,
+                    "rows": [
+                      {
+                        "t": "card",
+                        "id": "card0001",
+                        "beforeRowSeq": 2,
+                        "rowSeq": 3,
+                        "slots": [
+                          {
+                            "slot": {
+                              "kind": "field",
+                              "name": "title"
+                            },
+                            "version": {
+                              "kind": "stamp",
+                              "stamp": "5016:0:r_aaaaaaaaaaaa"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "localId": "g2/1",
+                "gestureId": "g2",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "sent",
+                "commitOrder": 3,
+                "releaseAt": 0,
+                "stamp": "5000:1:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "cmd": {
+                    "name": "probe.start",
+                    "args": {
+                      "id": "run00009",
+                      "startedAt": 5000,
+                      "join": true
+                    }
+                  },
+                  "gestureId": "g2",
+                  "n": 3
+                },
+                "predict": [
+                  {
+                    "t": "run",
+                    "id": "run00009",
+                    "born": "5000:1:r_aaaaaaaaaaaa",
+                    "life": [
+                      "alive",
+                      "5000:1:r_aaaaaaaaaaaa"
+                    ],
+                    "f": {
+                      "startedAt": [
+                        5000,
+                        "5000:1:r_aaaaaaaaaaaa"
+                      ]
+                    }
+                  }
+                ],
+                "n": 3,
+                "digest": "b916d0b562f8c61dd55ac805ced12f94a4e49508b58e14dcff552cb33a11dd9b"
+              }
+            ],
+            "device": {
+              "probe": {
+                "picture:other0001": {
+                  "lap": 9
+                },
+                "picture:run00001-c": {
+                  "lap": 1
+                },
+                "picture:run00009": {
+                  "lap": 2
+                },
+                "picture:run00009-a": {
+                  "lap": 3
+                },
+                "picture:run00009-b": {
+                  "lap": 4
+                },
+                "picture:run00009-c": {
+                  "lap": 5
+                }
+              }
+            },
+            "journal": [
+              {
+                "version": 1,
+                "actId": "g2",
+                "retained": true,
+                "sourceEntries": [
+                  {
+                    "localId": "g2/0",
+                    "originScope": "self/probe",
+                    "recipes": [
+                      {
+                        "kind": "fields",
+                        "restoreCommand": "probe.restore",
+                        "targets": [
+                          {
+                            "target": {
+                              "scope": "self/probe",
+                              "t": "card",
+                              "id": "card0001",
+                              "slot": {
+                                "kind": "field",
+                                "name": "title"
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "preimages": [
+                      {
+                        "target": {
+                          "scope": "self/probe",
+                          "t": "card",
+                          "id": "card0001",
+                          "slot": {
+                            "kind": "field",
+                            "name": "title"
+                          }
+                        },
+                        "value": "Plan",
+                        "rowSeq": 2,
+                        "epoch": "ep-1"
+                      }
+                    ],
+                    "written": [
+                      {
+                        "target": {
+                          "scope": "self/probe",
+                          "t": "card",
+                          "id": "card0001",
+                          "slot": {
+                            "kind": "field",
+                            "name": "title"
+                          }
+                        },
+                        "value": "Race"
+                      }
+                    ],
+                    "attempts": [
+                      {
+                        "epoch": "ep-1",
+                        "n": 2,
+                        "outcome": "ok",
+                        "acceptedEffects": [
+                          {
+                            "scope": "self/probe",
+                            "beforeSeq": 2,
+                            "seq": 3,
+                            "rows": [
+                              {
+                                "t": "card",
+                                "id": "card0001",
+                                "beforeRowSeq": 2,
+                                "rowSeq": 3,
+                                "slots": [
+                                  {
+                                    "slot": {
+                                      "kind": "field",
+                                      "name": "title"
+                                    },
+                                    "version": {
+                                      "kind": "stamp",
+                                      "stamp": "5016:0:r_aaaaaaaaaaaa"
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "local": [
+                  {
+                    "product": "probe",
+                    "key": "picture:run00009",
+                    "before": null,
+                    "written": {
+                      "lap": 2
+                    }
+                  },
+                  {
+                    "product": "probe",
+                    "key": "picture:run00009-a",
+                    "before": null,
+                    "written": {
+                      "lap": 3
+                    }
+                  },
+                  {
+                    "product": "probe",
+                    "key": "picture:run00009-b",
+                    "before": null,
+                    "written": {
+                      "lap": 4
+                    }
+                  },
+                  {
+                    "product": "probe",
+                    "key": "picture:run00009-c",
+                    "before": null,
+                    "written": {
+                      "lap": 5
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "ended": []
+    }
+  },
+  {
     "name": "an entry a join map lengthens past a request alone is refused too-large at numbering, with its notice, and never sent",
     "input": {
       "device": {
