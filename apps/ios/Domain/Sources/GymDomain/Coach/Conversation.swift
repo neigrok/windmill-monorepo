@@ -225,7 +225,7 @@ public enum CoachRules {
 // The codes a call the phone refused carries back (Coach §5, §6.4): the gate's for an ability not offered, not open to
 // the seat or out of its schema's shape, the executor's for an input past a bound beyond the schema, a rule's refusal
 // or a result past `TOOL_RESULT_BYTES`, and the turn's own volume bound.
-public enum AbilityRefusal: String, Sendable, Equatable {
+public enum AbilityRefusal: String, Sendable, Equatable, CaseIterable {
   case notOffered = "not-offered"
   case seatRequired = "seat-required"
   case invalidInput = "invalid-input"

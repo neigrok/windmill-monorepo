@@ -639,7 +639,24 @@ final class CoachCaptures: DesignCapture {
       XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
       return app
     }
-    captureBoard("08.50-coach-ended-interrupted", in: Look.dark) { look in ended("interrupted", thursday, "Interrupted. What arrived is kept.", look) }
+    // The app ended in the round whose stream broke: launched again, the turn reads its round back, finds it gone and ends.
+    captureBoard("08.50-coach-ended-interrupted", in: Look.dark) { look in
+      let app = launchSignedInCoach(look, arguments: ["-coach-board", "interrupted"])
+      ask(thursday, app)
+      XCTAssertTrue(app.descendants(matching: .any)["coach-made-movement"].waitForExistence(timeout: 15))
+      app.terminate(); app.launchArguments.append("-restore-board"); app.launch()
+      openGymFromJournal(app, opensOn: .routines)
+      open(.coach, app)
+      let history = app.buttons["coach-history"]
+      XCTAssertTrue(history.wait(for: \.isHittable, toEqual: true, timeout: 10)); history.tap()
+      let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", thursday)).firstMatch
+      XCTAssertTrue(row.waitForExistence(timeout: 10)); row.tap()
+      let ending = app.staticTexts["coach-ending"]
+      XCTAssertTrue(ending.waitForExistence(timeout: 15))
+      XCTAssertEqual(ending.label, "Interrupted. What arrived is kept.")
+      XCTAssertFalse(app.buttons["coach-stop"].exists)
+      return app
+    }
   }
 
   func testAnsweringOnAnotherDevice() {
@@ -657,7 +674,7 @@ final class CoachCaptures: DesignCapture {
     }
   }
 
-  // The stream drops mid-answer and the turn resumes from the server's snapshot, its step line and Stop as before.
+  // The stream drops mid-answer and the turn reads its round's result from where it broke, its step line and Stop as before.
   func testResume() {
     captureBoard("08.52-coach-resumed", in: Look.dark) { look in
       let app = launchSignedInCoach(look, arguments: ["-coach-board", "resume"])

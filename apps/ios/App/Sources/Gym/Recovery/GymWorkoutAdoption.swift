@@ -8,11 +8,14 @@ import SyncSchema
 @MainActor final class GymBinding: ProductBinding {
   nonisolated let product = "gym"
   weak var gym: GymModel?
+  // Coach, whose running turn ends before the seat it runs under is replaced (Coach engine §5).
+  weak var coach: GymCoach?
   var changingGym: GymModel?
   var seatChanges = 0
   func seatWillChange() async throws {
     if seatChanges == 0 { gym?.workout.flushRack(); changingGym = gym; changingGym?.replicaChanging = true }
     seatChanges += 1
+    await coach?.seatWillChange()
     guard let gym = changingGym else { return }
     if let controller = gym.existingWorkoutActivity {
       controller.seatChanging = true
@@ -25,6 +28,7 @@ import SyncSchema
     catch { gym.report("gym_action", error); throw error }
   }
   func seatChangeFinished() async {
+    coach?.seatChangeFinished()
     seatChanges -= 1
     guard seatChanges == 0 else { return }
     changingGym?.existingWorkoutActivity?.seatChanging = false

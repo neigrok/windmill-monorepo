@@ -46,7 +46,7 @@ NOT_COPY_LABELS = {
     "outcome", "door", "operation", "code", "type", "table", "bundle", "comment", "defaultValue", "path", "method",
     "httpMethod", "scheme", "host", "subsystem", "category", "mediaType", "key", "id", "format", "dateFormat", "extension",
     "prefix", "suiteName", "forHTTPHeaderField", "withExtension", "forResource", "ofType", "room", "reason", "field", "source",
-    "mode", "debugDescription", "forInfoDictionaryKey", "fromTemplate",
+    "mode", "debugDescription", "forInfoDictionaryKey", "fromTemplate", "currency",
 }
 # Tokens after which a `[` opens an array or dictionary, not a subscript.
 OPENS_LITERAL = {"=", "(", ",", ":", "[", "{", "?", "??", "return", "in", "case", "else", "+", "&&", "||", "throw"}

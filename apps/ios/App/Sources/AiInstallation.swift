@@ -1,5 +1,4 @@
 import Foundation
-import SyncSchema
 import Observation
 import Security
 import SyncEngine
@@ -135,12 +134,11 @@ struct KeychainInstallationError: Error {}
   }
 
   func request(_ path: String, method: String = "GET", body: Data? = nil, credential: String? = nil, token: SessionToken? = nil) async throws -> Data {
-    guard let baseURL, ["/v1/ai/installations", "/v1/ai/installations/bind", "/v1/ai/installations/current"].contains(path) || path == "/v1/gym/coach/onboarding" || path.hasPrefix("/v1/gym/coach/onboarding/"),
+    guard let baseURL, ["/v1/ai/installations", "/v1/ai/installations/bind", "/v1/ai/installations/current"].contains(path),
           !path.contains(".."), let url = URL(string: path, relativeTo: baseURL)?.absoluteURL,
           url.host == baseURL.host, url.scheme == baseURL.scheme, url.port == baseURL.port else { throw URLError(.badURL) }
     var request = URLRequest(url: url)
     request.httpMethod = method; request.httpBody = body
-    if path.hasPrefix("/v1/gym/") { request.setValue(String(SyncSchema.version), forHTTPHeaderField: "Sync-Schema") }
     if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
     if let credential { request.setValue(credential, forHTTPHeaderField: "X-Windmill-Installation") }
     if let token { request.setValue("Bearer \(token.value)", forHTTPHeaderField: "Authorization") }

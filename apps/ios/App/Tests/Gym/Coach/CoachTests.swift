@@ -45,7 +45,7 @@ import SyncTesting
     let runtime = try GymModelTests().runtime(telemetry: telemetry, transport: transport, connectivity: connectivity)
     let identity = transport.identity(email: "coach-test@example.com")
     _ = try await runtime.engine.signIn(account: identity.account, token: identity.token)
-    let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry, waits: GymWaits(coachBeat: .milliseconds(5)))
+    let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry)
     let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [CoachTestProtocol.self]
     config.timeoutIntervalForRequest = timeout
     CoachTestProtocol.state.withLock { $0 = .init(reply: reply) }
@@ -152,30 +152,34 @@ import SyncTesting
 
   // Each refusal offers the one door that exists (boards 08.38–08.45): sign-in where the phone's own AI access is spent or
   // belongs to an account, the lifter's own agent where Coach's shared capacity is paused, and nothing where no door helps.
+  // The AI service's codes say the boards' words; no code is the connection gone before the turn began.
   @Test func eachRefusalOffersTheOneDoorThatExists() {
-    for code in ["device_bound", "installation_bound", "invalid_installation"] {
-      #expect(CoachTurnRefusal(code: code) == .installation(code))
-      #expect(CoachTurnRefusal(code: code).recovery(anonymous: true) == .signIn && CoachTurnRefusal(code: code).recovery(anonymous: false) == nil)
+    for code in ["device_bound", "invalid_installation"] {
+      #expect(CoachTurnRefusal(code: code, allowance: nil) == .installation(code))
+      #expect(CoachTurnRefusal(code: code, allowance: nil).recovery(anonymous: true) == .signIn && CoachTurnRefusal(code: code, allowance: nil).recovery(anonymous: false) == nil)
     }
     for shortfall in [AiAllowance.Shortfall.spent, .held, .tooLarge, nil] {
       #expect(CoachTurnRefusal.shortfall(shortfall).recovery(anonymous: true) == .signIn)
       #expect(CoachTurnRefusal.shortfall(shortfall).recovery(anonymous: false) == nil, "Signed in, an allowance that refused the send offers nothing while paid plans are closed")
     }
-    for code in ["free_day_exhausted", "concurrency_exhausted", "unconfigured"] {
-      #expect(CoachTurnRefusal(code: code).recovery(anonymous: true) == nil && CoachTurnRefusal(code: code).recovery(anonymous: false) == nil)
+    for code in ["free_day_exhausted", "concurrency_exhausted"] {
+      #expect(CoachTurnRefusal(code: code, allowance: nil) == .allowance(code))
+      #expect(CoachTurnRefusal(code: code, allowance: nil).recovery(anonymous: true) == nil && CoachTurnRefusal(code: code, allowance: nil).recovery(anonymous: false) == nil)
     }
-    #expect(CoachTurnRefusal(code: "free_month_exhausted", resetsAtMs: 1_793_491_200_000) == .freeMonthExhausted(resetsAtMs: 1_793_491_200_000))
+    let paused = AiAllowance(code: "free_month_exhausted", currency: "USD", period: "calendar_month_utc", tier: "free", configured: true, limit: "0.5",
+                             used: "0", reserved: "0", remaining: "0.5", resetsAtMs: 1_801_440_000_000, budgetResetsAtMs: 1_793_491_200_000)
+    #expect(CoachTurnRefusal(code: "free_month_exhausted", allowance: paused) == .freeMonthExhausted(resetsAtMs: 1_793_491_200_000))
     #expect([CoachTurnRefusal.freeMonthExhausted(resetsAtMs: nil), .rateLimited].map { $0.recovery(anonymous: false) } == [.ownAgent, .ownAgent])
     #expect([CoachTurnRefusal.offline, .logArriving, .updateRequired].map { $0.recovery(anonymous: true) } == [.tryAgain, nil, .update])
-    #expect([CoachTurnRefusal(code: "subject_exhausted"), CoachTurnRefusal(code: "coach-rate-limited"), CoachTurnRefusal(code: "coach-update-required"),
-             CoachTurnRefusal(code: "invalid_installation"), CoachTurnRefusal(code: "coach-busy", status: 503), CoachTurnRefusal(code: "", status: 404),
-             CoachTurnRefusal(code: "funding_required", status: 503)]
-      == [.shortfall(nil), .rateLimited, .updateRequired, .installation("invalid_installation"), .said("coach-busy"), .absent,
-          .said("funding_required")], "funding_required is Talk's refusal, never Coach's")
-    #expect(TurnInterrupted("funding_required").code == "other")
+    let codes: [String?] = [nil, "subject_exhausted", "rate_limited", "busy", "paused", "client-update-required", "not-found", "provider_failed",
+                            "funding_required", "unauthenticated", "anonymous_ai_unavailable"]
+    #expect(codes.map { CoachTurnRefusal(code: $0, allowance: nil) } == [
+      .offline, .shortfall(nil), .rateLimited, .rateLimited, .rateLimited, .updateRequired, .absent, .said("provider_failed"),
+      .said("funding_required"), .said("unauthenticated"), .said("anonymous_ai_unavailable"),
+    ], "funding_required is Talk's refusal, never Coach's")
     #expect([CoachTurnRefusal.shortfall(.held), .allowance("concurrency_exhausted"), .freeMonthExhausted(resetsAtMs: nil), .rateLimited, .absent].map { $0.capped }
       == [true, true, true, true, true])
-    #expect([CoachTurnRefusal.offline, .logArriving, .updateRequired, .installation("device_bound"), .said("coach-busy")].map { $0.capped }
+    #expect([CoachTurnRefusal.offline, .logArriving, .updateRequired, .installation("device_bound"), .said("provider_failed")].map { $0.capped }
       == [false, false, false, false, false])
     #expect([CoachTurnRefusal.offline, .logArriving, .installation("invalid_installation"), .installation("device_bound"), .updateRequired,
              .allowance("concurrency_exhausted")].map(\.sentence) == [
@@ -209,7 +213,7 @@ import SyncTesting
     #expect(try refused("subject_exhausted", remaining: "0.01", reserved: "0") == [tooLarge, nil])
     #expect(try refused("subject_exhausted", remaining: "0.01", reserved: "0.04") == [tooLarge, nil])
     #expect(try refused("ok", remaining: "0.05", reserved: "0") == [tooLarge, nil], "A round too large for a positive balance, as an error frame's allowance reads it")
-    #expect(CoachTurnRefusal(code: "subject_exhausted").sentence == "Your AI allowance has no room for this request.")
+    #expect(CoachTurnRefusal(code: "subject_exhausted", allowance: nil).sentence == "Your AI allowance has no room for this request.")
     #expect(try said("free_day_exhausted", remaining: "0.05", reserved: "0") == ["Coach’s shared free AI capacity is unavailable for today. Signing in does not bypass this limit.", pool])
     #expect(try said("free_month_exhausted", remaining: "0.05", reserved: "0") == ["Coach’s shared free AI capacity is unavailable for this month. Signing in does not bypass this limit.", pool])
     #expect(try said("concurrency_exhausted", remaining: "0.04", reserved: "0.01") == ["Your earlier AI requests hold every slot you have. Each frees when its cost is confirmed, at most 10 minutes after it began.", nil])
@@ -240,17 +244,6 @@ import SyncTesting
     try Data("blocked directory".utf8).write(to: cache.directory)
     coach.edit("Unsaved draft")
     #expect(coach.saved.text == "Unsaved draft" && !coach.asking && coach.error == "Your draft couldn’t be saved. Try again.")
-  }
-  @Test func theDaysCapSaysTheWaitToTheServersMomentRounded() {
-    let waits: [Int64?] = [nil, -5_000, 59_999, 60_000, 89_999, 90_000, 539_999, 570_000, 2_400_000, 3_149_999, 3_150_000,
-                           5_399_999, 5_400_000, 8_640_000]
-    #expect(waits.map { CoachCopy.daily(waitMs: $0) } == [
-      "You can ask again later.", "You can ask again in a minute.", "You can ask again in a minute.",
-      "You can ask again in about 1 minute.", "You can ask again in about 1 minute.", "You can ask again in about 2 minutes.",
-      "You can ask again in about 9 minutes.", "You can ask again in about 10 minutes.", "You can ask again in about 40 minutes.",
-      "You can ask again in about 50 minutes.", "You can ask again in about 1 hour.", "You can ask again in about 1 hour.",
-      "You can ask again in about 2 hours.", "You can ask again in about 2 hours.",
-    ])
   }
   @Test func photoPreparationNormalizesSizeAndRejectsUnsupportedData() throws {
     let format = UIGraphicsImageRendererFormat(); format.scale = 1

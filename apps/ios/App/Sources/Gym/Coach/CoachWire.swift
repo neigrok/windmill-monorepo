@@ -19,18 +19,8 @@ nonisolated enum CoachCopy {
   static let accountChanging = String(localized: "Your account is changing. Your question is kept here.")
   static let absent = String(localized: "This Windmill does not have Coach. You can still read your log.")
   static let unreadableDraft = String(localized: "Your draft couldn’t be read.")
-  // The day's cap, said of the wait to the server's moment: under a minute, then to the nearest minute below 9½, the nearest
-  // five below 52½, and the nearest hour beyond. A refusal that names no moment says only *later*.
-  static func daily(waitMs: Int64?) -> String {
-    guard let waitMs else { return String(localized: "You can ask again later.") }
-    let minutes = Double(waitMs) / 60_000
-    return switch minutes {
-    case ..<1: String(localized: "You can ask again in a minute.")
-    case ..<9.5: String(localized: "You can ask again in about \(Int(minutes.rounded())) minutes.", locale: .app)
-    case ..<52.5: String(localized: "You can ask again in about \(Int((minutes / 5).rounded()) * 5) minutes.", locale: .app)
-    default: String(localized: "You can ask again in about \(Int((minutes / 60).rounded())) hours.", locale: .app)
-    }
-  }
+  // The service's rate limit names no moment, so the cap says only *later*.
+  static let later = String(localized: "You can ask again later.")
   static let confirmRetry = String(localized: "Couldn’t save the routine. Try again.")
   static let draftGone = String(localized: "This draft is no longer available.")
   static let accountChanged = String(localized: "The account changed. Open this again.")
