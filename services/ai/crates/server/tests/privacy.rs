@@ -4,10 +4,11 @@ use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
     config::Config,
-    guards::{Arrivals, Rates, Refusals},
-    pass::{Environment, PassVerifier},
+    guards::{Arrivals, Rates},
+    pass::{Environment, PassRefusal, PassVerifier},
     policy::Policy,
     public_router,
+    refusals::Refusals,
     results::Results,
     telemetry,
 };
@@ -73,7 +74,7 @@ fn result_code(verifier: &PassVerifier, pass: Option<&str>) -> &'static str {
     verifier
         .verify(pass, NOW)
         .map(|_| "ok")
-        .unwrap_or_else(|code| code)
+        .unwrap_or_else(PassRefusal::as_str)
 }
 
 #[test]

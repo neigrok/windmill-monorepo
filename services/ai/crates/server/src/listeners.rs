@@ -1,9 +1,10 @@
-use crate::{config::HEADER_DEADLINE, refusal};
+use crate::{config::HEADER_DEADLINE, refusals::Refusal};
+use ai_domain::StaticCode;
 use axum::{
     Router,
     extract::Request,
     middleware::{self, Next},
-    response::Response,
+    response::{IntoResponse, Response},
 };
 use futures_util::FutureExt;
 use hyper::server::conn::http1;
@@ -65,6 +66,6 @@ pub async fn serve(socket: TcpListener, router: Router, stop: CancellationToken)
 async fn panic_boundary(request: Request, next: Next) -> Response {
     match AssertUnwindSafe(next.run(request)).catch_unwind().await {
         Ok(response) => response,
-        Err(_) => refusal("accounting_unavailable", None),
+        Err(_) => Refusal::Code(StaticCode::AccountingUnavailable).into_response(),
     }
 }

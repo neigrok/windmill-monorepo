@@ -2,10 +2,12 @@ use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
     config::{ANSWERS_TOTAL, CALLS_IN_FLIGHT_MAX, Config, DRAIN, LIVE_SESSIONS_MAX, SWEEP_EVERY},
-    guards::{Arrivals, Rates, Refusals},
+    guards::{Arrivals, Rates},
     internal_router, listeners, now,
     policy::Policy,
-    public_router, report_events,
+    public_router,
+    refusals::Refusals,
+    report_events,
     results::Results,
     telemetry,
 };

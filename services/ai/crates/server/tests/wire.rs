@@ -5,10 +5,11 @@ use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret, TextRequ
 use ai_server::{
     Service,
     config::Config,
-    guards::{Arrivals, Rates, Refusals, Window},
+    guards::{Arrivals, Rates, Window},
     internal_router,
     policy::Policy,
-    public_router, refusal,
+    public_router,
+    refusals::{Refusal, Refusals},
     results::Results,
     wire,
 };
@@ -145,19 +146,13 @@ fn sample_grants() -> Vec<Grant> {
 async fn every_refusal_status_and_whole_body_matches_shared_contract() {
     let fixture = fixtures();
     for case in fixture["refusals"].as_array().unwrap() {
-        let code: &'static str = Box::leak(
-            case["body"]["code"]
-                .as_str()
-                .unwrap()
-                .to_owned()
-                .into_boxed_str(),
-        );
-        let response = refusal(
-            code,
-            (!case["body"]["allowance"].is_null())
-                .then(|| wire::allowance(&free_allowance()))
-                .flatten(),
-        );
+        let response = Refusal::parse(case["body"]["code"].as_str().unwrap())
+            .unwrap()
+            .answer(
+                (!case["body"]["allowance"].is_null())
+                    .then(|| wire::allowance(&free_allowance()))
+                    .flatten(),
+            );
         assert_eq!(
             response.status().as_u16(),
             case["status"].as_u64().unwrap() as u16

@@ -3,7 +3,8 @@ use crate::{
     admission::{self, Admitted, AdmittedCall, Arrived},
     authenticate_token, bearer,
     config::*,
-    refusal, reject, settle,
+    pass::PassRefusal,
+    reject, settle,
     telemetry::{self, WentAway},
     wire,
 };
@@ -252,7 +253,7 @@ fn slice_refusal(error: LedgerError, call: i64, provider: Provider) -> SessionEn
         LedgerError::Unavailable(cause) => {
             telemetry::report_call_failure(
                 "ledger.extend_live",
-                "accounting_unavailable",
+                StaticCode::AccountingUnavailable.as_str(),
                 Some(cause.as_str()),
                 call,
             );
@@ -324,9 +325,9 @@ pub async fn upgrade(
         .collect::<Vec<_>>();
     let header_pass = match bearer(request.headers()) {
         Ok(token) => token,
-        Err(code) => {
-            service.refusals.count(code, None);
-            return refusal(code, None);
+        Err(refusal) => {
+            service.refusals.count(refusal, None);
+            return refusal.into_response();
         }
     };
     if !has_protocol
@@ -334,13 +335,13 @@ pub async fn upgrade(
         || (header_pass.is_some() && !offered_passes.is_empty())
         || protocols.len() > 1 + offered_passes.len()
     {
-        service.refusals.count("pass_malformed", None);
-        return refusal("pass_malformed", None);
+        service.refusals.count(PassRefusal::Malformed, None);
+        return PassRefusal::Malformed.into_response();
     }
     let token = header_pass.or(offered_passes.first().copied());
     let identity = match authenticate_token(&service, token) {
         Ok(identity) => identity,
-        Err(code) => return refusal(code, None),
+        Err(refusal) => return refusal.into_response(),
     };
     let label = service.policy.tiers.label(
         &url::form_urlencoded::parse(request.uri().query().unwrap_or("").as_bytes())
@@ -542,7 +543,7 @@ async fn session(
             .await
             .ok()
             .and_then(|value| wire::allowance(&value));
-            let message = json!({"type":"failed","code":"provider_unavailable","text":"","seconds":0,"charged":charged.map(NanoUsd::usd),"allowance":allowance});
+            let message = json!({"type":"failed","code":StaticCode::ProviderUnavailable.as_str(),"text":"","seconds":0,"charged":charged.map(NanoUsd::usd),"allowance":allowance});
             service
                 .results
                 .push(&entry, "failed", message.clone(), true);

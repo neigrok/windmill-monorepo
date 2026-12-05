@@ -1,6 +1,4 @@
-use crate::{
-    Service, arriving_body, authenticate, config::*, principal_key, read_rate, refusal, reject,
-};
+use crate::{Service, arriving_body, authenticate, config::*, principal_key, read_rate, reject};
 use ai_domain::{CallerId, StaticCode};
 use ai_providers::{Image, MAX_TEXT_BODY, Message, Part, TextRequest};
 use axum::{
@@ -223,7 +221,7 @@ pub async fn upload(
 ) -> Response {
     let identity = match authenticate(&service, request.headers()) {
         Ok(identity) => identity,
-        Err(code) => return refusal(code, None),
+        Err(refusal) => return refusal.into_response(),
     };
     if !read_rate(&service, &identity) {
         return reject(

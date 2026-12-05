@@ -6,6 +6,7 @@ pub mod live;
 pub mod pass;
 pub mod pictures;
 pub mod policy;
+pub mod refusals;
 pub mod results;
 pub mod telemetry;
 pub mod wire;
@@ -30,10 +31,12 @@ use axum::{
 };
 use config::*;
 use futures_util::{StreamExt, stream};
-use guards::{Arrivals, Intake, Rates, Refusals, Window};
+use guards::{Arrivals, Intake, Rates, Window};
+use pass::PassRefusal;
 use policy::Policy;
+use refusals::{Refusal, Refusals};
 use results::{LastMessage, ResultEntry, Results};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::{
     collections::HashSet,
     convert::Infallible,
@@ -111,7 +114,11 @@ pub async fn database<T>(
         Ok(value) => Ok(value),
         Err(LedgerError::Refused(code)) => Err(code),
         Err(LedgerError::Unavailable(cause)) => {
-            telemetry::report_failure(operation, "accounting_unavailable", Some(cause.as_str()));
+            telemetry::report_failure(
+                operation,
+                StaticCode::AccountingUnavailable.as_str(),
+                Some(cause.as_str()),
+            );
             Err(StaticCode::AccountingUnavailable)
         }
     }
@@ -134,7 +141,7 @@ pub async fn lifecycle(service: &Service) -> Result<tokio::sync::MutexGuard<'_, 
         .map_err(|_| {
             telemetry::report_failure(
                 "ledger.lifecycle",
-                "accounting_unavailable",
+                StaticCode::AccountingUnavailable.as_str(),
                 Some(Cause::Deadline.as_str()),
             );
             StaticCode::AccountingUnavailable
@@ -148,7 +155,7 @@ pub async fn ledger_ready(ledger: &Ledger) -> bool {
     if !ready {
         telemetry::report_failure(
             "ledger.lock",
-            "accounting_unavailable",
+            StaticCode::AccountingUnavailable.as_str(),
             Some(Cause::LockNotHeld.as_str()),
         );
     }
@@ -185,7 +192,7 @@ pub fn public_router(service: Arc<Service>) -> Router {
         .route("/v1/calls/{callId}", get(status))
         .route("/v1/allowance", get(allowance))
         .route("/v1/pictures/{pictureId}", put(pictures::upload))
-        .fallback(|| async { refusal("call_unknown", None) })
+        .fallback(|| async { Refusal::Code(StaticCode::CallUnknown) })
         .layer(middleware::from_fn_with_state(service.clone(), no_store))
         .with_state(service)
 }
@@ -205,8 +212,6 @@ pub fn internal_router(service: Arc<Service>) -> Router {
         .with_state(service)
 }
 
-#[derive(Clone)]
-struct RefusalCode(&'static str);
 #[derive(Clone)]
 struct RefusalLine {
     operation: &'static str,
@@ -249,8 +254,8 @@ async fn no_store(State(service): State<Arc<Service>>, request: Request, next: N
     if route == "/v1/pictures/{pictureId}" {
         let outcome = response
             .extensions()
-            .get::<RefusalCode>()
-            .map_or("ok", |code| code.0);
+            .get::<Refusal>()
+            .map_or(StaticCode::Ok.as_str(), |refusal| refusal.as_str());
         tracing::info!(
             operation = "picture.upload",
             product = "ai",
@@ -267,10 +272,10 @@ async fn no_store(State(service): State<Arc<Service>>, request: Request, next: N
             .or_else(|| {
                 response
                     .extensions()
-                    .get::<RefusalCode>()
-                    .map(|value| value.0)
+                    .get::<Refusal>()
+                    .map(|refusal| refusal.as_str())
             })
-            .unwrap_or("invalid_request");
+            .unwrap_or(StaticCode::InvalidRequest.as_str());
         tracing::info!(
             operation,
             product = "ai",
@@ -322,10 +327,10 @@ async fn no_store(State(service): State<Arc<Service>>, request: Request, next: N
     response
 }
 
-pub fn bearer(headers: &HeaderMap) -> Result<Option<&str>, &'static str> {
+pub fn bearer(headers: &HeaderMap) -> Result<Option<&str>, PassRefusal> {
     let values: Vec<_> = headers.get_all(header::AUTHORIZATION).iter().collect();
     if values.len() > 1 {
-        return Err("pass_malformed");
+        return Err(PassRefusal::Malformed);
     }
     match values.first() {
         None => Ok(None),
@@ -335,27 +340,24 @@ pub fn bearer(headers: &HeaderMap) -> Result<Option<&str>, &'static str> {
             .and_then(|value| value.strip_prefix("Bearer "))
             .filter(|value| !value.is_empty())
             .map(Some)
-            .ok_or("pass_signature"),
+            .ok_or(PassRefusal::Signature),
     }
 }
 
-pub fn authenticate(service: &Service, headers: &HeaderMap) -> Result<Identity, &'static str> {
-    let token = bearer(headers).inspect_err(|code| {
-        service.refusals.count(code, None);
+pub fn authenticate(service: &Service, headers: &HeaderMap) -> Result<Identity, PassRefusal> {
+    let token = bearer(headers).inspect_err(|refusal| {
+        service.refusals.count(*refusal, None);
     })?;
     authenticate_token(service, token)
 }
 
-pub fn authenticate_token(
-    service: &Service,
-    token: Option<&str>,
-) -> Result<Identity, &'static str> {
+pub fn authenticate_token(service: &Service, token: Option<&str>) -> Result<Identity, PassRefusal> {
     let claims = service
         .config
         .verifier
         .verify(token, service.now())
-        .inspect_err(|code| {
-            service.refusals.count(code, None);
+        .inspect_err(|refusal| {
+            service.refusals.count(*refusal, None);
         })?;
     Ok(wire::identity(claims))
 }
@@ -409,8 +411,8 @@ pub fn report_events(events: Vec<LedgerEvent>, duration: Duration) {
                     duration_ms,
                     "write"
                 );
-                if outcome == "owner_grant_cap" {
-                    telemetry::report_failure("grant.owner", "owner_grant_cap", None);
+                if outcome == StaticCode::OwnerGrantCap.as_str() {
+                    telemetry::report_failure("grant.owner", outcome, None);
                 }
             }
             LedgerEvent::InstallationBind { outcome } => {
@@ -422,8 +424,8 @@ pub fn report_events(events: Vec<LedgerEvent>, duration: Duration) {
                     duration_ms,
                     "write"
                 );
-                if outcome == "binding_contradiction" {
-                    telemetry::report_failure("installation.bind", "binding_contradiction", None);
+                if outcome == StaticCode::BindingContradiction.as_str() {
+                    telemetry::report_failure("installation.bind", outcome, None);
                 }
             }
             LedgerEvent::SweepEnd { call_id, state } => {
@@ -464,32 +466,6 @@ pub fn report_events(events: Vec<LedgerEvent>, duration: Duration) {
     }
 }
 
-pub fn refusal(code: &'static str, allowance: Option<Value>) -> Response {
-    let status = match code {
-        "pass_missing" | "pass_signature" | "pass_audience" | "pass_malformed" | "pass_expired" => {
-            StatusCode::UNAUTHORIZED
-        }
-        "funding_required" | "device_bound" => StatusCode::FORBIDDEN,
-        "call_unknown" | "not_found" => StatusCode::NOT_FOUND,
-        "conflict" => StatusCode::CONFLICT,
-        "result_gone" | "picture_gone" => StatusCode::GONE,
-        "too_large" => StatusCode::PAYLOAD_TOO_LARGE,
-        "subject_exhausted"
-        | "free_month_exhausted"
-        | "free_day_exhausted"
-        | "background_exhausted"
-        | "concurrency_exhausted"
-        | "rate_limited" => StatusCode::TOO_MANY_REQUESTS,
-        "busy" | "paused" | "accounting_unavailable" | "provider_unavailable" => {
-            StatusCode::SERVICE_UNAVAILABLE
-        }
-        _ => StatusCode::BAD_REQUEST,
-    };
-    let mut response = (status, Json(json!({"code":code,"allowance":allowance}))).into_response();
-    response.extensions_mut().insert(RefusalCode(code));
-    response
-}
-
 pub async fn reject(
     service: &Service,
     identity: &Identity,
@@ -510,10 +486,8 @@ pub async fn reject(
     } else {
         None
     };
-    let mut response = refusal(
-        code.wire().as_str(),
-        allowance.as_ref().and_then(wire::allowance),
-    );
+    let mut response =
+        Refusal::Code(code.wire()).answer(allowance.as_ref().and_then(wire::allowance));
     if !counted {
         response.extensions_mut().insert(RefusalLine {
             operation,
@@ -603,7 +577,7 @@ async fn health(State(service): State<Arc<Service>>) -> Response {
 async fn allowance(State(service): State<Arc<Service>>, request: Request) -> Response {
     let identity = match authenticate(&service, request.headers()) {
         Ok(value) => value,
-        Err(code) => return refusal(code, None),
+        Err(refusal) => return refusal.into_response(),
     };
     if !read_rate(&service, &identity) {
         return reject(
@@ -646,7 +620,7 @@ async fn status(
 ) -> Response {
     let identity = match authenticate(&service, request.headers()) {
         Ok(value) => value,
-        Err(code) => return refusal(code, None),
+        Err(refusal) => return refusal.into_response(),
     };
     if !read_rate(&service, &identity) {
         return reject(&service, &identity, StaticCode::RateLimited, "call.read").await;
@@ -677,7 +651,7 @@ async fn result(
 ) -> Response {
     let identity = match authenticate(&service, request.headers()) {
         Ok(value) => value,
-        Err(code) => return refusal(code, None),
+        Err(refusal) => return refusal.into_response(),
     };
     if !read_rate(&service, &identity) {
         return reject(&service, &identity, StaticCode::RateLimited, "call.result").await;
@@ -812,7 +786,7 @@ async fn serve_text(
 ) -> Response {
     let identity = match authenticate(&service, request.headers()) {
         Ok(value) => value,
-        Err(code) => return refusal(code, None),
+        Err(refusal) => return refusal.into_response(),
     };
     let candidate = match admission::arrive(&service, &identity, id, Capability::Text).await {
         Ok(Arrived::New(candidate)) => candidate,
@@ -1185,7 +1159,12 @@ pub async fn settle(
                     settlement.charge = Charge::Assumed;
                 }
                 Err(LedgerError::Refused(StaticCode::CallUnknown)) => {
-                    telemetry::report_call_failure("ledger.settle", "call_unknown", None, call.id);
+                    telemetry::report_call_failure(
+                        "ledger.settle",
+                        StaticCode::CallUnknown.as_str(),
+                        None,
+                        call.id,
+                    );
                     drop(active);
                     if let Some(sender) = sender.take() {
                         let _ = sender.send(None);
@@ -1206,7 +1185,7 @@ pub async fn settle(
                 Err(LedgerError::Unavailable(cause)) if !reported => {
                     telemetry::report_failure(
                         "ledger.settle",
-                        "accounting_unavailable",
+                        StaticCode::AccountingUnavailable.as_str(),
                         Some(cause.as_str()),
                     );
                     reported = true;
@@ -1242,13 +1221,13 @@ async fn fund(
     request: Request,
 ) -> Response {
     if !internal_authorized(&service, request.headers(), true) {
-        return refusal("pass_signature", None);
+        return PassRefusal::Signature.into_response();
     }
     let value = match body(request, 65536, None).await.and_then(|bytes| {
         serde_json::from_slice::<wire::FundRequest>(&bytes).map_err(|_| StaticCode::InvalidRequest)
     }) {
         Ok(value) => value,
-        Err(code) => return refusal(code.as_str(), None),
+        Err(code) => return Refusal::Code(code).into_response(),
     };
     let fund = match Plan::parse(&value.plan).and_then(|plan| {
         Ok(Fund {
@@ -1259,7 +1238,7 @@ async fn fund(
         })
     }) {
         Ok(value) => value,
-        Err(code) => return refusal(code.as_str(), None),
+        Err(code) => return Refusal::Code(code).into_response(),
     };
     grant_response(
         "grant.fund",
@@ -1272,13 +1251,13 @@ async fn close(
     request: Request,
 ) -> Response {
     if !internal_authorized(&service, request.headers(), true) {
-        return refusal("pass_signature", None);
+        return PassRefusal::Signature.into_response();
     }
     let value = match body(request, 65536, None).await.and_then(|bytes| {
         serde_json::from_slice::<wire::CloseRequest>(&bytes).map_err(|_| StaticCode::InvalidRequest)
     }) {
         Ok(value) => value,
-        Err(code) => return refusal(code.as_str(), None),
+        Err(code) => return Refusal::Code(code).into_response(),
     };
     grant_response(
         "grant.close",
@@ -1295,7 +1274,7 @@ async fn reopen(
     request: Request,
 ) -> Response {
     if !internal_authorized(&service, request.headers(), true) {
-        return refusal("pass_signature", None);
+        return PassRefusal::Signature.into_response();
     }
     grant_response(
         "grant.reopen",
@@ -1314,7 +1293,7 @@ fn grant_response(operation: &'static str, result: Result<GrantOutcome, StaticCo
                 .insert(WriteOutcome(outcome.as_str()));
             response
         }
-        Err(code) => refusal(code.as_str(), None),
+        Err(code) => Refusal::Code(code).into_response(),
     }
 }
 async fn principal(
@@ -1323,18 +1302,18 @@ async fn principal(
     request: Request,
 ) -> Response {
     if !internal_authorized(&service, request.headers(), false) {
-        return refusal("pass_signature", None);
+        return PassRefusal::Signature.into_response();
     }
     let principal = match Principal::new(&kind, id) {
         Ok(value) => value,
-        Err(code) => return refusal(code.as_str(), None),
+        Err(code) => return Refusal::Code(code).into_response(),
     };
     let before = match query(&request, "before")
         .map(|value| value.parse::<i64>())
         .transpose()
     {
         Ok(value) if value.is_none_or(|id| id > 0) => value,
-        _ => return refusal("invalid_request", None),
+        _ => return Refusal::Code(StaticCode::InvalidRequest).into_response(),
     };
     match crate::database(
         "ledger.principal",
@@ -1343,7 +1322,7 @@ async fn principal(
     .await
     {
         Ok(value) => Json(wire::principal(value)).into_response(),
-        Err(code) => refusal(code.as_str(), None),
+        Err(code) => Refusal::Code(code).into_response(),
     }
 }
 async fn internal_call(
@@ -1352,46 +1331,46 @@ async fn internal_call(
     request: Request,
 ) -> Response {
     if !internal_authorized(&service, request.headers(), false) {
-        return refusal("pass_signature", None);
+        return PassRefusal::Signature.into_response();
     }
     let id = match id.parse() {
         Ok(value) => value,
-        Err(_) => return refusal("invalid_request", None),
+        Err(_) => return Refusal::Code(StaticCode::InvalidRequest).into_response(),
     };
     match crate::database("ledger.call", service.ledger.call(id)).await {
         Ok(Some(value)) => Json(wire::call(&value)).into_response(),
-        Ok(None) => refusal("call_unknown", None),
-        Err(code) => refusal(code.as_str(), None),
+        Ok(None) => Refusal::Code(StaticCode::CallUnknown).into_response(),
+        Err(code) => Refusal::Code(code).into_response(),
     }
 }
 async fn calls(State(service): State<Arc<Service>>, request: Request) -> Response {
     if !internal_authorized(&service, request.headers(), false) {
-        return refusal("pass_signature", None);
+        return PassRefusal::Signature.into_response();
     }
     let state = match query(&request, "state")
         .map(|value| CallState::parse(&value))
         .transpose()
     {
         Ok(value) => value,
-        Err(code) => return refusal(code.as_str(), None),
+        Err(code) => return Refusal::Code(code).into_response(),
     };
     let since = match query(&request, "since")
         .map(|value| value.parse::<i64>())
         .transpose()
     {
         Ok(value) => value,
-        Err(_) => return refusal("invalid_request", None),
+        Err(_) => return Refusal::Code(StaticCode::InvalidRequest).into_response(),
     };
     let caller = match query(&request, "callId").map(CallerId::new).transpose() {
         Ok(value) => value,
-        Err(code) => return refusal(code.as_str(), None),
+        Err(code) => return Refusal::Code(code).into_response(),
     };
     let before = match query(&request, "before")
         .map(|value| value.parse::<i64>())
         .transpose()
     {
         Ok(value) if value.is_none_or(|id| id > 0) => value,
-        _ => return refusal("invalid_request", None),
+        _ => return Refusal::Code(StaticCode::InvalidRequest).into_response(),
     };
     match crate::database(
         "ledger.calls",
@@ -1409,16 +1388,16 @@ async fn calls(State(service): State<Arc<Service>>, request: Request) -> Respons
             };
             Json(json!({"calls":value.iter().map(wire::call).collect::<Vec<_>>(),"nextBeforeId":next_before_id})).into_response()
         }
-        Err(code) => refusal(code.as_str(), None),
+        Err(code) => Refusal::Code(code).into_response(),
     }
 }
 async fn budgets(State(service): State<Arc<Service>>, request: Request) -> Response {
     if !internal_authorized(&service, request.headers(), false) {
-        return refusal("pass_signature", None);
+        return PassRefusal::Signature.into_response();
     }
     match crate::database("ledger.shared", service.ledger.shared(service.now())).await {
         Ok(value) => Json(wire::shared(value)).into_response(),
-        Err(code) => refusal(code.as_str(), None),
+        Err(code) => Refusal::Code(code).into_response(),
     }
 }
 async fn correct(
@@ -1427,22 +1406,22 @@ async fn correct(
     request: Request,
 ) -> Response {
     if !internal_authorized(&service, request.headers(), false) {
-        return refusal("pass_signature", None);
+        return PassRefusal::Signature.into_response();
     }
     let id = match id.parse() {
         Ok(value) => value,
-        Err(_) => return refusal("invalid_request", None),
+        Err(_) => return Refusal::Code(StaticCode::InvalidRequest).into_response(),
     };
     let value = match body(request, 65536, None).await.and_then(|bytes| {
         serde_json::from_slice::<wire::CorrectRequest>(&bytes)
             .map_err(|_| StaticCode::InvalidRequest)
     }) {
         Ok(value) => value,
-        Err(code) => return refusal(code.as_str(), None),
+        Err(code) => return Refusal::Code(code).into_response(),
     };
     let cost = match NanoUsd::from_usd(&value.charged) {
         Ok(value) => value,
-        Err(code) => return refusal(code.as_str(), None),
+        Err(code) => return Refusal::Code(code).into_response(),
     };
     match crate::database(
         "ledger.correct",
@@ -1455,9 +1434,11 @@ async fn correct(
                 telemetry::report_failure("ledger.correct", "reservation_excess", None);
             }
             let mut response=Json(json!({"state":value.state.as_str(),"charged":value.charged.usd(),"replay":value.replay})).into_response();
-            response.extensions_mut().insert(WriteOutcome("ok"));
+            response
+                .extensions_mut()
+                .insert(WriteOutcome(StaticCode::Ok.as_str()));
             response
         }
-        Err(code) => refusal(code.as_str(), None),
+        Err(code) => Refusal::Code(code).into_response(),
     }
 }
