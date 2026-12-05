@@ -266,7 +266,7 @@ public struct PushPlanner: Sendable {
         intent.n = replica.meta.nextN
         if request(replica, [intent]).body.count > limits.pushMaxBytes {
           guard replica.holdsEveryEntry else { throw LoadShort() }
-          try refuseOutgrown(entry, in: &replica, at: deviceNow)
+          try refuseQueued(entry, by: .outgrown, code: .tooLarge, in: &replica, at: deviceNow)
           back = heldBack(in: replica)
           continue
         }
@@ -502,14 +502,16 @@ public struct PushPlanner: Sendable {
     try remove(entry, by: .refuse, code: code, detail: detail, in: &replica, at: instance.deviceNow)
   }
 
-  // §7.4: a ready entry too large for a request alone ends too-large by §7.7 before it is numbered, as a one-intent 413
-  // would end it: an orphan into its origin's notice, any other entry with a notice of its own.
-  func refuseOutgrown(_ entry: OutboxEntry, in replica: inout LoadedReplica, at deviceNow: Int64) throws {
-    try writeCommandRefusal(entry, code: .tooLarge, in: &replica)
+  // §7.7 for a held or ready entry the device refuses itself by `event`, as the server's refusal under `code` would end it:
+  // an orphan into its origin's notice, any other entry with a notice of its own. A ready entry too large for a request
+  // alone ends so outgrown before it is numbered (§7.4); a later entry deleting what a join merged ends target-merged.
+  func refuseQueued(_ entry: OutboxEntry, by event: IntentEvent, code: RefusalCode, in replica: inout LoadedReplica,
+                    at deviceNow: Int64) throws {
+    try writeCommandRefusal(entry, code: code, in: &replica)
     if let origin = entry.orphanOf {
-      return try refuseOrphan(entry, of: origin, by: .outgrown, code: .tooLarge, detail: nil, in: &replica, at: deviceNow)
+      return try refuseOrphan(entry, of: origin, by: event, code: code, detail: nil, in: &replica, at: deviceNow)
     }
-    try remove(entry, by: .outgrown, code: .tooLarge, detail: nil, in: &replica, at: deviceNow)
+    try remove(entry, by: event, code: code, detail: nil, in: &replica, at: deviceNow)
   }
 
   // §7.7 steps 2–4: the entry ends by `event`, its dependents fold, and its notice holds its content and theirs.
@@ -852,7 +854,7 @@ public struct PushPlanner: Sendable {
           delta.key.type == w.key.type && delta.removes && delta.key.id != record.source && delta.key.id != w.key.id
             && (predicted.isEmpty || predicted.contains { $0.key.id == delta.key.id })
         }
-        if unmapped { try refuseMerged(entry, in: &replica, at: instance.deviceNow) }
+        if unmapped { try refuseQueued(entry, by: .targetMerged, code: .targetMerged, in: &replica, at: instance.deviceNow) }
       }
     }
     for record in records where record.previous == nil {
@@ -860,7 +862,7 @@ public struct PushPlanner: Sendable {
       let merged = RecordKey(record.w.key.type, from)
       for queued in replica.outbox where queued.isQueued {
         guard let entry = replica.entry(queued.localId), entry.intent.deltas.contains(where: { $0.key == merged && $0.removes }) else { continue }
-        try refuseMerged(entry, in: &replica, at: instance.deviceNow)
+        try refuseQueued(entry, by: .targetMerged, code: .targetMerged, in: &replica, at: instance.deviceNow)
       }
     }
     let joins: [RecordMap.Mapping] = records.filter { $0.previous == nil && $0.w.from != nil }.map { $0.mapping(in: scope) }
@@ -939,7 +941,7 @@ public struct PushPlanner: Sendable {
           if joined && delta.key.id == record.named { return true }
           return unmapped && delta.key.id != record.source && delta.key.id != w.key.id
         }
-        if deletes { try refuseMerged(entry, in: &replica, at: instance.deviceNow) }
+        if deletes { try refuseQueued(entry, by: .targetMerged, code: .targetMerged, in: &replica, at: instance.deviceNow) }
       }
     }
     let moved: [MappedRecord] = records.filter { $0.named != $0.w.key.id }
@@ -962,12 +964,6 @@ public struct PushPlanner: Sendable {
       }
       retarget(commandId, to: record, in: &replica)
     }
-  }
-
-  // A later queued entry deleting what a join merged ends target-merged, its dependents folded into its notice.
-  func refuseMerged(_ entry: OutboxEntry, in replica: inout LoadedReplica, at deviceNow: Int64) throws {
-    try writeCommandRefusal(entry, code: .targetMerged, in: &replica)
-    try remove(entry, by: .targetMerged, code: .targetMerged, detail: nil, in: &replica, at: deviceNow)
   }
 
   // The command's retained target for the write map's record: its original identity and where it resolved now.
