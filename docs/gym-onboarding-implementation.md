@@ -1,10 +1,11 @@
 # Gym Coach onboarding
 
-Gym setup uses the existing Coach room. Signed-in requests use the account Coach contract;
+Gym setup uses the existing Coach room. A signed-in lifter's Coach runs the phone's turn
+([gym Coach](foundation/mobile/gym_coach.md)), where `create_routine` lands a new routine at once;
 anonymous iOS requests use a server-issued installation credential and bounded conversation
-context. Coach can return text without routines. Returned routines remain drafts until the human
-reviews and saves them. Account confirmation persists server-held drafts; anonymous confirmation
-imports the returned collection atomically on the phone.
+context. Coach can return text without routines. An anonymous request's routines remain drafts until
+the human reviews and saves them, and confirmation imports the returned collection atomically on
+the phone.
 
 ## Design sources
 
@@ -69,8 +70,8 @@ request may still finish, and keeps the same request recoverable.
 - CoachTab composes the welcome, conversation, attachment controls and navigation from results.
 - CoachConversation owns the seat-scoped persisted draft, first-message state, explicit send and
   retained pending routine drafts. Clients never infer creation from generated prose.
-- Signed-in Coach creation stores durable server-held drafts. Explicit confirmation validates the
-  current request and returns factual creation receipts, with stable identities for retry.
+- Signed-in Coach creates a routine under the id it minted, so a lost reply replays the same routine;
+  a routine that already stands changes only through a proposal the lifter applies.
 - Anonymous requests carry bounded recent conversation context and inline image data when supplied.
   Installation identity, request recovery and account identity remain separate boundaries.
 - The Gym domain imports an explicitly confirmed anonymous routine collection and its replay
@@ -109,10 +110,8 @@ does not inherit a previous release's test totals, live-provider run or TestFlig
 
 ## Release compatibility and maintenance
 
-Coach prepares routine drafts only for a client that sends `routineReview: true`, which renders
-`routineDrafts` and invokes explicit confirmation. A client that does not is never offered
-`create_routine`; Coach tells its lifter to update the app or build the routine in Routines. Silent
-creation is not a compatibility fallback.
+A build that still asks the retired server Coach (`POST /v1/gym/ask`) is answered 410
+`client-update-required` before anything is read ([gym ARCHITECTURE](../backend/products/gym/ARCHITECTURE.md) §8.1).
 
 Keep setup within the Coach conversation and reuse one receipt shape for single or multiple
 creations. Entry preference stays separate from content; deleting a routine must not reset a

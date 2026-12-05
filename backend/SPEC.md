@@ -280,11 +280,6 @@ runs past 128 characters. A source that is absent, hidden or not the caller's to
 refused `409` `not-a-root`. A fork the engine could not take now answers `503 busy`, and a key sent before with another
 fork `409 request-conflict`.
 
-`POST /v1/trees/{id}/tend` runs only on a tree its caller can write, since the run writes as its
-caller. A tree it cannot is a persisted refused run, answered `200` like every tend refusal and started
-on no work: `no-such-tree` for an absent tree and a private one alike, `not-yours` or `nobodys-tree`
-for one the caller may read.
-
 `GET /v1/trees/{id}/progress` answers the owner's overlay, `{marks: [{node, status, at, markedAt,
 outOfOrder?}]}`, to anyone who can read the tree: the stored marks to a caller who can write it and, to every other
 reader, the marks as a reader is shown them (Model, Reading). It also answers `subtrees: [{node, tree, done, total}]`, what each standing subtree of the

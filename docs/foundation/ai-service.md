@@ -139,8 +139,8 @@ ceilings, the calls a minute and `OWNER_GRANTS_MAX` are set here. (R-4)
   accounts receive one in a month; beyond that the account stays `free` and the refusal to fund is
   reported, so a fault in whoever signs passes cannot mint unbounded capacity.
 - The table also lists the labels a caller may give its calls (§6.1), and for transcription the
-  model and its delay setting. The shipped labels are `coach`, `talk`, `echoes`, `tending` and
-  `other`; the live transcription delay is `low`. Labels are reporting data, never policy.
+  model and its delay setting. The shipped labels are `coach`, `talk`, `echoes` and `other`; the live
+  transcription delay is `low`. Labels are reporting data, never policy.
 - **INV-1.** Every model the tier table names has a rate in the price book for every count its
   provider can report, or the service refuses to start. No call is priced by a guess.
 

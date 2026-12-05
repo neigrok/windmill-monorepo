@@ -11,8 +11,7 @@ are not guaranteed to preserve identity. Customer USD screens remain work.
 
 | Feature | Operation / configured model | Enabled allowance treatment |
 | --- | --- | --- |
-| Roadmap AI assistance | `tend` / `claude-sonnet-5` | Individual and applicable free/funded budgets; no separate customer request quota. |
-| Gym Coach | `ask` / `claude-opus-5` | Individual and applicable free/funded budgets; technical question burst protection remains. |
+| Gym Coach, a phone's turn | `turn` / `claude-opus-5`, `claude-sonnet-5` on an anonymous seat | Individual and applicable free/funded budgets, an anonymous seat its installation credential's; the process's turn bounds refuse past them `coach-busy`. |
 | Anonymous Gym onboarding | `coach.preview` / `claude-sonnet-5` | Lifetime installation and shared free budgets; one bounded call, public exercises only. |
 | Journal Echoes | `echo.segment`, `echo.curate` / the AI service's `medium` class | Never the person's allowance: the AI service's background budgets of Windmill's own ([Echoes on the AI service](foundation/echoes-on-ai-service.md)). |
 | Journal Talk | `transcribe` / `gpt-transcribe` | Windmill One grants only: holds the model's $0.1125 duration ceiling (1,500 s at $0.0045/min) before audio leaves and settles at the audio duration the vendor billed (rounded up to whole seconds), or at that ceiling when a transcript comes back without usage. |

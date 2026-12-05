@@ -94,7 +94,7 @@ and rules, a catalog/2 turn by catalog/2's, until §6.2 retires the older. catal
 - The **server executor** (C++) runs on the server against Postgres.
 
 **D-7 Tool host.** Where a Coach turn's abilities run. A phone turn's tool host is that phone's
-replica executor, reached over the turn wire (§6). A web turn's tool host is the server executor.
+replica executor, reached over the turn wire (§6). A web turn's tool host is the browser's executor (§4.6).
 
 **D-8 Turn.** One lifter message and everything Coach does to answer it. A turn has a client-minted
 `turnId`, a CSPRNG id of at most 58 characters (the gym seed bound, engine A.2). The turn record is
@@ -371,11 +371,9 @@ The model's reasoning and every assistant content block stay on the server.
 
 ### §4.6 Web turn
 
-A web turn follows §4.2 with the server executor as its tool host. No batch leaves the server. The
-server writes the turn's records as server-origin writes (engine §6.3), and its Coach message
-has `replica = srv`, the server's actor (engine D-2). Each create carries its seeded id (G-7) as
-its `requestId` (engine §6.3), so a re-executed call replays its create. A web turn requires an
-account.
+A web turn runs in the browser ([Gym Coach on the AI service](../gym-coach-on-ai-service.md)): the
+browser's executor is its tool host over the browser's replica, and the browser writes the turn's
+records through `/v1/sync`. The server runs no web turn.
 
 ---
 

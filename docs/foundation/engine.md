@@ -10,8 +10,8 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. Sections, 
 I/O in `web/src/platform/sync`), Swift (`apps/ios/Sync`) and Kotlin (`apps/android/sync-*`).
 `windmill_server` serves gym, journal
 and roadmap on `/v1/sync`, and the engine is the only writer of their records: web (gym, journal, roadmap), iOS
-(journal, gym) and Android (gym) write through replicas, a phone's Coach among them, and MCP, the web's Coach, gym's
-import door and roadmap's doors (A.1) admit as the server (A.2). Production's gym and journal rows were adopted in place
+(journal, gym) and Android (gym) write through replicas, every surface's Coach among them, and MCP, gym's import door
+and roadmap's doors (A.1) admit as the server (A.2). Production's gym and journal rows were adopted in place
 (Appendices C and D), and its roadmaps by [Roadmap on the sync engine](roadmap-on-the-engine.md) §8.1.
 `windmill_server_probe` carries the test-only contract. Roadmap's rules (A.1) are carried by the JS reference model
 server and the C++ binding.
@@ -30,8 +30,8 @@ records what production's hello advertises, with its receipts. Every other produ
 **Retired REST writes:** gym's former REST write paths answer `410`
 `{"error":"This version of the app can no longer save; update it.","code":"client-update-required"}`
 before authentication, parsing or data access, and [gym ARCHITECTURE](../../backend/products/gym/ARCHITECTURE.md)
-lists them. Journal has no REST page writer. Reads, shares, exports, the web's Coach, the import door,
-echoes and nudges stay REST. `/v1/sync` has its own `426 upgrade-required` minimum-schema refusal
+lists them. Journal has no REST page writer. Reads, shares, exports, the import door, echoes and nudges stay
+REST. `/v1/sync` has its own `426 upgrade-required` minimum-schema refusal
 (§9.1).
 
 **In the engine:**
@@ -45,7 +45,6 @@ echoes and nudges stay REST. `/v1/sync` has its own `426 upgrade-required` minim
 
 **Outside the engine** (none of these is a synced record):
 - The global gym exercise seed catalog.
-- The questions and answers of the server Coach's conversations (`gym_ask_turns`, A.2).
 - Gym session shares and log shares; the roadmap share page, images and gallery; the roadmap
   home-list done/total read.
 - Journal echoes, spans, nudges, voice and curation.
@@ -3757,8 +3756,8 @@ movement), `offer:<session>` (a pre-minted offer id) and `rack:<session>` (rack 
 Coach's `runningTurn` (the id of the Coach message whose turn this device is running, gym Coach §4.5),
 `runningRound` (`{message, callId, bytesBefore}`: that turn's round in flight and the UTF-8 bytes of its
 text before the round, Coach engine D-6) and `picture:<id>` (a `localOnly` picture held on this phone, gym Coach §9.3).
-**Surfaces:** web, iOS, Android. A phone's Coach writes through its replica. MCP, the web's Coach and the
-import door write as the server (below).
+**Surfaces:** web, iOS, Android. Coach writes through its device's replica on each. MCP, the import door and a dropped
+phone Coach turn's message write as the server (below).
 **Adoption:** production tables are adopted in place (Appendix C).
 
 Every minted type mints 16 base-62 characters and is seeded (D-8): a seed of at most 58 characters,
@@ -3833,8 +3832,8 @@ and [nullable history count and creation replay](../../backend/products/gym/adap
 web, Swift and Kotlin domain suites claim them alongside training-rule regressions.
 
 **Coach conversations** (gym Coach §9.1) are the engine records `thread` and `message` above, bound
-by the gym binding (§2.4) and stored in `gym_threads` and `gym_messages`. The server Coach's conversations are gone:
-the questions and answers in `gym_ask_turns` are not adopted, and nothing reads or writes them. A proposal's `threadId`
+by the gym binding (§2.4) and stored in `gym_threads` and `gym_messages`. The server Coach's conversations were not
+adopted, and are deleted with it. A proposal's `threadId`
 is a plain string naming a `thread` or, on a proposal minted before the server Coach closed, one of its conversations;
 a `thread` death admits `threadId = null` on every proposal and workout proposal that names it, by consequence.
 
@@ -4316,8 +4315,8 @@ the adoption. Journal's adopted base is Appendix D; every other product starts f
 
 - Every other gym table is outside the engine and keeps its writers: the receipts
   (`gym_write_receipts`, `gym_correction_receipts`, `gym_proposal_applies`, `gym_note_saves`), the projection
-  `gym_set_revisions`, the shares (`gym_session_shares`, `gym_log_shares`, `gym_log_share_sessions`)
-  and `gym_ask_turns`, the server Coach's conversations. `gym_routine_creations` holds the read-only
+  `gym_set_revisions` and the shares (`gym_session_shares`, `gym_log_shares`, `gym_log_share_sessions`).
+  `gym_routine_creations` holds the read-only
   `routineCreation` records (C.8).
 - Each adopted table carries the envelope of §2.2: `seq`, `rc`, `ru`, a stamp column per lattice
   field, and `born` and `life_stamp` where its type has life. Its scope is its `user_id`'s

@@ -323,18 +323,22 @@ for the canonical Coach-led flow, indexed in [the flow index](../index.md). Colo
 [`ios/ios-redesign.md`](ios/ios-redesign.md) §2.
 
 - **6u · USD allowance drawings.** Canonical Coach onboarding (`1081:565`) uses the $0.05 lifetime
-  installation allowance; the policy is $0.25 (`AI_ANONYMOUS_LIFETIME_USD`). Account · Usage · Proposal and
-  Roadmap · AI requests · Proposal still need the current policy, which `backend/AI_ALLOWANCES.md`
-  states in USD. Replace remaining drawing question/credit
+  installation allowance; the policy is $0.25 (`AI_ANONYMOUS_LIFETIME_USD`). Account · Usage · Proposal still
+  needs the current policy, which `backend/AI_ALLOWANCES.md` states in USD. Replace remaining drawing question/credit
   figures with server-backed USD and period labels. Customer usage drawings must show
   held/uncertain usage, free daily-pool pauses, individual exhaustion, request-capacity refusals
   and concurrency. A hold whose cost is never confirmed is released at zero 10 minutes after its call
   began, so a concurrency refusal is never permanent. The backend's sentence is "Your earlier AI
   requests hold every slot you have. Each frees when its cost is confirmed, at most 10 minutes after
   it began." Anonymous lifetime allowance has no reset; One billing periods can cross a
-  calendar boundary. All hosted AI, including background Echoes, consumes the individual budget.
-  Signing in binds the device and includes its current-month anonymous spend in free usage.
-  Server-issued installation credentials are implemented; customer USD screens remain unbuilt.
+  calendar boundary. All hosted AI but Journal Echoes, which the AI service's own background budgets pay for,
+  consumes the individual budget. Signing in binds the device and includes its current-month anonymous spend in
+  free usage. Server-issued installation credentials are implemented; customer USD screens remain unbuilt.
+- **6ac · Tending's drawings to retire (designer).** Tending is deleted and the right-side Coach is the roadmap's one AI
+  ([Roadmap Coach](roadmap-coach.md) rulings 1 and 11). The Roadmap file (`HM4d8YWzJZg5clVRJKNuDr`) still draws it:
+  the Tend bar (08 · AI assistance, `185:151` and `166:230`), Roadmap · AI requests · Proposal, the AI meter in
+  roadmap settings (07 · Roadmap settings, `162:282`) and the room's Ask AI entry (28.60's row). Retire those boards,
+  and the flow index's 08 row with them.
 - **6w · Keyboard bars on iOS 26.** SwiftUI `.keyboard` toolbars carry two things only: the ± a Load row
   adds for a signed basis (`LoadRow`: Fix set, Edit sets and the routine's movement form), and the rack's
   single trailing glass ✓ (03.23D, task 72); the rack's own ± leads its ladder (03.30). A retained toolbar
@@ -648,8 +652,7 @@ and Android disagree.
   *Set 1 · 8 × 10 kg → 8 × 12.5 kg* and every set line of a changed movement stands (03.32 draws
   *10 × 8 → 12.5 × 8* and the changed set alone); and a reorder an applied Coach change made counts in
   *‹n› changes* but draws no Moved block, since the plan's diff carries no order lines.
-  Web still refuses Coach while a workout is open (server Ask `ask-session-open`); iOS and Android
-  answer during one.
+  Coach answers during an open workout on the web, iOS and Android alike.
 - **The rack's load is its field (owner ruling 2026-11-06; 03.23A 🚀 In production 2026-11-07).** Board
   03.23 in the Gym · iOS file (`vdmdiKWrmZoS1FtcvJRf6O`) drew the numeral turning into a field while the
   ladder, reps and Log set stepped aside and ✓ and ± sat on the numeral's line; the owner ruled the controls'

@@ -1,6 +1,6 @@
 # Coach answers during a workout on Android
 
-**Status:** On the phone turn. Coach answers over the open workout, reads it, and proposes through `propose_workout_change`; the lifter applies from the card's review sheet (gym Coach §0, ledger 11k). The server's Ask refuses mid-workout with 409 `ask-session-open`, which only the web still meets.
+**Status:** On the phone turn. Coach answers over the open workout, reads it, and proposes through `propose_workout_change`; the lifter applies from the card's review sheet (gym Coach §0, ledger 11k). The web's Coach answers during a workout too, on the browser's copy.
 
 **Figma:** 08.54, 08.55, 08.55b, 08.56, 08.57, 08.64, 08.65, 03.46.
 

@@ -1,6 +1,6 @@
 owner_grants_max = 25
 hourly_fuse = "20"
-labels = ["coach", "talk", "echoes", "tending", "other"]
+labels = ["coach", "talk", "echoes", "other"]
 
 [transcription]
 provider = "openai"

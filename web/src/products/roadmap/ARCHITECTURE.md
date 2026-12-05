@@ -1158,8 +1158,7 @@ switch.
 Complete restores that step's progress and a held delete cancels. Every other write holds its session receipt:
 `ReplicaSession.dispatch(gesture)` returns an opaque receipt or null when nothing applies, and `receiptUndo` calls
 `revert(receipt)`, the act's Undo, which leaves alone any field written since the receipt by this person or a peer, and
-removes it from the stack (Reading the device's copy, above). A write the session refused says nothing happened. Ask
-AI wrote on the server, so its Undo deletes exactly what the run says it planted.
+removes it from the stack (Reading the device's copy, above). A write the session refused says nothing happened.
 
 ⌘Z and ⇧⌘Z walk the session's global structural stack across both views, refused under a covering layer and in a text
 field. A held delete is the last act though it is not on the stack: ⌘Z during a hold cancels it as the toast's Undo does,

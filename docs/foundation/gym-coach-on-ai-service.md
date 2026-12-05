@@ -252,9 +252,9 @@ The web's Coach becomes the Coach the phones have. This is the largest part of t
 - Signing out removes what Coach kept in the browser: drafts, pictures and the mark. Where the
   person keeps their unsent work, a picture an unsent message names stays with it.
 
-**What a person on the web gets, and loses:**
+**What a person on the web gained, and lost, as the web's Coach moved onto the device:**
 
-| | Today | After |
+| | The server's web Coach, retired | Coach on the device |
 |---|---|---|
 | Conversations | the web's own; a phone's never appear | one History with the phones |
 | A new routine | a draft in the answer, saved by **Save routine** | created at once, with its card, as on a phone (R-7) |
@@ -267,8 +267,8 @@ The web's Coach becomes the Coach the phones have. This is the largest part of t
 | Deleting a conversation | a request the room holds back for 9 s | a record's delete, held and undone as any record's is |
 | A turn's records | written by the server | written by the browser; another tab or device shows it answering elsewhere |
 
-- Existing web conversations are not carried into the records, and a draft waiting for
-  **Save routine** on the day the web moves is lost with them. (R-6)
+- The server Coach's web conversations were not carried into the records: they are deleted with it, and so is a
+  draft that waited for **Save routine**. (R-6)
 - Coach on the web is open during a workout and proposes a change to it, which the person applies on
   its card, and a workout proposal a phone made takes the same card in the shared History; signed out,
   Coach's tab is a sign-in door. [The web as a device](web-device-parity.md) §3 and §4 rule both.
@@ -323,7 +323,7 @@ on the server, never some of each.
 4. The server's Coach, its tables and its tests are deleted (§9). The tombstones stay.
 
 The web's server Coach has passed steps 3 and 4: `POST /v1/gym/ask` and its threads routes answer 410
-`client-update-required`, and its code and tests are deleted. The turn wire waits on step 3.
+`client-update-required`, and its code, its tables and its tests are deleted. The turn wire waits on step 3.
 
 Between steps 2 and 3 two ledgers meter Coach. A person with an old build and a new one holds two
 allowances, an installation holds its lifetime allowance twice, and Windmill's free pools stand
@@ -343,10 +343,8 @@ anonymous onboarding do until they retire. Echoes' calls go to the AI service ([
   the server-origin door `interrupt`. `AbilityCatalog`, which holds the MCP tools to the catalog,
   stays.
 - **The web's server Coach**, retired: `POST /v1/gym/ask` and the threads, attachments, stop and routine-confirm
-  routes are tombstones (§8), and its code, its question ration, its tests and the tables `gym_ask_threads`,
-  `gym_ask_generations`, `gym_ask_attachments` and `gym_ask_deleted_threads` are deleted. Nothing sets a
-  proposal's `threadId`. `gym_ask_turns` still holds the questions and answers of its conversations, read by
-  nothing; R-6 deletes them, and that drop has not landed. The receipts of a saved note and of an edited movement
+  routes are tombstones (§8), and its code, its question ration, its tests and its tables with the conversations in
+  them (R-6) are deleted. Nothing sets a proposal's `threadId`. The receipts of a saved note and of an edited movement
   stay: MCP writes them too.
 - **Anonymous onboarding:** `POST /v1/gym/coach/onboarding` and its read, and what it stores.
 - **The words** embedded in the backend, the turn wire's own sentences that name the phone, and the
