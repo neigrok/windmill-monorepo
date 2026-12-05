@@ -2234,7 +2234,7 @@ batches keeps the batches recorded and loses the rest: their entries stay `sent`
 not moved, and the next push resends them. The server answers them from its stored results (§6.2
 step 4), or `replica-forked` for an entry an earlier batch's `clock-skew` recovery rewrote, which
 re-identifies with nothing lost (§7.7). A product's push-result hook that throws (`onPushResult`, or
-`rewriteDeviceValue` in the write map, §7.7 step 1) rolls back its batch the same way: the batches before
+`rewriteDeviceValue` or `renameDeviceKey` in the write map, §7.7 step 1) rolls back its batch the same way: the batches before
 it stay recorded, its entries stay `sent`, and the push goes again after a backoff, which the server
 answers from its stored results. The engine reports the throw under its own static operation, never as
 a transport failure, so a broken hook shows as itself. The Swift engine's hooks cannot throw.
@@ -2605,8 +2605,16 @@ write was edited from. A creation leaf moves only with its own command's retaine
    resolved id differs from the id the command was called with,
    which means the record existed before the command (a join). It is replaced by `w.id` in every
    held and ready entry (delta ids and every reference to the record), in `predict`, and
-   in device rows (a product hook: `rewriteDeviceValue(product, key, value, type, from, to)` on every client, the
-   reference and web engine's in the write's context, `ctx.rewriteDeviceValue`). The exception is an entry whose delta
+   in device rows of the command's product and in the rows its acts and cancellations journal, through two product
+   hooks on every client (the reference and web engine's in the write's context, `ctx.rewriteDeviceValue` and
+   `ctx.renameDeviceKey`). First `rewriteDeviceValue(product, key, value, type, from, to)` answers each row's value
+   with the id renamed. Then `renameDeviceKey(product, key, type, from, to)` answers the key each row is kept under:
+   its own key keeps it, another moves it there, none (null) drops it, and a journaled row follows or goes with it. A
+   row already under a key another row moves to stays, and the moved one goes; of two rows moving to one key, the one
+   whose old key sorts first takes it. A key that matches none of the product's device rows fails the
+   result's transaction as malformed, like a command result's undeclared row. Gym moves the rows a device keeps for
+   its open workout to the session a start joined; roadmap moves its landing note to the subtree a
+   `roadmap.createSubtree` joined and drops its row saying it made the minted one. The exception is an entry whose delta
    deletes `(w.t, w.from)`:
    it is not rewritten, and is refused `target-merged` by steps 2–4 above.
 2. The command's own `predict` is restamped by the restamp rule, with `n` given by the map:
