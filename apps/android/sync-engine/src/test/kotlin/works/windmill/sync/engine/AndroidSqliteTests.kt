@@ -282,4 +282,55 @@ class AndroidSqliteTests {
             assertEquals(listOf("mine origin", "newer target"), listOf(memo(engine, origin), memo(engine, target)))
         }
     }
+    // engine.md §7.6 on the store: stored notices come from older builds and other devices. Beside the vector's six notices of another
+    // shape, a notice row whose payload does not parse hides only itself: the product reads the rest, the read reports decode, and no
+    // write or dismissal rewrites or deletes the row.
+    @Test fun aNoticeRowWhosePayloadDoesNotParseHidesOnlyItselfAndNoWriteTouchesIt() = database { file ->
+        val vector = Json.parse(File(System.getProperty("windmill.contract"), "sync/corpus/refusal/fold.json").readBytes()).arr()
+            .single { it.member("name").str().startsWith("a notice that does not decode hides only itself") }
+        val device = vector.member("input").member("device")
+        val reports = java.util.concurrent.LinkedBlockingQueue<EngineEvent>()
+        fun reopen() = AndroidSqlite.open(file, registry, device, clock, ids, "actor", telemetry = { reports.put(it) })
+        fun payload() = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery("SELECT payload FROM notice WHERE id='notice:g2/0'", null).use { it.moveToFirst(); it.getString(0) }
+        }
+        fun notices(device: Json) = device.member("replicas").arr().single().member("notices")
+        reopen().use { assertEquals(notices(device), notices(it.snapshot())) }
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db -> db.execSQL("UPDATE notice SET payload='{\"id\":' WHERE id='notice:g2/0'") }
+        reopen().use { engine ->
+            val notices = engine.notices("probe")
+            assertEquals(listOf("notice:g1/0") to 7, notices.notices.value.map { it.id } to notices.unread.value)
+            assertEquals(EngineEvent(EngineOperation.read, EngineOutcome.failure, "decode", count = 7), reports.poll(10, java.util.concurrent.TimeUnit.SECONDS))
+            assertFalse(engine.dismissNotice("notice:g2/0"))
+            assertTrue(engine.commit(scope, Gesture(listOf(Change.update("card", RecordID("card0001"), mapOf("title" to Json.of("Kept")))))) is CommitOutcome.Committed)
+        }
+        assertEquals("{\"id\":", payload())
+    }
+    // engine.md §7.6, §7.10 on the store: a sign-in moves the anon replica's notice rows to the replica it binds byte for byte, a row whose
+    // payload does not parse and one that parses but does not decode (an `at` that is no integer) among them, and nothing it writes
+    // after rewrites them; the bound replica's product reads the one that decodes.
+    @Test fun aSignInMovesNoticeRowsThatDoNotDecodeAsStored() = database { file ->
+        val vector = Json.parse(File(System.getProperty("windmill.contract"), "sync/corpus/lineage/signin.json").readBytes()).arr()
+            .single { it.member("name").str().startsWith("a sign-in moves the anon notices it cannot decode") }
+        val device = vector.member("input").member("device")
+        val step = vector.member("input").member("steps").arr().first()
+        fun rows() = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery("SELECT n.id,r.state,n.scope,n.code,n.at,n.dismissed,n.payload FROM notice n JOIN replica r ON n.replica=r.handle ORDER BY n.id", null).use { rows ->
+                buildList { while (rows.moveToNext()) add((0..6).map { if (it == 4 || it == 5) rows.getLong(it).toString() else rows.getString(it) }) }
+            }
+        }
+        AndroidSqlite.open(file, registry, device, clock, ids, "actor").use { }
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.execSQL("UPDATE notice SET payload='{\"id\":' WHERE id='notice:g8/0'")
+            db.execSQL("UPDATE notice SET payload='{\"at\":\"3000\",\"code\":\"invalid\",\"content\":{},\"id\":\"notice:g9/0\",\"scope\":\"self/probe\"}' WHERE id='notice:g9/0'")
+        }
+        val before = rows().map { it.take(1) + it.drop(2) }
+        AndroidSqlite.open(file, registry, device, clock, ids, "actor").use { engine ->
+            engine.signIn("A", step.member("holdsRecords").obj().mapValues { it.value.bool() }, step.member("decisions").obj().mapValues { it.value.str() }, emptyMap())
+            assertEquals(listOf("notice:g7/0") to 2, engine.readNotices("probe").let { read -> read.notices.map { it.id } to read.unread })
+            engine.commit(scope, Gesture(listOf(Change.create("card", NewID.Given(RecordID("card0002")), mapOf("title" to Json.of("Later"))))))
+        }
+        assertEquals(listOf("bound", "bound", "bound"), rows().map { it[1] })
+        assertEquals(before, rows().map { it.take(1) + it.drop(2) })
+    }
 }

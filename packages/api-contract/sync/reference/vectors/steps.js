@@ -14,7 +14,7 @@ import { CommitError, commit } from '../client/commit.js';
 import { release, releaseAll, releaseDue, undo } from '../client/hold.js';
 import { anonCount, cancelSignIn, discardUnsent, engineStart, epochChange, reidentify, renewActor, signIn, signOut } from '../client/lifecycle.js';
 import { onFrame, onPullResponse, pullRequest, releaseJoined } from '../client/puller.js';
-import { dismiss } from '../client/refusal.js';
+import { dismiss, noticesOfProduct, unreadNotices } from '../client/refusal.js';
 import { Device } from '../client/replica.js';
 import { nextPush, onHello, onPushResponse, ResponseError } from '../client/sender.js';
 import { forgetClosedTrees, reconcile, subscribe, subscriptionsOf } from '../client/subscriptions.js';
@@ -169,7 +169,10 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
           answer(releaseReversibleAct(replica, step.actId));
           break;
         case 'dismiss':
-          answer(dismiss(replica, step.id));
+          answer(dismiss(replica, registry, step.id));
+          break;
+        case 'notices':
+          answer({ notices: noticesOfProduct(replica, registry, step.product), unread: unreadNotices(replica, registry) });
           break;
         case 'push':
           lastPush = nextPush(replica, ctx, step.limit === undefined ? {} : { limit: step.limit });

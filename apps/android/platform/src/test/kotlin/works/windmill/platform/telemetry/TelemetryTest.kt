@@ -30,4 +30,14 @@ class TelemetryTest {
         )
         for ((failure, expected) in cases) assertEquals(failure.javaClass.simpleName, expected, TelemetryPolicy.report(failure))
     }
+
+    @Test
+    fun aSyncReadsFailedCountPassesThePolicyAndContentKeysDoNot() {
+        assertEquals(
+            mapOf("operation" to "sync_read", "failure_kind" to "decode", "reads_failed" to "3"),
+            TelemetryPolicy.properties(mapOf(
+                "operation" to "sync_read", "failure_kind" to "decode", "reads_failed" to "3", "notice_id" to "g1",
+            )),
+        )
+    }
 }

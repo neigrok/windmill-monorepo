@@ -1145,6 +1145,10 @@ struct StoredDevice: ClientDevice {
   mutating func releaseDue(at deviceNow: Int64) throws { take(try store.releaseDue(at: deviceNow)) }
   mutating func undo(_ gestureId: String) throws -> Bool { take(try store.undo(gestureId)) }
   mutating func dismiss(_ noticeId: String) throws -> Bool { take(try store.dismissNotice(noticeId)) }
+  func notices(of product: String) throws -> (notices: [Notice], unread: Int) {
+    let replica = try store.read { try $0.device() }.activeReplica
+    return (replica.notices(of: product), replica.unreadNotices.count)
+  }
   mutating func push(limit: Int?, at deviceNow: Int64) throws -> PushRequest? { take(try store.number(limit: limit, at: deviceNow)) }
 
   mutating func apply(_ step: PushStep, instance: inout Instance, timing: Timing, identities: IdentitySource) throws {

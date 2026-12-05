@@ -49,6 +49,7 @@ internal class AndroidSqliteStore(private val db: SQLiteDatabase, private val re
     private fun scalar(sql: String, args: Array<String> = emptyArray()): String? = db.rawQuery(sql, args).use { cursor ->
         if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null
     }
+    private fun parsed(text: String): Json? = try { Json.parse(text) } catch (_: IllegalArgumentException) { null }
     private fun decode(sql: String, args: Array<String> = emptyArray()): List<Json> = guarded {
         db.rawQuery(sql, args).use { cursor -> buildList { while (cursor.moveToNext()) add(Json.parse(cursor.getString(0))) } }
     }
@@ -78,7 +79,14 @@ internal class AndroidSqliteStore(private val db: SQLiteDatabase, private val re
                     val meta = Json.parse(cursor.getString(1))
                     val parts = mutableListOf("meta" to meta)
                     val outbox = decode("SELECT payload FROM outbox WHERE replica=? ORDER BY commit_order", arrayOf(id))
-                    val notices = decode("SELECT payload FROM notice WHERE replica=? ORDER BY rowid", arrayOf(id))
+                    // A notice whose payload does not parse stands in the replica as its id beside that payload's text, which decodes as no
+                    // notice (engine.md §7.6); its row is written only as stored (`syncNotices`).
+                    val notices = buildList {
+                        db.rawQuery("SELECT id,payload FROM notice WHERE replica=? ORDER BY rowid", arrayOf(id)).use { rows ->
+                            while (rows.moveToNext()) add(parsed(rows.getString(1))
+                                ?: Json.objectOf("id" to Json.of(rows.getString(0)), "unparsed" to Json.of(rows.getString(1))))
+                        }
+                    }
                     if (outbox.isNotEmpty()) parts.add("outbox" to Json.Arr(outbox))
                     if (notices.isNotEmpty()) parts.add("notices" to Json.Arr(notices))
                     for ((name, table) in listOf("cursors" to "cursor", "known" to "known_scope")) {
@@ -141,11 +149,49 @@ internal class AndroidSqliteStore(private val db: SQLiteDatabase, private val re
         }
         return changed
     }
+    // Writes the replica's notice rows as `notices` holds them (engine.md §7.6). A notice that decodes is written from its parts where it
+    // changed. A row that does not decode is never rewritten or deleted: a stored one stays as it is, one a leaving replica stored is
+    // written as it stored it, and one only the replica holds is written as it holds it, its columns read where they are of their type.
+    // A notice with no string id names no row and is passed over.
+    private fun syncNotices(replica: Long, notices: List<Json>, leaving: Map<String, ContentValues>) {
+        val stored = buildMap {
+            db.rawQuery("SELECT id,payload FROM notice WHERE replica=?", arrayOf(replica.toString())).use { rows ->
+                while (rows.moveToNext()) put(rows.getString(0), rows.getString(1))
+            }
+        }
+        val wanted = notices.mapNotNull { notice -> (notice["id"] as? Json.Str)?.let { it.value to notice } }.toMap()
+        val decodes = { payload: String -> parsed(payload)?.let { StoredNotice.decode(it, registry) } != null }
+        for ((id, payload) in stored) if (id !in wanted && decodes(payload)) db.delete("notice", "replica=? AND id=?", arrayOf(replica.toString(), id))
+        for ((id, notice) in wanted) {
+            val decoded = StoredNotice.decode(notice, registry)
+            if (decoded == null) {
+                if (id in stored) continue
+                val text = { key: String -> (notice[key] as? Json.Str)?.value ?: "" }
+                insert("notice", leaving[id]?.let { row -> ContentValues(row).apply { put("replica", replica) } } ?: values("id" to id, "replica" to replica,
+                    "scope" to text("scope"), "code" to text("code"), "at" to ((notice["at"] as? Json.Num)?.value?.toLong() ?: 0L),
+                    "dismissed" to ((notice["dismissed"] as? Json.Bool)?.value ?: false), "payload" to notice.jcs))
+                continue
+            }
+            if (stored[id] == notice.jcs || stored[id]?.let(decodes) == false) continue
+            val columns = values("id" to id, "replica" to replica, "scope" to decoded.scope.text, "code" to decoded.code.text, "at" to decoded.at,
+                "dismissed" to decoded.dismissed, "payload" to notice.jcs)
+            if (stored[id] == null) insert("notice", columns) else db.update("notice", columns, "replica=? AND id=?", arrayOf(replica.toString(), id))
+        }
+    }
     override fun metadata(value: Json) = guarded {
         val replicas = value.items("replicas")
         val ids = replicas.map { it.member("meta").member("replica").str() }.toSet()
         val old = buildMap {
             db.rawQuery("SELECT id,handle FROM replica", null).use { rows -> while (rows.moveToNext()) put(rows.getString(0), rows.getLong(1)) }
+        }
+        // The notice rows of a replica that goes, as stored: one a staying replica now holds (a sign-in adopts the anon replica's) is
+        // written to it byte for byte, whether or not it decodes.
+        val leaving = buildMap {
+            for ((id, number) in old) if (id !in ids) db.rawQuery("SELECT id,scope,code,at,dismissed,payload FROM notice WHERE replica=?",
+                arrayOf(number.toString())).use { rows ->
+                while (rows.moveToNext()) put(rows.getString(0), values("id" to rows.getString(0), "scope" to rows.getString(1), "code" to rows.getString(2),
+                    "at" to rows.getLong(3), "dismissed" to (rows.getLong(4) == 1L), "payload" to rows.getString(5)))
+            }
         }
         for ((id, number) in old) if (id !in ids) {
             purgeReplica(id)
@@ -173,10 +219,7 @@ internal class AndroidSqliteStore(private val db: SQLiteDatabase, private val re
                 for (effect in Entry(entry).effects) for (key in effect.deltas.map { it.key }.distinct())
                     db.insertWithOnConflict("outbox_touch", null, values("local_id" to localId, "scope" to effect.scope.text, "type" to key.type, "id" to key.id.text), SQLiteDatabase.CONFLICT_IGNORE)
             }
-            sync("notice", selected, replica.items("notices").associateBy { it.member("id").str() }, "id") { noticeId, notice ->
-                values("id" to noticeId, "replica" to selected, "scope" to notice.member("scope").str(), "code" to notice.member("code").str(),
-                    "at" to notice.member("at").long(), "dismissed" to notice.flag("dismissed"), "payload" to notice.jcs)
-            }
+            syncNotices(selected, replica.items("notices"), leaving)
             for (journal in journalTables) sync(journal.table, selected, replica.items(journal.member).associateBy { it.member(journal.id).str() }, journal.column) { id, payload ->
                 values("replica" to selected, journal.column to id, "payload" to payload.jcs)
             }

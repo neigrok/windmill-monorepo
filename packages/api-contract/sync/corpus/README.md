@@ -1192,7 +1192,8 @@ Expect: `{returns, device, ended, telemetry?, events?}`.
 | `subscribe` | `scope` | §7.9: remembers an explicit open; a bound tree also resolves its own overlay. Deletes their `not-found` records; a `gone` tree clears neither record | `'gone'` for a scope known gone, else `null` |
 | `unsubscribe` | `scope` | releases the explicit open and reconciles the replica's resolved set, as `reconcile` does without `scopes`; an owner-derived scope or separately opened overlay stays | `null` |
 | `subscriptions` | | resolves the replica's product, owner-derived and explicit scopes, including bound trees' own overlays | the scope list |
-| `dismiss` | `id` | D-17: the notice `id` of the active replica takes `dismissed: true` | `null` |
+| `dismiss` | `id` | D-17: the notice `id` of the active replica takes `dismissed: true`; one it does not hold, or cannot decode, is left alone | `true` iff it took it |
+| `notices` | `product` | §7.6: the product's notices in the active replica, read as a product reads them | `{notices, unread}`: the notices it decodes, but dismissed ones; `unread` counts the replica's stored notices it cannot decode |
 | `releaseReversibleAct` | `actId` | §7.3 Undo of an act: the act's journal record goes | `true` if the replica held it |
 | `requestInverse` | `actId`, `slots?` (`[{index, recipes, local?}]`) | §7.3 Undo of an act: cancels a wholly held act, or reserves, projects and, when its sources are authoritative, materializes its inverse slots; puts back the device rows the act journaled, or writes the slots' `local` rows in their place | an `InverseResult` |
 | `readInverseResult` | `requestId` | §7.3 Undo of an act | an `InverseResult` |
@@ -1302,7 +1303,13 @@ value at any depth, holds U+0000 throws, before the cap check.
 `dependents` lists the content `{d?, cmd?}` of each dependent, folded or orphaned. The local too-large
 notice of §7.1 step 8 is `notice:<gestureId>/0`, the local id of the gesture's first intent. A
 `dismiss` step sets `dismissed: true`; content that later folds into the notice (an orphan's refusal
-folding its held-back dependents, §7.7 step 3) removes it.
+folding its held-back dependents, §7.7 step 3) removes it. A stored notice decodes when each part is of
+its wire type (§9.1: scope refs, record ids, stamps, registers, lives, text writes, a command's `name`
+and `args`, an integer `at`) and its scope is a scope of a product the registry declares. One that does
+not decode is passed over and counted by every read, left alone by a dismissal, never rewritten or
+deleted, moved with the rest at sign-in as stored, and its id still carries its gesture.
+`refusal/fold.json` holds six such notices beside two that decode, and `lineage/signin.json` moves two
+such notices from the anon replica.
 
 **Sender.** Every valid response carrying `serverTime` yields an offset sample: every push status, every
 pull response, and hello. After a one-intent 400 or 413 the entry ends `refused` (`invalid` or

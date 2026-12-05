@@ -26,6 +26,8 @@ public struct LoadedReplica: Sendable {
   public private(set) var cursors: [ScopeRef: CursorRecord]
   public private(set) var known: [ScopeRef: KnownKind]
   private(set) var loadedNotices: [Notice]?
+  // The stored notices the load could not decode, which no read shows and no write touches (engine.md §7.6).
+  public private(set) var unreadNotices: [UnreadNotice]
   public private(set) var deviceRows: [String: JSON.Object]
   // K-3 the journal (§7.3 Undo of an act) as the load read it.
   private(set) var loadedJournal: LoadedJournal
@@ -44,7 +46,7 @@ public struct LoadedReplica: Sendable {
   public init(meta: ReplicaMeta, outbox: [IndexedEntry] = [], entries: EntrySelection = .every, unreadCommitOrder: Int64 = 0, leftReadyUnread: Bool = false,
               projectionTargets: [ScopeRef] = [], confirmed: [ScopeRef: Rows] = [:], visibleBounds: [ScopeRef: [String: Int]] = [:],
               staging: [ScopeRef: Staging] = [:], spent: [ScopeRef: [RecordKey: SpentID]] = [:], cursors: [ScopeRef: CursorRecord] = [:],
-              known: [ScopeRef: KnownKind] = [:], notices: [Notice]? = [], deviceRows: [String: JSON.Object] = [:],
+              known: [ScopeRef: KnownKind] = [:], notices: [Notice]? = [], unreadNotices: [UnreadNotice] = [], deviceRows: [String: JSON.Object] = [:],
               journal: LoadedJournal = .whole(Journal()), wholeScopes: Bool, isActive: Bool = false) {
     self.meta = meta
     loadedEntries = outbox.sorted { $0.entry.commitOrder < $1.entry.commitOrder }
@@ -59,6 +61,7 @@ public struct LoadedReplica: Sendable {
     self.cursors = cursors
     self.known = known
     loadedNotices = notices
+    self.unreadNotices = unreadNotices
     self.deviceRows = deviceRows
     loadedJournal = journal
     loadedUnsettledRequests = (journal.readJournal?.inverses ?? []).filter { $0.state != .settled }.map(\.requestId)
@@ -267,6 +270,11 @@ public struct LoadedReplica: Sendable {
     return loadedNotices
   }
 
+  // §7.6: one product's notices, but those dismissed (D-17); `unreadNotices` holds the ones no read can decode.
+  public func notices(of product: String) -> [Notice] {
+    notices.filter { !$0.isDismissed && $0.product.utf8.elementsEqual(product.utf8) }
+  }
+
   // Reading or writing a journal a load did not cover is a loader bug, and traps. A push answer's load reads the acts of
   // its entries, and no request or cancellation, since the journal it reads this way holds none.
   public private(set) var journal: Journal {
@@ -382,6 +390,7 @@ public struct LoadedReplica: Sendable {
     case .moveNotice(let notice):
       loadedNotices?.removeAll { $0.id.utf8.elementsEqual(notice.id.utf8) }
       loadedNotices?.append(notice)
+    case .moveUnreadNotice(let notice), .restoreUnreadNotice(let notice): unreadNotices.append(notice)
     case .putDeviceRow(let product, let key, let value): deviceRows[product, default: JSON.Object()][key] = value
     case .deleteDeviceRow(let product, let key): deviceRows[product]?[key] = nil
     case .deleteDeviceRows(let product): deviceRows[product] = nil
@@ -527,7 +536,7 @@ public struct LoadedReplica: Sendable {
       change.scopes.insert(scope)
       change.released = true
     case .beginStaging, .dropStaging: change.released = true
-    case .putNotice, .moveNotice: change.notices = true
+    case .putNotice, .moveNotice, .moveUnreadNotice, .restoreUnreadNotice: change.notices = true
     case .putStagedRow, .deleteStagedRow, .stagingDigest, .putSpent: break
     case .putAct, .deleteAct, .putPreimage, .putInverse, .deleteInverse, .putCancellation, .deleteCancellation: change.outbox = true
     }
@@ -589,7 +598,9 @@ public struct LoadedDevice: Sendable {
   public func carries(gestureId: String) -> Bool {
     replicas.contains { replica in
       replica.outbox.contains { $0.gestureId.utf8.elementsEqual(gestureId.utf8) }
-        || replica.notices.contains { Notice.gestureId(ofNotice: $0.id)?.utf8.elementsEqual(gestureId.utf8) == true }
+        || (replica.notices.map(\.id) + replica.unreadNotices.compactMap(\.id)).contains {
+          Notice.gestureId(ofNotice: $0)?.utf8.elementsEqual(gestureId.utf8) == true
+        }
         || replica.journal.carries(gestureId: gestureId)
     }
   }
@@ -663,6 +674,11 @@ extension LoadedReplica {
         digest: try ScopeDigest(hex: staged.member("digest").asString()),
         rows: Rows(try staged.member("rows").asArray().map { try Row(json: $0) }))
     }
+    // A stored notice that does not decode is kept apart, as stored (§7.6).
+    let notices = try (object["notices"]?.asArray() ?? []).map { stored -> (read: Notice?, unread: UnreadNotice?) in
+      guard let notice = try? Notice(json: stored, registry: registry) else { return (nil, UnreadNotice(id: try? stored["id"]?.asString(), stored: stored)) }
+      return (notice, nil)
+    }
     self.init(
       meta: try ReplicaMeta(json: object.member("meta")),
       outbox: try object["outbox"]?.asArray().map { IndexedEntry(try OutboxEntry(json: $0)) } ?? [],
@@ -676,7 +692,7 @@ extension LoadedReplica {
         guard let known = KnownKind(rawValue: try kind.asString()) else { throw JSONError.shape("not a known-scope kind") }
         return (scope, known)
       }),
-      notices: try object["notices"]?.asArray().map { try Notice(json: $0, registry: registry) } ?? [],
+      notices: notices.compactMap(\.read), unreadNotices: notices.compactMap(\.unread),
       deviceRows: try JSON.map(object["device"]) { try $0.asObject() },
       journal: .whole(Journal(
         acts: try (object["journal"]?.asArray() ?? []).map { (act: JSON) throws -> ReversibleAct in try ReversibleAct(json: act) },
@@ -699,7 +715,8 @@ extension LoadedReplica {
     object["staging"] = byScope(staging.mapValues { ["digest": .string($0.digest.hex), "rows": .array($0.rows.all.map(\.json))] })
     object["known"] = byScope(known.mapValues { .string($0.rawValue) })
     object["outbox"] = outbox.isEmpty ? nil : .array(outbox.map(\.json))
-    object["notices"] = notices.isEmpty ? nil : .array(notices.map(\.storedJSON))
+    let storedNotices = notices.map(\.storedJSON) + unreadNotices.compactMap(\.stored)
+    object["notices"] = storedNotices.isEmpty ? nil : .array(storedNotices)
     let device = deviceRows.compactMapValues { $0.isEmpty ? nil : JSON.object($0) }
     object["device"] = JSON.object(from: device) { $0 }
     let stored = journal.json

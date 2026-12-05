@@ -101,10 +101,26 @@ object ClientCorpus {
     // the device already carries (corpus/README.md).
     fun carriesGesture(device: Json, gestureId: String): Boolean = device.member("replicas").arr().any { replica ->
         replica["outbox"]?.arr().orEmpty().any { it.member("gestureId").str() == gestureId } ||
-            replica["notices"]?.arr().orEmpty().any { it.member("id").str().removePrefix("notice:").substringBeforeLast('/') == gestureId } ||
+            replica["notices"]?.arr().orEmpty().any { (it["id"] as? Json.Str)?.value?.removePrefix("notice:")?.substringBeforeLast('/') == gestureId } ||
             replica["journal"]?.arr().orEmpty().any { it.member("actId").str() == gestureId } ||
             replica["inverses"]?.arr().orEmpty().any { it.member("requestId").str() == gestureId || it.member("inverseActId").str() == gestureId } ||
             replica["cancellations"]?.arr().orEmpty().any { it.member("inverseActId").str() == gestureId }
+    }
+    // A `notices` step: the product's notices as the engine reads them, each in its stored form, and the count it could not decode.
+    fun notices(engine: Engine, product: String): Json {
+        fun content(content: NoticeContent): Json = Json.Obj(buildList {
+            content.scope?.let { add("scope" to it.json) }
+            if (content.deltas.isNotEmpty()) add("d" to Json.Arr(content.deltas.map(Delta::json)))
+            content.command?.let { add("cmd" to it.json) }
+            content.predictions?.let { add("predictions" to Json.Arr(it.map(ScopedDeltas::json))) }
+            if (content.dependents.isNotEmpty()) add("dependents" to Json.Arr(content.dependents.map(::content)))
+        })
+        val read = engine.readNotices(product)
+        return Json.objectOf("notices" to Json.Arr(read.notices.map { notice -> Json.Obj(buildList {
+            add("id" to Json.of(notice.id)); add("scope" to notice.scope.json); add("code" to Json.of(notice.code.text))
+            notice.detail?.let { add("detail" to it) }
+            add("content" to content(notice.content)); add("at" to Json.of(notice.at))
+        }) }), "unread" to Json.of(read.unread))
     }
     // A `commitAct` step: its segments, each a scope's gesture, and the act's options (`undo`, K-3's opt-in).
     fun act(engine: Engine, step: Json): ActCommitOutcome? {

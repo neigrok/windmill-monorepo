@@ -930,6 +930,37 @@ function pullFaultsVector(name, events) {
   return { name, input: { events }, expect: { returns: replayPullFaults(events) } };
 }
 
+// Notices as older builds and other devices may have stored them: two that decode, then six that do not, each by one part
+// that is not of its wire type: a `dependents` that is a number, a delta with no type, a scope that is no scope ref, a
+// born and a register that are no stamped values, a record id that is a number, and a command without its arguments. Each
+// read passes over the six and counts them; a dismissal leaves them alone, they still carry their gestures' ids, and the
+// device keeps them as stored.
+function malformedNotices() {
+  const card = (k) => ({ t: 'card', id: `card000${k}`, born: st(5000 + k), life: ['alive', st(5000 + k)], f: { title: ['Thirteen char', st(5000 + k)] } });
+  const notices = [
+    { id: 'notice:g1/0', scope: 'self/probe', code: 'invalid', content: { d: [card(1)] }, at: 5011 },
+    { id: 'notice:g2/0', scope: TREE, code: 'scope-dead', content: { d: [{ t: 'tag', id: 'ash', born: st(5002), life: ['alive', st(5002)], f: { label: ['Ash', st(5002)] } }] }, at: 5012 },
+    { id: 'notice:g3/0', scope: 'self/probe', code: 'invalid', content: { d: [card(3)], dependents: 5 }, at: 5013 },
+    { id: 'notice:g4/0', scope: 'self/probe', code: 'invalid', content: { d: [{ id: 'card0004', born: st(5004), life: ['alive', st(5004)] }] }, at: 5014 },
+    { id: 'notice:a/0', scope: 'nonsense', code: 'invalid', content: { d: [] }, at: 1 },
+    { id: 'notice:c/0', scope: 'self/probe', code: 'invalid', content: { d: [{ t: 'card', id: 'card0001', born: 'garbage', f: { title: 7 } }] }, at: 1 },
+    { id: 'notice:d/0', scope: 'self/probe', code: 'invalid', content: { d: [{ t: 'card', id: 42 }] }, at: 1 },
+    { id: 'notice:e/0', scope: 'self/probe', code: 'invalid', content: { cmd: { name: 'x' } }, at: 1 },
+  ];
+  const base = device({ 'self/probe': CLIENT_PROBE['self/probe'] });
+  base.replicas[0].notices = notices;
+  return [stepsVector('a notice that does not decode hides only itself: the reads pass over it and count it, and the device keeps it as stored', {
+    device: base,
+    steps: [
+      { op: 'notices', product: 'probe' },
+      { op: 'dismiss', id: 'notice:g3/0' },
+      { op: 'dismiss', id: 'notice:g1/0' },
+      { op: 'notices', product: 'probe' },
+      commitStep('self/probe', [{ op: 'update', t: 'card', id: 'card0001', f: { title: 'Kept' } }], undefined, 5020),
+    ],
+  })];
+}
+
 function pullFaults() {
   const S = 'tree/b_00000002', X = 'tree/b_00000003';
   const failed = (now, status = 500, scopes = [S]) => ({ op: 'failed', scopes, status, now });
@@ -956,6 +987,7 @@ export function files() {
   return {
     'refusal/fold.json': [
       ...folds(),
+      ...malformedNotices(),
       outgrownOrphan('an orphan that outgrew a request alone ends without a notice of its own, and its held-back dependent folds into the origin\'s notice', [
         [{ t: 'card', id: 'card0010', born: st(5002), f: { title: ['Tenth', st(5003)] } }],
       ]),

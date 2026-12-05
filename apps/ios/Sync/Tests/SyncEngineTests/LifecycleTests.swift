@@ -273,6 +273,9 @@ struct LifecycleTests {
         let replica = try step.member("replica").asString()
         #expect(try engine.discardDormant(account: #require(try store.read { try $0.replica(replica)?.meta.account })))
         returns.append(.null)
+      case "notices":
+        let unread = try store.read { try $0.device() }.activeReplica.unreadNotices.count
+        returns.append(["notices": .array(try engine.currentNotices(step.member("product").asString()).map(\.storedJSON)), "unread": JSON(Int64(unread))])
       case let op:
         throw RigError("the engine runner does not drive \(op)")
       }

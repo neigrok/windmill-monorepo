@@ -17,7 +17,7 @@ import { releaseReversibleAct } from '../../../../packages/api-contract/sync/ref
 import { effectsOf } from '../../../../packages/api-contract/sync/reference/client/projections.js';
 import { cancelSignIn, engineStart, epochChange, signIn, signOut } from '../../../../packages/api-contract/sync/reference/client/lifecycle.js';
 import { applyChunk, applyPage, finishPage, onFrame, onPullResponse, PullFaults, pullRequest, releaseJoined, settle, waitingJoins } from '../../../../packages/api-contract/sync/reference/client/puller.js';
-import { dismiss } from '../../../../packages/api-contract/sync/reference/client/refusal.js';
+import { decodesAsNotice, dismiss, unreadNotices } from '../../../../packages/api-contract/sync/reference/client/refusal.js';
 import { applyPushResult, hasWorkToSend, nextPush, onHello, onPushResponse, SenderWait, validatePushEnvelope, validatePushReceipts } from '../../../../packages/api-contract/sync/reference/client/sender.js';
 import { Doubts, firstPullComplete, forgetClosedTrees, reconcile, subscribe, subscriptionsOf, unsubscribe } from '../../../../packages/api-contract/sync/reference/client/subscriptions.js';
 import { viewRecord } from '../../../../packages/api-contract/sync/reference/client/views.js';
@@ -75,9 +75,11 @@ export class ReplicaChanged extends Error {
 // notices reached only through these calls, so what a product records lands in that transaction and in that replica.
 export class PushAnswer {
   #replica;
+  #registry;
 
-  constructor(replica, result, epoch) {
+  constructor(replica, result, epoch, registry = composedRegistry) {
     this.#replica = replica;
+    this.#registry = registry;
     const entry = replica.entries().find((candidate) => candidate.state === 'sent' && candidate.n === result.n);
     this.command = frozen(structuredClone(entry?.intent.cmd ?? null));
     this.result = frozen(structuredClone(result));
@@ -91,9 +93,9 @@ export class PushAnswer {
     this.#replica.device[product] = rows;
   }
 
-  // Each notice whose content `matches` is dismissed.
+  // Each notice whose content `matches` is dismissed; one that does not decode is left as stored.
   dismissNotices(matches) {
-    for (const notice of this.#replica.notices) if (!notice.dismissed && matches(frozen(structuredClone(notice.content)))) notice.dismissed = true;
+    for (const notice of this.#replica.notices.filter((stored) => decodesAsNotice(stored, this.#registry))) if (!notice.dismissed && matches(frozen(structuredClone(notice.content)))) notice.dismissed = true;
   }
 }
 
@@ -123,6 +125,9 @@ export class BrowserSyncEngine {
     this.eventListeners = new Set();
     this.views = new Map();
     this.noticeViews = new Map();
+    // How many stored notices did not decode when that count was last reported: a count is reported once it changes to a
+    // new non-zero value, and stands as reported only once the report went out.
+    this.reportedUnread = 0;
     this.openScopes = new Set();
     // Each tree a product of this tab holds open with `subscribe`: the opening its holders share, and how many they are.
     this.openings = new Map();
@@ -273,6 +278,9 @@ export class BrowserSyncEngine {
       storeCleared: replica.meta.state === 'bound' && device.meta.storeCleared?.account === replica.meta.account,
       connection: this.connection() });
     for (const observation of [...this.views.values(), ...this.noticeViews.values()]) observation.refresh(replica);
+    const unread = unreadNotices(replica, this.registry);
+    if (unread === 0) this.reportedUnread = 0;
+    else if (unread !== this.reportedUnread && this.telemetry.failure('storage', { readsFailed: unread })) this.reportedUnread = unread;
     if (previous && previous.id !== replica.id) this.emit({ event: 'activeReplicaChanged', previous: previous.id, replica: replica.id });
     // A sign-in or a sign-out, another tab's in-place rebind included, ends every doubt and the socket opened for the binding
     // before it, which opens again for the new one (engine.md §7.9, §7.12).
@@ -661,7 +669,7 @@ export class BrowserSyncEngine {
     this.kick();
   }
 
-  dismissNotice(id) { return this.write(null, (device) => dismiss(device.activeReplica, id)); }
+  dismissNotice(id) { return this.write(null, (device) => dismiss(device.activeReplica, this.registry, id)); }
 
   // The active replica's device rows of `product`, as the engine published them: frozen, and the same object while they
   // stand (engine.md §2.5).
@@ -965,7 +973,7 @@ export class BrowserSyncEngine {
           if (!replica.entries().some((entry) => entry.state === 'acked' && entry.resultEpoch !== response.body.epoch)) {
             for (const result of results) {
               if (result.s !== 'ok') continue;
-              hooked(this.onPushResult)(new PushAnswer(replica, result, response.body.epoch));
+              hooked(this.onPushResult)(new PushAnswer(replica, result, response.body.epoch, this.registry));
               applyPushResult(replica, ctx, result, response.body, unreadable);
             }
           }
@@ -973,7 +981,7 @@ export class BrowserSyncEngine {
           return;
         }
         if (results[index]) {
-          hooked(this.onPushResult)(new PushAnswer(replica, results[index], response.body.epoch));
+          hooked(this.onPushResult)(new PushAnswer(replica, results[index], response.body.epoch, this.registry));
           applyPushResult(replica, ctx, results[index], response.body, unreadable);
         }
         if (index === results.length - 1 || results.length === 0) {

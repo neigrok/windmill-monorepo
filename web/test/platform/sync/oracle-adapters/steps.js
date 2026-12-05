@@ -12,7 +12,7 @@ import { commitAct } from '../../../../../packages/api-contract/sync/reference/c
 import { release, releaseAll, releaseDue, undo } from '../../../../../packages/api-contract/sync/reference/client/hold.js';
 import { anonCount, cancelSignIn, discardUnsent, engineStart, epochChange, reidentify, renewActor, signIn, signOut } from '../../../../../packages/api-contract/sync/reference/client/lifecycle.js';
 import { onFrame, onPullResponse, pullRequest, releaseJoined } from '../../../../../packages/api-contract/sync/reference/client/puller.js';
-import { dismiss } from '../../../../../packages/api-contract/sync/reference/client/refusal.js';
+import { dismiss, noticesOfProduct, unreadNotices } from '../../../../../packages/api-contract/sync/reference/client/refusal.js';
 import { readInverseResult, requestInverse } from '../../../../../packages/api-contract/sync/reference/client/inverse.js';
 import { releaseReversibleAct } from '../../../../../packages/api-contract/sync/reference/client/journal.js';
 import { Device } from '../../../../../packages/api-contract/sync/reference/client/replica.js';
@@ -165,7 +165,10 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
           answer(releaseReversibleAct(replica, step.actId));
           break;
         case 'dismiss':
-          answer(dismiss(replica, step.id));
+          answer(dismiss(replica, registry, step.id));
+          break;
+        case 'notices':
+          answer({ notices: noticesOfProduct(replica, registry, step.product), unread: unreadNotices(replica, registry) });
           break;
         case 'push':
           lastPush = nextPush(replica, ctx, step.limit === undefined ? {} : { limit: step.limit });

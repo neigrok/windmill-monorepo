@@ -154,6 +154,56 @@ function foldDependents(replica, ctx, source, origin) {
   return folded;
 }
 
+const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+const optional = (value, decodes) => value === undefined || decodes(value);
+const arrayOf = (value, decodes) => Array.isArray(value) && value.every(decodes);
+const membersOf = (value, decodes) => isObject(value) && Object.values(value).every(decodes);
+const isText = (value) => typeof value === 'string';
+const PRINTABLE = /^[\x20-\x7e]+$/;
+
+// §9.1's wire types, as every engine's decoder reads them: a scope ref's shapes, a record id, a stamped register and life,
+// a text write, a delta and a command.
+function isScopeRef(value) {
+  if (!isText(value) || !PRINTABLE.test(value)) return false;
+  const parts = value.split('/');
+  if (parts.some((part) => part === '')) return false;
+  if (parts[0] === 'self') return parts.length === 2 || (parts.length === 3 && parts[1] === 'overlay');
+  return parts.length === 2 && (parts[0] === 'tree' || parts[0] === 'device');
+}
+const isRecordId = (id) => isText(id) || (Array.isArray(id) && id.length > 0 && id.every(isText));
+const isRegister = (pair) => Array.isArray(pair) && pair.length === 2 && Stamp.isValid(pair[1]);
+const isLife = (pair) => isRegister(pair) && (pair[0] === 'alive' || pair[0] === 'dead');
+const isTextBase = (base) => isObject(base) && (base.rev !== undefined ? Number.isSafeInteger(base.rev) : isText(base.text));
+const isTextWrite = (write) => isObject(write) && isText(write.text) && isTextBase(write.base);
+const isDelta = (delta) => isObject(delta) && isText(delta.t) && isRecordId(delta.id)
+  && optional(delta.life, isLife) && optional(delta.born, Stamp.isValid)
+  && optional(delta.f, (f) => membersOf(f, isRegister) && Object.keys(f).every((name) => PRINTABLE.test(name)))
+  && optional(delta.x, (x) => membersOf(x, isTextWrite)) && optional(delta.v, isObject);
+const isCommand = (cmd) => isObject(cmd) && isText(cmd.name) && cmd.args !== undefined;
+const isProjection = (projection) => isObject(projection) && isScopeRef(projection.scope) && arrayOf(projection.d, isDelta);
+
+function isContent(content) {
+  return isObject(content) && optional(content.scope, isScopeRef) && optional(content.d, (d) => arrayOf(d, isDelta))
+    && optional(content.cmd, isCommand) && optional(content.predictions, (predictions) => arrayOf(predictions, isProjection))
+    && optional(content.dependents, (dependents) => arrayOf(dependents, isContent));
+}
+
+// §7.6: a stored notice decodes when it has the shape §7.7 writes, each part of the wire type it names, in a scope of a
+// product the registry declares. Stored notices come from older builds and other devices, so one that does not decode
+// hides only itself: every read passes over it, counts it, and leaves it as stored.
+export function decodesAsNotice(notice, registry) {
+  return isObject(notice) && isText(notice.id) && isScopeRef(notice.scope) && registry.productOfRef(notice.scope) !== null
+    && isText(notice.code) && Number.isSafeInteger(notice.at) && optional(notice.dismissed, (dismissed) => typeof dismissed === 'boolean')
+    && isContent(notice.content);
+}
+
+const readableNotices = (replica, registry) => replica.notices.filter((notice) => decodesAsNotice(notice, registry));
+
+// How many of the replica's stored notices do not decode: what a reader reports, a count and nothing of their content.
+export function unreadNotices(replica, registry) {
+  return replica.notices.length - readableNotices(replica, registry).length;
+}
+
 // An entry's content as a notice keeps it: a snapshot, which no later recovery, restamp or write map
 // changes (§7.7 step 4).
 function contentOf(entry) {
@@ -183,30 +233,31 @@ function refuseOrphan(replica, ctx, orphan, event = 'refuse') {
   const dependents = foldDependents(replica, ctx, orphan, orphan.orphanOf);
   settleEnded(replica, 'refused');
   if (dependents.length === 0) return;
-  const notice = replica.notices.find((candidate) => candidate.id === `notice:${orphan.orphanOf}`);
+  const notice = readableNotices(replica, ctx.registry).find((candidate) => candidate.id === `notice:${orphan.orphanOf}`);
   if (!notice) throw new Error(`notice:${orphan.orphanOf}, which ${orphan.localId}'s orphanOf names, is gone (D-17 keeps it)`);
   notice.content.dependents = [...(notice.content.dependents ?? []), ...dependents];
   delete notice.dismissed;
 }
 
 // D-17: a product dismisses a notice, which hides it until content folds into it; true iff the replica holds it. A
-// notice the replica does not hold is left alone: dismissing it changes nothing and is no failure.
-export function dismiss(replica, noticeId) {
-  const notice = replica.notices.find((candidate) => candidate.id === noticeId);
+// notice the replica does not hold, or holds but cannot decode, is left alone: dismissing it changes nothing and is no failure.
+export function dismiss(replica, registry, noticeId) {
+  const notice = readableNotices(replica, registry).find((candidate) => candidate.id === noticeId);
   if (!notice) return false;
   notice.dismissed = true;
   return true;
 }
 
-// §7.6: one product's notices in every scope, each the durable notice whole, but those dismissed (D-17). It reads no
-// scope's rows, so a notice of a scope the device no longer holds or observes, one known gone among them, is still read.
+// §7.6: one product's notices in every scope, each the durable notice whole, but those dismissed (D-17) and those that do
+// not decode. It reads no scope's rows, so a notice of a scope the device no longer holds or observes, one known gone
+// among them, is still read.
 export function noticesOfProduct(replica, registry, product) {
-  return replica.notices.filter((notice) => !notice.dismissed && registry.productOfRef(notice.scope) === product);
+  return readableNotices(replica, registry).filter((notice) => !notice.dismissed && registry.productOfRef(notice.scope) === product);
 }
 
 // Observed-scope copy only; the durable notice retains its origin and complete content for discard/copy. A
-// dependent folded before dependents named their scope reads as its origin's.
-export function noticesInScope(replica, scope) {
+// dependent folded before dependents named their scope reads as its origin's. A notice that does not decode is passed over.
+export function noticesInScope(replica, registry, scope) {
   const project = (content, origin) => {
     const here = content.scope ?? origin;
     const d = [...(here === scope ? content.d ?? [] : []), ...(content.predictions ?? []).filter((item) => item.scope === scope).flatMap(({ d }) => d)];
@@ -219,7 +270,7 @@ export function noticesInScope(replica, scope) {
     if (dependents.length) out.dependents = dependents;
     return out;
   };
-  return replica.notices.flatMap((notice) => {
+  return readableNotices(replica, registry).flatMap((notice) => {
     const crossing = notice.content.predictions
       || notice.content.dependents?.some((content) => content.predictions || (content.scope ?? notice.scope) !== notice.scope);
     if (!crossing) return notice.scope === scope ? [notice] : [];

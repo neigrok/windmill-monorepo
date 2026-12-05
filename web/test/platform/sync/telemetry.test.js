@@ -29,6 +29,16 @@ test('telemetry drops content, ids, unknown labels and exceptions, and bounds fa
   assert.deepEqual(events.at(-1), { name: 'sync-start', props: { outcome: 'ok' } });
 });
 
+test('a failure carries how many stored records a read could not decode as a bounded count, and nothing else', () => {
+  const reported = [];
+  const telemetry = syncTelemetry({ event() {}, failure: (operation, tags) => reported.push([operation, tags]) });
+  assert.equal(telemetry.failure('storage', { readsFailed: 3, notice: 'secret' }), true);
+  telemetry.failure('storage', { readsFailed: 50_000 });
+  telemetry.failure('storage', { readsFailed: -1 });
+  telemetry.failure('transport');
+  assert.deepEqual(reported, [['storage', { reads_failed: '3' }], ['storage', { reads_failed: '1000' }], ['storage', {}], ['transport', {}]]);
+});
+
 test('writer timings are a sample of each minute with an allowance of their own, which neither a step nor a failure spends', () => {
   let time = 0;
   const { telemetry, events, failures } = recorded({ limit: 1, writerLimit: 2, now: () => time });

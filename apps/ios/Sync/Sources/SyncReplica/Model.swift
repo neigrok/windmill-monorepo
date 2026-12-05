@@ -818,6 +818,19 @@ extension Notice {
   }
 }
 
+// engine.md §7.6: a stored notice this build cannot decode. Stored notices come from older builds and other devices, so one of
+// another shape hides only itself: every read passes over it and counts it, and nothing rewrites or deletes it. `stored` is its
+// stored form, where that is JSON at all.
+public struct UnreadNotice: Sendable, Hashable {
+  public let id: String?
+  public let stored: JSON?
+
+  public init(id: String?, stored: JSON?) {
+    self.id = id
+    self.stored = stored
+  }
+}
+
 // MARK: - What planners are given
 
 // A planner's bounds.

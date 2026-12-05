@@ -135,6 +135,16 @@ struct BatchWriter {
     case .moveNotice(let notice):
       try db.execute(sql: "DELETE FROM notice WHERE id = ?", arguments: [notice.id])
       try put(notice, in: replica)
+    case .moveUnreadNotice(let notice):
+      try db.execute(sql: "UPDATE notice SET replica = ? WHERE id = ?", arguments: [replica.value, notice.id])
+    case .restoreUnreadNotice(let notice):
+      guard let stored = notice.stored, let id = notice.id, let content = stored["content"] else { break }
+      let text = { (key: String) in (try? stored[key]?.asString()) ?? "" }
+      try db.execute(sql: """
+        INSERT INTO notice (replica, id, product, scope, code, detail, content, at, dismissed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, arguments: [replica.value, id, (try? ScopeRef(text("scope"))).flatMap(registry.product(of:)) ?? "", text("scope"), text("code"),
+                         stored["detail"].map(Blob.of), Blob.of(content), (try? stored["at"]?.asInteger()) ?? 0,
+                         (try? stored["dismissed"]?.asBool()) ?? false])
     case .putDeviceRow(let product, let key, let value):
       decodedDeviceRows.wrote(replica)
       try db.execute(sql: """

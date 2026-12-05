@@ -79,7 +79,7 @@ object TelemetryPolicy {
     private val keys = setOf(
         "operation", "outcome", "failure_kind", "status", "cap", "action",
         "method", "route", "state", "release", "environment", "platform",
-        "app_version", "build", "duration_ms", "network_phase", "screen",
+        "app_version", "build", "duration_ms", "network_phase", "screen", "reads_failed",
     )
 
     fun properties(properties: Map<String, String>): Map<String, String> = bounded(properties.filterKeys { it in keys })

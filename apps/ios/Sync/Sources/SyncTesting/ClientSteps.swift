@@ -22,6 +22,8 @@ public protocol ClientDevice {
   mutating func undo(_ gestureId: String) throws -> Bool
   // D-17: the active replica's notice takes `dismissed`, true; a notice the replica does not hold is left alone, false.
   mutating func dismiss(_ noticeId: String) throws -> Bool
+  // §7.6: one product's notices in the active replica, and how many of its stored notices do not decode.
+  func notices(of product: String) throws -> (notices: [Notice], unread: Int)
   mutating func push(limit: Int?, at deviceNow: Int64) throws -> PushRequest?
   // One transaction of a push answer, on the active replica.
   mutating func apply(_ step: PushStep, instance: inout Instance, timing: Timing, identities: IdentitySource) throws
@@ -159,6 +161,10 @@ public struct PlannedDevice: ClientDevice {
 
   public mutating func undo(_ gestureId: String) throws -> Bool {
     try device.modify(device.active) { try hold.undo(gestureId, in: &$0) }
+  }
+
+  public func notices(of product: String) throws -> (notices: [Notice], unread: Int) {
+    (device.activeReplica.notices(of: product), device.activeReplica.unreadNotices.count)
   }
 
   public mutating func dismiss(_ noticeId: String) throws -> Bool {
@@ -350,6 +356,9 @@ public enum ClientSteps {
     case "readInverseResult": return try device.readInverseResult(step.member("requestId").asString()).json
     case "releaseReversibleAct": return .bool(try device.releaseReversibleAct(step.member("actId").asString()))
     case "dismiss": return .bool(try device.dismiss(step.member("id").asString()))
+    case "notices":
+      let read = try device.notices(of: step.member("product").asString())
+      return ["notices": .array(read.notices.map(\.storedJSON)), "unread": JSON(Int64(read.unread))]
     case "push":
       context.lastPush = try device.push(limit: try step["limit"].map { Int(try $0.asInteger()) }, at: deviceNow)
       return context.lastPush?.json ?? .null
@@ -750,7 +759,7 @@ extension ReplicaBatch {
       }
       for (scope, ids) in replica.spent { writes += ids.values.map { .putSpent(scope, $0) } }
       for (scope, kind) in replica.known { writes.append(.putKnown(scope, kind)) }
-      writes += replica.notices.map { .putNotice($0) }
+      writes += replica.notices.map { .putNotice($0) } + replica.unreadNotices.map { .restoreUnreadNotice($0) }
       writes += replica.journal.acts.map { .putAct($0) } + replica.journal.inverses.map { .putInverse($0) }
         + replica.journal.cancellations.map { .putCancellation($0) }
       for (product, rows) in replica.deviceRows { writes += rows.members.map { .putDeviceRow(product: product, key: $0.key, $0.value) } }

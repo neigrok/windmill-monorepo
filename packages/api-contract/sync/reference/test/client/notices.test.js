@@ -2,10 +2,10 @@
 // holds or observes their scope, but a dismissed one until content folds into it again.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { Device, freshMeta } from '../../client/replica.js';
-import { noticesInScope, noticesOfProduct } from '../../client/refusal.js';
+import { decodesAsNotice, dismiss, noticesInScope, noticesOfProduct, unreadNotices } from '../../client/refusal.js';
 import { composeRegistry } from '../../core/composition.js';
 import { Registry } from '../../core/registry.js';
 import { pull } from '../../server/pull.js';
@@ -90,7 +90,56 @@ test('each folded dependent names the scope it was committed in, and a scope rea
   const keys = (content) => (content?.d ?? []).map(({ t, id }) => [t, id]);
   assert.deepEqual(notice.content.dependents.map((dependent) => [dependent.scope, keys(dependent)]),
     [[TREE, [['link', ['oak', 'elm']]]], [OVERLAY, [['mark', 'oak']]]]);
-  const projected = (scope) => noticesInScope(replica, scope).map(({ id, content }) => [id, keys(content), content.dependents?.map(keys) ?? []]);
+  const projected = (scope) => noticesInScope(replica, registry, scope).map(({ id, content }) => [id, keys(content), content.dependents?.map(keys) ?? []]);
   assert.deepEqual(projected(TREE), [['notice:g1/0', [['tag', 'oak']], [[['link', ['oak', 'elm']]]]]]);
   assert.deepEqual(projected(OVERLAY), [['notice:g1/0', [], [[['mark', 'oak']]]]]);
+});
+
+test('a stored notice that does not decode, a scope of no product the registry declares among them, hides only itself from every read, which counts it and leaves it as stored', () => {
+  const tag = { t: 'tag', id: 'oak', born: st(5000), life: ['alive', st(5000)], f: { label: ['Oak', st(5000)] } };
+  const good = { id: 'notice:g1/0', scope: TREE, code: 'invalid', content: { d: [tag], dependents: [{ scope: OVERLAY, d: [{ t: 'mark', id: 'oak', f: { done: [true, st(5001)] } }] }] }, at: 5002 };
+  const stored = [
+    good,
+    { ...good, id: 'notice:g2/0', content: { d: [tag], dependents: 5 } },
+    { ...good, id: 'notice:g3/0', content: { d: [tag], predictions: [{ scope: OVERLAY }] } },
+    { ...good, id: 'notice:g4/0', content: { cmd: { args: {} } } },
+    { id: 'notice:g5/0', scope: TREE, code: 'invalid', at: 5002 },
+    { ...good, id: 'notice:g6/0', at: '5002' },
+    { ...good, id: 'notice:g8/0', scope: 'self/nope' },
+    { ...good, id: 'notice:g9/0', content: { d: [tag], dependents: [{ scope: 'nonsense', d: [] }] } },
+    null,
+    '{"id":"notice:g7/0"',
+  ];
+  const replica = new Device(settle({ active: REPLICA, replicas: [{ meta: freshMeta(REPLICA, 'bound', 'A'), notices: stored }] })).activeReplica;
+  const ids = (notices) => notices.map(({ id }) => id);
+
+  assert.deepEqual({ product: ids(noticesOfProduct(replica, registry, 'probe')), tree: ids(noticesInScope(replica, registry, TREE)), overlay: ids(noticesInScope(replica, registry, OVERLAY)), unread: unreadNotices(replica, registry) },
+    { product: ['notice:g1/0'], tree: ['notice:g1/0'], overlay: ['notice:g1/0'], unread: 9 });
+  assert.deepEqual([dismiss(replica, registry, 'notice:g2/0'), replica.carriesGesture('g5'), replica.carriesGesture('g7')], [false, true, false]);
+  assert.deepEqual(replica.notices, stored);
+});
+
+// Every notice a vector's run writes, the ones it carries from its input aside, decodes under the registry the vector runs
+// under: the decoder never hides a notice the engine itself writes.
+test('every notice a corpus run writes decodes', () => {
+  const registryOf = (file) => {
+    const product = ['roadmap', 'gym', 'journal'].find((name) => file.startsWith(`${name}/`));
+    return product ? new Registry(JSON.parse(readFileSync(new URL(`../../../${product}.registry.json`, import.meta.url), 'utf8'))) : registry;
+  };
+  const files = readdirSync(new URL('../../../corpus/', import.meta.url), { recursive: true }).filter((file) => file.endsWith('.json'));
+  const written = [], hidden = [];
+  for (const file of files) {
+    const vectors = [JSON.parse(readFileSync(new URL(`../../../corpus/${file}`, import.meta.url), 'utf8'))].flat();
+    for (const vector of vectors) {
+      const stored = (device) => (device?.replicas ?? []).flatMap((replica) => replica.notices ?? []);
+      const given = new Set(stored(vector?.input?.device).map((notice) => JSON.stringify(notice)));
+      for (const notice of stored(vector?.expect?.device)) {
+        if (given.has(JSON.stringify(notice))) continue;
+        written.push(notice.id);
+        if (!decodesAsNotice(notice, registryOf(file))) hidden.push(`${file} · ${vector.name} · ${notice.id}`);
+      }
+    }
+  }
+  assert.ok(written.length > 20, `the corpus writes ${written.length} notices`);
+  assert.deepEqual(hidden, []);
 });

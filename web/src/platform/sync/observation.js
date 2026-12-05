@@ -192,7 +192,7 @@ export class ScopeObservation extends Observation {
     this.publish({ replica: replica.id, drawn: this.lists.drawn.records, stored: this.lists.stored.records,
       pending: this.lists.pending.records, outbox,
       loaded: !Object.hasOwn(replica.confirmed, this.scope) || replica.loadedCaches?.has(`confirmed:${this.scope}`) === true,
-      notices: structuredClone(noticesInScope(replica, this.scope)),
+      notices: structuredClone(noticesInScope(replica, this.registry, this.scope)),
       undoOffers: undoOffers(replica, this.scope),
       firstPullComplete: this.firstPullComplete(replica) });
   }

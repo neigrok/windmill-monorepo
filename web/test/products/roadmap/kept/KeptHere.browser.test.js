@@ -85,14 +85,14 @@ window.keepCarry = (notice, to) => window.engine.write(null, (device) => {
     refusal: { notice: notice.id, settles: false, unapplied: ['edits'] } };
   device.activeReplica.notices.push(notice);
 });
-// A second refused carry's notice, kept by its own ledger, holding a sub-roadmap's making that names nothing it was made
-// under, which no read of its parts can place.
+// A second refused carry's notice, kept by its own ledger, holding a sub-roadmap's making whose arguments are null: the
+// engine decodes it (a command's arguments are any JSON), and no read of its parts can place it.
 window.keepBroken = () => window.engine.write(null, (device) => {
   device.activeReplica.deviceRows('roadmap')['carry:t_00000000000000ab'] = { to: null, created: true, frontier: {}, items: {}, marks: null, kept: [],
     refusal: { notice: 'notice:g8/0', settles: false } };
   device.activeReplica.notices.push({ id: 'notice:g8/0', scope: 'self/roadmap', code: 'id-taken', at: 0,
     content: { d: [{ t: 'tree', id: 't_00000000000000ab', born: '900:0:r_bbbbbbbbbbbb', life: ['alive', '900:0:r_bbbbbbbbbbbb'], f: {} }],
-      dependents: [{ cmd: { name: 'roadmap.createSubtree' }, scope: 'self/roadmap' }] } });
+      dependents: [{ cmd: { name: 'roadmap.createSubtree', args: null }, scope: 'self/roadmap' }] } });
 });
 window.carryLedger = () => window.engine.readMetadata('self/roadmap').devices['carry:t_00000000000000aa'].refusal;
 window.roadmaps = () => window.engine.observe('self/roadmap').getSnapshot().drawn.filter((record) => record.t === 'tree' && record.life?.[0] === 'alive')
@@ -144,7 +144,7 @@ function sailingNotice(steps) {
         { t: 'node', id: steps.wind, f: { label: ['Read the gusts', at(20)] } },
         { t: 'node', id: 'reefstep00000001', ...made(21), f: { label: ['Reef the sail', at(21)], icon: ['', at(21)], color: ['olive', at(21)],
           description: ['Shorten sail before the wind builds.', at(21)], links: [[], at(21)], ord: ['a3', at(21)] } }] },
-      { scope: 'self/overlay/t_00000000000000aa', d: [{ t: 'stepNote', id: steps.dock, f: {}, x: { text: 'Check the forecast the night before.' } }] },
+      { scope: 'self/overlay/t_00000000000000aa', d: [{ t: 'stepNote', id: steps.dock, f: {}, x: { text: { text: 'Check the forecast the night before.', base: { text: '' } } } }] },
     ] } };
 }
 
