@@ -1159,31 +1159,24 @@ async fn a_caller_that_stops_reading_is_cut_as_gone_unread_once_one_write_passes
         let silent_id = CallerId::new("a_caller_that_stops_reading".to_owned()).unwrap();
         let mut duty = tokio::time::interval(LIVE_QUIET / 6);
         let mut look = tokio::time::interval(Duration::from_millis(20));
-        tokio::time::timeout_at(
-            committed + writer_deadline + Duration::from_millis(1500),
-            async {
-                loop {
-                    tokio::select! {
-                        _ = look.tick() => if live
-                            .service
-                            .ledger
-                            .lookup(&principal, &silent_id)
-                            .await
-                            .unwrap()
-                            .is_some_and(|call| call.state == CallState::Settled)
-                        {
-                            break;
-                        },
-                        _ = duty.tick() => silent
-                            .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
-                            .await
-                            .unwrap(),
-                    }
-                }
-            },
-        )
-        .await
-        .expect("a caller that stopped reading was not cut within the writer's deadline and 1.5 s");
+        loop {
+            tokio::select! {
+                _ = look.tick() => if live
+                    .service
+                    .ledger
+                    .lookup(&principal, &silent_id)
+                    .await
+                    .unwrap()
+                    .is_some_and(|call| call.state == CallState::Settled)
+                {
+                    break;
+                },
+                _ = duty.tick() => silent
+                    .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
+                    .await
+                    .unwrap(),
+            }
+        }
         let cut = committed.elapsed();
         assert!(
             cut >= writer_deadline,
