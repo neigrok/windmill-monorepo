@@ -5,7 +5,7 @@ use crate::{
     ledger::database,
     pass::PassRefusal,
     refusals::Refusal,
-    telemetry,
+    telemetry::{self, LedgerOperation},
     wire::{
         CallResponse, CallsResponse, CloseRequest, CorrectRequest, CorrectionResponse, FundRequest,
         GrantOutcomeResponse, PrincipalLedgerResponse, SharedLedgerResponse,
@@ -40,7 +40,11 @@ pub async fn fund(
         plan: Plan::parse(&value.plan)?,
         period: Period::new(value.period.start, value.period.end)?,
     };
-    let outcome = database("ledger.fund", service.ledger.fund(fund, service.now())).await?;
+    let outcome = database(
+        LedgerOperation::Fund,
+        service.ledger.fund(fund, service.now()),
+    )
+    .await?;
     Ok(granted(GRANT_FUND, outcome))
 }
 
@@ -52,7 +56,7 @@ pub async fn close(
     authorize(request.headers(), &service.config.funding_secret)?;
     let value: CloseRequest = read_json(request).await?;
     let outcome = database(
-        "ledger.close",
+        LedgerOperation::Close,
         service.ledger.close(&reference, value.closed_at),
     )
     .await?;
@@ -65,7 +69,7 @@ pub async fn reopen(
     request: Request,
 ) -> Result<impl IntoResponse, Refusal> {
     authorize(request.headers(), &service.config.funding_secret)?;
-    let outcome = database("ledger.reopen", service.ledger.reopen(&reference)).await?;
+    let outcome = database(LedgerOperation::Reopen, service.ledger.reopen(&reference)).await?;
     Ok(granted(GRANT_REOPEN, outcome))
 }
 
@@ -78,7 +82,7 @@ pub async fn principal(
     let principal = Principal::new(&kind, id)?;
     let before = page_before(&request)?;
     let ledger = database(
-        "ledger.principal",
+        LedgerOperation::Principal,
         service.ledger.principal(&principal, service.now(), before),
     )
     .await?;
@@ -92,7 +96,7 @@ pub async fn call(
 ) -> Result<Json<CallResponse>, Refusal> {
     authorize(request.headers(), &service.config.operator_secret)?;
     let id = id.parse().map_err(|_| StaticCode::InvalidRequest)?;
-    let call = database("ledger.call", service.ledger.call(id))
+    let call = database(LedgerOperation::Call, service.ledger.call(id))
         .await?
         .ok_or(StaticCode::CallUnknown)?;
     Ok(Json(CallResponse::new(&call)))
@@ -113,7 +117,7 @@ pub async fn calls(
     let caller = query(&request, "callId").map(CallerId::new).transpose()?;
     let before = page_before(&request)?;
     let calls = database(
-        "ledger.calls",
+        LedgerOperation::Calls,
         service.ledger.calls(state, since, caller.as_ref(), before),
     )
     .await?;
@@ -125,7 +129,11 @@ pub async fn budgets(
     request: Request,
 ) -> Result<Json<SharedLedgerResponse>, Refusal> {
     authorize(request.headers(), &service.config.operator_secret)?;
-    let shared = database("ledger.shared", service.ledger.shared(service.now())).await?;
+    let shared = database(
+        LedgerOperation::Shared,
+        service.ledger.shared(service.now()),
+    )
+    .await?;
     Ok(Json(SharedLedgerResponse::new(shared)))
 }
 
@@ -139,12 +147,12 @@ pub async fn correct(
     let value: CorrectRequest = read_json(request).await?;
     let cost = NanoUsd::from_usd(&value.charged)?;
     let correction = database(
-        "ledger.correct",
+        LedgerOperation::Correct,
         service.ledger.correct(id, cost, service.now()),
     )
     .await?;
     if correction.excess > NanoUsd::ZERO {
-        telemetry::report_failure("ledger.correct", "reservation_excess", None);
+        telemetry::report_failure(LedgerOperation::Correct, "reservation_excess", None);
     }
     Ok((
         Extension(WriteOutcome(StaticCode::Ok.as_str())),

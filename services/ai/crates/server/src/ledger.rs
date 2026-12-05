@@ -2,7 +2,7 @@ use crate::{
     Service,
     admission::ActiveCall,
     config::{DATABASE_DEADLINE, SETTLE_REFUSALS, SETTLE_RETRY},
-    telemetry::{self, report_events},
+    telemetry::{self, LedgerOperation, report_events},
 };
 use ai_domain::*;
 use ai_storage::{Cause, Ledger, LedgerError};
@@ -15,7 +15,7 @@ use tokio::sync::oneshot;
 const SETTLE_ATTEMPT_PAUSE: Duration = Duration::from_secs(1);
 
 pub async fn database<T>(
-    operation: &'static str,
+    operation: LedgerOperation,
     request: impl std::future::Future<Output = Result<T, LedgerError>>,
 ) -> Result<T, StaticCode> {
     match tokio::time::timeout(DATABASE_DEADLINE, request)
@@ -40,7 +40,7 @@ pub async fn dispatch(service: &Service, id: i64) -> Result<(), StaticCode> {
         return Err(StaticCode::Draining);
     }
     database(
-        "ledger.dispatch",
+        LedgerOperation::Dispatch,
         service.ledger.dispatch(id, service.now()),
     )
     .await
@@ -51,7 +51,7 @@ pub async fn lifecycle(service: &Service) -> Result<tokio::sync::MutexGuard<'_, 
         .await
         .map_err(|_| {
             telemetry::report_failure(
-                "ledger.lifecycle",
+                LedgerOperation::Lifecycle,
                 StaticCode::AccountingUnavailable.as_str(),
                 Some(Cause::Deadline.as_str()),
             );
@@ -65,7 +65,7 @@ pub async fn ledger_ready(ledger: &Ledger) -> bool {
         .unwrap_or(false);
     if !ready {
         telemetry::report_failure(
-            "ledger.lock",
+            LedgerOperation::Lock,
             StaticCode::AccountingUnavailable.as_str(),
             Some(Cause::LockNotHeld.as_str()),
         );
@@ -76,7 +76,7 @@ pub async fn ledger_ready(ledger: &Ledger) -> bool {
 pub async fn prepare(service: &Service, identity: &Identity) -> Result<(), StaticCode> {
     let started = Instant::now();
     let preparation = database(
-        "ledger.prepare",
+        LedgerOperation::Prepare,
         service.ledger.prepare(identity, service.now()),
     )
     .await?;
@@ -113,10 +113,14 @@ pub async fn settle(
                         let _ = sender.send(Some(outcome.charged));
                     }
                     if outcome.excess > NanoUsd::ZERO {
-                        telemetry::report_failure("ledger.settle", "reservation_excess", None);
+                        telemetry::report_failure(
+                            LedgerOperation::Settle,
+                            "reservation_excess",
+                            None,
+                        );
                     }
                     if outcome.state == CallState::Assumed {
-                        telemetry::report_failure("ledger.settle", "assumed", None);
+                        telemetry::report_failure(LedgerOperation::Settle, "assumed", None);
                     }
                     signal
                         .finish(&call, &settlement, &outcome, service.config.environment)
@@ -128,7 +132,7 @@ pub async fn settle(
                 }
                 Err(LedgerError::Refused(StaticCode::CallUnknown)) => {
                     telemetry::report_call_failure(
-                        "ledger.settle",
+                        LedgerOperation::Settle,
                         StaticCode::CallUnknown.as_str(),
                         None,
                         call.id,
@@ -141,7 +145,7 @@ pub async fn settle(
                 }
                 Err(LedgerError::Refused(code)) => {
                     if !reported {
-                        telemetry::report_failure("ledger.settle", code.as_str(), None);
+                        telemetry::report_failure(LedgerOperation::Settle, code.as_str(), None);
                         reported = true;
                     }
                     refusals += 1;
@@ -152,7 +156,7 @@ pub async fn settle(
                 }
                 Err(LedgerError::Unavailable(cause)) if !reported => {
                     telemetry::report_failure(
-                        "ledger.settle",
+                        LedgerOperation::Settle,
                         StaticCode::AccountingUnavailable.as_str(),
                         Some(cause.as_str()),
                     );

@@ -30,6 +30,119 @@ pub const SERVICE_CRATES: [&str; 5] = [
 const SENTRY_FLUSH: Duration = Duration::from_secs(1);
 const SENTRY_SEND: Duration = Duration::from_secs(2);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LedgerOperation {
+    AcquireLock,
+    Admit,
+    Allowance,
+    Call,
+    Calls,
+    Close,
+    Connect,
+    Correct,
+    Dispatch,
+    DrainEvents,
+    ExtendLive,
+    Fund,
+    Fuse,
+    Lifecycle,
+    Lock,
+    Lookup,
+    Prepare,
+    Principal,
+    Reopen,
+    Settle,
+    Shared,
+    Sweep,
+    Withdraw,
+}
+
+impl LedgerOperation {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::AcquireLock => "ledger.acquire_lock",
+            Self::Admit => "ledger.admit",
+            Self::Allowance => "ledger.allowance",
+            Self::Call => "ledger.call",
+            Self::Calls => "ledger.calls",
+            Self::Close => "ledger.close",
+            Self::Connect => "ledger.connect",
+            Self::Correct => "ledger.correct",
+            Self::Dispatch => "ledger.dispatch",
+            Self::DrainEvents => "ledger.drain_events",
+            Self::ExtendLive => "ledger.extend_live",
+            Self::Fund => "ledger.fund",
+            Self::Fuse => "ledger.fuse",
+            Self::Lifecycle => "ledger.lifecycle",
+            Self::Lock => "ledger.lock",
+            Self::Lookup => "ledger.lookup",
+            Self::Prepare => "ledger.prepare",
+            Self::Principal => "ledger.principal",
+            Self::Reopen => "ledger.reopen",
+            Self::Settle => "ledger.settle",
+            Self::Shared => "ledger.shared",
+            Self::Sweep => "ledger.sweep",
+            Self::Withdraw => "ledger.withdraw",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Failure {
+    Ledger(LedgerOperation),
+    SweepEnd,
+    ProviderCount,
+    ProviderText,
+    ProviderTranscription,
+    GrantOwner,
+    InstallationBind,
+    PolicyLoad,
+    ListenerPublicBind,
+    ListenerInternalBind,
+}
+
+impl Failure {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ledger(operation) => operation.as_str(),
+            Self::SweepEnd => "sweep.end",
+            Self::ProviderCount => "provider.count",
+            Self::ProviderText => "provider.text",
+            Self::ProviderTranscription => "provider.transcription",
+            Self::GrantOwner => "grant.owner",
+            Self::InstallationBind => "installation.bind",
+            Self::PolicyLoad => "policy.load",
+            Self::ListenerPublicBind => "listener.public_bind",
+            Self::ListenerInternalBind => "listener.internal_bind",
+        }
+    }
+}
+
+impl From<LedgerOperation> for Failure {
+    fn from(operation: LedgerOperation) -> Self {
+        Self::Ledger(operation)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Warning {
+    ProviderFuse,
+    ProviderFailing,
+    BudgetThreshold,
+    BackgroundHour,
+}
+
+impl Warning {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ProviderFuse => "provider.fuse",
+            Self::ProviderFailing => "provider.failing",
+            Self::BudgetThreshold => "budget.threshold",
+            Self::BackgroundHour => "background.hour",
+        }
+    }
+}
+
 pub fn json_lines<S, W>(writer: W) -> impl Layer<S>
 where
     S: Subscriber + for<'span> LookupSpan<'span>,
@@ -113,13 +226,14 @@ impl<K: Eq + Hash> BoundedReports<K> {
     }
 }
 
-pub fn report_failure(operation: &'static str, code: &'static str, cause: Option<&str>) {
-    static STORAGE: LazyLock<BoundedReports<(&'static str, &'static str, Option<String>)>> =
+pub fn report_failure(failure: impl Into<Failure>, code: &'static str, cause: Option<&str>) {
+    static STORAGE: LazyLock<BoundedReports<(Failure, &'static str, Option<String>)>> =
         LazyLock::new(|| BoundedReports::new(crate::config::DATABASE_REPORT_INTERVAL));
-    if (operation.starts_with("ledger.")
-        || operation.starts_with("sweep.")
+    let failure = failure.into();
+    let operation = failure.as_str();
+    if (matches!(failure, Failure::Ledger(_) | Failure::SweepEnd)
         || code == StaticCode::AccountingUnavailable.as_str())
-        && !STORAGE.admit((operation, code, cause.map(str::to_owned)), Instant::now())
+        && !STORAGE.admit((failure, code, cause.map(str::to_owned)), Instant::now())
     {
         tracing::error!(operation, code, cause, "{operation} failed");
         return;
@@ -150,15 +264,16 @@ pub fn report_failure(operation: &'static str, code: &'static str, cause: Option
 }
 
 pub fn report_call_failure(
-    operation: &'static str,
+    failure: LedgerOperation,
     code: &'static str,
     cause: Option<&str>,
     id: i64,
 ) {
-    static CALLS: LazyLock<BoundedReports<(&'static str, &'static str, Option<String>)>> =
+    static CALLS: LazyLock<BoundedReports<(LedgerOperation, &'static str, Option<String>)>> =
         LazyLock::new(|| BoundedReports::new(crate::config::DATABASE_REPORT_INTERVAL));
+    let operation = failure.as_str();
     let event_id = CALLS
-        .admit((operation, code, cause.map(str::to_owned)), Instant::now())
+        .admit((failure, code, cause.map(str::to_owned)), Instant::now())
         .then(|| {
             sentry::with_scope(
                 |scope| {
@@ -198,15 +313,16 @@ pub fn report_fuse(provider: ai_domain::Provider) {
     if !OPEN.admit(provider.as_str(), Instant::now()) {
         return;
     }
+    let operation = Warning::ProviderFuse.as_str();
     sentry::with_scope(
         |scope| {
             scope.set_tag("provider", provider.as_str());
-            scope.set_fingerprint(Some(&["provider.fuse", provider.as_str()]));
+            scope.set_fingerprint(Some(&[operation, provider.as_str()]));
         },
-        || sentry::capture_message("provider.fuse", sentry::Level::Warning),
+        || sentry::capture_message(operation, sentry::Level::Warning),
     );
     tracing::warn!(
-        operation = "provider.fuse",
+        operation,
         provider = provider.as_str(),
         "the provider's fuse is open"
     );
@@ -215,17 +331,15 @@ pub fn report_fuse(provider: ai_domain::Provider) {
 pub fn report_background_hour() {
     static HOURLY: LazyLock<BoundedReports> =
         LazyLock::new(|| BoundedReports::new(crate::config::BACKGROUND_HOUR_REPORT_INTERVAL));
-    if !HOURLY.admit("background.hour", Instant::now()) {
+    let operation = Warning::BackgroundHour.as_str();
+    if !HOURLY.admit(operation, Instant::now()) {
         return;
     }
     sentry::with_scope(
-        |scope| scope.set_fingerprint(Some(&["background.hour"])),
-        || sentry::capture_message("background.hour", sentry::Level::Warning),
+        |scope| scope.set_fingerprint(Some(&[operation])),
+        || sentry::capture_message(operation, sentry::Level::Warning),
     );
-    tracing::warn!(
-        operation = "background.hour",
-        "background work reached its hourly ceiling"
-    );
+    tracing::warn!(operation, "background work reached its hourly ceiling");
 }
 
 pub fn report_panics() {
@@ -429,15 +543,16 @@ impl ProviderHealth {
         }
         window.reported = Some(now);
         drop(outcomes);
+        let operation = Warning::ProviderFailing.as_str();
         sentry::with_scope(
             |scope| {
                 scope.set_tag("provider", provider.as_str());
-                scope.set_fingerprint(Some(&["provider.failing", provider.as_str()]));
+                scope.set_fingerprint(Some(&[operation, provider.as_str()]));
             },
-            || sentry::capture_message("provider.failing", sentry::Level::Warning),
+            || sentry::capture_message(operation, sentry::Level::Warning),
         );
         tracing::warn!(
-            operation = "provider.failing",
+            operation,
             provider = provider.as_str(),
             failed,
             calls,
@@ -457,8 +572,9 @@ pub fn report_events(events: Vec<LedgerEvent>, duration: Duration) {
                 limit,
                 percent,
             } => {
+                let operation = Warning::BudgetThreshold.as_str();
                 tracing::warn!(
-                    operation = "budget.threshold",
+                    operation,
                     budget_id,
                     kind = kind.as_str(),
                     limit_nanos = limit.nanos(),
@@ -471,15 +587,15 @@ pub fn report_events(events: Vec<LedgerEvent>, duration: Duration) {
                         scope.set_tag("kind", kind.as_str());
                         scope.set_tag("limit_nanos", limit.nanos().to_string());
                         scope.set_tag("percent", percent.to_string());
-                        scope.set_fingerprint(Some(&["budget.threshold", kind.as_str()]));
+                        scope.set_fingerprint(Some(&[operation, kind.as_str()]));
                     },
-                    || sentry::capture_message("budget.threshold", sentry::Level::Warning),
+                    || sentry::capture_message(operation, sentry::Level::Warning),
                 );
             }
             LedgerEvent::OwnerGrant { outcome } => {
-                let operation = "grant.owner";
+                let operation = Failure::GrantOwner;
                 tracing::info!(
-                    operation,
+                    operation = operation.as_str(),
                     product = "ai",
                     door = "public",
                     outcome,
@@ -491,9 +607,9 @@ pub fn report_events(events: Vec<LedgerEvent>, duration: Duration) {
                 }
             }
             LedgerEvent::InstallationBind { outcome } => {
-                let operation = "installation.bind";
+                let operation = Failure::InstallationBind;
                 tracing::info!(
-                    operation,
+                    operation = operation.as_str(),
                     product = "ai",
                     door = "public",
                     outcome,
@@ -506,7 +622,7 @@ pub fn report_events(events: Vec<LedgerEvent>, duration: Duration) {
             }
             LedgerEvent::SweepEnd { call_id, state } => {
                 tracing::info!(
-                    operation = "sweep.end",
+                    operation = Failure::SweepEnd.as_str(),
                     product = "ai",
                     door = "background",
                     duration_ms,
@@ -515,7 +631,7 @@ pub fn report_events(events: Vec<LedgerEvent>, duration: Duration) {
                     "write"
                 );
                 if state == CallState::Assumed {
-                    report_failure("sweep.end", "assumed", None);
+                    report_failure(Failure::SweepEnd, "assumed", None);
                 }
             }
             LedgerEvent::SweepFailed {
@@ -524,7 +640,7 @@ pub fn report_events(events: Vec<LedgerEvent>, duration: Duration) {
                 cause,
             } => {
                 tracing::error!(
-                    operation = "sweep.end",
+                    operation = Failure::SweepEnd.as_str(),
                     product = "ai",
                     door = "background",
                     duration_ms,
@@ -533,10 +649,10 @@ pub fn report_events(events: Vec<LedgerEvent>, duration: Duration) {
                     cause = cause.as_deref(),
                     "write"
                 );
-                report_failure("sweep.end", code.as_str(), cause.as_deref());
+                report_failure(Failure::SweepEnd, code.as_str(), cause.as_deref());
             }
             LedgerEvent::ThresholdUnreadable => {
-                report_failure("ledger.drain_events", "threshold_unreadable", None);
+                report_failure(LedgerOperation::DrainEvents, "threshold_unreadable", None);
             }
         }
     }
@@ -550,20 +666,23 @@ mod tests {
     fn accounting_outages_keep_reports_bounded_per_operation_and_cause() {
         let reports = BoundedReports::new(crate::config::DATABASE_REPORT_INTERVAL);
         let now = Instant::now();
-        assert!(reports.admit(("ledger.lock", "connection"), now));
+        assert!(reports.admit((LedgerOperation::Lock, "connection"), now));
         for elapsed in 1..60 {
             assert!(!reports.admit(
-                ("ledger.lock", "connection"),
+                (LedgerOperation::Lock, "connection"),
                 now + Duration::from_secs(elapsed)
             ));
         }
-        assert!(reports.admit(("ledger.lock", "42P01"), now + Duration::from_secs(10)));
         assert!(reports.admit(
-            ("ledger.calls", "connection"),
+            (LedgerOperation::Lock, "42P01"),
             now + Duration::from_secs(10)
         ));
         assert!(reports.admit(
-            ("ledger.lock", "connection"),
+            (LedgerOperation::Calls, "connection"),
+            now + Duration::from_secs(10)
+        ));
+        assert!(reports.admit(
+            (LedgerOperation::Lock, "connection"),
             now + crate::config::DATABASE_REPORT_INTERVAL
         ));
     }

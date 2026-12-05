@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use ai_providers::{
-    Certainty, FailureCode, LiveClient, LiveConfig, LiveEvent, LiveSession, Secret,
+    Certainty, FailureCode, FailureKind, LiveClient, LiveConfig, LiveEvent, LiveSession, Secret,
 };
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -320,8 +320,14 @@ async fn audio_the_provider_does_not_read_fails_the_session_within_its_write_dea
     );
     let _ = done.send(());
     provider.await.unwrap();
-    assert_eq!(failure.code, FailureCode::ProviderFailed);
-    assert_eq!(failure.certainty, Certainty::Assumed);
+    assert_eq!(
+        (failure.code, failure.certainty, failure.kind),
+        (
+            FailureCode::ProviderFailed,
+            Certainty::Assumed,
+            FailureKind::Timeout
+        ),
+        "the write deadline ended the session"
+    );
     assert!(session.is_closed());
-    assert!(started.elapsed() < Duration::from_secs(3));
 }

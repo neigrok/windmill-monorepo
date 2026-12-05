@@ -11,7 +11,7 @@ use crate::{
     ledger::{database, dispatch, settle},
     principal_key,
     results::{ResultEntry, ResultProducer},
-    telemetry,
+    telemetry::{self, Failure, LedgerOperation},
     wire::{
         AllowanceResponse, TextDeltaResponse, TextEndedResponse, TextFailedResponse,
         TextStartedResponse, ToolCallResponse,
@@ -122,7 +122,7 @@ async fn start(
         Ok(count) => count,
         Err(failure) => {
             if failure.key_account_fault {
-                telemetry::report_failure("provider.count", "provider_credentials", None);
+                telemetry::report_failure(Failure::ProviderCount, "provider_credentials", None);
             }
             let code = match failure.code {
                 FailureCode::ProviderRejected => StaticCode::ProviderRejected,
@@ -309,7 +309,7 @@ async fn respond(
         .as_ref()
         .is_some_and(|failure| failure.kind == FailureKind::Limit);
     if past_bound {
-        telemetry::report_failure("provider.text", "answer_bound", None);
+        telemetry::report_failure(Failure::ProviderText, "answer_bound", None);
     }
     service.provider_health.observe(
         call.route.provider,
@@ -321,7 +321,7 @@ async fn respond(
         .as_ref()
         .is_some_and(|failure| failure.key_account_fault)
     {
-        telemetry::report_failure("provider.text", "provider_credentials", None);
+        telemetry::report_failure(Failure::ProviderText, "provider_credentials", None);
     }
     let charge = if let Some(usage) = usage {
         Charge::Usage(usage)
@@ -365,7 +365,7 @@ async fn respond(
     )
     .await;
     let allowance = database(
-        "ledger.allowance",
+        LedgerOperation::Allowance,
         service.ledger.allowance(&identity, service.now()),
     )
     .await

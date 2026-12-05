@@ -7,7 +7,7 @@ use ai_server::{
     listeners, now,
     policy::Policy,
     public_router,
-    telemetry::{self, report_events},
+    telemetry::{self, Failure, LedgerOperation, report_events},
 };
 use ai_storage::Ledger;
 use std::{
@@ -40,12 +40,12 @@ async fn run() -> Result<(), &'static str> {
             Policy::parse(&tiers, &prices).map_err(|rule| ("policy_invalid", Some(rule.0)))
         })
         .map_err(|(code, rule)| {
-            telemetry::report_failure("policy.load", code, rule);
+            telemetry::report_failure(Failure::PolicyLoad, code, rule);
             code
         })?;
     let policy = Arc::new(policy);
     let ledger = database(
-        "ledger.connect",
+        LedgerOperation::Connect,
         Ledger::connect(
             &config.database_url,
             policy.tiers.clone(),
@@ -54,7 +54,7 @@ async fn run() -> Result<(), &'static str> {
     )
     .await
     .map_err(|_| "database_unavailable")?;
-    if !database("ledger.acquire_lock", ledger.acquire_lock())
+    if !database(LedgerOperation::AcquireLock, ledger.acquire_lock())
         .await
         .map_err(|_| "lock_unavailable")?
     {
@@ -62,7 +62,7 @@ async fn run() -> Result<(), &'static str> {
     }
     let sweep_start = Instant::now();
     report_events(
-        database("ledger.sweep", ledger.sweep(&[], now()))
+        database(LedgerOperation::Sweep, ledger.sweep(&[], now()))
             .await
             .map_err(|_| "sweep_unavailable")?
             .failures,
@@ -106,13 +106,13 @@ async fn run() -> Result<(), &'static str> {
     let public = TcpListener::bind(config.public_address)
         .await
         .map_err(|_| {
-            telemetry::report_failure("listener.public_bind", "bind_failed", None);
+            telemetry::report_failure(Failure::ListenerPublicBind, "bind_failed", None);
             "public_bind"
         })?;
     let internal = TcpListener::bind(config.internal_address)
         .await
         .map_err(|_| {
-            telemetry::report_failure("listener.internal_bind", "bind_failed", None);
+            telemetry::report_failure(Failure::ListenerInternalBind, "bind_failed", None);
             "internal_bind"
         })?;
     let stop = CancellationToken::new();
@@ -156,7 +156,7 @@ async fn run() -> Result<(), &'static str> {
                         let ready = ledger_ready(&maintenance_service.ledger).await;
                         if !ready {
                             let _ = database(
-                                "ledger.acquire_lock",
+                                LedgerOperation::AcquireLock,
                                 maintenance_service.ledger.acquire_lock(),
                             ).await;
                         }
@@ -170,7 +170,7 @@ async fn run() -> Result<(), &'static str> {
                                 .iter().copied().collect::<Vec<_>>();
                             let sweep_start = Instant::now();
                             if let Ok(outcome) = database(
-                                "ledger.sweep",
+                                LedgerOperation::Sweep,
                                 maintenance_service.ledger.sweep(&active, maintenance_service.now()),
                             ).await {
                                 report_events(outcome.failures, sweep_start.elapsed());
@@ -179,7 +179,7 @@ async fn run() -> Result<(), &'static str> {
                     }
                     let events_start = Instant::now();
                     if let Ok(events) = database(
-                        "ledger.drain_events",
+                        LedgerOperation::DrainEvents,
                         maintenance_service.ledger.drain_events(),
                     ).await {
                         for event in &events {

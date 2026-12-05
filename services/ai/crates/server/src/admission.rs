@@ -5,7 +5,7 @@ use crate::{
     ledger::{database, ledger_ready, lifecycle, prepare},
     principal_key,
     results::ResultEntry,
-    telemetry,
+    telemetry::{self, LedgerOperation},
 };
 use ai_domain::*;
 use std::sync::Arc;
@@ -93,7 +93,7 @@ pub async fn arrive(
     prepare(service, identity).await?;
     let ticket = loop {
         if let Some(call) = database(
-            "ledger.lookup",
+            LedgerOperation::Lookup,
             service.ledger.lookup(&identity.principal, &caller),
         )
         .await?
@@ -123,7 +123,7 @@ pub async fn arrive(
         return Err(StaticCode::Busy);
     }
     let allowance = database(
-        "ledger.allowance",
+        LedgerOperation::Allowance,
         service.ledger.allowance(identity, service.now()),
     )
     .await?;
@@ -149,9 +149,12 @@ pub async fn arrive(
 }
 
 pub async fn fuse(service: &Service, provider: Provider) -> Result<(), StaticCode> {
-    if database("ledger.fuse", service.ledger.fuse(provider, service.now()))
-        .await?
-        .paused
+    if database(
+        LedgerOperation::Fuse,
+        service.ledger.fuse(provider, service.now()),
+    )
+    .await?
+    .paused
     {
         telemetry::report_fuse(provider);
         return Err(StaticCode::Paused);
@@ -198,7 +201,7 @@ pub async fn admit(
         reservation,
     };
     let call = match database(
-        "ledger.admit",
+        LedgerOperation::Admit,
         service.ledger.admit(admission.clone(), service.now()),
     )
     .await
@@ -212,7 +215,7 @@ pub async fn admit(
         Err(StaticCode::AccountingUnavailable) => {
             let started = std::time::Instant::now();
             let withdrawn = database(
-                "ledger.withdraw",
+                LedgerOperation::Withdraw,
                 service.ledger.withdraw(&admission, service.now()),
             )
             .await;

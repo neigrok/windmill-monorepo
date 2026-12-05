@@ -25,7 +25,9 @@ request lifetime. It does not introduce a shared runtime crate between the servi
 In `server/src`, `lib.rs` holds the service and both routers. `text.rs`, `live.rs` and
 `pictures.rs` are the call kinds, each with its handler and its pipeline, which the public router
 mounts. `doors/` holds what each door shares (authentication, the reads and the request log) and
-the internal door's grant and correction writes.
+the internal door's grant and correction writes. `telemetry.rs` names once, as types, each
+operation its reporters send to Sentry: `Failure` for errors, each ledger operation among them, and
+`Warning` for warnings.
 
 ## Accounting
 

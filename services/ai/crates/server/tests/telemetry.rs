@@ -4,9 +4,10 @@ use ai_domain::{
     BudgetKind, Client, Identity, LedgerEvent, NanoUsd, Plan, Principal, Provider, StaticCode,
 };
 use ai_server::{
+    doors::internal::{GRANT_CLOSE, GRANT_FUND, GRANT_REOPEN},
     ledger::database,
     now,
-    telemetry::{self, ProviderHealth, report_events},
+    telemetry::{self, Failure, LedgerOperation, ProviderHealth, Warning, report_events},
 };
 use ai_storage::Ledger;
 use serde_json::{Value, json};
@@ -422,14 +423,14 @@ fn a_missing_table_and_a_lost_database_report_their_own_causes_and_no_statement_
                     .unwrap();
                 control.close().await;
                 assert!(
-                    database("ledger.sweep", ledger.sweep(&[], now()))
+                    database(LedgerOperation::Sweep, ledger.sweep(&[], now()))
                         .await
                         .is_err()
                 );
                 stop.send(()).unwrap();
                 proxy.await.unwrap();
                 assert!(
-                    database("ledger.sweep", ledger.sweep(&[], now()))
+                    database(LedgerOperation::Sweep, ledger.sweep(&[], now()))
                         .await
                         .is_err()
                 );
@@ -520,9 +521,13 @@ fn a_ledger_report_repeated_within_a_minute_reaches_sentry_once_for_each_cause()
     let events = sentry::test::with_captured_events(|| {
         logs.during(|| {
             for _ in 0..3 {
-                telemetry::report_failure("ledger.settle", "owner_grant_cap", None);
+                telemetry::report_failure(LedgerOperation::Settle, "owner_grant_cap", None);
             }
-            telemetry::report_failure("ledger.settle", "owner_grant_cap", Some("restarting"));
+            telemetry::report_failure(
+                LedgerOperation::Settle,
+                "owner_grant_cap",
+                Some("restarting"),
+            );
         });
     });
     assert_eq!(
@@ -575,7 +580,7 @@ fn a_slow_statement_is_reported_by_its_own_operation_and_leaves_the_next_one_cle
                 .execute(&control)
                 .await
                 .unwrap();
-            let slow = database("ledger.prepare", ledger.prepare(&bound("slow"), now()))
+            let slow = database(LedgerOperation::Prepare, ledger.prepare(&bound("slow"), now()))
                 .await
                 .map(|_| ());
             let abandoned = tokio::time::timeout(
@@ -589,7 +594,7 @@ fn a_slow_statement_is_reported_by_its_own_operation_and_leaves_the_next_one_cle
                 .await
                 .unwrap();
             let alive = ledger.lock_alive().await;
-            let next = database("ledger.prepare", ledger.prepare(&bound("next"), now()))
+            let next = database(LedgerOperation::Prepare, ledger.prepare(&bound("next"), now()))
                 .await
                 .map(|_| ());
             control.close().await;
@@ -613,5 +618,117 @@ fn a_slow_statement_is_reported_by_its_own_operation_and_leaves_the_next_one_cle
                 Some("statement_timeout".to_owned())
             )]
         )
+    );
+}
+
+#[test]
+fn every_operation_the_server_reports_keeps_the_name_its_alerts_watch() {
+    fn ledger(operation: LedgerOperation) -> &'static str {
+        match operation {
+            LedgerOperation::AcquireLock => "ledger.acquire_lock",
+            LedgerOperation::Admit => "ledger.admit",
+            LedgerOperation::Allowance => "ledger.allowance",
+            LedgerOperation::Call => "ledger.call",
+            LedgerOperation::Calls => "ledger.calls",
+            LedgerOperation::Close => "ledger.close",
+            LedgerOperation::Connect => "ledger.connect",
+            LedgerOperation::Correct => "ledger.correct",
+            LedgerOperation::Dispatch => "ledger.dispatch",
+            LedgerOperation::DrainEvents => "ledger.drain_events",
+            LedgerOperation::ExtendLive => "ledger.extend_live",
+            LedgerOperation::Fund => "ledger.fund",
+            LedgerOperation::Fuse => "ledger.fuse",
+            LedgerOperation::Lifecycle => "ledger.lifecycle",
+            LedgerOperation::Lock => "ledger.lock",
+            LedgerOperation::Lookup => "ledger.lookup",
+            LedgerOperation::Prepare => "ledger.prepare",
+            LedgerOperation::Principal => "ledger.principal",
+            LedgerOperation::Reopen => "ledger.reopen",
+            LedgerOperation::Settle => "ledger.settle",
+            LedgerOperation::Shared => "ledger.shared",
+            LedgerOperation::Sweep => "ledger.sweep",
+            LedgerOperation::Withdraw => "ledger.withdraw",
+        }
+    }
+    fn failure(failure: Failure) -> &'static str {
+        match failure {
+            Failure::Ledger(operation) => ledger(operation),
+            Failure::SweepEnd => "sweep.end",
+            Failure::ProviderCount => "provider.count",
+            Failure::ProviderText => "provider.text",
+            Failure::ProviderTranscription => "provider.transcription",
+            Failure::GrantOwner => "grant.owner",
+            Failure::InstallationBind => "installation.bind",
+            Failure::PolicyLoad => "policy.load",
+            Failure::ListenerPublicBind => "listener.public_bind",
+            Failure::ListenerInternalBind => "listener.internal_bind",
+        }
+    }
+    fn warning(warning: Warning) -> &'static str {
+        match warning {
+            Warning::ProviderFuse => "provider.fuse",
+            Warning::ProviderFailing => "provider.failing",
+            Warning::BudgetThreshold => "budget.threshold",
+            Warning::BackgroundHour => "background.hour",
+        }
+    }
+    let failures: Vec<_> = [
+        LedgerOperation::AcquireLock,
+        LedgerOperation::Admit,
+        LedgerOperation::Allowance,
+        LedgerOperation::Call,
+        LedgerOperation::Calls,
+        LedgerOperation::Close,
+        LedgerOperation::Connect,
+        LedgerOperation::Correct,
+        LedgerOperation::Dispatch,
+        LedgerOperation::DrainEvents,
+        LedgerOperation::ExtendLive,
+        LedgerOperation::Fund,
+        LedgerOperation::Fuse,
+        LedgerOperation::Lifecycle,
+        LedgerOperation::Lock,
+        LedgerOperation::Lookup,
+        LedgerOperation::Prepare,
+        LedgerOperation::Principal,
+        LedgerOperation::Reopen,
+        LedgerOperation::Settle,
+        LedgerOperation::Shared,
+        LedgerOperation::Sweep,
+        LedgerOperation::Withdraw,
+    ]
+    .map(Failure::Ledger)
+    .into_iter()
+    .chain([
+        Failure::SweepEnd,
+        Failure::ProviderCount,
+        Failure::ProviderText,
+        Failure::ProviderTranscription,
+        Failure::GrantOwner,
+        Failure::InstallationBind,
+        Failure::PolicyLoad,
+        Failure::ListenerPublicBind,
+        Failure::ListenerInternalBind,
+    ])
+    .collect();
+    let warnings = [
+        Warning::ProviderFuse,
+        Warning::ProviderFailing,
+        Warning::BudgetThreshold,
+        Warning::BackgroundHour,
+    ];
+    assert_eq!(
+        failures
+            .iter()
+            .copied()
+            .map(Failure::as_str)
+            .collect::<Vec<_>>(),
+        failures.iter().copied().map(failure).collect::<Vec<_>>()
+    );
+    assert_eq!(warnings.map(Warning::as_str), warnings.map(warning));
+    assert_eq!(
+        [GRANT_FUND, GRANT_CLOSE, GRANT_REOPEN],
+        ["grant.fund", "grant.close", "grant.reopen"],
+        "a grant that conflicts warns under its write's name"
     );
 }
