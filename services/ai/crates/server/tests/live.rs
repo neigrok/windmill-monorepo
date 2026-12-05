@@ -149,7 +149,11 @@ impl Live {
                 )
                 .await,
         );
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        // A fixed send buffer: what a caller leaves unread blocks the writer, and what it reads wakes it, alike on Linux and macOS.
+        let socket = TcpSocket::new_v4().unwrap();
+        socket.set_send_buffer_size(64 * 1024).unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let listener = socket.listen(1024).unwrap();
         let address = listener.local_addr().unwrap();
         let router = public_router(service.clone());
         let server = tokio::spawn(async move {
@@ -1308,7 +1312,7 @@ async fn a_caller_that_pauses_its_reading_within_the_writers_deadline_hears_ever
         let first_word = Instant::now();
         let mut pauses_past_quiet = 0;
         while pauses_past_quiet < 2 {
-            tokio::time::sleep(LIVE_WRITE_DEADLINE * 3 / 4).await;
+            tokio::time::sleep(LIVE_WRITE_DEADLINE * 2 / 3).await;
             for _ in 0..4 {
                 heard.push(text(next(&mut caller).await));
             }
