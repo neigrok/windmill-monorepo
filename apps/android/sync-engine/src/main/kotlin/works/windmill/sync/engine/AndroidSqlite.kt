@@ -410,6 +410,7 @@ object AndroidSqlite {
     fun open(file: File, registry: Registry, initial: Json, clock: EngineClock, identities: IdentitySource, actor: String,
         telemetry: EngineTelemetry = NoEngineTelemetry,
         rewriteDeviceValue: DeviceValueRewrite = { _, _, value, _, _, _ -> value },
+        renameDeviceKey: DeviceKeyRename = { _, key, _, _, _ -> key },
         intentResultWrites: works.windmill.sync.api.IntentResultDeviceWrites = { _, _, _, _, _ -> emptyList() },
         pendingDeviceWork: works.windmill.sync.api.PendingDeviceWork = { _, _ -> emptyList() },
         writerObserver: WriterObserver? = null): Engine {
@@ -436,7 +437,7 @@ object AndroidSqlite {
                 }
             }
             return Engine(registry, store, clock, identities, actor, telemetry = telemetry, rewriteDeviceValue = rewriteDeviceValue,
-                intentResultWrites = intentResultWrites, pendingDeviceWork = pendingDeviceWork, writerObserver = writerObserver)
+                renameDeviceKey = renameDeviceKey, intentResultWrites = intentResultWrites, pendingDeviceWork = pendingDeviceWork, writerObserver = writerObserver)
         } catch (failure: Throwable) {
             db.close()
             if (failure is StoreFailure || failure is SQLiteException || failure is IllegalArgumentException) {

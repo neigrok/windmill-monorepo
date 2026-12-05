@@ -71,6 +71,7 @@ import works.windmill.sync.api.ScopeReader
 import works.windmill.sync.api.Record
 import works.windmill.sync.api.ViewMode
 import works.windmill.sync.core.*
+import works.windmill.sync.engine.DeviceKeyRename
 import works.windmill.sync.engine.DeviceValueRewrite
 import works.windmill.sync.engine.Engine
 import works.windmill.sync.schema.Gym
@@ -90,6 +91,14 @@ class EngineTraining(val engine: Engine, private val releaseIntent: (String) -> 
         val intentResultWrites: IntentResultDeviceWrites = { intent, result, epoch, gestureId, values ->
             WorkoutImports.intentResultWrites(intent, result, epoch, gestureId, values) +
                 RemovalReceipts.intentResultWrites(intent, result, epoch, gestureId, values)
+        }
+        // The rows the workout's controls keep on this phone, each `<kind>:<session>` (`controls`, `restoreControls`).
+        private val controlsRows = listOf("movementOrder", "movement", "rack")
+        // Engine §7.7 write map step 1's keys for gym: a start the server joined to the workout already open takes the controls this phone
+        // kept under the id it minted to the joined workout.
+        val renameDeviceKey: DeviceKeyRename = { product, key, type, from, to ->
+            val kind = controlsRows.firstOrNull { key == "$it:${from.json.str()}" }
+            if (product != "gym" || type != Gym.Types.session || kind == null) key else "$kind:${to.json.str()}"
         }
     }
     private data class ParsedLog(val replica: String, val revision: Long, val at: Long, val until: Long,

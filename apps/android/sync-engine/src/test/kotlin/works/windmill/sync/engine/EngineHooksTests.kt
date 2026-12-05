@@ -15,9 +15,10 @@ class EngineHooksTests {
     private val scope = ScopeRef.product("probe")
     private val timing = RequestTiming(ClockReading(5_000, 5_000, "boot"), ClockReading(5_000, 5_000, "boot"))
     private fun engine(writes: IntentResultDeviceWrites = { _, _, _, _, _ -> emptyList() },
-        rewrite: DeviceValueRewrite = { _, _, value, _, _, _ -> value }, telemetry: EngineTelemetry = NoEngineTelemetry) = Engine.memory(registry,
+        rewrite: DeviceValueRewrite = { _, _, value, _, _, _ -> value }, rename: DeviceKeyRename = { _, key, _, _, _ -> key },
+        telemetry: EngineTelemetry = NoEngineTelemetry) = Engine.memory(registry,
         clock = object : EngineClock { override fun now() = 5_000L }, actor = "r_aaaaaaaaaaaa",
-        intentResultWrites = writes, rewriteDeviceValue = rewrite, telemetry = telemetry).also { it.signIn("A", mapOf("probe" to false)) }
+        intentResultWrites = writes, rewriteDeviceValue = rewrite, renameDeviceKey = rename, telemetry = telemetry).also { it.signIn("A", mapOf("probe" to false)) }
     private fun number(engine: Engine): Json {
         engine.commit(scope, Gesture(emptyList(), command = Command("probe.start", Json.objectOf(
             "id" to Json.of("run00001"), "startedAt" to Json.of(5_000), "join" to Json.of(false))),
@@ -314,6 +315,45 @@ class EngineHooksTests {
             assertEquals(Json.objectOf("run" to Json.of("run00002")), engine.read(scope) { it.device("rack") })
             assertEquals(listOf(Json.objectOf("product" to Json.of("probe"), "key" to Json.of("rack"), "before" to Json.Null, "written" to Json.objectOf("run" to Json.of("run00002")))),
                 engine.device.current().journal.single().local.map { it.json })
+        }
+    }
+
+    // A join moves the rows keyed by the id it mapped to the key the product's hook answers, or drops them where it answers none; the rows the
+    // journal keeps follow, a row already under a key another row moves to stays, and every other row keeps its key.
+    @Test fun writeMapMovesTheRowsKeyedByTheIdItMappedThroughTheProductHook() {
+        val rename: DeviceKeyRename = { _, key, type, from, to ->
+            when {
+                type != "run" -> key
+                key == "picture:${from.json.str()}" -> "picture:${to.json.str()}"
+                key == "picture:${from.json.str()}-copy" -> null
+                else -> key
+            }
+        }
+        fun joined(rows: Map<String, Json>) = engine(rename = rename).use { engine ->
+            engine.commit(scope, Gesture(emptyList(), command = Command("probe.start", Json.objectOf(
+                "id" to Json.of("run00001"), "startedAt" to Json.of(5_000), "join" to Json.of(true))),
+                predict = listOf(Change.create("run", NewID.Given(RecordID("run00001")), mapOf("label" to Json.of("Run")))),
+                local = rows.map { (key, value) -> DeviceWrite(key, value) }))
+            val request = engine.nextPush()!!
+            engine.device.current().journal.add(ReversibleAct("act", true, emptyList(),
+                rows.filterKeys { it.startsWith("picture:run00001") }.map { (key, value) -> JournaledRow("probe", key, Json.Null, value) }))
+            engine.onPushResponse(request, response(request, write = true), timing)
+            engine.device.current().device["probe"] to engine.device.current().journal.single().local.map { it.json }
+        }
+        val lap = { n: Int -> Json.objectOf("lap" to Json.of(n)) }
+        assertEquals(Json.objectOf("picture:other001" to lap(9), "picture:run00002" to lap(2)) to
+            listOf(Json.objectOf("product" to Json.of("probe"), "key" to Json.of("picture:run00002"), "before" to Json.Null, "written" to lap(2))),
+            joined(mapOf("picture:run00001" to lap(2), "picture:run00001-copy" to lap(2), "picture:other001" to lap(9))))
+        assertEquals(Json.objectOf("picture:run00002" to lap(1)), joined(mapOf("picture:run00001" to lap(2), "picture:run00002" to lap(1))).first)
+    }
+
+    @Test fun writeMapRefusesAKeyTheProductDeclaresNoRowForAndRollsBack() {
+        engine(rename = { _, key, _, _, _ -> if (key == "rack") "nowhere" else key }).use { engine ->
+            val request = number(engine)
+            val before = engine.snapshot()
+            assertEquals(CommitFailure.Kind.malformed,
+                assertThrows(CommitFailure::class.java) { engine.onPushResponse(request, response(request, write = true), timing) }.kind)
+            assertEquals(before, engine.snapshot())
         }
     }
 

@@ -113,7 +113,7 @@ class WindmillApplication : Application(), WorkoutNotificationHost, WorkoutTileH
         val initial = Engine.memory(SyncSchema.registry, identities = identities).use { it.snapshot() }
         val engine = AndroidSqlite.open(File(filesDir, "sync-replica.sqlite"), SyncSchema.registry, initial,
             AndroidClock(this), identities, identities.actorID(), telemetry = engineTelemetry,
-            rewriteDeviceValue = EngineTraining.rewriteDeviceValue,
+            rewriteDeviceValue = EngineTraining.rewriteDeviceValue, renameDeviceKey = EngineTraining.renameDeviceKey,
             intentResultWrites = EngineTraining.intentResultWrites,
             pendingDeviceWork = WorkoutImports.pendingDeviceWork)
         val engineStorage = EngineStorage(this, vault)

@@ -37,6 +37,7 @@ import works.windmill.sync.core.RecordID
 import works.windmill.sync.core.Registry
 import works.windmill.sync.engine.*
 import works.windmill.sync.modelserver.*
+import works.windmill.sync.schema.Gym
 import works.windmill.sync.schema.SyncSchema
 
 @RunWith(RobolectricTestRunner::class)
@@ -850,6 +851,30 @@ class WorkoutImportsTests {
             assertEquals(original, workouts.flatMap { it.sets }.single { it.id != "standing1" }.copy(id = original.id, setNumber = original.setNumber))
             assertFalse(WorkoutImports(local).hasOwedSets("session01"))
             assertTrue(outbox(local).isEmpty())
+        }
+    }
+
+    // A start an earlier build queued joins the workout another phone opened first: the controls this phone kept under the id it minted
+    // follow it to the joined workout, where `restoreControls` reads them.
+    @Test fun aStartTheServerJoinsToTheOpenWorkoutTakesTheControlsThisPhoneKeptForIt() {
+        val server = EngineRoomFixture.server()
+        engine().use { other ->
+            signIn(other, server)
+            runBlocking { EngineTraining(other).startSession(SessionStart("session00", testNow)) }
+            push(other, server)
+        }
+        Engine.memory(SyncSchema.registry, clock = object : EngineClock { override fun now() = testNow },
+            renameDeviceKey = EngineTraining.renameDeviceKey).use { local ->
+            signIn(local, server)
+            val controls = mapOf("movementOrder" to Json.array(Json.of("back-squat")), "movement" to Json.of("back-squat"),
+                "rack" to Json.objectOf("version" to Json.of(1), "hidden" to Json.of(true)))
+            local.commit(scope, Gesture(emptyList(), command = Command(Gym.Commands.start, Json.objectOf("id" to Json.of("session01"),
+                "startedAt" to Json.of(testNow), "joinOpenSession" to Json.of(true))),
+                predict = listOf(Change.create(Gym.Types.session, NewID.Given(RecordID("session01")), mapOf("startedAt" to Json.of(testNow)))),
+                local = controls.map { (kind, value) -> DeviceWrite("$kind:session01", value) }))
+            push(local, server)
+            assertEquals(controls.mapKeys { (kind, _) -> "$kind:session00" }, local.read(scope) { reader ->
+                controls.keys.flatMap { listOf("$it:session00", "$it:session01") }.mapNotNull { key -> reader.device(key)?.let { key to it } }.toMap() })
         }
     }
 

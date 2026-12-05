@@ -8,6 +8,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 typealias DeviceValueRewrite = (String, String, Json, String, RecordID, RecordID) -> Json
+// §7.7 write map step 1's product hook for a row keyed by the id: the key the row of `product` at `key` is kept under, `key` to keep it,
+// another to move it, null to drop it.
+typealias DeviceKeyRename = (product: String, key: String, type: String, from: RecordID, to: RecordID) -> String?
 
 class EngineError(val code: Code, val account: String? = null, val product: String? = null,
     val ready: Int = 0, val sent: Int = 0, val pending: Int = 0) : IllegalStateException(code.name) {
