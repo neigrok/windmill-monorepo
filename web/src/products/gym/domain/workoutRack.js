@@ -132,8 +132,8 @@ export class RackRows {
 /** @param {string} product @param {string} key @param {string} type @param {Json} from @param {Json} to @returns {string} */
 export function renameDeviceKey(product, key, type, from, to) {
   if (product !== 'gym' || type !== Session.type || typeof from !== 'string' || typeof to !== 'string') return key;
-  const kind = Object.values(RackRows.keys(from)).indexOf(key);
-  return kind < 0 ? key : Object.values(RackRows.keys(to))[kind];
+  const minted = Object.values(RackRows.keys(from)), joined = Object.values(RackRows.keys(to));
+  return joined[minted.findIndex((each) => each === key)] ?? key;
 }
 
 // The open workout as its rack reads it: the session as drawn, its sets in logged order, the account's log for last

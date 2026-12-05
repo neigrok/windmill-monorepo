@@ -170,7 +170,7 @@ test('a start the server joins to the workout another phone opened first takes t
   await a.sync();
 
   assert.deepEqual({ joined: a.runner.read(Session.scope, (read) => RackRows.of(read, sessionId)).rows,
-    minted: a.runner.read(Session.scope, (read) => Object.values(RackRows.keys(minted.record)).map((key) => read.device(key) ?? null)) },
+    minted: a.runner.read(Session.scope, (read) => Object.values(RackRows.keys(String(minted.record))).map((key) => read.device(key) ?? null)) },
   { joined: kept, minted: [null, null, null, null] });
   assert.deepEqual([kept.order, kept.movement], [['dip', 'bench-press'], 'dip']);
 });
