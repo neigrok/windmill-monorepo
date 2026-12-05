@@ -32,7 +32,8 @@ class SyncRuntimeTests {
         var failSave = false
         var failDelete = false
         @Volatile var failToken = false
-        override fun token(account: String) = if (failToken) error("secret-token/private-content") else values[account]
+        val reads = AtomicInteger()
+        override fun token(account: String): String? { reads.incrementAndGet(); return if (failToken) error("secret-token/private-content") else values[account] }
         override fun save(account: String, token: String) { if (failSave) error("secret-token/private-content"); values[account] = token }
         override fun delete(account: String) { if (failDelete) error("secret-token/private-content"); values.remove(account) }
         override fun accounts() = values.keys.toSet()
@@ -77,6 +78,8 @@ class SyncRuntimeTests {
             clock.wall = pending(ms)
             sleeping.filter { it.until <= clock.wall }.forEach { it.woken.complete(Unit) }
         }
+        // How many sleeps of exactly `ms` have begun since the clock last moved and are still pending.
+        fun asleep(ms: Long) = sleeping.count { it.ms == ms && it.until > clock.wall }
     }
     private class Push(val request: Json, val token: String) {
         val answer = CompletableDeferred<Reply<SyncResponse>>()
@@ -112,6 +115,8 @@ class SyncRuntimeTests {
         val activePushes = AtomicInteger()
         val maximumPushes = AtomicInteger()
         @Volatile var failPush = false
+        @Volatile var failPull = false
+        val pushing = AtomicInteger()
         val opened = CompletableDeferred<Socket>()
         var liveAnswer: CompletableDeferred<Reply<LiveConnection>>? = null
         val hellos = Channel<String?>(Channel.UNLIMITED)
@@ -132,6 +137,7 @@ class SyncRuntimeTests {
                 "schema" to Json.of(schema), "minSchema" to Json.of(2), "holdsRecords" to Json.objectOf("probe" to Json.of(holdsRecords)))))
         }
         override suspend fun push(request: Json, token: String): Reply<SyncResponse> {
+            pushing.incrementAndGet()
             val count = activePushes.incrementAndGet()
             maximumPushes.updateAndGet { maxOf(it, count) }
             val push = Push(request, token)
@@ -145,6 +151,7 @@ class SyncRuntimeTests {
         }
         override suspend fun pull(request: Json, token: String?): Reply<SyncResponse> {
             pulling.incrementAndGet()
+            if (failPull) throw java.io.IOException("pull failed")
             if (controlPulls) {
                 val pull = Pull(request, token)
                 try { pulls.send(pull); return pull.answer.await() }
@@ -188,6 +195,21 @@ class SyncRuntimeTests {
     private fun helloResponse(account: String = "A", schema: Long = 6) = Reply.Answer(SyncResponse(200, Json.objectOf(
         "serverTime" to Json.of(5_000), "epoch" to Json.of("ep-1"), "as" to Json.of(account), "schema" to Json.of(schema),
         "minSchema" to Json.of(2), "holdsRecords" to Json.objectOf("probe" to Json.of(false)))))
+    // The times, from its call, at which `attempts` grew while the clock moved a second at a time for 16 s. Each turn ends once the three
+    // workers that turn every second (the sweep, the sender and the puller) sleep again, `answer` answering what the turn sent meanwhile;
+    // the call's own turn waits for `first` attempts too.
+    private suspend fun cadence(time: VirtualTime, clock: Clock, attempts: () -> Int, first: Int = 1, answer: () -> Unit = {}): List<Long> {
+        val start = clock.wall
+        val times = mutableListOf<Long>()
+        var seen = 0
+        until { answer(); attempts() >= first && time.asleep(1_000) == 3 }
+        while (true) {
+            if (attempts() > seen) { seen = attempts(); times.add(clock.wall - start) }
+            if (clock.wall - start >= 15_000) return times
+            time.passSleep(1_000)
+            until { answer(); time.asleep(1_000) == 3 }
+        }
+    }
     private suspend fun until(body: () -> Boolean) = withTimeout(2_000) { while (!body()) delay(5) }
     private suspend fun <T> settles(expected: T, actual: () -> T) { withTimeoutOrNull(2_000) { while (actual() != expected) delay(5) }; assertEquals(expected, actual()) }
     private val upgradeRequired = SyncResponse(426, Json.objectOf("serverTime" to Json.of(5_000), "epoch" to Json.of("ep-1"), "error" to Json.of("upgrade-required")))
@@ -2022,24 +2044,169 @@ class SyncRuntimeTests {
             // The first pull's epoch kicks the sender, so it lands before there is anything to push.
             fixture.runtime.enter()
             until { fixture.engine.device.current().meta["serverEpoch"] == Json.of("ep-1") }
-            val start = clock.wall
             fixture.create()
-            val pushes = mutableListOf<Long>()
-            while (clock.wall - start < 16_000) {
-                withTimeoutOrNull(300) { fixture.transport.pushes.receive() }?.let { push ->
-                    pushes.add(clock.wall - start)
-                    push.answer.complete(ok(push.request))
-                    until { fixture.events.count { it.fault } == pushes.size }
-                    // The sender has gone back to its wait before the clock moves.
-                    delay(100)
-                }
-                time.passSleep(1_000)
+            val pushes = cadence(time, clock, fixture.transport.pushing::get) {
+                fixture.transport.pushes.tryReceive().getOrNull()?.let { it.answer.complete(ok(it.request)) }
             }
             assertEquals(listOf(0L, 1_000, 3_000, 7_000, 15_000), pushes)
             assertEquals("sent", fixture.engine.device.current().entries().single().state)
             assertEquals(mapOf(fixture.engine.activeReplica() to mapOf(product to PushFailure.answered)), fixture.engine.pushFailures)
-            assertEquals(List(5) { EngineEvent(EngineOperation.hook, EngineOutcome.failure) }, fixture.events.filter { it.fault })
+            settles(List(5) { EngineEvent(EngineOperation.hook, EngineOutcome.failure) }) { fixture.events.filter { it.fault } }
         }
+    }
+
+    // A sender step that throws what it did not expect files `push` once a step, and the push goes again on the sender's backoff ladder.
+    @Test fun aSenderStepThatThrowsBacksOffOnTheSendersLadder() = runBlocking {
+        val clock = Clock()
+        val time = VirtualTime(clock)
+        Fixture(sleeper = time, draw = { it - 1 }, clock = clock).use { fixture ->
+            // The first pull's epoch kicks the sender, so it lands before there is anything to push.
+            fixture.runtime.enter()
+            until { fixture.engine.device.current().meta["serverEpoch"] == Json.of("ep-1") }
+            fixture.transport.failPush = true
+            fixture.create()
+            assertEquals(listOf(0L, 1_000, 3_000, 7_000, 15_000), cadence(time, clock, fixture.transport.pushing::get))
+            assertEquals(mapOf(fixture.engine.activeReplica() to mapOf(product to PushFailure.answered)), fixture.engine.pushFailures)
+            settles(List(5) { EngineEvent(EngineOperation.push, EngineOutcome.failure) }) { fixture.events.filter { it.fault } }
+        }
+    }
+
+    // A store failure as a push result applies is filed once, as `storage` by the transaction, never again as `push`, and the push goes
+    // again on the sender's backoff ladder.
+    @Test fun aStoreFailureWhileAResultAppliesFilesStorageOnceAndBacksOff() = runBlocking {
+        val clock = Clock()
+        val time = VirtualTime(clock)
+        val engine = AtomicReference<Engine>()
+        Fixture(sleeper = time, draw = { it - 1 }, clock = clock,
+            intentResultWrites = { _, _, _, _, _ -> engine.get().failNextCommit(); emptyList() }).use { fixture ->
+            engine.set(fixture.engine)
+            fixture.runtime.enter()
+            until { fixture.engine.device.current().meta["serverEpoch"] == Json.of("ep-1") }
+            fixture.create()
+            val pushes = cadence(time, clock, fixture.transport.pushing::get) {
+                fixture.transport.pushes.tryReceive().getOrNull()?.let { it.answer.complete(ok(it.request)) }
+            }
+            assertEquals(listOf(0L, 1_000, 3_000, 7_000, 15_000), pushes)
+            assertEquals("sent", fixture.engine.device.current().entries().single().state)
+            assertEquals(mapOf(fixture.engine.activeReplica() to mapOf(product to PushFailure.answered)), fixture.engine.pushFailures)
+            settles(List(5) { EngineEvent(EngineOperation.storage, EngineOutcome.failure, "store-failure") }) { fixture.events.filter { it.fault } }
+        }
+    }
+
+    // A puller step that throws what it did not expect files `pull` once a step, keeps its scopes wanted, and the puller goes again on its
+    // own backoff ladder.
+    @Test fun aPullerStepThatThrowsBacksOffAndKeepsItsScopesWanted() = runBlocking {
+        val clock = Clock()
+        val time = VirtualTime(clock)
+        Fixture(sleeper = time, draw = { it - 1 }, clock = clock).use { fixture ->
+            fixture.transport.failPull = true
+            fixture.runtime.enter()
+            assertEquals(listOf(0L, 1_000, 3_000, 7_000, 15_000), cadence(time, clock, fixture.transport.pulling::get))
+            settles(List(5) { EngineEvent(EngineOperation.pull, EngineOutcome.failure) }) { fixture.events.filter { it.fault } }
+        }
+    }
+
+    // A store failure as a pull's answer applies is filed once, as `storage` by the transaction, never again as `pull`, and the puller goes
+    // again on its own backoff ladder.
+    @Test fun aStoreFailureWhileAPullAppliesFilesStorageOnceAndBacksOff() = runBlocking {
+        val clock = Clock()
+        val time = VirtualTime(clock)
+        Fixture(sleeper = time, draw = { it - 1 }, clock = clock).use { fixture ->
+            fixture.transport.controlPulls = true
+            fixture.runtime.enter()
+            val pulls = cadence(time, clock, fixture.transport.pulling::get) {
+                fixture.transport.pulls.tryReceive().getOrNull()?.let { fixture.engine.failNextCommit(); it.answer.complete(pages(it.request, more = false)) }
+            }
+            assertEquals(listOf(0L, 1_000, 3_000, 7_000, 15_000), pulls)
+            settles(List(5) { EngineEvent(EngineOperation.storage, EngineOutcome.failure, "store-failure") }) { fixture.events.filter { it.fault } }
+        }
+    }
+
+    // A storage sweep that fails is filed once, as `storage` by its transaction, and the sweep goes again on its own backoff ladder.
+    @Test fun aFailedStorageSweepFilesOnceAndBacksOff() = runBlocking {
+        val clock = Clock()
+        val time = VirtualTime(clock)
+        Fixture(sleeper = time, draw = { it - 1 }, clock = clock).use { fixture ->
+            // Every sweep that runs takes the store failure armed for it; the test arms the next one at each turn.
+            val store = fixture.engine.store as MemoryStore
+            var armed = 0
+            fun waiting() = fixture.engine.lock.withLock { store.failNextCommit }
+            val sweeps = cadence(time, clock, { armed - if (waiting()) 1 else 0 }, first = 0) { if (!waiting()) { fixture.engine.failNextCommit(); armed++ } }
+            assertEquals(listOf(1_000L, 2_000, 4_000, 8_000), sweeps)
+            settles(List(4) { EngineEvent(EngineOperation.storage, EngineOutcome.failure, "store-failure") }) { fixture.events.filter { it.fault } }
+        }
+    }
+
+    // A token store that fails in a sender step is filed once, as `lifecycle` where it failed, never again as `push`, though the failure
+    // reaches the sender's worker as a copy coroutines made of it.
+    @Test fun aTokenStoreFailureInASenderStepFilesLifecycleNeverPush() = runBlocking {
+        Fixture().use { fixture ->
+            fixture.runtime.enter()
+            until { fixture.engine.device.current().meta["serverEpoch"] == Json.of("ep-1") }
+            val wait = SyncRuntime::class.java.getDeclaredField("wait").apply { isAccessible = true }.get(fixture.runtime) as SenderWait
+            fixture.tokens.failToken = true
+            fixture.create()
+            until { wait.k > 0 }
+            fixture.engine.report(EngineOperation.shutdown, EngineOutcome.success)
+            until { fixture.events.any { it.operation == EngineOperation.shutdown } }
+            assertTrue(fixture.events.any { it.fault && it.operation == EngineOperation.lifecycle })
+            assertEquals(emptyList<EngineEvent>(), fixture.events.filter { it.fault && it.operation == EngineOperation.push })
+        }
+    }
+
+    // A token store that stays broken is read, and filed as `lifecycle`, on the puller's backoff ladder, not at every turn of the puller.
+    @Test fun aBrokenTokenStoreIsReadOnThePullersLadder() = runBlocking {
+        val clock = Clock()
+        val time = VirtualTime(clock)
+        Fixture(sleeper = time, draw = { it - 1 }, clock = clock).use { fixture ->
+            until { time.asleep(1_000) == 3 }
+            val before = fixture.tokens.reads.get()
+            fixture.tokens.failToken = true
+            assertEquals(listOf(1_000L, 2_000, 4_000, 8_000), cadence(time, clock, { fixture.tokens.reads.get() - before }, first = 0))
+            settles(List(4) { EngineEvent(EngineOperation.lifecycle, EngineOutcome.failure) }) { fixture.events.filter { it.fault } }
+        }
+    }
+
+    // A return to the foreground starts the puller's backoff over, as it does the sender's: the pull goes at once.
+    @Test fun aReturnToTheForegroundPullsAtOnceAfterFailedPulls() = runBlocking {
+        val clock = Clock()
+        val time = VirtualTime(clock)
+        Fixture(sleeper = time, draw = { it - 1 }, clock = clock).use { fixture ->
+            val start = clock.wall
+            // Each open is a socket of its own, so the return opens a live socket that stays open and no reconnect asks the puller.
+            fixture.transport.freshSockets = true
+            fixture.transport.failPull = true
+            fixture.runtime.enter()
+            until { fixture.transport.pulling.get() == 1 && time.asleep(1_000) == 3 }
+            time.passSleep(1_000)
+            until { fixture.transport.pulling.get() == 2 && time.asleep(1_000) == 3 }
+            fixture.transport.failPull = false
+            fixture.runtime.leave()
+            fixture.runtime.enter()
+            until { fixture.transport.pulling.get() >= 3 }
+            assertEquals(1_000L, clock.wall - start)
+        }
+    }
+
+    // A doubted scope whose pull throws keeps its doubt: its next check is scheduled as after any pull of it.
+    @Test fun aDoubtedScopeWhosePullThrowsKeepsItsDoubtSchedule() = runBlocking {
+        Fixture().use { fixture ->
+            fixture.engine.lock.withLock { fixture.engine.doubts.end(product, fixture.clock.wall) { 0 } }
+            fixture.transport.failPull = true
+            fixture.runtime.enter()
+            until { fixture.transport.pulling.get() >= 1 }
+            settles(listOf(product)) { fixture.engine.lock.withLock { fixture.engine.doubts.due(Long.MAX_VALUE) } }
+        }
+    }
+
+    // A step that failed in a way it did not expect leaves a clock-skew hold where it ends, and a kick still cannot cut it short.
+    @Test fun aStepFailureKeepsAClockSkewHold() {
+        val wait = SenderWait()
+        wait.results(listOf("clock-skew"), 100, { it - 1 })
+        wait.failed(500, { it - 1 })
+        assertEquals(1_099L, wait.until)
+        wait.kick(600)
+        assertEquals(1_099L, wait.until)
     }
 
     // §7.4: a product hook that throws as numbering refuses an entry that outgrew a request files `hook` for each attempt, never `push`, and

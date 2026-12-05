@@ -264,6 +264,8 @@ class SenderWait {
         until = maxOf(floor, now + draw(minOf(if (liveHint) 30_000L else 300_000L, 1_000L shl minOf(k, 9)).toInt()))
         k++; this.afterSkew = afterSkew
     }
+    // A step that failed in a way it did not expect: the backoff steps on, but a clock-skew hold keeps its end.
+    fun failed(now: Long, draw: (Int) -> Int, liveHint: Boolean = false) { if (afterSkew && now < until) return; backoff(now, draw, liveHint) }
     fun unavailable(now: Long, retryAfterMs: Long, draw: (Int) -> Int, liveHint: Boolean = false) { floor = now + retryAfterMs; backoff(now, draw, liveHint) }
     fun retry(now: Long, retryAfterMs: Long) { floor = now + retryAfterMs; until = maxOf(until, floor) }
     fun results(codes: List<String>, now: Long, draw: (Int) -> Int, liveHint: Boolean = false) {
