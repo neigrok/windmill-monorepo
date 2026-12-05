@@ -875,6 +875,28 @@ class WorkoutImportsTests {
         }
     }
 
+    // A set this phone deleted from the workout its start minted names that workout in its row; once the server joins the start to the
+    // workout another phone opened, the row names the joined one, the id the pending-workout read reports.
+    @Test fun aStartTheServerJoinsToTheOpenWorkoutTakesTheDeletedSetRowsToIt() {
+        val server = EngineRoomFixture.server()
+        engine().use { other ->
+            signIn(other, server)
+            runBlocking { EngineTraining(other).startSession(SessionStart("session00", testNow)) }
+            push(other, server)
+        }
+        Engine.memory(SyncSchema.registry, clock = object : EngineClock { override fun now() = testNow },
+            deviceHooks = EngineTraining.deviceHooks).use { local ->
+            signIn(local, server)
+            val key = "rack:deletedSet0123456789abcdef0123456789abcdef"
+            local.commit(scope, Gesture(emptyList(), command = Command(Gym.Commands.start, Json.objectOf("id" to Json.of("session01"),
+                "startedAt" to Json.of(testNow), "joinOpenSession" to Json.of(true))),
+                predict = listOf(Change.create(Gym.Types.session, NewID.Given(RecordID("session01")), mapOf("startedAt" to Json.of(testNow)))),
+                local = listOf(DeviceWrite(key, Json.objectOf("setId" to Json.of("set000001"), "sessionId" to Json.of("session01"))))))
+            push(local, server)
+            assertEquals(Json.objectOf("setId" to Json.of("set000001"), "sessionId" to Json.of("session00")), local.read(scope) { it.device(key) })
+        }
+    }
+
     private fun signIn(engine: Engine, server: ModelServer) {
         val hello = server.hello(Credential.Account("A"), testNow)
         engine.onHello(SyncResponse(hello.status, hello.body), timing)

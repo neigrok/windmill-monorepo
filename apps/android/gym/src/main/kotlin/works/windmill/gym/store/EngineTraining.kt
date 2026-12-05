@@ -95,12 +95,14 @@ class EngineTraining(val engine: Engine, private val releaseIntent: (String) -> 
                 RemovalReceipts.intentResultWrites(intent, result, epoch, gestureId, values)
         }
         // What gym does to its own device rows as the engine applies the server's answers: a joined routine or movement renamed in the
-        // coach-import receipts and a joined session in the adoption journal (`rewriteValue`); the workout controls this phone kept under
-        // the id a start minted moved to the workout the server joined it to (`renameKey`, engine §7.7); the result writes above; and the
-        // rows holding unsaved work.
+        // coach-import receipts, and a joined session in the adoption journal and in the rows of the sets deleted from it (`rewriteValue`);
+        // the workout controls this phone kept under the id a start minted moved to the workout the server joined it to (`renameKey`,
+        // engine §7.7); the result writes above; and the rows holding unsaved work.
         val deviceHooks = DeviceHooks(
             rewriteValue = { product, key, value, type, from, to ->
-                CoachRoutineImports.rewriteDeviceValue(product, key, WorkoutImports.rewriteDeviceValue(product, key, value, type, from, to), type, from, to)
+                val deletedSet = if (product == "gym" && type == Gym.Types.session && key.startsWith("rack:deletedSet") && value["sessionId"] == from.json)
+                    value.with("sessionId" to to.json) else value
+                CoachRoutineImports.rewriteDeviceValue(product, key, WorkoutImports.rewriteDeviceValue(product, key, deletedSet, type, from, to), type, from, to)
             },
             renameKey = { product, key, type, from, to ->
                 if (product != "gym" || type != Gym.Types.session) key
