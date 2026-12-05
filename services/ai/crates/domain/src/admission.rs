@@ -75,6 +75,23 @@ pub fn replay_call(existing: Capability, requested: Capability) -> Result<(), St
     Ok(())
 }
 
+fn funded(capability: Capability, transcription: bool) -> Result<(), StaticCode> {
+    if capability == Capability::Transcription && !transcription {
+        return Err(StaticCode::FundingRequired);
+    }
+    Ok(())
+}
+
+impl Allowance {
+    pub fn admits(&self, capability: Capability) -> Result<(), StaticCode> {
+        funded(capability, self.transcription)?;
+        if self.code != StaticCode::Ok {
+            return Err(self.code);
+        }
+        Ok(())
+    }
+}
+
 pub fn admission_gate(
     bound: bool,
     capability: Capability,
@@ -84,9 +101,7 @@ pub fn admission_gate(
     if bound {
         return Err(StaticCode::DeviceBound);
     }
-    if capability == Capability::Transcription && !tier.transcription {
-        return Err(StaticCode::FundingRequired);
-    }
+    funded(capability, tier.transcription)?;
     if in_flight >= u64::from(tier.in_flight) {
         return Err(StaticCode::ConcurrencyExhausted);
     }
@@ -164,10 +179,7 @@ impl Own {
     fn draw(&self, reservation: NanoUsd) -> Result<Budget, StaticCode> {
         match self {
             Self::Budget(budget) => Ok(budget.clone()),
-            Self::Grants(grants) => Ok(grants
-                .draw(reservation)?
-                .ok_or(StaticCode::SubjectExhausted)?
-                .budget()),
+            Self::Grants(grants) => Ok(grants.grant_for(reservation)?.budget()),
         }
     }
 }
@@ -369,7 +381,7 @@ impl Accounting {
                 (Some(cap), cost, 0, own)
             }
             Reservation::Transcription => {
-                let cost = price.audio_rate()?;
+                let cost = price.reserve_audio(1)?;
                 let own = scope.own.draw(cost)?;
                 if let Some((_, refusal)) = scope
                     .limits(&own)?

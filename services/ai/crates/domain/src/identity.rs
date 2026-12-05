@@ -7,8 +7,12 @@ pub enum Principal {
 }
 
 impl Principal {
+    pub fn valid_id(id: &str) -> bool {
+        !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control)
+    }
+
     pub fn new(kind: &str, id: String) -> Result<Self, StaticCode> {
-        if id.is_empty() || id.len() > 256 || id.chars().any(char::is_control) {
+        if !Self::valid_id(&id) {
             return Err(StaticCode::InvalidRequest);
         }
         match kind {

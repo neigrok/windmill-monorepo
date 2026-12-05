@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use ai_domain::Principal;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::Deserialize;
@@ -174,10 +175,8 @@ impl PassVerifier {
             return Err("pass_malformed");
         }
         let claims: Claims = serde_json::from_slice(&bytes).map_err(|_| "pass_malformed")?;
-        let valid_id =
-            |id: &str| !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control);
         match (&claims.sub.installation, &claims.sub.account) {
-            (Some(id), None) if valid_id(id) && claims.client != Client::Server => {
+            (Some(id), None) if Principal::valid_id(id) && claims.client != Client::Server => {
                 if claims.plan.is_some()
                     || claims.owner_grant.is_some()
                     || claims.installation.is_some()
@@ -185,7 +184,7 @@ impl PassVerifier {
                     return Err("pass_malformed");
                 }
             }
-            (None, Some(id)) if valid_id(id) => {
+            (None, Some(id)) if Principal::valid_id(id) => {
                 if claims.client == Client::Server
                     && (claims.plan != Some(Plan::None)
                         || claims.owner_grant.is_some()
@@ -200,7 +199,7 @@ impl PassVerifier {
                     || claims
                         .installation
                         .as_deref()
-                        .is_some_and(|id| !valid_id(id))
+                        .is_some_and(|id| !Principal::valid_id(id))
                 {
                     return Err("pass_malformed");
                 }

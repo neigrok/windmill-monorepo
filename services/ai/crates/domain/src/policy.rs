@@ -1,5 +1,6 @@
 use crate::{
-    Budget, BudgetKind, ModelRoute, NanoUsd, StaticCode, TextBudget, TokenUsage, codes::labels,
+    Budget, BudgetKind, LIVE_SLICE, ModelRoute, NanoUsd, StaticCode, TextBudget, TokenUsage,
+    codes::labels,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -291,6 +292,15 @@ impl ModelPrice {
 
     pub fn audio_cost(&self, seconds: u64) -> Result<NanoUsd, StaticCode> {
         self.audio_rate()?.ratio_ceil(seconds, 60)
+    }
+
+    pub fn reserve_audio(&self, slices: u32) -> Result<NanoUsd, StaticCode> {
+        self.audio_cost(u64::from(slices) * LIVE_SLICE)
+    }
+
+    pub fn audio_seconds(&self, amount: NanoUsd) -> Result<u64, StaticCode> {
+        let rate = self.audio_rate()?.nanos().max(1);
+        Ok(u64::try_from(i128::from(amount.nanos()) * 60 / i128::from(rate)).unwrap_or(u64::MAX))
     }
 
     pub fn reserve_text(

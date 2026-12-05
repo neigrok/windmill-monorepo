@@ -1,15 +1,20 @@
 use crate::{Call, CallState, Capability, Draw, GrantsInForce, ModelPrice, NanoUsd, StaticCode};
 
+pub const LIVE_SLICE: u64 = 60;
+pub const AUDIO_BYTES_PER_SECOND: u64 = 48_000;
+
+pub fn turn_seconds(bytes: u64) -> u64 {
+    bytes.div_ceil(AUDIO_BYTES_PER_SECOND)
+}
+
 pub fn rounded_audio_seconds(turn_bytes: &[u64]) -> Result<u64, StaticCode> {
     turn_bytes.iter().try_fold(0_u64, |total, bytes| {
-        if bytes % 2 != 0 {
+        if bytes % 2 != 0 || *bytes > u64::MAX - (AUDIO_BYTES_PER_SECOND - 1) {
             return Err(StaticCode::InvalidRequest);
         }
-        let seconds = bytes
-            .checked_add(47_999)
-            .ok_or(StaticCode::InvalidRequest)?
-            / 48_000;
-        total.checked_add(seconds).ok_or(StaticCode::InvalidRequest)
+        total
+            .checked_add(turn_seconds(*bytes))
+            .ok_or(StaticCode::InvalidRequest)
     })
 }
 
@@ -54,6 +59,13 @@ pub struct LiveCapacity {
 }
 
 impl LiveProgress {
+    pub fn replays(&self, call: &Call) -> Result<bool, StaticCode> {
+        if call.state != CallState::Dispatched || call.capability != Capability::Transcription {
+            return Err(StaticCode::Conflict);
+        }
+        Ok(self.is_replay(call))
+    }
+
     pub fn is_replay(&self, call: &Call) -> bool {
         self.slice == call.slices
             && self.audio_bytes == call.audio_bytes
@@ -79,7 +91,7 @@ impl LiveProgress {
             || self.audio_bytes < call.audio_bytes
             || self.audio_seconds < call.audio_seconds
             || self.turns < call.turns
-            || self.audio_seconds > u64::from(call.slices) * 60
+            || self.audio_seconds > call.reserved_seconds()
         {
             return Err(StaticCode::InvalidRequest);
         }
@@ -89,11 +101,10 @@ impl LiveProgress {
         if capacity.fuse_open {
             return Err(StaticCode::Paused);
         }
-        let reservation = price.audio_rate()?.checked_mul(u64::from(self.slice))?;
+        let reservation = price.reserve_audio(self.slice)?;
         let grant = capacity
             .grants
-            .draw(reservation.checked_sub(call.reservation)?)?
-            .ok_or(StaticCode::SubjectExhausted)?;
+            .grant_for(reservation.checked_sub(call.reservation)?)?;
         let cost = price.audio_cost(self.audio_seconds)?;
         if cost < capacity.applied {
             return Err(StaticCode::InvalidRequest);

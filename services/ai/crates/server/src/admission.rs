@@ -107,12 +107,7 @@ pub async fn arrive(
     if !ledger_ready(&service.ledger).await {
         return Err(StaticCode::AccountingUnavailable);
     }
-    if capability == Capability::Transcription && !allowance.transcription {
-        return Err(StaticCode::FundingRequired);
-    }
-    if allowance.code != StaticCode::Ok {
-        return Err(allowance.code);
-    }
+    allowance.admits(capability)?;
     Ok(Arrived::New(Candidate {
         identity: identity.clone(),
         allowance,

@@ -1,6 +1,6 @@
 use crate::{
-    CallerId, Client, Draw, ModelClass, ModelPrice, NanoUsd, Principal, Provider, StaticCode, Tier,
-    codes::labels, validate_audio,
+    CallerId, Client, Draw, LIVE_SLICE, Legs, ModelClass, ModelPrice, NanoUsd, Principal, Provider,
+    StaticCode, Tier, codes::labels, validate_audio,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,6 +100,38 @@ pub struct Settlement {
     pub provider_request_id: Option<String>,
 }
 
+impl From<Charge> for Settlement {
+    fn from(charge: Charge) -> Self {
+        Self {
+            charge,
+            stop: None,
+            code: None,
+            provider_request_id: None,
+        }
+    }
+}
+
+impl Settlement {
+    pub fn withdrawn() -> Self {
+        Self {
+            code: Some(StaticCode::AccountingUnavailable),
+            ..Charge::Unconsumed.into()
+        }
+    }
+
+    pub fn orphaned(call: &Call) -> Self {
+        let charge = if call.state == CallState::Reserved {
+            Charge::Unconsumed
+        } else {
+            Charge::Assumed
+        };
+        Self {
+            code: Some(StaticCode::ProviderFailed),
+            ..charge.into()
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct SettlementOutcome {
     pub state: CallState,
@@ -110,34 +142,121 @@ pub struct SettlementOutcome {
 }
 
 #[derive(Clone, Debug)]
-pub struct MoneyChange {
+pub struct CallEnd {
     pub state: CallState,
     pub cost: NanoUsd,
     pub from: Draw,
     pub to: Draw,
     pub excess: NanoUsd,
+    pub replay: bool,
     pub usage: Option<TokenUsage>,
     pub audio_bytes: u64,
     pub audio_seconds: u64,
     pub turns: u32,
+    pub provider_request_id: Option<String>,
+    pub stop: Option<Stop>,
+    pub code: Option<StaticCode>,
+}
+
+impl CallEnd {
+    pub fn outcome(&self, legs: &Legs) -> SettlementOutcome {
+        SettlementOutcome {
+            state: self.state,
+            charged: self.cost,
+            excess: self.excess,
+            replay: self.replay,
+            legs: legs.count(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Correction {
+    Replay(NanoUsd),
+    Change {
+        from: Draw,
+        to: Draw,
+        at: i64,
+        excess: NanoUsd,
+    },
+}
+
+impl Correction {
+    pub fn outcome(&self, legs: &Legs) -> SettlementOutcome {
+        let (charged, excess, replay) = match *self {
+            Self::Replay(cost) => (cost, NanoUsd::ZERO, true),
+            Self::Change { to, excess, .. } => (to.spent, excess, false),
+        };
+        SettlementOutcome {
+            state: CallState::Assumed,
+            charged,
+            excess,
+            replay,
+            legs: legs.count(),
+        }
+    }
 }
 
 impl Call {
+    pub fn reserved_seconds(&self) -> u64 {
+        u64::from(self.slices) * LIVE_SLICE
+    }
+
+    pub fn grant_account(&self) -> Option<&str> {
+        match (&self.principal, self.tier) {
+            (Principal::Account(account), Tier::One) => Some(account),
+            _ => None,
+        }
+    }
+
+    fn excess(&self, cost: NanoUsd) -> Result<NanoUsd, StaticCode> {
+        NanoUsd::new(cost.nanos().saturating_sub(self.reservation.nanos()).max(0))
+    }
+
     pub fn settlement(
         &self,
-        charge: Charge,
+        settlement: impl Into<Settlement>,
         price: &ModelPrice,
         applied: NanoUsd,
         held: NanoUsd,
-    ) -> Result<MoneyChange, StaticCode> {
-        if !self.state.is_open()
-            || (self.state == CallState::Reserved && !matches!(charge, Charge::Unconsumed))
-        {
+    ) -> Result<CallEnd, StaticCode> {
+        let settlement = settlement.into();
+        if !self.state.is_open() {
+            let cost = self.charged.ok_or(StaticCode::AccountingUnavailable)?;
+            let recorded = Draw {
+                spent: cost,
+                held: NanoUsd::ZERO,
+            };
+            return Ok(CallEnd {
+                state: self.state,
+                cost,
+                from: recorded,
+                to: recorded,
+                excess: NanoUsd::ZERO,
+                replay: true,
+                usage: self.usage,
+                audio_bytes: self.audio_bytes,
+                audio_seconds: self.audio_seconds,
+                turns: self.turns,
+                provider_request_id: self.provider_request_id.clone(),
+                stop: self.stop,
+                code: self.code,
+            });
+        }
+        if self.state == CallState::Reserved && !matches!(settlement.charge, Charge::Unconsumed) {
             return Err(StaticCode::Conflict);
+        }
+        if let Some(id) = &settlement.provider_request_id
+            && (id.len() > 256
+                || !id
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.' | b':')))
+        {
+            return Err(StaticCode::InvalidRequest);
         }
         let mut usage = None;
         let mut audio = (self.audio_bytes, self.audio_seconds, self.turns);
-        let (state, cost) = match charge {
+        let (state, cost) = match settlement.charge {
             Charge::Usage(counts) => {
                 if self.capability != Capability::Text {
                     return Err(StaticCode::InvalidRequest);
@@ -157,7 +276,7 @@ impl Call {
                 if bytes < self.audio_bytes
                     || seconds < self.audio_seconds
                     || turns < self.turns
-                    || seconds > u64::from(self.slices) * 60
+                    || seconds > self.reserved_seconds()
                 {
                     return Err(StaticCode::InvalidRequest);
                 }
@@ -172,7 +291,7 @@ impl Call {
             }
             Charge::Assumed => (CallState::Assumed, self.reservation),
         };
-        Ok(MoneyChange {
+        Ok(CallEnd {
             state,
             cost,
             from: Draw {
@@ -183,24 +302,41 @@ impl Call {
                 spent: cost,
                 held: NanoUsd::ZERO,
             },
-            excess: NanoUsd::new(cost.nanos().saturating_sub(self.reservation.nanos()).max(0))?,
+            excess: self.excess(cost)?,
+            replay: false,
             usage,
             audio_bytes: audio.0,
             audio_seconds: audio.1,
             turns: audio.2,
+            provider_request_id: settlement.provider_request_id,
+            stop: settlement.stop,
+            code: settlement.code,
         })
     }
 
-    pub fn correction(&self, cost: NanoUsd) -> Result<i64, StaticCode> {
+    pub fn correction(&self, cost: NanoUsd) -> Result<Correction, StaticCode> {
         if self.state != CallState::Assumed {
             return Err(StaticCode::Conflict);
         }
-        cost.nanos()
-            .checked_sub(
-                self.charged
-                    .ok_or(StaticCode::AccountingUnavailable)?
-                    .nanos(),
-            )
-            .ok_or(StaticCode::InvalidRequest)
+        let charged = self.charged.ok_or(StaticCode::AccountingUnavailable)?;
+        let delta = cost
+            .nanos()
+            .checked_sub(charged.nanos())
+            .ok_or(StaticCode::InvalidRequest)?;
+        if delta == 0 && self.original_charge.is_some() {
+            return Ok(Correction::Replay(cost));
+        }
+        Ok(Correction::Change {
+            from: Draw {
+                spent: charged,
+                held: NanoUsd::ZERO,
+            },
+            to: Draw {
+                spent: cost,
+                held: NanoUsd::ZERO,
+            },
+            at: self.ended_at.ok_or(StaticCode::AccountingUnavailable)?,
+            excess: self.excess(cost)?,
+        })
     }
 }

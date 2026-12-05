@@ -171,6 +171,10 @@ impl GrantsInForce {
         Ok(None)
     }
 
+    pub fn grant_for(&self, reservation: NanoUsd) -> Result<&Grant, StaticCode> {
+        self.draw(reservation)?.ok_or(BudgetKind::Grant.refusal())
+    }
+
     pub fn balance(&self) -> Result<Option<Balance>, StaticCode> {
         let Some(resetting) = self.resetting() else {
             return Ok(None);
