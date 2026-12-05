@@ -12,6 +12,90 @@ fn split_utf8_crlf_multiline_data_and_comments_parse_at_every_boundary() {
 }
 
 #[test]
+fn frames_with_either_separator_parse_the_same_however_their_bytes_are_split_into_chunks() {
+    let bytes = b"event: ping\r\ndata: {\"type\":\"ping\",\"n\":1}\r\n\r\ndata: {\"type\":\"ping\",\"n\":2}\n\n: heartbeat\r\n\r\nevent: ping\ndata: {\"type\":\"ping\",\"n\":3}\n\r\n\r\ndata: {\"type\":\"ping\",\"n\":4}\r\n\ndata: {\"type\":\"ping\",\"n\":5}\n\ndata: {\"type\":\"ping\",\"n\":6}\r\n";
+    let expected: Vec<_> = (1..=5).map(|n| json!({"type":"ping","n":n})).collect();
+    let parse = |chunks: &[&[u8]]| {
+        let mut stream = EventStream::default();
+        let mut events = Vec::new();
+        for chunk in chunks {
+            events.extend(stream.push(chunk).unwrap());
+        }
+        events
+    };
+    for first in 0..=bytes.len() {
+        for second in first..=bytes.len() {
+            assert_eq!(
+                parse(&[&bytes[..first], &bytes[first..second], &bytes[second..]]),
+                expected,
+                "split at {first} and {second}"
+            );
+        }
+    }
+    let one_byte_each: Vec<&[u8]> = bytes.chunks(1).collect();
+    assert_eq!(parse(&one_byte_each), expected);
+}
+
+#[test]
+fn a_frame_of_max_provider_frame_bytes_parses_and_one_byte_more_fails_whether_it_arrives_whole_or_in_pieces()
+ {
+    let opening = b"data: {\"type\":\"ping\",\"pad\":\"";
+    let pad = |length: usize| "a".repeat(length - opening.len() - 2);
+    let frame = |length: usize| [opening, pad(length).as_bytes(), b"\"}\n\n"].concat();
+    let push = |bytes: &[u8], piece: usize| {
+        let mut stream = EventStream::default();
+        let mut events = Vec::new();
+        for chunk in bytes.chunks(piece) {
+            events.extend(stream.push(chunk)?);
+        }
+        Ok::<_, ProviderFailure>(events)
+    };
+    for piece in [MAX_PROVIDER_FRAME + 4, 64 * 1024, 4096] {
+        assert_eq!(
+            push(&frame(MAX_PROVIDER_FRAME), piece).unwrap(),
+            vec![json!({"type":"ping","pad":pad(MAX_PROVIDER_FRAME)})],
+            "pieces of {piece} bytes"
+        );
+        assert!(
+            push(&frame(MAX_PROVIDER_FRAME + 1), piece).is_err(),
+            "pieces of {piece} bytes"
+        );
+    }
+    let mut stream = EventStream::default();
+    assert_eq!(
+        stream
+            .push(&frame(MAX_PROVIDER_FRAME)[..MAX_PROVIDER_FRAME])
+            .unwrap(),
+        Vec::<Value>::new(),
+        "an unended frame of the bound is kept"
+    );
+    assert!(
+        stream.push(b" ").is_err(),
+        "an unended frame one byte past the bound"
+    );
+}
+
+#[test]
+fn a_chunk_of_ten_thousand_frames_parses_in_time_linear_in_its_frames() {
+    let frames = 10_000;
+    let chunk = "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"a few words\"}}\n\n".repeat(frames);
+    let started = std::time::Instant::now();
+    let events = EventStream::default().push(chunk.as_bytes()).unwrap();
+    let parsed = started.elapsed();
+    assert_eq!(
+        events,
+        vec![
+            json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"a few words"}});
+            frames
+        ]
+    );
+    assert!(
+        parsed < Duration::from_secs(2),
+        "{frames} frames in one chunk took {parsed:?}; a parser that scans the rest of its chunk for each frame takes over ten seconds"
+    );
+}
+
+#[test]
 fn wrong_event_name_and_oversized_frames_fail() {
     assert!(
         EventStream::default()
