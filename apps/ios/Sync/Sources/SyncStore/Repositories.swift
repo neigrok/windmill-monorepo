@@ -28,6 +28,8 @@ public struct ActiveSeat: Hashable, Sendable {
 public struct StoreTransaction {
   let db: Database
   let registry: Registry
+  // How a push result restamps a later entry over this SQLite (`RestampWrite`).
+  var restampWrite = RestampWrite.whole
   // Each outbox entry decoded and indexed by record, by its local id's bytes.
   let decodedEntries = Decoded<[UInt8], IndexedEntry>()
   // Each replica's device rows, decoded whole.
@@ -331,8 +333,8 @@ public struct StoreTransaction {
   }
 
   // The entries `selection` names, each found through an index by its local id alone; the queued entries only the records
-  // a push answer names name, which it reads at those records alone (`excerpt`); and the highest commit order among those
-  // left unread whole, above every one read.
+  // a push answer names name, which it reads at those records alone (`excerpt`) where it restamps in place, and whole
+  // otherwise; and the highest commit order among those left unread whole, above every one read.
   func outbox(of handle: ReplicaHandle, _ selection: EntrySelection, touching reads: [ScopeRef: RowSelection]) throws
     -> (read: [IndexedEntry], excerpted: [(localId: String, guarded: Bool)], unreadCommitOrder: Int64, leftReadyUnread: Bool) {
     if selection.all { return (try outbox(of: handle), [], 0, false) }
@@ -357,10 +359,15 @@ public struct StoreTransaction {
       queries.append(("SELECT local_id FROM outbox WHERE replica = ? AND orphan_of IS NOT NULL", [handle.value]))
       // §7.4 a request ends at its first command entry, which goes or is held back, so numbering reads the ready entries
       // through that one, `numbering` at most; a walk past them finds the load short and plans over every entry.
-      let next = try GRDB.Row.fetchAll(db.cachedStatement(sql: """
-        SELECT local_id, json_type(CAST(intent AS TEXT), '$.cmd') IS NOT NULL AS command FROM outbox
-        WHERE replica = ? AND state = 'ready' ORDER BY commit_order LIMIT ?
-        """), arguments: [handle.value, numbering + 1])
+      let next: [GRDB.Row]
+      do {
+        next = try GRDB.Row.fetchAll(db.cachedStatement(sql: """
+          SELECT local_id, json_type(CAST(intent AS TEXT), '$.cmd') IS NOT NULL AS command FROM outbox
+          WHERE replica = ? AND state = 'ready' ORDER BY commit_order LIMIT ?
+          """), arguments: [handle.value, numbering + 1])
+      } catch let error as DatabaseError where error.isMalformedJSON {
+        throw StoreError.corrupt("a ready entry's intent")
+      }
       let through = next.prefix(numbering).firstIndex { $0["command"] as Bool }.map { $0 + 1 } ?? min(next.count, numbering)
       let ready = next.prefix(through).map { $0["local_id"] as String }
       leftReadyUnread = next.count > through
@@ -427,7 +434,7 @@ public struct StoreTransaction {
     }
     var excerpted: [(localId: String, guarded: Bool)] = []
     for (bytes, found) in named where read[bytes] == nil {
-      if found.queued { excerpted.append((found.localId, found.guarded)) } else { read[bytes] = found.localId }
+      if found.queued && restampWrite == .inPlace { excerpted.append((found.localId, found.guarded)) } else { read[bytes] = found.localId }
     }
     let highest = try GRDB.Row.fetchAll(
       db.cachedStatement(sql: "SELECT local_id, commit_order FROM outbox WHERE replica = ? ORDER BY commit_order DESC LIMIT ?"),
@@ -439,8 +446,8 @@ public struct StoreTransaction {
   // §7.7 a queued entry as an ACK restamps it, read at `records` alone: SQLite's JSON functions walk its stored deltas and
   // guards and return those whose scope, type and id, or for an id that is not a string its scope and type, one of the
   // records has, and only those are decoded, each kept where the record matches whole; its guards only where the guard
-  // index says one names a record (`guarded`). The entry is never decoded; one whose stored deltas or guards do not
-  // decode is corrupt.
+  // index says one names a record (`guarded`). The entry is never decoded; one whose stored blobs SQLite cannot parse, or
+  // whose deltas or guards do not decode, is corrupt.
   func excerpt(_ localId: String, at records: Set<RecordAddress>, guarded: Bool) throws -> EntryExcerpt {
     do {
       guard let head = try GRDB.Row.fetchOne(db.cachedStatement(sql: "SELECT local_id, commit_order, scope, stamp FROM outbox WHERE local_id = ?"),
@@ -488,7 +495,7 @@ public struct StoreTransaction {
       }
       return EntryExcerpt(localId: localId, commitOrder: head["commit_order"], scope: scope, stamp: try Stamp(head["stamp"] as String),
                           projectionScopes: scopes, deltas: deltas, guards: guards)
-    } catch let error as DatabaseError {
+    } catch let error as DatabaseError where !error.isMalformedJSON {
       throw error
     } catch {
       throw StoreError.corrupt("outbox entry \(localId)")
@@ -878,6 +885,11 @@ public struct OutboxTally: Sendable, Hashable {
   }
 
   public var isEmpty: Bool { held + ready + sent + acked == 0 }
+}
+
+extension DatabaseError {
+  // SQLite's JSON functions found a stored blob that is not JSON: the store's record is corrupt, not SQLite.
+  var isMalformedJSON: Bool { resultCode == .SQLITE_ERROR && message?.contains("malformed JSON") == true }
 }
 
 public enum StoreError: Error, Hashable, CustomStringConvertible {

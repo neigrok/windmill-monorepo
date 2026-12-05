@@ -53,7 +53,9 @@ their count alone (at most 1,000), once that count changes to a new non-zero val
 reports it: notices no view reads report nothing. The report stands as sent once queued; one the bounded queue drops at
 capacity is not tried again until the count changes. A push answer to an opted entry that exceeds its byte bound reports `sync_push`
 as decode and changes nothing. A push result whose restamp cannot read a later entry at its receipt's records, or
-patch it in place, fails its transaction whole, as any engine write that throws, and reports `storage_write`. An `ok` whose scoped receipt (engine E-7) or inverse outcomes (K-3) do
+patch it in place, fails its transaction whole, as any engine write that throws, and reports `storage_write`. A stored
+entry that a push result or numbering finds is not JSON, or does not decode, reports `storage_write` as storage, not
+sqlite. An `ok` whose scoped receipt (engine E-7) or inverse outcomes (K-3) do
 not decode still acknowledges its entry with no receipt, ending its predictions until the pull brings
 the rows, and reports `sync_admission` as malformed, as a 400 answer does; a receipt's ids never leave
 the phone. The status reads apart whether a replica a sign-out kept still holds work (`keptWork`): where a kept

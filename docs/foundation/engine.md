@@ -666,7 +666,9 @@ latency intent, not a conformance item (§11):
   its receipt names, and the preimages of those records. The Swift store reads and rewrites a queued
   entry its receipt's versions move at those records alone: it finds their deltas and guards in the
   stored entry and replaces them where they stand, with SQLite's JSON functions, never decoding or
-  encoding the rest, so the stored entry stays whole for every build that reads it (§7.8). What such a
+  encoding the rest, so the stored entry stays whole for every build that reads it (§7.8). It patches in
+  place only on a SQLite at least the version its byte-fidelity tests have passed on (3.51.0), read at the
+  open, and on any older one reads and writes such an entry whole. What such a
   result still pays grows with that entry's bytes, which `PUSH_MAX_BYTES` bounds: each of 5,000 entries
   of one birth beside a Delete of all 5,000 holds the writer at most about 20 ms on the M3 Pro Mac, and
   beside an unsent Delete of 2 MB, the bound, about 27 ms a result, past the slice. One

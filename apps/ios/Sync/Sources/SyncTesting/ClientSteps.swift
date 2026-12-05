@@ -773,9 +773,9 @@ extension Store {
   // An in-memory store holding `device` whole: a device restored from a backup, or one another was cloned into.
   public static func inMemory(holding device: LoadedDevice, registry: Registry, limits: Limits = Limits(),
                               crashPoints: CrashPoints = .none, commandResultWrites: @escaping CommandResultDeviceWrites = { _, _, _, _ in [] },
-                              pendingDeviceWork: @escaping PendingDeviceWork = { _, _ in [] }) throws -> Store {
+                              pendingDeviceWork: @escaping PendingDeviceWork = { _, _ in [] }, restampWrite: RestampWrite? = nil) throws -> Store {
     let store = try Store.inMemory(registry: registry, limits: limits, crashPoints: crashPoints, commandResultWrites: commandResultWrites,
-                                   pendingDeviceWork: pendingDeviceWork)
+                                   pendingDeviceWork: pendingDeviceWork, restampWrite: restampWrite)
     _ = try store.write(.firstLaunch) { _ in Planned((), ReplicaBatch(building: device)) }
     return store
   }

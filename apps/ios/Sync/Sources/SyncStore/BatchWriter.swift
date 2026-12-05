@@ -338,12 +338,12 @@ struct BatchWriter {
 
   // A queued entry restamped in place (§7.7): each delta and guard of the excerpt replaces the one at its place in the
   // stored blobs, which SQLite rewrites without the engine decoding the rest, so the blobs read as a put of the whole
-  // entry writes them. A restamp moves stamps only, so the entry's touch, guard and projection rows stand. An excerpt
-  // past `patchedPlaces` places is written as its whole entry, read and patched: one pass over the entry, where a
-  // patch would take one a statement of places.
+  // entry writes them. A restamp moves stamps only, so the entry's touch, guard and projection rows stand. Over a SQLite
+  // that restamps whole (`RestampWrite`), and for an excerpt past `patchedPlaces` places, the entry is read, patched and
+  // written whole: one pass over the entry, where a patch would take one a statement of places.
   func patch(_ excerpt: EntryExcerpt, in replica: ReplicaHandle) throws {
     let count = excerpt.deltas.count + excerpt.guards.count
-    guard count <= Self.patchedPlaces else {
+    guard transaction.restampWrite == .inPlace, count <= Self.patchedPlaces else {
       guard let stored = try transaction.entries([excerpt.localId]).first?.entry else { throw StoreError.corrupt("outbox entry \(excerpt.localId)") }
       return try put(excerpt.patched(stored), in: replica)
     }

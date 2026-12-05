@@ -85,7 +85,7 @@ extension Store {
     var value: T?
     do {
       return try transaction(.commit) { db in
-        let tx = StoreTransaction(db: db, registry: registry)
+        let tx = StoreTransaction(db: db, registry: registry, restampWrite: restampWrite)
         let active = try tx.activeReplica()
         guard let meta = try tx.meta(of: active) else { throw StoreError.noReplica(active) }
         try planners.commits.checkWritable(meta)
@@ -283,11 +283,19 @@ extension Store {
   // into its origin's stored notice, so the notices are loaded.
   // It reads what numbering selects, the sent, held and orphan entries and the ready ones a request can take, and the acts
   // of those entries; a numbering that finds that short (`LoadShort`) plans again over every entry and the whole journal.
+  // An entry it reads whose stored row does not decode is corrupt.
   public func number(limit: Int? = nil, at deviceNow: Int64, replica expected: String? = nil, account: String? = nil, epoch: String? = nil) throws -> Written<PushRequest?> {
     try write(.number) { tx in
       let id = try tx.activeReplica()
       let plan = { (entries: EntrySelection, journal: JournalSelection) throws -> Planned<PushRequest?> in
-        var replica = try self.loaded(id, in: tx, entries: entries, notices: true, journal: journal)
+        var replica: LoadedReplica
+        do {
+          replica = try self.loaded(id, in: tx, entries: entries, notices: true, journal: journal)
+        } catch is JSONError {
+          throw StoreError.corrupt("an outbox entry numbering reads")
+        } catch is StampError {
+          throw StoreError.corrupt("an outbox entry numbering reads")
+        }
         if let expected, replica.id != expected || replica.meta.account != account || replica.meta.serverEpoch != epoch || replica.meta.state != .bound || replica.meta.authPaused {
           return Planned(nil, replica.batch)
         }

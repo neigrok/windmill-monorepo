@@ -10,26 +10,34 @@ import Testing
 // §7.7 an ACK restamps a later queued entry where it stands: a push answer's load reads an entry only its receipt names
 // at those records alone (`EntryExcerpt`), and the result writes back only the deltas and guards it moved, in place in
 // the stored blobs. Over the store it decides as the planners over the whole replica, and every blob it patches reads,
-// byte for byte, as the whole entry a put writes, which is what an older build reads (§7.8 Downgrades).
+// byte for byte, as the whole entry a put writes, which is what an older build reads (§7.8 Downgrades). On a SQLite
+// below the version these tests have passed on, the store restamps whole (`RestampWrite`); each test runs both ways.
 struct RestampTests {
   static let probe = try! Corpus.probeRegistry()
   static let scope = ScopeRef.product("probe")
 
-  // The restamp reads and patches with SQLite's JSON functions as of 3.38 (`->>`, `json_each`, `json_replace`,
-  // `json_type`), so every SQLite the phone runs on is at least that. The version is printed for the runtime's record.
-  @Test func theStoreRunsOnASQLiteWithTheJSONFunctionsItUses() throws {
+  static let ways: [RestampWrite] = [.inPlace, .whole]
+
+  // Numbering reads with SQLite's JSON functions as of 3.38 (`json_type`), so every SQLite the phone runs on is at least
+  // that; a restamp patches in place only from the version the byte-fidelity tests here have passed on, and the store
+  // settles which at its open. The version and the way are printed for the runtime's record.
+  @Test func theStoreRestampsInPlaceOnlyOnASQLiteItsBytesAreProvenOn() throws {
     let store = try Store.inMemory(registry: Self.probe)
     let version = try store.writer.read { try String.fetchOne($0, sql: "SELECT sqlite_version()") } ?? ""
-    print("sqlite \(version)")
+    print("sqlite \(version) · restamps \(store.restampWrite)")
     let parts = version.split(separator: ".").compactMap { Int($0) }
     #expect(parts.count == 3 && (parts[0], parts[1]) >= (3, 38), "SQLite \(version)")
+    #expect(store.restampWrite == RestampWrite.allowed(bySQLite: version))
+    let allowed = ["3.38.0", "3.45.1", "3.50.4", "3.51.0", "3.51.2", "3.54.0", "4.0.0", "3.51", "", "3.x.0"].map(RestampWrite.allowed(bySQLite:))
+    #expect(allowed == [.whole, .whole, .whole, .inPlace, .inPlace, .inPlace, .inPlace, .whole, .whole, .whole])
   }
 
   // A sent opted edit of card0001's title, then two queued entries naming card0001 beside records the receipt leaves out:
   // a guarded edit of its title among 30 laps, and an opted entry whose projection predicts its title. The `ok` moves the
-  // guard to the accepted version and gives both later writes of the title a fresh tick, reading and writing neither
-  // entry whole, and leaves the store as the planners leave the whole replica.
-  @Test func aPushResultRestampsLaterEntriesAtTheRecordsItsReceiptNames() throws {
+  // guard to the accepted version and gives both later writes of the title a fresh tick, in place reading neither entry
+  // whole, and leaves the store as the planners leave the whole replica.
+  @Test(arguments: ways)
+  func aPushResultRestampsLaterEntriesAtTheRecordsItsReceiptNames(_ way: RestampWrite) throws {
     let (local, accepted) = (try Stamp("1000:0:r_aaaaaaaaaaaa"), try Stamp("1500:0:r_ssssssssssss"))
     let card = RecordKey("card", "card0001")
     let title = { (stamp: Stamp) in Delta(key: card, lattice: Lattice(fields: ["title": Register("Edited", stamp)])) }
@@ -50,7 +58,7 @@ struct RestampTests {
     let row = Row(key: card, lattice: Lattice(life: Life(.alive, local), born: local, fields: ["title": Register("One", local)]), seq: 1)
     let seeded = LoadedReplica(meta: meta, outbox: [sent, guarded, predicting].map(IndexedEntry.init), confirmed: [Self.scope: Rows([row])],
                                wholeScopes: true)
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [seeded]), registry: Self.probe)
+    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [seeded]), registry: Self.probe, restampWrite: way)
     var whole = try Self.wholeReplica(of: store)
     let taken = try TransactionsTests.readsRecorded(by: store)
 
@@ -61,9 +69,8 @@ struct RestampTests {
                                             lastN: 1, epoch: "ep-1", isLast: false))
     let read = try Self.expectAgreed(step, store: store, whole: &whole, "the receipt", reads: taken)
 
-    #expect(read.contains("SELECT * FROM outbox WHERE local_id IN ('s/0')"))
-    #expect(!read.contains { $0.hasPrefix("SELECT * FROM outbox WHERE local_id IN") && ($0.contains("'g/0'") || $0.contains("'p/0'")) },
-            "a later entry was read whole")
+    let wholeReads = read.filter { $0.hasPrefix("SELECT * FROM outbox WHERE local_id IN") }
+    #expect(wholeReads == [way == .inPlace ? "SELECT * FROM outbox WHERE local_id IN ('s/0')" : "SELECT * FROM outbox WHERE local_id IN ('g/0', 'p/0', 's/0')"])
     #expect(whole.entry("g/0")?.intent.guards.map(\.stamp) == [accepted])
     #expect(whole.entry("g/0").map { $0.intent.deltas.last!.lattice.fields["title"]!.stamp > accepted } == true)
     #expect(whole.entry("p/0").map { $0.predictions![0].deltas[0].lattice.fields["title"]!.stamp > accepted } == true)
@@ -72,7 +79,8 @@ struct RestampTests {
 
   // A patch keeps what JCS writes of every value beside the delta it replaces: escapes, a line separator, text past the
   // basic plane, large and negative numbers.
-  @Test func aPatchedBlobReadsAsTheWholeEntryWhateverItHolds() throws {
+  @Test(arguments: ways)
+  func aPatchedBlobReadsAsTheWholeEntryWhateverItHolds(_ way: RestampWrite) throws {
     let stamp = try Stamp("1100:0:r_aaaaaaaaaaaa")
     var meta = ReplicaMeta(replica: "rp_1", state: .bound, account: "A")
     meta.serverEpoch = "ep-1"
@@ -85,7 +93,7 @@ struct RestampTests {
                             stamp: stamp, intent: Intent(scope: Self.scope, deltas: cards, guards: [Guard(key: cards[3].key, field: "title", stamp: stamp)]))
     let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
       LoadedReplica(meta: meta, outbox: [IndexedEntry(entry)], wholeScopes: true),
-    ]), registry: Self.probe)
+    ]), registry: Self.probe, restampWrite: way)
     let records: Set<RecordAddress> = [RecordAddress(scope: Self.scope, key: cards[3].key), RecordAddress(scope: Self.scope, key: cards[7].key)]
     let read = try store.read { try $0.excerpt("o/0", at: records, guarded: true) }
     #expect(read == EntryExcerpt(of: entry, at: records))
@@ -103,7 +111,8 @@ struct RestampTests {
   // to a removal, guarded and plain edits of cards, numbering, oks with receipts that move what later entries carry, plain
   // oks and refusals, and acks. After each step the store reads as the whole replica and each of its entries' blobs as the
   // whole entry's JCS. `SYNC_SEED` picks the run; each run checks that receipts restamped later entries, read partly.
-  @Test func theStoreRestampsAsThePlannersOverTheWholeReplica() throws {
+  @Test(arguments: ways)
+  func theStoreRestampsAsThePlannersOverTheWholeReplica(_ way: RestampWrite) throws {
     var random = SeededRandom.fromEnvironment()
     let steps = ProcessInfo.processInfo.environment["SYNC_RESTAMP_STEPS"].flatMap(Int.init) ?? 300
     let pushes = PushPlanner(registry: Self.probe)
@@ -116,7 +125,7 @@ struct RestampTests {
                                                                                                    fields: ["title": Register("T", stamp), "tier": Register("draft", stamp)]), seq: Int64($0)) }
     let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
       LoadedReplica(meta: meta, confirmed: [Self.scope: Rows(cards)], wholeScopes: true),
-    ]), registry: Self.probe)
+    ]), registry: Self.probe, restampWrite: way)
     let taken = try TransactionsTests.readsRecorded(by: store)
     var (seq, served, partly, transactions) = (Int64(10), Int64(100_000), 0, 0)
     let address = { (day: RecordID) in RecordAddress(scope: Self.scope, key: RecordKey("day", day)) }
@@ -202,7 +211,129 @@ struct RestampTests {
       _ = taken()
     }
     #expect(partly > 0, "seed \(random.seed): no receipt restamped a later entry")
-    print("restamp differential · seed \(random.seed) · \(transactions) planned transactions · \(partly) oks restamping later entries")
+    print("restamp differential · \(way) · seed \(random.seed) · \(transactions) planned transactions · \(partly) oks restamping later entries")
+  }
+
+  // A stored intent that is not JSON, or JSON that is no intent, is corrupt wherever the store meets it: reading a later
+  // entry at a receipt's records, and numbering. Each reports under the storage kind, never as SQLite's and never unread.
+  @Test func aCorruptEntryReportsAsStorageWhereARestampOrNumberingMeetsIt() throws {
+    let key = RecordKey("card", "c1")
+    let stamp = try Stamp("1100:0:r_aaaaaaaaaaaa")
+    var meta = ReplicaMeta(replica: "rp_1", state: .bound, account: "A")
+    meta.serverEpoch = "ep-1"
+    let entry = OutboxEntry(localId: "m/0", gestureId: "m", lineage: "A", scope: Self.scope, state: .ready, commitOrder: 1, releaseAt: 0, stamp: stamp,
+                            intent: Intent(scope: Self.scope, deltas: [Delta(key: key, lattice: Lattice(fields: ["title": Register("x", stamp)]))]))
+    let blobs = [("truncated", #"{"scope":"self/probe","d":[{"t":"card","id":"c1","#),
+                 ("undecodable", #"{"d":[{"t":"card","id":"c1","f":7}],"scope":"self/probe"}"#)]
+    for (shape, blob) in blobs {
+      let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+        LoadedReplica(meta: meta, outbox: [IndexedEntry(entry)], wholeScopes: true),
+      ]), registry: Self.probe, restampWrite: .inPlace)
+      try store.writer.write { try $0.execute(sql: "UPDATE outbox SET intent = CAST(? AS BLOB)", arguments: [blob]) }
+      let kind = { (result: Result<Void, any Error>) -> String? in
+        guard case .failure(let error) = result else { return "no error" }
+        return Store.failureKind(error)
+      }
+      let excerpt = Result { _ = try store.read { try $0.excerpt("m/0", at: [RecordAddress(scope: Self.scope, key: key)], guarded: false) } }
+      let numbering = Result { _ = try store.number(at: 5000) }
+      #expect(kind(excerpt) == "storage", "\(shape), the excerpt")
+      #expect(kind(numbering) == "storage", "\(shape), numbering")
+    }
+  }
+
+  static let oddIDs: [RecordID] = [
+    "plain", "q\"uote", "back\\slash", "dot.ted", "br[0]ack", "$.id", "$", "it's", "a\u{1F}b", "nul\u{0}mid", "\u{0}",
+    "e\u{301}", "\u{E9}", "🙂", "𝄞", "line\u{2028}sep", "del\u{7F}", "bom\u{FEFF}", "tab\tnl\n", "[\"a\",\"b\"]", "",
+    RecordID(tuple: ["a", "b"]), RecordID(tuple: ["a\u{1F}b"]), RecordID(tuple: ["a", "b", "c"]), RecordID(tuple: ["\"", "."]),
+    RecordID(String(repeating: "x", count: 3000)),
+  ]
+  static let oddTypes = ["card", "ca.rd", "t\"y", "c\u{1F}ard", "день"]
+  static let oddValues: [JSON] = [
+    JSON(1e-7), JSON(5e-324), JSON(1.7976931348623157e308), JSON(123456789012345680000.0), JSON(0.1), JSON(-1.5e-10),
+    JSON(1e21), JSON(1e300), JSON(-0.0), JSON(9_007_199_254_740_993.0), JSON(100), JSON(1.5),
+    .string((0..<0x20).map { String(UnicodeScalar(UInt8($0))) }.joined() + "\u{7F}\u{FEFF}\u{2028}\u{2029}</script>\\/"),
+    .string("😀\u{E000}\u{FFFF}\u{10FFFF}"),
+    ["\u{E000}": 1, "😀": 2, "a": ["b": [JSON(1e-7), .null, .bool(true), ["": "x"]]]],
+    .array([[[[[[[[[[JSON(2.5e-8)]]]]]]]]]]),
+  ]
+
+  static func oddStamp(_ ms: Int) -> Stamp { try! Stamp("\(ms):0:r_aaaaaaaaaaaa") }
+
+  // A record of every odd type and id beside every odd value, in the intent, a prediction, two projections and guards.
+  static func oddEntry() -> OutboxEntry {
+    let delta = { (type: String, id: RecordID, v: Int, ms: Int) -> Delta in
+      Delta(key: RecordKey(type, id), lattice: Lattice(life: Life(.alive, oddStamp(ms)), born: oddStamp(ms), fields: [
+        "title": Register(oddValues[v % oddValues.count], oddStamp(ms)), "w.eird\"k[0]$ey": Register(oddValues[(v + 3) % oddValues.count], oddStamp(ms)),
+      ]))
+    }
+    var deltas: [Delta] = []
+    for type in oddTypes { for id in oddIDs { deltas.append(delta(type, id, deltas.count, 1100 + deltas.count)) } }
+    let guards = oddIDs.prefix(12).flatMap { id in [Guard(key: RecordKey("card", id), field: "title", stamp: oddStamp(1050)),
+                                                     Guard(key: RecordKey("card", id), field: "w.eird\"k[0]$ey", stamp: oddStamp(1050))] }
+    return OutboxEntry(localId: "adv/'\"0", gestureId: "adv", lineage: "A", scope: scope, state: .ready, commitOrder: 1, releaseAt: 0,
+                       stamp: oddStamp(1100), intent: Intent(scope: scope, deltas: deltas, guards: guards),
+                       predict: oddIDs.prefix(8).map { delta("card", $0, 7, 1200) },
+                       predictions: [Projection(scope: scope, deltas: oddIDs.map { delta("card", $0, 5, 1300) }),
+                                     Projection(scope: .tree("t1"), deltas: oddIDs.map { delta("card", $0, 9, 1400) }), Projection(scope: .device("d1"), deltas: [])])
+  }
+
+  // Ids, types, field names and values that quote, escape, nest, mean something in a JSON path or pass the basic plane:
+  // read at each record alone, and at a few together, the store's excerpt is the one cut from the whole entry, and each
+  // patch of every place it holds leaves the blobs a whole write leaves and no mark for the next open.
+  @Test(arguments: ways)
+  func oddRecordsReadAndPatchByteForByte(_ way: RestampWrite) throws {
+    var current = Self.oddEntry()
+    var meta = ReplicaMeta(replica: "rp_1", state: .bound, account: "A")
+    meta.serverEpoch = "ep-1"
+    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+      LoadedReplica(meta: meta, outbox: [IndexedEntry(current)], wholeScopes: true),
+    ]), registry: Self.probe, restampWrite: way)
+    try Self.expectWhole(store, holding: [current], "as stored")
+    var sets: [Set<RecordAddress>] = Self.oddTypes.flatMap { type in Self.oddIDs.map { [RecordAddress(scope: Self.scope, key: RecordKey(type, $0))] } }
+    sets += Self.oddIDs.map { [RecordAddress(scope: .tree("t1"), key: RecordKey("card", $0))] }
+    sets.append(Set(Self.oddIDs.prefix(5).map { RecordAddress(scope: Self.scope, key: RecordKey("card", $0)) }))
+    for (round, records) in sets.enumerated() {
+      let read = try store.read { try $0.excerpt(current.localId, at: records, guarded: true) }
+      #expect(read == EntryExcerpt(of: current, at: records), "round \(round)")
+      var deltas = read.deltas
+      for place in deltas.keys {
+        deltas[place]!.lattice.fields["title"] = Register(Self.oddValues[(round * 7 + deltas.count) % Self.oddValues.count], Self.oddStamp(5000 + round))
+        deltas[place]!.lattice.born = Self.oddStamp(5000 + round)
+      }
+      var guards = read.guards
+      for index in guards.keys { guards[index]!.stamp = Self.oddStamp(6000 + round) }
+      let excerpt = EntryExcerpt(localId: read.localId, commitOrder: read.commitOrder, scope: read.scope, stamp: read.stamp,
+                                 projectionScopes: read.projectionScopes, deltas: deltas, guards: guards)
+      _ = try store.write(.results) { _ in Planned((), ReplicaBatch(writes: [.replica("rp_1", .patchEntry(excerpt))])) }
+      current = excerpt.patched(current)
+      try Self.expectWhole(store, holding: [current], "round \(round)")
+    }
+    #expect(try store.writer.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM outbox_reindex") } == 0)
+  }
+
+  // A patch of up to `patchedPlaces` places is one json_replace a column; past it the entry is written whole. Both leave
+  // the blobs a whole write leaves.
+  @Test(arguments: [59, 60, 61, 130])
+  func aPatchAtTheBoundOfItsPlaces(_ count: Int) throws {
+    let key = RecordKey("card", "dup\"'.$")
+    var entry = OutboxEntry(localId: "b/0", gestureId: "b", lineage: "A", scope: Self.scope, state: .ready, commitOrder: 1, releaseAt: 0,
+                            stamp: Self.oddStamp(1100), intent: Intent(scope: Self.scope, deltas: (0..<count).map { _ in
+                              Delta(key: key, lattice: Lattice(fields: ["title": Register(JSON(1e21), Self.oddStamp(1100))]))
+                            }))
+    var meta = ReplicaMeta(replica: "rp_1", state: .bound, account: "A")
+    meta.serverEpoch = "ep-1"
+    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+      LoadedReplica(meta: meta, outbox: [IndexedEntry(entry)], wholeScopes: true),
+    ]), registry: Self.probe, restampWrite: .inPlace)
+    let read = try store.read { try $0.excerpt("b/0", at: [RecordAddress(scope: Self.scope, key: key)], guarded: false) }
+    #expect(read.deltas.count == count)
+    var moved = read.deltas
+    for place in moved.keys { moved[place]!.lattice.fields["title"] = Register(JSON(5e-324), Self.oddStamp(9000)) }
+    let excerpt = EntryExcerpt(localId: read.localId, commitOrder: read.commitOrder, scope: read.scope, stamp: read.stamp,
+                               projectionScopes: read.projectionScopes, deltas: moved, guards: [:])
+    _ = try store.write(.results) { _ in Planned((), ReplicaBatch(writes: [.replica("rp_1", .patchEntry(excerpt))])) }
+    entry = excerpt.patched(entry)
+    try Self.expectWhole(store, holding: [entry], "\(count) places")
   }
 
   // The replica the store holds, every entry, row and record of the journal loaded.
