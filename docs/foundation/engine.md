@@ -2555,7 +2555,9 @@ notice of its own, as step 3 states):
      The code is the orphan's because a notice that does not decode is never read, in part or whole,
      and a gone one has nothing to read. A gone origin is reported once per orphan, as a technical
      failure with no content (the surfaces' observability docs name it), since no notice an orphan
-     names is ever deleted; one that does not decode is already counted by the reads (§7.6).
+     names is ever deleted; one that does not decode is already counted by the reads (§7.6). The
+     undecodable origin keeps the orphan's content as stored, so a build that can read it shows that
+     work twice: shown twice is accepted over lost.
 4. **Notice.** Write the notice `notice:<localId of e>` with `e`'s content, and in `dependents` each
    dependent entry's removed or orphaned content (INV-3), each naming in `scope` the scope its entry was
    committed in. A notice's content is a snapshot: no later recovery, restamp or write map changes it.

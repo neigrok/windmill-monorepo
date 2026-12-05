@@ -119,6 +119,7 @@ const ORIGINS = {
   stored: (notice) => [notice],
   gone: () => [],
   undecodable: (notice) => [{ ...notice, content: { ...notice.content, dependents: 5 } }],
+  newerStamp: (notice) => [{ ...notice, content: { ...notice.content, d: notice.content.d.map((delta) => ({ ...delta, born: `v2:${delta.born}` })) } }],
 };
 
 function withOrigin(replica, origin) {
@@ -1033,6 +1034,7 @@ export function files() {
       ], 'undecodable'),
       refusedOrphan('an orphan the server refuses whose origin notice is gone ends with a notice of its own, its code the server\'s, holding its content and its held-back dependent', 'gone'),
       refusedOrphan('an orphan the server refuses whose origin notice does not decode ends with a notice of its own and leaves the origin\'s as stored', 'undecodable'),
+      refusedOrphan('an orphan whose origin notice does not decode only by a stamp in a newer spelling ends with a notice of its own, while the origin as stored still holds the orphan\'s content: a build that reads that origin shows the work twice, never losing it', 'newerStamp'),
     ],
     'refusal/pull-faults.json': pullFaults(),
     'refusal/restamp.json': restamps(),
