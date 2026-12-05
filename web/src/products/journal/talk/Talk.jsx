@@ -29,7 +29,6 @@ export function useTalk({ today, covered }) {
 
   useEffect(() => {
     if (!driver) return undefined;
-    driver.recover();
     const onKey = (event) => { if (event.key === 'Escape') driver.end(); };
     const onVisibility = () => (document.visibilityState === 'hidden' ? driver.background() : driver.recover());
     window.addEventListener('keydown', onKey);
@@ -43,6 +42,8 @@ export function useTalk({ today, covered }) {
   useEffect(() => { if (covered) driver?.end(); }, [covered, driver]);
   useEffect(() => { driver?.timeChanged(); }, [today, driver]);
   useEffect(() => driver?.tabs.watch(today, setElsewhere), [driver, today]);
+  // The room opened, or another tab let today's page go: a mark a take left standing is recovered (§5.6).
+  useEffect(() => { if (!elsewhere) driver?.recover(); }, [elsewhere, driver]);
 
   // Signed out, a press opens the Shell's door in Talk's words and goes on to the checks once the account is bound.
   const refusal = snapshot?.refusal ?? null;

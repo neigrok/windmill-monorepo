@@ -99,9 +99,9 @@ class Recovering {
   }
 }
 
-// The day's lock among this browser's tabs (§7): the tab that runs a take holds `journal-talk:<day>` for the take and its ending, and
-// says so on the `journal-talk` channel; every other tab learns it from the lock's holders and the channel. A browser without locks
-// runs a take in each tab that asks.
+// The day's lock among this browser's tabs (§7): the tab that runs a take or a recovery holds `journal-talk:<day>` for the take, its
+// ending and its recovery, and says so on the `journal-talk` channel; every other tab learns it from the lock's holders and the channel.
+// A browser without locks runs a take in each tab that asks.
 export class TabLock {
   constructor({ locks = globalThis.navigator?.locks, Channel = globalThis.BroadcastChannel, timers = globalThis } = {}) {
     Object.assign(this, { locks, timers });
@@ -211,6 +211,7 @@ export class TalkDriver {
     this.timing = null;
     this.awakeNow = false;
     this.holdsLock = false;
+    this.locking = false;
     this.pressing = null;
     this.presses = 0;
     this.told = new Told();
@@ -278,7 +279,8 @@ export class TalkDriver {
       this.publish({ asking: false });
       if (!current()) return;
       if (microphone !== null) return refuse(new TalkRefusal(microphone));
-      if (!(await this.tabs.hold(localDay())) || !current()) return refuse(new TalkRefusal('busy'));
+      const held = this.holdsLock || await this.tabs.hold(localDay());
+      if (!held || !current()) return refuse(new TalkRefusal('busy'));
       this.holdsLock = true;
       this.binding = this.store.binding();
       const committed = await this.feed({ kind: 'press' });
@@ -291,6 +293,7 @@ export class TalkDriver {
       if (!current()) return;
       this.pressing = null;
       if (!this.running) this.letTakeGo();
+      this.letLockGo();
       this.publish({ checking: false, asking: false });
     });
   }
@@ -303,6 +306,7 @@ export class TalkDriver {
     if (this.pressing === null) return;
     this.pressing = null;
     this.letTakeGo();
+    this.letLockGo();
     this.publish({ checking: false, asking: false });
   }
 
@@ -327,11 +331,24 @@ export class TalkDriver {
     if (this.running || this.talk.offersUndo || this.recovering) this.feed({ kind: 'clock' });
   }
 
-  // The room's word that today's page may hold a take's mark (§5.6): the room opened or came back, or the journal's scope was pulled.
-  recover() {
-    if (this.pressing !== null || this.running || this.recovering || this.seatChanging) return;
+  // The room's word that today's page may hold a take's mark (§5.6): the room opened or came back, the journal's scope was pulled, or
+  // another tab let the day's page go. A recovery holds the day's lock as a take does, so no two tabs recover one page and none
+  // recovers a take another tab runs; a tab that cannot take it is told again when the lock is let go.
+  async recover() {
+    if (this.pressing !== null || this.running || this.recovering || this.seatChanging || this.locking) return;
     this.waitsToRecover = false;
-    this.feed({ kind: 'recover' });
+    if (!this.holdsLock) {
+      this.locking = true;
+      const held = await this.tabs.hold(localDay());
+      this.locking = false;
+      if (!held) return;
+      this.holdsLock = true;
+      if (this.pressing !== null || this.running || this.recovering || this.seatChanging) {
+        this.letLockGo();
+        return;
+      }
+    }
+    await this.feed({ kind: 'recover' }).catch(() => {});
   }
 
   // The engine published: a recovery that waited for the journal's scope or the session is tried again.
@@ -390,7 +407,8 @@ export class TalkDriver {
   // One input, read after every input before it.
   feed(input, { frame = null, bridgedBy = null } = {}) {
     const generation = this.generation;
-    const stepped = this.queue.then(() => (generation === this.generation ? this.step(input, frame, bridgedBy) : null));
+    const stepped = this.queue.then(() => (generation === this.generation ? this.step(input, frame, bridgedBy) : null))
+      .finally(() => { if (generation === this.generation) this.letLockGo(); });
     this.queue = stepped.catch(() => {});
     return stepped.catch((error) => {
       this.telemetry.failure('journal-talk-step', 'unexpected');
@@ -649,11 +667,16 @@ export class TalkDriver {
 
   letCaptureGo() { this.capture.release(); }
 
-  // Once no take runs: the microphone, the frames held for it and the day's lock let go.
+  // Once no take runs: the microphone and the frames held for it let go.
   letTakeGo() {
     this.unsent = new HeldFrames();
     this.letCaptureGo();
-    if (this.holdsLock) this.tabs.release();
+  }
+
+  // The day's lock let go once nothing of Talk holds it: no press, no take and no recovery, a take's own recovery of its mark included.
+  letLockGo() {
+    if (!this.holdsLock || this.pressing !== null || this.running || this.recovering) return;
+    this.tabs.release();
     this.holdsLock = false;
   }
 
@@ -662,8 +685,8 @@ export class TalkDriver {
     for (const listener of this.listeners) listener();
   }
 
-  // What the room draws after a step; the screen awake and the day's lock held for exactly a running take; the microphone and the
-  // frames held let go once it has ended; and its start and its end told once each.
+  // What the room draws after a step; the screen awake for exactly a running take; the microphone and the frames held let go once it
+  // has ended; and its start and its end told once each.
   publishStep(step, energy) {
     const take = this.talk.take;
     const running = this.running;
@@ -729,6 +752,8 @@ export class TalkDriver {
     this.reads.clear();
     this.current = null;
     this.letTakeGo();
+    if (this.holdsLock) this.tabs.release();
+    this.holdsLock = false;
     if (this.timer !== null) this.clock.clearTimeout(this.timer.handle);
     this.timer = null;
     if (this.awakeNow) this.awake.keep(false);

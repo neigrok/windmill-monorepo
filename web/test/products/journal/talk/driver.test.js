@@ -274,6 +274,34 @@ test('a session lost mid-take bridges to a new door that is sent what was kept, 
   assert.deepEqual(named(events, 'journal_talk_ended').map(({ cause, bridge_1: bridge }) => [cause, bridge]), [['person', 'transport']]);
 });
 
+test('a recovery holds the day’s lock while it reads, and a tab whose day another tab holds reads nothing until it is let go', async () => {
+  const first = talking();
+  first.driver.press();
+  await settled();
+  first.client.start();
+  await settled();
+  first.capture.frames(1_000_000, 12);
+  await settled();
+  const client = new PlayedClient();
+  const tabs = { held: 0, released: 0, free: false, async hold() { this.held += 1; return this.free; }, release() { this.released += 1; } };
+  const other = new TalkDriver({ store: first.store, client, telemetry: new TalkTelemetry({ event() {}, report() {} }),
+    capture: new PlayedCapture(), tabs, awake: { keep() {} }, clock: first.clock, access: { async check() { return null; } },
+    mint: () => 'call-9-aaaaaaaaaaaaaaa', offsetSeconds: () => 0 });
+
+  await other.recover();
+  assert.deepEqual([tabs.held, client.reads.length, other.recovering], [1, 0, false]);
+
+  tabs.free = true;
+  await other.recover();
+  await settled();
+  assert.deepEqual([tabs.held, tabs.released, other.recovering, client.reads.map((read) => read.callId)],
+    [2, 0, true, ['call-1-aaaaaaaaaaaaaaa']]);
+  client.reads[0].answer({ kind: 'answered', end: { stop: 'completed', code: null, text: 'Walked to the river.', allowance: null } });
+  await settled();
+  assert.deepEqual([first.store.text, first.store.mark, other.recovering, tabs.released],
+    ['Up early.\n\nWalked to the river.', null, false, 1]);
+});
+
 test('a door the service refuses as it opens ends the take as that row, told during the take', async () => {
   const { client, events, driver } = talking();
   driver.press();
