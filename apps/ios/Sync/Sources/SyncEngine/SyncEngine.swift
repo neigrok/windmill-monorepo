@@ -479,6 +479,7 @@ final class EngineCore: Sendable {
   let opened = Mutex<[ScopeRef]>([])
   let doubts = Mutex(Doubts())
   let pullFaults = Mutex(PullFaults())
+  let stuckPulls = Mutex(StuckPulls())
   let failedPushScopes = Mutex<[[UInt8]: [ScopeRef: PushFailure]]>([:])
   let writers = WriterLine()
   let writerObserver: WriterObserver?
@@ -533,17 +534,18 @@ final class EngineCore: Sendable {
   // order they asked for it, so a commit waiting while a pull's chunk holds it goes before the pull's next chunk
   // (§2.5). The actor is held for the whole transaction, so an actor a re-identify mints serves every later write, and
   // changes and events go out in commit order. A sign-in, a sign-out or a re-identify of the active replica ends every
-  // doubt and wants every scope (§7.12). A write that renames or swaps the replicas, or changes the seat, wakes the
-  // puller and the live channel, which then reconnects for the replica now active. A write that changes the outbox
-  // while a scope waits for its governing record's create, or that touches a governing record and so may change the
-  // subscription set, wakes both, which pull and follow the scopes that joined it (§7.9). One that takes rows out of
-  // every view wakes the sweep.
+  // doubt and every stuck pull, and wants every scope (§7.12). A write that renames or swaps the replicas, or changes
+  // the seat, wakes the puller and the live channel, which then reconnects for the replica now active. A write that
+  // changes the outbox while a scope waits for its governing record's create, or that touches a governing record and so
+  // may change the subscription set, wakes both, which pull and follow the scopes that joined it (§7.9). One that takes
+  // rows out of every view wakes the sweep.
   func write<Value>(operation: WriterTiming.Operation = .engine, _ action: (Store, inout Instance) throws -> Written<Value>) throws -> Value {
     try timedWrite(operation: operation, action).value
   }
 
-  // The same, and how long it held the writer on the engine's clock, which sizes the next sliced step (§2.5).
-  func timedWrite<Value>(operation: WriterTiming.Operation = .engine,
+  // The same, and how long it held the writer on the engine's clock, which sizes the next sliced step (§2.5). A store
+  // failure reports `storage_write`, unless the caller reports its own (`reportsStorage` false).
+  func timedWrite<Value>(operation: WriterTiming.Operation = .engine, reportsStorage: Bool = true,
                          _ action: (Store, inout Instance) throws -> Written<Value>) throws -> (value: Value, held: Duration) {
     var thread: UInt64 = 0
     pthread_threadid_np(nil, &thread)
@@ -575,7 +577,7 @@ final class EngineCore: Sendable {
         }
       }
     } catch {
-      reportStorage(error, operation: "storage_write")
+      if reportsStorage { reportStorage(error, operation: "storage_write") }
       throw error
     }
     let (value, change) = written!
@@ -583,6 +585,7 @@ final class EngineCore: Sendable {
     if change.seat {
       doubts.withLock { $0.clear() }
       pullFaults.withLock { $0.clear() }
+      stuckPulls.withLock { $0.clear() }
       pullWants.all()
     }
     if change.replicas || change.seat || change.outbox && pullWants.isWaiting || touchesGoverningRecords(change) {
@@ -773,7 +776,7 @@ final class EngineCore: Sendable {
 
   func failedOutcome(_ name: String, error: any Error, since start: Int64) {
     guard !Task.isCancelled else { return }
-    let kind = (error as? PullApplyFailure)?.kind ?? Store.failureKind(error) ?? "unexpected_admission"
+    let kind = (error as? PullFailure)?.kind ?? Store.failureKind(error) ?? "unexpected_admission"
     telemetry.event(name, properties: ["outcome": "failed", "failure_kind": kind],
                     durationMs: max(0, clock.wall.reading().mono - start))
     if kind == "unexpected_admission" { telemetry.failure("sync_admission", kind: kind) }

@@ -77,6 +77,12 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
     #expect(TelemetryPrivacy.properties(["action": "private-marker"]).isEmpty)
   }
 
+  @Test func aStuckPullKeepsItsStepAndMissingPartAndNothingElse() {
+    #expect(TelemetryPrivacy.properties(["pull_step": "page_chunk", "unloaded_part": "spent_ids", "scope": "private-marker"]) ==
+            ["pull_step": .label("page_chunk"), "unloaded_part": .label("spent_ids")])
+    #expect(TelemetryPrivacy.properties(["pull_step": "private-marker", "unloaded_part": "private-marker"]).isEmpty)
+  }
+
   @Test func gymEventsRetainBoundedLabelsAndRejectTrainingContent() {
     #expect(TelemetryPrivacy.events.isSuperset(of: ["gym_activity_set_logged", "gym_activity_offer_refused", "gym_session_started", "gym_session_finished", "gym_set_logged", "gym_routine_saved", "gym_ask_started", "gym_ask_outcome", "gym_proposal_outcome"]))
     for screen in ["routine", "routine_editor", "routine_targets", "routine_movement", "movement", "session", "fix_set", "record", "bodyweight", "weigh_in", "session_share", "history", "notes", "note", "review", "connected_log", "connected_log_guide", "on_this_phone"] {

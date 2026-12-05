@@ -520,7 +520,7 @@ struct TelemetryTests {
     await drain(rig.engine.core.telemetry)
     #expect(recorder.events == [Recorded(name: "sync_pull_outcome", kind: nil,
                                         properties: ["outcome": "failed", "failure_kind": "storage"], durationMs: 0)])
-    #expect(recorder.failures == [Recorded(name: "storage_write", kind: "storage", properties: [:], durationMs: nil)])
+    #expect(recorder.failures == [Recorded(name: "sync_pull", kind: "storage", properties: ["pull_step": "page_chunk"], durationMs: nil)])
   }
 
   @Test func unexpectedAdmissionReportsWithoutRefusalDetails() async throws {
@@ -900,11 +900,96 @@ struct TelemetryTests {
     #expect(recorder.failures.filter { $0.name == "sync_joined" } == [])
   }
 
-  // A settling slice that fails in storage reports `storage_write` as storage; one that fails otherwise reports
-  // `sync_pull` as settle, and the pull's outcome names the settle, never an unexpected admission. The slice is the one
-  // after the page, which settles the first covered entry with its cursor.
-  @Test(arguments: [("storage", "storage_write"), ("settle", "sync_pull")])
-  func aSettlingSliceAfterAPageThatFailsReportsAsTheSettle(_ kind: String, _ operation: String) async throws {
+  // A page chunk that keeps failing is one stuck run: it reports `sync_pull` once, naming the chunk and the part its load
+  // left out, however many backoff rounds retry it; once the page lands, the next failure reports again, and so does a
+  // different failure of the same chunk.
+  @Test func aPageChunkStuckAcrossBackoffRoundsReportsOnceUntilItsPageLands() async throws {
+    let recorder = Recorder()
+    let fault = Mutex<StoreError?>(.unloaded(.spentIds))
+    let rig = try Rig(account: "A", crashPoints: CrashPoints { point in
+      if point == .beforeCommit(.pullPage), let error = fault.withLock({ $0 }) { throw error }
+    }, telemetry: recorder)
+    let pull = { (seq: Int64) async -> PullerStep in
+      rig.engine.core.pullWants.all()
+      rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([], seq: seq)]))
+      return await rig.engine.puller.step()
+    }
+    for _ in 0..<4 {
+      guard case .backoff(let ms) = await pull(1) else { Issue.record("a failed chunk backs off"); return }
+      rig.clock.advance(ms: ms)
+    }
+    await drain(rig.engine.core.telemetry)
+    let stuck = Recorded(name: "sync_pull", kind: "unloaded", properties: ["pull_step": "page_chunk", "unloaded_part": "spent_ids"],
+                         durationMs: nil)
+    #expect(recorder.failures == [stuck])
+    #expect(recorder.events.map(\.properties) == Array(repeating: ["outcome": "failed", "failure_kind": "unloaded"], count: 4))
+    fault.withLock { $0 = nil }
+    #expect(await pull(1) == .pulled([PageReport(scope: Rig.scope, outcome: .applied)]))
+    fault.withLock { $0 = .unloaded(.spentIds) }
+    #expect({ if case .backoff = $0 { true } else { false } }(await pull(2)))
+    #expect({ if case .backoff = $0 { true } else { false } }(await pull(2)))
+    fault.withLock { $0 = .corrupt("private stored value") }
+    #expect({ if case .backoff = $0 { true } else { false } }(await pull(2)))
+    await drain(rig.engine.core.telemetry)
+    #expect(recorder.failures == [stuck, stuck, Recorded(name: "sync_pull", kind: "storage", properties: ["pull_step": "page_chunk"], durationMs: nil)])
+  }
+
+  // The stuck runs belong to the replica: after a sign-out taken offline and a sign-in as another account, that
+  // account's first failure of the same chunk reports again.
+  @Test func aStuckRunEndsWithTheReplicaThatHadIt() async throws {
+    let recorder = Recorder()
+    let rig = try Rig(account: "A", crashPoints: CrashPoints { point in
+      if point == .beforeCommit(.pullPage) { throw StoreError.unloaded(.spentIds) }
+    }, telemetry: recorder)
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([], seq: 1)]))
+    _ = await rig.engine.puller.step()
+    rig.connectivity.set(online: false)
+    try await rig.engine.signOut().finish(.keep)
+    _ = await rig.engine.puller.step()
+    rig.connectivity.set(online: true)
+    _ = try await rig.signIn("B", holds: ["probe": false])
+    for _ in 0..<2 {
+      rig.engine.core.pullWants.all()
+      rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([], seq: 1)], as: "B"))
+      guard case .backoff = await rig.engine.puller.step() else { Issue.record("a failed chunk backs off"); return }
+      rig.clock.advance(ms: 60_000)
+    }
+    await drain(rig.engine.core.telemetry)
+    let stuck = Recorded(name: "sync_pull", kind: "unloaded", properties: ["pull_step": "page_chunk", "unloaded_part": "spent_ids"],
+                         durationMs: nil)
+    #expect(recorder.failures == [stuck, stuck])
+  }
+
+  // A failed frame is not tried again; the pull it asks for repairs the scope, and a landed page ends the frame's stuck
+  // run, so a later frame that fails the same way reports again.
+  @Test func aLandedPageEndsItsScopesStuckFrame() async throws {
+    let recorder = Recorder()
+    let armed = Mutex(false)
+    let rig = try Rig(account: "A", crashPoints: CrashPoints { point in
+      if point == .beforeCommit(.liveFrame), armed.withLock({ $0 }) { throw StoreError.corrupt("private stored value") }
+    }, telemetry: recorder)
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 0)]))
+    _ = await rig.engine.puller.step()
+    armed.withLock { $0 = true }
+    await rig.engine.puller.enqueue(try Rig.change(rows: [], seq: 1, digestOf: []), for: try rig.meta().replica)
+    #expect({ if case .backoff = $0 { true } else { false } }(await rig.engine.puller.step()))
+    armed.withLock { $0 = false }
+    rig.clock.advance(ms: 60_000)
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 1)]))
+    #expect(await rig.engine.puller.step() == .pulled([PageReport(scope: Rig.scope, outcome: .applied)]))
+    armed.withLock { $0 = true }
+    await rig.engine.puller.enqueue(try Rig.change(rows: [], seq: 2, digestOf: []), for: try rig.meta().replica)
+    #expect({ if case .backoff = $0 { true } else { false } }(await rig.engine.puller.step()))
+    await drain(rig.engine.core.telemetry)
+    let frame = Recorded(name: "sync_pull", kind: "storage", properties: ["pull_step": "frame"], durationMs: nil)
+    #expect(recorder.failures == [frame, frame])
+  }
+
+  // A settling slice that fails reports `sync_pull` naming the settle, as storage or unexpected, and the pull's outcome
+  // carries that kind, never an unexpected admission. The slice is the one after the page, which settles the first
+  // covered entry with its cursor.
+  @Test(arguments: ["storage", "unexpected"])
+  func aSettlingSliceAfterAPageThatFailsReportsAsTheSettle(_ kind: String) async throws {
     let recorder = Recorder()
     let armed = Mutex(false)
     let rig = try Rig(account: "A", slicing: .fixed(.init(settleEntries: 1)), crashPoints: CrashPoints { point in
@@ -924,14 +1009,15 @@ struct TelemetryTests {
     _ = await rig.engine.puller.step()
     await drain(rig.engine.core.telemetry)
     #expect(try rig.outbox() == ["g2/0 acked 2"])
-    #expect(recorder.failures == [Recorded(name: operation, kind: kind, properties: [:], durationMs: nil)])
+    #expect(recorder.failures == [Recorded(name: "sync_pull", kind: kind, properties: ["pull_step": "settle"], durationMs: nil)])
     #expect(recorder.events == [Recorded(name: "sync_pull_outcome", kind: nil, properties: ["outcome": "failed", "failure_kind": kind], durationMs: 0)])
   }
 
-  // A live frame's settling slice that fails reports as the settle's, and a frame's own transaction that fails other than
-  // in storage reports `sync_pull` as frame; a frame has no request outcome to carry either.
-  @Test(arguments: [(TxName.settle, "storage", "storage_write"), (.settle, "settle", "sync_pull"), (.liveFrame, "frame", "sync_pull")])
-  func aLiveFrameThatFailsReportsTheStepThatFailed(_ tx: TxName, _ kind: String, _ operation: String) async throws {
+  // A live frame's settling slice that fails reports `sync_pull` naming the settle, and a frame's own transaction that
+  // fails names the frame; a frame has no request outcome to carry either.
+  @Test(arguments: [(TxName.settle, "storage", "settle"), (.settle, "unexpected", "settle"), (.liveFrame, "storage", "frame"),
+                    (.liveFrame, "unexpected", "frame")])
+  func aLiveFrameThatFailsReportsTheStepThatFailed(_ tx: TxName, _ kind: String, _ pullStep: String) async throws {
     let recorder = Recorder()
     let armed = Mutex(false)
     let rig = try Rig(account: "A", slicing: .fixed(.init(settleEntries: 1)), crashPoints: CrashPoints { point in
@@ -952,7 +1038,7 @@ struct TelemetryTests {
     #expect({ if case .backoff = step { true } else { false } }(), "\(step)")
     await drain(rig.engine.core.telemetry)
     #expect(try rig.outbox().count == (tx == .settle ? 1 : 2))
-    #expect(recorder.failures == [Recorded(name: operation, kind: kind, properties: [:], durationMs: nil)])
+    #expect(recorder.failures == [Recorded(name: "sync_pull", kind: kind, properties: ["pull_step": pullStep], durationMs: nil)])
     #expect(recorder.events == [])
   }
 }

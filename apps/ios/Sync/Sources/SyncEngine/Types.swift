@@ -112,9 +112,3 @@ public struct DormantReplica: Sendable, Hashable {
 struct BodyError: Error {
   let error: any Error
 }
-
-// A step of applying a pull's answer or a live frame that failed other than in storage, already reported as `sync_pull`
-// with `kind`, which the request's outcome then carries as its failure kind.
-struct PullApplyFailure: Error {
-  let kind: String
-}
