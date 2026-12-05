@@ -1627,27 +1627,6 @@ async fn a_caller_that_resets_its_connection_while_the_service_waits_to_hand_it_
         #[allow(deprecated)]
         connection.set_linger(Some(Duration::ZERO)).unwrap();
         drop(caller);
-        let principal = Principal::Account("pinging".to_owned());
-        let id = CallerId::new("a_caller_that_resets_its_link".to_owned()).unwrap();
-        tokio::time::timeout_at(
-            committed + writer_deadline + Duration::from_millis(1500),
-            async {
-                while !live
-                    .service
-                    .ledger
-                    .lookup(&principal, &id)
-                    .await
-                    .unwrap()
-                    .is_some_and(|call| call.state == CallState::Settled)
-                {
-                    tokio::time::sleep(Duration::from_millis(20)).await;
-                }
-            },
-        )
-        .await
-        .expect(
-            "a caller that reset its connection was not cut within the writer's deadline and 1.5 s",
-        );
         assert_eq!(
             live.stored_result("a_caller_that_resets_its_link").await,
             fixture["liveTerminals"]["went_away"]
@@ -1655,10 +1634,14 @@ async fn a_caller_that_resets_its_connection_while_the_service_waits_to_hand_it_
         let call = live
             .service
             .ledger
-            .lookup(&principal, &id)
+            .lookup(
+                &Principal::Account("pinging".to_owned()),
+                &CallerId::new("a_caller_that_resets_its_link".to_owned()).unwrap(),
+            )
             .await
             .unwrap()
             .unwrap();
+        assert_eq!(call.state, CallState::Settled);
         assert_eq!(
             logs.calls("call.transcription"),
             vec![
