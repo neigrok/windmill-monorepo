@@ -68,8 +68,7 @@ const std::set<std::string> refusalCodes{
     "replica-foreign", "request-too-large", "routine-save-in-progress", "session-deleted", "session-id-taken",
     "session-overlap", "set-id-taken", "share-id-taken", "subject_exhausted", "subscriptions_unavailable", "temporarily_unavailable",
     "unauthenticated", "unavailable", "unconfigured", "unknown-exercise", "unreachable", "unsupported_ai_pricing",
-    "unsupported_grant_type", "unsupported_response_type", "upgrade-required", "voice_busy", "voice_ration_spent",
-    "voice_unavailable"
+    "unsupported_grant_type", "unsupported_response_type", "upgrade-required"
 };
 
 const std::set<std::string> aiAllowanceRefusalCodes{
@@ -229,11 +228,8 @@ std::string writeHttpOutcome(const drogon::HttpResponsePtr& response, const std:
       code.rfind("journal-", 0) == 0 || code == "ask-busy" || code == "ask-not-configured") return code;
   const bool coachTurn = operation.rfind("gym.coach.turn.", 0) == 0;
   if (coachTurn && (code == "coach-busy" || code == "anonymous_ai_unavailable")) return code;
-  const bool aiRequest = coachTurn || operation == "gym.POST.v1.gym.ask" || operation == "roadmap.POST.v1.trees.id.tend" ||
-      operation == "journal.POST.v1.journal.transcribe";
+  const bool aiRequest = coachTurn || operation == "gym.POST.v1.gym.ask" || operation == "roadmap.POST.v1.trees.id.tend";
   if (aiRequest && aiAllowanceRefusalCodes.count(code)) return code;
-  if (operation == "journal.POST.v1.journal.transcribe" &&
-      (code == "voice_busy" || code == "voice_unavailable")) return code;
   if (operation == "subscription.claim" && code == "subscriptions_unavailable") return code;
   if (operation == "platform.GET.v1.ai.allowance" && code == "ai_allowance_disabled") return code;
   return "failed";

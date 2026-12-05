@@ -21,7 +21,6 @@ std::string propsOf(const AiSpend& spend) {
   props["output_tokens"] = static_cast<Json::Int64>(spend.tokens.output);
   props["cache_read_tokens"] = static_cast<Json::Int64>(spend.tokens.cacheRead);
   props["cache_write_tokens"] = static_cast<Json::Int64>(spend.tokens.cacheWrite);
-  props["audio_seconds"] = static_cast<Json::Int64>(spend.audioSeconds);
   props["attributed"] = spend.user.has_value();
 
   // Dollars as a double, deliberately, and ONLY here. The ledger keeps integer nanos because money

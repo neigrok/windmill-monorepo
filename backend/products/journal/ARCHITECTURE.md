@@ -8,8 +8,8 @@ REST routes through `journal::registerRoutes(app, JournalDeps&)`, and binds the 
 `sync/` under the contract of [engine.md A.3](../../../docs/foundation/engine.md#a3-journal); its
 production tables were adopted in place (engine Appendix D). The engine is the only writer of
 pages: web and iOS save through `journal.savePage` and `journal.claimPage` on `/v1/sync`, which
-`windmill_server` always mounts, and no server door writes a page. REST serves page reads, echoes,
-nudges and transcription.
+`windmill_server` always mounts, and no server door writes a page. REST serves page reads, echoes
+and nudges.
 
 ## Scope
 
@@ -35,15 +35,15 @@ backend/products/journal/
   domain/        Page (+ Score · Source · LocalDate) · NudgePlan
                  Passage · SpanReconcile · EchoSelection          (pure, no I/O)
   ports/         JournalRepository · PageWatcher · NudgeRepository · NudgeMailSender
-                 EchoRepository · Segmenter (+ RuleSegmenter) · Embedder · Curator · Transcriber
+                 EchoRepository · Segmenter (+ RuleSegmenter) · Embedder · Curator
   application/   NudgeSweep
                  EchoSweep · EchoDerivations · WarmEchoRepository · EchoExplainer
   adapters/
-    http/        JournalApi · NudgeApi · EchoApi · VoiceApi
+    http/        JournalApi · NudgeApi · EchoApi
     json/        PageJson — the REST page read shape
     postgres/    PgJournalRepository · PgEchoRepository · PgNudgeRepository
-    llm/         HttpEmbedder · AiServiceSegmenter · AiServiceCurator · EchoModel · OpenAiTranscriber ·
-                 UnconfiguredModels (NullCurator, NullEmbedder, NullTranscriber)
+    llm/         HttpEmbedder · AiServiceSegmenter · AiServiceCurator · EchoModel ·
+                 UnconfiguredModels (NullCurator, NullEmbedder)
     email/       ResendNudgeSender
   sync/          JournalRules · JournalProduct (registry + binding) · JournalState ·
                  PgJournal · JournalFeed; its notes are sync/README.md
@@ -211,8 +211,8 @@ const bool subscribed = entitlements.hasWindmillOne(caller, email);
 ```
 
 `Entitlements` (`platform/application/Entitlements.h`) reads it from the backend's copy of each account's
-entitlement ([subscriptions.md](../../../docs/foundation/subscriptions.md) §6.1). **Voice** asks for a subscription before any audio is touched and consumes
-the active AI allowance. **Echoes** are automatic for every signed-in writer, serve full passages,
+entitlement ([subscriptions.md](../../../docs/foundation/subscriptions.md) §6.1). **Talk** is the AI service's: the pass the
+backend signs carries the account, and the service's grants decide ([Voice](#voice)). **Echoes** are automatic for every signed-in writer, serve full passages,
 and are paid from Windmill's background budgets in the AI service, never the writer's allowance.
 
 ## HTTP surface
@@ -238,7 +238,7 @@ pages are written through `/v1/sync` (above).
 | POST | `/v1/journal/echoes/{triggerDay}/{matchDay}/opened` | Owner: echo opened signal. |
 | GET | `/v1/admin/journal/echo/explain/{day}` | Admin token + owner: explain that owner's derivation without writes. |
 | POST | `/v1/admin/journal/echo/sweep` | Admin token: repair pass (`sinceMs`/`rejudge`). |
-| POST | `/v1/journal/transcribe` | Owner, Windmill One: one-shot voice → `{text}`. |
+| POST | `/v1/journal/transcribe` | Retired: Talk writes through the AI service's live door ([Voice](#voice)). |
 
 Register the offer-dismissal route **before** the `{matchDay}` pair route. Drogon matches in
 registration order and `{matchDay}` binds the literal `offer`. Do not sort that block.
@@ -252,7 +252,7 @@ search, thread or share route, and no MCP `ToolHost`.
 
 ### REST responses
 
-Error bodies are exactly `{"error":"<sentence>"}`, with no machine `code`.
+Error bodies are exactly `{"error":"<sentence>"}`, with no machine `code`, but for the retired route's.
 
 | Request | Response |
 |---|---|
@@ -267,7 +267,7 @@ Error bodies are exactly `{"error":"<sentence>"}`, with no machine `code`.
 | Echo pair/page dismiss, offer dismiss, useful, opened | Owner and date validation, then 204 on first call or retry, including a missing pairing. Missing caller: 401 `sign in to dismiss an echo`, `sign in to retire an offer`, `sign in to mark an echo useful`, or `sign in`, respectively. Invalid date: 400 `bad date`. |
 | `GET/PATCH /v1/journal/nudge` | Read and write the nudge tables; 200 `{enabled,channel,adaptive,nextDueAt?,armed,suppressed}`. GET without a row defaults off. Missing caller: 401 `sign in to read your nudge` / `sign in to change your nudge`; PATCH parse/type/arming refusals are the 400/403 sentences below. |
 | `POST /v1/journal/nudge/pause` / `unsubscribe` | Pause reads `Authorization: Bearer <secret>` and pauses a matched account for seven days; unsubscribe reads query `t` and disables it. Both always return empty 204, including an absent or wrong secret. |
-| `POST /v1/journal/transcribe` | One-shot, no page mutation: 200 `{text}` or the ordered voice refusals below. A later page save carries the resulting text and `source:"spoken"`. |
+| `POST /v1/journal/transcribe` | 410 `client-update-required` before authentication, whatever it carries. |
 | Admin echo/nudge doors | The report shapes and validation below. |
 
 The echo response's pages are newest trigger day first, matches newest match day first. Each page
@@ -297,57 +297,12 @@ invalid dates with 400 `bad date`, and keeps the diagnostic 200 response describ
 
 ## Voice
 
-Transcription is bought from an ASR vendor (`OpenAiTranscriber`, OpenAI `gpt-transcribe`), behind `ports/Transcriber.h`: `configured()` plus one asynchronous `transcribe(user, audio, mimeType, done)`.
-`done` fires exactly once, on any thread, with a `Transcription`: the text, where an empty text is a
-take with no words and never a failure; or no text and the AI allowance code that kept the audio on
-the server; or neither, a failure to transcribe.
-
-`VoiceApi` settles everything it can refuse before the upload, in this order: 401 signed out · 403
-not a subscriber · 503 no vendor wired · 400 no audio · 413 past `kMaxAudioBytes` (6 MB) · the
-account's AI allowance · 503 busy (`kVoiceInFlightPerAccount` 2, `kVoiceInFlightTotal` 8) · 429 past
-`kVoiceBytesPerDay` (30 MB), a bucket that refills steadily over a day, with code `voice_ration_spent`,
-`retryAtMs` and `Retry-After` naming when it holds a take of this size again. A vendor failure is 502,
-never `200 {"text":""}`.
-
-With durable USD allowances on (`backend/AI_ALLOWANCES.md`), the allowance step reads the account's
-allowance and refuses one that is not a Windmill One grant, as the free allowance a subscription with no
-grant in force draws on, as `funding_required` whatever that allowance holds, then one that is not `ok`
-with its own code. The
-transcriber's admission then holds the take's ceiling on a Windmill One grant before any audio leaves,
-refusing any call without one in force as `funding_required`, and settles it at the audio duration the vendor billed; a refused admission answers under
-the code that refused it and gives the take's bytes back to `kVoiceBytesPerDay`. Both answer as Coach's allowance refusals do:
-`code`, `reason` (`allowance_exhausted`, `request_exceeds_remaining` or `unavailable`), `error` and
-the `allowance` object, 429 for `subject_exhausted` and 503 for every other ledger code. With them
-off, the step is 429 past the account's trailing-30-day AI allowance.
-
-The `error` sentences are `sign in to talk`, `talk is part of Windmill One`, `voice is not available
-right now` (code `voice_unavailable`), `no audio`, `that take is too long to transcribe`, `voice is
-busy right now` (code `voice_busy`) and `talk has had its turn for now` (code `voice_ration_spent`). The
-allowance step answers `talk has had its turn for now` with no code with allowances off; with them on, `your AI allowance is fully used
-or reserved`, `a take needs more AI allowance than you have left`, `your plan has no funded AI
-allowance for this period`, `your earlier AI requests hold every slot you have; each frees when its
-cost is confirmed, at most 10 minutes after it began` or `talk's AI allowance is unavailable right
-now`, and `talk's AI allowance could not be checked right now` (code `ai_accounting_unavailable`)
-when the ledger cannot be asked. Vendor failure is 502 `the transcriber could not answer`. A
-successful empty transcript is still 200 `{text:""}`; failure and silence remain distinct.
-
-The handler does not wait on the vendor: it hands its callback to the transcriber and returns, and
-the reply is written from the transcriber's loop, after the take's charge is settled, under the
-route's request id. The vendor gets 50 s to answer (`kVendorReplyWait`, `platform/adapters/http/ReplyWait.h`):
-the server drops a connection that has waited 60 s on its reply, and Cloudflare answers 524 after 125 s, so a
-take the vendor is too slow for still reaches the person as its 502. Stopping the transcriber lets takes still
-with it settle for up to 5 s before its loop ends. `VoiceRation` is in memory and best-effort; the
-money is held by the account's AI allowance and the process fuse (`platform/domain/AiFuse.h`).
-
-Rules:
-
-- Audio lives only in the request buffer. It is never persisted and never logged.
-- The vendor runs under its standard API terms, and the voice copy names the processor; no
-  zero-retention agreement is in place.
-- Transcription may format (punctuation, casing, paragraph breaks, dropped filler) and must never
-  reword, summarize or improve. Keep any vendor "smart-format" mode off.
-- `transcribe` produces no page. It returns text; the client writes it into today's page with
-  `source = spoken`.
+The backend transcribes nothing and holds no transcription vendor. Talk, on the web and the iPhone,
+streams the microphone to the AI service's live door (`wm-live.v1`) under a pass the backend signs
+(`docs/foundation/journal-talk.md`, `docs/foundation/ai-service.md`), and writes the words it hears into
+today's page through the engine with `source = spoken`, as every other page write lands.
+`POST /v1/journal/transcribe`, the whole-take upload an installed client may still send, is a retired
+route: 410 `client-update-required`, before authentication, with no body read.
 
 ## What the device owns
 
@@ -376,11 +331,9 @@ Two obligations fall out of on-device search:
   `journalEchoSweep->start()`, `journalEchoDerivations->start()` — each its own trantor loop.
 - Every vendor edge is chosen there and nowhere else, on the presence of an environment variable:
   `HttpEmbedder` (`JOURNAL_EMBEDDER_URL`) or `NullEmbedder`, `AiServiceCurator` or `NullCurator`,
-  `AiServiceSegmenter` or `RuleSegmenter`, `OpenAiTranscriber` (`OPENAI_API_KEY`; `OPENAI_BASE_URL`
-  points it at another origin speaking the same protocol) or `NullTranscriber`. The curator and
-  the segmenter share one `AiServiceClient`, built where the pass signer (`AI_PASS_PRIVATE_SEED`) and
-  `AI_SERVICE_URL` are both set. Without the required echo boundaries the echo pass writes
-  nothing; an unconfigured transcription boundary answers `POST /transcribe` with 503.
+  `AiServiceSegmenter` or `RuleSegmenter`. The curator and the segmenter share one `AiServiceClient`,
+  built where the pass signer (`AI_PASS_PRIVATE_SEED`) and `AI_SERVICE_URL` are both set. Without the
+  required echo boundaries the echo pass writes nothing.
 - `JOURNAL_NUDGE_ADMIN_TOKEN` guards the nudge sweep door and `JOURNAL_ECHO_ADMIN_TOKEN` the echo
   sweep and explain doors. Unset means 403 to everyone.
 - **CMake:** `windmill_journal` (core: `domain/ + application/`) links `windmill_platform`; the

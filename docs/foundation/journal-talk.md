@@ -13,8 +13,10 @@ the iPhone app holds the microphone capture (§5.2), the microphone's permission
 that runs a take over them (§5), with the probe app's pause recorder recording frame energies for the floor's revision
 (§12). The journal room runs the driver and draws Talk from its design: the bar's Talk and Stop, the Talk line and the
 band (§6), and recovers a mark a take left standing (§5.6) when the room opens or comes back, when the journal's scope
-is pulled whole and when a take ends with its mark standing; nothing else is built. On the web Talk is a finished
-recording sent to the backend's `POST /v1/journal/transcribe`
+is pulled whole and when a take ends with its mark standing. The web runs Talk the same way (§7): its journal domain
+runs every story of §9, the browser captures through an audio worklet, a driver runs a take in one tab, and the journal
+room draws the rail's Talk and Stop, the Talk line and the band from the web's design. The backend's
+`POST /v1/journal/transcribe` is retired, and the backend holds no transcriber
 ([journal architecture](../../backend/products/journal/ARCHITECTURE.md)).
 The build order lives in the Journal Talk roadmap tree, which the dogfood tree
 (`t_9362d9bc883e0a1e`) opens from the node `journal-talk`.
@@ -353,19 +355,23 @@ each at the largest text.
 
 ## §7 The web
 
-The web's Talk moves to the same behaviour after the iPhone's (R-6).
+The web's Talk behaves as the iPhone's (R-6), drawn from [its web design](../design/web/journal-talk.md).
 
-- It captures with an audio worklet, converts to the door's format in the browser, and runs the same
-  domain code against the same stories.
-- A take runs in one tab. The tab takes a browser lock named for the day's page before it writes
-  the mark, and another tab shows Talk as running elsewhere and takes no typing on that page.
-- Once the web's bundle has moved, `POST /v1/journal/transcribe` answers `410`
-  `client-update-required`, as gym's retired routes do, and a bundle that still calls it reloads.
-  The backend's transcriber, its voice ration, its provider key and their configuration are then
-  deleted (AI service I-8).
-- The web's held recording, its Download and its retry of a refused take retire with the route.
-- Should the web's move not land before the backend's transcription model shuts down on
-  2027-02-26, Talk on the web is off from that day until it does.
+- It captures with an audio worklet (`web/src/products/journal/talk/pcmFrames.worklet.js`), converts to the door's
+  format in the browser, and runs the same domain code against the same stories
+  (`web/test/products/journal/domain/talk.test.js`). The microphone is asked for only once every check of §4 has
+  passed, and the audio context is made in the press, the gesture a browser lets it start in.
+- A take runs in one tab. The tab takes a Web Lock named for the day's page before it writes the mark, and holds it
+  until the take has ended and its own recovery of the mark with it; a recovery in a tab that runs no take holds it
+  too. Another tab shows Talk as running elsewhere and takes no typing on that page while the lock is held, recovers
+  nothing, and recovers once the lock is let go. A press in a tab that cannot take the lock is refused as busy and lets
+  the microphone go.
+- The screen is kept awake while a take runs, where the browser offers a wake lock. Escape stops a take from anywhere
+  in the room; the tab hidden ends it (`background`).
+- Words not yet settled are drawn on the page's paint layer and are not part of the field, so assistive technology
+  reads the settled page; the Talk line says its state as a label.
+- `POST /v1/journal/transcribe` answers `410` `client-update-required` before authentication, as gym's retired routes
+  do. The backend holds no transcriber, voice ration or provider key (AI service I-8).
 
 ## §8 What the backend does
 
@@ -409,7 +415,6 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
     and its writes of the page;
   - `journal_talk_recovery_waiting`, once a process a reason, while a mark stands, the device is signed in and no
     recovery has begun: the journal's scope not yet whole, or a session the server does not take.
-- The web's present `journal_talk_take` and `journal_talk_retry` retire with its held recording.
 - Sentry, under static names: `ai-pass`, `ai-call` and, for the live door, `ai-live`, as the AI
   client reports them; `subscription_read` for a subscription read that failed as no one expects;
   `journal-talk-access` for a defect at the press that its read has not already reported, and for
@@ -418,9 +423,11 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
   failed, `journal-talk-read` for a take's or a recovery's read of the page that failed, and
   `journal-talk-send` for audio a take could not send; `journal-talk-recover` for a result that could
   not be read as it should have been, among them a session that said `started` on this device whose
-  result stands unknown or gone, and for typing that could not be saved before a recovery's answer. A
-  refused upgrade of the live door that the client does not read as a defect is `api_request_failed` with its status
-  on `/v1/calls`; a 400, a redirect or a second 401 is an `ai-live` report. A guarded save that found the page changed
+  result stands unknown or gone, and for typing that could not be saved before a recovery's answer. On
+  the iPhone a refused upgrade of the live door that the client does not read as a defect is `api_request_failed` with
+  its status on `/v1/calls`, and a 400, a redirect or a second 401 is an `ai-live` report. A browser cannot read an
+  upgrade's status: the web's client tries a refused upgrade once more and then reads it as a lost connection, which
+  ends a take that never opened as busy. A guarded save that found the page changed
   is a refused save. A refusal a person can act on is an
   event and never an Issue.
 - Each surface lists these in its observability document, and the iPhone's telemetry allowlist
