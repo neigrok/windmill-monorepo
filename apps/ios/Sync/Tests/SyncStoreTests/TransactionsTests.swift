@@ -578,6 +578,93 @@ struct TransactionsTests {
     #expect(try store.read { try $0.device(rows: true).activeReplica.journal.acts } == [act])
   }
 
+  // §7.5 steps 2–3: a page chunk or a frame reads the journal only where it may end a scope. A frame or a chunk of rows that
+  // ends none reads no act, nor the entries the journal's acts name; the chunk whose dead board ends its tree reads the
+  // journal whole and takes that tree's values out of it, as the planners do over the whole replica.
+  @Test func aPageChunkOrAFrameReadsTheJournalOnlyWhereItEndsAScope() throws {
+    let product = ScopeRef.product("probe")
+    let tree = ScopeRef.tree("b_00000002")
+    let stamp = try Stamp("1000:0:r_aaaaaaaaaaaa")
+    let alive = Lattice(life: Life(.alive, stamp), born: stamp)
+    var meta = ReplicaMeta(replica: "rp_1", state: .bound, account: "A")
+    meta.serverEpoch = "ep-1"
+    var tagged = OutboxEntry(
+      localId: "act/0", gestureId: "act", lineage: "A", scope: tree, state: .acked, commitOrder: 1, releaseAt: 0, stamp: stamp,
+      intent: Intent(n: 1, scope: tree, deltas: [Delta(key: RecordKey("tag", "tag-1"), lattice: alive)]))
+    tagged.digest = tagged.intent.digest
+    tagged.resultSeq = 4
+    tagged.resultEpoch = "ep-1"
+    let act = ReversibleAct(actId: "act", sourceEntries: [JournalSource(localId: "act/0", originScope: tree, recipes: [], preimages: [])])
+    let board = Row(key: RecordKey("board", "b_00000002"), lattice: alive, seq: 1)
+    let cursor = Cursor(epoch: "ep-1", mode: .live, seq: 1).text
+    let seeded = LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+      LoadedReplica(meta: meta, outbox: [IndexedEntry(tagged)], confirmed: [product: Rows([board])],
+                    cursors: [product: CursorRecord(cursor: cursor, digest: ScopeDigest(rows: [board.json]), booted: true),
+                              tree: CursorRecord(cursor: Cursor(epoch: "ep-1", mode: .live, seq: 2).text, booted: true)],
+                    journal: .whole(Journal(acts: [act])), wholeScopes: true),
+    ])
+    var stored = try StoredDevice(seeding: seeded, registry: Self.probe, limits: Limits())
+    var planned = PlannedDevice(seeded, registry: Self.probe, limits: Limits())
+    let card = Row(key: RecordKey("card", "card0009"), lattice: alive, seq: 2)
+    let dead = Row(key: board.key, lattice: Lattice(life: Life(.dead, try Stamp("2000:0:r_aaaaaaaaaaaa")), born: stamp), seq: 3)
+    let page = PullPage(scope: product, body: .rows(RowsPage(
+      rows: [card, dead], cursor: Cursor(epoch: "ep-1", mode: .live, seq: 3).text, more: false, seq: 3,
+      digest: ScopeDigest(rows: [card.json]))))
+    let steps: [PullStep] = [.page(page, requested: cursor, chunk: PageChunk(rows: 0..<1, isLast: false)),
+                             .page(page, requested: cursor, chunk: PageChunk(rows: 1..<2, isLast: true))]
+    let instance = Instance(actor: try Stamp.Actor(ClientSteps.actor), deviceNow: 5000, appVersion: "1")
+    let tag = Row(key: RecordKey("tag", "tag-2"), lattice: alive, seq: 3)
+    let frame = try LiveFrame(json: [
+      "op": "change", "as": "A", "scope": tree.json, "epoch": "ep-1", "seq": 3, "rows": [tag.json], "digest": .string(ScopeDigest(rows: [tag.json]).hex),
+    ])
+    let taken = try Self.readsRecorded(by: stored.store)
+    var reads: [[String]] = []
+    let framed = try #require(try stored.store.apply(frame, replica: "rp_1", subscribed: .given([product, tree]), settling: .max, instance: instance).value)
+    #expect(framed.outcome == .applied)
+    reads.append(taken().filter { read in ["reversible_act", "act_preimage", "act_source", "'act/0'"].contains { read.contains($0) } })
+    _ = try planned.apply(frame, subscribed: [product, tree], instance: instance)
+    for step in steps {
+      var applying = instance
+      _ = try #require(try stored.store.apply(step, replica: "rp_1", account: "A", subscribed: .given([product, tree]), instance: &applying,
+                                              timing: .steady(send: 5000, recv: 5000), identities: try QueuedIdentities([:])).value)
+      reads.append(taken().filter { read in ["reversible_act", "act_preimage", "act_source", "'act/0'"].contains { read.contains($0) } })
+      applying = instance
+      _ = try planned.apply(step, subscribed: [product, tree], instance: &applying, timing: .steady(send: 5000, recv: 5000),
+                            identities: try QueuedIdentities([:]))
+    }
+    #expect(reads[0].isEmpty && reads[1].isEmpty)
+    #expect(reads[2].contains { $0.contains("reversible_act") })
+    #expect(try stored.activeReplica().journal.acts.map { $0.sourceEntries.map(\.unavailable) } == [[true]])
+    #expect(try stored.dump() == planned.dump())
+  }
+
+  // §7.5 step 2 beside the journal, a row a chunk: each undo vector, and each roadmap vector, that pulls, again with every
+  // page applied one row a transaction, so the chunk of a dead board ends its tree beside journaled acts and reads the
+  // journal whole while every other chunk reads none of it, through the store, which must agree exactly with the planners
+  // over the whole replica.
+  static let pulling = (vectors.filter { $0.file.hasPrefix("undo/") }.map { ($0, probe) }
+    + (try! Corpus.files().filter { $0.path == "roadmap/client.json" }.flatMap { try Corpus.vectors(in: $0) }).map { ($0, roadmap) })
+    .filter { $0.0.input.jcsText.contains("\"pullResponse\"") }
+
+  @Test func thePullingVectorsHoldATreeEndBesideJournaledActs() {
+    #expect(Self.pulling.contains { $0.0.name == "a tree that dies takes its values out of the journal, and its sources become unavailable" })
+  }
+
+  @Test(arguments: pulling.indices)
+  func aPullingVectorAppliedARowAChunkHoldsThroughTheStore(_ index: Int) throws {
+    let (vector, registry) = Self.pulling[index]
+    var input = try vector.input.asObject()
+    input["steps"] = .array(try input.member("steps").asArray().map { (step: JSON) throws -> JSON in
+      guard try step.member("op").asString() == "pullResponse" else { return step }
+      var chunked = try step.asObject()
+      chunked["chunk"] = 1
+      return .object(chunked)
+    })
+    let planned = try ClientSteps.run(.object(input), registry: registry) { PlannedDevice($0, registry: registry, limits: $1) }
+    let stored = try ClientSteps.run(.object(input), registry: registry) { try StoredDevice(seeding: $0, registry: registry, limits: $1) }
+    #expect(stored == planned, "\(vector)")
+  }
+
   // §7.5 step 2 beside the journal: each undo vector again with every pull page settling one entry as it stores its cursor
   // and the rest in slices of one, run through the planners and through the store, which must agree exactly; the Undo
   // after a slice finds its act's history as the planners do.
