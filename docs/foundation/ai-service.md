@@ -444,7 +444,13 @@ Binding mints no allowance and moves no cost into a grant.
   charged as its bytes arrive, so it holds only what it has brought, and it gives them back once it
   is read whole, refused or abandoned. A body whose next bytes do not fit is refused as `busy`. A
   picture upload takes from the same bytes, and each principal brings at most
-  `ARRIVALS_PER_PRINCIPAL` pictures at once.
+  `ARRIVALS_PER_PRINCIPAL` pictures at once. A text call's answer is bounded by the `max_tokens` it
+  is sent with: `max_tokens` × `ANSWER_BYTES_PER_TOKEN` + `ANSWER_BYTES_BASE` bytes of the
+  provider's stream, never more than `MAX_PROVIDER_RESPONSE` (§8.1). The answers being read hold at
+  most `ANSWERS_TOTAL` of those bounds together: a call reserves its bound before it is sent and
+  gives it back once its answer is read and handed to the caller and its lingering result, or the
+  call fails. A call the total cannot hold is refused as `busy` before it is sent; it ends
+  `unconsumed` and costs nothing.
 - **Thresholds.** When a free or background pool's `spent + held` first crosses 50%, 80% and 95% of
   its limit in a period, the crossing is written in the transaction that caused it and reported once,
   naming the pool's kind (§10). (R-2)
@@ -871,7 +877,8 @@ session runs steps 1 to 5 and then §6.6.
 8. Check the provider's fuse (§5.7).
 9. Take the call's place in the process (§5.7) and admit (§5.3), which looks the `callId` up again
    under its lock.
-10. Mark the call `dispatched` and send it.
+10. Reserve its answer's bound among the answers being read (§5.7), mark the call `dispatched` and
+    send it.
 11. Stream each event to the caller and into the call's lingering result.
 12. At the provider's last event, settle from its usage (§5.4), then send `ended`.
 13. Write the call's log line (§10).
@@ -883,7 +890,7 @@ Where a dispatched call ends:
 | The provider answered, with usage the price book can price | `settled` | `ended` |
 | No byte of the request was written, or the provider answered an error status before any event | `unconsumed` | `failed`: `provider_rejected` for a refused request, else `provider_unavailable` |
 | The answer arrived whole and its usage is missing or cannot be priced | `assumed` | `ended`, charged its reservation |
-| Anything else: the stream broke, the reply could not be read, the time ran out | `assumed` | `failed`, `provider_failed` |
+| Anything else: the stream broke, the answer passed its bound, the reply could not be read, the time ran out | `assumed` | `failed`, `provider_failed` |
 | The provider stopped for a reason §8 does not map | `settled` from its usage | `failed`, `provider_failed` |
 | The settlement could not be written within `SETTLE_RETRY` | `settled` once the database returns | `ended`, `charged` null |
 | The ledger refused the settlement `SETTLE_REFUSALS` times | `assumed` | `ended`, charged its reservation |
@@ -944,6 +951,17 @@ principal.
   no `retry-after`, a hold that leaves no room before the deadline, or a second 429), `paced` (no
   place in the line with room before the deadline, or a principal's second place), `deadline` (no
   answer before the deadline) or `unavailable` (any other failure).
+- An answer is read up to its bound, `max_tokens` × `ANSWER_BYTES_PER_TOKEN` + `ANSWER_BYTES_BASE`
+  bytes of the stream and never more than `MAX_PROVIDER_RESPONSE`; one that passes it fails as
+  `provider_failed`. Read on Anthropic's streaming documentation
+  (platform.claude.com/docs/en/build-with-claude/streaming) on 2026-12-05: text, thinking and a
+  tool's input arrive in `content_block_delta` events, its raw example sends one token an event, its
+  other examples write the same events with a space after each colon and comma, and a stream may
+  hold any number of `ping` events. The largest frame, an `input_json_delta` at a three-digit index
+  in the spaced form, is 139 bytes, so one token an event at 256 bytes leaves 117 bytes for the
+  token's text, JSON-escaped, twice for a tool's input. The base covers the events that carry no
+  token: the message's start, its blocks' starts and stops, its last delta and stop, pings and an
+  error.
 - With `cache` on, it places a five-minute cache breakpoint after the tools and system prompt and one
   at the end of the conversation so far, and no other kind.
 - Each model in the tier table has a profile saying how it takes reasoning and effort; the adapter
@@ -1068,6 +1086,7 @@ Configuration, with the values the service ships with:
 | `PUTS_PER_MINUTE` | the highest tier's calls a minute + `READS_PER_MINUTE` | `ARRIVING_BYTES`, `ARRIVING_SHARE` | 128 MiB, 16 MiB |
 | `WAITING_PER_PRINCIPAL`, `WAITING_BOUND` | 8, `BODY_DEADLINE` + 5 s | `SETTLE_REFUSALS` | 3 |
 | `PROVIDER_TROUBLE_WINDOW`, `PROVIDER_TROUBLE_CALLS` | 5 min, 5 | `PROVIDER_TROUBLE_PERCENT` | 50% |
+| `ANSWER_BYTES_PER_TOKEN`, `ANSWER_BYTES_BASE` | 256 B, 64 KiB | `ANSWERS_TOTAL`, `MAX_PROVIDER_RESPONSE` | 8 MiB, 16 MiB |
 
 ## §10 Observability
 
@@ -1084,7 +1103,9 @@ Configuration, with the values the service ships with:
   `request_too_large`, `unparsed`). The provider's error text is never kept. A text call's line,
   and the line of a refusal that follows its count, add `count_door` when the input count did not
   come from the provider's first answer (§8.1). A `busy` or `rate_limited` refusal after the count
-  has no line of its own, so its `count_door` is not recorded; it is counted with the others below.
+  and before admission has no line of its own, so its `count_door` is not recorded; it is counted
+  with the others below. A call refused `busy` after admission, its answer past `ANSWERS_TOTAL` or
+  the service stopping, ends `unconsumed` with its line and is counted too.
   A `paused` refusal adds `ceiling`: `fuse` or `background_hour`. An `invalid_request` adds
   `reason` `body_broken` for a body that did not arrive whole and `call_id` for a `callId` of the wrong form. A live session cut `went_away` adds `went_away`:
   `closed` when its connection closed or dropped, `unread` when a write of one message to it did not
@@ -1101,8 +1122,8 @@ Configuration, with the values the service ships with:
 - A request refused before or at the pass, and one refused as `rate_limited` or `busy`, is counted by
   code; a `busy` count adds its `reason`: `process` for the process's calls, sessions or pictures,
   `draining` when the service is stopping, `arrivals` for the principal's new calls or pictures,
-  `waiting` for requests waiting on one `callId`, `bodies` for the process's arriving bytes and
-  `share` for one principal's share of them. A line with
+  `waiting` for requests waiting on one `callId`, `bodies` for the process's arriving bytes,
+  `share` for one principal's share of them and `answers` for the answers being read. A line with
   the counts is written at most once a second and once more as the process exits.
 - The internal doors log `grant.fund`, `grant.close`, `grant.reopen` and `call.correct` with their
   outcome. A Fund that records the start of a grant stored before migration `0004` (§5.5) logs

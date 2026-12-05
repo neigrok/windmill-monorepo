@@ -56,6 +56,7 @@ pub struct Service {
     pub refusals: Refusals,
     pub provider_health: telemetry::ProviderHealth,
     pub calls: Arc<Semaphore>,
+    pub answers: Semaphore,
     pub sessions: Arc<Semaphore>,
     pub active: Mutex<HashSet<i64>>,
     pub drain: CancellationToken,
@@ -982,53 +983,64 @@ async fn text_task(
         count_door,
     } = task;
     let start = Instant::now();
-    if let Err(code) = dispatch(&service, call.id).await {
-        let settlement = Settlement {
-            charge: Charge::Unconsumed,
-            stop: None,
-            code: Some(code),
-            provider_request_id: None,
-        };
-        let charged = settle(
-            service.clone(),
-            call.clone(),
-            settlement,
-            active,
-            telemetry::CallSignal {
-                count_door,
-                ..telemetry::CallSignal::new(start)
-            },
-        )
-        .await;
-        service.results.push(
-            &entry,
-            "failed",
-            json!({"code":code.as_str(),"charged":charged.map(NanoUsd::usd),"allowance":null}),
-            true,
-        );
-        let _ = ready.send(Err(code));
-        return;
+    let max_tokens = call.max_tokens.unwrap_or(1);
+    let dispatched = async {
+        let bound = u32::try_from(Anthropic::answer_bound(max_tokens))
+            .map_err(|_| StaticCode::AnswersFull)?;
+        let answer = service
+            .answers
+            .try_acquire_many(bound)
+            .map_err(|_| StaticCode::AnswersFull)?;
+        dispatch(&service, call.id).await?;
+        Ok::<_, StaticCode>(answer)
     }
+    .await;
+    let _answer = match dispatched {
+        Ok(answer) => answer,
+        Err(code) => {
+            let settlement = Settlement {
+                charge: Charge::Unconsumed,
+                stop: None,
+                code: Some(code.wire()),
+                provider_request_id: None,
+            };
+            let charged = settle(
+                service.clone(),
+                call.clone(),
+                settlement,
+                active,
+                telemetry::CallSignal {
+                    count_door,
+                    ..telemetry::CallSignal::new(start)
+                },
+            )
+            .await;
+            service.results.push(
+                &entry,
+                "failed",
+                json!({"code":code.wire().as_str(),"charged":charged.map(NanoUsd::usd),"allowance":null}),
+                true,
+            );
+            let _ = ready.send(Err(code));
+            return;
+        }
+    };
     let _ = ready.send(Ok(()));
     service.results.push(&entry,"started",json!({"callId":call.caller_id.as_str(),"served":call.route.served.as_str(),"maxTokens":call.max_tokens}),false);
     let outcome = adapter
-        .run(
-            prepared,
-            call.max_tokens.unwrap_or(1),
-            |event| match event {
-                TextEvent::Text { delta } => {
-                    service
-                        .results
-                        .push(&entry, "text", json!({"delta":delta}), false)
-                }
-                TextEvent::ToolCall { id, name, input } => service.results.push(
-                    &entry,
-                    "toolCall",
-                    json!({"id":id,"name":name,"input":input}),
-                    false,
-                ),
-            },
-        )
+        .run(prepared, max_tokens, |event| match event {
+            TextEvent::Text { delta } => {
+                service
+                    .results
+                    .push(&entry, "text", json!({"delta":delta}), false)
+            }
+            TextEvent::ToolCall { id, name, input } => service.results.push(
+                &entry,
+                "toolCall",
+                json!({"id":id,"name":name,"input":input}),
+                false,
+            ),
+        })
         .await;
     let usage = outcome.usage.map(|usage| TokenUsage {
         input: usage.input_tokens,

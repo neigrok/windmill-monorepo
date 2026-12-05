@@ -591,6 +591,92 @@ async fn malformed_stream_is_drained_before_the_call_ends() {
 }
 
 #[tokio::test]
+async fn an_answer_sent_a_token_a_delta_fits_the_bound_its_max_tokens_sets_and_a_byte_past_it_fails_as_limit()
+ {
+    assert_eq!(
+        [0, 1, 2_000, 16_000, 65_280, 65_281, u32::MAX].map(Anthropic::answer_bound),
+        [
+            65_536, 65_792, 577_536, 4_161_536, 16_777_216, 16_777_216, 16_777_216
+        ]
+    );
+    let delta = |index: usize, kind: &str, field: &str, text: &str| {
+        format!(
+            "event: content_block_delta\ndata: {{\"type\": \"content_block_delta\", \"index\": {index}, \"delta\": {{\"type\": \"{kind}\", \"{field}\": {}}}}}\n\n",
+            serde_json::to_string(text).unwrap()
+        )
+    };
+    let per_token = Anthropic::answer_bound(1) - Anthropic::answer_bound(0);
+    let frames = [
+        ("text_delta", "text"),
+        ("thinking_delta", "thinking"),
+        ("signature_delta", "signature"),
+        ("input_json_delta", "partial_json"),
+    ]
+    .map(|(kind, field)| delta(999, kind, field, "").len());
+    assert_eq!((per_token, frames), (256, [125, 133, 135, 139]));
+    let token = format!("{}x", "\u{1}".repeat(22));
+    assert_eq!(delta(0, "text_delta", "text", &token).len(), per_token);
+    let head = concat!(
+        "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_bound\", \"type\": \"message\", \"role\": \"assistant\", \"content\": [], \"model\": \"claude-opus-5\", \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 10, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\n",
+        "event: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\n",
+    );
+    let tail = concat!(
+        "event: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\n",
+        "event: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 2000}}\n\n",
+        "event: message_stop\ndata: {\"type\": \"message_stop\"}\n\n",
+    );
+    let bound = Anthropic::answer_bound(2_000);
+    let padding = bound - head.len() - 2_000 * per_token - tail.len();
+    for (extra, expected) in [
+        (0, (None, Some(Stop::Completed), Some(2_000))),
+        (
+            1,
+            (Some((FailureKind::Limit, Certainty::Assumed)), None, None),
+        ),
+    ] {
+        let first = format!("{token}{}", "x".repeat(padding + extra));
+        let answer = [head.to_owned(), delta(0, "text_delta", "text", &first)]
+            .into_iter()
+            .chain((1..2_000).map(|_| delta(0, "text_delta", "text", &token)))
+            .chain([tail.to_owned()])
+            .collect::<String>();
+        assert_eq!(answer.len(), bound + extra);
+        let fixture = HttpFixture::new(vec![(200, answer, Duration::ZERO)]).await;
+        let client = Anthropic::new(
+            &fixture.url,
+            Secret::new("test".into()),
+            CarryKey::new([7; 32]),
+        )
+        .unwrap();
+        let mut text = String::new();
+        let outcome = client
+            .run(
+                client.prepare(request(), &profile()).unwrap(),
+                2_000,
+                |event| {
+                    if let TextEvent::Text { delta } = event {
+                        text.push_str(&delta);
+                    }
+                },
+            )
+            .await;
+        assert_eq!(
+            (
+                outcome
+                    .failure
+                    .map(|failure| (failure.kind, failure.certainty)),
+                outcome.stop,
+                outcome.usage.map(|usage| usage.output_tokens),
+            ),
+            expected
+        );
+        if extra == 0 {
+            assert_eq!(text, format!("{first}{}", token.repeat(1_999)));
+        }
+    }
+}
+
+#[tokio::test]
 async fn every_stop_maps_and_missing_usage_never_becomes_zero_cost() {
     for (reason, expected) in [("end_turn", Stop::Completed), ("refusal", Stop::Declined)] {
         let transcript = include_str!("../../../tests/provider-fixtures/anthropic-tools.sse")

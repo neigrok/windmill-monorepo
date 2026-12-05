@@ -19,6 +19,8 @@ pub const MAX_TEXT_BODY: usize = 8 * 1024 * 1024;
 pub const MAX_AUDIO_FRAME: usize = 64 * 1024;
 pub(crate) const MAX_PROVIDER_FRAME: usize = 1024 * 1024;
 pub(crate) const MAX_PROVIDER_RESPONSE: usize = 16 * 1024 * 1024;
+pub(crate) const ANSWER_BYTES_PER_TOKEN: usize = 256;
+pub(crate) const ANSWER_BYTES_BASE: usize = 64 * 1024;
 pub(crate) const MAX_REFUSAL_BODY: usize = 16 * 1024;
 
 pub struct Secret(String);

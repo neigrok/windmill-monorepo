@@ -17,9 +17,10 @@ use tokio::{sync::Semaphore, time::Instant};
 use zeroize::Zeroize;
 
 use crate::{
-    AssistantMessage, Certainty, Effort, FailureCode, FailureKind, MAX_PROVIDER_FRAME,
-    MAX_PROVIDER_RESPONSE, MAX_REFUSAL_BODY, MAX_TEXT_BODY, Message, Part, ProviderFailure, Secret,
-    Stop, TextEvent, TextOutcome, TextRequest, ToolCall, Usage, ValidationError, request_id,
+    ANSWER_BYTES_BASE, ANSWER_BYTES_PER_TOKEN, AssistantMessage, Certainty, Effort, FailureCode,
+    FailureKind, MAX_PROVIDER_FRAME, MAX_PROVIDER_RESPONSE, MAX_REFUSAL_BODY, MAX_TEXT_BODY,
+    Message, Part, ProviderFailure, Secret, Stop, TextEvent, TextOutcome, TextRequest, ToolCall,
+    Usage, ValidationError, request_id,
 };
 
 pub struct CarryKey([u8; 32]);
@@ -270,6 +271,14 @@ pub struct Anthropic {
 }
 
 impl Anthropic {
+    pub fn answer_bound(max_tokens: u32) -> usize {
+        usize::try_from(max_tokens)
+            .unwrap_or(usize::MAX)
+            .saturating_mul(ANSWER_BYTES_PER_TOKEN)
+            .saturating_add(ANSWER_BYTES_BASE)
+            .min(MAX_PROVIDER_RESPONSE)
+    }
+
     pub fn new(
         base_url: &str,
         api_key: Secret,
@@ -599,6 +608,7 @@ impl Anthropic {
             ));
         }
         prepared.body["max_tokens"] = json!(max_tokens);
+        let bound = Self::answer_bound(max_tokens);
         let response = self
             .client
             .post(self.messages_url.clone())
@@ -671,7 +681,7 @@ impl Anthropic {
                     continue;
                 }
                 total = total.saturating_add(chunk.len());
-                if total > MAX_PROVIDER_RESPONSE {
+                if total > bound {
                     failure = Some(ProviderFailure::new(
                         FailureCode::ProviderFailed,
                         Certainty::Assumed,

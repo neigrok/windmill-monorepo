@@ -202,6 +202,7 @@ impl Live {
             refusals: Refusals::default(),
             provider_health: Default::default(),
             calls: Arc::new(Semaphore::new(256)),
+            answers: Semaphore::new(ai_server::config::ANSWERS_TOTAL),
             sessions: Arc::new(Semaphore::new(64)),
             active: Mutex::new(HashSet::new()),
             drain: CancellationToken::new(),

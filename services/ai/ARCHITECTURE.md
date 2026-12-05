@@ -81,8 +81,12 @@ before closing admission.
 
 Admission loads the budgets and identity facts, applies the pure domain decisions, then writes the
 reservation and its pins in one transaction. A separate conditional update changes `reserved` to
-`dispatched`. The provider adapter is called only after that update succeeds. A repeated caller ID
-attaches to the existing call; it never dispatches another request within call retention.
+`dispatched`. The provider adapter is called only after that update succeeds. Before it, a text
+call reserves its answer's bound (`Anthropic::answer_bound`, from the `max_tokens` it is sent with)
+from `Service::answers`, a semaphore of `ANSWERS_TOTAL` bytes, and holds it until its last event is
+in its lingering result; a call the semaphore cannot hold ends unconsumed and is answered `busy`.
+The adapter fails an answer that passes the same bound. A repeated caller ID attaches to the
+existing call; it never dispatches another request within call retention.
 
 Text and live share one prelude in `server/src/admission.rs`, in this order: the gate of
 `PUTS_PER_MINUTE`; the caller ID's form; the binding and owner grant, so an account sees the calls

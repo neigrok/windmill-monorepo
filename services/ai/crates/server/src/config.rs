@@ -30,6 +30,7 @@ pub const LINGER_PER_PRINCIPAL: usize = 16 * 1024 * 1024;
 pub const LINGER_TOTAL: usize = 256 * 1024 * 1024;
 pub const READS_PER_MINUTE: usize = 120;
 pub const CALLS_IN_FLIGHT_MAX: usize = 256;
+pub const ANSWERS_TOTAL: usize = 8 * 1024 * 1024;
 pub const ARRIVALS_PER_PRINCIPAL: usize = 4;
 pub const ARRIVING_BYTES: usize = 128 * 1024 * 1024;
 pub const ARRIVING_SHARE: usize = 16 * 1024 * 1024;

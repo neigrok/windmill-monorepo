@@ -42,15 +42,11 @@ use tower::ServiceExt;
 
 const NOW: i64 = 1_800_000_000_000;
 
-fn pass(subject: Value, plan: Option<&str>) -> String {
+fn sign(payload: Value) -> String {
     let seed = URL_SAFE_NO_PAD
         .decode("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
         .unwrap();
     let key = SigningKey::from_bytes(&seed.try_into().unwrap());
-    let mut payload = json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600000,"sub":subject,"client":"ios"});
-    if let Some(plan) = plan {
-        payload["plan"] = json!(plan);
-    }
     let signed = format!(
         "wm-pass.v1.test-rfc8032.{}",
         URL_SAFE_NO_PAD.encode(payload.to_string())
@@ -61,19 +57,17 @@ fn pass(subject: Value, plan: Option<&str>) -> String {
     )
 }
 
+fn pass(subject: Value, plan: Option<&str>) -> String {
+    let mut payload = json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600000,"sub":subject,"client":"ios"});
+    if let Some(plan) = plan {
+        payload["plan"] = json!(plan);
+    }
+    sign(payload)
+}
+
 fn account_pass(account: &str, installation: &str) -> String {
-    let seed = URL_SAFE_NO_PAD
-        .decode("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
-        .unwrap();
-    let key = SigningKey::from_bytes(&seed.try_into().unwrap());
-    let payload = json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600000,"sub":{"account":account},"plan":"none","installation":installation,"client":"ios"});
-    let signed = format!(
-        "wm-pass.v1.test-rfc8032.{}",
-        URL_SAFE_NO_PAD.encode(payload.to_string())
-    );
-    format!(
-        "{signed}.{}",
-        URL_SAFE_NO_PAD.encode(key.sign(signed.as_bytes()).to_bytes())
+    sign(
+        json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600000,"sub":{"account":account},"plan":"none","installation":installation,"client":"ios"}),
     )
 }
 
@@ -278,6 +272,7 @@ impl Ledgered {
             refusals: Refusals::default(),
             provider_health: ai_server::telemetry::ProviderHealth::default(),
             calls: Arc::new(Semaphore::new(calls_in_flight)),
+            answers: Semaphore::new(ai_server::config::ANSWERS_TOTAL),
             sessions: Arc::new(Semaphore::new(64)),
             active: Mutex::new(HashSet::new()),
             drain: CancellationToken::new(),
@@ -1188,6 +1183,173 @@ async fn one_principal_bringing_more_pictures_than_its_arrivals_cap_is_answered_
             (503, json!({"code":"busy","allowance":null})),
             vec![json!({"code":"busy","reason":"arrivals","count":1})]
         )
+    );
+}
+
+#[test]
+fn a_call_whose_answer_the_answers_in_flight_cannot_hold_is_refused_busy_before_dispatch_and_costs_nothing()
+ {
+    let logs = Captured::new(Keep::ServiceLines);
+    let events = sentry::test::with_captured_events(|| {
+        logs.during(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async {
+                    tokio::time::timeout(Duration::from_secs(60), async {
+                        let provider = Provider::start(true).await;
+                        let ledgered = Ledgered::start(&provider, 256).await;
+                        let service = ledgered.service.clone();
+                        let router = public_router(service.clone());
+                        let call = |id: &str, bearer: &str, parts: Value, max_tokens: u32| {
+                            let body = json!({"model":"small","messages":[{"role":"user","parts":parts}],"output":{"maxTokens":max_tokens},"cache":false}).to_string();
+                            let length = body.len();
+                            router
+                                .clone()
+                                .oneshot(put(id, bearer, Body::from(body), length))
+                        };
+                        let dispatched = async |count: usize| {
+                            tokio::time::timeout(Duration::from_secs(10), async {
+                                while provider.dispatches.load(Ordering::SeqCst) < count {
+                                    tokio::time::sleep(Duration::from_millis(10)).await;
+                                }
+                            })
+                            .await
+                            .unwrap_or_else(|_| panic!("{count} calls were not dispatched within 10 s"));
+                        };
+                        let text = json!([{"text":"fixture"}]);
+                        let held = tokio::spawn(call(
+                            "answer_held_call_fixture",
+                            &pass(json!({"installation":"answer-held-installation"}), None),
+                            text.clone(),
+                            2_000,
+                        ));
+                        dispatched(1).await;
+                        let bound = Anthropic::answer_bound(2_000);
+                        let others = service
+                            .answers
+                            .try_acquire_many(
+                                u32::try_from(service.answers.available_permits() - (bound - 1))
+                                    .unwrap(),
+                            )
+                            .unwrap();
+                        let picture_bearer =
+                            pass(json!({"installation":"answer-picture-installation"}), None);
+                        let uploaded = router
+                            .clone()
+                            .oneshot(
+                                Request::put("/v1/pictures/answer_picture_fixture_0001")
+                                    .header(header::AUTHORIZATION, format!("Bearer {picture_bearer}"))
+                                    .header(header::CONTENT_TYPE, "image/png")
+                                    .header(header::CONTENT_LENGTH, 8)
+                                    .body(Body::from(&b"\x89PNG\r\n\x1a\n"[..]))
+                                    .unwrap(),
+                            )
+                            .await
+                            .unwrap()
+                            .status()
+                            .as_u16();
+                        let mut refused = vec![];
+                        for (id, bearer, parts) in [
+                            (
+                                "answer_person_call_fixture",
+                                pass(json!({"installation":"answer-person-installation"}), None),
+                                text.clone(),
+                            ),
+                            (
+                                "answer_background_call_fixture",
+                                sign(json!({"aud":"ai","env":"development","iat":NOW,"exp":NOW+600000,"sub":{"account":"answer-background-account"},"plan":"none","client":"server"})),
+                                text.clone(),
+                            ),
+                            (
+                                "answer_picture_call_fixture",
+                                picture_bearer.clone(),
+                                json!([{"image":{"picture":"answer_picture_fixture_0001"}}]),
+                            ),
+                        ] {
+                            refused.push(
+                                tokio::time::timeout(Duration::from_secs(5), async {
+                                    code(call(id, &bearer, parts, 2_000).await.unwrap()).await
+                                })
+                                .await
+                                .ok(),
+                            );
+                        }
+                        let beside = tokio::spawn(call(
+                            "answer_beside_call_fixture",
+                            &pass(json!({"installation":"answer-beside-installation"}), None),
+                            text.clone(),
+                            1_999,
+                        ));
+                        dispatched(2).await;
+                        let refusals = counted_refusals(&service);
+                        let in_flight: Vec<(String, String, Option<i64>, Option<String>)> =
+                            sqlx::query_as(
+                                "SELECT caller_id, state, charged, code FROM ai_calls ORDER BY caller_id",
+                            )
+                            .fetch_all(&ledgered.pool)
+                            .await
+                            .unwrap();
+                        drop(others);
+                        provider.release.notify_waiters();
+                        let mut ended = vec![];
+                        for answer in [held, beside] {
+                            let response = answer.await.unwrap().unwrap();
+                            let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+                            ended.push(String::from_utf8_lossy(&body).contains("event: ended"));
+                        }
+                        let all_free = tokio::time::timeout(Duration::from_secs(5), async {
+                            while service.answers.available_permits()
+                                < ai_server::config::ANSWERS_TOTAL
+                            {
+                                tokio::time::sleep(Duration::from_millis(10)).await;
+                            }
+                        })
+                        .await
+                        .is_ok();
+                        let dispatches = provider.dispatches.load(Ordering::SeqCst);
+                        provider.task.abort();
+                        drop(service);
+                        ledgered.finish().await;
+                        let busy = Some((503, json!({"code":"busy","allowance":null})));
+                        let unconsumed = |id: &str| {
+                            (id.to_owned(), "unconsumed".to_owned(), Some(0), Some("busy".to_owned()))
+                        };
+                        let dispatched = |id: &str| (id.to_owned(), "dispatched".to_owned(), None, None);
+                        assert_eq!(
+                            (uploaded, refused, refusals, in_flight, ended, all_free, dispatches),
+                            (
+                                204,
+                                vec![busy.clone(), busy.clone(), busy],
+                                vec![json!({"code":"busy","reason":"answers","count":3})],
+                                vec![
+                                    unconsumed("answer_background_call_fixture"),
+                                    dispatched("answer_beside_call_fixture"),
+                                    dispatched("answer_held_call_fixture"),
+                                    unconsumed("answer_person_call_fixture"),
+                                    unconsumed("answer_picture_call_fixture"),
+                                ],
+                                vec![true, true],
+                                true,
+                                2,
+                            )
+                        );
+                    })
+                    .await
+                    .expect("the answers story exceeded 60 seconds");
+                });
+        });
+    });
+    let refused = logs
+        .lines("call.text")
+        .into_iter()
+        .filter(|line| line["outcome"] == "unconsumed")
+        .map(|line| (line["code"].clone(), line["charged"].clone()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        (events.len(), refused),
+        (0, vec![(json!("busy"), json!(0)); 3])
     );
 }
 

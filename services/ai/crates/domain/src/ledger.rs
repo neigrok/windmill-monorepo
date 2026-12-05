@@ -37,6 +37,7 @@ pub enum StaticCode {
     WaitingFull,
     BodiesFull,
     ShareFull,
+    AnswersFull,
     BodyBroken,
     CallIdMalformed,
 }
@@ -79,6 +80,7 @@ impl StaticCode {
             Self::WaitingFull,
             Self::BodiesFull,
             Self::ShareFull,
+            Self::AnswersFull,
             Self::BodyBroken,
             Self::CallIdMalformed,
         ]
@@ -123,6 +125,7 @@ impl StaticCode {
             Self::WaitingFull => "waiting_full",
             Self::BodiesFull => "bodies_full",
             Self::ShareFull => "share_full",
+            Self::AnswersFull => "answers_full",
             Self::BodyBroken => "body_broken",
             Self::CallIdMalformed => "call_id_malformed",
         }
@@ -135,7 +138,8 @@ impl StaticCode {
             | Self::ArrivalsFull
             | Self::WaitingFull
             | Self::BodiesFull
-            | Self::ShareFull => Self::Busy,
+            | Self::ShareFull
+            | Self::AnswersFull => Self::Busy,
             Self::BodyBroken | Self::CallIdMalformed => Self::InvalidRequest,
             code => code,
         }
@@ -156,6 +160,7 @@ impl StaticCode {
             Self::WaitingFull => Some("waiting"),
             Self::BodiesFull => Some("bodies"),
             Self::ShareFull => Some("share"),
+            Self::AnswersFull => Some("answers"),
             Self::BodyBroken => Some("body_broken"),
             Self::CallIdMalformed => Some("call_id"),
             _ => None,
