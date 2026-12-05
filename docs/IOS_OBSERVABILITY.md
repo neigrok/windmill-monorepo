@@ -61,7 +61,9 @@ entry that a push result or numbering finds is not JSON, or does not decode, rep
 sqlite. An `ok` whose scoped receipt (engine E-7) or inverse outcomes (K-3) do
 not decode still acknowledges its entry with no receipt, ending its predictions until the pull brings
 the rows, and reports `sync_admission` as malformed, as a 400 answer does; a receipt's ids never leave
-the phone. The status reads apart whether a replica a sign-out kept still holds work (`keptWork`): where a kept
+the phone. A settling slice (engine §7.5 step 2), after a pull's page or a live frame, that fails other than in storage
+reports `sync_pull` as settle, and a live frame's own transaction that does reports `sync_pull` as frame; the pull's
+`sync_pull_outcome` then carries failure_kind settle. Either failing in storage reports `storage_write` alone. The status reads apart whether a replica a sign-out kept still holds work (`keptWork`): where a kept
 replica cannot be read, the status keeps the kept work it showed while the rest of it moves on, and reports
 `sync_kept_work` once until a read of it lands again, with failure_kind sqlite, storage, decode (a stored value
 that does not parse) or unexpected. Engine and app runtime adapters enqueue static diagnostics through

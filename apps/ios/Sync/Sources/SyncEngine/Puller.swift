@@ -180,9 +180,19 @@ package actor Puller {
       if brought || [.gone, .notFound, .ignored, .paused, .outside].contains(applied.outcome) { core.wakes.live.kick() }
       return .frame(scope, applied.outcome)
     } catch {
+      _ = reported(error, as: "frame")
       wants.add([scope])
       return .backoff(ms: nextBackoff(floorMs: 0))
     }
+  }
+
+  // A failure applying a pull's answer or a frame that storage did not report (`storage_write` reports its own): reported
+  // once as `sync_pull` with `kind`, the step that failed, and carried on as a `PullApplyFailure`, which reports nothing
+  // more. No record, scope id or error text leaves the phone.
+  func reported(_ error: any Error, as kind: String) -> any Error {
+    guard Store.failureKind(error) == nil, !(error is PullApplyFailure) else { return error }
+    core.telemetry.failure("sync_pull", kind: kind)
+    return PullApplyFailure(kind: kind)
   }
 
   // MARK: One request
@@ -317,14 +327,19 @@ package actor Puller {
     core.wakes.sender.kick()
   }
 
-  // §7.5 step 2 the settling slices after `scope`'s cursor is stored, until none is left; false once `replica` is gone.
+  // §7.5 step 2 the settling slices after `scope`'s cursor is stored, until none is left; false once `replica` is gone. A
+  // slice that fails is reported as the settle's.
   func settle(_ scope: ScopeRef, in replica: String) throws -> Bool {
-    while true {
-      let count = core.slices.withLock { $0.size(.settle) }
-      let (settled, held) = try core.timedWrite { store, _ in try store.settle(scope, replica: replica, count: count) }
-      guard let settled else { return false }
-      core.slices.withLock { $0.record(.settle, took: settled.resolved, held: held) }
-      guard settled.left else { return true }
+    do {
+      while true {
+        let count = core.slices.withLock { $0.size(.settle) }
+        let (settled, held) = try core.timedWrite { store, _ in try store.settle(scope, replica: replica, count: count) }
+        guard let settled else { return false }
+        core.slices.withLock { $0.record(.settle, took: settled.resolved, held: held) }
+        guard settled.left else { return true }
+      }
+    } catch {
+      throw reported(error, as: "settle")
     }
   }
 

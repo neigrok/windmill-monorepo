@@ -295,6 +295,35 @@ extension Benchmarks {
       }
     }
 
+    // `shape`-`count` on `phone`: `plant` births `count` days in one entry, `births` in `count` entries of one, each opted
+    // into Undo and released at once as a planting room lets its act go; then one Delete of them all opted into Undo,
+    // which journals `count` preimages. The days, in order.
+    static func journaledBirthsAndDelete(_ shape: String, _ count: Int, on phone: Phone) throws -> [RecordID] {
+      let scope = ScopeRef.product("probe")
+      let days: [RecordID] = (0..<count).map { RecordID(String(format: "%04d-%02d-%02d", 3000 + $0 / 100, 1 + $0 / 10 % 10, 1 + $0 % 10)) }
+      let address = { (day: RecordID) in RecordAddress(scope: scope, key: RecordKey("day", day)) }
+      func birth(_ born: [RecordID]) throws {
+        let recipes: [ActUndoRecipe] = born.map { .createdRecord(restoreCommand: "probe.restore", record: address($0)) }
+        let act = try phone.engine.commitAct({ _ in (ActRequest(scopes: [scope], undo: ActUndo(segments: [ActUndo.Segment(index: 0, recipes: recipes)])), ()) },
+                                             segment: { _, _, _ in Gesture(changes: born.map { .put("day", $0, present: true, ["score": 1]) }) })
+        guard case .committed(let receipt)? = act.outcome, try phone.engine.releaseReversibleAct(receipt.gestureId) else {
+          throw BenchError("a birth did not commit and release")
+        }
+      }
+      if shape == "plant" { try birth(days) } else { for day in days { try birth([day]) } }
+      let targets = days.map { RestoreTarget(target: Target(address($0), .life)) }
+      let removal = try phone.engine.commitAct({ _ in
+        (ActRequest(scopes: [scope], undo: ActUndo(segments: [ActUndo.Segment(index: 0, recipes: [.fields(restoreCommand: "probe.restore", targets: targets)])])), ())
+      }, segment: { _, _, _ in Gesture(changes: days.map { .delete("day", $0) }) })
+      guard case .committed? = removal.outcome else { throw BenchError("the Delete did not commit") }
+      let queued = try phone.store.read { tx in try tx.replica(tx.activeReplica()) }
+      guard queued?.outbox.count == (shape == "plant" ? 2 : count + 1),
+            queued?.journal.acts.flatMap(\.sourceEntries).flatMap(\.preimages).count == count else {
+        throw BenchError("the outbox does not hold the births and the Delete with its \(count) preimages journaled")
+      }
+      return days
+    }
+
     // `shape`-`count`: `plant` births `count` records in one entry, `births` in `count` entries of one. Each of many
     // entries' ACK holds the writer within WRITER_SLICE_MS; one entry's own ACK may pass it, growing with its deltas alone
     // (engine.md §2.5 The writer), so a plant is reported beside no budget.
@@ -303,7 +332,6 @@ extension Benchmarks {
       let parts = name.split(separator: "-")
       let (shape, count) = (String(parts[0]), Int(parts[1])!)
       let registry = try Corpus.probeRegistry()
-      let scope = ScopeRef.product("probe")
       try await Bench.inDirectory { directory in
         let network = SimNetwork(server: ModelServer(registry: registry, rules: ProbeServerRules(), state: ServerState(epoch: "ep-1")),
                                  clock: SystemClock())
@@ -311,29 +339,7 @@ extension Benchmarks {
         let phone = try Phone.onDisk(directory.appending(path: "sync.sqlite"), registry: registry, transport: network,
                                      writerObserver: { writers.record($0) })
         try await phone.signIn("writer", token: network.server.token(for: "writer"))
-        let days: [RecordID] = (0..<count).map { RecordID(String(format: "%04d-%02d-%02d", 3000 + $0 / 100, 1 + $0 / 10 % 10, 1 + $0 % 10)) }
-        let address = { (day: RecordID) in RecordAddress(scope: scope, key: RecordKey("day", day)) }
-
-        // Births opted into Undo, each released at once as a planting room lets its act go.
-        func birth(_ born: [RecordID]) throws {
-          let recipes: [ActUndoRecipe] = born.map { .createdRecord(restoreCommand: "probe.restore", record: address($0)) }
-          let act = try phone.engine.commitAct({ _ in (ActRequest(scopes: [scope], undo: ActUndo(segments: [ActUndo.Segment(index: 0, recipes: recipes)])), ()) },
-                                               segment: { _, _, _ in Gesture(changes: born.map { .put("day", $0, present: true, ["score": 1]) }) })
-          guard case .committed(let receipt)? = act.outcome, try phone.engine.releaseReversibleAct(receipt.gestureId) else {
-            throw BenchError("a birth did not commit and release")
-          }
-        }
-        if shape == "plant" { try birth(days) } else { for day in days { try birth([day]) } }
-        let targets = days.map { RestoreTarget(target: Target(address($0), .life)) }
-        let removal = try phone.engine.commitAct({ _ in
-          (ActRequest(scopes: [scope], undo: ActUndo(segments: [ActUndo.Segment(index: 0, recipes: [.fields(restoreCommand: "probe.restore", targets: targets)])])), ())
-        }, segment: { _, _, _ in Gesture(changes: days.map { .delete("day", $0) }) })
-        guard case .committed? = removal.outcome else { throw BenchError("the Delete did not commit") }
-        let queued = try phone.store.read { tx in try tx.replica(tx.activeReplica()) }
-        guard queued?.outbox.count == (shape == "plant" ? 2 : count + 1),
-              queued?.journal.acts.flatMap(\.sourceEntries).flatMap(\.preimages).count == count else {
-          throw BenchError("the outbox does not hold the births and the Delete with its \(count) preimages journaled")
-        }
+        _ = try Self.journaledBirthsAndDelete(shape, count, on: phone)
 
         // The births' ACKs first, the sender stepped until the Delete alone is unsent; then the Delete's own.
         _ = writers.take()
@@ -365,6 +371,49 @@ extension Benchmarks {
                       ("deleteLongestHoldMs", Bench.format(Bench.ms(deleteHolds.max() ?? .zero))),
                       ("preimagesStepped", "\(preimages.filter { $0.rowSeq != nil }.count)/\(preimages.count)")],
                      budget: held ? "births' longest hold ≤ \(Bench.format(slice))" : nil, over: held ? Bench.ms(longest) > slice : nil)
+      }
+    }
+
+    // The pull after the push of `count` entries of one opted birth and the Delete of them all, journaled (§7.5 step 2):
+    // its page stores the cursor that covers every entry, and the settling slices resolve them in commit order. A slice
+    // reads the entries it settles and one more, never the journal or the outbox whole, so each slice of the births holds
+    // the writer within WRITER_SLICE_MS. The last slice resolves the Delete, whose own read grows with its deltas as its
+    // own ACK does (engine.md §2.5 The writer), and is reported beside the page's chunks and the machine's load average.
+    @Test(arguments: [1_000, 5_000])
+    func theSettleOfThePullAfterALargePush(_ count: Int) async throws {
+      let registry = try Corpus.probeRegistry()
+      try await Bench.inDirectory { directory in
+        let network = SimNetwork(server: ModelServer(registry: registry, rules: ProbeServerRules(), state: ServerState(epoch: "ep-1")),
+                                 clock: SystemClock())
+        let writers = WriterHolds()
+        let phone = try Phone.onDisk(directory.appending(path: "sync.sqlite"), registry: registry, transport: network,
+                                     crashPoints: writers.crashPoints, writerObserver: { writers.record($0) })
+        try await phone.signIn("writer", token: network.server.token(for: "writer"))
+        _ = try Self.journaledBirthsAndDelete("births", count, on: phone)
+        await phone.push()
+        let acked = try phone.store.read { tx in try tx.replica(tx.activeReplica()) }?.outbox ?? []
+        guard acked.count == count + 1, acked.allSatisfy({ $0.state == .acked }) else { throw BenchError("the push did not acknowledge every entry") }
+
+        _ = writers.take()
+        let began = ContinuousClock.now
+        await phone.pull()
+        let took = ContinuousClock.now - began
+        let holds = writers.takeByTransaction()
+        let slices = (holds[.settle] ?? []).map(Bench.ms)
+        let chunks = (holds[.pullPage] ?? []).map(Bench.ms)
+        let left = try phone.store.read { tx in try tx.replica(tx.activeReplica()) }?.outbox.count
+        guard left == 0, let deleteSlice = slices.last else { throw BenchError("the pull did not settle every entry") }
+        var load = [0.0, 0.0, 0.0]
+        _ = getloadavg(&load, 3)
+        let births = slices.dropLast().sorted()
+        let slice = Double(Constants.writerSliceMs)
+        let at = { (p: Int) in Bench.format(births.isEmpty ? 0 : births[min(births.count - 1, births.count * p / 100)]) }
+        Bench.report("settle · the pull after \(count) entries of one birth and the Delete of \(count) journaled", [
+          ("pullMs", Bench.format(Bench.ms(took))), ("slices", "\(slices.count)"), ("birthsSliceP50", at(50)), ("birthsSliceP95", at(95)),
+          ("birthsLongestSliceMs", Bench.format(births.last ?? 0)), ("birthsOverSlice", "\(births.filter { $0 > slice }.count)"),
+          ("deleteSliceMs", Bench.format(deleteSlice)), ("chunks", "\(chunks.count)"), ("longestChunkMs", Bench.format(chunks.max() ?? 0)),
+          ("load", load.map { String(format: "%.2f", $0) }.joined(separator: "/")),
+        ], budget: "births' longest slice ≤ \(Bench.format(slice))", over: (births.last ?? 0) > slice)
       }
     }
   }
@@ -488,15 +537,38 @@ extension Benchmarks.UnsentOutbox {
   }
 }
 
-// How long each of the store's transactions held its writer, as the engine's observer reports it.
+// How long each of the store's transactions held its writer, as the engine's observer reports it, beside the transaction
+// the store committed in that hold, which its commit hook names first; a hold that committed nothing names none.
 final class WriterHolds: Sendable {
-  let held = Mutex<[Duration]>([])
+  let held = Mutex<[(tx: TxName?, held: Duration)]>([])
+  let committed = Mutex<TxName?>(nil)
 
-  func record(_ timing: WriterTiming) {
-    held.withLock { $0.append(timing.held) }
+  var crashPoints: CrashPoints {
+    CrashPoints { [self] point in
+      guard case .afterCommit(let tx) = point else { return }
+      committed.withLock { $0 = tx }
+    }
   }
 
+  func record(_ timing: WriterTiming) {
+    let tx = committed.withLock { committed in
+      defer { committed = nil }
+      return committed
+    }
+    held.withLock { $0.append((tx, timing.held)) }
+  }
+
+  // Every hold since the last take, in order.
   func take() -> [Duration] {
+    takeTagged().map(\.held)
+  }
+
+  // Every hold since the last take, by the transaction it committed, each kind's in order.
+  func takeByTransaction() -> [TxName?: [Duration]] {
+    Dictionary(grouping: takeTagged(), by: \.tx).mapValues { $0.map(\.held) }
+  }
+
+  func takeTagged() -> [(tx: TxName?, held: Duration)] {
     held.withLock { held in
       defer { held = [] }
       return held

@@ -763,7 +763,7 @@ final class EngineCore: Sendable {
 
   func failedOutcome(_ name: String, error: any Error, since start: Int64) {
     guard !Task.isCancelled else { return }
-    let kind = Store.failureKind(error) ?? "unexpected_admission"
+    let kind = (error as? PullApplyFailure)?.kind ?? Store.failureKind(error) ?? "unexpected_admission"
     telemetry.event(name, properties: ["outcome": "failed", "failure_kind": kind],
                     durationMs: max(0, clock.wall.reading().mono - start))
     if kind == "unexpected_admission" { telemetry.failure("sync_admission", kind: kind) }
