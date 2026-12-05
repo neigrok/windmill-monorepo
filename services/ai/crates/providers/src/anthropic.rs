@@ -663,11 +663,11 @@ impl Anthropic {
                     Ok(chunk) => chunk,
                     Err(_) => {
                         return Err(failure.unwrap_or_else(|| {
-                            ProviderFailure::new(
+                            message.first_failure(ProviderFailure::new(
                                 FailureCode::ProviderFailed,
                                 Certainty::Assumed,
                                 FailureKind::Transport,
-                            )
+                            ))
                         }));
                     }
                 };
@@ -676,30 +676,30 @@ impl Anthropic {
                 }
                 total = total.saturating_add(chunk.len());
                 if total > bound.stream {
-                    failure = Some(ProviderFailure::limit());
-                } else {
-                    match parser.push(&chunk) {
-                        Ok(frames) => {
-                            for frame in frames {
-                                match message.accept(frame, &mut emit) {
-                                    Ok(true) => return message.finish(&self.carry_key),
-                                    Ok(false) => {}
-                                    Err(error) => {
-                                        failure = Some(error);
-                                        break;
-                                    }
+                    message.trip();
+                }
+                match parser.push(&chunk) {
+                    Ok(frames) => {
+                        for frame in frames {
+                            match message.accept(frame, &mut emit) {
+                                Ok(true) => return message.finish(&self.carry_key),
+                                Ok(false) => {}
+                                Err(error) if error.kind == FailureKind::Limit => message.trip(),
+                                Err(error) => {
+                                    failure = Some(message.first_failure(error));
+                                    break;
                                 }
                             }
                         }
-                        Err(error) => failure = Some(error),
                     }
+                    Err(error) => failure = Some(message.first_failure(error)),
                 }
                 if failure.is_some() {
                     parser = EventStream::default();
                     message = AnthropicMessage::new(bound.content);
                 }
             }
-            Err(failure.unwrap_or_else(ProviderFailure::protocol))
+            Err(failure.unwrap_or_else(|| message.first_failure(ProviderFailure::protocol())))
         };
         let mut outcome = match tokio::time::timeout_at(deadline, result).await {
             Ok(Ok(outcome)) => outcome,
@@ -816,6 +816,7 @@ struct AnthropicMessage {
     blocks: BTreeMap<u64, Block>,
     kept: usize,
     bound: usize,
+    tripped: bool,
     usage: Option<Usage>,
     stop: Option<Stop>,
     unknown_stop: bool,
@@ -829,10 +830,23 @@ impl AnthropicMessage {
             blocks: BTreeMap::new(),
             kept: 0,
             bound,
+            tripped: false,
             usage: None,
             stop: None,
             unknown_stop: false,
         }
+    }
+
+    fn trip(&mut self) {
+        self.tripped = true;
+        self.blocks = BTreeMap::new();
+    }
+
+    fn first_failure(&self, failure: ProviderFailure) -> ProviderFailure {
+        if self.tripped {
+            return ProviderFailure::limit();
+        }
+        failure
     }
 
     fn keep(&mut self, bytes: usize) -> Result<(), ProviderFailure> {
@@ -852,6 +866,8 @@ impl AnthropicMessage {
             .as_str()
             .ok_or_else(ProviderFailure::protocol)?;
         match kind {
+            "content_block_start" | "content_block_delta" | "content_block_stop"
+                if self.tripped => {}
             "ping" => {}
             "error" => {
                 return Err(ProviderFailure::new(
@@ -1034,6 +1050,16 @@ impl AnthropicMessage {
     }
 
     fn finish(self, key: &CarryKey) -> Result<TextOutcome, ProviderFailure> {
+        if self.tripped {
+            return Ok(TextOutcome {
+                usage: self.usage,
+                message: None,
+                stop: self.stop,
+                failure: Some(ProviderFailure::limit()),
+                request_id: None,
+                http_status: None,
+            });
+        }
         let invalid_tool = self.blocks.values().any(|block| block.invalid_tool);
         let content: Vec<Value> = self
             .blocks

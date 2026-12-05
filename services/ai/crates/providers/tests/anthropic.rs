@@ -640,7 +640,11 @@ async fn an_answer_sent_a_token_a_delta_fits_the_stream_bound_its_max_tokens_set
         (0, (None, Some(Stop::Completed), Some(2_000))),
         (
             1,
-            (Some((FailureKind::Limit, Certainty::Assumed)), None, None),
+            (
+                Some((FailureKind::Limit, Certainty::Assumed)),
+                Some(Stop::Completed),
+                Some(2_000),
+            ),
         ),
     ] {
         let first = format!(
@@ -693,9 +697,7 @@ async fn an_answer_sent_a_token_a_delta_fits_the_stream_bound_its_max_tokens_set
 #[tokio::test]
 async fn an_answer_keeps_up_to_the_content_bound_its_max_tokens_sets_and_a_byte_more_of_any_kind_fails_as_limit()
  {
-    // A token is about 3.5 English characters (Anthropic's glossary, fewer on the 4.7 tokenizer); code and tool JSON
-    // are ASCII text alike, a CJK character 3 UTF-8 bytes and an emoji 4. Answers average well under 8 bytes a token,
-    // so 32 a token holds four times that, and the 16 KiB base holds an answer's block starts beside a short reply.
+    // Spec §8.1 says why 32 bytes a token and a 16 KiB base hold an answer.
     let bound = AnswerBound::new(2_000);
     let event = |data: Value| {
         format!(
@@ -774,12 +776,14 @@ async fn an_answer_keeps_up_to_the_content_bound_its_max_tokens_sets_and_a_byte_
         let parts = outcome
             .message
             .map(|message| serde_json::to_value(message).unwrap()["parts"].take());
+        let output = outcome.usage.map(|usage| usage.output_tokens);
         if more.is_empty() {
             assert_eq!(
-                (failure, outcome.stop, parts),
+                (failure, outcome.stop, output, parts),
                 (
                     None,
                     Some(Stop::ToolCalls),
+                    Some(2_000),
                     Some(json!([
                         {"text":text},
                         {"toolCall":{"id":"toolu_kept","name":"lookup","input":{"query":query}}}
@@ -788,8 +792,13 @@ async fn an_answer_keeps_up_to_the_content_bound_its_max_tokens_sets_and_a_byte_
             );
         } else {
             assert_eq!(
-                (failure, outcome.stop, parts),
-                (Some((FailureKind::Limit, Certainty::Assumed)), None, None),
+                (failure, outcome.stop, output, parts),
+                (
+                    Some((FailureKind::Limit, Certainty::Assumed)),
+                    Some(Stop::ToolCalls),
+                    Some(2_000),
+                    None
+                ),
                 "{more}"
             );
         }

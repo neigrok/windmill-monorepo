@@ -897,8 +897,8 @@ Where a dispatched call ends:
 | The provider answered, with usage the price book can price | `settled` | `ended` |
 | No byte of the request was written, or the provider answered an error status before any event | `unconsumed` | `failed`: `provider_rejected` for a refused request, else `provider_unavailable` |
 | The answer arrived whole and its usage is missing or cannot be priced | `assumed` | `ended`, charged its reservation |
-| Anything else: the stream broke, the answer passed a bound, the reply could not be read, the time ran out | `assumed` | `failed`, `provider_failed` |
-| The provider stopped for a reason §8 does not map | `settled` from its usage | `failed`, `provider_failed` |
+| Anything else: the stream broke, the reply could not be read, the time ran out | `assumed` | `failed`, `provider_failed` |
+| The provider stopped for a reason §8 does not map, or the answer passed a bound (§8.1) and the rest of its stream stated its usage | `settled` from its usage | `failed`, `provider_failed` |
 | The settlement could not be written within `SETTLE_RETRY` | `settled` once the database returns | `ended`, `charged` null |
 | The ledger refused the settlement `SETTLE_REFUSALS` times | `assumed` | `ended`, charged its reservation |
 | The service stopped mid-call | `assumed`, by the sweep | the connection closes |
@@ -959,7 +959,9 @@ principal.
   place in the line with room before the deadline, or a principal's second place), `deadline` (no
   answer before the deadline) or `unavailable` (any other failure).
 - An answer is read up to two bounds its `max_tokens` sets, and one that passes either fails as
-  `provider_failed`. Its stream is read up to `max_tokens` × `ANSWER_BYTES_PER_TOKEN` +
+  `provider_failed`. Past a bound the adapter drops what it kept and keeps nothing more of the
+  answer, but reads the rest of its stream, a frame at a time within `MAX_PROVIDER_FRAME`, for its
+  usage and stop reason, so the call settles from its usage (§7). Its stream is read up to `max_tokens` × `ANSWER_BYTES_PER_TOKEN` +
   `ANSWER_BYTES_BASE` bytes, never more than `MAX_PROVIDER_RESPONSE`, and what is kept of it — each
   block's start, its text, a tool's input, reasoning and its signature — up to `max_tokens` ×
   `ANSWER_CONTENT_BYTES_PER_TOKEN` + `ANSWER_CONTENT_BASE` bytes, never more than the stream's
@@ -1151,7 +1153,8 @@ Configuration, with the values the service ships with:
   for each call it cannot end, with its code and, for `accounting_unavailable`, its cause.
 - Reported to Sentry under a static name, as errors: a failed admission, withdrawal or settlement
   transaction, a settlement's or a correction's excess, a call that ended `assumed`, a call the sweep
-  cannot end, a provider that refused the service's key or account, a binding the issuer
+  cannot end, a provider that refused the service's key or account, an answer that passed a bound
+  (`provider.text` `answer_bound`, §8.1), a binding the issuer
   contradicted, an owner grant refused at the cap, a threshold crossing that cannot be read, and a
   tier table or price book that does not load at start. A storage failure names its `cause`: one of
   `connection`, `restarting`, `saturated`, `pool_timeout`, `statement_timeout`, `lock_timeout`,
@@ -1168,7 +1171,8 @@ Configuration, with the values the service ships with:
   provider, the calls it was asked to serve that ended in the last `PROVIDER_TROUBLE_WINDOW`: a text
   call when its answer ends, a live session when it ends or when its provider session does not
   open. When at least `PROVIDER_TROUBLE_CALLS` ended and at least `PROVIDER_TROUBLE_PERCENT` of them
-  ended `provider_unavailable` or `provider_failed`, it is reported, and again at most once a window
+  ended `provider_unavailable` or `provider_failed`, an answer past a bound not among them since the
+  bound is the service's, it is reported, and again at most once a window
   while that lasts; a single success resets nothing (R-15). A call whose end is stamped before the
   last one counted, as calls ending at once on several threads are, counts at the last one's time.
 - An expected refusal is a log line and never an Issue.

@@ -88,12 +88,13 @@ reservation and its pins in one transaction. A separate conditional update chang
 text call reserves the bytes its answer may keep (`AnswerBound::new(max_tokens).content`) from
 `Service::answers`, a semaphore of `ANSWERS_TOTAL` bytes, gives back what its admitted `max_tokens`
 does not keep, and holds the rest until its last event is in its lingering result; a call the
-semaphore cannot hold is answered `busy` before admission and writes no call. The
-adapter fails an answer whose stream passes `AnswerBound::stream` or whose kept bytes pass
-`AnswerBound::content`. It seals the carry from the kept blocks and then moves their text into the
-finished message, and `Results::push` serialises an event once, only while its entry is held. A
-repeated caller ID attaches to the existing call; it never dispatches another request within call
-retention.
+semaphore cannot hold is answered `busy` before admission and writes no call. The adapter fails an
+answer whose stream passes `AnswerBound::stream` or whose kept bytes pass `AnswerBound::content`;
+past either it drops what it kept and reads the rest of the stream only for the usage and stop
+reason, so the call settles from its usage. It seals the carry from the kept blocks and then moves
+their text into the finished message, and `Results::push` serialises an event once, only while its
+entry is held. A repeated caller ID attaches to the existing call; it never dispatches another
+request within call retention.
 
 Text and live share one prelude in `server/src/admission.rs`, in this order: the gate of
 `PUTS_PER_MINUTE`; the caller ID's form; the binding and owner grant, so an account sees the calls
@@ -222,6 +223,7 @@ core dumps are disabled.
 | Admission, withdrawal or settlement storage failure | Error |
 | Assumed call or reservation excess | Error |
 | Provider key or account refusal | Error |
+| Answer past its bound, `provider.text` `answer_bound`; the call settles from its usage and is not counted toward `provider.failing` | Error |
 | Contradictory installation binding or owner funding cap | Error |
 | Free or background pool threshold, one Issue per pool kind | Warning |
 | Open provider fuse, conflicting Fund | Warning |

@@ -13,8 +13,8 @@ pub mod wire;
 use admission::{Admitted, Arrived};
 use ai_domain::*;
 use ai_providers::{
-    AnswerBound, Anthropic, Certainty, CountSource, FailureCode, LiveClient, TextClass, TextEvent,
-    TextRequest,
+    AnswerBound, Anthropic, Certainty, CountSource, FailureCode, FailureKind, LiveClient,
+    TextClass, TextEvent, TextRequest,
 };
 use ai_storage::{Cause, Ledger, LedgerError};
 use axum::{
@@ -1055,9 +1055,18 @@ async fn text_task(
         FailureCode::ProviderUnavailable => StaticCode::ProviderUnavailable,
         FailureCode::ProviderFailed => StaticCode::ProviderFailed,
     });
-    service
-        .provider_health
-        .observe(call.route.provider, code, service.now());
+    let past_bound = outcome
+        .failure
+        .as_ref()
+        .is_some_and(|failure| failure.kind == FailureKind::Limit);
+    if past_bound {
+        telemetry::report_failure("provider.text", "answer_bound", None);
+    }
+    service.provider_health.observe(
+        call.route.provider,
+        code.filter(|_| !past_bound),
+        service.now(),
+    );
     if outcome
         .failure
         .as_ref()
