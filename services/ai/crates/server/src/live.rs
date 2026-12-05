@@ -10,7 +10,7 @@ use crate::{
     ledger::{database, dispatch, settle},
     pass::{Environment, PassRefusal},
     results::ResultEntry,
-    telemetry::{self, WentAway},
+    telemetry::{self, Failure, LedgerOperation, WentAway},
     wire::{AllowanceResponse, LiveStartedResponse, LiveTerminalResponse, LiveTranscriptResponse},
 };
 use ai_domain::*;
@@ -266,12 +266,12 @@ fn slice_refusal(error: LedgerError, call: i64, provider: Provider) -> SessionEn
             SessionEnd::Cut(StaticCode::Paused)
         }
         LedgerError::Refused(code) => {
-            telemetry::report_call_failure("ledger.extend_live", code.as_str(), None, call);
+            telemetry::report_call_failure(LedgerOperation::ExtendLive, code.as_str(), None, call);
             SessionEnd::Failed(StaticCode::AccountingUnavailable)
         }
         LedgerError::Unavailable(cause) => {
             telemetry::report_call_failure(
-                "ledger.extend_live",
+                LedgerOperation::ExtendLive,
                 StaticCode::AccountingUnavailable.as_str(),
                 Some(cause.as_str()),
                 call,
@@ -531,7 +531,7 @@ async fn admit(
     let counted = service.refusal_counts.count_code(code);
     let allowance = if code.answers_allowance() {
         database(
-            "ledger.allowance",
+            LedgerOperation::Allowance,
             service.ledger.allowance(identity, service.now()),
         )
         .await
@@ -616,7 +616,11 @@ async fn open(
                 count_door: None,
             };
             if failure.key_account_fault {
-                telemetry::report_failure("provider.transcription", "provider_credentials", None);
+                telemetry::report_failure(
+                    Failure::ProviderTranscription,
+                    "provider_credentials",
+                    None,
+                );
             }
             let charged = settle(
                 service.clone(),
@@ -632,7 +636,7 @@ async fn open(
             )
             .await;
             let allowance = database(
-                "ledger.allowance",
+                LedgerOperation::Allowance,
                 service.ledger.allowance(&identity, service.now()),
             )
             .await
@@ -692,7 +696,7 @@ impl Live {
         source: &mut SplitStream<WebSocket>,
     ) -> SessionEnd {
         let remaining = database(
-            "ledger.allowance",
+            LedgerOperation::Allowance,
             self.service
                 .ledger
                 .allowance(&self.identity, self.service.now()),
@@ -983,7 +987,7 @@ impl Live {
         )
         .await;
         let allowance = database(
-            "ledger.allowance",
+            LedgerOperation::Allowance,
             self.service
                 .ledger
                 .allowance(&self.identity, self.service.now()),
@@ -1018,6 +1022,7 @@ impl Live {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::telemetry::Warning;
     use serde_json::{Value, json};
     use tokio_util::sync::CancellationToken;
 
@@ -1141,12 +1146,15 @@ mod tests {
         );
         let call = |code: &str, cause: Option<&str>| {
             (
-                Some("ledger.extend_live".to_owned()),
+                Some(LedgerOperation::ExtendLive.as_str().to_owned()),
                 sentry::Level::Error,
                 [
                     ("code".to_owned(), code.to_owned()),
                     ("id".to_owned(), "42".to_owned()),
-                    ("operation".to_owned(), "ledger.extend_live".to_owned()),
+                    (
+                        "operation".to_owned(),
+                        LedgerOperation::ExtendLive.as_str().to_owned(),
+                    ),
                 ]
                 .into_iter()
                 .chain(cause.map(|cause| ("cause".to_owned(), cause.to_owned())))
@@ -1168,7 +1176,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![
                 (
-                    Some("provider.fuse".to_owned()),
+                    Some(Warning::ProviderFuse.as_str().to_owned()),
                     sentry::Level::Warning,
                     std::collections::BTreeMap::from([(
                         "provider".to_owned(),

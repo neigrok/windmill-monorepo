@@ -6,7 +6,7 @@ use crate::{
     pass::PassRefusal,
     refusals::Refusal,
     results::{LastMessage, ResultEntry},
-    telemetry,
+    telemetry::{self, LedgerOperation},
     wire::{self, AllowanceResponse, StatusResponse},
 };
 use ai_domain::*;
@@ -57,7 +57,7 @@ pub async fn reject(
     }
     let allowance = if code.answers_allowance() {
         database(
-            "ledger.allowance",
+            LedgerOperation::Allowance,
             service.ledger.allowance(identity, service.now()),
         )
         .await
@@ -108,7 +108,7 @@ pub async fn allowance(State(service): State<Arc<Service>>, request: Request) ->
         return reject(&service, &identity, code, ALLOWANCE_READ).await;
     }
     match database(
-        "ledger.allowance",
+        LedgerOperation::Allowance,
         service.ledger.allowance(&identity, service.now()),
     )
     .await
@@ -149,7 +149,7 @@ pub async fn status(
         Err(code) => return reject(&service, &identity, code, CALL_READ).await,
     };
     match database(
-        "ledger.lookup",
+        LedgerOperation::Lookup,
         service.ledger.lookup(&identity.principal, &caller),
     )
     .await
@@ -193,7 +193,7 @@ pub async fn result(
         Err(code) => return reject(&service, &identity, code, CALL_RESULT).await,
     };
     match database(
-        "ledger.lookup",
+        LedgerOperation::Lookup,
         service.ledger.lookup(&identity.principal, &caller),
     )
     .await

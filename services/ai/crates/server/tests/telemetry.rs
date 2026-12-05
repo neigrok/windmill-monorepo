@@ -6,7 +6,7 @@ use ai_domain::{
 use ai_server::{
     ledger::database,
     now,
-    telemetry::{self, ProviderHealth, report_events},
+    telemetry::{self, LedgerOperation, ProviderHealth, report_events},
 };
 use ai_storage::Ledger;
 use serde_json::{Value, json};
@@ -422,14 +422,14 @@ fn a_missing_table_and_a_lost_database_report_their_own_causes_and_no_statement_
                     .unwrap();
                 control.close().await;
                 assert!(
-                    database("ledger.sweep", ledger.sweep(&[], now()))
+                    database(LedgerOperation::Sweep, ledger.sweep(&[], now()))
                         .await
                         .is_err()
                 );
                 stop.send(()).unwrap();
                 proxy.await.unwrap();
                 assert!(
-                    database("ledger.sweep", ledger.sweep(&[], now()))
+                    database(LedgerOperation::Sweep, ledger.sweep(&[], now()))
                         .await
                         .is_err()
                 );
@@ -520,9 +520,13 @@ fn a_ledger_report_repeated_within_a_minute_reaches_sentry_once_for_each_cause()
     let events = sentry::test::with_captured_events(|| {
         logs.during(|| {
             for _ in 0..3 {
-                telemetry::report_failure("ledger.settle", "owner_grant_cap", None);
+                telemetry::report_failure(LedgerOperation::Settle, "owner_grant_cap", None);
             }
-            telemetry::report_failure("ledger.settle", "owner_grant_cap", Some("restarting"));
+            telemetry::report_failure(
+                LedgerOperation::Settle,
+                "owner_grant_cap",
+                Some("restarting"),
+            );
         });
     });
     assert_eq!(
@@ -575,7 +579,7 @@ fn a_slow_statement_is_reported_by_its_own_operation_and_leaves_the_next_one_cle
                 .execute(&control)
                 .await
                 .unwrap();
-            let slow = database("ledger.prepare", ledger.prepare(&bound("slow"), now()))
+            let slow = database(LedgerOperation::Prepare, ledger.prepare(&bound("slow"), now()))
                 .await
                 .map(|_| ());
             let abandoned = tokio::time::timeout(
@@ -589,7 +593,7 @@ fn a_slow_statement_is_reported_by_its_own_operation_and_leaves_the_next_one_cle
                 .await
                 .unwrap();
             let alive = ledger.lock_alive().await;
-            let next = database("ledger.prepare", ledger.prepare(&bound("next"), now()))
+            let next = database(LedgerOperation::Prepare, ledger.prepare(&bound("next"), now()))
                 .await
                 .map(|_| ());
             control.close().await;
