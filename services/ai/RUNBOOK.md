@@ -321,12 +321,11 @@ accounting owners retry settlement. Losing the advisory-lock session disables mu
 ownership is restored. A second process cannot serve while another holds that lock. Restore the
 AI database independently using its own backup; no product database join is needed.
 
-Before admitting people, complete the roadmap's real-provider acceptance gates with explicitly
-authorized spending: text, tool continuation, schema output, truncation and disconnect checks;
-live audio rounding and billing comparison at OpenAI; production health, isolation, logs and
-Sentry; and delivery of the owner's alert rules. The price book records whether the
-transcription billing rule has been checked against a real bill. Local simulated-provider tests
-establish no claim about that bill or production alert delivery.
+Text and live transcription have each been compared with a real provider bill
+([the spec's §8.2](../../docs/foundation/ai-service.md) states the transcription rule). Before
+admitting people beyond the owner, complete the roadmap's remaining acceptance gates: production
+health, isolation, logs and Sentry, and delivery of the owner's critical alerts. Local
+simulated-provider tests establish no claim about a bill or production alert delivery.
 
 Configure alerts for `budget.threshold`, `background.hour`, `provider.fuse`, assumed accounting,
 reservation excess, owner funding refusal, provider credential refusal, `provider.text`

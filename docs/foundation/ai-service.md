@@ -1030,13 +1030,13 @@ Transcription, as the provider documents it:
   after its commit; final transcripts of different turns may arrive out of order.
 - A session accepts 24 kHz mono 16-bit PCM and lasts at most 60 minutes. `MAX_SESSION` ends one
   sooner.
-- The price is by audio duration. The provider's pages do not say whether silence or audio never
-  committed is billed, whether a turn or a session is rounded and to what, or which form of `usage`
-  this model states on a finished turn. The service charges its own count of the audio it forwarded
-  (§5.4), the plainest reading of those words, and bounds what it cannot know: every byte forwarded
-  is counted, a turn is never shorter than `MIN_TURN`, and the reservation is in whole minutes. The
-  provider's actual rule is read from a bill and recorded in the price book, and the charge then
-  follows it.
+- The price is by audio duration, and the provider's bill states the rule its pages do not: the
+  audio a session forwards, each committed turn rounded up to a whole second, silence included. The
+  service's own count (§5.4) is that rule, so its charge is the bill. On 2026-12-05 nine production
+  sessions came to 177 s: a short turn, eighteen turns over a minute, twelve one-second turns, 30 s
+  of silence, a session ended without a commit, a dropped connection and three languages. OpenAI
+  billed them $0.0501499997, and the ledger charged $0.050150002. A turn is never shorter than
+  `MIN_TURN`, and the reservation is in whole minutes.
 - The session accepts no compressed audio, so a caller sends about 48 kB a second.
 - A list of expected languages is an optional hint, and the adapter sends none. The provider's pages
   do not say how well a language nobody announced, or a change of language within a session, is
