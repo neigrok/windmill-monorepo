@@ -13,11 +13,6 @@ privacy-safe exception handler before forwarding. It preserves the server JSON 5
 standalone host's framework error response. Framework, vendor and unknown-source log bodies become a
 fixed diagnostic; only a bounded filename and line number remain.
 
-Coach history's optional `answerPreview` is response content, never a diagnostic property. Its
-owner-scoped bounded read adds no mutation or product event. Unexpected projection failures use the
-existing privacy-safe request exception boundary with the matched `/v1/gym/threads` route; no
-question, answer, thread identity, SQL or raw database exception enters that report.
-
 Each write boundary emits one `write {…}` completion record with static `operation`, bounded
 `product` and `door`, `outcome`, numeric `duration_ms` rounded to 0.01 ms, and an internally generated
 `request_id`, and `refused`, a count, on a write that refused parts of itself while the rest applied — the pointers it
@@ -69,16 +64,14 @@ account-mismatch, clock-ahead, unauthenticated and unavailable results create no
 retention is counted in `platform.retention`. No account/operation id, proof, digest or deadline
 enters these observations. OAuth admission races return the existing `login_required` or
 `invalid_grant` refusal on their existing route completion, without an Issue.
-`WriteRoutes::retire` registers the 20 retired gym write paths listed in `products/gym/routes.cpp`,
+`WriteRoutes::retire` registers the 20 retired gym write paths and the 8 routes of the server Coach's conversation
+listed in `products/gym/routes.cpp`,
 and the four writes and four reads of roadmap's own sync listed in
 `products/roadmap/routes.cpp`; `WriteRoutes::retireSocket` retires `/v1/socket`, its upgrade refused by a gate and a
 plain GET of it answered as a retired read, both under `roadmap.GET.v1.socket`. Each answers 410
 `client-update-required` before authentication with nothing behind it and emits one WARN completion with outcome
-`client-update-required`, without an Issue, and the rate limiter skips it (`retiredRoute`). MCP's `CompositeToolHost`, Coach's `AskTools` and roadmap's `ScopedToolHost`
-dispatch by their access declarations; `ScopedToolHost` refuses the tools it withholds from a run
-(`create_tree`, `list_trees`, `delete_tree`, `update_tree`) before it opens any observation, so a run
-emits only the roadmap operations listed below; an argument it withholds (`opens`) completes the tool's own
-operation as `refused`. Sync admission instruments every intent and catalog command;
+`client-update-required`, without an Issue, and the rate limiter skips it (`retiredRoute`). MCP's `CompositeToolHost`
+dispatches by the tools' access declarations. Sync admission instruments every intent and catalog command;
 it validates labels against its sealed registry, and a product refusal code (gym's `plan-logged` and `session-finished`
 on a workout plan write, `proposal-superseded` on a workout proposal out of date) completes at WARN under that
 code with no Issue; the movement and the reason stay in the result detail, off the log. `Heartbeat` and `MailSweep` cover scheduled work
@@ -114,14 +107,12 @@ account UUIDs; new completion records use no account identifier. Access paths ar
 or `unmatched`. Machine-code allowlists discard arbitrary body strings. Exception messages remain
 available only to existing application responses/storage where those contracts require them.
 
-Coach's shared `ask.run` observation spans admission, model execution and conversation persistence;
-`ask.stop` covers recovery and stop persistence. A generation the lifter stopped completes `ask.run` as
-`stopped` at the level `ok` takes, with no Issue, also when the Stop cut a model round short; a phone
-turn's stop ends in its `coach_turn` line as `state=stopped`, likewise with no Issue. Each offered write ability has its own completion.
+A phone turn's stop ends in its `coach_turn` line as `state=stopped`, with no Issue, also when the Stop cut a model
+round short. Each offered write ability has its own completion.
 Provider/model failures use fixed diagnostics. Fuse denials are classified per invocation; prior
 denials do not suppress later transport or malformed-response Issues. Usage-ledger writes have
-their own `ai.usage.record` observation, including private-loop callbacks without request context. An absent vendor key leaves the Coach POST route
-unmounted; its declaration coverage is still tested with injected fakes.
+their own `ai.usage.record` observation, including private-loop callbacks without request context. An absent vendor key leaves the Coach turn routes
+unmounted.
 
 The `/v1/events` endpoint accepts anonymous or authenticated client batches:
 
@@ -204,16 +195,15 @@ healthy events behind them still deliver. While `AMPLITUDE_API_KEY` is unset, th
 `forwarded_at` stays null without errors or retries. A sandbox purchase costs its buyer nothing; it is recorded
 with `environment: sandbox`, and analysis of subscribers excludes it by that property.
 
-The inventory has 91 HTTP write registrations: REST platform 27, roadmap 13 (four of them retired paths of roadmap's own
-sync), gym 33 (20 of them retired paths), journal 11, probe 2; sync 3; MCP transport 2. Excluding the two dev routes
-leaves 89 production HTTP operations. MCP has one write operation
-per write tool in the tables below, and a compatibility alias shares its canonical operation. Coach
-has ask's operations and one per gym ability and per roadmap ability a tend is offered, each in the
-tables below. The catalogs have twenty-two production commands (gym 9, journal 2, roadmap 11: five of its own and
+The inventory has 90 HTTP write registrations: REST platform 27, roadmap 12 (four of them retired paths of roadmap's own
+sync), gym 33 (25 of them retired paths), journal 11, probe 2; sync 3; MCP transport 2. Excluding the two dev routes
+leaves 88 production HTTP operations. MCP has one write operation
+per write tool in the tables below, and a compatibility alias shares its canonical operation. A Coach
+turn's operations are in the tables below. The catalogs have twenty-two production commands (gym 9, journal 2, roadmap 11: five of its own and
 the engine's three captures and three restores), plus
-fourteen probe commands. Background coverage includes 26 scheduled/stage
+fourteen probe commands. Background coverage includes 23 scheduled/stage
 operations plus sync publication, Amplitude forwarding, server-event forwarding confirmation and the AI usage ledger
-(30 background operations). Server-origin entry points include the gym door, ServerCall metadata, session refresh,
+(27 background operations). Server-origin entry points include the gym door, ServerCall metadata, session refresh,
 signup fork and the erasure of an account a sign-in finds past its grace.
 
 The HTTP coverage test enumerates every source registration, rejects alternate registration APIs,
@@ -259,7 +249,6 @@ listed separately because their only server writes are authentication refresh or
 | `POST /v1/trees/{id}/fork` (roadmap; rest) | `roadmap.POST.v1.trees.id.fork` | completion; bounded refusal or result; `not-a-root` for a subtree's id; `bad-request-id` for a request key that could name a part or runs past 128 characters; `busy` (503) for a fork the engine could not take now and `request-conflict` (409) for a key sent before with another fork | unexpected |
 | `PUT /v1/trees/{id}/og-image` (roadmap; rest) | `roadmap.PUT.v1.trees.id.og.image` | completion; bounded refusal or result | unexpected |
 | `PUT /v1/trees/{id}/og-video` (roadmap; rest) | `roadmap.PUT.v1.trees.id.og.video` | completion; bounded refusal or result | unexpected |
-| `POST /v1/trees/{id}/tend` (roadmap; rest) | `roadmap.POST.v1.trees.id.tend` | completion; bounded refusal or result. A refused run answers 200 and its line carries the refusal at WARN — `prompt-empty`, `prompt-too-long`, `not-enabled`, `no-such-tree` (absent or private), `not-yours`, `nobodys-tree`, `out-of-allowance`, `out-of-budget` — and starts no `roadmap.tend.run` | unexpected |
 | `PATCH /v1/reminders` (roadmap; rest) | `roadmap.PATCH.v1.reminders` | completion; bounded refusal or result | unexpected |
 | `POST /v1/reminders/pause` (roadmap; rest) | `roadmap.POST.v1.reminders.pause` | completion; bounded refusal or result | unexpected |
 | `POST /v1/reminders/unsubscribe` (roadmap; rest) | `roadmap.POST.v1.reminders.unsubscribe` | completion; bounded refusal or result | unexpected |
@@ -284,15 +273,12 @@ listed separately because their only server writes are authentication refresh or
 | `DELETE /v1/gym/notes/{id}` (gym; rest; retired) | `gym.DELETE.v1.gym.notes.id` | completion; `client-update-required` | none: expected refusal |
 | `PUT /v1/gym/bodyweight/{dateLocal}` (gym; rest; retired) | `gym.PUT.v1.gym.bodyweight.datelocal` | completion; `client-update-required` | none: expected refusal |
 | `DELETE /v1/gym/bodyweight/{dateLocal}` (gym; rest; retired) | `gym.DELETE.v1.gym.bodyweight.datelocal` | completion; `client-update-required` | none: expected refusal |
-| `PUT /v1/gym/threads/{thread}/attachments/{id}` (gym; rest) | `gym.PUT.v1.gym.threads.thread.attachments.id` | completion; bounded refusal or result | unexpected |
-| `POST /v1/gym/threads/{thread}/generations/{request}/stop` (gym; rest) | `gym.POST.v1.gym.threads.thread.generations.request.stop` | completion; bounded refusal or result | unexpected |
-| `DELETE /v1/gym/threads/{id}` (gym; rest) | `gym.DELETE.v1.gym.threads.id` | completion; bounded refusal or result | unexpected |
 | `POST /v1/gym/sessions/{id}/share` (gym; rest) | `gym.POST.v1.gym.sessions.id.share` | completion; bounded refusal or result | unexpected |
 | `DELETE /v1/gym/sessions/{id}/share` (gym; rest) | `gym.DELETE.v1.gym.sessions.id.share` | completion; bounded refusal or result | unexpected |
 | `POST /v1/gym/sessions/{id}/corrections` (gym; rest; retired) | `gym.POST.v1.gym.sessions.id.corrections` | completion; `client-update-required` | none: expected refusal |
 | `POST /v1/gym/log-shares` (gym; rest) | `gym.POST.v1.gym.log.shares` | completion; bounded refusal or result | unexpected |
 | `DELETE /v1/gym/log-shares/{id}` (gym; rest) | `gym.DELETE.v1.gym.log.shares.id` | completion; bounded refusal or result | unexpected |
-| `POST /v1/gym/ask` (gym; rest) | `gym.POST.v1.gym.ask` | completion; bounded refusal or result | unexpected |
+| `POST /v1/gym/ask`, `GET /v1/gym/threads`, `GET` and `DELETE /v1/gym/threads/{id}`, `PUT` and `GET /v1/gym/threads/{thread}/attachments/{id}`, `POST /v1/gym/threads/{thread}/generations/{request}/stop` and `POST /v1/gym/threads/{thread}/generations/{request}/routines/{operation}/confirm` (gym; rest; retired) | `gym.POST.v1.gym.ask`, `gym.GET.v1.gym.threads`, `gym.GET.v1.gym.threads.id`, `gym.DELETE.v1.gym.threads.id`, `gym.PUT.v1.gym.threads.thread.attachments.id`, `gym.GET.v1.gym.threads.thread.attachments.id`, `gym.POST.v1.gym.threads.thread.generations.request.stop`, `gym.POST.v1.gym.threads.thread.generations.request.routines.operation.confirm` | completion; `client-update-required` | none: expected refusal |
 | `POST /v1/gym/coach/turns` (gym; rest) | `gym.coach.turn.open` | completion; bounded refusal before the stream (`coach-*` — among them `coach-turn-stopped` at 409 for an open whose Stop came first, which ran no round — `anonymous_ai_unavailable` at 503 and every allowance code log as the code; the allowance codes answer 429), or the stream | unexpected; `coach-vendor-error` and `ai_accounting_unavailable` are failures |
 | `POST /v1/gym/coach/turns/{turnId}/results` (gym; rest) | `gym.coach.turn.results` | completion; bounded refusal (`coach-bad-request`, `coach-turn-unknown`, `coach-turn-order`) or result | unexpected |
 | `POST /v1/gym/coach/turns/{turnId}/stop` (gym; rest) | `gym.coach.turn.stop` | completion; bounded refusal (`coach-turn-unknown`, which leaves the tombstone an open of that id meets) or result | unexpected |
@@ -397,7 +383,7 @@ listed separately because their only server writes are authentication refresh or
 | Roadmap's binding recording a deed in `tree_ops` inside an admission (`products/roadmap/sync/PgRoadmap`, `PgDeeds`) | `roadmap.activity.record` | ERROR report `seq-taken` only, at the admission's door and request: a row already holds the roadmap's seq, so the deed is lost and the intent still lands. A deed that writes leaves no line of its own; its admission's `sync.admit` line is the write's. No report carries a tree id, a gesture id or a label | the `seq-taken` report |
 | `Admission::commitAndPublish` committed change publication | `sync.publish` | completion; bounded refusal or result | unexpected |
 | `GymDoor::execute` (engine writes from MCP, Coach, `POST /v1/gym/sessions/import`, Coach conversation deletion, a dropped Coach turn's message and the lazy close of a stale workout; `proposeWorkout`, which only the ability corpus calls, included) | `gym.server_call` | completion; actual call result, expected training refusal, and a door's refusal before admitting: `append` (`load-floor`, `clock-ahead`), `appendSets` and an entered `importSession` (`load-floor`), `finish` (`unknown-record`, `bad-instant`), `createRoutine` (`id-taken`, `unknown-exercise`, `load-floor`), `propose` and `proposeRemoval` (`unknown-record`, `no-change`, `id-taken`, `id-reused`, `unknown-exercise`, `load-floor`), `proposeWorkout` (`unknown-record`, `no-plan`, `id-reused`, `no-change`, `id-taken`, `load-floor`) | unexpected |
-| `RoadmapDoor::run` (roadmap's engine writes: the MCP roadmap tools, tending through them, `POST /v1/trees/{id}/fork` and the fork at sign-up) | `roadmap.server_call` | completion at the calling door (`mcp`, `rest`, `background`); `unchanged` for a call answered its stored reply under its requestId; `busy` when the door's queue is full, a scope stayed locked or the call is still running, nothing written; an engine refusal is the `sync.admit` line's | unexpected |
+| `RoadmapDoor::run` (roadmap's engine writes: the MCP roadmap tools, `POST /v1/trees/{id}/fork` and the fork at sign-up) | `roadmap.server_call` | completion at the calling door (`mcp`, `rest`, `background`); `unchanged` for a call answered its stored reply under its requestId; `busy` when the door's queue is full, a scope stayed locked or the call is still running, nothing written; an engine refusal is the `sync.admit` line's | unexpected |
 | `ServerCall::admit` / `admitBuilt` invalid dedupe id | `sync.server_call.admit` | completion; bounded refusal or result | log only |
 | `ServerCall::finish` dedupe metadata write | `sync.server_call.finish` | completion; bounded refusal or result | unexpected |
 | `Admission::storedAnswer` / `callAnswer` call digest disagreement | `sync.call.digest` | completion; expected digest conflict | log only |
@@ -408,22 +394,6 @@ listed separately because their only server writes are authentication refresh or
 | `WorkerPool::post` refused for a full queue (`sync`, `ai-installation-http`, `ai-pass-http`, `subscription-claim`) | `worker_pool.saturated` | none; the caller answers 503 | once per five minutes per pool |
 | `ReplicaPush::bind` transient failure | `sync.push.bind_unavailable` | none; the push answers 503 `unavailable` | once per five minutes |
 | `SyncService::push` recording a push answered 200 as the replica of the session it was served through (`sessions.sync_replica`, which `GET /v1/me` answers) | `sync.push.session_replica` | DEBUG completion `ok` under the push's request id when the session's replica changed, none when the session already held it; WARN `session-absent`, no Issue, when no session of the push's account has the digest it was served through, gone since it was resolved or another account's, so a miss on every push shows as a line on every push; ERROR `failed` when the write throws. In each, the push is still answered with what it admitted, its `sync.push` completion still `ok`. No replica id, session digest or token on the line or the report | unexpected: the push's one report, with the exception type |
-| `products/gym/application/AskService.cpp ask admission + generation/thread persistence` (coach) | `ask.run` | completion; bounded stage outcome | unexpected |
-| `products/gym/application/AskService.cpp stop` (coach) | `ask.stop` | completion; bounded stage outcome | unexpected |
-| `products/gym/application/AskService.cpp AskTools dispatcher + recovery` (coach) | `gym.create_routine` | completion; draft prepared, catalog or slot refusal, `refused` when the asking client does not review drafts | unexpected |
-| `products/gym/adapters/http/ThreadsApi.cpp confirmRoutine` | `gym.coach.routine.confirm` | completion; `ok` (saved, or already saved by an earlier or overlapping confirmation), `http_400`, `http_401`, `coach-draft-not-found` (404), `ask-generation-active` or `routine-save-in-progress` (409), `coach-draft-invalid` (422), `gym-engine-busy` or `gym-engine-unavailable` (503) | unexpected |
-| `products/gym/application/AskService.cpp AskTools dispatcher + recovery` (coach) | `gym.update_exercise` | completion; bounded validation or unknown exercise refusal | unexpected |
-| `products/gym/application/AskService.cpp AskTools dispatcher + recovery` (coach) | `gym.save_note` | completion; bounded stage outcome | unexpected |
-| `products/gym/application/AskService.cpp AskTools dispatcher + recovery` (coach) | `gym.propose_routine_change` | completion; bounded stage outcome | unexpected |
-| `products/gym/application/AskService.cpp AskTools dispatcher + recovery` (coach) | `gym.propose_routine_removal` | completion; bounded stage outcome | unexpected |
-| `products/roadmap/application/ScopedToolHost.cpp dispatcher` (coach) | `roadmap.create_node` | completion; bounded stage outcome | unexpected |
-| `products/roadmap/application/ScopedToolHost.cpp dispatcher` (coach) | `roadmap.delete_node` | completion; bounded stage outcome | unexpected |
-| `products/roadmap/application/ScopedToolHost.cpp dispatcher` (coach) | `roadmap.add_kind` | completion; bounded stage outcome | unexpected |
-| `products/roadmap/application/ScopedToolHost.cpp dispatcher` (coach) | `roadmap.remove_kind` | completion; bounded stage outcome | unexpected |
-| `products/roadmap/application/ScopedToolHost.cpp dispatcher` (coach) | `roadmap.update_kind` | completion; bounded stage outcome | unexpected |
-| `products/roadmap/application/ScopedToolHost.cpp dispatcher` (coach) | `roadmap.import_subgraph` | completion; bounded stage outcome; `opens-a-tree` when the graft changed nothing and its `progress[]` recorded no mark and had at least one refused as on a node that opens a tree | unexpected |
-| `products/roadmap/application/ScopedToolHost.cpp dispatcher` (coach) | `roadmap.update_nodes` | completion; bounded stage outcome; `opens-a-tree` when the marks are the call, recorded none and had at least one refused as on a node that opens a tree | unexpected |
-| `products/roadmap/application/ScopedToolHost.cpp dispatcher` (coach) | `roadmap.change_edges` | completion; bounded stage outcome | unexpected |
 | `platform/application/RetentionSweep.h via platform/application/Heartbeat.h` (background) | `background.retention` | completion; bounded stage outcome | unexpected |
 | `products/roadmap/application/ReminderSweep.cpp via platform/application/Heartbeat.h` (background) | `background.reminder` | completion; bounded stage outcome | unexpected |
 | `products/journal/application/NudgeSweep.cpp via platform/application/Heartbeat.h` (background) | `background.journal-nudge` | completion; bounded stage outcome | unexpected |
@@ -444,9 +414,6 @@ listed separately because their only server writes are authentication refresh or
 | `platform/subscriptions/GrantSweep.cpp deliver` via `OwedSweep.h attempt` (background, on its own thread: a pass soon after a page that left a grant owed commits, 10 s after start, then every minute, each taking at most 20 grants under the sweep's lock: those owed and due, every running period's grant among them once after the first apply of `db/schema.sql`'s step `period_grants_owed_for_ai_grant_starts`, which the `migrate` one-shot logs as a `NOTICE` reading `period_grants: N grants of running periods owed to the AI service again`, then, with room left, those of a running period settled 24 h ago or more, whatever the service answered, every Close before any Fund, then by period start and the statement that recorded the grant; a pass ends between attempts once the server is told to stop, and the door ends the call in flight. With `AI_INTERNAL_URL` and `AI_FUNDING_SECRET` unset one INFO `subscriptions: the AI service's grants door is off (…)` line says so at start, and set one INFO `subscriptions: each paid period's grant is brought to the AI service until it takes it, every 60 s` line) | `subscription.grant.deliver` for an attempt at the AI service's grants door: the grant claimed (nothing known of the service until its answer is written), then Fund, Reopen where it answers `replay`, or Close at the earliest of the period's end, its refund and its account's erasure; and `unattempted` for a pass that can attempt nothing | one completion per attempt, door `background`, under a request id of its own, labelled `step` (`fund`, `reopen`, `close`) with the door's answer as its `code` (`ok`, `replay`, `conflict`, `not_found`, `400`, `401`, a 5xx, `timeout`, `unreachable`, `network`, `tls`, `malformed`, `stopping`, `reference`): `funded`, `closed` (INFO) and `unchanged` (INFO, a close of a reference the service funded nothing under, asked again each day while the period runs), the answer written whatever the row became; `conflict` (WARN), the service holds the period's reference under another account or period and funded nothing, asked again each day; `moved` (WARN), the answer written while a page made the row want something else, which stays owed and is due at once; `held` (WARN, `code` `held`), the grant's row held by a page past a 500 ms wait, or a deadlock with one, left to the next pass; `owed` (WARN) for an answer that says nothing of the service, its attempt counted and the next due after a wait that doubles from one minute to at most an hour, beside one WARN `subscription grant: a paid period's grant is still owed to the AI service (step=… answer=… attempt=N)` line, the pass ending where the door gave no answer; `failed` (ERROR) with `code` `claim` or `write`, which ends the pass; `unattempted` (WARN, `code` `door_off` or `locked`, label `owed`, the count) when the door is off or another session holds the lock and grants have been owed five minutes, then hourly, beside one WARN `subscription grant: no grant can be brought to the AI service (cause=… owed=N)` line. An erased account's grant is removed once the service has taken its Close. No line or report carries an account id, a period id, the funding secret or a body; the period id travels only in the request's path | `conflict`: a Sentry event at level warning under `subscription.grant.deliver`, outcome `conflict`, tag `step`, the first time a grant meets it. `owed`: an Issue at level error under `subscription.grant.deliver`, outcome `owed`, tagged `step`, `answer` and `attempt`, once the grant has been owed five minutes and then at most once an hour. `unattempted`: an Issue tagged `cause` and `owed`, on the same pace. `failed`: unexpected, with the exception type; a pass that cannot read the owed grants fails `background.subscription-grants` |
 | `platform/application/MailSweep.h + ReminderSweep.cpp` (background) | `roadmap.reminder.sweep` | completion; bounded stage outcome | unexpected |
 | `platform/application/MailSweep.h + ReminderSweep.cpp` (background) | `roadmap.reminder.sweep.slot` | completion; bounded stage outcome | unexpected |
-| `products/roadmap/application/TendingService.cpp execute` (background) | `roadmap.tend.run` | completion; bounded stage outcome | unexpected |
-| `platform/infra/main.cpp startup orphaned tending runs` (background) | `roadmap.tend.reap` | completion only for reaped runs or failure | unexpected |
-| `products/roadmap/adapters/llm/AnthropicAgent.cpp` (background) | `roadmap.tend.model` | completion; bounded stage outcome | unexpected |
 | `platform/application/MailSweep.h + NudgeSweep.cpp` (background) | `journal.nudge.sweep` | completion; bounded stage outcome | unexpected |
 | `platform/application/MailSweep.h + NudgeSweep.cpp` (background) | `journal.nudge.sweep.slot` | completion; bounded stage outcome | unexpected |
 | `products/journal/application/EchoSweep.cpp run` (background) | `journal.echo.sweep` | completion per pass; bounded stage outcome, with `code` naming the word that ended the pass early (the AI service's refusal for itself, no answer, or a refused pass) when one did. The pass is one request: its pages' completions share its `request_id` | unexpected; one Issue a pass at most, the first its pages report |
@@ -494,7 +461,6 @@ listed separately because their only server writes are authentication refresh or
 | `GET /v1/subscription` (`platform/subscriptions/SubscriptionApi.cpp`, read from the entitlement copy) | `subscription.read` | HTTP status via access log, and an ERROR completion `failed` when the copy cannot be read, answered 503 `subscription_unavailable`; no entitlement, store, account or address in telemetry | `failed`: unexpected, with the exception type |
 | `POST /v1/subscription/app-store/claims` (`platform/subscriptions/SubscriptionApi.cpp claimAppStore`: a compact JWS of at most 32 KiB forwarded to the service's internal claim door under the session's account by `SubscriptionServiceClient::claim`, an account's claims one at a time on the four `subscription-claim` worker threads, then a wait of at most 5 s for the follower to bring the copy to the claim's seq; an address is held to 20 claims a minute) | `subscription.claim` | one completion per claim, product `platform`, door `rest`: `ok` (INFO), answered 200 from the copy once it holds the claim; `copy_behind` (WARN), answered 202, the service recorded the claim and the wait ran out; the service's refusal code at WARN: `invalid_transaction`, `bound_to_another_account`, `account_erased` (answered 401), `too_large` (its 413, answered 400), and for its 503s `unavailable`, `store_unavailable`, `store_api_unavailable` and `timeout`, the request it gave up on itself; the door's own refusals at WARN, before the service is asked: `http_401` for a caller not signed in, `malformed` for a body that holds no compact JWS of at most 32 KiB, `unconfigured` while the follower is off, `busy` when the account already has four claims taken or the claim's threads take no more, `expired` for a claim still waiting to be taken 25 s on, `stopping` for one waiting when the process is told to stop; `rate_limited` (WARN, 429) from the per-address limit; `unanswered_<answer>` (WARN) when the service gave no answer the contract describes (`timeout`, `unreachable`, `network`, `tls`, `bad-reply`, an HTTP status, `malformed`); `failed` (ERROR) when the copy cannot be read after the claim. Every 503 answers `subscriptions_unavailable`, which the access log reads as a refusal on this route. No line or report carries the signed transaction, a transaction id, an account id or a seq | `failed`: unexpected, with the exception type. `subscription.claim.unanswered` (`answer=<answer>`, `413` for the service's) once per answer per five minutes, under the request id of the claim that met it first. `subscription.claim.seq_unreached` (`cause=past_the_ledger`) once per five minutes when the service answered a seq past the newest event of the ledger a read begun after the claim found the copy caught up with. A full queue also files `worker_pool.saturated` (`pool=subscription-claim`) once per five minutes, as an Issue |
 | The paid line at start (`platform/infra/main.cpp`, `SUBSCRIPTIONS_PURCHASABLE_STORES`) | `subscription.paid_line` | one ERROR `subscriptions: SUBSCRIPTIONS_PURCHASABLE_STORES names a store the paid line cannot open; it stays closed` line when the variable names a store outside `app_store` and `play_store`, `paddle` included; the server starts and keeps that store closed. Neither the line nor the report carries the value | one report per start, detail `unknown_store` |
-| Coach JSON/SSE allowance refusal | `ask.run` | bounded `subject_exhausted`, `free_day_exhausted`, `free_month_exhausted`, `concurrency_exhausted` or `debt_outstanding` | expected refusals create no Issue |
 
 The pass feature declares its metadata schema and route policy. The shared write observer enforces
 bounded labels and reserved fields; the final response boundary applies the route’s `no-store`
@@ -505,7 +471,7 @@ MCP accepts unprefixed tool aliases; completions use canonical operations
 `process.shutdown` with the same privacy rules.
 
 USD allowance mode adds backend admission, funding, permanent installation binding and owner-email alert
-steps. Existing user-visible Coach/tending events continue through `/v1/events`; Coach displays
+steps. Existing user-visible Coach events continue through `/v1/events`; Coach displays
 read the exact USD allowance contract. Dedicated Usage screens remain separate work. Every budget queues 50/80/95% settled-plus-held threshold crossings
 atomically to the durable outbox. Alert email contains scope, funding source and numeric totals,
 but no account/device identifiers or user content; the configured owner email is never telemetry.
@@ -519,12 +485,8 @@ An unfunded variance retains overrun debt and produces a static `ai.budget.settl
 settlement replay does not
 repeat the report. Neither path logs request content, token-estimator inputs or raw provider data.
 
-## Signed-in Gym routine setup
-
-Coach's `ask.run` observation covers setup admission, model turns and terminal persistence. `gym.ask_setup_details` logs the typed question write with `ok` or `refused`; unexpected storage failures report under that static operation. Its text, choices and IDs never enter logs. Coach's `gym.create_routine` completion covers draft preparation, recovery, replay and the expected catalog, immutable-slot and cap refusals; a draft writes nothing through GymDoor. A generation whose client does not review drafts (`routineReview`) is never offered the tool, and a call to it completes `refused`. Confirmation logs the route's `gym.coach.routine.confirm` line; the save runs on the upload pool under the route's request id, so GymDoor's `gym.server_call` and the engine's `sync.admit` lines carry the same request id, and no `gym.create_routine` line is written. Every confirmation refusal code is on the refusal allowlist and logs without an Issue; an unexpected failure reports once under the request. Stop and later allowance failures retain the existing static operations, pending drafts and factual creation receipts.
-
-Routine setup refuses writes outside its focused tool catalog before any action is persisted. Those attempts retain the tool's static `gym.<tool>` completion with `refused` and create no Issue.
+## Gym setup and workout events
 
 Native setup emits `gym_setup_step` through `/v1/events`, with `screen:coach` and the bounded action labels `shown`, `screenshot`, `describe`, `build_manually`, `clarify`, `drafts_rejected`, `open_routine`, `routines_saved`, `keep_routines`, `photo_selected`, `photo_removed`, `review_routines`, `review_closed`, `save_routines`, `sign_in`, `connect`, or with `screen:receipt` and `action:keep` (the phone's first signed-out receipt). A failed save includes `outcome:failed`. Client validation excludes questions, option values, routine names and allowance amounts. The product-neutral intake stores and forwards the accepted event using its existing batch observation.
 
-Native workout adjustments emit `gym_workout_adjusted` with `screen:workout`, `field:weight|reps` and `outcome:ok|failed`. Movement edits emit `gym_exercise_updated` with `screen:movement`, `action:rename|equipment` and `outcome:ok|refused|failed`. Web, iOS and Android routine confirmation emits `gym_coach_routine_confirm` with `outcome:started|saved|refused|failed`: `refused` when the server answers 4xx, `failed` for a 5xx or no answer. These events contain no exercise IDs, names, entered loads, reps, drafts or user text. Client schemas constrain the labels; the product-neutral intake preserves them and supplies platform attribution.
+Native workout adjustments emit `gym_workout_adjusted` with `screen:workout`, `field:weight|reps` and `outcome:ok|failed`. Movement edits emit `gym_exercise_updated` with `screen:movement`, `action:rename|equipment` and `outcome:ok|refused|failed`. These events contain no exercise IDs, names, entered loads, reps, drafts or user text. Client schemas constrain the labels; the product-neutral intake preserves them and supplies platform attribution.

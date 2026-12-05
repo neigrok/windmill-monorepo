@@ -128,7 +128,7 @@ One status per node is structural. "Complete only when every prerequisite is com
 recorded either way and the outcome reports `prerequisitesMet` so a surface can warn. `outOfOrder` is the marker's
 word that the inversion was meant. A step that opens a tree of the writer's, or owns a subtree, takes no mark of its
 own: MCP answers such a mark refused under `opens-a-tree` and records the call's other marks
-(`ToolErrorContractTest`, `ScopedToolHostTest`).
+(`ToolErrorContractTest`, `WireCorpusTest`).
 
 ## Convergence
 
@@ -145,7 +145,7 @@ replica's push are admitted on the same records, and replicas never merge with e
 
 ### Commands
 
-`Command` is the door's planning vocabulary for MCP and tending: `TreeRoom::applyCommand` applies one at the room's
+`Command` is the door's planning vocabulary for MCP: `TreeRoom::applyCommand` applies one at the room's
 next stamp, and `applyCommands` several as one edit under one stamp. `CreateNode` and `AnnotateNode` carry the tree a
 node `opens` as an optional: unset leaves the pointer, set writes it, and `""` clears it. MCP `create_node` always sets
 it, `""` when the call names no tree. Neither reaches a step that owns a subtree, whose pointer takes no write
@@ -258,9 +258,6 @@ authentication or parsing (`WriteRoutes::retire`, `retireSocket`), each logged u
 | GET | `/v1/trees/{id}/activity` | |
 | PUT | `/v1/trees/{id}/og-image` | |
 | PUT · GET | `/v1/trees/{id}/og-video` | |
-| POST | `/v1/trees/{id}/tend` | |
-| GET | `/v1/tend/{runId}` | |
-| GET | `/v1/tending` | |
 | GET · PATCH | `/v1/reminders` | |
 | POST | `/v1/reminders/pause` | |
 | POST | `/v1/reminders/unsubscribe` | |

@@ -3,7 +3,7 @@ import SyncCore
 // §6.1 admit(origin, intent) → Result over the model's tables, as an ordered, fail-fast pipeline. A refusal leaves
 // the tables as they were (step R's rollback); push and request bookkeeping belong to the caller (§6.2, §6.3).
 
-// D-23 where an intent comes from: a replica's push, or the server (MCP, REST, tending, internal commands).
+// D-23 where an intent comes from: a replica's push, or the server (MCP, REST, internal commands).
 public enum IntentOrigin: Sendable, Hashable {
   case replica(account: String, replica: String, n: Int64)
   case server(account: String, requestId: String?)

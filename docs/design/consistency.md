@@ -1401,7 +1401,7 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   3 trees on this device*) where 28.44 has a caption; the closing line beside Cancel from 744px and above the field on
   phones; an empty tree reads *No steps · on this device* as the signed-in picker says *No steps*, where 28.44 has *No
   steps yet*. Attach waits while the chosen row is the tree the step opens already, as in the signed-in picker; 28.60
-  and 28.67 draw it ready. 28.60's row carries Ask AI, which a device with nobody signed in does not offer and 28.43
+  and 28.67 draw it ready. 28.60's row carries Ask AI, which the room does not offer and 28.43
   does not draw. The boards behind (28.43, 28.45) do not draw the guide's Add guide entry, which stands there as on
   any owner's tree, and draw a Coach field on phones.
 - **Section 28 · signed out on the trees of this device, states with no board.** A device with no other tree: *You
@@ -1465,12 +1465,6 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   [evidence log](roadmap-web-reconciliation.md) and linked from the [flow index](../index.md#roadmap--web).
   🚀 marks source/runtime reconciliation; runtime limits are separate. Native graphs and SwiftShader
   captures do not establish WebGL lighting, animation timing or real-GPU performance.
-- **Web AI failure recovery.** Ask AI closes on submit on desktop and phone; `useRoomTend` keeps the
-  sentence while the run continues. Failure reopens Ask AI with that sentence unless the user explicitly
-  dismissed it during the run, in which case the next opening restores it. The toast copy is unchanged.
-  Update the Figma Tend drawings ([desktop](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=185-152),
-  [phone](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=185-194)) to show failure reopening
-  with the sentence and recovery after a mid-run dismissal.
 - **Published web input sizing.** The imported Design System Input field imposes 100px minimum height,
   while ForkDoor uses 46px. The product drawing uses an explicitly named local source adapter. The
   library owner should correct the primitive sizing before replacing that adapter with an instance.

@@ -224,7 +224,7 @@ to 8.60:1 (milestone). The light milestone is gold 600 (`#A17822`), not the web'
   showing twelve and *Show all N*.
 - **The kind rail is the row's leading symbol**, tinted by kind: a ring for Up next, a lock for Locked, a
   check for Done.
-- **Coach replaces Ask AI**, and lives at the foot of the open screen.
+- **Coach is the roadmap's AI**, and lives at the foot of the open screen.
 - **Renaming and deleting a roadmap, and managing kinds, are on the phone**; the web's phone has none of
   the three. A deleted roadmap is held nine seconds with *Undo*; the web deletes at once.
 - **Kind is a pushed list** of the six hues, the named kinds first with their descriptions, and Kinds is a

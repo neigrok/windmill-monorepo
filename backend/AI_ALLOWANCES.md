@@ -59,14 +59,10 @@ the locked budget transaction chooses the largest affordable output cap between 
 configured maximum, reserving the full selected output cost plus the conservative input estimate.
 The 1,024-token floor is Coach policy, not a provider API minimum. Insufficient capacity for that
 floor refuses dispatch. Configuration accepts only decimal integers from 1,024 through 8,000;
-invalid values refuse startup. The model is Opus 5 for Ask and for a phone turn on a bound seat; a
+invalid values refuse startup. The model is Opus 5 for a phone turn on a bound seat; a
 phone turn on an anonymous seat runs on Sonnet 5 with the onboarding effort and a 2,000-token
-ceiling. A provider response
-that reaches the output cap is a failed generation with its incurred usage reconciled and any
-durable routine receipts retained.
-Routine setup offers only its eight relevant history, notes, catalog, routine and clarification
-tools. This reduces repeated input while preserving the conservative request estimate; ordinary
-Coach conversations retain the full tool catalog.
+ceiling. A turn whose round reaches the output cap completes marked truncated, with its incurred usage
+reconciled.
 
 Subscription funding comes from one door, and a subscription status or entitlement alone funds
 nothing. The subscription service's feed funds one grant for each production period recorded under
@@ -132,7 +128,7 @@ can clear that liability while retaining actual spend. Periods and grants remain
 month or grant does not fund an old call. Historical debt and in-flight calls continue to affect
 admission after a new funded period begins. Replaying settlement changes and reports nothing.
 
-A round this server stops on purpose — Coach's Stop, a phone turn's stop, a stopping server — is
+A round this server stops on purpose — a phone turn's stop, a stopping server — is
 not ambiguous. It settles at once at what it used, and its slot frees at once: the input the
 vendor reported when the message began, plus the output streamed so far. The output is the
 vendor's own count when one arrived, or, when larger, the stream counted as the request estimate
@@ -172,9 +168,7 @@ at least once; the provider receives a stable idempotency key.
 
 ## Provider coverage and rollout limits
 
-Enabled mode covers each Claude round in gym Coach and roadmap tending, and each Journal Talk
-transcription. Roadmap's customer request-count quota is disabled in this mode; its read
-contract names USD and links the shared allowance endpoint.
+Enabled mode covers each Claude round in gym Coach and each Journal Talk transcription.
 
 Anonymous Gym Coach previews use the authenticated installation path described below, and so does
 a phone Coach turn opened under an installation credential: every round of a turn (operation
@@ -239,8 +233,8 @@ the hold until it lapses. A positive remaining balance still does not promise th
 request can fit. For example, an Opus 5 request with an 8,000-token output cap reserves $0.20 for output alone,
 more than the balance of an allowance with $0.10 left.
 Anonymous previews use Sonnet 5 with a bounded input, one provider request and an affordable
-output cap, and an anonymous phone turn runs every round on Sonnet 5 the same way. Signed-in Coach,
-Ask and bound phone turns alike, uses Opus 5.
+output cap, and an anonymous phone turn runs every round on Sonnet 5 the same way. A bound phone turn
+uses Opus 5.
 
 ## Installation credentials and network admission
 
@@ -314,20 +308,13 @@ when its cost is confirmed, at most 10 minutes after its call began.
 Coach JSON and SSE preserve expected allowance refusal codes and metadata. A request too large
 for positive remaining capacity is distinguished from a fully used allowance by the allowance
 object: a turn's refusal body and the `error` frame of a turn an allowance code ended both carry it,
-with the frame's budget code and the object's own read code side by side. Stored generations
-carry `allowanceRefusal` as a historical refusal snapshot; an accepted retry clears it, while a
-refused retry updates it. The same failed request id may retry after capacity recovers.
+with the frame's budget code and the object's own read code side by side.
 
-Coach SSE uses the same asynchronous polling flow for both transports. Persistent HTTP/1.1
-connections receive incremental snapshots. HTTP/1.0 or a `Connection: close` request waits for
-one buffered SSE frame: an error with its status and metadata, or a terminal generation snapshot.
-Reconnecting to a running request also waits for a terminal result; it does not return a running
-snapshot and close. Both paths invoke the same admission and generation service; an expected
-admission refusal sends no provider call.
+A turn streams its frames over a persistent HTTP/1.1 connection. HTTP/1.0 or a `Connection: close`
+request receives one body holding every frame, sent when the turn ends.
 
 The `ai_usage` table and existing Amplitude mirror remain reporting surfaces, not the enabled
-admission authority. Disabled mode retains the legacy trailing account window and product request
-quotas. Enabling the durable ledger does not invent reservations for earlier usage rows.
+admission authority. Disabled mode retains the legacy trailing account window. Enabling the durable ledger does not invent reservations for earlier usage rows.
 
 ## Structure observations and remaining work
 
@@ -341,12 +328,12 @@ quotas. Enabling the durable ledger does not invent reservations for earlier usa
   actual usage; let original funding absorb covered variance while retaining unfunded overrun
   debt and ambiguous holds until they lapse. Do not promise a hard cost ceiling. Choose model/output
   settings that can fit the intended tier.
-- The account, Coach and tending clients need exact USD, held amounts, distinct allowance periods
+- The account and Coach clients need exact USD, held amounts, distinct allowance periods
   and bounded refusal recovery. Figma still contains question and credit figures.
 - Subscription and owner grants share one ledger. Nonoverlap is enforced within each source, and
   a current subscription grant takes priority over the owner grant. No subscription-status funding
   fallback should be introduced.
 - The permanent device relation lets account reads include associated anonymous cost without
   copying spend into a second ledger or creating transfer/refund arithmetic.
-- Keep connection-specific SSE delivery at the HTTP edge. Buffered and incremental responses
-  share the same admission policy, refusal payload and durable generation state.
+- Keep connection-specific SSE delivery at the HTTP edge. Buffered and incremental responses carry
+  the same frames of one turn.

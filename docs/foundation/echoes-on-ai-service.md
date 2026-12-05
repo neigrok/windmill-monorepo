@@ -20,8 +20,7 @@ signs for itself, the budgets that pay, what an answer does to the work, and wha
 longer does for Echoes.
 
 **Out of scope:** What Echoes shows a person. The embedder, which is Windmill's own sidecar and no
-hosted call. The backend's other model callers: roadmap's compose and tending, gym's Coach until it
-moves, and the web's Talk. The rework of Echoes the owner plans (R-5).
+hosted call. The backend's other model callers: gym's Coach until it moves, and the web's Talk. The rework of Echoes the owner plans (R-5).
 
 **Depends on:** the AI service's text door, with the background work §3 asks of it; the backend's
 pass signer.

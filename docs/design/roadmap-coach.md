@@ -9,7 +9,7 @@ the Roadmap · iOS page ([written half](ios/roadmap.md)). The
 How it is built is in [Roadmap Coach](../foundation/roadmap-coach.md), which the
 [engineering NOTE](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=688-4965) follows.
 
-Roadmap Coach replaces tending, the roadmap's AI that edits the tree at once from one sentence. Coach is a
+Roadmap Coach is the roadmap's AI. Coach is a
 chat that knows your roadmaps and your progress. It answers questions ("what should I do next", "is my
 plan realistic"), and it changes a roadmap only through proposals that you review and apply. A plain
 command about one step is the exception: it is written at once, with a receipt and Undo. Coach follows
@@ -58,7 +58,7 @@ proposal pass ([iOS 08 · Coach](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJ
    - The panel docks wherever the room keeps at least 744 px beside its 416 px, a window of 1160 px or wider, and the room lays out for the width it has. From 744 px up to there, Coach is a bottom sheet over the room (owner, 2026-11-30).
    - The panel, the card and their states are sections 07, 08 and 10. Section 09 gives journeys, never chrome (owner, 2026-11-30).
 10. **Pending proposals.** One pending proposal per roadmap; a newer one replaces it.
-11. **Tending's API and meter.** Retire `/v1/trees/{id}/tend`, `/v1/tending` and the AI settings meter when web Coach ships.
+11. **Tending's API and meter.** Retired ahead of web Coach: `/v1/trees/{id}/tend`, `/v1/tending` and the AI settings meter are gone (owner, 2026-12-05).
 
 Ruling 6 is not how Gym Coach behaves today. Signed out, Gym Coach can mint a proposal on the phone, but it
 refuses the decision: `coachDecideProposal` and `coachDecideWorkoutProposal` in

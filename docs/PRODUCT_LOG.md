@@ -74,5 +74,5 @@ set. Useful measures are prefill acceptance, week-one and week-four return, and 
 A weight increased by one program step can be a successful prefill.
 
 Current data rules are in [gym architecture](../backend/products/gym/ARCHITECTURE.md),
-[the phone Coach](foundation/mobile/gym_coach.md), [the web's Coach contract](gym-coach-contract.md) and Gym's principles in
+[the phone Coach](foundation/mobile/gym_coach.md), [Coach's server contract](gym-coach-contract.md) and Gym's principles in
 [brand foundations](design/brand-foundations.md).

@@ -8,8 +8,8 @@ code can cite them.
 
 **Status:** Implemented on the backend, iOS and Android. The backend serves the turn routes (§6.1), and
 iOS and Android run every Coach turn, signed out and signed in, as the tool host over their replica. The
-web keeps the server Coach of [gym-coach-contract.md](../../gym-coach-contract.md): the server
-reads and writes the log itself. Anonymous onboarding (`POST /v1/gym/coach/onboarding`) is a
+web runs its Coach turn in the browser ([Gym Coach on the AI service](../gym-coach-on-ai-service.md)), and the
+server Coach's conversation, which read and wrote the log itself, is gone. Anonymous onboarding (`POST /v1/gym/coach/onboarding`) is a
 separate, narrower route: one installation-authenticated request produces a bounded routine
 document for atomic local import. Neither phone's source calls it: iOS and Android draw the onboarding
 answers earlier builds kept and import the routines they drafted. The published Android 0.14.0 still sends it.
@@ -431,7 +431,7 @@ A turn route authenticates with a session (seat `bound(A)`) or an installation c
 request of a turn uses the seat that opened it. A deployment with more than one server process
 MUST route every request of a turn to the process that holds it.
 The turn routes are served by `backend/products/gym/coach/` and mounted only where a vendor key
-is configured, as `POST /v1/gym/ask` is. Installation credentials authorize them, beside
+is configured. Installation credentials authorize them, beside
 `POST /v1/gym/coach/onboarding` and its request-scoped recovery read; an installation bound to an
 account is refused `device_bound` and signs in instead.
 
@@ -583,9 +583,8 @@ nor telemetry contain prompts, images, account/device identifiers or raw vendor 
 
 [USD AI allowances](../../../backend/AI_ALLOWANCES.md) describes the implemented backend mode,
 which defaults off in configuration and is enabled in production. Authenticated Claude paths use
-it. Anonymous onboarding has a separate installation boundary. Account Coach over `POST /v1/gym/ask`
-uses operation `ask`; a phone turn uses operation `turn` on both seats, reserving each round for
-the account or for the installation.
+it. Anonymous onboarding has a separate installation boundary. A phone turn uses operation `turn` on both
+seats, reserving each round for the account or for the installation.
 
 Claude reservations use local per-request approximate token counts and the full output cap sent to the provider.
 Anonymous onboarding uses one bounded model call with public exercises and no account tools.
@@ -697,7 +696,7 @@ conversation with its proposal: the proposal is minted again under its own id on
 the workout, against the plan the account holds, and the message that named it arrives first. A finished
 workout's proposal has nothing left to apply, and its card says it is no longer available.
 Gym's registry declares `thread` and `message` (engine A.2);
-the server Coach's legacy conversations stay in the gym backend's Coach tables and are not adopted.
+the server Coach's conversations, which are gone, were never adopted.
 
 | Type | Identity | Fields |
 |---|---|---|
@@ -783,7 +782,8 @@ A phone Coach requires a gym replica per [the engine](../engine.md) with:
 - `thread` and `message` as full records with the fields and merge rule of §9.1, `localOnly`
   pictures held in `picture:<id>` device rows. Gym's registry declares `thread`, `message`,
   `runningTurn` and `picture:<id>` (engine A.2, §2.4); a proposal's `threadId` is a plain string only
-  the server writes, for the server Coach's conversations;
+  the server writes: it names one of the server Coach's conversations, which are gone, on a proposal minted before
+  they were;
 - the derived reads of INV-5 computed on the replica.
 
 ---

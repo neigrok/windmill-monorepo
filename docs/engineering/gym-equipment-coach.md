@@ -1,4 +1,4 @@
-# Gym equipment and Coach confirmation
+# Gym equipment and loads
 
 A movement keeps its stable identity across renames and history. Its base `exercise` record holds the
 original equipment, which never changes. The account's `exerciseName` record, keyed by the movement's
@@ -20,17 +20,4 @@ stable ids, so renames cannot change their default. Bodyweight movements count o
 load. Estimates stay in the entered weight unit. History projections, workout
 detail totals and finish receipts all take the account's catalogue for this interpretation.
 
-Coach prepares a durable routine draft only for a client that reviews drafts (`routineReview: true` on
-every ask), and a separate confirmation door saves it; its outcomes are in
-[the Coach contract](../gym-coach-contract.md). Clients review movements, target loads with their
-basis, and equipment before the lifter selects Save routine. Web labels the basis "kg each" for a
-pair of dumbbells, plain "kg" for one, "kg added" (or "assisted" for a negative target) for
-bodyweight and "kg total" for barbells, shows targets in the lifter's display unit, and names a
-movement it has not synced yet "New movement" with no basis. Retry keeps the thread, request and
-operation identities. Stream and history merges preserve saved state and receipts against older
-snapshots. Late responses never publish across an account change.
-
-Load interpretation lives in each surface's gym domain, and the same typed generation carries partial
-replies, routine drafts and saved receipts; no screen writes a routine by another path. Confirmation
-emits `gym_coach_routine_confirm` with a bounded outcome on the web, with static failure
-operations and no conversation or training content.
+Load interpretation lives in each surface's gym domain.

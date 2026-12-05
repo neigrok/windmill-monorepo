@@ -1234,7 +1234,7 @@ designed when the service is built, one integration at a time.
   [Coach engine](coach-engine.md) specifies the engine, and
   [Gym Coach on the AI service](gym-coach-on-ai-service.md) gym's move onto it, which replaces
   principles 3, 4 and 5 of [phone-hosted Coach abilities](mobile/gym_coach.md).
-- **I-4 Tending becomes roadmap Coach.** Roadmap's server-side agent retires. Roadmap Coach runs its
+- **I-4 Roadmap Coach.** Roadmap's server-side agent, tending, is gone. Roadmap Coach runs its
   abilities on the browser's own copy of a roadmap, and its changes travel by synchronization, as
   [Roadmap Coach](roadmap-coach.md) specifies.
 - **I-5 Talk.** Journal Talk streams the microphone to the live transcription door from the device,
