@@ -80,7 +80,7 @@ cargo run --locked -p ai-server --bin windmill-ai
 | `AI_FUNDING_SECRET` | A secret of at least 32 characters for grant operations |
 | `AI_OPERATOR_SECRET` | A different secret of at least 32 characters for inspection and correction |
 | `AI_ANTHROPIC_KEY` | Optional service-owned text provider key |
-| `AI_OPENAI_KEY` | Optional service-owned live transcription key |
+| `AI_OPENAI_KEY` | Optional live transcription key; the deploy renders it from the repository secret `OPENAI_API_KEY`, which the backend's Talk also uses |
 | `AI_ANTHROPIC_URL`, `AI_OPENAI_URL` | Provider endpoints; production defaults are built in |
 | `SENTRY_DSN`, `SENTRY_RELEASE` | Reporting destination and source revision |
 

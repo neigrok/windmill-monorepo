@@ -247,7 +247,6 @@ pub struct ModelPrice {
     pub tokens: Option<TokenRates>,
     pub long_prompt: Option<(u64, TokenRates)>,
     pub audio_per_minute: Option<NanoUsd>,
-    pub audio_billing_verified: bool,
     pub source: String,
     pub checked_at: String,
 }

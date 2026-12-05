@@ -84,7 +84,6 @@ struct PriceIn {
     tokens: Option<RatesIn>,
     long_prompt: Option<LongIn>,
     audio_per_minute: Option<String>,
-    audio_billing_verified: bool,
     source: String,
     checked_at: String,
 }
@@ -238,7 +237,6 @@ impl PriceIn {
                 .audio_per_minute
                 .map(|value| NanoUsd::from_usd(&value))
                 .transpose()?,
-            audio_billing_verified: self.audio_billing_verified,
             source: self.source,
             checked_at: self.checked_at,
         })

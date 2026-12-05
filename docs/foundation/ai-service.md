@@ -724,8 +724,7 @@ the fuse and admits the call with its first slice (§5.3). A refusal is then its
 `failed`, followed by a close. Its `code` is `invalid_request` for a `callId` of the wrong form,
 `conflict` for one already used, `rate_limited`, `busy`, `accounting_unavailable`,
 `funding_required`, `concurrency_exhausted`, `subject_exhausted`, `paused`, or
-`provider_unavailable` when no provider is configured or, in production, its audio billing is not
-yet verified. After `concurrency_exhausted`, `subject_exhausted`, `funding_required` or `paused`,
+`provider_unavailable` when no provider is configured. After `concurrency_exhausted`, `subject_exhausted`, `funding_required` or `paused`,
 nothing was admitted and the `callId` may be offered again. After any other first failure the
 caller uses a new `callId`, whatever `charged` says: the call may have been admitted and its
 `callId` spent, as when it could not be marked `dispatched`, or when an admission that outran its
@@ -1036,8 +1035,8 @@ Transcription, as the provider documents it:
   this model states on a finished turn. The service charges its own count of the audio it forwarded
   (§5.4), the plainest reading of those words, and bounds what it cannot know: every byte forwarded
   is counted, a turn is never shorter than `MIN_TURN`, and the reservation is in whole minutes. The
-  provider's actual rule is read from a bill and recorded in the price book before the door serves
-  a person, and the charge then follows it.
+  provider's actual rule is read from a bill and recorded in the price book, and the charge then
+  follows it.
 - The session accepts no compressed audio, so a caller sends about 48 kB a second.
 - A list of expected languages is an optional hint, and the adapter sends none. The provider's pages
   do not say how well a language nobody announced, or a change of language within a session, is

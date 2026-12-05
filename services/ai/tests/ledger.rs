@@ -358,7 +358,6 @@ fn prices() -> PriceBook {
             }),
             long_prompt: None,
             audio_per_minute: audio.map(|amount| NanoUsd::new(amount).unwrap()),
-            audio_billing_verified: false,
             source: "https://example.test/prices".to_owned(),
             checked_at: "2026-11-15".to_owned(),
         })

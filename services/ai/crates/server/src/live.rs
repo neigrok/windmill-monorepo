@@ -8,7 +8,7 @@ use crate::{
         query,
     },
     ledger::{database, dispatch, settle},
-    pass::{Environment, PassRefusal},
+    pass::PassRefusal,
     results::ResultEntry,
     telemetry::{self, Failure, LedgerOperation, WentAway},
     wire::{AllowanceResponse, LiveStartedResponse, LiveTerminalResponse, LiveTranscriptResponse},
@@ -498,15 +498,6 @@ async fn admit(
         let route = service.policy.tiers.transcription.route();
         admission::fuse(service, route.provider).await?;
         if service.live.is_none() {
-            return Err(StaticCode::ProviderUnavailable);
-        }
-        if service.config.environment == Environment::Production
-            && !service
-                .policy
-                .prices
-                .model(route.provider, &route.model)?
-                .audio_billing_verified
-        {
             return Err(StaticCode::ProviderUnavailable);
         }
         match admission::admit(
