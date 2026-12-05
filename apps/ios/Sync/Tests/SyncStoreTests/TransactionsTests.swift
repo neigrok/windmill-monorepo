@@ -665,6 +665,56 @@ struct TransactionsTests {
     #expect(stored == planned, "\(vector)")
   }
 
+  // §7.5 steps 2–3 beside an Undo of a tree's act: the undo vector whose tree dies, ended instead by a frame or a pull of a
+  // row a chunk, while the Undo's request waits on its tree slot, after that slot is answered and after the request
+  // settles, and a frame in the tree that ends nothing. Each reads the Undo's result before and after its answer, through
+  // the store, which must agree exactly with the planners over the whole replica.
+  static let treeEnds: [(name: String, input: JSON)] = {
+    let base = vectors.first { $0.name == "a tree that dies takes its values out of the journal, and its sources become unavailable" }!
+    let steps = try! base.input.member("steps").asArray()
+    let born = "1000:0:r_aaaaaaaaaaaa", later = "9500:0:r_bbbbbbbbbbbb"
+    let deadBoard: JSON = ["t": "board", "id": "b_00000001", "life": ["dead", .string(later)], "born": .string(born), "seq": 4]
+    let tag: JSON = ["t": "tag", "id": "elm", "life": ["alive", .string(later)], "born": .string(later), "f": ["label": ["Elm", .string(later)]], "seq": 4]
+    let frame = { (body: JSON) -> JSON in ["op": "frame", "deviceNow": 9500, "frame": body] }
+    let change = { (scope: String, rows: [JSON]) -> JSON in
+      frame(["op": "change", "as": "A", "scope": .string(scope), "epoch": "ep-1", "seq": 4, "rows": .array(rows),
+             "digest": .string(String(repeating: "0", count: 64))])
+    }
+    let read: JSON = ["op": "readInverseResult", "requestId": "g3"]
+    let (treeAnswer, productPush, productAnswer) = (steps[10], steps[11], steps[12])
+    var chunked = try! steps[15].asObject()
+    chunked["chunk"] = 1
+    let waiting = Array(steps[0...9])
+    let cases: [(String, [JSON])] = [
+      ("a frame's dead board ends the tree while the Undo waits on its slot there", waiting + [change("self/probe", [deadBoard]), read, treeAnswer, read]),
+      ("a gone frame ends the tree while the Undo waits on its slot there",
+       waiting + [frame(["op": "gone", "as": "A", "scope": "tree/b_00000001"]), read, treeAnswer, read]),
+      ("a not-found frame ends the tree while the Undo waits on its slot there",
+       waiting + [frame(["op": "not-found", "as": "A", "scope": "tree/b_00000001"]), read]),
+      ("a frame of a tag in the tree ends nothing while the Undo waits on its slot there",
+       waiting + [change("tree/b_00000001", [tag]), read, treeAnswer, read]),
+      ("a frame's dead board ends the tree once its slot is answered and the product slot is sent",
+       Array(steps[0...11]) + [change("self/probe", [deadBoard]), read, productAnswer, read]),
+      ("a frame's dead board ends the tree after the Undo settles", Array(steps[0...12]) + [change("self/probe", [deadBoard]), read]),
+      ("a pull of a row a chunk ends the tree while the Undo waits on its slot there", waiting + [steps[14], .object(chunked), read, treeAnswer, read]),
+      ("a frame's dead board ends the tree after its slot is answered, before the product slot's answer",
+       waiting + [treeAnswer, productPush, change("self/probe", [deadBoard]), read, productAnswer, read]),
+    ]
+    return cases.map { name, steps in
+      var input = try! base.input.asObject()
+      input["steps"] = .array(steps)
+      return (name, .object(input))
+    }
+  }()
+
+  @Test(arguments: treeEnds.indices)
+  func aFrameOrAChunkEndingATreeBesideAnUndoHoldsThroughTheStore(_ index: Int) throws {
+    let (name, input) = Self.treeEnds[index]
+    let planned = try ClientSteps.run(input, registry: Self.probe) { PlannedDevice($0, registry: Self.probe, limits: $1) }
+    let stored = try ClientSteps.run(input, registry: Self.probe) { try StoredDevice(seeding: $0, registry: Self.probe, limits: $1) }
+    #expect(stored == planned, "\(name)")
+  }
+
   // §7.5 step 2 beside the journal: each undo vector again with every pull page settling one entry as it stores its cursor
   // and the rest in slices of one, run through the planners and through the store, which must agree exactly; the Undo
   // after a slice finds its act's history as the planners do.
