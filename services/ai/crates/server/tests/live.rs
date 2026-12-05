@@ -215,6 +215,16 @@ impl Live {
         }
     }
 
+    async fn committed(&self) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while self.received_commits.load(Ordering::SeqCst) == 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the service committed nothing to the provider within ten seconds")
+    }
+
     async fn finish(self) {
         self.server.abort();
         self.provider.abort();
@@ -639,7 +649,7 @@ async fn a_caller_that_goes_quiet_is_cut_as_gone_after_live_quiet_and_its_place_
             text(next(&mut bridge).await),
             fixture["liveFirstFailures"]["concurrency_exhausted"]
         );
-        assert_eq!(text(next(&mut quiet).await), fixture["liveEvents"][1]);
+        live.committed().await;
         let cut = last_frame.elapsed();
         assert!(
             cut >= LIVE_QUIET,
@@ -649,6 +659,12 @@ async fn a_caller_that_goes_quiet_is_cut_as_gone_after_live_quiet_and_its_place_
             cut <= LIVE_QUIET + Duration::from_millis(100 + 400),
             "a quiet caller was cut {cut:?} after its last frame"
         );
+        assert_eq!(
+            LIVE_QUIET,
+            Duration::from_secs(5),
+            "the contract cuts a caller that sends nothing for 5 s after its first audio frame"
+        );
+        assert_eq!(text(next(&mut quiet).await), fixture["liveEvents"][1]);
         assert_eq!(text(next(&mut quiet).await), fixture["liveEvents"][2]);
         let mut gone = fixture["liveTerminals"]["went_away"].clone();
         gone["allowance"]["reserved"] = json!("0.017");
@@ -766,8 +782,9 @@ async fn pings_alone_never_start_the_quiet_clock_and_after_a_first_audio_frame_t
                 Message::Pong(format!("ping {ping}").into_bytes().into())
             );
         }
-        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][1]);
+        live.committed().await;
         let cut = first_frame.elapsed();
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][1]);
         assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][2]);
         assert_eq!(
             text(next(&mut caller).await),
@@ -780,6 +797,11 @@ async fn pings_alone_never_start_the_quiet_clock_and_after_a_first_audio_frame_t
         assert!(
             cut <= LIVE_QUIET + Duration::from_millis(100 + 400),
             "a caller sending only pings after its first frame was cut {cut:?} after it"
+        );
+        assert_eq!(
+            LIVE_QUIET,
+            Duration::from_secs(5),
+            "the contract cuts a caller that sends nothing for 5 s after its first audio frame"
         );
         live.finish().await;
     };
@@ -1447,25 +1469,32 @@ async fn pongs_a_caller_sends_unasked_after_its_first_audio_frame_do_not_hold_th
             .await
             .unwrap();
         let mut beat = tokio::time::interval(Duration::from_millis(500));
-        let first = tokio::time::timeout(LIVE_QUIET + Duration::from_millis(100 + 400), async {
-            loop {
-                tokio::select! {
-                    message = next(&mut caller) => break message,
-                    _ = beat.tick() => caller
-                        .send(Message::Pong(b"beat".to_vec().into()))
-                        .await
-                        .unwrap(),
-                }
+        let mut committing = Box::pin(live.committed());
+        loop {
+            tokio::select! {
+                () = &mut committing => break,
+                _ = beat.tick() => caller
+                    .send(Message::Pong(b"beat".to_vec().into()))
+                    .await
+                    .unwrap(),
             }
-        })
-        .await
-        .expect("a caller sending only pongs after its first audio frame was not cut");
+        }
+        drop(committing);
         let cut = first_frame.elapsed();
-        assert_eq!(text(first), fixture["liveEvents"][1]);
         assert!(
             cut >= LIVE_QUIET,
             "a caller sending only pongs was cut {cut:?} after its first audio frame"
         );
+        assert!(
+            cut <= LIVE_QUIET + Duration::from_millis(100 + 400),
+            "a caller sending only pongs was cut {cut:?} after its first audio frame"
+        );
+        assert_eq!(
+            LIVE_QUIET,
+            Duration::from_secs(5),
+            "the contract cuts a caller that sends nothing for 5 s after its first audio frame"
+        );
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][1]);
         assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][2]);
         assert_eq!(
             text(next(&mut caller).await),
