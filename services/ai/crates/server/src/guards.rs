@@ -5,7 +5,7 @@ use crate::{
     },
     principal_key,
 };
-use ai_domain::{CallerId, Identity, StaticCode};
+use ai_domain::{CallerId, Identity, Principal, StaticCode};
 use std::{
     collections::{HashMap, VecDeque, hash_map::Entry},
     future::Future,
@@ -270,6 +270,14 @@ impl Arrivals {
         Ok(Upload {
             _place: self.place(principal, Seat::Picture),
         })
+    }
+
+    pub fn waiting(&self, principal: &Principal) -> usize {
+        let lobby = self.lobby.lock().unwrap_or_else(|e| e.into_inner());
+        lobby
+            .principals
+            .get(&principal_key(principal))
+            .map_or(0, |arriving| arriving.waiting)
     }
 
     pub fn intake(&self, identity: &Identity) -> Intake {

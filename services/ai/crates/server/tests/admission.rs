@@ -1,7 +1,8 @@
 mod support;
 
 use ai_domain::{
-    Admission, Attempt, CallerId, Fund, ModelClass, Period, Plan, Reservation, TextBudget, Tier,
+    Admission, Attempt, CallerId, Fund, ModelClass, Period, Plan, Principal, Reservation,
+    TextBudget, Tier,
 };
 use ai_providers::AnswerBound;
 use ai_server::{Service, config::DATABASE_DEADLINE, public_router};
@@ -963,29 +964,37 @@ async fn requests_waiting_on_one_call_id_past_their_cap_are_busy() {
         1000,
     )))];
     wait_for_reading(&reading, 1).await;
-    let mut asking = (0..9)
-        .map(|_| {
-            tokio::spawn(router.clone().oneshot(put(
-                "call_id_waited_on_fixture",
-                &bearer,
-                stalled_body(reading.clone()),
-                1000,
-            )))
-        })
-        .collect::<Vec<_>>();
-    let answer = tokio::time::timeout(DATABASE_DEADLINE * 2 + Duration::from_secs(2), async {
-        let (response, refused, _) = futures_util::future::select_all(asking.iter_mut()).await;
-        (response, refused)
+    for _ in 0..8 {
+        held.push(tokio::spawn(router.clone().oneshot(put(
+            "call_id_waited_on_fixture",
+            &bearer,
+            stalled_body(reading.clone()),
+            1000,
+        ))));
+    }
+    let lookups = DATABASE_DEADLINE * 2 + Duration::from_secs(2);
+    let waiter = Principal::Installation("waiting-installation".to_owned());
+    tokio::time::timeout(lookups, async {
+        while ledgered.service.arrivals.waiting(&waiter) < 8 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
     })
+    .await
+    .expect("eight requests were not seated behind the held call once their lookups were done");
+    let answer = tokio::time::timeout(
+        lookups,
+        router.clone().oneshot(put(
+            "call_id_waited_on_fixture",
+            &bearer,
+            stalled_body(reading.clone()),
+            1000,
+        )),
+    )
     .await;
     let answer = match answer {
-        Ok((response, refused)) => {
-            asking.remove(refused);
-            Some(code(response.unwrap().unwrap()).await)
-        }
+        Ok(response) => Some(code(response.unwrap()).await),
         Err(_) => None,
     };
-    held.extend(asking);
     let refusals = counted_refusals(&ledgered.service);
     let waiting = held.iter().filter(|request| !request.is_finished()).count();
     for request in &held {
