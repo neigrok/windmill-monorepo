@@ -286,9 +286,9 @@ minute as its field states; do not paste a per-million-token price into a per-to
 limit decides calls and allowance reads, and shows in the budgets and principal doors, from the
 restart on. A pool's threshold crossings are judged against it when money next moves on the pool, as
 a call is admitted there or settles, and a raised limit reports each crossing again as the pool
-reaches it. A budget whose period has ended keeps the limit it last admitted a call under. A lowered limit refunds nothing: a budget left above it refuses
-new calls as exhausted, and the calls it admitted still settle. A grant keeps the amount it was
-funded with.
+reaches it. A budget whose period has ended keeps the limit it last admitted a call under. A lowered
+limit refunds nothing: a budget left above it refuses new calls as exhausted, and the calls it
+admitted still settle. A grant keeps the amount it was funded with.
 
 Rotate a pass key by pinning the new public key before the issuer signs under it. Keep the old
 public key through its last pass's expiry, then remove it. Production rejects `test-` key IDs and

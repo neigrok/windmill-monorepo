@@ -35,11 +35,12 @@ it, the operator doors show it and threshold crossings are judged against it. On
 `TierTable::limit_in_force`, names that limit while the budget's period is open, and storage applies
 it to every budget row it reads, taking a pool's name from the row's budget key; a key that does not
 parse names no pool. A budget whose period has ended keeps its stored limit, the one it last
-admitted a call under, and a grant's budget keeps the amount it was funded with. An allowance read runs in a read-only snapshot on a pooled connection and counts a budget not
-yet stored as unused; only admission writes a budget, inside the transaction that decides. Loading a
-table writes no stored limit, so a pool's crossings under a lowered limit are judged when money
-next moves on it. `ai_thresholds` keys a crossing by the limit it was reached under, so each
-crossing fires once for each limit.
+admitted a call under, and a grant's budget keeps the amount it was funded with. An allowance read
+runs in a read-only snapshot on a pooled connection and counts a budget not yet stored as unused;
+only admission writes a budget, inside the transaction that decides. Loading a table writes no
+stored limit, so a pool's crossings under a lowered limit are judged when money next moves on it.
+`ai_thresholds` keys a crossing by the limit it was reached under, so each crossing fires once for
+each limit.
 
 PostgreSQL holds only accounting metadata. A call records its provider, model, price version and
 rate snapshot, budget pins, usage counts, state and charge, and the token of the admission attempt
@@ -83,14 +84,15 @@ before closing admission.
 
 Admission loads the budgets and identity facts, applies the pure domain decisions, then writes the
 reservation and its pins in one transaction. A separate conditional update changes `reserved` to
-`dispatched`. The provider adapter is called only after that update succeeds. Before it, a text
-call reserves the bytes its answer may keep (`AnswerBound::new(max_tokens).content`) from
+`dispatched`. The provider adapter is called only after that update succeeds. Before it, a text call
+reserves the bytes its answer may keep (`AnswerBound::new(max_tokens).content`) from
 `Service::answers`, a semaphore of `ANSWERS_TOTAL` bytes, and holds them until its last event is in
 its lingering result; a call the semaphore cannot hold ends unconsumed and is answered `busy`. The
 adapter fails an answer whose stream passes `AnswerBound::stream` or whose kept bytes pass
 `AnswerBound::content`. It seals the carry from the kept blocks and then moves their text into the
-finished message, and `Results::push` serialises an event once, only while its entry is held. A repeated caller ID attaches to the
-existing call; it never dispatches another request within call retention.
+finished message, and `Results::push` serialises an event once, only while its entry is held. A
+repeated caller ID attaches to the existing call; it never dispatches another request within call
+retention.
 
 Text and live share one prelude in `server/src/admission.rs`, in this order: the gate of
 `PUTS_PER_MINUTE`; the caller ID's form; the binding and owner grant, so an account sees the calls
@@ -99,17 +101,16 @@ principal is bringing; then the claim. A claim holds the ID under its own princi
 account's pass, the installation the pass names (`Identity::named_principals`), whatever account
 that installation is bound to, since the lobby reads no binding. Installations bound to the account
 that its pass does not name are reached by the lookup but not claimed, and a pass naming an
-installation bound to another account can make that account wait on the same ID. A request for an ID claimed
-under one of its principals waits for that claim and then looks the ID up again, so simultaneous
-first requests attach to one call; at most eight wait for one principal, each for at most
-`WAITING_BOUND`. A principal holds at most four claims at once, background work's counted apart,
-and a claim held under two principals counts once, against the one that brings it. The load, the tier,
-the call-start rate, the writer lock, the capability and the allowance's code follow. The body is
-read last, before the call takes a process place. Its bytes are charged as they arrive, to a
+installation bound to another account can make that account wait on the same ID. A request for an ID
+claimed under one of its principals waits for that claim and then looks the ID up again, so
+simultaneous first requests attach to one call; at most eight wait for one principal, each for at
+most `WAITING_BOUND`. A principal holds at most four claims at once, background work's counted
+apart, and a claim held under two principals counts once, against the one that brings it. The load,
+the tier, the call-start rate, the writer lock, the capability and the allowance's code follow. The
+body is read last, before the call takes a process place. Its bytes are charged as they arrive, to a
 process-wide budget that picture uploads share and to the principal's share of it, and given back
 once the body is read whole, refused or dropped; a declared length holds nothing. A body still
-arriving when shutdown begins answers `busy` at once.
-Each `busy` is counted with its reason.
+arriving when shutdown begins answers `busy` at once. Each `busy` is counted with its reason.
 
 Settlement changes a call's state and every pinned budget together. Repeating it returns the stored
 outcome. An uncertain text call spends its reservation. An operator correction changes the original
