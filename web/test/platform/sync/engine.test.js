@@ -9,7 +9,7 @@ import { nextPush } from '../../../../packages/api-contract/sync/reference/clien
 import { Cursor } from '../../../../packages/api-contract/sync/reference/core/wire.js';
 import { scopeDigest } from '../../../../packages/api-contract/sync/reference/core/digest.js';
 import { hashText } from '../../../src/platform/sync/core/encoding.js';
-import { jcs } from '../../../../packages/api-contract/sync/reference/core/jcs.js';
+import { jcs, sameJson } from '../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
@@ -292,6 +292,42 @@ test('a stored notice that does not decode hides only itself, stays as stored an
     const { device } = await engine.store.read([]);
     assert.deepEqual({ stored: device.activeReplica.notices, reports }, { stored, reports: [['storage', { reads_failed: '3' }]] });
   } finally { engine.close(); }
+});
+
+test('an outgrown orphan whose origin notice is gone ends with a notice of its own holding its held-back edit, and the sender goes on to push the work behind it', async () => {
+  const env = environment();
+  env.options.limits = { PUSH_MAX_BYTES: 1500 };
+  const engine = await open(env);
+  env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+  const created = { t: 'card', id: 'card0009', born: st(900), life: ['alive', st(900)], f: { body: ['x'.repeat(2000), st(900)], title: ['Nine', st(900)] } };
+  const edited = { t: 'card', id: 'card0009', born: st(900), f: { title: ['Ninth', st(901)] } };
+  await engine.write(null, (device) => {
+    const replica = device.activeReplica;
+    const entry = (k, d, extra) => ({ localId: `g${k}/0`, gestureId: `g${k}`, lineage: replica.meta.lineage, scope: 'self/probe',
+      state: 'ready', commitOrder: k, releaseAt: 0, stamp: st(892 + k), intent: { scope: 'self/probe', d, gestureId: `g${k}` }, ...extra });
+    replica.outbox.push(entry(8, [created], { orphanOf: 'g7/0' }), entry(9, [edited]));
+  });
+  await engine.commit('self/probe', card('card0005'));
+  const pushes = () => env.requests.filter(({ endpoint }) => endpoint === 'push');
+  for (let round = 0; round < 3 && pushes().length === 0; round++) {
+    env.timers.advance(300_000);
+    await until(() => !engine.sending);
+    await engine.send(); await until(() => !engine.sending);
+  }
+  const { device } = await engine.store.read([]);
+  const replica = device.activeReplica;
+  assert.deepEqual({
+    failures: env.failures,
+    pushed: pushes().map(({ request }) => request.intents.flatMap(({ d }) => d.map(({ id }) => id))),
+    notices: replica.notices.map(({ id, code, content }) => ({ id, code, content: sameJson(content, { d: [created], dependents: [{ d: [edited], scope: 'self/probe' }] }) })),
+    outbox: replica.outbox.map(({ state }) => state),
+  }, {
+    failures: [],
+    pushed: [['card0005']],
+    notices: [{ id: 'notice:g8/0', code: 'too-large', content: true }],
+    outbox: ['acked'],
+  });
+  engine.close();
 });
 
 test('durable commits publish stable React snapshots; exceptions publish no partial view', async () => {

@@ -1027,6 +1027,7 @@ export function files() {
       outgrownOrphan('an outgrown orphan whose origin notice is gone ends with a notice of its own, its code too-large, holding its content and its held-back dependent', [
         [{ t: 'card', id: 'card0010', born: st(5002), f: { title: ['Tenth', st(5003)] } }],
       ], 'gone'),
+      outgrownOrphan('an outgrown orphan with nothing held back whose origin notice is gone still ends with a notice of its own, its content kept', [], 'gone'),
       outgrownOrphan('an outgrown orphan whose origin notice does not decode ends with a notice of its own and leaves the origin\'s as stored', [
         [{ t: 'card', id: 'card0010', born: st(5002), f: { title: ['Tenth', st(5003)] } }],
       ], 'undecodable'),

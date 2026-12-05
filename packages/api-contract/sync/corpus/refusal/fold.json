@@ -10872,6 +10872,230 @@
     }
   },
   {
+    "name": "an outgrown orphan with nothing held back whose origin notice is gone still ends with a notice of its own, its content kept",
+    "input": {
+      "device": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "confirmed": {
+              "self/probe": [
+                {
+                  "t": "card",
+                  "id": "card0001",
+                  "life": [
+                    "alive",
+                    "1001:0:r_aaaaaaaaaaaa"
+                  ],
+                  "born": "1001:0:r_aaaaaaaaaaaa",
+                  "f": {
+                    "title": [
+                      "Card 1",
+                      "1001:0:r_aaaaaaaaaaaa"
+                    ]
+                  },
+                  "seq": 1,
+                  "rc": 1000,
+                  "ru": 1000
+                }
+              ]
+            },
+            "cursors": {
+              "self/probe": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
+                "digest": "e122fd96db171babbad4c336ccfec4dc0970aaf6ed8ee854446598911335a909",
+                "booted": true
+              }
+            },
+            "outbox": [
+              {
+                "localId": "g2/0",
+                "gestureId": "g2",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 2,
+                "releaseAt": 0,
+                "stamp": "5002:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0009",
+                      "born": "5001:0:r_aaaaaaaaaaaa",
+                      "f": {
+                        "title": [
+                          "Fixed",
+                          "5002:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    },
+                    {
+                      "t": "card",
+                      "id": "card0010",
+                      "born": "5002:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "5002:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "body": [
+                          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                          "5002:0:r_aaaaaaaaaaaa"
+                        ],
+                        "title": [
+                          "Ten",
+                          "5002:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g2"
+                },
+                "orphanOf": "g1/0"
+              }
+            ],
+            "notices": []
+          }
+        ]
+      },
+      "limits": {
+        "PUSH_MAX_BYTES": 632
+      },
+      "steps": [
+        {
+          "op": "push",
+          "deviceNow": 5004
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        null
+      ],
+      "device": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "confirmed": {
+              "self/probe": [
+                {
+                  "t": "card",
+                  "id": "card0001",
+                  "life": [
+                    "alive",
+                    "1001:0:r_aaaaaaaaaaaa"
+                  ],
+                  "born": "1001:0:r_aaaaaaaaaaaa",
+                  "f": {
+                    "title": [
+                      "Card 1",
+                      "1001:0:r_aaaaaaaaaaaa"
+                    ]
+                  },
+                  "seq": 1,
+                  "rc": 1000,
+                  "ru": 1000
+                }
+              ]
+            },
+            "cursors": {
+              "self/probe": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
+                "digest": "e122fd96db171babbad4c336ccfec4dc0970aaf6ed8ee854446598911335a909",
+                "booted": true
+              }
+            },
+            "notices": [
+              {
+                "id": "notice:g2/0",
+                "scope": "self/probe",
+                "code": "too-large",
+                "content": {
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0009",
+                      "born": "5001:0:r_aaaaaaaaaaaa",
+                      "f": {
+                        "title": [
+                          "Fixed",
+                          "5002:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    },
+                    {
+                      "t": "card",
+                      "id": "card0010",
+                      "born": "5002:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "5002:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "body": [
+                          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                          "5002:0:r_aaaaaaaaaaaa"
+                        ],
+                        "title": [
+                          "Ten",
+                          "5002:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                "at": 5004
+              }
+            ]
+          }
+        ]
+      },
+      "ended": [
+        {
+          "localId": "g2/0",
+          "outcome": "refused",
+          "event": "outgrown"
+        }
+      ]
+    }
+  },
+  {
     "name": "an outgrown orphan whose origin notice does not decode ends with a notice of its own and leaves the origin's as stored",
     "input": {
       "device": {
