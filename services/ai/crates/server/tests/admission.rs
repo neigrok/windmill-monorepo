@@ -527,6 +527,139 @@ async fn a_body_still_arriving_when_drain_starts_is_answered_busy_at_once() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_call_admitted_as_drain_starts_is_refused_busy_before_dispatch_and_counted_draining_on_both_doors()
+ {
+    let mut doors = vec![];
+    for door in ["text", "transcription"] {
+        let provider = Provider::start(false).await;
+        let ledgered = Ledgered::start(&provider, 256).await;
+        ledgered
+            .service
+            .ledger
+            .fund(
+                Fund {
+                    reference: "drain-at-admission-grant".to_owned(),
+                    account_id: "drain-at-admission-account".to_owned(),
+                    plan: Plan::One,
+                    period: Period::new(NOW - 1, NOW + 86_400_000).unwrap(),
+                },
+                NOW,
+            )
+            .await
+            .unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let router = public_router(ledgered.service.clone());
+        let server = tokio::spawn({
+            let router = router.clone();
+            async move { axum::serve(listener, router).await.unwrap() }
+        });
+        sqlx::raw_sql("CREATE FUNCTION held_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(4242); RETURN NEW; END $$; CREATE TRIGGER held_insert BEFORE INSERT ON ai_calls FOR EACH ROW EXECUTE FUNCTION held_insert();")
+            .execute(&ledgered.pool)
+            .await
+            .unwrap();
+        let mut holder = ledgered.pool.acquire().await.unwrap();
+        sqlx::query("SELECT pg_advisory_lock(4242)")
+            .execute(&mut *holder)
+            .await
+            .unwrap();
+        let bearer = pass(json!({"account":"drain-at-admission-account"}), Some("one"));
+        let answer = tokio::spawn(async move {
+            if door == "text" {
+                let body = text_request().to_string();
+                let (status, body) = code(
+                    router
+                        .oneshot(put(
+                            "drain_at_admission_fixture",
+                            &bearer,
+                            Body::from(body.clone()),
+                            body.len(),
+                        ))
+                        .await
+                        .unwrap(),
+                )
+                .await;
+                return json!({"status":status,"body":body});
+            }
+            let mut request =
+                format!("ws://{address}/v1/calls/drain_at_admission_fixture/transcription")
+                    .into_client_request()
+                    .unwrap();
+            request.headers_mut().insert(
+                header::AUTHORIZATION,
+                format!("Bearer {bearer}").parse().unwrap(),
+            );
+            request.headers_mut().insert(
+                header::SEC_WEBSOCKET_PROTOCOL,
+                "wm-live.v1".parse().unwrap(),
+            );
+            let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+            serde_json::from_str(socket.next().await.unwrap().unwrap().to_text().unwrap()).unwrap()
+        });
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted",
+            )
+            .fetch_one(&ledgered.pool)
+            .await
+            .unwrap()
+                == 0
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("the {door} admission was not writing its call within 10 s"));
+        ledgered.service.drain.cancel();
+        sqlx::query("SELECT pg_advisory_unlock(4242)")
+            .execute(&mut *holder)
+            .await
+            .unwrap();
+        drop(holder);
+        let answer = tokio::time::timeout(Duration::from_secs(10), answer)
+            .await
+            .unwrap_or_else(|_| panic!("the {door} door answered nothing within 10 s"))
+            .unwrap();
+        let calls: Vec<(String, String, Option<String>)> =
+            sqlx::query_as("SELECT capability, state, code FROM ai_calls")
+                .fetch_all(&ledgered.pool)
+                .await
+                .unwrap();
+        let refusals = counted_refusals(&ledgered.service);
+        let dispatches = provider.dispatches.load(Ordering::SeqCst);
+        server.abort();
+        provider.task.abort();
+        ledgered.finish().await;
+        doors.push((answer, calls, refusals, dispatches));
+    }
+    let refused = |capability: &str| {
+        vec![(
+            capability.to_owned(),
+            "unconsumed".to_owned(),
+            Some("busy".to_owned()),
+        )]
+    };
+    let counted = vec![json!({"code":"busy","reason":"draining","count":1})];
+    assert_eq!(
+        doors,
+        vec![
+            (
+                json!({"status":503,"body":{"code":"busy","allowance":null}}),
+                refused("text"),
+                counted.clone(),
+                0
+            ),
+            (
+                json!({"type":"failed","code":"busy","text":"","seconds":0,"charged":"0","allowance":null}),
+                refused("transcription"),
+                counted,
+                0
+            ),
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_declared_body_above_the_text_limit_is_refused_before_a_byte_arrives() {
     let provider = Provider::start(false).await;
     let ledgered = Ledgered::start(&provider, 256).await;

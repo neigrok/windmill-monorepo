@@ -119,7 +119,7 @@ pub async fn database<T>(
 
 pub async fn dispatch(service: &Service, id: i64) -> Result<(), StaticCode> {
     if service.drain.is_cancelled() {
-        return Err(StaticCode::Busy);
+        return Err(StaticCode::Draining);
     }
     database(
         "ledger.dispatch",
@@ -493,10 +493,7 @@ pub async fn reject(
     code: StaticCode,
     operation: &'static str,
 ) -> Response {
-    let counted = matches!(code.wire(), StaticCode::Busy | StaticCode::RateLimited);
-    if counted {
-        service.refusals.count(code.wire().as_str(), code.reason());
-    }
+    let counted = service.refusals.count_code(code);
     if code == StaticCode::BackgroundHour {
         telemetry::report_background_hour();
     }

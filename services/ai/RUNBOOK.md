@@ -198,7 +198,7 @@ provider's counting door did not count it at the first ask: `retried` when a 429
 the second answer counted it, and when it fell back to one token a byte of text, `rate_limited`,
 `paced`, `deadline` or `unavailable` (spec §8.1). A `busy` or `rate_limited` refusal after the
 count and before admission has no line, only the per-second refusal counts, so its `count_door` is
-not seen; one refused after admission, as `answers` is, has its call's line. A fallback
+not seen; one refused after admission, for `answers` or `draining`, has its call's line. A fallback
 reserves several times the counted input of text, and a call that fits no budget only under it is
 refused as `provider_unavailable` with its `count_door`, never as an exhausted budget. A steady
 `rate_limited`

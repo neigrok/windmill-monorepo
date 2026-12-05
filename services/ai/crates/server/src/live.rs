@@ -386,7 +386,7 @@ async fn first_failure(
     socket: &mut WebSocket,
     code: StaticCode,
 ) {
-    let counted = matches!(code.wire(), StaticCode::RateLimited | StaticCode::Busy);
+    let counted = service.refusals.count_code(code);
     let allowance = if code.answers_allowance() {
         crate::database(
             "ledger.allowance",
@@ -397,9 +397,7 @@ async fn first_failure(
     } else {
         None
     };
-    if counted {
-        service.refusals.count(code.wire().as_str(), code.reason());
-    } else {
+    if !counted {
         tracing::info!(
             operation = "call.transcription",
             product = "ai",
@@ -487,20 +485,21 @@ async fn session(
     let _producer = entry.producer();
     let call_start = Instant::now();
     if let Err(code) = crate::dispatch(&service, call.id).await {
+        service.refusals.count_code(code);
         let charged = settle(
             service.clone(),
             call.clone(),
             Settlement {
                 charge: Charge::Unconsumed,
                 stop: None,
-                code: Some(code),
+                code: Some(code.wire()),
                 provider_request_id: None,
             },
             active,
             telemetry::CallSignal::new(call_start),
         )
         .await;
-        let message = json!({"type":"failed","code":code.as_str(),"text":"","seconds":0,"charged":charged.map(NanoUsd::usd),"allowance":null});
+        let message = json!({"type":"failed","code":code.wire().as_str(),"text":"","seconds":0,"charged":charged.map(NanoUsd::usd),"allowance":null});
         service
             .results
             .push(&entry, "failed", message.clone(), true);

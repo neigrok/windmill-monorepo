@@ -1116,7 +1116,7 @@ Configuration, with the values the service ships with:
   come from the provider's first answer (§8.1). A `busy` or `rate_limited` refusal after the count
   and before admission has no line of its own, so its `count_door` is not recorded; it is counted
   with the others below. A call refused `busy` after admission, its answer past `ANSWERS_TOTAL` or
-  the service stopping, ends `unconsumed` with its line and is counted too.
+  the service stopping, ends `unconsumed` with its line and is counted too, on either door.
   A `paused` refusal adds `ceiling`: `fuse` or `background_hour`. An `invalid_request` adds
   `reason` `body_broken` for a body that did not arrive whole and `call_id` for a `callId` of the wrong form. A live session cut `went_away` adds `went_away`:
   `closed` when its connection closed or dropped, `unread` when a write of one message to it did not

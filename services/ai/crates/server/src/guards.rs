@@ -351,6 +351,13 @@ impl Refusals {
             .entry((code, reason))
             .or_default() += 1;
     }
+    pub fn count_code(&self, code: StaticCode) -> bool {
+        let counted = matches!(code.wire(), StaticCode::Busy | StaticCode::RateLimited);
+        if counted {
+            self.count(code.wire().as_str(), code.reason());
+        }
+        counted
+    }
     pub fn flush(&self) {
         for ((code, reason), count) in self
             .counts
