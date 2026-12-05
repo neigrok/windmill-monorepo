@@ -966,9 +966,10 @@ principal.
   block's start, its text, a tool's input, reasoning and its signature — up to `max_tokens` ×
   `ANSWER_CONTENT_BYTES_PER_TOKEN` + `ANSWER_CONTENT_BASE` bytes, never more than the stream's
   bound. A tool's input is counted twice, by its bytes as they arrive and, before it is parsed, by
-  the form it is parsed into: each `[`, `{`, `,` and `:` outside a string begins a value or a
-  member, which the parsed form holds in 32 bytes, in arrays and maps that may hold twice their
-  length, so each counts 64 bytes. Read on Anthropic's streaming documentation
+  the form it is parsed into: each `[`, `{`, `,` and `:` outside a string counts 64 bytes, twice
+  the 32 bytes of a parsed value, since an array may hold twice its length; a member, opened by
+  `{` or `,` and again by `:`, counts 128 for the 56 bytes its key and value take in a map's node,
+  which may be half empty. Read on Anthropic's streaming documentation
   (platform.claude.com/docs/en/build-with-claude/streaming) on 2026-12-05: text, thinking and a
   tool's input arrive in `content_block_delta` events, its raw example sends one token an event, its
   other examples write the same events with a space after each colon and comma, and a stream may
