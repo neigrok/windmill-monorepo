@@ -225,7 +225,7 @@ function refuse(replica, ctx, entry, event, { code, detail }) {
   settleEnded(replica, code);
 }
 
-// An orphan's refusal, by the server or as outgrown, ends it with no notice of its own; its held-back
+// An orphan's refusal, by the server, as outgrown or by a write map, ends it with no notice of its own; its held-back
 // dependents fold into the origin's notice, its whole content their source, and show that notice again
 // if it was dismissed. An origin notice that is gone or does not decode shows nothing, the orphan's content
 // included, so the orphan is refused as an entry of its own: its notice, under its own code, holds its content
@@ -245,6 +245,12 @@ function refuseOrphan(replica, ctx, orphan, event, result) {
   if (dependents.length === 0) return;
   notice.content.dependents = [...(notice.content.dependents ?? []), ...dependents];
   delete notice.dismissed;
+}
+
+// §7.7 steps 2-4 for any entry refused by `event`: an orphan folds into its origin, any other writes its notice.
+function refuseEntry(replica, ctx, entry, event, result) {
+  if (entry.orphanOf !== undefined) return refuseOrphan(replica, ctx, entry, event, result);
+  return refuse(replica, ctx, entry, event, result);
 }
 
 // D-17: a product dismisses a notice, which hides it until content folds into it; true iff the replica holds it. A
@@ -290,8 +296,7 @@ export function noticesInScope(replica, registry, scope) {
 // §7.4: a ready entry that grew after commit past a request alone ends too-large before it is numbered,
 // with its notice, or, an orphan, with none of its own, as a one-intent 413 would end it.
 export function refuseOutgrown(replica, ctx, entry) {
-  if (entry.orphanOf !== undefined) return refuseOrphan(replica, ctx, entry, 'outgrown', { code: 'too-large' });
-  return refuse(replica, ctx, entry, 'outgrown', { code: 'too-large' });
+  refuseEntry(replica, ctx, entry, 'outgrown', { code: 'too-large' });
 }
 
 // A refusal of a sent entry: automatic recovery, or removal, folding and a notice (§7.7 steps 1-5).
@@ -371,7 +376,7 @@ export function applyWriteMap(replica, ctx, command, write) {
       const unmapped = (entry.intent.d ?? []).some((delta) => delta.t === w.t && delta.life?.[0] === 'dead'
         && !sameJson(delta.id, source) && !sameJson(delta.id, w.id)
         && (predicted.length === 0 || predicted.some((known) => sameJson(known.id, delta.id))));
-      if (unmapped) refuse(replica, ctx, entry, 'target-merged', { code: 'target-merged' });
+      if (unmapped) refuseEntry(replica, ctx, entry, 'target-merged', { code: 'target-merged' });
     }
   }
   for (const { w, previous } of items) {
@@ -379,7 +384,7 @@ export function applyWriteMap(replica, ctx, command, write) {
     for (const entry of replica.entries().filter(isQueued)) {
       if (isEnded(replica, entry)) continue;
       const deletesTarget = (entry.intent.d ?? []).some((delta) => delta.t === w.t && sameJson(delta.id, w.from) && delta.life?.[0] === 'dead');
-      if (deletesTarget) refuse(replica, ctx, entry, 'target-merged', { code: 'target-merged' });
+      if (deletesTarget) refuseEntry(replica, ctx, entry, 'target-merged', { code: 'target-merged' });
     }
   }
   const joins = items.filter(({ w, previous }) => !previous && w.from !== undefined).map(({ w }) => ({ t: w.t, from: w.from, id: w.id, scope: command.scope }));
@@ -453,7 +458,7 @@ function applyScopedWriteMap(replica, ctx, command, write) {
       const deletes = entry.scope === command.scope && (entry.intent.d ?? []).some((delta) => delta.t === item.t && delta.life?.[0] === 'dead'
         && (!previous && item.from !== undefined && sameJson(delta.id, from)
           || retained && !previous && item.born !== undefined && !sameJson(delta.id, source) && !sameJson(delta.id, item.id)));
-      if (deletes) refuse(replica, ctx, entry, 'target-merged', { code: 'target-merged' });
+      if (deletes) refuseEntry(replica, ctx, entry, 'target-merged', { code: 'target-merged' });
     }
   }
   const moved = items.filter(({ item, from }) => !sameJson(from, item.id));

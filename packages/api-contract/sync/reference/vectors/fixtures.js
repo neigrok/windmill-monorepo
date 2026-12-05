@@ -22,6 +22,20 @@ export function vector(name, input, expect) {
   return { name, input, expect };
 }
 
+// What a device may hold of an orphan's origin notice: the notice §7.7 wrote, nothing, or the notice as an older build
+// stored it, in a shape that does not decode (§7.6).
+const ORIGINS = {
+  stored: (notice) => [notice],
+  gone: () => [],
+  undecodable: (notice) => [{ ...notice, content: { ...notice.content, dependents: 5 } }],
+  newerStamp: (notice) => [{ ...notice, content: { ...notice.content, d: notice.content.d.map((delta) => ({ ...delta, born: `v2:${delta.born}` })) } }],
+};
+
+// Leaves the replica's notice of the entry `localId` as `origin` says a device may hold it.
+export function withOrigin(replica, localId, origin) {
+  replica.notices = replica.notices.flatMap((notice) => (notice.id === `notice:${localId}` ? ORIGINS[origin](notice) : [notice]));
+}
+
 // A server state from its scopes and typed rows; each scope's digest and card counter follow its rows.
 // scopes: {key: {kind, owner, state?, seq?, governedBy?, deadAt?}}.
 export function serverState({ epoch = 'ep-1', clock = { ms: 0, counter: 0 }, accounts = { A: { name: 'Ann' }, B: { name: 'Bob' } }, scopes = {}, rows = {}, spent = {}, revisions = {}, productState }) {
