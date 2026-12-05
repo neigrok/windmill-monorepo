@@ -221,13 +221,6 @@ impl Ledgered {
         self.service.drain.cancel();
         self.pool.close().await;
         drop(self.service);
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "ALTER DATABASE {} ALLOW_CONNECTIONS true",
-            self.database.name
-        )))
-        .execute(&self.database.admin)
-        .await
-        .unwrap();
         self.database.finish().await;
     }
 }
