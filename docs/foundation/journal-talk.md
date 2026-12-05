@@ -91,8 +91,9 @@ person is told. Then the retirement of the backend's transcription route.
   (Coach engine INV-1).
 - Talk's use is `journal.talk`, version 1.
 - The live connection sends the pass as `Authorization: Bearer` on the iPhone and as the second
-  offered subprotocol in a browser, beside `wm-live.v1`. It sends no cookie and no installation
-  credential.
+  offered subprotocol in a browser, beside `wm-live.v1`. It sends no installation credential, and
+  no cookie where it can choose: a browser's upgrade carries the session cookie, as every
+  same-origin WebSocket does, and the proxy removes it before the AI service (AI service §6.1).
 
 ## §4 Who may talk
 

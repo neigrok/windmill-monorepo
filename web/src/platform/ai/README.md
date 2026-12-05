@@ -45,12 +45,13 @@ split UTF-8 and CRLF frames.
 
 `openLive({ callId, use, version, label, liveness, signal })` opens `GET /v1/calls/{callId}/transcription?label=` as a
 WebSocket on the API's origin, its pass carried as the second subprotocol beside `wm-live.v1`, since a browser sets no
-header on an upgrade (AI service §5.5). A socket that opens without `wm-live.v1` is closed and read as a defect. A browser
-cannot read an upgrade's refusal: one that closes before it opens is `offline` where the browser reports no connection,
-and otherwise is tried once more under a new pass; refused again, it answers `{ kind: 'lost', loss: 'refused' }`, which
-its caller reads as busy. The opening answers `started` with its `AiLiveConnection`, `failed` with the service's first
-`failed` (`LiveEnd`), `refused` with a pass refusal, or `lost`/`dropped` with what ended it; `cancelled` is the caller's
-own signal or a seat change.
+header on an upgrade (AI service §5.5). The browser adds the session cookie to the upgrade, as to every same-origin
+WebSocket, and the proxy removes it before the service (AI service §6.1). A socket that opens without `wm-live.v1` is
+closed and read as a defect. A browser cannot read an upgrade's refusal: one that closes before it opens is `offline`
+where the browser reports no connection, and otherwise is tried once more under a new pass; refused again, it answers
+`{ kind: 'lost', loss: 'refused' }`, which its caller reads as busy. The opening answers `started` with its
+`AiLiveConnection`, `failed` with the service's first `failed` (`LiveEnd`), `refused` with a pass refusal, or
+`lost`/`dropped` with what ended it; `cancelled` is the caller's own signal or a seat change.
 
 `AiLiveConnection` (`live.js`) sends binary audio frames, `commit` and `end`, and reads `started`, `text`, `turn` and the
 last message, `end` with its `LiveEnd`, or `lost` with `closed`, `offline`, `transport`, `wire`, `backlog` or `cancelled`.

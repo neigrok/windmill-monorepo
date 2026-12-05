@@ -208,8 +208,8 @@ export class HttpAiTransport {
   }
 
   // The live door's upgrade, with the pass offered as the second subprotocol beside `wm-live.v1`, since a browser sets no header on a
-  // WebSocket, and no cookie sent (journal-talk.md §3): the open socket, once the door has chosen `wm-live.v1`. A browser tells a page
-  // nothing of an upgrade that failed, so it is `refused` unless the browser knows it is offline.
+  // WebSocket; the session cookie the browser adds to it is removed by the proxy (journal-talk.md §3): the open socket, once the door
+  // has chosen `wm-live.v1`. A browser tells a page nothing of an upgrade that failed, so it is `refused` unless it knows it is offline.
   live(path, pass, { signal } = {}) {
     return new Promise((resolve, reject) => {
       if (signal?.aborted) { reject(new TransportFailure('stopped')); return; }
