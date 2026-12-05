@@ -10,6 +10,9 @@ export class PassRefusal extends Error {
 
 export const INSTALLATION_HEADER = 'X-Windmill-Installation';
 
+// An amount of money as the service writes one: a decimal string of at most nine places.
+export const isMoney = (value) => typeof value === 'string' && /^(0|[1-9][0-9]*)(\.[0-9]{1,9})?$/.test(value);
+
 const refusalStatus = { invalid_request: 400, provider_rejected: 400, pass_missing: 401, pass_signature: 401,
   pass_audience: 401, pass_malformed: 401, pass_expired: 401, funding_required: 403, device_bound: 403,
   call_unknown: 404, conflict: 409, result_gone: 410, picture_gone: 410, too_large: 413,
@@ -20,13 +23,14 @@ const passRefusalStatus = { invalid_request: 400, unauthenticated: 401, invalid_
   'client-update-required': 426, anonymous_ai_unavailable: 503, rate_limited: 429, unavailable: 503,
   'untrusted-origin': 403, 'unsupported-media-type': 415 };
 
-function object(value, fields) {
+// A value of exactly these fields, none missing and none more.
+export function shaped(value, fields) {
   if (!value || Array.isArray(value) || typeof value !== 'object' || Object.keys(value).sort().join(' ') !== fields.split(' ').sort().join(' ')) throw new TransportFailure('invalid-answer');
 }
 
 export function validateRefusal(value, status) {
   try {
-    object(value, 'code allowance');
+    shaped(value, 'code allowance');
     if (typeof value.code !== 'string' || !Object.hasOwn(refusalStatus, value.code) || refusalStatus[value.code] !== status) throw new TransportFailure('invalid-answer');
     if (value.allowance !== null) validateAllowance(value.allowance);
   } catch { throw new TransportFailure('lost'); }
@@ -34,43 +38,43 @@ export function validateRefusal(value, status) {
 
 export function validatePassRefusal(value, status) {
   try {
-    object(value, 'code error');
+    shaped(value, 'code error');
     if (typeof value.code !== 'string' || !Object.hasOwn(passRefusalStatus, value.code) || passRefusalStatus[value.code] !== status || typeof value.error !== 'string') throw new TransportFailure('invalid-answer');
   } catch { throw new TransportFailure('lost'); }
 }
 
 export function validateAllowance(value) {
-  object(value, 'tier period limit used reserved remaining resetsAt budgetResetsAt code capabilities');
+  shaped(value, 'tier period limit used reserved remaining resetsAt budgetResetsAt code capabilities');
   if (!['anonymous', 'free', 'one'].includes(value.tier) || !['lifetime', 'calendar_month_utc', 'billing_period'].includes(value.period)) throw new TransportFailure('invalid-answer');
-  for (const key of ['limit', 'used', 'reserved', 'remaining']) if (typeof value[key] !== 'string' || !/^(0|[1-9][0-9]*)(\.[0-9]{1,9})?$/.test(value[key])) throw new TransportFailure('invalid-answer');
+  for (const key of ['limit', 'used', 'reserved', 'remaining']) if (!isMoney(value[key])) throw new TransportFailure('invalid-answer');
   for (const key of ['resetsAt', 'budgetResetsAt']) if (value[key] !== null && (!Number.isSafeInteger(value[key]) || value[key] < 0)) throw new TransportFailure('invalid-answer');
   if (!['ok', 'device_bound', 'subject_exhausted', 'free_month_exhausted', 'free_day_exhausted', 'concurrency_exhausted'].includes(value.code)) throw new TransportFailure('invalid-answer');
-  object(value.capabilities, 'text transcription'); object(value.capabilities.text, 'large medium small');
+  shaped(value.capabilities, 'text transcription'); shaped(value.capabilities.text, 'large medium small');
   if (typeof value.capabilities.transcription !== 'boolean' || !Object.values(value.capabilities.text).every((v) => ['large', 'medium', 'small'].includes(v))) throw new TransportFailure('invalid-answer');
 }
 
 export function validateEvent(value) {
-  object(value, 'id event data');
+  shaped(value, 'id event data');
   if (!Number.isSafeInteger(value.id) || value.id < 1) throw new TransportFailure('invalid-answer');
   const fields = { started: 'callId served maxTokens', text: 'delta', toolCall: 'id name input', ended: 'stop message charged allowance', failed: 'code charged allowance' };
   if (!fields[value.event]) throw new TransportFailure('invalid-answer');
-  object(value.data, fields[value.event]);
+  shaped(value.data, fields[value.event]);
   const data = value.data;
   if (value.event === 'started' && (!/^[A-Za-z0-9_-]{22,64}$/.test(data.callId) || !['large', 'medium', 'small'].includes(data.served) || !Number.isSafeInteger(data.maxTokens) || data.maxTokens < 1)) throw new TransportFailure('invalid-answer');
   if (value.event === 'text' && typeof data.delta !== 'string') throw new TransportFailure('invalid-answer');
   if (value.event === 'toolCall') validateCall(data);
   if (['ended', 'failed'].includes(value.event)) {
-    if (data.charged !== null && (typeof data.charged !== 'string' || !/^(0|[1-9][0-9]*)(\.[0-9]{1,9})?$/.test(data.charged))) throw new TransportFailure('invalid-answer');
+    if (data.charged !== null && !isMoney(data.charged)) throw new TransportFailure('invalid-answer');
     if (data.allowance !== null) validateAllowance(data.allowance);
     if (value.event === 'failed') {
       if (!['provider_rejected', 'provider_unavailable', 'provider_failed', 'accounting_unavailable'].includes(data.code)) throw new TransportFailure('invalid-answer');
     } else {
       if (!['completed', 'tool_calls', 'truncated', 'declined'].includes(data.stop)) throw new TransportFailure('invalid-answer');
-      object(data.message, 'role parts carry');
+      shaped(data.message, 'role parts carry');
       if (data.message.role !== 'assistant' || typeof data.message.carry !== 'string' || !Array.isArray(data.message.parts)) throw new TransportFailure('invalid-answer');
       for (const part of data.message.parts) {
-        if (Object.hasOwn(part, 'text')) { object(part, 'text'); if (typeof part.text !== 'string') throw new TransportFailure('invalid-answer'); }
-        else if (part.toolCall) { object(part, 'toolCall'); validateCall(part.toolCall); }
+        if (Object.hasOwn(part, 'text')) { shaped(part, 'text'); if (typeof part.text !== 'string') throw new TransportFailure('invalid-answer'); }
+        else if (part.toolCall) { shaped(part, 'toolCall'); validateCall(part.toolCall); }
         else throw new TransportFailure('invalid-answer');
       }
     }
@@ -78,7 +82,7 @@ export function validateEvent(value) {
 }
 
 function validateCall(call) {
-  object(call, 'id name input');
+  shaped(call, 'id name input');
   if (typeof call.id !== 'string' || !call.id || !/^[A-Za-z0-9_-]{1,64}$/.test(call.name) || !call.input || Array.isArray(call.input) || typeof call.input !== 'object') throw new TransportFailure('invalid-answer');
 }
 
@@ -123,8 +127,8 @@ export async function* decodeEvents(body) {
 
 export class HttpAiTransport {
   // `seat` answers which seat asks, the engine's `anon` or `bound`; `installation` answers the credential it presents.
-  constructor({ base = '', fetch = globalThis.fetch, seat = () => 'bound', installation = () => null, timers = globalThis }) {
-    Object.assign(this, { base, fetch: fetch.bind(globalThis), seat, installation, timers });
+  constructor({ base = '', fetch = globalThis.fetch, seat = () => 'bound', installation = () => null, timers = globalThis, WebSocket = globalThis.WebSocket }) {
+    Object.assign(this, { base, fetch: fetch.bind(globalThis), seat, installation, timers, WebSocket });
   }
 
   // An account's seat sends its cookie, with the installation the browser holds beside it. A signed-out seat sends its
@@ -160,7 +164,8 @@ export class HttpAiTransport {
     }
   }
 
-  async request({ method, path, body, bytes, mediaType, pass, signal, timeoutMs = 30_000 }) {
+  // A request under a pass. `events` reads a 200 as the text door's event stream; any other answer is JSON, or none for a 204.
+  async request({ method, path, body, bytes, mediaType, pass, signal, events = false, timeoutMs = 30_000 }) {
     const controller = new AbortController();
     const stop = () => controller.abort();
     signal?.addEventListener('abort', stop, { once: true });
@@ -185,7 +190,7 @@ export class HttpAiTransport {
       } catch { throw new TransportFailure(signal?.aborted ? 'stopped' : globalThis.navigator?.onLine === false ? 'offline' : 'lost'); }
       if (signal?.aborted) throw new TransportFailure('stopped');
       if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) throw new TransportFailure('redirect');
-      if (response.status === 200 && path !== '/v1/allowance') {
+      if (response.status === 200 && events) {
         if (!response.headers.get('Content-Type')?.startsWith('text/event-stream')) throw new TransportFailure('invalid-answer');
         liveStream = true;
         return { status: 200, dispose, events: (async function* () {
@@ -200,5 +205,37 @@ export class HttpAiTransport {
       signal?.removeEventListener('abort', stop);
       if (!liveStream) await dispose();
     }
+  }
+
+  // The live door's upgrade, with the pass offered as the second subprotocol beside `wm-live.v1`, since a browser sets no header on a
+  // WebSocket, and no cookie sent (journal-talk.md §3): the open socket, once the door has chosen `wm-live.v1`. A browser tells a page
+  // nothing of an upgrade that failed, so it is `refused` unless the browser knows it is offline.
+  live(path, pass, { signal } = {}) {
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) { reject(new TransportFailure('stopped')); return; }
+      const url = new URL(`${this.base}${path}`, globalThis.location?.href);
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+      let socket;
+      try { socket = new this.WebSocket(url.href, ['wm-live.v1', pass]); }
+      catch { reject(new TransportFailure('invalid-answer')); return; }
+      socket.binaryType = 'arraybuffer';
+      const settle = () => {
+        signal?.removeEventListener('abort', stop);
+        socket.onopen = null; socket.onclose = null; socket.onerror = null;
+      };
+      const stop = () => { settle(); socket.close(); reject(new TransportFailure('stopped')); };
+      signal?.addEventListener('abort', stop, { once: true });
+      socket.onopen = () => {
+        settle();
+        if (socket.protocol === 'wm-live.v1') { resolve(socket); return; }
+        socket.close();
+        reject(new TransportFailure('invalid-answer'));
+      };
+      socket.onerror = () => {};
+      socket.onclose = () => {
+        settle();
+        reject(new TransportFailure(globalThis.navigator?.onLine === false ? 'offline' : 'refused'));
+      };
+    });
   }
 }
