@@ -2012,6 +2012,36 @@ class SyncRuntimeTests {
         }
     }
 
+    // §7.4: a result's device write under a key the product declares no row for is the hook's failure: each one files `hook`, never
+    // `push`, the scope reads held back as answered, and the push goes again on the backoff's ladder, not at every turn of the sender.
+    @Test fun aResultWritingAnUndeclaredDeviceRowBacksOffAsTheHooksFailure() = runBlocking {
+        val clock = Clock()
+        val time = VirtualTime(clock)
+        Fixture(sleeper = time, draw = { it - 1 }, clock = clock,
+            intentResultWrites = { _, _, _, _, _ -> listOf(DeviceWrite("undeclared", Json.of(1))) }).use { fixture ->
+            // The first pull's epoch kicks the sender, so it lands before there is anything to push.
+            fixture.runtime.enter()
+            until { fixture.engine.device.current().meta["serverEpoch"] == Json.of("ep-1") }
+            val start = clock.wall
+            fixture.create()
+            val pushes = mutableListOf<Long>()
+            while (clock.wall - start < 16_000) {
+                withTimeoutOrNull(300) { fixture.transport.pushes.receive() }?.let { push ->
+                    pushes.add(clock.wall - start)
+                    push.answer.complete(ok(push.request))
+                    until { fixture.events.count { it.fault } == pushes.size }
+                    // The sender has gone back to its wait before the clock moves.
+                    delay(100)
+                }
+                time.passSleep(1_000)
+            }
+            assertEquals(listOf(0L, 1_000, 3_000, 7_000, 15_000), pushes)
+            assertEquals("sent", fixture.engine.device.current().entries().single().state)
+            assertEquals(mapOf(fixture.engine.activeReplica() to mapOf(product to PushFailure.answered)), fixture.engine.pushFailures)
+            assertEquals(List(5) { EngineEvent(EngineOperation.hook, EngineOutcome.failure) }, fixture.events.filter { it.fault })
+        }
+    }
+
     // §7.4: a product hook that throws as numbering refuses an entry that outgrew a request files `hook` for each attempt, never `push`, and
     // the entry stays ready. The epoch the first pull learns kicks the sender, so there may be more than one attempt.
     @Test fun aHookThrowWhileNumberingReportsHookNeverPush() = runBlocking {

@@ -276,13 +276,18 @@ class SenderWait {
     fun leaveMayPush(now: Long) = now >= floor
 }
 
+// A product's device writes for an intent's result. A key the product declares no row for is the hook's own failure (§7.4 Result batches).
 internal fun Engine.applyIntentResultDeviceWrites(replica: ReplicaState, intent: Intent, gestureId: String,
     result: PushResult, epoch: String) {
     val product = registry.product(intent.scope) ?: return
+    val declared = registry.products[product]?.get("device")?.obj()?.values.orEmpty().map { Pattern(it.member("keyPattern").str()) }
     val rows = replica.device[product]?.obj().orEmpty().toMutableMap()
-    for (write in productHook { deviceHooks.intentResultWrites(intent, result, epoch, gestureId, rows.toMap()) }) {
-        if (registry.products[product]?.get("device")?.obj()?.values?.none { Pattern(it.member("keyPattern").str()).matches(write.key) } != false)
-            throw works.windmill.sync.api.CommitFailure.malformed("device-key")
+    val writes = productHook {
+        deviceHooks.intentResultWrites(intent, result, epoch, gestureId, rows.toMap()).onEach { write ->
+            if (declared.none { it.matches(write.key) }) throw works.windmill.sync.api.CommitFailure.malformed("device-key")
+        }
+    }
+    for (write in writes) {
         if (write.value == null) rows.remove(write.key) else rows[write.key] = write.value!!
     }
     if (rows.isEmpty()) replica.device.remove(product) else replica.device[product] = Json.Obj(rows.toList())

@@ -229,12 +229,12 @@ class EngineHooksTests {
         }
     }
 
-    @Test fun undeclaredDeviceKeyRollsBackTheResultAndEveryEarlierHookWrite() {
+    @Test fun undeclaredDeviceKeyIsTheHooksFailureAndRollsBackEveryEarlierHookWrite() {
         engine(writes = { _, _, _, _, _ -> listOf(DeviceWrite("rack", Json.of("changed")), DeviceWrite("private-key", Json.of(true))) }).use { engine ->
             val request = number(engine)
             val before = engine.snapshot()
-            val failure = assertThrows(CommitFailure::class.java) { engine.onPushResponse(request, response(request), timing) }
-            assertEquals(CommitFailure.Kind.malformed, failure.kind)
+            val failure = assertThrows(ProductHookFailure::class.java) { engine.onPushResponse(request, response(request), timing) }
+            assertEquals(CommitFailure.malformed("device-key"), failure.cause)
             assertEquals(before, engine.snapshot())
         }
     }
