@@ -3,7 +3,7 @@ import test from 'node:test';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import v8 from 'node:v8';
 import vm from 'node:vm';
-import { IndexedDBStore, WriterSlice, sharedRows } from '../../../src/platform/sync/store.js';
+import { IndexedDBStore, STORE_VERSION, StoreOpenFailure, WriterSlice, sharedRows } from '../../../src/platform/sync/store.js';
 import { commit } from '../../../../packages/api-contract/sync/reference/client/commit.js';
 import { reidentify } from '../../../../packages/api-contract/sync/reference/client/lifecycle.js';
 import { registry } from './oracle-adapters/fixtures.js';
@@ -395,7 +395,8 @@ for (const blocked of [false, true]) test(`every version-one row survives ${bloc
   for (let opened = 0; opened < 2; opened++) {
     const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: 'migration', newReplicaId: () => assert.fail('existing device must survive') });
     try {
-      assert.equal(store.database.version, 3);
+      assert.equal(store.database.version, 4);
+      assert.deepEqual([...store.database.transaction('rows').objectStore('rows').indexNames], ['type']);
       assert.equal((await store.read([{ scope: 'self/probe', type: 'card' }])).measurement.rowReads, 12);
       assert.deepEqual((await store.read()).device.toJSON(), expected);
     } finally { store.close(); }
@@ -427,25 +428,21 @@ test('versionchange releases every open store so a later upgrade can complete', 
   let upgraded;
   try {
     upgraded = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('wm-sync', 4);
+      const request = indexedDB.open('wm-sync', STORE_VERSION + 1);
       request.onsuccess = () => { request.result.close(); resolve(request.result); };
       request.onerror = () => reject(request.error);
       request.onblocked = () => reject(new Error('open stores did not release their connections'));
     });
-    assert.equal(upgraded.version, 4);
+    assert.equal(upgraded.version, STORE_VERSION + 1);
     assert.deepEqual(stores.map((store) => store.closed), [true, true]);
     for (const store of stores) await assert.rejects(store.read(), /sync store closed/);
   } finally { stores.forEach((store) => store.close()); }
 });
 
-test('a version-two store upgrades to three with every record, its open tab closes, and a version-two open is refused', async () => {
+// A store of version 2 or 3 as their bundles left it: their layout, both `rows` indexes, and the records and rows this
+// version writes for one gesture, which carry the same fields.
+async function olderStore(older) {
   const indexedDB = new IDBFactory();
-  const opened = (name, version, upgrade) => new Promise((resolve, reject) => {
-    const request = indexedDB.open(name, version);
-    if (upgrade) request.onupgradeneeded = () => upgrade(request.result);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
   const all = (database, name) => new Promise((resolve, reject) => {
     const transaction = database.transaction(name);
     const read = transaction.objectStore(name).getAll();
@@ -455,29 +452,70 @@ test('a version-two store upgrades to three with every record, its open tab clos
   const source = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: 'source', newReplicaId: () => id });
   await source.transact(gesture);
   const expected = (await source.read()).device.toJSON();
-  const [records, rows] = [await all(source.database, 'records'), await all(source.database, 'rows')];
+  const stored = { records: await all(source.database, 'records'), rows: await all(source.database, 'rows') };
   source.close();
-  const older = await opened('upgrade', 2, (database) => {
-    database.createObjectStore('records', { keyPath: 'key' });
-    const store = database.createObjectStore('rows', { keyPath: 'key' });
-    store.createIndex('generation', 'generation');
-    store.createIndex('type', 'type');
+  const database = await new Promise((resolve, reject) => {
+    const request = indexedDB.open('upgrade', older);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore('records', { keyPath: 'key' });
+      const rows = request.result.createObjectStore('rows', { keyPath: 'key' });
+      rows.createIndex('generation', 'generation');
+      rows.createIndex('type', 'type');
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
   });
   await new Promise((resolve, reject) => {
-    const transaction = older.transaction(['records', 'rows'], 'readwrite');
-    for (const record of records) transaction.objectStore('records').put(record);
-    for (const row of rows) transaction.objectStore('rows').put(row);
+    const transaction = database.transaction(['records', 'rows'], 'readwrite');
+    for (const record of stored.records) transaction.objectStore('records').put(record);
+    for (const row of stored.rows) transaction.objectStore('rows').put(row);
     transaction.oncomplete = resolve;
     transaction.onabort = () => reject(transaction.error);
   });
+  const contents = async (connection) => ({ version: connection.version,
+    indexes: [...connection.transaction('rows').objectStore('rows').indexNames], records: await all(connection, 'records'), rows: await all(connection, 'rows') });
+  return { indexedDB, database, expected, stored, contents };
+}
+
+for (const older of [2, 3]) test(`a version-${older} store upgrades to four by dropping the generation index, every record and row kept; its open tab closes, and its bundle's open is refused`, async () => {
+  const { indexedDB, database, expected, stored, contents } = await olderStore(older);
   let olderClosed = false;
-  older.onversionchange = () => { olderClosed = true; older.close(); };
+  database.onversionchange = () => { olderClosed = true; database.close(); };
   const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: 'upgrade', newReplicaId: () => assert.fail('existing device must survive') });
   try {
     assert.equal(olderClosed, true);
-    assert.equal(store.database.version, 3);
+    assert.deepEqual(await contents(store.database), { version: 4, indexes: ['type'], ...stored });
     assert.deepEqual((await store.read()).device.toJSON(), expected);
-    await assert.rejects(opened('upgrade', 2), { name: 'VersionError' });
+    await assert.rejects(IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: 'upgrade', version: older, newReplicaId: () => assert.fail('a refused open must not initialize storage') }),
+      (error) => error instanceof StoreOpenFailure && error.operation === 'store-version' && error.cause.name === 'VersionError');
+    assert.deepEqual(await contents(store.database), { version: 4, indexes: ['type'], ...stored });
+  } finally { store.close(); }
+});
+
+test('an aborted upgrade fails as store-upgrade and leaves the older store whole, and the next open upgrades it', async () => {
+  const { indexedDB, database, expected, stored, contents } = await olderStore(3);
+  database.close();
+  const interrupted = { open(name, version) {
+    const request = indexedDB.open(name, version);
+    request.addEventListener('upgradeneeded', () => {
+      const transaction = request.transaction;
+      transaction.objectStore('records').count().onsuccess = () => transaction.abort();
+    });
+    return request;
+  } };
+  await assert.rejects(IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: interrupted, name: 'upgrade', newReplicaId: () => assert.fail('existing device must survive') }),
+    (error) => error instanceof StoreOpenFailure && error.operation === 'store-upgrade' && error.cause.name === 'AbortError');
+  const retained = await new Promise((resolve, reject) => {
+    const request = indexedDB.open('upgrade');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  try { assert.deepEqual(await contents(retained), { version: 3, indexes: ['generation', 'type'], ...stored }); }
+  finally { retained.close(); }
+  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: 'upgrade', newReplicaId: () => assert.fail('existing device must survive') });
+  try {
+    assert.deepEqual(await contents(store.database), { version: 4, indexes: ['type'], ...stored });
+    assert.deepEqual((await store.read()).device.toJSON(), expected);
   } finally { store.close(); }
 });
 

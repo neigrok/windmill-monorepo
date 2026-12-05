@@ -2723,7 +2723,10 @@ before its own result is recorded; its resend then carries another digest, the s
   connection, and an older bundle's open fails, so two versions never hold the store open together. A
   tab under an older version's names therefore holds no lock a current tab waits on. No current tab
   counts it as a peer or hears it. A leader pulls only its own registry's scopes, so a bundle whose
-  registry adds a product raises the store version.
+  registry adds a product raises the store version. An older bundle whose open fails changes nothing
+  in the store and tells the person that the device's saved work could not open and to reload.
+  The store is at version 4: control records, and cached rows keyed `[generation, id]` with one index,
+  `type` (the web sync README lists each version's layout).
 - A tab whose connection an upgrade closes (`versionchange`) can keep nothing more. It releases its
   locks and its channel at once, and stops sync as a `426` does (§7.5). It reloads only when that
   loses nothing on its screen: the person has given no input (a key, a pointer, a touch or a wheel)
