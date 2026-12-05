@@ -1,7 +1,12 @@
 mod support;
 
 use ai_domain::*;
-use ai_server::{Service, config::CALL_TIMEOUT, public_router};
+use ai_server::{
+    Service,
+    config::{CALL_TIMEOUT, DATABASE_DEADLINE},
+    guards::Arrival,
+    public_router,
+};
 use ai_storage::{Cause, Ledger, LedgerError};
 use axum::{Json, Router, body::Body, http::header, response::IntoResponse, routing::post};
 use base64::Engine;
@@ -926,7 +931,23 @@ async fn callers_who_hang_up_while_their_count_waits_give_their_places_back() {
     }
     tokio::time::sleep(Duration::from_millis(400)).await;
     drop(callers);
-    tokio::task::yield_now().await;
+    let hung_up = (0..50).flat_map(|principal| {
+        (0..4).map(move |lane| {
+            (
+                identity(&format!("hangup_{principal}")),
+                CallerId::new(format!("hangup_{principal:03}_{lane}_count_review")).unwrap(),
+            )
+        })
+    });
+    tokio::time::timeout(DATABASE_DEADLINE, async {
+        for (who, caller) in hung_up {
+            while matches!(service.arrivals.enter(&who, &caller), Arrival::Behind(_)) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }
+    })
+    .await
+    .expect("every caller who hung up gave its place back");
     let start = std::time::Instant::now();
     let honest = text_call(
         &public_router(service.clone()),
