@@ -9,13 +9,12 @@ bash apps/ios/GraphBench/bench.sh <device>   # a phone, by its identifier in `xc
 bash apps/ios/GraphBench/bench.sh            # a simulator the run makes and deletes
 ```
 
-`bench.sh` builds the app in Release, installs it, launches it three times in each of its eight combinations (the
-handbook's 5,000 steps and the first 1,000 of them, under each of the four ways the room can keep a pinch's frames),
-prints every `bench` line the app writes, and removes the app again, also when a step fails. `SHORT=1` runs the 5,000
-steps alone, at the first two cameras: every way three times, twelve launches of about a quarter of a minute each
-after the build. `PINCHES="<way> …"` runs those ways alone, `RUNS=<count>` changes the three, `SIM=<udid>` uses a
-booted simulator, `DERIVED_DATA=<path>` builds there and leaves the build, and `MEASURES=<folder>` keeps each run's
-lines in a file of its own. A run that does not say it is done ends the whole. What the runs gave is in the App's
+`bench.sh` builds the app in Release, installs it, launches it three times at each of its two sizes (the handbook's
+5,000 steps and the first 1,000 of them), prints every `bench` line the app writes, and removes the app again, also
+when a step fails. `SHORT=1` runs the 5,000 steps alone, at the first two cameras: three launches of about a quarter
+of a minute each after the build. `RUNS=<count>` changes the three, `SIM=<udid>` uses a booted simulator,
+`DERIVED_DATA=<path>` builds there and leaves the build, and `MEASURES=<folder>` keeps each run's lines in a file of
+its own. A run that does not say it is done ends the whole. What the runs gave is in the App's
 README, [The Graph's benchmark](../App/README.md#the-graphs-benchmark).
 
 ## What it draws
@@ -27,8 +26,9 @@ holds the picture, the camera, the captions and the pinch under way and measures
 `Theme.xcassets`), over `RoadmapLayout`, `RoadmapDomain`, `SyncCore` and `SyncEngine`. It bundles the layout's
 5,000-step fixture, `packages/api-contract/roadmap/layout/handbook.json`, and shows it as the room shows a proposal's
 steps, `RoadmapGraph.show(.steps(…))`. `GraphBench` is what the canvas stands in (`GraphRoom`) where the room is the
-Roadmap room's model: no step is selected and Fit never stands. So what is measured is the room's own Graph, canvas,
-drawing and way of keeping a pinch's frames, the canvas's body run again at every camera as it is in the room.
+Roadmap room's model: no step is selected and Fit never stands. So what is measured is the room's own Graph, canvas
+and drawing, the picture held while a pinch moves a crowd as the room holds it, and the canvas's body run again at
+every camera as it is in the room.
 
 It differs from the room in three ways. The canvas stands alone, so what covers it is the screen's own edges where
 the room has its bars and band, and none of the room's screen around the canvas is drawn. The layout frames the whole
@@ -44,11 +44,12 @@ zooms 0.011, 0.085 and 0.65 and at the pinch ceiling, 2.5. The finger brings the
 pinch within one frame. A short launch runs the first two. At each, the finger moves the camera every frame to where it
 would have brought it by then: three seconds of a pan in a circle of 60 pt, then three of a pinch to twice the zoom and
 back, which at the ceiling is a pinch out and back. Connectors are first drawn just above zoom 0.085, so the pinch from
-there draws them and the pan does not. With the whole 5,000 steps in view a way of keeping a pinch's frames acts; at
-zoom 0.011 some 280 steps are in view, fewer than the 500 from which one does, so every way draws there as `live` does.
+there draws them and the pan does not. With the whole 5,000 steps in view a pinch holds its picture; at zoom 0.011
+some 280 steps are in view, no more than the 500 past which it does, so the picture there is drawn anew at every
+camera.
 
 The Graph measures itself as it does in the room (`RoadmapGraph.Measure`), and the bench reads its measures. Every line
-begins `bench [<model>] graph · steps=<count> pinch=<way> · `, the model a phone's own identifier or
+begins `bench [<model>] graph · steps=<count> · `, the model a phone's own identifier or
 `simulator <identifier>`:
 
 | Line | Says |
@@ -70,7 +71,6 @@ what the screen composited after them.
 | Argument | Does |
 |---|---|
 | `-steps <count>` | Takes the first steps of the handbook's order, each following what it follows among them. Without it the roadmap is the whole 5,000. |
-| `-pinch <way>` | How the canvas keeps a pinch's frames: `live`, `held`, `coarse` or `layered` (`GraphPinch` in `GraphSurface.swift`). Without it the way is the room's own, `GraphPinch.room`. A word that names none of the four ends the run with `failed: noSuchPinch`. |
 | `-short YES` | Runs the first two cameras alone: the whole roadmap and zoom 0.011. |
 | `-quits YES` | Ends the process a second after the run has said it is done, which a launch that waits on the console needs. |
 
@@ -89,11 +89,6 @@ and installs the app, fails at that launch and leaves the app; the owner trusts 
 runs the app that is there and removes it. The trust goes with the developer's last app, so the next first run asks
 again.
 
-An iPhone 13 mini has run it under `live`, three runs at 5,000 steps and three at 1,000; its numbers are in
-[the app's README](../App/README.md), under The Graph's benchmark. No phone has run `held`, `coarse` or `layered`.
-The bench counts no draws and times no draw closure, so a session compares the four by frame gaps and main-actor
-work alone; one session settles which of them the room takes:
-
-```sh
-SHORT=1 MEASURES=<folder> bash apps/ios/GraphBench/bench.sh <device>
-```
+An iPhone 13 mini has run it; its numbers are in [the app's README](../App/README.md), under The Graph's benchmark.
+The bench counts no draws and times no draw closure, so a run reads the Graph by frame gaps and main-actor work
+alone.

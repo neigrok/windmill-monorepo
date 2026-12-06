@@ -179,7 +179,7 @@ struct ReviewGraph: View {
     VStack(spacing: 12) {
       GeometryReader { space in
         GraphSurface(picture: graph.picture, camera: graph.camera, captions: graph.captions, selected: nil, marks: review.map(GraphMarks.init) ?? .none,
-                     pinched: graph.pinched, pinch: graph.pinch, crowd: graph.crowd) { _ in }
+                     pinched: graph.pinched, crowd: graph.crowd) { _ in }
           .gesture(moves)
           .accessibilityHidden(true)
           .onChange(of: [space.size.width, space.size.height], initial: true) {
