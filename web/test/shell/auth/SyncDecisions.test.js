@@ -14,21 +14,21 @@ test('sign-out states sent work may be confirmed and offers Keep/Discard/Cancel'
 test('sign-out carries each product’s notice of what it discards, with the download that keeps it', async (t) => {
   const { SyncDecisions } = await loadScreen('shell/auth/SyncDecisions.jsx');
   const downloads = [];
-  const notice = { line: 'A recording waiting in Talk will be discarded.',
-    download: { label: 'Download recording', href: 'blob:take', filename: 'talk.webm', onDownload: () => downloads.push('talk') } };
+  const notice = { line: 'A draft only this tab holds will be discarded.',
+    download: { label: 'Download draft', href: 'blob:draft', filename: 'draft.txt', onDownload: () => downloads.push('draft') } };
   const view = renderHook(t, () => SyncDecisions({ question: { unsent: 0, counted: [] }, notices: [notice] }));
 
   assert.equal(textOf(view.tree.props.children),
-    'Your pages and log stay in your account and leave this device.A recording waiting in Talk will be discarded. Download recording');
+    'Your pages and log stay in your account and leave this device.A draft only this tab holds will be discarded. Download draft');
   const link = elementsOf(view.tree.props.children).find((element) => element.type === 'a');
-  assert.deepEqual([link.props.href, link.props.download], ['blob:take', 'talk.webm']);
+  assert.deepEqual([link.props.href, link.props.download], ['blob:draft', 'draft.txt']);
   link.props.onClick();
-  assert.deepEqual(downloads, ['talk']);
+  assert.deepEqual(downloads, ['draft']);
   page(t, { wide: true });
   const { AccountDecision } = await loadScreen('shell/auth/SyncDecisions.jsx');
   const words = { title: 'Add to your account?', lead: 'This browser has 3 pages from before you signed in.', items: [{ label: '3 pages' }], note: 'Add them.', onStep() {} };
   const signIn = renderHook(t, () => SyncDecisions({ question: { ...question, words }, notices: [notice] }));
-  assert.equal(signIn.tree.type, AccountDecision, 'a sign-in question discards nothing of Talk');
+  assert.equal(signIn.tree.type, AccountDecision, 'a sign-in question carries no sign-out notice');
 });
 
 // The page's window for an account decision: whether it is 744px wide or more, and the Escape it hears.
@@ -184,7 +184,7 @@ test('a worded sign-out question that a product’s notice adds to keeps the she
   const { SyncDecisions, AccountDecision } = await loadScreen('shell/auth/SyncDecisions.jsx');
   page(t, { wide: true });
   const words = { title: 'Keep unsent changes?', lead: '1 change hasn’t reached your account.', items: ['Learn to sail · 1 change'], note: 'Keep it for your next sign-in.', onStep() {} };
-  const notice = { line: 'A recording waiting in Talk will be discarded.', download: { label: 'Download recording', href: 'blob:take', filename: 'talk.webm' } };
+  const notice = { line: 'A draft only this tab holds will be discarded.', download: { label: 'Download draft', href: 'blob:draft', filename: 'draft.txt' } };
   const worded = { unsent: 1, counted: ['one'], words };
   const withNotice = renderHook(t, () => SyncDecisions({ question: worded, notices: [notice] })).tree;
   const without = renderHook(t, () => SyncDecisions({ question: worded })).tree;

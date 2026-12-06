@@ -159,7 +159,7 @@ page count includes only written days; the engine's pinned decision tokens remai
 | Superseded text | `journal_page_revision` carries the engine's body revisions, the bounded invisible safety trail; it has no first-run history UI. |
 | Echoes, passages, vectors, curation and feedback | Stay on their current tables and REST: segmentation, retrieval and curation are server computations, and the first-run save needs no echo entity. They read pages from `journal_page`. |
 | Nudge settings, schedule, delivery and mail secrets | Stay on their current tables and REST: first-run writing does not require replicating the schedule or delivery ledger. The materialized knock and server delivery retain their current contract. |
-| Transcription | Stays one-shot REST: no persisted audio or page exists until the writer saves the resulting text. `source` on that page is sufficient durable provenance. |
+| Transcription | Not the backend's ([Voice](#voice)): the device writes Talk's words into the page as any text, and `source` on that page is sufficient durable provenance. |
 | Ink notes, prompts, writing presentation, first-kept acknowledgments | Device presentation and the first-run client contract in A.3; none is a server-derived journal table or a new REST resource. |
 
 ## Nudges

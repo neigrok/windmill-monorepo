@@ -123,8 +123,8 @@ indexed here; the page's sections Journal, States, Mood and energy, Scale motion
 
 | Flow | Section | Entry → exit |
 |---|---|---|
-| Talk · when the allowance says no | [`296:837`](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=296-837) | 🚀 The finished recording refused by the allowance, its take kept, as the web ships it 01–12 but for the sheet's sentence about the audio, which the boards no longer draw; it retires with the backend route (§7 of Journal Talk) once 03W is built |
-| 03W · Talk is live — the web journal | [`384:2550`](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=384-2550) | ✅ [Live Talk](design/web/journal-talk.md), approved by the owner on 2026-12-05: Talk in the rail → connecting → words on today's page → Stop → Undo: desktop 03W.01–03W.22, the largest text 03W.23–03W.25, Day 03W.05 and 03W.10, narrow 03W.31–03W.41 — [note 395:3808](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=395-3808). Not built: the web ships the finished recording |
+| Talk · when the allowance says no | [`296:837`](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=296-837) | Superseded: the web no longer sends a finished recording, and the backend's route for it is retired; live Talk on the web is 03W |
+| 03W · Talk is live — the web journal | [`384:2550`](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=384-2550) | ✅ [Live Talk](design/web/journal-talk.md), approved by the owner on 2026-12-05: Talk in the rail → connecting → words on today's page → Stop → Undo: desktop 03W.01–03W.22, the largest text 03W.23–03W.25, Day 03W.05 and 03W.10, narrow 03W.31–03W.41 — [note 395:3808](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=395-3808) |
 
 ## Gym · Web
 
