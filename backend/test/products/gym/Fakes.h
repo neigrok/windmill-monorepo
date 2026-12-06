@@ -822,7 +822,6 @@ struct ReadOnlyDoor : GymWriteDoor {
     throw std::logic_error("an in-memory gym harness writes nothing: seed FakeGymStore, or test the write on GymDoor");
   }
   void closeStale(const UserId&) override {}
-  bool interrupt(const UserId&, const std::string&) override { refuse(); }
   StartOutcome start(const UserId&, const SessionStart&) override { refuse(); }
   AppendOutcome append(const UserId&, const SessionId&, const SetWrite&) override { refuse(); }
   BatchLogOutcome appendSets(const UserId&, const SessionId&, const std::vector<SetWrite>&) override { refuse(); }

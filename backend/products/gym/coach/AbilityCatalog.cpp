@@ -2,8 +2,6 @@
 
 #include "products/gym/adapters/mcp/GymToolCatalog.h"
 
-#include <algorithm>
-#include <iterator>
 #include <utility>
 
 namespace wm::gym::coach {
@@ -16,12 +14,11 @@ struct AppendixRow {
   AgentRule agent;
   AbilitySeats seats;
   AbilityHost host = AbilityHost::phone;
-  int since = kOldestCatalog;
   ProposalTarget target = ProposalTarget::routine;
 };
 
 // Appendix C with the build's rulings applied: R1 keeps every log ability withheld, R2 runs the
-// shares on the server, R3 makes save_note a bound seat's ability. catalog/2 adds propose_workout_change.
+// shares on the server, R3 makes save_note a bound seat's ability.
 constexpr AppendixRow kAppendixC[] = {
     {"list_routines", AbilityClass::read, AgentRule::runs, AbilitySeats::any},
     {"list_exercises", AbilityClass::read, AgentRule::runs, AbilitySeats::any},
@@ -42,7 +39,7 @@ constexpr AppendixRow kAppendixC[] = {
     {"share_log", AbilityClass::add, AgentRule::runs, AbilitySeats::bound, AbilityHost::server},
     {"propose_routine_change", AbilityClass::change, AgentRule::proposes, AbilitySeats::any},
     {"propose_routine_removal", AbilityClass::remove, AgentRule::proposes, AbilitySeats::any},
-    {"propose_workout_change", AbilityClass::change, AgentRule::proposes, AbilitySeats::any, AbilityHost::phone, 2,
+    {"propose_workout_change", AbilityClass::change, AgentRule::proposes, AbilitySeats::any, AbilityHost::phone,
      ProposalTarget::workout},
     {"revoke_share", AbilityClass::remove, AgentRule::runs, AbilitySeats::bound, AbilityHost::server},
     {"start_session", AbilityClass::add, AgentRule::withheld, AbilitySeats::any},
@@ -90,36 +87,20 @@ std::string_view nameOf(AgentRule rule) {
   return "withheld";
 }
 
-bool Ability::mintsId() const {
-  if (host != AbilityHost::phone || agent == AgentRule::withheld) return false;
-  if (cls != AbilityClass::add && agent != AgentRule::proposes) return false;
-  return declaration.descriptor["inputSchema"]["properties"].isMember("id");
-}
-
-AbilityCatalog AbilityCatalog::of(const std::vector<ToolDeclaration>& declarations, int version) {
+AbilityCatalog AbilityCatalog::of(const std::vector<ToolDeclaration>& declarations) {
   AbilityCatalog catalog;
-  catalog.version_ = version;
   for (const ToolDeclaration& declaration : declarations) {
-    Ability ability{declaration, JsonSchema(declaration.descriptor["inputSchema"])};
+    Ability ability{declaration};
     if (const AppendixRow* row = appendixRow(declaration.name())) {
       ability.cls = row->cls;
       ability.agent = row->agent;
       ability.seats = row->seats;
       ability.host = row->host;
-      ability.since = row->since;
       ability.target = row->target;
     }
     catalog.abilities_.push_back(std::move(ability));
   }
   return catalog;
-}
-
-AbilityCatalog AbilityCatalog::at(int version) const {
-  AbilityCatalog older;
-  older.version_ = version;
-  for (const Ability& ability : abilities_)
-    if (ability.since <= version) older.abilities_.push_back(ability);
-  return older;
 }
 
 const Ability* AbilityCatalog::find(std::string_view name) const {
@@ -138,41 +119,9 @@ std::vector<ToolDeclaration> AbilityCatalog::offered(Seat seat) const {
   return out;
 }
 
-ServedCatalogs::ServedCatalogs(AbilityCatalog second, AbilityCatalog third)
-    : first_(second.at(1)), second_(std::move(second)), third_(std::move(third)) {}
-
-const AbilityCatalog& ServedCatalogs::at(int version) const {
-  if (version <= first_.version()) return first_;
-  if (version == second_.version()) return second_;
-  return third_;
+const AbilityCatalog& gymAbilityCatalog() {
+  static const AbilityCatalog catalog = AbilityCatalog::of(gymToolCatalog());
+  return catalog;
 }
-
-namespace {
-
-// The order catalog/1 and catalog/2 turns have always offered their tools in, so a released build's model request
-// stays byte for byte what it was; catalog/3 follows its file.
-constexpr const char* kReleasedOrder[] = {
-    "list_exercises", "list_sessions", "get_session", "last_time", "list_routines", "get_stats", "list_notes",
-    "list_bodyweight", "get_sessions", "get_last_times", "save_note", "start_session", "log_set", "finish_session",
-    "create_routine", "propose_routine_change", "propose_workout_change", "create_exercise", "update_exercise",
-    "share_session", "log_sets", "import_session", "discard_session", "propose_routine_removal", "revoke_share"};
-
-std::vector<ToolDeclaration> inReleasedOrder(std::vector<ToolDeclaration> declarations) {
-  const auto rank = [](const ToolDeclaration& declaration) {
-    return std::ranges::find(kReleasedOrder, declaration.name()) - std::begin(kReleasedOrder);
-  };
-  std::ranges::stable_sort(declarations, {}, rank);
-  return declarations;
-}
-
-}  // namespace
-
-const ServedCatalogs& gymCatalogs() {
-  static const ServedCatalogs catalogs{AbilityCatalog::of(inReleasedOrder(declarationsOf(catalog2Text())), 2),
-                                       AbilityCatalog::of(gymToolCatalog(), 3)};
-  return catalogs;
-}
-
-const AbilityCatalog& gymAbilityCatalog() { return gymCatalogs().at(kNewestCatalog); }
 
 }

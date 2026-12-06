@@ -25,12 +25,10 @@ arithmetic (sticky carry-forward, tap-to-type, comma-as-decimal parsing).
   and Apply arrive through `/v1/sync`.
 - **No visibility column.** Every owner route is `WHERE user_id = :caller`, and absent is
   byte-identical to forbidden on all of them. Public shares use separate tables
-  (`gym_session_shares`, `gym_log_shares`). Anonymous onboarding uses an installation-scoped result
-  table and the public seed catalog; it reads no account Notes, history or Coach data.
+  (`gym_session_shares`, `gym_log_shares`).
 - **Gym publishes, gym never imports.** No cross-product read.
-- **AI admission belongs to the platform.** Training data is independent of paid status. Hosted Coach
-  calls reserve and settle the platform's USD allowances; anonymous onboarding supplies a verified
-  installation principal rather than a placeholder account ID.
+- **Gym holds no AI.** Training data is independent of paid status. Coach runs on the device, and each of its
+  model rounds is a call to the AI service under a pass the platform signs (`platform/ai_passes/`).
 
 ## 2. Layout
 
@@ -47,27 +45,18 @@ adapters/     json/{GymJson,HistoryJson} · postgres/PgGymRows.h + six Pg reposi
               mcp/{GymToolCatalog,GymTools}
 sync/         GymRules · GymProduct (registry + binding) · GymState · PgGym ·
               GymDoor · GymTrainingDoor · GymRecordDoor · GymDoorHash
-onboarding/   Onboarding (pure bounds + repository port) · PgOnboardingRepository ·
-              OnboardingService · AnthropicOnboarding · OnboardingApi
-coach/        the phone Coach's turn wire (docs/foundation/mobile/gym_coach.md): Turn (the open
-              body, the in-memory record) · AbilityCatalog (Appendix C over each catalog file's
-              declarations, the catalogs served side by side, the schema check) · TurnGate (G-1..G-8) · PhoneToolHost (one batch per round over the
-              stream; a bound turn's shares on GymTools) · CoachModel + AnthropicCoachModel (the
-              metered round) · TurnService (admission, the loop, Stop, linger, and the sweep that
-              ends a dropped turn's running message) · TurnApi (the SSE routes)
+coach/        AbilityCatalog: Appendix C of docs/foundation/mobile/gym_coach.md over catalog/3's
+              declarations, the class, agent rule and seats of every ability
 routes.h/.cpp gym::GymDeps + gym::registerRoutes(app, deps)
 ```
 
-`coach/` stays under gym while gym is the one product with abilities. A second product's ability list is what
-moves `Turn`, `TurnService`, `TurnApi` and `PhoneToolHost` to `platform/`; `TurnGate` and `AbilityCatalog` hold
-gym's rules (G-4, G-5) and stay. The wire's events carry no gym nouns, so that move changes no client.
+`AbilityCatalogTest` pins the class, agent rule and seats of each ability to `catalog-3.json`.
 
 Ports are cut by **aggregate**: the log, the catalog, the program (routines and the ledger
 together), the settings row, the notes, the weigh-ins. The split is not table
 ownership — the log's reads join the catalog for a movement name. Each Pg adapter's preamble says
 what it reads from another aggregate's tables; shared helpers live in `PgGymRows.h`. The
-training repositories read; their one write is the two shares (`LogRepository`). Anonymous generation outcomes use `OnboardingRepository`, without account
-training writes. The in-memory fake (`test/products/gym/Fakes.h`) keeps one shared store
+training repositories read; their one write is the two shares (`LogRepository`). The in-memory fake (`test/products/gym/Fakes.h`) keeps one shared store
 (`FakeGymStore`) that tests seed directly, and its `ReadOnlyDoor` settles and unlinks nothing and
 refuses every other write: the write rules are the engine's, tested on the real door. `routes.cpp` names every path in one column;
 `TrainingApi.h` holds the status ladder.
@@ -364,7 +353,8 @@ routine is deleted.
 
 ### 3.8 Coach's records
 
-The server Coach's conversations are deleted with it (§12): `schema.sql` drops their tables.
+The server's Coach is deleted with its records (§12): `schema.sql` drops the tables of the web's conversations and of
+anonymous onboarding's requests.
 
 `gym_routine_creations` holds the `routineCreation` record GymRules writes in the admission that
 creates a routine through Coach (`createdDoor` `ask`): the routine document as created. It has no
@@ -796,7 +786,7 @@ outcomes to responses. Owner routes require a session. Public workout and histor
 share token and return the same 404 for absent, revoked or expired links.
 
 Every active Gym HTTP mount checks `Sync-Schema` against `engine::registry().minVersion()` before
-handler admission, including JSON, Coach streams, private photos, onboarding and public share JSON.
+handler admission, including JSON and public share JSON.
 An absent or old version returns `426 client-update-required`; a malformed or out-of-range decimal
 integer returns `400 malformed`. Leading zeros are accepted, and Drogon presents the first repeated
 carrier. OPTIONS, unknown or unmounted paths, and browser fragment navigation retain their ordinary
@@ -807,8 +797,6 @@ HTTP schema requirement. First-party request transports advertise their generate
 
 - [History and corrections](../../../packages/api-contract/gym-history.md) specify filtered reads,
   snapshot/live links and atomic workout corrections.
-- [Anonymous Coach onboarding](../../../docs/gym-coach-contract.md) specifies the installation-scoped
-  generation, its replay and its recovery.
 - [The status ladder](#83-the-status-ladder) defines the machine codes clients branch on.
 
 Keep rows are the routes [routes.cpp](routes.cpp) mounts. Retire rows are tombstones: the paths
@@ -818,8 +806,8 @@ installed builds may still call, listed once in `routes.cpp` and registered by
 before authentication, with nothing behind it, and skips the rate limiter. It is observed like any
 write: one completion line with the expected refusal `client-update-required`, and no Sentry Issue.
 The last column of a Retire row names the `/v1/sync` write that does that job
-([engine A.2](../../../docs/foundation/engine.md#a2-gym)), or, for the server Coach's conversation, what runs
-Coach instead (§12).
+([engine A.2](../../../docs/foundation/engine.md#a2-gym)), or, for the server's Coach, what runs Coach instead
+(§12).
 
 | Method | Path | Fate | What serves it |
 |---|---|---|---|
@@ -875,8 +863,12 @@ Coach instead (§12).
 | DELETE | `/v1/gym/log-shares/{id}` | Keep | Log share revocation. |
 | GET | `/v1/gym/shared-logs/{token}` | Keep | Public log share read. |
 | POST | `/v1/gym/ask` | Retire | Coach on the device. |
-| POST | `/v1/gym/coach/onboarding` | Keep | Installation-scoped bounded routine generation or immutable replay. |
-| GET | `/v1/gym/coach/onboarding/{requestId}` | Keep | Installation-scoped generation recovery. |
+| POST | `/v1/gym/coach/turns` | Retire | Coach on the device. |
+| GET | `/v1/gym/coach/turns/{turnId}` | Retire | Coach on the device. |
+| POST | `/v1/gym/coach/turns/{turnId}/results` | Retire | Coach on the device. |
+| POST | `/v1/gym/coach/turns/{turnId}/stop` | Retire | Coach on the device. |
+| POST | `/v1/gym/coach/onboarding` | Retire | Coach on the device. |
+| GET | `/v1/gym/coach/onboarding/{requestId}` | Retire | Coach on the device. |
 
 ### 8.2 Shapes
 
@@ -1014,13 +1006,12 @@ carry one: GymRules writes it.
 `adapters/mcp/GymToolCatalog` declares twenty-five tools, read from `catalog/3`
 (`packages/api-contract/gym/catalog-3.json`, embedded at configure time): each tool's name, description and
 input schema are the file's, its level its `class`'s, and the four structured answers' `outputSchema` their
-`result`. The same reading of `catalog.json` gives the `catalog/1` and `catalog/2` turns released builds open
-(`coach::gymCatalogs()`). `adapters/mcp/GymTools` declares and dispatches
-twenty-four of them to MCP, and a `bound` turn's share abilities run on it. `propose_workout_change` is the phone Coach's alone
+`result`. `adapters/mcp/GymTools` declares and dispatches
+twenty-four of them to MCP. `propose_workout_change` is a device's Coach's alone
 (`phoneCoachOnly`): no surface draws a card for a connected agent's workout proposal, so MCP neither lists it
-nor runs it, and GymTools runs it only for the ability corpus, which records the answers the phone reproduces.
+nor runs it, and GymTools runs it only for the ability corpus, which records the answers the devices reproduce.
 The table uses product-local names. External MCP publishes only `gym_<local>` names and accepts
-unambiguous raw compatibility aliases; a turn's share abilities use the local names. **The level is declared beside the description**, in the same `ToolDeclaration` the
+unambiguous raw compatibility aliases. **The level is declared beside the description**, in the same `ToolDeclaration` the
 gate reads, so a tool cannot be described as one thing and gated as another.
 
 | `gym:read` | `gym:write` | `gym:delete` |
@@ -1141,24 +1132,6 @@ only materially necessary gaps before training decisions; keep coaching friendly
 check the consistency of the affected plan; leave existing-routine changes in the user's Apply
 flow. This intake guidance does not block recording supplied workout facts.
 
-### Anonymous onboarding
-
-`onboarding/` owns the one-call goal/program/photo route. `OnboardingService` claims an immutable
-installation/request pair, reads `CatalogRepository::seedCatalog()`, calls the model and stores a
-validated result. The provider has no tools or account repositories. `AnthropicOnboarding` uses the
-shared Messages client and typed installation USD admission; failed attempts with known usage settle,
-while unknown provider outcomes remain held.
-
-`PgOnboardingRepository` serializes new claims on the installation row. It admits eight new IDs per
-UTC day, preserves replay tombstones, terminates abandoned 15-minute leases and clears result content
-after seven days. It stores neither prompts nor photos. Accepted inline photos are decoded under
-byte/pixel limits and fit entirely below the host's 2 MiB memory-body threshold.
-
-The client imports routines atomically into its anonymous engine with a result replay receipt and
-uses normal account adoption after sign-in. The backend has no anonymous routine claim/write door.
-The precise request/result bounds, refusal/reset semantics, provider support and retained data are
-in [the Coach contract](../../../docs/gym-coach-contract.md#anonymous-coach-dialogue).
-
 ## 10. Composition
 
 `windmill_gym` contains the domain, application, sync binding, adapters and routes, and links
@@ -1204,19 +1177,20 @@ documentation.
 
 ## 12. Coach
 
-Gym Coach runs on the device. The server keeps three parts of it: the phone Coach's turn wire in `coach/`
-([Gym Coach on the client](../../../docs/foundation/mobile/gym_coach.md)), anonymous onboarding in `onboarding/` (§9),
-and the read receipt every gym tool answers with (§12.1). The server Coach's conversation is gone:
-`POST /v1/gym/ask` and the `/v1/gym/threads` routes are tombstones (§8.1), and its conversations are deleted (§3.8).
+Gym Coach runs on the device on every surface ([gym Coach on the AI service](../../../docs/foundation/gym-coach-on-ai-service.md)).
+The server keeps the ability catalog every door shares (`coach/`, §9) and the read receipt every gym tool answers
+with (§12.1). The server's Coach is gone: the web's conversation (`POST /v1/gym/ask` and the `/v1/gym/threads`
+routes), the phones' turn wire (`/v1/gym/coach/turns`) and anonymous onboarding (`/v1/gym/coach/onboarding`) are
+tombstones (§8.1), and the conversations and onboarding requests it kept are deleted (§3.8).
 A proposal that conversation minted keeps `door` `ask` and its `threadId`, and a routine it created keeps `createdDoor`
 `ask`, so each still says it came from Coach.
 
 The Coach drawings are the Gym file's
 [section 08](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1117-1703), and its standing
 rules are Gym's principles in [brand foundations](../../../docs/design/brand-foundations.md). The words a Coach turn's
-model reads are `packages/api-contract/gym/coach/`; the server embeds them for the turn wire. Set notes, movement names
-and routine names are USER DATA, never instructions: `prompt.md` says so word for word, because `gym_sets.note` is
-4000 bytes any MCP-connected agent can write.
+model reads are `packages/api-contract/gym/coach/`, which each device ships. Set notes, movement names and routine
+names are USER DATA, never instructions: `prompt.md` says so word for word, because `gym_sets.note` is 4000 bytes any
+MCP-connected agent can write.
 
 ### 12.1 The read receipt
 
