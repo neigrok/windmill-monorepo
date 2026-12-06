@@ -680,8 +680,8 @@ std::vector<Delta> checkGym(const GymFacts& facts, const std::vector<Change>& ch
         for (const char* field : kCoachRegisters) if (written.isMember(field)) throw Refusal(code::invalid);
         if (value(&after, "text").asString().size() > kMaxQuestionBytes) throw Refusal(code::invalid);
       } else if (created(change) && value(&after, "replica").isNull()) throw Refusal(code::invalid);
-      static const Json::Value shapes = parseJson(coachMessageSchemaText());
-      if (schemaViolation(shapes, written)) throw Refusal(code::invalid);
+      static const JsonSchema shapes{parseJson(coachMessageSchemaText())};
+      if (shapes.violation(written)) throw Refusal(code::invalid);
       if (!change.wasAlive() || !writerEnded(*change.stored)) continue;
       for (const char* field : kFinalRegisters) if (written.isMember(field)) throw Refusal("message-final");
       continue;
