@@ -54,6 +54,7 @@ import works.windmill.gym.domain.coach.CoachRules
 import works.windmill.gym.domain.coach.CoachThread
 import works.windmill.gym.domain.coach.DeleteConversation
 import works.windmill.gym.domain.coach.EndTurn
+import works.windmill.gym.domain.coach.FailTurn
 import works.windmill.gym.domain.coach.ForgetPicture
 import works.windmill.gym.domain.coach.ForgetRunningTurn
 import works.windmill.gym.domain.coach.ForgetUnclaimedPictures
@@ -66,6 +67,7 @@ import works.windmill.gym.domain.coach.OpenTurnOnce
 import works.windmill.gym.domain.coach.Picture
 import works.windmill.gym.domain.coach.WithdrawTurn
 import works.windmill.gym.domain.coach.caughtUpWithItsLog
+import works.windmill.gym.domain.sync.GymRefusal
 import works.windmill.gym.net.GymRest
 import works.windmill.gym.store.EngineTraining
 import works.windmill.gym.store.ReplicaPin
@@ -133,6 +135,8 @@ class CoachTurns(
     private val admitting = Mutex()
     private val runningTurn = MutableStateFlow<OpenTurn.Turn?>(null)
     private val told = ConcurrentHashMap.newKeySet<Id<CoachMessage>>()
+    // What the sweeps told in this process: a fault they meet again at every pass is told once by its kind, and once by its message when a message is its cause.
+    private val sweepsTold = ConcurrentHashMap.newKeySet<Pair<TurnFault, Id<CoachMessage>?>>()
     @Volatile private var running: LiveTurn? = null
         set(value) {
             field = value
@@ -431,7 +435,7 @@ class CoachTurns(
         attempted(Unit) {
             withContext(NonCancellable) {
                 training.pinnedOn(live.lease.pin) { runner ->
-                    if (recover) runner.run(EndTurn(turn.coach, MessageState.interrupted))
+                    if (recover) interrupt(runner, turn.coach)
                     else {
                         when (val withdrawn = runner.run(WithdrawTurn(turn))) {
                             is Outcome.Committed -> pictures.delete(withdrawn.result)
@@ -475,7 +479,7 @@ class CoachTurns(
 
     // The account's change a send met is over once the seat in hand may write again, and its sentence goes with it, so Send comes back with no gesture: at every revision, and at each sweep for what no revision marks.
     private suspend fun accountSettled() {
-        attempted(Unit) {
+        attempted(Unit, ::sweepTells) {
             if (faulted.value == CoachTurnFault.accountChanging && training.mayWrite) faulted.value = null
         }
     }
@@ -485,7 +489,7 @@ class CoachTurns(
         onSeatInHand(Unit) { pin ->
             training.pinnedOn(pin) { runner ->
                 val found = runner.read(CoachMessage.scope) { it.repository(CoachMessage).find(left.lease.turn.coach, ViewMode.drawn) }
-                if (found != null && found.replica == previous && training.mayWriteOn(pin)) interrupt(runner, found)
+                if (found?.state == MessageState.running && found.replica == previous && training.mayWriteOn(pin)) interrupt(runner, found.id)
             }
         }
     }
@@ -493,7 +497,7 @@ class CoachTurns(
     // Coach engine §5, the process ends: a turn the mark names, while its writer has not ended it, is recovered when its last round's answer can still be read, and ended `interrupted` otherwise; the engine decides which. A mark naming a message that ended lets go of it, and so does one naming a message gone from a replica that would know.
     private suspend fun recoverNamed() {
         if (running != null) return
-        onSeatInHand(Unit) { pin ->
+        onSeatInHand(Unit, ::sweepTells) { pin ->
             if (!training.mayWriteOn(pin)) return@onSeatInHand
             val named = training.pinnedOn(pin) { runner ->
                 val named = runner.read(CoachMessage.scope) { it.device(EndTurn.runningTurnKey)?.let(::messageId) } ?: return@pinnedOn null
@@ -507,8 +511,8 @@ class CoachTurns(
             } ?: return@onSeatInHand
             val seat = try { seatCredentials(pin.anonymous) } catch (refused: Exception) { currentCoroutineContext().ensureActive(); null }
             if (seat == null) {
-                val ended = training.pinnedOn(pin) { runner -> interrupt(runner, named) }
-                if (ended && told.add(named.id)) tells.processEnded(if (pin.anonymous) SeatKind.anon else SeatKind.bound, named)
+                val ended = training.pinnedOn(pin) { runner -> interrupt(runner, named.id) }
+                if (ended != null && told.add(named.id)) tells.processEnded(if (pin.anonymous) SeatKind.anon else SeatKind.bound, ended)
                 return@onSeatInHand
             }
             credentials = seat
@@ -537,7 +541,7 @@ class CoachTurns(
                 val message = runner.read(CoachMessage.scope) { it.repository(CoachMessage).find(named, ViewMode.drawn) }
                 when {
                     message == null -> if (runner.read(CoachMessage.scope) { it.caughtUpWithItsLog }) runner.run(ForgetRunningTurn(named))
-                    interrupt(runner, message) -> return@pinnedOn message
+                    message.state == MessageState.running -> return@pinnedOn interrupt(runner, named)
                     else -> runner.run(ForgetRunningTurn(named))
                 }
                 null
@@ -546,29 +550,38 @@ class CoachTurns(
         }
     }
 
-    // Coach engine §5, a turn nobody ends: a running Coach message no write has reached for thirty minutes by the server's clock ends `interrupted`, as the engine's rule measures it, while this phone's sync is live and knows the server's clock; the write reads the record and the clock again as it decides. The turn the mark names is this phone's own to end, and a message this build cannot read is left as it stands.
+    // The Coach sweep, as Coach starts and every `staleEvery`: each Coach message whose calls or receipt this build cannot read is told, whether or not a transcript draws it. Then Coach engine §5, a turn nobody ends: a running Coach message no write has reached for thirty minutes by the server's clock ends `interrupted`, as the engine's rule measures it, while this phone's sync is live and knows the server's clock; the write reads the record and the clock again as it decides. The turn the mark names is this phone's own to end, and a record this build cannot read at all is left as it stands.
     private suspend fun endStale() {
-        onSeatInHand(Unit) { pin ->
-            if (!freshness().syncLive || !training.mayWriteOn(pin)) return@onSeatInHand
+        onSeatInHand(Unit, ::sweepTells) { pin ->
             training.pinnedOn(pin) { runner ->
-                val running = runner.read(CoachMessage.scope) { read ->
+                val messages = runner.read(CoachMessage.scope) { read ->
                     read.source.drawn(CoachMessage.type).filter { it.isVisible }.mapNotNull { record ->
                         try { CoachMessage.decode(Fields(record)) } catch (_: DecodeError) { null } catch (_: JsonError) { null }
-                    }.filter { it.state == MessageState.running }
+                    }
                 }
-                for (message in running) {
+                messages.filter { it.malformed }.forEach { sweepTells(TurnFault.decode, it.id) }
+                if (!freshness().syncLive || !training.mayWriteOn(pin)) return@pinnedOn
+                for (message in messages.filter { it.state == MessageState.running }) {
                     val ended = runner.run(InterruptStaleTurn(message.id) { updatedAt -> freshness().let { now -> isStaleTurn(MessageState.running.name, updatedAt, now.syncLive, now.serverNow) } })
-                    if (ended is Outcome.Refused) tells.failure(TurnFault.refusal)
+                    if (ended is Outcome.Refused) sweepTells(TurnFault.refusal, message.id)
                 }
             }
         }
     }
 
-    // Whether this ended a message still running. A record that refuses its own end is a defect of this phone's turn.
-    private fun interrupt(runner: ActionRunner, message: CoachMessage): Boolean {
-        if (message.state != MessageState.running) return false
-        if (runner.run(EndTurn(message.id, MessageState.interrupted)) is Outcome.Refused) tells.failure(TurnFault.refusal)
-        return true
+    // A turn nobody will answer, ended `interrupted`. An end its record refuses is a defect of this phone's turn, told as one, and fails the message by its state alone; a record that refuses even that lets go of the mark, leaving the message to the sweep of turns nobody ends. It answers the message as its record holds it after.
+    private fun interrupt(runner: ActionRunner, message: Id<CoachMessage>): CoachMessage? {
+        fun held(outcome: Outcome<CoachMessage, GymRefusal>): CoachMessage? = when (outcome) {
+            is Outcome.Committed -> outcome.result
+            is Outcome.Unchanged -> outcome.result
+            is Outcome.Refused -> null
+        }
+        val interrupted = runner.run(EndTurn(message, MessageState.interrupted))
+        if (interrupted !is Outcome.Refused) return held(interrupted)
+        if (interrupted.refusal !is GymRefusal.Gone) tells.failure(TurnFault.refusal)
+        val failed = runner.run(FailTurn(message))
+        if (failed is Outcome.Refused) runner.run(ForgetRunningTurn(message))
+        return held(failed)
     }
 
     private fun messageId(named: Json): Id<CoachMessage>? = try {
@@ -579,7 +592,7 @@ class CoachTurns(
 
     // Rows no message claims go first, while the account allows a write; a pass that meets a message this build cannot read forgets nothing, says so, and the next sweep tries again. Then the files no row in any retained replica names, which takes no write and no permission.
     private suspend fun sweepPictures() {
-        onSeatInHand(Unit) { pin ->
+        onSeatInHand(Unit, ::sweepTells) { pin ->
             if (engine.retainedDeviceKeys(gymProduct, pictureKeys).isNotEmpty() && training.mayWriteOn(pin)) {
                 val pass = training.pinnedOn(pin) { it.run(ForgetUnclaimedPictures()) }
                 if (pass.refusal == ForgetUnclaimedPictures.messageUnreadable) tells.pictureSweepHeld()
@@ -592,20 +605,25 @@ class CoachTurns(
     }
 
     // One settling step on the seat in hand, which cancellation never cuts short.
-    private suspend fun <T> onSeatInHand(otherwise: T, step: suspend (ReplicaPin) -> T): T = attempted(otherwise) {
+    private suspend fun <T> onSeatInHand(otherwise: T, told: (TurnFault) -> Unit = tells::failure, step: suspend (ReplicaPin) -> T): T = attempted(otherwise, told) {
         withContext(NonCancellable) { step(training.pin()) }
     }
 
-    // A store that failed is reported; a transition that closed the door is no failure, and what waited on it runs at the next sweep.
-    private suspend fun <T> attempted(otherwise: T, work: suspend () -> T): T = try {
+    // A store that failed is told; a transition that closed the door is no failure, and what waited on it runs at the next sweep.
+    private suspend fun <T> attempted(otherwise: T, told: (TurnFault) -> Unit = tells::failure, work: suspend () -> T): T = try {
         work()
     } catch (changed: TrainingRefused) {
         otherwise
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (failure: Exception) {
-        tells.failure(TurnFault.storage)
+        told(TurnFault.storage)
         otherwise
+    }
+
+    // What a sweep meets, told once in the process: by its kind, or by its kind and the message that caused it.
+    private fun sweepTells(kind: TurnFault, message: Id<CoachMessage>? = null) {
+        if (sweepsTold.add(kind to message)) tells.failure(kind)
     }
 
     private fun refusing(refusal: CoachTurnRefusal): OpenTurn.Turn? {

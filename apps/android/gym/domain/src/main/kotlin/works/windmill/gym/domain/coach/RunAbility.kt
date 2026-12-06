@@ -54,7 +54,7 @@ class AbilityRun<L>(private val decider: Decider<L, AbilityAnswer, GymRefusal>) 
     }
 }
 
-// The call's outcome, committed with its record on the Coach message. A refusal of the action itself means the message is not this replica's Coach message while its writer answers it, so nothing was recorded and the turn is over.
+// The call's outcome, committed with its record on the Coach message. A refusal of the action itself means the message is not this replica's Coach message while its writer answers it, or holds calls this build cannot read, which name no ordinal: nothing was recorded and the turn is over.
 class RunAbility(val request: AbilityRequest, val message: Id<CoachMessage>, seat: Seat, catalog: Catalog, private val appBaseUrl: String) : Action<RunAbility.Loaded, AbilityOutcome, GymRefusal> {
     data class Loaded(val message: CoachMessage?, val own: Boolean, val gate: Gate?, val deciding: ((IDSource) -> Decision<AbilityAnswer, GymRefusal>)?, val moment: Moment)
 
@@ -73,7 +73,7 @@ class RunAbility(val request: AbilityRequest, val message: Id<CoachMessage>, sea
     override fun load(read: Reader): Loaded {
         val coach = read.repository(CoachMessage).find(message, ViewMode.drawn)
         val own = coach?.writersOwn(read.replica, Mark.read(read)) == true
-        val gate = if (own && admission == null) gate(coach!!) else null
+        val gate = if (own && admission == null && !coach!!.malformed) gate(coach) else null
         return Loaded(coach, own, gate, (gate as? Gate.Run)?.ability?.load(read), read.moment)
     }
 
@@ -81,6 +81,7 @@ class RunAbility(val request: AbilityRequest, val message: Id<CoachMessage>, sea
         val coach = loaded.message?.takeIf { it.role == CoachMessage.Role.coach }
             ?: return Decision.Refuse(GymRefusal.of(Refused(RefusalCode.unknownRecord, message.ref, path = Refused.Path.predicted)))
         if (!loaded.own) return Decision.Refuse(GymRefusal.predicted(Gym.Codes.messageFinal, message.ref))
+        if (coach.malformed) return Decision.Refuse(CoachMessage.unreadable(message))
         return when (val gate = loaded.gate) {
             null -> refusing(request, checkNotNull(admission), null, coach, loaded.moment)
             is Gate.Refuse -> refusing(gate.request, gate.code, gate.recorded, coach, loaded.moment)
@@ -242,6 +243,7 @@ class RecordShareCall(val request: AbilityRequest, val message: Id<CoachMessage>
         val coach = loaded.message?.takeIf { it.role == CoachMessage.Role.coach }
             ?: return Decision.Refuse(GymRefusal.of(Refused(RefusalCode.unknownRecord, message.ref, path = Refused.Path.predicted)))
         if (!coach.writersOwn(loaded.replica, loaded.mark)) return Decision.Refuse(GymRefusal.predicted(Gym.Codes.messageFinal, message.ref))
+        if (coach.malformed) return Decision.Refuse(CoachMessage.unreadable(message))
         val ended = when (outcome) {
             is AbilityOutcome.Result -> AbilityCall.Outcome.Ok
             is AbilityOutcome.Refused -> AbilityCall.Outcome.Refused(outcome.code)

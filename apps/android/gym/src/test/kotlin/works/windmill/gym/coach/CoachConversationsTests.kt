@@ -40,7 +40,6 @@ import works.windmill.domain.kit.Outcome
 import works.windmill.domain.kit.Repository
 import works.windmill.domain.kit.Seat
 import works.windmill.gym.coach.turn.ScriptedTurns
-import works.windmill.gym.coach.turn.contextCallPrefix
 import works.windmill.gym.coach.turn.TellingRecorder
 import works.windmill.gym.coach.turn.TurnPhone
 import works.windmill.gym.domain.coach.AbilityOutcome
@@ -309,8 +308,8 @@ class CoachConversationsTests {
         }
     }
 
-    // Calls or a receipt this build cannot read cost the answer those alone: it draws its words with nothing read, each such answer is reported once in the process however often it is read, carrying nothing said, and the next question in the conversation runs with both answers in its history.
-    @Test fun anAnswerWhoseCallsOrReceiptCannotBeReadDrawsItsWordsAndIsReportedOnce() = runTest {
+    // Calls or a receipt this build cannot read cost the answer those alone: it draws its words with nothing read, drawing tells nothing, which is the Coach sweep's to tell, and the next question in the conversation runs with both answers in its history.
+    @Test fun anAnswerWhoseCallsOrReceiptCannotBeReadDrawsItsWords() = runTest {
         val telling = TellingRecorder()
         val server = ScriptedTurns(Json.parse("""[{"event":"text","data":{"delta":"Hold the load."}},{"event":"done","data":{"state":"completed"}}]""").arr())
         EngineRoomFixture(folder.newFolder(), work(), telemetry = telling, coachServer = server).use { room ->
@@ -331,8 +330,7 @@ class CoachConversationsTests {
             conversations.read()
             assertEquals(listOf("The first answer" to emptyList<CoachCall>(), "The second answer" to emptyList()),
                 conversations.exchanges("chat").map { checkNotNull(it.answer).let { answer -> answer.text to answer.calls } })
-            assertEquals(List(2) { mapOf("failure_kind" to "decode", "operation" to "gym.readConversation") }, telling.failures)
-            assertEquals(List(2) { "coach-record-unreadable" }, telling.errors.map { it.message })
+            assertEquals(emptyList<Map<String, String>>(), telling.failures)
 
             val turn = checkNotNull(checkNotNull(room.coachTurns).send("Third question", null, Id("thread-one", CoachThread), anonymous = true))
             advanceUntilIdle()
@@ -341,7 +339,7 @@ class CoachConversationsTests {
             conversations.read()
             assertEquals(MessageState.completed to "Hold the load.", checkNotNull(conversations.exchanges("chat").last().answer).let { it.state to it.text })
             assertEquals(turn.coach.record.string, conversations.exchanges("chat").last().answer?.id)
-            assertEquals(2, telling.failures.size)
+            assertEquals(emptyList<Map<String, String>>(), telling.failures)
         }
     }
 
@@ -376,7 +374,7 @@ class CoachConversationsTests {
             val outcome = runner.run(RunAbility(AbilityRequest(key, name, asked(name, input)), turn.coach, Seat.bound, TurnPhone.catalog(), "https://windmill.works"))
             assertTrue("$name ran: $outcome", (outcome as Outcome.Committed).result is AbilityOutcome.Result)
         }
-        phoneReads.forEach { name -> ran(CallKey(null, contextCallPrefix + name), name, "{}") }
+        phoneReads.forEach { name -> ran(CallKey(null, "context-$name"), name, "{}") }
         calls.forEachIndexed { index, (name, input) -> ran(CallKey("round00000000000000001", "call-$index-$name"), name, input) }
         check(runner.run(EndTurn(turn.coach, MessageState.completed, "An answer")) is Outcome.Committed)
         return turn

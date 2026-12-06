@@ -37,6 +37,8 @@ class CorpusTests {
         // The server turn wire's stories, which this phone no longer speaks: its turn runs on the Coach engine, held to agent/turns/.
         val turnWire = files.filter { it.startsWith("gym/turns/") }
         val readByCatalogTests = "gym/catalog-3.json"
+        // A Coach message's shapes are no vectors: the model server admits a message's calls and receipt only in them, as ServerCorpusTests replays the gym admit vectors.
+        val readByModelServer = "gym/domain/coach-message.schema.json"
         val catalog2 = files.filter { it == "gym/catalog.json" || it.startsWith("gym/abilities/") }
         // The words Coach's model reads are no vectors: :gym's CoachWordsAssetsTests reads them from its assets.
         val coachWords = files.filter { it.startsWith("gym/coach/") }
@@ -44,7 +46,7 @@ class CorpusTests {
         val refusedStart = files.filter { it == "gym/domain/refused-start-actions.json" }
         // The web's Settings rows for the default rest and the rest sound, which no phone sets.
         val restSettings = files.filter { it == "gym/domain/rest-settings-actions.json" }
-        assertEquals((paths + abilities + readByCatalogTests + turnWire + catalog2 + coachWords + refusedStart + restSettings).sorted(), files)
+        assertEquals((paths + abilities + readByCatalogTests + readByModelServer + turnWire + catalog2 + coachWords + refusedStart + restSettings).sorted(), files)
         val failures = mutableListOf<String>()
         try { RuleBookParity.check(book, paths[0]) } catch (error: Exception) {
             failures += "${paths[0]} · ${error.message}"
@@ -450,15 +452,21 @@ class CorpusTests {
                 { Json.objectOf("thread" to it.thread.json, "lifter" to it.lifter.json, "coach" to it.coach.json) }, ::refusalForm)
             "EndTurn" -> corpus.decision(EndTurn(f.ref("message", CoachMessage), MessageState.valueOf(f.string("state")), f.optionalString("text"), f.bool("truncated", false)), vector,
                 { Json.Null }, ::refusalForm)
+            "FailTurn" -> corpus.decision(FailTurn(f.ref("message", CoachMessage)), vector, { Json.Null }, ::refusalForm)
             "BeginRound" -> corpus.decision(BeginRound(f.ref("message", CoachMessage), f.string("callId"), f.int("bytesBefore")), vector, { Json.Null }, ::refusalForm)
             "StreamTurnText" -> corpus.decision(StreamTurnText(f.ref("message", CoachMessage), f.string("text")), vector, { Json.Null }, ::refusalForm)
             "RunAbility" -> {
                 val call = Fields(input.member("call"))
                 corpus.decision(RunAbility(AbilityRequest(CallKey(call.optionalString("round"), call.string("callId")), call.string("name"), input.member("call").member("input")), f.ref("message", CoachMessage),
-                    Seat.valueOf(f.string("seat")), catalog, "https://windmill.works"), vector, { outcome -> when (outcome) {
-                        is AbilityOutcome.Result -> Json.objectOf("result" to Json.parse(outcome.jcs), "sha256" to Json.of(outcome.sha256))
-                        is AbilityOutcome.Refused -> Json.objectOf("refused" to Json.of(outcome.code.code))
-                    } }, ::refusalForm)
+                    Seat.valueOf(f.string("seat")), catalog, "https://windmill.works"), vector, ::abilityForm, ::refusalForm)
+            }
+            "RecordShareCall" -> {
+                val call = Fields(input.member("call"))
+                val answered = input.member("outcome")
+                val outcome = answered["result"]?.let { AbilityOutcome.Result(it.jcs.encodeToByteArray()) }
+                    ?: AbilityOutcome.Refused(AbilityRefusal.entries.single { it.code == answered.member("refused").str() })
+                corpus.decision(RecordShareCall(AbilityRequest(CallKey(call.optionalString("round"), call.string("callId")), call.string("name"), input.member("call").member("input")),
+                    f.ref("message", CoachMessage), outcome), vector, ::abilityForm, ::refusalForm)
             }
             "RecoverMark" -> corpus.decision(RecoverMark(), vector, { mark ->
                 Json.objectOf("turnId" to (mark.turnId?.let(Json::of) ?: Json.Null), "callId" to (mark.callId?.let(Json::of) ?: Json.Null),
@@ -473,8 +481,14 @@ class CorpusTests {
                 Json.objectOf("recorded" to (recorded?.json ?: Json.Null), "callsBytes" to Json.of(message.copy(calls = message.calls + listOfNotNull(recorded)).callsBytes))
             }
             "ReadServed.week" -> Json.objectOf("week" to Json.of(ReadServed.week(f.instant("at"))))
+            "CoachRules.held" -> CoachRules.Held(f.string("answer")).let { Json.objectOf("held" to Json.of(it.text), "truncated" to Json.of(it.truncated)) }
             else -> error("unclaimed coach conversation action")
         }
+    }
+
+    fun abilityForm(outcome: AbilityOutcome): Json = when (outcome) {
+        is AbilityOutcome.Result -> Json.objectOf("result" to Json.parse(outcome.jcs), "sha256" to Json.of(outcome.sha256))
+        is AbilityOutcome.Refused -> Json.objectOf("refused" to Json.of(outcome.code.code))
     }
 
     fun recovery(vector: Vector, input: Json): Json {

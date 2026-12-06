@@ -1,5 +1,6 @@
 package works.windmill.gym.coach.turn
 
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
@@ -15,7 +16,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import works.windmill.agent.coach.AbilityReport
 import works.windmill.agent.coach.CallIdentity
+import works.windmill.agent.coach.EndState
 import works.windmill.agent.coach.HostLease
+import works.windmill.agent.coach.HostRefused
 import works.windmill.agent.coach.HostUnavailable
 import works.windmill.agent.coach.Mark
 import works.windmill.agent.coach.Opened
@@ -44,6 +47,7 @@ import works.windmill.gym.domain.coach.CoachRules
 import works.windmill.gym.domain.coach.CoachThread
 import works.windmill.gym.domain.coach.CoachTurnBounds
 import works.windmill.gym.domain.coach.EndTurn
+import works.windmill.gym.domain.coach.FailTurn
 import works.windmill.gym.domain.coach.ForgetRunningTurn
 import works.windmill.gym.domain.coach.MessageState
 import works.windmill.gym.domain.coach.OpenTurn
@@ -71,9 +75,6 @@ import works.windmill.sync.core.RefusalCode
 import works.windmill.sync.core.Sha256
 import works.windmill.sync.schema.Gym
 
-// A call the turn makes of itself at its opening, before the model has asked for anything (gym Coach on the AI service §4.1).
-const val contextCallPrefix = "context-"
-
 // The answer so far on the running Coach message, ahead of what its record holds.
 data class LiveAnswer(val message: Id<CoachMessage>, val text: String)
 
@@ -87,19 +88,15 @@ class GymTurn(val turn: OpenTurn.Turn, val pin: ReplicaPin) : HostLease {
     @Volatile var withdrawn = false
     // Whether the conversation stands once the turn is taken back; it goes with a turn that was all it held.
     @Volatile var threadStands = true
+    // The answer so far as the engine streams it, ahead of the record, which holds it as its text can.
+    @Volatile var answer = ""
     @Volatile var textCommitted = ""
     @Volatile var committedAtMs = 0L
-    // Whether the answer outgrew what the message's text holds: the record keeps it cut, and the turn ends truncated.
-    @Volatile var cut = false
     // The commit that takes the words a pause left behind, once the pace comes round.
     @Volatile var trailing: Job? = null
-
-    // The answer as the record holds it, noting a cut.
-    fun held(answer: String): String = CoachRules.held(answer).also { if (it.length != answer.length) cut = true }
+    // Whether the turn has told of a write of its own its record refused, which it tells once.
+    val refusalTold = AtomicBoolean(false)
 }
-
-// The turn's own record refused a write of the turn's: a defect of this phone's turn, which the engine reports under `agent-host` and ends `failed`. It carries nothing of the record.
-class TurnRecordRefused : Exception("coach-turn-record-refused")
 
 // What gym does in a turn the engine runs (gym Coach on the AI service §4): it opens with the context reads, the history and the pictures; runs every call through the replica executor, or a share through the Share door; writes the text at its pace and the mark at each round; and ends, withdraws or recovers the turn, each in one local write on the turn's seat. Each step runs on the storage dispatcher, and cancellation never cuts a commit short.
 class GymTurnHost(
@@ -137,7 +134,7 @@ class GymTurnHost(
         val context = mutableListOf<String>()
         var bytes = 0
         for ((name, input) in reads) {
-            val answered = ability(lease, AbilityRequest(CallKey(null, contextCallPrefix + name), name, input))
+            val answered = ability(lease, AbilityRequest(CallKey.context(name), name, input))
             tells.ability(AbilityReport(name, if (answered is AbilityOutcome.Result) "ok" else "refused", (answered as? AbilityOutcome.Refused)?.code?.code))
             if (answered is AbilityOutcome.Result && bytes + answered.jcs.size <= CoachTurnBounds.contextReadBytes) {
                 bytes += answered.jcs.size
@@ -180,28 +177,27 @@ class GymTurnHost(
         } ?: return null
         val (mark, message, replica) = found
         // The lease the recovery was prepared with, so a seat change releases it; a recovered turn is never withdrawn and opens nothing, so its lifter's message is never read, and the Coach message stands for it.
-        val lease = (held ?: GymTurn(OpenTurn.Turn(message.threadId, message.id, message.id), pin)).also { it.textCommitted = message.text }
+        val lease = (held ?: GymTurn(OpenTurn.Turn(message.threadId, message.id, message.id), pin)).also { it.answer = message.text; it.textCommitted = message.text }
         val state = if (message.writersOwn(replica, mark)) MessageState.running.name else message.state.name
         if (state == MessageState.running.name) live.value = LiveAnswer(message.id, message.text)
         return Recovery(lease, state, message.text, Mark(turnId, mark.callId, mark.textBytesBeforeRound))
     }
 
-    // A round that begins past what the message's text holds begins where the record's text ends.
+    // A round begins where the record's text ends: the answer so far as the text holds it.
     override suspend fun beginRound(lease: HostLease, text: String, mark: Mark) {
         val turn = lease as GymTurn
-        val held = turn.held(text)
-        commit(turn, held)
-        val bytesBefore = minOf(mark.textBytesBeforeRound, MeasureUnit.bytes.length(held))
+        commit(turn, text)
+        val bytesBefore = MeasureUnit.bytes.length(CoachRules.Held(text).text)
         onReplica(turn) { runner -> runner.run(BeginRound(turn.turn.coach, checkNotNull(mark.callId), bytesBefore)).answered(runner, turn) }
     }
 
     // The room draws every delta; the record takes the words at the pace, and the words a pause leaves when the pace comes round. Both hold the answer as the record can.
     override suspend fun text(lease: HostLease, text: String) {
         val turn = lease as GymTurn
-        val held = turn.held(text)
-        live.value = LiveAnswer(turn.turn.coach, held)
+        turn.answer = text
+        live.value = LiveAnswer(turn.turn.coach, CoachRules.Held(text).text)
         val wait = turn.committedAtMs + textEvery.inWholeMilliseconds - elapsedMs()
-        if (wait <= 0) return commit(turn, held)
+        if (wait <= 0) return commit(turn, text)
         if (turn.trailing?.isActive == true) return
         turn.trailing = scope.launch(storage) {
             delay(wait)
@@ -212,10 +208,10 @@ class GymTurnHost(
         }
     }
 
-    // The app is leaving the screen, and a death from here loses what the last commit had not taken: the record takes the words so far now. Words the record refuses are in the end's answer too, and the end settles the turn.
+    // The app is leaving the screen, and a death from here loses what the last commit had not taken: the record takes the words so far now, while the turn runs. Words the record refuses, told already, are in the end's answer too, and the end settles the turn.
     suspend fun commitNow(lease: GymTurn) {
-        val text = live.value?.takeIf { it.message == lease.turn.coach }?.text ?: return
-        try { commit(lease, text) } catch (_: TurnRecordRefused) { }
+        if (live.value?.message != lease.turn.coach) return
+        try { commit(lease, lease.answer) } catch (_: HostRefused) { }
     }
 
     override suspend fun check(lease: HostLease, rule: String, call: ToolCall): String? {
@@ -238,27 +234,30 @@ class GymTurnHost(
         }
     }
 
-    // The end in one write: the state, the answer as the record holds it, and truncated when the answer outgrew it. An end the record refuses ends the message `failed` with the answer it already holds, and any end but `failed` tells the engine, which then ends the turn `failed` as the record says; a record that refuses even that lets go of the mark, leaving the message to the sweep of turns nobody ends.
-    override suspend fun end(lease: HostLease, end: TurnEnd) {
+    // The end in one write: the state, the answer as the record holds it, and `truncated` once the record holds it cut. An end the record refuses ends the message `failed`, its state alone, with the words it already holds; a record that refuses even that lets go of the mark, leaving the message to the sweep of turns nobody ends. The engine hears the end the record took: a turn the host failed ends on `hostFault`.
+    override suspend fun end(lease: HostLease, end: TurnEnd): TurnEnd {
         val turn = lease as GymTurn
         turn.trailing?.cancel()
-        val state = MessageState.valueOf(end.state.name)
-        val text = turn.held(end.text)
+        val asked = MessageState.valueOf(end.state.name)
         try {
-            closing(turn) { runner ->
+            val ended = closing(turn) { runner ->
                 try {
-                    runner.run(EndTurn(turn.turn.coach, state, text, end.truncated || turn.cut)).answered(runner, turn)
-                } catch (refused: TurnRecordRefused) {
+                    runner.run(EndTurn(turn.turn.coach, asked, end.text, end.truncated)).answered(runner, turn)
+                } catch (_: HostRefused) {
                     try {
-                        runner.run(EndTurn(turn.turn.coach, MessageState.failed, truncated = turn.cut)).answered(runner, turn)
-                    } catch (_: TurnRecordRefused) {
+                        runner.run(FailTurn(turn.turn.coach)).answered(runner, turn)
+                    } catch (_: HostRefused) {
                         runner.run(ForgetRunningTurn(turn.turn.coach))
-                        tells.failure(TurnFault.refusal)
                         throw HostUnavailable()
                     }
-                    if (state != MessageState.failed) throw refused
                 }
             }
+            val code = when (ended.state) {
+                asked -> end.code
+                MessageState.failed -> TurnEnd.hostFault
+                else -> null
+            }
+            return TurnEnd(EndState.valueOf(ended.state.name), ended.text, ended.truncated, code)
         } finally {
             live.compareAndSet(live.value?.takeIf { it.message == turn.turn.coach }, null)
         }
@@ -331,7 +330,7 @@ class GymTurnHost(
         }
     }
 
-    // A refusal of the turn's own record is no outcome of any call. Gone, a conversation deleted on another phone took it, which is nobody's fault, and the mark lets go of it; final, the message is no longer this writer's, as a seat change leaves it: either way the turn has nothing left to write. Any other refusal is this phone's turn's defect, which the engine reports and ends `failed`.
+    // A refusal of the turn's own record is no outcome of any call. Gone, a conversation deleted on another phone took it, which is nobody's fault, and the mark lets go of it; final, the message is no longer this writer's, as a seat change leaves it: either way the turn has nothing left to write. Any other refusal is this phone's turn's defect, told once in the turn, which ends it `failed`.
     private fun <T> Outcome<T, GymRefusal>.answered(runner: ActionRunner, turn: GymTurn): T = when (this) {
         is Outcome.Committed -> result
         is Outcome.Unchanged -> result
@@ -341,7 +340,8 @@ class GymTurnHost(
                 throw HostUnavailable()
             }
             if ((refusal as? GymRefusal.Other)?.refused?.code == RefusalCode(Gym.Codes.messageFinal)) throw HostUnavailable()
-            throw TurnRecordRefused()
+            if (turn.refusalTold.compareAndSet(false, true)) tells.failure(TurnFault.refusal)
+            throw HostRefused()
         }
     }
 

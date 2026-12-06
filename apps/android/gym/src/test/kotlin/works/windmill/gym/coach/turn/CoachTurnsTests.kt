@@ -54,6 +54,9 @@ import works.windmill.gym.store.EngineRoomFixture
 import works.windmill.gym.telemetry.GymEvents
 import works.windmill.platform.net.Refusal
 import works.windmill.platform.net.WindmillApiException
+import works.windmill.sync.api.Change
+import works.windmill.sync.api.Gesture
+import works.windmill.sync.api.NewID
 import works.windmill.sync.api.RecordRef
 import works.windmill.sync.core.Json
 import works.windmill.sync.core.RecordID
@@ -216,7 +219,7 @@ class CoachTurnsTests {
             val answered = checkNotNull(phone.message(turn.coach))
             assertEquals(MessageState.completed, answered.state)
             assertEquals("Add 5 kg.", answered.text)
-            assertEquals(CoachTurnBounds.contextReads.map { CallKey(null, contextCallPrefix + it) }, answered.calls.map { it.key })
+            assertEquals(CoachTurnBounds.contextReads.map { CallKey(null, "context-$it") }, answered.calls.map { it.key })
             assertNull(phone.device(EndTurn.runningTurnKey))
             assertNull(phone.device(Mark.roundKey))
             assertNull(phone.turns.turn.value)
@@ -388,7 +391,7 @@ class CoachTurnsTests {
         }
     }
 
-    // A call the message's calls cannot hold even bare, as a tool-use id past their bound makes it, is the turn's own record refusing it: the turn ends `failed`, its mark let go, reported once.
+    // A call the message's calls cannot hold even bare, as a tool-use id past their bound makes it, is the turn's own record refusing it: the turn ends `failed` on `host-fault`, its mark let go, told once as gym's refusal and never as the engine's host fault.
     @Test fun aCallTheMessageCannotHoldEndsTheTurnFailed() = runTest {
         val server = script("""[
             {"event":"text","data":{"delta":"Looking"}},
@@ -400,31 +403,77 @@ class CoachTurnsTests {
             advanceUntilIdle()
             val ended = checkNotNull(phone.message(turn.coach))
             assertEquals(MessageState.failed to "Looking", ended.state to ended.text)
-            assertEquals(CoachTurnBounds.contextReads.map { CallKey(null, contextCallPrefix + it) }, ended.calls.map { it.key })
+            assertEquals(CoachTurnBounds.contextReads.map { CallKey(null, "context-$it") }, ended.calls.map { it.key })
             assertNull(phone.device(EndTurn.runningTurnKey))
             assertNull(phone.turns.turn.value)
             assertEquals(1, server.rounds.size)
-            assertEquals(listOf(mapOf("state" to "failed", "code" to "host")), phone.telling.named("coach_turn").map { it.filterKeys { key -> key in setOf("state", "code") } })
-            assertEquals(listOf("agent-host"), phone.telling.failures.map { it["operation"] })
-            assertEquals(listOf("coach-turn-record-refused"), phone.telling.errors.map { it.message })
+            assertEquals(listOf(mapOf("state" to "failed", "code" to "host-fault")), phone.telling.named("coach_turn").map { it.filterKeys { key -> key in setOf("state", "code") } })
+            assertEquals(listOf(mapOf("failure_kind" to "refusal", "operation" to "gym.coachTurn")), phone.telling.failures)
+            assertEquals(listOf("refusal"), phone.telling.errors.map { it.message })
         }
     }
 
-    // An end the record refuses, as words holding U+0000 make it, ends the message `failed` with the words it already holds; the turn ends `failed` as the record says, its mark let go, reported once.
+    // An end the record refuses, as a receipt past its bound makes it, ends the message `failed` by its state alone, with the words it already holds, and lets go of the mark. The engine hears the end the record took, and the turn reports it on `host-fault`, told once as gym's refusal and never as the engine's host fault.
     @Test fun anEndTheRecordRefusesEndsTheTurnFailedAsTheRecordSays() = runTest {
+        val server = script("""[{"event":"text","data":{"delta":"Half"}},{"await":"stop"},{"event":"done","data":{"state":"completed"}}]""")
+        TurnPhone(this, folder.newFolder(), server).use { phone ->
+            val turn = checkNotNull(phone.turns.send("How heavy today?", null, null, anonymous = true))
+            advanceTimeBy(6_000)
+            val created = (0 until 600).map { RecordRef(Gym.Types.exercise, RecordID("exercise-${it.toString().padStart(6, '0')}")) }
+            val calls = Json.array(AbilityCall(CallKey(null, "toolu_9"), "create_exercise", null, AbilityCall.Outcome.Ok, created).json)
+            phone.engine.commit(ScopeRef(Gym.scope), Gesture(listOf(Change.update(Gym.Types.message, turn.coach.record, mapOf("calls" to calls)))))
+            phone.server.release()
+            advanceUntilIdle()
+            val ended = checkNotNull(phone.message(turn.coach))
+            assertEquals(Triple(MessageState.failed, "Half", null), Triple(ended.state, ended.text, ended.receipt))
+            assertNull(phone.device(EndTurn.runningTurnKey))
+            assertNull(phone.turns.turn.value)
+            assertEquals(listOf(mapOf("state" to "failed", "code" to "host-fault", "answer_bytes" to "4")),
+                phone.telling.named("coach_turn").map { it.filterKeys { key -> key in setOf("state", "code", "answer_bytes") } })
+            assertEquals(listOf(mapOf("failure_kind" to "refusal", "operation" to "gym.coachTurn")), phone.telling.failures)
+        }
+    }
+
+    // An answer holding U+0000, which no record holds, ends as the text holds it, without it: no refusal, and nothing told.
+    @Test fun anAnswerHoldingU0000EndsWithoutIt() = runTest {
         val server = script("""[
             {"event":"text","data":{"delta":"Add\u0000 5 kg"}},
             {"event":"done","data":{"state":"completed"}}]""")
         TurnPhone(this, folder.newFolder(), server).use { phone ->
-            val turn = checkNotNull(phone.turns.send("Unsayable", null, null, anonymous = true))
+            val turn = checkNotNull(phone.turns.send("How much more?", null, null, anonymous = true))
             advanceUntilIdle()
             val ended = checkNotNull(phone.message(turn.coach))
-            assertEquals(MessageState.failed to "", ended.state to ended.text)
-            assertNull(phone.device(EndTurn.runningTurnKey))
-            assertNull(phone.turns.turn.value)
-            assertEquals(listOf(mapOf("state" to "failed", "code" to "host")), phone.telling.named("coach_turn").map { it.filterKeys { key -> key in setOf("state", "code") } })
-            assertEquals(listOf("agent-host"), phone.telling.failures.map { it["operation"] })
-            assertEquals(listOf("coach-turn-record-refused"), phone.telling.errors.map { it.message })
+            assertEquals(Triple(MessageState.completed, "Add 5 kg", false), Triple(ended.state, ended.text, ended.truncated))
+            assertEquals(listOf(mapOf("state" to "completed", "answer_bytes" to "8")),
+                phone.telling.named("coach_turn").map { it.filterKeys { key -> key in setOf("state", "code", "answer_bytes") } })
+            assertEquals(emptyList<Map<String, String>>(), phone.telling.failures)
+        }
+    }
+
+    // The Coach sweep, as Coach starts and every minute after, whether or not sync is live: each message whose calls or receipt this build cannot read is told once in the process, though no transcript draws it, and a fault the sweep meets at every pass is told once by its kind.
+    @Test fun theSweepTellsWhatItMeetsOnceInTheProcess() = runTest {
+        var failing = false
+        TurnPhone(this, folder.newFolder(), syncLive = { false }, staleEvery = 60.seconds, storeFails = { failing }).use { phone ->
+            fun message(id: String, extra: Map<String, Json>) = Change.create(Gym.Types.message, NewID.Given(RecordID(id)),
+                mapOf("threadId" to Json.of("thread-one"), "role" to Json.of("coach"), "replica" to Json.of("rp_other"), "at" to Json.of(2_000), "text" to Json.of("Said"),
+                    "state" to Json.of("completed")) + extra)
+            phone.engine.commit(ScopeRef(Gym.scope), Gesture(listOf(
+                Change.create(Gym.Types.thread, NewID.Given(RecordID("thread-one")), mapOf("title" to Json.of("Asked"))),
+                message("message-1", mapOf("calls" to Json.objectOf("not" to Json.of("a list")))),
+                message("message-2", mapOf("calls" to Json.array(), "receipt" to Json.of("not a receipt"))),
+                message("message-3", mapOf("calls" to Json.array())),
+            )))
+            val unreadable = mapOf("failure_kind" to "decode", "operation" to "gym.coachTurn")
+            phone.turns.start()
+            advanceTimeBy(1_000)
+            assertEquals(List(2) { unreadable }, phone.telling.failures)
+            advanceTimeBy(3 * 60_000)
+            assertEquals(List(2) { unreadable }, phone.telling.failures)
+            failing = true
+            advanceTimeBy(3 * 60_000)
+            failing = false
+            advanceTimeBy(2 * 60_000)
+            assertEquals(List(2) { unreadable } + mapOf("failure_kind" to "storage", "operation" to "gym.coachTurn"), phone.telling.failures)
         }
     }
 
@@ -639,7 +688,7 @@ class CoachTurnsTests {
             assertFalse(phone.room.training.anonymous)
             val ended = checkNotNull(phone.message(turn.coach))
             assertEquals(MessageState.interrupted, ended.state)
-            assertEquals(CoachTurnBounds.contextReads.map { false to contextCallPrefix + it } + (true to "toolu_1"), ended.calls.map { (it.key.round != null) to it.key.callId })
+            assertEquals(CoachTurnBounds.contextReads.map { false to "context-$it" } + (true to "toolu_1"), ended.calls.map { (it.key.round != null) to it.key.callId })
             assertFalse(server.rounds.any { "Push A" in it.jcs })
             assertNull(phone.device(EndTurn.runningTurnKey))
             assertNull(phone.turns.turn.value)
@@ -849,7 +898,7 @@ class CoachTurnsTests {
             val turn = checkNotNull(phone.turns.send("Share my workout", null, null, anonymous = false))
             advanceUntilIdle()
             assertEquals(MessageState.failed to "Sharing", phone.message(turn.coach)?.let { it.state to it.text })
-            assertEquals("host", phone.telling.named("coach_turn").single()["code"])
+            assertEquals("host-fault", phone.telling.named("coach_turn").single()["code"])
             assertEquals(listOf("agent-host"), phone.telling.failures.map { it["operation"] })
             assertTrue(phone.telling.errors.single() is IllegalStateException)
         }

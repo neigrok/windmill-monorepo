@@ -1,6 +1,7 @@
 package works.windmill.gym.coach.turn
 
 import java.io.File
+import java.io.IOException
 import java.util.Collections
 import javax.crypto.KeyGenerator
 import kotlin.coroutines.ContinuationInterceptor
@@ -25,6 +26,7 @@ import works.windmill.gym.domain.coach.CoachThread
 import works.windmill.gym.domain.coach.inOrder
 import works.windmill.gym.net.GymRest
 import works.windmill.gym.store.EngineRoomFixture
+import works.windmill.gym.store.EngineTraining
 import works.windmill.platform.agent.CoachBackgroundLease
 import works.windmill.platform.agent.CoachRuntime
 import works.windmill.platform.ai.AiInstallation
@@ -45,8 +47,11 @@ import works.windmill.sync.api.NewID
 import works.windmill.sync.core.Json
 import works.windmill.sync.core.RecordID
 import works.windmill.sync.core.ScopeRef
+import works.windmill.sync.engine.Engine
+import works.windmill.sync.engine.EngineClock
 import works.windmill.sync.engine.SyncFreshness
 import works.windmill.sync.schema.Gym
+import works.windmill.sync.schema.SyncSchema
 
 // The AI service and the pass door as one exchange scripts it, in frames of the turn: `text` deltas, `calls` the model makes, which end the round, `done` with the state the round ends in, and `error` with a code the round is refused or fails with. `{"await":"results"}` marks where the next round picks up, after the calls ran; `{"await":"stop"}` holds the round open until Stop is asked or the test releases it, `{"await":"resume"}` drops the stream there and holds the call asked again the same way, and a `done` that says `stopped` then ends the round asking for tools, which the engine discards. A script that runs out ends its round completed.
 internal class ScriptedTurns(private val events: List<Json>) : AiTransport {
@@ -278,10 +283,16 @@ internal class TurnPhone(
     // Whether the phone's sync is live: the server's clock then reads as the room's. The sweep of turns nobody ends runs as `start` does, and again every `staleEvery`.
     syncLive: () -> Boolean = { true },
     staleEvery: Duration = Duration.INFINITE,
+    // Whether the phone's store fails every read and write now, as a disk that went away does.
+    storeFails: () -> Boolean = { false },
 ) : AutoCloseable {
     val telling = TellingRecorder()
     val scope = CoroutineScope(SupervisorJob() + test.coroutineContext[ContinuationInterceptor] as CoroutineDispatcher)
-    val room = EngineRoomFixture(directory, scope, snapshot = snapshot, writeAuthority = writable)
+    val room = EngineRoomFixture(directory, scope, snapshot = snapshot, writeAuthority = writable, createEngine = { held, clock ->
+        Engine.memory(SyncSchema.registry, held, clock = object : EngineClock {
+            override fun now(): Long = if (storeFails()) throw IOException("store unavailable") else clock.now()
+        }, deviceHooks = EngineTraining.deviceHooks)
+    })
     val engine get() = room.engine
     val installationServer = ScriptedInstallation()
     val pictureFolder = File(directory, "pictures")

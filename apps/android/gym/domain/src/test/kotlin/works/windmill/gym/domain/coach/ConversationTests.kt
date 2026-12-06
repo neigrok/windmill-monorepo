@@ -214,7 +214,7 @@ class ConversationTests {
         assertEquals(coach.copy(state = MessageState.completed, text = "Add 5 kg.", receipt = receipt, calls = listOf(read)), a.message(turn.coach))
         assertNull(a.device(EndTurn.runningTurnKey))
         assertEquals(keep.let(::row).json, a.device(CoachPictureRow.key(keep.id)))
-        assertEquals(Outcome.Unchanged(Unit), a.runner.run(EndTurn(turn.coach, MessageState.stopped)))
+        assertEquals(Outcome.Unchanged(a.message(turn.coach)), a.runner.run(EndTurn(turn.coach, MessageState.stopped)))
 
         a.engine.sync()
         assertEquals(emptyList<Any>(), a.engine.notices("gym"))
@@ -239,11 +239,33 @@ class ConversationTests {
 
         val turn = a.open()
         val opened = a.engine.engine.snapshot()
-        val longAnswer = "é".repeat(65_536) + "x"
-        val answer = (a.runner.run(EndTurn(turn.coach, MessageState.completed, longAnswer)) as Outcome.Refused).refusal as GymRefusal.Invalid
-        assertEquals(Violation("message.text", Path("text"), Violation.Reason.TooLong(131_072, MeasureUnit.bytes, 131_073)).json, answer.violation.json)
         assertEquals(gone(CoachMessage.type, turn.lifter), (a.runner.run(EndTurn(turn.lifter, MessageState.completed)) as Outcome.Refused).refusal)
+        assertEquals(gone(CoachMessage.type, turn.lifter), (a.runner.run(FailTurn(turn.lifter)) as Outcome.Refused).refusal)
         assertEquals(opened, a.engine.engine.snapshot())
+    }
+
+    // The text a message holds of an answer: every U+0000 removed, which no record holds, then whole within its bound or cut there on a character boundary. The write that first holds it cut says `truncated`, and no write after takes it back, a shorter answer's end among them; the other phone and the server read it as written.
+    @Test fun anAnswerIsHeldWithoutU0000AndCutAtItsBoundAndStaysTruncated() = twoPhones { a, b ->
+        val turn = a.open()
+        assertTrue(a.runner.run(StreamTurnText(turn.coach, "Add\u0000 5 kg")) is Outcome.Committed)
+        assertEquals("Add 5 kg" to false, a.message(turn.coach).let { it.text to it.truncated })
+        val past = "x" + "é".repeat(65_536)
+        assertTrue(a.runner.run(StreamTurnText(turn.coach, past)) is Outcome.Committed)
+        assertEquals("x" + "é".repeat(65_535) to true, a.message(turn.coach).let { it.text to it.truncated })
+        assertEquals(Outcome.Unchanged(Unit), a.runner.run(StreamTurnText(turn.coach, past + "and more")))
+        assertTrue(a.runner.run(EndTurn(turn.coach, MessageState.completed, "Add\u0000 5 kg.")) is Outcome.Committed)
+        a.engine.sync()
+        assertEquals(emptyList<Any>(), a.engine.notices("gym"))
+        assertEquals(Triple(MessageState.completed, "Add 5 kg.", true), b.message(turn.coach).let { Triple(it.state, it.text, it.truncated) })
+    }
+
+    // An answer its record holds cut stays truncated when its writer ends the turn interrupted with the words it holds, as a recovery or a seat change does.
+    @Test fun anInterruptedEndOfACutAnswerKeepsTruncated() = twoPhones { a, _ ->
+        val turn = a.open("Tell me everything")
+        assertTrue(a.runner.run(StreamTurnText(turn.coach, "a".repeat(140_000))) is Outcome.Committed)
+        assertTrue(a.runner.run(EndTurn(turn.coach, MessageState.interrupted)) is Outcome.Committed)
+        val ended = a.message(turn.coach)
+        assertEquals(Triple(MessageState.interrupted, 131_072, true), Triple(ended.state, MeasureUnit.bytes.length(ended.text), ended.truncated))
     }
 
     // A turn nobody ends: another phone of the person's ends the running message `interrupted` once the rule finds the server's last change of it stale, writing its state alone. The phone whose mark names it leaves it to its own turn, a message the rule finds fresh or no longer running stands, and the writer's own end, arriving late, still wins.
@@ -283,14 +305,6 @@ class ConversationTests {
         val onAnother = b.engine.engine.snapshot()
         assertEquals(Outcome.Unchanged(Unit), b.runner.run(StreamTurnText(turn.coach, "Not mine")))
         assertEquals(onAnother, b.engine.engine.snapshot())
-
-        val longest = "é".repeat(65_536)
-        assertTrue(a.runner.run(StreamTurnText(turn.coach, longest)) is Outcome.Committed)
-        val over = (a.runner.run(StreamTurnText(turn.coach, longest + "x")) as Outcome.Refused).refusal as GymRefusal.Invalid
-        assertEquals("message.text", over.violation.rule)
-        assertEquals(longest, a.message(turn.coach).text)
-        assertEquals("an answer is held whole within the bound, else cut there on a character boundary", listOf(longest, longest, "x" + "é".repeat(65_535)),
-            listOf(longest, longest + "x", "x" + longest).map(CoachRules::held))
 
         assertTrue(b.runner.run(EndTurn(turn.coach, MessageState.interrupted)) is Outcome.Committed)
         b.engine.sync()
@@ -435,7 +449,7 @@ class ConversationTests {
         assertTrue(writer.runner.run(EndTurn(second.coach, MessageState.stopped, "Stopped.")) is Outcome.Committed)
         writer.engine.sync()
         assertEquals(MessageState.stopped, other.message(second.coach).state)
-        assertEquals(Outcome.Unchanged(Unit), other.runner.run(EndTurn(second.coach, MessageState.interrupted)))
+        assertEquals(Outcome.Unchanged(other.message(second.coach)), other.runner.run(EndTurn(second.coach, MessageState.interrupted)))
         assertEquals(writer.message(second.coach), other.message(second.coach))
     }
 

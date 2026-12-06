@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.coroutineScope
 import works.windmill.domain.kit.AbilityClass
 import works.windmill.domain.kit.DecodeError
@@ -24,7 +23,6 @@ import works.windmill.gym.coach.onboarding.CoachRoutineImports
 import works.windmill.gym.coach.turn.CoachTurnRefusal
 import works.windmill.gym.coach.turn.CoachTurns
 import works.windmill.gym.coach.turn.LiveAnswer
-import works.windmill.gym.coach.turn.contextCallPrefix
 import works.windmill.gym.domain.coach.AbilityCall
 import works.windmill.gym.domain.coach.AbilityRefusal
 import works.windmill.gym.domain.coach.CallKey
@@ -68,8 +66,8 @@ data class SentPicture(val photo: CoachAttachment, val onThisPhone: Boolean)
 data class CoachCall(val name: String, val phrase: String?, val outcome: AbilityCall.Outcome, val read: RecordedRead,
     val reads: Boolean = false, val key: CallKey = CallKey(null, name), val detail: Words? = null) {
     val ran: Boolean get() = outcome == AbilityCall.Outcome.Ok
-    // One of the reads the phone runs as a turn opens, which Coach did not choose: no round delivered it.
-    val phoneRead: Boolean get() = key.round == null && key.callId.startsWith(contextCallPrefix)
+    // One of the reads the phone runs as a turn opens, which Coach did not choose: no round delivered it, and it is named for its ability.
+    val phoneRead: Boolean get() = key == CallKey.context(name)
     val seatRefused: Boolean get() = (outcome as? AbilityCall.Outcome.Refused)?.code == AbilityRefusal.seatRequired
     // Its row in What Coach read: a read that served workouts says how many, every other call its phrase.
     val title: Words? get() {
@@ -183,8 +181,6 @@ class CoachConversations(
     private val watched = MutableStateFlow(Watched())
     private var open by mutableStateOf<Transcript?>(null)
     private var undecodedReported = false
-    // The messages whose calls or receipt did not decode, each reported once in the process.
-    private val malformedReported = ConcurrentHashMap.newKeySet<RecordID>()
     // The message this phone's turn is writing, ahead of what its record holds. It changes twice a turn, so a whole transcript may read it; its words change on every frame, so only the answer they belong to does.
     private var following by mutableStateOf<Id<CoachMessage>?>(null)
     private var words by mutableStateOf("")
@@ -312,9 +308,8 @@ class CoachConversations(
         return exchanges
     }
 
-    // An answer whose calls or receipt this build cannot read is drawn with its words alone, and reported once.
+    // An answer whose calls or receipt this build cannot read is drawn with its words alone; the Coach sweep tells of it.
     private fun reply(message: CoachMessage, id: String, replica: String, named: Named, born: Stamp?): CoachReply {
-        if (message.malformed && malformedReported.add(message.id.record)) telemetry.failure("gym.readConversation", CoachRecordUnreadable(), mapOf("failure_kind" to "decode"))
         val receipt = CoachReceipt(message.calls)
         val routines = receipt.created.mapNotNull { ref -> named.held(Routine, ref)?.let { CreatedRoutine(checkNotNull(ref.id.string), it.name, it.entries.size) } }
         val notes = receipt.created.mapNotNull { ref -> named.held(Note, ref)?.let { SavedNote(checkNotNull(ref.id.string), it.body.ifBlank { it.title }) } }
