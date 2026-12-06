@@ -2,6 +2,7 @@
 
 #include "products/gym/domain/Proposal.h"
 
+#include "platform/adapters/json/JsonSchema.h"
 #include "platform/domain/sync/Digest.h"
 #include "platform/domain/sync/Jcs.h"
 #include "platform/domain/sync/TextMerge.h"
@@ -389,6 +390,9 @@ GymOutcome settleWorkoutProposal(bool apply, const std::string& id, const GymFac
 
 }
 
+// The shapes a Coach message's calls and receipt take, as every client writes them (gym/domain/coach-message.schema.json).
+std::string_view coachMessageSchemaText();
+
 std::vector<Delta> checkGym(const GymFacts& facts, const std::vector<Change>& changes, const Intent& intent, bool server, Ms now) {
   const std::map<std::string, std::vector<std::string>> authored{
       {"routine", {"revision", "createdEntries"}}, {"proposal", {"baseRevision", "baseName", "changeCount"}}, {"note", {"updatedAt"}},
@@ -666,18 +670,20 @@ std::vector<Delta> checkGym(const GymFacts& facts, const std::vector<Change>& ch
     }
     if (after.t == "message") {
       if (!after.alive()) continue;
-      std::set<std::string> written;
+      Json::Value written(Json::objectValue);
       for (const Delta& delta : intent.d) {
         if (delta.t != "message" || delta.id != after.id) continue;
-        for (const auto& [field, reg] : delta.lattice.f) written.insert(field);
+        for (const auto& [field, reg] : delta.lattice.f) written[field] = reg.value;
       }
       if (created(change) && (value(&after, "role").isNull() || value(&after, "at").isNull())) throw Refusal(code::invalid);
       if (value(&after, "role") == "lifter") {
-        for (const char* field : kCoachRegisters) if (written.contains(field)) throw Refusal(code::invalid);
+        for (const char* field : kCoachRegisters) if (written.isMember(field)) throw Refusal(code::invalid);
         if (value(&after, "text").asString().size() > kMaxQuestionBytes) throw Refusal(code::invalid);
       } else if (created(change) && value(&after, "replica").isNull()) throw Refusal(code::invalid);
+      static const Json::Value shapes = parseJson(coachMessageSchemaText());
+      if (schemaViolation(shapes, written)) throw Refusal(code::invalid);
       if (!change.wasAlive() || !writerEnded(*change.stored)) continue;
-      for (const char* field : kFinalRegisters) if (written.contains(field)) throw Refusal("message-final");
+      for (const char* field : kFinalRegisters) if (written.isMember(field)) throw Refusal("message-final");
       continue;
     }
     if (after.t != "proposal" || !created(change)) continue;

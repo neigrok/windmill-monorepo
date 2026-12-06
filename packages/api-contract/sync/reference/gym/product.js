@@ -1,6 +1,7 @@
 // Gym's commands and joined-record checks, including R118's server-authored metadata.
 
-import { sameJson } from '../core/jcs.js';
+import { readFileSync } from 'node:fs';
+import { jcs, sameJson } from '../core/jcs.js';
 import { ownValue, setOwn } from '../core/maps.js';
 import { isAlive } from '../core/rows.js';
 import { lengthIn } from '../core/values.js';
@@ -14,6 +15,8 @@ export const MAX_QUESTION_BYTES = 8000;
 export const WRITER_TERMINAL = ['completed', 'declined', 'failed', 'stopped'];
 const COACH_REGISTERS = ['replica', 'state', 'truncated', 'receipt', 'calls'];
 const FINAL_REGISTERS = ['state', 'text', 'receipt', 'calls'];
+// The shapes a Coach message's calls and receipt take, as every client writes them (gym/domain/README.md).
+const COACH_MESSAGE_SHAPES = JSON.parse(readFileSync(new URL('../../../gym/domain/coach-message.schema.json', import.meta.url), 'utf8'));
 const DAY_MS = 86_400_000;
 const MAX_SET_NUMBER = 2_147_483_647;
 const MAX_REVISION = 2_147_483_647;
@@ -617,6 +620,46 @@ function renamed(aliases, before, after) {
 }
 
 // A.2 display names: a new register holding only whitespace is invalid; untouched historical names stand.
+// Whether `value` takes `schema`'s shape, under the JSON Schema subset the backend reads (platform/adapters/json/JsonSchema.h).
+function conforms(schema, value, root = schema) {
+  if (schema === null || typeof schema !== 'object') return true;
+  if (typeof schema.$ref === 'string') {
+    const target = schema.$ref.startsWith('#/$defs/') ? ownValue(root.$defs ?? {}, schema.$ref.slice('#/$defs/'.length)) : undefined;
+    if (target === undefined || !conforms(target, value, root)) return false;
+  }
+  if (Array.isArray(schema.anyOf) && !schema.anyOf.some((branch) => conforms(branch, value, root))) return false;
+  const kind = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value === 'number' ? 'number' : typeof value === 'boolean' ? 'boolean' : typeof value;
+  const admits = (declared) => declared === kind || (declared === 'integer' && Number.isInteger(value));
+  if (schema.type !== undefined && !(Array.isArray(schema.type) ? schema.type : [schema.type]).some(admits)) return false;
+  if (Array.isArray(schema.enum) && !schema.enum.some((allowed) => sameJson(allowed, value))) return false;
+  if (kind === 'string') {
+    const length = lengthIn('bytes', value);
+    if (length < (schema.minLength ?? 0) || length > (schema.maxLength ?? Infinity)) return false;
+    if (typeof schema.pattern === 'string' && !new RegExp(schema.pattern).test(value)) return false;
+  }
+  if (kind === 'number') {
+    if (value < (schema.minimum ?? -Infinity) || value > (schema.maximum ?? Infinity)) return false;
+    if (schema.multipleOf > 0 && Math.abs(value / schema.multipleOf - Math.round(value / schema.multipleOf)) > 1e-9) return false;
+  }
+  if (kind === 'array') {
+    if (value.length < (schema.minItems ?? 0) || value.length > (schema.maxItems ?? Infinity)) return false;
+    if (schema.uniqueItems === true && new Set(value.map(jcs)).size !== value.length) return false;
+    if (schema.items !== undefined && !value.every((item) => conforms(schema.items, item, root))) return false;
+  }
+  if (kind === 'object') {
+    const properties = schema.properties ?? {};
+    if ((schema.required ?? []).some((name) => !Object.hasOwn(value, name))) return false;
+    for (const [name, member] of Object.entries(value)) {
+      if (!Object.hasOwn(properties, name)) {
+        if (schema.additionalProperties === false) return false;
+        continue;
+      }
+      if (!conforms(properties[name], member, root)) return false;
+    }
+  }
+  return true;
+}
+
 function blankNamed(record, field) {
   const name = valueOf(record.after, field);
   return isAlive(record.after) && typeof name === 'string' && /^\s*$/.test(name)
@@ -778,8 +821,8 @@ const RULES = {
     }
   },
 
-  // A lifter message carries its text alone, within MAX_QUESTION_BYTES; a Coach message names its writer. Once the
-  // writer has ended its turn, its state, text, receipt and calls are final (gym Coach §9.1).
+  // A lifter message carries its text alone, within MAX_QUESTION_BYTES; a Coach message names its writer, and its calls
+  // and receipt take their shapes. Once the writer has ended its turn, its state, text, receipt and calls are final (§9.1).
   message(ctx, record) {
     const { after } = record;
     if (!isAlive(after)) return;
@@ -789,6 +832,8 @@ const RULES = {
       if (COACH_REGISTERS.some((field) => Object.hasOwn(written, field))) throw new Refusal('invalid');
       if (lengthIn('bytes', valueOf(after, 'text') ?? '') > MAX_QUESTION_BYTES) throw new Refusal('invalid');
     } else if (created(record) && !isSet(valueOf(after, 'replica'))) throw new Refusal('invalid');
+    const values = Object.fromEntries(Object.entries(written).map(([field, [value]]) => [field, value]));
+    if (!conforms(COACH_MESSAGE_SHAPES, values)) throw new Refusal('invalid');
     const ended = record.original !== undefined && isAlive(record.original) && WRITER_TERMINAL.includes(valueOf(record.original, 'state'));
     if (ended && FINAL_REGISTERS.some((field) => Object.hasOwn(written, field))) throw new Refusal('message-final');
   },

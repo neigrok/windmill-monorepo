@@ -228,6 +228,8 @@ wm_embed_registry(windmill_gym wm::gym catalog2Text "${WM_API_CONTRACT_DIR}/gym/
 wm_embed_registry(windmill_gym wm::gym::coach coachPromptText "${WM_API_CONTRACT_DIR}/gym/coach/prompt.md")
 wm_embed_registry(windmill_gym wm::gym::coach coachFirstContentText "${WM_API_CONTRACT_DIR}/gym/coach/first-content.json")
 wm_embed_registry(windmill_gym wm::gym::coach coachRefusalsText "${WM_API_CONTRACT_DIR}/gym/coach/refusals.json")
+# The shapes a Coach message's calls and receipt take, which gym's binding admits them by (gym/domain/README.md).
+wm_embed_registry(windmill_gym wm::gym::engine coachMessageSchemaText "${WM_API_CONTRACT_DIR}/gym/domain/coach-message.schema.json")
 
 add_library(windmill_product_sync platform/infra/SyncProducts.cpp)
 target_link_libraries(windmill_product_sync PUBLIC windmill_gym windmill_journal windmill_roadmap)

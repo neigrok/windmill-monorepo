@@ -29,6 +29,14 @@ given records as the case's seat at its moment, and the result's JCS bytes, its 
 are compared with the server's golden. The Coach `thread` and `message` entities keep a rule book of their own
 (`CoachRules.book` in Swift and Kotlin, `CoachBook.book` on the web), so `rules.json` stays the book the three share.
 
+`coach-message.schema.json` holds no vectors: it is the shape of a Coach message's `calls` and `receipt`, every shape a
+client on `main` or a released build writes, with each call's optional `round`. A call records its read as identities,
+or as counts with `readTruncated: true`; its outcome is `ok` or an ability refusal code; a created record is a routine,
+movement, note or proposal of either kind. The server admits a write of either register only in its shape (`invalid`
+otherwise; `backend/products/gym/sync/GymRules.cpp`), and the sync reference reads the same file
+(`../../sync/reference/gym/product.js`). It uses only the JSON Schema keywords `backend/platform/adapters/json/JsonSchema.h`
+reads.
+
 ## Files
 
 | File | Cases |

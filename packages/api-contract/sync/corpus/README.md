@@ -284,10 +284,14 @@ bases are captured:
 - **Message.** A create without `role` or `at` → `invalid`. A lifter message (`role: lifter`) carries `threadId`,
   `role`, `text`, `pictures` and `at` only: a delta writing `replica`, `state`, `truncated`, `receipt` or `calls` on
   one → `invalid`, and a `text` beyond 8,000 UTF-8 bytes → `invalid`. A Coach message's create carries `replica`
-  (else `invalid`). `state` is ranked (running 0; interrupted 1; completed, declined, failed, stopped 2), so a
-  writer's terminal state beats `interrupted` whatever the stamps. Once the stored `state` is a writer's terminal
-  state, a delta writing `state`, `text`, `receipt` or `calls` → `message-final`; `truncated` and a delete stay
-  admitted.
+  (else `invalid`). The `calls` and `receipt` a delta writes take the shapes of
+  `../../gym/domain/coach-message.schema.json`, every shape a client writes (else `invalid`), checked before
+  finality. `state` is ranked (running 0; interrupted 1; completed, declined, failed, stopped 2), so a
+  writer's terminal state beats `interrupted` whatever the stamps; any replica of the account and the server's
+  door write `interrupted` on a running message, and a writer's terminal state is admitted from any replica of the
+  account, since a moved or re-identified replica pushes its writer's end under another id. Once the stored
+  `state` is a writer's terminal state, a delta writing `state`, `text`, `receipt` or `calls` → `message-final`;
+  `truncated` and a delete stay admitted.
 - **Proposal.** A replica's create needs `door: ask` and `connection` and `agent` unset or `""` (else
   `invalid`), plus guards on both routine `entries` and `name` at their read stamps; moved stamps →
   `stale`. The check requires those stamps to match the joined routine (`invalid`). Every create
