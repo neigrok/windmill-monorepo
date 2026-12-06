@@ -400,6 +400,7 @@ target_link_libraries(windmill_gym PUBLIC ZLIB::ZLIB)
 # transport-agnostic, product-neutral. Resources rides here because the engine reads its catalog.
 target_sources(windmill_platform PRIVATE
   platform/adapters/json/JsonText.cpp
+  platform/adapters/json/JsonSchema.cpp
   platform/adapters/http/PageShell.cpp
   platform/adapters/http/Caller.cpp
   platform/adapters/json/AiBudgetJson.cpp
@@ -699,6 +700,7 @@ add_executable(windmill_adapters_tests
   test/platform/adapters/http/AiAllowanceApiTest.cpp
   test/platform/adapters/json/AiBudgetJsonTest.cpp
   test/platform/adapters/json/JsonTextTest.cpp
+  test/platform/adapters/json/JsonSchemaTest.cpp
   test/platform/adapters/http/EventsApiTest.cpp
   test/platform/adapters/http/FeedbackApiTest.cpp
   test/platform/adapters/http/RateLimiterTest.cpp
