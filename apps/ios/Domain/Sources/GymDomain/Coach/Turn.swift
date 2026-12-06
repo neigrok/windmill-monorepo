@@ -259,7 +259,7 @@ public struct EndTurn: Action {
     ended.state = state
     if let text { ended.text = text }
     ended.truncated = truncated
-    ended.receipt = AbilityCall.receipt(of: ended.calls)
+    ended.receipt = Receipt(of: ended.calls)
     let written = ["state", "text", "receipt", "truncated"]
     plan.update(try Valid(ended, fields: written, at: moment), fields: written)
   }

@@ -41,12 +41,36 @@ struct CoachConversationTests {
                            read: .ids(served))
     let counted = AbilityCall(callId: "call-2", name: "get_session", input: nil, outcome: .ok, read: .counts(ReadTally(sets: 600, sessions: 1, weeks: 1)))
     let sample = CoachMessage(id: ID("turnAAAAAAAAAAA1"), threadId: ID("thrdAAAAAAAAAAA1"), role: .coach, replica: "rp_00000000000000000000000000000001",
-                              text: "Add 5 kg.", state: .completed, truncated: true, receipt: AbilityCall.receipt(of: [call, counted]), calls: [call, counted],
+                              text: "Add 5 kg.", state: .completed, truncated: true, receipt: Receipt(of: [call, counted]), calls: [call, counted],
                               pictures: [Picture(id: "picAAAAAAAAAAAA1", mediaType: "image/jpeg", localOnly: true)], at: Self.now)
     try RegistryCheck.entity(CoachMessage.self, sample: sample, book: CoachRules.book, registry: SyncSchema.registry)
     #expect(CoachMessage(id: sample.id, threadId: sample.threadId, role: .lifter, text: "How heavy today?", at: Self.now).fields.keys.sorted()
       == ["at", "role", "text", "threadId"])
     #expect(MessageState.allCases.map(\.rank) == [0, 1, 2, 2, 2, 2])
+  }
+
+  // A Coach message whose calls or receipt do not decode, as another build might push it, keeps its text and holds neither,
+  // marked so the room can say so once; a whole message holds both, and a record that names no round decodes as one.
+  @Test(arguments: [
+    ("calls not a list", ["callId": "x"], nil),
+    ("a call with no outcome", [["callId": "toolu_1", "name": "list_notes", "created": [], "read": ["sessions": [], "sets": [], "weeks": []]]], nil),
+    ("a round that is not the service's callId", [["round": "round-1", "callId": "toolu_1", "name": "list_notes", "outcome": "ok", "created": [],
+                                                   "read": ["sessions": [], "sets": [], "weeks": []]]], nil),
+    ("a receipt with no tally", [], ["results": []]),
+    ("a receipt naming no record", [], ["read": ["sets": 0, "sessions": 0, "weeks": 0], "results": [["t": "routine"]]]),
+    ("whole, with no round", [["callId": "toolu_1", "name": "list_notes", "outcome": "ok", "created": [], "read": ["sessions": [], "sets": [], "weeks": []]]],
+     ["read": ["sets": 0, "sessions": 0, "weeks": 0], "results": []]),
+  ] as [(String, JSON, JSON?)])
+  func aMessageWhoseCallsOrReceiptDoNotDecodeHoldsNeither(_ named: String, calls: JSON, receipt: JSON?) throws {
+    var fields: JSON.Object = ["threadId": "thrdAAAAAAAAAAA1", "role": "coach", "replica": "rp_00000000000000000000000000000001", "text": "Add 5 kg.",
+                               "state": "completed", "truncated": false, "calls": calls, "at": JSON(Self.now.ms)]
+    if let receipt { fields["receipt"] = receipt }
+    let message = try CoachMessage(form: ["id": "turnAAAAAAAAAAA1", "fields": .object(fields)])
+    let held = [message.text, message.state.rawValue, message.malformed ? "malformed" : "whole",
+                message.calls.map { "\($0.round ?? "no round")/\($0.callId)" }.joined(separator: ","), message.receipt == nil ? "no receipt" : "receipt"]
+    let expected = named.hasPrefix("whole") ? ["Add 5 kg.", "completed", "whole", "no round/toolu_1", "receipt"]
+      : ["Add 5 kg.", "completed", "malformed", "", "no receipt"]
+    #expect(held == expected, "\(named)")
   }
 
   // The shared vectors: what a turn writes around its records and the mark it reads, and the pure rules of a call's record
@@ -74,7 +98,8 @@ struct CoachConversationTests {
                                    result: { _ in .null }, refusal: \.form)
     case "RunAbility":
       let call = try Fields(try input.member("call"))
-      let request = AbilityRequest(callId: try call.string("callId"), name: try call.string("name"), input: try input.member("call").member("input"))
+      let request = AbilityRequest(round: try call.optionalString("round"), callId: try call.string("callId"), name: try call.string("name"),
+                                   input: try input.member("call").member("input"))
       result = try corpus.decision(of: RunAbility(request, on: try f.ref("message", CoachMessage.self), seat: try f.string("seat") == "anon" ? .anon : .bound,
                                                   appBaseUrl: "https://windmill.works"), vector, result: CoachAbilitiesTests.form, refusal: \.form)
     case "RecoverMark":
@@ -119,7 +144,7 @@ struct CoachConversationTests {
     #expect(committed(try a.runner.run(EndTurn(turn.coach, state: .completed, text: "Add 5 kg."))) != nil)
     let ended = try Self.coachMessage(a, turn)
     #expect(ended.state == .completed && ended.text == "Add 5 kg." && ended.truncated == false)
-    #expect(ended.receipt == ["read": ["sets": 0, "sessions": 0, "weeks": 0], "results": []])
+    #expect(ended.receipt?.json == ["read": ["sets": 0, "sessions": 0, "weeks": 0], "results": []])
     #expect(try a.runner.read(Gym.scope) { try $0.device(Mark.turnKey) } == nil)
     #expect(unchanged(try a.runner.run(EndTurn(turn.coach, state: .stopped))) != nil)
     #expect(try Self.executor(a).run(Self.request("list_notes", [:], callId: "call-2"), on: turn.coach, seat: .bound).refusal
@@ -169,7 +194,7 @@ struct CoachConversationTests {
     #expect(committed(try a.runner.run(BeginRound(message: left.coach, callId: String(repeating: "A", count: 22), bytesBefore: 4))) != nil)
     let next = try Self.open(a, "And now?")
     let interrupted = try Self.coachMessage(a, left)
-    #expect(interrupted.state == .interrupted && interrupted.text == "Half" && interrupted.receipt == ["read": ["sets": 0, "sessions": 0, "weeks": 0], "results": []])
+    #expect(interrupted.state == .interrupted && interrupted.text == "Half" && interrupted.receipt?.json == ["read": ["sets": 0, "sessions": 0, "weeks": 0], "results": []])
     #expect(try a.runner.read(Gym.scope) { [try $0.device(Mark.turnKey), try $0.device(Mark.roundKey)] } == [next.coach.json, nil])
     #expect(try Self.coachMessage(a, next).state == .running)
 
@@ -257,7 +282,7 @@ struct CoachConversationTests {
     let calls = try Self.coachMessage(a, turn).calls
     #expect(calls.map(\.outcome) == [.refused(.refused), .refused(.invalidInput), .refused(.notOffered), .refused(.notOffered), .refused(.seatRequired)])
     #expect(calls.map { $0.input == nil } == [false, true, true, true, true])
-    #expect(AbilityCall.receipt(of: calls) == ["read": ["sets": 0, "sessions": 0, "weeks": 0], "results": []])
+    #expect(Receipt(of: calls).json == ["read": ["sets": 0, "sessions": 0, "weeks": 0], "results": []])
   }
 
   // The receipt counts by identity, and a call's record holds only the identities no earlier call of the turn holds.
@@ -279,14 +304,14 @@ struct CoachConversationTests {
     var once = ReadServed()
     once.saw(session: session)
     #expect(calls.map(\.read) == [.ids(.none), .ids(.none), .ids(once), .ids(.none)])
-    #expect(AbilityCall.receipt(of: calls)
+    #expect(Receipt(of: calls).json
       == ["read": ["sets": 0, "sessions": 1, "weeks": 1], "results": [["t": "note", "id": id]]])
     var served = ReadServed()
     served.saw(week: 1_799_452_800_000)
     served.saw(week: 1_798_848_000_000)
     served.saw(week: 1_799_452_800_000)
     let twice = AbilityCall(callId: "x", name: "get_stats", input: nil, outcome: .ok, read: .ids(served))
-    #expect(AbilityCall.receipt(of: [twice, twice]) == ["read": ["sets": 0, "sessions": 0, "weeks": 2], "results": []])
+    #expect(Receipt(of: [twice, twice]).json == ["read": ["sets": 0, "sessions": 0, "weeks": 2], "results": []])
     #expect(ReadServed.week(of: Instant(ms: 1_789_740_800_000)) == 1_789_344_000_000)
   }
 
@@ -337,11 +362,11 @@ struct CoachConversationTests {
                                  on: turn.coach, seat: .bound)
     #expect(committed(three) == .refused(.resultTooLarge))
     #expect(try Self.coachMessage(a, turn).calls.last?.read == .ids(.none))
-    #expect(AbilityCall.receipt(of: try Self.coachMessage(a, turn).calls) == ["read": ["sets": 0, "sessions": 0, "weeks": 0], "results": []])
+    #expect(Receipt(of: try Self.coachMessage(a, turn).calls).json == ["read": ["sets": 0, "sessions": 0, "weeks": 0], "results": []])
     let one = try executor.run(Self.request("get_session", ["sessionId": sessions[0].id.json, "review": false], callId: "call-3"), on: turn.coach, seat: .bound)
     guard case .result(let jcs, _)? = committed(one) else { Issue.record("one workout of sixty sets is within the bound"); return }
     #expect(jcs.count <= CoachRules.maxResultBytes)
-    #expect(AbilityCall.receipt(of: try Self.coachMessage(a, turn).calls) == ["read": ["sets": 60, "sessions": 1, "weeks": 1], "results": []])
+    #expect(Receipt(of: try Self.coachMessage(a, turn).calls).json == ["read": ["sets": 60, "sessions": 1, "weeks": 1], "results": []])
   }
 
   // Coach §9.2 on the calls bound: a read the calls have no room for is recorded as counts alone, never refused, and the
@@ -369,7 +394,7 @@ struct CoachConversationTests {
     #expect(try AbilityCall(json: message.calls[2].json) == message.calls[2])
     let again = AbilityCall(callId: "call-3", name: "get_session", input: ["sessionId": "ses0000000000000"], outcome: .ok, read: .ids(served(0)))
     #expect(message.recorded(again) == again.read(.ids(.none)))
-    #expect(AbilityCall.receipt(of: message.calls) == ["read": ["sets": 1800, "sessions": 3, "weeks": 3], "results": [], "truncated": true])
+    #expect(Receipt(of: message.calls).json == ["read": ["sets": 1800, "sessions": 3, "weeks": 3], "results": [], "truncated": true])
   }
 
   static func digits(_ n: Int) -> String { String(repeating: "0", count: 13 - String(n).count) + String(n) }

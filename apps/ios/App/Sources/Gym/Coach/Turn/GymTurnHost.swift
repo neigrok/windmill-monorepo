@@ -36,7 +36,6 @@ import SyncSchema
     ("list_sessions", ["before": .null, "beforeId": .null, "limit": JSON(LogRead.defaultPage)]),
     ("list_notes", [:]), ("list_exercises", [:]), ("list_routines", ["routineId": .null]),
   ]
-  static let contextCall = "context-"
 
   let runner: ActionRunner
   let profile: GymProfile
@@ -114,7 +113,7 @@ import SyncSchema
     var context: [String] = []
     var bytes = 0
     for (name, input) in reads {
-      let answered = try run(AbilityRequest(callId: Self.contextCall + name, name: name, input: input), on: opened.turn, lease: lease)
+      let answered = try run(AbilityRequest.context(name, input: input), on: opened.turn, lease: lease)
       switch answered {
       case .refused(let code):
         telemetry.ability(name: name, code: code.rawValue)
@@ -267,10 +266,11 @@ import SyncSchema
     }
   }
 
+  // A call is the round that delivered it, by the AI service's `callId` of that round, and the model's id for it.
   func execute(_ call: ToolCall, callId: String, lease: HostLease) async throws -> ToolOutcome {
     try check(lease)
     guard let turn = writing?.turn else { throw HostFailure.recordGone }
-    let request = AbilityRequest(callId: call.id, name: call.name, input: call.input)
+    let request = AbilityRequest(round: callId, callId: call.id, name: call.name, input: call.input)
     let answered = AbilityExecutor.serverRun.contains(call.name) ? try await share(request, on: turn, lease: lease) : try run(request, on: turn, lease: lease)
     switch answered {
     case .result(let jcs, _): return .success(String(decoding: jcs, as: UTF8.self))
