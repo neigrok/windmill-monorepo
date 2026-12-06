@@ -42,19 +42,22 @@ export const CoachRules = Object.freeze({
     const measured = jcsBytes(json).length;
     if (measured > max) throw new Violation(rule, at, { kind: 'tooLong', max, unit: 'bytes', measured });
   },
-  // An answer as its message holds it: whole within the text's bound, else cut at the bound between two characters.
-  /** @param {string} text */
-  answerWithin(text) {
+  // The text a Coach message holds of an answer: every U+0000 removed, which the text rule refuses and nothing else of
+  // the answer meets, then whole within the text's bound or cut at it between two Unicode scalars; `truncated` when the
+  // bound cut it.
+  /** @param {string} answer @returns {{ text: string, truncated: boolean }} */
+  held(answer) {
+    const text = answer.replaceAll('\u0000', '');
     const max = CoachRules.text.max;
-    if (lengthIn('bytes', text) <= max) return text;
+    if (lengthIn('bytes', text) <= max) return { text, truncated: false };
     let bytes = 0;
     let end = 0;
-    for (const character of text) {
-      bytes += lengthIn('bytes', character);
+    for (const scalar of text) {
+      bytes += lengthIn('bytes', scalar);
       if (bytes > max) break;
-      end += character.length;
+      end += scalar.length;
     }
-    return text.slice(0, end);
+    return { text: text.slice(0, end), truncated: true };
   },
 });
 

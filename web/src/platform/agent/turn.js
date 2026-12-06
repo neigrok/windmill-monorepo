@@ -5,6 +5,16 @@ export class HostUnavailable extends Error {
   constructor(reason = 'gone') { super(reason); this.name = 'HostUnavailable'; this.reason = reason; }
 }
 
+// The host's own record refused a write of the turn, and the host has told of it: the turn ends `failed` as `host-fault`,
+// and the engine reports nothing more of it.
+export class HostRefused extends Error {
+  constructor(message) { super(message); this.name = 'HostRefused'; }
+}
+
+// An end as the host's record holds it: a final state, the text it holds, `truncated`, and the code.
+const isEnd = (end) => end !== null && typeof end === 'object' && endStates.has(end.state) && typeof end.text === 'string'
+  && typeof end.truncated === 'boolean' && (end.code === null || typeof end.code === 'string');
+
 export function validateProfile(profile) {
   const positive = (n) => Number.isSafeInteger(n) && n > 0;
   const count = (n) => Number.isSafeInteger(n) && n >= 0;
@@ -73,7 +83,7 @@ export class TurnRunner {
     await this.barrier.catch(() => {});
     try { if (turn.lease && !turn.done) await this.finish(turn, 'interrupted'); }
     catch (error) {
-      if (!(error instanceof HostUnavailable)) this.reportHostFailure(turn, error);
+      if (!(error instanceof HostUnavailable || error instanceof HostRefused)) this.reportHostFailure(turn, error);
       throw error;
     }
     if (this.active === turn) this.active = null;
@@ -95,7 +105,7 @@ export class TurnRunner {
     try {
       return await this.runtime.withLock(input.turnId, { ifAvailable: recover }, async (acquired) => {
         if (!acquired) return null;
-        if (turn.seatChanged) { turn.done = true; turn.end = null; this.report(turn, 'interrupted', null); return null; }
+        if (turn.seatChanged) { this.lost(turn); return null; }
         if (recover) return await this.recover(turn);
         const opened = await this.mutate(() => this.host.open(input));
         turn.lease = opened.lease;
@@ -184,10 +194,10 @@ export class TurnRunner {
       });
     } catch (error) {
       if (error instanceof HostUnavailable) {
-        if (!turn.done) { turn.done = true; turn.end = null; this.report(turn, 'interrupted', null); }
+        if (!turn.done) this.lost(turn);
         return null;
       }
-      this.reportHostFailure(turn, error);
+      if (!(error instanceof HostRefused)) this.reportHostFailure(turn, error);
       if (turn.lease && !turn.done) return await this.finish(turn, 'failed', { code: 'host-fault' });
       throw error;
     } finally { if (this.active === turn) this.active = null; }
@@ -219,9 +229,17 @@ export class TurnRunner {
     return await this.finish(turn, answer.data.stop === 'declined' ? 'declined' : 'completed', { truncated: answer.data.stop === 'truncated' });
   }
 
-  report(turn, state, code) {
+  // A turn its host can no longer take, ended with no end written: told `interrupted`.
+  lost(turn) {
+    turn.done = true;
+    turn.end = null;
+    this.report(turn, { state: 'interrupted', code: null, text: turn.text });
+  }
+
+  // The turn as it ended: the state and code of its end, and the bytes of the text its end holds.
+  report(turn, { state, code, text }) {
     this.telemetry.turn({ state, seat: turn.input.seat.kind, code, rounds: turn.rounds, abilityCalls: turn.abilities,
-      refusals: turn.refusals, answerBytes: bytes(turn.text), durationMs: Math.max(0, this.runtime.now() - turn.start) });
+      refusals: turn.refusals, answerBytes: bytes(text), durationMs: Math.max(0, this.runtime.now() - turn.start) });
   }
 
   // The host's own fault, reported once a turn with the error that raised it.
@@ -239,19 +257,21 @@ export class TurnRunner {
       if (turn.done) return;
       let end = asked;
       try {
-        // A host whose record could not take the end asked answers the end it holds instead.
+        // A host answers the end its record holds, which may be another than the one asked; anything it answers that is no
+        // end leaves the end asked.
         if (withdraw) await this.host.withdraw(turn.lease);
-        else end = (await this.host.end(turn.lease, asked)) ?? asked;
+        else {
+          const held = await this.host.end(turn.lease, asked);
+          if (isEnd(held)) end = held;
+        }
       } catch (error) {
         if (!(error instanceof HostUnavailable)) throw error;
-        turn.done = true;
-        turn.end = null;
-        this.report(turn, 'interrupted', null);
+        this.lost(turn);
         return;
       }
       turn.done = true;
       turn.end = end;
-      this.report(turn, end.state, end.code);
+      this.report(turn, end);
     });
     return turn.end;
   }
