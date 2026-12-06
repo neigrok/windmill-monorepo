@@ -410,8 +410,9 @@ makes it false.
   frames of a scripted pan and pinch at five cameras. While a pinch moves more than 500 steps in view, the room's
   Graph holds its picture: the canvas draws at a few stops of the pinch and is scaled between them, and draws the
   picture anew once the pinch rests. Drawn anew at every camera, a pinch with the whole 5,000-step roadmap in view on
-  an iPhone 13 mini comes late about one frame in seven, more than the budget's tenth; held, it is given 179 of its
-  180 frames with none late, and the first frame takes about a sixth of its second. No older phone has measured the
+  an iPhone 13 mini comes late about one frame in seven, more than the budget's tenth; held, the Graph holds the budget
+  there at every camera at 5,000 steps and at 1,000, the whole roadmap's pinch with no late frame, and the first frame
+  takes about a sixth of its second. No older phone has measured the
   Graph, and a canvas that misses the budget on a phone reports it (§11).
 - Roadmap's runner holds a removal for the engine's nine seconds (`AppRuntime.roadmapRunner`), and the room runs
   twenty acts through it: `MarkStep` (Complete and Reset), `DeleteStep` and `DeleteRoadmap`, each with *Undo*, and

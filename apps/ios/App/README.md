@@ -1499,15 +1499,15 @@ runs at each size:
 
 | | 5,000 steps | 1,000 steps |
 |---|---|---|
-| The first frame, with the picture's making | 164 to 180 ms | TO MEASURE |
-| The whole roadmap, a pan: frames given of 180, and late | 173 to 175, 3 or 4 | TO MEASURE |
-| The whole roadmap, a pinch: the same | 179, none | TO MEASURE |
-| The whole roadmap, a pinch: the main actor's work in a frame, median and nineteenth of twenty | 5.9 to 6.1 ms, 11.5 to 12.6 ms | TO MEASURE |
-| The whole roadmap, a pinch: the finger's move, median | 5.0 to 5.2 ms | TO MEASURE |
-| Zoom 0.011, a pan and a pinch: frames given of 180, and late | 179, none | TO MEASURE |
-| Zoom 0.011: the main actor's work in a frame, median | 5.8 to 8.0 ms | TO MEASURE |
-| The three closer cameras: frames given of 180, and late | TO MEASURE | TO MEASURE |
-| The three closer cameras: the main actor's work in a frame, median | TO MEASURE | TO MEASURE |
+| The first frame, with the picture's making | 162 to 173 ms | 53 to 54 ms |
+| The whole roadmap, a pan: frames given of 180, and late | 174 or 175, 1 to 4 | 178, none |
+| The whole roadmap, a pinch: the same | 178, none | 178, none |
+| The whole roadmap, a pinch: the main actor's work in a frame, median and nineteenth of twenty | 3.4 to 6.0 ms, 8.3 to 11.1 ms | 2.6 ms, 4.9 to 5.2 ms |
+| The whole roadmap, a pinch: the finger's move, median | 2.8 to 5.0 ms | 1.5 ms |
+| Zoom 0.011, a pan and a pinch: frames given of 180, and late | 178, none | 178, none |
+| Zoom 0.011: the main actor's work in a frame, median | 6.3 to 7.8 ms | 5.3 to 6.3 ms |
+| The three closer cameras: frames given of 180, and late | 178, none | 177 to 179, one late frame in one gesture of eighteen |
+| The three closer cameras: the main actor's work in a frame, median | 5.6 to 8.8 ms | 5.1 to 7.9 ms |
 
 While a pinch moves more than 500 steps in view, the surface holds its picture (`GraphSurface`): drawn anew, a pinch
 of all 5,000 steps on a 13 mini comes late about one frame in seven, against the tenth the budget allows. At zoom
