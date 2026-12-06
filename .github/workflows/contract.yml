@@ -3,18 +3,23 @@ name: Contract CI
 # The sync engine's JS reference (packages/api-contract/sync): the corpus it generates is current, its unit,
 # property and replay tests pass (the replay fuzz at engine.md §11.3's first coverage tier), and the replay fuzz
 # holds at the second tier's size for a fixed seed. The C++ and Swift runners replay the same corpus in backend.yml
-# and ios.yml.
+# and ios.yml. Beside its own tree the reference reads two files, gym's Coach message shapes and roadmap's
+# genesis kinds, so a change to either runs it too.
 
 on:
   push:
     branches: [main]
     paths:
       - 'packages/api-contract/sync/**'
+      - 'packages/api-contract/gym/domain/coach-message.schema.json'
+      - 'packages/api-contract/genesis.js'
       - '.github/workflows/contract.yml'
       - '!packages/api-contract/sync/**/*.md'
   pull_request:
     paths:
       - 'packages/api-contract/sync/**'
+      - 'packages/api-contract/gym/domain/coach-message.schema.json'
+      - 'packages/api-contract/genesis.js'
       - '.github/workflows/contract.yml'
       - '!packages/api-contract/sync/**/*.md'
   workflow_dispatch:
