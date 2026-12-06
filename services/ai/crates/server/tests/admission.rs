@@ -1,10 +1,11 @@
 mod support;
 
 use ai_domain::{
-    Admission, Attempt, CallerId, Fund, ModelClass, Period, Plan, Reservation, TextBudget, Tier,
+    Admission, Attempt, CallerId, Fund, ModelClass, Period, Plan, Principal, Reservation,
+    TextBudget, Tier,
 };
 use ai_providers::AnswerBound;
-use ai_server::{Service, public_router};
+use ai_server::{Service, config::DATABASE_DEADLINE, public_router};
 use axum::{
     Json, Router,
     body::{Body, Bytes, to_bytes},
@@ -971,9 +972,17 @@ async fn requests_waiting_on_one_call_id_past_their_cap_are_busy() {
             1000,
         ))));
     }
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    let lookups = DATABASE_DEADLINE * 2 + Duration::from_secs(2);
+    let waiter = Principal::Installation("waiting-installation".to_owned());
+    tokio::time::timeout(lookups, async {
+        while ledgered.service.arrivals.waiting(&waiter) < 8 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("eight requests were not seated behind the held call once their lookups were done");
     let answer = tokio::time::timeout(
-        Duration::from_secs(5),
+        lookups,
         router.clone().oneshot(put(
             "call_id_waited_on_fixture",
             &bearer,

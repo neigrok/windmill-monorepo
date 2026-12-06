@@ -1,7 +1,12 @@
 mod support;
 
 use ai_domain::*;
-use ai_server::{Service, config::CALL_TIMEOUT, public_router};
+use ai_server::{
+    Service,
+    config::{CALL_TIMEOUT, DATABASE_DEADLINE},
+    guards::Arrival,
+    public_router,
+};
 use ai_storage::{Cause, Ledger, LedgerError};
 use axum::{Json, Router, body::Body, http::header, response::IntoResponse, routing::post};
 use base64::Engine;
@@ -536,18 +541,18 @@ async fn a_rate_limited_count_is_named_on_the_call_line_and_on_the_refusal_its_b
     let address = listener.local_addr().unwrap();
     let provider = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     let service = service(&db, None, Some(format!("http://{address}"))).await;
-    let ask = |id: &str, text: String| {
+    let ask = |id: &str, model: &str, text: String| {
         axum::http::Request::put(format!("/v1/calls/{id}/text"))
             .header(header::AUTHORIZATION, format!("Bearer {}", pass("ceiling")))
             .body(Body::from(
-                json!({"model":"small","messages":[{"role":"user","parts":[{"text":text}]}],"output":{"maxTokens":10},"cache":false})
+                json!({"model":model,"messages":[{"role":"user","parts":[{"text":text}]}],"output":{"maxTokens":10},"cache":false})
                     .to_string(),
             ))
             .unwrap()
     };
     let small = tower::ServiceExt::oneshot(
         public_router(service.clone()),
-        ask("ceiling_small_count_review", "hello".into()),
+        ask("ceiling_small_count_review", "small", "hello".into()),
     )
     .await
     .unwrap();
@@ -561,7 +566,7 @@ async fn a_rate_limited_count_is_named_on_the_call_line_and_on_the_refusal_its_b
     .unwrap();
     let large = tower::ServiceExt::oneshot(
         public_router(service.clone()),
-        ask("ceiling_large_count_review", "a".repeat(7_500_000)),
+        ask("ceiling_large_count_review", "large", "a".repeat(2_000_000)),
     )
     .await
     .unwrap();
@@ -904,30 +909,130 @@ async fn callers_who_hang_up_while_their_count_waits_give_their_places_back() {
     let logs = Captured::new(Keep::EveryLine);
     let _capturing = logs.start();
     let db = Database::new().await;
-    let (url, provider) = counting_provider().await;
-    let service = service(&db, None, Some(url)).await;
+    let answer = concat!(
+        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"role\":\"assistant\",\"content\":[],\"usage\":{\"input_tokens\":10}}}\n\n",
+        "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n",
+        "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+    );
+    let held = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let holding = held.clone();
+    let router = Router::new()
+        .route(
+            "/v1/messages/count_tokens",
+            post(move |body: axum::body::Bytes| {
+                let holding = holding.clone();
+                async move {
+                    if String::from_utf8_lossy(&body).contains("a caller who hangs up") {
+                        holding.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        std::future::pending::<()>().await;
+                    }
+                    Json(json!({"input_tokens": body.len() / 4}))
+                }
+            }),
+        )
+        .route(
+            "/v1/messages",
+            post(move || async move { ([(header::CONTENT_TYPE, "text/event-stream")], answer) }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let provider = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let service = service(&db, None, Some(format!("http://{address}"))).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let served = public_router(service.clone());
     let server = tokio::spawn(async move { axum::serve(listener, served).await.unwrap() });
+    // The principals the count line can hold: 2 s count deadline, less 500 ms of room, at 12.5 ms apart.
+    let line_holds = 120;
+    let counted_before: Vec<_> = futures_util::stream::iter(0..line_holds)
+        .map(|principal| {
+            let router = public_router(service.clone());
+            async move {
+                text_call(
+                    &router,
+                    &pass(&format!("counted_{principal}")),
+                    &format!("counted_{principal:03}_count_review"),
+                    &json!({"model":"small","messages":[{"role":"user","parts":[{"text":"a caller who stays"}]}],"output":{"maxTokens":10},"cache":false}),
+                )
+                .await
+            }
+        })
+        .buffer_unordered(8)
+        .collect()
+        .await;
+    assert_eq!(counted_before, vec![200; line_holds]);
+    let hanging_up: Vec<_> = (0..50)
+        .map(|principal| {
+            (
+                principal,
+                identity(&format!("hangup_{principal}")),
+                CallerId::new(format!("hangup_{principal:03}_count_review")).unwrap(),
+            )
+        })
+        .collect();
+    let body = json!({"model":"small","messages":[{"role":"user","parts":[{"text":"a caller who hangs up"}]}],"output":{"maxTokens":10},"cache":false}).to_string();
     let mut callers = Vec::new();
-    for principal in 0..50 {
-        let bearer = pass(&format!("hangup_{principal}"));
-        for lane in 0..4 {
-            let body = json!({"model":"small","messages":[{"role":"user","parts":[{"text":"x"}]}],"output":{"maxTokens":10},"cache":false}).to_string();
-            let mut socket = tokio::net::TcpStream::connect(address).await.unwrap();
-            let request = format!(
-                "PUT /v1/calls/hangup_{principal:03}_{lane}_count_review/text HTTP/1.1\r\nHost: fixture\r\nAuthorization: Bearer {bearer}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-                body.len()
-            );
-            socket.write_all(request.as_bytes()).await.unwrap();
-            callers.push(socket);
-        }
+    for (principal, _, caller) in &hanging_up {
+        let mut socket = tokio::net::TcpStream::connect(address).await.unwrap();
+        let head = format!(
+            "PUT /v1/calls/{}/text HTTP/1.1\r\nHost: fixture\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            caller.as_str(),
+            pass(&format!("hangup_{principal}")),
+            body.len()
+        );
+        socket.write_all(head.as_bytes()).await.unwrap();
+        callers.push(socket);
     }
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    let seated = || {
+        hanging_up.iter().all(|(_, who, caller)| {
+            matches!(service.arrivals.enter(who, caller), Arrival::Behind(_))
+        })
+    };
+    tokio::time::timeout(DATABASE_DEADLINE * 2 + Duration::from_secs(2), async {
+        while !seated() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("every caller who hangs up was seated in the lobby before it sent its body");
+    for socket in &mut callers {
+        socket.write_all(body.as_bytes()).await.unwrap();
+    }
+    tokio::time::timeout(DATABASE_DEADLINE * 2 + Duration::from_secs(2), async {
+        while held.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect(
+        "a caller who hangs up had its count asked once the 120 callers before it were counted",
+    );
     drop(callers);
-    tokio::task::yield_now().await;
-    let start = std::time::Instant::now();
+    tokio::time::timeout(Duration::from_secs(1), async {
+        for (_, who, caller) in &hanging_up {
+            while matches!(service.arrivals.enter(who, caller), Arrival::Behind(_)) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }
+    })
+    .await
+    .expect("every caller who hung up gave its place back within a second, while the 2 s count it asked was still held");
+    let came_back: Vec<_> = futures_util::stream::iter(0..50)
+        .map(|principal| {
+            let router = public_router(service.clone());
+            async move {
+                text_call(
+                    &router,
+                    &pass(&format!("hangup_{principal}")),
+                    &format!("hangup_{principal:03}_came_back_review"),
+                    &json!({"model":"small","messages":[{"role":"user","parts":[{"text":"a caller who comes back"}]}],"output":{"maxTokens":10},"cache":false}),
+                )
+                .await
+            }
+        })
+        .buffer_unordered(8)
+        .collect()
+        .await;
     let honest = text_call(
         &public_router(service.clone()),
         &pass("honest"),
@@ -935,31 +1040,36 @@ async fn callers_who_hang_up_while_their_count_waits_give_their_places_back() {
         &json!({"model":"large","system":["You are a calm coach. ".repeat(500)],"messages":[{"role":"user","parts":[{"text":"How do I keep going?"}]}],"output":{"maxTokens":2000},"cache":true}),
     )
     .await;
-    let waited = start.elapsed();
-    let call = service
-        .ledger
-        .lookup(
-            &identity("honest").principal,
-            &CallerId::new("honest_call_after_hang_ups".into()).unwrap(),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-    let door: Vec<_> = logs
-        .calls("call.text")
-        .into_iter()
-        .filter(|line| line["message"] == "call ended" && line["id"] == json!(call.id))
-        .map(|line| line.get("count_door").cloned())
-        .collect();
+    let calls = (0..50)
+        .map(|principal| {
+            (
+                format!("hangup_{principal}"),
+                format!("hangup_{principal:03}_came_back_review"),
+            )
+        })
+        .chain([("honest".to_owned(), "honest_call_after_hang_ups".to_owned())]);
+    let mut counted_by = Vec::new();
+    for (name, caller) in calls {
+        let call = service
+            .ledger
+            .lookup(&identity(&name).principal, &CallerId::new(caller).unwrap())
+            .await
+            .unwrap();
+        counted_by.push(call.map(|call| {
+            logs.calls("call.text")
+                .into_iter()
+                .filter(|line| line["message"] == "call ended" && line["id"] == json!(call.id))
+                .map(|line| line.get("count_door").cloned())
+                .collect::<Vec<_>>()
+        }));
+    }
     server.abort();
     provider.abort();
     drop(service);
     db.finish().await;
-    println!("the honest call answered after {waited:?}");
 
-    assert_eq!(honest, 200);
-    assert_eq!(door, [None]);
-    assert!(waited < Duration::from_millis(500));
+    assert_eq!((came_back, honest), (vec![200; 50], 200));
+    assert_eq!(counted_by, vec![Some(vec![None]); 51]);
 }
 
 #[tokio::test]
