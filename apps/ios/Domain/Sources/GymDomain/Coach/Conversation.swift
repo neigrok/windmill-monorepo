@@ -105,8 +105,8 @@ public struct CoachMessage: ProductEntity, Writable, Removable, Equatable {
   public var calls: [AbilityCall]
   public let pictures: [Picture]
   public let at: Instant
-  // Its calls or its receipt did not decode, so it holds neither and is drawn with its text alone: another device's
-  // message, as its push landed, is that message's problem and no one else's.
+  // Its calls or its receipt did not decode, as another device's push can land them: it holds neither, and is drawn with
+  // its text alone.
   public private(set) var malformed = false
 
   public init(id: ID<CoachMessage>, threadId: ID<CoachThread>, role: Role, replica: String? = nil, text: String = "",
@@ -492,7 +492,6 @@ public struct AbilityCall: Equatable, Sendable {
     for item in items { calls.append(try AbilityCall(json: item)) }
     return calls
   }
-
 }
 
 extension CoachMessage {
