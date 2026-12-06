@@ -234,12 +234,14 @@ export class TurnRunner {
   async finish(turn, state, { code = null, truncated = false, withdraw = false } = {}) {
     if (turn.done) return turn.end;
     if (!endStates.has(state)) throw new Error('invalid end state');
-    const end = { state, text: turn.text, truncated, code };
+    const asked = { state, text: turn.text, truncated, code };
     await this.mutate(async () => {
       if (turn.done) return;
+      let end = asked;
       try {
+        // A host whose record could not take the end asked answers the end it holds instead.
         if (withdraw) await this.host.withdraw(turn.lease);
-        else await this.host.end(turn.lease, end);
+        else end = (await this.host.end(turn.lease, asked)) ?? asked;
       } catch (error) {
         if (!(error instanceof HostUnavailable)) throw error;
         turn.done = true;
@@ -249,7 +251,7 @@ export class TurnRunner {
       }
       turn.done = true;
       turn.end = end;
-      this.report(turn, state, code);
+      this.report(turn, end.state, end.code);
     });
     return turn.end;
   }

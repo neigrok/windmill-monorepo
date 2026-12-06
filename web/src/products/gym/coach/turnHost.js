@@ -1,17 +1,15 @@
 import { jcsBytes } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
+import { lengthIn } from '../../../../../packages/api-contract/sync/reference/core/values.js';
 import { JsonSchema } from '../../../platform/domain-kit/abilities.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { ActionRunner, EngineReplica } from '../../../platform/domain-kit/runner.js';
 import { ReplicaChanged } from '../../../platform/sync/engine.js';
 import { HostUnavailable } from '../../../platform/agent/turn.js';
-import { AbilityRefusals, CoachMessage, CoachThread, CoachTurnBounds, Conversation } from '../domain/coach/conversation.js';
+import { AbilityRefusals, CoachMessage, CoachRules, CoachThread, CoachTurnBounds, Conversation } from '../domain/coach/conversation.js';
 import { AbilityRequest, RecordShareCall, RunAbility, SERVER_RUN } from '../domain/coach/runAbility.js';
-import { BeginRound, CoachPictureRow, EndTurn, ForgetRunningTurn, RecoverMark, StreamTurnText, WithdrawTurn, writersOwn } from '../domain/coach/turn.js';
+import { BeginRound, CoachPictureRow, EndTurn, FailTurn, ForgetRunningTurn, RecoverMark, StreamTurnText, WithdrawTurn, writersOwn } from '../domain/coach/turn.js';
 import { LogRead } from '../domain/coach/abilityReads.js';
 import { TrainingLog } from '../domain/trainingReads.js';
-
-// A call the turn makes of itself at its opening, before the model has asked for anything (gym Coach on the AI service §4.1).
-export const CONTEXT_CALL_PREFIX = 'context-';
 
 // Each context read as catalog/3 asks for it: the newest page, every routine.
 const CONTEXT_INPUTS = Object.freeze({
@@ -126,7 +124,7 @@ export class GymTurnHost {
     const context = [];
     let bytes = 0;
     for (const [name, request] of reads) {
-      const answered = await this.ability(lease, new AbilityRequest(CONTEXT_CALL_PREFIX + name, name, request));
+      const answered = await this.ability(lease, AbilityRequest.context(name, request));
       this.telemetry.ability({ name, outcome: answered.kind === 'result' ? 'ok' : 'refused', code: answered.kind === 'result' ? null : answered.code });
       if (answered.kind !== 'result' || bytes + answered.jcs.length > CoachTurnBounds.contextReadBytes) continue;
       bytes += answered.jcs.length;
@@ -167,9 +165,10 @@ export class GymTurnHost {
     return { lease, state, text: found.message.text, mark: { turnId, callId: mark.callId, textBytesBeforeRound: mark.textBytesBeforeRound } };
   }
 
+  // The round starts after the text the message holds, which an answer past its bound holds cut.
   async beginRound(lease, text, mark) {
     await this.commit(lease, text);
-    await this.run(lease, new BeginRound(lease.turn.coach, mark.callId, mark.textBytesBeforeRound));
+    await this.run(lease, new BeginRound(lease.turn.coach, mark.callId, lengthIn('bytes', CoachRules.answerWithin(text))));
   }
 
   // The room draws every delta; the record takes the words about once a second (gym Coach on the AI service §4.4), and the
@@ -205,8 +204,9 @@ export class GymTurnHost {
     return null;
   }
 
+  // A call is the round that delivered it and the model's id for it (gym Coach on the AI service §4.2).
   async execute(lease, identity, call) {
-    const request = new AbilityRequest(call.id, call.name, call.input);
+    const request = new AbilityRequest({ round: identity.callId, callId: call.id, name: call.name, input: call.input });
     const outcome = SERVER_RUN.includes(call.name) ? await this.share(lease, request) : await this.ability(lease, request);
     if (outcome.kind === 'result') return { ok: true, content: new TextDecoder().decode(outcome.jcs) };
     return { ok: false, code: outcome.code };
@@ -230,10 +230,18 @@ export class GymTurnHost {
     return this.run(lease, new RecordShareCall(request, lease.turn.coach, outcome));
   }
 
+  // An end the record refused still ends the turn: `failed`, its state alone, with the mark cleared; the turn ends as the
+  // record holds it, failed by the host unless it was failing already.
   async end(lease, end) {
     this.stopTrailing(lease);
     try {
       await this.run(lease, new EndTurn(lease.turn.coach, end.state, end.text, end.truncated));
+      return end;
+    } catch (error) {
+      if (!(error instanceof TurnRecordRefused)) throw error;
+      this.telemetry.fault('refusal', error);
+      await this.run(lease, new FailTurn(lease.turn.coach));
+      return end.state === 'failed' ? end : { ...end, state: 'failed', code: 'host-fault' };
     } finally {
       if (this.live?.message.equals(lease.turn.coach)) this.answering(null);
     }
