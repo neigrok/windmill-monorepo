@@ -126,9 +126,7 @@ services:
       # which is an outage that passes every check the owner can run. Empty fails for everyone or not at
       # all; the deploy guard keeps it from ever rendering empty here.
       RESEND_FROM: ${RESEND_FROM:-}
-      # Gym Coach's turn and anonymous onboarding call Anthropic with this key.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      COACH_MAX_OUTPUT_TOKENS: ${COACH_MAX_OUTPUT_TOKENS:-2000}
       AI_ALLOWANCES_ENABLED: ${AI_ALLOWANCES_ENABLED:-false}
       AI_PASS_PRIVATE_SEED: ${AI_PASS_PRIVATE_SEED:-}
       AI_PASS_KID: ${AI_PASS_KID:-}

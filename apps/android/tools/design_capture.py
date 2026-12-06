@@ -1013,7 +1013,7 @@ def main():
             "WINDMILL_OWNER_EMAILS": "capture@example.test", "AI_ALLOWANCE_ALERT_EMAIL": "capture@example.test"} if args.capture_only else {}
         backend = subprocess.Popen([str(args.backend_binary.resolve())], cwd=ROOT / "backend", env={**safe_env, **anonymous_coach,
             "DATABASE_URL": database_url, "PORT": str(args.backend_port), "ANTHROPIC_API_KEY": "local-capture-only",
-            "ANTHROPIC_BASE_URL": model_origin, "COACH_ANTHROPIC_BASE_URL": model_origin,
+            "ANTHROPIC_BASE_URL": model_origin,
             "WINDMILL_ALLOWED_ORIGINS": "http://localhost:5173", "RESEND_BASE_URL": mail_origin,
             "RESEND_API_KEY": "local-capture-only", "RESEND_FROM": "Windmill <capture@example.test>"}, stdout=backend_log, stderr=subprocess.STDOUT)
         stack.callback(stop, backend)
