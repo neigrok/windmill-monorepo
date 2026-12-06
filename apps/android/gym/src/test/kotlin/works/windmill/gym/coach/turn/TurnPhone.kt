@@ -45,6 +45,7 @@ import works.windmill.sync.api.NewID
 import works.windmill.sync.core.Json
 import works.windmill.sync.core.RecordID
 import works.windmill.sync.core.ScopeRef
+import works.windmill.sync.engine.SyncFreshness
 import works.windmill.sync.schema.Gym
 
 // The AI service and the pass door as one exchange scripts it, in frames of the turn: `text` deltas, `calls` the model makes, which end the round, `done` with the state the round ends in, and `error` with a code the round is refused or fails with. `{"await":"results"}` marks where the next round picks up, after the calls ran; `{"await":"stop"}` holds the round open until Stop is asked or the test releases it, `{"await":"resume"}` drops the stream there and holds the call asked again the same way, and a `done` that says `stopped` then ends the round asking for tools, which the engine discards. A script that runs out ends its round completed.
@@ -274,6 +275,9 @@ internal class TurnPhone(
     private val accountToken: () -> String? = { "account-token" },
     shares: () -> GymRest? = { null },
     textEvery: Duration = 5.seconds,
+    // Whether the phone's sync is live: the server's clock then reads as the room's. The sweep of turns nobody ends runs as `start` does, and again every `staleEvery`.
+    syncLive: () -> Boolean = { true },
+    staleEvery: Duration = Duration.INFINITE,
 ) : AutoCloseable {
     val telling = TellingRecorder()
     val scope = CoroutineScope(SupervisorJob() + test.coroutineContext[ContinuationInterceptor] as CoroutineDispatcher)
@@ -284,9 +288,9 @@ internal class TurnPhone(
     val pictures = PictureFiles { pictureFolder }
     val installation = TurnPhoneInstallation.onMemory(installationServer)
     val turns = CoachTurns(room.training, server, installation, accountToken, pictures, lazy { catalog() }, lazy { words() }, telling, lease,
-        "https://windmill.works", shares, scope, test.coroutineContext[ContinuationInterceptor] as CoroutineDispatcher,
+        "https://windmill.works", shares, { SyncFreshness(syncLive(), room.now) }, scope, test.coroutineContext[ContinuationInterceptor] as CoroutineDispatcher,
         runtime = CoachRuntime(CoachBackgroundLease { AutoCloseable {} }) { test.testScheduler.currentTime }, textEvery = textEvery,
-        elapsedMs = { test.testScheduler.currentTime }).also { server.stopAsked = it.stopping }
+        elapsedMs = { test.testScheduler.currentTime }, staleEvery = staleEvery).also { server.stopAsked = it.stopping }
 
     suspend fun signIn(account: String = "account-1") {
         room.select(account)

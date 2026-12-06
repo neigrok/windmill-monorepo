@@ -119,8 +119,7 @@ class ConversationTests {
         val turn = a.open("Look", pictures = listOf(picture(2)))
         a.engine.sync()
         val unreadable = RecordID("turnUnreadable01")
-        val laterShape = mapOf("threadId" to turn.thread.record.json, "role" to Json.of("coach"), "at" to Json.of(1_800_000_000_000L),
-            "calls" to Json.parse("""[{"callId":"c","name":"n","outcome":"ok"}]"""))
+        val laterShape = mapOf("threadId" to turn.thread.record.json, "role" to Json.of("coach"), "text" to Json.of("Said without a moment."))
         assertTrue(a.engine.replica.commit(CoachMessage.scope, Gesture(listOf(Change.create(Gym.Types.message, NewID.Given(unreadable), laterShape)))) is CommitOutcome.Committed)
         assertEquals(Outcome.Refused(ForgetUnclaimedPictures.messageUnreadable), a.runner.run(ForgetUnclaimedPictures()))
         assertEquals(unclaimed.json, a.device(CoachPictureRow.key("picture-1")))
@@ -134,8 +133,8 @@ class ConversationTests {
         val threadId = Id("thrdAAAAAAAAAAA1", CoachThread)
         RegistryCheck.entity(CoachThread, CoachThread(threadId, "How heavy today?"), CoachRules.book)
         val served = ReadServed.none.saw(1_799_020_800_000L)
-        val call = AbilityCall("call-1", "list_sessions", Json.objectOf(), AbilityCall.Outcome.Ok, listOf(RecordRef("proposal", RecordID("propA"))), RecordedRead.Ids(served))
-        val counted = AbilityCall("call-2", "get_session", null, AbilityCall.Outcome.Ok, read = RecordedRead.Counts(ReadTally(600, 1, 1)))
+        val call = AbilityCall(CallKey(null, "call-1"), "list_sessions", Json.objectOf(), AbilityCall.Outcome.Ok, listOf(RecordRef("proposal", RecordID("propA"))), RecordedRead.Ids(served))
+        val counted = AbilityCall(CallKey(null, "call-2"), "get_session", null, AbilityCall.Outcome.Ok, read = RecordedRead.Counts(ReadTally(600, 1, 1)))
         val sample = CoachMessage(Id("turnAAAAAAAAAAA1", CoachMessage), threadId, CoachMessage.Role.coach, "rp_00000000000000000000000000000001", "Add 5 kg.",
             MessageState.completed, true, AbilityCall.receipt(listOf(call, counted)), listOf(call, counted), listOf(picture(1)), Instant(1_800_000_000_000))
         RegistryCheck.entity(CoachMessage, sample, CoachRules.book)
@@ -154,7 +153,6 @@ class ConversationTests {
         assertEquals(MessageState.running, decoding(fields + ("state" to Json.of("paused"))).state)
         assertEquals(emptyList<AbilityCall>(), decoding(fields + ("calls" to Json.Null)).calls)
         assertEquals("role: not a role", refused(fields + ("role" to Json.of("agent"))))
-        assertEquals("calls: not an array", refused(fields + ("calls" to Json.of("x"))))
         val call = mapOf("callId" to Json.of("c"), "name" to Json.of("n"), "outcome" to Json.of("ok"), "created" to Json.Arr(emptyList()), "read" to ReadServed.none.json)
         fun refusedCall(values: Map<String, Json>) = assertThrows(DecodeError::class.java) { AbilityCall.decode(Json.Obj(values.toList())) }.let { "${it.field}: ${it.reason}" }
         assertEquals(AbilityCall.Outcome.Refused(AbilityRefusal.refused), AbilityCall.decode(Json.Obj((call + ("outcome" to Json.of("a-code-of-a-later-build"))).toList())).outcome)
@@ -165,6 +163,31 @@ class ConversationTests {
         assertEquals("calls.read.sessions: absent", refusedCall(call + ("read" to Json.objectOf())))
         assertEquals("calls.read.sets: not an id", refusedCall(call + ("read" to Json.objectOf("sessions" to Json.array(), "sets" to Json.array(Json.of(1)), "weeks" to Json.array()))))
         assertEquals("calls.read.weeks: not an integer", refusedCall(call + ("read" to Json.objectOf("sessions" to Json.array(), "sets" to Json.array(), "weeks" to Json.array(Json.of(1.5))))))
+        assertEquals("calls.round: not a round", refusedCall(call + ("round" to Json.of("short"))))
+    }
+
+    // Calls or a receipt this build cannot read cost the message both, and nothing else: its words, state and pictures read as written, and it holds no calls.
+    @Test fun aMessageWhoseCallsOrReceiptCannotBeReadHoldsItsWordsAlone() {
+        val fields = mapOf("threadId" to Json.of("thrdAAAAAAAAAAA1"), "at" to Json.of(1), "role" to Json.of("coach"), "text" to Json.of("Add 5 kg."),
+            "state" to Json.of("completed"), "truncated" to Json.of(true), "pictures" to Json.array(picture(1).json))
+        fun decoding(values: Map<String, Json>) = CoachMessage.decode(Fields(CoachMessage.type, RecordID("turnAAAAAAAAAAA1"), values))
+        val call = CallKey("round00000000000000001", "toolu_1").let { AbilityCall(it, "list_notes", Json.objectOf(), AbilityCall.Outcome.Ok) }
+        val wordsAlone = CoachMessage(Id("turnAAAAAAAAAAA1", CoachMessage), Id("thrdAAAAAAAAAAA1", CoachThread), CoachMessage.Role.coach, text = "Add 5 kg.",
+            state = MessageState.completed, truncated = true, pictures = listOf(picture(1)), at = Instant(1), malformed = true)
+        val receipt = AbilityCall.receipt(listOf(call))
+        assertEquals(wordsAlone.copy(malformed = false, calls = listOf(call), receipt = receipt), decoding(fields + ("calls" to Json.array(call.json)) + ("receipt" to receipt)))
+        val unreadable = listOf(
+            "calls" to Json.of("x"),
+            "calls" to Json.array(Json.objectOf("callId" to Json.of("toolu_1"), "name" to Json.of("list_notes"), "outcome" to Json.of("ok"))),
+            "calls" to Json.array(Json.Obj((call.json.obj() + ("round" to Json.of("not-a-round"))).toList())),
+            "receipt" to Json.of(7),
+            "receipt" to Json.objectOf("read" to ReadTally().json),
+            "receipt" to Json.objectOf("read" to Json.objectOf("sessions" to Json.of("x")), "results" to Json.array()),
+        )
+        for (field in unreadable) {
+            val other = if (field.first == "calls") "receipt" to receipt else "calls" to Json.array(call.json)
+            assertEquals(field.toString(), wordsAlone, decoding(fields + field + other))
+        }
     }
 
     @Test fun aTurnOpensInOneGestureSyncsWithoutItsDeviceRowsAndEndsWithItsReceipt() = twoPhones { a, b ->
@@ -184,7 +207,7 @@ class ConversationTests {
         assertNull(b.device(CoachPictureRow.key(keep.id)))
 
         val served = ReadServed.none.saw(1_799_020_800_000L)
-        val read = AbilityCall("call-1", "get_stats", Json.objectOf(), AbilityCall.Outcome.Ok, read = RecordedRead.Ids(served))
+        val read = AbilityCall(CallKey(null, "call-1"), "get_stats", Json.objectOf(), AbilityCall.Outcome.Ok, read = RecordedRead.Ids(served))
         assertEquals(read, (a.runner.run(RecordCall(turn.coach, read)) as Outcome.Committed).result)
         assertTrue(a.runner.run(EndTurn(turn.coach, MessageState.completed, "Add 5 kg.")) is Outcome.Committed)
         val receipt = Json.objectOf("read" to ReadTally(0, 0, 1).json, "results" to Json.Arr(emptyList()))
@@ -223,6 +246,32 @@ class ConversationTests {
         assertEquals(opened, a.engine.engine.snapshot())
     }
 
+    // A turn nobody ends: another phone of the person's ends the running message `interrupted` once the rule finds the server's last change of it stale, writing its state alone. The phone whose mark names it leaves it to its own turn, a message the rule finds fresh or no longer running stands, and the writer's own end, arriving late, still wins.
+    @Test fun aTurnNobodyEndsIsInterruptedByAnotherPhoneAndItsWritersEndStillWins() = twoPhones { a, b ->
+        val turn = a.open()
+        assertTrue(a.runner.run(StreamTurnText(turn.coach, "Add 5")) is Outcome.Committed)
+        a.engine.sync()
+        val changedAt = b.runner.read(CoachMessage.scope) { it.confirmed(CoachMessage, turn.coach)?.ru }
+        assertNotNull(changedAt)
+        val asked = mutableListOf<Long?>()
+        fun sweep(on: Phone, stale: Boolean) = on.runner.run(InterruptStaleTurn(turn.coach) { at -> asked += at; stale })
+
+        assertEquals(Outcome.Unchanged(false), sweep(a, stale = true))
+        assertEquals(Outcome.Unchanged(false), sweep(b, stale = false))
+        val running = b.message(turn.coach)
+        assertTrue(sweep(b, stale = true) is Outcome.Committed)
+        assertEquals(running.copy(state = MessageState.interrupted), b.message(turn.coach))
+        assertEquals(Outcome.Unchanged(false), sweep(b, stale = true))
+        assertEquals(listOf(changedAt, changedAt), asked)
+
+        b.engine.sync()
+        assertEquals(MessageState.interrupted, a.message(turn.coach).state)
+        assertEquals(turn.coach.json, a.device(EndTurn.runningTurnKey))
+        assertTrue(a.runner.run(EndTurn(turn.coach, MessageState.completed, "Add 5 kg.")) is Outcome.Committed)
+        a.engine.sync()
+        assertEquals(listOf(MessageState.completed, MessageState.completed), listOf(a, b).map { it.message(turn.coach).state })
+    }
+
     @Test fun theTextStreamsOnlyOntoThisReplicasMessageUntilItsWriterEndsIt() = twoPhones { a, b ->
         val turn = a.open()
         assertTrue(a.runner.run(StreamTurnText(turn.coach, "Add")) is Outcome.Committed)
@@ -240,6 +289,8 @@ class ConversationTests {
         val over = (a.runner.run(StreamTurnText(turn.coach, longest + "x")) as Outcome.Refused).refusal as GymRefusal.Invalid
         assertEquals("message.text", over.violation.rule)
         assertEquals(longest, a.message(turn.coach).text)
+        assertEquals("an answer is held whole within the bound, else cut there on a character boundary", listOf(longest, longest, "x" + "é".repeat(65_535)),
+            listOf(longest, longest + "x", "x" + longest).map(CoachRules::held))
 
         assertTrue(b.runner.run(EndTurn(turn.coach, MessageState.interrupted)) is Outcome.Committed)
         b.engine.sync()
@@ -365,7 +416,7 @@ class ConversationTests {
     @Test fun aWritersTerminalBeatsAnotherDevicesInterruptedWhicheverLandsFirst() = twoPhones { other, writer ->
         val first = writer.open()
         writer.engine.sync()
-        val read = AbilityCall("call-1", "get_stats", Json.objectOf(), AbilityCall.Outcome.Ok, read = RecordedRead.Ids(ReadServed.none.saw(1_799_020_800_000L)))
+        val read = AbilityCall(CallKey(null, "call-1"), "get_stats", Json.objectOf(), AbilityCall.Outcome.Ok, read = RecordedRead.Ids(ReadServed.none.saw(1_799_020_800_000L)))
         assertTrue(writer.runner.run(RecordCall(first.coach, read)) is Outcome.Committed)
         assertTrue(writer.runner.run(EndTurn(first.coach, MessageState.completed, "Add 5 kg.")) is Outcome.Committed)
         writer.engine.advance(1_000)
@@ -420,7 +471,7 @@ class ConversationTests {
     @Test fun aMessagesBoundsAreMeasuredInBytesOfItsJcs() {
         val message = CoachMessage(Id("turnAAAAAAAAAAA1", CoachMessage), Id("thrdAAAAAAAAAAA1", CoachThread), CoachMessage.Role.coach, "rp_00000000000000000000000000000001", at = Instant(1))
         val moment = Moment(Instant(1), FixedZone(0))
-        val empty = AbilityCall("c", "n", Json.objectOf("pad" to Json.of("")), AbilityCall.Outcome.Ok)
+        val empty = AbilityCall(CallKey(null, "c"), "n", Json.objectOf("pad" to Json.of("")), AbilityCall.Outcome.Ok)
         val room = CoachRules.maxCallsBytes - message.copy(calls = listOf(empty)).callsBytes
         val full = empty.copy(input = Json.objectOf("pad" to Json.of("é".repeat(room / 2) + "x".repeat(room % 2))))
         assertEquals(CoachRules.maxCallsBytes, message.copy(calls = listOf(full)).callsBytes)
@@ -452,14 +503,14 @@ class ConversationTests {
         }
         var message = CoachMessage(Id("turnAAAAAAAAAAA1", CoachMessage), Id("thrdAAAAAAAAAAA1", CoachThread), CoachMessage.Role.coach, "rp_00000000000000000000000000000001", at = Instant(1))
         for (workout in 0 until 3) {
-            val call = AbilityCall("call-$workout", "get_session", Json.objectOf("sessionId" to Json.of("ses$workout")), AbilityCall.Outcome.Ok, read = RecordedRead.Ids(served(workout)))
+            val call = AbilityCall(CallKey(null, "call-$workout"), "get_session", Json.objectOf("sessionId" to Json.of("ses$workout")), AbilityCall.Outcome.Ok, read = RecordedRead.Ids(served(workout)))
             message = message.copy(calls = message.calls + message.recorded(call)!!)
         }
         assertEquals(listOf(RecordedRead.Ids(served(0)), RecordedRead.Ids(served(1)), RecordedRead.Counts(ReadTally(600, 1, 1))), message.calls.map { it.read })
         assertEquals(listOf(false, false, true), message.calls.map { it.input == null })
         assertTrue(message.callsBytes <= CoachRules.maxCallsBytes)
         assertEquals(message.calls[2], AbilityCall.decode(message.calls[2].json))
-        val again = AbilityCall("call-3", "get_session", Json.objectOf(), AbilityCall.Outcome.Ok, read = RecordedRead.Ids(served(0)))
+        val again = AbilityCall(CallKey(null, "call-3"), "get_session", Json.objectOf(), AbilityCall.Outcome.Ok, read = RecordedRead.Ids(served(0)))
         assertEquals(again.copy(read = RecordedRead.Ids(ReadServed.none)), message.recorded(again))
         assertEquals(Json.objectOf("read" to ReadTally(1800, 3, 3).json, "results" to Json.Arr(emptyList()), "truncated" to Json.of(true)), AbilityCall.receipt(message.calls))
     }

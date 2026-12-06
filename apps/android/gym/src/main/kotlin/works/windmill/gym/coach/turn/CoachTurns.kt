@@ -16,6 +16,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,8 +38,11 @@ import works.windmill.agent.coach.StopSignal
 import works.windmill.agent.coach.TurnEnd
 import works.windmill.agent.coach.TurnInput
 import works.windmill.agent.coach.TurnRunner
+import works.windmill.agent.coach.isStaleTurn
 import works.windmill.domain.kit.ActionRunner
 import works.windmill.domain.kit.Catalog
+import works.windmill.domain.kit.DecodeError
+import works.windmill.domain.kit.Fields
 import works.windmill.domain.kit.Id
 import works.windmill.domain.kit.Outcome
 import works.windmill.domain.kit.refusal
@@ -53,6 +57,7 @@ import works.windmill.gym.domain.coach.EndTurn
 import works.windmill.gym.domain.coach.ForgetPicture
 import works.windmill.gym.domain.coach.ForgetRunningTurn
 import works.windmill.gym.domain.coach.ForgetUnclaimedPictures
+import works.windmill.gym.domain.coach.InterruptStaleTurn
 import works.windmill.gym.domain.coach.KeepPicture
 import works.windmill.gym.domain.coach.Mark
 import works.windmill.gym.domain.coach.MessageState
@@ -80,6 +85,7 @@ import works.windmill.sync.core.Json
 import works.windmill.sync.core.JsonError
 import works.windmill.sync.core.MeasureUnit
 import works.windmill.sync.core.RecordID
+import works.windmill.sync.engine.SyncFreshness
 
 // A turn that never began, the AI service admitting nothing of it: its records are gone, and this returns to the field. `thread` is null when the conversation went with the turn.
 data class WithdrawnTurn(val question: String, val picture: ChosenPicture?, val thread: Id<CoachThread>?)
@@ -87,7 +93,7 @@ data class WithdrawnTurn(val question: String, val picture: ChosenPicture?, val 
 // The turn this phone is running, and whether its answer is being asked for again after a lost connection.
 data class TurnActivity(val turnId: String, val reconnecting: Boolean)
 
-// The phone's Coach turns: one per application, never bound to a screen. It admits a question (phone-hosted Coach abilities §4.1), records it, and runs the turn on the Coach engine's `TurnRunner` with gym's host and profile, each model round a call to the AI service; it recovers or ends what a process death left running, and ends what a seat change cuts off. All of it runs off the caller's thread, and admission, the sweeps and a seat change take turns.
+// The phone's Coach turns: one per application, never bound to a screen. It admits a question (phone-hosted Coach abilities §4.1), records it, and runs the turn on the Coach engine's `TurnRunner` with gym's host and profile, each model round a call to the AI service; it recovers or ends what a process death left running, ends what a seat change cuts off, and every `staleEvery` ends any of the person's turns nobody ends, by the server's clock as `freshness` reads it from the live sync connection. All of it runs off the caller's thread, and admission, the sweeps and a seat change take turns.
 class CoachTurns(
     private val training: EngineTraining,
     transport: AiTransport,
@@ -100,11 +106,13 @@ class CoachTurns(
     private val lease: (Job) -> Unit,
     appBaseUrl: String,
     shares: () -> GymRest?,
+    private val freshness: () -> SyncFreshness,
     private val scope: CoroutineScope,
     private val storage: CoroutineDispatcher = Dispatchers.IO,
     runtime: Runtime = CoachRuntime(CoachBackgroundLease { AutoCloseable {} }),
     textEvery: Duration = 5.seconds,
     private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val staleEvery: Duration = 60.seconds,
 ) {
     private class LiveTurn(val lease: GymTurn, val seat: SeatKind, val question: String, val picture: ChosenPicture?, val started: Long) {
         lateinit var work: Job
@@ -177,7 +185,7 @@ class CoachTurns(
         }
     }
 
-    // At engine start: every change of the seat from here on, a rebind under the same id among them, with the subscriptions in place when this returns, and the sweep.
+    // At engine start: every change of the seat from here on, a rebind under the same id among them, with the subscriptions in place when this returns, the sweep, and the sweep of turns nobody ends, now and every `staleEvery`.
     fun start() {
         if (!started.compareAndSet(false, true)) return
         scope.launch(storage, start = CoroutineStart.UNDISPATCHED) {
@@ -188,6 +196,12 @@ class CoachTurns(
         }
         scope.launch(storage, start = CoroutineStart.UNDISPATCHED) { engine.revisions().collect { accountSettled() } }
         sweep()
+        scope.launch(storage) {
+            while (true) {
+                admitting.withLock { endStale() }
+                delay(staleEvery)
+            }
+        }
     }
 
     // At engine start, and when the account's transition ended or an account's replica went: what waited on them can be settled now, and a turn a process death left in its last round is recovered.
@@ -532,6 +546,24 @@ class CoachTurns(
         }
     }
 
+    // Coach engine §5, a turn nobody ends: a running Coach message no write has reached for thirty minutes by the server's clock ends `interrupted`, as the engine's rule measures it, while this phone's sync is live and knows the server's clock; the write reads the record and the clock again as it decides. The turn the mark names is this phone's own to end, and a message this build cannot read is left as it stands.
+    private suspend fun endStale() {
+        onSeatInHand(Unit) { pin ->
+            if (!freshness().syncLive || !training.mayWriteOn(pin)) return@onSeatInHand
+            training.pinnedOn(pin) { runner ->
+                val running = runner.read(CoachMessage.scope) { read ->
+                    read.source.drawn(CoachMessage.type).filter { it.isVisible }.mapNotNull { record ->
+                        try { CoachMessage.decode(Fields(record)) } catch (_: DecodeError) { null } catch (_: JsonError) { null }
+                    }.filter { it.state == MessageState.running }
+                }
+                for (message in running) {
+                    val ended = runner.run(InterruptStaleTurn(message.id) { updatedAt -> freshness().let { now -> isStaleTurn(MessageState.running.name, updatedAt, now.syncLive, now.serverNow) } })
+                    if (ended is Outcome.Refused) tells.failure(TurnFault.refusal)
+                }
+            }
+        }
+    }
+
     // Whether this ended a message still running. A record that refuses its own end is a defect of this phone's turn.
     private fun interrupt(runner: ActionRunner, message: CoachMessage): Boolean {
         if (message.state != MessageState.running) return false
@@ -596,7 +628,7 @@ class CoachTurns(
 
         // Composed for the application. Nothing here touches disk or the network: the catalog and the words parse, the picture folder appears and the AI service is first asked at the first send. The pass is asked with the seat the send admitted, and every AI call goes to the API origin the phone already talks to; a debug build may reach a local stack over plain HTTP.
         fun onThisDevice(context: Context, training: EngineTraining, baseUrl: HttpUrl, installation: AiInstallation, accountToken: () -> String?,
-            shares: () -> GymRest?, lease: TurnLease, telemetry: Telemetry, scope: CoroutineScope, localHttp: Boolean): CoachTurns {
+            shares: () -> GymRest?, freshness: () -> SyncFreshness, lease: TurnLease, telemetry: Telemetry, scope: CoroutineScope, localHttp: Boolean): CoachTurns {
             val application = context.applicationContext
             lateinit var turns: CoachTurns
             val transport = AiHttp(baseUrl.newBuilder().encodedPath("/").query(null).build(), { turns.credentials }, allowLocalHttp = localHttp)
@@ -604,7 +636,7 @@ class CoachTurns(
                 PictureFiles { File(application.noBackupFilesDir, "coach-pictures") },
                 lazy { Catalog(application.assets.open(catalogAsset).use { Json.parse(it.readBytes()) }) },
                 lazy { CoachWords.shipped(application.assets) },
-                telemetry, lease::hold, baseUrl.toString().trimEnd('/'), shares, scope)
+                telemetry, lease::hold, baseUrl.toString().trimEnd('/'), shares, freshness, scope)
             return turns
         }
     }

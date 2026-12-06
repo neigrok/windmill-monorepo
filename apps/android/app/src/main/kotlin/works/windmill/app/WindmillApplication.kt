@@ -55,11 +55,13 @@ import works.windmill.platform.net.WindmillApi
 import works.windmill.platform.telemetry.AndroidTelemetry
 import works.windmill.platform.telemetry.Telemetry
 import works.windmill.platform.telemetry.SentryErrors
+import works.windmill.sync.core.ScopeRef
 import works.windmill.sync.engine.AndroidClock
 import works.windmill.sync.engine.AndroidSqlite
 import works.windmill.sync.engine.Engine
 import works.windmill.sync.engine.HTTPTransport
 import works.windmill.sync.engine.SyncRuntime
+import works.windmill.sync.schema.Gym
 import works.windmill.sync.schema.SyncSchema
 
 class WindmillApplication : Application(), WorkoutNotificationHost, WorkoutTileHost, TurnLeaseHost {
@@ -137,6 +139,7 @@ class WindmillApplication : Application(), WorkoutNotificationHost, WorkoutTileH
         val coachTurns = CoachTurns.onThisDevice(this, training, baseUrl, installation,
             accountToken = { (sessions.localSession as? LocalSession.Owned)?.let { sessions.read() } },
             shares = { (auth.status as? AuthStatus.SignedIn)?.let { GymHttp(auth.accountApi(it.user)) } },
+            freshness = { syncRuntime.freshness(ScopeRef(Gym.scope)) },
             turnLease, telemetry, scope, localHttp = BuildConfig.DEBUG)
         val store = TrainingStore(
             controls = WorkoutControls(File(filesDir, WorkoutControls.fileName), owner, telemetry = telemetry),
