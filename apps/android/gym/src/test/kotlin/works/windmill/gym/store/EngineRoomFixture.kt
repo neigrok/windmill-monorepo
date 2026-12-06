@@ -114,8 +114,9 @@ internal class EngineRoomFixture(
         val elapsed = (dispatcher as? kotlinx.coroutines.test.TestDispatcher)?.scheduler?.let { scheduler -> { scheduler.currentTime } } ?: { System.nanoTime() / 1_000_000 }
         CoachTurns(training, server, coachInstallation ?: TurnPhoneInstallation.onMemory(), { "account-token".takeIf { selected != null } },
             PictureFiles { File(directory, "coach-pictures") }, lazy { TurnPhone.catalog() }, lazy { TurnPhone.words() }, telemetry, {}, "https://windmill.works",
-            coachShares, this.scope, dispatcher, works.windmill.platform.agent.CoachRuntime(works.windmill.platform.agent.CoachBackgroundLease { AutoCloseable {} }, elapsed),
-            coachTextEvery, elapsed).also { server.stopAsked = it.stopping }
+            coachShares, { SyncFreshness(syncLive = false, serverNow = null) }, this.scope, dispatcher,
+            works.windmill.platform.agent.CoachRuntime(works.windmill.platform.agent.CoachBackgroundLease { AutoCloseable {} }, elapsed),
+            coachTextEvery, elapsed, staleEvery = Duration.INFINITE).also { server.stopAsked = it.stopping }
     }
     val controlsFile = File(directory, "control.json")
     val store = freshStore()

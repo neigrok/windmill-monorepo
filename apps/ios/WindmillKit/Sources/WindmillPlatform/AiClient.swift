@@ -146,7 +146,9 @@ extension AiClock {
     while true {
       let token: String
       do { token = try await self.token(use: use, seat: seat, epoch: epoch) }
-      catch let failure as AiFailure where failure.source == .transport { return .lost(failure.code == nil ? .offline : .transport) }
+      catch let failure as AiFailure where failure.source == .transport || failure.code == "proxy-5xx" {
+        return .lost(failure.code == nil ? .offline : .transport)
+      }
       catch let failure as AiFailure { return .refused(failure) }
       let upgrade: AiUpgrade
       do {
@@ -335,7 +337,7 @@ extension AiClock {
         admission = max(admission, failure.admission)
         if attemptSent && failure.source == .transport { admission = max(admission, .possible) }
         let temporaryTransport = failure.source == .transport && !["stopped", "answer-timeout"].contains(failure.code)
-        let temporaryPass = failure.source == .pass && ["rate_limited", "unavailable"].contains(failure.code)
+        let temporaryPass = failure.source == .pass && ["rate_limited", "unavailable", "proxy-5xx"].contains(failure.code)
         if temporaryTransport || temporaryPass, !attemptSent, let retryRefusal,
            retryRefusal.deadline < budget.deadline, clock.nowMs >= retryRefusal.deadline {
           throw AiFailure(source: retryRefusal.failure.source, code: retryRefusal.failure.code,
@@ -389,8 +391,12 @@ extension AiClock {
     if let pass, pass.seat == seat, pass.use == use.name, pass.version == use.version,
        pass.expiresAt - clock.nowMs >= 60_000 { return pass.token }
     let start = clock.nowMs
+    let auth: AiCredentials
+    do { auth = try credentials(seat) } catch let failure as HostFailure { throw failure } catch {
+      diagnostics.failure(operation: "ai-pass", kind: "credentials")
+      throw AiFailure(source: .pass, code: "invalid-answer")
+    }
     do {
-      let auth = try credentials(seat)
       var headers = ["Content-Type": "application/json", "Accept": "application/json"]
       if let session = auth.session { headers["Authorization"] = "Bearer " + session }
       if let installation = auth.installation { headers["X-Windmill-Installation"] = installation }
@@ -470,9 +476,19 @@ extension AiClock {
     }
   }
 
+  // A refusal the service explains, by its code. An answer that is no valid service refusal proves nothing and reads as a
+  // lost connection, except a 5xx from the pass door: that door failing (a proxy's page in front of it) did not answer,
+  // and is reported and answered as the client's own `proxy-5xx`, which each product says in its own words.
   func refusal(_ response: AiResponse, source: AiFailure.Source, admission: Admission, epoch: UInt64) async throws -> AiFailure {
     if source == .pass && response.status == 404 { return AiFailure(source: source, code: "not-found", admission: admission) }
-    let body = try await body(response, operation: source == .pass ? "ai-pass" : "ai-call", epoch: epoch)
+    let unexplained = { [self] () -> AiFailure in
+      guard source == .pass, (500...599).contains(response.status) else { return AiFailure(source: .transport, code: nil, admission: admission) }
+      diagnostics.failure(operation: "ai-pass", kind: "proxy-5xx")
+      return AiFailure(source: .pass, code: "proxy-5xx", admission: admission)
+    }
+    let body: JSON
+    do { body = try await self.body(response, operation: source == .pass ? "ai-pass" : "ai-call", epoch: epoch) }
+    catch let failure as AiFailure where failure.code == nil { throw unexplained() }
     try fence(epoch)
     let code: String
     let allowance: JSON?
@@ -488,7 +504,7 @@ extension AiClock {
         try AiWire.allowance(value.member("allowance"), nullable: true)
         allowance = value["allowance"].flatMap { $0 == .null ? nil : $0 }
       }
-    } catch { throw AiFailure(source: .transport, code: nil, admission: admission) }
+    } catch { throw unexplained() }
     if let allowance { lastAllowance = allowance }
     if source == .pass && (Self.defectCodes.contains(code) || ["untrusted-origin", "unsupported-media-type"].contains(code)) { diagnostics.failure(operation: "ai-pass", kind: "refusal") }
     return AiFailure(source: source, code: code, admission: admission, allowance: allowance)

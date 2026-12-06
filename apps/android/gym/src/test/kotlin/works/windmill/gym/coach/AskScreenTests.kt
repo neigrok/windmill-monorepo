@@ -71,6 +71,7 @@ import works.windmill.gym.coach.turn.ScriptedTurns
 import works.windmill.gym.coach.turn.TellingRecorder
 import works.windmill.gym.coach.turn.TurnPhone
 import works.windmill.gym.domain.coach.AbilityCall
+import works.windmill.gym.domain.coach.CallKey
 import works.windmill.gym.domain.coach.AbilityRefusal
 import works.windmill.gym.domain.coach.AbilityRequest
 import works.windmill.gym.domain.coach.CoachMessage
@@ -513,7 +514,7 @@ class AskScreenTests {
         val room = EngineRoomFixture(tmp.newFolder(), scope, telemetry = telling, coachServer = ScriptedTurns(emptyList())).also { rooms += it; runBlocking { it.select("u1") } }
         val runner = ActionRunner(room.engine, room.engine.registry, FixedZone(0), object : ActionContext { override var insideRun = false })
         val turn = (runner.run(OpenTurn(null, "Question")) as Outcome.Committed).result
-        val note = AbilityRequest("call-note", "save_note", Json.parse("""{"id":"note00000001","title":"Shoulder","body":"Left shoulder hurts."}"""))
+        val note = AbilityRequest(CallKey("round00000000000000001", "call-note"), "save_note", Json.parse("""{"id":"note00000001","title":"Shoulder","body":"Left shoulder hurts."}"""))
         check(runner.run(RunAbility(note, turn.coach, Seat.bound, TurnPhone.catalog(), "https://windmill.works")) is Outcome.Committed)
         check(runner.run(EndTurn(turn.coach, MessageState.completed, "An answer")) is Outcome.Committed)
         val conversations = room.store.conversations

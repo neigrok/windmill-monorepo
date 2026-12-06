@@ -329,10 +329,13 @@ simulated-provider tests establish no claim about a bill or production alert del
 
 Configure alerts for `budget.threshold`, `background.hour`, `provider.fuse`, assumed accounting,
 reservation excess, owner funding refusal, provider credential refusal, `provider.text`
-`answer_bound` and `provider.failing`. `answer_bound` is an answer that passed a bound its
-`max_tokens` sets: a degenerate answer, such as a run of whitespace, or a bound that needs measuring
-again ([Memory limit](#memory-limit)); the call settles from the usage the provider stated and does
-not count toward `provider.failing`.
+`answer_bound`, `tool_depth`, `tool_id_length` and `tool_name`, and `provider.failing`.
+`answer_bound` is an answer that passed a bound its `max_tokens` sets: a degenerate answer, such as
+a run of whitespace, or a bound that needs measuring again ([Memory limit](#memory-limit)). The tool
+codes are an answer holding a tool call the next request would refuse: an input nested deeper than
+58 levels, an id empty or over 128 bytes, or a name outside `^[A-Za-z0-9_-]{1,64}$`; the caller
+gets `provider_failed` and runs none of that answer's calls. Each settles from the usage the provider
+stated and does not count toward `provider.failing`.
 The last reports when, of the calls to one provider that ended in the last five minutes, at least
 five ended and at least half of them ended `provider_unavailable` or `provider_failed`; it reports
 again at most once every five minutes while that lasts. Its line counts `failed` and `calls`. The

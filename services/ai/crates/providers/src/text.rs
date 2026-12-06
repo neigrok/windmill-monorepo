@@ -4,7 +4,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::MAX_TEXT_BODY;
+use crate::{JsonShape, MAX_JSON_DEPTH, MAX_TEXT_BODY, ToolFault};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ValidationError {
@@ -127,6 +127,22 @@ pub struct ToolCall {
     pub input: Value,
 }
 
+impl ToolCall {
+    // The next request echoes a call's input six levels in: request, `messages`, message, `parts`, part, `toolCall`.
+    pub(crate) const MAX_INPUT_DEPTH: usize = MAX_JSON_DEPTH - 6;
+
+    // What a request refuses of a call's id and name; its input's depth is read from the bytes before they are parsed.
+    pub(crate) fn fault(id: &str, name: &str) -> Option<ToolFault> {
+        if id.is_empty() || id.len() > 128 {
+            return Some(ToolFault::IdLength);
+        }
+        if !valid_name(name) {
+            return Some(ToolFault::Name);
+        }
+        None
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ToolResult {
@@ -147,36 +163,9 @@ impl TextRequest {
         if bytes.len() > MAX_TEXT_BODY {
             return Err(ValidationError::TooLarge);
         }
-        // Bound depth before recursive deserialization, including caller schemas and tool inputs.
-        let mut depth = 0usize;
-        let mut string = false;
-        let mut escape = false;
-        for byte in bytes {
-            if string {
-                if escape {
-                    escape = false;
-                } else if *byte == b'\\' {
-                    escape = true;
-                } else if *byte == b'"' {
-                    string = false;
-                }
-                continue;
-            }
-            match byte {
-                b'"' => string = true,
-                b'{' | b'[' => {
-                    depth += 1;
-                    if depth > 64 {
-                        return Err(ValidationError::InvalidRequest);
-                    }
-                }
-                b'}' | b']' => {
-                    depth = depth
-                        .checked_sub(1)
-                        .ok_or(ValidationError::InvalidRequest)?;
-                }
-                _ => {}
-            }
+        // Depth is bounded before the recursive parse, caller schemas and tool inputs included.
+        if JsonShape::of(bytes).depth > MAX_JSON_DEPTH {
+            return Err(ValidationError::InvalidRequest);
         }
         let request: Self =
             serde_json::from_slice(bytes).map_err(|_| ValidationError::InvalidRequest)?;
@@ -268,9 +257,7 @@ impl TextRequest {
                             }
                             Part::ToolCall { tool_call } => {
                                 if !matches!(message, Message::Assistant { .. })
-                                    || tool_call.id.is_empty()
-                                    || tool_call.id.len() > 128
-                                    || !valid_name(&tool_call.name)
+                                    || ToolCall::fault(&tool_call.id, &tool_call.name).is_some()
                                     || !tool_call.input.is_object()
                                     || !pending.insert(tool_call.id.as_str())
                                 {

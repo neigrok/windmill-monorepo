@@ -7,7 +7,7 @@ import SyncEngine
 import SyncSchema
 
 // The conversation the room is on: its messages as the engine holds them, the composer's draft as this phone keeps it, and
-// the one turn the phone drives through the turn driver. One instance serves the room; History opens another conversation
+// the one turn the phone runs through Coach. One instance serves the room; History opens another conversation
 // into it, and a fresh canvas keeps the previous one in the archive.
 @Observable @MainActor final class CoachConversation {
   let gym: GymModel
@@ -26,7 +26,7 @@ import SyncSchema
     self.gym = gym; self.store = store
   }
 
-  var driver: CoachTurnDriver? { gym.coachTurns }
+  var coach: GymCoach? { gym.coach }
   var anonymous: Bool { gym.isAnonymous }
   var seat: String? {
     guard !gym.accountTransition, !gym.authPaused else { return nil }
@@ -38,15 +38,17 @@ import SyncSchema
   // The replica this phone writes: a running Coach message of another's is answering on another device (Coach §4.5).
   var replica: String? { try? gym.runner.read(Gym.scope) { $0.replica } }
   var thread: ID<CoachThread>? { saved.conversation.map { ID(RecordID($0)) } }
-  var refusal: CoachTurnRefusal? { driver?.refusal }
-  var canCompose: Bool { allowed && draftReadable && !(refusal?.capped ?? false) }
+  var refusal: CoachTurnRefusal? { coach?.refusal }
+  // A refusal the composer stays closed on, at the log's moment.
+  var closed: Bool { refusal?.closes(at: gym.dates.moment.now.ms) ?? false }
+  var canCompose: Bool { allowed && draftReadable && !closed }
   // How far the draft runs past the question bound (Coach §4.1), in bytes; the composer refuses it as it is typed.
   var tooLongBy: Int { max(0, saved.text.utf8.count - textLimit) }
   // The turn in flight is this conversation's, or another's, which the band names.
-  var asking: Bool { sending || (thread != nil && driver?.running?.turn.thread == thread) }
-  var answeringElsewhere: Bool { driver?.running != nil && !asking }
-  var stopping: Bool { asking && driver?.stopping == true }
-  var reconnecting: Bool { asking && driver?.reconnecting == true }
+  var asking: Bool { sending || (thread != nil && coach?.running?.turn.thread == thread) }
+  var answeringElsewhere: Bool { coach?.running != nil && !asking }
+  var stopping: Bool { asking && coach?.stopping == true }
+  var reconnecting: Bool { asking && coach?.reconnecting == true }
   var textLimit: Int { CoachRules.maxQuestionBytes }
   var offline: Bool { CoachFixture.offline || gym.runtime?.engine.status.online == false }
 
@@ -75,7 +77,7 @@ import SyncSchema
   // Why Send stands dimmed: no connection, a cap the composer stays closed on, or a draft this phone cannot read.
   var sendHint: String? {
     if offline { return CoachCopy.offline }
-    if let refusal, refusal.capped { return refusal.sentence }
+    if let refusal, closed { return refusal.sentence }
     return draftReadable ? nil : CoachCopy.unreadableDraft
   }
 
@@ -148,11 +150,11 @@ import SyncSchema
 
   // MARK: - A turn
 
-  // Coach §4.1: the question and its picture go to the driver; once the turn is recorded the field clears and this
-  // conversation is the thread the turn opened. A refused send keeps the draft, and the driver's refusal says why.
+  // Coach §4.1: the question and its picture go to Coach; once the turn is recorded the field clears and this conversation
+  // is the thread the turn opened. A refused send keeps the draft, and Coach's refusal says why.
   func send() {
-    guard allowed, draftReadable, !asking, !answeringElsewhere, let driver, tooLongBy == 0, CoachCopy.sendable(saved.text, photo: saved.photo != nil) else { return }
-    if let refusal, refusal.capped { return }
+    guard allowed, draftReadable, !asking, !answeringElsewhere, let coach, tooLongBy == 0, CoachCopy.sendable(saved.text, photo: saved.photo != nil) else { return }
+    if closed { return }
     let question = saved.text.trimmingCharacters(in: .whitespacesAndNewlines)
     let photo = saved.photo.flatMap { attachment in saved.photoData.map { (attachment, $0) } }
     let picture: CoachPictureRow?
@@ -162,20 +164,20 @@ import SyncSchema
     sending = true; error = nil
     Task {
       defer { sending = false }
-      let turn = await driver.send(question, picture: picture, thread: thread, anonymous: anonymous) { turn in
+      let turn = await coach.send(question, picture: picture, thread: thread) { turn in
         self.restore(turn, question: question, photo: photo)
       }
       guard self.owner == owner, allowed else { return }
       guard let turn else {
-        error = driver.error
-        if driver.refusal == .absent { gym.coachUnavailable = true }
+        error = coach.error
+        if coach.refusal == .absent { gym.coachUnavailable = true }
         return
       }
       adopt(turn, from: before)
     }
   }
 
-  // A turn the server refused before it started never happened: the question and its photo return to the field, and a
+  // A turn the AI service refused before it started never happened: the question and its photo return to the field, and a
   // conversation the turn had opened for them is gone with it.
   func restore(_ turn: OpenTurn.Turn, question: String, photo: (CoachAttachment, Data)?) {
     guard let owner, saved.conversation == turn.thread.description else { return }
@@ -203,7 +205,7 @@ import SyncSchema
 
   func stopResponse() {
     guard asking else { return }
-    driver?.requestStop()
+    coach?.stop()
   }
 
   // MARK: - Conversations
@@ -228,14 +230,14 @@ import SyncSchema
       return false
     }
     saved = next
-    if !(refusal?.capped ?? false) { error = nil }
+    if !closed { error = nil }
     observe()
     gym.telemetry.event("gym_action", properties: ["screen": "coach", "action": "new_chat", "door": door, "outcome": "ok"])
     return true
   }
 
   func begin(_ handoff: CoachHandoff) -> Bool {
-    guard allowed, draftReadable, handoff.account == owner, driver?.running == nil, fresh(door: "handoff", seed: handoff.question) else { return false }
+    guard allowed, draftReadable, handoff.account == owner, coach?.running == nil, fresh(door: "handoff", seed: handoff.question) else { return false }
     if handoff.send { send() }
     return true
   }
@@ -267,7 +269,7 @@ import SyncSchema
   }
 
   @discardableResult func viewAnswer() -> Bool {
-    guard let running = driver?.running, open(running.turn.thread.description) else {
+    guard let running = coach?.running, open(running.turn.thread.description) else {
       gym.telemetry.event("gym_action", properties: ["screen": "coach", "action": "view_answer", "outcome": "failed"])
       return false
     }
@@ -278,7 +280,7 @@ import SyncSchema
   // Deleting a conversation removes its thread and messages from the engine and its draft from this phone; the one on
   // screen gives way to a fresh canvas, its unsent draft kept.
   @discardableResult func delete(_ id: String) -> Bool {
-    guard allowed, let owner, driver?.running?.turn.thread.description != id else { return false }
+    guard allowed, let owner, coach?.running?.turn.thread.description != id else { return false }
     if (try? holds(id)) ?? false {
       guard let outcome = gym.run(DeleteConversation(thread: ID(RecordID(id))), failure: "gym_action"), outcome.refusal == nil else {
         gym.telemetry.event("gym_action", properties: ["screen": "history", "action": "delete_conversation", "outcome": "failed"])

@@ -407,15 +407,13 @@ makes it false.
   given with the main actor's work in each. On an M3 Pro the first frame takes about a fifth of its second, and a
   frame of the whole roadmap about three fifths of its sixtieth on the main actor, which is no margin for an iPhone
   XR. `apps/ios/GraphBench` draws the same picture on a device's own screen and measures the first frame and the
-  frames of a scripted pan and pinch at five cameras. On an iPhone 13 mini, the one phone that has run it, `Canvas`
-  holds 60 frames a second at 1,000 steps at every camera and at 5,000 steps at every camera but a pinch with the
-  whole roadmap in view, where about a seventh of the frames come late, more than the budget's tenth; the first
-  frame takes about a sixth of its second. For that pinch the room holds three other ways to keep the frames while
-  more than 500 steps are in view, each drawing at rest what the canvas draws now: the picture drawn at a few stops
-  of the pinch and scaled between them, each disc drawn as one square, and the canvas composited through
-  `drawingGroup` at every camera. The room uses none of them, and the benchmark takes each by name: the simulator holds the budget
-  under all four and so cannot choose, and no phone has run the three. No older phone has measured the Graph, and a
-  canvas that misses the budget on a phone reports it (§11).
+  frames of a scripted pan and pinch at five cameras. While a pinch moves more than 500 steps in view, the room's
+  Graph holds its picture: the canvas draws at a few stops of the pinch and is scaled between them, and draws the
+  picture anew once the pinch rests. Drawn anew at every camera, a pinch with the whole 5,000-step roadmap in view on
+  an iPhone 13 mini comes late about one frame in seven, more than the budget's tenth; held, the Graph holds the budget
+  there at every camera at 5,000 steps and at 1,000, the whole roadmap's pinch with no late frame, and the first frame
+  takes about a sixth of its second. No older phone has measured the
+  Graph, and a canvas that misses the budget on a phone reports it (§11).
 - Roadmap's runner holds a removal for the engine's nine seconds (`AppRuntime.roadmapRunner`), and the room runs
   twenty acts through it: `MarkStep` (Complete and Reset), `DeleteStep` and `DeleteRoadmap`, each with *Undo*, and
   `DeleteStep` composed for several steps chosen on the Board, with one *Undo*; `CreateStep`, `ChangeStep` and

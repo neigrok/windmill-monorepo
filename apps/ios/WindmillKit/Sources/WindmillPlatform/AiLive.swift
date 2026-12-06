@@ -6,7 +6,8 @@ nonisolated public enum AiLiveOpening: Sendable, CustomStringConvertible, Custom
   case started(AiLiveConnection)
   case refused(AiFailure)
   case failed(AiLiveEnd, callIdFree: Bool)
-  // The door never opened: no pass or no connection was had, or the upgrade was refused with its status.
+  // The door never opened: no pass or no connection was had (the pass door failing behind a proxy among them), or the
+  // upgrade was refused with its status.
   case lost(AiLiveLoss)
   // The door opened and its connection was lost before its first message, or that message could not be read (`wire`).
   case dropped(AiLiveLoss)

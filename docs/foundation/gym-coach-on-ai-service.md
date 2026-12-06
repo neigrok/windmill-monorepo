@@ -6,8 +6,8 @@ them.
 
 ## §0 Status and scope
 
-**Status:** Specified, and approved by the owner on 2026-11-15. Of what it changes, the words of §3 and the `catalog/3` file are written, and the server is on `catalog/3`: MCP lists its schemas, a `catalog/3` turn opens beside `catalog/1` and `catalog/2`, and the server executor claims `abilities-3/`. The web's Coach records and replica executor (`web/src/products/gym/domain/coach/`) are written, and the web's room runs its turn in the browser on them (`web/src/products/gym/coach/`); the server's web Coach is no longer called from the web. Android's Coach runs on the device: its turn on the Kotlin engine with gym's host and profile (`apps/android/gym/.../coach/turn/`), its executor on `catalog/3` claiming `abilities-3/`. Elsewhere gym Coach runs on the server in one form:
-[phone-hosted Coach abilities](mobile/gym_coach.md) is what the iPhone, and Android builds released before its move, speak: the server
+**Status:** Specified, and approved by the owner on 2026-11-15. Of what it changes, the words of §3 and the `catalog/3` file are written, and the server is on `catalog/3`: MCP lists its schemas, a `catalog/3` turn opens beside `catalog/1` and `catalog/2`, and the server executor claims `abilities-3/`. The web's Coach records and replica executor (`web/src/products/gym/domain/coach/`) are written, and the web's room runs its turn in the browser on them (`web/src/products/gym/coach/`); the server's web Coach is no longer called from the web. Android's Coach runs on the device: its turn on the Kotlin engine with gym's host and profile (`apps/android/gym/.../coach/turn/`), its executor on `catalog/3` claiming `abilities-3/`. The iPhone's Coach runs on the device too: its turn on the Swift engine (`apps/ios/Agent`) with gym's host and profile (`apps/ios/App/Sources/Gym/Coach/Turn/`), its executor on `catalog/3` claiming `abilities-3/`. Elsewhere gym Coach runs on the server in one form:
+[Phone-hosted Coach abilities](mobile/gym_coach.md) is what iPhone and Android builds released before their move speak: the server
 runs the loop and the phone runs the abilities, metered by the backend's ledger
 ([USD AI allowances](../../backend/AI_ALLOWANCES.md)). The web's server Coach, where the server ran everything, is
 closed and deleted (§8, §9). This document says how gym Coach's turn moves
@@ -79,18 +79,21 @@ What gym gives the engine, for each seat. Its name is `gym.coach` and its versio
     run time;
   - the words of the first content: the sentence that leads each context read, the line that marks
     the earlier conversation, and the question that stands for a picture sent with none;
-  - the sentence the model reads beside each refusal code of the gate, but `invalid-input`, whose
-    sentence is the violation the check found.
+  - the sentence the model reads beside each refusal code of the gate, but `invalid-input`.
+    `invalid-input` and the executor's own codes have no sentence in the words: in a turn a device
+    runs they carry an empty one, as
+    [`agent/turns/gate-shape.json`](../../packages/api-contract/agent/turns/gate-shape.json) says,
+    and the server's gate words `invalid-input` as the violation its check found.
 
-  The backend embeds the same files, so the server's Coach reads them too; Android and the web
-  carry them, and the iPhone does not yet. The three sentences of the server's turn wire that name
+  The backend embeds the same files, so the server's Coach reads them too; Android, the web and
+  the iPhone carry them. The three sentences of the server's turn wire that name
   the phone stay in the server (§9). A person can read the words in the app; they hold no secret.
   (R-8)
 - **The catalog** is `catalog/3`, `packages/api-contract/gym/catalog-3.json` (below), with its
   corpora in `abilities-3/`. It stands beside `catalog/2`'s `catalog.json` and `abilities/` until
   those are deleted (§9). The model
-  reads each ability's `description` from the copy the app ships, so the iPhone's generated catalog
-  carries it, which it does not today.
+  reads each ability's `description` from the copy the app ships, so each generated catalog carries
+  it.
 - **The limits** are those of [phone-hosted Coach abilities](mobile/gym_coach.md) Appendix A:
   `MAX_MODEL_CALLS` 8 and `MAX_ABILITY_CALLS` 12. The write cap is its `MAX_ADDS`, 6, and counts the
   abilities whose class is `add`.
@@ -177,6 +180,12 @@ words name no device.
   refusal returns as its code and sentence.
 - **Ids.** The host mints every new record id as a seeded id from the `turnId` and a turn-wide
   ordinal, as the server's gate does today (G-7), and replaces an id the model supplies.
+- **A call** is the pair of the round that delivered it, by that round's `callId`, and the model's
+  id for it; its record keeps both, as `round` and `callId`. The same model id in two rounds is two
+  calls, with two records and two ordinals, and a model id equal to a context read's
+  `context-<ability>` is a call of its own. The context reads belong to no round. A call run again
+  under the same pair keeps its place and its ordinal. A record written before calls named their
+  round has no `round`.
 - The executor runs a call only on this replica's own Coach message, and only while its writer has
   not ended it. A message another device marked `interrupted` is still the writer's to answer
   (Coach engine §5).
@@ -214,6 +223,20 @@ host gives the model the one code. An `anon` turn is offered neither.
   seat change writes.
 - The end is one local write: the state, the whole text, `truncated`, the receipt derived from the
   calls, and the mark cleared.
+- A turn never stays `running` because a write of its own records was refused. The text a message
+  holds is the answer with every U+0000 removed, cut at the message's bound of 131,072 UTF-8 bytes
+  between two characters, as it streams and at the end (`CoachRules.held`). The first write that
+  holds a cut text writes `truncated: true` with it, and no end writes `false` over it: the turn
+  ends `truncated` in the state it would have ended in. An end the record refuses for any other
+  reason ends the turn `failed` (`FailTurn`), its state alone, with the mark cleared; where the
+  record refuses that too, the host clears the mark and lets go of the turn, for another device's
+  sweep to end. `coach_turn` tells the end the record took, with the bytes of the text it holds.
+- A Coach message whose `calls` or `receipt` do not decode is drawn with its text and without its
+  calls and receipt. History, the conversation, a question asked in it and every later question
+  behave as if it held no calls. The surface reports it once a message in a process, as a decode
+  failure of Coach's storage, with nothing of the message. A running turn's own message that does
+  not decode takes no call, share or end over it: each is refused `coach-message-unreadable`, and
+  the turn ends `failed` as above.
 - No server ends a turn. The server-origin door `interrupt` and the sweep that calls it retire, and
   a turn its device never ends is ended by another of the person's devices (Coach engine §5).
 
@@ -230,7 +253,8 @@ under the answer whose call created it, from the call's record, as the phones do
   lifter's gestures and the server's commands.
 - **INV-3.** The server relies on nothing the device's gate checks. What it accepts of a device's
   writes it checks when it admits them: a proposal's diff, a note's bounds and count, a record's
-  shape.
+  shape, and a Coach message's calls and receipt against every shape a client writes
+  (`packages/api-contract/gym/domain/coach-message.schema.json`).
 
 ## §5 The web
 
@@ -396,24 +420,15 @@ Reading the backend, the two phone apps, the web and the AI service as built aga
 on 2026-11-15 found these gaps. Each is work of this build.
 
 - `catalog/2` breaks the provider's strict mode, which the AI service sends a tool in unless told otherwise (§3).
-- The AI service has no door that holds a picture between calls (R-12).
-- The iPhone's generated catalog drops each ability's `description`, and the iPhone does not carry
-  the words the model reads (§3).
-- The iPhone keeps its turn in the app target; it has no engine module that names no product.
-  Android's `:agent` is one, and gym's Coach runs its turn on it.
-- The registry declares `runningRound`: each surface's turn host writes it at every round and clears
-  it with `runningTurn` (m2–m4). Android's and the web's hosts do. The iPhone's domain holds the
-  writes (`GymDomain/Coach/Turn.swift`: `BeginRound`, `RecoverMark`, and every clear of the mark); no
-  iPhone host calls them yet.
-- The server's gate applies rules G-4 to G-7 that the iPhone does not; each moves into the device.
-  Android applies them: the engine's gate holds G-4 to G-6 and its executor seeds G-7's ids.
-- The iPhone does not handle a sign-in that rebinds the signed-out replica or one waiting on its
-  decision, which Android does; the engine's rule for a seat change must hold on both.
 - A web bundle from before the cutover that a browser still holds does not read
   `client-update-required`, and nothing tells it to reload.
 
-Read in the code and not run: the server admits `interrupted` written on a `running` Coach message
-by any of the account's replicas, which a stale turn's end needs.
+The server admits `interrupted` written on a `running` Coach message by any of the account's
+replicas, which a stale turn's end needs. It admits a writer's end from any of them too: a sign-in
+that moves the signed-out replica's entries (engine §7.10), an epoch change and a re-identify
+(§7.11) push the writer's own end under an id the message does not name, so the push's replica
+cannot tell the writer, and another of the person's devices can end a running turn with its own
+text. Both run in the sync corpus (`gym/admit.json`).
 
 ## §13 Rulings
 

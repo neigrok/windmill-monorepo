@@ -54,6 +54,11 @@ nonisolated struct GraphDrawing: Equatable {
   // The stack mark before a caption of a step that opens a roadmap: the kit's 14 pt, 6 pt clear of the words.
   static let markSize = 14.0
   static let markGap = 6.0
+  // A pinch holds its picture while more steps than this are in view, at stops this far apart in zoom: drawn anew at
+  // every camera, a pinch of the whole 5,000-step roadmap misses Roadmap on iOS §5's budget on a phone (the App's
+  // README, The Graph's benchmark).
+  static let crowd = 500
+  static let reach = 1.5
 
   let picture: GraphPicture
   // The camera the picture is drawn under: the one a person moves, or the stop a held pinch keeps.
@@ -63,35 +68,30 @@ nonisolated struct GraphDrawing: Equatable {
   let selected: Int?
   // The steps that open a roadmap, with the line under each caption, empty where none is drawn.
   let opened: [UTF16Text: String]
-  // Each disc drawn as one square of its colour, in place of the kit's forms.
-  let squared: Bool
   // What a proposal's review draws over the picture.
   let marks: GraphMarks
 
-  // The frame `pinch` has the canvas draw at `camera`: the picture as it is at rest, unless a pinch is under way with
-  // more than `crowd` steps in view. Then `held` draws the nearest of the pinch's stops, without captions, since the
-  // layout seats them for the camera a person moves; and `coarse` squares the discs. `layered` draws as `live`: its
-  // surface composites the canvas at every camera.
+  // The frame the canvas draws at `camera`: the picture drawn anew, unless a pinch under way has more than `crowd` steps
+  // in view. Then it holds at the nearest of the pinch's stops, the zooms `reach` apart counted from where the pinch
+  // began, each about the pinch's point, without captions, since the layout seats them for the camera a person moves.
   init(picture: GraphPicture, camera: GraphCamera, captions: [Caption], selected: Int?, opened: [UTF16Text: String] = [:],
-       marks: GraphMarks = .none, pinched: GraphCamera.Pinched? = nil, by pinch: GraphPinch = .live, crowd: Int = GraphPinch.crowd) {
+       marks: GraphMarks = .none, pinched: GraphCamera.Pinched? = nil, crowd: Int = GraphDrawing.crowd) {
     self.picture = picture
     self.selected = selected
     self.opened = opened
     self.marks = marks
-    let way: GraphPinch = pinched != nil && pinch != .live && picture.steps(in: camera.holds()) > crowd ? pinch : .live
-    squared = way == .coarse
-    guard way == .held, let pinched else {
+    guard let pinched, picture.steps(in: camera.holds()) > crowd else {
       (self.camera, self.captions) = (camera, captions)
       return
     }
     var stop = pinched.from
-    stop.zoom(by: pow(GraphPinch.reach, (log(camera.frame.zoom / pinched.from.frame.zoom) / log(GraphPinch.reach)).rounded()), about: pinched.about)
+    stop.zoom(by: pow(Self.reach, (log(camera.frame.zoom / pinched.from.frame.zoom) / log(Self.reach)).rounded()), about: pinched.about)
     (self.camera, self.captions) = (stop, [])
   }
 
   // A picture is what its steps make it, and a caption what it says and where.
   static func == (one: GraphDrawing, other: GraphDrawing) -> Bool {
-    one.camera == other.camera && one.selected == other.selected && one.squared == other.squared && one.opened == other.opened
+    one.camera == other.camera && one.selected == other.selected && one.opened == other.opened
       && one.marks == other.marks && one.picture.steps == other.picture.steps
       && one.captions.elementsEqual(other.captions) { (a: Caption, b: Caption) -> Bool in
         a.id == b.id && a.left == b.left && a.top == b.top && a.width == b.width && a.shown == b.shown && a.lines == b.lines
@@ -147,11 +147,6 @@ nonisolated struct GraphDrawing: Equatable {
         if mark == .added { continue }
       }
       let disc = { (across: Double) -> CGRect in CGRect(x: centre.x - across / 2, y: centre.y - across / 2, width: across, height: across) }
-      // A squared step is one square as wide as its body: a Locked one in its kind's locked fill, any other in its kind's colour.
-      if squared {
-        if node.tier == .locked { lockedFills[hue].addRect(disc(body)) } else { done[hue].addRect(disc(body)) }
-        continue
-      }
       switch node.tier {
       case .complete:
         done[hue].addEllipse(in: disc(body))

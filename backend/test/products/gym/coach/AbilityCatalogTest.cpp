@@ -1,7 +1,9 @@
 #include "products/gym/coach/AbilityCatalog.h"
 
+#include "platform/adapters/json/JsonSchema.h"
 #include "platform/adapters/json/JsonText.h"
 #include "products/gym/adapters/mcp/GymToolCatalog.h"
+#include "platform/domain/sync/Digest.h"
 #include "platform/domain/sync/Jcs.h"
 #include "test/testing.h"
 
@@ -108,45 +110,50 @@ TEST(gym_ability_catalog_marks_the_phone_creates_whose_ids_the_server_mints) {
     CHECK_FALSE(catalog.find(keeps)->mintsId());
 }
 
-TEST(gym_ability_schema_check_names_the_first_break_at_every_depth) {
-  const Json::Value schema = parse(R"({
-    "type":"object","additionalProperties":false,"required":["id","name","entries"],
-    "properties":{
-      "id":{"type":"string","minLength":8,"maxLength":64,"pattern":"^[A-Za-z0-9_-]{8,64}$"},
-      "name":{"type":"string","maxLength":10},
-      "position":{"type":"integer","minimum":0,"maximum":3},
-      "kind":{"type":"string","enum":["a","b"]},
-      "load":{"type":"number","multipleOf":0.5},
-      "tags":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":2,"uniqueItems":true},
-      "entries":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["exerciseId"],
-        "properties":{"exerciseId":{"type":"string"},"sets":{"type":"array","items":{"type":"object","additionalProperties":false,
-          "properties":{"reps":{"type":"integer","minimum":1}}}}}}}
-    }})");
-  const auto check = [&](const char* input) { return schemaViolation(schema, parse(input)).value_or(""); };
-  CHECK_EQ(check(R"({"id":"rt_00000001","name":"Push","entries":[{"exerciseId":"bench-press","sets":[{"reps":5}]}]})"), std::string(""));
-  CHECK_EQ(check(R"({"id":"rt_00000001","name":"Push"})"), std::string("the input is missing entries"));
-  CHECK_EQ(check(R"({"id":"rt_00000001","name":"Push","entries":[],"extra":1})"), std::string("the input does not take extra"));
-  CHECK_EQ(check(R"({"id":"short","name":"Push","entries":[]})"), std::string("id is shorter than 8"));
-  CHECK_EQ(check(R"({"id":"rt_0000000!","name":"Push","entries":[]})"), std::string("id does not match ^[A-Za-z0-9_-]{8,64}$"));
-  CHECK_EQ(check(R"({"id":"rt_00000001","name":"Push day of the week","entries":[]})"), std::string("name is longer than 10"));
-  CHECK_EQ(check(R"({"id":"rt_00000001","name":"Push","entries":[],"position":4})"), std::string("position is above 3"));
-  CHECK_EQ(check(R"({"id":"rt_00000001","name":"Push","entries":[],"position":1.5})"), std::string("position must be \"integer\", not number"));
-  CHECK_EQ(check(R"({"id":"rt_00000001","name":"Push","entries":[],"kind":"c"})"), std::string("kind must be one of [\"a\",\"b\"]"));
-  CHECK_EQ(check(R"({"id":"rt_00000001","name":"Push","entries":[],"load":0.75})"), std::string("load is not a multiple of 0.5"));
-  CHECK_EQ(check(R"({"id":"rt_00000001","name":"Push","entries":[],"tags":[]})"), std::string("tags holds fewer than 1 items"));
-  CHECK_EQ(check(R"({"id":"rt_00000001","name":"Push","entries":[],"tags":["x","x"]})"), std::string("tags repeats an item"));
-  CHECK_EQ(check(R"({"id":"rt_00000001","name":"Push","entries":[{"exerciseId":"a"},{"sets":[]}]})"), std::string("entries[1] is missing exerciseId"));
-  CHECK_EQ(check(R"({"id":"rt_00000001","name":"Push","entries":[{"exerciseId":"a","sets":[{"reps":0}]}]})"), std::string("entries[0].sets[0].reps is below 1"));
-  CHECK_EQ(check(R"({"id":"rt_00000001","name":"Push","entries":[{"exerciseId":"a","sets":[{"tempo":3}]}]})"), std::string("entries[0].sets[0] does not take tempo"));
-  CHECK_EQ(check(R"([])"), std::string("the input must be \"object\", not array"));
-}
-
 TEST(gym_ability_schema_check_validates_the_real_catalog_inputs) {
   const AbilityCatalog& catalog = gymCatalogs().at(2);
-  const Json::Value& routine = catalog.find("create_routine")->declaration.descriptor["inputSchema"];
-  CHECK_EQ(schemaViolation(routine, parse(R"({"id":"rt_00000001","name":"Push A","position":0,"entries":[{"exerciseId":"bench-press","sets":[{"reps":5,"weightKg":80}],"restSeconds":120}]})")).value_or(""), std::string(""));
-  CHECK_EQ(schemaViolation(routine, parse(R"({"id":"rt_00000001","name":"Push A","position":0,"entries":[{"exerciseId":"bench-press","sets":[]}]})")).value_or(""), std::string("entries[0].sets holds fewer than 1 items"));
-  const Json::Value& exercise = catalog.find("create_exercise")->declaration.descriptor["inputSchema"];
-  CHECK_EQ(schemaViolation(exercise, parse(R"({"id":"ex_00000001","name":"Pause bench","pattern":"nope","equipment":"barbell"})")).value_or(""),
+  const JsonSchema& routine = catalog.find("create_routine")->input;
+  CHECK_EQ(routine.violation(parse(R"({"id":"rt_00000001","name":"Push A","position":0,"entries":[{"exerciseId":"bench-press","sets":[{"reps":5,"weightKg":80}],"restSeconds":120}]})")).value_or(""), std::string(""));
+  CHECK_EQ(routine.violation(parse(R"({"id":"rt_00000001","name":"Push A","position":0,"entries":[{"exerciseId":"bench-press","sets":[]}]})")).value_or(""), std::string("entries[0].sets holds fewer than 1 items"));
+  const JsonSchema& exercise = catalog.find("create_exercise")->input;
+  CHECK_EQ(exercise.violation(parse(R"({"id":"ex_00000001","name":"Pause bench","pattern":"nope","equipment":"barbell"})")).value_or(""),
            std::string("pattern must be one of [\"squat\",\"hinge\",\"press\",\"pull\",\"carry\",\"core\",\"isolation\"]"));
+}
+
+// G-3's sentence is a gate refusal's text, so the check answers each served catalog's inputs byte for byte as it always
+// has: each input schema against probing values, alone and as every property's value, top level and nested in a list.
+// A catalog changed on purpose re-pins the digest.
+TEST(gym_ability_input_checks_answer_every_served_catalog_as_pinned) {
+  std::vector<Json::Value> probes;
+  for (const char* text : {"null", "true", "false", "0", "-1", "1.5", "2147483648", R"("")", R"("x")", R"("rt_00000001")",
+                           R"("bench-press")", "[]", "[1]", R"(["a","a"])", "{}", R"({"name":""})", R"({"name":"Push","entries":[]})",
+                           R"({"sessionId":"s"})", R"({"limit":0})", R"({"limit":1000})",
+                           R"({"entries":[{"exerciseId":"a","sets":[{"reps":0}]}]})", R"({"extra":1})"})
+    probes.push_back(parse(text));
+  std::string answers;
+  std::size_t count = 0;
+  for (int version : {1, 2, 3}) {
+    for (const Ability& ability : gymCatalogs().at(version).abilities()) {
+      const Json::Value& input = ability.declaration.descriptor["inputSchema"];
+      std::vector<Json::Value> values = probes;
+      for (const std::string& property : input["properties"].getMemberNames()) {
+        for (const Json::Value& probe : probes) {
+          Json::Value whole(Json::objectValue);
+          for (const Json::Value& required : input["required"]) whole[required.asString()] = probe;
+          whole[property] = probe;
+          values.push_back(whole);
+          Json::Value nested(Json::objectValue);
+          nested[property].append(whole);
+          values.push_back(nested);
+        }
+      }
+      for (const Json::Value& value : values) {
+        answers += "catalog/" + std::to_string(version) + " " + ability.name() + " " + sync::jcs(value) + " -> " +
+                   ability.input.violation(value).value_or("takes the shape") + "\n";
+        ++count;
+      }
+    }
+  }
+  CHECK_EQ(count, std::size_t(10296));
+  CHECK_EQ(sync::sha256(answers).hex(), std::string("0fc3ef228aca14f5247b69e8a8a99d95d55477c6fde42b5b027a738d048909df"));
 }

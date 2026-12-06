@@ -223,8 +223,7 @@ void bindValue(pqxx::params& params, const Json::Value& value) {
   if (value.isString()) { params.append(pgText(value.asString())); return; }
   if (value.isBool()) { params.append(value.asBool()); return; }
   if (value.isIntegral()) { params.append(value.asInt64()); return; }
-  if (value.isDouble()) { params.append(value.asDouble()); return; }
-  params.append(jcs(value));
+  params.append(value.asDouble());
 }
 
 }
@@ -332,6 +331,7 @@ void PgGymType::apply(SyncTxn& txn, const ScopeKey& scope, const std::vector<Row
       if (complex(type_.name, name)) continue;
       if (reg == row.lattice.f.end()) { add(col, fallback(type_.name, name)); continue; }
       if (type_.name == "set" && name == "weightKg") params.append(loadNumber(reg->second.value));
+      else if (jsonColumn(type_.name, field, name)) params.append(json(reg->second.value));
       else bindValue(params, reg->second.value);
       const std::string p = "$" + std::to_string(++index);
       add(col, instant(type_.name, name) ? "to_timestamp(" + p + "::numeric/1000)" : p + (jsonColumn(type_.name, field, name) ? "::jsonb" : ""));

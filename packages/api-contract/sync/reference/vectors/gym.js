@@ -684,15 +684,29 @@ function conversations() {
   const coachRow = (state, extra = {}) => rec('message', 'turn00000001', {
     stamp: s(T + 6), seq: 8, f: { threadId: 'thread000001', role: 'coach', replica: A.replica, state, at: T + 6, ...extra },
   });
+  // A turn's calls as every client writes them (gym/domain/coach-message.schema.json): context read, round read, refusal, create, counts.
+  const ROUND = 'Rk3mX9qLp2VwT8yZb4NcHA';
+  const NONE = { sessions: [], sets: [], weeks: [] };
+  const CONTEXT = { callId: 'context-list_sessions', name: 'list_sessions', input: {}, outcome: 'ok', created: [], read: { sessions: ['session0001'], sets: [], weeks: [1_759_708_800_000] } };
+  const CALLS = [
+    CONTEXT,
+    { callId: 'toolu_01', name: 'get_session', input: { sessionId: 'session0001' }, outcome: 'ok', created: [], read: { sessions: [], sets: ['set00000001'], weeks: [] }, round: ROUND },
+    { callId: 'toolu_02', name: 'share_log', outcome: 'not-offered', created: [], read: NONE, round: ROUND },
+    { callId: 'toolu_03', name: 'create_routine', input: { name: 'Lower B', entries: SQUAT }, outcome: 'ok', created: [{ t: 'routine', id: 'routine0002' }], read: NONE, round: ROUND },
+    { callId: 'toolu_04', name: 'list_sessions', input: {}, outcome: 'ok', created: [], read: { sets: 4, sessions: 2, weeks: 1 }, readTruncated: true, round: ROUND },
+  ];
+  const RECEIPT = { read: { sets: 5, sessions: 3, weeks: 2 }, results: [{ t: 'routine', id: 'routine0002' }], truncated: true };
   const RUNNING = coachRow('running');
   // Interrupted by another device after the turn began: its state register alone carries the later stamp.
   const INTERRUPTED = { ...RUNNING, f: { ...RUNNING.f, state: ['interrupted', s(T + 7)] } };
-  const COMPLETED = coachRow('completed', { text: 'Add 2.5 kg.', receipt: { reads: { sessions: ['session0001'] }, results: [] }, calls: [{ name: 'list_sessions' }] });
+  const COMPLETED = coachRow('completed', { text: 'Add 2.5 kg.', receipt: { read: { sets: 0, sessions: 1, weeks: 1 }, results: [] }, calls: [CONTEXT] });
   // The phone Coach's proposal, minted in the conversation: the ask door, no connection or agent.
   const LINKED = proposalRow('proposal002', 9, { threadId: 'thread000001', door: 'ask', connection: '', agent: '' });
   const conversation = (...rows) => base({ a: [THREAD, LIFTER, ...rows] });
   const coach = (stamp, values) => update('message', 'turn00000001', s(T + 6), stamp, values);
-  const ending = { state: 'completed', text: 'Add 2.5 kg.', receipt: { reads: { sessions: ['session0001'] }, results: [] }, calls: [{ name: 'list_sessions' }], truncated: false };
+  const ending = { state: 'completed', text: 'Add 2.5 kg.', receipt: RECEIPT, calls: CALLS, truncated: false };
+  const call = (changes) => ({ ...CALLS[1], ...changes });
+  const without = (field) => Object.fromEntries(Object.entries(CALLS[1]).filter(([name]) => name !== field));
   const turn = (lifter = {}, coachFields = {}) => gym([
     create('thread', 'thread000001', s(T + 6), { title: 'How heavy today?' }),
     create('message', 'lifter000001', s(T + 6), { threadId: 'thread000001', role: 'lifter', text: 'How heavy today?', at: T + 6, ...lifter }),
@@ -711,11 +725,46 @@ function conversations() {
     admitted('a message whose conversation is unknown is refused parent-dead', { state: base(), intent: gym([turn().d[1]]) }),
     admitted('a conversation created without its title is refused invalid', { state: base(), intent: gym([create('thread', 'thread000001', s(T + 6))]) }),
     admitted('a Coach answer beyond 128 KiB is refused invalid', { state: conversation(RUNNING), intent: gym([coach(s(T + 8), { text: 'a'.repeat(131_073) })]) }),
-    admitted('a receipt beyond 16 KiB of JCS is refused invalid', { state: conversation(RUNNING), intent: gym([coach(s(T + 8), { receipt: { reads: 'r'.repeat(16_400) } })]) }),
+    admitted('a receipt beyond 16 KiB of JCS is refused invalid', { state: conversation(RUNNING), intent: gym([coach(s(T + 8), {
+      receipt: { ...RECEIPT, results: Array.from({ length: 500 }, (_, i) => ({ t: 'note', id: `note${String(i).padStart(8, '0')}` })) },
+    })]) }),
     admitted('the writer ends its turn with its text, receipt, calls and truncation', { state: conversation(RUNNING), intent: gym([coach(s(T + 8), ending)]) }),
+    admitted('a Coach message\'s calls written as they run, each named by its round, are admitted', { state: conversation(RUNNING), intent: gym([coach(s(T + 7), { calls: CALLS.slice(0, 2) })]) }),
+    ...[
+      ['calls written as a JSON string are refused invalid', { calls: '[]' }],
+      ['a receipt written as a JSON string is refused invalid', { receipt: 'not json' }],
+      ['calls that are not a list are refused invalid', { calls: { 0: CALLS[0] } }],
+      ['a call without its outcome is refused invalid', { calls: [without('outcome')] }],
+      ['a call without its read is refused invalid', { calls: [without('read')] }],
+      ['a call whose outcome no client records is refused invalid', { calls: [call({ outcome: 'one-proposal' })] }],
+      ['a call carrying a field no client writes is refused invalid', { calls: [call({ text: 'Add 2.5 kg.' })] }],
+      ['a call whose read holds counts without readTruncated is refused invalid', { calls: [call({ read: { sets: 4, sessions: 2, weeks: 1 } })] }],
+      ['a call marked readTruncated whose read holds ids is refused invalid', { calls: [call({ readTruncated: true })] }],
+      ['a call whose read names a set by a number is refused invalid', { calls: [call({ read: { sessions: [], sets: [7], weeks: [] } })] }],
+      ['a call whose round is of another form is refused invalid', { calls: [call({ round: 'round-1' })] }],
+      ['a call that created a record of a type no ability creates is refused invalid', { calls: [call({ created: [{ t: 'session', id: 'session0009' }] })] }],
+      ['a call whose read names week 0 is refused invalid', { calls: [call({ read: { sessions: [], sets: [], weeks: [0] } })] }],
+      ['a call whose read names a week past 2^53 - 1 is refused invalid', { calls: [call({ read: { sessions: [], sets: [], weeks: [2 ** 53] } })] }],
+      ['a receipt without its results is refused invalid', { receipt: { read: RECEIPT.read } }],
+      ['a receipt whose read counts are negative is refused invalid', { receipt: { ...RECEIPT, read: { sets: -1, sessions: 0, weeks: 0 } } }],
+      ['a receipt whose read counts 2^31 is refused invalid', { receipt: { ...RECEIPT, read: { sets: 2 ** 31, sessions: 0, weeks: 0 } } }],
+      ['a receipt marked truncated false is refused invalid', { receipt: { ...RECEIPT, truncated: false } }],
+      ['a receipt carrying a field no client writes is refused invalid', { receipt: { ...RECEIPT, text: 'Add 2.5 kg.' } }],
+      ['a receipt result of a type no ability creates is refused invalid', { receipt: { ...RECEIPT, results: [{ t: 'session', id: 'session0009' }] } }],
+      // A pattern holds for the whole id: its `$` is the end of the text, never of a line.
+      ['a receipt result whose id ends in a line break is refused invalid', { receipt: { ...RECEIPT, results: [{ t: 'note', id: 'note0001\n' }] } }],
+    ].map(([name, values]) => admitted(name, { state: conversation(RUNNING), intent: gym([coach(s(T + 8), values)]) })),
+    admitted('a call whose read names week 2^53 - 1 and a receipt counting 2^31 - 1 are admitted', { state: conversation(RUNNING), intent: gym([coach(s(T + 8), {
+      calls: [call({ read: { sessions: [], sets: [], weeks: [2 ** 53 - 1] } })], receipt: { ...RECEIPT, read: { sets: 2 ** 31 - 1, sessions: 0, weeks: 0 } },
+    })]) }),
     admitted('a server-origin interrupted lands on a running Coach message', { state: conversation(RUNNING), origin: SERVER_A, intent: gym([coach(null, { state: 'interrupted' })]) }),
+    admitted('another replica of the account ends a stale running turn interrupted', { state: conversation(RUNNING), origin: { ...A, replica: 'rp_0000000000000000000000000000000b' },
+      intent: gym([coach(s(T + 9), { state: 'interrupted' })]) }),
+    // A sign-in's moved entries, an epoch change and a re-identify push the writer's own end under an id the message does not name.
+    admitted('a writer\'s end pushed by another replica of the account is admitted', { state: conversation(RUNNING), origin: { ...A, replica: 'rp_0000000000000000000000000000000b' },
+      intent: gym([coach(s(T + 8), ending)]) }),
     admitted('a writer terminal write is admitted over interrupted, whatever the stamps', { state: conversation(INTERRUPTED), intent: gym([coach(s(T + 5), ending)]) }),
-    ...[['state', 'interrupted'], ['text', 'Add 5 kg.'], ['receipt', {}], ['calls', []]].map(([field, value]) =>
+    ...[['state', 'interrupted'], ['text', 'Add 5 kg.'], ['receipt', RECEIPT], ['calls', []]].map(([field, value]) =>
       admitted(`a write of ${field} after the writer ended its turn is refused message-final`, { state: conversation(COMPLETED), intent: gym([coach(s(T + 9), { [field]: value })]) })),
     admitted('a server-origin interrupted after the writer ended its turn is refused message-final', { state: conversation(COMPLETED), origin: SERVER_A, intent: gym([coach(null, { state: 'interrupted' })]) }),
     admitted('truncated stays writable after the writer ended its turn', { state: conversation(COMPLETED), intent: gym([coach(s(T + 9), { truncated: true })]) }),

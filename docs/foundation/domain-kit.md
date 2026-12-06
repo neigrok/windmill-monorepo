@@ -34,7 +34,7 @@ reader, action and plan addresses one scope; an act composes ordered scoped plan
   checks, drop positions, holds, retires, folding and the write map stay in the engine (engine §7).
   Quantum rounding and text measures are `SyncCore`'s `Quantum` and `MeasureUnit`, which the kit calls
   (ER-11).
-- **Lifecycle.** Sign-in, sign-out, lineage decisions, leaving the app and the Coach turn wire are
+- **Lifecycle.** Sign-in, sign-out, lineage decisions, leaving the app and the Coach turn are
   driven by the app shell through the engine.
 - **Product rules.** A product's rules, copy and derived reads are the product's, beside its code.
 

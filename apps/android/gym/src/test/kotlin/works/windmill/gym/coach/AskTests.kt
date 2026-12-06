@@ -6,7 +6,6 @@ import works.windmill.gym.R
 import org.robolectric.annotation.Config
 import org.robolectric.RobolectricTestRunner
 import org.junit.runner.RunWith
-import works.windmill.gym.coach.turn.contextCallPrefix
 import works.windmill.gym.coach.turn.CoachTurnFault
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,6 +15,7 @@ import org.junit.Test
 import works.windmill.gym.coach.turn.CoachTurnRefusal
 import works.windmill.gym.coach.turn.TurnPhone
 import works.windmill.gym.domain.coach.AbilityCall
+import works.windmill.gym.domain.coach.CallKey
 import works.windmill.gym.domain.coach.AbilityRefusal
 import works.windmill.gym.domain.coach.MessageState
 import works.windmill.gym.domain.coach.ReadServed
@@ -61,7 +61,7 @@ class AskTests {
         assertEquals("Read 1 workout · 1 week", coachReply(read = ReadTally(sets = 1, sessions = 1, weeks = 1), calls = listOf(said("get_stats"), said("list_notes"))).readLine.spelled())
         assertEquals("Read your movement history", coachReply(read = ReadTally(sets = 9, weeks = 2), calls = listOf(said("list_notes"), said("get_stats"))).readLine.spelled())
         assertEquals("Read your notes · read your program", coachReply(calls = listOf(said("list_notes"), said("list_routines"))).readLine.spelled())
-        val phoneReads = listOf("list_sessions", "list_notes", "list_exercises", "list_routines").map { said(it).copy(callId = contextCallPrefix + it) }
+        val phoneReads = listOf("list_sessions", "list_notes", "list_exercises", "list_routines").map { said(it).copy(key = CallKey(null, "context-$it")) }
         val theyAll = "Read your recent workouts · read your notes · read your movement list · read your program"
         assertEquals("Read nothing from your log", coachReply(calls = phoneReads, logStood = false).readLine.spelled())
         assertEquals(theyAll, coachReply(calls = phoneReads, logStood = true).readLine.spelled())
@@ -138,13 +138,17 @@ class AskTests {
         assertEquals(null, said("summon_lightning").phrase)
         assertTrue(reply.calls.none { it.seatRefused })
         assertTrue(said("save_note", AbilityCall.Outcome.Refused(AbilityRefusal.seatRequired)).seatRefused)
+        assertEquals("a model call under a context read's id is Coach's own", listOf(true, false),
+            listOf(null, "round00000000000000001").map { said("list_notes").copy(key = CallKey(it, "context-list_notes")).phoneRead })
+        assertEquals("a context read is named for its own ability, and nothing beside it", listOf(false, false, false),
+            listOf("context-list_sessions", "context-list_notes2", "context-").map { said("list_notes").copy(key = CallKey(null, it)).phoneRead })
     }
 
     @Test
     fun anAnswersReceiptSumsWhatItsCallsReadAndARefusedCallCountsNothing() {
         val routine = RecordRef(Gym.Types.routine, RecordID("rt_00000001"))
         val call = { name: String, outcome: AbilityCall.Outcome, read: RecordedRead, created: List<RecordRef> ->
-            AbilityCall("toolu_$name", name, null, outcome, created, read)
+            AbilityCall(CallKey("round00000000000000001", "toolu_$name"), name, null, outcome, created, read)
         }
         val served = ReadServed.decode(Json.objectOf("sessions" to Json.Arr(listOf(Json.of("session01"))), "sets" to Json.Arr(emptyList()), "weeks" to Json.Arr(listOf(Json.of(1_785_000_000_000L)))))
         assertEquals(CoachReceipt(ReadTally(sets = 3, sessions = 1, weeks = 1), listOf(routine)), CoachReceipt(listOf(

@@ -1,7 +1,7 @@
 #include "products/gym/adapters/mcp/GymToolCatalog.h"
 
+#include "platform/adapters/json/JsonSchema.h"
 #include "platform/domain/sync/Jcs.h"
-#include "products/gym/coach/AbilityCatalog.h"
 #include "test/testing.h"
 
 #include <map>
@@ -109,9 +109,10 @@ TEST(gym_catalog_derived_result_metrics_admit_explicit_null) {
   const auto expected = sync::parseJson(R"({"type":["number","null"]})");
   for (const auto& schema : metrics) {
     CHECK_EQ(schema, expected);
-    CHECK_FALSE(coach::schemaViolation(schema, Json::Value()).has_value());
-    CHECK_FALSE(coach::schemaViolation(schema, Json::Value(123.45)).has_value());
-    CHECK(coach::schemaViolation(schema, Json::Value("unavailable")).has_value());
+    const JsonSchema metric(schema);
+    CHECK_FALSE(metric.violation(Json::Value()).has_value());
+    CHECK_FALSE(metric.violation(Json::Value(123.45)).has_value());
+    CHECK(metric.violation(Json::Value("unavailable")).has_value());
   }
 }
 

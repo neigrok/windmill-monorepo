@@ -549,8 +549,9 @@ the pass as `Authorization: Bearer <pass>`, the WebSocket as §6.6 says, and ans
 - A field this section does not name is refused, so nothing a caller writes passes to a provider
   unread. Also refused as `invalid_request`: a provider-hosted tool, a document or file part, an
   image by URL, a sampling parameter, a forced tool choice, more than `MAX_IMAGES` images or one that
-  is not JPEG or PNG, a body nested deeper than `MAX_JSON_DEPTH`, and a `tool` message that does not
-  answer every `toolCall` of the assistant message before it and nothing else.
+  is not JPEG or PNG, a body nested deeper than `MAX_JSON_DEPTH`, a tool or `toolCall` name outside
+  `^[A-Za-z0-9_-]{1,64}$`, a `toolCall` id empty or longer than 128 bytes, and a `tool` message
+  that does not answer every `toolCall` of the assistant message before it and nothing else.
 - An image part holds the picture's bytes as above, or `{"picture": "<pictureId>"}`, naming a
   picture the caller uploaded (§6.7).
 - `tools[].input` is a JSON Schema. `tools[].strict`, default `true`, sends the tool to the provider
@@ -577,7 +578,7 @@ the service sends a comment line after every `HEARTBEAT` without one.
 |---|---|
 | `started` | `{callId, served, maxTokens}`: the class serving the call and the output cap admission chose |
 | `text` | `{delta}` |
-| `toolCall` | `{id, name, input}`, whole, once its input is complete and parses |
+| `toolCall` | `{id, name, input}`, whole, once its input is complete and parses, for a call the next request can carry back |
 | `ended` | `{stop, message, charged, allowance}` |
 | `failed` | `{code, charged, allowance}` |
 
@@ -585,13 +586,19 @@ the service sends a comment line after every `HEARTBEAT` without one.
   provider refused to answer).
 - A caller acts on a tool call only after `ended` with `stop: tool_calls`. A `toolCall` event before
   that says what the model is doing and promises nothing.
+- The service delivers only a tool call the next request can carry back: its id and name are ones
+  a request takes, and its input nests at most `MAX_JSON_DEPTH` − 6 levels, the six the next request
+  holds it in. An answer holding any other tool call, whole or cut short by the output cap, sends
+  no event for that call or after it and ends `failed` with `provider_failed`, settled from its
+  usage (§7).
 - `message` is the assistant message to append, with its `carry`. It holds whole parts only: a tool
   call the output cap cut short is left out.
 - `charged` is what the call cost its principal, and null when the settlement could not be written
   before the answer was due (§5.4).
 - `failed` carries `provider_rejected` when the provider refused the request as malformed,
   `provider_unavailable` when it was unreachable or busy, and `provider_failed` when the provider
-  began and its answer did not arrive whole, or it stopped for a reason §8 does not map.
+  began and its answer did not arrive whole, stopped for a reason §8 does not map, passed a bound
+  (§8.1) or held a tool call the service does not deliver.
 
 An answer that breaks, or arrives without a `code`, as an answer cut by the network edge does, means
 one thing to a caller: ask for the same `callId` again (§6.4).
@@ -908,7 +915,7 @@ Where a dispatched call ends:
 | No byte of the request was written, or the provider answered an error status before any event | `unconsumed` | `failed`: `provider_rejected` for a refused request, else `provider_unavailable` |
 | The answer arrived whole and its usage is missing or cannot be priced | `assumed` | `ended`, charged its reservation |
 | Anything else: the stream broke, the reply could not be read, the time ran out | `assumed` | `failed`, `provider_failed` |
-| The provider stopped for a reason §8 does not map, or the answer passed a bound (§8.1) and the rest of its stream stated its usage | `settled` from its usage | `failed`, `provider_failed` |
+| The provider stopped for a reason §8 does not map, or the answer passed a bound (§8.1) or held a tool call §6.2 does not deliver, and the rest of its stream stated its usage | `settled` from its usage | `failed`, `provider_failed` |
 | The settlement could not be written within `SETTLE_RETRY` | `settled` once the database returns | `ended`, `charged` null |
 | The ledger refused the settlement `SETTLE_REFUSALS` times | `assumed` | `ended`, charged its reservation |
 | The service stopped mid-call | `assumed`, by the sweep | the connection closes |
@@ -992,6 +999,15 @@ principal.
   tokenizer of Claude 4.7 and later), code and a tool's input are ASCII text alike, and a CJK
   character is 3 bytes of UTF-8 and an emoji 4, so an answer keeps well under 8 bytes a token. 32 a
   token is four times that, and the 16 KiB base holds the blocks' starts beside a short answer.
+- A tool call is judged by §6.2's rule when its block stops, its input by its bytes before they are
+  parsed. A frame nested deeper than a tool's input may be, plus the event and its `content_block`
+  around it, is not parsed; the adapter reads only its event name and the type of the block it
+  starts. A `content_block_start` of a `tool_use` block, whose input is the one thing that nests
+  that deep, is read as a call past the bound. Any other such frame is one the provider broke: the
+  answer fails `provider_failed` as a protocol fault and counts toward `provider.failing` (§10).
+  From a call the service does not deliver, or past a frame it does not parse, the adapter keeps
+  and passes on nothing more of the answer and reads the rest of its stream for its usage and stop
+  reason, as past a bound.
 - With `cache` on, it places a five-minute cache breakpoint after the tools and system prompt and one
   at the end of the conversation so far, and no other kind.
 - Each model in the tier table has a profile saying how it takes reasoning and effort; the adapter
@@ -1130,8 +1146,10 @@ Configuration, with the values the service ships with:
   reason read from the provider's error body and mapped to a fixed list (`schema_too_complex`,
   `too_many_strict_tools`, `too_many_optional_parameters`, `too_many_union_parameters`,
   `schema_unsupported`, `prompt_too_long`, `max_tokens`, `invalid_request_other`,
-  `request_too_large`, `unparsed`). The provider's error text is never kept. A text call's line,
-  and the line of a refusal that follows its count, add `count_door` when the input count did not
+  `request_too_large`, `unparsed`). The provider's error text is never kept. A text call that held a
+  tool call the service does not deliver (§6.2) adds `tool_fault`: `tool_depth`, `tool_id_length`
+  or `tool_name`; never the name the model wrote or its input. A text call's line, and the line of
+  a refusal that follows its count, add `count_door` when the input count did not
   come from the provider's first answer (§8.1). A `busy` or `rate_limited` refusal after the count
   and before admission has no line of its own, so its `count_door` is not recorded; it is counted
   with the others below; a refusal for the answers being read is one of these. A call refused `busy`
@@ -1168,8 +1186,9 @@ Configuration, with the values the service ships with:
 - Reported to Sentry under a static name, as errors: a failed admission, withdrawal or settlement
   transaction, a settlement's or a correction's excess, a call that ended `assumed`, a call the
   sweep cannot end, a provider that refused the service's key or account, an answer that passed a
-  bound (`provider.text` `answer_bound`, §8.1), a binding the issuer contradicted, an owner grant
-  refused at the cap, a threshold crossing that cannot be read, and a tier table or price book that
+  bound (`provider.text` `answer_bound`, §8.1), an answer that held a tool call the service does not
+  deliver (`provider.text` with its `tool_fault` as the code, §6.2), a binding the issuer
+  contradicted, an owner grant refused at the cap, a threshold crossing that cannot be read, and a tier table or price book that
   does not load at start. A storage failure names its `cause`: one of `connection`, `restarting`,
   `saturated`, `pool_timeout`, `statement_timeout`, `lock_timeout`, `serialization`, `deadlock`,
   `read_only`, `deadline`, `lock_not_held`, `decode`, `row_not_found`, `protocol`, `configuration`,
@@ -1185,10 +1204,10 @@ Configuration, with the values the service ships with:
   in the last `PROVIDER_TROUBLE_WINDOW`: a text call when its answer ends, a live session when it
   ends or when its provider session does not open. When at least `PROVIDER_TROUBLE_CALLS` ended and
   at least `PROVIDER_TROUBLE_PERCENT` of them ended `provider_unavailable` or `provider_failed`, an
-  answer past a bound not among them since the bound is the service's, it is reported, and again at
-  most once a window while that lasts; a single success resets nothing (R-15). A call whose end is
-  stamped before the last one counted, as calls ending at once on several threads are, counts at the
-  last one's time.
+  answer past a bound or holding a tool call the service does not deliver not among them since those
+  bounds are the service's, it is reported, and again at most once a window while that lasts; a
+  single success resets nothing (R-15). A call whose end is stamped before the last one counted, as
+  calls ending at once on several threads are, counts at the last one's time.
 - An expected refusal is a log line and never an Issue.
 - Nothing logs or reports content (INV-13), a pass, a principal's id, a caller's `callId`, a
   provider key, the internal doors' secrets, the key that seals `carry`, or a provider's error text,

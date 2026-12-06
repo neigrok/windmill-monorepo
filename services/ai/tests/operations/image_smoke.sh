@@ -79,12 +79,13 @@ stage='ledger-start'
 docker network create --internal "$name" > /dev/null
 docker run -d --pull never --name "$ledger" --network "$name" --network-alias ledger \
   -e POSTGRES_PASSWORD="${marker}_database" postgres:16 > "$scratch/ledger-start.log" 2>&1
+# Over TCP: the image's first-run server listens on its socket alone, then restarts.
 for _ in $(seq 1 30); do
   [[ $(date +%s) -lt "$deadline" ]]
-  docker exec "$ledger" pg_isready -U postgres > /dev/null 2>&1 && break
+  docker exec "$ledger" pg_isready -h 127.0.0.1 -U postgres > /dev/null 2>&1 && break
   sleep 1
 done
-docker exec "$ledger" pg_isready -U postgres > /dev/null
+docker exec "$ledger" pg_isready -h 127.0.0.1 -U postgres > /dev/null
 docker exec "$ledger" psql -U postgres -v ON_ERROR_STOP=1 \
   -c "CREATE ROLE windmill_ai LOGIN PASSWORD '${marker}_database'" \
   -c 'CREATE DATABASE windmill_ai OWNER windmill_ai' > "$scratch/provision.log" 2>&1

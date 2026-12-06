@@ -2,6 +2,8 @@
 
 #include "products/gym/domain/Proposal.h"
 
+#include "platform/adapters/json/JsonSchema.h"
+#include "platform/application/WriteObservation.h"
 #include "platform/domain/sync/Digest.h"
 #include "platform/domain/sync/Jcs.h"
 #include "platform/domain/sync/TextMerge.h"
@@ -114,6 +116,8 @@ bool writerEnded(const Row& message) {
 }
 constexpr std::array<const char*, 5> kCoachRegisters{"replica", "state", "truncated", "receipt", "calls"};
 constexpr std::array<const char*, 4> kFinalRegisters{"state", "text", "receipt", "calls"};
+// What the admission's line names a refusal of a Coach message's calls or receipt by, so those refusals can be counted.
+const WriteMetadataField kShapeRule{"rule", {"coach-message-shape"}};
 
 std::vector<Delta> staleClose(const GymFacts& facts, Ms now) {
   for (const Row& row : facts.rows) {
@@ -388,6 +392,9 @@ GymOutcome settleWorkoutProposal(bool apply, const std::string& id, const GymFac
 }
 
 }
+
+// The shapes a Coach message's calls and receipt take, as every client writes them (gym/domain/coach-message.schema.json).
+std::string_view coachMessageSchemaText();
 
 std::vector<Delta> checkGym(const GymFacts& facts, const std::vector<Change>& changes, const Intent& intent, bool server, Ms now) {
   const std::map<std::string, std::vector<std::string>> authored{
@@ -666,18 +673,23 @@ std::vector<Delta> checkGym(const GymFacts& facts, const std::vector<Change>& ch
     }
     if (after.t == "message") {
       if (!after.alive()) continue;
-      std::set<std::string> written;
+      Json::Value written(Json::objectValue);
       for (const Delta& delta : intent.d) {
         if (delta.t != "message" || delta.id != after.id) continue;
-        for (const auto& [field, reg] : delta.lattice.f) written.insert(field);
+        for (const auto& [field, reg] : delta.lattice.f) written[field] = reg.value;
       }
       if (created(change) && (value(&after, "role").isNull() || value(&after, "at").isNull())) throw Refusal(code::invalid);
       if (value(&after, "role") == "lifter") {
-        for (const char* field : kCoachRegisters) if (written.contains(field)) throw Refusal(code::invalid);
+        for (const char* field : kCoachRegisters) if (written.isMember(field)) throw Refusal(code::invalid);
         if (value(&after, "text").asString().size() > kMaxQuestionBytes) throw Refusal(code::invalid);
       } else if (created(change) && value(&after, "replica").isNull()) throw Refusal(code::invalid);
+      static const JsonSchema shapes{parseJson(coachMessageSchemaText())};
+      if (shapes.violation(written)) {
+        labelCurrentWrite(kShapeRule, "coach-message-shape");
+        throw Refusal(code::invalid);
+      }
       if (!change.wasAlive() || !writerEnded(*change.stored)) continue;
-      for (const char* field : kFinalRegisters) if (written.contains(field)) throw Refusal("message-final");
+      for (const char* field : kFinalRegisters) if (written.isMember(field)) throw Refusal("message-final");
       continue;
     }
     if (after.t != "proposal" || !created(change)) continue;

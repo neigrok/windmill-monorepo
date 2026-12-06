@@ -101,6 +101,25 @@ import SyncCore
     }
   }
 
+  // Credentials this phone cannot read ask no pass: the failure is reported as theirs, never as the door's transport, and
+  // a seat changing under them goes on as the seat's change.
+  @Test func credentialsThePhoneCannotReadAskNoPass() async throws {
+    struct Unreadable: Error {}
+    let profile = try AiPolicyTests.profile()
+    for (thrown, expected) in [(Unreadable() as any Error, ["ai-pass/credentials"]), (HostFailure.staleSeat, [])] {
+      let diagnostics = PolicyDiagnostics()
+      let transport = ValidationTransport([ValidationTransport.pass()])
+      let client = ServiceAiClient(transport: transport, clock: PolicyClock(), diagnostics: diagnostics, credentials: { _ in throw thrown })
+      var failed: [String?] = []
+      do { _ = try await client.allowance(profile: profile, seat: Seat(kind: .anon, key: "seat")); Issue.record("Read without credentials") }
+      catch let failure as AiFailure { failed = [failure.source.rawValue, failure.code] }
+      catch is HostFailure { failed = ["seat"] }
+      #expect(failed == (expected.isEmpty ? ["seat"] : ["pass", "invalid-answer"]))
+      #expect(diagnostics.reports == expected)
+      #expect(transport.requests.isEmpty)
+    }
+  }
+
   // A pass door with no AI (its 404) and a service too busy to read the allowance are clean refusals of an allowance read,
   // not defects: neither is reported, and each keeps the source and code a product's table reads.
   @Test func anAllowanceReadKeepsAPassDoorWithNoAiApartFromABusyService() async throws {

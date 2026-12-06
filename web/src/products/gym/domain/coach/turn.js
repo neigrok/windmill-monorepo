@@ -22,13 +22,17 @@ import { AbilityCall, CoachMessage, CoachMessageValue, CoachRules, CoachThread, 
 /** @typedef {{ thread: Id<CoachThreadValue>, lifter: Id<CoachMessageValue>, coach: Id<CoachMessageValue> }} Turn */
 
 const MESSAGE_ID = /^[A-Za-z0-9_-]{8,58}$/u;
-const CALL_ID = /^[A-Za-z0-9_-]{22}$/u;
 
-/** @param {Id<any>} id @returns {GymRefusal} */
-function gone(id) { return GymRefusals.ofRefused(new Refused('unknown-record', id.ref, null, 'predicted')); }
-
-/** @param {string} code @param {Id<any> | null} id @returns {GymRefusal} */
-function predicted(code, id) { return GymRefusals.ofRefused(new Refused(code, id?.ref ?? null, null, 'predicted')); }
+// What the Coach records refuse a write of a turn with (gym Coach on the AI service §4.4): a record gone, a message its
+// writer ended, and a message whose calls or receipt this build cannot read, which no write may build on.
+export const TurnRefusals = Object.freeze({
+  /** @param {Id<any>} id @returns {GymRefusal} */
+  gone: (id) => GymRefusals.ofRefused(new Refused('unknown-record', id.ref, null, 'predicted')),
+  /** @param {Id<any>} id @returns {GymRefusal} */
+  final: (id) => GymRefusals.ofRefused(new Refused('message-final', id.ref, null, 'predicted')),
+  /** @param {Id<any> | null} id @returns {GymRefusal} */
+  unreadable: (id) => GymRefusals.ofRefused(new Refused('coach-message-unreadable', id?.ref ?? null, null, 'predicted')),
+});
 
 // The mark (Coach engine D-6, gym Coach on the AI service §4.4): `runningTurn`, the Coach message this browser's turn
 // writes, and `runningRound`, `{message, callId, bytesBefore}`, the round in flight. A round counts only when it names
@@ -59,6 +63,12 @@ export class Mark {
     plan.device(Mark.roundKey, null);
   }
 
+  // A turn's end lets go of the mark, unless the mark names another turn.
+  /** @param {Plan} plan @param {Id<CoachMessageValue>} message */
+  release(plan, message) {
+    if (this.turnId === null || this.names(message)) this.clear(plan);
+  }
+
   /** @param {Reader} read */
   static read(read) {
     const turn = read.device(Mark.turnKey);
@@ -67,7 +77,7 @@ export class Mark {
     if (row === null) return new Mark(turnId, null, false);
     const round = row !== null && typeof row === 'object' && !Array.isArray(row) ? row : {};
     const shaped = Object.keys(round).length === 3 && round.message === turnId && turnId !== null
-      && typeof round.callId === 'string' && CALL_ID.test(round.callId)
+      && typeof round.callId === 'string' && CoachRules.roundId.test(round.callId)
       && Number.isSafeInteger(round.bytesBefore) && /** @type {number} */ (round.bytesBefore) >= 0 && /** @type {number} */ (round.bytesBefore) <= 131_072;
     return new Mark(turnId, shaped ? { callId: /** @type {string} */ (round.callId), bytesBefore: /** @type {number} */ (round.bytesBefore) } : null, true);
   }
@@ -110,7 +120,7 @@ export class OpenTurn {
 
   /** @param {ReturnType<OpenTurn['load']>} loaded @param {IDSource} ids */
   decide(loaded, ids) {
-    if (this.thread !== null && loaded.thread === null) return Decision.refuse(gone(this.thread));
+    if (this.thread !== null && loaded.thread === null) return Decision.refuse(TurnRefusals.gone(this.thread));
     const bytes = lengthIn('bytes', this.question);
     if (bytes > CoachRules.maxQuestionBytes) {
       throw new Violation(CoachRules.question, new Path('text'), { kind: 'tooLong', max: CoachRules.maxQuestionBytes, unit: 'bytes', measured: bytes });
@@ -140,7 +150,8 @@ export function writersOwn(message, replica, mark) {
   return !MessageStates.isWritersTerminal(message.state);
 }
 
-// The answer as it streams: this replica's Coach message takes the text so far, until its writer ends it.
+// The answer as it streams: this replica's Coach message takes the text so far as it holds an answer, until its writer
+// ends it, and `truncated` in the write that first holds the text cut, never false.
 export class StreamTurnText {
   scope = CoachMessage.scope;
   refusals = GymRefusals;
@@ -159,10 +170,13 @@ export class StreamTurnText {
   /** @param {ReturnType<StreamTurnText['load']>} loaded @param {IDSource} ids */
   decide(loaded, ids) {
     const streaming = loaded.message?.isCoach ? loaded.message : null;
-    if (streaming === null) return Decision.refuse(gone(this.message));
-    if (!writersOwn(streaming, loaded.replica, loaded.mark) || streaming.text === this.text) return Decision.unchanged(null);
+    if (streaming === null) return Decision.refuse(TurnRefusals.gone(this.message));
+    const held = CoachRules.held(this.text);
+    const kept = streaming.with({ text: held.text, truncated: streaming.truncated || held.truncated });
+    const fields = /** @type {const} */ (['text', 'truncated']).filter((field) => kept[field] !== streaming[field]);
+    if (!writersOwn(streaming, loaded.replica, loaded.mark) || fields.length === 0) return Decision.unchanged(null);
     const plan = new Plan();
-    plan.update(new Valid(streaming.with({ text: this.text }), loaded.moment, ['text']), { fields: ['text'] });
+    plan.update(new Valid(kept, loaded.moment, fields), { fields });
     return Decision.write(plan, null);
   }
 }
@@ -174,7 +188,7 @@ export class BeginRound {
 
   /** @param {Id<CoachMessageValue>} message @param {string} callId @param {number} bytesBefore */
   constructor(message, callId, bytesBefore) {
-    precondition(CALL_ID.test(callId), 'a round is named by a call id of 22 characters');
+    precondition(CoachRules.roundId.test(callId), 'a round is named by a call id of 22 characters');
     precondition(Number.isSafeInteger(bytesBefore) && bytesBefore >= 0 && bytesBefore <= 131_072, 'a round starts within the text bound');
     this.message = message;
     this.callId = callId;
@@ -186,8 +200,8 @@ export class BeginRound {
 
   /** @param {ReturnType<BeginRound['load']>} loaded @param {IDSource} ids */
   decide(loaded, ids) {
-    if (!loaded.message?.isCoach) return Decision.refuse(gone(this.message));
-    if (!writersOwn(loaded.message, loaded.replica, loaded.mark) || !loaded.mark.names(this.message)) return Decision.refuse(predicted('message-final', this.message));
+    if (!loaded.message?.isCoach) return Decision.refuse(TurnRefusals.gone(this.message));
+    if (!writersOwn(loaded.message, loaded.replica, loaded.mark) || !loaded.mark.names(this.message)) return Decision.refuse(TurnRefusals.final(this.message));
     if (loaded.mark.callId === this.callId && loaded.mark.textBytesBeforeRound === this.bytesBefore) return Decision.unchanged(null);
     const plan = new Plan();
     plan.device(Mark.roundKey, { message: this.message.record, callId: this.callId, bytesBefore: this.bytesBefore });
@@ -195,8 +209,11 @@ export class BeginRound {
   }
 }
 
-// gym Coach §4.4, §4.5: the terminal state, the whole text, `truncated` and the receipt the calls derive in one write,
-// with the mark cleared unless it names another turn. A turn its writer already ended is final.
+// gym Coach §4.4, §4.5: the terminal state, the whole text as the message holds an answer, `truncated` and the receipt the
+// calls derive in one write, with the mark cleared unless it names another turn. A turn its writer already ended is final.
+// An answer past the text's bound ends cut at it and `truncated`, in the state it would have ended in, and a message that
+// holds `truncated` keeps it. A receipt is derived from calls the message can read, so a message whose calls or receipt
+// this build cannot read takes no end but `FailTurn`'s.
 export class EndTurn {
   scope = CoachMessage.scope;
   refusals = GymRefusals;
@@ -217,17 +234,45 @@ export class EndTurn {
   /** @param {Plan} plan @param {CoachMessageValue} running @param {MessageState} state @param {string} text @param {boolean} truncated @param {import('../../../../platform/domain-kit/time.js').Moment} moment */
   static write(plan, running, state, text, truncated, moment) {
     const written = ['state', 'text', 'receipt', 'truncated'];
-    plan.update(new Valid(running.with({ state, text, truncated, receipt: AbilityCall.receipt(running.calls) }), moment, written), { fields: written });
+    const held = CoachRules.held(text);
+    plan.update(new Valid(running.with({ state, text: held.text, truncated: truncated || running.truncated || held.truncated,
+      receipt: AbilityCall.receipt(running.calls) }), moment, written), { fields: written });
   }
 
   /** @param {ReturnType<EndTurn['load']>} loaded @param {IDSource} ids */
   decide(loaded, ids) {
     const running = loaded.message?.isCoach ? loaded.message : null;
-    if (running === null) return Decision.refuse(gone(this.message));
+    if (running === null) return Decision.refuse(TurnRefusals.gone(this.message));
     if (MessageStates.isWritersTerminal(running.state)) return Decision.unchanged(null);
+    if (running.callsUnreadable) return Decision.refuse(TurnRefusals.unreadable(this.message));
     const plan = new Plan();
     EndTurn.write(plan, running, this.state, this.text ?? running.text, this.truncated, loaded.moment);
-    if (loaded.mark.turnId === null || loaded.mark.names(this.message)) loaded.mark.clear(plan);
+    loaded.mark.release(plan, this.message);
+    return Decision.write(plan, null);
+  }
+}
+
+// A turn whose own end the store refused ends `failed` all the same: its state alone, which no rule refuses and which
+// reads none of its calls, with the mark cleared unless it names another turn, so no turn stays running because a write
+// of its own was refused. A turn its writer already ended is final.
+export class FailTurn {
+  scope = CoachMessage.scope;
+  refusals = GymRefusals;
+
+  /** @param {Id<CoachMessageValue>} message */
+  constructor(message) { this.message = message; }
+
+  /** @param {Reader} read */
+  load(read) { return { message: read.repository(CoachMessage).find(this.message, 'drawn'), moment: read.moment, mark: Mark.read(read) }; }
+
+  /** @param {ReturnType<FailTurn['load']>} loaded @param {IDSource} ids */
+  decide(loaded, ids) {
+    const running = loaded.message?.isCoach ? loaded.message : null;
+    if (running === null) return Decision.refuse(TurnRefusals.gone(this.message));
+    if (MessageStates.isWritersTerminal(running.state)) return Decision.unchanged(null);
+    const plan = new Plan();
+    plan.update(new Valid(running.with({ state: 'failed' }), loaded.moment, ['state']), { fields: ['state'] });
+    loaded.mark.release(plan, this.message);
     return Decision.write(plan, null);
   }
 }
@@ -463,8 +508,6 @@ function drawnMessages(read) {
   });
 }
 
-const messageUnreadable = predicted('coach-message-unreadable', null);
-
 // The picture rows no message claims: a conversation deleted elsewhere, or a tab closed between `KeepPicture` and
 // `OpenTurn`. A replica behind its log cannot tell a message gone from one not yet arrived, so it forgets nothing; a
 // message this build cannot read holds the sweep, which refuses and forgets nothing until the next pass.
@@ -484,7 +527,7 @@ export class ForgetUnclaimedPictures {
 
   /** @param {ReturnType<ForgetUnclaimedPictures['load']>} loaded @param {IDSource} ids */
   decide(loaded, ids) {
-    if (loaded.unreadable) return Decision.refuse(messageUnreadable);
+    if (loaded.unreadable) return Decision.refuse(TurnRefusals.unreadable(null));
     const unclaimed = loaded.rows.filter((key) => !loaded.claimed.has(key));
     if (unclaimed.length === 0) return Decision.unchanged(null);
     const plan = new Plan();
@@ -494,8 +537,9 @@ export class ForgetUnclaimedPictures {
 }
 
 // A seat change ends this replica's running turn `interrupted` (Coach engine §5), in the write that clears the mark, so the
-// account's record carries the end. Run on the account's replica as the sign-out begins; it forgets nothing else, so a
-// sign-out cancelled afterwards loses no picture. It answers whether it ended a turn.
+// account's record carries the end, as `EndTurn` writes it from the text and `truncated` the message holds, and refuses
+// it as `EndTurn` does. Run on the account's replica as the sign-out begins; it forgets nothing else, so a sign-out
+// cancelled afterwards loses no picture. It answers whether it ended a turn.
 export class EndTurnAtSignOut {
   scope = CoachMessage.scope;
   refusals = GymRefusals;
@@ -510,8 +554,9 @@ export class EndTurnAtSignOut {
   /** @param {ReturnType<EndTurnAtSignOut['load']>} loaded @param {IDSource} ids */
   decide(loaded, ids) {
     if (loaded.running === null) return Decision.unchanged(false);
+    if (loaded.running.callsUnreadable) return Decision.refuse(TurnRefusals.unreadable(loaded.running.id));
     const plan = new Plan();
-    EndTurn.write(plan, loaded.running, 'interrupted', loaded.running.text, loaded.running.truncated, loaded.moment);
+    EndTurn.write(plan, loaded.running, 'interrupted', loaded.running.text, false, loaded.moment);
     loaded.mark.clear(plan);
     return Decision.write(plan, true);
   }

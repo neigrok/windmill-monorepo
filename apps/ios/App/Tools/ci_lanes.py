@@ -32,7 +32,7 @@ SMOKE = {
 # and SyncProbe's build and tests' 3.
 FULL = {
     "gym-journal": [
-        "GymWorkoutFlowTests", "GymIntegrationFlowTests", "GymCoachFlowTests", "GymAnonymousCoachFlowTests",
+        "GymWorkoutFlowTests", "GymIntegrationFlowTests", "GymCoachFlowTests", "GymAnonymousCoachFlowTests", "GymCoachIntegrationFlowTests",
         "GymRecoveryFlowTests", "WorkoutActivityFlowTests", "WorkoutOutsideFlowTests", "JournalFlowTests",
         "JournalIntegrationFlowTests", "JournalTalkFlowTests", "JournalTalkIntegrationFlowTests", "JournalEchoFlowTests",
     ],

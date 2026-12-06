@@ -8,7 +8,7 @@ const { GymProduct } = await import('../../../../../packages/api-contract/sync/r
 const { Id } = await import('../../../../src/platform/domain-kit/entities.js');
 const { registry } = await import('../../../../src/platform/sync/schema.js');
 const { CoachMessage, CoachThread } = await import('../../../../src/products/gym/domain/coach/conversation.js');
-const { BeginRound, Mark, OpenTurn, PictureCopy, StreamTurnText } = await import('../../../../src/products/gym/domain/coach/turn.js');
+const { BeginRound, EndTurn, ForgetRunningTurn, Mark, OpenTurn, PictureCopy, StreamTurnText } = await import('../../../../src/products/gym/domain/coach/turn.js');
 const { Routine, RoutineEntry, RoutineValue, SetTarget } = await import('../../../../src/products/gym/domain/routines.js');
 const { Draft } = await import('../../../../src/platform/domain-kit/drafts.js');
 const { Instant } = await import('../../../../src/platform/domain-kit/time.js');
@@ -18,12 +18,14 @@ const { Session, TrainingSet, TrainingSetValue } = await import('../../../../src
 const { AppendSet, FinishSession } = await import('../../../../src/products/gym/domain/trainingActions.js');
 const { StartWorkout } = await import('../../../../src/products/gym/domain/workoutRack.js');
 const { WorkoutProposal } = await import('../../../../src/products/gym/domain/workoutProposals.js');
-const { conversationView } = await import('../../../../src/products/gym/coach/conversations.js');
+const { conversationView, historyRows } = await import('../../../../src/products/gym/coach/conversations.js');
 const { createGymApi } = await import('../../../../src/products/gym/gymRuntime.js');
 const { SeedExercises } = await import('../../../../src/products/gym/domain/seedExercises.js');
 const { Proposal, ProposeRoutine } = await import('../../../../src/products/gym/domain/proposals.js');
 const { BrowserSyncEngine } = await import('../../../../src/platform/sync/engine.js');
-const { CoachTurns } = await import('../../../../src/products/gym/coach/coachTurns.js');
+const { CoachTurns, coachSeatWillChange } = await import('../../../../src/products/gym/coach/coachTurns.js');
+const { GymTurn } = await import('../../../../src/products/gym/coach/turnHost.js');
+const { HostUnavailable } = await import('../../../../src/platform/agent/turn.js');
 const { GymProfile } = await import('../../../../src/products/gym/coach/profile.js');
 const { GymTurnTelemetry } = await import('../../../../src/products/gym/coach/turnTelemetry.js');
 const { Harness } = await import('../../../platform/domain-kit/harness.js');
@@ -44,6 +46,17 @@ async function room(t, ai, options = {}) {
 const messages = (phone) => phone.drawn(CoachMessage);
 const coachOf = (phone, turn) => messages(phone).find((message) => message.id.equals(turn.coach));
 const settle = async (turns) => { while (turns.running) await turns.running.done; };
+const reported = (told) => told.reports.map(([kind, operation, , , tags]) => [kind, operation, tags]);
+const markOf = (phone) => phone.runner.read(CoachMessage.scope, (read) => read.device(Mark.turnKey));
+const turnTold = (told) => told.events.find(([name]) => name === 'coach_turn')[1];
+// A wait for what a page does on its own, bounded: past 5 s the test fails rather than hangs.
+async function until(holds) {
+  const deadline = Date.now() + 5_000;
+  while (!holds()) {
+    assert.ok(Date.now() < deadline, 'waited past 5 s');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
 
 test('a question is answered in the browser: the context reads and the answer land on the Coach message, and the turn tells its end', async (t) => {
   const ai = playedAi([async ({ onText }) => { await onText('Add '); await onText('5 kg.'); return ended('completed', [{ text: 'Add 5 kg.' }]); }]);
@@ -60,10 +73,9 @@ test('a question is answered in the browser: the context reads and the answer la
   assert.deepEqual(request.tools.filter((tool) => tool.strict).map((tool) => tool.name).sort(),
     ['create_exercise', 'create_routine', 'propose_routine_change', 'propose_routine_removal', 'propose_workout_change']);
   assert.equal(request.messages[0].parts.at(-1).text, 'How heavy today?');
-  assert.equal(phone.runner.read(CoachMessage.scope, (read) => read.device(Mark.turnKey)), null);
+  assert.equal(markOf(phone), null);
   assert.deepEqual(told.events.map(([name]) => name).filter((name) => name !== 'coach_ability'), ['gym_ask_started', 'coach_turn', 'gym_ask_outcome']);
-  assert.deepEqual(told.events.find(([name]) => name === 'coach_turn')[1],
-    { state: 'completed', seat: 'bound', rounds: 1, ability_calls: 0, refusals: 0, answer_bytes: 9, duration_ms: 0 });
+  assert.deepEqual(turnTold(told), { state: 'completed', seat: 'bound', rounds: 1, ability_calls: 0, refusals: 0, answer_bytes: 9, duration_ms: 0 });
   assert.deepEqual(told.events.at(-1), ['gym_ask_outcome', { screen: 'coach', outcome: 'answered', duration_ms: 0 }]);
   assert.deepEqual(told.reports, []);
 });
@@ -88,6 +100,226 @@ test('an ability that writes creates the routine at once, under the id its turn 
   assert.equal(routine?.name, 'Push A');
   assert.notEqual(routine.id.record, 'the-model-names-this');
   assert.deepEqual(coach.receipt.results, [{ t: 'routine', id: routine.id.record }]);
+});
+
+test('a model id used again in a later round, and one named as a context read, are calls of their own: each saves and keeps its record', async (t) => {
+  const exercise = (name) => ({ equipment: 'barbell', name, pattern: 'press', stepKg: null, id: 'the-model-names-this' });
+  const ai = playedAi([
+    async () => ended('tool_calls', [{ toolCall: { id: 'toolu_same', name: 'create_exercise', input: exercise('Landmine press') } },
+      { toolCall: { id: 'context-list_routines', name: 'create_exercise', input: exercise('Cable fly') } }]),
+    async () => ended('tool_calls', [{ toolCall: { id: 'toolu_same', name: 'create_exercise', input: exercise('Hack squat') } }]),
+    async ({ request }) => {
+      assert.deepEqual(request.messages.at(-1).results.map((result) => result.isError), [false]);
+      return ended('completed', [{ text: 'Three new movements.' }]);
+    },
+  ]);
+  const { phone, turns, told } = await room(t, ai);
+  const turn = await turns.send({ question: 'Add some movements.' });
+  await settle(turns);
+  const coach = coachOf(phone, turn);
+  const [first, second] = [ai.requests[0], ai.requests[1]].map((request) => request.callId);
+  assert.deepEqual(coach.calls.map((call) => [call.round, call.callId, call.name, call.outcome, call.isContext]), [
+    [null, 'context-list_sessions', 'list_sessions', 'ok', true], [null, 'context-list_notes', 'list_notes', 'ok', true],
+    [null, 'context-list_exercises', 'list_exercises', 'ok', true], [null, 'context-list_routines', 'list_routines', 'ok', true],
+    [first, 'toolu_same', 'create_exercise', 'ok', false], [first, 'context-list_routines', 'create_exercise', 'ok', false],
+    [second, 'toolu_same', 'create_exercise', 'ok', false]]);
+  const created = coach.calls.slice(4).map((call) => String(call.created[0].id));
+  assert.deepEqual(created, [1, 2, 3].map((ordinal) => `${turn.coach.record}-${ordinal}`));
+  assert.deepEqual(created.map((id) => phone.drawn(Exercise).find((each) => each.id.record === id)?.name), ['Landmine press', 'Cable fly', 'Hack squat']);
+  assert.deepEqual(told.events.filter(([name]) => name === 'coach_ability').slice(4).map(([, props]) => props),
+    [{ name: 'create_exercise', outcome: 'ok' }, { name: 'create_exercise', outcome: 'ok' }, { name: 'create_exercise', outcome: 'ok' }]);
+  assert.deepEqual(told.reports, []);
+});
+
+test('an answer past its bound ends cut at the bound, truncated, as it would have ended, and the next question is answered', async (t) => {
+  const answer = `${'a'.repeat(131_071)}é and more`;
+  const ai = playedAi([async ({ onText }) => { await onText(answer.slice(0, 100_000)); await onText(answer.slice(100_000)); return ended('completed', [{ text: answer }]); },
+    async ({ onText }) => { await onText('Short.'); return ended('completed', [{ text: 'Short.' }]); }]);
+  const { phone, turns, told } = await room(t, ai);
+  const turn = await turns.send({ question: 'Tell me everything.' });
+  await settle(turns);
+  const coach = coachOf(phone, turn);
+  assert.deepEqual([coach.state, coach.text, coach.truncated], ['completed', 'a'.repeat(131_071), true]);
+  assert.equal(markOf(phone), null);
+  assert.deepEqual([turnTold(told).state, turnTold(told).answer_bytes], ['completed', 131_071], 'told by the bytes its message holds');
+  assert.deepEqual(told.reports, []);
+  const next = await turns.send({ question: 'And in short?', thread: turn.thread });
+  assert.ok(next, 'the next question is not refused busy');
+  await settle(turns);
+  assert.deepEqual([coachOf(phone, next).state, coachOf(phone, next).text], ['completed', 'Short.']);
+});
+
+test('an end its record refuses ends the turn failed, its mark cleared, told as the record holds it, and the next question is answered', async (t) => {
+  const read = { sessions: [], sets: [], weeks: [] };
+  // Calls within their bound whose created ids pass the receipt's: the end's receipt is refused.
+  const stuffed = [{ callId: 'stuffed', name: 'create_exercise', outcome: 'ok', read,
+    created: Array.from({ length: 600 }, (_, index) => ({ t: 'exercise', id: `exercise-${String(index).padStart(6, '0')}` })) }];
+  let phone;
+  const ai = playedAi([
+    async ({ onText }) => {
+      await onText('Half');
+      const running = messages(phone).find((message) => message.isCoach && message.state === 'running');
+      await phone.engine.commit(CoachMessage.scope, [{ op: 'update', t: 'message', id: running.id.record, f: { calls: stuffed } }]);
+      return ended('completed', [{ text: 'Half and done.' }]);
+    },
+    async () => ended('completed', [{ text: 'Second.' }])]);
+  const opened = await room(t, ai);
+  phone = opened.phone;
+  const { turns, told } = opened;
+  const turn = await turns.send({ question: 'How heavy today?' });
+  await settle(turns);
+  const coach = coachOf(phone, turn);
+  assert.deepEqual([coach.state, coach.text, coach.receipt], ['failed', 'Half', null]);
+  assert.equal(markOf(phone), null);
+  assert.deepEqual(turnTold(told), { state: 'failed', seat: 'bound', code: 'host-fault', rounds: 1, ability_calls: 0, refusals: 0, answer_bytes: 4, duration_ms: 0 });
+  assert.deepEqual(told.events.find(([name]) => name === 'gym_ask_outcome')[1], { screen: 'coach', outcome: 'failed', duration_ms: 0 });
+  assert.deepEqual(reported(told), [['TurnRecordRefused', 'gym-coach-turn', { failure_kind: 'refusal' }]]);
+  const next = await turns.send({ question: 'And tomorrow?', thread: turn.thread });
+  assert.ok(next, 'the next question is not refused busy');
+  await settle(turns);
+  assert.equal(coachOf(phone, next).state, 'completed');
+});
+
+test('an answer holding U+0000 streams and ends without it, told by the bytes its message holds, and nothing is reported', async (t) => {
+  const ai = playedAi([async ({ onText }) => { await onText('Lift \u0000'); await onText('heavy.'); return ended('completed', [{ text: 'Lift \u0000heavy.' }]); }]);
+  const { phone, turns, told } = await room(t, ai);
+  const turn = await turns.send({ question: 'Write me a U+0000.' });
+  await settle(turns);
+  const coach = coachOf(phone, turn);
+  assert.deepEqual([coach.state, coach.text, coach.truncated], ['completed', 'Lift heavy.', false]);
+  assert.deepEqual(turnTold(told), { state: 'completed', seat: 'bound', rounds: 1, ability_calls: 0, refusals: 0, answer_bytes: 11, duration_ms: 0 });
+  assert.deepEqual(told.reports, []);
+});
+
+test('a turn recovered after its answer was cut at the bound, and ended because its last round cannot be read, ends truncated as its record holds it', async (t) => {
+  const ai = playedAi([], { result: async () => ({ failure: { source: 'result', code: null, admission: 'admitted', allowance: null } }) });
+  const { phone, turns, told } = await room(t, ai);
+  const turn = (await phone.runner.run(new OpenTurn({ question: 'Tell me everything.' }))).result;
+  await phone.runner.run(new StreamTurnText(turn.coach, 'a'.repeat(140_000)));
+  await phone.runner.run(new BeginRound(turn.coach, 'call000000000000000009', 131_072));
+  turns.start();
+  await until(() => turns.running);
+  await settle(turns);
+  const coach = coachOf(phone, turn);
+  assert.deepEqual([coach.state, coach.text.length, coach.truncated], ['interrupted', 131_072, true]);
+  assert.deepEqual([turnTold(told).state, turnTold(told).answer_bytes], ['interrupted', 131_072]);
+  assert.deepEqual(told.reports, []);
+});
+
+test('a sign-out that ends another tab\'s turn, its answer cut at the bound, ends it interrupted and truncated, and clears its mark', async (t) => {
+  const { phone } = await room(t, playedAi([]));
+  const turn = (await phone.runner.run(new OpenTurn({ question: 'Tell me everything.' }))).result;
+  await phone.runner.run(new StreamTurnText(turn.coach, 'a'.repeat(140_000)));
+  await coachSeatWillChange(phone.engine);
+  const coach = coachOf(phone, turn);
+  assert.deepEqual([coach.state, coach.text.length, coach.truncated], ['interrupted', 131_072, true]);
+  assert.equal(markOf(phone), null);
+});
+
+test('a sign-out whose turn holds calls this build cannot read fails it, its state alone, clears its mark and reports the refusal once', async (t) => {
+  const { phone, turns, told } = await room(t, playedAi([]));
+  const turn = (await phone.runner.run(new OpenTurn({ question: 'Left running?' }))).result;
+  await phone.runner.run(new StreamTurnText(turn.coach, 'Half'));
+  await phone.engine.commit(CoachMessage.scope, [{ op: 'update', t: 'message', id: turn.coach.record, f: { calls: [{ callId: 5 }] } }]);
+  await turns.host.endAtSignOut();
+  const coach = coachOf(phone, turn);
+  assert.deepEqual([coach.state, coach.text, coach.receipt, coach.callsUnreadable], ['failed', 'Half', null, true]);
+  assert.equal(markOf(phone), null);
+  assert.deepEqual(reported(told), [['TurnRecordRefused', 'gym-coach-turn', { failure_kind: 'refusal' }]]);
+});
+
+test('a running turn whose own calls another device wrote unreadable runs no call over them: it ends failed as host-fault, reported once', async (t) => {
+  const exercise = (name) => ({ equipment: 'barbell', name, pattern: 'press', stepKg: null, id: 'the-model-names-this' });
+  let phone;
+  const ai = playedAi([
+    async () => ended('tool_calls', [{ toolCall: { id: 'toolu_1', name: 'create_exercise', input: exercise('Landmine press') } }]),
+    async () => {
+      const running = messages(phone).find((message) => message.isCoach && message.state === 'running');
+      await phone.engine.commit(CoachMessage.scope, [{ op: 'update', t: 'message', id: running.id.record, f: { calls: [{ callId: 5 }] } }]);
+      return ended('tool_calls', [{ toolCall: { id: 'toolu_2', name: 'create_exercise', input: exercise('Cable fly') } }]);
+    },
+  ]);
+  const opened = await room(t, ai);
+  phone = opened.phone;
+  const { turns, told } = opened;
+  const turn = await turns.send({ question: 'Add two movements.' });
+  await settle(turns);
+  const coach = coachOf(phone, turn);
+  assert.deepEqual([coach.state, coach.callsUnreadable], ['failed', true], 'the end and its receipt are refused over calls it cannot read, and failed stands');
+  assert.deepEqual(phone.drawn(Exercise).filter((each) => String(each.id.record).startsWith(String(turn.coach.record))).map((each) => [each.id.record, each.name]),
+    [[`${turn.coach.record}-1`, 'Landmine press']], 'the second create took no ordinal over the first');
+  assert.equal(ai.requests.length, 2, 'no round follows the refused call');
+  assert.equal(markOf(phone), null);
+  assert.deepEqual(turnTold(told), { state: 'failed', seat: 'bound', code: 'host-fault', rounds: 2, ability_calls: 2, refusals: 0, answer_bytes: 0, duration_ms: 0 });
+  assert.deepEqual(reported(told), [['TurnRecordRefused', 'gym-coach-turn', { failure_kind: 'refusal' }]]);
+});
+
+test('an end the record refuses, and its failed after it, lets go of the turn: its mark clears for another device\'s sweep, reported once', async (t) => {
+  const { phone, turns, told } = await room(t, playedAi([]));
+  const turn = (await phone.runner.run(new OpenTurn({ question: 'Stuck?' }))).result;
+  const lease = new GymTurn(turn, phone.engine.activeBinding());
+  const records = turns.host.runnerOn(lease.binding);
+  const ran = [];
+  // A record that refuses every write of the turn but the mark's.
+  const refusing = { run: async (action) => {
+    ran.push(action.constructor.name);
+    return action instanceof ForgetRunningTurn ? records.run(action) : { kind: 'refused', refusal: { kind: 'other', refused: { code: 'too-large' } } };
+  } };
+  await assert.rejects(turns.host.settle(refusing, lease, new EndTurn(turn.coach, 'completed', 'Done.')),
+    (error) => error instanceof HostUnavailable && error.reason === 'let-go');
+  assert.deepEqual(ran, ['EndTurn', 'FailTurn', 'ForgetRunningTurn']);
+  assert.equal(coachOf(phone, turn).state, 'running');
+  assert.equal(markOf(phone), null);
+  assert.deepEqual(reported(told), [['TurnRecordRefused', 'gym-coach-turn', { failure_kind: 'refusal' }]]);
+});
+
+test('the sweep of the messages reports a store that fails it once a kind of failure, not once a minute', async (t) => {
+  const { phone, turns, told } = await room(t, playedAi([]));
+  const failing = (name) => () => { throw Object.assign(new Error('the store went away'), { name }); };
+  phone.engine.readMetadata = failing('InvalidStateError');
+  await turns.sweepMessages();
+  await turns.sweepMessages();
+  phone.engine.readMetadata = failing('UnknownError');
+  await turns.sweepMessages();
+  assert.deepEqual(reported(told), [['InvalidStateError', 'gym-coach-turn', { failure_kind: 'storage' }], ['UnknownError', 'gym-coach-turn', { failure_kind: 'storage' }]]);
+  assert.ok(!JSON.stringify(told.reports).includes('the store went away'));
+});
+
+test('what the sweep reports of a message it reports once while the page lives: one it cannot read, and one whose stale interrupt the store refused', () => {
+  const reports = [];
+  const tells = new GymTurnTelemetry({ catalog: new GymProfile().catalog, event() {}, report: (...args) => reports.push(args) });
+  const [first, second] = ['coachOnce000001', 'coachOnce000002'].map((id) => new Id(id, CoachMessage));
+  tells.interruptRefused(first);
+  tells.interruptRefused(first);
+  tells.interruptRefused(second);
+  tells.unreadable(first);
+  tells.unreadable(first);
+  assert.deepEqual(reports.map(([kind, operation, , , tags]) => [kind, operation, tags]), [['Error', 'gym-coach-turn', { failure_kind: 'refusal' }],
+    ['Error', 'gym-coach-turn', { failure_kind: 'refusal' }], ['Error', 'gym-coach-turn', { failure_kind: 'decode' }]]);
+});
+
+test('a conversation holding a message whose calls or receipt do not read draws as if it held none, answers its questions, and is reported once', async (t) => {
+  const answering = (text) => async ({ onText }) => { await onText(text); return ended('completed', [{ text }]); };
+  const ai = playedAi([answering('First.'), answering('Second.'), answering('Third.')]);
+  const { phone, turns, told } = await room(t, ai);
+  const first = await turns.send({ question: 'How heavy today?' });
+  await settle(turns);
+  // What another device's build wrote over the answer: calls of a shape this build does not read, and a receipt that is no
+  // receipt.
+  await phone.engine.commit(CoachMessage.scope, [{ op: 'update', t: 'message', id: first.coach.record, f: { calls: [{ callId: 5 }], receipt: 'x' } }]);
+  const view = phone.runner.read(CoachMessage.scope, (read) => conversationView(read, first.thread.record, null));
+  assert.deepEqual(view.messages.map((message) => [message.text, message.steps?.length ?? 0]), [['How heavy today?', 0], ['First.', 0]]);
+  assert.deepEqual(phone.runner.read(CoachMessage.scope, historyRows).map((row) => row.id), [first.thread.record]);
+  await turns.sweepMessages();
+  const second = await turns.send({ question: 'And tomorrow?', thread: first.thread });
+  await settle(turns);
+  assert.equal(ai.requests[1].request.messages[0].parts[0].text.endsWith('Lifter: How heavy today?\n\nCoach: First.'), true, 'its words are history');
+  const third = await turns.send({ question: 'And the day after?', thread: first.thread });
+  await settle(turns);
+  assert.deepEqual([second, third].map((turn) => [coachOf(phone, turn).state, coachOf(phone, turn).text]), [['completed', 'Second.'], ['completed', 'Third.']]);
+  await turns.sweepMessages();
+  assert.deepEqual(reported(told), [['Error', 'gym-coach-turn', { failure_kind: 'decode' }]]);
+  assert.ok(!JSON.stringify(told.reports).includes('First.'));
 });
 
 // A workout open on the browser's copy: Upper A started, bench press then pull-ups, nothing logged.
@@ -285,7 +517,7 @@ test('a host failure before the engine holds the turn takes the turn back, says 
   assert.deepEqual(messages(phone), []);
   assert.equal(turns.getSnapshot().fault, 'no-answer');
   assert.equal(turns.getSnapshot().withdrawn.question, 'Hello?');
-  assert.deepEqual(told.reports.map(([kind, operation, , , tags]) => [kind, operation, tags]), [['Error', 'agent-host', { operation: 'agent-host' }]]);
+  assert.deepEqual(reported(told), [['Error', 'agent-host', { operation: 'agent-host' }]]);
   assert.ok(!told.reports[0][2].includes('context words unreadable'));
 });
 
@@ -295,10 +527,10 @@ test('a sign-out while the answer streams ends the turn interrupted with its wor
   const ai = playedAi([async ({ onText }) => { await onText('Half an ans'); await held; await onText('wer'); return ended('completed', [{ text: 'Half an answer' }]); }]);
   const { phone, turns } = await room(t, ai);
   const turn = await turns.send({ question: 'Explain deloads.' });
-  while (coachOf(phone, turn)?.text !== 'Half an ans') await new Promise((resolve) => setTimeout(resolve, 5));
+  await until(() => coachOf(phone, turn)?.text === 'Half an ans');
   await turns.seatWillChange();
   assert.deepEqual([coachOf(phone, turn).state, coachOf(phone, turn).text], ['interrupted', 'Half an ans']);
-  assert.equal(phone.runner.read(CoachMessage.scope, (read) => read.device(Mark.turnKey)), null);
+  assert.equal(markOf(phone), null);
   release();
   await settle(turns);
   assert.deepEqual([coachOf(phone, turn).state, coachOf(phone, turn).text], ['interrupted', 'Half an ans']);
@@ -339,7 +571,7 @@ test('a tab returning to a turn in its last round recovers its answer after the 
   await phone.runner.run(new BeginRound(turn.coach, 'call000000000000000009', 12));
   await phone.runner.run(new StreamTurnText(turn.coach, 'Squat first. The'));
   turns.start();
-  while (!turns.running) await new Promise((resolve) => setTimeout(resolve, 5));
+  await until(() => turns.running);
   await settle(turns);
   assert.deepEqual([coachOf(phone, turn).state, coachOf(phone, turn).text], ['completed', 'Squat first. Then rest.']);
 });
@@ -383,9 +615,9 @@ test('a device whose sync is live ends another device\'s turn no write reached f
   const turn = opened.result;
   const changedAt = phone.runner.read(CoachMessage.scope, (read) => read.confirmed(CoachMessage, turn.coach)).ru;
   phone.engine.freshness = () => ({ syncLive: false, serverNow: changedAt + 1_800_000 });
-  await turns.endStale();
+  await turns.sweepMessages();
   assert.equal(coachOf(phone, turn).state, 'running');
   phone.engine.freshness = () => ({ syncLive: true, serverNow: changedAt + 1_800_000 });
-  await turns.endStale();
+  await turns.sweepMessages();
   assert.equal(coachOf(phone, turn).state, 'interrupted');
 });

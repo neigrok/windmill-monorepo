@@ -74,6 +74,9 @@ void finishCurrentWriteUnchanged();
 void settleCurrentWriteAs(const std::string& outcome);
 // The write in progress refused `count` parts of itself and applied the rest: its line counts them.
 void countCurrentWriteRefused(std::uint64_t count);
+// The write in progress carries `value` under `field`'s key on its line, when `field` admits it: the bounded word a check
+// beneath the door names its refusal by.
+void labelCurrentWrite(const WriteMetadataField& field, const std::string& value);
 void markCurrentWrite();
 
 class WriteObservation;

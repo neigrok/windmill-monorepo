@@ -203,6 +203,12 @@ public struct PerformedFact: Equatable, Sendable {
 
   public init(_ set: TrainingSet) { setId = set.id; weightKg = set.weightKg; reps = set.reps }
   public var json: JSON { ["setId": setId.json, "weightKg": .of(weightKg), "reps": JSON(reps)] }
+
+  // The heaviest set first: the highest load, ties to more reps, then to the lowest set id.
+  public static func heavierFirst(_ a: PerformedFact, _ b: PerformedFact) -> Bool {
+    if a.weightKg != b.weightKg { return a.weightKg > b.weightKg }
+    return a.reps == b.reps ? a.setId < b.setId : a.reps > b.reps
+  }
 }
 
 public struct EstimatedFact: Equatable, Sendable {
@@ -231,13 +237,38 @@ public struct MovementSessionFact: Equatable, Sendable {
     .object(omittingNil: ["exerciseId": exerciseId.json, "workingSetCount": JSON(workingSetCount), "heaviest": heaviest.json, "estimate": estimate?.json,
                          "estimatesComplete": estimatesComplete ? nil : .bool(false)])
   }
+
+  // One movement's sets of one workout, at least one: its heaviest set, most reps, the set earning its estimate and most
+  // reps at zero load.
+  init(_ sets: [TrainingSet]) {
+    let performed = sets.map(PerformedFact.init)
+    let estimates = sets.filter { GymEstimate.qualifies(weightKg: $0.weightKg, reps: $0.reps) }.map { EstimatedFact($0, e1rm: $0.e1rm) }
+    exerciseId = sets[0].exerciseId
+    workingSetCount = sets.count
+    heaviest = performed.sorted(by: PerformedFact.heavierFirst)[0]
+    mostReps = performed.sorted { a, b in
+      if a.reps != b.reps { return a.reps > b.reps }
+      return a.weightKg == b.weightKg ? a.setId < b.setId : a.weightKg > b.weightKg
+    }[0]
+    estimate = estimates.sorted { $0.score == $1.score ? $0.setId < $1.setId : $0.score > $1.score }.first
+    bodyweightReps = performed.filter { $0.weightKg == 0 }.sorted { $0.reps == $1.reps ? $0.setId < $1.setId : $0.reps > $1.reps }.first
+    estimatesComplete = estimates.allSatisfy { $0.e1rm != nil }
+  }
 }
 
+// A workout's movements, a fact each, in the byte order of their ids; none for a workout holding no set.
 public struct ProgressSession: Equatable, Sendable {
   public let sessionId: ID<Session>
   public let startedAt: Instant
   public let movements: [MovementSessionFact]
   public var json: JSON { ["sessionId": sessionId.json, "startedAt": JSON(startedAt.ms), "movements": .array(movements.map(\.json))] }
+
+  public init(_ session: Session, sets: [TrainingSet]) {
+    let groups = Dictionary(grouping: sets, by: \.exerciseId)
+    sessionId = session.id
+    startedAt = session.startedAt
+    movements = groups.keys.sorted().map { MovementSessionFact(groups[$0]!) }
+  }
 }
 
 public struct StatsProgress: Equatable, Sendable {
@@ -248,30 +279,7 @@ public struct StatsProgress: Equatable, Sendable {
   public init(log: TrainingLog, asOf: Instant? = nil) {
     self.asOf = asOf ?? log.moment.now
     isComplete = log.firstPullComplete
-    var sessions: [ProgressSession] = []
-    for session in log.drawnSessions where !session.isOpen {
-      let groups = Dictionary(grouping: log.sets(session: session.id), by: \.exerciseId)
-      var movements: [MovementSessionFact] = []
-      for exerciseId in groups.keys.sorted() {
-        let sets = groups[exerciseId] ?? []
-        guard let heaviest = sets.sorted(by: { a, b in
-          if a.weightKg != b.weightKg { return a.weightKg > b.weightKg }
-          return a.reps == b.reps ? a.id < b.id : a.reps > b.reps
-        }).first, let mostReps = sets.sorted(by: { a, b in
-          if a.reps != b.reps { return a.reps > b.reps }
-          return a.weightKg == b.weightKg ? a.id < b.id : a.weightKg > b.weightKg
-        }).first else { continue }
-        let estimates = sets.filter { GymEstimate.qualifies(weightKg: $0.weightKg, reps: $0.reps) }
-          .map { EstimatedFact($0, e1rm: $0.e1rm) }
-        let estimate = estimates.sorted { $0.score == $1.score ? $0.setId < $1.setId : $0.score > $1.score }.first
-        let bodyweightReps = sets.filter { $0.weightKg == 0 }.sorted { $0.reps == $1.reps ? $0.id < $1.id : $0.reps > $1.reps }.first
-        movements.append(MovementSessionFact(exerciseId: exerciseId, workingSetCount: sets.count,
-                                             heaviest: PerformedFact(heaviest), mostReps: PerformedFact(mostReps), estimate: estimate,
-                                             bodyweightReps: bodyweightReps.map(PerformedFact.init),
-                                             estimatesComplete: estimates.allSatisfy { $0.e1rm != nil }))
-      }
-      if !movements.isEmpty { sessions.append(ProgressSession(sessionId: session.id, startedAt: session.startedAt, movements: movements)) }
-    }
+    let sessions = log.drawnSessions.filter { !$0.isOpen }.map { ProgressSession($0, sets: log.sets(session: $0.id)) }.filter { !$0.movements.isEmpty }
     self.sessions = sessions.sorted { $0.startedAt == $1.startedAt ? $0.sessionId < $1.sessionId : $0.startedAt < $1.startedAt }
   }
 

@@ -113,9 +113,9 @@ Each ability's `strict` says whether a device turn declares its tool strict to t
 `create_routine`, `create_exercise` and the three `propose_*` writes are, and the model's own
 adherence holds the rest, so the grammar the provider compiles stays one it accepts. MCP never sends
 `strict`. The server reads it: `gymToolCatalog()` declares its tools, so MCP lists its schemas, and a
-`catalog/3` turn is offered and gated by them. The web's and Android's replica executors read it too
-(`web/src/products/gym/domain/coach/`, `apps/android/gym/domain/.../coach/`). `catalog.json` and `abilities/` are deleted when no
-released build opens a `catalog/2` turn.
+`catalog/3` turn is offered and gated by them. The web's, Android's and Swift's replica executors read it too
+(`web/src/products/gym/domain/coach/`, `apps/android/gym/domain/.../coach/`, `apps/ios/Domain/Sources/GymDomain/Coach/`).
+`catalog.json` and `abilities/` are deleted when no released build opens a `catalog/2` turn.
 
 - `strict.py` checks it in the Coach contracts workflow: every ability says `strict` as a boolean,
   every ability's input holds only keywords and shapes strict mode accepts, strict or not, each
@@ -140,11 +140,12 @@ released build opens a `catalog/2` turn.
   executor, which runs them for MCP.
 - The server executor claims every case, by SHA-256 of canonical bytes, in
   `backend/test/products/gym/adapters/mcp/AbilitiesCorpusTest.cpp`, and holds each answer to the
-  ability's `result`. The web's claims them in `web/test/products/gym/domain/corpus.test.js` and
-  Kotlin's in `apps/android/gym/domain/src/test/.../sync/CorpusTests.kt`: a withheld ability's and a
+  ability's `result`. The web's claims them in `web/test/products/gym/domain/corpus.test.js`,
+  Kotlin's in `apps/android/gym/domain/src/test/.../sync/CorpusTests.kt` and Swift's in
+  `apps/ios/Domain/Tests/GymDomainTests/CoachAbilitiesTests.swift`: a withheld ability's and a
   share's as `not-offered`, which each answers, and every other case byte for byte, but for one
-  `create_exercise` case whose id no turn seeds. Swift's does not yet. Its refusals are hand-written, not the server's golden, so `WM_GENERATE_ABILITIES` never
-  rewrites them: they are the contract each executor is held to when it moves onto `catalog/3`.
+  `create_exercise` case whose id no turn seeds. Its refusals are hand-written, not the server's golden, so
+  `WM_GENERATE_ABILITIES` never rewrites them.
 - A value outside a moved bound is refused `invalid-arguments` before any rule reads the store, so a
   refusal case's records need not make the rest of the call succeed, though each case's do.
 
@@ -271,8 +272,8 @@ Read as a test — each from this file in the repo, never a bundled copy — by:
 
 Scripted exchanges over the Coach turn wire ([gym_coach.md](../../docs/foundation/mobile/gym_coach.md)
 §3.5, §6, §10.1), one JSON file per case. The backend replays each against its loop with a scripted
-model and the test as the phone (`backend/test/products/gym/coach/TurnServiceTest.cpp`); a phone's
-turn driver replays the same file against a fake server that emits `events` and expects `results`.
+model and the test as the phone (`backend/test/products/gym/coach/TurnServiceTest.cpp`). No app replays
+them: each runs its turn on the Coach engine, held to `agent/turns/`.
 
 | Field | Meaning |
 |---|---|

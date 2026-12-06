@@ -1,17 +1,16 @@
 import { jcsBytes } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
+import { lengthIn } from '../../../../../packages/api-contract/sync/reference/core/values.js';
 import { JsonSchema } from '../../../platform/domain-kit/abilities.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { ActionRunner, EngineReplica } from '../../../platform/domain-kit/runner.js';
 import { ReplicaChanged } from '../../../platform/sync/engine.js';
-import { HostUnavailable } from '../../../platform/agent/turn.js';
-import { AbilityRefusals, CoachMessage, CoachThread, CoachTurnBounds, Conversation } from '../domain/coach/conversation.js';
+import { HostRefused, HostUnavailable } from '../../../platform/agent/turn.js';
+import { AbilityRefusals, CoachMessage, CoachRules, CoachThread, CoachTurnBounds, Conversation } from '../domain/coach/conversation.js';
 import { AbilityRequest, RecordShareCall, RunAbility, SERVER_RUN } from '../domain/coach/runAbility.js';
-import { BeginRound, CoachPictureRow, EndTurn, ForgetRunningTurn, RecoverMark, StreamTurnText, WithdrawTurn, writersOwn } from '../domain/coach/turn.js';
+import { BeginRound, CoachPictureRow, EndTurn, EndTurnAtSignOut, FailTurn, ForgetRunningTurn, Mark, RecoverMark, StreamTurnText, WithdrawTurn,
+  writersOwn } from '../domain/coach/turn.js';
 import { LogRead } from '../domain/coach/abilityReads.js';
 import { TrainingLog } from '../domain/trainingReads.js';
-
-// A call the turn makes of itself at its opening, before the model has asked for anything (gym Coach on the AI service §4.1).
-export const CONTEXT_CALL_PREFIX = 'context-';
 
 // Each context read as catalog/3 asks for it: the newest page, every routine.
 const CONTEXT_INPUTS = Object.freeze({
@@ -22,8 +21,8 @@ const CONTEXT_INPUTS = Object.freeze({
 });
 
 // A refusal of the turn's own record that is not the record gone or ended: a defect of this browser's turn, which the
-// engine reports once, with this error, and ends `host-fault`.
-export class TurnRecordRefused extends Error {
+// host reports once a turn and the engine ends `host-fault`.
+export class TurnRecordRefused extends HostRefused {
   constructor(code) { super(`the turn's record refused its own write: ${code}`); this.name = 'TurnRecordRefused'; this.code = code; }
 }
 
@@ -42,6 +41,7 @@ export class GymTurn {
     this.committedText = '';
     this.committedAt = Number.NEGATIVE_INFINITY;
     this.trailing = null;
+    this.refusalTold = false;
     // Resolved once the engine holds the turn's lock and has taken this lease, or the run ended without it.
     this.held = new Promise((resolve) => { this.hold = resolve; });
   }
@@ -92,7 +92,7 @@ export class GymTurnHost {
 
   // A refusal of the turn's own record is no outcome of any call: it ends the turn. Gone, a conversation deleted on
   // another device took it, and the mark lets go of it; ended, this browser already wrote its end; anything else is a
-  // defect.
+  // defect, told once a turn however many of its writes the record refuses.
   async answered(outcome, runner, lease) {
     if (outcome.kind !== 'refused') return outcome.result;
     const refusal = outcome.refusal;
@@ -102,7 +102,10 @@ export class GymTurnHost {
       throw new HostUnavailable('gone');
     }
     if (code === 'message-final') throw new HostUnavailable('ended');
-    throw new TurnRecordRefused(code);
+    const refused = new TurnRecordRefused(code);
+    if (!lease.refusalTold) this.telemetry.fault('refusal', refused);
+    lease.refusalTold = true;
+    throw refused;
   }
 
   async run(lease, action) {
@@ -126,7 +129,7 @@ export class GymTurnHost {
     const context = [];
     let bytes = 0;
     for (const [name, request] of reads) {
-      const answered = await this.ability(lease, new AbilityRequest(CONTEXT_CALL_PREFIX + name, name, request));
+      const answered = await this.ability(lease, AbilityRequest.context(name, request));
       this.telemetry.ability({ name, outcome: answered.kind === 'result' ? 'ok' : 'refused', code: answered.kind === 'result' ? null : answered.code });
       if (answered.kind !== 'result' || bytes + answered.jcs.length > CoachTurnBounds.contextReadBytes) continue;
       bytes += answered.jcs.length;
@@ -167,9 +170,10 @@ export class GymTurnHost {
     return { lease, state, text: found.message.text, mark: { turnId, callId: mark.callId, textBytesBeforeRound: mark.textBytesBeforeRound } };
   }
 
+  // The round starts after the text the message holds, which an answer past its bound holds cut.
   async beginRound(lease, text, mark) {
     await this.commit(lease, text);
-    await this.run(lease, new BeginRound(lease.turn.coach, mark.callId, mark.textBytesBeforeRound));
+    await this.run(lease, new BeginRound(lease.turn.coach, mark.callId, lengthIn('bytes', CoachRules.held(text).text)));
   }
 
   // The room draws every delta; the record takes the words about once a second (gym Coach on the AI service §4.4), and the
@@ -184,7 +188,7 @@ export class GymTurnHost {
       const live = this.live?.message.equals(lease.turn.coach) ? this.live.text : null;
       if (live === null) return;
       this.commit(lease, live).catch((error) => {
-        if (!(error instanceof HostUnavailable)) this.telemetry.fault('storage', error);
+        if (!(error instanceof HostUnavailable || error instanceof TurnRecordRefused)) this.telemetry.fault('storage', error);
       });
     }, wait);
     return undefined;
@@ -205,8 +209,9 @@ export class GymTurnHost {
     return null;
   }
 
+  // A call is the round that delivered it and the model's id for it (gym Coach on the AI service §4.2).
   async execute(lease, identity, call) {
-    const request = new AbilityRequest(call.id, call.name, call.input);
+    const request = new AbilityRequest({ round: identity.callId, callId: call.id, name: call.name, input: call.input });
     const outcome = SERVER_RUN.includes(call.name) ? await this.share(lease, request) : await this.ability(lease, request);
     if (outcome.kind === 'result') return { ok: true, content: new TextDecoder().decode(outcome.jcs) };
     return { ok: false, code: outcome.code };
@@ -230,13 +235,50 @@ export class GymTurnHost {
     return this.run(lease, new RecordShareCall(request, lease.turn.coach, outcome));
   }
 
+  // The turn ends as its record holds it: the end asked, or the host's `failed`, `host-fault`, where the record refused it.
+  // It answers that end, with the text and `truncated` the record holds.
   async end(lease, end) {
     this.stopTrailing(lease);
     try {
-      await this.run(lease, new EndTurn(lease.turn.coach, end.state, end.text, end.truncated));
+      const runner = this.runnerOn(lease.binding);
+      const took = await this.settle(runner, lease, new EndTurn(lease.turn.coach, end.state, end.text, end.truncated));
+      const held = runner.read(CoachMessage.scope, (read) => read.repository(CoachMessage).find(lease.turn.coach, 'drawn'));
+      if (held === null) throw new HostUnavailable('gone');
+      return { state: held.state, text: held.text, truncated: held.truncated, code: took ? end.code : 'host-fault' };
     } finally {
       if (this.live?.message.equals(lease.turn.coach)) this.answering(null);
     }
+  }
+
+  // An end the record refused still ends the turn: `FailTurn`, its state alone, with the mark cleared. Where the record
+  // refuses even that, the mark lets go of the turn, for another device's sweep to end, and the turn is the host's no
+  // more. It answers whether the record took the end itself.
+  async settle(runner, lease, end) {
+    for (const action of [end, new FailTurn(lease.turn.coach)]) {
+      try {
+        await this.answered(await runner.run(action), runner, lease);
+        return action === end;
+      } catch (error) {
+        if (!(error instanceof TurnRecordRefused)) throw error;
+      }
+    }
+    await runner.run(new ForgetRunningTurn(lease.turn.coach));
+    throw new HostUnavailable('let-go');
+  }
+
+  // A sign-out begins with no turn running on this page (Coach engine §5): the turn the mark names, while its writer has
+  // not ended it, ends `interrupted` as its record holds it, or as any end the record refuses.
+  async endAtSignOut() {
+    const binding = this.engine.activeBinding();
+    const runner = this.runnerOn(binding);
+    const marked = runner.read(CoachMessage.scope, (read) => {
+      const { turnId } = Mark.read(read);
+      return turnId === null ? null : read.repository(CoachMessage).find(new Id(turnId, CoachMessage), 'drawn');
+    });
+    if (marked === null) return;
+    const lease = new GymTurn({ thread: marked.threadId, lifter: marked.id, coach: marked.id }, binding);
+    try { await this.settle(runner, lease, new EndTurnAtSignOut()); }
+    catch (error) { if (!(error instanceof HostUnavailable)) throw error; }
   }
 
   async withdraw(lease) {

@@ -25,6 +25,8 @@ public enum Seat: Sendable, Equatable {
 
 public struct Ability: Sendable {
   public let name: String
+  // What the model reads of the ability, as the catalog the app ships words it.
+  public let description: String
   public let kind: AbilityClass
   public let agent: AgentRule
   public let seats: AbilitySeats
@@ -36,9 +38,10 @@ public struct Ability: Sendable {
   public let input: JSON
   public let result: JSON
 
-  public init(name: String, kind: AbilityClass, agent: AgentRule, seats: AbilitySeats, declared: Bool, strict: Bool, phrase: String, input: JSON,
-              result: JSON) {
+  public init(name: String, description: String, kind: AbilityClass, agent: AgentRule, seats: AbilitySeats, declared: Bool, strict: Bool,
+              phrase: String, input: JSON, result: JSON) {
     self.name = name
+    self.description = description
     self.kind = kind
     self.agent = agent
     self.seats = seats

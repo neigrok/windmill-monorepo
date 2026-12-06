@@ -32,6 +32,14 @@ targets:
       # The catalog the model reads its tools from, each with its description (roadmap-coach.md §4).
       - path: ../../../packages/api-contract/roadmap/catalog.json
         buildPhase: resources
+      # The words gym Coach's model reads, shipped as the contract holds them, under gym/coach beside Roadmap's coach
+      # (gym Coach on the AI service §3). Each ability's description is in the generated catalog.
+      - path: ../../../packages/api-contract/gym/coach
+        type: folder
+        buildPhase:
+          copyFiles:
+            destination: resources
+            subpath: gym
     dependencies:
       - target: WindmillWorkoutActivity
         embed: true

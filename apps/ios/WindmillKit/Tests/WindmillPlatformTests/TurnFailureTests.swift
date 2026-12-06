@@ -34,10 +34,41 @@ import SyncCore
       let end = operation == "recover" ? await turn.recover(input: input, profile: profile) : await turn.run(input: input, profile: profile)
       let state: TurnEnd.State = operation == "recover" ? .interrupted : operation == "end" ? .completed : .failed
       let text = ["text", "check", "execute", "end"].contains(operation) ? "Answer" : ""
-      #expect(end == TurnEnd(state: state, text: text, code: state == .failed ? "invalid-answer" : nil))
+      #expect(end == TurnEnd(state: state, text: text, code: state == .failed ? "host-fault" : nil))
       #expect(host.failures == ["agent-host"])
       #expect(client.defects == 0)
       #expect(host.releases == (operation == "acquire" ? 0 : 1))
+    }
+  }
+
+  // A write of the turn's own records its record refused is the host's to report: the turn ends `failed` as a host fault,
+  // with no `agent-host` of the engine's beside the host's own report.
+  @Test func aWriteTheHostsRecordRefusedEndsTheTurnAHostFaultTheEngineDoesNotReport() async throws {
+    let profile = try AiPolicyTests.profile()
+    let input = TurnInput(turnId: "turn", seat: Seat(kind: .bound, key: "seat"), question: "private question")
+    for operation in ["beginRound", "text", "execute"] {
+      let host = FaultHost(operation: operation, error: HostFailure.recordRefused)
+      let client = HostTestClient()
+      client.tools = operation == "execute"
+      let end = await Turn(host: host, client: client, telemetry: host, runtime: host).run(input: input, profile: profile)
+      #expect(end == TurnEnd(state: .failed, text: operation == "beginRound" ? "" : "Answer", code: "host-fault"), "\(operation)")
+      #expect([host.failures, host.turns] == [[], ["failed/host-fault/\(operation == "beginRound" ? 0 : 6)"]], "\(operation)")
+      #expect(client.defects == 0)
+    }
+  }
+
+  // A turn is told and handed back as its record took its end: a host whose record refused `completed` and took `failed`
+  // ends the turn failed.
+  @Test func aTurnIsToldAsItsRecordTookItsEnd() async throws {
+    let profile = try AiPolicyTests.profile()
+    let input = TurnInput(turnId: "turn", seat: Seat(kind: .bound, key: "seat"), question: "private question")
+    for taken in [nil, TurnEnd(state: .failed, text: "Answer", code: "host-fault")] {
+      let host = FaultHost(operation: "none", error: StorageFault.disk)
+      host.endsAs = taken
+      let end = await Turn(host: host, client: HostTestClient(), telemetry: host, runtime: host).run(input: input, profile: profile)
+      #expect(end == (taken ?? TurnEnd(state: .completed, text: "Answer")))
+      #expect(host.turns == [taken == nil ? "completed/-/6" : "failed/host-fault/6"])
+      #expect(host.failures == [])
     }
   }
 
@@ -112,6 +143,9 @@ private enum StorageFault: Error { case disk }
   var withdrawals = 0
   var pictures: [Picture] = []
   var recoveryOffset: Int?
+  // The end the host's record takes in place of the one asked for, and each turn told, by its state and code.
+  var endsAs: TurnEnd?
+  var turns: [String] = []
   var nowMs: Int64 { 0 }
   init(operation: String, error: any Error) { self.operation = operation; self.error = error }
   func fail(_ operation: String) throws { if self.operation == operation { throw error } }
@@ -130,13 +164,15 @@ private enum StorageFault: Error { case disk }
   }
   func text(_ text: String, lease: HostLease) async throws { try fail("text") }
   func beginRound(_ mark: Mark, text: String, lease: HostLease) async throws { try fail("beginRound") }
-  func end(_ end: TurnEnd, lease: HostLease) async throws { try fail("end") }
+  func end(_ end: TurnEnd, lease: HostLease) async throws -> TurnEnd { try fail("end"); return endsAs ?? end }
   func withdraw(lease: HostLease) async throws { try fail("withdraw"); withdrawals += 1 }
   func check(_ check: GateCheck, call: ToolCall, lease: HostLease) async throws -> String? { try fail("check"); return nil }
   func execute(_ call: ToolCall, callId: String, lease: HostLease) async throws -> ToolOutcome { try fail("execute"); return .success("") }
   func hostFailure() { failures.append("agent-host") }
   func ability(name: String, code: String?) {}
-  func turn(state: TurnEnd.State, seat: Seat.Kind, code: String?, rounds: Int, abilityCalls: Int, refusals: Int, answerBytes: Int, durationMs: Int64) {}
+  func turn(state: TurnEnd.State, seat: Seat.Kind, code: String?, rounds: Int, abilityCalls: Int, refusals: Int, answerBytes: Int, durationMs: Int64) {
+    turns.append("\(state.rawValue)/\(code ?? "-")/\(answerBytes)")
+  }
 }
 
 @MainActor final class HostTestClient: AiClient {

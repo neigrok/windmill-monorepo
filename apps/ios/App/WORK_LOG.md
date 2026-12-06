@@ -161,10 +161,6 @@ persistence, and the absence of automatic routine creation. A final simplificati
 allowance-display and automatic-import progress state; broad final verification belongs to the phase
 gauntlet. The actual provider and external production telemetry are not exercised by this run.
 
-Coach offers routine drafts only to a client that sends `routineReview: true`, which every current
-client does on each ask; an older build that omits it gets no draft tool, and Coach tells it new
-routines need an app update or Routines. Nothing is ever written without the lifter's Save.
-
 Exercise edits use an account-scoped receipt committed with the sync-engine mutation. Lost Coach
 acknowledgements recover that original result without overwriting a later user edit. Swift history
 reads resolve the same equipment quantity as the other surfaces; their tests cover paired/single
@@ -211,9 +207,8 @@ quality. The build-for-testing is clean, and the focused result contains five te
 A Coach handoff carries the account it was asked under. An account change drops only a handoff
 asked under another account, so the sign-in that a receipt's Share with Coach waited for keeps its
 question, and Coach refuses a handoff from another account. The greeting steps aside while a message
-is on its way and returns after a failed or refused one. Confirming a draft reports
-`gym_coach_routine_confirm` and words each answer by what the draft can still do; access recovery is
-drawn once, only where signing in can help. Movement edits write only the fields
+is on its way and returns after a failed or refused one; access recovery is drawn once, only where
+signing in can help. Movement edits write only the fields
 that changed, and the load basis reads *kg each* for two dumbbells and *kg* for one.
 
 The six iOS Gym flow corrections use human-approved designs in

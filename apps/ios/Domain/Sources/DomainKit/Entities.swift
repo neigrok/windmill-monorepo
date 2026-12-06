@@ -245,7 +245,7 @@ public struct Fields {
     return value
   }
 
-  func isAbsent(_ f: String) -> Bool {
+  public func isAbsent(_ f: String) -> Bool {
     values[f]?.isNull ?? true
   }
 

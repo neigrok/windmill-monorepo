@@ -580,8 +580,11 @@ and Android disagree.
   - 08.31 (iOS `1217:8214`, Android `1254:38214`, both 🚀) draws *I need your account to change a routine. Sign in,
     then ask again.* over one Sign in. The catalog gives a signed-out turn `create_routine`, `create_exercise` and every
     `propose_*`; only `save_note`, `share_session`, `share_log` and `revoke_share` need an account. On a phone turn the
-    bubble is the model's words, and the product fixes only the Sign in under the answer, shown when a call is refused
-    `seat-required` (`coach/AskScreen.kt`, iOS `CoachMessages.swift`). The fixed sentence stands only over a retained
+    bubble is the model's words, and the product fixes only the Sign in under the answer, shown when a call recorded on
+    it was refused `seat-required` (`coach/CoachAnswer.kt`, iOS `CoachMessages.swift`). Both phones now run the turn on the
+    device, where a signed-out turn is not offered those four (gym Coach on the AI service §3) and the engine refuses a call
+    to one `not-offered` without recording it, so that Sign in shows only under an answer a server-run turn recorded, and
+    iOS's 08.31 capture (`CoachCaptures.testAccessStates`) no longer reaches it. The fixed sentence stands only over a retained
     onboarding answer. For the owner: whether the board is redrawn, with a caption such as *Signed out, Coach reads,
     creates routines and movements, and writes proposals on this phone. A saved note or a share needs an account: one
     Sign in under the answer.*
@@ -1154,18 +1157,16 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   much further than with the sheet down, which no board draws. The change lines no board draws, in
   `packages/api-contract/roadmap/coach/changes.json`, the photo's *This photo couldn’t be loaded. Try again.*, *Writing
   a proposal…* and *Attach* are the owner's words of 2026-11-28.
-- **Roadmap · iOS · what a pinch of a crowd shows while it moves.** On an iPhone 13 mini a pinch with the whole
-  5,000-step handbook in view is given five sixths of its frames
-  ([Roadmap on iOS](../foundation/roadmap-ios.md) §13). The room holds three ways to keep them (`GraphPinch`), each
-  changing the picture while a pinch, or the camera's glide to a step or to *Fit*, moves more than 500 steps in view,
-  and none once it rests; it uses none until a phone has measured them. To rule with the phone's numbers, since no
-  board draws a pinch in motion: *held* shows the picture as it was last drawn, scaled with the fingers between stops
-  half again apart in zoom, so discs, rings and the selection ring run between about four fifths and six fifths of
-  their size, soft when grown, and return to their size at each stop; it shows no caption until the pinch rests; and
-  a pinch out from a view that holds part of the roadmap leaves up to a fifth of the canvas empty at its edges until
-  the next stop. *coarse* keeps every step in its place, sharp and with the captions, as one square of its colour: a
-  Done step loses its dot, an Up next step its halo and dot, a Locked step its ring and dot. *layered* shows what the
-  room shows now.
+- **Roadmap · iOS · what a pinch of a crowd shows while it moves.** While a pinch, or the camera's glide to a step or
+  to *Fit*, moves more than 500 steps in view, the room's Graph holds its picture
+  ([Roadmap on iOS](../foundation/roadmap-ios.md) §13): drawn anew, a pinch with the whole 5,000-step handbook in view
+  on an iPhone 13 mini is given five sixths of its frames. No board draws a pinch in motion; the look below is the
+  owner's ruling of 2026-12-06, over drawing each step as a square of its colour. While it moves, the
+  picture shows as it was last drawn, scaled with the fingers between stops half again apart in zoom, so discs, rings
+  and the selection ring run between about four fifths and six fifths of their size, soft when grown, and return to
+  their size at each stop; it shows no caption until the pinch rests; and a pinch out from a view that holds part of
+  the roadmap leaves up to a fifth of the canvas empty at its edges until the next stop. Once the pinch rests the
+  picture is drawn anew, as the boards draw it.
 - **Roadmap file · three locked roles a step off the web's.** In *iOS · Roadmap roles*, `roadmap/locked-brick-glyph`
   (Light `#CD9987`), `roadmap/locked-plum-fill` (Light `#E1D1D4`) and `roadmap/locked-plum-ring` (Dark `#4B2E42`) each
   differ by one step in one channel from the web's `locked/brick-glyph` (`#CC9987`), `locked/plum-fill` (`#E1D0D4`)
@@ -2477,21 +2478,20 @@ Android. It and the product differ in these places.
   stay unchanged.*, *Response stopped.*, *Stop didn’t reach Coach. Try again.*, *The next question frees up in a couple of
   hours.*, *Coach reads your log, so it needs you signed in.* and *Coach isn’t part of this Windmill…* (`web/src/products/gym/i18n/en.json`, `proposals.js` `receiptLine`), which
   08W retires.
-- **12v · iOS says a Stop reaches a server.** A Stop that fails for want of a connection says *Coach is stopped on this phone.
-  Stopping it on the server needs a connection.* (`Turn/CoachTurnDriver.swift`), true while the server runs the phone's loop
-  and holds a stop route. On the AI service the turn runs on the device and the stop route retires (gym Coach on the AI
-  service §4, §9), as 08W.11 retires the web's *Stop didn’t reach Coach. Try again.*, and no board draws a Stop that needs a
-  connection. The second sentence goes with the move; for the owner, whether iOS's band then says only *Coach is stopped on
-  this phone.*
 - **12w · 01.8 says *Check them, then apply.*** iOS 01.8 (`1173:4471`, 🚀) draws Coach's answer as *Your screenshot has 3
   full-body days. Here are 3 new routines. Check them, then apply.* over three *Routine created* rows. A routine Coach creates
   exists at once, with nothing to apply (gym Coach on the AI service R-7; 08W.13 ends the sentence at *routines.*). iOS's capture fixture says
   the same sentence (`Coach/CoachFixtures.swift`), and *Check it, then apply.* for one routine. The board's last sentence
   goes (designer), and the fixture with it.
-- **12x · *did not answer* has no full stop on the phones.** iOS (`CoachCopy.noAnswer`, `Coach/CoachWire.swift`) and Android
-  (`gym_coach_fault_no_answer`) say *Coach didn’t answer. Try again in a moment* with no full stop; iOS appends `. ` and a
-  detail to it when the server names one (`CoachTransport.swift`). The web's `gym.coach.noAnswer` and 08W.18 end it with a
-  full stop. For the phones' build: the full stop, with any detail joined after it.
+- **12x · iOS doubles the full stop before a server's detail.** Both phones end *Coach didn’t answer. Try again in a
+  moment.* with its full stop, as the web and 08W.18 do. iOS's Connected log joins a detail the server names after it
+  with `. ` (`CoachTransport.swift`), so a refusal with a detail and no error of its own reads *…in a moment.. <detail>*.
+  For the phones' build: the detail joined after the one full stop.
+- **12y · The iPhone's *Coach, no seat* has no iOS board.** When the pass door answers `unauthenticated`, or
+  `anonymous_ai_unavailable` to a phone signed out, the iPhone says 08.58's words, *Coach needs your workout log. Please
+  sign in.*, over **Sign in**, in the centred notice of Coach's other refusals (`CoachTurnRefusal`,
+  `Coach/Turn/GymCoach.swift`). 08.58 (`1253:28737`) is drawn on the Android page alone; the iPhone page has no board for
+  the state (designer).
 
 ### Native and web differences
 

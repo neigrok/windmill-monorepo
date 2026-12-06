@@ -44,9 +44,10 @@ import SyncStore
 // (`prepareSync`): roadmap-sync-offline, a step made with no connection (10.1); roadmap-sync-landed, one that lands
 // following past a step deleted elsewhere (10.2, 10.3); roadmap-sync-came-back, a step an edit brought back (10.4); and
 // roadmap-sync-set-aside, two changes to a roadmap deleted elsewhere (10.5a to 10.5c). A launch can also
-// name where the Graph's measures go and how it keeps a pinch's frames (`graph(telemetry:)`), where the Board's go
-// (`boardFrames()`), how long a band stands (`wait()`), text the app copies itself before Paste Steps reads it
-// (`clipboard()`), and the file New Roadmap's A File is handed in place of the system's importer (`chosenFile()`).
+// name where the Graph's measures go and past how many steps in view a pinch holds its picture (`graph(telemetry:)`),
+// where the Board's go (`boardFrames()`), how long a band stands (`wait()`), text the app copies itself before Paste
+// Steps reads it (`clipboard()`), and the file New Roadmap's A File is handed in place of the system's importer
+// (`chosenFile()`).
 enum RoadmapFixture {
   // The engine's views of every record of a type in a scope, visible or not, as the room's model takes them.
   static func records(_ runtime: AppRuntime) -> RoadmapModel.Records {
@@ -72,8 +73,7 @@ enum RoadmapFixture {
   }
 
   // The Graph the room holds. A simulator launch has it append its measures to the file `-graph-measures` names, one
-  // JSON line each, keep a pinch's frames the way `-graph-pinch` names, and do so past the steps in view `-graph-crowd`
-  // counts.
+  // JSON line each, and hold a pinch's picture past the steps in view `-graph-crowd` counts.
   static func graph(telemetry: any Telemetry) -> RoadmapGraph {
     #if DEBUG && targetEnvironment(simulator)
     let arguments = ProcessInfo.processInfo.arguments
@@ -97,8 +97,7 @@ enum RoadmapFixture {
         try? handle.close()
       }
     }
-    return RoadmapGraph(telemetry: telemetry, measured: measured, pinch: asked("-graph-pinch").flatMap { GraphPinch(rawValue: $0) } ?? .room,
-                        crowd: asked("-graph-crowd").flatMap { Int($0) } ?? GraphPinch.crowd)
+    return RoadmapGraph(telemetry: telemetry, measured: measured, crowd: asked("-graph-crowd").flatMap { Int($0) } ?? GraphDrawing.crowd)
     #else
     return RoadmapGraph(telemetry: telemetry)
     #endif

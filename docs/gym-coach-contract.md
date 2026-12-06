@@ -1,6 +1,6 @@
 # Coach's server contract
 
-Gym Coach runs on the device: the web and Android run their Coach turn there ([Gym Coach on the AI service](foundation/gym-coach-on-ai-service.md)), and the iPhone runs its abilities on the phone over the turn routes of [Gym Coach on the client](foundation/mobile/gym_coach.md). The server Coach's conversation is gone: `POST /v1/gym/ask` and every `/v1/gym/threads` route answer `410 client-update-required` before authentication, as the backend's other retired routes do ([gym architecture §8.1](../backend/products/gym/ARCHITECTURE.md#81-http-routes)).
+Gym Coach runs on the device: the web, Android and the iPhone run their Coach turn there ([Gym Coach on the AI service](foundation/gym-coach-on-ai-service.md)), and phone builds released before that move speak the turn routes of [Gym Coach on the client](foundation/mobile/gym_coach.md). The server Coach's conversation is gone: `POST /v1/gym/ask` and every `/v1/gym/threads` route answer `410 client-update-required` before authentication, as the backend's other retired routes do ([gym architecture §8.1](../backend/products/gym/ARCHITECTURE.md#81-http-routes)).
 
 The turn wire and anonymous onboarding call Anthropic's Messages API at `COACH_ANTHROPIC_BASE_URL`, `https://api.anthropic.com` unless set; tests point it at a loopback endpoint speaking the same protocol. This document holds the anonymous dialogue the server still answers.
 

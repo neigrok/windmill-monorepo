@@ -27,8 +27,8 @@ import works.windmill.sync.schema.SyncSchema
 
 // The replica executor (Coach engine D-6, gym Coach on the AI service §4.2): one ability call of a turn, run on this phone's replica as one gesture that re-checks the call's shape and bounds, commits the ability's writes and records the call on the Coach message, or, when the call is refused, records the refusal alone.
 
-// One call as the model made it: its id, the ability's name and the input, in the model's own words.
-data class AbilityRequest(val callId: String, val name: String, val input: Json) {
+// One call as the model made it: what names it on the message, the ability's name and the input, in the model's own words.
+data class AbilityRequest(val key: CallKey, val name: String, val input: Json) {
     companion object {
         // gym Coach G-7: the abilities that create a record, and the type each creates. The turn names the record, never the model (`RunAbility.ordinal`).
         val creates: Map<String, EntityType<*>> = mapOf("create_routine" to Routine, "create_exercise" to Exercise, "save_note" to Note,
@@ -54,7 +54,7 @@ class AbilityRun<L>(private val decider: Decider<L, AbilityAnswer, GymRefusal>) 
     }
 }
 
-// The call's outcome, committed with its record on the Coach message. A refusal of the action itself means the message is not this replica's Coach message while its writer answers it, so nothing was recorded and the turn is over.
+// The call's outcome, committed with its record on the Coach message. A refusal of the action itself means the message is not this replica's Coach message while its writer answers it, or holds calls this build cannot read, which name no ordinal: nothing was recorded and the turn is over.
 class RunAbility(val request: AbilityRequest, val message: Id<CoachMessage>, seat: Seat, catalog: Catalog, private val appBaseUrl: String) : Action<RunAbility.Loaded, AbilityOutcome, GymRefusal> {
     data class Loaded(val message: CoachMessage?, val own: Boolean, val gate: Gate?, val deciding: ((IDSource) -> Decision<AbilityAnswer, GymRefusal>)?, val moment: Moment)
 
@@ -73,7 +73,7 @@ class RunAbility(val request: AbilityRequest, val message: Id<CoachMessage>, sea
     override fun load(read: Reader): Loaded {
         val coach = read.repository(CoachMessage).find(message, ViewMode.drawn)
         val own = coach?.writersOwn(read.replica, Mark.read(read)) == true
-        val gate = if (own && admission == null) gate(coach!!) else null
+        val gate = if (own && admission == null && !coach!!.malformed) gate(coach) else null
         return Loaded(coach, own, gate, (gate as? Gate.Run)?.ability?.load(read), read.moment)
     }
 
@@ -81,6 +81,7 @@ class RunAbility(val request: AbilityRequest, val message: Id<CoachMessage>, sea
         val coach = loaded.message?.takeIf { it.role == CoachMessage.Role.coach }
             ?: return Decision.Refuse(GymRefusal.of(Refused(RefusalCode.unknownRecord, message.ref, path = Refused.Path.predicted)))
         if (!loaded.own) return Decision.Refuse(GymRefusal.predicted(Gym.Codes.messageFinal, message.ref))
+        if (coach.malformed) return Decision.Refuse(CoachMessage.unreadable(message))
         return when (val gate = loaded.gate) {
             null -> refusing(request, checkNotNull(admission), null, coach, loaded.moment)
             is Gate.Refuse -> refusing(gate.request, gate.code, gate.recorded, coach, loaded.moment)
@@ -96,7 +97,7 @@ class RunAbility(val request: AbilityRequest, val message: Id<CoachMessage>, sea
     private fun gate(turn: CoachMessage): Gate {
         val type = AbilityRequest.creates[request.name]
         val seeded = if (type == null) request else request.copy(input = Json.Obj(request.input.obj().toList().filter { it.first != "id" } +
-            ("id" to Json.of(SeededId.make(turn.id.record.string!!, ordinal(turn, request.callId).toLong(), SyncSchema.registry.type(type.type)!!).id))))
+            ("id" to Json.of(SeededId.make(turn.id.record.string!!, ordinal(turn, request.key).toLong(), SyncSchema.registry.type(type.type)!!).id))))
         if (seeded.input.depth > CoachRules.maxInputDepth) return Gate.Refuse(seeded, AbilityRefusal.invalidArguments, null)
         if (argumentBounds[seeded.name]?.fault(seeded.input) != null) return Gate.Refuse(seeded, AbilityRefusal.invalidArguments, seeded.input)
         return try { Gate.Run(seeded, decider(seeded, appBaseUrl)) }
@@ -105,7 +106,7 @@ class RunAbility(val request: AbilityRequest, val message: Id<CoachMessage>, sea
     }
 
     private fun refusing(request: AbilityRequest, code: AbilityRefusal, input: Json?, coach: CoachMessage, moment: Moment): Decision<AbilityOutcome, GymRefusal> =
-        recording(AbilityCall(request.callId, request.name, input, AbilityCall.Outcome.Refused(code)), AbilityOutcome.Refused(code), Plan(), coach, moment)
+        recording(AbilityCall(request.key, request.name, input, AbilityCall.Outcome.Refused(code)), AbilityOutcome.Refused(code), Plan(), coach, moment)
 
     // gym Coach §4.2: the result as the model reads it, with the tally of what the call served when it served anything, measured before anything commits; past `TOOL_RESULT_BYTES` the call is refused `result-too-large`, its writes dropped, so no result the turn cannot send is ever written.
     private fun answering(request: AbilityRequest, answer: AbilityAnswer, plan: Plan, coach: CoachMessage, moment: Moment): Decision<AbilityOutcome, GymRefusal> {
@@ -113,7 +114,7 @@ class RunAbility(val request: AbilityRequest, val message: Id<CoachMessage>, sea
         val tallied = if (!answer.served.isEmpty && payload is Json.Obj) Json.Obj((payload.members + ("read" to answer.served.tally.json)).toList()) else payload
         val bytes = tallied.jcs.encodeToByteArray()
         if (bytes.size > CoachRules.maxResultBytes) return refusing(request, AbilityRefusal.resultTooLarge, request.input, coach, moment)
-        val call = AbilityCall(request.callId, request.name, request.input, AbilityCall.Outcome.Ok, answer.created, RecordedRead.Ids(answer.served))
+        val call = AbilityCall(request.key, request.name, request.input, AbilityCall.Outcome.Ok, answer.created, RecordedRead.Ids(answer.served))
         return recording(call, AbilityOutcome.Result(bytes), plan, coach, moment)
     }
 
@@ -147,10 +148,10 @@ class RunAbility(val request: AbilityRequest, val message: Id<CoachMessage>, sea
             return null
         }
 
-        // gym Coach G-7, as the server's gate seeds: every admitted call that mints a record takes the next turn-wide ordinal, whatever its outcome, so a call refused by its rule still holds its number. A call run again under its `callId` keeps the place an admitted first run holds, and with it its ordinal; one whose first run the gate refused takes the next.
-        fun ordinal(turn: CoachMessage, callId: String): Int {
-            val slot = turn.calls.indexOfFirst { it.callId == callId && it.admitted }
-            val before = if (slot < 0) turn.calls.filter { it.callId != callId } else turn.calls.take(slot)
+        // gym Coach G-7, as the server's gate seeds: every admitted call that mints a record takes the next turn-wide ordinal, whatever its outcome, so a call refused by its rule still holds its number. A call run again under its key keeps the place an admitted first run holds, and with it its ordinal; one whose first run the gate refused takes the next.
+        fun ordinal(turn: CoachMessage, call: CallKey): Int {
+            val slot = turn.calls.indexOfFirst { it.key == call && it.admitted }
+            val before = if (slot < 0) turn.calls.filter { it.key != call } else turn.calls.take(slot)
             return 1 + before.count { it.name in AbilityRequest.creates && it.admitted }
         }
 
@@ -206,9 +207,9 @@ class RunAbility(val request: AbilityRequest, val message: Id<CoachMessage>, sea
     }
 }
 
-// A call on the Coach message, in the same gesture as the ability's writes (kit §9.3), in the fullest form the message's calls hold (`CoachMessage.recorded`): refused `coach-turn-volume`, writes dropped, when only a bare record fits the bound; and refused unrecorded, as the message's own bound, when not even that fits. Calls hold no U+0000, so an input that does records without itself. A call run again under a `callId` the message already holds keeps one record: this run's, holding every id either run created, in the first's place when the gate admitted the first, and last otherwise, as its ordinal stands. A first record that answered stands when this run was refused, and one the gate admitted stands when this run's was not, so no admitted call ever gives up its ordinal.
+// A call on the Coach message, in the same gesture as the ability's writes (kit §9.3), in the fullest form the message's calls hold (`CoachMessage.recorded`): refused `coach-turn-volume`, writes dropped, when only a bare record fits the bound; and refused unrecorded, as the message's own bound, when not even that fits. Calls hold no U+0000, so an input that does records without itself. A call run again under a key the message already holds keeps one record: this run's, holding every id either run created, in the first's place when the gate admitted the first, and last otherwise, as its ordinal stands. A first record that answered stands when this run was refused, and one the gate admitted stands when this run's was not, so no admitted call ever gives up its ordinal.
 internal fun recording(call: AbilityCall, outcome: AbilityOutcome, plan: Plan, coach: CoachMessage, moment: Moment): Decision<AbilityOutcome, GymRefusal> {
-    val found = coach.calls.indexOfFirst { it.callId == call.callId }
+    val found = coach.calls.indexOfFirst { it.key == call.key }
     val prior = coach.calls.getOrNull(found)
     val answered = prior?.outcome == AbilityCall.Outcome.Ok
     if (answered && call.outcome != AbilityCall.Outcome.Ok || prior != null && prior.admitted && !call.admitted) return Decision.Unchanged(outcome)
@@ -242,10 +243,11 @@ class RecordShareCall(val request: AbilityRequest, val message: Id<CoachMessage>
         val coach = loaded.message?.takeIf { it.role == CoachMessage.Role.coach }
             ?: return Decision.Refuse(GymRefusal.of(Refused(RefusalCode.unknownRecord, message.ref, path = Refused.Path.predicted)))
         if (!coach.writersOwn(loaded.replica, loaded.mark)) return Decision.Refuse(GymRefusal.predicted(Gym.Codes.messageFinal, message.ref))
+        if (coach.malformed) return Decision.Refuse(CoachMessage.unreadable(message))
         val ended = when (outcome) {
             is AbilityOutcome.Result -> AbilityCall.Outcome.Ok
             is AbilityOutcome.Refused -> AbilityCall.Outcome.Refused(outcome.code)
         }
-        return recording(AbilityCall(request.callId, request.name, request.input, ended), outcome, Plan(), coach, loaded.moment)
+        return recording(AbilityCall(request.key, request.name, request.input, ended), outcome, Plan(), coach, loaded.moment)
     }
 }

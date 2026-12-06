@@ -1,11 +1,11 @@
 #pragma once
 
+#include "platform/adapters/json/JsonSchema.h"
 #include "platform/ports/ToolHost.h"
 #include "products/gym/coach/Turn.h"
 
 #include <json/json.h>
 
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -29,6 +29,7 @@ std::string_view nameOf(AgentRule rule);
 
 struct Ability {
   ToolDeclaration declaration;
+  JsonSchema input;  // G-3: the declaration's inputSchema, read once
   AbilityClass cls = AbilityClass::read;
   AgentRule agent = AgentRule::withheld;
   AbilitySeats seats = AbilitySeats::any;
@@ -80,10 +81,5 @@ private:
 const ServedCatalogs& gymCatalogs();
 // catalog/3, the newest: what MCP declares and a catalog/3 turn is gated by.
 const AbilityCatalog& gymAbilityCatalog();
-
-// G-3: the first way `value` breaks `schema` — type, required, additionalProperties, enum, bounds,
-// lengths, pattern, item counts, uniqueItems and multipleOf, at every depth — named by its JSON
-// path; nullopt when it validates.
-std::optional<std::string> schemaViolation(const Json::Value& schema, const Json::Value& value);
 
 }

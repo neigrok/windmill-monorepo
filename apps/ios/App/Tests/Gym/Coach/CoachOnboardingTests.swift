@@ -44,15 +44,17 @@ extension CoachTests {
     return record
   }
 
-  @Test func installationOnboardingCarriesTheGeneratedSchemaAndKeepsUpgradeRefusal() async throws {
+  // The installation client opens its own doors alone, and keeps their upgrade refusal.
+  @Test func installationOpensOnlyItsOwnDoorsAndKeepsUpgradeRefusal() async throws {
     #expect(CoachCopy.refusal("client-update-required") == "Update Windmill to keep using Gym.")
     let service = installation(store: InstallationMemoryStore())
-    for path in ["/v1/gym/coach/onboarding", "/v1/gym/coach/onboarding/fixture"] {
-      CoachTestProtocol.state.withLock { $0 = .init(reply: .http(426, #"{"code":"client-update-required","error":"Update Windmill to keep using Gym."}"#)) }
-      do { _ = try await service.request(path); Issue.record("Expected update refusal") }
-      catch let failure as AiRequestFailure { #expect(failure.status == 426) }
-      #expect(CoachTestProtocol.state.withLock { $0.requests.map(\.schema) } == [String(SyncSchema.version)])
+    CoachTestProtocol.state.withLock { $0 = .init(reply: .http(426, #"{"code":"client-update-required","error":"Update Windmill to keep using Gym."}"#)) }
+    do { _ = try await service.request("/v1/ai/installations/current"); Issue.record("Expected update refusal") }
+    catch let failure as AiRequestFailure { #expect(failure.status == 426) }
+    for path in ["/v1/gym/coach/onboarding", "/v1/gym/coach/turns"] {
+      await #expect(throws: URLError.self) { _ = try await service.request(path) }
     }
+    #expect(CoachTestProtocol.state.withLock { $0.requests.map(\.path) } == ["/v1/ai/installations/current"])
   }
 
   @Test(arguments: [false, true]) func installationIssueAndBindShareTheInFlightCredential(previousSignIn: Bool) async throws {

@@ -84,6 +84,24 @@ namespace {
 
 }
 
+TEST(gym_store_keeps_a_json_register_as_the_json_value_it_holds) {
+  if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
+  const auto vectors = corpus::readCorpusFile(WM_SYNC_CONTRACT_DIR "/corpus/gym/admit.json");
+  test::PgWorld world(test::WorldProduct::gym);
+  world.seed(vectors[0]["input"]["state"]);
+  const ScopeKey scope = world.storeKey("acct:A/gym");
+  TypeStore& store = world.catalog().store("message");
+  for (const std::string held : {R"("not json")", R"("[]")", R"(7)", R"(true)", R"({"read":{"sets":0,"sessions":1,"weeks":1},"results":[]})"}) {
+    const Row row(parseJson(R"({"t":"message","id":"turn00000001","born":"1760000000006:0:r_a","life":["alive","1760000000006:0:r_a"],"seq":8,)"
+                            R"("rc":1760000000006,"ru":1760000000008,"f":{"threadId":["thread000001","1760000000006:0:r_a"],"role":["coach","1760000000006:0:r_a"],)"
+                            R"("replica":["rp_0000000000000000000000000000000a","1760000000006:0:r_a"],"at":[1760000000006,"1760000000006:0:r_a"],)"
+                            R"("receipt":[)" + held + R"(,"1760000000008:0:r_a"],"calls":[)" + held + R"(,"1760000000008:0:r_a"]}})"));
+    auto txn = world.store().begin(TxnMode::write);
+    store.apply(*txn, scope, {RowWrite{world.catalog().registry().type("message"), row.id, row, row, {}}});
+    CHECK_EQ(jcs(store.lock(*txn, scope, {row.id}).at(row.id.key()).toJson()), jcs(row.toJson()));
+  }
+}
+
 TEST(gym_binding_foreign_keys_defer_to_commit_and_accept_a_set_before_its_session) {
   if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
   const auto vectors = corpus::readCorpusFile(WM_SYNC_CONTRACT_DIR "/corpus/gym/admit.json");

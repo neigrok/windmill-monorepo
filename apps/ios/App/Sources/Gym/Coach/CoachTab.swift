@@ -96,13 +96,13 @@ struct CoachTab: View {
         if let handoff, coach.begin(handoff) { self.handoff = nil; composing = !handoff.send }
         coach.noteOffline()
       }
-      .onChange(of: coach.driver?.running?.turn.thread) { _, running in
+      .onChange(of: coach.coach?.running?.turn.thread) { _, running in
         if running == nil { CoachFixture.afterTurn(gym, coach) }
         if running == nil, let handoff, coach.begin(handoff) { self.handoff = nil; composing = !handoff.send }
       }
       .onChange(of: coach.offline) { _, offline in
         if offline { coach.noteOffline() } else { coach.noteOnline() }
-        if !offline, coach.refusal == .offline { coach.driver?.refusal = nil }
+        if !offline, coach.refusal == .offline { coach.coach?.refusal = nil }
       }
       .photosPicker(isPresented: $choosePhoto, selection: $photo, matching: .images)
       .onChange(of: photo) { _, value in
@@ -258,7 +258,7 @@ struct CoachTab: View {
             .frame(minHeight: RoomSpace.minimumTarget).accessibilityIdentifier("coach-view-answer")
         }.padding(.horizontal, RoomSpace.inset)
       }
-      GymTransient(gym: gym, message: message, dismiss: retry != nil || coach.reconnecting ? nil : { coach.error = nil; coach.driver?.error = nil },
+      GymTransient(gym: gym, message: message, dismiss: retry != nil || coach.reconnecting ? nil : { coach.error = nil; coach.coach?.error = nil },
                    retryMessage: retry, errorIdentifier: "gym-coach-error")
       .onChange(of: coach.error) { _, error in if let error { UIAccessibility.post(notification: .announcement, argument: error) } }
     }

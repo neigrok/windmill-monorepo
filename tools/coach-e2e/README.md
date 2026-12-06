@@ -118,3 +118,38 @@ curl -X POST <web origin>/v1/ai/passes -H 'Content-Type: application/json' -H 'X
   -d '{"client":"web","use":"roadmap.coach","version":1}'
 curl <web origin>/v1/allowance -H 'Authorization: Bearer <pass>'
 ```
+
+## Gym Coach on a local stack
+
+`gym_stack.py` runs gym Coach's local stack for the iPhone's suite: the C++ backend serving the gym through the sync engine
+and its Share door, signing passes for `gym.coach` and issuing installations, the Rust AI service, a provider it plays and
+one origin in front of both, on the parts of [`tools/local-stack`](../local-stack/local_stack.py). It signs a throwaway
+account in that holds no Windmill One, so its month is the free tier's, and seeds nothing: each story makes what it needs
+through Coach's own calls.
+
+```sh
+python3 tools/coach-e2e/gym_stack.py --backend-binary <build>/windmill_server --ai-binary <target>/windmill-ai \
+  --scratch <empty folder> --command-file <argv.json> --ports 8402 8403 8404 8405 8406
+```
+
+The ports are those of `room_stack.py`, in its order; the databases are on the Postgres socket in `/tmp`, on the port
+`PGPORT` names or 5432. The provider plays a story by the question a turn's first content ends with (`Provider` names each): a question
+answered in words, `create_routine`, `propose_routine_change` on the routine it made, `share_session` of the newest
+workout (Coach is not offered a workout's writes, so the suite trains the routine on the phone first), a picture seen,
+three full-body days created signed out, a round slow enough to stop, to lose the connection under or to end the app in,
+and one after which the stack spends the rest of the account's month in its throwaway ledger, so the next question is
+refused `subject_exhausted`. The origin cuts the
+stream of the round asked to lose the connection after its third text event, once, so the phone reads the round's result
+from where it broke.
+
+The suite reads `WM_COACH_E2E_SERVER`, `WM_COACH_E2E_SESSION`, `WM_COACH_E2E_SENTRY`, `WM_ANONYMOUS_COACH_SERVER` and
+`WM_GYM_E2E_SENTRY`, and the `TEST_RUNNER_` copies Xcode forwards: the iPhone's are `GymCoachIntegrationFlowTests`, skipped
+without them, and the signed-out half of
+`GymAnonymousCoachFlowTests.testSignedOutCoachCreatesRoutinesKeepsAndContinuesSignedIn`. Both Sentry values name a DSN on the
+origin, so the phone's reports reach the stack. `evidence.json` counts the passes signed, the calls, the pictures put and
+the shares through the origin, any request to the server's retired turn routes, the results read again, the Coach events
+and the Sentry reports the phone sent, and fails the run where the phone sent a backend credential toward the AI service,
+one the origin took off an upgrade included, a log holds
+the session, a pass or a credential, a log other than the suite's holds a question, an answer or a name the stories wrote
+or the account's email, no pass was signed, the phone put no picture, shared nothing, read no cut round's result or told no
+`coach_turn`, it asked a turn route, or it sent any Sentry report or one the stack could not read: no story causes one.

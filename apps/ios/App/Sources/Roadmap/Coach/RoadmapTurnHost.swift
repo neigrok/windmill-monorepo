@@ -193,7 +193,7 @@ import WindmillPlatform
     writing.committedAt = .now
   }
 
-  func end(_ end: TurnEnd, lease: HostLease) async throws {
+  func end(_ end: TurnEnd, lease: HostLease) async throws -> TurnEnd {
     lastEnd = end
     let ended = writing
     writing?.trailing?.cancel()
@@ -209,6 +209,7 @@ import WindmillPlatform
     }
     try run(RoadmapDomain.EndTurn(message, state: Self.state(end.state), text: end.text, truncated: end.truncated, refusal: end.code.map(Self.recorded),
                                   calls: ended?.calls, receipts: ended.map { $0.receipts + (drafted.map { [$0] } ?? []) }), lease: lease)
+    return end
   }
 
   func withdraw(lease: HostLease) async throws {

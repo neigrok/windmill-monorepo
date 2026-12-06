@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import UIKit
-import Synchronization
+import Agent
 import DomainKit
 import DomainKitTesting
 import GymDomain
@@ -11,25 +11,106 @@ import SyncModelServer
 import SyncSchema
 import SyncTesting
 import SyncAPI
+import WindmillPlatform
 @testable import Windmill
 
-// The turn driver against a scripted server (Coach §10.1): every exchange of `packages/api-contract/gym/turns/` replayed
-// as the phone, then the turns a process death or a seat change left running, the local admission that keeps the draft,
-// the picture's model copy, and the text that lands in coalesced commits.
+// gym Coach on the phone (gym Coach on the AI service §4): a turn on the Coach engine over the room's runner, each model
+// round answered by a service the test scripts in the shapes of packages/api-contract/ai/wire/fixtures.json, so no test
+// calls the AI service or a provider. The calls run on the replica, a share through the Share door; the seat changing, a
+// process ending and Stop end the turn as the engine says; a refusal before the first round gives the question back with
+// the boards' words.
 @Suite(.serialized) @MainActor struct CoachTurnTests {
-  struct Phone {
+  // The AI service as a test plays it: the pass as the test sets it, or a proxy's page in front of its door, each picture
+  // taken, each round's answer in the order the script gives — its events, held open until the turn lets go of it, or a
+  // refusal — the read of a round's result, and every request kept to read back. A failing expectation describes it by
+  // its name alone.
+  @MainActor final class ScriptedService: AiTransport, CustomTestReflectable {
+    enum Round {
+      case events([JSON])
+      case held([JSON])
+      case refused(Int, JSON)
+    }
+    var pass: (status: Int, body: JSON) = (200, ["pass": "scripted", "expiresIn": 600_000])
+    var passPage: String?
+    var rounds: [Round] = []
+    var result: Round = .refused(410, ["code": "result_gone", "allowance": .null])
+    var requests: [AiRequest] = []
+    var held: [CheckedContinuation<Void, Never>] = []
+
+    func send(_ request: AiRequest) async throws -> AiResponse {
+      requests.append(request)
+      let call = String(request.path.dropFirst("/v1/calls/".count).prefix(22))
+      switch (request.method, request.path) {
+      case ("POST", "/v1/ai/passes"):
+        guard let passPage else { return Self.json(pass.status, pass.body) }
+        return AiResponse(status: pass.status, contentType: "text/html", bytes: AsyncThrowingStream { $0.yield(Array(passPage.utf8)); $0.finish() })
+      case ("PUT", let path) where path.hasPrefix("/v1/pictures/"): return Self.json(204, .null)
+      case ("PUT", let path) where path.hasPrefix("/v1/calls/") && !rounds.isEmpty: return try answer(rounds.removeFirst(), call: call)
+      case ("GET", let path) where path.hasPrefix("/v1/calls/"): return try answer(result, call: call)
+      default: return Self.json(404, ["code": "call_unknown", "allowance": .null])
+      }
+    }
+
+    func answer(_ round: Round, call: String) throws -> AiResponse {
+      let events: [JSON], holds: Bool
+      switch round {
+      case .refused(let status, let body): return Self.json(status, body)
+      case .events(let said): events = said; holds = false
+      case .held(let said): events = said; holds = true
+      }
+      let started: JSON = ["event": "started", "data": ["callId": .string(call), "served": "large", "maxTokens": 2_000]]
+      let lines = try ([started] + events).enumerated().map { index, event in
+        "id: \(index + 1)\nevent: \(try event.member("event").asString())\ndata: \(try event.member("data").jcsText)\n\n"
+      }
+      return AiResponse(status: 200, contentType: "text/event-stream", bytes: AsyncThrowingStream { continuation in
+        let task = Task { @MainActor in
+          for line in lines { continuation.yield(Array(line.utf8)) }
+          if holds { await withCheckedContinuation { self.held.append($0) } }
+          continuation.finish()
+        }
+        continuation.onTermination = { _ in task.cancel() }
+      })
+    }
+
+    // The rounds held open close with no end, as a stream the phone stopped reading does.
+    func letGo() {
+      let released = held
+      held = []
+      released.forEach { $0.resume() }
+    }
+
+    func cancel() { letGo() }
+
+    // The rounds asked, by their request.
+    var asked: [JSON] {
+      requests.filter { $0.method == "PUT" && $0.path.hasPrefix("/v1/calls/") }.compactMap { try? JSON(parsing: $0.body ?? []) }
+    }
+
+    static func json(_ status: Int, _ value: JSON) -> AiResponse {
+      AiResponse(status: status, contentType: "application/json", bytes: AsyncThrowingStream { continuation in
+        continuation.yield(value.jcs)
+        continuation.finish()
+      })
+    }
+
+    nonisolated var customTestMirror: Mirror { Mirror(self, children: [:]) }
+  }
+
+  @MainActor struct Phone {
     let runtime: AppRuntime
     let gym: GymModel
-    let coach: CoachConversation
+    let conversation: CoachConversation
+    let service: ScriptedService
     let telemetry: TelemetryRecorder
     let cache: CoachDraftStore
     let connectivity: SwitchedConnectivity
-    @MainActor var driver: CoachTurnDriver { gym.coachTurns! }
+    let transport: JournalModelTransport
+    var coach: GymCoach { gym.coach! }
   }
 
-  // A phone on a fresh engine, signed in for a bound seat, holding an installation credential for an anon seat, whose
-  // Coach wire speaks to the scripted server; the gym holds the movements and routines the exchanges name.
-  func phone(seat: String, beat: Duration = .milliseconds(5)) async throws -> Phone {
+  // A phone on a fresh engine, signed in for a bound seat or holding an installation credential for an anon seat, whose
+  // Coach asks the scripted service and whose Share door is the test's protocol; the log holds two routines.
+  func phone(seat: String) async throws -> Phone {
     let telemetry = TelemetryRecorder(), transport = JournalModelTransport(), connectivity = SwitchedConnectivity()
     let credentials = InstallationMemoryStore(String(repeating: "a", count: 43))
     let installation = AiInstallation(baseURL: URL(string: "https://gym.invalid"), credentials: credentials, telemetry: telemetry)
@@ -40,17 +121,21 @@ import SyncAPI
       await runtime.engine.start()
       try await settle { (try? runtime.runner.read(Gym.scope) { try $0.firstPullComplete() }) == true }
     }
-    let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [TurnFixtureProtocol.self]
-    let wire = CoachTurnWire(baseURL: URL(string: "https://coach.invalid"), session: URLSession(configuration: config))
-    let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry, waits: GymWaits(coachBeat: beat), coachWire: wire)
+    let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [CoachTestProtocol.self]
+    CoachTestProtocol.state.withLock { $0 = .init(reply: .http(404, #"{"error":"not found","code":"not-found"}"#)) }
+    let rest = GymRESTClient(runtime: runtime, telemetry: telemetry, session: URLSession(configuration: config))
+    let service = ScriptedService()
+    let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry, rest: rest,
+                       coach: { try GymCoach.make(gym: $0, runtime: $1, transport: service) })
     for (id, name) in [("rt_00000001", "Push A"), ("rt_00000002", "Pull A")] {
       var routine = Draft(new: Routine(id: ID(RecordID(id)), name: name, entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
       _ = gym.save(&routine)
     }
     let cache = CoachDraftStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
-    let coach = CoachConversation(gym: gym, store: cache)
-    await coach.activate()
-    return Phone(runtime: runtime, gym: gym, coach: coach, telemetry: telemetry, cache: cache, connectivity: connectivity)
+    let conversation = CoachConversation(gym: gym, store: cache)
+    await conversation.activate()
+    return Phone(runtime: runtime, gym: gym, conversation: conversation, service: service, telemetry: telemetry, cache: cache, connectivity: connectivity,
+                 transport: transport)
   }
 
   func settle(_ condition: () -> Bool) async throws {
@@ -62,165 +147,472 @@ import SyncAPI
     try phone.gym.runner.read(Gym.scope) { try $0.repository(CoachMessage.self).all(in: .drawn) }.inOrder
   }
 
+  func events(_ phone: Phone, _ name: String) -> [[String: String]] {
+    phone.telemetry.entries.withLock { $0 }.filter { $0.name == name }.map(\.properties)
+  }
+
   func send(_ phone: Phone, _ question: String) async throws {
-    phone.coach.edit(question); phone.coach.send()
-    try await settle { !phone.coach.sending }
-    try await settle { phone.driver.running == nil }
+    phone.conversation.edit(question); phone.conversation.send()
+    try await settle { !phone.conversation.sending }
+    try await settle { phone.coach.running == nil }
   }
 
-  nonisolated static let exchanges = (try? Contract.files(under: "gym/turns")) ?? []
-
-  @Test(arguments: exchanges) func everyExchangeReplaysAsThePhone(file: String) async throws {
-    let vector = try Contract.json(file)
-    let seat = try vector.member("seat").asString(), open = try vector.member("open"), end = try vector.member("end")
-    let phone = try await phone(seat: seat)
-    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
-    let script = TurnScript(events: try vector.member("events").asArray(), lostOnResume: false)
-    TurnFixtureProtocol.state.withLock { $0 = script }
-    let history = try open.member("history").asArray()
-    if !history.isEmpty {
-      #expect(committed(try phone.gym.runner.run(SeedConversation(id: ID("thrdSeededHistory"), title: try history[0].member("text").asString(),
-        at: Instant(ms: 1_790_000_000_000), calls: [], answer: try history[1].member("text").asString()))) != nil)
-      var next = phone.coach.saved; next.conversation = "thrdSeededHistory"; next.threadId = "thrdSeededHistory"
-      #expect(phone.coach.keep(next, failure: "x")); phone.coach.observe()
-    }
-    let question = try open.member("question").asString()
-    let stopAfter = try? vector.member("stop")
-    if stopAfter != nil {
-      phone.coach.edit(question); phone.coach.send()
-      try await settle { TurnFixtureProtocol.state.withLock { $0.pending == "stop" } }
-      phone.driver.requestStop()
-      try await settle { !phone.coach.sending && phone.driver.running == nil }
-    } else {
-      try await send(phone, question)
-    }
-    let said = try messages(phone).filter { $0.threadId == phone.coach.thread }
-    let answer = try #require(said.last { $0.role == .coach })
-    let lifter = try #require(said.last { $0.role == .lifter })
-    #expect(lifter.text == question)
-    #expect(answer.state.rawValue == (try end.member("state").asString()), Comment(rawValue: file))
-    #expect(answer.truncated == ((try? end.member("truncated").asBool()) ?? false), Comment(rawValue: file))
-    #expect(answer.text == script.expectedText, Comment(rawValue: file))
-    #expect(answer.receipt != nil)
-    let sent = TurnFixtureProtocol.state.withLock { $0.requests }
-    let opened = try #require(sent.first { $0.path == "/v1/gym/coach/turns" })
-    #expect(opened.headers["X-Windmill-Installation"] == (seat == "anon" ? String(repeating: "a", count: 43) : nil))
-    #expect((opened.headers["Authorization"]?.hasPrefix("Bearer ") ?? false) == (seat == "bound"))
-    let body = try #require(opened.body)
-    #expect(try body.member("catalog").asString() == "catalog/2")
-    #expect(try body.member("question").asString() == question)
-    #expect(try body.member("turnId").asString() == answer.id.description)
-    let sentHistory = try body.member("history"), expectedHistory = try open.member("history")
-    #expect(sentHistory == expectedHistory)
-    let contextNames = try body.member("context").asArray().map { try $0.member("name").asString() }
-    #expect(contextNames == CoachTurnBounds.contextReads)
-    // The calls the server sent, in order, follow the four context reads on the Coach message, each with its outcome.
-    // Every batch the server asked of the phone, a snapshot's unanswered batch among them: the phone runs it again and
-    // posts again, and the server answers the replay with 204.
-    let batches = try script.events.compactMap { frame -> TurnBatch? in
-      switch try? frame.member("event").asString() {
-      case "calls": return try TurnBatch(try frame.member("data"))
-      case "snapshot": return try (try? frame.member("data").member("calls")).flatMap { $0.isNull ? nil : try TurnBatch($0) }
-      default: return nil
-      }
-    }
-    #expect(answer.calls.map(\.name) == CoachTurnBounds.contextReads + batches.flatMap { $0.calls.map(\.name) }, Comment(rawValue: file))
-    let answered = sent.filter { $0.path.hasSuffix("/results") }
-    let answeredBatches = try answered.map { try $0.body?.member("batch").asInteger() }
-    #expect(answeredBatches == batches.map { Int64($0.batch) }, Comment(rawValue: file))
-    for (request, batch) in zip(answered, batches) {
-      let callIds = try request.body?.member("results").asArray().map { try $0.member("callId").asString() }
-      #expect(callIds == batch.calls.map(\.callId))
-    }
-    // A failed turn's code, read with the moment and the allowance its error frame carried, becomes the refusal said at the
-    // conversation's end only where it names a cap or a door; a code that names neither is said by the message's own ending
-    // line alone (08.48).
-    let ended = script.events.last { (try? $0.member("event").asString()) == "error" }
-    let allowance = (try? ended?.member("data").member("allowance")).flatMap { try? AiAllowance($0) }
-    let reset = try? ended?.member("data").member("budgetResetsAtMs").asInteger()
-    if let code = try? end.member("code").asString(), case let expected = CoachTurnRefusal(code: code, resetsAtMs: reset, allowance: allowance),
-       expected != .said(code) {
-      #expect(phone.driver.refusal == expected, Comment(rawValue: file))
-    } else {
-      #expect(phone.driver.refusal == nil, Comment(rawValue: file))
-    }
-    let outcome = phone.telemetry.entries.withLock { $0.filter { $0.name == "gym_ask_outcome" } }.last?.properties["outcome"]
-    #expect(outcome == CoachTurnDriver.outcome(of: answer.state) || (answer.state == .failed && outcome == "capped"), Comment(rawValue: file))
-    let turn = phone.telemetry.entries.withLock { $0.filter { $0.name == "coach_turn" } }
-    #expect(turn.map { $0.properties["state"] } == [answer.state.rawValue] && turn.first?.properties["seat"] == seat, Comment(rawValue: file))
-    #expect(!phone.telemetry.entries.withLock { $0.flatMap { $0.properties.values } }.contains { $0.contains(question) })
+  // The wire's own examples: a refusal by its code, carrying the named allowance where it is given, and a round's end with
+  // this round's words or calls in its message.
+  func refused(_ code: String, allowance: String? = nil) throws -> ScriptedService.Round {
+    let wire = try Contract.json("ai/wire/fixtures.json")
+    let example = try #require(try wire.member("refusals").asArray().first { try $0.member("body").member("code").asString() == code })
+    var body = try example.member("body").asObject()
+    if let allowance { body["allowance"] = try wire.member("allowances").member(allowance) }
+    return .refused(Int(try example.member("status").asInteger()), .object(body))
   }
 
-  @Test func everyTurnRouteCarriesTheGeneratedSchemaAndOnlyItsOpeningSeat() throws {
-    let wire = CoachTurnWire(baseURL: URL(string: "https://coach.invalid"))
-    for seat in [TurnSeat.bound(token: "private-token"), .anon(credential: "private-installation")] {
-      for (path, method) in [("/v1/gym/coach/turns", "POST"), ("/v1/gym/coach/turns/fixture", "GET"),
-                             ("/v1/gym/coach/turns/fixture/results", "POST"), ("/v1/gym/coach/turns/fixture/stop", "POST")] {
-        let request = try wire.request(path, method: method, seat: seat)
-        #expect(request.value(forHTTPHeaderField: "Sync-Schema") == String(SyncSchema.version))
-        #expect(request.httpMethod == method && request.url?.path == path)
-        #expect(request.value(forHTTPHeaderField: "Authorization") == (seat == .bound(token: "private-token") ? "Bearer private-token" : nil))
-        #expect(request.value(forHTTPHeaderField: "X-Windmill-Installation") == (seat == .anon(credential: "private-installation") ? "private-installation" : nil))
-      }
+  func ended(_ stop: String, parts: [JSON]) throws -> JSON {
+    var data = try Contract.json("ai/wire/fixtures.json").member("textTerminals").member(stop).member("data").asObject()
+    var message = try data.member("message").asObject()
+    message["parts"] = .array(parts)
+    data["message"] = .object(message)
+    return ["event": "ended", "data": .object(data)]
+  }
+
+  func said(_ text: String) throws -> [JSON] {
+    [["event": "text", "data": ["delta": .string(text)]], try ended("completed", parts: [["text": .string(text)]])]
+  }
+
+  func asks(_ calls: [(name: String, input: JSON)]) throws -> [JSON] {
+    try asks(calls.enumerated().map { index, call in (id: "toolu_\(index + 1)", name: call.name, input: call.input) })
+  }
+
+  func asks(_ calls: [(id: String, name: String, input: JSON)]) throws -> [JSON] {
+    let parts: [JSON] = calls.map { call in ["id": .string(call.id), "name": .string(call.name), "input": call.input] }
+    return parts.map { ["event": "toolCall", "data": $0] } + [try ended("tool_calls", parts: parts.map { ["toolCall": $0] })]
+  }
+
+  // The seat and the sync's freshness a Coach the test composes reads, which the test sets.
+  @MainActor final class Controls {
+    var seat = Agent.Seat(kind: .anon, key: "installation")
+    var freshness = SyncFreshness()
+  }
+
+  // A Coach on the phone's runner and scripted service, its installation already minted, steered by `controls`, with the
+  // picture ids `pictureId` mints: for the turns the room's own Coach cannot be led into.
+  func coach(on phone: Phone, controls: Controls, pictureId given: (@MainActor () throws -> String)? = nil) throws -> GymCoach {
+    let profile = try GymProfile()
+    let seat = { @MainActor () throws -> Agent.Seat in controls.seat }
+    let ports = GymCoachTelemetry(telemetry: phone.gym.telemetry)
+    let ids = CoachRuntime(clock: AiSystemClock(), lease: CoachBackgroundLease(), expired: {})
+    let host = GymTurnHost(runner: phone.gym.runner, profile: profile, shares: phone.gym.rest, appBaseUrl: "https://gym.invalid",
+                           telemetry: ports, seat: seat, pictureId: given ?? { try ids.callID() })
+    let client = WitnessedAiClient(ServiceAiClient(transport: phone.service, clock: AiSystemClock(), diagnostics: ports,
+                                                   credentials: { _ in AiCredentials(installation: String(repeating: "a", count: 43)) }))
+    let turn = Turn(host: host, client: client, telemetry: ports, runtime: ids)
+    return GymCoach(runner: phone.gym.runner, engine: GymCoach.Engine(turn: turn, client: client, host: host), profile: profile,
+                    telemetry: phone.gym.telemetry, seat: seat, prepare: { _ in }, online: { true }, freshness: { controls.freshness })
+  }
+
+  // A picture's model copy as the conversation keeps it, from a photo added to its draft.
+  func picture(on phone: Phone) throws -> CoachPictureRow {
+    let format = UIGraphicsImageRendererFormat(); format.scale = 1
+    let jpeg = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 30), format: format).image { context in
+      UIColor.red.setFill(); context.fill(CGRect(x: 0, y: 0, width: 40, height: 30))
+    }.jpegData(compressionQuality: 1)!
+    try phone.conversation.addPhoto(jpeg)
+    let attachment = try #require(phone.conversation.saved.photo)
+    return try CoachPhotoPreparation.modelCopy(of: try #require(phone.conversation.saved.photoData), attachment: attachment)
+  }
+
+  func mark(_ phone: Phone) throws -> JSON? {
+    try phone.gym.runner.read(Gym.scope) { try $0.device(GymDomain.Mark.turnKey) }
+  }
+
+  // A picture row this phone lost, as a store that dropped it would leave it.
+  struct DropPictureRow: Action {
+    let id: String
+    var scope: ScopeRef { Gym.scope }
+    func load(_ read: Reader) throws {}
+    func decide(_ loaded: Void, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
+      var plan = Plan()
+      plan.device(GymDomain.Picture.rowKey(id), nil)
+      return .write(plan)
     }
   }
 
-  @Test(arguments: ["bound", "anon"]) func schemaRefusalWithdrawsTheLocalTurnAndKeepsTheDraft(seat: String) async throws {
-    let phone = try await phone(seat: seat)
-    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
-    TurnFixtureProtocol.state.withLock { $0 = TurnScript(events: [], lostOnResume: false); $0.refuseOpen = (426, ["error": "refused", "code": "client-update-required"]) }
-    try await send(phone, "Private question")
-    #expect(try messages(phone).isEmpty)
-    try await settle { phone.coach.saved.text == "Private question" }
-    #expect(phone.coach.thread == nil && phone.coach.saved.conversation == nil)
-    #expect(phone.driver.refusal == .updateRequired && phone.coach.canCompose)
-    let requests = TurnFixtureProtocol.state.withLock { $0.requests }
-    #expect(requests.map(\.path) == ["/v1/gym/coach/turns"])
-    #expect(requests.first?.headers["Sync-Schema"] == String(SyncSchema.version))
-    let events = phone.telemetry.entries.withLock { $0 }
-    #expect(events.filter { $0.name == "client_error" }.isEmpty)
-    #expect(!events.flatMap { $0.properties.values }.contains { $0.contains("Private question") || $0.contains("private-token") })
-  }
-
-  // A turn the server no longer knows on resume ends interrupted, and the same results posted again are a replay.
-  @Test func aLostTurnEndsInterruptedAndResultsReplay() async throws {
+  // Signed in: the turn opens with the four context reads, runs the model's calls on the replica under ids minted from the
+  // turn, refuses a second proposal in one answer with the words' sentence, and lands the answer; the pass is asked with
+  // the session and the installation beside it, and each call and the turn are told with no word of either side.
+  @Test func aQuestionRunsItsCallsOnThePhoneAndItsAnswerLands() async throws {
     let phone = try await phone(seat: "bound")
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
-    let events: [JSON] = [["event": "text", "data": ["delta": "Checking."]], ["await": "resume"], ["event": "done", "data": ["state": "completed"]]]
-    TurnFixtureProtocol.state.withLock { $0 = TurnScript(events: events, lostOnResume: true) }
-    try await send(phone, "What routines do I have?")
-    let answer = try #require(try messages(phone).last { $0.role == .coach })
-    #expect(answer.state == .interrupted && answer.text == "Checking.")
-    #expect(phone.driver.error == nil && phone.driver.refusal == nil)
-    #expect(TurnFixtureProtocol.state.withLock { $0.requests.map(\.path).filter { $0.hasPrefix("/v1/gym/coach/turns/") }.count } == 1)
-    let wire = phone.driver.wire
-    TurnFixtureProtocol.state.withLock { $0 = TurnScript(events: [], lostOnResume: false); $0.answered.insert(1) }
-    #expect(try await wire.answer("tn_replay", batch: 1, results: [TurnResult(callId: "c", outcome: .ok(["routines": []]))], seat: .bound(token: "t")) == .replayed)
-    #expect(phone.telemetry.entries.withLock { $0.filter { $0.name == "client_error" }.map(\.properties) } == [])
+    let proposal: JSON = ["id": "model-named", "routineId": "rt_00000001", "name": "Push A", "summary": "Heavier.",
+                          "entries": [["exerciseId": "bench-press", "sets": [["reps": 5, "weightKg": 80]]]]]
+    let note: JSON = ["id": "model-note", "title": "Shoulder", "body": "Close grip on bench."]
+    phone.service.rounds = [.events(try asks([("propose_routine_change", proposal), ("save_note", note), ("propose_routine_change", proposal)])),
+                            .events(try said("Bench goes up."))]
+    try await send(phone, "Is Push A still doing anything?")
+    let recorded = try messages(phone)
+    #expect(recorded.map(\.role) == [.lifter, .coach] && recorded.map(\.text) == ["Is Push A still doing anything?", "Bench goes up."])
+    let answer = try #require(recorded.last)
+    #expect(answer.state == .completed)
+    #expect(answer.calls.map(\.name) == ["list_sessions", "list_notes", "list_exercises", "list_routines", "propose_routine_change", "save_note"])
+    #expect(answer.calls.allSatisfy { $0.outcome == .ok })
+    let made = answer.calls.flatMap(\.created)
+    #expect(made.count == 2 && !made.map(\.id).contains("model-named") && !made.map(\.id).contains("model-note"))
+    #expect(try phone.gym.runner.read(Gym.scope) { try $0.device(GymDomain.Mark.turnKey) } == nil)
+    let pass = try #require(phone.service.requests.first { $0.path == "/v1/ai/passes" })
+    let account = try #require(try phone.runtime.account())
+    let token = try #require(phone.runtime.tokens.token(for: account))
+    #expect(pass.headers["Authorization"] == "Bearer " + token.value && pass.headers["X-Windmill-Installation"] == String(repeating: "a", count: 43))
+    let rounds = phone.service.asked
+    #expect(rounds.count == 2)
+    let first = try rounds[0].member("messages").asArray()[0].member("parts").asArray().map { try $0.member("text").asString() }
+    let leads = try GymProfile().firstContent.member("contextLeads")
+    #expect(first.count == 5 && first.last == "Is Push A still doing anything?")
+    #expect(try zip(first.prefix(4), ["list_sessions", "list_notes", "list_exercises", "list_routines"]).allSatisfy { try $0.hasPrefix(leads.member($1).asString() + "\n") })
+    #expect(try rounds[0].member("effort") == "medium")
+    #expect(try rounds[0].member("tools").asArray().map { try $0.member("name").asString() } == Catalog.gym.offered(seat: .bound).map(\.name))
+    let results = try #require(try rounds[1].member("messages").asArray().last).member("results").asArray()
+    #expect(try results.map { try $0.member("id").asString() } == ["toolu_1", "toolu_2", "toolu_3"])
+    #expect(try results.map { try $0.member("isError").asBool() } == [false, false, true])
+    #expect(try JSON(parsing: Array(results[2].member("content").asString().utf8)).member("code") == "one-proposal")
+    #expect(events(phone, "coach_ability").map { [$0["name"] ?? "", $0["outcome"] ?? ""] } == [
+      ["list_sessions", "ok"], ["list_notes", "ok"], ["list_exercises", "ok"], ["list_routines", "ok"],
+      ["propose_routine_change", "ok"], ["save_note", "ok"], ["propose_routine_change", "one-proposal"],
+    ])
+    #expect(events(phone, "coach_turn") == [["state": "completed", "seat": "bound", "rounds": "2", "ability_calls": "2", "refusals": "1", "answer_bytes": "14"]])
+    #expect(events(phone, "gym_ask_outcome") == [["screen": "coach", "outcome": "answered"]])
+    #expect(events(phone, "client_error").isEmpty)
   }
 
-  // A turn the process died under is ended at engine start, and a turn whose replica changed under it ends interrupted
-  // by that one write, while another device never writes a running turn it did not open.
-  @Test func abandonedAndSeatChangedTurnsEndInterrupted() async throws {
+  // Signed out, the turn is offered what needs no account, at low effort, and its pass is asked with the installation alone.
+  @Test func theSignedOutSeatIsOfferedWhatNeedsNoAccountAndAsksWithItsInstallation() async throws {
     let phone = try await phone(seat: "anon")
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
-    let turn = try #require(committed(try phone.gym.runner.run(OpenTurn(question: "Still here?"))))
-    #expect(try phone.gym.runner.read(Gym.scope) { try $0.device(Mark.turnKey) } == turn.coach.json)
-    phone.driver.start()
-    let ended = try #require(try messages(phone).first { $0.id == turn.coach })
-    #expect(ended.state == .interrupted)
-    #expect(try phone.gym.runner.read(Gym.scope) { try $0.device(Mark.turnKey) } == nil)
-    TurnFixtureProtocol.state.withLock { $0 = TurnScript(events: [["event": "text", "data": ["delta": "On it."]], ["await": "stop"], ["event": "done", "data": ["state": "stopped"]]], lostOnResume: false) }
-    phone.coach.edit("Add three new days."); phone.coach.send()
-    try await settle { TurnFixtureProtocol.state.withLock { $0.pending == "stop" } }
-    let running = try #require(phone.driver.running)
-    let replica = try phone.gym.runner.read(Gym.scope) { $0.replica }
-    phone.driver.seatChanged(from: replica)
-    #expect(phone.driver.running == nil)
-    #expect(try messages(phone).first { $0.id == running.turn.coach }?.state == .interrupted)
-    // The server is told to stop once, so its slot is not held for CALL_RESULT_TIMEOUT.
-    try await settle { TurnFixtureProtocol.state.withLock { $0.requests.contains { $0.path == "/v1/gym/coach/turns/\(running.turnId)/stop" } } }
-    phone.driver.stop()
+    phone.service.rounds = [.events(try said("Start at 40 kg."))]
+    try await send(phone, "How heavy should I squat?")
+    let answer = try #require(try messages(phone).last)
+    #expect(answer.role == .coach && answer.state == .completed && answer.text == "Start at 40 kg.")
+    let pass = try #require(phone.service.requests.first { $0.path == "/v1/ai/passes" })
+    #expect(pass.headers["Authorization"] == nil && pass.headers["X-Windmill-Installation"] == String(repeating: "a", count: 43))
+    let round = try #require(phone.service.asked.first)
+    #expect(try round.member("effort") == "low")
+    let offered = try round.member("tools").asArray().map { try $0.member("name").asString() }
+    #expect(offered == Catalog.gym.offered(seat: .anon).map(\.name) && !offered.contains("share_session"))
+    #expect(events(phone, "coach_turn").map { $0["seat"] } == ["anon"])
+  }
+
+  // A share is the server's record, made through the Share door: the model reads the link the door made, and the call is
+  // recorded on the Coach message like any other.
+  @Test func aShareGoesThroughTheShareDoor() async throws {
+    let phone = try await phone(seat: "bound")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let session = phone.gym.runner.mint(Session.self)
+    _ = phone.gym.run(ImportSession(id: session, startedAt: Instant(ms: 1_790_420_000_000), finishedAt: Instant(ms: 1_790_423_000_000),
+      sets: [ImportedSet(id: ID("share-set"), exerciseId: ID("bench-press"), weightKg: 80, reps: 5, completedAt: Instant(ms: 1_790_421_000_000))]))
+    let door = "/v1/gym/sessions/\(session.description)/share"
+    CoachTestProtocol.state.withLock { $0.replies[door] = .http(200, #"{"token":"tok","expiresAt":1790500000000}"#) }
+    phone.service.rounds = [.events(try asks([("share_session", ["sessionId": .string(session.description)])])), .events(try said("Here is the link."))]
+    try await send(phone, "Share my last workout")
+    let shared = try #require(CoachTestProtocol.state.withLock { $0.requests.first { $0.path == door } })
+    #expect(shared.method == "POST" && shared.authorization?.hasPrefix("Bearer ") == true)
+    let result = try #require(try phone.service.asked.last?.member("messages").asArray().last?.member("results").asArray().first)
+    #expect(try result.member("content").asString() == #"{"expiresAt":1790500000000,"token":"tok","url":"https://gym.invalid/#/gym/shared/tok"}"#)
+    let answer = try #require(try messages(phone).last)
+    #expect(answer.state == .completed && answer.calls.last?.name == "share_session" && answer.calls.last?.outcome == .ok)
+  }
+
+  // A Share door answer this phone cannot read is the door's one refusal to the model, reported as the Share sheet reports
+  // it, under the door's operation.
+  @Test func aShareAnswerThePhoneCannotReadIsReportedAsTheShareSheetReportsIt() async throws {
+    let phone = try await phone(seat: "bound")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let session = phone.gym.runner.mint(Session.self)
+    _ = phone.gym.run(ImportSession(id: session, startedAt: Instant(ms: 1_790_420_000_000), finishedAt: Instant(ms: 1_790_423_000_000),
+      sets: [ImportedSet(id: ID("share-set"), exerciseId: ID("bench-press"), weightKg: 80, reps: 5, completedAt: Instant(ms: 1_790_421_000_000))]))
+    CoachTestProtocol.state.withLock { $0.replies["/v1/gym/sessions/\(session.description)/share"] = .http(200, #"{"token":5}"#) }
+    phone.service.rounds = [.events(try asks([("share_session", ["sessionId": .string(session.description)])])), .events(try said("No link this time."))]
+    try await send(phone, "Share my last workout")
+    let answer = try #require(try messages(phone).last)
+    #expect(answer.state == .completed && answer.calls.last?.name == "share_session" && answer.calls.last?.outcome == .refused(.refused))
+    #expect(events(phone, "client_error") == [["operation": "gym_rest", "failure_kind": "decode"]])
+    #expect(events(phone, "api_request_failed") == [["method": "POST", "route": "/v1/gym", "operation": "gym_rest", "failure_kind": "decode"]])
+  }
+
+  // A refusal before the first round withdraws the turn: the question and its picture return to the field, no message or
+  // picture row stays, and the notice says what holds the request; the capped outcome tells it, and nothing reports it.
+  @Test func aRefusalBeforeTheFirstRoundWithdrawsTheTurn() async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    try phone.conversation.addPhoto(UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { _ in }.jpegData(compressionQuality: 0.9)!)
+    let photo = try #require(phone.conversation.saved.photo)
+    phone.service.rounds = [try refused("subject_exhausted", allowance: "subject_exhausted")]
+    try await send(phone, "Private question")
+    #expect(try messages(phone).isEmpty)
+    #expect(try phone.gym.runner.read(Gym.scope) { try $0.device(GymDomain.Picture.rowKey(photo.id)) } == nil)
+    try await settle { phone.conversation.saved.text == "Private question" }
+    #expect(phone.conversation.thread == nil && phone.conversation.saved.conversation == nil && phone.conversation.saved.photo == photo)
+    let lifts = try Contract.json("ai/wire/fixtures.json").member("allowances").member("subject_exhausted").member("resetsAt").asInteger()
+    let refusal = phone.coach.refusal, canCompose = phone.conversation.canCompose
+    #expect(refusal == .shortfall(.spent, endsAtMs: lifts))
+    #expect(canCompose == (Int64(Date.now.timeIntervalSince1970 * 1_000) >= lifts), "Closed until the allowance's period ends")
+    #expect(events(phone, "gym_ask_outcome").last == ["screen": "coach", "outcome": "capped", "cap": "allowance"])
+    #expect(events(phone, "coach_turn").map { $0["code"] } == ["subject_exhausted"])
+    #expect(events(phone, "client_error").isEmpty)
+  }
+
+  // A month the shared free capacity is paused says the day Coach comes back, from the allowance beside the refusal.
+  @Test func aPausedMonthSaysTheDayCoachComesBack() async throws {
+    let phone = try await phone(seat: "bound")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.service.rounds = [try refused("free_month_exhausted", allowance: "free_month_exhausted")]
+    try await send(phone, "How heavy should I squat?")
+    let resets = try Contract.json("ai/wire/fixtures.json").member("allowances").member("free_month_exhausted").member("budgetResetsAt").asInteger()
+    #expect(phone.coach.refusal == .freeMonthExhausted(resetsAtMs: resets))
+    let notice = CoachNotice(try #require(phone.coach.refusal), anonymous: false, dates: GymDate(Moment(now: Instant(ms: 1_800_000_000_000), zone: FixedZone(offsetSeconds: 0)), locale: Locale(identifier: "en_US")))
+    #expect(notice.lines == ["Coach is paused for everyone this month. It comes back on Feb 1."] && notice.recovery == .ownAgent)
+    #expect(try messages(phone).isEmpty)
+  }
+
+  // The pass door's refusals say the boards' words: a deployment without Coach, an installation the server will not take, a
+  // version it will not serve, its rate limit, a session it no longer takes and Coach signed out switched off, the last two
+  // asking for the account (08.58); each gives the question back.
+  @Test(arguments: [("anon", 404, "not-found", CoachTurnRefusal.absent), ("anon", 401, "invalid_installation", .installation("invalid_installation")),
+                    ("anon", 426, "client-update-required", .updateRequired), ("anon", 429, "rate_limited", .rateLimited),
+                    ("bound", 401, "unauthenticated", .sessionLapsed), ("anon", 503, "anonymous_ai_unavailable", .anonymousUnavailable)])
+  func aPassRefusedSaysTheBoardsWords(seat: String, status: Int, code: String, refusal: CoachTurnRefusal) async throws {
+    let phone = try await phone(seat: seat)
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.service.pass = (status, ["error": "refused", "code": .string(code)])
+    try await send(phone, "Private question")
+    #expect(phone.coach.refusal == refusal)
+    #expect(try messages(phone).isEmpty)
+    try await settle { phone.conversation.saved.text == "Private question" }
+    #expect(phone.service.asked.isEmpty)
+  }
+
+  // A round the provider failed ends the turn failed: what arrived stays, and the message's own line says it.
+  @Test func aRoundTheProviderFailedEndsTheTurnFailed() async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let failed = try Contract.json("ai/wire/fixtures.json").member("textTerminals").member("provider_failed")
+    phone.service.rounds = [.events([["event": "text", "data": ["delta": "Thursday is"]], failed])]
+    try await send(phone, "What should Thursday look like?")
+    let answer = try #require(try messages(phone).last)
+    #expect(answer.state == .failed && answer.text == "Thursday is")
+    #expect(phone.coach.refusal == nil && phone.coach.error == nil)
+    #expect(events(phone, "gym_ask_outcome").last == ["screen": "coach", "outcome": "failed"])
+    #expect(events(phone, "coach_turn").map { $0["code"] } == ["provider_failed"])
+  }
+
+  // Stop ends the turn stopped once the round in flight lets go, keeping what arrived.
+  @Test func stopEndsTheTurnKeepingWhatArrived() async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.service.rounds = [.held([["event": "text", "data": ["delta": "On it."]]])]
+    phone.conversation.edit("Add three new days."); phone.conversation.send()
+    try await settle { (try? messages(phone).last?.text) == "On it." }
+    phone.conversation.stopResponse()
+    #expect(phone.conversation.stopping)
+    phone.service.letGo()
+    try await settle { phone.coach.running == nil }
+    let answer = try #require(try messages(phone).last)
+    #expect(answer.state == .stopped && answer.text == "On it.")
+    #expect(events(phone, "gym_ask_outcome").last == ["screen": "coach", "outcome": "cancelled"])
+    #expect(!phone.coach.reconnecting)
+  }
+
+  // Coach engine §5: a seat change ends the running turn interrupted before the seat is replaced, and Coach holds until
+  // the change has finished.
+  @Test func aSeatChangeMidTurnEndsItInterrupted() async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.service.rounds = [.held([["event": "text", "data": ["delta": "On it."]]])]
+    phone.conversation.edit("Add three new days."); phone.conversation.send()
+    try await settle { (try? messages(phone).last?.text) == "On it." }
+    await phone.coach.seatWillChange()
+    #expect(phone.coach.running == nil && phone.coach.holds)
+    let answer = try #require(try messages(phone).last)
+    #expect(answer.state == .interrupted && answer.text == "On it.")
+    #expect(try phone.gym.runner.read(Gym.scope) { try $0.device(GymDomain.Mark.turnKey) } == nil)
+    let turn = await phone.coach.send("While it changes", picture: nil, thread: nil) { _ in }
+    #expect(turn == nil)
+    #expect(try messages(phone).count == 2)
+    phone.coach.seatChangeFinished()
+    #expect(!phone.coach.holds)
+  }
+
+  // Coach engine §5, the process ends: the turn this replica's mark names is read back from its last round's result, or
+  // ended interrupted where the service no longer holds it; either way the mark lets go of it.
+  @Test(arguments: [true, false]) func aTurnWhoseProcessEndedIsReadBackByItsRound(held: Bool) async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let turn = try #require(committed(try phone.gym.runner.run(GymDomain.OpenTurn(question: "Still here?"))))
+    #expect(committed(try phone.gym.runner.run(StreamTurnText(message: turn.coach, text: "So far. "))) != nil)
+    #expect(committed(try phone.gym.runner.run(BeginRound(message: turn.coach, callId: String(repeating: "A", count: 22), bytesBefore: 8))) != nil)
+    if held { phone.service.result = .events(try said("Read back.")) }
+    await phone.coach.recover()
+    let answer = try #require(try messages(phone).first { $0.id == turn.coach })
+    #expect(answer.state == (held ? .completed : .interrupted) && answer.text == (held ? "So far. Read back." : "So far. "))
+    #expect(try phone.gym.runner.read(Gym.scope) { try $0.device(GymDomain.Mark.turnKey) } == nil)
+    #expect(phone.coach.running == nil)
+  }
+
+  // A call is the round that delivered it and the model's id for it (§4.2): the same model id in each of three rounds is
+  // three calls, each run and recorded, and a model call named like a context read runs beside that read, which keeps its
+  // record.
+  @Test func eachRoundsCallIsItsOwnWhateverIdTheModelGaveIt() async throws {
+    let phone = try await phone(seat: "bound")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let routine = { (name: String) -> JSON in
+      ["id": "model-id", "name": .string(name), "position": 3, "entries": [["exerciseId": "bench-press", "sets": [["reps": 5, "weightKg": 40]]]]]
+    }
+    phone.service.rounds = [
+      .events(try asks([(id: "toolu_same", name: "create_routine", input: routine("Cross A")),
+                        (id: "context-list_routines", name: "create_routine", input: routine("Context B"))])),
+      .events(try asks([(id: "toolu_same", name: "save_note", input: ["id": "model-note", "title": "Cross note", "body": "Body."])])),
+      .events(try asks([(id: "toolu_same", name: "create_routine", input: routine("Cross C"))])),
+      .events(try said("Done.")),
+    ]
+    try await send(phone, "Three rounds, one id")
+    let routines = try phone.gym.runner.read(Gym.scope) { try $0.repository(Routine.self).all(in: .drawn) }.map(\.name).sorted()
+    let notes = try phone.gym.runner.read(Gym.scope) { try $0.repository(Note.self).all(in: .drawn) }.map(\.title)
+    #expect(routines == ["Context B", "Cross A", "Cross C", "Pull A", "Push A"] && notes == ["Cross note"])
+    let answer = try #require(try messages(phone).last)
+    let reads = ["list_sessions", "list_notes", "list_exercises", "list_routines"].map { "no round|context-\($0)|\($0)|ok|0" }
+    #expect(answer.calls.map { "\($0.round == nil ? "no round" : "round")|\($0.callId)|\($0.name)|\($0.outcome == .ok ? "ok" : "refused")|\($0.created.count)" }
+      == reads + ["round|toolu_same|create_routine|ok|1", "round|context-list_routines|create_routine|ok|1", "round|toolu_same|save_note|ok|1",
+                  "round|toolu_same|create_routine|ok|1"])
+    #expect(Set(answer.calls.compactMap(\.round)).count == 3)
+    #expect(events(phone, "coach_turn").map { "\($0["state"] ?? "")/\($0["ability_calls"] ?? "")" } == ["completed/4"])
+  }
+
+  // An answer past the text's bound, 131,072 bytes, is held cut at it between two characters, the next round beginning where
+  // the record's text ends, and the turn ends `truncated` in the state it would have ended in.
+  @Test func anAnswerPastItsBoundEndsCutAndTruncated() async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let deltas = [String(repeating: "a", count: 65_536), String(repeating: "a", count: CoachRules.text.max - 65_537), "é"]
+    phone.service.rounds = [
+      .events(deltas.map { ["event": "text", "data": ["delta": .string($0)]] } + (try asks([("list_notes", [:])]))),
+      .events(try said("More.")),
+    ]
+    try await send(phone, "Say a great deal")
+    let answer = try #require(try messages(phone).last)
+    let held = [answer.state.rawValue, String(answer.truncated), String(answer.text.utf8.count), String(answer.text.allSatisfy { $0 == "a" })]
+    #expect(held == ["completed", "true", String(CoachRules.text.max - 1), "true"])
+    #expect(try mark(phone) == nil)
+    #expect(events(phone, "coach_turn").map { $0["state"] ?? "" } == ["completed"])
+    #expect(events(phone, "client_error").isEmpty)
+  }
+
+  // A turn whose record refuses its end, a stop's here, for a receipt past its bound or for calls this build cannot read,
+  // ends `failed` all the same: its state alone, with the mark cleared, told as the record holds it, `host-fault`, and the
+  // record's refusal reported once, by the host alone.
+  @Test(arguments: ["a receipt past its bound", "calls this build cannot read"])
+  func aTurnWhoseRecordRefusesItsEndEndsFailed(_ refused: String) async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.service.rounds = [.held([["event": "text", "data": ["delta": "On it."]]])]
+    phone.conversation.edit("Add three new days."); phone.conversation.send()
+    try await settle { (try? messages(phone).last?.text) == "On it." }
+    let turn = try #require(phone.coach.running?.turn)
+    if refused == "a receipt past its bound" {
+      #expect(committed(try phone.gym.runner.run(OverfillCalls(message: turn.coach))) != nil)
+    } else {
+      _ = try phone.runtime.engine.commit(Gym.scope) { _ in (Gesture(changes: [Change.update(Gym.Types.message, turn.coach.record, ["calls": [["callId": 5]]])]), ()) }
+    }
+    phone.conversation.stopResponse()
+    phone.service.letGo()
+    try await settle { phone.coach.running == nil }
+    let answer = try #require(try messages(phone).first { $0.id == turn.coach })
+    #expect([answer.state.rawValue, answer.text] == ["failed", "On it."])
+    #expect(try mark(phone) == nil)
+    #expect(events(phone, "coach_turn").map { "\($0["state"] ?? "")/\($0["code"] ?? "-")/\($0["answer_bytes"] ?? "")" } == ["failed/host-fault/6"])
+    #expect(events(phone, "client_error").map { "\($0["operation"] ?? "")/\($0["failure_kind"] ?? "")" } == ["gym_coach_turn/refusal"])
+    #expect(events(phone, "gym_ask_outcome").map { $0["outcome"] ?? "" } == ["failed"])
+  }
+
+  // An answer holding U+0000, which a record's text never holds, lands without it: no write of the turn is refused, nothing
+  // is reported, and the turn is told with the bytes its message holds.
+  @Test func anAnswerHoldingNulLandsWithoutIt() async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.service.rounds = [.events(try said("Lift \u{0}heavy\u{0} today."))]
+    try await send(phone, "How heavy?")
+    let answer = try #require(try messages(phone).last)
+    #expect([answer.state.rawValue, answer.text, String(answer.truncated)] == ["completed", "Lift heavy today.", "false"])
+    #expect(events(phone, "coach_turn").map { "\($0["state"] ?? "")/\($0["code"] ?? "-")/\($0["answer_bytes"] ?? "")" } == ["completed/-/17"])
+    #expect(events(phone, "client_error").isEmpty)
+  }
+
+  // A server's gym rules from before it checked a Coach message's shapes: it admits every change.
+  struct ServerBeforeShapes: ServerRules {}
+
+  // Calls whose receipt outgrows its bound, as no turn's own calls can: one `create_routine` naming 480 routines.
+  struct OverfillCalls: Action {
+    let message: ID<CoachMessage>
+    var scope: ScopeRef { Gym.scope }
+    func load(_ read: Reader) throws -> (message: CoachMessage?, moment: Moment) {
+      (try read.repository(CoachMessage.self).find(message, in: .drawn), read.moment)
+    }
+    func decide(_ loaded: (message: CoachMessage?, moment: Moment), ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
+      guard var running = loaded.message else { return .unchanged(()) }
+      let created = (0..<480).map { RecordRef(type: Routine.type, id: RecordID("rt_full" + String(format: "%09d", $0))) }
+      running.calls = [AbilityCall(callId: "toolu_full", name: "create_routine", input: nil, outcome: .ok, created: created)]
+      var plan = Plan()
+      plan.update(try Valid(running, fields: ["calls"], at: loaded.moment), fields: ["calls"])
+      return .write(plan)
+    }
+  }
+
+  // A Coach message another device pushed whose calls and receipt this build cannot read, as a server that admitted messages
+  // before it checked their shapes holds, is drawn with its text alone and reported once, with nothing of it; the
+  // conversation, History and the next question go on as if it held no calls.
+  @Test func aMessageWhoseCallsDoNotReadIsDrawnWithItsTextAlone() async throws {
+    let phone = try await phone(seat: "bound")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.service.rounds = [.events(try said("First answer.")), .events(try said("Second answer."))]
+    try await send(phone, "First question")
+    let thread = try #require(phone.conversation.thread)
+    let other = try GymModelTests().runtime(transport: phone.transport, drivesLoops: true)
+    let identity = phone.transport.identity(email: "turns@example.com")
+    _ = try await other.engine.signIn(account: identity.account, token: identity.token)
+    await other.engine.start()
+    try await settle { (try? other.runner.read(Gym.scope) { try $0.repository(CoachThread.self).find(thread, in: .drawn) != nil }) == true }
+    let pushed = ID<CoachMessage>(RecordID("otherPhoneAnswer"))
+    let replica = try other.runner.read(Gym.scope) { $0.replica }
+    phone.transport.state.withLock {
+      $0.server = ModelServer(registry: SyncSchema.registry, rules: ComposedServerRules(registry: SyncSchema.registry, products: [
+        "gym": ServerBeforeShapes(), "journal": JournalServerRules(), "roadmap": RoadmapServerRules(),
+      ]), state: $0.server.state)
+    }
+    _ = try other.engine.commit(Gym.scope) { _ in
+      (Gesture(changes: [Change.create(Gym.Types.message, id: .given(pushed.record), [
+        "threadId": thread.json, "role": "coach", "replica": .string(replica), "text": "From the other phone.", "state": "completed",
+        "truncated": false, "calls": [["callId": "toolu_1"]], "receipt": ["results": "none"], "pictures": [],
+        "at": JSON(Int64(Date().timeIntervalSince1970 * 1_000)),
+      ])]), ())
+    }
+    try await settle {
+      phone.runtime.engine.foreground()
+      return phone.conversation.messages.contains { $0.id == pushed }
+    }
+    phone.transport.state.withLock {
+      $0.server = ModelServer(registry: SyncSchema.registry, rules: ComposedServerRules.windmill(registry: SyncSchema.registry), state: $0.server.state)
+    }
+    #expect(phone.conversation.messages.map(\.text) == ["First question", "First answer.", "From the other phone."])
+    let drawn = phone.conversation.messages.last.map { [$0.calls.count, $0.receipt == nil ? 0 : 1] }
+    #expect(drawn == [0, 0])
+    let history = CoachHistoryScreen(gym: phone.gym, coach: phone.conversation).rows.filter { $0.id == thread.description }.map(\.title)
+    #expect(history == ["First question"])
+    phone.coach.sweepMessages(); phone.coach.sweepMessages()
+    #expect(events(phone, "client_error").map { "\($0["operation"] ?? "")/\($0["failure_kind"] ?? "")" } == ["gym_coach_turn/decode"])
+    try await send(phone, "Second question")
+    try await settle { phone.conversation.messages.count == 5 }
+    #expect(phone.conversation.messages.map(\.text).suffix(2) == ["Second question", "Second answer."])
+    let asked = try #require(phone.service.asked.last).jcsText.contains("First answer.")
+    #expect(asked)
+    #expect(events(phone, "coach_turn").map { $0["state"] ?? "" } == ["completed", "completed"])
+    #expect(events(phone, "client_error").count == 1)
   }
 
   // Coach §4.5, the writer rule: another device never writes a running turn it did not open, and its text commits land
@@ -228,13 +620,13 @@ import SyncAPI
   @Test func anotherDeviceNeverWritesARunningTurn() throws {
     let a = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: "coach-owner",
                     rules: ComposedServerRules.windmill(registry: SyncSchema.registry), deviceHooks: DeviceHooks(commandResultWrites: AppRuntime.commandResultWrites))
-    let turn = try #require(committed(try a.runner.run(OpenTurn(question: "Still here?"))))
+    let turn = try #require(committed(try a.runner.run(GymDomain.OpenTurn(question: "Still here?"))))
     #expect(committed(try a.runner.run(StreamTurnText(message: turn.coach, text: "On"))) != nil)
     let b = a.device()
     a.sync()
     #expect(try b.stored(CoachMessage.self).first { $0.id == turn.coach }?.text == "On")
     #expect(unchanged(try b.runner.run(StreamTurnText(message: turn.coach, text: "Elsewhere"))) != nil)
-    #expect(try b.runner.read(Gym.scope) { try $0.device(Mark.turnKey) } == nil)
+    #expect(try b.runner.read(Gym.scope) { try $0.device(GymDomain.Mark.turnKey) } == nil)
     b.sync()
     #expect(try a.stored(CoachMessage.self).first { $0.id == turn.coach }?.state == .running)
     #expect(committed(try a.runner.run(EndTurn(turn.coach, state: .completed, text: "On it."))) != nil)
@@ -242,392 +634,268 @@ import SyncAPI
     #expect(try b.stored(CoachMessage.self).first { $0.id == turn.coach }?.text == "On it.")
   }
 
-  // A send refused locally keeps the draft and sends nothing: no connection, a question past the bound.
+  // A send refused locally keeps the draft and asks nothing: no connection, a question past the bound.
   @Test func localAdmissionKeepsTheDraft() async throws {
     let phone = try await phone(seat: "anon")
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
-    TurnFixtureProtocol.state.withLock { $0 = TurnScript(events: [], lostOnResume: false) }
     phone.connectivity.set(online: false)
-    try await settle { phone.coach.offline }
-    phone.coach.edit("Private question"); phone.coach.send()
-    try await settle { phone.driver.refusal == .offline }
-    #expect(!phone.coach.asking && phone.coach.saved.text == "Private question")
+    try await settle { phone.conversation.offline }
+    phone.conversation.edit("Private question"); phone.conversation.send()
+    try await settle { phone.coach.refusal == .offline }
+    #expect(!phone.conversation.asking && phone.conversation.saved.text == "Private question")
     phone.connectivity.set(online: true)
-    try await settle { !phone.coach.offline }
-    phone.coach.edit(String(repeating: "x", count: CoachRules.maxQuestionBytes + 1)); phone.coach.send()
-    try await settle { !phone.coach.sending }
-    #expect(!phone.coach.asking && phone.coach.saved.text.utf8.count == 8001)
-    let recorded = try messages(phone)
-    #expect(TurnFixtureProtocol.state.withLock { $0.requests.isEmpty } && recorded.isEmpty)
-    #expect(phone.telemetry.entries.withLock { $0.filter { $0.name == "gym_ask_outcome" }.map { $0.properties["outcome"] ?? "" } } == ["offline"])
+    try await settle { !phone.conversation.offline }
+    phone.conversation.edit(String(repeating: "x", count: CoachRules.maxQuestionBytes + 1)); phone.conversation.send()
+    try await settle { !phone.conversation.sending }
+    #expect(!phone.conversation.asking && phone.conversation.saved.text.utf8.count == CoachRules.maxQuestionBytes + 1)
+    #expect(phone.service.requests.isEmpty)
+    #expect(try messages(phone).isEmpty)
+    #expect(events(phone, "gym_ask_outcome").map { $0["outcome"] ?? "" } == ["offline"])
   }
 
-  // Coach answers during a workout: the open workout is the first session its context reads, and the turn reads the
-  // workout itself after the four list reads (Coach §4.1 step 3), each recorded on the Coach message.
+  // Coach answers during a workout: after the four list reads the turn reads the open workout itself (§4.1), each recorded
+  // on the Coach message and led into the first content by its own sentence.
   @Test func aSendDuringAWorkoutReadsTheOpenWorkout() async throws {
     let phone = try await phone(seat: "anon")
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
-    TurnFixtureProtocol.state.withLock { $0 = TurnScript(events: [["event": "text", "data": ["delta": "Keep going."]], ["event": "done", "data": ["state": "completed"]]], lostOnResume: false) }
     let session = phone.gym.runner.mint(Session.self)
     #expect(phone.gym.run(StartSession(id: session))?.receipt != nil)
+    phone.service.rounds = [.events(try said("Keep going."))]
     try await send(phone, "How is this workout going?")
-    #expect(phone.driver.refusal == nil && phone.gym.openSession?.id == session)
-    let body = try #require(TurnFixtureProtocol.state.withLock { $0.requests.first { $0.path == "/v1/gym/coach/turns" }?.body })
-    let sessions = try #require(try body.member("context").asArray().first { try $0.member("name").asString() == "list_sessions" })
-    let open = try sessions.member("result").member("sessions").asArray().first
-    #expect(try open?.member("id").asString() == session.record.string && (try? open?.member("finishedAt")) == nil)
-    let reads: [String] = CoachTurnBounds.contextReads + ["get_session"]
-    let context = try body.member("context").asArray()
-    let sent: [String] = try context.map { try $0.member("name").asString() }
-    #expect(sent == reads)
-    let workout = try #require(context.last)
-    #expect(try workout.member("input") == ["sessionId": session.json])
-    #expect(try workout.member("result").member("session").member("id").asString() == session.record.string)
-    let answer = try #require(try messages(phone).last { $0.role == .coach })
-    #expect([answer.text, answer.state.rawValue] == ["Keep going.", "completed"])
-    let recorded: [String] = answer.calls.map(\.name)
-    #expect(recorded == reads && answer.calls.allSatisfy { $0.outcome == .ok })
-    let reported: [String] = phone.telemetry.entries.withLock { $0.filter { $0.name == "coach_ability" }.map { $0.properties["name"] ?? "" } }
-    #expect(reported == reads)
-    #expect(phone.telemetry.entries.withLock { $0.filter { $0.name == "gym_ask_outcome" }.map { $0.properties["outcome"] ?? "" } } == ["answered"])
+    let reads = ["list_sessions", "list_notes", "list_exercises", "list_routines", "get_session"]
+    let answer = try #require(try messages(phone).last)
+    #expect(answer.calls.map(\.name) == reads && answer.calls.allSatisfy { $0.outcome == .ok } && answer.text == "Keep going.")
+    let parts = try #require(phone.service.asked.first).member("messages").asArray()[0].member("parts").asArray()
+    let workout = try parts[4].member("text").asString()
+    #expect(workout.hasPrefix(try GymProfile().firstContent.member("contextLeads").member("get_session").asString() + "\n") && workout.contains(session.description))
+    #expect(events(phone, "coach_ability").map { $0["name"] ?? "" } == reads)
   }
 
-  // A refusal before the stream withdraws the turn: the question returns to the field, and no message or picture row stays.
-  @Test func aRefusalBeforeTheStreamWithdrawsTheTurn() async throws {
-    let phone = try await phone(seat: "anon")
-    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
-    try phone.coach.addPhoto(UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { _ in }.jpegData(compressionQuality: 0.9)!)
-    let photo = try #require(phone.coach.saved.photo)
-    TurnFixtureProtocol.state.withLock { $0 = TurnScript(events: [], lostOnResume: false); $0.refuseOpen = (429, ["error": "refused", "code": "subject_exhausted"]) }
-    try await send(phone, "Private question")
-    #expect(try messages(phone).isEmpty)
-    #expect(try phone.gym.runner.read(Gym.scope) { try $0.device(Picture.rowKey(photo.id)) } == nil)
-    try await settle { phone.coach.saved.text == "Private question" }
-    #expect(phone.coach.thread == nil && phone.coach.saved.conversation == nil)
-    #expect(phone.driver.refusal == .shortfall(nil) && !phone.coach.canCompose)
-    #expect(phone.telemetry.entries.withLock { $0.filter { $0.name == "gym_ask_outcome" }.map(\.properties) }.last == ["screen": "coach", "outcome": "capped", "cap": "allowance"])
-    #expect(phone.telemetry.entries.withLock { $0.filter { $0.name == "client_error" }.isEmpty })
-  }
-
-  // A cap at the open, the allowance or the daily one, is a refusal this phone expects: its notice and its capped outcome say
-  // it, and nothing reads it as a failed request.
-  @Test(arguments: [("subject_exhausted", "allowance"), ("coach-rate-limited", "daily")])
-  func aCappedOpenTellsOnlyItsOutcome(code: String, cap: String) async throws {
-    let phone = try await phone(seat: "anon")
-    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
-    TurnFixtureProtocol.state.withLock { $0 = TurnScript(events: [], lostOnResume: false); $0.refuseOpen = (429, ["error": "capped", "code": .string(code)]) }
-    try await send(phone, "Private question")
-    try await settle { phone.coach.saved.text == "Private question" }
-    let told = phone.telemetry.entries.withLock { $0.map { [$0.name: $0.properties] } }
-    #expect(told == [
-      ["gym_action": ["screen": "gym", "outcome": "ok"]],
-      ["gym_action": ["screen": "gym", "outcome": "ok"]],
-      ["gym_ask_started": ["screen": "coach"]],
-      ["coach_ability": ["name": "list_sessions", "outcome": "ok"]],
-      ["coach_ability": ["name": "list_notes", "outcome": "ok"]],
-      ["coach_ability": ["name": "list_exercises", "outcome": "ok"]],
-      ["coach_ability": ["name": "list_routines", "outcome": "ok"]],
-      ["gym_ask_outcome": ["screen": "coach", "outcome": "capped", "cap": cap]],
-    ])
-  }
-
-  // A `subject_exhausted` refusal says what holds the request, as the allowance beside it shows, whether it refused the open
-  // or ended the turn: nothing left, earlier requests whose cost is not yet confirmed, a request larger than what is left, and
-  // only what is always true where it carries none. The notice and the closed composer's hint say the same sentence.
-  @Test func anAllowanceRefusalSaysWhatHoldsTheRequest() async throws {
-    let phone = try await phone(seat: "anon")
-    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
-    func allowance(_ code: String, used: String, reserved: String, remaining: String) -> JSON {
-      ["code": .string(code), "currency": "USD", "period": "lifetime", "tier": "anonymous", "configured": true, "limit": "0.250000000",
-       "used": .string(used), "reserved": .string(reserved), "remaining": .string(remaining), "resetsAtMs": .null, "budgetResetsAtMs": .null]
-    }
-    let cases: [(allowance: JSON?, shortfall: AiAllowance.Shortfall?, sentence: String)] = [
-      (allowance("subject_exhausted", used: "0.250000000", reserved: "0.000000000", remaining: "0.000000000"), .spent,
-       "You have used all of your AI allowance."),
-      (allowance("subject_exhausted", used: "0.200000000", reserved: "0.050000000", remaining: "0.000000000"), .held,
-       "Your earlier AI requests hold the rest of your AI allowance until their cost is confirmed, at most 10 minutes after each began."),
-      (allowance("ok", used: "0.240000000", reserved: "0.000000000", remaining: "0.010000000"), .tooLarge,
-       "This request needs more AI capacity than your remaining allowance."),
-      (nil, nil, "Your AI allowance has no room for this request."),
-    ]
-    for refused in cases {
-      let data: JSON = refused.allowance.map { ["error": "refused", "code": "subject_exhausted", "allowance": $0] } ?? ["error": "refused", "code": "subject_exhausted"]
-      for midTurn in [false, true] {
-        TurnFixtureProtocol.state.withLock { script in
-          script = TurnScript(events: midTurn ? [["event": "error", "data": data]] : [], lostOnResume: false)
-          script.refuseOpen = midTurn ? nil : (429, data)
-        }
-        phone.driver.refusal = nil
-        try await send(phone, "How heavy should I squat?")
-        let said = Comment(rawValue: "\(refused.sentence) midTurn=\(midTurn)")
-        #expect(phone.driver.refusal == .shortfall(refused.shortfall), said)
-        let refusal = try #require(phone.driver.refusal)
-        #expect(CoachNotice(refusal, anonymous: phone.coach.anonymous, dates: phone.gym.dates).lines == [refused.sentence, "Sign in to continue."], said)
-        #expect(phone.coach.sendHint == refused.sentence && !phone.coach.canCompose, said)
-      }
-    }
-    let outcomes = phone.telemetry.entries.withLock { $0.filter { $0.name == "gym_ask_outcome" }.map(\.properties) }
-    #expect(outcomes == Array(repeating: ["screen": "coach", "outcome": "capped", "cap": "allowance"], count: 8))
-    #expect(phone.telemetry.entries.withLock { $0.filter { $0.name == "coach_turn" }.map { $0.properties["code"] } } == Array(repeating: "subject_exhausted", count: 4))
-    #expect(phone.telemetry.entries.withLock { $0.filter { $0.name == "client_error" }.isEmpty })
-  }
-
-  // A month the shared free capacity is paused says the day Coach comes back where the server named it, whether the pause
-  // refused the open, from its body's allowance, or ended the turn, from its error frame's own moment whatever the allowance
-  // beside it says; the day is drawn in the phone's zone, and with no moment the pause is said alone.
-  @Test func aPausedMonthSaysTheDayCoachComesBackWhereverItEndsTheTurn() async throws {
-    let phone = try await phone(seat: "anon")
-    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
-    func dates(offsetSeconds: Int) -> GymDate {
-      GymDate(Moment(now: Instant(ms: 1_793_000_000_000), zone: FixedZone(offsetSeconds: offsetSeconds)), locale: Locale(identifier: "en_US"))
-    }
-    func allowance(budgetResetsAtMs: Int64?) -> JSON {
-      ["code": "ok", "currency": "USD", "period": "lifetime", "tier": "anonymous", "configured": true, "limit": "0.250000000",
-       "used": "0.000000000", "reserved": "0.000000000", "remaining": "0.250000000", "resetsAtMs": .null,
-       "budgetResetsAtMs": budgetResetsAtMs.map { JSON(integerLiteral: $0) } ?? .null]
-    }
-    let paused = "Coach is paused for everyone this month."
-    for reset in [Int64(1_793_491_200_000), nil] {
-      for midTurn in [false, true] {
-        TurnFixtureProtocol.state.withLock { script in
-          if midTurn {
-            let frame: JSON = reset.map { ["code": "free_month_exhausted", "budgetResetsAtMs": JSON(integerLiteral: $0), "allowance": allowance(budgetResetsAtMs: nil)] }
-              ?? ["code": "free_month_exhausted", "allowance": allowance(budgetResetsAtMs: nil)]
-            script = TurnScript(events: [["event": "error", "data": frame]], lostOnResume: false)
-          } else {
-            script = TurnScript(events: [], lostOnResume: false)
-            script.refuseOpen = (429, ["error": "paused", "code": "free_month_exhausted", "allowance": allowance(budgetResetsAtMs: reset)])
-          }
-        }
-        phone.driver.refusal = nil
-        try await send(phone, "How heavy should I squat?")
-        let said = Comment(rawValue: "reset=\(String(describing: reset)) midTurn=\(midTurn)")
-        #expect(phone.driver.refusal == .freeMonthExhausted(resetsAtMs: reset), said)
-        let refusal = try #require(phone.driver.refusal)
-        #expect(CoachNotice(refusal, anonymous: true, dates: dates(offsetSeconds: 0)).lines == [reset == nil ? paused : "\(paused) It comes back on Nov 1."], said)
-        #expect(CoachNotice(refusal, anonymous: true, dates: dates(offsetSeconds: -5 * 3_600)).lines == [reset == nil ? paused : "\(paused) It comes back on Oct 31."], said)
-        #expect(CoachNotice(refusal, anonymous: false, dates: dates(offsetSeconds: 0)).recovery == .ownAgent, said)
-        #expect(phone.coach.sendHint == paused && !phone.coach.canCompose, said)
-      }
-    }
-    let outcomes = phone.telemetry.entries.withLock { $0.filter { $0.name == "gym_ask_outcome" }.map(\.properties) }
-    #expect(outcomes == Array(repeating: ["screen": "coach", "outcome": "capped", "cap": "allowance"], count: 4))
-    #expect(phone.telemetry.entries.withLock { $0.filter { $0.name == "coach_turn" }.map { $0.properties["code"] } } == Array(repeating: "free_month_exhausted", count: 2))
-    #expect(phone.telemetry.entries.withLock { $0.filter { $0.name == "client_error" }.isEmpty })
-  }
-
-  // A batch the server timed out is refused coach-turn-order (Coach §6.4): the turn ends interrupted with that code on
-  // its event, an expected refusal that reports nothing and names nothing on the band but the interruption.
-  @Test func aBatchTheServerTimedOutEndsInterruptedWithItsCode() async throws {
-    let phone = try await phone(seat: "bound")
-    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
-    let events = try Contract.json("gym/turns/result-timeout-interrupted.json").member("events").asArray()
-    TurnFixtureProtocol.state.withLock { $0 = TurnScript(events: events, lostOnResume: false) }
-    try await send(phone, "What routines do I have?")
-    let answer = try #require(try messages(phone).last { $0.role == .coach })
-    #expect(answer.state == .interrupted && answer.calls.map(\.name).last == "list_routines")
-    #expect(phone.driver.refusal == nil && phone.driver.error == nil)
-    let turn = phone.telemetry.entries.withLock { $0.filter { $0.name == "coach_turn" }.map(\.properties) }
-    #expect(turn.map { $0["state"] } == ["interrupted"] && turn.map { $0["code"] } == ["coach-turn-order"])
-    #expect(phone.telemetry.entries.withLock { $0.filter { $0.name == "client_error" }.map(\.properties) } == [])
-  }
-
-  // The model copy keeps within the model's edge and byte bounds beside the original, and the open request carries it.
-  @Test func aPictureSendsItsModelCopyAndKeepsTheOriginalOnThePhone() async throws {
+  // R-12: the model copy keeps within the model's edge and byte bounds beside the original; it is uploaded once, before the
+  // first round, and every round names it.
+  @Test func aPictureIsUploadedOnceAndEveryRoundNamesIt() async throws {
     let phone = try await phone(seat: "anon")
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
     let format = UIGraphicsImageRendererFormat(); format.scale = 1
     let large = UIGraphicsImageRenderer(size: CGSize(width: 4000, height: 3000), format: format).image { context in
       for x in stride(from: 0, to: 4000, by: 10) { UIColor(hue: CGFloat(x % 360) / 360, saturation: 1, brightness: 1, alpha: 1).setFill(); context.fill(CGRect(x: x, y: 0, width: 10, height: 3000)) }
     }.jpegData(compressionQuality: 1)!
-    try phone.coach.addPhoto(large)
-    let attachment = try #require(phone.coach.saved.photo)
-    let copy = try CoachPhotoPreparation.modelCopy(of: try #require(phone.coach.saved.photoData), attachment: attachment)
+    try phone.conversation.addPhoto(large)
+    let attachment = try #require(phone.conversation.saved.photo)
+    let copy = try CoachPhotoPreparation.modelCopy(of: try #require(phone.conversation.saved.photoData), attachment: attachment)
     let model = try #require(UIImage(data: copy.model))
-    #expect(max(model.size.width, model.size.height) <= 1568 && copy.model.count <= 1024 * 1024 && copy.original == phone.coach.saved.photoData)
-    TurnFixtureProtocol.state.withLock { $0 = TurnScript(events: [["event": "text", "data": ["delta": "A fine program."]], ["event": "done", "data": ["state": "completed"]]], lostOnResume: false) }
+    #expect(max(model.size.width, model.size.height) <= 1568 && copy.model.count <= 1024 * 1024 && copy.original == phone.conversation.saved.photoData)
+    phone.service.rounds = [.events(try asks([("list_notes", [:])])), .events(try said("A fine program."))]
     try await send(phone, "")
-    let lifter = try #require(try messages(phone).first { $0.role == .lifter })
-    #expect(lifter.pictures == [Picture(id: attachment.id, mediaType: "image/jpeg", localOnly: true)] && lifter.text == "")
-    let row = CoachPictureRow(id: attachment.id, json: try phone.gym.runner.read(Gym.scope) { try $0.device(Picture.rowKey(attachment.id)) })
-    #expect(row?.original == copy.original && row?.model == copy.model)
-    let body = try #require(TurnFixtureProtocol.state.withLock { $0.requests.first { $0.path == "/v1/gym/coach/turns" }?.body })
-    #expect(try body.member("pictures").asArray().map { try $0.member("id").asString() } == [attachment.id])
-    #expect(try Data(base64Encoded: body.member("pictures").asArray()[0].member("data").asString()) == copy.model)
-    #expect(phone.coach.saved.photo == nil && phone.coach.saved.photoData == nil)
-  }
-
-  @Test func textCommitsInCoalescedChunks() async throws {
-    let phone = try await phone(seat: "anon", beat: .seconds(1))
-    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
-    TurnFixtureProtocol.state.withLock { $0 = TurnScript(events: [["await": "stop"], ["event": "done", "data": ["state": "stopped"]]], lostOnResume: false) }
-    phone.coach.edit("Stream it"); phone.coach.send()
-    try await settle { TurnFixtureProtocol.state.withLock { $0.pending == "stop" } }
-    let running = try #require(phone.driver.running)
-    var seen = [try #require(try messages(phone).last { $0.role == .coach }?.text)]
-    for index in 1...5 {
-      phone.driver.streamed += "word\(index) "
-      phone.driver.scheduleTextCommit(running)
-      let text = try #require(try messages(phone).last { $0.role == .coach }?.text)
-      #expect(text == "")
-      if seen.last != text { seen.append(text) }
+    let uploads = phone.service.requests.filter { $0.path.hasPrefix("/v1/pictures/") }
+    #expect(uploads.count == 1 && uploads.first?.body == [UInt8](copy.model) && uploads.first?.headers["Content-Type"] == "image/jpeg")
+    let named = try #require(uploads.first).path.dropFirst("/v1/pictures/".count)
+    for round in phone.service.asked {
+      let images = try round.member("messages").asArray()[0].member("parts").asArray().compactMap { $0["image"] }
+      #expect(try images.map { try $0.member("picture").asString() } == [String(named)])
     }
-    let flush = try #require(phone.driver.textFlush)
-    await flush.value
-    seen.append(try #require(try messages(phone).last { $0.role == .coach }?.text))
-    #expect(seen == ["", "word1 word2 word3 word4 word5 "])
-    phone.driver.requestStop()
-    try await settle { phone.driver.running == nil }
-    let message = try #require(try messages(phone).last { $0.role == .coach })
-    #expect(message.text == "word1 word2 word3 word4 word5 " && message.state == .stopped)
+    let lifter = try #require(try messages(phone).first { $0.role == .lifter })
+    #expect(lifter.pictures == [GymDomain.Picture(id: attachment.id, mediaType: "image/jpeg", localOnly: true)] && lifter.text == "")
+    let row = CoachPictureRow(id: attachment.id, json: try phone.gym.runner.read(Gym.scope) { try $0.device(GymDomain.Picture.rowKey(attachment.id)) })
+    #expect(row?.original == copy.original && row?.model == copy.model)
+    #expect(phone.conversation.saved.photo == nil && phone.conversation.saved.photoData == nil)
   }
 
   // Deleting a conversation removes its thread, its messages and the pictures it kept on this phone.
   @Test func deletingAConversationRemovesItsRecordsAndPictures() async throws {
     let phone = try await phone(seat: "anon")
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
-    try phone.coach.addPhoto(UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { _ in }.jpegData(compressionQuality: 0.9)!)
-    let photo = try #require(phone.coach.saved.photo)
-    TurnFixtureProtocol.state.withLock { $0 = TurnScript(events: [["event": "done", "data": ["state": "completed"]]], lostOnResume: false) }
+    try phone.conversation.addPhoto(UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { _ in }.jpegData(compressionQuality: 0.9)!)
+    let photo = try #require(phone.conversation.saved.photo)
+    phone.service.rounds = [.events(try said("Looks fine."))]
     try await send(phone, "Look at this")
-    let thread = try #require(phone.coach.thread)
+    let thread = try #require(phone.conversation.thread)
     #expect(try messages(phone).count == 2)
-    #expect(phone.coach.delete(thread.description))
-    #expect(try messages(phone).isEmpty && phone.coach.thread == nil)
+    #expect(phone.conversation.delete(thread.description))
+    #expect(try messages(phone).isEmpty && phone.conversation.thread == nil)
     #expect(try phone.gym.runner.read(Gym.scope) { try $0.repository(CoachThread.self).all(in: .drawn) }.isEmpty)
-    #expect(try phone.gym.runner.read(Gym.scope) { try $0.device(Picture.rowKey(photo.id)) } == nil)
-  }
-}
-
-// The server as one exchange scripts it: the frames it sends in order, pausing where the script awaits the phone.
-nonisolated struct TurnScript: Sendable {
-  struct Request: Sendable {
-    let path: String
-    let method: String
-    let body: JSON?
-    let headers: [String: String]
-  }
-  var events: [JSON]
-  var lostOnResume: Bool
-  var position = 0
-  var pending: String?
-  var requests: [Request] = []
-  var answered: Set<Int64> = []
-  var refuseOpen: (Int, JSON)?
-  var stream: TurnFixtureProtocol?
-
-  // The answer the phone should hold once the script ran: deltas appended, a snapshot replacing what came before.
-  var expectedText: String {
-    var text = ""
-    for frame in events {
-      switch try? frame.member("event").asString() {
-      case "text": text += (try? frame.member("data").member("delta").asString()) ?? ""
-      case "snapshot": text = (try? frame.member("data").member("text").asString()) ?? text
-      default: break
-      }
-    }
-    return text
-  }
-}
-
-nonisolated final class TurnFixtureProtocol: URLProtocol, @unchecked Sendable {
-  static let state = Mutex(TurnScript(events: [], lostOnResume: false))
-
-  override class func canInit(with request: URLRequest) -> Bool { true }
-  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-
-  override func startLoading() {
-    let path = request.url!.path, method = request.httpMethod ?? "GET"
-    var data = request.httpBody ?? Data()
-    if data.isEmpty, let stream = request.httpBodyStream {
-      stream.open(); defer { stream.close() }
-      var buffer = [UInt8](repeating: 0, count: 4096)
-      while stream.hasBytesAvailable { let count = stream.read(&buffer, maxLength: buffer.count); if count <= 0 { break }; data.append(contentsOf: buffer.prefix(count)) }
-    }
-    let body = data.isEmpty ? nil : try? JSON(parsing: Array(data))
-    let headers = request.allHTTPHeaderFields ?? [:]
-    Self.state.withLock { $0.requests.append(TurnScript.Request(path: path, method: method, body: body, headers: headers)) }
-    if path == "/v1/gym/coach/turns" {
-      if let (status, body) = Self.state.withLock({ $0.refuseOpen }) { respond(status, body); return }
-      Self.state.withLock { $0.stream = self }
-      open(); advance(); return
-    }
-    guard path.hasPrefix("/v1/gym/coach/turns/") else { respond(404, ["error": "no", "code": "coach-turn-unknown"]); return }
-    if path.hasSuffix("/results") {
-      let batch = (try? body?.member("batch").asInteger()) ?? 0
-      let answer: (Int, JSON) = Self.state.withLock { script in
-        // The same body again is a replay; a batch answered while the stream is down is taken, since the batch waits on the
-        // server whatever the stream does, and the script moves on only where it awaited these results. A batch the server
-        // timed out answers coach-turn-order, and the turn ends interrupted behind it.
-        if script.answered.contains(batch) {
-          if script.pending == "results:\(batch)" { script.pending = nil; return (204, [:]) }
-          return (-204, [:])
-        }
-        if script.pending == "timeout" { script.pending = nil; return (409, ["error": "order", "code": "coach-turn-order"]) }
-        guard script.pending == "results:\(batch)" || script.pending == "resume" else { return (409, ["error": "order", "code": "coach-turn-order"]) }
-        script.answered.insert(batch)
-        if script.pending != "resume" { script.pending = nil }
-        return (script.pending == "resume" ? -200 : 200, ["batch": JSON(batch)])
-      }
-      respond(abs(answer.0), answer.1)
-      if answer.0 > 0 || answer.0 == 409 { advance() }
-      return
-    }
-    if path.hasSuffix("/stop") {
-      respond(202, ["state": "stopped"])
-      if Self.state.withLock({ $0.pending == "stop" }) { Self.state.withLock { $0.pending = nil }; advance() }
-      return
-    }
-    if method == "GET" {
-      if Self.state.withLock({ $0.lostOnResume }) { respond(404, ["error": "gone", "code": "coach-turn-unknown"]); return }
-      guard Self.state.withLock({ $0.pending == "resume" }) else { respond(409, ["error": "order", "code": "coach-turn-order"]); return }
-      Self.state.withLock { $0.pending = nil; $0.stream = self }
-      open(); advance(); return
-    }
-    respond(404, ["error": "no", "code": "coach-turn-unknown"])
+    #expect(try phone.gym.runner.read(Gym.scope) { try $0.device(GymDomain.Picture.rowKey(photo.id)) } == nil)
   }
 
-  func open() {
-    let http = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "text/event-stream"])!
-    client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
-    client?.urlProtocol(self, didLoad: Data(": heartbeat\n\n".utf8))
+  // Coach engine §5: a seat change that begins after a send recorded its turn, before the engine opened it, ends those
+  // records interrupted under the lease they were admitted with, and the run that comes after the change asks nothing,
+  // whether the seat changed or stayed; the next turn runs, and nothing leaves the first one running.
+  @Test(arguments: [true, false]) func aSeatChangeBeforeTheEngineOpensEndsTheTurnItRecorded(changes: Bool) async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let controls = Controls()
+    let coach = try coach(on: phone, controls: controls)
+    phone.service.rounds = [.events(try said("Answer two."))]
+    let first = try #require(await coach.send("Question one", picture: nil, thread: nil) { _ in })
+    await coach.seatWillChange()
+    if changes { controls.seat = Agent.Seat(kind: .bound, key: "account-b") }
+    coach.seatChangeFinished()
+    try await settle { events(phone, "gym_ask_outcome").count == 1 }
+    let ended = try messages(phone).first { $0.id == first.coach }?.state, marked = try mark(phone), running = coach.running
+    #expect(ended == .interrupted)
+    #expect(marked == nil && running == nil)
+    #expect(phone.service.asked.isEmpty)
+    let second = try #require(await coach.send("Question two", picture: nil, thread: first.thread) { _ in })
+    try await settle { coach.running == nil }
+    await coach.recover()
+    let states = try messages(phone).filter { $0.role == .coach }.map { [$0.id == first.coach ? "first" : $0.id == second.coach ? "second" : "other", $0.state.rawValue] }
+    #expect(states == [["first", "interrupted"], ["second", "completed"]])
   }
 
-  // The script's frames from where it stands until it awaits the phone or ends.
-  func advance() {
-    while true {
-      let next: (JSON?, TurnFixtureProtocol?) = Self.state.withLock { script in
-        guard script.position < script.events.count else { return (nil, script.stream) }
-        let frame = script.events[script.position]
-        script.position += 1
-        if let pause = try? frame.member("sleep").asInteger() { Thread.sleep(forTimeInterval: Double(pause) / 1000); return (frame, nil) }
-        if let wait = try? frame.member("await").asString() {
-          switch wait {
-          case "results": script.pending = "results:\((try? frame.member("batch").asInteger()) ?? 0)"
-          case "resume":
-            script.pending = "resume"
-            let stream = script.stream; script.stream = nil
-            stream?.client?.urlProtocolDidFinishLoading(stream!)
-          default: script.pending = wait
-          }
-          return (frame, nil)
-        }
-        return (frame, script.stream)
-      }
-      guard let frame = next.0 else { next.1.map { $0.client?.urlProtocolDidFinishLoading($0) }; return }
-      if (try? frame.member("sleep")) != nil { continue }
-      guard let stream = next.1 else { return }
-      let event = (try? frame.member("event").asString()) ?? "", data = (try? frame.member("data")) ?? [:]
-      stream.client?.urlProtocol(stream, didLoad: Data("event: \(event)\ndata: \(data.jcsText)\n\n".utf8))
-      if event == "done" || event == "error" { stream.client?.urlProtocolDidFinishLoading(stream); Self.state.withLock { $0.stream = nil }; return }
+  // A fault inside the engine's open — here minting the picture's id — leaves the turn unopened: the run gives its records
+  // and picture back, the question returns to the field, the refusal says Coach did not answer, and the fault is reported
+  // as the host's.
+  @Test func aFaultInTheEnginesOpenGivesTheTurnBack() async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    struct Fault: Error {}
+    let coach = try coach(on: phone, controls: Controls(), pictureId: { throw Fault() })
+    let row = try picture(on: phone)
+    phone.service.rounds = [.events(try said("Answer one."))]
+    var withdrawn: [GymDomain.OpenTurn.Turn] = []
+    let turn = try #require(await coach.send("Question one", picture: row, thread: nil) { withdrawn.append($0) })
+    try await settle { coach.running == nil && !withdrawn.isEmpty }
+    let refusal = coach.refusal, error = coach.error, marked = try mark(phone)
+    #expect(try messages(phone).isEmpty)
+    #expect(marked == nil && withdrawn == [turn])
+    #expect(try phone.gym.runner.read(Gym.scope) { try $0.device(GymDomain.Picture.rowKey(row.id)) } == nil)
+    #expect(refusal == .said("host-fault") && refusal?.sentence == "Coach didn’t answer. Try again in a moment." && error == nil)
+    #expect(events(phone, "client_error") == [["operation": "agent-host", "failure_kind": "host"]])
+    #expect(phone.service.asked.isEmpty)
+  }
+
+  // A question whose picture row this phone lost by the time the engine opens it goes without the picture, and the store's
+  // fault is reported; the turn is answered.
+  @Test func aQuestionWhosePictureRowIsLostGoesWithoutItAndReportsTheStore() async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let coach = try coach(on: phone, controls: Controls())
+    let row = try picture(on: phone)
+    phone.service.rounds = [.events(try said("No picture reached me."))]
+    let turn = try #require(await coach.send("What is this?", picture: row, thread: nil) { _ in })
+    _ = try phone.gym.runner.run(DropPictureRow(id: row.id))
+    try await settle { coach.running == nil }
+    let answer = try messages(phone).first { $0.id == turn.coach }.map { [$0.state.rawValue, $0.text] }
+    #expect(answer == ["completed", "No picture reached me."])
+    #expect(phone.service.requests.filter { $0.path.hasPrefix("/v1/pictures/") }.isEmpty)
+    #expect(events(phone, "client_error") == [["operation": "gym_coach_turn", "failure_kind": "storage"]])
+  }
+
+  // A refusal that passes in moments is said once: the composer stays open, and the next send clears it and asks again.
+  @Test func aRefusalThatPassesIsSaidOnceAndTheNextSendAsksAgain() async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.service.pass = (429, ["error": "slow down", "code": "rate_limited"])
+    try await send(phone, "First question")
+    let refused = phone.coach.refusal, open = phone.conversation.canCompose
+    #expect(refused == .rateLimited && open)
+    phone.service.pass = (200, ["pass": "scripted", "expiresIn": 600_000])
+    phone.service.rounds = [.events(try said("Answer."))]
+    try await send(phone, "Second question")
+    let after = phone.coach.refusal, answer = try messages(phone).last.map { [$0.state.rawValue, $0.text] }
+    #expect(after == nil && answer == ["completed", "Answer."])
+    #expect(phone.service.asked.count == 1)
+  }
+
+  // A refusal is said with the allowance it carried, and with none where it carried none — never with one an earlier turn
+  // read.
+  @Test func aRefusalIsSaidWithTheAllowanceItCarried() async throws {
+    let phone = try await phone(seat: "bound")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.service.rounds = [.events(try said("Fine.")), .refused(429, ["code": "subject_exhausted", "allowance": .null])]
+    try await send(phone, "First")
+    try await send(phone, "Second")
+    let refusal = phone.coach.refusal
+    #expect(refusal == .shortfall(nil) && refusal?.sentence == "Your AI allowance has no room for this request.")
+  }
+
+  // A pass door that fails behind a proxy, whose 5xx names no refusal, is Coach not answering: the question comes back, the
+  // band's words say to try again, and the door's failure is reported.
+  @Test func aPassDoorFailingBehindAProxyIsCoachNotAnswering() async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.service.pass = (502, [:])
+    phone.service.passPage = "<html><body>Bad Gateway</body></html>"
+    try await send(phone, "Private question")
+    try await settle { phone.conversation.saved.text == "Private question" }
+    let refusal = phone.coach.refusal
+    #expect(refusal == .said("proxy-5xx") && refusal?.sentence == "Coach didn’t answer. Try again in a moment.")
+    #expect(try messages(phone).isEmpty)
+    #expect(events(phone, "client_error") == [["operation": "ai-pass", "failure_kind": "proxy-5xx"]])
+  }
+
+  // Signed in, the session asks the pass, with the installation beside it only where this phone can read one.
+  @Test func aSignedInTurnAsksWithItsSessionAndNeedsNoInstallation() async throws {
+    let phone = try await phone(seat: "bound")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    (phone.runtime.installation.credentials as? InstallationMemoryStore)?.unreadable = true
+    phone.service.rounds = [.events(try said("Answer."))]
+    try await send(phone, "Question")
+    let answer = try messages(phone).last.map { [$0.state.rawValue, $0.text] }
+    #expect(answer == ["completed", "Answer."])
+    let pass = try #require(phone.service.requests.first { $0.path == "/v1/ai/passes" })
+    let token = try #require(try phone.runtime.account().flatMap { phone.runtime.tokens.token(for: $0) })
+    #expect(pass.headers["Authorization"] == "Bearer " + token.value && pass.headers["X-Windmill-Installation"] == nil)
+    #expect(events(phone, "client_error").isEmpty)
+  }
+
+  // A bound seat whose session this phone no longer holds is the account changing: the send asks nothing, records nothing
+  // and keeps the question.
+  @Test func aBoundSeatWithNoSessionAsksNothing() async throws {
+    let phone = try await phone(seat: "bound")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let account = try #require(try phone.runtime.account())
+    try phone.runtime.tokens.delete(for: account)
+    phone.service.rounds = [.events(try said("Answer."))]
+    let turn = await phone.coach.send("Question", picture: nil, thread: nil) { _ in }
+    let error = phone.coach.error
+    #expect(turn == nil && error == CoachCopy.accountChanging)
+    #expect(phone.service.requests.isEmpty)
+    #expect(try messages(phone).isEmpty)
+  }
+
+  // Coach engine §5, a turn nobody ends: a running Coach message no write has reached for thirty minutes by the server's
+  // clock, as the live connection measures it, ends interrupted; not a millisecond before, and not while sync is not live.
+  @Test func aTurnNobodyEndsIsEndedOnceItHasStoodThirtyMinutes() async throws {
+    let phone = try await phone(seat: "bound")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let controls = Controls()
+    controls.seat = Agent.Seat(kind: .bound, key: try #require(try phone.runtime.account()))
+    let coach = try coach(on: phone, controls: controls)
+    let turn = try #require(committed(try phone.gym.runner.run(GymDomain.OpenTurn(question: "Still here?"))))
+    #expect(committed(try phone.gym.runner.run(ForgetRunningTurn(message: turn.coach))) != nil)
+    let changed = { try phone.gym.runner.read(Gym.scope) { try $0.confirmed(CoachMessage.self, turn.coach)?.ru } }
+    try await settle { (try? changed()) != nil }
+    let changedAt = try #require(try changed())
+    var states: [String] = []
+    for (now, live) in [(changedAt + 1_800_000, false), (changedAt + 1_799_999, true), (changedAt + 1_800_000, true)] {
+      controls.freshness = SyncFreshness(serverNow: now, live: live)
+      coach.sweepMessages()
+      states.append(try messages(phone).first { $0.id == turn.coach }?.state.rawValue ?? "gone")
     }
+    #expect(states == ["running", "running", "interrupted"])
+    #expect(events(phone, "client_error").isEmpty)
   }
 
-  func respond(_ status: Int, _ body: JSON) {
-    let http = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
-    client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
-    client?.urlProtocol(self, didLoad: Data(body.jcs)); client?.urlProtocolDidFinishLoading(self)
+  // Nothing the lifter or the model wrote reaches telemetry: no event or failure property carries a question, an answer, a
+  // routine's or a note's words, the account's email, its session or this phone's installation credential.
+  @Test func nothingTheLifterOrTheModelWroteReachesTelemetry() async throws {
+    let phone = try await phone(seat: "bound")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let proposal: JSON = ["id": "model-named", "routineId": "rt_00000001", "name": "Push A", "summary": "Heavier.",
+                          "entries": [["exerciseId": "bench-press", "sets": [["reps": 5, "weightKg": 80]]]]]
+    let note: JSON = ["id": "model-note", "title": "Shoulder", "body": "Close grip on bench."]
+    phone.service.rounds = [.events(try asks([("propose_routine_change", proposal), ("save_note", note)])), .events(try said("Bench goes up on Push A.")),
+                            try refused("invalid_request")]
+    try await send(phone, "Is Push A still doing anything?")
+    try await send(phone, "And Pull A?")
+    let account = try #require(try phone.runtime.account())
+    let token = try #require(phone.runtime.tokens.token(for: account))
+    let written = ["Is Push A still doing anything?", "And Pull A?", "Bench goes up", "Push A", "Pull A", "Shoulder", "Close grip",
+                   "Heavier.", "turns@example.com", token.value, String(repeating: "a", count: 43)]
+    let told = phone.telemetry.entries.withLock { $0 }.flatMap { [$0.name] + $0.properties.keys + $0.properties.values }
+      + phone.telemetry.failures.withLock { $0 }.flatMap { [$0.name] + $0.properties.keys + $0.properties.values }
+    #expect(phone.telemetry.failures.withLock { $0 }.map(\.name) == ["ai-call"], "The defect refusal is reported, so a failure's properties are read too")
+    #expect(written.filter { word in told.contains { $0.contains(word) } } == [])
   }
-
-  override func stopLoading() { Self.state.withLock { if $0.stream === self { $0.stream = nil } } }
 }

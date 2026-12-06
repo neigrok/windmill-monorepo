@@ -309,14 +309,15 @@ class GymServerRules : ServerRules {
                 }
                 "message" -> {
                     if (!row.isAlive) continue
-                    val written = c.deltas.filter { it.key == row.key }.flatMap { it.fields.keys }.toSet()
+                    val written = c.deltas.filter { it.key == row.key }.flatMap { it.fields.entries }.associate { (field, register) -> field to register.value }
                     if (created && (value(row, "role")?.orNull() == null || value(row, "at")?.orNull() == null)) throw Refusal("invalid")
                     if (value(row, "role") == Json.of("lifter")) {
-                        if (COACH_REGISTERS.any(written::contains)) throw Refusal("invalid")
+                        if (COACH_REGISTERS.any(written::containsKey)) throw Refusal("invalid")
                         if (MeasureUnit.bytes.length((value(row, "text") as? Json.Str)?.value ?: "") > MAX_QUESTION_BYTES) throw Refusal("invalid")
                     } else if (created && value(row, "replica")?.orNull() == null) throw Refusal("invalid")
+                    if (!COACH_MESSAGE_SHAPES.admits(Json.Obj(written.toList()))) throw Refusal("invalid")
                     val ended = change.before.isAlive && value(before, "state") in WRITER_TERMINAL
-                    if (ended && FINAL_REGISTERS.any(written::contains)) throw Refusal("message-final")
+                    if (ended && FINAL_REGISTERS.any(written::containsKey)) throw Refusal("message-final")
                 }
                 "proposal" -> {
                     if (!created) continue
@@ -466,5 +467,9 @@ class GymServerRules : ServerRules {
         private val WRITER_TERMINAL = listOf("completed", "declined", "failed", "stopped").map(Json::of)
         private val COACH_REGISTERS = listOf("replica", "state", "truncated", "receipt", "calls")
         private val FINAL_REGISTERS = listOf("state", "text", "receipt", "calls")
+        // The shapes a Coach message's calls and receipt take, as every client writes them: the contract's gym/domain/coach-message.schema.json, which the build puts beside this class.
+        private val COACH_MESSAGE_SHAPES = ShapeSchema(Json.parse(checkNotNull(GymServerRules::class.java.getResourceAsStream("/gym/coach-message.schema.json")) {
+            "the build puts the contract's Coach message shapes on the classpath"
+        }.use { it.readBytes() }))
     }
 }

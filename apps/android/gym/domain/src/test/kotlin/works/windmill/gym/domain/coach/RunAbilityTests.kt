@@ -26,6 +26,9 @@ import works.windmill.gym.domain.sync.deleteNote
 import works.windmill.gym.domain.sync.lastTime
 import works.windmill.gym.domain.sync.reader
 import works.windmill.gym.domain.sync.row
+import works.windmill.sync.api.Change
+import works.windmill.sync.api.CommitOutcome
+import works.windmill.sync.api.Gesture
 import works.windmill.sync.api.RecordRef
 import works.windmill.sync.api.ViewMode
 import works.windmill.sync.core.Constants
@@ -47,7 +50,7 @@ class RunAbilityTests {
         fun run(request: AbilityRequest, on: Id<CoachMessage>, seat: Seat) = runner.run(RunAbility(request, on, seat, catalog, "https://windmill.works"))
 
         fun open(question: String = "How heavy today?"): OpenTurn.Turn = (runner.run(OpenTurn(question = question)) as Outcome.Committed).result
-        fun call(turn: OpenTurn.Turn, name: String, input: String, callId: String = "call-1", seat: Seat = Seat.bound) = run(AbilityRequest(callId, name, Json.parse(input)), turn.coach, seat)
+        fun call(turn: OpenTurn.Turn, name: String, input: String, callId: String = "call-1", seat: Seat = Seat.bound) = run(AbilityRequest(key(callId), name, Json.parse(input)), turn.coach, seat)
         fun message(id: Id<CoachMessage>): CoachMessage = runner.read(CoachMessage.scope) { it.repository(CoachMessage).find(id, ViewMode.stored)!! }
         fun calls(turn: OpenTurn.Turn): List<AbilityCall> = message(turn.coach).calls
         fun <E : Entity<E>> stored(type: EntityType<E>): List<E> = runner.read(ScopeRef(Gym.scope)) { it.repository(type).all(ViewMode.stored) }
@@ -122,7 +125,7 @@ class RunAbilityTests {
         assertEquals(2, result(a.call(turn, "propose_workout_change", swapping, "call-6")).member("proposal").member("changeCount").long().toInt())
 
         fun recorded(n: Int, name: String, input: String, type: String) =
-            AbilityCall("call-$n", name, naming(input, seeded(turn, n)), AbilityCall.Outcome.Ok, listOf(ref(type, seeded(turn, n))))
+            AbilityCall(key("call-$n"), name, naming(input, seeded(turn, n)), AbilityCall.Outcome.Ok, listOf(ref(type, seeded(turn, n))))
         val expected = listOf(
             recorded(1, "create_exercise", exercise, Exercise.type),
             recorded(2, "create_routine", created, Routine.type),
@@ -187,13 +190,13 @@ class RunAbilityTests {
     // gym Coach G-7: two calls of one round, made before either ran, take an ordinal each; a call its rule refused holds its ordinal, so running it again names no record a later call took.
     @Test fun aCallItsRuleRefusedHoldsItsOrdinal() = phones { a, _ ->
         val turn = a.open()
-        val both = listOf(RunAbility(AbilityRequest("call-1", "save_note", Json.parse("""{"id":"x","title":" ","body":""}""")), turn.coach, Seat.bound, a.catalog, ""),
-            RunAbility(AbilityRequest("call-2", "save_note", Json.parse("""{"id":"x","title":"Shoulder","body":""}""")), turn.coach, Seat.bound, a.catalog, ""))
+        val both = listOf(RunAbility(AbilityRequest(key("call-1"), "save_note", Json.parse("""{"id":"x","title":" ","body":""}""")), turn.coach, Seat.bound, a.catalog, ""),
+            RunAbility(AbilityRequest(key("call-2"), "save_note", Json.parse("""{"id":"x","title":"Shoulder","body":""}""")), turn.coach, Seat.bound, a.catalog, ""))
         assertEquals(listOf(refused(AbilityRefusal.invalidArguments), AbilityOutcome.Result(Json.parse("""{"saved":true,"note":{"id":"${seeded(turn, 2)}","position":0,"title":"Shoulder","body":""}}""").jcs.encodeToByteArray())),
             both.map { answered(a.runner.run(it)) })
         assertTrue(answered(a.call(turn, "save_note", """{"id":"x","title":"Knee","body":""}""", "call-1")) is AbilityOutcome.Result)
         assertEquals(listOf(seeded(turn, 1) to "Knee", seeded(turn, 2) to "Shoulder"), a.stored(Note).map { it.id.record.string!! to it.title }.sortedBy { it.first })
-        assertEquals(listOf("call-1" to AbilityCall.Outcome.Ok, "call-2" to AbilityCall.Outcome.Ok), a.calls(turn).map { it.callId to it.outcome })
+        assertEquals(listOf("call-1" to AbilityCall.Outcome.Ok, "call-2" to AbilityCall.Outcome.Ok), a.calls(turn).map { it.key.callId to it.outcome })
     }
 
     // A call the gate refused holds no ordinal, and running it again takes the next one, last; a refused run again leaves the call that answered.
@@ -203,8 +206,28 @@ class RunAbilityTests {
         result(a.call(turn, "save_note", """{"id":"x","title":"Shoulder","body":""}""", "call-2"))
         result(a.call(turn, "save_note", """{"id":"x","title":"Knee","body":""}""", "call-1"))
         assertEquals(listOf(seeded(turn, 1) to "Shoulder", seeded(turn, 2) to "Knee"), a.stored(Note).map { it.id.record.string!! to it.title }.sortedBy { it.first })
-        assertEquals(listOf("call-2", "call-1"), a.calls(turn).map { it.callId })
+        assertEquals(listOf("call-2", "call-1"), a.calls(turn).map { it.key.callId })
         assertTrue(a.call(turn, "save_note", """{"id":"x"}""", "call-2") is Outcome.Unchanged)
+    }
+
+    // A turn's own message whose calls this build cannot read, as another surface or a later build writes them, names no ordinal: a call over it is refused, creating and recording nothing, and so is its end, which derives no receipt from them. FailTurn ends it all the same, its state alone, and lets go of the mark.
+    @Test fun aTurnWhoseOwnCallsCannotBeReadRunsNoCallAndFails() = phones { a, _ ->
+        val turn = a.open()
+        result(a.call(turn, "save_note", """{"id":"x","title":"Knee","body":""}""", "call-1"))
+        val unreadable = Json.array(a.calls(turn).single().json, Json.objectOf("callId" to Json.of(5)))
+        assertTrue(a.engine.replica.commit(CoachMessage.scope, Gesture(listOf(Change.update(Gym.Types.message, turn.coach.record, mapOf("calls" to unreadable))))) is CommitOutcome.Committed)
+        assertTrue(a.message(turn.coach).malformed)
+        val written = a.engine.engine.snapshot()
+        val theirs = GymRefusal.Other(Refused(RefusalCode("coach-message-unreadable"), turn.coach.ref, path = Refused.Path.predicted))
+        assertEquals(theirs, (a.call(turn, "save_note", """{"id":"x","title":"Shoulder","body":""}""", "call-2") as Outcome.Refused).refusal)
+        assertEquals(theirs, (a.runner.run(RecordShareCall(AbilityRequest(key("call-3"), "share_session", Json.parse("""{"sessionId":"sesAAAAAAAAAAAA1"}""")), turn.coach,
+            AbilityOutcome.Refused(AbilityRefusal.refused))) as Outcome.Refused).refusal)
+        assertEquals(theirs, (a.runner.run(EndTurn(turn.coach, MessageState.completed, "Done.")) as Outcome.Refused).refusal)
+        assertEquals(written, a.engine.engine.snapshot())
+        assertEquals(listOf(seeded(turn, 1) to "Knee"), a.stored(Note).map { it.id.record.string!! to it.title })
+        assertTrue(a.runner.run(FailTurn(turn.coach)) is Outcome.Committed)
+        assertEquals(MessageState.failed to "", a.message(turn.coach).let { it.state to it.text })
+        assertNull(a.runner.read(CoachMessage.scope) { it.device(EndTurn.runningTurnKey) })
     }
 
     // The writer's own interrupted end is its end: it lets go of the mark, so a late text commit and a late call land nowhere, and the whole answer stands (gym Coach on the AI service §4.2).
@@ -215,7 +238,7 @@ class RunAbilityTests {
         assertEquals(Outcome.Unchanged(Unit), a.runner.run(StreamTurnText(turn.coach, "Hello")))
         val theirs = GymRefusal.Other(Refused(RefusalCode(Gym.Codes.messageFinal), turn.coach.ref, path = Refused.Path.predicted))
         assertEquals(theirs, (a.call(turn, "list_notes", "{}", "late-call") as Outcome.Refused).refusal)
-        assertEquals(theirs, (a.runner.run(RecordShareCall(AbilityRequest("late-share", "share_session", Json.parse("""{"sessionId":"sesAAAAAAAAAAAA1"}""")), turn.coach,
+        assertEquals(theirs, (a.runner.run(RecordShareCall(AbilityRequest(key("late-share"), "share_session", Json.parse("""{"sessionId":"sesAAAAAAAAAAAA1"}""")), turn.coach,
             AbilityOutcome.Result("{}".encodeToByteArray()))) as Outcome.Refused).refusal)
         val after = a.message(turn.coach)
         assertEquals(MessageState.interrupted to "Hello world, the whole answer", after.state to after.text)
@@ -234,7 +257,7 @@ class RunAbilityTests {
         assertEquals(theirs, (b.call(turn, "list_notes", "{}", "call-2") as Outcome.Refused).refusal)
         assertTrue(a.runner.run(EndTurn(turn.coach, MessageState.completed, "Done.")) is Outcome.Committed)
         assertEquals(theirs, (a.call(turn, "list_notes", "{}", "call-3") as Outcome.Refused).refusal)
-        assertEquals(listOf("call-1"), a.calls(turn).map { it.callId })
+        assertEquals(listOf("call-1"), a.calls(turn).map { it.key.callId })
         a.engine.sync()
         assertEquals(emptyList<Any>(), a.engine.notices("gym"))
         assertEquals(MessageState.completed, b.message(turn.coach).state)
@@ -266,12 +289,12 @@ class RunAbilityTests {
         assertEquals(refused(AbilityRefusal.refused), answered(a.call(turn, "last_time", """{"exerciseId":"$second"}""", "call-2")))
         result(a.call(turn, "list_notes", "{}", "call-3"))
         assertEquals(refused(AbilityRefusal.refused), answered(a.call(turn, "last_time", """{"exerciseId":"$second"}""", "call-2")))
-        assertEquals(listOf("call-1", "call-2", "call-3"), a.calls(turn).map { it.callId })
+        assertEquals(listOf("call-1", "call-2", "call-3"), a.calls(turn).map { it.key.callId })
         result(a.call(turn, "create_exercise", """{"id":"x","name":"Rope pull","pattern":"pull","equipment":"cable","stepKg":null}""", "call-4"))
         assertEquals(Json.parse("""{"exerciseId":"$second"}"""), result(a.call(turn, "last_time", """{"exerciseId":"$second"}""", "call-2")))
         val calls = a.calls(turn)
-        assertEquals(listOf("call-1", "call-2", "call-3", "call-4"), calls.map { it.callId })
-        assertEquals(AbilityCall("call-2", "last_time", Json.parse("""{"exerciseId":"$second"}"""), AbilityCall.Outcome.Ok), calls[1])
+        assertEquals(listOf("call-1", "call-2", "call-3", "call-4"), calls.map { it.key.callId })
+        assertEquals(AbilityCall(key("call-2"), "last_time", Json.parse("""{"exerciseId":"$second"}"""), AbilityCall.Outcome.Ok), calls[1])
 
         val standing = a.engine.engine.snapshot()
         assertEquals(refused(AbilityRefusal.invalidInput), answered(a.call(turn, "list_notes", """{"extra":1}""", "call-3")))
@@ -279,7 +302,7 @@ class RunAbilityTests {
         assertEquals(calls, a.calls(turn))
 
         result(a.call(turn, "list_exercises", "{}", "call-3"))
-        assertEquals(calls.take(2) + AbilityCall("call-3", "list_exercises", Json.objectOf(), AbilityCall.Outcome.Ok) + calls.drop(3), a.calls(turn))
+        assertEquals(calls.take(2) + AbilityCall(key("call-3"), "list_exercises", Json.objectOf(), AbilityCall.Outcome.Ok) + calls.drop(3), a.calls(turn))
     }
 
     // A call is run again only when its answer was never read, so the record says what this run served: the receipt counts what the model read.
@@ -291,7 +314,7 @@ class RunAbilityTests {
         assertEquals(Json.parse("""{"sets":0,"sessions":1,"weeks":1}"""), result(a.call(turn, "list_sessions", page, "same")).member("read"))
         assertEquals(Json.parse("""{"read":{"sets":0,"sessions":1,"weeks":1},"results":[]}"""), AbilityCall.receipt(a.calls(turn)))
         assertEquals(Json.parse("""{"sets":1,"sessions":1,"weeks":1}"""), result(a.call(turn, "get_session", workoutRead(session.id), "same")).member("read"))
-        assertEquals(listOf("same"), a.calls(turn).map { it.callId })
+        assertEquals(listOf("same"), a.calls(turn).map { it.key.callId })
         assertEquals(Json.parse("""{"read":{"sets":1,"sessions":1,"weeks":1},"results":[]}"""), AbilityCall.receipt(a.calls(turn)))
     }
 
@@ -313,10 +336,10 @@ class RunAbilityTests {
         val created = listOf(ref(Exercise.type, "turnAAAAAAAAAAA1-1"))
         val input = """{"id":"x","name":"Cable fly","pattern":"isolation","equipment":"cable","stepKg":null}"""
         val coach = CoachMessage(Id("turnAAAAAAAAAAA1", CoachMessage), Id("thrdAAAAAAAAAAA1", CoachThread), CoachMessage.Role.coach, "rp_00000000000000000000000000000001",
-            calls = listOf(AbilityCall("same", "create_exercise", null, AbilityCall.Outcome.Ok, created)), at = Instant(1))
-        val run = RunAbility(AbilityRequest("same", "create_exercise", Json.parse(input)), coach.id, Seat.bound, Catalog(Contract.json("gym/catalog-3.json")), "https://windmill.works")
+            calls = listOf(AbilityCall(key("same"), "create_exercise", null, AbilityCall.Outcome.Ok, created)), at = Instant(1))
+        val run = RunAbility(AbilityRequest(key("same"), "create_exercise", Json.parse(input)), coach.id, Seat.bound, Catalog(Contract.json("gym/catalog-3.json")), "https://windmill.works")
         val written = (decide(run, reader(listOf(row(coach)))) as Decision.Write).plan.operations.single { it.entity.type == CoachMessage.type }.values["calls"]
-        assertEquals(Json.Arr(listOf(AbilityCall("same", "create_exercise", naming(input, "turnAAAAAAAAAAA1-1"), AbilityCall.Outcome.Ok, created).json)), written)
+        assertEquals(Json.Arr(listOf(AbilityCall(key("same"), "create_exercise", naming(input, "turnAAAAAAAAAAA1-1"), AbilityCall.Outcome.Ok, created).json)), written)
     }
 
     // A re-run the calls have no room for is refused `coach-turn-volume` with its writes dropped, and the record that answered stands, whatever it created.
@@ -324,7 +347,7 @@ class RunAbilityTests {
         val turn = a.open()
         result(a.call(turn, "list_notes", "{}", "same"))
         val current = a.message(turn.coach).callsBytes
-        val steering = bytes(AbilityCall("fill", "list_sessions", Json.parse(cursor(1, "")), AbilityCall.Outcome.Ok).json)
+        val steering = bytes(AbilityCall(key("fill"), "list_sessions", Json.parse(cursor(1, "")), AbilityCall.Outcome.Ok).json)
         result(a.call(turn, "list_sessions", cursor(1, "x".repeat(CoachRules.maxCallsBytes - 20 - current - 1 - steering)), "fill"))
         val calls = a.calls(turn)
         assertEquals(CoachRules.maxCallsBytes - 20, a.message(turn.coach).callsBytes)
@@ -340,7 +363,7 @@ class RunAbilityTests {
         assertEquals(refused(AbilityRefusal.seatRequired), answered(a.call(turn, "save_note", note, seat = Seat.anon)))
         assertEquals(emptyList<Note>(), a.stored(Note))
         assertTrue(a.call(turn, "save_note", note) is Outcome.Committed)
-        assertEquals(listOf(AbilityCall("call-1", "save_note", naming(note, seeded(turn, 1)), AbilityCall.Outcome.Ok, listOf(ref(Note.type, seeded(turn, 1))))), a.calls(turn))
+        assertEquals(listOf(AbilityCall(key("call-1"), "save_note", naming(note, seeded(turn, 1)), AbilityCall.Outcome.Ok, listOf(ref(Note.type, seeded(turn, 1))))), a.calls(turn))
         assertEquals(listOf("Tone"), a.stored(Note).map { it.title })
     }
 
@@ -356,7 +379,7 @@ class RunAbilityTests {
         assertEquals(refused(AbilityRefusal.notOffered), answered(a.call(turn, "get_record", """{"exerciseId":"bench-press"}""", "call-6")))
         assertEquals(refused(AbilityRefusal.seatRequired), answered(a.call(turn, "save_note", """{"id":"x","title":"Tone","body":"Blunt."}""", "call-7", Seat.anon)))
         assertEquals(emptyList<Note>(), a.stored(Note))
-        fun call(callId: String, name: String, input: String?, code: AbilityRefusal) = AbilityCall(callId, name, input?.let(Json::parse), AbilityCall.Outcome.Refused(code))
+        fun call(callId: String, name: String, input: String?, code: AbilityRefusal) = AbilityCall(key(callId), name, input?.let(Json::parse), AbilityCall.Outcome.Refused(code))
         val expected = listOf(call("call-1", "last_time", """{"exerciseId":"no-such-movement"}""", AbilityRefusal.refused),
             call("call-2", "get_sessions", null, AbilityRefusal.invalidInput), call("call-3", "log_set", null, AbilityRefusal.notOffered),
             call("call-4", "share_session", null, AbilityRefusal.notOffered), call("call-5", "no_such_ability", null, AbilityRefusal.notOffered),
@@ -368,9 +391,9 @@ class RunAbilityTests {
     @Test fun aCallOnAMessageNotRunningIsRefusedAndRecordsNothing() = phones { a, b ->
         val turn = a.open()
         val absent = Id("turnAAAAAAAAAAA1", CoachMessage)
-        fun refusal(on: Id<CoachMessage>, phone: Phone = a) = (phone.run(AbilityRequest("call-1", "list_notes", Json.objectOf()), on, Seat.bound) as Outcome.Refused).refusal
+        fun refusal(on: Id<CoachMessage>, phone: Phone = a) = (phone.run(AbilityRequest(key("call-1"), "list_notes", Json.objectOf()), on, Seat.bound) as Outcome.Refused).refusal
         fun refusalOfANote(on: Id<CoachMessage>) =
-            (a.run(AbilityRequest("call-2", "save_note", Json.parse("""{"id":"tn7Qm2Kx9Lp4Wz8R-4","title":"Tone","body":"Blunt."}""")), on, Seat.bound) as Outcome.Refused).refusal
+            (a.run(AbilityRequest(key("call-2"), "save_note", Json.parse("""{"id":"tn7Qm2Kx9Lp4Wz8R-4","title":"Tone","body":"Blunt."}""")), on, Seat.bound) as Outcome.Refused).refusal
         val before = a.engine.engine.snapshot()
         assertEquals(GymRefusal.Gone(absent.ref, Refused.Path.predicted), refusal(absent))
         assertEquals(GymRefusal.Gone(turn.lifter.ref, Refused.Path.predicted), refusal(turn.lifter))
@@ -402,7 +425,7 @@ class RunAbilityTests {
         assertEquals(refused(AbilityRefusal.resultTooLarge), answered(routine))
         assertEquals(listOf(turn.coach.record), (routine as Outcome.Committed).receipt.ids)
         assertEquals(emptyList<Routine>(), a.stored(Routine))
-        assertEquals(listOf(AbilityCall("call-1", "create_routine", naming(input, seeded(turn, 1)), AbilityCall.Outcome.Refused(AbilityRefusal.resultTooLarge))), a.calls(turn))
+        assertEquals(listOf(AbilityCall(key("call-1"), "create_routine", naming(input, seeded(turn, 1)), AbilityCall.Outcome.Refused(AbilityRefusal.resultTooLarge))), a.calls(turn))
 
         val all = sessions.joinToString(",") { "\"${it.id}\"" }
         assertEquals(refused(AbilityRefusal.resultTooLarge), answered(a.call(turn, "get_sessions", """{"sessionIds":[$all],"review":false}""", "call-2")))
@@ -460,6 +483,12 @@ class RunAbilityTests {
         assertEquals(Json.parse("""{"read":{"sets":600,"sessions":10,"weeks":10},"results":[],"truncated":true}"""), AbilityCall.receipt(calls))
     }
 
+    // A receipt's counts hold at the largest count a receipt states, however many counted reads another writer's calls add up to, rather than wrap below zero.
+    @Test fun aReceiptsCountsHoldAtTheirBound() {
+        val counted = (1..3).map { n -> AbilityCall(key("read-$n"), "get_session", null, AbilityCall.Outcome.Ok, read = RecordedRead.Counts(ReadTally(Int.MAX_VALUE, 1, Int.MAX_VALUE - 1))) }
+        assertEquals(Json.parse("""{"read":{"sets":2147483647,"sessions":3,"weeks":2147483647},"results":[],"truncated":true}"""), AbilityCall.receipt(counted))
+    }
+
     @Test fun aReadOfRowsAnEarlierCallHoldsRecordsNothingNew() = phones { a, _ ->
         val session = workout(0)
         a.seed(listOf(session), emptyList())
@@ -488,11 +517,11 @@ class RunAbilityTests {
         result(a.call(turn, "list_sessions", page, "fill-1"))
         val current = a.message(turn.coach).callsBytes
         val created = listOf(ref(Exercise.type, seeded(turn, 1)))
-        val trimmed = bytes(AbilityCall("fill-3", "create_exercise", null, AbilityCall.Outcome.Ok, created).json)
-        val bare = bytes(AbilityCall("fill-3", "create_exercise", null, AbilityCall.Outcome.Refused(AbilityRefusal.volume)).json)
+        val trimmed = bytes(AbilityCall(key("fill-3"), "create_exercise", null, AbilityCall.Outcome.Ok, created).json)
+        val bare = bytes(AbilityCall(key("fill-3"), "create_exercise", null, AbilityCall.Outcome.Refused(AbilityRefusal.volume)).json)
         assertTrue(bare < trimmed)
         val target = CoachRules.maxCallsBytes - 1 - bare - (trimmed - bare) / 2
-        val steering = bytes(AbilityCall("fill-2", "list_sessions", Json.parse(cursor(1, "")), AbilityCall.Outcome.Ok).json)
+        val steering = bytes(AbilityCall(key("fill-2"), "list_sessions", Json.parse(cursor(1, "")), AbilityCall.Outcome.Ok).json)
         result(a.call(turn, "list_sessions", cursor(1, "x".repeat(target - current - 1 - steering)), "fill-2"))
         assertEquals(target, a.message(turn.coach).callsBytes)
 
@@ -500,13 +529,13 @@ class RunAbilityTests {
         assertEquals(refused(AbilityRefusal.volume), answered(volume))
         assertEquals(listOf(turn.coach.record), (volume as Outcome.Committed).receipt.ids)
         assertEquals(emptyList<Exercise>(), a.stored(Exercise))
-        assertEquals(AbilityCall("fill-3", "create_exercise", null, AbilityCall.Outcome.Refused(AbilityRefusal.volume)), a.calls(turn).last())
+        assertEquals(AbilityCall(key("fill-3"), "create_exercise", null, AbilityCall.Outcome.Refused(AbilityRefusal.volume)), a.calls(turn).last())
         assertTrue(a.message(turn.coach).callsBytes <= CoachRules.maxCallsBytes)
 
         val full = a.engine.engine.snapshot()
         val unrecorded = a.call(turn, "list_sessions", page, "fill-4") as Outcome.Refused
         assertEquals(GymRefusal.Other(Refused(RefusalCode.tooLarge, turn.coach.ref, path = Refused.Path.predicted)), unrecorded.refusal)
-        assertEquals(listOf("fill-1", "fill-2", "fill-3"), a.calls(turn).map { it.callId })
+        assertEquals(listOf("fill-1", "fill-2", "fill-3"), a.calls(turn).map { it.key.callId })
         assertEquals(full, a.engine.engine.snapshot())
     }
 
@@ -585,7 +614,7 @@ class RunAbilityTests {
             for ((n, depth) in listOf(CoachRules.maxInputDepth, 100, 124, 126).withIndex()) {
                 val callId = "past-$n"
                 assertEquals(refused(AbilityRefusal.invalidArguments), answered(a.call(turn, "create_routine", routine(n + 2, depth), callId)))
-                assertEquals(AbilityCall(callId, "create_routine", null, AbilityCall.Outcome.Refused(AbilityRefusal.invalidArguments)), a.calls(turn).last())
+                assertEquals(AbilityCall(key(callId), "create_routine", null, AbilityCall.Outcome.Refused(AbilityRefusal.invalidArguments)), a.calls(turn).last())
             }
             val arrays = "[".repeat(CoachRules.maxInputDepth) + "]".repeat(CoachRules.maxInputDepth)
             val ofArrays = """{"id":"x","name":"Of arrays","position":0,"entries":[{"exerciseId":"plank"}],"extra":{"a":$arrays}}"""
@@ -604,13 +633,13 @@ class RunAbilityTests {
         val below = """{"id":"x","name":"Below","position":0,"entries":[{"exerciseId":"bench-press","sets":[{"reps":5,"weightKg":-5}]}]}"""
         assertEquals(refused(AbilityRefusal.loadFloor), answered(a.call(turn, "create_routine", below, "call-1")))
         assertEquals(emptyList<Routine>(), a.stored(Routine))
-        assertEquals(AbilityCall("call-1", "create_routine", naming(below, seeded(turn, 1)), AbilityCall.Outcome.Refused(AbilityRefusal.loadFloor)), a.calls(turn).single())
+        assertEquals(AbilityCall(key("call-1"), "create_routine", naming(below, seeded(turn, 1)), AbilityCall.Outcome.Refused(AbilityRefusal.loadFloor)), a.calls(turn).single())
         result(a.call(turn, "create_routine", """{"id":"x","name":"Assisted","position":0,"entries":[{"exerciseId":"plank","sets":[{"reps":5,"weightKg":-5}]}]}""", "call-2"))
         result(a.call(turn, "create_routine", """{"id":"x","name":"At the floor","position":1,"entries":[{"exerciseId":"bench-press","sets":[{"reps":5,"weightKg":0}]}]}""", "call-3"))
         a.engine.sync()
         assertEquals(emptyList<Any>(), a.engine.notices("gym"))
         assertEquals(listOf("Assisted", "At the floor"), b.stored(Routine).map { it.name })
-        assertEquals(listOf("call-1", "call-2", "call-3"), b.calls(turn).map { it.callId })
+        assertEquals(listOf("call-1", "call-2", "call-3"), b.calls(turn).map { it.key.callId })
     }
 
     // Another phone's running message is that phone's to write: its calls would replace the ones its own phone records, so this phone refuses and records nothing.
@@ -625,7 +654,7 @@ class RunAbilityTests {
         result(a.call(turn, "list_notes", "{}", "a-1"))
         a.engine.sync()
         assertEquals(emptyList<Any>(), a.engine.notices("gym"))
-        assertEquals(listOf("a-1"), b.calls(turn).map { it.callId })
+        assertEquals(listOf("a-1"), b.calls(turn).map { it.key.callId })
         assertEquals(emptyList<Note>(), a.stored(Note))
     }
 
@@ -714,14 +743,14 @@ class RunAbilityTests {
     @Test fun aShareTheDoorMadeIsRecordedAsAnyCall() = phones { a, _ ->
         val turn = a.open()
         val made = AbilityOutcome.Result("""{"expiresAt":1,"token":"tok","url":"u"}""".encodeToByteArray())
-        val shared = AbilityRequest("call-1", "share_session", Json.parse("""{"sessionId":"sesAAAAAAAAAAAA1"}"""))
+        val shared = AbilityRequest(key("call-1"), "share_session", Json.parse("""{"sessionId":"sesAAAAAAAAAAAA1"}"""))
         assertEquals(made, answered(a.runner.run(RecordShareCall(shared, turn.coach, made))))
-        val revoked = AbilityRequest("call-2", "revoke_share", Json.parse("""{"sessionId":"sesAAAAAAAAAAAA2"}"""))
+        val revoked = AbilityRequest(key("call-2"), "revoke_share", Json.parse("""{"sessionId":"sesAAAAAAAAAAAA2"}"""))
         assertEquals(refused(AbilityRefusal.refused), answered(a.runner.run(RecordShareCall(revoked, turn.coach, refused(AbilityRefusal.refused)))))
-        assertEquals(listOf(AbilityCall("call-1", "share_session", shared.input, AbilityCall.Outcome.Ok),
-            AbilityCall("call-2", "revoke_share", revoked.input, AbilityCall.Outcome.Refused(AbilityRefusal.refused))), a.calls(turn))
+        assertEquals(listOf(AbilityCall(key("call-1"), "share_session", shared.input, AbilityCall.Outcome.Ok),
+            AbilityCall(key("call-2"), "revoke_share", revoked.input, AbilityCall.Outcome.Refused(AbilityRefusal.refused))), a.calls(turn))
         assertTrue(a.runner.run(EndTurn(turn.coach, MessageState.completed, "Shared.")) is Outcome.Committed)
-        val ended = a.runner.run(RecordShareCall(shared.copy(callId = "call-3"), turn.coach, made)) as Outcome.Refused
+        val ended = a.runner.run(RecordShareCall(shared.copy(key = key("call-3")), turn.coach, made)) as Outcome.Refused
         assertEquals(GymRefusal.Other(Refused(RefusalCode(Gym.Codes.messageFinal), turn.coach.ref, path = Refused.Path.predicted)), ended.refusal)
     }
 
@@ -731,3 +760,6 @@ class RunAbilityTests {
         assertNotEquals(AbilityOutcome.Result(bytes), AbilityOutcome.Result("""{"a":2}""".encodeToByteArray()))
     }
 }
+
+// A call the model made in the turn's one round, by its tool-use id.
+private fun key(callId: String) = CallKey("round00000000000000001", callId)

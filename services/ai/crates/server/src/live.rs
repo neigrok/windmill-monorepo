@@ -601,6 +601,7 @@ async fn open(
                 http_status: failure.http_status,
                 failure_kind: Some(failure.kind),
                 refusal: failure.refusal,
+                tool_fault: None,
                 usage: None,
                 went_away: None,
                 late_frames: None,
@@ -967,6 +968,7 @@ impl Live {
                     (code == Some(StaticCode::ProviderFailed)).then_some(FailureKind::Protocol)
                 }),
                 refusal: None,
+                tool_fault: None,
                 usage: None,
                 went_away: match end {
                     SessionEnd::Gone(how) => Some(how),

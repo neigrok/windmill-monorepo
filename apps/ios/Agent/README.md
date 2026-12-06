@@ -2,7 +2,7 @@
 
 `Agent` runs product-neutral Coach turns and depends only on `SyncCore`. Its profile, seat, pictures,
 marks and outcomes are plain values. It imports no Foundation, catalog, domain kit, platform or UI.
-The App's Roadmap Coach runs its turns on it, behind its switch; the App's gym Coach still uses its own turn implementation.
+The App's gym Coach runs its turns on it, and its Roadmap Coach does behind its switch.
 
 `Turn` sequences `ToolHost`, `AiClient` and `Telemetry` over injected time, cryptographic IDs and a
 work lease. `run` opens records and the initial mark, uploads pictures, writes each round's mark,
@@ -28,7 +28,10 @@ error content. Unknown host refusal codes use the profile's `product-refused` co
 model results and telemetry. Telemetry contains bounded ability names, refusal labels and turn counts, never
 questions, results, credentials, seat keys or call identifiers. `Telemetry.hostFailure()` has no
 payload: the integration routes it to static failure operation `agent-host` for unexpected host,
-storage and runtime failures. Expected record deletion, stale seats and host refusals stay quiet.
+storage and runtime failures, which end the turn `failed` with `host-fault`. A host whose own record
+refuses a write of the turn answers `HostFailure.recordRefused`: it reports that itself, and the turn
+ends `failed` with `host-fault` with no `agent-host` beside it. Expected record deletion, stale seats
+and host refusals stay quiet.
 
 The package boundary test rejects product nouns and every import except SyncCore.
 

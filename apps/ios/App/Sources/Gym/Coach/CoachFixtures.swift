@@ -13,7 +13,7 @@ import UIKit
 import struct SyncModelServer.ModelServer
 #endif
 
-// Simulator fixtures use the real engine, the real executor and a scripted Coach server over the turn wire.
+// Simulator fixtures use the real engine, the real executor and the AI service a Debug launch plays (`PlayedCoachService`).
 enum CoachFixture {
   nonisolated static var setup: Bool {
     #if DEBUG && targetEnvironment(simulator)
@@ -39,7 +39,7 @@ enum CoachFixture {
     false
     #endif
   }
-  // The replica's history still arriving once the board's first answer landed (08.40), which no scripted server can make
+  // The replica's history still arriving once the board's first answer landed (08.40), which no played service can make
   // a settled replica show.
   nonisolated static var logArriving: Bool {
     #if DEBUG && targetEnvironment(simulator)
@@ -56,13 +56,6 @@ enum CoachFixture {
     }
     #endif
     return gym.rest
-  }
-  // The turn wire the room speaks: the scripted server under `-coach-fixture`, the configured one otherwise.
-  static func turnWire(_ runtime: AppRuntime) -> CoachTurnWire? {
-    #if DEBUG && targetEnvironment(simulator)
-    if ProcessInfo.processInfo.arguments.contains("-coach-fixture") { return CoachTurnWire(baseURL: URL(string: "https://coach.fixture"), session: fixtureSession()) }
-    #endif
-    return nil
   }
   #if DEBUG && targetEnvironment(simulator)
   static func fixtureSession() -> URLSession {
@@ -95,7 +88,6 @@ enum CoachFixture {
         gym.refresh()
       }
       guard let owner = gym.account, gym.coachAccountAvailable else { throw AppFailure(message: "Coach fixture account is unavailable.") }
-      CoachFixtureProtocol.now.withLock { $0 = gym.dates.moment.now.ms }
       // An account the lifter signed into after a signed-out start keeps the conversation it adopted.
       if !runtime.settings.restoreBoard, runtime.settings.scenario?.hasPrefix("gym-e2e-anonymous") != true {
         try? FileManager.default.removeItem(at: CoachDraftStore().file(owner))
@@ -270,41 +262,15 @@ struct SeedConversation: Action {
     plan.create(try Valid(CoachThread(id: id, title: title), at: loaded.moment))
     plan.create(try Valid(CoachMessage(id: ids.mint(CoachMessage.self), threadId: id, role: .lifter, text: title, at: at), at: loaded.moment))
     plan.create(try Valid(CoachMessage(id: ids.mint(CoachMessage.self), threadId: id, role: .coach, replica: replica ?? loaded.replica, text: answer,
-                                       state: state, receipt: state.isTerminal ? AbilityCall.receipt(of: calls) : nil, calls: calls,
+                                       state: state, receipt: state.isTerminal ? CoachMessage.Receipt(of: calls) : nil, calls: calls,
                                        at: Instant(ms: at.ms + 60_000)), at: loaded.moment))
     return .write(plan)
   }
 }
 
-// The scripted Coach server (Coach §6) under `-coach-fixture`: an installation for the signed-out seat, and for each question
-// a turn stream whose batch of ability calls the phone runs for real, answered with the rest of the answer once the phone
-// posts the batch's results.
+// The server's doors a `-coach-fixture` launch plays beside the AI service: the installation for the signed-out seat, and
+// the agents the account settings list.
 nonisolated final class CoachFixtureProtocol: URLProtocol, @unchecked Sendable {
-  static let asked = Mutex(0)
-  // The log's now, so an answer is stamped on the day the room reads as today.
-  static let now = Mutex<Int64>(0)
-  // The open stream and the frames it still owes: sent once the phone's results land, after which the stream closes or
-  // stays open for Stop, whose own frames end it.
-  nonisolated final class Held: @unchecked Sendable {
-    let stream: CoachFixtureProtocol
-    let frames: [String]
-    let finishes: Bool
-    let onStop: [String]
-    init(_ stream: CoachFixtureProtocol, frames: [String], finishes: Bool, onStop: [String]) {
-      self.stream = stream; self.frames = frames; self.finishes = finishes; self.onStop = onStop
-    }
-    func deliver() -> Held? {
-      for frame in frames { stream.client?.urlProtocol(stream, didLoad: Data(frame.utf8)) }
-      guard finishes else { return Held(stream, frames: [], finishes: true, onStop: onStop) }
-      stream.client?.urlProtocolDidFinishLoading(stream)
-      return nil
-    }
-    func stop() {
-      for frame in onStop { stream.client?.urlProtocol(stream, didLoad: Data(frame.utf8)) }
-      stream.client?.urlProtocolDidFinishLoading(stream)
-    }
-  }
-  static let held = Mutex<Held?>(nil)
   override class func canInit(with request: URLRequest) -> Bool { true }
   override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
   override func startLoading() {
@@ -312,17 +278,6 @@ nonisolated final class CoachFixtureProtocol: URLProtocol, @unchecked Sendable {
     if CoachFixture.offline {
       client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return
     }
-    var body: [String: Any] = [:]
-    if let data = request.httpBody { body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:] }
-    if body.isEmpty, let stream = request.httpBodyStream {
-      stream.open(); defer { stream.close() }
-      var data = Data(), buffer = [UInt8](repeating: 0, count: 4096)
-      while stream.hasBytesAvailable {
-        let count = stream.read(&buffer, maxLength: buffer.count); if count <= 0 { break }; data.append(contentsOf: buffer.prefix(count))
-      }
-      body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-    }
-    let arguments = ProcessInfo.processInfo.arguments
     if path.hasPrefix("/v1/ai/installations") {
       var response: [String: Any] = ["bound": path.hasSuffix("/bind"), "allowance": Self.allowance("ok", used: "0.001000000", remaining: "0.249000000")]
       if path == "/v1/ai/installations" { response["credential"] = String(repeating: "a", count: 43) }
@@ -330,57 +285,7 @@ nonisolated final class CoachFixtureProtocol: URLProtocol, @unchecked Sendable {
     }
     if path == "/v1/oauth/grants" { respond(200, ["grants": [["clientId": "fixture", "name": "Claude Desktop", "grantedMs": 1_790_424_000_000, "scope": "gym:read gym:write"]]]); return }
     if path == "/v1/mcp-keys" { respond(200, ["keys": [["id": "fixture-key", "name": "A static key", "createdMs": 1_790_424_000_000]]]); return }
-    if path == "/v1/gym/coach/turns" {
-      // A deployment without Coach mounts no turn route; a spent allowance, the day's cap or the board's own refusal
-      // meets every question after the first.
-      if arguments.contains("-coach-unavailable") { respond(404, [:], type: "text/html"); return }
-      let asked = Self.asked.withLock { $0 += 1; return $0 }
-      if arguments.contains("-coach-allowance-spent"), asked > 1 {
-        respond(429, ["error": "allowance", "code": "subject_exhausted", "allowance": Self.allowance("subject_exhausted", used: "0.250000000", remaining: "0.000000000")])
-        return
-      }
-      if arguments.contains("-coach-daily-cap"), asked > 1 { respond(429, ["error": "later", "code": "coach-rate-limited"]); return }
-      if case .refused(let status, let code, let resetsAtMs)? = CoachBoard.current?.secondSend, asked > 1 {
-        var refusal: [String: Any] = ["error": code, "code": code]
-        if let resetsAtMs { refusal["allowance"] = Self.allowance(code, used: "0.001000000", remaining: "0.249000000", budgetResetsAtMs: resetsAtMs) }
-        respond(status, refusal); return
-      }
-      // The open workout the turn read, which a board's change to this workout names, under an id minted from the turn's.
-      let context = body["context"] as? [[String: Any]] ?? []
-      let workout = context.first { $0["name"] as? String == "get_session" }.flatMap { ($0["input"] as? [String: Any])?["sessionId"] as? String }
-      let said = CoachFixtureConversation(asked: body["question"] as? String, workout: workout.map { (session: $0, proposal: (body["turnId"] as? String ?? "turn") + "-w") })
-      open()
-      let owed = Held(self, frames: said.frames, finishes: said.end != .held, onStop: [Self.frame("done", ["state": "stopped"])])
-      guard !said.calls.isEmpty else { Self.held.withLock { $0 = owed.deliver() }; return }
-      Self.held.withLock { $0 = owed }
-      let calls = said.calls.enumerated().map { index, call in ["callId": "toolu_\(index + 1)", "name": call.0, "input": call.1] as [String: Any] }
-      client?.urlProtocol(self, didLoad: Data(Self.frame("calls", ["batch": 1, "calls": calls]).utf8))
-      return
-    }
-    if path.hasPrefix("/v1/gym/coach/turns/"), path.hasSuffix("/results") {
-      let owed = Self.held.withLock { held in defer { held = nil }; return held }
-      if let owed { Self.held.withLock { $0 = owed.deliver() } }
-      respond(200, ["batch": body["batch"] ?? 1]); return
-    }
-    if path.hasPrefix("/v1/gym/coach/turns/"), path.hasSuffix("/stop") {
-      let owed = Self.held.withLock { held in defer { held = nil }; return held }
-      owed?.stop()
-      respond(202, ["state": "stopped"]); return
-    }
-    // Coach §4.5 resume: the turn's stream again, from a snapshot of the text so far (08.52); a server that no longer
-    // holds the turn says so (08.50).
-    if path.hasPrefix("/v1/gym/coach/turns/"), request.httpMethod == "GET", CoachBoard.current?.situation == .resumable {
-      let said = CoachFixtureConversation()
-      open()
-      client?.urlProtocol(self, didLoad: Data(Self.frame("snapshot", ["text": said.text, "state": "running", "calls": NSNull()]).utf8))
-      Self.held.withLock { $0 = Held(self, frames: [], finishes: false, onStop: [Self.frame("done", ["state": "stopped"])]) }
-      return
-    }
-    respond(404, ["error": "no such turn", "code": "coach-turn-unknown"])
-  }
-  func open() {
-    let http = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "text/event-stream"])!
-    client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
+    respond(404, ["error": "not found", "code": "not-found"])
   }
   func respond(_ status: Int, _ response: [String: Any], type: String = "application/json") {
     let http = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": type])!
@@ -388,20 +293,17 @@ nonisolated final class CoachFixtureProtocol: URLProtocol, @unchecked Sendable {
     client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: response)); client?.urlProtocolDidFinishLoading(self)
   }
   // The signed-out seat's lifetime allowance as the allowance read writes it.
-  static func allowance(_ code: String, used: String, remaining: String, budgetResetsAtMs: Int64? = nil) -> [String: Any] {
+  static func allowance(_ code: String, used: String, remaining: String) -> [String: Any] {
     ["code": code, "currency": "USD", "period": "lifetime", "tier": "anonymous", "configured": true, "limit": "0.250000000", "used": used,
-     "reserved": "0.000000000", "remaining": remaining, "resetsAtMs": NSNull(), "budgetResetsAtMs": budgetResetsAtMs.map { $0 as Any } ?? NSNull()]
+     "reserved": "0.000000000", "remaining": remaining, "resetsAtMs": NSNull(), "budgetResetsAtMs": NSNull()]
   }
-  static func frame(_ event: String, _ data: [String: Any]) -> String {
-    "event: \(event)\ndata: " + String(decoding: try! JSONSerialization.data(withJSONObject: data), as: UTF8.self) + "\n\n"
-  }
-  override func stopLoading() { Self.held.withLock { if $0?.stream === self { $0 = nil } } }
+  override func stopLoading() {}
 }
 
 // One conversation per fixture state: a change to Push A, its removal read from totals (`-coach-removal`), a routine and a note
 // (`-coach-created`), a Markdown answer (`-coach-markdown`), Coach held mid-answer (`-coach-streaming`) or before its
-// first word (`-coach-thinking`), or a board's own turn. `calls` are the ability calls the server's batch asks the phone to
-// run, by name and input; `text` streams after their results, and `end` says how the stream closes.
+// first word (`-coach-thinking`), or a board's own turn. `calls` are the ability calls the turn's first round asks the phone
+// to run, by name and input; `text` streams in the round after their results, and `end` says how that round closes.
 nonisolated struct CoachFixtureConversation {
   enum End: Equatable { case completed, truncated, declined, failed(String), held, lost }
   let question: String
@@ -410,7 +312,7 @@ nonisolated struct CoachFixtureConversation {
   var calls: [(String, [String: Any])] = []
 
   init(arguments: [String] = ProcessInfo.processInfo.arguments, asked: String? = nil, workout: (session: String, proposal: String)? = nil) {
-    let session: (String, [String: Any]) = ("get_session", ["sessionId": "coach-fixture-session"])
+    let session: (String, [String: Any]) = ("get_session", ["sessionId": "coach-fixture-session", "review": false])
     if let board = CoachBoard.current {
       let turn = board.turns.first { $0.question == asked } ?? board.turns[0]
       question = turn.question; text = turn.answer; end = turn.end
@@ -432,26 +334,13 @@ nonisolated struct CoachFixtureConversation {
     } else if arguments.contains("-coach-removal") {
       question = "Remove Push A."
       text = "Push A has not moved your squat in six weeks. Removing it leaves every set you logged where it is."
-      calls = [("get_stats", [:]), ("propose_routine_removal", ["id": "coach-fixture-proposal", "routineId": "coach-fixture-routine", "summary": "Push A has stopped moving your squat."])]
+      calls = [("get_stats", ["exerciseId": "back-squat"]), ("propose_routine_removal", ["id": "coach-fixture-proposal", "routineId": "coach-fixture-routine", "summary": "Push A has stopped moving your squat."])]
     } else {
       question = "Is Push A still doing anything?"
       text = "## Your next block\n\nKeep the weekly work steady. **Three triples at 90** gives you a top set to push."
       calls = [session, ("propose_routine_change", ["id": "coach-fixture-proposal", "routineId": "coach-fixture-routine", "name": "Push A2",
         "entries": CoachBoard.json([CoachBoard.entry("back-squat", 1, 3, 90), RoutineEntry(exerciseId: ID("bench-press"))]),
         "summary": "Three triples at 90 keeps the weekly tonnage and gives you a top set to push."])]
-    }
-  }
-
-  // The frames after the batch's results: the text, then how the stream ends — a terminal frame, nothing while it is
-  // held for Stop, or nothing at all when the connection is lost.
-  var frames: [String] {
-    let words = text.isEmpty ? [] : [CoachFixtureProtocol.frame("text", ["delta": text])]
-    switch end {
-    case .completed: return words + [CoachFixtureProtocol.frame("done", ["state": "completed"])]
-    case .truncated: return words + [CoachFixtureProtocol.frame("done", ["state": "completed", "truncated": true])]
-    case .declined: return words + [CoachFixtureProtocol.frame("done", ["state": "declined"])]
-    case .failed(let code): return words + [CoachFixtureProtocol.frame("error", ["code": code])]
-    case .held, .lost: return words
     }
   }
 
@@ -518,7 +407,7 @@ nonisolated struct CoachBoard {
   // the moment a shared pool refills, or this phone's own admission.
   enum SecondSend: Equatable { case refused(Int, String, resetsAtMs: Int64?), connectionGone, logArriving, tooLong }
   // A situation the fixture seeds around the board: the phone's own workouts signed out (01.19), a turn another device
-  // is answering (08.51), the account changing under a draft (08.6), a turn that resumes from its snapshot (08.52).
+  // is answering (08.51), the account changing under a draft (08.6), a round read again from where its stream broke (08.52).
   enum Situation: Equatable { case signedOutWorkouts, anotherDevice, accountChanging, resumable }
   var routines: [(id: String, name: String, entries: [RoutineEntry])]
   var proposals: [Proposed]
@@ -684,7 +573,7 @@ nonisolated struct CoachBoard {
                    movement: Exercise(id: ID("board-incline-dumbbell-press"), name: "Incline Dumbbell Press", pattern: "press", equipment: .dumbbell, stepKg: 2.5))]),
     "truncated": ended("Thursday is still a Push day. Keep the same total work and change the last set to a heavier triple. For the bench, start at", .truncated),
     "declined": CoachBoard(routines: stalled.routines, proposals: [], turns: [Turn(question: stalled.turns[0].question, answer: "", end: .declined)]),
-    "failed": ended("Thursday is still a Push day.", .failed("coach-vendor-error")),
+    "failed": ended("Thursday is still a Push day.", .failed("provider_failed")),
     "stopped": ended("Thursday is still a Push day. I set Pull-up to bodyweight first, then", .held, movement: pullUp),
     "interrupted": ended("Thursday is still a Push day. I set Pull-up to bodyweight first, then", .lost, movement: pullUp),
     "no-connection": after(.connectionGone),
@@ -693,7 +582,7 @@ nonisolated struct CoachBoard {
     "invalid-installation": after(.refused(401, "invalid_installation", resetsAtMs: nil), of: squats),
     "device-bound": after(.refused(403, "device_bound", resetsAtMs: nil), of: squats),
     "free-month": after(.refused(429, "free_month_exhausted", resetsAtMs: 1_793_491_200_000)),
-    "update-required": after(.refused(426, "coach-update-required", resetsAtMs: nil)),
+    "update-required": after(.refused(426, "client-update-required", resetsAtMs: nil)),
     "signed-out-reads": standing(in: .signedOutWorkouts, CoachBoard(routines: [], proposals: [],
       turns: [Turn(question: "How heavy should I start squats?", answer: "You squatted 40 kg for 8 twice last week and logged it as easy. Start at 45 kg and do 5 reps.")])),
     "another-device": standing(in: .anotherDevice),

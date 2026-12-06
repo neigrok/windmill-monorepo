@@ -125,8 +125,8 @@ contents. Native acceptance and a same-key update check precede publication. See
   (`apps/android/sync-*`) clients;
   [the domain kit](docs/foundation/domain-kit.md), the pure-logic layer every Swift and Kotlin feature
   domain is declared on, built in Swift (`apps/ios/Domain`) and Kotlin (`apps/android/domain-kit`); and
-  [phone-hosted Coach abilities](docs/foundation/mobile/gym_coach.md), specified for both phones.
-  Both phones implement phone-hosted turns.
+  [phone-hosted Coach abilities](docs/foundation/mobile/gym_coach.md), specified for both phones and spoken
+  by the phone builds released before gym Coach moved onto the device.
   [The subscription service](docs/foundation/subscriptions.md) for Windmill One is being built; what
   exists is in its [ARCHITECTURE.md](services/subscriptions/ARCHITECTURE.md).
   [The AI service](docs/foundation/ai-service.md), which takes over the AI allowance ledger and every
@@ -138,7 +138,7 @@ contents. Native acceptance and a same-key update check precede publication. See
   abilities run on the browser's copy of a roadmap, is specified, and of it the contract, the web's
   read abilities and the context Coach is told at the start of a turn are built.
   [Gym Coach on the AI service](docs/foundation/gym-coach-on-ai-service.md), which moves gym Coach onto
-  that engine on every surface, is built on the web and on Android; the iPhone's turn still runs on the server.
+  that engine on every surface, is built on the web, on Android and on the iPhone.
   [Roadmap on the sync engine](docs/foundation/roadmap-on-the-engine.md), which moves roadmap's records and rules
   onto the engine and the domain kit, is built, and production's roadmaps sync through the engine. Of [Roadmap on iOS](docs/foundation/roadmap-ios.md), the iPhone's Roadmap room on
   them, the Swift domain's reads, entities, rule book and actions
