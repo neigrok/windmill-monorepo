@@ -1,4 +1,4 @@
-import Agent
+import struct Agent.AiFailure
 import Foundation
 import Sentry
 import JournalDomain
