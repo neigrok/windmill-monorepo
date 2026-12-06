@@ -6,7 +6,8 @@ AI service's live door, a realtime transcription provider the stack plays on loo
 in front of the backend and the AI service through which every byte of the app passes. The app runs its own driver, sync
 engine and AI client over the origin, with the played microphone `-talk-microphone played` gives it. The databases, the
 listeners, the processes and the session file come from [`tools/local-stack`](../local-stack/local_stack.py), which the
-Coach room's stack shares. The stack never reads a provider credential and never calls a provider.
+Coach room's stack shares. The stack never reads a provider credential and never calls a provider. The web's Talk runs
+on the same stack through `web_talk_stack.py` ([The web](#the-web)).
 
 Build the backend and the AI service first, and the app for testing. The command file holds the suite's command as a
 JSON argv array, run from `--client-cwd`; `--simulator` names its simulator, whose unified log the scan reads; `--cases`
@@ -23,7 +24,7 @@ python3 tools/talk-e2e/talk_stack.py --backend-binary <build>/windmill_server --
 
 The ports are, in this order, the backend's, the AI service's public and internal, the provider's, the origin's and the
 control listener's. A port already taken stops the run before it starts anything, naming the port. Its databases are
-named by `--database-prefix` (`wm_talk_e2e_`) on the Postgres socket in `/tmp`.
+named by `--database-prefix` (`wm_talk_e2e_`) on the Postgres socket in `/tmp`, on the port `PGPORT` names or 5432.
 
 ## Stopping
 
@@ -62,6 +63,8 @@ the suite alone:
 - `GET /case/<name>/state` answers what the provider said in each of the case's sessions, settled and still arriving,
   and whether the service has closed it; the results of the case's sessions the phone has read; and the live door's
   connections the origin holds unconnected (`held`) and carries (`live`).
+- `GET /case/<name>/events` answers the `journal_talk_` events the case's account has posted so far, in the order the
+  client stamped them, by name with their properties and seconds since the case's begin.
 - `POST /fault/cut` closes the live door's connections at the origin now, both ways.
 - `POST /fault/silence` stops carrying bytes on the live door's connections both ways without closing them, and holds
   one opened meanwhile unconnected. A silenced connection stays dead.
@@ -118,3 +121,61 @@ in nano-USD, the provider's seconds and turns, whether its money holds and reads
 injected, the results read, the `journal_talk_` events its session posted with their properties and seconds since its
 begin, and whether they hold; for the run, the cases named, the Sentry reports, the app log's line counts and the scans'
 files and hits. No word, pass, session, `callId` or account id is written into it, which its own scan checks.
+
+## The web
+
+`web_talk_stack.py` runs `web_talk.e2e.mjs`, a Playwright suite in Chromium, on the same backend, AI service, played
+provider, origin and control listener, with a built web app served by `web/scripts/serve-built.mjs`, which sends every
+API route to the origin. The backend takes the web origin as the app's and allows it beside the origin's: the pass door
+believes a cookie only under an allowed `Origin`. Chromium's fake microphone plays `speech.wav`, which the stack writes
+into its scratch folder: two seconds of silence and two and a half of loud noise, four times over, on a loop, so the
+provider hears a turn of speech between pauses.
+
+Build the app from `web/` with no `VITE_API_BASE_URL`, so every request is the page's own origin's, and with a Sentry DSN
+on any host: the suite takes each envelope the page sends there and posts it to the origin, which reads it as it reads
+the phone's.
+
+```sh
+VITE_SENTRY_DSN=https://public@sentry.invalid/1 node node_modules/vite/bin/vite.js build --outDir <folder> --emptyOutDir
+python3 tools/talk-e2e/web_talk_stack.py --backend-binary <build>/windmill_server --ai-binary <target>/debug/windmill-ai \
+  --web-root <folder> --scratch <empty folder> --ports 8422 8423 8424 8425 8426 8427 --web-port 5303
+```
+
+`--cases` runs some of the cases, every one by default; the run fails when the cases begun are not those it names. The
+origin removes the session cookie and `X-Windmill-Installation` from every request to the AI service's routes, as
+production's proxy does (`backend/deploy/Caddyfile`, `ai_doors`). A browser adds its cookie to every WebSocket of its own
+origin, so the live door's upgrades carry it: the evidence counts those removed. Any other request to the AI service that
+carries one fails the run, since the AI client sends its requests without credentials.
+
+Each case begins with an account of its own and names the events and reports it must cause, which the stack ties to the
+case by the page's session cookie; the suite closes a case's browser once the control listener answers as many events as
+the case names, since a browser closed sooner drops the events it still holds:
+
+- `take`: words arrive while the microphone speaks, drawn apart from the field, and settle into it at the pauses; the
+  field takes no typing and the screen is kept awake; a second tab shows the take running elsewhere; a cut connection is
+  bridged to a new session, the browser reporting the dropped socket as `ai-live` `transport`, and the field holds every
+  sentence settled in either, once, in order; Stop lets the wake lock and every microphone track go, the page is saved on the server, and Undo takes it back on both; Escape ends a second
+  take.
+- `blocked`: in a browser that blocks the microphone, the press is refused in the band and opens no session.
+- `allowance`: under an allowance of one `LIVE_SLICE`, the service ends the take once a minute of audio is heard; the
+  band says the allowance is used, the take's words stay on the page and on the server, and a second press is refused
+  with the same sentence and opens no session.
+- `recovered`: the tab killed while a turn's words arrive and opened again: the recovery waits for this load's pull of
+  the journal, the page holds what the take saved while the service's answer is held at the origin, then that answer in
+  its place, saved; no microphone opens, and a fresh browser pulls the recovered page.
+- `stale`: the tab killed mid-turn, the page typed on in another browser, then the tab opened again while its sync is
+  slow: the recovery reads no result and writes nothing until this load's pull has landed; then it reads the service's
+  answer and, the page no longer the one its mark was saved with, writes nothing, so the other browser's typing survives.
+- `early`: a press as the room appears, before the browser's copy of the journal is bound to the account, waits as
+  Connecting, shows no sign-in door, and listens once the journal is pulled.
+- `returning`: a browser that comes back after another browser wrote today's page presses while this load's pull is
+  held: the press waits as Connecting and opens no session, and once the pull lands the take writes after the other
+  browser's words.
+- `asking`: Stop while the browser asks for the microphone; the stream it hands over afterwards is stopped at once, and
+  the press opens no session.
+
+The run checks what the phone's does but the unified log: each case's money, its events exactly as it names them, the
+Sentry reports, and the scan of the backend's, the AI service's, the origin's, the provider's, the stack's, the web
+server's (`web.log`) and the suite's (`suite.log`) logs, the bodies posted to `/v1/events` and to Sentry, the suite's
+`shots/report.json` and `evidence.json`. A case need not open a session. The suite never writes the page's words: an
+assertion on them names what failed. Its screenshots are in `shots`.

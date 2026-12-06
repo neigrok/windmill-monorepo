@@ -75,8 +75,8 @@ without them. Once the suite has run, `room_seed.mjs read-back`, a second browse
 applied and its new step.
 
 `evidence.json` counts the passes the backend signed, the calls through the origin and the Coach and proposal events the
-phone sent to `/v1/events`, says whether the browser read the proposal applied, and fails the run where a backend credential
-reached the AI service, the browser did not read the proposal applied, no review opening or decision of a proposal arrived,
+phone sent to `/v1/events`, says whether the browser read the proposal applied, and fails the run where a client sent a
+backend credential toward the AI service (the origin removes it there, as production's proxy does), the browser did not read the proposal applied, no review opening or decision of a proposal arrived,
 or a log holds what it must not. Every log the stack writes (`backend.log`, `ai.log`, `web.log`, `seed.log`, `suite.log`,
 `origin.log`, `provider.log`, `events.log`, `sentry.log`) is searched for the session, for each pass signed through the
 origin and for each installation credential issued through it. A read-back that runs past its time reads nothing, and the evidence is written all the same. The seed's
@@ -99,8 +99,8 @@ node node_modules/vite/bin/vite.js build --outDir <folder> --emptyOutDir
 
 With no `--command-file` the stack runs no suite: it prints `serving` with its two origins and the session file, and stays
 up until it is sent TERM, INT or HUP or `--suite-seconds` pass. It then removes what it made, the session file with it,
-writes `evidence.json`, and fails only where a backend credential reached the AI service or a log holds the session, a pass
-or an installation credential.
+writes `evidence.json`, and fails only where a client sent a backend credential toward the AI service or a log holds the
+session, a pass or an installation credential.
 
 ```sh
 python3 tools/coach-e2e/room_stack.py --backend-binary <build>/windmill_server --ai-binary <target>/windmill-ai \

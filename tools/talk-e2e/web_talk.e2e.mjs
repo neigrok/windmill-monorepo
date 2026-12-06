@@ -1,0 +1,504 @@
+// The web's Journal Talk against the stack web_talk_stack.py runs (README, "The web"): Chromium on the built app, its fake
+// microphone playing the stack's speech. Each case begins at the control listener with an account of its own and names the
+// events it must cause, which the stack judges after the run with the money and the logs. Every wait is bounded; the
+// screenshots and report.json, which hold no word, go to the shots folder.
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+const { chromium } = createRequire(new URL('../../web/package.json', import.meta.url))('playwright');
+
+const WEB = process.env.WM_TALK_E2E_WEB;
+const SERVER = process.env.WM_TALK_E2E_SERVER;
+const CONTROL = process.env.WM_TALK_E2E_CONTROL;
+const SESSION = process.env.WM_TALK_E2E_SESSION;
+const SPEECH = process.env.WM_TALK_E2E_SPEECH;
+const SHOTS = process.env.WM_TALK_E2E_SHOTS;
+const MORNING = 'Morning written on the other device.';
+const TYPED = ' Typed later on the other device.';
+mkdirSync(SHOTS, { recursive: true });
+
+const report = { timings: {}, checks: [], pageErrors: [] };
+const log = (line) => console.log(`[${new Date().toISOString().slice(11, 23)}] ${line}`);
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const check = (name, detail = {}) => { report.checks.push({ name, ...detail }); log(`PASS ${name}`); };
+// An assertion on the page's words that names what failed and never the words.
+const holds = (condition, what) => { if (!condition) throw new Error(what); };
+
+async function control(path, body) {
+  const response = await fetch(CONTROL + path, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body ?? {}), signal: AbortSignal.timeout(90_000) });
+  if (!response.ok) throw new Error(`control ${path} answered ${response.status}`);
+  return response.json();
+}
+
+async function state(name) {
+  const response = await fetch(`${CONTROL}/case/${name}/state`, { signal: AbortSignal.timeout(10_000) });
+  const answered = await response.json();
+  return { ...answered, passage: answered.sessions.flatMap((session) => session.settled).join(' ') };
+}
+
+async function until(what, holds, ms = 30_000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await holds()) return;
+    await pause(100);
+  }
+  throw new Error(`${what}: not within ${ms} ms`);
+}
+
+// A take's events as the page names them (web/OBSERVABILITY.md): it started, then ended by `cause` with its bridges and
+// failed reads, and what else `ended` names.
+const take = (ended) => [{ name: 'journal_talk_started' }, { name: 'journal_talk_ended', bridges: 0, reads_failed: 0, ...ended }];
+
+// A case begun with the events and the Sentry reports it must cause, and finished once the page has posted as many events as it
+// names: a browser closed sooner drops the events it still holds.
+const named = new Map();
+
+async function begin(name, events, { allowance = 'funded', reports = [] } = {}) {
+  await control(`/case/${name}/begin`, { allowance, events, reports });
+  named.set(name, events.length);
+  return JSON.parse(readFileSync(SESSION, 'utf8')).token;
+}
+
+async function finish(name, context) {
+  await until(`the ${name} case’s events at the intake`, async () => {
+    const response = await fetch(`${CONTROL}/case/${name}/events`, { signal: AbortSignal.timeout(10_000) });
+    return (await response.json()).length >= named.get(name);
+  });
+  await context.close();
+}
+
+// A browser profile signed in as the case's account. What the page cannot see is counted on it: the screen wake locks it
+// asks for and lets go, and each microphone stream the browser hands it; `__gated` holds the browser's answer to the
+// microphone's question until `__open` is called. The page's Sentry envelopes go to the stack's origin, which reads them.
+async function contextFor(browser, token) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await context.addCookies([{ name: 'wm_session', value: token, url: WEB, httpOnly: true, sameSite: 'Lax' }]);
+  await context.addInitScript(() => {
+    globalThis.__wake = { requested: 0, released: 0 };
+    globalThis.__streams = [];
+    const wakeLock = globalThis.navigator?.wakeLock;
+    if (wakeLock) {
+      const request = wakeLock.request.bind(wakeLock);
+      wakeLock.request = async (type) => {
+        const sentinel = await request(type);
+        globalThis.__wake.requested += 1;
+        sentinel.addEventListener('release', () => { globalThis.__wake.released += 1; });
+        return sentinel;
+      };
+    }
+    const media = globalThis.navigator?.mediaDevices;
+    if (media) {
+      const ask = media.getUserMedia.bind(media);
+      media.getUserMedia = async (constraints) => {
+        if (globalThis.__gated) await new Promise((resolve) => { globalThis.__open = resolve; });
+        const stream = await ask(constraints);
+        globalThis.__streams.push(stream);
+        return stream;
+      };
+    }
+  });
+  await context.route((url) => /^\/api\/\d+\/envelope\/?$/.test(url.pathname), async (route) => {
+    await fetch(`${SERVER}/api/1/envelope/`, { method: 'POST', body: route.request().postDataBuffer(), signal: AbortSignal.timeout(10_000) });
+    await route.fulfill({ status: 200, body: '{}' });
+  });
+  return context;
+}
+
+// The journal open in a new tab. A tab that leads pulls the account's journal, and the room is pressed once that pull has
+// answered; a second tab follows the leader and pulls nothing itself.
+async function room(context, { leads = true } = {}) {
+  const page = await context.newPage();
+  page.on('pageerror', (error) => report.pageErrors.push(String(error?.message ?? error).slice(0, 160)));
+  const pulled = leads ? page.waitForResponse((response) => response.url().includes('/v1/sync/pull') && response.ok(), { timeout: 30_000 }) : null;
+  await page.goto(`${WEB}/app/journal`);
+  await field(page).waitFor({ timeout: 30_000 });
+  await pulled;
+  return page;
+}
+
+const field = (page) => page.getByRole('textbox', { name: 'Write today' });
+const talk = (page) => page.getByRole('button', { name: 'Talk', exact: true });
+const stop = (page) => page.getByRole('button', { name: /^Stop/ });
+const line = (page, name) => page.getByRole('img', { name });
+
+const today = (page) => page.evaluate(() => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+});
+
+const serverPage = (page, day) => page.evaluate(async (day) => {
+  const response = await fetch(`/v1/journal/page/${day}`, { credentials: 'include', cache: 'no-store' });
+  return { status: response.status, body: response.ok ? (await response.json()).body : null };
+}, day);
+
+async function saved(page, day, body) {
+  await until('the page on the server', async () => {
+    const answer = await serverPage(page, day);
+    return answer.status === 200 && answer.body === body;
+  });
+}
+
+const tracks = (page) => page.evaluate(() => globalThis.__streams.flatMap((stream) => stream.getTracks().map((track) => track.readyState)));
+
+// A tab killed as a crash kills it: no handler of the page runs. The renderer may die before it answers.
+async function kill(context, page) {
+  const session = await context.newCDPSession(page);
+  await Promise.race([session.send('Page.crash').catch(() => {}), pause(2_000)]);
+  await page.close();
+}
+
+// A take whose words arrive while the microphone speaks and settle at its pauses, a second tab shown it running elsewhere, a
+// live connection cut and bridged, Stop, the page saved on the server, Undo, and a second take Escape ends.
+async function takeCase(browser) {
+  const token = await begin('take', [
+    ...take({ cause: 'person', bridges: 1, bridge_1: 'transport' }), { name: 'journal_talk_undone', outcome: 'removed' },
+    ...take({ cause: 'person' })], { reports: [{ operation: 'ai-live', kind: 'transport' }] });
+  const context = await contextFor(browser, token);
+  const page = await room(context);
+  const day = await today(page);
+  holds((await field(page).inputValue()) === '', 'the page starts empty');
+
+  const pressed = Date.now();
+  await talk(page).click();
+  await line(page, 'Listening').waitFor({ timeout: 30_000 });
+  report.timings.pressToListening = Date.now() - pressed;
+  await until('a word arriving unsettled', () => page.evaluate(() => (document.querySelector('.journal-talk-unsettled')?.textContent ?? '').trim().length > 0));
+  report.timings.pressToFirstUnsettledWord = Date.now() - pressed;
+  holds((await field(page).inputValue()) === '', 'arriving words stay out of the field');
+  await page.screenshot({ path: `${SHOTS}/take-1-words-arriving.png` });
+  check('words appear while the microphone sends audio, drawn apart from the field');
+
+  await until('the first turn settling into the field', async () => (await field(page).inputValue()).trim().length > 0);
+  report.timings.pressToFirstSettled = Date.now() - pressed;
+  assert.equal(await field(page).evaluate((element) => element.readOnly), true);
+  assert.deepEqual(await page.evaluate(() => ({ ...globalThis.__wake })), { requested: 1, released: 0 });
+  check('a turn settles into the field at the pause, the field takes no typing and the screen is kept awake');
+
+  const other = await room(context, { leads: false });
+  await other.getByText('Talk is running in another tab').waitFor({ timeout: 15_000 });
+  assert.equal(await field(other).evaluate((element) => element.readOnly), true);
+  await other.screenshot({ path: `${SHOTS}/take-2-second-tab.png` });
+  await other.close();
+  check('a second tab shows the take running elsewhere and takes no typing');
+
+  const before = (await field(page).inputValue()).length;
+  const cut = Date.now();
+  await control('/fault/cut');
+  await until('a new session after the cut', async () => (await state('take')).sessions.length === 2);
+  report.timings.cutToNewSession = Date.now() - cut;
+  await until('the cut session read and a turn settled after the cut', async () => {
+    const now = await state('take');
+    return now.results >= 1 && now.sessions[1].settled.length >= 1;
+  });
+  await until('the field holding every settled sentence', async () => (await field(page).inputValue()) === (await state('take')).passage);
+  holds((await field(page).inputValue()).length > before, 'words settled after the cut');
+  check('a cut live connection is bridged to a new session and the field holds every sentence settled in either, once, in order');
+
+  await stop(page).click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).waitFor({ timeout: 30_000 });
+  const written = await field(page).inputValue();
+  holds(written === (await state('take')).passage, 'the field holds every settled sentence at Stop');
+  assert.deepEqual(await page.evaluate(() => ({ ...globalThis.__wake })), { requested: 1, released: 1 });
+  await page.screenshot({ path: `${SHOTS}/take-3-ended.png` });
+  await saved(page, day, written);
+  check('Stop ends the take, lets the wake lock go, offers Undo and the page is saved on the server');
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await until('Undo emptying the field', async () => (await field(page).inputValue()) === '', 15_000);
+  await until('the undone page gone from the server', async () => (await serverPage(page, day)).status === 404);
+  check('Undo takes the take back, on the page and on the server');
+
+  await talk(page).click();
+  await line(page, 'Listening').waitFor({ timeout: 30_000 });
+  await until('a turn of the second take settling', async () => (await field(page).inputValue()).trim().length > 0);
+  await page.mouse.click(600, 600);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Undo', exact: true }).waitFor({ timeout: 30_000 });
+  await pause(1_000);
+  assert.deepEqual([...new Set(await tracks(page))], ['ended']);
+  check('Escape anywhere in the room ends the take as Stop does, and every microphone track has ended');
+
+  assert.deepEqual(await control('/case/take/end'), { sessions: 3, settled: 3, open: 0, charges: 3, boundSeconds: 60 });
+  await finish('take', context);
+}
+
+// A browser that blocks the microphone: the press is refused in the band and opens no session.
+async function blockedCase() {
+  const browser = await chromium.launch({ channel: 'chromium', args: ['--use-fake-device-for-media-stream'] });
+  try {
+    const token = await begin('blocked', [{ name: 'journal_talk_refused', reason: 'microphone', phase: 'before' }]);
+    const context = await contextFor(browser, token);
+    const page = await room(context);
+    await talk(page).click();
+    await page.getByText('The microphone is blocked; allow it in the address bar, then press Talk.').waitFor({ timeout: 30_000 });
+    await page.screenshot({ path: `${SHOTS}/blocked.png` });
+    assert.deepEqual(await control('/case/blocked/end'), { sessions: 0, settled: 0, open: 0, charges: 0, boundSeconds: 60 });
+    check('a blocked microphone is said in the band and opens no session');
+    await finish('blocked', context);
+  } finally {
+    await browser.close();
+  }
+}
+
+// An allowance of one LIVE_SLICE: the service ends the take once a minute of audio is heard, the take's words stay on the
+// page and on the server, and a second press is refused with the same reason and opens no session.
+async function allowanceCase(browser) {
+  const token = await begin('allowance', [...take({ cause: 'service', code: 'subject_exhausted' }),
+    { name: 'journal_talk_refused', reason: 'allowanceUsed', code: 'subject_exhausted', phase: 'before' }], { allowance: 'short' });
+  const context = await contextFor(browser, token);
+  const page = await room(context);
+  const day = await today(page);
+  await talk(page).click();
+  await line(page, 'Listening').waitFor({ timeout: 30_000 });
+  await until('the service ending the session', async () => {
+    const now = await state('allowance');
+    return now.sessions.length === 1 && now.sessions[0].closed;
+  }, 120_000);
+  const used = page.getByText(/^Your AI allowance is used\./);
+  await used.waitFor({ timeout: 20_000 });
+  const sentence = await used.textContent();
+  assert.equal(await stop(page).count(), 0);
+  await page.getByRole('button', { name: 'Undo', exact: true }).waitFor({ timeout: 5_000 });
+  assert.deepEqual(await control('/case/allowance/end'), { sessions: 1, settled: 1, open: 0, charges: 1, boundSeconds: 60 });
+  const passage = (await state('allowance')).passage;
+  holds(passage.length > 0, 'the cut take settled a sentence');
+  await until('the field holding the take', async () => (await field(page).inputValue()) === passage);
+  await saved(page, day, passage);
+  await page.screenshot({ path: `${SHOTS}/allowance-1-cut.png` });
+  check('the allowance cuts the take, the band says so, and its words stay on the page and on the server');
+
+  await talk(page).click();
+  await page.getByRole('button', { name: 'Dismiss', exact: true }).waitFor({ timeout: 30_000 });
+  assert.equal(await page.getByText(sentence, { exact: true }).count(), 1);
+  assert.equal(await stop(page).count(), 0);
+  assert.equal((await state('allowance')).sessions.length, 1);
+  check('a second press is refused with the same reason and opens no session');
+  await finish('allowance', context);
+}
+
+// The tab killed while a turn's words arrive: open again, the recovery waits for this load's pull of the journal, then the page
+// holds what the take had saved for as long as the service's answer is held at the origin; then that answer replaces the part
+// once, and a fresh browser pulls that page from the server. The killed take tells no end of its own.
+async function recoveredCase(browser) {
+  const token = await begin('recovered', [{ name: 'journal_talk_started' }, { name: 'journal_talk_recovery_waiting', reason: 'scope' },
+    { name: 'journal_talk_recovered', cause: 'recovered', sessions: 1, answered: 1, gone: 0, written: 1 }]);
+  const context = await contextFor(browser, token);
+  let page = await room(context);
+  const day = await today(page);
+  await talk(page).click();
+  await line(page, 'Listening').waitFor({ timeout: 30_000 });
+  await until('a turn settled and words of the next arriving', async () => {
+    const now = await state('recovered');
+    return now.sessions.length === 1 && now.sessions[0].settled.length > 0 && now.sessions[0].arriving.length > 0;
+  });
+  const first = (await state('recovered')).passage;
+  await saved(page, day, first);
+  await control('/fault/hold');
+  await kill(context, page);
+  await until('the service settling the session the tab left', async () => (await state('recovered')).sessions.every((session) => session.closed));
+  const kept = await state('recovered');
+  holds(kept.passage.startsWith(first) && kept.passage.length > first.length, 'the service kept more than the tab saved');
+
+  page = await room(context);
+  assert.equal(await stop(page).count(), 0);
+  await until('the page holding the saved part', async () => (await field(page).inputValue()) === first, 10_000);
+  await control('/fault/clear');
+  await until('the page holding the service’s answer', async () => (await field(page).inputValue()) === kept.passage);
+  await saved(page, day, kept.passage);
+  assert.equal(await stop(page).count(), 0);
+  assert.deepEqual(await tracks(page), []);
+  assert.deepEqual(await control('/case/recovered/end'), { sessions: 1, settled: 1, open: 0, charges: 1, boundSeconds: 60 });
+  check('a killed tab’s take is recovered from the service once the tab opens again, and no microphone opens');
+
+  const fresh = await contextFor(browser, token);
+  const elsewhere = await room(fresh);
+  await until('a fresh browser holding the recovered page', async () => (await field(elsewhere).inputValue()) === kept.passage, 15_000);
+  check('a fresh browser pulls the recovered page');
+  await fresh.close();
+  await finish('recovered', context);
+}
+
+// The tab killed mid-turn, the page typed on in another browser, then the tab opened again while its sync is slow: the
+// recovery reads nothing until this load's pull of the journal has landed. Then it reads the service's answer and, the page
+// no longer the one its mark was saved with, writes nothing (§5.6): the other browser's typing survives.
+async function staleCase(browser) {
+  const token = await begin('stale', [{ name: 'journal_talk_started' }, { name: 'journal_talk_recovery_waiting', reason: 'scope' },
+    { name: 'journal_talk_recovered', cause: 'recovered', sessions: 1, answered: 1, gone: 0, written: 0 }]);
+  const context = await contextFor(browser, token);
+  let page = await room(context);
+  const day = await today(page);
+  await talk(page).click();
+  await line(page, 'Listening').waitFor({ timeout: 30_000 });
+  await until('a turn settled and words of the next arriving', async () => {
+    const now = await state('stale');
+    return now.sessions.length === 1 && now.sessions[0].settled.length > 0 && now.sessions[0].arriving.length > 0;
+  });
+  const first = (await state('stale')).passage;
+  await saved(page, day, first);
+  await kill(context, page);
+  await until('the service settling the session the tab left', async () => (await state('stale')).sessions.every((session) => session.closed));
+  holds((await state('stale')).passage.length > first.length, 'the service kept more than the tab saved');
+
+  const other = await contextFor(browser, token);
+  const typing = await room(other);
+  await until('the other browser holding the take’s saved part', async () => (await field(typing).inputValue()) === first, 15_000);
+  await field(typing).press('End');
+  await field(typing).pressSequentially(TYPED);
+  await saved(typing, day, first + TYPED);
+  await other.close();
+
+  let slow = true;
+  await context.route('**/v1/sync/**', async (route) => {
+    if (slow) await pause(8_000);
+    await route.continue();
+  });
+  page = await context.newPage();
+  await page.goto(`${WEB}/app/journal`);
+  await field(page).waitFor({ timeout: 30_000 });
+  await pause(6_000);
+  const meanwhile = await serverPage(page, day);
+  holds(meanwhile.status === 200 && meanwhile.body === first + TYPED, 'the server holds the other browser’s typing while the pull is slow');
+  assert.equal((await state('stale')).results, 0);
+  check('while this load’s pull is slow, the recovery reads no result and writes nothing');
+  slow = false;
+  await until('the recovery reading the service’s answer', async () => (await state('stale')).results >= 1, 45_000);
+  await until('the page holding the other browser’s typing', async () => (await field(page).inputValue()) === first + TYPED);
+  await pause(2_000);
+  holds((await field(page).inputValue()) === first + TYPED, 'the recovery leaves the page another browser changed');
+  await saved(page, day, first + TYPED);
+  assert.deepEqual(await control('/case/stale/end'), { sessions: 1, settled: 1, open: 0, charges: 1, boundSeconds: 60 });
+  check('after the pull the recovery reads the answer and writes nothing over the other browser’s typing');
+  await finish('stale', context);
+}
+
+// A signed-in person presses Talk as the room appears, before this browser's copy of the journal is bound to the account:
+// the press waits as Connecting, never shows the sign-in door, and listens once the journal has been pulled.
+async function earlyCase(browser) {
+  const token = await begin('early', take({ cause: 'person' }));
+  const context = await contextFor(browser, token);
+  let first = true;
+  await context.route('**/v1/sync/hello**', async (route) => {
+    if (first) {
+      first = false;
+      await pause(3_000);
+    }
+    await route.continue();
+  });
+  const page = await context.newPage();
+  await page.goto(`${WEB}/app/journal`);
+  await talk(page).waitFor({ timeout: 30_000 });
+  const pressed = Date.now();
+  await talk(page).click();
+  await line(page, 'Connecting…').waitFor({ timeout: 5_000 });
+  await page.screenshot({ path: `${SHOTS}/early-connecting.png` });
+  let door = false;
+  await until('Listening', async () => {
+    door ||= (await page.getByRole('dialog').count()) > 0;
+    return (await line(page, 'Listening').count()) > 0;
+  });
+  report.timings.earlyPressToListening = Date.now() - pressed;
+  assert.equal(door, false);
+  await until('a first turn settled', async () => (await field(page).inputValue()).trim().length > 0);
+  await stop(page).click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).waitFor({ timeout: 30_000 });
+  assert.deepEqual(await control('/case/early/end'), { sessions: 1, settled: 1, open: 0, charges: 1, boundSeconds: 60 });
+  check('a press before the copy is bound waits as Connecting, shows no door, and listens once the journal is pulled');
+  await finish('early', context);
+}
+
+// A browser that comes back to the journal after another browser wrote today's page: its own copy holds the page as it was.
+// A press while this load's pull is held waits as Connecting and opens no session; once the pull lands the take writes after
+// the other browser's words.
+async function returningCase(browser) {
+  const token = await begin('returning', take({ cause: 'person' }));
+  const context = await contextFor(browser, token);
+  const visit = await room(context);
+  const day = await today(visit);
+  holds((await field(visit).inputValue()) === '', 'the first visit finds the page empty');
+  await visit.close();
+
+  const other = await contextFor(browser, token);
+  const morning = await room(other);
+  await field(morning).fill(MORNING);
+  await saved(morning, day, MORNING);
+  await other.close();
+
+  let release = null;
+  const held = new Promise((resolve) => { release = resolve; });
+  await context.route('**/v1/sync/pull**', async (route) => {
+    await held;
+    await route.continue();
+  });
+  const page = await context.newPage();
+  await page.goto(`${WEB}/app/journal`);
+  await talk(page).waitFor({ timeout: 30_000 });
+  holds((await field(page).inputValue()) === '', 'the returning browser shows its own copy of the page');
+  await talk(page).click();
+  await line(page, 'Connecting…').waitFor({ timeout: 5_000 });
+  await pause(5_000);
+  assert.equal(await line(page, 'Connecting…').count(), 1);
+  assert.equal(await line(page, 'Listening').count(), 0);
+  assert.equal((await state('returning')).sessions.length, 0);
+  await page.screenshot({ path: `${SHOTS}/returning-connecting.png` });
+  check('a press while this load’s pull is held waits as Connecting and opens no session');
+
+  release();
+  await line(page, 'Listening').waitFor({ timeout: 30_000 });
+  await until('a first turn settled after the other browser’s words', async () => {
+    const now = await field(page).inputValue();
+    return now.startsWith(MORNING) && now.length > MORNING.length;
+  });
+  await stop(page).click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).waitFor({ timeout: 30_000 });
+  const passage = (await state('returning')).passage;
+  await until('the field holding the morning and the take', async () => (await field(page).inputValue()) === `${MORNING}\n\n${passage}`);
+  await saved(page, day, `${MORNING}\n\n${passage}`);
+  assert.deepEqual(await control('/case/returning/end'), { sessions: 1, settled: 1, open: 0, charges: 1, boundSeconds: 60 });
+  check('once the pull lands the take writes after the other browser’s words, on the page and on the server');
+  await finish('returning', context);
+}
+
+// Stop while the browser asks for the microphone: the stream it hands over afterwards is stopped at once, and the press
+// opens no session.
+async function askingCase(browser) {
+  const token = await begin('asking', [{ name: 'journal_talk_cancelled', step: 'asking' }]);
+  const context = await contextFor(browser, token);
+  const page = await room(context);
+  await page.evaluate(() => { globalThis.__gated = true; });
+  await talk(page).click();
+  await until('the page asking the browser', () => page.evaluate(() => typeof globalThis.__open === 'function'));
+  await line(page, 'Waiting for the microphone…').waitFor({ timeout: 5_000 });
+  await stop(page).click();
+  await talk(page).waitFor({ timeout: 10_000 });
+  await page.evaluate(() => globalThis.__open());
+  await until('the browser handing the stream over', async () => (await tracks(page)).length > 0, 10_000);
+  await pause(1_000);
+  assert.deepEqual([...new Set(await tracks(page))], ['ended']);
+  assert.deepEqual(await control('/case/asking/end'), { sessions: 0, settled: 0, open: 0, charges: 0, boundSeconds: 60 });
+  check('a microphone the browser hands over after Stop is stopped at once, and the press opens no session');
+  await finish('asking', context);
+}
+
+const CASES = { take: takeCase, blocked: blockedCase, allowance: allowanceCase, recovered: recoveredCase, stale: staleCase,
+  early: earlyCase, returning: returningCase, asking: askingCase };
+const browser = await chromium.launch({ channel: 'chromium', args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream',
+  `--use-file-for-fake-audio-capture=${SPEECH}`, '--autoplay-policy=no-user-gesture-required'] });
+const failed = [];
+try {
+  for (const name of process.env.WM_TALK_E2E_CASES.split(' ')) {
+    log(`case ${name}`);
+    try {
+      await CASES[name](browser);
+    } catch (error) {
+      failed.push(name);
+      report.checks.push({ name, failure: String(error?.message ?? error).slice(0, 300) });
+      log(`FAIL ${name}: ${String(error?.message ?? error).slice(0, 300)}`);
+    }
+  }
+} finally {
+  await browser.close();
+  writeFileSync(`${SHOTS}/report.json`, JSON.stringify(report, null, 1));
+}
+process.exit(failed.length ? 1 : 0);
