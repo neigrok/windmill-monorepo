@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-# The local stack a phone's suite runs against (tools/coach-e2e/room_stack.py, tools/talk-e2e/talk_stack.py): throwaway
-# databases on the local Postgres socket, the C++ backend signing passes with the published development key, the Rust AI
-# service with its provider on loopback, and one origin in front of both through which every byte of the phone passes. A
-# stack starts only on ports no one holds, stops only the processes it started, drops and creates the databases of its
-# prefix, and removes them, its session file and its holds when it closes, on its own end or on TERM, INT or HUP; it
-# never reads a provider credential and never calls a provider.
+# The local stack a phone's or a browser's suite runs against (tools/coach-e2e/room_stack.py,
+# tools/coach-e2e/gym_stack.py, tools/talk-e2e/talk_stack.py, tools/talk-e2e/web_talk_stack.py): throwaway databases on
+# the local Postgres socket in /tmp, on the port PGPORT names or 5432, the C++ backend signing passes with the published
+# development key, the Rust AI service with its provider on loopback, and one origin in front of both through which
+# every byte of the phone passes. A stack starts only on ports no one holds, stops only the processes it started, drops
+# and creates the databases of its prefix, and removes them, its session file and its holds when it closes, on its own
+# end or on TERM, INT or HUP; it never reads a provider credential and never calls a provider.
 import base64
 import getpass
 import hashlib
 import http.client
+import http.cookies
 import http.server
 import json
 import os
@@ -30,6 +32,7 @@ CALL = re.compile(r"^/v1/calls/[^/]+")
 ENVELOPE = re.compile(r"^/api/\d+/envelope/?$")
 ENVELOPE_MAX = 8 << 20
 STOP_WAIT = 6
+PG_PORT = os.environ.get("PGPORT", "5432")
 
 
 def status(port, path):
@@ -146,9 +149,9 @@ class Line:
             end.close()
 
 
-# The one origin the phone talks to: the AI service's public routes to it, the app's Sentry envelopes to the stack, every
-# other route to the backend; a WebSocket upgrade is carried byte for byte, the live door's under the stack's network. The
-# stack hears each answered exchange.
+# The one origin the phone or the page talks to: the AI service's public routes to it, the app's Sentry envelopes to the
+# stack, every other route to the backend; a WebSocket upgrade is carried byte for byte, the live door's under the stack's
+# network. The stack hears each answered exchange.
 class Origin(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -171,12 +174,19 @@ class Origin(http.server.BaseHTTPRequestHandler):
     def do_DELETE(self):
         self.forward()
 
+    # The port a path goes to. On the way to the AI service the backend's credentials stay behind, as production's proxy
+    # removes them (backend/deploy/Caddyfile, `ai_doors`): a browser adds its session cookie to every WebSocket of its own
+    # origin, so one on an upgrade is removed and counted apart; on any other request the client sent it, and it is a leak.
     def upstream(self, path):
         stack = self.server.stack
-        ai = path.startswith(("/v1/calls/", "/v1/pictures/")) or path == "/v1/allowance"
-        if ai and any(key.lower() in ("cookie", "x-windmill-installation") for key in self.headers.keys()):
-            stack.leaks.append(route(path))
-        return stack.ai_port if ai else stack.backend_port
+        if not (path.startswith(("/v1/calls/", "/v1/pictures/")) or path == "/v1/allowance"):
+            return stack.backend_port
+        if any(key.lower() in ("cookie", "x-windmill-installation") for key in self.headers.keys()):
+            upgrade = self.headers.get("Upgrade", "").lower() == "websocket"
+            (stack.removed if upgrade else stack.leaks).append(route(path))
+            del self.headers["Cookie"]
+            del self.headers["X-Windmill-Installation"]
+        return stack.ai_port
 
     # A Sentry envelope the app sent, as its SDK compresses it, taken by the stack and answered as Sentry answers; one the
     # stack cannot read (an encoding it does not know, a body that does not decompress or passes ENVELOPE_MAX, an item
@@ -291,14 +301,13 @@ class Origin(http.server.BaseHTTPRequestHandler):
 
 
 class LocalStack:
-    def __init__(self, scratch, database_prefix, backend_binary, ai_binary, ports, database_port=5432):
+    def __init__(self, scratch, database_prefix, backend_binary, ai_binary, ports):
         self.scratch = scratch.resolve()
-        self.database_port = database_port
         self.scratch.mkdir(parents=True, exist_ok=True)
         self.database_prefix = database_prefix
         self.backend_binary, self.ai_binary = backend_binary.resolve(), ai_binary.resolve()
         self.processes, self.servers, self.databases = [], [], []
-        self.requests, self.leaks, self.events, self.reports = [], [], [], []
+        self.requests, self.leaks, self.removed, self.events, self.reports = [], [], [], [], []
         self.unreadable = 0
         self.network = Network()
         self.vectors = json.loads((ROOT / "packages/api-contract/ai/passes/vectors.json").read_text())
@@ -324,7 +333,7 @@ class LocalStack:
             log.write(time.strftime("%H:%M:%S ") + " ".join(str(word) for word in words) + "\n")
 
     def sql(self, database, query):
-        result = subprocess.run(["psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-h", "/tmp", "-p", str(self.database_port), "-d", database], input=query,
+        result = subprocess.run(["psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-h", "/tmp", "-d", database], input=query,
                                 capture_output=True, text=True, timeout=60)
         if result.returncode != 0:
             raise SystemExit("SQL failed on " + database + ": " + result.stderr[-400:])
@@ -372,7 +381,7 @@ class LocalStack:
         for name in (rest, sync):
             self.sql(name, (ROOT / "backend/db/schema.sql").read_text())
         self.rest = rest
-        socket_url = lambda name: "postgresql:///" + name + "?host=/tmp&port=" + str(self.database_port)
+        socket_url = lambda name: "postgresql:///" + name + "?host=/tmp&port=" + PG_PORT
         backend = self.start_process([str(self.backend_binary)], {
             "PATH": os.environ["PATH"], "TZ": "UTC", "DATABASE_URL": socket_url(rest), "WM_SYNC_DATABASE_URL": socket_url(sync),
             "PORT": str(port), "WINDMILL_HOST": "127.0.0.1", "WINDMILL_APP_URL": origin, "WINDMILL_ALLOWED_ORIGINS": origin,
@@ -389,7 +398,7 @@ class LocalStack:
         self.ai_database = self.database("ai")
         ai = self.start_process([str(self.ai_binary)], {
             "PATH": os.environ["PATH"], "TZ": "UTC", "AI_ENVIRONMENT": "development",
-            "AI_DATABASE_URL": "postgres://" + getpass.getuser() + "@localhost:" + str(self.database_port) + "/" + self.ai_database + "?host=/tmp",
+            "AI_DATABASE_URL": "postgres://" + getpass.getuser() + "@localhost:" + PG_PORT + "/" + self.ai_database + "?host=/tmp",
             "AI_PUBLIC_ADDRESS": "127.0.0.1:" + str(public), "AI_INTERNAL_ADDRESS": "127.0.0.1:" + str(internal),
             "AI_PASS_KEYS": json.dumps({self.vectors["kid"]: self.vectors["publicKey"]}),
             "AI_CARRY_KEY": base64.urlsafe_b64encode(bytes(32)).decode().rstrip("="),
@@ -402,11 +411,11 @@ class LocalStack:
                  "INSERT INTO sessions(token_hash,user_id,expires_ms) VALUES ('" + hashlib.sha256(account.token.encode()).hexdigest()
                  + "','" + account.id + "'," + str(expires) + ")")
 
-    # The suite the command file names, in a process group of its own that `close` stops too, with `values` in its
+    # The suite's command, an argv list, in a process group of its own that `close` stops too, with `values` in its
     # environment and in the `TEST_RUNNER_` copies Xcode forwards; its exit code, or 124 where it ran past `seconds`.
-    def run_suite(self, command_file, cwd, values, seconds):
+    def run_suite(self, command, cwd, values, seconds):
         env = {**os.environ, **values, **{"TEST_RUNNER_" + name: value for name, value in values.items()}}
-        suite = self.start_process(json.loads(command_file.read_text()), env, "suite", cwd)
+        suite = self.start_process(command, env, "suite", cwd)
         try:
             return suite.wait(timeout=seconds)
         except subprocess.TimeoutExpired:
@@ -415,9 +424,9 @@ class LocalStack:
             self.log("stack", "the suite ran past its time")
             return 124
 
-    # An exchange the origin answered: the request and, unless it streamed, the answer's body. Events the phone posted are
-    # kept by the session that sent them, with their names, bounded properties and the phone's own instant, and each body
-    # as it came in `events.log`, which the scan reads.
+    # An exchange the origin answered: the request and, unless it streamed, the answer's body. Events the client posted are
+    # kept by the session that sent them, a phone's as its bearer and a page's as its cookie, with their names, bounded
+    # properties and the client's own instant, and each body as it came in `events.log`, which the scan reads.
     def heard(self, method, path, headers, body, status, answer):
         self.requests.append(method + " " + route(path))
         self.log("origin", method, route(path), status)
@@ -425,15 +434,17 @@ class LocalStack:
             return
         with self.writing, (self.scratch / "events.log").open("ab") as log:
             log.write(body + b"\n")
-        bearer = headers.get("Authorization", "").removeprefix("Bearer ")
+        cookie = http.cookies.SimpleCookie(headers.get("Cookie", ""))
+        session = headers.get("Authorization", "").removeprefix("Bearer ") or (cookie["wm_session"].value if "wm_session" in cookie else "")
         for event in json.loads(body or b"{}").get("events", []):
-            self.events.append({"session": bearer, "name": event.get("name", ""), "props": event.get("props", {}),
+            self.events.append({"session": session, "name": event.get("name", ""), "props": event.get("props", {}),
                                 "clientMs": event.get("clientMs", 0)})
 
     # A Sentry envelope read item by item, as the envelope format lays it out: its header line, then each item's header
     # and its payload, of the header's `length` or to the line's end. Each event item is a report, by its static operation
-    # and its kind, empty where it names none; tags come as an object or as pairs. Raises ValueError for a body that is
-    # not an envelope; a readable one is kept whole in `sentry.log` for the scan.
+    # (an app's `operation` tag, the web's exception message) and its kind, empty where it names none; tags come as an
+    # object or as pairs. Raises ValueError for a body that is not an envelope; a readable one is kept whole in
+    # `sentry.log` for the scan.
     def reported(self, body):
         def line(at):
             end = body.find(b"\n", at)
@@ -459,7 +470,8 @@ class LocalStack:
             tags = dict(tags) if isinstance(tags, list) else tags
             if not isinstance(tags, dict):
                 raise ValueError
-            reports.append({"operation": str(tags.get("operation", "")), "kind": str(tags.get("failure_kind", ""))})
+            message = ((event.get("exception") or {}).get("values") or [{}])[0].get("value", "")
+            reports.append({"operation": str(tags.get("operation", message)), "kind": str(tags.get("failure_kind", ""))})
         with self.writing, (self.scratch / "sentry.log").open("ab") as log:
             log.write(body + b"\n")
         self.reports += reports

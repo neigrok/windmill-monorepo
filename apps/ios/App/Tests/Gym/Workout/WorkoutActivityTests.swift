@@ -6,6 +6,8 @@ import GymDomain
 import SyncAPI
 import SyncCore
 import SyncEngine
+import enum SyncEngine.Reply
+import SyncModelServer
 import SyncSchema
 import SyncStore
 import SyncTesting
@@ -30,6 +32,49 @@ import SyncTesting
     let reopened = GymModel(runner: harness.runner)
     #expect(reopened.workout.weightKg == 65 && reopened.workout.reps == 9)
     #expect(!workout.logActivityOffer(previous) && workout.sets.isEmpty)
+  }
+
+  // Two phones each hold a start an earlier build queued, one that joins a workout already open, before either hears of the
+  // other's. The server opens the first that reaches it and joins the other to it: the phone it joined keeps its Live Activity
+  // record for the joined workout, with its dismissal, and no longer claims the Activity it drew for the id it minted.
+  @Test func aStartTheServerJoinsMovesTheLiveActivityRecordToTheJoinedWorkout() throws {
+    struct JoiningStart: ServerCommand {
+      static let name = Gym.Commands.start
+      static let specs: [any ValueSpec] = []
+      let args: [String: JSON]
+    }
+    struct EarlierBuildStart: Action {
+      let id: ID<Session>
+      let at: Instant
+      var scope: ScopeRef { Gym.scope }
+      func load(_ read: Reader) throws -> String { read.replica }
+      func decide(_ replica: String, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
+        var record = WorkoutActivityRecord(sessionID: id.description, replica: replica, anonymous: false)
+        record.dismissed = true; record.activityID = "activity-\(id)"
+        var plan = try Plan(running: JoiningStart(args: ["id": id.json, "startedAt": .of(at), "joinOpenSession": true]),
+                            predicting: [.create(Session.self, id, Session(id: id, startedAt: at, routineId: nil, plan: nil).fields)])
+        plan.device(WorkoutActivityRecord.key, record.json)
+        return .write(plan)
+      }
+    }
+    let phone = Harness(holdRemovals: false, registry: SyncSchema.registry, start: fixtures.start, account: "workout-tests",
+                        rules: ComposedServerRules.windmill(registry: SyncSchema.registry), deviceHooks: AppRuntime.deviceHooks)
+    let tablet = phone.device()
+    phone.sync()
+    let started: [ID<Session>] = [ID(RecordID("session00")), ID(RecordID("session01"))]
+    for (device, id) in zip([phone, tablet] as [Harness], started) {
+      #expect(try device.runner.run(EarlierBuildStart(id: id, at: fixtures.start)).refusal == nil)
+    }
+    phone.sync()
+    let kept = try #require(try phone.drawn(Session.self, in: Gym.scope).first?.id)
+    let joined = try #require(started.firstIndex { $0 != kept })
+    let devices: [Harness] = [phone, tablet]
+    let records = try devices[joined].runner.read(Gym.scope) { read in
+      (read.replica, try read.device(WorkoutActivityRecord.key).map(WorkoutActivityRecord.init))
+    }
+    var expected = WorkoutActivityRecord(sessionID: kept.description, replica: records.0, anonymous: false)
+    expected.dismissed = true
+    #expect(try records.1 == WorkoutActivityRecord(expected.json))
   }
 
   @Test func failedRackFlushRestoresTheLastDurableValue() throws {

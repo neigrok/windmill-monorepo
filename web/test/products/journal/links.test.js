@@ -72,23 +72,23 @@ test('an empty page has no links, and neither has a page with no URL in it', () 
 
 test('a page with no link and no hit is one plain run', () => {
   assert.deepEqual(proseRuns('a quiet day'), [
-    { lo: 0, hi: 11, text: 'a quiet day', href: null, marked: false },
+    { lo: 0, hi: 11, text: 'a quiet day', href: null, marked: false, unsettled: false, lit: false },
   ]);
 });
 
 test('a link splits the run and carries its href', () => {
   assert.deepEqual(proseRuns('see www.a.io now'), [
-    { lo: 0, hi: 4, text: 'see ', href: null, marked: false },
-    { lo: 4, hi: 12, text: 'www.a.io', href: 'https://www.a.io', marked: false },
-    { lo: 12, hi: 16, text: ' now', href: null, marked: false },
+    { lo: 0, hi: 4, text: 'see ', href: null, marked: false, unsettled: false, lit: false },
+    { lo: 4, hi: 12, text: 'www.a.io', href: 'https://www.a.io', marked: false, unsettled: false, lit: false },
+    { lo: 12, hi: 16, text: ' now', href: null, marked: false, unsettled: false, lit: false },
   ]);
 });
 
 test('a search hit lights its own span and nothing either side of it', () => {
   assert.deepEqual(proseRuns('a quiet day', { highlight: { lo: 2, hi: 7 } }), [
-    { lo: 0, hi: 2, text: 'a ', href: null, marked: false },
-    { lo: 2, hi: 7, text: 'quiet', href: null, marked: true },
-    { lo: 7, hi: 11, text: ' day', href: null, marked: false },
+    { lo: 0, hi: 2, text: 'a ', href: null, marked: false, unsettled: false, lit: false },
+    { lo: 2, hi: 7, text: 'quiet', href: null, marked: true, unsettled: false, lit: false },
+    { lo: 7, hi: 11, text: ' day', href: null, marked: false, unsettled: false, lit: false },
   ]);
 });
 
@@ -96,10 +96,10 @@ test('a hit that lands inside a link cuts it into runs that are both link and li
   // "a.io" of "www.a.io" — the two ranges overlap without either one wrapping the other
   const runs = proseRuns('see www.a.io now', { highlight: { lo: 8, hi: 12 } });
   assert.deepEqual(runs, [
-    { lo: 0, hi: 4, text: 'see ', href: null, marked: false },
-    { lo: 4, hi: 8, text: 'www.', href: 'https://www.a.io', marked: false },
-    { lo: 8, hi: 12, text: 'a.io', href: 'https://www.a.io', marked: true },
-    { lo: 12, hi: 16, text: ' now', href: null, marked: false },
+    { lo: 0, hi: 4, text: 'see ', href: null, marked: false, unsettled: false, lit: false },
+    { lo: 4, hi: 8, text: 'www.', href: 'https://www.a.io', marked: false, unsettled: false, lit: false },
+    { lo: 8, hi: 12, text: 'a.io', href: 'https://www.a.io', marked: true, unsettled: false, lit: false },
+    { lo: 12, hi: 16, text: ' now', href: null, marked: false, unsettled: false, lit: false },
   ]);
 });
 
@@ -113,6 +113,14 @@ test('a hit that starts inside a link and runs out past it keeps both halves rig
   ]);
 });
 
+test('a take’s arriving words and its lit passage cut their own runs inside the page', () => {
+  assert.deepEqual(proseRuns('day\n\nsaid this', { unsettled: [[10, 14]], lit: { lo: 5, hi: 14 } }), [
+    { lo: 0, hi: 5, text: 'day\n\n', href: null, marked: false, unsettled: false, lit: false },
+    { lo: 5, hi: 10, text: 'said ', href: null, marked: false, unsettled: false, lit: true },
+    { lo: 10, hi: 14, text: 'this', href: null, marked: false, unsettled: true, lit: true },
+  ]);
+});
+
 test('the runs always spell the page back, exactly', () => {
   for (const page of ['', 'a quiet day', 'see www.a.io now', 'a\n\nb https://x.io/y? c']) {
     assert.equal(proseRuns(page, { highlight: { lo: 0, hi: 2 } }).map((run) => run.text).join(''), page);
@@ -123,7 +131,7 @@ test('the runs always spell the page back, exactly', () => {
 
 test('past prose and the composer paint are both runs, and only past prose is clickable', () => {
   assert.match(CANVAS, /className="journal-prose"><Prose text=\{page\.body\} highlight=\{highlight\} \/>/);
-  assert.match(CANVAS, /className="journal-input-paint"[^>]*><Prose text=\{body\} inert \/>/);
+  assert.match(CANVAS, /className="journal-input-paint"[^>]*>\s*<Prose text=\{painted\} inert /);
   // inert paints a span, never an anchor: a click in the field has to place a caret
   assert.match(CANVAS, /if \(inert\) return <span key=\{run\.lo\} className="journal-link">/);
   assert.match(CANVAS, /target="_blank" rel="noreferrer noopener nofollow"/);

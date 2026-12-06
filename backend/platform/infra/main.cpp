@@ -84,7 +84,6 @@
 #include "products/journal/adapters/llm/UnconfiguredModels.h"
 #include "products/journal/adapters/llm/AiServiceSegmenter.h"
 #include "products/journal/adapters/llm/HttpEmbedder.h"
-#include "products/journal/adapters/llm/OpenAiTranscriber.h"
 #include "products/journal/adapters/postgres/PgEchoRepository.h"
 #include "products/journal/adapters/postgres/PgJournalRepository.h"
 #include "products/journal/adapters/postgres/PgNudgeRepository.h"
@@ -1334,17 +1333,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
       *journalEchoes, *journalSegmenter, *journalEmbedder, *journalCurator, *journalPages);
   lifetime.watch(journalEchoExplainer, journalEchoes, journalSegmenter, journalEmbedder, journalCurator,
                  journalPages, systemClock, sentry);
-  // Without OPENAI_API_KEY the transcriber is null and the endpoint answers 503. OPENAI_BASE_URL points it at another
-  // origin speaking the same protocol, a local stub in tests.
-  const char* openaiKeyEnv = std::getenv("OPENAI_API_KEY");
-  const char* openaiBaseUrlEnv = std::getenv("OPENAI_BASE_URL");
-  std::shared_ptr<Transcriber> journalTranscriber;
-  if (openaiKeyEnv && *openaiKeyEnv) {
-    auto transport = std::make_shared<OpenAiTranscriber>(openaiKeyEnv, "gpt-transcribe", aiFuse, aiSpendSink,
-        aiCallBudget, openaiBaseUrlEnv && *openaiBaseUrlEnv ? openaiBaseUrlEnv : kOpenAiBaseUrl);
-    lifetime.watch(transport);
-    journalTranscriber = transport;
-  } else journalTranscriber = std::make_shared<NullTranscriber>();
   journal::JournalDeps journalDeps{.pages = journalPages, .authService = authService,
                                    .nudges = journalNudges, .nudgeSweep = journalNudgeSweep,
                                    .tokens = tokens, .clock = systemClock,
@@ -1352,7 +1340,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
                                    .echoes = journalEchoes, .echoSweep = journalEchoSweep,
                                    .echoExplainer = journalEchoExplainer,
                                    .echoAdminToken = journalEchoAdminEnv ? journalEchoAdminEnv : "",
-                                   .transcriber = journalTranscriber, .entitlements = entitlements};
+                                   .entitlements = entitlements};
   journal::registerRoutes(app, journalDeps);
 
   gym::GymDeps gymDeps{.trainingService = gymTrainingService,

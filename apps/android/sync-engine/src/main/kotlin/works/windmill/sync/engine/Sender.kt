@@ -258,31 +258,50 @@ class SenderWait {
     var until = 0L; private set
     var floor = 0L; private set
     var afterSkew = false; private set
-    internal fun snapshot() = Triple(k, until, afterSkew)
-    internal fun restoreBackoff(earlier: Triple<Int, Long, Boolean>) { k = earlier.first; until = maxOf(floor, earlier.second); afterSkew = earlier.third }
+    // The wait as the last kick left it, and how many kicks have landed: a restore puts back the wait it found, or, when a kick has
+    // landed since, the wait that kick left, so a push that must not count never undoes a kick.
+    private var kicks = 0L
+    private var kicked: Snapshot? = null
+    internal class Snapshot(val k: Int, val until: Long, val afterSkew: Boolean, val kicks: Long)
+    internal fun snapshot() = Snapshot(k, until, afterSkew, kicks)
+    internal fun restoreBackoff(earlier: Snapshot) {
+        val back = if (earlier.kicks == kicks) earlier else kicked ?: return
+        k = back.k; until = maxOf(floor, back.until); afterSkew = back.afterSkew
+    }
     fun backoff(now: Long, draw: (Int) -> Int, liveHint: Boolean = false, afterSkew: Boolean = false) {
         until = maxOf(floor, now + draw(minOf(if (liveHint) 30_000L else 300_000L, 1_000L shl minOf(k, 9)).toInt()))
         k++; this.afterSkew = afterSkew
     }
+    // A step that failed in a way it did not expect: the backoff steps on, but a clock-skew hold keeps its end.
+    fun failed(now: Long, draw: (Int) -> Int, liveHint: Boolean = false) { if (afterSkew && now < until) return; backoff(now, draw, liveHint) }
     fun unavailable(now: Long, retryAfterMs: Long, draw: (Int) -> Int, liveHint: Boolean = false) { floor = now + retryAfterMs; backoff(now, draw, liveHint) }
     fun retry(now: Long, retryAfterMs: Long) { floor = now + retryAfterMs; until = maxOf(until, floor) }
     fun results(codes: List<String>, now: Long, draw: (Int) -> Int, liveHint: Boolean = false) {
         if ("clock-skew" in codes) backoff(now, draw, liveHint, true) else if (codes.isNotEmpty()) k = 0
     }
-    fun kick(now: Long) { if (afterSkew && now < until) return; k = 0; until = maxOf(now, floor); afterSkew = false }
+    fun kick(now: Long) {
+        if (afterSkew && now < until) return
+        k = 0; until = maxOf(now, floor); afterSkew = false; kicks++
+        kicked = snapshot()
+    }
     // Asked for by a person: due now unless a retry-after holds, and the backoff keeps its step.
     fun ask(now: Long) { if (afterSkew && now < until) return; until = maxOf(now, floor) }
     fun due(now: Long) = now >= until
     fun leaveMayPush(now: Long) = now >= floor
 }
 
+// A product's device writes for an intent's result. A key the product declares no row for is the hook's own failure (§7.4 Result batches).
 internal fun Engine.applyIntentResultDeviceWrites(replica: ReplicaState, intent: Intent, gestureId: String,
     result: PushResult, epoch: String) {
     val product = registry.product(intent.scope) ?: return
+    val declared = registry.products[product]?.get("device")?.obj()?.values.orEmpty().map { Pattern(it.member("keyPattern").str()) }
     val rows = replica.device[product]?.obj().orEmpty().toMutableMap()
-    for (write in productHook { deviceHooks.intentResultWrites(intent, result, epoch, gestureId, rows.toMap()) }) {
-        if (registry.products[product]?.get("device")?.obj()?.values?.none { Pattern(it.member("keyPattern").str()).matches(write.key) } != false)
-            throw works.windmill.sync.api.CommitFailure.malformed("device-key")
+    val writes = productHook {
+        deviceHooks.intentResultWrites(intent, result, epoch, gestureId, rows.toMap()).onEach { write ->
+            if (declared.none { it.matches(write.key) }) throw works.windmill.sync.api.CommitFailure.malformed("device-key")
+        }
+    }
+    for (write in writes) {
         if (write.value == null) rows.remove(write.key) else rows[write.key] = write.value!!
     }
     if (rows.isEmpty()) replica.device.remove(product) else replica.device[product] = Json.Obj(rows.toList())

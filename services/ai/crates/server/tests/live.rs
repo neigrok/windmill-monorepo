@@ -7,8 +7,8 @@ use ai_domain::{
 use ai_server::{
     Service,
     config::{
-        HEARTBEAT, LIVE_BURST, LIVE_CLOSE_WAIT, LIVE_EXTEND, LIVE_IDLE, LIVE_PONG, LIVE_QUIET,
-        LIVE_WRITE_DEADLINE,
+        DATABASE_DEADLINE, HEARTBEAT, LIVE_BURST, LIVE_CLOSE_WAIT, LIVE_EXTEND, LIVE_IDLE,
+        LIVE_PONG, LIVE_QUIET, LIVE_WRITE_DEADLINE,
     },
     public_router,
 };
@@ -47,6 +47,7 @@ struct Live {
     url: String,
     received_audio: Arc<AtomicUsize>,
     received_commits: Arc<AtomicUsize>,
+    received_closes: Arc<AtomicUsize>,
     address: SocketAddr,
     server: tokio::task::JoinHandle<()>,
     provider: tokio::task::JoinHandle<()>,
@@ -64,14 +65,17 @@ impl Live {
         let provider_address = provider_listener.local_addr().unwrap();
         let received_audio = Arc::new(AtomicUsize::new(0));
         let received_commits = Arc::new(AtomicUsize::new(0));
+        let received_closes = Arc::new(AtomicUsize::new(0));
         let provider_audio = received_audio.clone();
         let provider_commits = received_commits.clone();
+        let provider_closes = received_closes.clone();
         let words = Arc::new(words);
         let provider = tokio::spawn(async move {
             loop {
                 let (socket, _) = provider_listener.accept().await.unwrap();
                 let provider_audio = provider_audio.clone();
                 let provider_commits = provider_commits.clone();
+                let provider_closes = provider_closes.clone();
                 let release_final = release_final.clone();
                 let words = words.clone();
                 tokio::spawn(async move {
@@ -79,6 +83,7 @@ impl Live {
                     let mut items = 0;
                     while let Some(Ok(message)) = socket.next().await {
                         if message.is_close() {
+                            provider_closes.fetch_add(1, Ordering::SeqCst);
                             break;
                         }
                         if !message.is_text() {
@@ -144,7 +149,11 @@ impl Live {
                 )
                 .await,
         );
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        // A fixed send buffer: what a caller leaves unread blocks the writer, and what it reads wakes it, alike on Linux and macOS.
+        let socket = TcpSocket::new_v4().unwrap();
+        socket.set_send_buffer_size(64 * 1024).unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let listener = socket.listen(1024).unwrap();
         let address = listener.local_addr().unwrap();
         let router = public_router(service.clone());
         let server = tokio::spawn(async move {
@@ -155,6 +164,7 @@ impl Live {
             url: database.url.clone(),
             received_audio,
             received_commits,
+            received_closes,
             address,
             server,
             provider,
@@ -213,6 +223,16 @@ impl Live {
             );
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+    }
+
+    async fn committed(&self) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while self.received_commits.load(Ordering::SeqCst) == 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the service committed nothing to the provider within ten seconds")
     }
 
     async fn finish(self) {
@@ -639,7 +659,7 @@ async fn a_caller_that_goes_quiet_is_cut_as_gone_after_live_quiet_and_its_place_
             text(next(&mut bridge).await),
             fixture["liveFirstFailures"]["concurrency_exhausted"]
         );
-        assert_eq!(text(next(&mut quiet).await), fixture["liveEvents"][1]);
+        live.committed().await;
         let cut = last_frame.elapsed();
         assert!(
             cut >= LIVE_QUIET,
@@ -649,6 +669,12 @@ async fn a_caller_that_goes_quiet_is_cut_as_gone_after_live_quiet_and_its_place_
             cut <= LIVE_QUIET + Duration::from_millis(100 + 400),
             "a quiet caller was cut {cut:?} after its last frame"
         );
+        assert_eq!(
+            LIVE_QUIET,
+            Duration::from_secs(5),
+            "the contract cuts a caller that sends nothing for 5 s after its first audio frame"
+        );
+        assert_eq!(text(next(&mut quiet).await), fixture["liveEvents"][1]);
         assert_eq!(text(next(&mut quiet).await), fixture["liveEvents"][2]);
         let mut gone = fixture["liveTerminals"]["went_away"].clone();
         gone["allowance"]["reserved"] = json!("0.017");
@@ -766,8 +792,9 @@ async fn pings_alone_never_start_the_quiet_clock_and_after_a_first_audio_frame_t
                 Message::Pong(format!("ping {ping}").into_bytes().into())
             );
         }
-        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][1]);
+        live.committed().await;
         let cut = first_frame.elapsed();
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][1]);
         assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][2]);
         assert_eq!(
             text(next(&mut caller).await),
@@ -780,6 +807,11 @@ async fn pings_alone_never_start_the_quiet_clock_and_after_a_first_audio_frame_t
         assert!(
             cut <= LIVE_QUIET + Duration::from_millis(100 + 400),
             "a caller sending only pings after its first frame was cut {cut:?} after it"
+        );
+        assert_eq!(
+            LIVE_QUIET,
+            Duration::from_secs(5),
+            "the contract cuts a caller that sends nothing for 5 s after its first audio frame"
         );
         live.finish().await;
     };
@@ -1007,32 +1039,46 @@ async fn a_caller_that_sends_controls_and_no_audio_still_ends_idle_at_live_idle(
         );
         let started = Instant::now();
         let mut commits = tokio::time::interval(LIVE_QUIET / 3);
-        let ended = loop {
-            tokio::select! {
-                message = caller.next() => match message.unwrap().unwrap() {
-                    message @ Message::Text(_) => break text(message),
-                    Message::Ping(_) => {}
-                    _ => panic!("the service sent a frame other than a message or a ping"),
-                },
-                _ = commits.tick() => caller
-                    .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
-                    .await
-                    .unwrap(),
+        let speaking = async {
+            loop {
+                tokio::select! {
+                    message = caller.next() => match message.unwrap().unwrap() {
+                        message @ Message::Text(_) => break text(message),
+                        Message::Ping(_) => {}
+                        _ => panic!("the service sent a frame other than a message or a ping"),
+                    },
+                    _ = commits.tick() => caller
+                        .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
+                        .await
+                        .unwrap(),
+                }
             }
         };
+        let closing = async {
+            while live.received_closes.load(Ordering::SeqCst) == 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Instant::now()
+        };
+        let (ended, cut) = tokio::join!(speaking, closing);
         assert_eq!(
             ended,
             json!({"type":"ended","stop":"cut","code":"idle","text":"","seconds":0,"charged":"0","allowance":fixture["allowances"]["one_owner"]})
         );
         assert!(
-            opened.elapsed() >= LIVE_IDLE,
+            cut - opened >= LIVE_IDLE,
             "a caller sending only controls was cut {:?} after it opened",
-            opened.elapsed()
+            cut - opened
         );
         assert!(
-            started.elapsed() <= LIVE_IDLE + Duration::from_millis(100 + 1000),
+            cut - started <= LIVE_IDLE + Duration::from_millis(100 + 1000),
             "a caller sending only controls was cut {:?} after started",
-            started.elapsed()
+            cut - started
+        );
+        assert_eq!(
+            LIVE_IDLE,
+            Duration::from_secs(60),
+            "the contract cuts a session idle when no audio arrived for 60 s"
         );
         live.finish().await;
     };
@@ -1258,23 +1304,29 @@ async fn a_caller_that_pauses_its_reading_within_the_writers_deadline_hears_ever
             .send(Message::Binary(vec![0; 48000].into()))
             .await
             .unwrap();
-        let committed = Instant::now();
         caller
             .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
             .await
             .unwrap();
-        tokio::time::sleep_until(committed + Duration::from_secs(2) - Duration::from_millis(500))
-            .await;
-        let mut heard = Vec::new();
-        for _ in 0..=words.len() {
-            heard.push(text(next(&mut caller).await));
+        let mut heard = vec![text(next(&mut caller).await)];
+        let first_word = Instant::now();
+        let mut pauses_past_quiet = 0;
+        while pauses_past_quiet < 2 {
+            tokio::time::sleep(LIVE_WRITE_DEADLINE * 2 / 3).await;
+            for _ in 0..4 {
+                heard.push(text(next(&mut caller).await));
+            }
+            if first_word.elapsed() > LIVE_QUIET {
+                pauses_past_quiet += 1;
+            }
         }
-        tokio::time::sleep_until(committed + LIVE_QUIET + Duration::from_millis(500)).await;
         caller
             .send(Message::Text(fixture["liveFrames"][2].to_string().into()))
             .await
             .unwrap();
-        heard.push(text(next(&mut caller).await));
+        while heard.len() < words.len() + 2 {
+            heard.push(text(next(&mut caller).await));
+        }
         let mut expected = words
             .iter()
             .map(|word| json!({"type":"text","turn":1,"delta":word}))
@@ -1447,25 +1499,32 @@ async fn pongs_a_caller_sends_unasked_after_its_first_audio_frame_do_not_hold_th
             .await
             .unwrap();
         let mut beat = tokio::time::interval(Duration::from_millis(500));
-        let first = tokio::time::timeout(LIVE_QUIET + Duration::from_millis(100 + 400), async {
-            loop {
-                tokio::select! {
-                    message = next(&mut caller) => break message,
-                    _ = beat.tick() => caller
-                        .send(Message::Pong(b"beat".to_vec().into()))
-                        .await
-                        .unwrap(),
-                }
+        let mut committing = Box::pin(live.committed());
+        loop {
+            tokio::select! {
+                () = &mut committing => break,
+                _ = beat.tick() => caller
+                    .send(Message::Pong(b"beat".to_vec().into()))
+                    .await
+                    .unwrap(),
             }
-        })
-        .await
-        .expect("a caller sending only pongs after its first audio frame was not cut");
+        }
+        drop(committing);
         let cut = first_frame.elapsed();
-        assert_eq!(text(first), fixture["liveEvents"][1]);
         assert!(
             cut >= LIVE_QUIET,
             "a caller sending only pongs was cut {cut:?} after its first audio frame"
         );
+        assert!(
+            cut <= LIVE_QUIET + Duration::from_millis(100 + 400),
+            "a caller sending only pongs was cut {cut:?} after its first audio frame"
+        );
+        assert_eq!(
+            LIVE_QUIET,
+            Duration::from_secs(5),
+            "the contract cuts a caller that sends nothing for 5 s after its first audio frame"
+        );
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][1]);
         assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][2]);
         assert_eq!(
             text(next(&mut caller).await),
@@ -1497,15 +1556,8 @@ async fn a_caller_that_answers_no_ping_before_its_first_frame_is_cut_as_gone_una
         tokio::time::timeout_at(
             started + HEARTBEAT + LIVE_PONG + Duration::from_millis(1500),
             async {
-                while !live
-                    .service
-                    .ledger
-                    .lookup(&principal, &id)
-                    .await
-                    .unwrap()
-                    .is_some_and(|call| call.state == CallState::Settled)
-                {
-                    tokio::time::sleep(Duration::from_millis(100)).await;
+                while live.received_closes.load(Ordering::SeqCst) == 0 {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
                 }
             },
         )
@@ -1516,6 +1568,25 @@ async fn a_caller_that_answers_no_ping_before_its_first_frame_is_cut_as_gone_una
             "a caller that answered no ping was cut {:?} after it opened",
             opened.elapsed()
         );
+        assert_eq!(
+            (HEARTBEAT, LIVE_PONG),
+            (Duration::from_secs(15), Duration::from_secs(20)),
+            "the contract pings a caller after 15 s without a message and cuts it when no pong comes within 20 s"
+        );
+        tokio::time::timeout(DATABASE_DEADLINE + Duration::from_secs(1), async {
+            while !live
+                .service
+                .ledger
+                .lookup(&principal, &id)
+                .await
+                .unwrap()
+                .is_some_and(|call| call.state == CallState::Settled)
+            {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .expect("a cut caller's call was not settled within the database's deadline");
         assert_eq!(
             live.stored_result("a_caller_that_answers_no_ping").await,
             json!({"type":"ended","stop":"cut","code":"went_away","text":"","seconds":0,"charged":"0","allowance":fixture["allowances"]["one_owner"]})
@@ -1595,12 +1666,8 @@ async fn a_caller_that_resets_its_connection_while_the_service_waits_to_hand_it_
     let logs = Captured::new(Keep::EveryLine);
     let _capturing = logs.start();
     let scenario = async {
-        let live = Live::speaking(
-            Arc::new(Notify::new()),
-            false,
-            vec!["word ".repeat(64 * 1024 / 5); 150],
-        )
-        .await;
+        let word = "word ".repeat(64 * 1024 / 5);
+        let live = Live::speaking(Arc::new(Notify::new()), false, vec![word.clone(); 150]).await;
         let fixture = fixtures();
         let socket = TcpSocket::new_v4().unwrap();
         socket.set_recv_buffer_size(8 * 1024).unwrap();
@@ -1615,12 +1682,16 @@ async fn a_caller_that_resets_its_connection_while_the_service_waits_to_hand_it_
             .send(Message::Binary(vec![0; 48000].into()))
             .await
             .unwrap();
-        let committed = Instant::now();
         caller
             .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
             .await
             .unwrap();
-        tokio::time::sleep_until(committed + LIVE_WRITE_DEADLINE / 2).await;
+        // Once the first word arrives, the words behind it fill both buffers and the service's writer waits on the caller.
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"text","turn":1,"delta":word})
+        );
+        tokio::time::sleep(LIVE_WRITE_DEADLINE / 4).await;
         let MaybeTlsStream::Plain(connection) = caller.get_mut() else {
             panic!("the test connection is plain TCP");
         };

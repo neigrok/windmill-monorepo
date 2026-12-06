@@ -1640,11 +1640,9 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 
 ## Journal
 
-- **Talk on the web is not drawn.** The iPhone's live Talk is drawn in Journal · iOS 03.11P–03.34P with 03.1Pb,
-  03.2Pb and 03.7Pb, worded in [Talk — iOS Journal](ios/journal-talk.md), and built; the finished recording of
-  03.1P–03.8P is 🗄 archived. The web's Talk is still the finished recording, and is not drawn live.
-  `web/public/privacy.html` names OpenAI for Talk without the service's 30 days; it changes with the build that ships
-  live Talk.
+- **Talk · the web band's corners.** 03W draws the band at a 14 px corner and its controls at 10 px, off the radius
+  scale; the build gives the band `surface` (12 px) and its controls `pill`. Redraw
+  the band on the scale's roles.
 - **Talk · the sign-in door's chrome.** 03.12P draws the Shell's room sign-in under an xmark circle with no title and a
   white *Use email instead*; the built door is the Shell's own, as Roadmap's Fork opens it: *Close*, the title *Sign in*
   and the email door in the Shell's brand. Talk's reason over it is as drawn. Redraw 03.12P on the Shell's door, or rule
@@ -1656,8 +1654,6 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 - **Talk · VoiceOver and the open microphone.** A take captures with echo cancellation off (§5.2), so VoiceOver's
   speech can be heard by the microphone and written on the page. The boards announce nothing while a take runs and
   carry its start, last minute and end by haptics. Not checked on a device.
-- **Talk · the store door's sentence.** 04.3P offers Talk with *Windmill keeps no audio.* alone. R-3's second
-  sentence belongs wherever Talk is offered; the board is the subscriptions work's.
 - **Talk · the system's microphone dot.** The Design System's Theme has no `ios/system/orange`, so no board draws
   the dot iOS shows while the microphone is open; the NOTE names it.
 - **Talk · the band without Windmill One.** 03.26P's row 4 and the NOTE say a press without Windmill One opens the
@@ -1737,7 +1733,9 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 - **F34 · Type roles.** Reconcile the journal's unassigned first-run, talk, verdict, nudge,
   week-count and narrow scale styles with the named type ramp.
 - **F36 · Phone tools.** Check the fixed `.journal-tools` rail against the writing measure at
-  narrow widths; reserve space or move the rail so it cannot cover text.
+  narrow widths; reserve space or move the rail so it cannot cover text. Journal · Web 03W.31, 03W.37 and 03W.25 (a
+  1280 window at 200 % zoom) draw the rail over the end of today's lines and the scale strip as it stands; during a
+  take the rail holds Stop alone and covers little.
 - **1j · Today's glyphs.** Web `DayMarker` draws no glyphs for today. Decide whether today draws
   glyphs, a breathing mood pip, on any surface. The motion budget is at most one infinite loop, not a
   requirement to add one.

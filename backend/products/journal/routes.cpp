@@ -3,7 +3,6 @@
 #include "products/journal/adapters/http/EchoApi.h"
 #include "products/journal/adapters/http/JournalApi.h"
 #include "products/journal/adapters/http/NudgeApi.h"
-#include "products/journal/adapters/http/VoiceApi.h"
 
 #include "platform/adapters/http/WriteRoutes.h"
 
@@ -140,14 +139,9 @@ void registerRoutes(drogon::HttpAppFramework& app, const JournalDeps& deps) {
       },
       {drogon::Post});
 
-  // The entitlement is checked before any audio is touched; no vendor wired means a 503.
-  auto voiceApi = std::make_shared<VoiceApi>(deps.transcriber, deps.entitlements, deps.authService, deps.clock);
-  routes.registerHandler(
-      "/v1/journal/transcribe",
-      [voiceApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb) {
-        voiceApi->transcribe(req, std::move(cb));
-      },
-      {drogon::Post});
+  // Talk writes through the AI service's live door: an installed client that still sends a whole take here is told to
+  // update.
+  routes.retire(drogon::Post, "/v1/journal/transcribe");
 }
 
 }

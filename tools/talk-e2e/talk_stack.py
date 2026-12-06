@@ -233,6 +233,8 @@ class Control(http.server.BaseHTTPRequestHandler):
         parts = self.path.strip("/").split("/")
         if len(parts) == 3 and parts[0] == "case" and parts[2] == "state":
             return self.answer(200, self.server.stack.state(parts[1]))
+        if len(parts) == 3 and parts[0] == "case" and parts[2] == "events" and parts[1] in self.server.stack.cases:
+            return self.answer(200, self.server.stack.events_of(self.server.stack.cases[parts[1]]))
         self.answer(404, {"error": "unknown"})
 
     def do_POST(self):
@@ -493,7 +495,7 @@ def main():
     try:
         stack.start()
         stack.suite_began = time.time()
-        code = stack.run_suite(args.command_file, args.client_cwd, {
+        code = stack.run_suite(json.loads(args.command_file.read_text()), args.client_cwd, {
             "WM_TALK_E2E_SERVER": stack.origin, "WM_TALK_E2E_SESSION": str(stack.session_file),
             "WM_TALK_E2E_CONTROL": "http://127.0.0.1:" + str(stack.control_port),
             "WM_TALK_E2E_SENTRY": "http://public@127.0.0.1:" + str(stack.origin_port) + "/1"}, args.suite_seconds)
@@ -525,7 +527,7 @@ def main():
                        "allowance": case.allowance, "faults": case.faults, "resultsRead": case.results,
                        "events": stack.events_of(case), "eventsHold": stack.events_hold(case), "retried": case.retried}
     events_leaked = any(hit["file"] == "events.log" for hit in hits)
-    evidence = {"suiteExit": code, "casesNamed": args.cases, "cases": cases, "leaks": stack.leaks,
+    evidence = {"suiteExit": code, "casesNamed": args.cases, "cases": cases, "leaks": stack.leaks, "removed": stack.removed,
                 "reports": stack.reports, "unexpectedReports": unexpected_reports, "missingReports": missing_reports,
                 "unreadableEnvelopes": stack.unreadable,
                 "passesIssued": len(stack.passes), "callIds": len(secrets_by_kind.get("callId", ())),
@@ -559,8 +561,8 @@ def main():
     if stack.unreadable:
         failures.append(str(stack.unreadable) + " Sentry envelope(s) the stack could not read")
     failures += ["a " + report["operation"] + " report named and not sent" for report in missing_reports]
-    if stack.leaks:
-        failures.append("a backend credential reached the AI service")
+    if stack.leaks or stack.removed:
+        failures.append("the phone sent a backend credential toward the AI service")
     if failures:
         raise SystemExit("the stack's evidence fails: " + "; ".join(failures) + "; see " + str(evidence_path))
     print("the suite and the stack's checks passed; see " + str(evidence_path))

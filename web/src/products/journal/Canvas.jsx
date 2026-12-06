@@ -7,6 +7,7 @@ import { ScaleStrip } from './ScaleStrip.jsx';
 import { PageEchoes } from './echoes/PageEchoes.jsx';
 import { writerTookTheScroll } from './openingGesture.js';
 import { proseRuns } from './links.js';
+import { TalkLine } from './talk/Talk.jsx';
 import { t } from './i18n/index.js';
 import { FORMAT_LOCALE, capitalized } from '../../platform/i18n/index.js';
 
@@ -17,6 +18,18 @@ const SETTLE_FRAMES = 6;   // how long a flight keeps correcting while the canva
 // Every way a writer can take the scroll off the opening canvas. A scroll event is not one of them.
 const GESTURES = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
 
+// Today's page while a take writes it: its text, the words still arriving cut out, as the field holds it and assistive technology
+// reads it; the paint shows them dim.
+function settledText(page) {
+  let text = '';
+  let from = 0;
+  for (const [lo, hi] of page.unsettled) {
+    text += page.text.slice(from, lo);
+    from = hi;
+  }
+  return (text + page.text.slice(from)).trimEnd();
+}
+
 function wordCount(body) {
   const trimmed = body.trim();
   return trimmed ? trimmed.split(/\s+/).length : 0;
@@ -25,17 +38,24 @@ function wordCount(body) {
 const WHY_LINE = t('journal.canvas.scalesWhy');
 const WHY_READ_MS = 2500;
 
-export function Canvas({ focusDate = null, flyTo = null, echoes = null, holdWriter = null }) {
+export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = null }) {
   const {
     today, history, recoveries, loading, firstRun, readState,
-    body, mood, energy, saveState, saveTick,
-    setBody, setMood, setEnergy, scalesInvitation, retireScales,
+    body: typedBody, mood, energy, saveState, saveTick,
+    setBody, setMood, setEnergy, scalesInvitation, retire, settle,
   } = usePages();
+  // While a take runs the page is the one Talk shows, its arriving words in the paint alone; once it ends, its words are lit for as
+  // long as Undo is offered and the page is as the take left it. While Talk holds the page it takes no typing and no scale.
+  const talkPage = talk?.snapshot?.page ?? null;
+  const taking = talk?.running === true && talkPage !== null;
+  const body = taking ? settledText(talkPage) : typedBody;
+  const painted = taking ? talkPage.text : typedBody;
+  const lit = !taking && talk?.snapshot?.offersUndo && talkPage?.passage && talkPage.text === typedBody
+    ? { lo: talkPage.passage[0], hi: talkPage.passage[1] } : null;
+  const holdsPage = loading || talk?.holdsPage === true;
 
   const scrollRef = useRef(null);
   const textareaRef = useRef(null);
-  const bodyRef = useRef(body);
-  bodyRef.current = body;
   const columnRef = useRef(null);
   const openingRef = useRef(true);   // the canvas is still opening — the position is ours to take
   const focusedRef = useRef(false);
@@ -68,22 +88,19 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, holdWrit
     return () => holdCanvas(null);
   }, [holdCanvas]);
 
-  // The rail gets one thing: a write into today. Nothing out there touches the store or the field.
-  useEffect(() => {
-    if (!holdWriter) return undefined;
-    holdWriter((text) => {
-      const written = bodyRef.current;
-      setBody(written ? `${written.replace(/\s+$/, '')} ${text}` : text);
-    });
-    return () => holdWriter(null);
-  }, [holdWriter, setBody]);
+  // Talk hears the room while it is open: it hands over what was typed before Talk writes the page, and a take that opens lifts the
+  // first-run note as a keystroke does.
+  const settleRef = useRef(settle);
+  settleRef.current = settle;
+  const retireRef = useRef(retire);
+  retireRef.current = retire;
+  const driver = talk?.driver ?? null;
+  useEffect(() => driver?.attach({ settle: () => settleRef.current(), takeBegan: () => retireRef.current('placeholder') }), [driver]);
 
   const why = scalesInvitation && mood == null ? WHY_LINE : null;
-  const retireRef = useRef(retireScales);
-  retireRef.current = retireScales;
   useEffect(() => {
     if (!why) return;
-    const timer = setTimeout(() => retireRef.current?.(), WHY_READ_MS);
+    const timer = setTimeout(() => retireRef.current?.('scales'), WHY_READ_MS);
     return () => clearTimeout(timer);
   }, [why]);
 
@@ -97,11 +114,12 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, holdWrit
     // Keep the scroll extent intact while the field collapses for measurement.
     composer.style.minHeight = `${ta.offsetHeight}px`;
     ta.style.height = 'auto';
-    ta.style.height = `${ta.scrollHeight}px`;
+    // The paint holds a take's arriving words, which the field does not.
+    ta.style.height = `${Math.max(ta.scrollHeight, ta.nextElementSibling?.scrollHeight ?? 0)}px`;
     composer.style.minHeight = '';
     widthRef.current = ta.clientWidth;
   };
-  useLayoutEffect(sizeToContent, [body]);
+  useLayoutEffect(sizeToContent, [painted]);
 
   // Taken in a layout effect before paint, and again on every resize: a cold load lays out several times
   // and a position taken while the scroller has no overflow does nothing. Ends when the writer makes a
@@ -257,20 +275,23 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, holdWrit
                 className="journal-input"
                 rows={1}
                 value={body}
-                readOnly={loading}
+                readOnly={holdsPage}
                 aria-busy={loading}
-                onChange={(event) => setBody(event.target.value)}
+                onChange={(event) => { talk?.driver?.dismiss(); setBody(event.target.value); }}
                 placeholder={firstRun ? t('journal.canvas.placeholder') : ''}
                 aria-label={t('journal.canvas.writeToday')}
                 spellCheck
               />
               {/* The field's own glyphs are transparent; these are the ones you read. Same font, same
                   box, same wrapping — so the paint sits exactly on the text the caret is moving through. */}
-              <div className="journal-input-paint" aria-hidden="true"><Prose text={body} inert /></div>
+              <div className="journal-input-paint" aria-hidden="true">
+                <Prose text={painted} inert unsettled={taking ? talkPage.unsettled : []} lit={lit} />
+              </div>
             </div>
+            {talk && <TalkLine talk={talk} />}
             {echoes && <PageEchoes echoes={echoes} day={today} standing={today === standingOn} />}
           </div>
-          <ScaleStrip day={today} mood={mood} energy={energy} onMood={setMood} onEnergy={setEnergy} why={why} />
+          <ScaleStrip day={today} mood={mood} energy={energy} onMood={holdsPage ? ignore : setMood} onEnergy={holdsPage ? ignore : setEnergy} why={why} />
           {firstRun && <p className="journal-privacy">{t('journal.canvas.privacy')}</p>}
         </article>
       </div>
@@ -302,11 +323,16 @@ function DayBlock({ page, born, highlight = null, echoes = null, standing = fals
   );
 }
 
-// The writing, with its links live and the flown-to span lit. Both are ranges over the same text, so
-// one pass of runs settles them together rather than one wrapping the other.
-function Prose({ text, highlight = null, inert = false }) {
-  return proseRuns(text, { highlight }).map((run) => {
-    const painted = run.marked ? <mark className="journal-highlight">{run.text}</mark> : run.text;
+const ignore = () => {};
+
+// The writing, with its links live and the flown-to span lit; under the composer, a take's arriving words dim and its passage lit
+// while Undo is offered. All are ranges over the same text, so one pass of runs settles them together rather than one wrapping the
+// other.
+function Prose({ text, highlight = null, inert = false, unsettled = [], lit = null }) {
+  return proseRuns(text, { highlight, unsettled, lit }).map((run) => {
+    let painted = run.marked ? <mark className="journal-highlight">{run.text}</mark> : run.text;
+    if (run.unsettled) painted = <span className="journal-talk-unsettled">{painted}</span>;
+    if (run.lit) painted = <mark className="journal-talk-lit">{painted}</mark>;
     if (!run.href) return <React.Fragment key={run.lo}>{painted}</React.Fragment>;
     // Under the composer the anchor is paint, not a target: the caret has to be able to land in a URL
     // to fix a typo in it, and a click that opened a tab instead would make that impossible.

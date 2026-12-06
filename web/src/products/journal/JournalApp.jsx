@@ -1,13 +1,13 @@
 // The journal surface — one continuous canvas with on-device search a keystroke away.
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Search, Bell, CalendarRange } from 'lucide-react';
 import { ProductSwitcher } from '../../shell/ProductSwitcher.jsx';
 import { useAuth } from '../../shell/auth/AuthProvider.jsx';
-import { useSignInDoor, useSignInDoorHost } from '../../shell/auth/SignInDoor.jsx';
+import { useSignInDoorHost } from '../../shell/auth/SignInDoor.jsx';
 import { useAppearance } from '../../shell/useAppearance.js';
 import { Canvas } from './Canvas.jsx';
-import { TalkButton } from './talk/TalkButton.jsx';
+import { TalkBand, TalkTool, useTalk } from './talk/Talk.jsx';
 import { SearchOverlay } from './search/SearchOverlay.jsx';
 import { NudgePanel } from './NudgePanel.jsx';
 import { ZoomView } from './zoom/ZoomView.jsx';
@@ -28,7 +28,6 @@ export function JournalApp({ hash }) {
   const [nudgeOpen, setNudgeOpen] = useState(false);
   const [zoomOpen, setZoomOpen] = useState(false);
   const { resolved: theme } = useAppearance();
-  const openSignInDoor = useSignInDoor();
   const lendDoorSkin = useSignInDoorHost();
   const { account: confirmed } = useAuth();
   const account = confirmed?.id ?? null;
@@ -42,9 +41,8 @@ export function JournalApp({ hash }) {
     today, account, covered, onFly: (target) => setFlyTo({ ...target, at: Date.now() }),
   });
   const nudge = useNudge(account);
-  // The canvas lends the rail one write into today and keeps the store to itself.
-  const writeRef = useRef(null);
-  const holdWriter = useCallback((write) => { writeRef.current = write; }, []);
+  // A dialog over the room ends a take as Stop does; while one runs the rail holds Stop alone, so no other tool opens one.
+  const talk = useTalk({ today, covered });
 
   // The hop mark decides the OPENING position only: the entry is a fact about the document, so this
   // answers the same for every render and every remount, and a hop away from it deep-links as usual.
@@ -79,7 +77,7 @@ export function JournalApp({ hash }) {
         focusDate={focusDate}
         flyTo={flyTo}
         echoes={echoes}
-        holdWriter={holdWriter}
+        talk={talk}
       />
       {echoes.marginOpen && <EchoMargin echoes={echoes} page={shownPage} />}
       {!echoes.marginOpen && openPage && <InkFooter echoes={echoes} page={openPage} />}
@@ -88,40 +86,42 @@ export function JournalApp({ hash }) {
       <BackToTonight echoes={echoes} />
       <div className="journal-lamp" aria-hidden="true" />
       <div className="journal-tools">
-        <button
-          type="button"
-          className="journal-tool"
-          onClick={() => setZoomOpen(true)}
-          aria-label={t('journal.app.zoom')}
-          title={t('journal.app.zoomTitle')}
-        >
-          <CalendarRange size={18} strokeWidth={1.9} aria-hidden="true" />
-        </button>
-        {nudge.armed && (
-          <button
-            type="button"
-            className="journal-tool"
-            onClick={() => setNudgeOpen(true)}
-            aria-label={t('journal.app.nudges')}
-            title={t('journal.app.nudges')}
-          >
-            <Bell size={18} strokeWidth={1.9} aria-hidden="true" />
-          </button>
+        {!talk.holdsRail && (
+          <>
+            <button
+              type="button"
+              className="journal-tool"
+              onClick={() => setZoomOpen(true)}
+              aria-label={t('journal.app.zoom')}
+              title={t('journal.app.zoomTitle')}
+            >
+              <CalendarRange size={18} strokeWidth={1.9} aria-hidden="true" />
+            </button>
+            {nudge.armed && (
+              <button
+                type="button"
+                className="journal-tool"
+                onClick={() => setNudgeOpen(true)}
+                aria-label={t('journal.app.nudges')}
+                title={t('journal.app.nudges')}
+              >
+                <Bell size={18} strokeWidth={1.9} aria-hidden="true" />
+              </button>
+            )}
+            <button
+              type="button"
+              className="journal-tool journal-search-open"
+              onClick={() => setSearchOpen(true)}
+              aria-label={t('journal.app.search')}
+              title={t('journal.app.searchTitle')}
+            >
+              <Search size={18} strokeWidth={1.9} aria-hidden="true" />
+            </button>
+          </>
         )}
-        <button
-          type="button"
-          className="journal-tool journal-search-open"
-          onClick={() => setSearchOpen(true)}
-          aria-label={t('journal.app.search')}
-          title={t('journal.app.searchTitle')}
-        >
-          <Search size={18} strokeWidth={1.9} aria-hidden="true" />
-        </button>
-        <TalkButton
-          onTranscript={(text) => writeRef.current?.(text)}
-          onNeedSignIn={openSignInDoor}
-        />
+        <TalkTool talk={talk} />
       </div>
+      <TalkBand talk={talk} today={today} />
       {/* Told which account they read, which is also which device scope they may open. */}
       <SearchOverlay
         open={searchOpen}

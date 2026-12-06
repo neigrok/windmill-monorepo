@@ -194,7 +194,7 @@ def main():
     try:
         stack.start()
         if args.command_file:
-            code = stack.run_suite(args.command_file, args.client_cwd, {
+            code = stack.run_suite(json.loads(args.command_file.read_text()), args.client_cwd, {
                 "WM_COACH_E2E_SERVER": "http://127.0.0.1:" + str(stack.origin_port), "WM_COACH_E2E_SESSION": str(stack.session_file),
                 "WM_COACH_E2E_EMAIL": stack.account.email, **({"WM_COACH_E2E_WEB": stack.web_origin} if stack.web_origin else {})},
                 args.suite_seconds)

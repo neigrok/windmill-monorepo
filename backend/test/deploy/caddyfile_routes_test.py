@@ -45,7 +45,7 @@ class CaddyfileRoutesTest(unittest.TestCase):
                     self.send_header("Sec-WebSocket-Accept", accept)
                     self.send_header("Sec-WebSocket-Protocol", "wm-live.v1")
                     self.end_headers()
-                    body = b'{"type":"started"}'
+                    body = json.dumps({"cookie": self.headers.get("Cookie"), "protocol": self.headers.get("Sec-WebSocket-Protocol")}).encode()
                     self.wfile.write(bytes([0x81, len(body)]) + body)
                     self.wfile.flush()
                     return
@@ -313,14 +313,15 @@ class CaddyfileRoutesTest(unittest.TestCase):
         self.assertTrue(errors, logs)
         self.assertTrue(all("request" not in entry for entry in errors))
 
-    def test_ai_websocket_upgrade_and_frame_pass_through(self):
+    # A browser's upgrade carries the session cookie, as every same-origin WebSocket does; the AI service never sees it.
+    def test_ai_websocket_upgrade_and_frame_pass_through_and_the_session_cookie_stays_behind(self):
         port = self.edge("0.0.0.0/0 ::/0")
         context = ssl._create_unverified_context()
         with socket.create_connection(("127.0.0.1", int(port)), timeout=5) as connection:
             with context.wrap_socket(connection, server_hostname="app.localhost") as stream:
-                stream.sendall((f"GET /v1/calls/example/transcription HTTP/1.1\r\nHost: app.localhost:{port}\r\n"
+                stream.sendall((f"GET /v1/calls/example/transcription?label=talk HTTP/1.1\r\nHost: app.localhost:{port}\r\n"
                     "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n"
-                    "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                    "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nCookie: wm_session=browser-session-canary\r\n"
                     "Sec-WebSocket-Protocol: wm-live.v1,wm-pass.v1.test.canary.signature\r\n\r\n").encode())
                 response = b""
                 while b"\r\n\r\n" not in response:
@@ -328,12 +329,14 @@ class CaddyfileRoutesTest(unittest.TestCase):
                 headers, frame = response.split(b"\r\n\r\n", 1)
                 self.assertIn(b" 101 ", headers)
                 self.assertIn(b"sec-websocket-protocol: wm-live.v1", headers.lower())
-                while len(frame) < 20:
+                while len(frame) < 2 or len(frame) < 2 + frame[1]:
                     chunk = stream.recv(4096)
                     if not chunk:
                         break
                     frame += chunk
-                self.assertEqual(frame, b'\x81\x12{"type":"started"}')
+                self.assertEqual(frame[0], 0x81)
+                self.assertEqual(json.loads(frame[2:2 + frame[1]]),
+                                 {"cookie": None, "protocol": "wm-live.v1,wm-pass.v1.test.canary.signature"})
 
 
 if __name__ == "__main__":

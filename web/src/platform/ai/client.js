@@ -1,11 +1,15 @@
 import { waitFor } from '../agent/runtime.js';
 import { validateEvent, validateAllowance, validateRefusal, validatePassRefusal, PassRefusal, TransportFailure } from './wire.js';
+import { AiLiveConnection, LiveEnd } from './live.js';
 import { captureError } from '../../telemetry/sentry.js';
 
 const TRANSIENT = new Set(['busy', 'paused', 'rate_limited', 'concurrency_exhausted', 'accounting_unavailable', 'provider_unavailable']);
 const DEFECTS = new Set(['invalid_request', 'too_large', 'provider_rejected', 'funding_required', 'conflict', 'call_unknown', 'invalid-answer', 'untrusted-origin', 'unsupported-media-type']);
 const uncertain = new Set(['busy', 'accounting_unavailable']);
 const AFTER_LOSS = new Set(['rate_limited', 'busy', 'accounting_unavailable']);
+const CALL_ID = /^[A-Za-z0-9_-]{22,64}$/;
+// What the result door's refusals say of a live session: still open, its result gone, or a session it does not know.
+const LIVE_STATES = { conflict: 'open', result_gone: 'gone', call_unknown: 'unknown' };
 
 async function untilStopped(signal, operation) {
   if (!signal) return await operation();
@@ -24,22 +28,31 @@ async function untilStopped(signal, operation) {
 }
 
 export class AiClient {
-  constructor({ transport, telemetry, now = () => performance.now(), wait = waitFor, connected = () => globalThis.navigator?.onLine !== false, client = 'web' }) {
-    Object.assign(this, { transport, now, wait, connected, client });
-    // A failure carries the error that raised it, where there is one, for the reporter to scrub and keep.
-    this.telemetry = { failure: (operation, error) => {
+  constructor({ transport, telemetry, now = () => performance.now(), wait = waitFor, connected = () => globalThis.navigator?.onLine !== false, client = 'web', timers = globalThis }) {
+    Object.assign(this, { transport, now, wait, connected, client, timers });
+    // A failure carries the error that raised it, where there is one, for the reporter to scrub and keep, and for a live session what failed.
+    this.telemetry = { failure: (operation, error, kind) => {
       try {
-        if (telemetry) telemetry.failure(operation, error);
-        else captureError('ai', operation, '', '/coach');
+        if (telemetry) telemetry.failure(operation, error, kind);
+        else captureError('ai', operation, '', '/coach', kind ? { failure_kind: kind } : {});
       } catch { /* Reporting cannot interrupt the call. */ }
     } };
     this.generation = 0;
     this.pass = null;
     this.passTask = null;
     this.uploads = new Set();
+    this.connections = new Set();
   }
 
-  clearPass() { this.generation++; this.pass = null; this.passTask = null; this.uploads.clear(); }
+  // The seat changed: no pass, upload or live session of the seat before outlives it.
+  clearPass() {
+    this.generation++; this.pass = null; this.passTask = null; this.uploads.clear();
+    for (const connection of this.connections) connection.close();
+    this.connections.clear();
+  }
+
+  // A pass kept from before states the plan the seat held then: the next ask fetches a new one, and nothing under way is fenced.
+  forgetPass() { this.pass = null; this.passTask = null; }
 
   // `asking` says the pass is for a question not yet sent, the one request a signed-out seat's installation is issued for.
   async credential(use, version, generation, force = false, signal, asking = false) {
@@ -107,6 +120,93 @@ export class AiClient {
     }
   }
 
+  // A live session of transcription under a use (AI service §6.6), opened under `callId` with the pass as its subprotocol: `started` with its
+  // connection, the door's first `failed`, a refusal before the door was reached (`refused`), a door never opened (`lost`), or one that
+  // opened and was lost before its first message (`dropped`). A browser cannot read why an upgrade failed, so a failed one is tried once more
+  // under a new pass (journal-talk.md §4), and a second is reported as `upgrade`, as the iPhone reports its second 401. `signal` and a
+  // seat change cancel it, and cancel nothing once it has opened.
+  async openLive({ callId, use, version, label, liveness, signal }) {
+    if (!CALL_ID.test(callId)) return { kind: 'refused', failure: this.liveDefect('invalid_request') };
+    for (const connection of this.connections) if (connection.finished) this.connections.delete(connection);
+    const generation = this.generation;
+    const cancelled = { kind: 'lost', loss: 'cancelled' };
+    for (let attempt = 0; ; attempt++) {
+      let pass;
+      try { pass = await this.credential(use, version, generation, attempt > 0, signal); }
+      catch { return cancelled; }
+      if (pass.failure) return pass.failure.source === 'transport' ? { kind: 'lost', loss: 'offline' } : { kind: 'refused', failure: pass.failure };
+      let socket;
+      try { socket = await this.transport.live(`/v1/calls/${callId}/transcription?label=${encodeURIComponent(label)}`, pass, { signal }); }
+      catch (error) {
+        if (generation !== this.generation || error?.code === 'stopped') return cancelled;
+        if (error?.code === 'offline') return { kind: 'lost', loss: 'offline' };
+        if (error?.code === 'refused' && attempt === 0) continue;
+        if (error?.code === 'refused') {
+          this.telemetry.failure('ai-live', undefined, 'upgrade');
+          return { kind: 'lost', loss: 'refused' };
+        }
+        return { kind: 'refused', failure: this.liveDefect('invalid-answer') };
+      }
+      if (generation !== this.generation || signal?.aborted) {
+        socket.close();
+        return cancelled;
+      }
+      const connection = new AiLiveConnection({ socket, callId, liveness, now: this.now, timers: this.timers,
+        report: (kind) => this.telemetry.failure('ai-live', undefined, kind) });
+      this.connections.add(connection);
+      const stop = () => connection.close();
+      signal?.addEventListener('abort', stop, { once: true });
+      const opening = await connection.opening;
+      signal?.removeEventListener('abort', stop);
+      if (opening.kind !== 'started') this.connections.delete(connection);
+      if (generation !== this.generation || (opening.kind === 'dropped' && opening.loss === 'cancelled')) return cancelled;
+      return opening;
+    }
+  }
+
+  // A live session's result (§6.6): its last message once settled, or what the result door's refusal says of it, `open`, `gone` or `unknown`.
+  // A read that failed any other way is `unread`, a defect among them reported.
+  async liveResult({ callId, use, version }) {
+    if (!CALL_ID.test(callId)) {
+      this.telemetry.failure('ai-call', undefined, 'wire');
+      return { kind: 'unread' };
+    }
+    const generation = this.generation;
+    let refreshed = false;
+    try {
+      while (true) {
+        const pass = await this.credential(use, version, generation, refreshed);
+        if (pass.failure) return { kind: 'unread' };
+        const response = await this.transport.request({ method: 'GET', path: `/v1/calls/${callId}/result`, pass });
+        if (generation !== this.generation) return { kind: 'unread' };
+        if (response.status === 200) {
+          let end;
+          try { end = new LiveEnd(response.body); }
+          catch (error) {
+            this.telemetry.failure('ai-call', error, 'wire');
+            return { kind: 'unread' };
+          }
+          if (!end.isKnown(new Set([...LiveEnd.failures, ...LiveEnd.refusals]))) this.telemetry.failure('ai-call', undefined, 'code');
+          return { kind: 'answered', end };
+        }
+        validateRefusal(response.body, response.status);
+        const code = response.body.code;
+        if (code === 'pass_expired' && !refreshed) { refreshed = true; continue; }
+        if (Object.hasOwn(LIVE_STATES, code)) return { kind: LIVE_STATES[code] };
+        if (DEFECTS.has(code) || code.startsWith('pass_')) this.telemetry.failure('ai-call', undefined, 'refusal');
+        return { kind: 'unread' };
+      }
+    } catch (error) {
+      if (error instanceof TransportFailure && error.code === 'invalid-answer') this.telemetry.failure('ai-call', error, 'wire');
+      return { kind: 'unread' };
+    }
+  }
+
+  liveDefect(code) {
+    this.telemetry.failure('ai-live', undefined, 'wire');
+    return { source: 'wire', code, admission: 'none', allowance: null };
+  }
+
   failure(source, code, admission, allowance = null, error = undefined) {
     if (DEFECTS.has(code) || code?.startsWith('pass_') || code === 'picture_gone' || (source === 'transport' && code !== null)) this.telemetry.failure('ai-call', error);
     return { failure: { source, code, admission, allowance } };
@@ -171,7 +271,7 @@ export class AiClient {
         const retrySignal = started === null ? undefined : signal;
         started ??= this.now();
         preparation = false;
-        try { response = await this.transport.request({ method: read ? 'GET' : 'PUT', path, body: read ? undefined : body, pass, signal: retrySignal, timeoutMs: Math.max(1, started + 1_200_000 - this.now()) }); }
+        try { response = await this.transport.request({ method: read ? 'GET' : 'PUT', path, body: read ? undefined : body, pass, signal: retrySignal, events: true, timeoutMs: Math.max(1, started + 1_200_000 - this.now()) }); }
         catch (error) {
           if (error instanceof TransportFailure && error.code === 'stopped') throw error;
           promote('possible'); uncertainDispatch = true;

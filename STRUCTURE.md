@@ -11,7 +11,7 @@ backend/                    C++20 modular monolith
     ai_passes/              optional Ed25519 pass issuer for the AI service
   products/
     roadmap/                tree domain, its sync engine binding and roadmap adapters
-    journal/                pages, nudges, voice and echoes
+    journal/                pages, nudges and echoes
     gym/                    training log, routines, Coach and gym adapters
     probe/                  the sync engine's test-only product; linked into tests and
                             windmill_server_probe, never into windmill_server

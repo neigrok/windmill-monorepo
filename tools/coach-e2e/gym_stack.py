@@ -211,7 +211,7 @@ class GymOrigin(Origin):
 
 class GymStack(LocalStack):
     def __init__(self, args):
-        super().__init__(args.scratch, args.database_prefix, args.backend_binary, args.ai_binary, args.ports, args.database_port)
+        super().__init__(args.scratch, args.database_prefix, args.backend_binary, args.ai_binary, args.ports)
         self.args = args
         self.backend_port, self.ai_port, self.provider_port, self.internal_port, self.origin_port = args.ports
         self.account = Account("gym-coach-" + secrets.token_hex(4) + "@example.com")
@@ -266,7 +266,7 @@ class GymStack(LocalStack):
         backend = (self.scratch / "backend.log").read_text(errors="replace")
         names = [event["name"] for event in self.events]
         coach = sorted(name for name in set(names) if name in ("coach_turn", "coach_ability", "gym_ask_started", "gym_ask_outcome", "gym_proposal_outcome"))
-        return {"leaks": self.leaks, "sessionLogged": self.account.token in logs, "passLogged": any(value in logs for value in self.passes),
+        return {"leaks": self.leaks, "removed": self.removed, "sessionLogged": self.account.token in logs, "passLogged": any(value in logs for value in self.passes),
                 "credentialLogged": any(value in logs for value in self.credentials),
                 "writtenLogged": sorted(kind for kind, values in WRITTEN.items() if any(value in products for value in values)),
                 "emailLogged": self.account.email in products, "unreadableEnvelopes": self.unreadable,
@@ -277,11 +277,12 @@ class GymStack(LocalStack):
                 "turnRoutes": sum(1 for request in self.requests if "/v1/gym/coach/" in request),
                 "reports": self.reports, "coachEvents": {name: names.count(name) for name in coach}}
 
-    # The run fails on anything exposed, on a story that did not run, and on any Sentry report: no case of the suite causes
-    # one, so each the phone sent, or one the stack could not read, is a failure the run found.
+    # The run fails on anything exposed, a credential the origin took off an upgrade among them, since the phone sends none
+    # to the AI service, on a story that did not run, and on any Sentry report: no case of the suite causes one, so each
+    # the phone sent, or one the stack could not read, is a failure the run found.
     @staticmethod
     def fails(evidence):
-        exposed = (evidence["leaks"] or evidence["sessionLogged"] or evidence["passLogged"] or evidence["credentialLogged"]
+        exposed = (evidence["leaks"] or evidence["removed"] or evidence["sessionLogged"] or evidence["passLogged"] or evidence["credentialLogged"]
                    or evidence["writtenLogged"] or evidence["emailLogged"])
         ran = evidence["passesSigned"] and evidence["pictures"] and evidence["shares"] and evidence["resultReads"] and not evidence["turnRoutes"]
         reported = evidence["reports"] or evidence["unreadableEnvelopes"]
@@ -296,7 +297,6 @@ def main():
     parser.add_argument("--command-file", type=Path, help="the suite's command, a JSON argv array; with none the stack serves until it is stopped")
     parser.add_argument("--client-cwd", type=Path, default=ROOT)
     parser.add_argument("--database-prefix", default="wm_coach_gym_")
-    parser.add_argument("--database-port", type=int, default=5432, help="the local Postgres's port, on its /tmp socket")
     parser.add_argument("--ports", type=int, nargs=5, default=[8402, 8403, 8404, 8405, 8406],
                         help="backend, AI service, provider, AI service internal, the phone's origin")
     parser.add_argument("--suite-seconds", type=int, default=2400, help="the longest the suite may run, or the stack serve")
@@ -308,7 +308,7 @@ def main():
         stack.start()
         if args.command_file:
             sentry = "http://public@127.0.0.1:" + str(stack.origin_port) + "/1"
-            code = stack.run_suite(args.command_file, args.client_cwd, {
+            code = stack.run_suite(json.loads(args.command_file.read_text()), args.client_cwd, {
                 "WM_COACH_E2E_SERVER": "http://127.0.0.1:" + str(stack.origin_port), "WM_COACH_E2E_SESSION": str(stack.session_file),
                 "WM_COACH_E2E_SENTRY": sentry, "WM_ANONYMOUS_COACH_SERVER": "http://127.0.0.1:" + str(stack.origin_port),
                 "WM_GYM_E2E_SENTRY": sentry},

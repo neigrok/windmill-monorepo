@@ -2,11 +2,10 @@
 
 #include "products/journal/ports/Curator.h"
 #include "products/journal/ports/Embedder.h"
-#include "products/journal/ports/Transcriber.h"
 
 namespace wm {
 
-// Unwired models make echo derivation a no-op and transcription answer 503.
+// Unwired models make echo derivation a no-op.
 struct NullCurator : Curator {
   bool configured() const override { return false; }
   std::string version() const override { return "none"; }
@@ -18,14 +17,6 @@ struct NullEmbedder : Embedder {
   bool configured() const override { return false; }
   std::string version() const override { return "none"; }
   std::vector<std::vector<float>> embed(const std::vector<std::string>&) override { return {}; }
-};
-
-struct NullTranscriber : Transcriber {
-  bool configured() const override { return false; }
-  void transcribe(const UserId&, const std::string&, const std::string&,
-                  std::function<void(Transcription)> done) override {
-    done(Transcription::failed());
-  }
 };
 
 }

@@ -13,8 +13,10 @@ the iPhone app holds the microphone capture (§5.2), the microphone's permission
 that runs a take over them (§5), with the probe app's pause recorder recording frame energies for the floor's revision
 (§12). The journal room runs the driver and draws Talk from its design: the bar's Talk and Stop, the Talk line and the
 band (§6), and recovers a mark a take left standing (§5.6) when the room opens or comes back, when the journal's scope
-is pulled whole and when a take ends with its mark standing; nothing else is built. On the web Talk is a finished
-recording sent to the backend's `POST /v1/journal/transcribe`
+is pulled whole and when a take ends with its mark standing. The web runs Talk the same way (§7): its journal domain
+runs every story of §9, the browser captures through an audio worklet, a driver runs a take in one tab, and the journal
+room draws the rail's Talk and Stop, the Talk line and the band from the web's design. The backend's
+`POST /v1/journal/transcribe` is retired, and the backend holds no transcriber
 ([journal architecture](../../backend/products/journal/ARCHITECTURE.md)).
 The build order lives in the Journal Talk roadmap tree, which the dogfood tree
 (`t_9362d9bc883e0a1e`) opens from the node `journal-talk`.
@@ -89,8 +91,9 @@ person is told. Then the retirement of the backend's transcription route.
   (Coach engine INV-1).
 - Talk's use is `journal.talk`, version 1.
 - The live connection sends the pass as `Authorization: Bearer` on the iPhone and as the second
-  offered subprotocol in a browser, beside `wm-live.v1`. It sends no cookie and no installation
-  credential.
+  offered subprotocol in a browser, beside `wm-live.v1`. It sends no installation credential, and
+  no cookie where it can choose: a browser's upgrade carries the session cookie, as every
+  same-origin WebSocket does, and the proxy removes it before the AI service (AI service §6.1).
 
 ## §4 Who may talk
 
@@ -123,22 +126,28 @@ both together and reads the rows once both have answered. It stops at the first 
   time it is Busy.
 - Presses made while a check runs share it: one set of reads, one question for the microphone, one
   answer.
+- Signed in by the shell but with no account yet bound to the device's copy is no row: the press
+  waits for it, as §5.1 step 1 says. Signed out is the shell's to say.
 - The live door's codes in this table arrive once a take has opened, after the microphone's
   permission was given; they are the same rows, told during the take.
 - On the iPhone a refused upgrade yields its status and no reason: a 401 fetches a new pass and
   tries once more, a second 401 is a defect, and no other status is tried again. A browser cannot
   read even that, so it fetches a new pass and tries once more for any failed upgrade.
-- Wherever Talk is offered, the product says that Windmill keeps no audio and that the service that
-  writes it down keeps it for 30 days. The microphone permission text says the same. Neither names a
-  provider; the privacy page does. (R-3; AI service R-11) The AI service calls one provider and has
-  no fallback, so the sentence has one provider to be true of.
+- Talk says nothing on screen about the audio. The privacy policy says that Windmill keeps no audio,
+  names the service that writes it down and says how long that service keeps what Talk sends it.
+  The microphone permission text says only what Talk uses the microphone for. (R-18; AI service
+  R-11) The AI service calls one provider and has no fallback, so the privacy policy has one
+  provider to name.
 
 ## §5 The take
 
 ### §5.1 Open
 
-1. The device checks §4's states. The room saves the page first, so the take reads the page the
-   person sees.
+1. The room saves the page first, so the take reads the page the person sees. The press then waits
+   until the journal's scope has been pulled whole since the app or the page started, so a page
+   another device wrote is the take's head; the head is read only after. While it waits, Talk shows
+   what connecting shows, and nothing new is drawn. A wait with no connection, or none within
+   `OPEN_WAIT`, is Offline. Then the device checks §4's states.
 2. It mints a `callId`, writes the mark, and opens the live door,
    `GET /v1/calls/{callId}/transcription?label=talk`. A mark still standing from an earlier take is
    replaced in that write and its recovery ends: the page keeps the words it has.
@@ -302,7 +311,8 @@ refused one.
 
 When the journal room opens or returns to the foreground with no take in memory, or a take ends
 with its mark standing, and a mark exists, the device recovers it, once it has pulled the journal's
-scope whole. A recovery never starts while a take is in memory and has not ended, nor while one is under way, nor while
+scope whole since the app or the page started: a copy stored before then may hold a page another
+device has changed since. A recovery never starts while a take is in memory and has not ended, nor while one is under way, nor while
 the phone's account is changing or the room is held for it, a discard of a closed account owed among them.
 
 - A mark whose day is no longer today, by the phone's offset at that step, or that names no session,
@@ -344,7 +354,8 @@ the phone's account is changing or the room is held for it, a discard of a close
 
 What a person sees on the iPhone is built from [Journal Talk's design](../design/ios/journal-talk.md)
 and its boards, marked ✅ Ready for dev. A refusal is said in the room's band, in one sentence, never
-in a sheet or an alert. (R-12)
+in a sheet or an alert. (R-12) While a take runs the Talk line is its icon alone; its state is given
+to the screen reader and written nowhere on screen. (R-19)
 
 The design MUST draw, for the iPhone and the web: connecting; listening with words arriving;
 unsettled words told apart from settled ones; ending; the last minute; Undo of a take; a take that
@@ -353,19 +364,28 @@ each at the largest text.
 
 ## §7 The web
 
-The web's Talk moves to the same behaviour after the iPhone's (R-6).
+The web's Talk behaves as the iPhone's (R-6), drawn from [its web design](../design/web/journal-talk.md).
 
-- It captures with an audio worklet, converts to the door's format in the browser, and runs the same
-  domain code against the same stories.
-- A take runs in one tab. The tab takes a browser lock named for the day's page before it writes
-  the mark, and another tab shows Talk as running elsewhere and takes no typing on that page.
-- Once the web's bundle has moved, `POST /v1/journal/transcribe` answers `410`
-  `client-update-required`, as gym's retired routes do, and a bundle that still calls it reloads.
-  The backend's transcriber, its voice ration, its provider key and their configuration are then
-  deleted (AI service I-8).
-- The web's held recording, its Download and its retry of a refused take retire with the route.
-- Should the web's move not land before the backend's transcription model shuts down on
-  2027-02-26, Talk on the web is off from that day until it does.
+- It captures with an audio worklet (`web/src/products/journal/talk/pcmFrames.worklet.js`), converts to the door's
+  format in the browser, and runs the same domain code against the same stories
+  (`web/test/products/journal/domain/talk.test.js`). The microphone is asked for only once every check of §4 has
+  passed, and the audio context is made in the press, the gesture a browser lets it start in.
+- A take runs in one tab. The tab takes a Web Lock named for the day's page before it writes the mark, and holds it
+  until the take has ended and its own recovery of the mark with it; a recovery and an Undo in a tab that runs no take
+  hold it too. Another tab shows Talk as running elsewhere, takes no typing on that page while the lock is held, offers
+  no Undo, recovers nothing, and recovers once the lock is let go. A press or an Undo in a tab that cannot take the lock
+  is busy; the press lets the microphone go, and the Undo writes nothing.
+- The journal's scope counts as pulled whole since the page loaded only by a pull asked after the page's sync engine
+  started, its own or the leader tab's, which tells every tab (engine.md §7.8, §7.9); a cursor stored before it does
+  not count.
+- A browser cannot ping. It notices a live session that died silently by its backlog alone, a send still unsent after
+  `LIVENESS`, until the live door sends a heartbeat (roadmap node `live-door-heartbeat-a-browser-can-read`).
+- The screen is kept awake while a take runs, where the browser offers a wake lock. Escape stops a take from anywhere
+  in the room; the tab hidden ends it (`background`).
+- Words not yet settled are drawn on the page's paint layer and are not part of the field, so assistive technology
+  reads the settled page; the Talk line says its state as a label.
+- `POST /v1/journal/transcribe` answers `410` `client-update-required` before authentication, as gym's retired routes
+  do. The backend holds no transcriber, voice ration or provider key (AI service I-8).
 
 ## §8 What the backend does
 
@@ -403,24 +423,33 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
   - `journal_talk_ended`, with how it ended (or that a change of account forgot it), its code, its length in
     seconds as a bucket, its turns, the commits it sent, its bridges and its failed reads of the page as counts, and
     what began each bridge;
-  - `journal_talk_undone`;
+  - `journal_talk_undone`, with what the Undo did: took the take's words off the page, or not, and why; on the web, `busy`
+    where another tab's take held today's page;
+  - `journal_talk_cancelled`, the web's, for a press the person lets go with Stop or Escape before its take opens, with
+    the step it was at: waiting for the journal's copy, the check of the account, or the browser's question on the
+    microphone; a press the tab's hiding, the room's leaving or a change of seat lets go tells nothing;
+  - `journal_talk_band`, for the band's action: the iPhone's Update and Open Settings, the web's Reload and Start (the
+    press a browser that wants one more asks for); a band dismissed tells nothing;
   - `journal_talk_recovered`, once the store has said whether it took the last step's saves, with how the recovery
     ended and, as counts, the mark's sessions, those whose words were stepped, those whose result was gone or unknown,
     and its writes of the page;
   - `journal_talk_recovery_waiting`, once a process a reason, while a mark stands, the device is signed in and no
     recovery has begun: the journal's scope not yet whole, or a session the server does not take.
-- The web's present `journal_talk_take` and `journal_talk_retry` retire with its held recording.
 - Sentry, under static names: `ai-pass`, `ai-call` and, for the live door, `ai-live`, as the AI
-  client reports them; `subscription_read` for a subscription read that failed as no one expects;
+  client reports them, a live socket lost with no last message never among them: the take counts it as a bridge's
+  cause; `subscription_read` for a subscription read that failed as no one expects;
   `journal-talk-access` for a defect at the press that its read has not already reported, and for
   an AI door the client could not read while the backend answered; `journal-talk-capture` for a
   microphone or conversion failure; `journal-talk-save` for a save of a take or a recovery refused or
   failed, `journal-talk-read` for a take's or a recovery's read of the page that failed, and
   `journal-talk-send` for audio a take could not send; `journal-talk-recover` for a result that could
   not be read as it should have been, among them a session that said `started` on this device whose
-  result stands unknown or gone, and for typing that could not be saved before a recovery's answer. A
-  refused upgrade of the live door that the client does not read as a defect is `api_request_failed` with its status
-  on `/v1/calls`; a 400, a redirect or a second 401 is an `ai-live` report. A guarded save that found the page changed
+  result stands unknown or gone, and for typing that could not be saved before a recovery's answer. On
+  the iPhone a refused upgrade of the live door that the client does not read as a defect is `api_request_failed` with
+  its status on `/v1/calls`, and a 400, a redirect or a second 401 is an `ai-live` report. A browser cannot read an
+  upgrade's status: the web's client tries a refused upgrade once more, reports a second as `ai-live` (`upgrade`), and
+  reads it as a lost connection, which ends a take that never opened as busy, told with the code `upgrade_refused`. A
+  guarded save that found the page changed
   is a refused save. A refusal a person can act on is an
   event and never an Issue.
 - Each surface lists these in its observability document, and the iPhone's telemetry allowlist
@@ -447,13 +476,12 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 
 ## §12 Gaps this build closes
 
-- The web never marks a page `spoken`, though the journal's architecture says it does.
-- The web's copy says no audio is kept anywhere, which the provider's 30 days makes untrue.
 - The floor of §5.2 as written stops counting speech once no whole quiet second is in the last ten.
   It is revised from recordings (roadmap node `m2-revise-the-pause-floor`).
-
-The build makes false, and corrects in the same change, the sync engine's line that transcription
-stays a backend route and the journal architecture's account of Talk.
+- The iPhone's press reads the take's head without waiting for a pull since launch, and its recovery
+  counts the journal's scope whole by the clean checkpoint of a stored cursor, which a pull before
+  the launch leaves standing: neither meets §5.1 step 1 or §5.6 yet (roadmap node
+  `iphone-talk-never-writes-over-an-unsynced-page`).
 
 ## §13 Rulings
 
@@ -461,7 +489,7 @@ stays a backend route and the journal architecture's account of Talk.
 |---|---|---|
 | R-1 | Whether words appear while a person speaks | They do. The approved boards for a finished recording are replaced. (2026-11-17) |
 | R-2 | How long one take may run | 10 minutes. (2026-11-17) |
-| R-3 | What Talk says about the audio | "Windmill keeps no audio. The service that writes it down keeps it for 30 days." No provider is named where Talk is offered. (2026-11-17) |
+| R-3 | What Talk says about the audio | Replaced by R-18. (2026-11-17, replaced 2026-12-05) |
 | R-4 | Talk signed out | The button is shown and opens sign-in. Brand canon's rule that Windmill One is never shown signed out takes this exception. (2026-11-17) |
 | R-5 | The app leaves the foreground during a take | The take ends and its words stay. Talk never records in the background. (2026-11-17) |
 | R-6 | The web's Talk | The same behaviour through the AI service, built after the iPhone's and before the backend's transcription model shuts down on 2027-02-26. (2026-11-17) |
@@ -476,3 +504,6 @@ stays a backend route and the journal architecture's account of Talk.
 | R-15 | The journal room is left, or a sheet covers it, during a take | The take ends as Stop ends it and its words stay; Talk listens only while its Stop is on screen. (2026-11-30) |
 | R-16 | A recovery's answer arrives while the page is being edited | Unsaved typing is saved first and wins; a recovery's write is read into the editor at once, the caret keeping its place in the text. (2026-11-30) |
 | R-17 | A first press of Talk on a first run | A press that begins a take lifts the first-run notes, as the first keystroke does; one refused, or ended at once, retires nothing, and a sheet it opens lifts the ink notes as any sheet does. (2026-12-01) |
+| R-18 | What Talk says about the audio | Nothing, on any surface: "Windmill keeps no audio. The service that writes it down keeps it for 30 days." leaves the product. The privacy policy says it and names the service. The microphone permission text says only what Talk uses the microphone for: "Talk uses the microphone to write what you say on today’s page." (2026-12-05) |
+| R-19 | What the Talk line shows while a take runs | Its icon alone: the spinner while connecting and finishing, the level while listening, dim while a connection is bridged. No word stands on it; its state is given to the screen reader, as the line's accessibility label, and never written on screen. A refusal, and a take that ended by itself, keep their one sentence in the band (R-12). (2026-12-05) |
+| R-20 | The web's live Talk | Its boards, Journal · Web 03W, are approved, with "Talk is part of Windmill One." on the web as R-13 says it on the iPhone, the web's own wordings, Escape stopping a take, and a screen wake lock held while a take runs. (2026-12-05) |

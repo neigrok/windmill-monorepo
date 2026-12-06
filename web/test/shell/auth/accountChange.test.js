@@ -267,14 +267,14 @@ test('a product hook that throws is asked of as one that says nothing, and each 
 
 test('a product whose sign-out notice or whose words\' steps throw is heard as one that says nothing there, and each throw reports the question it was asked', async () => {
   const thrown = new Error('the product chunk did not load');
-  const notice = { line: 'A recording waiting in Talk will be discarded.', download: { label: 'Download recording' } };
+  const notice = { line: 'A draft only this tab holds will be discarded.', download: { label: 'Download draft' } };
   const steps = [];
   const broken = { id: 'broken', signOutNotice: () => { throw thrown; },
     sync: { signInWords: async () => ({ title: 'Add?', onStep: () => { throw thrown; } }) } };
-  const talking = { id: 'talking', signOutNotice: () => notice,
+  const drafting = { id: 'drafting', signOutNotice: () => notice,
     sync: { signOutWords: async () => ({ title: 'Sign out?', onStep: (step) => steps.push(step) }) } };
   const reported = [];
-  const questions = new ProductQuestions([broken, talking, { id: 'quiet', signOutNotice: () => null }],
+  const questions = new ProductQuestions([broken, drafting, { id: 'quiet', signOutNotice: () => null }],
     (question, error) => reported.push([question, error]));
   const notices = questions.signOutNotices();
   const signIn = await questions.signInWords({}, { kind: 'signed-out', product: 'broken', count: {}, counted: [] });

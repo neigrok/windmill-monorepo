@@ -268,9 +268,6 @@ TEST(write_http_ai_allowance_and_funding_refusals_keep_their_codes_without_issue
     drogon::HttpStatusCode status = drogon::k503ServiceUnavailable;
   };
   std::vector<Refusal> refusals{
-      {"journal.POST.v1.journal.transcribe", "voice_unavailable"},
-      {"journal.POST.v1.journal.transcribe", "voice_busy"},
-      {"journal.POST.v1.journal.transcribe", "voice_ration_spent", drogon::k429TooManyRequests},
       {"platform.GET.v1.ai.allowance", "ai_allowance_disabled"},
       {"ai.installation.issue", "anonymous_ai_unavailable"},
       {"ai.installation.bind", "anonymous_ai_unavailable"},
@@ -280,8 +277,7 @@ TEST(write_http_ai_allowance_and_funding_refusals_keep_their_codes_without_issue
       {"ai.installation.bind", "installation_bound", drogon::k409Conflict},
       {"ai.installation.issue", "invalid_installation", drogon::k401Unauthorized},
       {"gym.POST.v1.gym.ask", "subject_exhausted", drogon::k429TooManyRequests}};
-  for (const auto* operation : {"gym.POST.v1.gym.ask", "roadmap.POST.v1.trees.id.tend",
-                                "journal.POST.v1.journal.transcribe"})
+  for (const auto* operation : {"gym.POST.v1.gym.ask", "roadmap.POST.v1.trees.id.tend"})
     for (const auto* code : {"free_month_exhausted", "free_day_exhausted", "subject_exhausted",
                              "debt_outstanding", "concurrency_exhausted", "funding_required", "device_bound",
                              "unconfigured", "unsupported_ai_pricing", "device_verification_required"})
@@ -313,8 +309,7 @@ TEST(write_http_accounting_and_unknown_server_failures_still_create_one_issue) {
       {"platform.POST.v1.unrelated", "free_day_exhausted"},
       {"platform.POST.v1.unrelated", "subscriptions_unavailable"},
       {"gym.POST.v1.gym.ask", "free_day_exhausted", drogon::k500InternalServerError}};
-  for (const auto* operation : {"gym.POST.v1.gym.ask", "roadmap.POST.v1.trees.id.tend",
-                                "journal.POST.v1.journal.transcribe", "platform.GET.v1.ai.allowance"})
+  for (const auto* operation : {"gym.POST.v1.gym.ask", "roadmap.POST.v1.trees.id.tend", "platform.GET.v1.ai.allowance"})
     for (const auto* code : {"ai_accounting_unavailable", "PRIVATE UNKNOWN CODE", ""})
       failures.push_back({operation, code});
   for (const auto& failure : failures) {
@@ -542,7 +537,7 @@ TEST(main_sets_the_socket_message_limit_from_the_live_channels_constant) {
   CHECK(std::regex_search(main, std::regex(R"(app\.setClientMaxWebSocketMessageSize\s*\(\s*sync::kMaxLiveMessageBytes\s*\))")));
 }
 
-TEST(write_http_registered_retired_routes_equal_the_gym_retirement_ledger) {
+TEST(write_http_registered_retired_routes_equal_the_gym_retirement_ledger_and_the_journals_old_talk) {
   auto& app = drogon::app();
   gym::GymDeps gymDeps{};
   gymDeps.onShutdown = [](std::function<void()> stop) { stop(); };
@@ -558,7 +553,8 @@ TEST(write_http_registered_retired_routes_equal_the_gym_retirement_ledger) {
       CHECK(registered[route.product].emplace(std::string(drogon::to_string_view(method)), route.path).second);
     }
   }
-  CHECK_FALSE(registered.contains("journal"));
+  // Talk writes through the AI service's live door; the whole-take upload an installed client may still send is retired.
+  CHECK_EQ(registered["journal"], (std::set<std::pair<std::string, std::string>>{{"POST", "/v1/journal/transcribe"}}));
 
   const std::regex row(R"(\|\s*`?(GET|POST|PUT|PATCH|DELETE)`?\s*\|\s*`([^`]+)`\s*\|\s*(Retire|Keep)\s*\|)");
   std::set<std::pair<std::string, std::string>> ledger;
