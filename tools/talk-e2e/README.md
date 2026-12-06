@@ -132,11 +132,12 @@ into its scratch folder: two seconds of silence and two and a half of loud noise
 provider hears a turn of speech between pauses.
 
 Build the app from `web/` with no `VITE_API_BASE_URL`, so every request is the page's own origin's, and with a Sentry DSN
-on any host: the suite takes each envelope the page sends there and posts it to the origin, which reads it as it reads
-the phone's.
+on any host whose key is hexadecimal, as the web reads one (`web/src/telemetry/sentry.js`); with any other the page sends
+no report, and the `take` case's fails the run. The suite takes each envelope the page sends there and posts it to the
+origin, which reads it as it reads the phone's.
 
 ```sh
-VITE_SENTRY_DSN=https://public@sentry.invalid/1 node node_modules/vite/bin/vite.js build --outDir <folder> --emptyOutDir
+VITE_SENTRY_DSN=https://0123456789abcdef@sentry.invalid/1 node node_modules/vite/bin/vite.js build --outDir <folder> --emptyOutDir
 python3 tools/talk-e2e/web_talk_stack.py --backend-binary <build>/windmill_server --ai-binary <target>/debug/windmill-ai \
   --web-root <folder> --scratch <empty folder> --ports 8422 8423 8424 8425 8426 8427 --web-port 5303
 ```
