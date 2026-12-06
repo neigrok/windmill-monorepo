@@ -224,24 +224,34 @@ service's live door having started. `journal_talk_ended` is sent once a take end
 `dayEnd`, `background`, `microphone`, `capture`, `pageFull`, `refused`, `service`, `bridge`, `defect`, or `seat` for a
 take a change of seat ended), `seconds` (its length as a bucket: `0-10`, `11-30`, `31-60`, `61-120`, `121-300`,
 `301-600`), `turns`, `commits` and `bridges` as counts, `reads_failed` (reads of the page that failed during it),
-`bridge_<n>` (what dropped each connection Talk bridged: `offline`, `transport`, `closed`, `wire`, `backlog`, `refused` or
+`bridge_<n>` (what dropped each connection Talk bridged: `offline`, `transport`, `closed`, `backlog` or
 `provider_failed`), `microphone` (`taken` or `gone`, for a microphone that ended it) and `code`, the AI service's code
-that ended it, bounded to the codes Talk knows and `other`. `journal_talk_refused` is sent each time the band says why
-Talk will not run, with `reason` (`signedOut`, `offline`, `updateRequired`, `noWindmillOne`, `notFunded`,
+that ended it, bounded to the codes Talk knows and `other`; a live door whose upgrade was refused twice, whose status no
+browser can read, ends as `refused` with the code `upgrade_refused`. `journal_talk_refused` is sent each time the band
+says why Talk will not run, with `reason` (`signedOut`, `offline`, `updateRequired`, `noWindmillOne`, `notFunded`,
 `allowanceUsed`, `microphone`, `noMicrophone`, `microphoneInUse`, `needsPress`, `unsupported`, `anotherRequest`, `busy`,
-`off`, `defect`), `phase` (`before` the take or `during` it) and, where a code made it hold, that bounded `code`.
-`journal_talk_undone` carries `outcome`: `removed` (Undo took the take's words off the page), `not_saved` or
-`page_changed`. `journal_talk_recovered` is sent when a page reopened after a take the tab lost (a reload, a closed tab)
-gets its last words from the result door, with `cause` and counts `sessions`, `answered`, `gone` and `written`;
-`journal_talk_recovery_waiting` once per reason (`scope`, `session`) that recovery waits on. `journal_save_refused` with
-`reason: page_changed` is sent when a take's save found the page changed under it. Sentry hears, under static
-operations: `journal-talk-access` (the check before a take met an answer no row names, or failed unexpectedly, with
-`failure_kind`, `route` and a bounded `code`), `subscription_read` (the subscription read failed, with its `status`),
-`journal-talk-read`, `journal-talk-save` (with `reason` for a refusal), `journal-talk-step` and `journal-talk-recover`
+`off`, `defect`), `phase` (`before` the take or `during` it) and, where a code made it hold, that bounded `code`; a press
+that waited for the journal's copy past `OPEN_WAIT`, or without a connection, is `offline` before. A press the person
+lets go with Stop or Escape before a take opens sends `journal_talk_cancelled` with `step`: `waiting` (for the journal's
+copy), `checking` (the check of the account) or `asking` (the browser's question on the microphone); one the tab hidden,
+the room left or a change of seat lets go tells nothing, as on the iPhone. `journal_talk_undone` carries `outcome`:
+`removed` (Undo took the take's words off the page), `not_saved`, `page_changed`, or `busy` (another tab's take held
+today's page, so the Undo wrote nothing). The band's Reload and Start send `journal_talk_band` with `step` (`reload` or
+`start`) and `door: band`, as the iPhone tells its band's Update and Open Settings; a band dismissed tells nothing.
+`journal_talk_recovered` is sent when a page reopened after a take the tab lost (a reload, a closed tab) gets its last
+words from the result door, with `cause` (`recovered`, its sessions answered or given up; `dropped`, a mark cleared
+unread, its day gone, no session named or no take's; `press`, a take begun; `undo`, an Undo; `seat`, a change of seat forgot it) and counts
+`sessions`, `answered`, `gone` and `written`; `journal_talk_recovery_waiting` once per reason (`scope`, `session`) that
+recovery waits on. `journal_save_refused` with `reason: page_changed` is sent when a take's save found the page changed
+under it. Sentry hears, under static operations: `journal-talk-access` (the check before a take met an answer no row
+names, or failed unexpectedly, with `failure_kind`, `door` (`pass`, `allowance` or `subscription`) and a bounded
+`code`), `subscription_read` (the subscription read failed, with its `status`), `journal-talk-read`, `journal-talk-save`
+(with `reason` for a refusal), `journal-talk-step` (a step that threw, reported once) and `journal-talk-recover`
 (`call_unknown`, `result_gone`, or `unsaved`) for the take's own steps, `journal-talk-send` (`overflow` for frames the
-bridge could not hold, `malformed` for a send the connection threw on), `journal-talk-capture` (the microphone or the
-audio worklet failed, by step) and the AI client's `ai-pass`, `ai-call` and `ai-live` (`wire`, `code`, `refusal` or
-`transport`). A refusal the AI service explains is not an Issue. No audio, level, words, page, date, call id, pass or
+bridge could not hold, `malformed` for a send the connection threw on), `journal-talk-capture` (`getUserMedia` for an
+answer no row names, `worklet` for a worklet that would not load, `processor` for one that failed while a take
+listened) and the AI client's `ai-pass`, `ai-call` and `ai-live` (`wire`, `code`, `refusal`, `transport`, or `upgrade`
+for a live door's upgrade refused twice). A refusal the AI service explains is not an Issue. No audio, level, words, page, date, call id, pass or
 allowance amount is reported.
 
 Gym engine writes emit `gym_action` through the first-party events intake with only `operation`

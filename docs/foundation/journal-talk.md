@@ -126,6 +126,8 @@ both together and reads the rows once both have answered. It stops at the first 
   time it is Busy.
 - Presses made while a check runs share it: one set of reads, one question for the microphone, one
   answer.
+- Signed in by the shell but with no account yet bound to the device's copy is no row: the press
+  waits for it, as §5.1 step 1 says. Signed out is the shell's to say.
 - The live door's codes in this table arrive once a take has opened, after the microphone's
   permission was given; they are the same rows, told during the take.
 - On the iPhone a refused upgrade yields its status and no reason: a 401 fetches a new pass and
@@ -141,8 +143,11 @@ both together and reads the rows once both have answered. It stops at the first 
 
 ### §5.1 Open
 
-1. The device checks §4's states. The room saves the page first, so the take reads the page the
-   person sees.
+1. The room saves the page first, so the take reads the page the person sees. The press then waits
+   until the journal's scope has been pulled whole since the app or the page started, so a page
+   another device wrote is the take's head; the head is read only after. While it waits, Talk shows
+   what connecting shows, and nothing new is drawn. A wait with no connection, or none within
+   `OPEN_WAIT`, is Offline. Then the device checks §4's states.
 2. It mints a `callId`, writes the mark, and opens the live door,
    `GET /v1/calls/{callId}/transcription?label=talk`. A mark still standing from an earlier take is
    replaced in that write and its recovery ends: the page keeps the words it has.
@@ -306,7 +311,8 @@ refused one.
 
 When the journal room opens or returns to the foreground with no take in memory, or a take ends
 with its mark standing, and a mark exists, the device recovers it, once it has pulled the journal's
-scope whole. A recovery never starts while a take is in memory and has not ended, nor while one is under way, nor while
+scope whole since the app or the page started: a copy stored before then may hold a page another
+device has changed since. A recovery never starts while a take is in memory and has not ended, nor while one is under way, nor while
 the phone's account is changing or the room is held for it, a discard of a closed account owed among them.
 
 - A mark whose day is no longer today, by the phone's offset at that step, or that names no session,
@@ -365,10 +371,15 @@ The web's Talk behaves as the iPhone's (R-6), drawn from [its web design](../des
   (`web/test/products/journal/domain/talk.test.js`). The microphone is asked for only once every check of §4 has
   passed, and the audio context is made in the press, the gesture a browser lets it start in.
 - A take runs in one tab. The tab takes a Web Lock named for the day's page before it writes the mark, and holds it
-  until the take has ended and its own recovery of the mark with it; a recovery in a tab that runs no take holds it
-  too. Another tab shows Talk as running elsewhere and takes no typing on that page while the lock is held, recovers
-  nothing, and recovers once the lock is let go. A press in a tab that cannot take the lock is refused as busy and lets
-  the microphone go.
+  until the take has ended and its own recovery of the mark with it; a recovery and an Undo in a tab that runs no take
+  hold it too. Another tab shows Talk as running elsewhere, takes no typing on that page while the lock is held, offers
+  no Undo, recovers nothing, and recovers once the lock is let go. A press or an Undo in a tab that cannot take the lock
+  is busy; the press lets the microphone go, and the Undo writes nothing.
+- The journal's scope counts as pulled whole since the page loaded only by a pull asked after the page's sync engine
+  started, its own or the leader tab's, which tells every tab (engine.md §7.8, §7.9); a cursor stored before it does
+  not count.
+- A browser cannot ping. It notices a live session that died silently by its backlog alone, a send still unsent after
+  `LIVENESS`, until the live door sends a heartbeat.
 - The screen is kept awake while a take runs, where the browser offers a wake lock. Escape stops a take from anywhere
   in the room; the tab hidden ends it (`background`).
 - Words not yet settled are drawn on the page's paint layer and are not part of the field, so assistive technology
@@ -412,7 +423,13 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
   - `journal_talk_ended`, with how it ended (or that a change of account forgot it), its code, its length in
     seconds as a bucket, its turns, the commits it sent, its bridges and its failed reads of the page as counts, and
     what began each bridge;
-  - `journal_talk_undone`;
+  - `journal_talk_undone`, with what the Undo did: took the take's words off the page, or not, and why; on the web, `busy`
+    where another tab's take held today's page;
+  - `journal_talk_cancelled`, the web's, for a press the person lets go with Stop or Escape before its take opens, with
+    the step it was at: waiting for the journal's copy, the check of the account, or the browser's question on the
+    microphone; a press the tab's hiding, the room's leaving or a change of seat lets go tells nothing;
+  - `journal_talk_band`, for the band's action: the iPhone's Update and Open Settings, the web's Reload and Start (the
+    press a browser that wants one more asks for); a band dismissed tells nothing;
   - `journal_talk_recovered`, once the store has said whether it took the last step's saves, with how the recovery
     ended and, as counts, the mark's sessions, those whose words were stepped, those whose result was gone or unknown,
     and its writes of the page;
@@ -429,8 +446,9 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
   result stands unknown or gone, and for typing that could not be saved before a recovery's answer. On
   the iPhone a refused upgrade of the live door that the client does not read as a defect is `api_request_failed` with
   its status on `/v1/calls`, and a 400, a redirect or a second 401 is an `ai-live` report. A browser cannot read an
-  upgrade's status: the web's client tries a refused upgrade once more and then reads it as a lost connection, which
-  ends a take that never opened as busy. A guarded save that found the page changed
+  upgrade's status: the web's client tries a refused upgrade once more, reports a second as `ai-live` (`upgrade`), and
+  reads it as a lost connection, which ends a take that never opened as busy, told with the code `upgrade_refused`. A
+  guarded save that found the page changed
   is a refused save. A refusal a person can act on is an
   event and never an Issue.
 - Each surface lists these in its observability document, and the iPhone's telemetry allowlist
@@ -459,6 +477,9 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 
 - The floor of §5.2 as written stops counting speech once no whole quiet second is in the last ten.
   It is revised from recordings (roadmap node `m2-revise-the-pause-floor`).
+- The iPhone's press reads the take's head without waiting for a pull since launch, and its recovery
+  counts the journal's scope whole by the clean checkpoint of a stored cursor, which a pull before
+  the launch leaves standing: neither meets §5.1 step 1 or §5.6 yet.
 
 ## §13 Rulings
 

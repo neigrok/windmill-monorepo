@@ -17,12 +17,13 @@ export class TalkRefusal {
   static reasons = new Set(['signedOut', 'offline', 'updateRequired', 'noWindmillOne', 'notFunded', 'allowanceUsed', 'microphone',
     'noMicrophone', 'microphoneInUse', 'needsPress', 'unsupported', 'anotherRequest', 'busy', 'off', 'defect']);
 
-  // The codes a refusal's event and report name: the AI service's, the pass door's and the AI client's own.
+  // The codes a refusal's event and report name: the AI service's, the pass door's, the AI client's own, and the browser's
+  // `upgrade_refused` for a live door's upgrade refused twice, whose status no browser can read (§10).
   static codes = new Set(['busy', 'rate_limited', 'paused', 'funding_required', 'subject_exhausted', 'concurrency_exhausted',
     'accounting_unavailable', 'provider_unavailable', 'provider_failed', 'invalid_request', 'conflict', 'too_large', 'idle', 'went_away',
     'session_limit', 'restarting', 'pass_missing', 'pass_signature', 'pass_audience', 'pass_malformed', 'pass_expired',
     'client-update-required', 'unauthenticated', 'invalid_installation', 'device_bound', 'unavailable', 'anonymous_ai_unavailable',
-    'not-found', 'invalid-answer', 'offline']);
+    'not-found', 'invalid-answer', 'offline', 'upgrade_refused']);
 
   // `returnsAt`, for an allowance used, is when the budget it names returns (AI service §6.3 `budgetResetsAt`), or null.
   constructor(reason, { returnsAt = null } = {}) {
@@ -41,7 +42,7 @@ export class TalkRefusal {
       case 'funding_required': return new TalkRefusal('notFunded');
       case 'subject_exhausted': return new TalkRefusal('allowanceUsed', { returnsAt: allowance?.budgetResetsAt ?? null });
       case 'concurrency_exhausted': return new TalkRefusal('anotherRequest');
-      case 'busy': case 'rate_limited': case 'accounting_unavailable': return new TalkRefusal('busy');
+      case 'busy': case 'rate_limited': case 'accounting_unavailable': case 'upgrade_refused': return new TalkRefusal('busy');
       case 'provider_unavailable': case 'paused': case 'restarting': return new TalkRefusal('off');
       default: return new TalkRefusal('defect');
     }
@@ -96,6 +97,7 @@ export class TalkTelemetry {
 }
 
 // The row that held, the code its event names, and what Talk files for it unless the read it came from has already filed in this press.
+// A report names the door that failed by a label Sentry keeps: `pass`, `allowance` or `subscription`.
 class Held {
   static ai = ['ai-pass', 'ai-call'];
 
@@ -108,26 +110,26 @@ class Held {
   // An AI read that failed, as Busy, Talk is off and A defect read it: a door too busy, or one the client could not read while the
   // backend answered, is busy; the pass door with no AI for Talk, off; anything else, a defect.
   static failed(failure) {
-    const route = failure.source === 'pass' ? '/v1/ai' : '/v1/allowance';
+    const door = failure.source === 'pass' ? 'pass' : 'allowance';
     const code = failure.code;
     if (['busy', 'rate_limited', 'accounting_unavailable'].includes(code)) return new Held('busy', { code });
     if (code === 'answer-timeout') return new Held('busy');
-    if (code === null) return new Held('busy', { report: { kind: 'transport', properties: { route: '/v1/ai' }, filedUnder: Held.ai } });
+    if (code === null) return new Held('busy', { report: { kind: 'transport', properties: { door }, filedUnder: Held.ai } });
     if (failure.source === 'pass' && TalkRefusal.passDoor(code)?.reason === 'off') return new Held('off', { code });
-    return new Held('defect', { code, report: { kind: 'refusal', properties: { route, code: TalkRefusal.label(code) }, filedUnder: Held.ai } });
+    return new Held('defect', { code, report: { kind: 'refusal', properties: { door, code: TalkRefusal.label(code) }, filedUnder: Held.ai } });
   }
 
   // A subscription the backend did not answer as one, beside no allowance read with transcription true (Standing unknown): its 429 or
   // 5xx is busy, and anything else a defect.
   static unread(failure) {
     if (failure.status === 429 || failure.status >= 500) return new Held('busy');
-    const properties = { route: '/v1/subscription', ...(failure.status ? { status: String(failure.status) } : {}) };
+    const properties = { door: 'subscription', ...(failure.status ? { status: String(failure.status) } : {}) };
     return new Held('defect', { report: { kind: failure.kind === 'unreadable' ? 'decode' : 'http', properties, filedUnder: ['subscription_read'] } });
   }
 
   // An allowance read whole whose code no row names (A defect).
   static unnamed(code) {
-    return new Held('defect', { code, report: { kind: 'refusal', properties: { route: '/v1/allowance', code: TalkRefusal.label(code) }, filedUnder: Held.ai } });
+    return new Held('defect', { code, report: { kind: 'refusal', properties: { door: 'allowance', code: TalkRefusal.label(code) }, filedUnder: Held.ai } });
   }
 }
 

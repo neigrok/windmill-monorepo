@@ -190,13 +190,18 @@ export class ScreenAwake {
 }
 
 const EMPTY = Object.freeze({ phase: null, page: null, level: null, refusal: null, ended: null, endedWhy: null, stop: null, offersUndo: false,
-  undone: null, pressedAt: null, mustEndBy: null, checking: false, asking: false, band: null });
+  undone: null, pressedAt: null, mustEndBy: null, checking: false, waiting: false, asking: false, band: null });
 
 export class TalkDriver {
   constructor({ store, access, capture, client, telemetry, tabs, awake, clock = defaultClock(), mint = mintCallId,
-    offsetSeconds = (at) => -new Date(at).getTimezoneOffset() * 60, recoversEndedTakes = true }) {
-    Object.assign(this, { store, access, capture, client, telemetry, tabs, awake, clock, mint, offsetSeconds, recoversEndedTakes });
+    offsetSeconds = (at) => -new Date(at).getTimezoneOffset() * 60, recoversEndedTakes = true,
+    connected = () => globalThis.navigator?.onLine !== false }) {
+    Object.assign(this, { store, access, capture, client, telemetry, tabs, awake, clock, mint, offsetSeconds, recoversEndedTakes, connected });
     this.room = null;
+    // What the shell says of the account: `signedIn`, `signedOut`, or null until it has settled.
+    this.shell = null;
+    // A press waiting for the journal's copy looks again when this is called.
+    this.looked = null;
     this.talk = new Talk();
     this.doors = new Map();
     this.reads = new Map();
@@ -221,6 +226,7 @@ export class TalkDriver {
     this.seatChanging = false;
     this.signingIn = false;
     this.waitsToRecover = false;
+    this.undoing = false;
     // Bumped whenever everything is let go, so a door, a read or an input that answers after belongs to nothing.
     this.generation = 0;
     this.queue = Promise.resolve();
@@ -251,8 +257,9 @@ export class TalkDriver {
   get bound() { return this.binding ?? this.store.binding(); }
 
   // A press of Talk, made in the person's gesture: none while a take runs or still ends, while a press is checked, or while the seat
-  // changes; otherwise the room's typing handed over, the check, the browser's microphone and the day's lock, then the take. A press
-  // that is stepped forgets what the last Undo did, so its own end speaks for it.
+  // changes; otherwise the room's typing handed over, the journal's copy waited for, the check, the browser's microphone and the day's
+  // lock, then the take. A press that is stepped forgets what the last Undo did, so its own end speaks for it. A press let go tells
+  // nothing more: no refusal, no event, and a lock it is granted after is let go.
   press() {
     if (this.pressing !== null || this.running || this.seatChanging) return;
     this.capture.prepare();
@@ -268,6 +275,9 @@ export class TalkDriver {
     };
     (async () => {
       if (!(await this.room?.settle() ?? true) || !current()) return;
+      const copy = await this.copyReady(current);
+      if (!current()) return;
+      if (copy !== 'ready') return refuse(new TalkRefusal(copy));
       const refused = await this.access.check();
       if (!current()) return;
       if (refused !== null) return refuse(refused, false);
@@ -276,54 +286,100 @@ export class TalkDriver {
       this.seat = session.account;
       this.publish({ asking: true });
       const microphone = await this.capture.acquire();
-      this.publish({ asking: false });
       if (!current()) return;
+      this.publish({ asking: false });
       if (microphone !== null) return refuse(new TalkRefusal(microphone));
-      const held = this.holdsLock || await this.tabs.hold(localDay());
-      if (!held || !current()) return refuse(new TalkRefusal('busy'));
-      this.holdsLock = true;
+      const held = await this.holdDay();
+      if (!current()) return;
+      if (!held) return refuse(new TalkRefusal('busy'));
       this.binding = this.store.binding();
       const committed = await this.feed({ kind: 'press' });
+      if (!current()) return;
       if (committed === null) return refuse(new TalkRefusal('busy'));
       if (this.running) this.room?.takeBegan();
       return undefined;
     })().catch(() => {
       this.telemetry.failure('journal-talk-access', 'unexpected');
     }).finally(() => {
-      if (!current()) return;
-      this.pressing = null;
+      if (current()) {
+        this.pressing = null;
+        this.publish({ checking: false, waiting: false, asking: false });
+      }
       if (!this.running) this.letTakeGo();
       this.letLockGo();
-      this.publish({ checking: false, asking: false });
     });
+  }
+
+  // How long a press waits for the journal's copy (§4): until the account is bound and the journal's scope has been pulled whole since
+  // this page loaded, its head read only after, while Talk shows what connecting shows. It answers `ready`; `signedOut` once the shell
+  // says the browser is signed out; `offline` with no connection, or with no copy within OPEN_WAIT; `cancelled` for a press let go.
+  async copyReady(current) {
+    const deadline = this.clock.now() + Take.openWait;
+    for (let copy = this.copy(); ; copy = this.copy()) {
+      if (copy !== 'waiting') return copy;
+      if (!this.connected() || this.clock.now() >= deadline) return 'offline';
+      this.publish({ waiting: true });
+      await new Promise((resolve) => {
+        const timer = this.clock.setTimeout(resolve, deadline - this.clock.now());
+        this.looked = () => { this.clock.clearTimeout(timer); resolve(); };
+      });
+      this.looked = null;
+      if (!current()) return 'cancelled';
+    }
+  }
+
+  // The journal's copy as a press finds it: `signedOut` as the shell says; `waiting` while no account is bound, or its scope has not
+  // been pulled whole since this page loaded; `ready` otherwise, a session the server refused and a store that cannot be read among it,
+  // which the check and the take's own read tell.
+  copy() {
+    if (this.shell === 'signedOut') return 'signedOut';
+    const session = this.store.session();
+    if (session === null) return 'waiting';
+    if (session.paused) return 'ready';
+    try { return this.store.read(this.store.binding()).whole ? 'ready' : 'waiting'; } catch { return 'ready'; }
+  }
+
+  // What the shell says of the account, as the room reads it; a press waiting for the copy looks again.
+  shellSays(state) {
+    this.shell = state;
+    this.looked?.();
   }
 
   // A press the sign-in door interrupted: it goes on to the checks once the account is bound, unless the door was closed first.
   pressOnceSignedIn(waiting) { this.signingIn = waiting; }
 
-  // Stop while a press is checked or the browser asks for the microphone: the press is let go and opens nothing.
-  cancelPress() {
+  // A press let go while it waits for the copy, is checked, or the browser asks for the microphone: it opens nothing. Stop and Escape
+  // tell the step the person left it at; the tab hidden or the room left, as the iPhone's app left, tell nothing.
+  cancelPress({ told = false } = {}) {
     if (this.pressing === null) return;
+    const step = this.snapshot.asking ? 'asking' : this.snapshot.waiting ? 'waiting' : 'checking';
     this.pressing = null;
+    this.looked?.();
     this.letTakeGo();
     this.letLockGo();
-    this.publish({ checking: false, asking: false });
+    this.publish({ checking: false, waiting: false, asking: false });
+    if (told) this.telemetry.event('journal_talk_cancelled', { step });
   }
 
+  // Stop, Escape or a dialog over the room.
   end() {
-    if (this.pressing !== null) this.cancelPress();
+    this.cancelPress({ told: true });
     if (this.running) this.feed({ kind: 'end' });
   }
 
-  // The room was left or covered (R-15): a take ends as Stop ends it, and its band and Undo go with the room.
+  // The room was left (R-15): a take ends as Stop ends it, and its band and Undo go with the room.
   leaveRoom() {
     this.leftRoom = this.running;
     this.signingIn = false;
-    this.end();
+    this.cancelPress();
+    if (this.running) this.feed({ kind: 'end' });
     this.publish({ band: null });
   }
 
   dismiss() { this.publish({ band: null, refusal: null }); }
+
+  // The band's Reload or Start, told as the iPhone tells its band's Update and Open Settings.
+  followBand(step) { this.telemetry.event('journal_talk_band', { step, door: 'band' }); }
 
   // The browser's offset changed, or a day ended: a running take, an ended one whose Undo is offered, or a recovery under way is stepped
   // at once.
@@ -342,30 +398,45 @@ export class TalkDriver {
     if (!marked) return;
     if (!this.holdsLock) {
       this.locking = true;
-      const held = await this.tabs.hold(localDay());
+      const held = await this.holdDay();
       this.locking = false;
       if (!held) return;
-      this.holdsLock = true;
       if (this.pressing !== null || this.running || this.recovering || this.seatChanging) {
         this.letLockGo();
         return;
       }
     }
-    await this.feed({ kind: 'recover' }).catch(() => {});
+    await this.feed({ kind: 'recover' });
   }
 
-  // The engine published: a recovery that waited for the journal's scope or the session is tried again.
-  published() { if (this.waitsToRecover) this.recover(); }
+  // The engine published: a press waiting for the journal's copy looks again, and a recovery that waited for the journal's scope or the
+  // session is tried again.
+  published() {
+    this.looked?.();
+    if (this.waitsToRecover) this.recover();
+  }
 
-  // An Undo while one is offered, told with what it came to: its write committed; the page had changed, so the offer went; or the store
-  // did not take it, so the offer stands.
+  // An Undo while one is offered, told with what it came to: its write committed; the page had changed, so the offer went; the store did
+  // not take it, so the offer stands; or another tab runs a take on the page (§7), so the Undo is busy and writes nothing. It holds the
+  // day's lock while it writes, as a take does.
   async undo() {
-    if (!this.talk.offersUndo) return;
-    const committed = await this.feed({ kind: 'undo' });
-    const wrote = committed?.some((save) => save.whilePage !== null) ?? false;
-    const outcome = wrote ? 'removed' : this.talk.offersUndo ? 'not_saved' : 'page_changed';
-    this.telemetry.event('journal_talk_undone', { outcome });
-    this.publish({ undone: wrote, band: wrote ? null : this.snapshot.band ?? { day: localDay() } });
+    if (!this.talk.offersUndo || this.undoing) return;
+    this.undoing = true;
+    try {
+      if (!(await this.holdDay())) {
+        this.telemetry.event('journal_talk_undone', { outcome: 'busy' });
+        this.publish({ refusal: new TalkRefusal('busy'), band: this.snapshot.band ?? { day: localDay() } });
+        return;
+      }
+      const committed = await this.feed({ kind: 'undo' });
+      const wrote = committed?.some((save) => save.whilePage !== null) ?? false;
+      const outcome = wrote ? 'removed' : this.talk.offersUndo ? 'not_saved' : 'page_changed';
+      this.telemetry.event('journal_talk_undone', { outcome });
+      this.publish({ undone: wrote, band: wrote ? null : this.snapshot.band ?? { day: localDay() } });
+    } finally {
+      this.undoing = false;
+      this.letLockGo();
+    }
   }
 
   // R-5: the tab was hidden. The take ends and sends no audio after, and a press in flight is let go.
@@ -376,15 +447,16 @@ export class TalkDriver {
 
   // The account changes or signs out: the take's end is saved and told, as one the change forgot, and a recovery under way told as
   // one the change forgot; then everything is let go, and nothing begins until the seat is settled. A mark left standing is that
-  // account's, for its recovery.
+  // account's, for its recovery. The end is read in its turn among the inputs, after every one before it, and none after it is stepped.
   async seatWillChange() {
     this.seatChanging = true;
     if (this.recovering && !this.counted.told) {
       this.counted.told = true;
       this.telemetry.event('journal_talk_recovered', this.counted.properties('seat'));
     }
-    await this.queue;
-    if (this.running) {
+    const ending = this.queue.then(async () => {
+      this.generation += 1;
+      if (!this.running) return;
       const held = this.stored()?.held ?? this.held;
       if (held !== null) {
         const at = this.takeNow();
@@ -392,7 +464,9 @@ export class TalkDriver {
       }
       const take = this.talk.take;
       if (take !== null) this.telemetry.event('journal_talk_ended', this.endedProperties('seat', take, null));
-    }
+    }).catch(() => this.telemetry.failure('journal-talk-step', 'unexpected'));
+    this.queue = ending;
+    await ending;
     this.letGo();
     this.client.clearPass();
     this.talk = new Talk();
@@ -407,16 +481,17 @@ export class TalkDriver {
 
   seatSettled() { this.seatChanging = false; }
 
-  // One input, read after every input before it.
+  // One input, read after every input before it. A step that throws is reported here, once, and answers as one not stepped.
   feed(input, { frame = null, bridgedBy = null } = {}) {
     const generation = this.generation;
     const stepped = this.queue.then(() => (generation === this.generation ? this.step(input, frame, bridgedBy) : null))
+      .catch(() => {
+        this.telemetry.failure('journal-talk-step', 'unexpected');
+        return null;
+      })
       .finally(() => { if (generation === this.generation) this.letLockGo(); });
-    this.queue = stepped.catch(() => {});
-    return stepped.catch((error) => {
-      this.telemetry.failure('journal-talk-step', 'unexpected');
-      throw error;
-    });
+    this.queue = stepped;
+    return stepped;
   }
 
   // One input carried out whole. A press and an Undo read the page, so one whose read fails is not stepped; the store's word on a save,
@@ -668,7 +743,12 @@ export class TalkDriver {
     });
   }
 
-  letCaptureGo() { this.capture.release(); }
+  // The take's microphone let go. A press in flight holds the microphone it asked for until it opens a take or lets go, so no step of a
+  // recovery or of the take before it closes that one.
+  letCaptureGo() {
+    if (this.pressing !== null) return;
+    this.capture.release();
+  }
 
   // Once no take runs: the microphone and the frames held for it let go.
   letTakeGo() {
@@ -676,9 +756,17 @@ export class TalkDriver {
     this.letCaptureGo();
   }
 
-  // The day's lock let go once nothing of Talk holds it: no press, no take and no recovery, a take's own recovery of its mark included.
+  // The day's lock, held already or taken now; false while another tab holds it. One granted to a press, an Undo or a recovery that was
+  // let go meanwhile is let go by its own end.
+  async holdDay() {
+    if (!this.holdsLock) this.holdsLock = await this.tabs.hold(localDay());
+    return this.holdsLock;
+  }
+
+  // The day's lock let go once nothing of Talk holds it: no press, no take, no recovery and no Undo, a take's own recovery of its mark
+  // included.
   letLockGo() {
-    if (!this.holdsLock || this.pressing !== null || this.running || this.recovering) return;
+    if (!this.holdsLock || this.pressing !== null || this.running || this.recovering || this.undoing) return;
     this.tabs.release();
     this.holdsLock = false;
   }
@@ -750,6 +838,7 @@ export class TalkDriver {
   letGo() {
     this.generation += 1;
     this.pressing = null;
+    this.looked?.();
     for (const door of this.doors.values()) door.close();
     this.doors.clear();
     this.reads.clear();
@@ -764,9 +853,9 @@ export class TalkDriver {
     this.queue = Promise.resolve();
   }
 
-  // A live door's opening as Talk reads it: a refusal with a code, that code; an upgrade the browser could not read, busy; a door that
-  // never opened, offline; one that opened and was lost before its first message, lost, or unreadable where that message could not be
-  // read. A cancellation the driver made is none.
+  // A live door's opening as Talk reads it: a refusal with a code, that code; an upgrade refused twice, `upgrade_refused`, which reads as
+  // busy; a door that never opened, offline; one that opened and was lost before its first message, lost, or unreadable where that
+  // message could not be read. A cancellation the driver made is none.
   static openingInput(opening, callId) {
     switch (opening.kind) {
       case 'started': return { kind: 'heard', callId, message: { type: 'started' } };
@@ -774,7 +863,7 @@ export class TalkDriver {
       case 'refused': return { kind: 'unopened', callId, code: opening.failure.code ?? 'offline' };
       case 'lost':
         if (opening.loss === 'cancelled') return null;
-        return { kind: 'unopened', callId, code: opening.loss === 'refused' ? 'busy' : 'offline' };
+        return { kind: 'unopened', callId, code: opening.loss === 'refused' ? 'upgrade_refused' : 'offline' };
       default:
         if (opening.loss === 'cancelled') return null;
         return opening.loss === 'wire' ? { kind: 'unreadable', callId } : { kind: 'lost', callId };
@@ -835,23 +924,28 @@ export function talkDriverOf(engine) {
     binding: () => engine.activeBinding(),
     read: (binding) => {
       if (engine.activeBinding() !== binding) throw new ReplicaChanged();
-      return journalRunner(engine, binding).read(SCOPE, (read) => ({ at: read.moment.now.ms, held: HeldPage.read(read), whole: read.firstPullComplete() }));
+      // Whole once the journal's scope has been pulled whole since this page loaded: a copy stored before it may be stale (§5.6).
+      return journalRunner(engine, binding).read(SCOPE, (read) => ({ at: read.moment.now.ms, held: HeldPage.read(read),
+        whole: engine.pulledSinceStart(SCOPE) }));
     },
     run: (save, binding) => journalRunner(engine, binding).run(save),
   };
   driver = new TalkDriver({ store, client, telemetry, access: new TalkAccess({ session, client, telemetry }),
     capture: new MicrophoneCapture({ report: (step) => telemetry.failure('journal-talk-capture', step) }),
     tabs: new TabLock(), awake: new ScreenAwake() });
-  // A change of seat lets everything go; a press the sign-in door interrupted goes on once the account is bound; and a recovery that
-  // waited is tried again whenever the engine publishes.
+  // A change of seat lets everything go, but in a driver that holds nothing of a seat yet, such as a press waiting for the account to
+  // bind; then a press the sign-in door interrupted goes on, and otherwise a mark is recovered. A press waiting for the journal's copy,
+  // or a recovery that waited, looks again whenever the engine publishes.
   let binding = engine.activeBinding();
   engine.observeEngine(() => {
     if (engine.activeBinding() === binding) return driver.published();
     binding = engine.activeBinding();
-    return driver.seatWillChange().then(() => {
-      driver.seatSettled();
-      if (driver.signingIn && session() !== null) driver.press();
-      else driver.recover();
+    const seated = driver.seat !== null || driver.running || driver.recovering;
+    const settled = seated ? driver.seatWillChange().then(() => driver.seatSettled()) : Promise.resolve();
+    return settled.then(() => {
+      if (driver.signingIn && session() !== null) return driver.press();
+      driver.published();
+      return driver.recover();
     });
   });
   drivers.set(engine, driver);

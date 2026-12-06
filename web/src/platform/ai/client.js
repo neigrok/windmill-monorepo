@@ -123,7 +123,8 @@ export class AiClient {
   // A live session of transcription under a use (AI service §6.6), opened under `callId` with the pass as its subprotocol: `started` with its
   // connection, the door's first `failed`, a refusal before the door was reached (`refused`), a door never opened (`lost`), or one that
   // opened and was lost before its first message (`dropped`). A browser cannot read why an upgrade failed, so a failed one is tried once more
-  // under a new pass (journal-talk.md §4). `signal` and a seat change cancel it, and cancel nothing once it has opened.
+  // under a new pass (journal-talk.md §4), and a second is reported as `upgrade`, as the iPhone reports its second 401. `signal` and a
+  // seat change cancel it, and cancel nothing once it has opened.
   async openLive({ callId, use, version, label, liveness, signal }) {
     if (!CALL_ID.test(callId)) return { kind: 'refused', failure: this.liveDefect('invalid_request') };
     for (const connection of this.connections) if (connection.finished) this.connections.delete(connection);
@@ -140,7 +141,10 @@ export class AiClient {
         if (generation !== this.generation || error?.code === 'stopped') return cancelled;
         if (error?.code === 'offline') return { kind: 'lost', loss: 'offline' };
         if (error?.code === 'refused' && attempt === 0) continue;
-        if (error?.code === 'refused') return { kind: 'lost', loss: 'refused' };
+        if (error?.code === 'refused') {
+          this.telemetry.failure('ai-live', undefined, 'upgrade');
+          return { kind: 'lost', loss: 'refused' };
+        }
         return { kind: 'refused', failure: this.liveDefect('invalid-answer') };
       }
       if (generation !== this.generation || signal?.aborted) {

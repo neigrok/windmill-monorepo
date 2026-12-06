@@ -2,7 +2,9 @@
 // reported for it.
 
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { TalkAccess, TalkRefusal, TalkTelemetry, readStanding } from '../../../../src/products/journal/talk/access.js';
 
 const funded = { capabilities: { transcription: true }, code: 'ok', budgetResetsAt: null };
@@ -60,7 +62,37 @@ test('an allowance used carries the day its budget returns', async () => {
 test('an allowance code no row names is a defect, reported once with its label and never the code itself', async () => {
   const { access, failures } = checking({ allowance: { ...funded, code: 'something_new' } });
   assert.equal(reasonOf(await access.check()), 'defect');
-  assert.deepEqual(failures, [['journal-talk-access', { room: 'journal', failure_kind: 'refusal', route: '/v1/allowance', code: 'other' }]]);
+  assert.deepEqual(failures, [['journal-talk-access', { room: 'journal', failure_kind: 'refusal', door: 'allowance', code: 'other' }]]);
+});
+
+test('each door a check reports reaches Sentry named, through the reporter every page uses', async () => {
+  const source = await readFile(new URL('../../../../src/telemetry/sentry.js', import.meta.url), 'utf8');
+  const sent = [];
+  const captureError = runInNewContext(`${source.replaceAll('import.meta.env', 'environment').replace('export function captureError', 'function captureError')}\ncaptureError`, {
+    environment: { VITE_SENTRY_DSN: 'https://abc@errors.example/42', PROD: true },
+    window: { location: { hostname: 'windmill.works' } },
+    crypto: { randomUUID: () => '00000000-0000-0000-0000-000000000001' },
+    fetch: (url, request) => { sent.push(JSON.parse(request.body.split('\n')[2])); return Promise.resolve(); },
+  });
+  const telemetry = new TalkTelemetry({ event: () => {}, report: (operation, tags) => captureError('journal', operation, '', '/journal', tags) });
+  const client = { clearPass() {}, forgetPass() {}, allowance: async () => ({ failure: { source: 'pass', code: null } }) };
+  const checks = [
+    { allowance: async () => ({ ...funded, code: 'something_new' }) },
+    { allowance: async () => ({ failure: { source: 'pass', code: null } }) },
+    { allowance: async () => ({ ...funded, capabilities: { transcription: false } }), standing: { failure: { kind: 'unreadable', status: 200 } } },
+    { allowance: async () => ({ ...funded, capabilities: { transcription: false } }), standing: { failure: { kind: 'refused', status: 404 } } },
+  ];
+  for (const { allowance, standing = { answer: { windmillOne: true } } } of checks) {
+    const access = new TalkAccess({ session: () => ({ account: 'a', paused: false }), client: { ...client, allowance }, telemetry,
+      standing: async () => standing, microphone: async () => 'granted', connected: () => true });
+    await access.check();
+  }
+  assert.deepEqual(sent.map(({ tags }) => tags), [
+    { room: 'journal', failure_kind: 'refusal', door: 'allowance', code: 'other', kind: 'journal' },
+    { room: 'journal', failure_kind: 'transport', door: 'pass', kind: 'journal' },
+    { room: 'journal', failure_kind: 'decode', door: 'subscription', status: '200', kind: 'journal' },
+    { room: 'journal', failure_kind: 'http', door: 'subscription', status: '404', kind: 'journal' },
+  ]);
 });
 
 test('an allowance read that does not answer in time is busy', async () => {

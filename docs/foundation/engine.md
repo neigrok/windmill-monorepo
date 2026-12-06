@@ -2727,7 +2727,9 @@ before its own result is recorded; its resend then carries another digest, the s
   answers a peer's `hello` with its own. A tab that knows no other live tab is the last tab. A tab
   that receives a `426` posts `upgrade`, and every tab then stops sync until the app is upgraded
   (§7.5). A tab whose transaction changes `activeReplica()` posts `activeReplicaChanged` on the
-  channel of the replica it replaced, and every tab delivers the event (§7.12). A tab compares
+  channel of the replica it replaced, and every tab delivers the event (§7.12). The leader posts
+  `pulled(binding, scopes, asked)` once a pull asked at `asked` has brought `scopes` to their head, after the writes that
+  stored it; a tab reads the store again before it counts them (§7.9). A tab compares
   `activeReplica()` with its channel's id on every `hello`, `visible` and lock acquisition, and
   rekeys its channel and lock.
 - Every tab holds the lock `wm-tab@<store>` in shared mode while it lives. A tab that finds it unheld
@@ -2909,7 +2911,11 @@ Reconciling the subscription set unsubscribes each scope that left it, and resol
 entries of every scope outside it. It runs at the start of every puller run (§7.5); a push result
 resolves no entry of a scope outside the set. The engine exposes `firstPullComplete(scope)`:
 `CursorRec.booted` for a scope the replica pulls, and true for a scope it does not pull (an `anon`
-replica pulls no product scope).
+replica pulls no product scope). On the web it also exposes `pulledSinceStart(scope)`: true once a pull
+asked after this engine started, the tab's own or one its leader posted as `pulled`, has brought the
+scope to its head under the binding now active. It begins empty at every start, a restore's included,
+so it proves a copy current since the page loaded, which `firstPullComplete` and a clean checkpoint,
+both read from stored cursors, do not.
 
 ### §7.10 Replica lifecycle
 

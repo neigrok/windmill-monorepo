@@ -8,6 +8,7 @@ import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { AppWindow, AudioLines, LoaderCircle, Mic, X } from 'lucide-react';
 import { useSyncReplica } from '../../../platform/sync/react.js';
 import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
+import { useAuth } from '../../../shell/auth/AuthProvider.jsx';
 import { useSignInDoor } from '../../../shell/auth/SignInDoor.jsx';
 import { talkDriverOf } from './driver.js';
 import { t } from '../i18n/index.js';
@@ -25,6 +26,7 @@ export function useTalk({ today, covered }) {
   const snapshot = useSyncExternalStore(driver?.subscribe ?? nothing, driver?.getSnapshot ?? none, none);
   const [elsewhere, setElsewhere] = useState(false);
   const openSignInDoor = useSignInDoor();
+  const { status, confirmed } = useAuth();
   const running = RUNNING.has(snapshot?.phase);
 
   useEffect(() => {
@@ -40,6 +42,11 @@ export function useTalk({ today, covered }) {
     };
   }, [driver]);
   useEffect(() => { if (covered) driver?.end(); }, [covered, driver]);
+  // Signed out is the shell's to say: a press waits for an account the shell says is signed in, and opens the door only once it says
+  // the browser is signed out.
+  useEffect(() => {
+    driver?.shellSays(status === 'signed-in' ? 'signedIn' : status === 'ghost' && confirmed ? 'signedOut' : null);
+  }, [driver, status, confirmed]);
   useEffect(() => { driver?.timeChanged(); }, [today, driver]);
   useEffect(() => driver?.tabs.watch(today, setElsewhere), [driver, today]);
   // The room opened, or another tab let today's page go: a mark a take left standing is recovered (§5.6).
@@ -67,8 +74,8 @@ export function useTalk({ today, covered }) {
     driver, snapshot, elsewhere: elsewhere && !running, running,
     // While a press is checked, the browser asks, a take runs, or another tab's take holds today's page, the page takes no typing.
     holdsPage: Boolean(snapshot?.checking) || asking || running || elsewhere,
-    // While the browser asks and a take listens the rail holds Stop alone.
-    holdsRail: asking || STOPPABLE.has(snapshot?.phase),
+    // While a press waits for the journal's copy, the browser asks and a take listens, the rail holds Stop alone.
+    holdsRail: snapshot?.waiting === true || asking || STOPPABLE.has(snapshot?.phase),
   };
 }
 
@@ -96,8 +103,9 @@ export function TalkTool({ talk }) {
   );
 }
 
-// One line under today's words while the browser asks or a take runs: its icon is the state, which assistive technology reads as
-// its label. Another tab's take adds the words that say why this page takes no typing.
+// One line under today's words while the browser asks or a take runs, and as connecting while a press waits for the journal's copy:
+// its icon is the state, which assistive technology reads as its label. Another tab's take adds the words that say why this page takes
+// no typing.
 export function TalkLine({ talk }) {
   const { snapshot, elsewhere } = talk;
   if (elsewhere) {
@@ -111,7 +119,7 @@ export function TalkLine({ talk }) {
       </div>
     );
   }
-  const phase = snapshot?.asking ? 'asking' : snapshot?.phase;
+  const phase = snapshot?.asking ? 'asking' : snapshot?.waiting ? 'connecting' : snapshot?.phase;
   const states = {
     asking: { label: t('journal.talk.waiting'), look: 'is-turning' },
     connecting: { label: t('journal.talk.connecting'), look: 'is-turning' },
@@ -132,14 +140,24 @@ export function TalkLine({ talk }) {
 }
 
 // The room's band: one sentence and at most one control, at the foot of the canvas. It stands in a polite live region that holds
-// nothing while the microphone is open.
+// nothing while the microphone is open. While another tab's take holds today's page, Undo is not offered; the band keeps its dismiss.
+// Reload and Start are steps of a flow, told as the band's; a band dismissed tells nothing.
 export function TalkBand({ talk, today }) {
-  const { driver, snapshot } = talk;
+  const { driver, snapshot, elsewhere } = talk;
   const band = snapshot ? bandOf(snapshot, today) : null;
+  const control = band?.control === 'undo' && elsewhere ? 'dismiss' : band?.control;
   const controls = {
     undo: <button type="button" className="journal-band-action" onClick={() => driver.undo()}>{t('journal.talk.act.undo')}</button>,
-    reload: <button type="button" className="journal-band-action" onClick={() => window.location.reload()}>{t('journal.talk.act.reload')}</button>,
-    start: <button type="button" className="journal-band-action" onClick={() => driver.press()}>{t('journal.talk.act.start')}</button>,
+    reload: (
+      <button type="button" className="journal-band-action" onClick={() => { driver.followBand('reload'); window.location.reload(); }}>
+        {t('journal.talk.act.reload')}
+      </button>
+    ),
+    start: (
+      <button type="button" className="journal-band-action" onClick={() => { driver.followBand('start'); driver.press(); }}>
+        {t('journal.talk.act.start')}
+      </button>
+    ),
     dismiss: (
       <button type="button" className="journal-band-dismiss" onClick={() => driver.dismiss()} aria-label={t('journal.talk.act.dismiss')}>
         <X size={18} strokeWidth={1.9} aria-hidden="true" />
@@ -151,7 +169,7 @@ export function TalkBand({ talk, today }) {
       {band && (
         <div className="journal-band">
           <p className="journal-band-sentence">{band.sentence}</p>
-          {controls[band.control]}
+          {controls[control]}
         </div>
       )}
     </div>

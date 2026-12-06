@@ -170,7 +170,7 @@ function played({ opens, reports = [], passes = [] }) {
   return { client, sockets, reports, passes };
 }
 
-test('a failed upgrade is tried once more under a new pass, and a second is refused with no status', async () => {
+test('a failed upgrade is tried once more under a new pass, and a second is refused with no status and reported', async () => {
   const again = played({ opens: [new TransportFailure('refused'), fixtures.liveEvents[0]] });
   const opening = await again.client.openLive({ callId, use: 'journal.talk', version: 1, label: 'talk', liveness: 2_000 });
   assert.equal(opening.kind, 'started');
@@ -180,7 +180,7 @@ test('a failed upgrade is tried once more under a new pass, and a second is refu
   assert.deepEqual(await twice.client.openLive({ callId, use: 'journal.talk', version: 1, label: 'talk', liveness: 2_000 }), { kind: 'lost', loss: 'refused' });
   const offline = played({ opens: [new TransportFailure('offline')] });
   assert.deepEqual(await offline.client.openLive({ callId, use: 'journal.talk', version: 1, label: 'talk', liveness: 2_000 }), { kind: 'lost', loss: 'offline' });
-  assert.deepEqual([...again.reports, ...twice.reports, ...offline.reports], []);
+  assert.deepEqual([again.reports, twice.reports, offline.reports], [[], ['ai-live:upgrade'], []]);
 });
 
 test('a callId of the wrong form is the caller\'s defect, and a seat change closes the session it opened', async () => {
