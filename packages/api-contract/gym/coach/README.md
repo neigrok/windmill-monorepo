@@ -25,11 +25,15 @@ One user message, in this order:
 ## How a refusal reads
 
 `refusals.json` holds a sentence for each refusal code of the gate but one: `not-offered`,
-`seat-required`, `one-proposal`, `one-note`, `coach-turn-volume` and `stopped`. `invalid-input` has no
-sentence here: its sentence is the schema violation the check found.
+`seat-required`, `one-proposal`, `one-note`, `coach-turn-volume` and `stopped`. `invalid-input` and the
+executor's own codes (`invalid-arguments`, `refused`, `load-floor`, `result-too-large`) have no sentence
+here. In a turn a device runs they carry an empty sentence, as
+[`agent/turns/gate-shape.json`](../../agent/turns/gate-shape.json) says; the server's gate words
+`invalid-input` as the schema violation its check found.
 
-The model reads a refused call as an error result `[<code>] <ability>: <sentence>`. In `one-proposal`,
-`{target}` is the kind of proposal already written: `routine` or `workout`. On the server, a call
+In a turn a device runs, the model reads a refused call as the error result
+`{"code":"<code>","message":"<sentence>"}`; in the server's, as `[<code>] <ability>: <sentence>`. In
+`one-proposal`, `{target}` is the kind of proposal already written: `routine` or `workout`. On the server, a call
 stopped while its batch was on its way to the phone reads `[stopped] <sentence>`, with no ability.
 
 The server's turn wire gives the model three more sentences, which name the phone that runs its
