@@ -16,7 +16,7 @@ export const WRITER_TERMINAL = ['completed', 'declined', 'failed', 'stopped'];
 const COACH_REGISTERS = ['replica', 'state', 'truncated', 'receipt', 'calls'];
 const FINAL_REGISTERS = ['state', 'text', 'receipt', 'calls'];
 // The shapes a Coach message's calls and receipt take, as every client writes them (gym/domain/README.md).
-const COACH_MESSAGE_SHAPES = JSON.parse(readFileSync(new URL('../../../gym/domain/coach-message.schema.json', import.meta.url), 'utf8'));
+const COACH_MESSAGE_SHAPES = acyclic(JSON.parse(readFileSync(new URL('../../../gym/domain/coach-message.schema.json', import.meta.url), 'utf8')));
 const DAY_MS = 86_400_000;
 const MAX_SET_NUMBER = 2_147_483_647;
 const MAX_REVISION = 2_147_483_647;
@@ -619,7 +619,28 @@ function renamed(aliases, before, after) {
   return [before, ...(aliases ?? []).filter((name) => name !== before && name !== after)].slice(0, MAX_ALIASES);
 }
 
-// Whether `value` takes `schema`'s shape, under the JSON Schema subset the backend reads (platform/adapters/json/JsonSchema.h).
+// `schema` as it loads, refused when a chain of its `$ref`s and `anyOf` branches comes back to a definition without
+// reading into the value: a check of it would never end (platform/adapters/json/JsonSchema.h).
+export function acyclic(schema) {
+  const definitions = schema.$defs ?? {};
+  const sameValue = (node) => node === null || typeof node !== 'object' ? [] : [
+    ...(typeof node.$ref === 'string' && node.$ref.startsWith('#/$defs/') ? [node.$ref.slice('#/$defs/'.length)] : []),
+    ...(Array.isArray(node.anyOf) ? node.anyOf.flatMap(sameValue) : []),
+  ];
+  const settled = new Set();
+  const visit = (name, path) => {
+    if (path.includes(name)) throw new Error(`#/$defs/${name} refers back to itself`);
+    const definition = ownValue(definitions, name);
+    if (settled.has(name) || definition === undefined) return;
+    for (const next of sameValue(definition)) visit(next, [...path, name]);
+    settled.add(name);
+  };
+  for (const name of Object.keys(definitions)) visit(name, []);
+  return schema;
+}
+
+// Whether `value` takes `schema`'s shape, under the JSON Schema subset the backend reads (platform/adapters/json/JsonSchema.h),
+// over a `root` that `acyclic` has read.
 function conforms(schema, value, root = schema) {
   if (schema === null || typeof schema !== 'object') return true;
   if (typeof schema.$ref === 'string') {
