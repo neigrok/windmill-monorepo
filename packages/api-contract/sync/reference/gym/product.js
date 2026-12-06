@@ -619,7 +619,6 @@ function renamed(aliases, before, after) {
   return [before, ...(aliases ?? []).filter((name) => name !== before && name !== after)].slice(0, MAX_ALIASES);
 }
 
-// A.2 display names: a new register holding only whitespace is invalid; untouched historical names stand.
 // Whether `value` takes `schema`'s shape, under the JSON Schema subset the backend reads (platform/adapters/json/JsonSchema.h).
 function conforms(schema, value, root = schema) {
   if (schema === null || typeof schema !== 'object') return true;
@@ -660,6 +659,7 @@ function conforms(schema, value, root = schema) {
   return true;
 }
 
+// A.2 display names: a new register holding only whitespace is invalid; untouched historical names stand.
 function blankNamed(record, field) {
   const name = valueOf(record.after, field);
   return isAlive(record.after) && typeof name === 'string' && /^\s*$/.test(name)
