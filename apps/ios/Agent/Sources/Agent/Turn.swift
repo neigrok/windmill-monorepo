@@ -191,8 +191,8 @@ public struct Recovery: Sendable {
       if seatChange { return await finish(.interrupted) }
       if failure.code == "stopped" { return await finish(.stopped) }
       return await finish(failure.code == nil ? .interrupted : .failed, code: failure.code, withdraw: rounds <= 1 && failure.admission == .none)
-    } catch is HostBoundaryFailure {
-      return await finish(.failed, code: "invalid-answer")
+    } catch is HostBoundaryFailure, HostFailure.recordRefused {
+      return await finish(.failed, code: "host-fault")
     } catch HostFailure.refused(let code) {
       return await finish(.failed, code: profile.refusalCode(code))
     } catch {

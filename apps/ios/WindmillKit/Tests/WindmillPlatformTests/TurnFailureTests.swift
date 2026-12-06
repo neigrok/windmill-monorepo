@@ -34,10 +34,26 @@ import SyncCore
       let end = operation == "recover" ? await turn.recover(input: input, profile: profile) : await turn.run(input: input, profile: profile)
       let state: TurnEnd.State = operation == "recover" ? .interrupted : operation == "end" ? .completed : .failed
       let text = ["text", "check", "execute", "end"].contains(operation) ? "Answer" : ""
-      #expect(end == TurnEnd(state: state, text: text, code: state == .failed ? "invalid-answer" : nil))
+      #expect(end == TurnEnd(state: state, text: text, code: state == .failed ? "host-fault" : nil))
       #expect(host.failures == ["agent-host"])
       #expect(client.defects == 0)
       #expect(host.releases == (operation == "acquire" ? 0 : 1))
+    }
+  }
+
+  // A write of the turn's own records its record refused is the host's to report: the turn ends `failed` as a host fault,
+  // with no `agent-host` of the engine's beside the host's own report.
+  @Test func aWriteTheHostsRecordRefusedEndsTheTurnAHostFaultTheEngineDoesNotReport() async throws {
+    let profile = try AiPolicyTests.profile()
+    let input = TurnInput(turnId: "turn", seat: Seat(kind: .bound, key: "seat"), question: "private question")
+    for operation in ["beginRound", "text", "execute"] {
+      let host = FaultHost(operation: operation, error: HostFailure.recordRefused)
+      let client = HostTestClient()
+      client.tools = operation == "execute"
+      let end = await Turn(host: host, client: client, telemetry: host, runtime: host).run(input: input, profile: profile)
+      #expect(end == TurnEnd(state: .failed, text: operation == "beginRound" ? "" : "Answer", code: "host-fault"), "\(operation)")
+      #expect([host.failures, host.turns] == [[], ["failed/host-fault/\(operation == "beginRound" ? 0 : 6)"]], "\(operation)")
+      #expect(client.defects == 0)
     }
   }
 
@@ -46,12 +62,12 @@ import SyncCore
   @Test func aTurnIsToldAsItsRecordTookItsEnd() async throws {
     let profile = try AiPolicyTests.profile()
     let input = TurnInput(turnId: "turn", seat: Seat(kind: .bound, key: "seat"), question: "private question")
-    for taken in [nil, TurnEnd(state: .failed, text: "Answer", code: "invalid-answer")] {
+    for taken in [nil, TurnEnd(state: .failed, text: "Answer", code: "host-fault")] {
       let host = FaultHost(operation: "none", error: StorageFault.disk)
       host.endsAs = taken
       let end = await Turn(host: host, client: HostTestClient(), telemetry: host, runtime: host).run(input: input, profile: profile)
       #expect(end == (taken ?? TurnEnd(state: .completed, text: "Answer")))
-      #expect(host.turns == [taken == nil ? "completed/-/6" : "failed/invalid-answer/6"])
+      #expect(host.turns == [taken == nil ? "completed/-/6" : "failed/host-fault/6"])
       #expect(host.failures == [])
     }
   }

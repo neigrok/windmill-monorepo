@@ -57,7 +57,8 @@ public struct AbilityExecutor: Sendable {
   }
 
   // The call's outcome, committed with its record on the Coach message; a refusal here means the message is not this
-  // replica's Coach message while its writer answers it, so nothing was recorded and the turn is over.
+  // replica's Coach message while its writer answers it, or holds calls or a receipt this build cannot read, which no
+  // call's record may be written over: nothing was recorded and the turn is over.
   public func run(_ request: AbilityRequest, on message: ID<CoachMessage>, seat: Seat) throws -> Outcome<AbilityOutcome, GymRefusal> {
     try runner.run(RunAbility(request, on: message, seat: seat, appBaseUrl: appBaseUrl))
   }
@@ -118,6 +119,7 @@ public struct RunAbility: Action {
     guard let coach, try coach.writersOwn(replica: read.replica, mark: Mark(read)) else {
       return Loaded(message: coach, own: false, gate: nil, ability: nil, moment: read.moment)
     }
+    guard !coach.malformed else { return Loaded(message: coach, own: true, gate: nil, ability: nil, moment: read.moment) }
     let gate = try admission.map { Gate.refuse(request, $0, recorded: nil) } ?? gate(on: coach)
     guard case .run(_, let ability) = gate else { return Loaded(message: coach, own: true, gate: gate, ability: nil, moment: read.moment) }
     return Loaded(message: coach, own: true, gate: gate, ability: try ability.load(read), moment: read.moment)
@@ -125,7 +127,8 @@ public struct RunAbility: Action {
 
   public func decide(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<AbilityOutcome, GymRefusal> {
     guard let coach = loaded.message, coach.role == .coach else { return .refuse(.gone(message.ref, .predicted)) }
-    guard loaded.own, let gate = loaded.gate else { return .refuse(.other(Refused(Gym.Codes.messageFinal, subject: message.ref, path: .predicted))) }
+    guard loaded.own else { return .refuse(.messageFinal(message)) }
+    guard !coach.malformed, let gate = loaded.gate else { return .refuse(.messageUnreadable(message)) }
     switch gate {
     case .refuse(let request, let code, let recorded):
       return try Self.refusing(request, code, input: recorded, on: coach, at: loaded.moment)
@@ -350,7 +353,8 @@ public struct RecordShareCall: Action {
 
   public func decide(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<AbilityOutcome, GymRefusal> {
     guard let coach = loaded.message, coach.role == .coach else { return .refuse(.gone(message.ref, .predicted)) }
-    guard loaded.own else { return .refuse(.other(Refused(Gym.Codes.messageFinal, subject: message.ref, path: .predicted))) }
+    guard loaded.own else { return .refuse(.messageFinal(message)) }
+    guard !coach.malformed else { return .refuse(.messageUnreadable(message)) }
     let ended: AbilityCall.Outcome = switch outcome {
     case .result: .ok
     case .refused(let code): .refused(code)
