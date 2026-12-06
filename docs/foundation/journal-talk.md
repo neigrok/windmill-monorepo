@@ -379,7 +379,7 @@ The web's Talk behaves as the iPhone's (R-6), drawn from [its web design](../des
   started, its own or the leader tab's, which tells every tab (engine.md §7.8, §7.9); a cursor stored before it does
   not count.
 - A browser cannot ping. It notices a live session that died silently by its backlog alone, a send still unsent after
-  `LIVENESS`, until the live door sends a heartbeat.
+  `LIVENESS`, until the live door sends a heartbeat (roadmap node `live-door-heartbeat-a-browser-can-read`).
 - The screen is kept awake while a take runs, where the browser offers a wake lock. Escape stops a take from anywhere
   in the room; the tab hidden ends it (`background`).
 - Words not yet settled are drawn on the page's paint layer and are not part of the field, so assistive technology
@@ -479,7 +479,8 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
   It is revised from recordings (roadmap node `m2-revise-the-pause-floor`).
 - The iPhone's press reads the take's head without waiting for a pull since launch, and its recovery
   counts the journal's scope whole by the clean checkpoint of a stored cursor, which a pull before
-  the launch leaves standing: neither meets §5.1 step 1 or §5.6 yet.
+  the launch leaves standing: neither meets §5.1 step 1 or §5.6 yet (roadmap node
+  `iphone-talk-never-writes-over-an-unsynced-page`).
 
 ## §13 Rulings
 
