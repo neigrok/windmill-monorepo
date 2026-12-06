@@ -104,6 +104,7 @@ import WindmillPlatform
     let telemetry: TelemetryRecorder
     let cache: CoachDraftStore
     let connectivity: SwitchedConnectivity
+    let transport: JournalModelTransport
     var coach: GymCoach { gym.coach! }
   }
 
@@ -133,7 +134,8 @@ import WindmillPlatform
     let cache = CoachDraftStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     let conversation = CoachConversation(gym: gym, store: cache)
     await conversation.activate()
-    return Phone(runtime: runtime, gym: gym, conversation: conversation, service: service, telemetry: telemetry, cache: cache, connectivity: connectivity)
+    return Phone(runtime: runtime, gym: gym, conversation: conversation, service: service, telemetry: telemetry, cache: cache, connectivity: connectivity,
+                 transport: transport)
   }
 
   func settle(_ condition: () -> Bool) async throws {
@@ -178,7 +180,11 @@ import WindmillPlatform
   }
 
   func asks(_ calls: [(name: String, input: JSON)]) throws -> [JSON] {
-    let parts: [JSON] = calls.enumerated().map { index, call in ["id": .string("toolu_\(index + 1)"), "name": .string(call.name), "input": call.input] }
+    try asks(calls.enumerated().map { index, call in (id: "toolu_\(index + 1)", name: call.name, input: call.input) })
+  }
+
+  func asks(_ calls: [(id: String, name: String, input: JSON)]) throws -> [JSON] {
+    let parts: [JSON] = calls.map { call in ["id": .string(call.id), "name": .string(call.name), "input": call.input] }
     return parts.map { ["event": "toolCall", "data": $0] } + [try ended("tool_calls", parts: parts.map { ["toolCall": $0] })]
   }
 
@@ -431,6 +437,134 @@ import WindmillPlatform
     #expect(answer.state == (held ? .completed : .interrupted) && answer.text == (held ? "So far. Read back." : "So far. "))
     #expect(try phone.gym.runner.read(Gym.scope) { try $0.device(GymDomain.Mark.turnKey) } == nil)
     #expect(phone.coach.running == nil)
+  }
+
+  // A call is the round that delivered it and the model's id for it (§4.2): the same model id in each of three rounds is
+  // three calls, each run and recorded, and a model call named like a context read runs beside that read, which keeps its
+  // record.
+  @Test func eachRoundsCallIsItsOwnWhateverIdTheModelGaveIt() async throws {
+    let phone = try await phone(seat: "bound")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let routine = { (name: String) -> JSON in
+      ["id": "model-id", "name": .string(name), "position": 3, "entries": [["exerciseId": "bench-press", "sets": [["reps": 5, "weightKg": 40]]]]]
+    }
+    phone.service.rounds = [
+      .events(try asks([(id: "toolu_same", name: "create_routine", input: routine("Cross A")),
+                        (id: "context-list_routines", name: "create_routine", input: routine("Context B"))])),
+      .events(try asks([(id: "toolu_same", name: "save_note", input: ["id": "model-note", "title": "Cross note", "body": "Body."])])),
+      .events(try asks([(id: "toolu_same", name: "create_routine", input: routine("Cross C"))])),
+      .events(try said("Done.")),
+    ]
+    try await send(phone, "Three rounds, one id")
+    let routines = try phone.gym.runner.read(Gym.scope) { try $0.repository(Routine.self).all(in: .drawn) }.map(\.name).sorted()
+    let notes = try phone.gym.runner.read(Gym.scope) { try $0.repository(Note.self).all(in: .drawn) }.map(\.title)
+    #expect(routines == ["Context B", "Cross A", "Cross C", "Pull A", "Push A"] && notes == ["Cross note"])
+    let answer = try #require(try messages(phone).last)
+    let reads = ["list_sessions", "list_notes", "list_exercises", "list_routines"].map { "no round|context-\($0)|\($0)|ok|0" }
+    #expect(answer.calls.map { "\($0.round == nil ? "no round" : "round")|\($0.callId)|\($0.name)|\($0.outcome == .ok ? "ok" : "refused")|\($0.created.count)" }
+      == reads + ["round|toolu_same|create_routine|ok|1", "round|context-list_routines|create_routine|ok|1", "round|toolu_same|save_note|ok|1",
+                  "round|toolu_same|create_routine|ok|1"])
+    #expect(Set(answer.calls.compactMap(\.round)).count == 3)
+    #expect(events(phone, "coach_turn").map { "\($0["state"] ?? "")/\($0["ability_calls"] ?? "")" } == ["completed/4"])
+  }
+
+  // An answer past the text's bound, 131,072 bytes, is held cut at it between two characters, the next round beginning where
+  // the record's text ends, and the turn ends `truncated` in the state it would have ended in.
+  @Test func anAnswerPastItsBoundEndsCutAndTruncated() async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let deltas = [String(repeating: "a", count: 65_536), String(repeating: "a", count: CoachRules.text.max - 65_537), "é"]
+    phone.service.rounds = [
+      .events(deltas.map { ["event": "text", "data": ["delta": .string($0)]] } + (try asks([("list_notes", [:])]))),
+      .events(try said("More.")),
+    ]
+    try await send(phone, "Say a great deal")
+    let answer = try #require(try messages(phone).last)
+    let held = [answer.state.rawValue, String(answer.truncated), String(answer.text.utf8.count), String(answer.text.allSatisfy { $0 == "a" })]
+    #expect(held == ["completed", "true", String(CoachRules.text.max - 1), "true"])
+    #expect(try mark(phone) == nil)
+    #expect(events(phone, "coach_turn").map { $0["state"] ?? "" } == ["completed"])
+    #expect(events(phone, "client_error").isEmpty)
+  }
+
+  // A turn whose record refuses its end, here a stop's for a receipt past its bound, ends `failed` all the same: its state
+  // alone, with the mark cleared, told as the record holds it and once as a host failure.
+  @Test func aTurnWhoseRecordRefusesItsEndEndsFailed() async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.service.rounds = [.held([["event": "text", "data": ["delta": "On it."]]])]
+    phone.conversation.edit("Add three new days."); phone.conversation.send()
+    try await settle { (try? messages(phone).last?.text) == "On it." }
+    let turn = try #require(phone.coach.running?.turn)
+    #expect(committed(try phone.gym.runner.run(OverfillCalls(message: turn.coach))) != nil)
+    phone.conversation.stopResponse()
+    phone.service.letGo()
+    try await settle { phone.coach.running == nil }
+    let answer = try #require(try messages(phone).first { $0.id == turn.coach })
+    #expect([answer.state.rawValue, answer.text] == ["failed", "On it."])
+    #expect(try mark(phone) == nil)
+    #expect(events(phone, "coach_turn").map { "\($0["state"] ?? "")/\($0["code"] ?? "-")" } == ["failed/invalid-answer"])
+    #expect(events(phone, "client_error").map { "\($0["operation"] ?? "")/\($0["failure_kind"] ?? "")" } == ["agent-host/host"])
+    #expect(events(phone, "gym_ask_outcome").map { $0["outcome"] ?? "" } == ["failed"])
+  }
+
+  // Calls whose receipt outgrows its bound, as no turn's own calls can: one `create_routine` naming 480 routines.
+  struct OverfillCalls: Action {
+    let message: ID<CoachMessage>
+    var scope: ScopeRef { Gym.scope }
+    func load(_ read: Reader) throws -> (message: CoachMessage?, moment: Moment) {
+      (try read.repository(CoachMessage.self).find(message, in: .drawn), read.moment)
+    }
+    func decide(_ loaded: (message: CoachMessage?, moment: Moment), ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
+      guard var running = loaded.message else { return .unchanged(()) }
+      let created = (0..<480).map { RecordRef(type: Routine.type, id: RecordID("rt_full" + String(format: "%09d", $0))) }
+      running.calls = [AbilityCall(callId: "toolu_full", name: "create_routine", input: nil, outcome: .ok, created: created)]
+      var plan = Plan()
+      plan.update(try Valid(running, fields: ["calls"], at: loaded.moment), fields: ["calls"])
+      return .write(plan)
+    }
+  }
+
+  // A Coach message another device pushed whose calls and receipt this build cannot read is drawn with its text alone and
+  // reported once, with nothing of it; the conversation, History and the next question go on as if it held no calls.
+  @Test func aMessageWhoseCallsDoNotReadIsDrawnWithItsTextAlone() async throws {
+    let phone = try await phone(seat: "bound")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.service.rounds = [.events(try said("First answer.")), .events(try said("Second answer."))]
+    try await send(phone, "First question")
+    let thread = try #require(phone.conversation.thread)
+    let other = try GymModelTests().runtime(transport: phone.transport, drivesLoops: true)
+    let identity = phone.transport.identity(email: "turns@example.com")
+    _ = try await other.engine.signIn(account: identity.account, token: identity.token)
+    await other.engine.start()
+    try await settle { (try? other.runner.read(Gym.scope) { try $0.repository(CoachThread.self).find(thread, in: .drawn) != nil }) == true }
+    let pushed = ID<CoachMessage>(RecordID("otherPhoneAnswer"))
+    let replica = try other.runner.read(Gym.scope) { $0.replica }
+    _ = try other.engine.commit(Gym.scope) { _ in
+      (Gesture(changes: [Change.create(Gym.Types.message, id: .given(pushed.record), [
+        "threadId": thread.json, "role": "coach", "replica": .string(replica), "text": "From the other phone.", "state": "completed",
+        "truncated": false, "calls": [["callId": "toolu_1"]], "receipt": ["results": "none"], "pictures": [],
+        "at": JSON(Int64(Date().timeIntervalSince1970 * 1_000)),
+      ])]), ())
+    }
+    try await settle {
+      phone.runtime.engine.foreground()
+      return phone.conversation.messages.contains { $0.id == pushed }
+    }
+    #expect(phone.conversation.messages.map(\.text) == ["First question", "First answer.", "From the other phone."])
+    let drawn = phone.conversation.messages.last.map { [$0.calls.count, $0.receipt == nil ? 0 : 1] }
+    #expect(drawn == [0, 0])
+    let history = CoachHistoryScreen(gym: phone.gym, coach: phone.conversation).rows.filter { $0.id == thread.description }.map(\.title)
+    #expect(history == ["First question"])
+    phone.coach.sweepMessages(); phone.coach.sweepMessages()
+    #expect(events(phone, "client_error").map { "\($0["operation"] ?? "")/\($0["failure_kind"] ?? "")" } == ["gym_coach_turn/decode"])
+    try await send(phone, "Second question")
+    try await settle { phone.conversation.messages.count == 5 }
+    #expect(phone.conversation.messages.map(\.text).suffix(2) == ["Second question", "Second answer."])
+    let asked = try #require(phone.service.asked.last).jcsText.contains("First answer.")
+    #expect(asked)
+    #expect(events(phone, "coach_turn").map { $0["state"] ?? "" } == ["completed", "completed"])
+    #expect(events(phone, "client_error").count == 1)
   }
 
   // Coach §4.5, the writer rule: another device never writes a running turn it did not open, and its text commits land
@@ -688,7 +822,7 @@ import WindmillPlatform
     var states: [String] = []
     for (now, live) in [(changedAt + 1_800_000, false), (changedAt + 1_799_999, true), (changedAt + 1_800_000, true)] {
       controls.freshness = SyncFreshness(serverNow: now, live: live)
-      coach.endStale()
+      coach.sweepMessages()
       states.append(try messages(phone).first { $0.id == turn.coach }?.state.rawValue ?? "gone")
     }
     #expect(states == ["running", "running", "interrupted"])

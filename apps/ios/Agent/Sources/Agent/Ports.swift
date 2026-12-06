@@ -82,7 +82,8 @@ public struct ToolCall: Sendable, Equatable {
   func recover(_ input: TurnInput) async throws -> Recovery?
   func text(_ text: String, lease: HostLease) async throws
   func beginRound(_ mark: Mark, text: String, lease: HostLease) async throws
-  func end(_ end: TurnEnd, lease: HostLease) async throws
+  // The end the turn's record took: the one asked for, or another where the record refused it.
+  func end(_ end: TurnEnd, lease: HostLease) async throws -> TurnEnd
   func withdraw(lease: HostLease) async throws
   func check(_ check: GateCheck, call: ToolCall, lease: HostLease) async throws -> String?
   func execute(_ call: ToolCall, callId: String, lease: HostLease) async throws -> ToolOutcome

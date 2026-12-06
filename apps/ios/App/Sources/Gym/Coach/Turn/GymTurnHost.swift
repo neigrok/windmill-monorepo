@@ -36,7 +36,6 @@ import SyncSchema
     ("list_sessions", ["before": .null, "beforeId": .null, "limit": JSON(LogRead.defaultPage)]),
     ("list_notes", [:]), ("list_exercises", [:]), ("list_routines", ["routineId": .null]),
   ]
-  static let contextCall = "context-"
 
   let runner: ActionRunner
   let profile: GymProfile
@@ -67,7 +66,7 @@ import SyncSchema
       self.admitted = nil
       do {
         try check(admitted.lease)
-        _ = try recorded(runner.run(EndTurn(admitted.turn.coach, state: .interrupted)), lease: admitted.lease)
+        _ = try ending(admitted.turn.coach, as: .interrupted, lease: admitted.lease)
       } catch {
         if !(error is HostFailure) { telemetry.failure("storage") }
       }
@@ -114,7 +113,7 @@ import SyncSchema
     var context: [String] = []
     var bytes = 0
     for (name, input) in reads {
-      let answered = try run(AbilityRequest(callId: Self.contextCall + name, name: name, input: input), on: opened.turn, lease: lease)
+      let answered = try run(AbilityRequest.context(name, input: input), on: opened.turn, lease: lease)
       switch answered {
       case .refused(let code):
         telemetry.ability(name: name, code: code.rawValue)
@@ -204,16 +203,18 @@ import SyncSchema
     writing.committedText = text
   }
 
-  // Coach engine D-6: the text so far, then `runningRound` names the round, its call and the bytes of text before it.
+  // Coach engine D-6: the text so far, then `runningRound` names the round, its call and the bytes of text before it, which
+  // an answer past the text's bound holds cut.
   func beginRound(_ mark: Agent.Mark, text: String, lease: HostLease) async throws {
     try check(lease)
     guard let writing, let callId = mark.callId else { return }
     writing.trailing?.cancel(); writing.trailing = nil
     try commit(text: text, of: writing, lease: lease)
-    try recorded(runner.run(BeginRound(message: writing.turn.coach, callId: callId, bytesBefore: mark.textBytesBeforeRound)), lease: lease)
+    try recorded(runner.run(BeginRound(message: writing.turn.coach, callId: callId, bytesBefore: CoachRules.held(text).utf8.count)), lease: lease)
   }
 
-  func end(_ end: TurnEnd, lease: HostLease) async throws {
+  // The engine's end, written on the record; an end the record refused leaves it `failed`, and the engine is told so.
+  func end(_ end: TurnEnd, lease: HostLease) async throws -> TurnEnd {
     let ended = writing
     writing?.trailing?.cancel()
     writing = nil
@@ -226,7 +227,24 @@ import SyncSchema
     case .stopped: .stopped
     case .interrupted: .interrupted
     }
-    try recorded(runner.run(EndTurn(message, state: state, text: end.text, truncated: end.truncated)), lease: lease)
+    guard try ending(message, as: state, text: end.text, truncated: end.truncated, lease: lease) == state else {
+      return TurnEnd(state: .failed, text: end.text, truncated: end.truncated, code: "invalid-answer")
+    }
+    return end
+  }
+
+  // The end the record takes: the one asked for or, where the record refuses it, `failed` alone with the mark cleared, so
+  // no turn stays running because a write of its own was refused. That refusal is this phone's turn gone wrong, told once
+  // as a host failure.
+  func ending(_ message: ID<CoachMessage>, as state: MessageState, text: String? = nil, truncated: Bool = false, lease: HostLease) throws -> MessageState {
+    do {
+      try recorded(runner.run(EndTurn(message, state: state, text: text, truncated: truncated)), lease: lease)
+      return state
+    } catch is GymTurnRecordRefused {
+      telemetry.hostFailure()
+      try recorded(runner.run(FailTurn(message)), lease: lease)
+      return .failed
+    }
   }
 
   // A turn refused before its first round never happened: its records go, with the picture it kept on this phone.
@@ -241,7 +259,7 @@ import SyncSchema
 
   // A refusal of the turn's own record is no outcome of any call: it ends the turn. Gone, a conversation deleted on another
   // phone took it, which is nobody's fault, and the mark lets go of it; final, its writer ended it already; anything else is
-  // this phone's turn gone wrong, which the engine reports once as a host failure.
+  // this phone's turn gone wrong, reported once as a host failure, by the engine or, for the end, by `ending`.
   @discardableResult func recorded<Value>(_ outcome: Outcome<Value, GymRefusal>, lease: HostLease) throws -> Value {
     switch outcome {
     case .committed(let value, _), .unchanged(let value): return value
@@ -267,10 +285,11 @@ import SyncSchema
     }
   }
 
+  // A call is the round that delivered it, by the AI service's `callId` of that round, and the model's id for it.
   func execute(_ call: ToolCall, callId: String, lease: HostLease) async throws -> ToolOutcome {
     try check(lease)
     guard let turn = writing?.turn else { throw HostFailure.recordGone }
-    let request = AbilityRequest(callId: call.id, name: call.name, input: call.input)
+    let request = AbilityRequest(round: callId, callId: call.id, name: call.name, input: call.input)
     let answered = AbilityExecutor.serverRun.contains(call.name) ? try await share(request, on: turn, lease: lease) : try run(request, on: turn, lease: lease)
     switch answered {
     case .result(let jcs, _): return .success(String(decoding: jcs, as: UTF8.self))

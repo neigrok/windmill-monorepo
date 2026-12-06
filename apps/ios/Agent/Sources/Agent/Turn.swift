@@ -302,21 +302,22 @@ public struct Recovery: Sendable {
   func finish(_ state: TurnEnd.State, code: String? = nil, truncated: Bool = false,
               withdraw: Bool = false, gone: Bool = false) async -> TurnEnd? {
     if let finishTask { return await finishTask.value }
-    let end = TurnEnd(state: state, text: text, truncated: truncated, code: code)
+    let asked = TurnEnd(state: state, text: text, truncated: truncated, code: code)
     let task = Task { @MainActor [self] () -> TurnEnd? in
       await mutation?.value
+      var end = asked
       var removed = gone
       if let lease, !gone {
         do {
           if withdraw { try await host.withdraw(lease: lease) }
-          else { try await host.end(end, lease: lease) }
+          else { end = try await host.end(asked, lease: lease) }
         } catch HostFailure.recordGone { removed = true }
         catch HostFailure.staleSeat { removed = true }
         catch is HostFailure {}
         catch { telemetry.hostFailure() }
       }
       if let input {
-        telemetry.turn(state: end.state, seat: input.seat.kind, code: bounded(code), rounds: rounds,
+        telemetry.turn(state: end.state, seat: input.seat.kind, code: bounded(end.code), rounds: rounds,
           abilityCalls: abilityCalls, refusals: refusals, answerBytes: end.text.utf8.count, durationMs: max(0, runtime.nowMs - start))
       }
       return removed ? nil : end
