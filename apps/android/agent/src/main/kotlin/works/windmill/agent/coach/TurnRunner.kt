@@ -144,8 +144,9 @@ class TurnRunner(private val host: ToolHost, private val ai: AiClient, private v
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) {
             observe { failure(FailureOperation.host, failure) }
-            if (turn.lease != null && !turn.done) return finish(turn, EndState.failed, code = "host")
-            throw failure
+            if (turn.lease == null || turn.done) throw failure
+            // A host that cannot write even this end has let go of the turn, as a seat change or a record gone does.
+            return try { finish(turn, EndState.failed, code = "host") } catch (_: HostUnavailable) { if (!turn.seatChanged) abandon(turn); turn.end }
         } finally { synchronized(admission) { if (active === turn) active = null } }
     }
 
