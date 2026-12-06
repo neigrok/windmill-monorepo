@@ -637,7 +637,7 @@ import WindmillPlatform
     try await send(phone, "Private question")
     try await settle { phone.conversation.saved.text == "Private question" }
     let refusal = phone.coach.refusal
-    #expect(refusal == .said("unavailable") && refusal?.sentence == "Coach didn’t answer. Try again in a moment.")
+    #expect(refusal == .said("proxy-5xx") && refusal?.sentence == "Coach didn’t answer. Try again in a moment.")
     #expect(try messages(phone).isEmpty)
     #expect(events(phone, "client_error") == [["operation": "ai-pass", "failure_kind": "proxy-5xx"]])
   }

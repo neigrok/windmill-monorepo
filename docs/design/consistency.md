@@ -2494,6 +2494,11 @@ Android. It and the product differ in these places.
   (`gym_coach_fault_no_answer`) say *Coach didn’t answer. Try again in a moment* with no full stop; iOS appends `. ` and a
   detail to it when the server names one (`CoachTransport.swift`). The web's `gym.coach.noAnswer` and 08W.18 end it with a
   full stop. For the phones' build: the full stop, with any detail joined after it.
+- **12y · The iPhone's *Coach, no seat* has no iOS board.** When the pass door answers `unauthenticated`, or
+  `anonymous_ai_unavailable` to a phone signed out, the iPhone says 08.58's words, *Coach needs your workout log. Please
+  sign in.*, over **Sign in**, in the centred notice of Coach's other refusals (`CoachTurnRefusal`,
+  `Coach/Turn/GymCoach.swift`). 08.58 (`1253:28737`) is drawn on the Android page alone; the iPhone page has no board for
+  the state (designer).
 
 ### Native and web differences
 

@@ -110,8 +110,8 @@ both together and reads the rows once both have answered. It stops at the first 
 | Standing unknown | the subscription not read (its 429 or 5xx, or an answer that is not a subscription) and no allowance read with `capabilities.transcription` true | The row of what failed: the AI read's own row below when it failed; otherwise Busy for a 429 or 5xx, and A defect for anything else. |
 | Allowance used | `subject_exhausted`, returning at the allowance's `budgetResetsAt` | Says when it returns. |
 | Another request running | `concurrency_exhausted` | Says so; nothing is recorded. |
-| Busy | `busy`, `rate_limited`, `accounting_unavailable`, from either door; an AI read that found no connection or was not answered in time, or an allowance read that could not be read, while the backend answered | Says to try again in a moment. |
-| Talk is off | the pass door's 404 or `unavailable`, or its 5xx that names no refusal (a proxy's page in front of it), which the AI client reads as `unavailable`; the live door's `provider_unavailable` or `paused` | Says Talk is not available now. |
+| Busy | `busy`, `rate_limited`, `accounting_unavailable`, from either door; an AI read that found no connection, was not answered in time or could not be read, the pass door's 5xx that names no refusal among them, while the backend answered | Says to try again in a moment. |
+| Talk is off | the pass door's 404 or `unavailable`; the live door's `provider_unavailable` or `paused` | Says Talk is not available now. |
 | A defect | any other refusal of either door, among them `invalid_request`, `conflict`, `too_large`, `untrusted-origin` and every `pass_` code but one `pass_expired`; an allowance the AI client finds malformed; an allowance whose `code` no row names | Says Talk is not available now, and is reported. |
 | Microphone not allowed | the system: refused or restricted already, or refused when asked the first time here, once every row above has passed (R-10) | Points to Settings. |
 

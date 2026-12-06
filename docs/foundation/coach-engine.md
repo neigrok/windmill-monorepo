@@ -205,8 +205,8 @@ the first account pass that names the installation
   that nothing was admitted. Only a known code in a valid service refusal is such evidence. An
   unreadable answer to a `PUT` or a result read, a proxy's HTML 502 among them, proves nothing, is
   treated as connection loss and files no Issue. A 5xx from the pass door that names no refusal is
-  that door failing: the client reports it under `ai-pass` (`proxy-5xx`) and reads it as the door's
-  `unavailable`, which each surface says as its own not-available sentence. A malformed successful
+  that door failing: the client reports it under `ai-pass` (`proxy-5xx`) and reads it as the door not
+  answering, which each product says in its own words. A malformed successful
   event protocol remains a reported wire defect; its turn retains possible admission and is never
   withdrawn.
 - **A picture.** The client uploads a picture once, with `PUT /v1/pictures/{pictureId}`, and each

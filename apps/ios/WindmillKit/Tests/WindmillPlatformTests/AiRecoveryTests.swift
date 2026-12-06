@@ -118,9 +118,8 @@ import SyncCore
     }
   }
 
-  // A 5xx from the pass door that names no refusal, a proxy's page in front of it, is that door failing: it is reported
-  // `proxy-5xx` and read as the door's `unavailable`, which gives the turn back before a round was sent and is asked
-  // again once one was.
+  // A 5xx from the pass door that names no refusal, a proxy's page in front of it, is that door failing: it is reported and
+  // answered `proxy-5xx`, which gives the turn back before a round was sent and is asked again once one was.
   @Test(arguments: [(503, "unavailable"), (502, "<html><body>Bad Gateway</body></html>")])
   func aPassProxyFailureIsReportedAndRetriesOnlyAfterTextDispatch(status: Int, page: String) async throws {
     let profile = try AiPolicyTests.profile()
@@ -137,7 +136,7 @@ import SyncCore
       do {
         try await client.call(id: String(repeating: "A", count: 22), request: [:], profile: profile, seat: Seat(kind: .anon, key: "seat"), pictures: []) { events.append($0.name) }
       } catch let failure as AiFailure { failed = [failure.source.rawValue, failure.code, "\(failure.admission)"] }
-      #expect(failed == (dispatched ? [] : ["pass", "unavailable", "none"]))
+      #expect(failed == (dispatched ? [] : ["pass", "proxy-5xx", "none"]))
       #expect(events == (dispatched ? ["ended"] : []))
       #expect(transport.requests.map(\.method) == (dispatched ? ["POST", "PUT", "POST", "POST", "PUT"] : ["POST"]))
       #expect(diagnostics.reports == ["ai-pass/proxy-5xx"])

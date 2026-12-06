@@ -283,6 +283,9 @@ import SyncCore
       (.success(ValidationTransport.json(["pass": "", "expiresIn": 600000])), "invalid-answer", nil, ["ai-pass/wire"]),
       (.failure(.offline), nil, .offline, []),
       (.failure(.transport), nil, .transport, ["ai-pass/transport"]),
+      (.success(AiResponse(status: 502, contentType: "text/html", bytes: AsyncThrowingStream {
+        $0.yield(Array("<html><body>Bad Gateway</body></html>".utf8)); $0.finish()
+      })), nil, .transport, ["ai-pass/proxy-5xx"]),
     ]
     for (reply, code, loss, reports) in cases {
       let diagnostics = PolicyDiagnostics()

@@ -306,14 +306,14 @@ arrives:
 - The AI client's own reports, through `TalkTelemetry`: a Sentry Issue under `ai-pass` or `ai-call` with failure_kind wire,
   refusal, transport, credentials or proxy-5xx and `room` journal, and a `client_error` with the same three, for a
   malformed answer, an unexpected transport failure, the refusals its own table calls defects, credentials it could not
-  read, and a 5xx from the pass door that names no refusal (a proxy's page in front of it), which Talk reads as the
-  door's `unavailable`, Talk is off. A proxy's page from the allowance door, a refusal it cannot read, a lost connection
-  and a timeout reach no report of the client's.
+  read, and a 5xx from the pass door that names no refusal (a proxy's page in front of it), which Talk reads as Busy and
+  reports no further. Any other proxy's page, a refusal it cannot read, a lost connection and a timeout reach no report
+  of the client's.
 - One Sentry Issue and `client_error` under `journal-talk-access`, for the row that held, when the read it came from filed
   nothing in this press: a defect of the AI read (kind refusal, `route` `/v1/ai` for the pass door or `/v1/allowance`, and
   its code, bounded as the event's), a defect of the subscription read (kind http, `route` `/v1/subscription` and the
-  status), or an allowance door the client could not read while the backend answered, which is Busy (kind transport,
-  `route` `/v1/ai`).
+  status), or an AI door the client could not read while the backend answered, which is Busy (kind transport, `route`
+  `/v1/ai`), but for the pass door's 5xx that names no refusal, which the client reported.
 - A connection lost during the AI read: once the app's own connection flag is off by the time both reads have answered,
   it is Offline, the event alone. While the flag stays on, the client's lost connection cannot be told from a door it
   could not read, and it is Busy with the kind transport report above, at each press.
@@ -780,9 +780,9 @@ from AI wire defects.
 
 `AiDiagnostics` receives only static operation `ai-call` or `ai-pass` and kind `wire`, `refusal`, `code`,
 `transport`, `credentials` or `proxy-5xx`. It reports malformed answers, unexpected transport failures, defect
-refusal codes, credentials the phone could not read, and a 5xx from the pass door that names no refusal, which every
-surface reads as the door's `unavailable`: gym Coach and Roadmap Coach as *Coach didn’t answer. Try again in a moment.*,
-Talk as Talk is off. Offline connections, call and result answers without a valid service refusal, recognized
+refusal codes, credentials the phone could not read, and a 5xx from the pass door that names no refusal, which the
+client answers with its own code `proxy-5xx`: gym Coach and Roadmap Coach say *Coach didn’t answer. Try again in a
+moment.*, Talk's check reads it as Busy, and a Talk take reads it as a door that never opened. Offline connections, call and result answers without a valid service refusal, recognized
 temporary pass refusals and actionable refusals create no Issue. Recovery `call_unknown` is quiet because its mark
 may precede dispatch; a live `call_unknown` remains a defect. A pass-expired answer refreshes once;
 a second reports a defect. Picture repair follows the same once-only rule. Passes, installation and

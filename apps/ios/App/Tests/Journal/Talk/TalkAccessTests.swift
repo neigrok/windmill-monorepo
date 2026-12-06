@@ -417,43 +417,31 @@ extension Contract {
                                             telemetry: [refused("busy", code: fromPass ? "rate_limited" : code)]))
   }
 
-  // R1: a proxy's page in place of the allowance door, which the client cannot read, is busy while the backend answered,
-  // and Talk reports it once; the backend's own answer decides the rows above it.
-  @Test(arguments: ["active", "none", "503", "unreadable", "offline"])
-  func aProxyPageFromTheAllowanceDoorIsBusyWhileTheBackendAnswered(backend: String) async throws {
-    let rig = try await rig(try subscription(backend), .page(status: 502), permission: .refused)
-    let unreadable = talkReported("transport", ["route": "/v1/ai"])
+  // R1: a proxy's page in place of either AI door, which the client cannot read, is busy while the backend answered, and is
+  // reported once: in place of the allowance door Talk reports it, and in place of the pass door, a 5xx that names no
+  // refusal, the AI client does, as `proxy-5xx`, whenever its read ends beside the subscription's. The backend's own answer
+  // decides the rows above it.
+  @Test(arguments: ["pass", "allowance"], ["active", "none", "503", "unreadable", "offline"])
+  func aProxyPageFromAnAiDoorIsBusyWhileTheBackendAnswered(door: String, backend: String) async throws {
+    let rig = try await rig(try subscription(backend), door == "allowance" ? .page(status: 502) : try Contract.allowance("one_subscription"),
+                            pass: door == "pass" ? .page(status: 502) : nil, permission: .refused)
+    let ai = door == "pass" ? ["POST /v1/ai/passes"] : Self.read
+    let failing = clientReported("ai-pass", "proxy-5xx")
+    let unreadable = door == "allowance" ? [talkReported("transport", ["route": "/v1/ai"])] : []
     let expected: Outcome = switch backend {
-    case "active": Outcome(answer: .busy, ai: Self.read, telemetry: [unreadable, refused("busy")])
-    case "none": Outcome(answer: .noWindmillOne, ai: Self.read, telemetry: [refused("noWindmillOne")])
-    case "503": Outcome(answer: .busy, ai: Self.read, telemetry: [subscriptionFailed("http", status: 503), unreadable, refused("busy")])
-    case "unreadable": Outcome(answer: .busy, ai: Self.read, telemetry: [
-      subscriptionFailed("decode", status: 200), subscriptionReported("decode", status: 200), unreadable, refused("busy"),
-    ])
-    default: Outcome(answer: .offline, ai: Self.read, telemetry: [subscriptionFailed("offline"), refused("offline")])
-    }
-    #expect(try await press(rig) == expected)
-  }
-
-  // A proxy's page in place of the pass door, a 5xx that names no refusal, is that door failing: the AI client reports it
-  // once, whenever its read ends beside the subscription's, and Talk reads it as the door's `unavailable`, Talk is off,
-  // where the backend's own answer holds no row above it.
-  @Test(arguments: ["active", "none", "503", "unreadable", "offline"])
-  func aProxyPageFromThePassDoorIsTalkOff(backend: String) async throws {
-    let rig = try await rig(try subscription(backend), try Contract.allowance("one_subscription"), pass: .page(status: 502), permission: .refused)
-    let ai = ["POST /v1/ai/passes"], failing = clientReported("ai-pass", "proxy-5xx"), off = refused("off", code: "unavailable")
-    let expected: Outcome = switch backend {
-    case "active": Outcome(answer: .off, ai: ai, telemetry: [off])
+    case "active": Outcome(answer: .busy, ai: ai, telemetry: unreadable + [refused("busy")])
     case "none": Outcome(answer: .noWindmillOne, ai: ai, telemetry: [refused("noWindmillOne")])
-    case "503": Outcome(answer: .off, ai: ai, telemetry: [subscriptionFailed("http", status: 503), off])
-    case "unreadable": Outcome(answer: .off, ai: ai, telemetry: [subscriptionFailed("decode", status: 200), subscriptionReported("decode", status: 200), off])
+    case "503": Outcome(answer: .busy, ai: ai, telemetry: [subscriptionFailed("http", status: 503)] + unreadable + [refused("busy")])
+    case "unreadable": Outcome(answer: .busy, ai: ai, telemetry: [
+      subscriptionFailed("decode", status: 200), subscriptionReported("decode", status: 200)] + unreadable + [refused("busy"),
+    ])
     default: Outcome(answer: .offline, ai: ai, telemetry: [subscriptionFailed("offline"), refused("offline")])
     }
     let outcome = try await press(rig)
     var told = outcome
     told.telemetry.removeAll { $0 == failing }
     #expect(told == expected)
-    #expect(outcome.telemetry.filter { $0 == failing }.count == 1)
+    #expect(outcome.telemetry.filter { $0 == failing }.count == (door == "pass" ? 1 : 0))
   }
 
   func subscription(_ backend: String) throws -> PlayedSubscriptionRoute.Reply {

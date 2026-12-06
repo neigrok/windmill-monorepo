@@ -119,6 +119,19 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
     }
   }
 
+  // Every operation and failure kind a report names where it is made, in the app's, the kit's and the sync engine's sources,
+  // is one the allowlist keeps: a label outside it reaches Sentry and the event without its operation or kind.
+  @Test func everyOperationAndKindAReportNamesIsAllowlisted() throws {
+    let ios = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let named = try ReportedLabels(sources: ["App/Sources", "WindmillKit/Sources", "Sync/Sources/SyncEngine", "Sync/Sources/SyncIOS"]
+      .map { ios.appending(path: $0) })
+    #expect(named.operations.subtracting(TelemetryPrivacy.labels["operation"] ?? []).sorted() == [])
+    #expect(named.kinds.subtracting(TelemetryPrivacy.labels["failure_kind"] ?? []).sorted() == [])
+    #expect(named.operations.isSuperset(of: ["gym_coach_turn", "ai-pass", "ai_installation", "gym_read", "sync_live_receive", "auth_restore",
+                                             "gym_reissue_workout_proposal", "roadmap-coach-photo", "sync_joined", "sync_kept_work", "sync_refusal"]))
+    #expect(named.kinds.isSuperset(of: ["storage", "proxy-5xx", "credentials", "wire", "transport", "refused", "pull_fault", "orphan_origin_gone"]))
+  }
+
   @Test func anUndoOfAnActReportsOutcomesAndCountsAndDropsItsIds() {
     #expect(TelemetryPrivacy.events.contains("sync_inverse"))
     for outcome in ["ok", "pending", "unavailable", "failed"] {
@@ -1090,5 +1103,74 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
       let text = String(decoding: bytes, as: UTF8.self)
       #expect(!text.contains("private-jws") && !text.contains("2000000123") && !text.contains("a7d40c52-1e8b-4f3a-9c26-5b0e8c3a1f94"))
     }
+  }
+}
+
+// The operations and failure kinds sources name where a report is made: a literal in an `operation:` argument or in a
+// properties dictionary's `operation` or `failure_kind`, the first of two or more arguments of `failure`, `report` or
+// `reportBoundary` (an operation), the one argument of `failure` (gym Coach's kind), and the literals of a `kind:`
+// argument of `failure`, `report` or Talk's `Report`. A label a helper computes, or one held in a variable first, is outside it.
+nonisolated struct ReportedLabels {
+  var operations: Set<String> = []
+  var kinds: Set<String> = []
+
+  init(sources: [URL]) throws {
+    for directory in sources {
+      let files = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+      for file in files where file.pathExtension == "swift" { read(try String(contentsOf: file, encoding: .utf8)) }
+    }
+  }
+
+  mutating func read(_ text: String) {
+    for match in text.matches(of: #/"operation":\s*"([^"]+)"/#) { operations.insert(String(match.1)) }
+    for match in text.matches(of: #/"failure_kind":\s*"([^"]+)"/#) { kinds.insert(String(match.1)) }
+    // A name stands alone where no letter, digit or underscore comes before it: Swift's `\b` reads `telemetry.failure` as one word.
+    for match in text.matches(of: #/(?:^|[^A-Za-z0-9_])operation:\s*([^,(){}\n]*)/#) { operations.formUnion(Self.literals(match.1)) }
+    for match in text.matches(of: #/(?:^|[^A-Za-z0-9_])(failure|report|reportBoundary|Report)\(/#) {
+      guard let arguments = Self.arguments(text[match.range.upperBound...]) else { continue }
+      let callee = match.1, first = arguments.first.flatMap(Self.literal)
+      if callee == "failure", arguments.count == 1, let first { kinds.insert(first) }
+      if callee != "Report", arguments.count > 1, let first { operations.insert(first) }
+      if callee != "reportBoundary" {
+        for argument in arguments where argument.hasPrefix("kind:") { kinds.formUnion(Self.literals(argument.dropFirst(5))) }
+      }
+    }
+  }
+
+  // A call's arguments, from just after its parenthesis to the one that closes it, split at its own commas; strings are
+  // skipped whole, and nil where no close comes within 3,000 characters.
+  static func arguments(_ text: Substring) -> [String]? {
+    var arguments: [String] = [], current = "", depth = 1, quoted = false, escaped = false
+    for character in text.prefix(3_000) {
+      if quoted {
+        if escaped { escaped = false } else if character == "\\" { escaped = true } else if character == "\"" { quoted = false }
+        current.append(character)
+        continue
+      }
+      switch character {
+      case "\"": quoted = true
+      case "(", "[", "{": depth += 1
+      case ")", "]", "}": depth -= 1
+      case "," where depth == 1:
+        arguments.append(current.trimmingCharacters(in: .whitespacesAndNewlines)); current = ""
+        continue
+      default: break
+      }
+      if depth == 0 {
+        let last = current.trimmingCharacters(in: .whitespacesAndNewlines)
+        return last.isEmpty ? arguments : arguments + [last]
+      }
+      current.append(character)
+    }
+    return nil
+  }
+
+  static func literal(_ argument: String) -> String? {
+    argument.wholeMatch(of: #/"([^"\\]*)"/#).map { String($0.1) }
+  }
+
+  // The literals an argument's value can be, never a key it reads a dictionary by.
+  static func literals(_ text: Substring) -> Set<String> {
+    Set(text.replacing(#/\[[^\]]*\]/#, with: "").matches(of: #/"([^"\\]*)"/#).map { String($0.1) })
   }
 }

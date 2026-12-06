@@ -100,7 +100,7 @@ public struct AiFailure: Error, Sendable {
     "pass_expired", "pass_malformed", "pass_missing", "pass_signature", "paused", "picture_gone",
     "provider_rejected", "provider_unavailable", "provider_failed", "rate_limited", "result_gone",
     "subject_exhausted", "too_large", "unauthenticated", "unavailable", "invalid_installation", "client-update-required",
-    "anonymous_ai_unavailable", "not-found", "offline", "invalid-answer", "answer-timeout", "model-call-limit", "stopped",
+    "anonymous_ai_unavailable", "not-found", "offline", "proxy-5xx", "invalid-answer", "answer-timeout", "model-call-limit", "stopped",
   ]
   public enum Source: String, Sendable { case pass, text, result, transport, wire }
   public let source: Source
