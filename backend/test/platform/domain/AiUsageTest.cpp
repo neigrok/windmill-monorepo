@@ -244,6 +244,26 @@ TEST(ai_fuse_recovers_on_its_own_when_nothing_spends_again) {
   CHECK_EQ(fuse.trailingNanos(1'101), 0);
 }
 
+// A call that fails after the fuse reopened still spent, so the fuse counts it and shuts again once the window fills;
+// its trip stays the one it already reported.
+TEST(ai_fuse_counts_what_a_call_spends_after_it_reopens_and_shuts_again_when_the_window_fills) {
+  AiFuse fuse{1000, 100};
+  fuse.spent(1000, 1'000);
+  CHECK_FALSE(fuse.allows(1'000));
+  CHECK(fuse.tripped());
+
+  CHECK(fuse.allows(1'101));
+  fuse.spent(600, 1'101);
+  CHECK(fuse.allows(1'150));
+  fuse.spent(400, 1'150);
+  CHECK_EQ(fuse.trailingNanos(1'150), 1000);
+  CHECK_FALSE(fuse.allows(1'150));
+  CHECK(fuse.tripped());
+
+  CHECK(fuse.allows(1'251));
+  CHECK_EQ(fuse.trailingNanos(1'251), 0);
+}
+
 // An unpriced model is charged the dearest rate we know, not nothing.
 TEST(ai_usage_a_model_we_cannot_price_is_charged_the_dearest_rate_rather_than_nothing) {
   const TokenUse tokens{1'000'000, 0, 0, 0};

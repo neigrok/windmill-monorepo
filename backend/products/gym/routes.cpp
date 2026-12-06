@@ -1,12 +1,10 @@
 #include "products/gym/routes.h"
 
-#include "products/gym/adapters/http/AskApi.h"
 #include "products/gym/adapters/http/BodyweightApi.h"
 #include "products/gym/adapters/http/CatalogApi.h"
 #include "products/gym/adapters/http/NotesApi.h"
 #include "products/gym/adapters/http/PreferencesApi.h"
 #include "products/gym/adapters/http/ProgramApi.h"
-#include "products/gym/adapters/http/ThreadsApi.h"
 #include "products/gym/adapters/http/TrainingApi.h"
 #include "products/gym/onboarding/OnboardingApi.h"
 #include "products/gym/coach/TurnApi.h"
@@ -25,9 +23,9 @@ namespace wm::gym {
 
 // The gym product's whole HTTP surface, mounted behind one named seam — the same shape roadmap's
 // and journal's registerRoutes have. main.cpp builds the collaborators, bundles them into GymDeps,
-// and calls this beside the other two mounts. The handlers live on seven adapters that mirror the
-// seven aggregate ports — TrainingApi (the log, its reads, the share), CatalogApi, ProgramApi,
-// PreferencesApi, ThreadsApi, NotesApi, BodyweightApi — and this file is the ONE place the paths are named, so a route's
+// and calls this beside the other two mounts. The handlers live on six adapters that mirror the
+// six aggregate ports — TrainingApi (the log, its reads, the share), CatalogApi, ProgramApi,
+// PreferencesApi, NotesApi, BodyweightApi — and this file is the ONE place the paths are named, so a route's
 // method, its path and the reason it hangs where it does are read in one column. Every path below is
 // owner-scoped except public shares and installation-scoped Coach onboarding.
 void registerRoutes(drogon::HttpAppFramework& app, const GymDeps& deps) {
@@ -50,8 +48,6 @@ void registerRoutes(drogon::HttpAppFramework& app, const GymDeps& deps) {
       std::make_shared<CatalogApi>(deps.catalog, deps.trainingService, deps.authService);
   auto program = std::make_shared<ProgramApi>(deps.program, deps.authService);
   auto preferences = std::make_shared<PreferencesApi>(deps.preferences, deps.authService);
-  auto threads = std::make_shared<ThreadsApi>(deps.threadService, deps.authService, deps.askService);
-  if (deps.onShutdown) deps.onShutdown([threads] { threads->stop(); });
   auto notes = std::make_shared<NotesApi>(deps.notes, deps.authService);
   auto bodyweight = std::make_shared<BodyweightApi>(deps.bodyweight, deps.authService);
 
@@ -80,6 +76,19 @@ void registerRoutes(drogon::HttpAppFramework& app, const GymDeps& deps) {
            {drogon::Delete, "/v1/gym/notes/{id}"},
            {drogon::Put, "/v1/gym/bodyweight/{dateLocal}"},
            {drogon::Delete, "/v1/gym/bodyweight/{dateLocal}"}})
+    routes.retire(method, path);
+  // THE SERVER COACH'S CONVERSATIONS, retired (gym Coach on the AI service §9):
+  // no client calls them, and an installed build that still does is told to update rather than shown a Windmill
+  // without Coach. Each answers as the write paths above do.
+  for (const auto& [method, path] : std::vector<std::pair<drogon::HttpMethod, std::string>>{
+           {drogon::Post, "/v1/gym/ask"},
+           {drogon::Get, "/v1/gym/threads"},
+           {drogon::Get, "/v1/gym/threads/{id}"},
+           {drogon::Delete, "/v1/gym/threads/{id}"},
+           {drogon::Put, "/v1/gym/threads/{thread}/attachments/{id}"},
+           {drogon::Get, "/v1/gym/threads/{thread}/attachments/{id}"},
+           {drogon::Post, "/v1/gym/threads/{thread}/generations/{request}/stop"},
+           {drogon::Post, "/v1/gym/threads/{thread}/generations/{request}/routines/{operation}/confirm"}})
     routes.retire(method, path);
 
   routes.registerHandler(
@@ -202,47 +211,6 @@ void registerRoutes(drogon::HttpAppFramework& app, const GymDeps& deps) {
         training->stats(req, std::move(cb));
       },
       {drogon::Get});
-  // ASK'S THREADS (§O), MOUNTED UNCONDITIONALLY — unlike `POST /v1/gym/ask` below, which exists only
-  // where a vendor key does. A conversation a lifter had is their data and not a feature of the model
-  // that answered it, so a deployment that loses its key keeps these history and media doors and
-  // simply cannot be asked anything new.
-  routes.registerHandler("/v1/gym/threads/{thread}/attachments/{id}",
-      [threads](const drogon::HttpRequestPtr& req, HttpCallback&& cb, const std::string& thread, const std::string& id) {
-        threads->putImage(req, std::move(cb), thread, id);
-      }, {drogon::Put});
-  routes.registerHandler("/v1/gym/threads/{thread}/attachments/{id}",
-      [threads](const drogon::HttpRequestPtr& req, HttpCallback&& cb, const std::string& thread, const std::string& id) {
-        threads->getImage(req, std::move(cb), thread, id);
-      }, {drogon::Get});
-  routes.registerWriteHandler("gym.coach.routine.confirm", "/v1/gym/threads/{thread}/generations/{request}/routines/{operation}/confirm",
-      [threads](const drogon::HttpRequestPtr& req, HttpCallback&& cb, const std::string& thread, const std::string& request, const std::string& operation) {
-        threads->confirmRoutine(req, std::move(cb), thread, request, operation);
-      }, {drogon::Post});
-  routes.registerHandler("/v1/gym/threads/{thread}/generations/{request}/stop",
-      [threads](const drogon::HttpRequestPtr& req, HttpCallback&& cb, const std::string& thread, const std::string& request) {
-        threads->stopGeneration(req, std::move(cb), thread, request);
-      }, {drogon::Post});
-  routes.registerHandler(
-      "/v1/gym/threads",
-      [threads](const drogon::HttpRequestPtr& req, HttpCallback&& cb) {
-        threads->listThreads(req, std::move(cb));
-      },
-      {drogon::Get});
-  routes.registerHandler(
-      "/v1/gym/threads/{id}",
-      [threads](const drogon::HttpRequestPtr& req, HttpCallback&& cb, const std::string& id) {
-        threads->getThread(req, std::move(cb), id);
-      },
-      {drogon::Get});
-  // Delete deletes the CONVERSATION and not the consequence: the proposals it minted keep their rows
-  // and their place in the routine's history, and lose only the link back to a conversation that is
-  // gone.
-  routes.registerHandler(
-      "/v1/gym/threads/{id}",
-      [threads](const drogon::HttpRequestPtr& req, HttpCallback&& cb, const std::string& id) {
-        threads->deleteThread(req, std::move(cb), id);
-      },
-      {drogon::Delete});
   // The workout share's two owner-scoped doors. They hang off the session's path because that is what
   // a share is about — one workout — and neither of them touches the session's own row.
   routes.registerHandler(
@@ -288,23 +256,8 @@ void registerRoutes(drogon::HttpAppFramework& app, const GymDeps& deps) {
         training->sharedHistory(req, std::move(cb), token);
       }, {drogon::Get});
 
-  // Ask, and the only conditional mount in the product. No vendor key means no Ask: the path does not
-  // exist, `POST` to it 404s like any other unrouted path, and every client hides the door on that
-  // answer. A route that existed only to say "not available" would be a promise this deployment
-  // cannot keep, printed inside somebody's log.
-  //
-  // It hangs off the PRODUCT and not off a session, which is the whole of what W7 widened: Ask reads
-  // the log, so pinning it to one workout belonged to the shape W7 widened and not to this one.
-  if (!deps.askService || !deps.askService->configured()) return;
-  auto ask = std::make_shared<AskApi>(deps.askService, deps.authService);
-  routes.registerHandler(
-      "/v1/gym/ask",
-      [ask](const drogon::HttpRequestPtr& req, HttpCallback&& cb) { ask->ask(req, std::move(cb)); },
-      {drogon::Post});
-
-  // The phone Coach's turn wire (docs/foundation/mobile/gym_coach.md §6), mounted under the same
-  // condition as Ask: no vendor key, no turn routes. A session opens a `bound` seat, an installation
-  // credential an `anon` one.
+  // The phone Coach's turn wire (docs/foundation/mobile/gym_coach.md §6), mounted only with a vendor key: no key,
+  // no turn routes. A session opens a `bound` seat, an installation credential an `anon` one.
   if (!deps.turns || !deps.turns->configured() || !deps.installations) return;
   auto turns = std::make_shared<coach::TurnApi>(deps.turns, deps.installations, deps.failures);
   if (deps.onShutdown) deps.onShutdown([turns] { turns->shutdown(); });

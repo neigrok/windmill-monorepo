@@ -22,20 +22,6 @@
   "roadmap.reminders.suppressedWhy": "আমাদের পাঠানো মেইল স্থায়ীভাবে পৌঁছানো যায়নি বলে ফিরে এসেছে, অথবা স্প্যাম হিসেবে রিপোর্ট করা হয়েছে। যেটাই হোক, যে ঠিকানায় মেইল পৌঁছায় না, সেখানে বারবার চেষ্টা না করে আমরা লেখা বন্ধ করেছি।",
   "roadmap.reminders.turnBackOn": "রিমাইন্ডার আবার চালু করুন",
   "roadmap.reminders.weekly": "সাপ্তাহিক রিমাইন্ডার",
-  "roadmap.settings.purpose": "{rows, select, both {রিমাইন্ডার, AI-এর সাহায্য আর ফাইল হিসেবে আপনার গাছগুলো।} reminders {রিমাইন্ডার আর ফাইল হিসেবে আপনার গাছগুলো।} ai {AI-এর সাহায্য আর ফাইল হিসেবে আপনার গাছগুলো।} other {ফাইল হিসেবে আপনার গাছগুলো।}}",
-  "roadmap.settings.purposeSignedOut": "এই ব্রাউজারে থাকা আপনার গাছগুলো, ফাইল হিসেবে।",
-  "roadmap.tend.couldNotFinish": "শেষ করা যায়নি",
-  "roadmap.tend.notEnabled": "এই অ্যাকাউন্টে AI সহায়তা পাওয়া যায় না।",
-  "roadmap.tend.nothingChanged": "কিছুই বদলায়নি",
-  "roadmap.tend.outOfAllowance": "এই মাসের AI অনুরোধের বরাদ্দ আপনি ব্যবহার করে ফেলেছেন। হাতে এডিট এখনো করতে পারবেন — কিছুই আটকানো নেই।",
-  "roadmap.tend.outOfBudget": "গত 30 দিনে এই অ্যাকাউন্ট তার AI সীমায় পৌঁছেছে। হাতে এডিট এখনো করতে পারবেন, আর সময় এগোলে AI সহায়তা আবার ফিরে আসবে।",
-  "roadmap.tend.promptTooLong": "একবারে অনেক কিছু — পুরো পরিকল্পনার জন্য বরং একটি আউটলাইন পেস্ট করুন।",
-  "roadmap.tend.rateLimited": "খুব দ্রুত অনেক AI অনুরোধ হয়ে গেছে। আপনার গাছটি ঠিক যেমন রেখেছিলেন তেমনই আছে।",
-  "roadmap.tend.untouched": "কিছুই বদলায়নি — গাছটি অক্ষত আছে।",
-  "roadmap.tend.untouchedSentenceKept": "কিছুই বদলায়নি — গাছটি অক্ষত আছে আর আপনার বাক্যটি এখনো এখানে আছে।",
-  "roadmap.tend.working": "কাজ চলছে…",
-  "roadmap.tending.count": "{count, plural, one {এই মাসে #টি} other {এই মাসে #টি}}",
-  "roadmap.tending.line": "{mode, select, allowance {প্রতিটি আপনার AI বরাদ্দ খরচ করে। হাতে সম্পাদনা কখনো করে না।} other {প্রতিটি এই মাসের সীমায় গোনা হয়। হাতে সম্পাদনা কখনো হয় না।}}",
-  "roadmap.tending.none": "এই মাসে এখনো কোনো AI অনুরোধ নেই।",
-  "roadmap.tending.requests": "AI অনুরোধ"
+  "roadmap.settings.purpose": "{rows, select, reminders {রিমাইন্ডার আর ফাইল হিসেবে আপনার গাছগুলো।} other {ফাইল হিসেবে আপনার গাছগুলো।}}",
+  "roadmap.settings.purposeSignedOut": "এই ব্রাউজারে থাকা আপনার গাছগুলো, ফাইল হিসেবে।"
 }

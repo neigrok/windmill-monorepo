@@ -32,15 +32,11 @@ class GymHttpCompatibilityTest(unittest.TestCase):
                   ("GET", "/sessions/fixture01/review"), ("GET", "/last"), ("GET", "/routines"),
                   ("GET", "/routines/fixture01"), ("GET", "/proposals"), ("GET", "/proposals/fixture01"),
                   ("GET", "/preferences"), ("GET", "/notes"), ("GET", "/bodyweight"), ("GET", "/stats"),
-                  ("PUT", "/threads/fixture01/attachments/fixture01"), ("GET", "/threads/fixture01/attachments/fixture01"),
-                  ("POST", "/threads/fixture01/generations/fixture01/routines/fixture01/confirm"),
-                  ("POST", "/threads/fixture01/generations/fixture01/stop"), ("GET", "/threads"),
-                  ("GET", "/threads/fixture01"), ("DELETE", "/threads/fixture01"),
                   ("POST", "/sessions/fixture01/share"), ("DELETE", "/sessions/fixture01/share"),
                   ("GET", "/shared/" + "A" * 43), ("GET", "/history"), ("POST", "/log-shares"),
                   ("GET", "/log-shares"), ("DELETE", "/log-shares/fixture01"), ("GET", "/shared-logs/" + "A" * 43)]
         if os.environ.get("WM_GYM_HTTP_VENDOR") == "1":
-            routes += [("POST", "/ask"), ("POST", "/coach/turns"), ("GET", "/coach/turns/fixture01"),
+            routes += [("POST", "/coach/turns"), ("GET", "/coach/turns/fixture01"),
                        ("POST", "/coach/turns/fixture01/results"), ("POST", "/coach/turns/fixture01/stop")]
         if os.environ.get("WM_GYM_HTTP_ONBOARDING") == "1":
             routes += [("POST", "/coach/onboarding"), ("GET", "/coach/onboarding/fixture01")]
@@ -58,15 +54,22 @@ class GymHttpCompatibilityTest(unittest.TestCase):
                 self.assertNotEqual((body or {}).get("code"), "client-update-required")
 
     def test_retired_writes_unknown_routes_and_unrelated_paths_preserve_their_status(self):
+        retired = [("POST", "/sessions"), ("POST", "/ask"), ("GET", "/threads"), ("GET", "/threads/fixture01"),
+                   ("DELETE", "/threads/fixture01"), ("PUT", "/threads/fixture01/attachments/fixture01"),
+                   ("GET", "/threads/fixture01/attachments/fixture01"),
+                   ("POST", "/threads/fixture01/generations/fixture01/stop"),
+                   ("POST", "/threads/fixture01/generations/fixture01/routines/fixture01/confirm")]
         for schema in [None, "malformed", SCHEMA]:
-            status, body, _ = self.request("POST", "/v1/gym/sessions", schema)
-            self.assertEqual((status, body["code"]), (410, "client-update-required"))
+            for method, path in retired:
+                with self.subTest(method=method, path=path, schema=schema):
+                    status, body, _ = self.request(method, "/v1/gym" + path, schema)
+                    self.assertEqual((status, body["code"]), (410, "client-update-required"))
             self.assertEqual(self.request("GET", "/v1/gym/unknown/fixture", schema)[0], 404)
         self.assertEqual(self.request("GET", "/v1/journal/pages")[0], 401)
 
-    def test_options_allows_schema_for_private_photo_get_and_put(self):
-        for method in ["GET", "PUT"]:
-            status, _, headers = self.request("OPTIONS", "/v1/gym/threads/fixture01/attachments/fixture01", extra={
+    def test_options_allows_schema_for_gym_reads_and_writes(self):
+        for method in ["GET", "POST"]:
+            status, _, headers = self.request("OPTIONS", "/v1/gym/log-shares", extra={
                 "Origin": os.environ["WM_GYM_HTTP_ORIGIN"], "Access-Control-Request-Method": method,
                 "Access-Control-Request-Headers": "sync-schema,authorization,content-type"})
             self.assertEqual(status, 204)
@@ -77,7 +80,7 @@ class GymHttpCompatibilityTest(unittest.TestCase):
     def test_absent_conditional_routes_remain_404(self):
         routes = []
         if os.environ.get("WM_GYM_HTTP_VENDOR") != "1":
-            routes += [("POST", "/ask"), ("POST", "/coach/turns"), ("GET", "/coach/turns/fixture01"),
+            routes += [("POST", "/coach/turns"), ("GET", "/coach/turns/fixture01"),
                        ("POST", "/coach/turns/fixture01/results"), ("POST", "/coach/turns/fixture01/stop")]
         if os.environ.get("WM_GYM_HTTP_ONBOARDING") != "1":
             routes += [("POST", "/coach/onboarding"), ("GET", "/coach/onboarding/fixture01")]

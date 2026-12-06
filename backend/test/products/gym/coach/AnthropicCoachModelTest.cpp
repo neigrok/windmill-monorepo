@@ -10,10 +10,25 @@
 
 #include <chrono>
 #include <memory>
+#include <stdexcept>
 #include <string>
 
 using namespace wm;
 using namespace wm::gym::coach;
+
+// COACH_MAX_OUTPUT_TOKENS: unset or empty is the default, and anything but an integer from 1024 to 8000 stops the start.
+TEST(coach_output_configuration_rejects_malformed_and_unsafe_caps) {
+  CHECK_EQ(coachMaxOutputTokens(nullptr), 2000);
+  CHECK_EQ(coachMaxOutputTokens(""), 2000);
+  CHECK_EQ(coachMaxOutputTokens("1024"), 1024);
+  CHECK_EQ(coachMaxOutputTokens("8000"), 8000);
+  for (const char* value : {"0", "1023", "8001", "-2000", "+2000", "2000x", " 2000", "2000 ", "2e3", "999999999999999999"}) {
+    bool refused = false;
+    try { static_cast<void>(coachMaxOutputTokens(value)); }
+    catch (const std::invalid_argument&) { refused = true; }
+    CHECK(refused);
+  }
+}
 
 // A phone turn's stop ends the round the server is streaming: it settles at once at the input the vendor reported and
 // the output that streamed, and never stays held as an ambiguous send.

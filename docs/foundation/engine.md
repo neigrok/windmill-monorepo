@@ -10,8 +10,8 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. Sections, 
 I/O in `web/src/platform/sync`), Swift (`apps/ios/Sync`) and Kotlin (`apps/android/sync-*`).
 `windmill_server` serves gym, journal
 and roadmap on `/v1/sync`, and the engine is the only writer of their records: web (gym, journal, roadmap), iOS
-(journal, gym) and Android (gym) write through replicas, a phone's Coach among them, and MCP, the web's Coach, gym's
-import door and roadmap's doors (A.1) admit as the server (A.2). Production's gym and journal rows were adopted in place
+(journal, gym) and Android (gym) write through replicas, every surface's Coach among them, and MCP, gym's import door
+and roadmap's doors (A.1) admit as the server (A.2). Production's gym and journal rows were adopted in place
 (Appendices C and D), and its roadmaps by [Roadmap on the sync engine](roadmap-on-the-engine.md) §8.1.
 `windmill_server_probe` carries the test-only contract. Roadmap's rules (A.1) are carried by the JS reference model
 server and the C++ binding.
@@ -30,8 +30,8 @@ records what production's hello advertises, with its receipts. Every other produ
 **Retired REST writes:** gym's former REST write paths answer `410`
 `{"error":"This version of the app can no longer save; update it.","code":"client-update-required"}`
 before authentication, parsing or data access, and [gym ARCHITECTURE](../../backend/products/gym/ARCHITECTURE.md)
-lists them. Journal has no REST page writer. Reads, shares, exports, the web's Coach, the import door,
-echoes and nudges stay REST. `/v1/sync` has its own `426 upgrade-required` minimum-schema refusal
+lists them. Journal has no REST page writer. Reads, shares, exports, the import door, echoes and nudges stay
+REST. `/v1/sync` has its own `426 upgrade-required` minimum-schema refusal
 (§9.1).
 
 **In the engine:**
@@ -45,7 +45,6 @@ echoes and nudges stay REST. `/v1/sync` has its own `426 upgrade-required` minim
 
 **Outside the engine** (none of these is a synced record):
 - The global gym exercise seed catalog.
-- The server Coach's legacy gym conversations (`gym_ask_*`, A.2).
 - Gym session shares and log shares; the roadmap share page, images and gallery; the roadmap
   home-list done/total read.
 - Journal echoes, spans, nudges, voice and curation.
@@ -218,7 +217,7 @@ views (§7.6).
 
 **D-23 Origin.**
 - `replica(R, n)`: a client push.
-- `server(A, requestId?)`: MCP, REST API, tending, or a server-internal command.
+- `server(A, requestId?)`: MCP, REST API, or a server-internal command.
 
 **D-24 Cap.** A per-type ceiling on alive records in a scope, enforced by the growth rule (§6.5).
 
@@ -1265,7 +1264,7 @@ a missing row for `n ≤ last_n` means the store was forked or restored.
 
 ### §6.3 Server-origin writes
 
-MCP tools, REST writes, tending and server-internal commands call
+MCP tools, REST writes and server-internal commands call
 `admit(server(A, requestId?), intent)`.
 
 - **With a `requestId`,** dedupe is per tool call, with `digest = sha256(jcs({tool, args}))`. A
@@ -3649,7 +3648,7 @@ the old bundle's roadmap `T` and the words of each record it set aside, Roadmap 
 (`{}`: this device made the roadmap `T`, which reads as read while its scopes boot; an account change lets it go, and a
 subtree the server joins to another loses it, §7.7 step 1), `runningTurn:<turnId>`, `applying:<proposalId>` (`{stamp}`) and `picture:<id>` (`localOnly`), as
 [Roadmap Coach](roadmap-coach.md) §7–§9 use them.
-**Surfaces:** web, iOS. Roadmap's server-origin doors (MCP, tending, the fork) are Roadmap on the sync engine
+**Surfaces:** web, iOS. Roadmap's server-origin doors (MCP, the fork) are Roadmap on the sync engine
 §7's. **Subscriptions** (§7.9): a tree and its overlay for each `tree` record the replica holds; a reader's
 roadmap and its subtrees are subscribed explicitly as the person opens them (Roadmap on the sync engine §5).
 **Adoption:** the cutover of Roadmap on the sync engine §8.1. **Binding:** the JS reference model server
@@ -3765,8 +3764,8 @@ movement), `offer:<session>` (a pre-minted offer id) and `rack:<session>` (rack 
 Coach's `runningTurn` (the id of the Coach message whose turn this device is running, gym Coach §4.5),
 `runningRound` (`{message, callId, bytesBefore}`: that turn's round in flight and the UTF-8 bytes of its
 text before the round, Coach engine D-6) and `picture:<id>` (a `localOnly` picture held on this phone, gym Coach §9.3).
-**Surfaces:** web, iOS, Android. A phone's Coach writes through its replica. MCP, the web's Coach and the
-import door write as the server (below).
+**Surfaces:** web, iOS, Android. Coach writes through its device's replica on each. MCP, the import door and a dropped
+phone Coach turn's message write as the server (below).
 **Adoption:** production tables are adopted in place (Appendix C).
 
 Every minted type mints 16 base-62 characters and is seeded (D-8): a seed of at most 58 characters,
@@ -3841,13 +3840,10 @@ and [nullable history count and creation replay](../../backend/products/gym/adap
 web, Swift and Kotlin domain suites claim them alongside training-rule regressions.
 
 **Coach conversations** (gym Coach §9.1) are the engine records `thread` and `message` above, bound
-by the gym binding (§2.4) and stored in `gym_threads` and `gym_messages`. The server Coach's legacy
-conversations (`gym_ask_threads`, `gym_ask_turns`) are not adopted: they stay the server Coach's, the web
-keeps writing them, and neither phone's source reads or writes them. A proposal's `threadId` is a
-plain string naming either kind of conversation. Deleting a legacy conversation first admits, as the
-server, `threadId = null` on every proposal and workout proposal that names it; a `thread` death does the same by
-consequence. On the web the gym room holds a legacy conversation delete for the same
-window as the **Held** gestures, on the room's own clock rather than the engine's.
+by the gym binding (§2.4) and stored in `gym_threads` and `gym_messages`. The server Coach's conversations were not
+adopted, and are deleted with it. A proposal's `threadId`
+is a plain string naming a `thread` or, on a proposal minted before the server Coach closed, one of its conversations;
+a `thread` death admits `threadId = null` on every proposal and workout proposal that names it, by consequence.
 
 **Cross-record checks** read stored records with the intent’s joined records and earlier staged
 consequences over them. Consequences run in intent order. A routine’s death clears `routineId` on
@@ -4046,7 +4042,7 @@ stale. Logging after a stale close issues a new `gym.start`.
 **Projections outside synced fields:** note `position` is client-derived (R118 above); set revisions
 (what a correction or a delete replaced). A session's death also deletes its workout share, which is outside the engine (§0).
 
-**Server-origin doors.** MCP, the server Coach, the import door (`POST /v1/gym/sessions/import`) and the drop of a
+**Server-origin doors.** MCP, the import door (`POST /v1/gym/sessions/import`) and the drop of a
 phone Coach turn (gym Coach §4.5) admit as server origins (§6.3, D-23). [Gym ARCHITECTURE](../../backend/products/gym/ARCHITECTURE.md)
 states how each builds its intents, what its builders read under the scope lock and answer without
 admitting (a start whose clock is ahead, a start under a discarded session's id, a discard of an
@@ -4328,8 +4324,8 @@ the adoption. Journal's adopted base is Appendix D; every other product starts f
 
 - Every other gym table is outside the engine and keeps its writers: the receipts
   (`gym_write_receipts`, `gym_correction_receipts`, `gym_proposal_applies`, `gym_note_saves`), the projection
-  `gym_set_revisions`, the shares (`gym_session_shares`, `gym_log_shares`, `gym_log_share_sessions`)
-  and every Coach table (`gym_ask_*`). `gym_routine_creations` holds the read-only
+  `gym_set_revisions` and the shares (`gym_session_shares`, `gym_log_shares`, `gym_log_share_sessions`).
+  `gym_routine_creations` holds the read-only
   `routineCreation` records (C.8).
 - Each adopted table carries the envelope of §2.2: `seq`, `rc`, `ru`, a stamp column per lattice
   field, and `born` and `life_stamp` where its type has life. Its scope is its `user_id`'s

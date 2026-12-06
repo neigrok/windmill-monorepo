@@ -22,20 +22,6 @@
   "roadmap.reminders.suppressedWhy": "Наше письмо вернулось как недоставляемое или было отмечено как спам. В любом случае мы перестали писать на адрес, который не может его получить, вместо того чтобы пытаться снова и снова.",
   "roadmap.reminders.turnBackOn": "Снова включить напоминания",
   "roadmap.reminders.weekly": "Еженедельное напоминание",
-  "roadmap.settings.purpose": "{rows, select, both {Напоминания, помощь ИИ и деревья в виде файлов.} reminders {Напоминания и деревья в виде файлов.} ai {Помощь ИИ и деревья в виде файлов.} other {Твои деревья в виде файлов.}}",
-  "roadmap.settings.purposeSignedOut": "Твои деревья в этом браузере в виде файлов.",
-  "roadmap.tend.couldNotFinish": "Не удалось закончить",
-  "roadmap.tend.notEnabled": "Помощь ИИ недоступна для этого аккаунта.",
-  "roadmap.tend.nothingChanged": "Ничего не изменилось",
-  "roadmap.tend.outOfAllowance": "Лимит запросов к ИИ на этот месяц исчерпан. Редактировать вручную по-прежнему можно — тут ничего не ограничено.",
-  "roadmap.tend.outOfBudget": "Этот аккаунт достиг потолка ИИ за последние 30 дней. Редактировать вручную по-прежнему можно, а помощь ИИ вернётся по мере того, как сдвигается это окно.",
-  "roadmap.tend.promptTooLong": "Слишком много за раз — для целого плана лучше вставь список.",
-  "roadmap.tend.rateLimited": "Слишком много запросов к ИИ подряд. Дерево осталось ровно таким, каким было.",
-  "roadmap.tend.untouched": "Ничего не изменилось — дерево не тронуто.",
-  "roadmap.tend.untouchedSentenceKept": "Ничего не изменилось — дерево не тронуто, а твоя фраза на месте.",
-  "roadmap.tend.working": "Работаем…",
-  "roadmap.tending.count": "{count, plural, one {# в этом месяце} few {# в этом месяце} many {# в этом месяце} other {# в этом месяце}}",
-  "roadmap.tending.line": "{mode, select, allowance {Каждый тратит твой лимит ИИ. Ручная правка — никогда.} other {Каждый идёт в счёт лимита этого месяца. Ручная правка — никогда.}}",
-  "roadmap.tending.none": "В этом месяце запросов к ИИ ещё не было.",
-  "roadmap.tending.requests": "Запросы к ИИ"
+  "roadmap.settings.purpose": "{rows, select, reminders {Напоминания и деревья в виде файлов.} other {Твои деревья в виде файлов.}}",
+  "roadmap.settings.purposeSignedOut": "Твои деревья в этом браузере в виде файлов."
 }

@@ -27,7 +27,7 @@ version: catalog/1 is the abilities with no `since` (gym_coach.md D-3), which th
 by side with catalog/2.
 
 - The server reads this file's declarations for `catalog/1` and `catalog/2` turns, the turns released
-  builds open (`declarationsOf(catalog2Text())`); MCP and the server Coach list `catalog-3.json`'s.
+  builds open (`declarationsOf(catalog2Text())`); MCP lists `catalog-3.json`'s.
   Appendix C's `rename_exercise` is the server's `update_exercise`.
 - An entry marked `"declared": false` names an ability the server declares no tool for (`get_record`,
   `get_preferences`, `share_log`, and the withheld log, note, bodyweight and settings edits). Its `input`
@@ -111,9 +111,8 @@ movement's heaviest set and its own `topE1rm`; `topSet` names its `exerciseId`; 
 the name the workout went by, the display override else the frozen plan's routine.
 Each ability's `strict` says whether a device turn declares its tool strict to the provider:
 `create_routine`, `create_exercise` and the three `propose_*` writes are, and the model's own
-adherence holds the rest, so the grammar the provider compiles stays one it accepts. MCP and the
-server Coach never send `strict`. The server reads it:
-`gymToolCatalog()` declares its tools, so MCP lists its schemas, the server Coach offers them, and a
+adherence holds the rest, so the grammar the provider compiles stays one it accepts. MCP never sends
+`strict`. The server reads it: `gymToolCatalog()` declares its tools, so MCP lists its schemas, and a
 `catalog/3` turn is offered and gated by them. The web's, Android's and Swift's replica executors read it too
 (`web/src/products/gym/domain/coach/`, `apps/android/gym/domain/.../coach/`, `apps/ios/Domain/Sources/GymDomain/Coach/`).
 `catalog.json` and `abilities/` are deleted when no released build opens a `catalog/2` turn.
@@ -135,8 +134,7 @@ server Coach never send `strict`. The server reads it:
   tie across movements, and each source of `routineName`. The files also hold a refusal for each
   value just outside every bound that moved out of a schema. The fields `list_routines` answers with
   that a write ignores are not in `catalog/3`'s write schemas, so no case sends them; that a day read
-  back over MCP is a day sent is the server doors' own tests (`GymToolsTest.cpp`, `AskServiceTest.cpp`,
-  `TurnGateTest.cpp`).
+  back over MCP is a day sent is the server doors' own tests (`GymToolsTest.cpp`, `TurnGateTest.cpp`).
 - `start_session`, `log_set`, `log_sets`, `import_session`, `finish_session` and `update_exercise`
   are withheld from Coach; their files hold the refusals of their moved bounds alone, for the server
   executor, which runs them for MCP.

@@ -131,7 +131,7 @@ void eraseLeftovers(PgAuthRepository& repo) {
     PgLease c{*pgTestPool()};
     pqxx::work w{*c};
     for (const char* table : {"tree_nodes", "tree_edges", "tree_kinds", "tree_og_images", "tree_og_videos", "tree_ops",
-                              "node_progress", "tend_runs"})
+                              "node_progress"})
       w.exec(std::string("DELETE FROM ") + table + " WHERE tree_id LIKE 't\\_erase\\_%'");
     w.exec("DELETE FROM ai_usage WHERE operation = 'erase-pgtest'");
     w.exec("DELETE FROM ai_budget_grants WHERE id = 'erase-pgtest-grant'");
@@ -228,7 +228,6 @@ INSERT INTO tree_og_images (tree_id, png) VALUES ('t_erase_sam', '\x00'::bytea);
 INSERT INTO tree_og_videos (tree_id, video) VALUES ('t_erase_sam', '\x00'::bytea);
 INSERT INTO tree_ops (tree_id, seq, actor_id, op_id, kind, payload, hlc) VALUES ('t_erase_sam', 1, 'SAM', 'op1', 'node.create', '{}', '1:0:a');
 INSERT INTO node_progress (tree_id, user_id, node_id, status) VALUES ('t_erase_sam', 'EVE', 'n1', 'done'), ('t_erase_eve', 'SAM', 'n1', 'done'), ('t_erase_eve', 'EVE', 'n1', 'done');
-INSERT INTO tend_runs (id, tree_id, user_id, prompt) VALUES ('erase-tend', 't_erase_sam', 'SAM', '');
 INSERT INTO reminder_subscription (user_id) VALUES ('SAM');
 INSERT INTO reminder_week (user_id, slot_date, decision, reason, tree_id) VALUES ('SAM', '2026-01-05', 'sent', 'ok', 't_erase_sam');
 INSERT INTO sessions (token_hash, user_id, expires_ms) VALUES ('erase-session', 'SAM', 9000000000000);
@@ -283,11 +282,6 @@ INSERT INTO gym_routines (id, user_id, name) VALUES ('erase-routine', 'SAM', 'Da
 INSERT INTO gym_routine_creations (routine_id, user_id, routine) VALUES ('erase-routine', 'SAM', '{}');
 INSERT INTO gym_routine_entries (routine_id, position, exercise_id) VALUES ('erase-routine', 1, 'erase-lift');
 INSERT INTO gym_routine_entry_sets (routine_id, position, set_index) VALUES ('erase-routine', 1, 1);
-INSERT INTO gym_ask_threads (id, user_id, title, created_at, asked_at) VALUES ('erase-thread', 'SAM', 'T', now(), now());
-INSERT INTO gym_ask_turns (thread_id, position, user_id, from_lifter, text, said_at) VALUES ('erase-thread', 1, 'SAM', true, 'q', now());
-INSERT INTO gym_ask_generations (id, thread_id, user_id, request_id, payload) VALUES ('erase-generation', 'erase-thread', 'SAM', 'r', '{}');
-INSERT INTO gym_ask_attachments (id, user_id, thread_id, linked_thread_id, media_type, width, height, data) VALUES ('erase-attachment', 'SAM', 'erase-thread', 'erase-thread', 'image/png', 1, 1, '\x00');
-INSERT INTO gym_ask_deleted_threads (id, user_id) VALUES ('erase-deleted-thread', 'SAM');
 INSERT INTO gym_threads (id, user_id, title) VALUES ('erase-conversation', 'SAM', 'T');
 INSERT INTO gym_messages (id, user_id, thread_id, role, body, at) VALUES ('erase-message', 'SAM', 'erase-conversation', 'lifter', 'q', 1);
 INSERT INTO gym_proposals (id, routine_id, user_id, intent, base_revision, base_name, proposed_name, state, door, created_at, thread_id) VALUES ('erase-proposal', 'erase-routine', 'SAM', 'revise', 1, 'Day A', 'Day A', 'pending', 'ask', now(), 'erase-thread');

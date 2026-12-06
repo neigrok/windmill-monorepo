@@ -126,6 +126,32 @@ TEST(write_http_a_retired_path_answers_410_before_auth_body_parsing_or_handler_w
   CHECK(capture.issues.empty());
 }
 
+// A retired path names at most three parameters, the most a retired gym path does; a fourth is a mistake at boot.
+TEST(write_http_retire_mounts_a_path_of_three_parameters_and_refuses_a_fourth) {
+  WriteRoutes routes{drogon::app(), "test"};
+  const std::size_t before = registeredWriteRoutes().size();
+  routes.retire(drogon::Post, "/v1/test/tomb/{thread}/{request}/{operation}");
+  const std::vector<WriteRoute> mounted = registeredWriteRoutes();
+  REQUIRE_EQ(mounted.size(), before + 1);
+  const WriteRoute& tomb = mounted.back();
+  CHECK_EQ(tomb.path, std::string("/v1/test/tomb/{thread}/{request}/{operation}"));
+  CHECK_EQ(tomb.operation, std::string("test.POST.v1.test.tomb.thread.request.operation"));
+  CHECK_EQ(tomb.product, std::string("test"));
+  CHECK_EQ(tomb.door, std::string("rest"));
+  CHECK(tomb.methods == std::vector<drogon::HttpMethod>{drogon::Post});
+  CHECK(tomb.retired);
+  std::size_t handlers = 0;
+  for (const auto& [path, method, description] : drogon::app().getHandlersInfo())
+    if (path == tomb.path && method == drogon::Post) ++handlers;
+  CHECK_EQ(handlers, std::size_t{1});
+
+  bool refused = false;
+  try { routes.retire(drogon::Post, "/v1/test/tomb/{a}/{b}/{c}/{d}"); }
+  catch (const std::logic_error&) { refused = true; }
+  CHECK(refused);
+  CHECK_EQ(registeredWriteRoutes().size(), before + 1);
+}
+
 TEST(write_http_a_retired_socket_refuses_its_upgrade_with_the_retired_answer_and_one_line_before_any_credential) {
   HttpWriteCapture capture;
   installWriteReporter(std::shared_ptr<FailureReporter>(&capture, [](FailureReporter*) {}));
@@ -228,22 +254,6 @@ TEST(write_http_expected_refusals_never_create_issues_and_unsafe_codes_are_disca
            std::string("not-a-root"));
 }
 
-TEST(write_http_coach_routine_confirmation_refusals_log_their_codes) {
-  const std::string confirm = "gym.coach.routine.confirm";
-  CHECK_EQ(writeHttpOutcome(error(drogon::k404NotFound, "private", "coach-draft-not-found"), confirm),
-           std::string("coach-draft-not-found"));
-  CHECK_EQ(writeHttpOutcome(error(drogon::k409Conflict, "private", "ask-generation-active"), confirm),
-           std::string("ask-generation-active"));
-  CHECK_EQ(writeHttpOutcome(error(drogon::k409Conflict, "private", "routine-save-in-progress"), confirm),
-           std::string("routine-save-in-progress"));
-  CHECK_EQ(writeHttpOutcome(error(drogon::k422UnprocessableEntity, "private", "coach-draft-invalid"), confirm),
-           std::string("coach-draft-invalid"));
-  CHECK_EQ(writeHttpOutcome(error(drogon::k503ServiceUnavailable, "private", "gym-engine-unavailable"), confirm),
-           std::string("gym-engine-unavailable"));
-  CHECK_EQ(writeHttpOutcome(error(drogon::k503ServiceUnavailable, "routine could not be saved; try again shortly"), confirm),
-           std::string("failed"));
-}
-
 TEST(write_http_coach_turn_refusals_log_their_codes_and_a_vendor_failure_stays_an_issue) {
   const std::string open = "gym.coach.turn.open";
   for (const char* code : {"coach-busy", "anonymous_ai_unavailable", "concurrency_exhausted", "free_day_exhausted",
@@ -276,8 +286,8 @@ TEST(write_http_ai_allowance_and_funding_refusals_keep_their_codes_without_issue
       {"ai.installation.issue", "installation_rate_limited", drogon::k429TooManyRequests},
       {"ai.installation.bind", "installation_bound", drogon::k409Conflict},
       {"ai.installation.issue", "invalid_installation", drogon::k401Unauthorized},
-      {"gym.POST.v1.gym.ask", "subject_exhausted", drogon::k429TooManyRequests}};
-  for (const auto* operation : {"gym.POST.v1.gym.ask", "roadmap.POST.v1.trees.id.tend"})
+      {"gym.coach.turn.open", "subject_exhausted", drogon::k429TooManyRequests}};
+  for (const auto* operation : {"gym.coach.turn.open"})
     for (const auto* code : {"free_month_exhausted", "free_day_exhausted", "subject_exhausted",
                              "debt_outstanding", "concurrency_exhausted", "funding_required", "device_bound",
                              "unconfigured", "unsupported_ai_pricing", "device_verification_required"})
@@ -308,8 +318,8 @@ TEST(write_http_accounting_and_unknown_server_failures_still_create_one_issue) {
   std::vector<Failure> failures{
       {"platform.POST.v1.unrelated", "free_day_exhausted"},
       {"platform.POST.v1.unrelated", "subscriptions_unavailable"},
-      {"gym.POST.v1.gym.ask", "free_day_exhausted", drogon::k500InternalServerError}};
-  for (const auto* operation : {"gym.POST.v1.gym.ask", "roadmap.POST.v1.trees.id.tend", "platform.GET.v1.ai.allowance"})
+      {"gym.coach.turn.open", "free_day_exhausted", drogon::k500InternalServerError}};
+  for (const auto* operation : {"gym.coach.turn.open", "platform.GET.v1.ai.allowance"})
     for (const auto* code : {"ai_accounting_unavailable", "PRIVATE UNKNOWN CODE", ""})
       failures.push_back({operation, code});
   for (const auto& failure : failures) {
@@ -521,7 +531,7 @@ TEST(write_http_inventory_covers_every_registered_mutating_route) {
   CHECK(gymGuard.find("WriteRoutes routes_;") != std::string::npos);
   CHECK(gymGuard.find("routes_.registerHandler(") != std::string::npos);
   CHECK(gymGuard.find("routes_.registerWriteHandler(") != std::string::npos);
-  CHECK(writes >= 69);
+  CHECK(writes >= 63);
   std::cout << "observability route inventory: " << writes << " registered write routes\n";
   const std::string main = sourceText(backend / "platform/infra/main.cpp");
   for (const char* path : {"/v1/auth/google/start", "/v1/auth/google/callback", "/oauth/authorize"}) {
@@ -548,10 +558,8 @@ TEST(write_http_registered_retired_routes_equal_the_gym_retirement_ledger_and_th
   for (const auto& route : registeredWriteRoutes()) {
     if (!route.retired || (route.product != "gym" && route.product != "journal")) continue;
     CHECK_EQ(route.door, std::string("rest"));
-    for (const auto method : route.methods) {
-      CHECK(mutatingMethod(method));
+    for (const auto method : route.methods)
       CHECK(registered[route.product].emplace(std::string(drogon::to_string_view(method)), route.path).second);
-    }
   }
   // Talk writes through the AI service's live door; the whole-take upload an installed client may still send is retired.
   CHECK_EQ(registered["journal"], (std::set<std::pair<std::string, std::string>>{{"POST", "/v1/journal/transcribe"}}));
@@ -564,7 +572,7 @@ TEST(write_http_registered_retired_routes_equal_the_gym_retirement_ledger_and_th
     if ((*match)[3].str() != "Retire") continue;
     CHECK(ledger.emplace((*match)[1].str(), (*match)[2].str()).second);
   }
-  CHECK_EQ(registered["gym"].size(), std::size_t{20});
+  CHECK_EQ(registered["gym"].size(), std::size_t{28});
   CHECK_EQ(registered["gym"], ledger);
 }
 

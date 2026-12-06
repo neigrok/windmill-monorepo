@@ -134,7 +134,7 @@ contents. Native acceptance and a same-key update check precede publication. See
   running boundaries. Existing feature callers remain in the backend until their integrations move.
   [The Coach engine](docs/foundation/coach-engine.md) supplies product-neutral device turn libraries
   and AI clients, with shared stories under `packages/api-contract/agent`.
-  [Roadmap Coach](docs/foundation/roadmap-coach.md), which replaces tending with a Coach whose
+  [Roadmap Coach](docs/foundation/roadmap-coach.md), the roadmap's Coach whose
   abilities run on the browser's copy of a roadmap, is specified, and of it the contract, the web's
   read abilities and the context Coach is told at the start of a turn are built.
   [Gym Coach on the AI service](docs/foundation/gym-coach-on-ai-service.md), which moves gym Coach onto
@@ -152,8 +152,8 @@ contents. Native acceptance and a same-key update check precede publication. See
   browser's copy, a workout logged on the web, the signed-out gym with its join at sign-in, the journal's reads of its
   own copy and Coach during a workout are built; the web's writing of the rest settings is not. [Echoes on the AI service](docs/foundation/echoes-on-ai-service.md), which
   moves the journal's two background model calls there, is built.
-- [The running Coach conversation contract](docs/gym-coach-contract.md) covers the server-hosted
-  model loop, which no client calls. [The iOS app](apps/ios/App/README.md) also documents
+- [Coach's server contract](docs/gym-coach-contract.md) covers the anonymous Coach dialogue the server
+  still answers. [The iOS app](apps/ios/App/README.md) also documents
   signed-in routine onboarding.
 - [Web rules](web/CLAUDE.md), [iOS](apps/ios/README.md) and [Android](apps/android/README.md).
 - [Product direction](docs/PRODUCT_LOG.md) and [design consistency gaps](docs/design/consistency.md).

@@ -16,7 +16,6 @@
 | `sync_roadmap.mjs` | roadmap on the sync engine against `windmill_server`, driven by the production browser engine under the composed registry: a roadmap with a step carrying a link, a subtree the server plants, a root's visibility and its branch's reach, a kind's recolour, and a step's delete ending its subtree's standing; every scope converges |
 | `roadmap_read_models.mjs` | roadmap's read models against `windmill_server`, driven by the production browser engine: a roadmap with a subtree, marks and a rename, read back through the activity feed (one line a gesture, by its owner, at the roadmap's seq), the progress a stranger is shown (a step complete because its subtree is, dated when the server received its mark, and what the subtree came to) and the share pages; a deleted owning step hides its subtree |
 | `sync_epoch_restore.mjs` | real dump/restore and epoch rotation in both reconnect orders; production-server replicas replay independent/dependent work and retain wrong-incarnation notices; the test-clock composition also covers two starts that joined one session, their shared delete, and applied removals with and without an older acknowledgement |
-| `coach_live.py` | opt-in real-provider text setup and independent free/One photo flows on disposable accounts, including USD settlement, ownership, replay and telemetry; `backend/RUNNING.md` names the paid-run controls |
 | `anonymous_coach.py` | installation-scoped goal/program/photo, immutable replay, account isolation, bind attribution, individual/global USD pools, first-party events and privacy; supports a local deterministic provider or the manual paid verification below |
 | `anonymous_coach_test.py` | maximum accepted photo preserves PNG pixels and stays below the host's in-memory body threshold |
 | `journal_echo.sh`, `journal_nudge.sh` | journal echoes and nudges against the local stack |
@@ -31,7 +30,7 @@ CI secret, each on a fresh $0.25 lifetime installation. It checks each installat
 and debt, exact source targets for program/photo, durable replay without another call, no account
 training/image writes, bind attribution and local telemetry delivery. There are no automatic model
 retries. The verification dispatch publishes no image and retains only bounded `results.json`;
-synthetic credentials and private collector data are removed. Keep `verify_live_coach` false.
+synthetic credentials and private collector data are removed.
 
 Local verification uses an isolated database named `wm_anonymous_coach_*`, the production server on
 8088, the harness provider on 8097 and the existing TLS observer on 9443. `prepare` creates disposable

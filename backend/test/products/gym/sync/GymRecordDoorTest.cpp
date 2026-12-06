@@ -187,7 +187,7 @@ TEST(gym_record_engine_insight_receipts_preserve_snapshot_after_edit_and_delete)
   const Note incoming{NoteId{"note_0000001"}, h.user, "Constraint", "Keep sessions short"};
   const auto saved = h.door.saveInsight(incoming);
   REQUIRE(saved.note);
-  CHECK_EQ(h.repo.notes.noteSave(h.user, incoming.id), saved.note);
+  CHECK_EQ(doortest::noteSaved(h.user, incoming.id), saved.note);
   GymDoor::requireOk(phoneNote(h, h.user, incoming.id.str(), "Edited", "Changed"));
   CHECK_EQ(h.door.saveInsight(incoming).note, saved.note);
   CHECK_EQ(h.door.saveInsight(Note{incoming.id, h.user, "Different", "Text"}).error, NoteWriteError::idTaken);
@@ -198,7 +198,7 @@ TEST(gym_record_engine_insight_receipts_preserve_snapshot_after_edit_and_delete)
   REQUIRE(first.note);
   const auto duplicate = h.door.saveInsight(Note{NoteId{"note_third01"}, h.user, "Duplicate", "Same text"});
   CHECK_EQ(duplicate.note, first.note);
-  CHECK_EQ(h.repo.notes.noteSave(h.user, NoteId{"note_third01"}), first.note);
+  CHECK_EQ(doortest::noteSaved(h.user, NoteId{"note_third01"}), first.note);
   CHECK_EQ(h.repo.notes.notes(h.user).size(), 1U);
 }
 
@@ -221,7 +221,7 @@ void insightReceiptRace(bool remove) {
   CHECK_EQ(waiting, 1);
   // No reader sees the note without its receipt, and a phone's edit or delete queues behind the save.
   CHECK(h.repo.notes.notes(h.user).empty());
-  CHECK(!h.repo.notes.noteSave(h.user, incoming.id));
+  CHECK(!doortest::noteSaved(h.user, incoming.id));
   auto change = std::async(std::launch::async, [&] {
     if (remove) h.kill(h.user, "note", incoming.id.str());
     else GymDoor::requireOk(phoneNote(h, h.user, incoming.id.str(), "Edited", "Changed"));
@@ -233,7 +233,7 @@ void insightReceiptRace(bool remove) {
   REQUIRE(saved.note);
   CHECK_EQ(saved.note->title, incoming.title);
   CHECK_EQ(saved.note->body, incoming.body);
-  CHECK_EQ(h.repo.notes.noteSave(h.user, incoming.id), saved.note);
+  CHECK_EQ(doortest::noteSaved(h.user, incoming.id), saved.note);
   CHECK_EQ(h.door.saveInsight(incoming).note, saved.note);
   const auto standing = h.repo.notes.notes(h.user);
   if (remove) CHECK(standing.empty());
@@ -283,7 +283,7 @@ TEST(gym_record_engine_insight_receipt_failure_rolls_back_note_and_scope) {
   catch (const std::runtime_error&) { failed = true; }
   CHECK(failed);
   CHECK(h.repo.notes.notes(h.user).empty());
-  CHECK(!h.repo.notes.noteSave(h.user, incoming.id));
+  CHECK(!doortest::noteSaved(h.user, incoming.id));
   PgLease lease{*doortest::pool()};
   pqxx::work txn{*lease};
   CHECK_EQ(txn.exec("select count(*) from sync_scopes where key=$1", pqxx::params{"acct:" + h.user.str() + "/gym"})[0][0].as<int>(), 0);
@@ -297,7 +297,7 @@ TEST(gym_record_engine_insight_duplicate_receipt_reserves_alias_for_feed_and_rep
   REQUIRE(original.note);
   const Note duplicate{NoteId{"note_duplicate1"}, h.user, "Constraint", "Same text"};
   CHECK_EQ(h.door.saveInsight(duplicate).note, original.note);
-  CHECK_EQ(h.repo.notes.noteSave(h.user, duplicate.id), original.note);
+  CHECK_EQ(doortest::noteSaved(h.user, duplicate.id), original.note);
   const auto state = [&] {
     PgLease lease{*doortest::pool()};
     pqxx::work txn{*lease};
@@ -354,7 +354,7 @@ TEST(gym_record_engine_insight_receipt_failure_rolls_back_alias_reservation_and_
     CHECK(failed);
   }
   CHECK_EQ(h.repo.notes.notes(h.user), std::vector<Note>{original});
-  CHECK(!h.repo.notes.noteSave(h.user, duplicate.id));
+  CHECK(!doortest::noteSaved(h.user, duplicate.id));
   {
     PgLease lease{*doortest::pool()};
     pqxx::work txn{*lease};
@@ -486,12 +486,12 @@ TEST(gym_record_engine_insight_global_receipt_race_has_one_owner_and_snapshot) {
   CHECK_EQ((ownerResult.error == NoteWriteError::idTaken) + (otherResult.error == NoteWriteError::idTaken), 1);
   if (ownerResult.error == NoteWriteError::none) {
     CHECK_EQ(ownerResult.note, std::optional<Note>(ownerNote));
-    CHECK_EQ(h.repo.notes.noteSave(h.user, receiptId), std::optional<Note>(ownerNote));
-    CHECK(!h.repo.notes.noteSave(h.other, receiptId));
+    CHECK_EQ(doortest::noteSaved(h.user, receiptId), std::optional<Note>(ownerNote));
+    CHECK(!doortest::noteSaved(h.other, receiptId));
   } else {
     CHECK_EQ(otherResult.note, std::optional<Note>(otherNote));
-    CHECK_EQ(h.repo.notes.noteSave(h.other, receiptId), std::optional<Note>(otherNote));
-    CHECK(!h.repo.notes.noteSave(h.user, receiptId));
+    CHECK_EQ(doortest::noteSaved(h.other, receiptId), std::optional<Note>(otherNote));
+    CHECK(!doortest::noteSaved(h.user, receiptId));
   }
   CHECK(h.failures.messages.empty());
 }

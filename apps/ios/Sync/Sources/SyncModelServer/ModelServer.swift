@@ -413,7 +413,7 @@ public struct PushFaults: Sendable, Hashable {
   }
 }
 
-// A server-origin tool call (§6.3): MCP, REST, tending, each admit one intent.
+// A server-origin tool call (§6.3): MCP and REST each admit one intent.
 public struct ServerCall: Sendable, Hashable {
   public let account: String
   public let requestId: String?

@@ -1,18 +1,18 @@
 #pragma once
 
 #include "products/gym/sync/GymDoor.h"
+#include "platform/adapters/json/JsonText.h"
+#include "platform/adapters/postgres/PgPool.h"
 #include "platform/adapters/postgres/PgSyncStore.h"
 #include "platform/domain/sync/Digest.h"
 #include "platform/infra/SyncProducts.h"
 #include "products/gym/adapters/mcp/GymTools.h"
-#include "products/gym/adapters/postgres/PgAskThreadRepository.h"
 #include "products/gym/adapters/postgres/PgLogRepository.h"
 #include "products/gym/adapters/postgres/PgProgramRepository.h"
 #include "products/gym/adapters/postgres/PgCatalogRepository.h"
 #include "products/gym/adapters/postgres/PgNotesRepository.h"
 #include "products/gym/adapters/postgres/PgBodyweightRepository.h"
 #include "products/gym/adapters/postgres/PgPreferencesRepository.h"
-#include "products/gym/application/ThreadService.h"
 #include "products/gym/application/TrainingService.h"
 #include "test/platform/Fakes.h"
 #include "test/products/gym/Fakes.h"
@@ -23,6 +23,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -106,12 +107,24 @@ inline void seed(const UserId& account, const Json::Value& given) {
   txn->commit();
 }
 
+// What one insight save stored, by the save's own id, read from the receipt the door wrote: it survives a later edit and
+// deletion of the note.
+inline std::optional<Note> noteSaved(const UserId& user, const NoteId& id) {
+  PgLease conn{*pool()};
+  pqxx::work txn{*conn};
+  const pqxx::result rows =
+      txn.exec("select note::text from gym_note_saves where id=$1 and user_id=$2::uuid", pqxx::params{id.str(), user.str()});
+  if (rows.empty()) return std::nullopt;
+  const Json::Value value = parse(rows[0][0].as<std::string>());
+  return Note{Stored{}, NoteId{value["id"].asString()}, user, value["title"].asString(), value["body"].asString(),
+              value["position"].asInt(), value["updatedAt"].asUInt64()};
+}
+
 // The gym's Postgres repositories, under the names FakeGym gives its in-memory ones.
 struct Repositories {
   PgLogRepository log{pool()};
   PgCatalogRepository catalog{pool()};
   PgProgramRepository program{pool()};
-  PgAskThreadRepository threads{pool()};
   PgPreferencesRepository preferences{pool()};
   PgNotesRepository notes{pool()};
   PgBodyweightRepository bodyweight{pool()};
@@ -135,13 +148,12 @@ struct Harness {
   sync::NullChangeFeed feed;
   GymDoor door{pool(), clock, failures, repo.log, repo.program, repo.catalog, sync::productCatalog(), feed};
   TrainingService training{repo.log, clock, tokens, door};
-  ThreadService threads{repo.threads, clock, door};
   GymTools tools{training, door, repo.catalog, repo.program, repo.notes, repo.bodyweight, "https://windmill.works"};
 
   Harness() {
     PgLease lease{*pool()};
     pqxx::work txn{*lease};
-    txn.exec("truncate gym_ask_deleted_threads, gym_ask_threads, gym_threads, gym_messages, gym_note_saves, gym_exercise_updates, gym_write_receipts, gym_proposal_applies, gym_workout_proposal_applies, gym_workout_proposals, gym_correction_receipts, gym_set_revisions, gym_log_shares, gym_session_shares, gym_routine_creations, gym_proposals, gym_routines, gym_sessions, gym_sets, gym_notes, gym_bodyweight, gym_preferences, gym_exercise_names, gym_exercise_aliases, gym_exercises, sync_spent, sync_requests, sync_replicas, sync_scopes cascade");
+    txn.exec("truncate gym_threads, gym_messages, gym_note_saves, gym_exercise_updates, gym_write_receipts, gym_proposal_applies, gym_workout_proposal_applies, gym_workout_proposals, gym_correction_receipts, gym_set_revisions, gym_log_shares, gym_session_shares, gym_routine_creations, gym_proposals, gym_routines, gym_sessions, gym_sets, gym_notes, gym_bodyweight, gym_preferences, gym_exercise_names, gym_exercise_aliases, gym_exercises, sync_spent, sync_requests, sync_replicas, sync_scopes cascade");
     txn.exec(catalogSeed());
     txn.exec("insert into users(id,email) values($1::uuid,'gym-door@example.com'),($2::uuid,'gym-door-other@example.com') on conflict(id) do nothing", pqxx::params{user.str(), other.str()});
     txn.commit();

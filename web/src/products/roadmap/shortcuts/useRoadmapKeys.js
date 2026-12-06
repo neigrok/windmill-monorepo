@@ -19,20 +19,6 @@ export function handleRoomKey(event, room) {
     }
     if (room.coach.covers) return;
   }
-  if (room.canTend) {
-    if (event.key === 'Escape' && room.tendOpen) {
-      event.preventDefault();
-      room.setTendOpen(false);
-      return;
-    }
-    if (!room.covered() && event.key.toLowerCase() === 'k' && modified(event)) {
-      event.preventDefault();
-      if (!room.tendOpen) track('roadmap_verb', { verb: 'askAI', door: 'key', view: room.boardActive ? 'board' : 'graph', band: room.band });
-      room.setTendOpen((open) => !open);
-      return;
-    }
-  }
-  if (event.defaultPrevented) return;
   // Whatever covers the room holds the keyboard: under a step open over it, a dialog, the composer or the guide's note
   // being written, no key below reaches the room, wherever focus stands in the cover.
   if (room.covered()) return;
@@ -118,7 +104,7 @@ export function handleRoomPaste(event, room) {
   track('roadmap_board_create', { step: 'open', door: 'paste', view: room.boardActive ? 'board' : 'graph' });
 }
 
-// The room's window-level keys: Coach or Ask AI, the editor's chords, the Board's letters and pasted plans.
+// The room's window-level keys: Coach, the editor's chords, the Board's letters and pasted plans.
 export function useRoadmapKeys(room) {
   const latest = useRef(room);
   latest.current = room;

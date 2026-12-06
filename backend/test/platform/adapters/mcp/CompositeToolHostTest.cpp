@@ -645,17 +645,17 @@ TEST(composite_mcp_write_refusal_keeps_warn_when_transport_success_is_debug) {
   CHECK(capture.issues.empty());
 }
 
-TEST(composite_tool_called_by_coach_retains_the_coach_info_owner) {
+TEST(composite_tool_called_under_an_owner_other_than_the_transport_leaves_it_the_info_line) {
   McpWriteCapture capture;
   EngineWriteProduct product;
   CompositeToolHost surface({{product, ""}});
-  WriteObservation coach("ask.run", "gym", "coach");
-  WriteContext context(coach);
+  WriteObservation owner("test.owner", "gym", "rest");
+  WriteContext context(owner);
   CHECK_FALSE(surface.callTool("gym_write", Json::Value(Json::objectValue), granted("gym:write")).isError);
-  coach.finish();
+  owner.finish();
   REQUIRE_EQ(capture.lines.size(), 5u);
   for (std::size_t i = 0; i != 4; ++i) CHECK_EQ(capture.lines[i].severity, WriteSeverity::debug);
-  CHECK_EQ(capture.lines[4].operation, "ask.run");
+  CHECK_EQ(capture.lines[4].operation, "test.owner");
   CHECK_EQ(capture.lines[4].severity, WriteSeverity::info);
 }
 

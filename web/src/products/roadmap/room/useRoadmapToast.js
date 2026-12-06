@@ -4,9 +4,9 @@ const LEAVE_MS = 280; // matches the CSS exit
 const HOLD_MS = 4000;
 const HOLD_WITH_ACTION_MS = 6000;
 
-// A Board toast waits out the regroup, a Graph toast leaves with the canvas, Ask AI has its pill; any other stands over what shows.
+// A Board toast waits out the regroup, a Graph toast leaves with the canvas; any other stands over what shows.
 export function toastSeat(toast, { canvasView, stepOpen }) {
-  if (!toast || toast.surface === 'tend') return null;
+  if (!toast) return null;
   if (toast.surface === 'board') return 'board';
   if (canvasView) return 'room';
   if (toast.surface === 'graph') return null;
@@ -70,12 +70,6 @@ export function useRoadmapToast() {
     }, current.holdMs));
   }, [showWaiting]);
 
-  // The hold stops until the toast is shown again.
-  const pauseToast = useCallback(() => {
-    clearTimers();
-    if (liveToastRef.current) liveToastRef.current.started = false;
-  }, [clearTimers]);
-
   const dismissToast = useCallback((via = 'replaced') => {
     liveToastRef.current?.onLeave?.(via);
     liveToastRef.current = null;
@@ -96,5 +90,5 @@ export function useRoadmapToast() {
   }, [dismissToast]);
 
   useEffect(() => clearTimers, [clearTimers]);
-  return { toast, showToast, toastShown, pauseToast, dismissToast, dismissToastIf, runToastAction };
+  return { toast, showToast, toastShown, dismissToast, dismissToastIf, runToastAction };
 }

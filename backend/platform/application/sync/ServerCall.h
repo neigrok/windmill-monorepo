@@ -12,7 +12,7 @@
 
 namespace wm::sync {
 
-// §6.3: one server-origin call (an MCP tool, a REST write, tending), its admits in order. With a
+// §6.3: one server-origin call (an MCP tool, a REST write), its admits in order. With a
 // requestId the call is deduplicated by sha256(jcs({tool, args})): the first admit that runs looks the call
 // up in its own transaction, every admit k stores its part under `<requestId>#k`, and finish() writes the
 // call's result into its row after the last part. Every intent of the call carries the requestId as its

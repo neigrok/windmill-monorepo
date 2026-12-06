@@ -51,13 +51,13 @@ test('Tooltip keeps its hover behavior by default and controlled opening ignores
 });
 
 test('Tooltip names a shortcut after its words, drawn as the Menu marks one on a row', () => {
-  const child = React.createElement('button', { type: 'button' }, 'Ask AI');
+  const child = React.createElement('button', { type: 'button' }, 'Coach');
   const bubble = (keys) => /<span role="tooltip"[^>]*>(.*)<\/span><\/span>$/.exec(renderToStaticMarkup(React.createElement(Tooltip, {
-    label: 'Ask AI', keys, open: true, side: 'bottom' }, child)))[1];
+    label: 'Coach', keys, open: true, side: 'bottom' }, child)))[1];
   assert.deepEqual(['Meta+K', '/', null].map(bubble), [
-    'Ask AI<kbd aria-hidden="true" style="margin-left:8px;font:inherit;opacity:0.7">⌘K</kbd>',
-    'Ask AI<kbd aria-hidden="true" style="margin-left:8px;font:inherit;opacity:0.7">/</kbd>',
-    'Ask AI',
+    'Coach<kbd aria-hidden="true" style="margin-left:8px;font:inherit;opacity:0.7">⌘K</kbd>',
+    'Coach<kbd aria-hidden="true" style="margin-left:8px;font:inherit;opacity:0.7">/</kbd>',
+    'Coach',
   ]);
 });
 

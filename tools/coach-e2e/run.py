@@ -273,7 +273,7 @@ class Fixture:
             "WINDMILL_ALLOWED_ORIGINS": self.origin, "WINDMILL_OWNER_EMAILS": self.owner,
             "AI_PASS_PRIVATE_SEED": vectors["privateSeed"], "AI_PASS_KID": vectors["kid"],
             "AI_PASS_ENVIRONMENT": "development", "AI_PASS_MIN_VERSIONS": '{"vector.coach":1}',
-            "AI_INSTALLATIONS_ENABLED": "false", "REMINDERS_ENABLED": "false", "TENDING_ENABLED": "false"}
+            "AI_INSTALLATIONS_ENABLED": "false", "REMINDERS_ENABLED": "false"}
         self.start_process([str(self.args.backend_binary.resolve())], backend_env, "backend", ROOT / "backend")
         wait_for(lambda: request(self.backend_port, "/v1/me")[0] == 401)
         ai_env = {**common, "AI_ENVIRONMENT": "development", "AI_DATABASE_URL": self.ai_database,

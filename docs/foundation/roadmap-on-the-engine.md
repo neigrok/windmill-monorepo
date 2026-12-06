@@ -315,8 +315,7 @@ What a device tells a person when a change of theirs met one made elsewhere.
 - **The binding.** `backend/products/roadmap/sync/` binds the registry's types, commands and
   consequences to roadmap's tables, with the bounds and caps of §4.
 - **The door.** Every server write for a person goes through one door that admits server-origin
-  intents (E-4): MCP's write tools, tending until [Roadmap Coach](roadmap-coach.md) retires it, the
-  fork of a roadmap, and the fork at sign-up. Each MCP write tool takes an optional `requestId`, so
+  intents (E-4): MCP's write tools, the fork of a roadmap, and the fork at sign-up. Each MCP write tool takes an optional `requestId`, so
   a retried call writes once.
 - **MCP keeps its meanings.** `delete_node` deletes a step, with `prune`, the `branches` it must
   confirm and the caller's own marks cleared, as today. `import_subgraph` and `change_edges` land a
@@ -347,7 +346,7 @@ What a device tells a person when a change of theirs met one made elsewhere.
 | `/v1/sync` | every read of a roadmap's records and every change a device makes |
 | `POST /v1/trees/{id}/fork` | stays, through the door |
 | `GET /v1/trees/{id}/activity`, `GET /v1/trees/{id}/progress` | stay as reads |
-| The share page, the gallery, the cards and their uploads, reminders, tending | stay |
+| The share page, the gallery, the cards and their uploads, reminders | stay |
 | `GET /v1/trees`, `GET /v1/trees/{id}`, `GET /v1/trees/{id}/guides`, `GET /v1/trees/{id}/diagnostics` | answer `410` (§8.3): a device computes each from its copy, and the old tables do not change |
 | `POST /v1/trees`, `PATCH /v1/trees/{id}`, `DELETE /v1/trees/{id}`, `PUT /v1/trees/{tree}/steps/{step}/subtree` | answer `410` (§8.3); MCP reaches the same acts through the door |
 | `/v1/socket` | answers its upgrade and a plain `GET` `410` (§8.3) |
@@ -379,7 +378,7 @@ that does not hold it. The host's switch and floor, kept for images older than t
   stamp, or at the lowest server stamp where only the remove stamp is set. Every life stamp is
   counted by what became of it. A row with neither set is not adopted.
 - **Sequence.** Each tree scope's `seq` continues above the roadmap's present head and its activity's
-  last `seq`, so the activity feed's cursor, tending's runs and MCP's `expectedSeq` stay in order.
+  last `seq`, so the activity feed's cursor and MCP's `expectedSeq` stay in order.
   `tree_ops` is kept as it is.
 - **Times.** A mark's `rc` and `ru` are its recorded time. A step's, link's and kind's `rc` is its
   add stamp's time, and `ru` its newest stamp's; a pointer's are both its stamp's. Each is kept

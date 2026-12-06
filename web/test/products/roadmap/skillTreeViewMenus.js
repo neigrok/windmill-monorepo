@@ -44,18 +44,11 @@ export function menuCases({ browserType, width }) {
         await headMore(page)[input]();
         assert.deepEqual(await page.getByRole('menu').locator('[role="menuitem"], [role="separator"]').evaluateAll((rows) => rows.map((row) => (row.getAttribute('role') === 'separator' ? '—' : row.textContent))),
           width < 760
-            ? ['New step', ROADMAP_VERBS.askAI, ROADMAP_VERBS.shareRoadmap, '—', ROADMAP_VERBS.activity, ROADMAP_VERBS.export, ROADMAP_VERBS.settings, ...(fine ? [ROADMAP_VERBS.keyboardShortcuts] : [])]
+            ? ['New step', ROADMAP_VERBS.shareRoadmap, '—', ROADMAP_VERBS.activity, ROADMAP_VERBS.export, ROADMAP_VERBS.settings, ...(fine ? [ROADMAP_VERBS.keyboardShortcuts] : [])]
             : [`${ROADMAP_VERBS.activity}A`, ROADMAP_VERBS.export, ROADMAP_VERBS.settings, ...(fine ? [`${ROADMAP_VERBS.keyboardShortcuts}?`] : [])]);
         await page.keyboard.press('Escape');
         await page.getByRole('menu').waitFor({ state: 'detached' });
         if (width < 760) {
-          await pick('askAI', ROADMAP_VERBS.askAI);
-          const ask = page.getByRole('dialog', { name: ROADMAP_VERBS.askAI, exact: true });
-          await ask.getByRole('textbox').waitFor();
-          await page.keyboard.press('Escape');
-          await ask.waitFor({ state: 'detached' });
-          await backOnMore();
-
           await pick('share', ROADMAP_VERBS.shareRoadmap);
           const share = page.getByRole('dialog').filter({ hasText: ROADMAP_VERBS.shareRoadmap });
           await share.waitFor();

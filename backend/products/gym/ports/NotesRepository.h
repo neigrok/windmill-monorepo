@@ -15,8 +15,6 @@ struct NotesRepository {
   virtual ~NotesRepository() = default;
 
   virtual std::vector<Note> notes(const UserId& user) = 0;   // position ascending
-  // What one insight save stored, by the save's own id: it survives a later edit and deletion of the note.
-  virtual std::optional<Note> noteSave(const UserId& user, const NoteId& id) = 0;
 };
 
 }

@@ -22,20 +22,6 @@
   "roadmap.reminders.suppressedWhy": "Un e-mail envoyé est revenu comme définitivement impossible à distribuer, ou a été signalé comme spam. Dans les deux cas, nous avons cessé d’écrire à une adresse qui ne peut pas le recevoir, plutôt que de continuer à essayer.",
   "roadmap.reminders.turnBackOn": "Réactiver les rappels",
   "roadmap.reminders.weekly": "Rappel hebdomadaire",
-  "roadmap.settings.purpose": "{rows, select, both {Rappels, aide de l’IA et tes arbres en fichiers.} reminders {Rappels et tes arbres en fichiers.} ai {Aide de l’IA et tes arbres en fichiers.} other {Tes arbres, en fichiers.}}",
-  "roadmap.settings.purposeSignedOut": "Tes arbres de ce navigateur, en fichiers.",
-  "roadmap.tend.couldNotFinish": "Impossible de terminer",
-  "roadmap.tend.notEnabled": "L’assistance IA n’est pas disponible pour ce compte.",
-  "roadmap.tend.nothingChanged": "Rien n’a changé",
-  "roadmap.tend.outOfAllowance": "Tu as utilisé ton quota de requêtes IA de ce mois-ci. Tu peux toujours modifier à la main — rien n’est bloqué.",
-  "roadmap.tend.outOfBudget": "Ce compte a atteint son plafond d’IA sur les 30 derniers jours. Tu peux toujours modifier à la main, et l’assistance IA revient à mesure que cette période avance.",
-  "roadmap.tend.promptTooLong": "Ça fait beaucoup d’un coup — colle plutôt un plan pour un projet entier.",
-  "roadmap.tend.rateLimited": "Ça fait beaucoup de requêtes IA en peu de temps. Ton arbre est exactement comme tu l’as laissé.",
-  "roadmap.tend.untouched": "Rien n’a changé — l’arbre est intact.",
-  "roadmap.tend.untouchedSentenceKept": "Rien n’a changé — l’arbre est intact et ta phrase est toujours là.",
-  "roadmap.tend.working": "En cours…",
-  "roadmap.tending.count": "{count, plural, one {# ce mois-ci} many {# ce mois-ci} other {# ce mois-ci}}",
-  "roadmap.tending.line": "{mode, select, allowance {Chacune entame ton quota d’IA. Modifier à la main, jamais.} other {Chacune compte dans la limite de ce mois-ci. Modifier à la main, jamais.}}",
-  "roadmap.tending.none": "Aucune requête IA ce mois-ci pour l’instant.",
-  "roadmap.tending.requests": "Requêtes IA"
+  "roadmap.settings.purpose": "{rows, select, reminders {Rappels et tes arbres en fichiers.} other {Tes arbres, en fichiers.}}",
+  "roadmap.settings.purposeSignedOut": "Tes arbres de ce navigateur, en fichiers."
 }

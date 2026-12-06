@@ -27,7 +27,7 @@ import { makeRenderable } from './model/renderableGraph.js';
 import { StepDetail } from './step/StepDetail.jsx';
 import { deletable } from './board/acts.js';
 import { domainReading, readEffects } from './model/domainReads.js';
-import { ASK_AI_PLACEHOLDER, GRAPH_LOAD, GRAPH_UNAVAILABLE, LOAD_ERROR, forkedToast, landingNote } from './copy.js';
+import { GRAPH_LOAD, GRAPH_UNAVAILABLE, LOAD_ERROR, forkedToast, landingNote } from './copy.js';
 import { t } from './i18n/index.js';
 import { hashWithStep, useStepAddress } from './step/stepAddress.js';
 import { useBoardActs } from './board/useBoardActs.js';
@@ -64,9 +64,6 @@ import { ShareStats } from './share/ShareStats.js';
 import { ShortcutsDialog } from './shortcuts/ShortcutsDialog.jsx';
 import { useRoadmapKeys } from './shortcuts/useRoadmapKeys.js';
 import { useRoomSaving } from './room/useRoomSaving.js';
-import { TendBar } from './tending/TendBar.jsx';
-import { TendToast } from './tending/TendToast.jsx';
-import { useRoomTend } from './tending/useTend.js';
 import { EmptyGraphCard, GraphChrome, GraphSelectionBar } from './graph/GraphChrome.jsx';
 import { GraphDocks } from './graph/GraphDocks.jsx';
 import { Minimap } from './graph/Minimap.jsx';
@@ -114,7 +111,7 @@ export function SkillTreeView({ treeId, demo = false }) {
   // What the room holds and does, whichever view it stands on.
   const selection = useGraphSelection(sceneRef);
   const { selectedId, selectedIds, selectedEdges, selectedIdRef, selectedIdsRef, selectedEdgesRef, setSelectedId, selectAll, clearEdges, collapse } = selection;
-  const { toast, showToast, toastShown, pauseToast, dismissToast, dismissToastIf, runToastAction } = useRoadmapToast();
+  const { toast, showToast, toastShown, dismissToast, dismissToastIf, runToastAction } = useRoadmapToast();
   const legendKit = useLegend(room);
   const { legend, legendRef, highlightedKindId, highlightedKindIdRef, clearHighlightedKind } = legendKit;
   const { workspaceByNode, hydrateWorkspaces, adoptWorkspaces, pushArcs, ...workspaceActions } = useWorkspace(room);
@@ -187,7 +184,6 @@ export function SkillTreeView({ treeId, demo = false }) {
   const selectedNode = selectedId ? nodesById.get(selectedId) ?? null : null;
   const selectedState = selectedId ? states.get(selectedId) ?? 'locked' : null;
   const bulkChoice = useMemo(() => bulkKindChoice(tree, [...selectedIds], legend), [tree, selectedIds, legend]);
-  const { canTend, tendOpen, setTendOpen, tendDraft, setTendDraft, tendWorking, tendFailure, submitTend } = useRoomTend({ treeId, treeMine: treeMine && !COACH_ON, status, shared, demo, room, showToast });
   const tablet = useTabletEditing({ tabletEditor, scene, tree, nodesById, selectedNode, projectionRef, selection, editing, onActivate: activateGraphNode });
   const { stopEditing } = tablet;
 
@@ -344,7 +340,7 @@ export function SkillTreeView({ treeId, demo = false }) {
   const inlineEditor = useInlineStepEditor({ treeId, tree: boardTree, owner, loading, readAuthority: readEditAuthority,
     acts: boardActs, legend, completed, stepId: stepAddress.id });
   const shownDetailId = detailId !== null && boardTree?.nodesById.has(detailId) ? detailId : null;
-  // Coach, where the switch has it: in Ask AI's place for an owner, and reading alone for a reader. The demo has none.
+  // Coach, where the switch has it: for an owner, and reading alone for a reader. The demo has none.
   const coach = useRoomCoach(COACH_ON && !demo ? { treeId, tree: boardTree, progress, owner, ready: !loading && Boolean(boardTree), band: breakpoint,
     handles: room, rootRef, held: boardHeld, emit, showToast, openStep: (id) => stepAddress.open(id, 'link'), listTrees: load.listTrees, signIn: openSignInDoor } : null);
   // A proposal's card, its Preview over the Board or the Graph and its review: while Preview stands the room takes no edit.
@@ -391,11 +387,11 @@ export function SkillTreeView({ treeId, demo = false }) {
   const verbs = useRowVerbs({ treeId, tree, boardTree, shownStats, view, boardQuery, setBoardQuery, progress, revealOnGraph, room, listTrees: load.listTrees });
   const headVerbs = useHeadVerbs({
     treeId, standing: !loading && Boolean(tree), who, view, shareable: Boolean(tree) && !inSubtree, forkable: !owner && forkPresent,
-    canAddStep: owner && boardFacts.loaded, coach, canTend: canTend && owner, graphUnavailable,
-    openShare, openFork, openTend: () => setTendOpen(true), openShortcuts: () => setShortcutsOpen(true),
+    canAddStep: owner && boardFacts.loaded, coach, graphUnavailable,
+    openShare, openFork, openShortcuts: () => setShortcutsOpen(true),
     newStep: (anchor) => newStepFromBoard('verbs', anchor ?? document.activeElement),
     activity, address: stepAddress, graphStepReturnRef: stepPage.graphStepReturnRef, setSelectedId,
-    projectionRef, boardTree, completed, showToast, shareOpen: share !== null, tendOpen,
+    projectionRef, boardTree, completed, showToast, shareOpen: share !== null,
   });
   // What Display shows and narrows: the Board's kinds worn, the Graph's kinds in use, and the Graph's overlays.
   const legendWithCounts = useMemo(() => withCounts(legend, tree?.nodes ?? []), [legend, tree]);
@@ -414,7 +410,7 @@ export function SkillTreeView({ treeId, demo = false }) {
   const dockOpen = !phone && (composerOpen || (canvasView && (namingStep || activityOpen || tabletTool)));
   const geometry = useGraphGeometry({
     breakpoint, canvasView, dockOpen, forkPillShown, graphStepShown: false, scene, selectedId, renderModel,
-    toastKey: toast?.key ?? null, tendOpen, activityOpen, legendShown, minimapShown, anchors, framing,
+    toastKey: toast?.key ?? null, activityOpen, legendShown, minimapShown, anchors, framing,
   });
   const { topbarBottom, setTopbarBottom, insets } = geometry;
 
@@ -451,7 +447,7 @@ export function SkillTreeView({ treeId, demo = false }) {
   };
   const keyboardCovered = useCallback(() => stepCovering || composerOpen || document.querySelector('[aria-modal="true"]') !== null, [stepCovering, composerOpen]);
   useRoadmapKeys({
-    coach, previewing: proposals.previewing, canTend, tendOpen, setTendOpen, desktopEditor, boardActive, band: breakpoint, undo, redo, focusCamera, showAllSteps,
+    coach, previewing: proposals.previewing, desktopEditor, boardActive, undo, redo, focusCamera, showAllSteps,
     activityEnabled: headVerbs.activityEnabled && !phone, openActivity: headVerbs.openActivity,
     covered: keyboardCovered,
     activateStep: (event) => {
@@ -628,22 +624,6 @@ export function SkillTreeView({ treeId, demo = false }) {
         </ErrorBoundary>
       )}
 
-      {canTend && tendOpen && (
-        <TendBar
-          presentation={phone ? 'docked' : 'overlay'}
-          topInset={geometry.tendTopInset}
-          working={tendWorking}
-          value={tendDraft}
-          onChange={setTendDraft}
-          failure={tendFailure}
-          placeholder={tree?.nodes.length > 0 ? (phone ? ASK_AI_PLACEHOLDER.phone : ASK_AI_PLACEHOLDER.wide) : ASK_AI_PLACEHOLDER.empty}
-          examples={tree?.nodes.length > 0 ? [t('roadmap.askAI.exampleRealistic'), t('roadmap.askAI.exampleMissing')] : []}
-          onSubmit={submitTend}
-          onDismiss={() => setTendOpen(false)}
-          portalTarget={rootRef.current?.closest('.wm-shell') ?? document.body}
-        />
-      )}
-
       {minimapShown && <Minimap
         nodes={heldGraphModel?.nodes ?? []}
         states={states}
@@ -745,11 +725,6 @@ export function SkillTreeView({ treeId, demo = false }) {
           onClearDelete={() => sceneRef.current?.clearDeleteCost()}
           onDelete={readEffects(boardTree, [...selectedIds])?.takesEveryStart ? null : bulkDelete}
         />
-      )}
-
-      {toast?.surface === 'tend' && (
-        <TendToast key={toast.key} toast={toast} overCanvas={canvasView} style={geometry.graphToastStyle}
-          onShown={toastShown} onPause={pauseToast} onAct={() => runToastAction(toast)} />
       )}
 
       {canvasView && ticker.length > 0 && (

@@ -1,34 +1,35 @@
-// Roadmap's section of Settings: the weekly reminder where the server can send one, the AI requests this month where the
-// server tends trees, and the export of every roadmap the room reads, signed out the browser's own. The purpose line names
-// only the rows the section draws.
+// Roadmap's section of Settings: the weekly reminder where the server can send one, and the export of every roadmap the
+// room reads, signed out the browser's own. The purpose line names only the rows the section draws.
 
 import React, { useEffect, useId, useState } from 'react';
 import { Button, Switch } from '../../../design-system';
-import { Group, Note, Row, Section, Value, useSettingsSeat } from '../../../shell/settings/Section.jsx';
-import { relativeTime } from '../../../shell/settings/format.js';
+import { Group, Note, Row, Section, useSettingsSeat } from '../../../shell/settings/Section.jsx';
 import { writeFailure } from '../../../shell/settings/writeFailure.js';
 import { track } from '../../../telemetry/beacon.js';
 import {
   browserTimezone, describeSchedule, fetchReminders, reminderPatch, saveReminders,
 } from '../reminders/remindersClient.js';
-import { fetchTending } from '../tending/tendingClient.js';
-import { receiptLine } from '../tending/receipts.js';
 import { buildExportArchive, exportOutcome, readReplicaRoadmaps, reportExportFailure } from './exportArchive.js';
 import { t } from '../i18n/settings/index.js';
 
 export function RoadmapSettingsSection({ id, title }) {
   const signedIn = useSettingsSeat() === 'signed-in';
-  const reminders = useRead(signedIn, fetchReminders);
-  const tending = useRead(signedIn, fetchTending);
-  const remind = Boolean(reminders.data?.armed);
-  const ai = Boolean(tending.data?.enabled);
+  // What the server answers signed in, or nothing: a dark server, a signed-out read and a failed one all draw no row.
+  const [answered, setAnswered] = useState(null);
+  useEffect(() => {
+    if (!signedIn) return undefined;
+    let alive = true;
+    fetchReminders().then((next) => { if (alive) setAnswered(next); });
+    return () => { alive = false; };
+  }, [signedIn]);
+  const reminders = signedIn ? answered : null;
+  const remind = Boolean(reminders?.armed);
   return (
     <Section id={id} title={title} purpose={signedIn
-      ? t('roadmap.settings.purpose', { rows: remind && ai ? 'both' : remind ? 'reminders' : ai ? 'ai' : 'export' })
+      ? t('roadmap.settings.purpose', { rows: remind ? 'reminders' : 'export' })
       : t('roadmap.settings.purposeSignedOut')}>
       <Group>
-        {remind && <ReminderRow settings={reminders.data} onSaved={reminders.set} />}
-        {ai && <AiRequestsRow tending={tending.data} />}
+        {remind && <ReminderRow settings={reminders} onSaved={setAnswered} />}
         <ExportRow />
       </Group>
     </Section>
@@ -36,18 +37,6 @@ export function RoadmapSettingsSection({ id, title }) {
 }
 
 export default RoadmapSettingsSection;
-
-// What the server answers signed in, or nothing: a dark server, a signed-out read and a failed one all draw no row.
-function useRead(signedIn, read) {
-  const [data, set] = useState(null);
-  useEffect(() => {
-    if (!signedIn) return undefined;
-    let alive = true;
-    read().then((next) => { if (alive) set(next); });
-    return () => { alive = false; };
-  }, [signedIn]);
-  return { data: signedIn ? data : null, set };
-}
 
 // "Saved" is an acknowledgement, not a state: it clears itself. An enable that cannot name an IANA zone is refused here,
 // since the server never marks a person due without one; turning reminders back on is what lifts a suppression, so the
@@ -110,28 +99,6 @@ function ReminderRow({ settings, onSaved }) {
       {settings.enabled && settings.timezone && <span>{t('roadmap.reminders.sendingOn', { timezone: settings.timezone })}</span>}
     </>}
     control={<Switch labelledBy={label} checked={settings.enabled} onChange={toggle} />} />;
-}
-
-// The month's requests, opened in place on their receipts, counted alone: the line says whether a request limit or the
-// account's AI allowance (whose meter is in AI & connections) holds them.
-function AiRequestsRow({ tending }) {
-  const [open, setOpen] = useState(false);
-  const { used, runCount, runs = [] } = tending;
-  const allowance = tending.allowanceUnit === 'USD';
-  const count = runCount ?? used ?? runs.length;
-  const toggle = () => {
-    if (!open) track('roadmap_ai_requests_opened');
-    setOpen(!open);
-  };
-  return <>
-    <Row expanded={open} onClick={toggle} label={t('roadmap.tending.requests')}
-      description={t('roadmap.tending.line', { mode: allowance ? 'allowance' : 'limit' })}
-      control={<Value chevron={open ? 'up' : 'down'}>{t('roadmap.tending.count', { count })}</Value>} />
-    {open && runs.length === 0 && <div className="wm-settings-block"><span className="wm-settings-line">{t('roadmap.tending.none')}</span></div>}
-    {open && runs.map((run) => (
-      <Row key={run.id} label={receiptLine(run)} description={run.prompt || null} control={<Value>{relativeTime(run.startedAtMs)}</Value>} />
-    ))}
-  </>;
 }
 
 function exportedLine(count, total) {

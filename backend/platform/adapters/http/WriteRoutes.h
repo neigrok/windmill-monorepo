@@ -159,8 +159,12 @@ public:
         registerRoute(route, [](const drogon::HttpRequestPtr&, WriteHttpCallback&& cb, const std::string&,
                                 const std::string&) { cb(retiredRouteResponse()); });
         return;
+      case 3:
+        registerRoute(route, [](const drogon::HttpRequestPtr&, WriteHttpCallback&& cb, const std::string&,
+                                const std::string&, const std::string&) { cb(retiredRouteResponse()); });
+        return;
       default:
-        throw std::logic_error("a retired path names at most two parameters: " + path);
+        throw std::logic_error("a retired path names at most three parameters: " + path);
     }
   }
 

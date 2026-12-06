@@ -10,7 +10,6 @@
 #include "platform/ports/FailureReporter.h"
 #include "platform/ports/SyncStore.h"
 #include "products/roadmap/application/RoadmapRows.h"
-#include "products/roadmap/domain/Subtree.h"
 
 #include <json/json.h>
 
@@ -20,7 +19,7 @@
 #include <string>
 
 // Roadmap's one server-origin write path (Roadmap on the sync engine §7, engine.md §6.3): every write the server makes
-// for a person — MCP's write tools, tending, the fork and the fork at sign-up — is a call of the door, whose admits are
+// for a person — MCP's write tools, the fork and the fork at sign-up — is a call of the door, whose admits are
 // intents built under their scope's lock and admitted through roadmap's binding. A call with a requestId writes once:
 // its reply is stored with it, and the same call sent again is answered that reply. Each call logs one
 // `roadmap.server_call` line (operation, product, door, outcome or refusal code, duration) and reports an unexpected
@@ -54,10 +53,6 @@ public:
   // `operation` names the call in its write line and in its dedupe digest.
   Json::Value run(const UserId& account, const std::optional<std::string>& requestId, const std::string& operation,
                   const Json::Value& args, const std::function<Json::Value(Call&)>& body);
-
-  // Who may write a roadmap, as the engine's tables hold it — its owner, its reach and where it sits — for a gate that
-  // asks before any call, as a tend's does. Nothing for a roadmap that does not stand (D-3).
-  std::optional<TreeAccess> accessOf(const TreeId& tree) const;
 
   // A read of one consistent snapshot, on the caller's thread.
   template <typename Read>

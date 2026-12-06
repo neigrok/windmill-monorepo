@@ -105,7 +105,7 @@ for (const width of [320, 390]) {
             { title: 'Coastal navigation handbook', count: '3.2K/5K', current: null, checked: false },
             { title: 'Spanish basics', count: '12/40', current: null, checked: false },
           ]);
-          for (const verb of [ROADMAP_VERBS.askAI, ROADMAP_VERBS.shareRoadmap, ROADMAP_VERBS.export, ROADMAP_VERBS.settings, ROADMAP_VERBS.activity]) {
+          for (const verb of [ROADMAP_VERBS.shareRoadmap, ROADMAP_VERBS.export, ROADMAP_VERBS.settings, ROADMAP_VERBS.activity]) {
             assert.equal(await page.getByRole('dialog').getByRole('button', { name: verb }).count(), 0, `${verb} is the head's`);
           }
           assert.deepEqual(await page.getByRole('dialog').getByRole('button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label') ?? button.textContent)),

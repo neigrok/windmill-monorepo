@@ -6,11 +6,11 @@ them.
 
 ## §0 Status and scope
 
-**Status:** Specified, and approved by the owner on 2026-11-15. Of what it changes, the words of §3 and the `catalog/3` file are written, and the server is on `catalog/3`: MCP lists its schemas, a `catalog/3` turn opens beside `catalog/1` and `catalog/2`, and the server executor claims `abilities-3/`. The web's Coach records and replica executor (`web/src/products/gym/domain/coach/`) are written, and the web's room runs its turn in the browser on them (`web/src/products/gym/coach/`); the server's web Coach is no longer called from the web. Android's Coach runs on the device: its turn on the Kotlin engine with gym's host and profile (`apps/android/gym/.../coach/turn/`), its executor on `catalog/3` claiming `abilities-3/`. The iPhone's Coach runs on the device too: its turn on the Swift engine (`apps/ios/Agent`) with gym's host and profile (`apps/ios/App/Sources/Gym/Coach/Turn/`), its executor on `catalog/3` claiming `abilities-3/`. Gym Coach still runs on the server in two forms.
+**Status:** Specified, and approved by the owner on 2026-11-15. Of what it changes, the words of §3 and the `catalog/3` file are written, and the server is on `catalog/3`: MCP lists its schemas, a `catalog/3` turn opens beside `catalog/1` and `catalog/2`, and the server executor claims `abilities-3/`. The web's Coach records and replica executor (`web/src/products/gym/domain/coach/`) are written, and the web's room runs its turn in the browser on them (`web/src/products/gym/coach/`); the server's web Coach is no longer called from the web. Android's Coach runs on the device: its turn on the Kotlin engine with gym's host and profile (`apps/android/gym/.../coach/turn/`), its executor on `catalog/3` claiming `abilities-3/`. The iPhone's Coach runs on the device too: its turn on the Swift engine (`apps/ios/Agent`) with gym's host and profile (`apps/ios/App/Sources/Gym/Coach/Turn/`), its executor on `catalog/3` claiming `abilities-3/`. Elsewhere gym Coach runs on the server in one form:
 [Phone-hosted Coach abilities](mobile/gym_coach.md) is what iPhone and Android builds released before their move speak: the server
-runs the loop and the phone runs the abilities. The [Coach conversation contract](../gym-coach-contract.md)
-is the server's web Coach, which no client calls any more: the server runs everything. Both are metered by the backend's ledger
-([USD AI allowances](../../backend/AI_ALLOWANCES.md)). This document says how gym Coach's turn moves
+runs the loop and the phone runs the abilities, metered by the backend's ledger
+([USD AI allowances](../../backend/AI_ALLOWANCES.md)). The web's server Coach, where the server ran everything, is
+closed and deleted (§8, §9). This document says how gym Coach's turn moves
 onto the device on all three surfaces, with each model round made by the
 [AI service](ai-service.md). The build order lives in the Gym Coach roadmap tree, which the dogfood
 tree (`t_9362d9bc883e0a1e`) opens from the node `gym-coach-on-ai-service`.
@@ -242,8 +242,8 @@ host gives the model the one code. An `anon` turn is offered neither.
 
 ### §4.5 A proposal's conversation
 
-A proposal's `threadId` is the server's field to write, and only the web's server Coach writes it;
-a proposal a phone mints has none. After the move nothing writes it. Every surface places a proposal
+A proposal's `threadId` is the server's field to write, and nothing sets it: a proposal the web's server Coach
+minted may carry one. A proposal a phone mints has none. Every surface places a proposal
 under the answer whose call created it, from the call's record, as the phones do today.
 
 - **INV-1.** A write Coach makes is the write the lifter's own gesture makes: the same action,
@@ -276,9 +276,9 @@ The web's Coach becomes the Coach the phones have. This is the largest part of t
 - Signing out removes what Coach kept in the browser: drafts, pictures and the mark. Where the
   person keeps their unsent work, a picture an unsent message names stays with it.
 
-**What a person on the web gets, and loses:**
+**What a person on the web gained, and lost, as the web's Coach moved onto the device:**
 
-| | Today | After |
+| | The server's web Coach, retired | Coach on the device |
 |---|---|---|
 | Conversations | the web's own; a phone's never appear | one History with the phones |
 | A new routine | a draft in the answer, saved by **Save routine** | created at once, with its card, as on a phone (R-7) |
@@ -291,8 +291,8 @@ The web's Coach becomes the Coach the phones have. This is the largest part of t
 | Deleting a conversation | a request the room holds back for 9 s | a record's delete, held and undone as any record's is |
 | A turn's records | written by the server | written by the browser; another tab or device shows it answering elsewhere |
 
-- Existing web conversations are not carried into the records, and a draft waiting for
-  **Save routine** on the day the web moves is lost with them. (R-6)
+- The server Coach's web conversations were not carried into the records: they are deleted with it, and so is a
+  draft that waited for **Save routine**. (R-6)
 - Coach on the web is open during a workout and proposes a change to it, which the person applies on
   its card, and a workout proposal a phone made takes the same card in the shared History; signed out,
   Coach's tab is a sign-in door. [The web as a device](web-device-parity.md) §3 and §4 rule both.
@@ -346,6 +346,9 @@ on the server, never some of each.
    shows as a Windmill without Coach. (R-5)
 4. The server's Coach, its tables and its tests are deleted (§9). The tombstones stay.
 
+The web's server Coach has passed steps 3 and 4: `POST /v1/gym/ask` and its threads routes answer 410
+`client-update-required`, and its code, its tables and its tests are deleted. The turn wire waits on step 3.
+
 Between steps 2 and 3 two ledgers meter Coach. A person with an old build and a new one holds two
 allowances, an installation holds its lifetime allowance twice, and Windmill's free pools stand
 twice: a day's and a month's in each ledger. The AI service's ledger starts empty for everyone
@@ -354,8 +357,8 @@ twice: a day's and a month's in each ledger. The AI service's ledger starts empt
 An old build and a new one write the same `thread` and `message` records, each by its own loop, and
 a conversation begun on one continues on the other.
 
-The backend's ledger and its provider clients outlive this move: Talk and roadmap's tending and
-compose still use them. Echoes' calls go to the AI service ([Echoes on the AI service](echoes-on-ai-service.md)).
+The backend's ledger and its provider clients outlive this move: Talk still uses them, and the turn wire and
+anonymous onboarding do until they retire. Echoes' calls go to the AI service ([Echoes on the AI service](echoes-on-ai-service.md)).
 
 ## §9 What retires
 
@@ -363,11 +366,10 @@ compose still use them. Echoes' calls go to the AI service ([Echoes on the AI se
   loop and gate in `backend/products/gym/coach/`, the tombstones of stopped turns and the sweep; and
   the server-origin door `interrupt`. `AbilityCatalog`, which holds the MCP tools to the catalog,
   stays.
-- **The web's server Coach:** `POST /v1/gym/ask`, the threads, attachments, stop and routine-confirm
-  routes, the tables `gym_ask_threads`, `gym_ask_turns`, `gym_ask_generations`, `gym_ask_attachments`
-  and `gym_ask_deleted_threads` with the conversations in them (R-6), the question ration, and the
-  server's writing of a proposal's `threadId`. The receipts of a saved note and of an edited
-  movement stay: MCP writes them too.
+- **The web's server Coach**, retired: `POST /v1/gym/ask` and the threads, attachments, stop and routine-confirm
+  routes are tombstones (§8), and its code, its question ration, its tests and its tables with the conversations in
+  them (R-6) are deleted. Nothing sets a proposal's `threadId`. The receipts of a saved note and of an edited movement
+  stay: MCP writes them too.
 - **Anonymous onboarding:** `POST /v1/gym/coach/onboarding` and its read, and what it stores.
 - **The words** embedded in the backend, the turn wire's own sentences that name the phone, and the
   adapters that give Coach a model.
@@ -379,7 +381,8 @@ compose still use them. Echoes' calls go to the AI service ([Echoes on the AI se
 - **`catalog/2`:** `packages/api-contract/gym/catalog.json` and `abilities/`, once no released
   build opens a `catalog/2` turn.
 - **Documents:** [phone-hosted Coach abilities](mobile/gym_coach.md) is rewritten to describe what
-  is then true, and the [Coach conversation contract](../gym-coach-contract.md) is deleted.
+  is then true, and [Coach's server contract](../gym-coach-contract.md), which holds anonymous onboarding alone, is
+  deleted.
 
 What stays: the catalog at `catalog/3`, `catalog-3.json` with its `abilities-3/` and `rules/`, the server executor for MCP, the records, and
 every proposal door.

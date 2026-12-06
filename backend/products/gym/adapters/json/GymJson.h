@@ -7,7 +7,6 @@
 #include "products/gym/domain/Note.h"
 #include "products/gym/domain/Preferences.h"
 #include "products/gym/domain/ReadReceipt.h"
-#include "products/gym/domain/Thread.h"
 
 #include <json/value.h>
 
@@ -16,8 +15,6 @@
 #include <vector>
 
 namespace wm::gym {
-
-Json::Value toJson(const AiBudgetView& allowance);
 
 // REST/MCP arguments, read replies and stored JSON; sync records follow gym.registry.json.
 
@@ -60,19 +57,6 @@ Json::Value toJson(const WorkoutProposal& proposal);
 // A workoutProposal record's registers by name, its id beside them; clamps as planFrom does.
 WorkoutProposal workoutProposalFrom(const Json::Value& record);
 Json::Value toJson(const std::vector<ProposalHead>& heads);
-Json::Value toJson(const ThreadOutcome& outcome);
-Json::Value toJson(const std::vector<CoachResult>& results);
-std::vector<CoachResult> coachResultsFrom(const Json::Value& results);
-Json::Value toJson(const CoachAttachment& attachment);
-std::vector<CoachAttachment> coachAttachmentsFrom(const Json::Value& attachments);
-Json::Value toJson(const CoachClarification& clarification);
-std::optional<CoachClarification> clarificationFrom(const Json::Value& body);
-Json::Value toJson(const std::vector<CoachRoutineDraft>& drafts);
-std::vector<CoachRoutineDraft> coachRoutineDraftsFrom(const Json::Value& drafts);
-Json::Value toJson(const AskGeneration& generation);
-AskGeneration generationFrom(const Json::Value& body);
-Json::Value toJson(const AskThread& thread);
-Json::Value toJson(const std::vector<AskThread>& threads);
 // Composed onto the single-routine read by the handler; the list read must not carry it.
 Json::Value toJson(const std::vector<RoutineEvent>& history);
 Json::Value toJson(const PlanSnapshot& plan);
@@ -95,9 +79,6 @@ Json::Value toJson(const HistoryPage& page);
 Json::Value toJson(const LogShare& share);
 HistoryWorkout historyWorkoutFrom(const Json::Value& value);
 Json::Value toJson(const ReadTally& tally);
-Json::Value toJson(const std::vector<AskStep>& steps);
-Json::Value toJson(const AnswerReceipt& receipt);
-std::optional<AnswerReceipt> receiptFrom(const Json::Value& stored);
 std::optional<PlanSnapshot> planFrom(const Json::Value& stored);   // clamps, never throws
 // A stored `sets` array read back: anything that is not an array is the open line, and a set that
 // cannot be read is dropped rather than failing the row it sits on.

@@ -40,7 +40,6 @@ public:
   Json::Value command(const UserId&, const std::string& name, const Json::Value& args);
 
   void closeStale(const UserId&) override;
-  void unlinkThread(const UserId&, const ThreadId&) override;
   bool interrupt(const UserId&, const std::string& messageId) override;
 
   StartOutcome start(const UserId&, const SessionStart&) override;

@@ -508,7 +508,6 @@ goes through `countBucket`: `0/1/2-5/6-20/21+`.
 | Board toast's Undo; ⌘Z and ⇧⌘Z pressed | `roadmap_board_undo` | `act: complete/create/delete/recolor/graft/undoKey/redoKey` |
 | Tap a completion or creation toast's text | `roadmap_board_toast_reveal` | `act: complete/create`, `view?: graph` |
 | Graph toast shown or undone | `roadmap_graph_toast` | `act: complete/create/delete/recolor/rename/add/link_add/link_remove/graft`, `step: shown/undo` |
-| Undo on an Ask AI answer | `roadmap_graph_toast` | `act: tend`, `step: undo` |
 | Reader's Share copied its link | `roadmap_graph_toast` | `act: link`, `step: shown` |
 | Reader's Share refused by the clipboard | `roadmap_graph_toast` | `act: link`, `outcome: failed` |
 | Open the composer | `roadmap_board_create` | `step: open`, `door: verbs/band/empty/complete`, `view: board/graph` |
@@ -541,15 +540,13 @@ goes through `countBucket`: `0/1/2-5/6-20/21+`.
 | The owner's private layer on the step page: a subtask added, checked or removed, a personal link added or removed, the note saved as its source closes (Done, a press away, Escape, ⌘↵, or the page closing with it open, only when it changed), the leave question asked of a written note still open as the app navigates away (`noteGuard`) and its answer (`noteKeep`, `noteDiscard`; the browser's own question as the document leaves tells nothing), and the Undo of a phone's checked subtask | `roadmap_board_workspace` | `action: subtaskAdd/subtaskToggle/subtaskDelete/linkAdd/linkDelete/noteSave/noteGuard/noteKeep/noteDiscard/undo` |
 | Workspace in the Graph's blank-step naming dock | `roadmap_board_workspace` | `action: subtaskAdd/subtaskToggle/subtaskEdit/subtaskDelete/linkAdd/linkDelete/noteSave`, `surface: dock` |
 | A folded Find opening on the identity row | `roadmap_verb` | `verb: find`, `door: row`, `view: board/graph`, `band: tablet/desktop` |
-| A verb the room publishes in the Shell's head: `head` from its own icon or button, `more` from a row of the head's ⋯ (every verb under 760px). Coach's ✦ tells `roadmap_coach_opened` instead. The head's ⋯ opening tells `verb: more` from the head, at every width | `roadmap_verb` | `verb: askAI/share/newStep/fork/activity/export/settings/shortcuts/more`, `door: head/more`, `view: board/graph`, `band: phone/tablet/desktop` |
-| A and ⌘K | `roadmap_verb` | `verb: activity/askAI`, `door: key`, `view: board/graph`, `band: tablet/desktop` |
+| A verb the room publishes in the Shell's head: `head` from its own icon or button, `more` from a row of the head's ⋯ (every verb under 760px). Coach's ✦ tells `roadmap_coach_opened` instead. The head's ⋯ opening tells `verb: more` from the head, at every width | `roadmap_verb` | `verb: share/newStep/fork/activity/export/settings/shortcuts/more`, `door: head/more`, `view: board/graph`, `band: phone/tablet/desktop` |
+| A | `roadmap_verb` | `verb: activity`, `door: key`, `view: board/graph`, `band: tablet/desktop` |
 | A row in the desktop Activity feed | `roadmap_verb` | `verb: activity`, `door: feed`, `view: graph`, `band: desktop` |
 | Phone reader Board's Fork offer | `roadmap_verb` | `verb: fork`, `door: offer`, `view: board`, `band: phone` |
 | Phone Graph's Fork pill | `roadmap_verb` | `verb: fork`, `door: pill`, `view: graph`, `band: phone` |
 | Fork from the read-only notice | `roadmap_verb` | `verb: fork`, `door: notice`, `view: board/graph`, `band: phone/tablet/desktop` |
 | Share from a milestone's ceremony | `roadmap_verb` | `verb: share`, `door: ceremony`, `view: graph`, `band: phone/tablet/desktop` |
-| Ask AI sent, or its Why? opened | `roadmap_verb` | `verb: askAI`, `step: send/why` |
-| Ask AI answered | `roadmap_verb` | `verb: askAI`, `step: answer`, `outcome: receipt/failed/rate/out/long/off` |
 | Share dialog publishes or makes private | `roadmap_verb` | `verb: share`, `step: publish/private`, `outcome: ok/failed` |
 | Share dialog's copy refused | `roadmap_verb` | `verb: share`, `step: copy`, `outcome: failed` |
 | A link copied | `link_copy` | — |
@@ -579,7 +576,6 @@ goes through `countBucket`: `0/1/2-5/6-20/21+`.
 | Export this roadmap | `roadmap_export` | `outcome: done/failed`, `door: more` |
 | Settings' Export all: `done` where the zip holds every roadmap of the list (a list with none among them), `partial` where it holds some, `failed` where it holds none of several, and `unopened` where the device's copy did not open in time to read the list | `roadmap_export` | `outcome: done/partial/failed/unopened`, `door: settings` |
 | Settings' Weekly reminder switched: `on` or `off` once the server took it, `no_timezone` where the browser names no timezone and nothing is sent, `lapsed` where the session had ended (a 401, the row saying to sign in again), `failed` where the save did not land otherwise | `roadmap_reminder` | `outcome: on/off/no_timezone/lapsed/failed` |
-| Settings' AI requests opened in place on the month's receipts | `roadmap_ai_requests_opened` | — |
 | Shortcut help | `roadmap_shortcuts_open` | `view: board/graph` |
 | Fork submitted | `fork_attempt` | `mode: email/instant/browse` |
 | Fork's email answered with a refusal or a failure | `fork_attempt` | `mode: email`, `outcome: invalid/rate_limited/failed` |
@@ -674,7 +670,7 @@ A step is a thing a reader did or was told. These emit nothing:
   personal link. A `?step=` link in the text opens its step, which is `roadmap_board_step_open` with `door: link`.
 - The read that follows a pointer set or changed while the roadmap is open, when it succeeds or is cut off at its
   ten-second limit: a read cut off reports nothing and leaves the step with nothing said of its tree until a reload.
-- Dismissing a menu, a sheet, Fork or Ask AI; re-picking the order or the shared kind in force; a recolor the session refused;
+- Dismissing a menu, a sheet or Fork; re-picking the order or the shared kind in force; a recolor the session refused;
   a clean Save, which writes nothing and emits `unchanged` from the inline field editor and the guide alone.
 - Moving back to a step already open in the visit, and closing a step.
 - The Prerequisites row with no candidates.
@@ -711,7 +707,6 @@ function. A report's `route` is a family (`#/app`, `#/settings`), never an addre
 | `roadmap-step-copy` | An unexpected clipboard exception. Browser permission and security refusals (`NotAllowedError`, `SecurityError`) emit the failed attempt without an Issue; other failures report only the static operation and sanitized stack | *Couldn’t copy link*, Try again and Show link; a failed retry keeps the card, and success uses *Link copied*. Copy and Try again stay disabled while a write is pending, including across step navigation. A newer interaction keeps its focus when failure arrives; nested modal boundaries cover the recovery. A step or link change, dismissal or unmount makes a late result silent |
 | `roadmap-step-restore` | A completion's Undo: a Board or Graph toast, or the step page's | The offer leaves |
 | `roadmap-graph-undo` | A Graph toast's Undo, or the Board's Undo of a pasted plan, reverting its receipt | The toast closes |
-| `roadmap-tend-undo` | Undo on an Ask AI answer | The toast closes |
 | `roadmap-export` | Building or downloading an export | `roadmap_export` `failed`, no file |
 | `roadmap-reminder-save` | Settings' Weekly reminder save (`PATCH /v1/reminders`) answered a 5xx; tag `status`, no stack, as Settings and Connect (below) says of each `account-*`. A 401, another 4xx and a request lost report nothing | *Couldn't save just now — try again.* in the reminder's row, the switch as it was |
 | `roadmap-export-load` | Settings' Export all reading the device's copy: a roadmap whose read through the domain threw. A roadmap the device has not read and could not read within ten seconds, and a copy that did not open within them, are no Issue, as they are none for the room's load of the device's copy; the sync engine reports its own failures, and `roadmap_export` tells a copy that did not open as `unopened` | *Exported 1 of 2 roadmaps.*, or the export's error when none could be read or the copy did not open |
@@ -747,7 +742,6 @@ function. A report's `route` is a family (`#/app`, `#/settings`), never an addre
 | `roadmap-guide-save` | A guide save the session threw on, its refusal of text the guide does not admit among them: the draft's saved text is already clean and Save waits over the limit, so reaching that refusal is a defect; a session that could not take it (`BoundaryFailure`) is no Issue | The draft stays open under one line that says why, with Try again, or Copy draft for a refusal; a guide the session takes reports as any write does, under `roadmap-replica-write` |
 | `roadmap-guide-copy` | An unexpected clipboard exception; `NotAllowedError`, `SecurityError` and unavailable clipboard support are expected and report no Issue. Only the static operation and sanitized stack frames reach Sentry, with no draft, identifiers or raw message | The draft stays open with the copy-failure line and Copy draft; stale results leave the current UI unchanged |
 | `roadmap-plant` | Planting a roadmap, blank, pasted or from a quest, on the device's copy: an exception, or under the tag `reason: unopened/marks` a copy that did not open within ten seconds, or a roadmap born whose done steps could not be marked, refused or failed after its creation committed. A browser that keeps nothing and a plan the domain refused are answers, which `roadmap_board_create` tells with its `reason`, and report nothing | The door's own error; under `marks`, the roadmap opens without the marks its plan brought |
-| `roadmap-tend` | Ask AI's reads and its send: a server failure, a request lost while visible and online, or a 200 that is not JSON | Ask AI's `failed` answer; the bar reopens with its sentence unless explicitly dismissed during the run, and announces the same failure copy when opened |
 | `roadmap-sync-progress-mark` | Each invalid progress row skipped while reading the server's marks, the old bundle's stored records or legacy residue, with only `lane: progress`; shared Sentry deduplication and rate limits apply | Valid marks remain available and sync; invalid rows stay off the wire |
 | `auth-session` | An unexpected failure of an account change the shell runs (a refresh, a sign-in or sign-out, closing the account): one that broke on this device, or a 5xx, tagged `status`. A 4xx, a lapsed session among them, and a request lost report nothing | The session's existing path; closing the account, the dialog says *Couldn’t finish closing your account on this device. Try again.* |
 | `auth-session-clear` | The logout that clears the cookie of a lapsed session failed: a network error, its 10-second limit, or an answer other than 2xx; stack frames only | The seat lapses as it would have, and nothing marks the lapse cleared: the next page whose read lapses the seat tries again, unless a sign-in replaces the cookie first |

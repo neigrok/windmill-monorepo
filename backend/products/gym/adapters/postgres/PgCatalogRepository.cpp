@@ -2,7 +2,6 @@
 
 #include "platform/adapters/postgres/PgPool.h"
 #include "products/gym/adapters/postgres/PgGymRows.h"
-#include "products/gym/adapters/json/GymJson.h"
 
 #include <pqxx/pqxx>
 
@@ -39,15 +38,6 @@ std::vector<Exercise> PgCatalogRepository::seedCatalog() {
   std::vector<Exercise> out;
   for (const auto& row : rows) out.push_back(exerciseFrom(row));
   return out;
-}
-
-std::optional<Exercise> PgCatalogRepository::exerciseUpdate(const UserId& user, const std::string& requestId) {
-  PgLease conn{*pool_};
-  pqxx::work txn{*conn};
-  const auto rows = txn.exec_params("SELECT exercise::text FROM gym_exercise_updates WHERE user_id=$1::uuid AND request_id=$2",
-                                    user.str(), requestId);
-  if (rows.empty()) return std::nullopt;
-  return exerciseFromJson(parse(rows[0][0].as<std::string>()));
 }
 
 }

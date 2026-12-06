@@ -69,8 +69,7 @@ MCP tools are the second seam: a product implements `platform/ports/ToolHost.h` 
 tool's product and access level beside its description) and `main.cpp` registers it as a
 `ToolModule` on the `CompositeToolHost` that `McpServer` binds. The composite is the grant gate — it
 filters `tools/list` by the caller's scope, refuses an out-of-scope call, and refuses a duplicate
-tool name at boot. Roadmap and gym are registered. Tending is wired to roadmap's host directly,
-never the composite, so a prompt-injection-exposed agent cannot reach another product's tools.
+tool name at boot. Roadmap and gym are registered.
 
 `db/schema.sql` is one file for every product and builds the whole database, the sync engine's tables
 and envelope columns included. It is applied in order and idempotent (`create … if not exists`); the
@@ -118,15 +117,13 @@ their own (its `README.md`). `platform/infra/SyncProducts` seals the three into 
 `windmill_server` serves it at `/v1/sync/hello`, `push`, `pull` and `/v1/sync/live`. The engine is the only writer of
 gym, journal and roadmap client data.
 Every gym write the server makes for a lifter — the MCP gym
-tools, Coach, `POST /v1/gym/sessions/import`, the lazy close of a workout walked away from, the
-proposal unlink a Coach conversation's delete makes, and the `interrupted` a dropped phone Coach turn
-leaves — goes through `GymDoor`, the one `GymWriteDoor`, as a server-origin intent; it builds its own
+tools, `POST /v1/gym/sessions/import`, the lazy close of a workout walked away from,
+and the `interrupted` a dropped phone Coach turn leaves — goes through `GymDoor`, the one `GymWriteDoor`, as a server-origin intent; it builds its own
 admission stack and four-thread worker pool beside the engine's. `GymTools` and the import handler take
-the door directly; `TrainingService` uses it for stale closes, `ThreadService` for proposal unlinking and
-`coach::TurnService` for a dropped turn's message. Catalog, program, notes, settings and
-weigh-in reads use repository ports directly. The gym repositories only read, but for shares and
-Coach threads. Every roadmap write the server makes for a person — the MCP
-roadmap tools (`RoadmapDoorTools`), tending through them, `POST /v1/trees/{id}/fork` and the fork at sign-up (`DoorForks`)
+the door directly; `TrainingService` uses it for stale closes and `coach::TurnService` for a dropped turn's
+message. Catalog, program, notes, settings and weigh-in reads use repository ports directly. The gym repositories
+only read, but for shares. Every roadmap write the server makes for a person — the MCP
+roadmap tools (`RoadmapDoorTools`), `POST /v1/trees/{id}/fork` and the fork at sign-up (`DoorForks`)
 — is a call of `RoadmapDoor`, on the engine's store and clock, its intents built under their scope's lock; MCP's roadmap
 reads read the typed tables through the read domain (`products/roadmap/domain/read/`), which claims the shared read
 vectors. The routes and the socket roadmap's own sync served are retired (`products/roadmap/routes.cpp`): `/v1/socket`'s
@@ -189,7 +186,7 @@ on the other:
 
 - **libpqxx** names a result row `pqxx::row_ref` on macOS and `pqxx::row` on Linux. Read rows through
   `pqxx::result`, or take the row as a template parameter — never bind a `pqxx::row`
-  (`PgTendRunRepository.cpp`).
+  (`PgNotesRepository.cpp`).
 - **jsoncpp** writes a non-finite double as a token no parser reads back, and older builds throw
   instead, so the two toolchains can disagree on the same value (`ToolArgs.cpp` names such a value
   rather than rendering it).

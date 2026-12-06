@@ -139,8 +139,8 @@ ceilings, the calls a minute and `OWNER_GRANTS_MAX` are set here. (R-4)
   accounts receive one in a month; beyond that the account stays `free` and the refusal to fund is
   reported, so a fault in whoever signs passes cannot mint unbounded capacity.
 - The table also lists the labels a caller may give its calls (§6.1), and for transcription the
-  model and its delay setting. The shipped labels are `coach`, `talk`, `echoes`, `tending` and
-  `other`; the live transcription delay is `low`. Labels are reporting data, never policy.
+  model and its delay setting. The shipped labels are `coach`, `talk`, `echoes` and `other`; the live
+  transcription delay is `low`. Labels are reporting data, never policy.
 - **INV-1.** Every model the tier table names has a rate in the price book for every count its
   provider can report, or the service refuses to start. No call is priced by a guess.
 
@@ -1252,7 +1252,7 @@ designed when the service is built, one integration at a time.
   [Coach engine](coach-engine.md) specifies the engine, and
   [Gym Coach on the AI service](gym-coach-on-ai-service.md) gym's move onto it, which replaces
   principles 3, 4 and 5 of [phone-hosted Coach abilities](mobile/gym_coach.md).
-- **I-4 Tending becomes roadmap Coach.** Roadmap's server-side agent retires. Roadmap Coach runs its
+- **I-4 Roadmap Coach.** Roadmap's server-side agent, tending, is gone. Roadmap Coach runs its
   abilities on the browser's own copy of a roadmap, and its changes travel by synchronization, as
   [Roadmap Coach](roadmap-coach.md) specifies.
 - **I-5 Talk.** Journal Talk streams the microphone to the live transcription door from the device,

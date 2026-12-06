@@ -8,8 +8,8 @@ session gates the tree, sync and MCP surfaces.
 Visibility-gated read, owner-only write, per-user progress. The two predicates are `canRead` and
 `canWrite` in `products/roadmap/domain/Access.h`, and every surface calls those and no parallel copy. A roadmap's
 records live in the sync engine; the engine's own gates admit a device's reads and writes on them
-(`docs/foundation/engine.md`), and what follows is the server's own doors: MCP through roadmap's door, tending through
-it, and the read routes beside sync.
+(`docs/foundation/engine.md`), and what follows is the server's own doors: MCP through roadmap's door, and the read
+routes beside sync.
 
 - **Reads** (MCP `get_tree`, `get_nodes`, `find_nodes`, `get_progress`, `get_diagnostics`; `GET …/progress` and
   `…/activity`; the share page, its card and video; the gallery) gate on `canRead`: a `private` tree is its owner's
@@ -26,9 +26,6 @@ it, and the read routes beside sync.
   someone else's, so the refusal confirms no id; a subtree of the caller's is told as one (`opens-a-subtree`). A
   pointer sent a step that owns a subtree is refused `owns-a-subtree` only past the write gate, and names the step and
   nothing of its subtree.
-- **A tend** runs as the owner on labels that may be someone else's words, so `ScopedToolHost` offers it no `opens`
-  argument or field, no `includePointers` and no `includeGuides`, and sends the last two as `false` on every call:
-  it reads the tended tree's own guide and no other tree's (`ScopedToolHostTest`).
 - **Document writes** (MCP's structural tools) require a caller and gate on `canWrite`, which is ownership and nothing
   else. A roadmap is born owned: it is created in its owner's account. **An unowned tree is nobody's to write**: the
   house account owns every roadmap nobody owned before the move, the public demo among them, and nobody signs in as
@@ -42,7 +39,7 @@ it, and the read routes beside sync.
   alone, and each caller writes only their own overlay. Any reader may mark any tree they can read, and nobody's
   marks are visible in anyone else's overlay but as the owner's marks above. A mark on a step that opens a tree of
   the writer's, or owns a subtree, is refused `opens-a-tree` with the call's other marks recorded, in a sentence
-  that names the step and no tree (`ScopedToolHostTest`).
+  that names the step and no tree (`WireCorpusTest`).
 
 A roadmap's owner is the account whose product scope holds its `tree` record (`RoadmapRecords::ownerOf`). No write
 moves a record between accounts, and the house account, which owns every roadmap nobody owned before roadmap's move onto
@@ -52,9 +49,7 @@ the engine, is signed in by nobody, so what it owns is written by nobody.
 visibility, and absent while the root is deleted or an owning step on the way down from it is, to its owner and every
 reader alike. So whoever may read a tree may read every standing subtree under it and every tree above it, which is why
 a step's `subtree` goes to a tree's readers with the subtree's id and the owner's counts, and why MCP `get_tree`
-answers its readers the `path` down from its root. A tend is answered no `path`, `parent`, `root` or `depth`
-(`ScopedToolHost` drops them), it is not offered `create_subtree`, and it is not offered `branches`: a step's subtree
-is removed by its owner, never by a tend (`ScopedToolHostTest`). Creating a subtree is a write of the parent: MCP
+answers its readers the `path` down from its root. Creating a subtree is a write of the parent: MCP
 `create_subtree` judges its arguments and its `kinds` first, which answer the same for an absent id as for a tree the
 caller cannot read; then it answers a tree the caller may not read as an absent one, `no-such-tree`, and one they may
 read and do not own `not-yours`. A fork aimed at a subtree is refused `not-a-root`, after the read gate, so it tells only

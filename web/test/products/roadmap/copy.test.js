@@ -402,7 +402,6 @@ test('an empty note offers one pinned string', async () => {
 
 test('copy — roadmap verbs and sheet labels match the head\'s words (Roadmap I.05, I.06)', () => {
   assert.deepEqual(ROADMAP_VERBS, {
-    askAI: 'Ask AI',
     shareRoadmap: 'Share roadmap',
     export: 'Export',
     settings: 'Settings',
@@ -472,15 +471,6 @@ test('copy — roadmap headings and matches use full counts', async () => {
 test('copy — demo bylines match the wave 8 contract', async () => {
   const { DEMO_BYLINE } = await import('../../../src/products/roadmap/copy.js');
   assert.deepEqual(DEMO_BYLINE, { wide: 'Windmill sample', phone: 'Sample' });
-});
-
-test('copy — Ask AI placeholders match each wave 8 presentation', async () => {
-  const { ASK_AI_PLACEHOLDER } = await import('../../../src/products/roadmap/copy.js');
-  assert.deepEqual(ASK_AI_PLACEHOLDER, {
-    phone: 'What should change?',
-    wide: 'Tell the tree what to change…',
-    empty: 'What do you want to learn or build?',
-  });
 });
 
 test('copy — the Graph handoff opens the step', async () => {

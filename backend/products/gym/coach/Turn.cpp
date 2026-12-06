@@ -53,7 +53,7 @@ std::optional<std::vector<TurnPicture>> readPictures(const Json::Value& pictures
     if (data.empty() || data.size() > 4 * ((kModelPictureBytes + 2) / 3) + 4) return std::nullopt;
     const std::string bytes = drogon::utils::base64Decode(data);
     if (bytes.size() > kModelPictureBytes || drogon::utils::base64Encode(bytes) != data) return std::nullopt;
-    if (!decodeCoachImage(picture["id"].asString(), picture["mediaType"].asString(), bytes)) return std::nullopt;
+    if (!validCoachImage(picture["mediaType"].asString(), bytes)) return std::nullopt;
     out.push_back({picture["id"].asString(), picture["mediaType"].asString(), data});
   }
   return out;

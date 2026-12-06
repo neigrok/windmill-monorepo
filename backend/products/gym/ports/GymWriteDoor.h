@@ -216,7 +216,6 @@ public:
   virtual ~GymWriteDoor() = default;
   // Admits the close only when the open workout isStale; with nothing stale it writes nothing.
   virtual void closeStale(const UserId&) = 0;
-  virtual void unlinkThread(const UserId&, const ThreadId&) = 0;
   // Gym Coach §4.5: a running Coach message ends `interrupted`, its `state` alone; any other state stands.
   // Answers whether it wrote.
   virtual bool interrupt(const UserId&, const std::string& messageId) = 0;

@@ -40,5 +40,5 @@ Every admission logs its one `sync.admit` line and each command its `sync.comman
 names (`platform/application/WriteObservation`). Neither names an id or a text.
 
 Every server write for a person goes through roadmap's door (`application/RoadmapDoor`) into this binding as
-server-origin intents: MCP's write tools (`adapters/mcp/RoadmapDoorTools`), tending through them, the fork and the fork
+server-origin intents: MCP's write tools (`adapters/mcp/RoadmapDoorTools`), the fork and the fork
 at sign-up (`application/DoorForks`).

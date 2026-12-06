@@ -10,7 +10,6 @@ import { RoadmapScopes } from '../../../../src/products/roadmap/domain/roadmapRu
 import { ReplicaReading } from '../../../../src/products/roadmap/room/ReplicaReading.js';
 import { useGraphEditing } from '../../../../src/products/roadmap/graph/useGraphEditing.js';
 import { useTabletEditing } from '../../../../src/products/roadmap/graph/tablet/useTabletEditing.js';
-import { useRoomTend } from '../../../../src/products/roadmap/tending/useTend.js';
 import { parsePlan } from '../../../../src/products/roadmap/paste/planGrammar.js';
 import { edgeKey } from '../../../../src/products/roadmap/scene/edgeKey.js';
 import { SkillTree } from '../../../../src/products/roadmap/model/SkillTree.js';
@@ -225,55 +224,6 @@ test('an unchanged rename writes nothing and asks for no toast', async (t) => {
   const stack = fixture.session.undoStack.length;
   fixture.tablet.tree.renameStep(fixture.ids.wind, 'Read the wind');
   assert.deepEqual([fixture.session.undoStack.length, fixture.toasts], [stack, []]);
-});
-
-test('Ask AI: its Undo deletes exactly what the run planted, keeps a later gesture, and says so', async (t) => {
-  const fixture = await room(t);
-  const { session, ids } = fixture;
-  const planted = session.mintStepId();
-  await session.dispatch({ kind: 'CreateNode', id: planted, label: 'From the run', parentId: ids.course, color: 'terracotta' }).landed;
-  const before = steps(fixture);
-  const toasts = [];
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async (url) => ({
-    ok: true,
-    json: async () => (String(url).endsWith('/tend')
-      ? { status: 'done', summary: 'Added 1 step', edits: 1, created: [planted], detail: 'One step fits here.' }
-      : { enabled: true }),
-  });
-  t.after(() => { globalThis.fetch = realFetch; });
-  const tend = renderHook(t, () => useRoomTend({
-    treeId: 'sail', treeMine: true, status: 'signed-in', shared: false, demo: false,
-    room: { sessionRef: { current: session }, sceneRef: { current: null } }, showToast: (message, options) => toasts.push({ message, ...options }),
-  }));
-  await tend.tree.submitTend('Add a step');
-  const { action, ...receipt } = toasts[0];
-  assert.deepEqual(receipt, { message: 'Added 1 step', surface: 'tend', holdMs: 6000, detail: 'One step fits here.' });
-  assert.equal(action.label, 'Undo');
-  await later(fixture);
-  action.run();
-  const { [planted]: ran, ...rest } = before;
-  assert.ok(ran);
-  await holds(fixture, withLater(fixture, rest));
-  await until(() => toasts.length === 2, 1000);
-  assert.deepEqual(toasts.slice(1), [{ message: 'AI changes reverted', surface: 'tend' }]);
-});
-
-test('Ask AI: an Undo the session cannot take claims nothing', async (t) => {
-  const toasts = [];
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async (url) => ({
-    ok: true,
-    json: async () => (String(url).endsWith('/tend') ? { status: 'done', summary: 'Added 1 step', edits: 1, created: ['ai-1'] } : { enabled: true }),
-  });
-  t.after(() => { globalThis.fetch = realFetch; });
-  const tend = renderHook(t, () => useRoomTend({
-    treeId: 'sail', treeMine: true, status: 'signed-in', shared: false, demo: false,
-    room: { sessionRef: { current: { dispatch: () => null } }, sceneRef: { current: null } }, showToast: (message, options) => toasts.push({ message, ...options }),
-  }));
-  await tend.tree.submitTend('Add a step');
-  toasts[0].action.run();
-  assert.equal(toasts.length, 1);
 });
 
 test('the Graph\'s writes keep the sole root: a step alone, or anywhere in a selection, and what is left stays standing', async (t) => {

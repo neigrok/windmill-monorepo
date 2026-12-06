@@ -31,7 +31,7 @@ point for the component showcase.
 | `share/`, `browse/` | Publishing, Fork (`share/forkTree.js`), portraits and the public gallery |
 | `kept/` | Kept on this browser, the one list of what cannot land (§6, flows 49 and 56): roadmap's notices in every scope read by the domain, but the refusals the carry-over settles (`CarriedRefusals`), the records the carry-over set aside, and the parts of each refused carry's notice a ledger keeps, each in the list's words, offered from the shell's account menu and shown as a dialog or as pages, with Copy, Discard and, for a kept sub-roadmap, Add back or Add as roadmap (`domain/carry.js`'s `AddBack`, `AddAsRoadmap` and `DiscardKeptPart`); `RoadmapSession.jsx` mounts it beside every room |
 | `carry/` | The carry-over (§8.2): what the old bundle's stores hold (`OldStores.js`, the stores read through their own classes and the old format, `oldFormat/`, what each roadmap's entries come to as the domain's acts, and `CarryNotes`, what the carry-over remembers in this browser from load to load), and the run (`CarryOver.js`) that moves each roadmap only into the replica it started on and that the roadmap belongs to, under a browser lock with its ledger (`domain/carryLedger.js`, a device row that follows a sub-roadmap the server joins to another through roadmap's write map hook, `rewriteDeviceValue`, so it names where the person's work went), and deletes each entry once carried and, for a roadmap it created, once the server took it. A roadmap whose creation the server refused is placed again in the account that added it once that refusal has settled, as changes where the account's list holds its id and under a fresh id otherwise, in an act that also writes, over its old stores, the roadmap's own records its notice holds, the edits made to it signed out among them (`domain/carry.js`'s `RefusedRoadmap` and `CarryRefusedRoadmap`), and what the device lost of the Coach records the notice holds about it (`CarriedConversations` and `CarryConversations`, over the notice's fold `NoticeRecords`), and the notice goes once they all are; `RoadmapSession.jsx` starts it on every load, again as another replica becomes active or the active one is bound to another account, and again as the connection returns to a run that left a roadmap waiting. An account's sign-out Discard takes the old roadmaps its question named (`carry/accountChange.js`) |
-| `tending/`, `reminders/`, `settings/` | Ask AI, reminder preferences and account data export |
+| `reminders/`, `settings/` | Reminder preferences and account data export |
 | `marketing/` | Product landing, metadata and self-playing scenes |
 
 Every string a person sees is a `roadmap.*` message: in `i18n/entry/en.json` when a file the brand root loads shows
@@ -104,12 +104,12 @@ tabs that do not fit beside the head's ends scroll, the current room's in view.
 
 **The head's verbs.** `room/useHeadVerbs.js` publishes the room's verbs through the Shell's room-actions lease
 (`shell/roomActions.jsx`) once the room stands on a roadmap it has read, and releases the lease as the room leaves. An
-owner gets Share (an icon), ✦ (an icon, Coach where its switch has it, else Ask AI, its tooltip naming ⌘K) and the
+owner gets Share (an icon), Coach's ✦ where its switch has Coach (an icon, its tooltip naming ⌘K) and the
 labelled New step, with Activity (A), Export, Settings and Keyboard shortcuts behind the head's ⋯, Keyboard
 shortcuts only while a fine pointer may be present. A visitor gets Share and the labelled Fork, after Coach's ✦ where
 its switch has Coach. Under 760px the head's ⋯ holds them all. An owner's Share hangs `ShareDialog` from the icon that chose it; from a row of the ⋯, which is gone
 as it runs, it stands as the dialog. A visitor's Share copies the link and says so. Settings opens the settings
-page on the roadmap's section (`/app/settings#roadmap`). New step's composer, Ask AI and Coach return focus to the
+page on the roadmap's section (`/app/settings#roadmap`). New step's composer and Coach return focus to the
 head's control that opened them, or the ⋯ that held it; Activity closes back to the ⋯ (`focusRoomAction`). Share says it
 opens a dialog, and Share, ✦ and Activity say whether what they opened stands open (the lease's `popup` and
 `expanded`): Share and ✦ are pressed while theirs stands, and the ⋯ while Activity, which it holds, is open.
@@ -617,18 +617,18 @@ remains available to assistive technology while closed. Presses emit `roadmap_gr
 **Keys.** From 744px `/` focuses *Find a step* on either view, and G switches Board and Graph for owners and
 readers when the Graph is available. On the Graph, L and M turn the legend and the minimap on or off where the room's
 width shows them, as Display's switches do. Without WebGL2, G does nothing and its Board / Graph help row is absent.
-A non-empty Graph search hands off to the Board with its query and field focus kept. ⌘K is Ask AI, or Coach where its
-switch has it. A opens
+A non-empty Graph search hands off to the Board with its query and field focus kept. ⌘K opens Coach where its
+switch has it, and does nothing elsewhere. A opens
 Activity from 744px when its destination is available; on phones it does nothing. `boardKey` in `shortcuts/shortcutMap.js` owns the
 Board's keys and their shared typing and covered-layer refusal: a step open over either view, a dialog or the
 composer prevents them acting. C completes a focused Up next card, or says what completes one that opens a tree; Backspace and Delete start a nine-second
 held delete on a deletable owner card, with no confirm. Graph selection shortcuts do not act on the Board. The
 host (`useRoadmapKeys`) lets no key reach the room while a layer covers it, the composer's picker and the guide's
 note being written included: paste, Undo and Redo, shortcut help, and the Graph's select all, delete, camera and overlay
-keys wait wherever focus stands in the cover, and ⌘K with them, while Escape still closes Ask AI. In a text field ⌘Z and
+keys wait wherever focus stands in the cover, and ⌘K with them. In a text field ⌘Z and
 ⇧⌘Z belong to the field.
 
-**Focus.** Each surface restores its own opener: Dialog and the Ask AI and Fork sheets share `useDialogFocus`;
+**Focus.** Each surface restores its own opener: Dialog and the Fork sheet share `useDialogFocus`;
 the composer uses `useComposerFocus`. `design-system/feedback/dialogFocus.js` owns focusable elements and Tab
 wrapping for Dialog and Board layers. Restores leave an intentional focus target outside the surface alone.
 The roadmap sheet closes and focuses the title before invoking a destination, and the head's ⋯ closes and focuses
@@ -806,12 +806,6 @@ from the page top, or 12px below the measured row or the Board's branch strip wh
 opened from the head's ⋯; Escape, the scrim and Close return focus to that ⋯, and a row closes the sheet before
 opening its step. `activity/ActivityRows.jsx` owns the shared rows, the tablet panel, the phone's sheet, the
 removed-step treatment and the empty state.
-
-**Ask AI** uses an overlay from 744px and a modal dock on phones, with examples above its field. The dock
-reuses composer viewport tracking to clear the keyboard. Escape and the scrim dismiss it. Submitting closes
-either presentation while the room retains the sentence. A failed answer reopens Ask AI with the sentence;
-an explicit dismissal during the run keeps it closed and restores the sentence on the next opening. The
-unchanged failure copy is also announced inside the active dialog while the room's toast is covered.
 
 ## The Board
 
@@ -1148,7 +1142,7 @@ replaces the older, with no coalescing. The unavailable Graph reason is suppress
 so that press cannot replace its Undo or release the delete early; other Undo toasts follow the replacement rule.
 `toastSeat` says where a toast stands: a Board toast inside `BoardView`,
 where it waits out the regroup; a Graph toast over the canvas, leaving with it; anything else over whatever is
-showing. `BoardToast` renders them all but Ask AI's answers, which keep `tending/TendToast.jsx` and its Why?. A plan pasted with
+showing. `BoardToast` renders them all. A plan pasted with
 ⌘V announces on whichever view took it, so its toast and Undo stand there, and the composer's count is what the graft adds.
 Complete, Create, Recolor and a tree attached or detached hold six seconds and Delete nine. Remote completions keep their announcements.
 
@@ -1164,8 +1158,7 @@ switch.
 Complete restores that step's progress and a held delete cancels. Every other write holds its session receipt:
 `ReplicaSession.dispatch(gesture)` returns an opaque receipt or null when nothing applies, and `receiptUndo` calls
 `revert(receipt)`, the act's Undo, which leaves alone any field written since the receipt by this person or a peer, and
-removes it from the stack (Reading the device's copy, above). A write the session refused says nothing happened. Ask
-AI wrote on the server, so its Undo deletes exactly what the run says it planted.
+removes it from the stack (Reading the device's copy, above). A write the session refused says nothing happened.
 
 ⌘Z and ⇧⌘Z walk the session's global structural stack across both views, refused under a covering layer and in a text
 field. A held delete is the last act though it is not on the stack: ⌘Z during a hold cancels it as the toast's Undo does,
@@ -1175,9 +1168,8 @@ takes an earlier receipt's toast with it when ⌘Z undoes that write.
 
 ## Roadmap Coach in the room
 
-Where `COACH_ON` (`coach/coachSwitch.js`), `SkillTreeView` gives the room a Coach through one hook and one mount, and
-tending stands down: Ask AI, its bar and its toast are not drawn, and Settings
-keeps tending's section. The demo has no Coach. `coach/useRoomCoach.js` hands the room to the page's Coach while it
+Where `COACH_ON` (`coach/coachSwitch.js`), `SkillTreeView` gives the room a Coach through one hook and one mount. The
+demo has no Coach. `coach/useRoomCoach.js` hands the room to the page's Coach while it
 stands on a roadmap it has read (`enterRoom`, the Board's held delete and a reader's marks read as a turn needs them),
 holds which conversation shows, keeps the frame and the address in step, and offers a turn's direct writes their Undo in
 the room's band. `coach/RoomCoach.jsx` draws it.
@@ -1189,7 +1181,7 @@ the room's band. `coach/RoomCoach.jsx` draws it.
 | 744–1159px | A bottom sheet inside the room, over a scrim |
 | below 744px | A page inside the room at `#/app/<treeId>/coach` (`coach/coachAddress.js`), `?step=<id>` on it naming the step the conversation is about |
 
-**Doors.** An owner's ✦ in the Shell's head stands in Ask AI's place after Share, and a reader's before Share and Fork,
+**Doors.** An owner's ✦ in the Shell's head stands after Share, and a reader's before Share and Fork,
 its tooltip naming ⌘K; under 760px it is a row
 of the head's ⋯. ⌘K opens it, or returns to its field, over a step as over the Board, and waits under a dialog; a press
 of ⌘K before the room has read its roadmap is kept and answered once it has, and the head offers no ✦ until then. A

@@ -1,9 +1,5 @@
 #pragma once
 
-#include <chrono>
-
-#include "products/gym/ports/AskAgent.h"
-#include "products/gym/ports/AskThreadRepository.h"
 #include "products/gym/ports/BodyweightRepository.h"
 #include "products/gym/ports/CatalogRepository.h"
 #include "products/gym/ports/GymWriteDoor.h"
@@ -13,8 +9,7 @@
 #include "products/gym/ports/ProgramRepository.h"
 
 #include <algorithm>
-#include <mutex>
-#include <set>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -23,7 +18,6 @@
 #include <set>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -83,12 +77,8 @@ struct FakeGymStore {
   std::vector<Routine> routineRows;   // the stored rows; lastTrainedAtMs is derived on every read
   // gym_proposals + gym_proposal_changes as one value: the rows are one document (domain/Proposal.h).
   std::vector<RoutineProposal> proposalRows;
-  std::vector<Routine> routineCreations;
-  std::vector<AskThread> threadRows;   // Ask's conversations; `minted` is derived on every read
-  bool loseThreadRace = false;         // stage the concurrent-mint race `openThread` explains
   std::vector<SessionShare> shares;   // one per session at most, exactly as the primary key says
   std::vector<GymPreferences> preferenceRows;   // one per account at most, likewise
-  std::map<std::string, Note> noteSaves;
   std::vector<Note> noteRows;                   // gym_notes: dense on position per account
   std::vector<Bodyweight> bodyweightRows;       // gym_bodyweight: one per (account, local day)
   // gym_exercise_names: what one account calls one SEED, keyed (owner, movement) and coalesced over it.
@@ -663,16 +653,10 @@ public:
   // The seeds under this account's names, then its own movements.
   std::vector<Exercise> catalog(const UserId& user) override { return db.catalogOf(user); }
   std::vector<Exercise> seedCatalog() override { return db.seeds; }
-  std::optional<Exercise> exerciseUpdate(const UserId&, const std::string&) override { return std::nullopt; }
 };
 
 class FakeProgramRepository : public ProgramRepository {
 public:
-  std::optional<Routine> routineCreation(const UserId& user, const RoutineId& id) override {
-    for (const auto& row : db.routineCreations) if (row.user == user && row.id == id) return row;
-    return std::nullopt;
-  }
-
   explicit FakeProgramRepository(FakeGymStore& db) : db(db) {}
 
   FakeGymStore& db;
@@ -758,282 +742,6 @@ private:
 
 };
 
-class FakeAskThreadRepository : public AskThreadRepository {
-public:
-  explicit FakeAskThreadRepository(FakeGymStore& db) : db(db) {}
-  std::vector<ThreadId> deletedThreads;
-  struct GenerationRow {
-    UserId user;
-    ThreadId thread;
-    AskGeneration generation;
-    std::vector<CoachOperation> operations;
-  };
-  std::vector<GenerationRow> generations;
-  struct ImageRow { UserId user; ThreadId thread; CoachImage image; };
-  std::vector<ImageRow> images;
-  // Every method is one step on the rows under this lock, as each of the Postgres repository's is a transaction: the
-  // ask service calls them from its admission, worker and reader loops at once.
-  std::recursive_mutex rows;
-  std::optional<CoachImage> image(const UserId& user, const ThreadId& thread, const std::string& id) override {
-    std::lock_guard lock(rows);
-    for (const auto& row : images)
-      if (row.user == user && row.thread == thread && row.image.attachment.id == id) return row.image;
-    return std::nullopt;
-  }
-  ImageWriteError putImage(const UserId& user, const ThreadId& thread, const CoachImage& image) override {
-    std::lock_guard lock(rows);
-    for (const auto& held : db.threadRows)
-      if (held.id == thread && held.user != user) return ImageWriteError::notFound;
-    for (const auto& row : images)
-      if (row.image.attachment.id == image.attachment.id)
-        return row.user == user && row.thread == thread && row.image.data == image.data ? ImageWriteError::none : ImageWriteError::idTaken;
-    images.push_back({user, thread, image});
-    return ImageWriteError::none;
-  }
-  std::optional<AskGeneration> stopGeneration(const UserId& user, const ThreadId& thread, const std::string& requestId) override {
-    std::lock_guard lock(rows);
-    for (auto& row : generations)
-      if (row.user == user && row.thread == thread && row.generation.requestId == requestId && row.generation.status == "running")
-        row.generation.stopRequested = true;
-    return generation(user, thread, requestId);
-  }
-  std::set<std::string> active;
-  std::mutex mutex;
-
-  struct Lease : ThreadLease {
-    FakeAskThreadRepository& repository;
-    std::string id;
-    Lease(FakeAskThreadRepository& repository, std::string id) : repository(repository), id(std::move(id)) {}
-    ~Lease() override { std::lock_guard lock(repository.mutex); repository.active.erase(id); }
-  };
-  bool threadAvailable(const UserId& user, const ThreadId& id) override {
-    std::lock_guard lock(rows);
-    if (std::find(deletedThreads.begin(), deletedThreads.end(), id) != deletedThreads.end()) return false;
-    for (const auto& row : db.threadRows) if (row.id == id && row.user != user) return false;
-    return true;
-  }
-  std::unique_ptr<ThreadLease> tryLease(const UserId&, const ThreadId& id) override {
-    std::lock_guard lock(mutex);
-    if (!active.insert(id.str()).second) return nullptr;
-    return std::make_unique<Lease>(*this, id.str());
-  }
-  std::unique_ptr<ThreadLease> awaitLease(const UserId& user, const ThreadId& id, std::chrono::milliseconds wait) override {
-    const auto deadline = std::chrono::steady_clock::now() + wait;
-    for (auto lease = tryLease(user, id);; lease = tryLease(user, id)) {
-      if (lease || std::chrono::steady_clock::now() >= deadline) return lease;
-      std::this_thread::sleep_for(std::chrono::milliseconds{5});
-    }
-  }
-  std::vector<AskThread> threadPage(const UserId& user, const ThreadCursor& cursor) override {
-    std::lock_guard lock(rows);
-    std::vector<AskThread> result;
-    for (const auto& held : db.threadRows)
-      if (held.user == user && (!cursor.beforeMs || std::pair(held.askedAtMs, held.id.str()) < std::pair(cursor.beforeMs, cursor.beforeId)))
-        result.push_back(withMinted(held, false));
-    std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) {
-      return std::pair(a.askedAtMs, a.id.str()) > std::pair(b.askedAtMs, b.id.str());
-    });
-    if (result.size() > static_cast<std::size_t>(cursor.limit)) result.resize(cursor.limit);
-    return result;
-  }
-  std::optional<AskThread> messagePage(const UserId& user, const ThreadId& id, std::uint64_t before, int limit) override {
-    std::lock_guard lock(rows);
-    auto result = thread(user, id);
-    if (!result) return result;
-    std::erase_if(result->turns, [&](const auto& turn) { return before && turn.position >= before; });
-    if (result->turns.size() > static_cast<std::size_t>(limit)) {
-      result->turns.erase(result->turns.begin(), result->turns.end() - limit);
-      result->nextCursor = std::to_string(result->turns.front().position);
-    }
-    return result;
-  }
-  std::optional<AskGeneration> generation(const UserId& user, const ThreadId& thread, const std::string& requestId) override {
-    std::lock_guard lock(rows);
-    for (const auto& row : generations)
-      if (row.user == user && row.thread == thread && row.generation.requestId == requestId) return row.generation;
-    return std::nullopt;
-  }
-  void saveGeneration(const UserId& user, const ThreadId& thread, AskGeneration& generation, bool settleDraft = false) override {
-    std::lock_guard lock(rows);
-    auto prior = this->generation(user, thread, generation.requestId);
-    if (prior && !settleDraft && (prior->status == "completed" || prior->status == "stopped")) { generation = *prior; return; }
-    generation.revision = prior ? prior->revision + 1 : 1;
-    generation.stopRequested = prior && prior->stopRequested;
-    bool found = false;
-    for (auto& row : generations)
-      if (row.user == user && row.thread == thread && row.generation.requestId == generation.requestId) {
-        row.generation = generation; found = true;
-      }
-    if (!found) generations.push_back({user, thread, generation});
-    if (generation.status != "running") {
-      bool replaced = false;
-      for (auto& held : db.threadRows)
-        if (held.id == thread && held.user == user)
-          for (auto& turn : held.turns)
-            if (turn.generationId == generation.id) {
-              turn.text = turn.fromLifter ? generation.question : generation.answer;
-              turn.receipt = turn.fromLifter ? std::nullopt : generation.receipt;
-              turn.results = turn.fromLifter ? std::vector<CoachResult>{} : generation.results;
-              turn.status = generation.status;
-              turn.purpose = generation.purpose;
-              turn.clarification = turn.fromLifter ? std::nullopt : generation.clarification;
-              turn.allowanceRefusal = turn.fromLifter ? std::nullopt : generation.allowanceRefusal;
-              replaced = true;
-            }
-      if (!replaced) appendTurns(user, thread, {{true, generation.question, generation.atMs, {}, 0, generation.id, {}, generation.requestId, generation.status, generation.attachments, generation.purpose},
-        {false, generation.answer, generation.atMs, generation.receipt, 0, generation.id, generation.results, generation.requestId, generation.status, {}, generation.purpose, generation.clarification, generation.allowanceRefusal}});
-    }
-    for (auto& held : db.threadRows)
-      if (held.user == user && held.id == thread) { held.generation = generation; held.askedAtMs = generation.atMs; }
-  }
-  std::vector<CoachOperation> operations(const UserId& user, const ThreadId& thread, const std::string& generationId) override {
-    std::lock_guard lock(rows);
-    for (const auto& row : generations)
-      if (row.user == user && row.thread == thread && row.generation.id == generationId) return row.operations;
-    return {};
-  }
-  void saveOperation(const UserId& user, const ThreadId& thread, const std::string& generationId, const CoachOperation& operation) override {
-    std::lock_guard lock(rows);
-    for (auto& row : generations) {
-      if (row.user != user || row.thread != thread || row.generation.id != generationId) continue;
-      for (auto& stored : row.operations)
-        if (stored.id == operation.id) {
-          if (stored.name != operation.name || stored.arguments != operation.arguments || stored.input != operation.input)
-            throw std::runtime_error("conversation action is immutable");
-          stored = operation; return;
-        }
-      row.operations.push_back(operation);
-      return;
-    }
-  }
-
-
-
-  FakeGymStore& db;
-
-  // The turns are stored on the row; `minted` is DERIVED on every read from the proposal ledger.
-  std::vector<AskThread> threads(const UserId& user) override {
-    std::lock_guard lock(rows);
-    std::vector<AskThread> out;
-    for (const AskThread& held : db.threadRows)
-      if (held.user == user) out.push_back(withMinted(held, false));
-    std::sort(out.begin(), out.end(), [](const AskThread& a, const AskThread& b) {
-      return std::pair(a.askedAtMs, a.id.str()) > std::pair(b.askedAtMs, b.id.str());
-    });
-    if (static_cast<int>(out.size()) > kThreadList) out.resize(kThreadList);
-    return out;
-  }
-
-  std::optional<AskThread> thread(const UserId& user, const ThreadId& id) override {
-    std::lock_guard lock(rows);
-    for (const AskThread& held : db.threadRows)
-      if (held.id == id && held.user == user) return withMinted(held, true);
-    return std::nullopt;   // absent and another account's are one answer
-  }
-
-  ThreadOpenOutcome openThread(const UserId& user, const ThreadId& id, const std::string& title,
-                               std::uint64_t nowMs) override {
-    std::lock_guard lock(rows);
-    // The store's race, made reachable: the loser's insert loses to ON CONFLICT DO NOTHING and reads back empty.
-    if (db.loseThreadRace) return {std::nullopt, ThreadOpenError::none};
-    if (std::find(deletedThreads.begin(), deletedThreads.end(), id) != deletedThreads.end()) return {std::nullopt, ThreadOpenError::idTaken};
-    for (const AskThread& held : db.threadRows) {
-      if (!(held.id == id)) continue;
-      if (!(held.user == user)) return {std::nullopt, ThreadOpenError::idTaken};
-      return {withMinted(held, true), ThreadOpenError::none};
-    }
-    // The title is written ONCE, here, from the lifter's first message.
-    db.threadRows.push_back(AskThread{id, user, title, nowMs, nowMs, {}, {}});
-    return {withMinted(db.threadRows.back(), true), ThreadOpenError::none};
-  }
-
-  void appendTurns(const UserId& user, const ThreadId& id,
-                   const std::vector<ThreadTurn>& turns) override {
-    std::lock_guard lock(rows);
-    for (AskThread& held : db.threadRows) {
-      if (!(held.id == id) || !(held.user == user)) continue;
-      for (ThreadTurn turn : turns) {
-        turn.position = held.turns.size() + 1;
-        held.turns.push_back(turn);
-      }
-      if (!turns.empty()) held.askedAtMs = turns.back().atMs;
-      return;
-    }
-  }
-
-  void discardEmptyThread(const UserId& user, const ThreadId& id) override {
-    std::lock_guard lock(rows);
-    std::erase_if(db.threadRows, [&](const AskThread& held) {
-      return held.id == id && held.user == user && held.turns.empty() && !held.generation;
-    });
-  }
-
-  bool deleteThread(const UserId& user, const ThreadId& id,
-                    const std::function<void()>& beforeDelete) override {
-    if (!thread(user, id)) return false;
-    auto lease = tryLease(user, id);
-    if (!lease) throw ThreadBusy{};
-    beforeDelete();
-    std::lock_guard lock(rows);
-    const std::size_t before = db.threadRows.size();
-    std::erase_if(db.threadRows,
-                  [&](const AskThread& held) { return held.id == id && held.user == user; });
-    if (db.threadRows.size() == before) return false;
-    deletedThreads.push_back(id);
-    std::erase_if(images, [&](const auto& row) { return row.thread == id && row.user == user; });
-    std::erase_if(generations, [&](const auto& row) { return row.thread == id && row.user == user; });
-    // `on delete set null`: every proposal the conversation minted keeps its row and loses only the link.
-    for (RoutineProposal& held : db.proposalRows)
-      if (held.head.source.thread == id) held.head.source.thread.reset();
-    return true;
-  }
-
-private:
-  // What this conversation minted, in mint order, each carrying the routine's name AS IT NOW STANDS.
-  AskThread withMinted(const AskThread& held, bool withTurns) const {
-    AskThread out = held;
-    out.results.clear();
-    for (const auto& row : generations)
-      if (row.user == held.user && row.thread == held.id)
-        out.results.insert(out.results.end(), row.generation.results.begin(), row.generation.results.end());
-    out.referencedProposals.clear();
-    for (ThreadTurn& turn : out.turns) {
-      if (turn.fromLifter || (turn.receipt && !turn.receipt->valid())) turn.receipt.reset();
-      if (!turn.receipt) continue;
-      for (const std::string& id : turn.receipt->proposals)
-        out.referencedProposals.emplace_back(id);
-    }
-    if (!withTurns) out.turns.clear();
-    out.minted.clear();
-    std::vector<const RoutineProposal*> minted;
-    for (const RoutineProposal& proposal : db.proposalRows) {
-      if (proposal.head.source.thread != held.id) continue;
-      if (!(proposal.head.user == held.user)) continue;
-      minted.push_back(&proposal);
-    }
-    std::sort(minted.begin(), minted.end(),
-              [](const RoutineProposal* a, const RoutineProposal* b) {
-                return std::pair(a->head.createdAtMs, a->head.id.str()) <
-                       std::pair(b->head.createdAtMs, b->head.id.str());
-              });
-    for (const RoutineProposal* proposal : minted) {
-      // The SQL joins gym_routines, so a proposal whose routine is gone is off this list.
-      std::string name;
-      bool found = false;
-      for (const Routine& routine : db.routineRows)
-        if (routine.id == proposal->head.routine) {
-          name = routine.name;
-          found = true;
-        }
-      if (!found) continue;
-      out.minted.push_back(ThreadProposal{proposal->head.id, proposal->head.state,
-                                          proposal->head.changes, proposal->head.routine, name,
-                                          proposal->head.createdAtMs});
-    }
-    return out;
-  }
-};
-
 class FakePreferencesRepository : public PreferencesRepository {
 public:
   explicit FakePreferencesRepository(FakeGymStore& db) : db(db) {}
@@ -1063,12 +771,6 @@ public:
     std::sort(out.begin(), out.end(),
               [](const Note& a, const Note& b) { return a.position < b.position; });
     return out;
-  }
-
-  std::optional<Note> noteSave(const UserId& user, const NoteId& id) override {
-    const auto saved = db.noteSaves.find(id.str());
-    if (saved == db.noteSaves.end() || saved->second.user != user) return std::nullopt;
-    return saved->second;
   }
 
 };
@@ -1102,13 +804,12 @@ public:
 
 };
 
-// The whole store and its seven doors, in the shape a harness holds them.
+// The whole store and its six doors, in the shape a harness holds them.
 struct FakeGym {
   FakeGymStore db;
   FakeLogRepository log{db};
   FakeCatalogRepository catalog{db};
   FakeProgramRepository program{db};
-  FakeAskThreadRepository threads{db};
   FakePreferencesRepository preferences{db};
   FakeNotesRepository notes{db};
   FakeBodyweightRepository bodyweight{db};
@@ -1121,7 +822,6 @@ struct ReadOnlyDoor : GymWriteDoor {
     throw std::logic_error("an in-memory gym harness writes nothing: seed FakeGymStore, or test the write on GymDoor");
   }
   void closeStale(const UserId&) override {}
-  void unlinkThread(const UserId&, const ThreadId&) override {}
   bool interrupt(const UserId&, const std::string&) override { refuse(); }
   StartOutcome start(const UserId&, const SessionStart&) override { refuse(); }
   AppendOutcome append(const UserId&, const SessionId&, const SetWrite&) override { refuse(); }
@@ -1137,45 +837,6 @@ struct ReadOnlyDoor : GymWriteDoor {
   ExerciseInsertOutcome createExercise(const UserId&, const ExerciseWrite&) override { refuse(); }
   std::optional<Exercise> updateExercise(const UserId&, const ExerciseUpdate&) override { refuse(); }
   NoteWriteOutcome saveInsight(const Note&) override { refuse(); }
-};
-
-// An AskAgent that never leaves the process: it records what it was handed, runs its plan, answers.
-struct FakeAsk : AskAgent {
-  bool wired = true;
-  bool answers = true;
-  // Metered vendor round trips this run completed; zero is a run that reached nobody.
-  int turnsSpent = 1;
-  bool throwsUp = false;
-  int runs = 0;
-  ToolScope grantedScope;
-  Json::Value seenCatalog{Json::arrayValue};
-  std::vector<AskTurn> seenTurns;
-  // What the "model" reaches for, in order.
-  std::vector<std::pair<std::string, Json::Value>> plan;
-
-  bool configured() const override { return wired; }
-
-  AskAnswer answer(const std::vector<AskTurn>& turns, const ToolCaller& caller,
-                   ToolHost& tools) override {
-    ++runs;
-    if (throwsUp) throw std::runtime_error("the vendor sent a document nobody can read");
-    grantedScope = caller.scope;
-    seenCatalog = tools.listTools(caller);
-    seenTurns = turns;
-    AskAnswer out;
-    out.modelTurns = turnsSpent;
-    for (const std::pair<std::string, Json::Value>& step : plan) {
-      const ToolResult result = tools.callTool(step.first, step.second, caller);
-      out.steps.push_back(AskStep{step.first, result.isError});
-    }
-    out.ok = answers;
-    if (!answers) {
-      out.error = "the upstream never answered";
-      return out;
-    }
-    out.answer = "You squatted 100 for five.";
-    return out;
-  }
 };
 
 }

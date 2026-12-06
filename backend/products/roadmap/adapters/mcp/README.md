@@ -17,12 +17,9 @@ platform/adapters/mcp/
                            binds, AND the grant gate: filters tools/list, refuses an
                            out-of-scope call, a colliding public name or alias at construction, and a key no
                            schema declares at any depth it closes with `additionalProperties:false`
-                           (named by JSON path: `nodes[3].deleted`) — that last check is
-                           `undeclaredArgument` on the ToolHost port itself, so a tend's
-                           `ScopedToolHost`, which never passes through the composite, refuses with
-                           the same sentence. Before that check it drops the fields a
-                           declaration names as `readBack` (`withoutReadBack`, gym's routine
-                           writes; gym's Ask and turn gate drop them too). A retired name answers with the sentence
+                           (named by JSON path: `nodes[3].deleted`). Before that check it
+                           drops the fields a declaration names as `readBack` (`withoutReadBack`,
+                           gym's routine writes; gym's turn gate drops them too). A retired name answers with the sentence
                            naming its replacement, consulted only after a catalog miss;
                            construction refuses a retirement that shadows a live tool or names a
                            replacement no product declares. `windmillServerInfo()` frames the
@@ -173,31 +170,6 @@ Every tool declares its level beside its description (`RoadmapToolCatalog.cpp`),
 from the products actually connected. **An empty scope is the account-wide grant**
 (`platform/domain/ToolScope.h`).
 
-Tending does not go through the composite: `TendingService` holds roadmap's host directly
-(`ScopedToolHost.h`). The two narrowings stack — `ScopedToolHost` pins a run to one tree, the
-composite pins a credential to its grant. A run is not offered `update_tree` either: it reads the
-tree's guide through `get_tree` and never sets it. Nor is it offered `create_subtree`, or `branches` on `delete_node`
-and `import_subgraph`: a step's subtree is removed by its owner, never by a run, which is refused one it names in those
-words with nothing deleted. Nor is it told where the tree sits among trees: its `get_tree` reply carries no `root`,
-`parent`, `path` or `depth` (see A step's subtree), which it drops from the reply as it drops the guides above. The
-`subtree` a step owns is the tended tree's own, and a run reads it. Nor is it offered the tree a node opens: the
-schemas it is handed carry no `opens` argument and no `opens` field, so a run neither reads nor sets
-a pointer, an import through it leaves the pointers the tree holds as they are, and a node it
-creates, or brings back from a delete, opens none. The `state` it reads is the owner's: a node
-that opens a tree is complete when that tree is, and a run's mark on such a node is refused as the
-owner's is, in a sentence that names the node and no tree. Its `get_tree` reply carries `tree.guide`, the tended tree's own, and no `guides`: the
-guides of the trees above are other trees' ids, titles and words, so a run is not offered
-`includeGuides`, every `get_tree` it makes is sent with it `false`, and no tree above the tended
-one is read; the two reads `TendingService` makes of the tree's `seq` send it `false` too. Its
-`get_diagnostics` reply carries the graph's diagnostics and neither `treeLoops` nor
-`danglingPointers`, which name other trees: a run is not offered `includePointers`, every
-`get_diagnostics` it makes is sent with it `false`, and no pointer is followed. One
-table in `ScopedToolHost.cpp` names what a run is not offered: tools by name, words wherever a
-schema carries them, each with the value it is sent as when the tool needs one, and the keys of a
-reply's `tree` that say where the tree sits, left out of what the run reads. A withheld name a
-run calls anyway is refused before any write is observed; a withheld argument or field is refused
-in its own sentence with nothing written. A tend starts only on a tree its caller can write.
-
 Above the auth check both HTTP roots meter by IP, keyed on the forwarded client address:
 `windmill_server`'s general API ceiling (25 req/s per client, burst 50) covers `/mcp`;
 `windmill_mcp_http` runs its own (20 req/s, burst 40). Traffic arriving with no proxy header is
@@ -329,11 +301,6 @@ receipt says `unchanged: true` only when the graft landed nothing and no row rec
 caller did not hold. A dry run records no mark, so its `unchanged` speaks for the tree batch or the
 graft it previews, and a dry run of marks alone, which previews neither, does not say it.
 
-A tend counts a write as an edit only when its reply says it wrote: the reply does not answer
-`unchanged`, which is to say a tree op landed or a progress row recorded a mark the caller did not
-hold already. A refused row recorded no mark, and a dry run (`dryRun: true`, or `applied: false`)
-wrote nothing.
-
 ## `status`, `seedStatus`, `state`, `summary`
 
 - **`status` is the caller's own mark** — `complete` or `none`, the vocabulary an
@@ -370,7 +337,7 @@ wrote nothing.
   and the web test proves its router opens each one.
 - **Where it is answered.** `create_tree` and every `list_trees` row (the caller's own trees),
   `get_tree`'s `tree.url`, and the node field `url` on `get_tree`, `get_nodes` and `find_nodes`, a
-  `fields` value never in a default. A tend is offered it. The reminder mail's tree link and the
+  `fields` value never in a default. The reminder mail's tree link and the
   share page's canonical and `og:url` are built by the same functions.
 
 ## A link's url
@@ -479,7 +446,7 @@ A node may point at another tree: `opens` holds that tree's id.
   the batch's order, every other row is recorded, and the receipt lists the refused ids in
   `progressRefused`, with `progressApplied: false`. An `import_subgraph` grafts, applies the other
   rows of `progress[]` and lists the node ids in `progressRefused` the same way; a `dryRun` does not
-  preview them. The sentence names the node and never the opened tree, since a tend reads it. A
+  preview them. The sentence names the node and never the opened tree. A
   node id naming no node is refused first, as on any tree. The write line of an `update_nodes` whose
   marks are the call, that recorded no mark and was refused at least one, carries the outcome
   `opens-a-tree` — a mark that lost to a later stored stamp recorded nothing either; one that
@@ -552,7 +519,6 @@ A node may point at another tree: `opens` holds that tree's id.
   row that names only the tree the node already opens writes nothing and answers `unchanged: true`
   (An edit that changes nothing), and one that changes the pointer is a change there and is
   followed here (`changedPart`, `pointersSetSince`).
-- **A tend** is answered neither key and follows no pointer (`ScopedToolHost.cpp`).
 - `import_subgraph` takes the id as a string, where `get_tree` answers the object: a copied slice
   sends `opens.treeId`, and a node sent the object is refused in a sentence that says so.
 
@@ -590,7 +556,7 @@ most 8 levels below its root (`SPEC.md`, Model, Subtrees).
   alike: a reader's `state` of the step, the `state` filter and the `prerequisitesMet` of their marks follow the owner's
   completion of the subtree that `subtree` shows, whatever mark the reader holds, and the step takes no hand mark from
   anyone — a reader's on `update_nodes` is refused `opens-a-tree` as the owner's is there and on an
-  import's `progress[]`, in a row that says the step shows its owner's progress (`ScopedToolHostTest`). The reader's own marks on every other step are theirs.
+  import's `progress[]`, in a row that says the step shows its owner's progress. The reader's own marks on every other step are theirs.
 - **Edits keep the boundary.** No write makes a tree a step's child: an `opens` sent a step that owns no subtree names a
   root of the caller's (`opens`, above), so one aimed at a subtree — a peer's, the one another step owns, or the one the
   step is in — is refused `opens-a-subtree`, another account's tree `opens-not-yours`, whole and with nothing written,
@@ -600,8 +566,6 @@ most 8 levels below its root (`SPEC.md`, Model, Subtrees).
   (`opensRefused`, `owns-a-subtree`) with the rest of the call applied, an omitted one keeps it, a read sent back names
   its own subtree, an echo, and a revive brings the subtree back with the step. Prerequisites stay on one canvas: an id
   an import names that only another tree holds is a dangling edge of the tree imported into.
-- **A tend** is offered no `create_subtree` and no `branches`, and answered no `root`, `parent`, `path` or `depth`
-  (`ScopedToolHost.cpp`).
 
 ## `guides`
 
@@ -624,7 +588,6 @@ and none overrides another.
 - **Only the caller's own trees.** A caller who cannot write the tree, signed in or not, is
   answered the tree's own guide alone when it has one, `yours: false`, and the trees above are not
   read. Someone else's tree that points at this one is above it for nobody.
-- **A tend** is answered no `guides` and reads no tree above (`ScopedToolHost.cpp`).
 
 ## Edges
 

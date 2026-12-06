@@ -12,7 +12,7 @@ const ACTIVITY_PANEL_GAP = 12;
 
 // Where everything over the canvas sits: what each piece of chrome measures of itself becomes the camera's insets, the
 // dock's seat, the toast's clearance and the tablet Activity panel's seat.
-export function useGraphGeometry({ breakpoint, canvasView, dockOpen, forkPillShown, graphStepShown, scene, selectedId, renderModel, toastKey, tendOpen, activityOpen, legendShown, minimapShown, anchors, framing }) {
+export function useGraphGeometry({ breakpoint, canvasView, dockOpen, forkPillShown, graphStepShown, scene, selectedId, renderModel, toastKey, activityOpen, legendShown, minimapShown, anchors, framing }) {
   const { rootRef, identityRef, boardLayerRef, legendDockRef } = anchors;
   const { insetsRef, firstFrameRef, graphRevealRef } = framing;
   const phone = breakpoint === 'phone';
@@ -84,7 +84,7 @@ export function useGraphGeometry({ breakpoint, canvasView, dockOpen, forkPillSho
     const root = rootRef.current;
     const obstacleSelector = '.st-graph-camera, .st-minimap, .st-legend-dock, .st-detail-panel--open';
     const measure = () => {
-      const shownToast = root.querySelector('.st-graph-toast .st-board-toast, .st-toast');
+      const shownToast = root.querySelector('.st-graph-toast .st-board-toast');
       if (!shownToast) return;
       const rootBox = root.getBoundingClientRect();
       const obstacles = [...root.querySelectorAll(obstacleSelector)]
@@ -103,7 +103,7 @@ export function useGraphGeometry({ breakpoint, canvasView, dockOpen, forkPillSho
     const resized = new ResizeObserver(measure);
     resized.observe(root);
     const watchToast = () => {
-      const shownToast = root.querySelector('.st-graph-toast .st-board-toast, .st-toast');
+      const shownToast = root.querySelector('.st-graph-toast .st-board-toast');
       if (shownToast) resized.observe(shownToast);
       for (const obstacle of root.querySelectorAll(obstacleSelector)) resized.observe(obstacle);
       measure();
@@ -127,7 +127,7 @@ export function useGraphGeometry({ breakpoint, canvasView, dockOpen, forkPillSho
 
   const [rowChrome, setRowChrome] = useState({ bottom: 0, roomTop: 0 });
   useLayoutEffect(() => {
-    if (phone || !(tendOpen || activityOpen)) return undefined;
+    if (phone || !activityOpen) return undefined;
     const row = identityRef.current?.querySelector('.st-roadmap-identity');
     const filters = boardActive ? boardLayerRef.current?.querySelector('.st-board-strip') : null;
     const measure = () => {
@@ -144,12 +144,11 @@ export function useGraphGeometry({ breakpoint, canvasView, dockOpen, forkPillSho
       observer.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [phone, tendOpen, activityOpen, boardActive, topbarBottom]);
-  const tendTopInset = rowChrome.bottom + 16;
+  }, [phone, activityOpen, boardActive, topbarBottom]);
   const activityPanelTop = Math.max(ACTIVITY_PANEL_TOP, rowChrome.bottom + ACTIVITY_PANEL_GAP) - rowChrome.roomTop;
 
   return {
     topbarBottom, setTopbarBottom, setGraphChromeBottom, setGraphBarBottom, phoneGraphBottom,
-    insets, dockTop, graphToastStyle, tendTopInset, activityPanelTop,
+    insets, dockTop, graphToastStyle, activityPanelTop,
   };
 }

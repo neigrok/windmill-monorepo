@@ -295,7 +295,6 @@ for (const width of [390, 744, 1440]) {
             assert.equal(await page.getByRole('group', { name: 'Platform' }).count(), view === 'graph' ? 1 : 0);
             assert.equal(await page.getByText('Activity feed', { exact: true }).count(), view === 'graph' && owner ? 1 : 0);
             assert.equal(await page.getByText('Complete step', { exact: true }).count(), view === 'board' && owner ? 1 : 0);
-            assert.equal(await page.getByText('Ask AI', { exact: true }).count(), width >= 744 && owner ? 1 : 0);
             const keycaps = await page.locator('.st-keycap').allTextContents();
             assert.equal(keycaps.includes('⌘'), platform === 'MacIntel' && (view === 'graph' || (owner && width >= 744)));
             assert.equal(keycaps.includes('Ctrl'), platform === 'Win32' && (view === 'graph' || (owner && width >= 744)));

@@ -453,7 +453,7 @@ TEST(events_gym_feedback_preserves_bounded_client_labels_and_platform) {
   exercise["props"]["action"] = "equipment";
   exercise["props"]["outcome"] = "refused";
   events.append(exercise);
-  auto confirm = entry("gym_coach_routine_confirm", 1003);
+  auto confirm = entry("gym_routine_saved", 1003);
   confirm["props"]["outcome"] = "saved";
   events.append(confirm);
   auto body = batch("setup-session", events);

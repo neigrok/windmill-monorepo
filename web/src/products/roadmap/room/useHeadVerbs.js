@@ -25,11 +25,11 @@ const finePointer = {
 // The room's verbs in the Shell's head, published through its room-actions lease once the room stands on a roadmap it has
 // read; each tells one `roadmap_verb`, `door: 'head'` from its own control and `'more'` from a row of the head's ⋯, whose
 // opening tells `verb: 'more'` from the head. Share,
-// ✦ and Activity say whether what they opened stands open (`shareOpen`, Coach's own, `tendOpen`, Activity's feed).
+// ✦ and Activity say whether what they opened stands open (`shareOpen`, Coach's own, Activity's feed).
 export function useHeadVerbs({
-  treeId, standing, who, view, shareable, forkable, canAddStep, coach, canTend, graphUnavailable,
-  openShare, openFork, openTend, openShortcuts, newStep, activity, address, graphStepReturnRef, setSelectedId,
-  projectionRef, boardTree, completed, showToast, shareOpen, tendOpen,
+  treeId, standing, who, view, shareable, forkable, canAddStep, coach, graphUnavailable,
+  openShare, openFork, openShortcuts, newStep, activity, address, graphStepReturnRef, setSelectedId,
+  projectionRef, boardTree, completed, showToast, shareOpen,
 }) {
   const { owner, breakpoint } = who;
   const { boardActive, canvasView, switchView } = view;
@@ -105,7 +105,7 @@ export function useHeadVerbs({
   }, [hideActivity, canvasView, address.open]);
 
   const latest = useRef(null);
-  latest.current = { owner, boardActive, breakpoint, coach, openShare, copyLink, openTend, newStep, openFork, openActivity, exportRoadmap, openShortcuts };
+  latest.current = { owner, boardActive, breakpoint, coach, openShare, copyLink, newStep, openFork, openActivity, exportRoadmap, openShortcuts };
   // What each action does, the same function for as long as the room stands, so a publication changes only with its shape.
   const select = useMemo(() => {
     const told = (verb, anchor) => track('roadmap_verb', {
@@ -119,10 +119,6 @@ export function useHeadVerbs({
       },
       // Coach tells its own opening; its door is the head's ✦, or the row of the ⋯ that held it.
       coach: (anchor) => latest.current.coach?.summon(anchor ? 'head' : 'more', anchor ? { opener: anchor } : {}),
-      askAI: (anchor) => {
-        told('askAI', anchor);
-        latest.current.openTend();
-      },
       newStep: (anchor) => {
         told('newStep', anchor);
         latest.current.newStep(anchor);
@@ -159,13 +155,13 @@ export function useHeadVerbs({
   }, []);
   const coachOn = coach !== null;
   const coachOpen = coach?.open === true;
-  // ✦ is Coach wherever its switch has it, an owner's after Share and a reader's before it; else an owner's Ask AI.
+  // ✦ is Coach wherever its switch has it, an owner's after Share and a reader's before it.
   useEffect(() => {
     const shareVerb = shareable && { id: 'share', label: ROADMAP_VERBS.shareRoadmap, icon: Share2, popup: 'dialog', expanded: shareOpen };
     const coachVerb = coachOn && { id: 'coach', label: t('roadmap.coach.title'), icon: Sparkle, keys: 'Meta+K', expanded: coachOpen };
     const verbs = owner ? [
       shareVerb,
-      coachVerb || (canTend && { id: 'askAI', label: ROADMAP_VERBS.askAI, icon: Sparkle, keys: 'Meta+K', expanded: tendOpen }),
+      coachVerb,
       canAddStep && { id: 'newStep', label: LABELS.newStep, icon: Plus, labelled: true },
       activityEnabled && { id: 'activity', label: ROADMAP_VERBS.activity, icon: Activity, overflow: true, keys: 'A', expanded: feedVisible },
       canAddStep && { id: 'export', label: ROADMAP_VERBS.export, icon: Download, overflow: true },
@@ -178,7 +174,7 @@ export function useHeadVerbs({
     ];
     const actions = standing ? verbs.filter(Boolean) : [];
     lease.current.publish(actions.map((action) => ({ ...action, onSelect: select[action.id] })), { onOverflow: select.more });
-  }, [standing, shareable, owner, coachOn, canTend, canAddStep, forkable, activityEnabled, pointerFine, shareOpen, coachOpen, tendOpen, feedVisible]);
+  }, [standing, shareable, owner, coachOn, canAddStep, forkable, activityEnabled, pointerFine, shareOpen, coachOpen, feedVisible]);
 
   return { activityEnabled, openActivity, closeActivity, openActivityStep };
 }

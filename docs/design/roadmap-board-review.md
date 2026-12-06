@@ -49,7 +49,7 @@ prerequisites and ledger drift below are build work.
   Undo, a secondary line names the outcome, no toast. Reset is always secondary and quiet.
 - Toasts come only from actions on the Board itself.
 - **Delete step** is in both step menus and is held for nine seconds with Undo.
-- `/` moves from Ask AI's second chord to *Find a step*; Ask AI keeps ⌘K.
+- `/` is *Find a step*; ⌘K opens Coach where its switch has it.
 - A shared step link lands everyone on the Board with the step open.
 - Picker title collisions are told apart by *after …* context, never IDs.
 - Phone roadmap verbs live in the title-tap roadmap sheet.

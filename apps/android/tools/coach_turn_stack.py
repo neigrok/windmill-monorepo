@@ -311,7 +311,7 @@ class Stack:
             "WINDMILL_OWNER_EMAILS": self.owner, "AI_ALLOWANCES_ENABLED": "true", "AI_ALLOWANCE_ALERT_EMAIL": self.owner, "RESEND_API_KEY": "local-fixture",
             "RESEND_FROM": "Windmill <local@example.com>", "AI_INSTALLATIONS_ENABLED": "true", "AI_INSTALLATION_PROXY_MODE": "direct",
             "AI_INSTALLATION_IP_HMAC_KEY": "k" * 40, "AI_PASS_PRIVATE_SEED": vectors["privateSeed"], "AI_PASS_KID": vectors["kid"],
-            "AI_PASS_ENVIRONMENT": "development", "AI_PASS_MIN_VERSIONS": '{"gym.coach":1}', "REMINDERS_ENABLED": "false", "TENDING_ENABLED": "false"},
+            "AI_PASS_ENVIRONMENT": "development", "AI_PASS_MIN_VERSIONS": '{"gym.coach":1}', "REMINDERS_ENABLED": "false"},
             "backend", ROOT / "backend")
         wait_for(lambda: status(self.backend_port, "/v1/me") == 401)
         self.start_process([str(self.args.ai_binary.resolve())], {**common, "AI_ENVIRONMENT": "development", "AI_DATABASE_URL": "postgres://" + getpass.getuser() + "@localhost/" + self.ai_database + "?host=/tmp",
