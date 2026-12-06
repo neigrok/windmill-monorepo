@@ -19,7 +19,7 @@ use crate::{
 };
 use ai_domain::*;
 use ai_providers::{
-    AnswerBound, Anthropic, Certainty, CountSource, FailureCode, FailureKind, PreparedText,
+    AnswerBound, Anthropic, Certainty, CountSource, FailureCode, PreparedText, ProviderFailure,
     TextClass, TextEvent, TextRequest,
 };
 use axum::{
@@ -304,16 +304,16 @@ async fn respond(
         FailureCode::ProviderUnavailable => StaticCode::ProviderUnavailable,
         FailureCode::ProviderFailed => StaticCode::ProviderFailed,
     });
-    let past_bound = outcome
+    let service_bound = outcome
         .failure
         .as_ref()
-        .is_some_and(|failure| failure.kind == FailureKind::Limit);
-    if past_bound {
-        telemetry::report_failure(Failure::ProviderText, "answer_bound", None);
+        .and_then(ProviderFailure::service_bound);
+    if let Some(bound) = service_bound {
+        telemetry::report_failure(Failure::ProviderText, bound, None);
     }
     service.provider_health.observe(
         call.route.provider,
-        code.filter(|_| !past_bound),
+        code.filter(|_| service_bound.is_none()),
         service.now(),
     );
     if outcome
@@ -346,6 +346,7 @@ async fn respond(
         http_status: outcome.http_status,
         failure_kind: outcome.failure.as_ref().map(|failure| failure.kind),
         refusal: outcome.failure.as_ref().and_then(|failure| failure.refusal),
+        tool_fault: outcome.failure.as_ref().and_then(|failure| failure.tool),
         usage,
         went_away: None,
         late_frames: None,

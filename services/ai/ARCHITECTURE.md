@@ -107,7 +107,11 @@ answer whose stream passes `AnswerBound::stream` or whose kept bytes pass `Answe
 tool's input counts, before it is parsed, 64 bytes for each `[`, `{`, `,` and `:` outside a string
 in its JSON, and its `toolCall` event borrows the parsed input instead of copying it. Past either
 bound it drops what it kept and reads the rest of the stream only for the usage and stop reason, so
-the call settles from its usage. It seals the carry from the kept blocks and then moves their text
+the call settles from its usage. A tool call the next request would refuse ends the answer the same
+way before its `toolCall` event: an input nested past `ToolCall::MAX_INPUT_DEPTH`, read from its
+bytes before they are parsed, or an id or name `ToolCall::fault` refuses, the check
+`TextRequest::validate` makes of an echoed call. A frame nested deeper than a tool's input can sit
+is not parsed and counts as such an input. It seals the carry from the kept blocks and then moves their text
 into the finished message, and `Results::push` serialises an event once, only while its entry is
 kept and outside its lock, which it takes again to store the event if the entry is still kept. A
 repeated caller ID attaches to the existing call; it never dispatches another request within call
@@ -246,6 +250,7 @@ core dumps are disabled.
 | Assumed call or reservation excess | Error |
 | Provider key or account refusal | Error |
 | Answer past its bound, `provider.text` `answer_bound`; the call settles from its usage and is not counted toward `provider.failing` | Error |
+| Answer holding a tool call the next request would refuse, `provider.text` `tool_depth`, `tool_id_length` or `tool_name`, and `tool_fault` on the call's line; the call settles from its usage and is not counted toward `provider.failing` | Error |
 | Contradictory installation binding or owner funding cap | Error |
 | Free or background pool threshold, one Issue per pool kind | Warning |
 | Open provider fuse, conflicting Fund | Warning |

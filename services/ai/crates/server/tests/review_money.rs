@@ -1555,6 +1555,10 @@ async fn a_tool_call_the_next_request_would_refuse_reaches_no_caller_settles_fro
             "tool_name",
             answer("toolu_name", "gym.list_notes", json!({}), "{}".into()),
         ),
+        (
+            "tool_name",
+            answer("toolu_name", "list_notes ", json!({}), "{}".into()),
+        ),
     ];
     let answers = Arc::new(std::sync::Mutex::new(
         cases
@@ -1676,7 +1680,7 @@ async fn a_tool_call_the_next_request_would_refuse_reaches_no_caller_settles_fro
                     ("started".to_owned(), Value::Null),
                     ("failed".to_owned(), json!("provider_failed"))
                 ];
-                4
+                5
             ],
             vec![
                 (
@@ -1687,7 +1691,7 @@ async fn a_tool_call_the_next_request_would_refuse_reaches_no_caller_settles_fro
                     Some("tool_calls".to_owned()),
                     Some("provider_failed".to_owned())
                 );
-                4
+                5
             ],
             calls
                 .iter()

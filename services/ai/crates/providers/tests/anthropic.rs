@@ -12,7 +12,8 @@ use std::{
 use ai_providers::{
     AnswerBound, Anthropic, AssistantMessage, CarryKey, Certainty, CountFallback, CountSource,
     Effort, FailureCode, FailureKind, InputCount, ModelProfile, Part, PreparedText, Reasoning,
-    RefusalReason, Secret, Stop, TextEvent, TextOutcome, TextRequest, Usage, ValidationError,
+    RefusalReason, Secret, Stop, TextEvent, TextOutcome, TextRequest, ToolFault, Usage,
+    ValidationError,
 };
 use futures_util::FutureExt;
 use serde_json::{Value, json};
@@ -1861,9 +1862,14 @@ async fn a_tool_call_the_next_request_would_refuse_never_reaches_the_caller_and_
             outcome.usage,
             outcome.stop,
             outcome.message.is_some(),
-            outcome
-                .failure
-                .map(|failure| (failure.code, failure.certainty, failure.kind)),
+            outcome.failure.map(|failure| {
+                (
+                    failure.code,
+                    failure.certainty,
+                    failure.kind,
+                    failure.tool.map(ToolFault::as_str),
+                )
+            }),
         ));
     }
     assert_eq!(
@@ -1882,7 +1888,8 @@ async fn a_tool_call_the_next_request_would_refuse_never_reaches_the_caller_and_
                 Some((
                     FailureCode::ProviderFailed,
                     Certainty::Assumed,
-                    FailureKind::Protocol
+                    FailureKind::Protocol,
+                    Some(label)
                 )),
             ))
             .to_vec()

@@ -362,6 +362,9 @@ an error result holding its code and the profile's sentence for that code, and t
   refusal consumes no volume. Once groups count successful executions only.
 - A tool is sent to the provider with its input schema. Whether the provider enforces that schema
   is the AI service's to say; the Shape rule holds either way.
+- The AI service delivers no call the next round's request would refuse for its input's depth, its
+  id or its name ([AI service §6.2](ai-service.md#62-the-wire)): the round ends `failed` with
+  `provider_failed` instead, so no call of that answer reaches the gate.
 - Duplicate tool-call ids within one terminal message are `invalid-answer`, a defect refused before
   any call from that message runs. Transport replay never dispatches an already executed call again.
 

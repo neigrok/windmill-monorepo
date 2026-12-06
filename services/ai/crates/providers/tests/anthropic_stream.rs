@@ -7,14 +7,19 @@ fn split_utf8_crlf_multiline_data_and_comments_parse_at_every_boundary() {
         let mut stream = EventStream::default();
         let mut events = stream.push(&bytes[..boundary]).unwrap();
         events.extend(stream.push(&bytes[boundary..]).unwrap());
-        assert_eq!(events, vec![json!({"type":"ping","text":"€"})]);
+        assert_eq!(
+            events,
+            vec![Frame::Event(json!({"type":"ping","text":"€"}))]
+        );
     }
 }
 
 #[test]
 fn frames_with_either_separator_parse_the_same_however_their_bytes_are_split_into_chunks() {
     let bytes = b"event: ping\r\ndata: {\"type\":\"ping\",\"n\":1}\r\n\r\ndata: {\"type\":\"ping\",\"n\":2}\n\n: heartbeat\r\n\r\nevent: ping\ndata: {\"type\":\"ping\",\"n\":3}\n\r\n\r\ndata: {\"type\":\"ping\",\"n\":4}\r\n\ndata: {\"type\":\"ping\",\"n\":5}\n\ndata: {\"type\":\"ping\",\"n\":6}\r\n";
-    let expected: Vec<_> = (1..=5).map(|n| json!({"type":"ping","n":n})).collect();
+    let expected: Vec<_> = (1..=5)
+        .map(|n| Frame::Event(json!({"type":"ping","n":n})))
+        .collect();
     let parse = |chunks: &[&[u8]]| {
         let mut stream = EventStream::default();
         let mut events = Vec::new();
@@ -54,7 +59,9 @@ fn a_frame_of_max_provider_frame_bytes_parses_and_one_byte_more_fails_whether_it
     for piece in [MAX_PROVIDER_FRAME + 4, 64 * 1024, 4096] {
         assert_eq!(
             push(&frame(MAX_PROVIDER_FRAME), piece).unwrap(),
-            vec![json!({"type":"ping","pad":pad(MAX_PROVIDER_FRAME)})],
+            vec![Frame::Event(
+                json!({"type":"ping","pad":pad(MAX_PROVIDER_FRAME)})
+            )],
             "pieces of {piece} bytes"
         );
         assert!(
@@ -85,8 +92,8 @@ fn a_frame_of_max_provider_frame_bytes_parses_and_one_byte_more_fails_whether_it
             assert_eq!(
                 parsed.ok(),
                 Some(vec![
-                    json!({"type":"ping","pad":pad(MAX_PROVIDER_FRAME)}),
-                    json!({"type":"ping"})
+                    Frame::Event(json!({"type":"ping","pad":pad(MAX_PROVIDER_FRAME)})),
+                    Frame::Event(json!({"type":"ping"}))
                 ]),
                 "a frame of the bound cut {cut} bytes in, separated by {separator:?}"
             );
@@ -110,7 +117,7 @@ fn a_frame_of_max_provider_frame_bytes_parses_and_one_byte_more_fails_whether_it
         stream
             .push(&frame(MAX_PROVIDER_FRAME)[..MAX_PROVIDER_FRAME])
             .unwrap(),
-        Vec::<Value>::new(),
+        Vec::<Frame>::new(),
         "an unended frame of the bound is kept"
     );
     assert!(
@@ -129,7 +136,9 @@ fn a_chunk_of_ten_thousand_frames_parses_in_time_linear_in_its_frames() {
     assert_eq!(
         events,
         vec![
-            json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"a few words"}});
+            Frame::Event(
+                json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"a few words"}})
+            );
             frames
         ]
     );
@@ -137,6 +146,32 @@ fn a_chunk_of_ten_thousand_frames_parses_in_time_linear_in_its_frames() {
         parsed < Duration::from_secs(2),
         "{frames} frames in one chunk took {parsed:?}; a parser that scans the rest of its chunk for each frame takes over ten seconds"
     );
+}
+
+#[test]
+fn a_frame_nested_past_a_tool_inputs_depth_is_too_deep_to_read_and_the_frames_after_it_still_parse()
+{
+    let start = |levels: usize| {
+        let input = format!(
+            "{}{{\"[[{{\\\"\":0}}{}",
+            "{\"a\":".repeat(levels - 1),
+            "}".repeat(levels - 1)
+        );
+        format!(
+            "event: content_block_start\ndata: {{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"lookup\",\"input\":{input}}}}}\n\n"
+        )
+    };
+    let deepest = ToolCall::MAX_INPUT_DEPTH;
+    for (levels, read) in [(deepest, true), (deepest + 1, false), (200, false)] {
+        let frames = EventStream::default()
+            .push(format!("{}data: {{\"type\":\"ping\"}}\n\n", start(levels)).as_bytes())
+            .unwrap();
+        assert_eq!(
+            (matches!(frames[0], Frame::Event(_)), &frames[1..]),
+            (read, &[Frame::Event(json!({"type":"ping"}))][..]),
+            "{levels} levels"
+        );
+    }
 }
 
 #[test]
