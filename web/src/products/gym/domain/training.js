@@ -243,8 +243,14 @@ export const TrainingSet = new EntityType({
   ],
 });
 
+// Every gym load, a set's, a routine target's and a proposal line's alike, lies within ±2,000 kg once rounded to the cent.
+/** @param {string} path */
+export function loadSpec(path) {
+  return new NumberSpec(path, { min: -2000, max: 2000, quantum: 0.01 });
+}
+
 export const SetRules = Object.freeze({
-  weightKg: new NumberSpec('set.weightKg', { quantum: 0.01 }),
+  weightKg: loadSpec('set.weightKg'),
   reps: new NumberSpec('set.reps', { min: 1, max: 500, integer: true }),
   note: new TextSpec('set.note', { unit: 'bytes', min: 0, max: 4000, trim: false, nfc: false }),
   maxNumber: 2_147_483_647,

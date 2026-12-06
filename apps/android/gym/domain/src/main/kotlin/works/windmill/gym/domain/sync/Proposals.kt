@@ -57,7 +57,7 @@ class ChangeRules(val type: String) {
     class Targets(path: String, private val zeroTarget: String) {
         val sets = CountSpec("$path.sets", 1, 20)
         val reps = NumberSpec("$path.sets.reps", 1.0, 100.0, integer = true)
-        val weight = NumberSpec("$path.sets.weightKg", quantum = 0.01)
+        val weight = loadSpec("$path.sets.weightKg")
         val rest = NumberSpec("$path.restSeconds", 15.0, 900.0, integer = true)
         val specs: List<ValueSpec> get() = listOf(sets, reps, weight, rest)
         fun validate(value: EntryTargets, at: Path): EntryTargets = value.copy(

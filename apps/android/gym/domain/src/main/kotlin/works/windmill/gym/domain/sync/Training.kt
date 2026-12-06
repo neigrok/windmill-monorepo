@@ -68,8 +68,11 @@ data class TrainingSet(override val id: Id<TrainingSet>, val sessionId: Id<Sessi
     }
 }
 
+// Every gym load, a set's, a routine target's and a proposal line's alike, lies within ±2,000 kg once rounded to the cent.
+fun loadSpec(path: String) = NumberSpec(path, -2000.0, 2000.0, quantum = 0.01)
+
 object SetRules {
-    val weightKg = NumberSpec("set.weightKg", quantum = 0.01)
+    val weightKg = loadSpec("set.weightKg")
     val reps = NumberSpec("set.reps", 1.0, 500.0, integer = true)
     val note = TextSpec("set.note", MeasureUnit.bytes, 0, 4000, trim = false, nfc = false)
     const val loadFloor = "set.loadFloor"

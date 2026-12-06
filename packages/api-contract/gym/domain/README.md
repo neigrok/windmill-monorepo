@@ -126,6 +126,20 @@ the two applies a pending proposal only, after the refusal of its state. `Import
 line of each routine it creates, after that routine's identity and movement checks, at
 `routines.<k>.entries.<i>.sets.<j>.weightKg`, a movement the import brings resolved from the import.
 
+**Load bound.** Every gym load lies within −2000…2000 kg once rounded to the cent: every `weightKg` spec
+of `rules.json` (`set.weightKg`, `routine.entries.sets.weightKg` and both sides of a proposal's and a workout
+proposal's change lines) carries `min` −2000 and `max` 2000, refused with the spec's own `below` or `above`
+violation at the path the action names, a session plan's at `plan.entries.<i>.sets.<j>.weightKg`. Unlike the
+floor, the bound holds on every load of the value an action saves, so a set, a line or a plan entry stored past
+it is refused when the person edits it (`CorrectSet` of a set's reps meets its load), and the `recorded` replays
+meet it too: the server refuses a load past the bound on every door, so a replay predicted to land would only
+come back later as its `invalid` notice; refused here, it writes nothing, the person meets the refusal at once on
+the load it names, and the copy stays saved for the fix editor (`AdoptWorkout`, `WorkoutFix`). What an action
+does not save keeps what it holds: renaming a routine saves none of its lines, and `StartSession` freezes a
+routine's targets as they stand. A record stored past the bound decodes and reads as it stands, every read and
+total finite or null (`training-reads.json`). The server's binding holds the bound as it holds the floor (engine
+A.2): an entry a write leaves as it stood keeps what it held, and a set keeps a load the write does not change.
+
 `RoutineEntry` has `exerciseId`, optional `sets` and optional `restSeconds`.
 `ImportCoachRoutineBatch` takes the captured replica, full result identity, a supplied SHA-256 fingerprint of the normalized payload, a bounded device receipt key, preassigned routine identities and required custom movements. The adapter derives `rack:coachImport` plus 48 lowercase hexadecimal SHA-256 digits from the result identity; its 59-character rack suffix fits the existing device-key grammar. One Plan writes every record and that receipt together. A matching receipt returns the same identities without writes; a full result-identity or fingerprint conflict refuses. Receipt keys are separate per result so Add preserves unrelated account and anonymous receipts. Record-identity adoption rewrites the receipt's routine and movement references while retaining its fingerprint. Swift also replays, without writing, a result an earlier iOS build imported under the single `rack:coachOnboarding` key.
 A `SetTarget` has optional `reps` and `weightKg`; omission means max reps or last load.
@@ -169,7 +183,7 @@ separately and is outside the v4 rule book because v4 has no such type.
 | `StartSession` | `{id,routineId?,startedAt?}` | Predicted session id; sends `joinOpenSession:false`. A replay of its own id is `unchanged`; otherwise a session `drawn` holds open, by the stale rule over the `stored` sets, refuses it `sessionOpen`: a set held for deletion has not been sent, so its workout is still open on the account |
 | `FinishSession` | `{id,finishedAt?}`; without `finishedAt` it finishes at the later of now and the workout's last activity (its last `stored` set's `completedAt`, else its start), and a `finishedAt` before that is `badInstant` | `null` |
 | `AppendSet`, `CorrectSet` | `{set:{id,fields}}` | Set id or `null` |
-| `AppendSet.recorded`, `CorrectSet.recorded`, `ImportSession.recorded`, `CorrectSession.recorded` | as the action | as the action; the replay of a recorded fact, never refused by the load floor |
+| `AppendSet.recorded`, `CorrectSet.recorded`, `ImportSession.recorded`, `CorrectSession.recorded` | as the action | as the action; the replay of a recorded fact, never refused by the load floor and held to the load bound |
 | `DiscardSession` | `{id}` | `null`; held, refuses an active non-stale session |
 | `ImportSession` | `{id,routineId?,startedAt,finishedAt,sets:[ImportedSet]}` | Session id |
 | `CorrectSession` | `{sessionId,requestId,startedAt,finishedAt,routineName,sets:[CorrectedSet],preserveOtherSets?}` | `null` |

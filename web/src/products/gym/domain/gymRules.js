@@ -9,7 +9,7 @@ import { Note, NoteRules } from './notes.js';
 import { Exercise, ExerciseName } from './catalogue.js';
 import { Routine } from './routines.js';
 import { Proposal } from './proposals.js';
-import { Session, SetRules, TrainingSet } from './training.js';
+import { Session, SetRules, TrainingSet, loadSpec } from './training.js';
 import { WorkoutProposal } from './workoutProposals.js';
 export { Session, SessionRules, SetRules, TrainingSet } from './training.js';
 export { Exercise, ExerciseName } from './catalogue.js';
@@ -85,7 +85,7 @@ function targetSpecs(path) {
   return Object.freeze({
     sets: new CountSpec(`${path}.sets`, { min: 1, max: 20 }),
     reps: new NumberSpec(`${path}.sets.reps`, { min: 1, max: 100, integer: true }),
-    weight: new NumberSpec(`${path}.sets.weightKg`, { quantum: 0.01 }),
+    weight: loadSpec(`${path}.sets.weightKg`),
     rest: new NumberSpec(`${path}.restSeconds`, { min: 15, max: 900, integer: true }),
   });
 }

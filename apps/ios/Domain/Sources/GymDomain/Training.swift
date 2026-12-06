@@ -114,8 +114,13 @@ public struct TrainingSet: ProductEntity, Writable, Removable, Equatable {
   ]
 }
 
+// Every gym load, a set's, a routine target's and a proposal line's alike, lies within ±2,000 kg once rounded to the cent.
+extension NumberSpec {
+  public static func load(_ path: String) -> NumberSpec { NumberSpec(path, min: -2000, max: 2000, quantum: 0.01) }
+}
+
 public enum SetRules {
-  public static let weightKg = NumberSpec("set.weightKg", quantum: 0.01)
+  public static let weightKg = NumberSpec.load("set.weightKg")
   public static let reps = NumberSpec("set.reps", min: 1, max: 500, integer: true)
   public static let note = TextSpec("set.note", unit: .bytes, min: 0, max: 4000, trim: false, nfc: false)
   public static let maxNumber = 2_147_483_647

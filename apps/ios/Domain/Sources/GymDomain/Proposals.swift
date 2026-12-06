@@ -92,7 +92,7 @@ public struct ChangeRules: Sendable {
     init(_ path: String, zeroTarget: String) {
       sets = CountSpec("\(path).sets", min: 1, max: 20)
       reps = NumberSpec("\(path).sets.reps", min: 1, max: 100, integer: true)
-      weight = NumberSpec("\(path).sets.weightKg", quantum: 0.01)
+      weight = NumberSpec.load("\(path).sets.weightKg")
       rest = NumberSpec("\(path).restSeconds", min: 15, max: 900, integer: true)
       self.zeroTarget = zeroTarget
     }

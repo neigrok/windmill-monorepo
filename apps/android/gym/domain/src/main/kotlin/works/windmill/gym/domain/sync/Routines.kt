@@ -92,7 +92,7 @@ object RoutineRules {
     val entries = CountSpec("routine.entries", 1, 50)
     val targets = CountSpec("routine.entries.sets", 1, 20)
     val targetReps = NumberSpec("routine.entries.sets.reps", 1.0, 100.0, integer = true)
-    val targetWeight = NumberSpec("routine.entries.sets.weightKg", quantum = 0.01)
+    val targetWeight = loadSpec("routine.entries.sets.weightKg")
     val rest = NumberSpec("routine.entries.restSeconds", 15.0, 900.0, integer = true)
     val exercise = TextSpec("routine.entries.exerciseId", MeasureUnit.chars, 1, 64, false, false)
     const val loadFloor = "routine.loadFloor"
