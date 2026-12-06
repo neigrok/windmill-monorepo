@@ -7,7 +7,9 @@ const ROUTE = '/app/gym';
 
 const ABILITY_OUTCOMES = new Set(['ok', 'not-offered', 'seat-required', 'invalid-input', 'invalid-arguments', 'refused', 'load-floor',
   'result-too-large', 'coach-turn-volume', 'one-proposal', 'one-note', 'stopped', 'product-refused']);
-const FAULTS = new Set(['storage', 'share', 'refusal', 'settle', 'picture']);
+const FAULTS = new Set(['storage', 'share', 'refusal', 'settle', 'picture', 'decode']);
+// The Coach messages this page has reported unreadable, by id: each is reported once while the page lives.
+const unreadable = new Set();
 const ASK_OUTCOMES = new Set(['answered', 'cancelled', 'refused', 'failed', 'interrupted', 'gone', 'capped', 'offline', 'absent']);
 // What a turn tells (gym Coach on the AI service §11), from the engine's telemetry port and from the host: every value
 // is a catalog name, a known code or a number, so no question, answer, input, result, pass or id leaves through here.
@@ -37,6 +39,14 @@ export class GymTurnTelemetry {
   fault(kind, error) {
     const label = FAULTS.has(kind) ? kind : OTHER;
     this.report(kindOf(error), 'gym-coach-turn', frames(error), ROUTE, { failure_kind: label });
+  }
+
+  // A Coach message whose calls or receipt this build cannot read, drawn without them: a decode failure of Coach's store,
+  // reported once a message, with nothing of the message.
+  unreadable(message) {
+    if (unreadable.has(message.record)) return;
+    unreadable.add(message.record);
+    this.fault('decode', new Error('a Coach message holds calls or a receipt this build cannot read'));
   }
 
   started() { this.event('gym_ask_started', { screen: 'coach' }); }

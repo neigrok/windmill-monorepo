@@ -100,7 +100,8 @@ function ability(each) {
     row('message', String(turn.record), 1_000_001, { threadId: 'thrdAAAAAAAAAAA1', role: 'coach', replica: 'rp_00000000000000000000000000000001', state: 'running',
       at: each.now, calls: before })];
   const vector = { file: each.file, name: each.case, input: { records: { drawn: [...each.given.records, ...conversation] }, now: each.now, offsetSeconds: 0, ids: [] }, expect: each.expect };
-  const action = new RunAbility(new AbilityRequest('call-1', each.call.name, each.call.input), turn, each.seat, catalog, each.given.appBaseUrl ?? 'https://windmill.works');
+  const request = new AbilityRequest({ round: 'roundAAAAAAAAAAAAAAAAA', callId: 'call-1', name: each.call.name, input: each.call.input });
+  const action = new RunAbility(request, turn, each.seat, catalog, each.given.appBaseUrl ?? 'https://windmill.works');
   const decided = /** @type {any} */ (corpus.decision(action, vector, (outcome) => outcome.kind === 'result'
     ? { result: JSON.parse(new TextDecoder().decode(outcome.jcs)), sha256: outcome.sha256 } : { refused: outcome.code }, refusalForm)).decision;
   assert.ok(decided.write, `${each.file} · ${each.case}: the call was not recorded: ${jcs(decided)}`);
@@ -642,9 +643,12 @@ const handlers = {
         vector, () => null, refusalForm);
       case 'BeginRound': return corpus.decision(new BeginRound(f.ref('message', CoachMessage), f.string('callId'), f.int('bytesBefore')), vector, () => null, refusalForm);
       case 'StreamTurnText': return corpus.decision(new StreamTurnText(f.ref('message', CoachMessage), f.string('text')), vector, () => null, refusalForm);
-      case 'RunAbility': return corpus.decision(new RunAbility(new AbilityRequest(input.call.callId, input.call.name, input.call.input), f.ref('message', CoachMessage),
-        input.seat, catalog, 'https://windmill.works'), vector, (outcome) => outcome.kind === 'result'
+      case 'RunAbility': {
+        const call = Fields.object(input.call);
+        const request = new AbilityRequest({ round: call.optionalString('round'), callId: call.string('callId'), name: call.string('name'), input: call.json('input') ?? null });
+        return corpus.decision(new RunAbility(request, f.ref('message', CoachMessage), input.seat, catalog, 'https://windmill.works'), vector, (outcome) => outcome.kind === 'result'
         ? { result: JSON.parse(new TextDecoder().decode(outcome.jcs)), sha256: outcome.sha256 } : { refused: outcome.code }, refusalForm);
+      }
       case 'RecoverMark': return corpus.decision(new RecoverMark(), vector,
         (mark) => ({ turnId: mark.turnId, callId: mark.callId, textBytesBeforeRound: mark.textBytesBeforeRound }), refusalForm);
       case 'ForgetRunningTurn': return corpus.decision(new ForgetRunningTurn(f.ref('message', CoachMessage)), vector, () => null, refusalForm);

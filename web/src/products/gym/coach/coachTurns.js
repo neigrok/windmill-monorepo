@@ -92,26 +92,29 @@ export class CoachTurns {
   get seat() { return { kind: 'bound', key: this.binding }; }
 
   // When the room first opens on this page: a turn a closed tab left in its last round is recovered, the pictures no
-  // message claims go, and the allowance says whether a question could be asked.
+  // message claims go, and the allowance says whether a question could be asked. Then, and every minute after, the
+  // messages are swept.
   start() {
     if (this.started) return;
     this.started = true;
     this.settleLeft().catch((error) => this.storageFault(error));
     this.readAllowance();
-    const sweep = () => this.endStale().catch((error) => this.storageFault(error));
+    const sweep = () => this.sweepMessages().catch((error) => this.storageFault(error));
     sweep();
     this.sweep = this.timers.setInterval(sweep, 60_000);
     this.sweep?.unref?.();
   }
 
-  // A turn nobody ends (Coach engine §5): a running Coach message no write has reached for thirty minutes, by the
-  // server's clock as the live sync connection measures it, ends `interrupted`. A device whose sync is not live ends none.
-  async endStale() {
+  // The minute's sweep of the Coach messages. One whose calls or receipt this build cannot read is reported, once. A turn
+  // nobody ends (Coach engine §5): a running Coach message no write has reached for thirty minutes, by the server's clock
+  // as the live sync connection measures it, ends `interrupted`. A device whose sync is not live ends none.
+  async sweepMessages() {
+    const runner = this.host.runnerOn(this.binding);
+    const messages = runner.read(CoachMessage.scope, (read) => read.repository(CoachMessage).all('drawn'));
+    for (const message of messages.filter((each) => each.callsUnreadable)) this.tells.unreadable(message.id);
     const { syncLive, serverNow } = this.engine.freshness(CoachMessage.scope);
     if (!syncLive || !Number.isFinite(serverNow)) return;
-    const runner = this.host.runnerOn(this.binding);
-    const running = runner.read(CoachMessage.scope, (read) => read.repository(CoachMessage).all('drawn')
-      .filter((message) => message.isCoach && message.state === 'running').map((message) => message.id));
+    const running = messages.filter((message) => message.isCoach && message.state === 'running').map((message) => message.id);
     for (const id of running) {
       if (this.running?.lease.turn.coach.equals(id)) continue;
       await runner.run(new InterruptStaleTurn(id, serverNow));

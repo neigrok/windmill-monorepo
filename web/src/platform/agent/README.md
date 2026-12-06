@@ -34,8 +34,9 @@ The host implements `open(input)`, `recover(turnId,seat)`, `beginRound(lease,tex
 lease plus history, context and pictures. Every mutation must check that lease, seat generation and
 record existence inside its own commit. An absent record throws `HostUnavailable`; it must never be
 upserted. Begin writes visible text and mark atomically; end writes visible end and clears the mark
-atomically. `execute` receives the complete `(turnId,callId,toolCallId)` identity. `check` returns a
-refusal code or null. Optional `refused({id,code})` is a local host observation for conformance traces,
+atomically. A record that cannot take the end asked holds another, which `end` answers; the turn reports
+and returns the end the record holds. `execute` receives the complete `(turnId,callId,toolCallId)`
+identity. `check` returns a refusal code or null. Optional `refused({id,code})` is a local host observation for conformance traces,
 not telemetry. A host may throttle visible text but must keep writes frequent enough to avoid stale
 age. The engine retains the working conversation only in memory.
 

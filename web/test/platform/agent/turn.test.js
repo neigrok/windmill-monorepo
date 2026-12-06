@@ -93,7 +93,7 @@ test('the awaited seat barrier permits a new turn while the old provider finishe
     open: async (input) => ({ lease: input.seat.key, history: '', context: [], pictures: [] }),
     beginRound: async () => {},
     text: async (lease, text) => writes.push({ lease, text }),
-    end: async (lease, end) => writes.push({ lease, end }),
+    end: async (lease, end) => { writes.push({ lease, end }); },
   } });
   const old = runner.run(story.input, story.profile);
   await admitted;

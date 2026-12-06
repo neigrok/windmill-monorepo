@@ -345,17 +345,21 @@ its conversation was deleted elsewhere, `capped` for the allowance or the shared
 without Coach) and, for a turn that ran, `duration_ms`. A picture chosen for a question emits `coach_picture` (`outcome`:
 `attached` or `failed`), and a conversation deleted from History `coach_conversation_delete` (`outcome`: `deleted`,
 `answering` when its turn runs on this page and it stays, `refused`, `failed`). The engine's port emits one
-`coach_turn` per turn (`state`, `seat`, `code` from a closed list or `other`, `rounds`, `ability_calls`, `refusals`,
-`answer_bytes`, `duration_ms`) and one `coach_ability` per call, the turn's opening context reads included (`name`, a
-catalog/3 ability or `other`, and `outcome`, `ok` or a known refusal code). A turn recovered on return emits its
-`coach_turn` and no `gym_ask_outcome`. Failures report to Sentry with the error's stack, its message struck out: the
+`coach_turn` per turn (`state`, the one its record holds, `seat`, `code` from a closed list or `other`, `rounds`,
+`ability_calls`, `refusals`, `answer_bytes`, `duration_ms`) and one `coach_ability` per call, the turn's opening context
+reads included (`name`, a catalog/3 ability or `other`, and `outcome`, `ok` or a known refusal code). A turn recovered on
+return emits its `coach_turn` and no `gym_ask_outcome`. An answer past its message's bound is cut at it and ends
+`truncated` in the state it would have ended in, told so and reported nowhere. Failures report to Sentry with the error's stack, its message struck out: the
 engine's `agent-host` for a fault of the host inside a turn, which then ends `failed` as `host-fault`; `gym-coach-turn`
 tagged `failure_kind` `storage` (a write of the turn's own, or a conversation's delete, that failed outside the engine; a
 write refused because the account changed under it is not one), `share` (the Share door answering 5xx or unreadable; a
-4xx, a lost connection and a door silent for 15 s are the model's `refused`, with no Issue), `refusal` (a picture sweep
-held by a message this build cannot read), `settle` (the room's own reading of a turn's end failed) or `picture` (the
-browser failed to prepare a picture it could read); and the AI client's own `ai-call` and `ai-pass`, with the error the
-client caught. A report names its error's kind only from a closed list, else `other`. A pass door
+4xx, a lost connection and a door silent for 15 s are the model's `refused`, with no Issue), `refusal` (a write of
+Coach's own records the store refused: a turn's end, after which the turn holds `failed` alone, its mark cleared, and is
+told `failed` with `host-fault` unless it was failing already; or a picture sweep held by a message this build cannot
+read), `decode` (a Coach message whose calls or receipt this build cannot read, drawn with its text alone, reported once
+a message while the page lives, by the room's sweep of its messages when it opens and every minute after), `settle` (the room's own reading of a turn's
+end failed) or `picture` (the browser failed to prepare a picture it could read); and the AI client's own `ai-call` and
+`ai-pass`, with the error the client caught. A report names its error's kind only from a closed list, else `other`. A pass door
 that answered, whatever its body, is never read as a lost connection: the room says Coach did not answer. A conversation
 deleted on another device under a running turn, and a turn ended by a sign-out, are expected and report nothing. No
 question, answer, picture, call input or result, id, pass or call id enters an event or a report.
