@@ -1157,7 +1157,8 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 - **Roadmap · iOS · what a pinch of a crowd shows while it moves.** While a pinch, or the camera's glide to a step or
   to *Fit*, moves more than 500 steps in view, the room's Graph holds its picture
   ([Roadmap on iOS](../foundation/roadmap-ios.md) §13): drawn anew, a pinch with the whole 5,000-step handbook in view
-  on an iPhone 13 mini is given five sixths of its frames. No board draws a pinch in motion. While it moves, the
+  on an iPhone 13 mini is given five sixths of its frames. No board draws a pinch in motion; the look below is the
+  owner's ruling of 2026-12-06, over drawing each step as a square of its colour. While it moves, the
   picture shows as it was last drawn, scaled with the fingers between stops half again apart in zoom, so discs, rings
   and the selection ring run between about four fifths and six fifths of their size, soft when grown, and return to
   their size at each stop; it shows no caption until the pinch rests; and a pinch out from a view that holds part of
