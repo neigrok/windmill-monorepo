@@ -78,8 +78,10 @@ struct CoachRecordsTests {
     other.puller.wants.all()
     while case .pulled = await other.puller.step() {}
 
+    let calls: JSON = [["callId": "toolu_1", "name": "last_time", "outcome": "ok", "created": [], "read": ["sessions": [], "sets": [], "weeks": []]]]
+    let receiptOfCalls: JSON = ["read": ["sets": 0, "sessions": 0, "weeks": 0], "results": []]
     let ended = try fixture.engine.commit(Self.scope, Gesture(changes: [.update("message", turn.coach, [
-      "state": "completed", "text": "Add 5 kg.", "receipt": ["proposals": []], "calls": [["name": "gym.last_time"]],
+      "state": "completed", "text": "Add 5 kg.", "receipt": receiptOfCalls, "calls": calls,
     ])]))
     guard case .committed(let receipt) = ended else { throw RigError("the writer's completed was locally refused") }
     fixture.clock.advance(ms: 1_000)
@@ -95,8 +97,8 @@ struct CoachRecordsTests {
     let completed = try #require(Self.serverRow("message", turn.coach, on: fixture))
     #expect(completed.lattice.fields["state"] == Register("completed", receipt.stamp))
     #expect(completed.lattice.fields["text"] == Register("Add 5 kg.", receipt.stamp))
-    #expect(completed.lattice.fields["receipt"] == Register(["proposals": []], receipt.stamp))
-    #expect(completed.lattice.fields["calls"] == Register([["name": "gym.last_time"]], receipt.stamp))
+    #expect(completed.lattice.fields["receipt"] == Register(receiptOfCalls, receipt.stamp))
+    #expect(completed.lattice.fields["calls"] == Register(calls, receipt.stamp))
   }
 
   @Test func anInterruptedAfterTheWriterEndedItsTurnIsRefusedMessageFinalAndLosesToCompleted() async throws {
