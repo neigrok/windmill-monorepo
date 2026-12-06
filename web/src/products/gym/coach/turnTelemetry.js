@@ -36,7 +36,7 @@ export class GymTurnTelemetry {
     this.report(kindOf(error), operation, frames(error), ROUTE, { operation });
   }
 
-  // A fault of gym's own around the turn: its store, a record that refused its own write, or the Share door.
+  // A fault of gym's own around the turn, under its kind in `FAULTS`.
   fault(kind, error) {
     const label = FAULTS.has(kind) ? kind : OTHER;
     this.report(kindOf(error), 'gym-coach-turn', frames(error), ROUTE, { failure_kind: label });
