@@ -2490,10 +2490,10 @@ Android. It and the product differ in these places.
   exists at once, with nothing to apply (gym Coach on the AI service R-7; 08W.13 ends the sentence at *routines.*). iOS's capture fixture says
   the same sentence (`Coach/CoachFixtures.swift`), and *Check it, then apply.* for one routine. The board's last sentence
   goes (designer), and the fixture with it.
-- **12x · *did not answer* has no full stop on the phones.** iOS (`CoachCopy.noAnswer`, `Coach/CoachWire.swift`) and Android
-  (`gym_coach_fault_no_answer`) say *Coach didn’t answer. Try again in a moment* with no full stop; iOS appends `. ` and a
-  detail to it when the server names one (`CoachTransport.swift`). The web's `gym.coach.noAnswer` and 08W.18 end it with a
-  full stop. For the phones' build: the full stop, with any detail joined after it.
+- **12x · iOS doubles the full stop before a server's detail.** Both phones end *Coach didn’t answer. Try again in a
+  moment.* with its full stop, as the web and 08W.18 do. iOS's Connected log joins a detail the server names after it
+  with `. ` (`CoachTransport.swift`), so a refusal with a detail and no error of its own reads *…in a moment.. <detail>*.
+  For the phones' build: the detail joined after the one full stop.
 - **12y · The iPhone's *Coach, no seat* has no iOS board.** When the pass door answers `unauthenticated`, or
   `anonymous_ai_unavailable` to a phone signed out, the iPhone says 08.58's words, *Coach needs your workout log. Please
   sign in.*, over **Sign in**, in the centred notice of Coach's other refusals (`CoachTurnRefusal`,
