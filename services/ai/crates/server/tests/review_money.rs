@@ -1508,3 +1508,204 @@ async fn an_answer_past_its_kept_bound_settles_from_its_usage_and_is_reported_bu
         )
     );
 }
+
+#[tokio::test]
+async fn a_tool_call_the_next_request_would_refuse_reaches_no_caller_settles_from_its_usage_and_is_reported_but_never_counted_against_the_provider()
+ {
+    let logs = Captured::new(Keep::EveryLine);
+    let _capturing = logs.start();
+    let db = Database::new().await;
+    let event = |data: Value| {
+        format!(
+            "event: {}\ndata: {data}\n\n",
+            data["type"].as_str().unwrap()
+        )
+    };
+    let nested = |levels: usize| (1..levels).fold(json!({}), |inner, _| json!({"a": inner}));
+    let answer = |id: &str, name: &str, started: Value, partial: String| {
+        [
+            event(json!({"type":"message_start","message":{"role":"assistant","content":[],"usage":{"input_tokens":10,"output_tokens":1}}})),
+            event(json!({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":id,"name":name,"input":started}})),
+            event(json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":partial}})),
+            event(json!({"type":"content_block_stop","index":0})),
+            event(json!({"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":20}})),
+            event(json!({"type":"message_stop"})),
+        ]
+        .concat()
+    };
+    let cases = [
+        (
+            "tool_depth",
+            answer(
+                "toolu_deep",
+                "list_notes",
+                json!({}),
+                nested(200).to_string(),
+            ),
+        ),
+        (
+            "tool_depth",
+            answer("toolu_deep", "list_notes", nested(200), String::new()),
+        ),
+        (
+            "tool_id_length",
+            answer(&"L".repeat(200), "list_notes", json!({}), "{}".into()),
+        ),
+        (
+            "tool_name",
+            answer("toolu_name", "gym.list_notes", json!({}), "{}".into()),
+        ),
+    ];
+    let answers = Arc::new(std::sync::Mutex::new(
+        cases
+            .iter()
+            .map(|(_, answer)| answer.clone())
+            .collect::<std::collections::VecDeque<_>>(),
+    ));
+    let router =
+        Router::new()
+            .route(
+                "/v1/messages/count_tokens",
+                post(|| async { Json(json!({"input_tokens":10})) }),
+            )
+            .route(
+                "/v1/messages",
+                post(move || {
+                    let answer = answers.lock().unwrap().pop_front().unwrap();
+                    async move {
+                        ([(header::CONTENT_TYPE, "text/event-stream")], answer).into_response()
+                    }
+                }),
+            );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let provider = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let service = service(&db, None, Some(format!("http://{address}"))).await;
+    let mut streams = vec![];
+    for index in 0..cases.len() {
+        let response = tower::ServiceExt::oneshot(
+            public_router(service.clone()),
+            axum::http::Request::put(format!("/v1/calls/review_undeliverable_tool_call_{index}/text"))
+                .header(
+                    header::AUTHORIZATION,
+                    format!("Bearer {}", pass(&format!("tool_call_{index}"))),
+                )
+                .body(Body::from(
+                    json!({"model":"small","messages":[{"role":"user","parts":[{"text":"hello"}]}],"output":{"maxTokens":2_000},"cache":false})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+        let body = tokio::time::timeout(
+            CALL_TIMEOUT,
+            axum::body::to_bytes(response.into_body(), 1 << 24),
+        )
+        .await
+        .expect("the answer did not end by its call's deadline")
+        .unwrap();
+        let body = String::from_utf8_lossy(&body).into_owned();
+        streams.push(
+            body.split("\n\n")
+                .filter_map(|frame| {
+                    let name = frame
+                        .lines()
+                        .find_map(|line| line.strip_prefix("event: "))?;
+                    let data = frame.lines().find_map(|line| line.strip_prefix("data: "))?;
+                    Some((
+                        name.to_owned(),
+                        serde_json::from_str::<Value>(data).unwrap()["code"].clone(),
+                    ))
+                })
+                .collect::<Vec<_>>(),
+        );
+    }
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    type Ended = (
+        i64,
+        String,
+        i64,
+        Option<i64>,
+        Option<i64>,
+        Option<i64>,
+        Option<String>,
+        Option<String>,
+    );
+    let calls: Vec<Ended> = sqlx::query_as(
+        "SELECT id, state, reservation, charged, input_tokens, output_tokens, stop, code FROM ai_calls ORDER BY caller_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+    let ended = logs.calls("call.text");
+    let reported = logs
+        .lines("provider.text")
+        .into_iter()
+        .map(|mut line| {
+            let fields = line.as_object_mut().unwrap();
+            fields.remove("timestamp");
+            fields.remove("sentry_event_id");
+            line
+        })
+        .collect::<Vec<_>>();
+    let failing = logs.lines("provider.failing").len();
+    provider.abort();
+    drop(service);
+    db.finish().await;
+    let labels = cases.map(|(label, _)| label);
+    let settled = calls
+        .iter()
+        .map(|(_, state, _, charged, input, output, stop, code)| {
+            (
+                state.clone(),
+                *charged,
+                *input,
+                *output,
+                stop.clone(),
+                code.clone(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        (streams, settled, ended, reported, failing),
+        (
+            vec![
+                vec![
+                    ("started".to_owned(), Value::Null),
+                    ("failed".to_owned(), json!("provider_failed"))
+                ];
+                4
+            ],
+            vec![
+                (
+                    "settled".to_owned(),
+                    Some(110_000),
+                    Some(10),
+                    Some(20),
+                    Some("tool_calls".to_owned()),
+                    Some("provider_failed".to_owned())
+                );
+                4
+            ],
+            calls
+                .iter()
+                .zip(labels)
+                .map(|((id, _, reservation, ..), label)| json!({
+                    "level":"INFO", "message":"call ended", "operation":"call.text",
+                    "product":"ai", "door":"public", "outcome":"settled", "id":id, "label":"other",
+                    "client":"web", "environment":"development", "tier":"one", "provider":"anthropic",
+                    "requested":"small", "served":"small", "code":"provider_failed", "stop":"tool_calls",
+                    "state":"settled", "reservation":reservation, "charged":110_000, "http_status":200,
+                    "failure_kind":"Some(Protocol)", "tool_fault":label, "input":10, "output":20,
+                    "cache_write":0, "cache_write_1h":0, "cache_read":0, "legs":1
+                }))
+                .collect::<Vec<_>>(),
+            labels
+                .map(|label| json!({"level":"ERROR","message":"provider.text failed","operation":"provider.text","code":label}))
+                .to_vec(),
+            0
+        )
+    );
+}

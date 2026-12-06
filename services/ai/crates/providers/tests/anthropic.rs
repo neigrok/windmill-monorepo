@@ -1751,3 +1751,211 @@ async fn a_tool_inputs_parsed_form_fits_the_bytes_its_answer_reserves_and_one_el
         ]
     );
 }
+
+#[tokio::test]
+async fn a_tool_call_the_next_request_would_refuse_never_reaches_the_caller_and_its_answer_fails_from_its_usage()
+ {
+    let event = |data: Value| {
+        format!(
+            "event: {}\ndata: {data}\n\n",
+            data["type"].as_str().unwrap()
+        )
+    };
+    let nested = |levels: usize| (1..levels).fold(json!({}), |inner, _| json!({"a": inner}));
+    let answer = |id: &str, name: &str, started: Value, partial: String| {
+        [
+            event(json!({"type":"message_start","message":{"role":"assistant","content":[],"usage":{"input_tokens":101,"output_tokens":1}}})),
+            event(json!({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_kept","name":"lookup","input":{}}})),
+            event(json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"query\":\"one\"}"}})),
+            event(json!({"type":"content_block_stop","index":0})),
+            event(json!({"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":id,"name":name,"input":started}})),
+            event(json!({"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":partial}})),
+            event(json!({"type":"content_block_stop","index":1})),
+            event(json!({"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}})),
+            event(json!({"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"after"}})),
+            event(json!({"type":"content_block_stop","index":2})),
+            event(json!({"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":44}})),
+            event(json!({"type":"message_stop"})),
+        ]
+        .concat()
+    };
+    let cases = [
+        (
+            "tool_depth",
+            answer("toolu_bad", "lookup", json!({}), nested(59).to_string()),
+        ),
+        (
+            "tool_depth",
+            answer("toolu_bad", "lookup", json!({}), nested(100).to_string()),
+        ),
+        (
+            "tool_depth",
+            answer("toolu_bad", "lookup", json!({}), nested(200).to_string()),
+        ),
+        (
+            "tool_depth",
+            answer("toolu_bad", "lookup", nested(59), String::new()),
+        ),
+        (
+            "tool_depth",
+            answer("toolu_bad", "lookup", nested(200), String::new()),
+        ),
+        (
+            "tool_id_length",
+            answer(&"a".repeat(129), "lookup", json!({}), "{}".into()),
+        ),
+        (
+            "tool_id_length",
+            answer(&"a".repeat(200), "lookup", json!({}), "{}".into()),
+        ),
+        (
+            "tool_id_length",
+            answer("", "lookup", json!({}), "{}".into()),
+        ),
+        (
+            "tool_name",
+            answer("toolu_bad", "list_notes ", json!({}), "{}".into()),
+        ),
+        (
+            "tool_name",
+            answer("toolu_bad", "gym.list_notes", json!({}), "{}".into()),
+        ),
+        ("tool_name", answer("toolu_bad", "", json!({}), "{}".into())),
+        (
+            "tool_name",
+            answer("toolu_bad", &"n".repeat(65), json!({}), "{}".into()),
+        ),
+    ];
+    let fixture = HttpFixture::new(
+        cases
+            .iter()
+            .map(|(_, answer)| (200, answer.clone(), Duration::ZERO))
+            .collect(),
+    )
+    .await;
+    let client = Anthropic::new(
+        &fixture.url,
+        Secret::new("test".into()),
+        CarryKey::new([7; 32]),
+    )
+    .unwrap();
+    let mut ends = vec![];
+    for (label, _) in &cases {
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let outcome = client
+            .run(
+                client.prepare(request(), &profile()).unwrap(),
+                1024,
+                move |event| {
+                    let _ = sender.send(owned(event));
+                },
+            )
+            .await;
+        let mut events = Vec::new();
+        while let Ok((kind, data)) = receiver.try_recv() {
+            events.push((kind, data.get("id").cloned().unwrap_or(data)));
+        }
+        ends.push((
+            *label,
+            events,
+            outcome.usage,
+            outcome.stop,
+            outcome.message.is_some(),
+            outcome
+                .failure
+                .map(|failure| (failure.code, failure.certainty, failure.kind)),
+        ));
+    }
+    assert_eq!(
+        ends,
+        cases
+            .map(|(label, _)| (
+                label,
+                vec![("toolCall", json!("toolu_kept"))],
+                Some(Usage {
+                    input_tokens: 101,
+                    output_tokens: 44,
+                    ..Usage::default()
+                }),
+                Some(Stop::ToolCalls),
+                false,
+                Some((
+                    FailureCode::ProviderFailed,
+                    Certainty::Assumed,
+                    FailureKind::Protocol
+                )),
+            ))
+            .to_vec()
+    );
+}
+
+#[tokio::test]
+async fn a_tool_call_at_every_bound_reaches_the_caller_and_its_echo_is_a_request_the_service_takes()
+{
+    let event = |data: Value| {
+        format!(
+            "event: {}\ndata: {data}\n\n",
+            data["type"].as_str().unwrap()
+        )
+    };
+    let nested = |levels: usize| (1..levels).fold(json!({}), |inner, _| json!({"a": inner}));
+    let (id, name, input) = ("a".repeat(128), "n".repeat(64), nested(58));
+    let answer = [
+        event(json!({"type":"message_start","message":{"role":"assistant","content":[],"usage":{"input_tokens":101,"output_tokens":1}}})),
+        event(json!({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":id,"name":name,"input":{}}})),
+        event(json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":input.to_string()}})),
+        event(json!({"type":"content_block_stop","index":0})),
+        event(json!({"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":44}})),
+        event(json!({"type":"message_stop"})),
+    ]
+    .concat();
+    let fixture = HttpFixture::new(vec![(200, answer, Duration::ZERO)]).await;
+    let client = Anthropic::new(
+        &fixture.url,
+        Secret::new("test".into()),
+        CarryKey::new([7; 32]),
+    )
+    .unwrap();
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    let outcome = client
+        .run(
+            client.prepare(request(), &profile()).unwrap(),
+            1024,
+            move |event| {
+                let _ = sender.send(owned(event));
+            },
+        )
+        .await;
+    assert_eq!(
+        receiver.try_recv().ok(),
+        Some(("toolCall", json!({"id":id,"name":name,"input":input})))
+    );
+    assert!(receiver.try_recv().is_err());
+    assert_eq!(
+        (outcome.stop, outcome.failure.is_none()),
+        (Some(Stop::ToolCalls), true)
+    );
+    let message = serde_json::to_value(outcome.message.unwrap()).unwrap();
+    let echo = |message: Value| {
+        let mut body = serde_json::to_value(request()).unwrap();
+        let id = message["parts"][0]["toolCall"]["id"].clone();
+        let messages = body["messages"].as_array_mut().unwrap();
+        messages.push(message);
+        messages.push(json!({"role":"tool","results":[{"id":id,"content":"one","isError":false}]}));
+        TextRequest::parse(&serde_json::to_vec(&body).unwrap())
+    };
+    assert!(echo(message.clone()).is_ok());
+    for (field, past) in [
+        ("input", nested(59)),
+        ("id", json!("a".repeat(129))),
+        ("name", json!("n".repeat(65))),
+        ("name", json!("gym.list_notes")),
+    ] {
+        let mut beyond = message.clone();
+        beyond["parts"][0]["toolCall"][field] = past;
+        assert!(
+            matches!(echo(beyond), Err(ValidationError::InvalidRequest)),
+            "{field}"
+        );
+    }
+}
