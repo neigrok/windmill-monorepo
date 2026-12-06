@@ -436,7 +436,8 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
   - `journal_talk_recovery_waiting`, once a process a reason, while a mark stands, the device is signed in and no
     recovery has begun: the journal's scope not yet whole, or a session the server does not take.
 - Sentry, under static names: `ai-pass`, `ai-call` and, for the live door, `ai-live`, as the AI
-  client reports them; `subscription_read` for a subscription read that failed as no one expects;
+  client reports them, a live socket lost with no last message never among them: the take counts it as a bridge's
+  cause; `subscription_read` for a subscription read that failed as no one expects;
   `journal-talk-access` for a defect at the press that its read has not already reported, and for
   an AI door the client could not read while the backend answered; `journal-talk-capture` for a
   microphone or conversion failure; `journal-talk-save` for a save of a take or a recovery refused or

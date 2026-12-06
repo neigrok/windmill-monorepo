@@ -136,9 +136,10 @@ browser that cannot keep a credential each under its own:
 The default failure reporter uses `telemetry/sentry.js` under static `ai-pass`, `ai-call`, `ai-live` or
 `ai-installation`. Injected telemetry receives that operation and, where one was caught, the error that
 raised it, for the reporter to scrub; for `ai-installation` it also receives what failed, `issue`, `bind`
-or `storage`, and for `ai-live` `wire`, `code`, `refusal`, `transport` or `upgrade` (a live door's upgrade refused twice), which
+or `storage`, and for `ai-live` `wire`, `code`, `refusal` or `upgrade` (a live door's upgrade refused twice), which
 the default reporter sends as the tag
-`failure_kind`. The page's installation
+`failure_kind`. A live socket lost with no last message is never reported: a browser cannot tell a dropped network
+from another socket error, so it is a loss its caller counts. The page's installation
 reports through the default, once, whichever product asked. A bind refused `unauthenticated`, its
 session having ended meanwhile, or by a server that keeps no installations files no Issue. No reporter
 receives a credential, a header, request, call ID, content or service error text. Expected actionable

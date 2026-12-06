@@ -250,8 +250,9 @@ names, or failed unexpectedly, with `failure_kind`, `door` (`pass`, `allowance` 
 (`call_unknown`, `result_gone`, or `unsaved`) for the take's own steps, `journal-talk-send` (`overflow` for frames the
 bridge could not hold, `malformed` for a send the connection threw on), `journal-talk-capture` (`getUserMedia` for an
 answer no row names, `worklet` for a worklet that would not load, `processor` for one that failed while a take
-listened) and the AI client's `ai-pass`, `ai-call` and `ai-live` (`wire`, `code`, `refusal`, `transport`, or `upgrade`
-for a live door's upgrade refused twice). A refusal the AI service explains is not an Issue. No audio, level, words, page, date, call id, pass or
+listened) and the AI client's `ai-pass`, `ai-call` and `ai-live` (`wire`, `code`, `refusal`, or `upgrade` for a live
+door's upgrade refused twice). A live socket lost with no last message is no Issue: the take counts it as `bridge_<n>`
+`transport`, as the iPhone counts a dropped network. A refusal the AI service explains is not an Issue. No audio, level, words, page, date, call id, pass or
 allowance amount is reported.
 
 Gym engine writes emit `gym_action` through the first-party events intake with only `operation`

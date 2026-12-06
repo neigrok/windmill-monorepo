@@ -217,14 +217,13 @@ export class AiLiveConnection {
   }
 
   // The socket closed without a last message: cleanly, `closed`; with an error, `offline` where the browser knows it has no connection, else
-  // `transport`, which is reported.
+  // `transport`. None is reported: a browser cannot tell a dropped network from another socket error, and the iPhone reports no dropped
+  // network, so each is a loss its caller counts.
   closed(event) {
     if (this.last !== null) return;
     const failed = this.errored || event?.wasClean === false;
     if (failed && globalThis.navigator?.onLine === false) return this.finish({ type: 'lost', loss: 'offline' });
-    if (!failed) return this.finish({ type: 'lost', loss: 'closed' });
-    this.report('transport');
-    return this.finish({ type: 'lost', loss: 'transport' });
+    return this.finish({ type: 'lost', loss: failed ? 'transport' : 'closed' });
   }
 
   finish(message) {

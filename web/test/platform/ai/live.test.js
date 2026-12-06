@@ -93,7 +93,9 @@ test('a first message that is not this session\'s started, or that charged somet
   }
 });
 
-test('a connection lost before its first message is dropped, and one after is lost to every reader', async () => {
+// A browser cannot tell a dropped network from another socket error, so a socket lost with no last message is a loss its caller
+// counts, never a report: the iPhone reports none of a dropped network either.
+test('a connection lost before its first message is dropped, and one after is lost to every reader, and neither is reported', async () => {
   const before = opened();
   before.socket.drops();
   assert.deepEqual(await before.connection.opening, { kind: 'dropped', loss: 'closed' });
@@ -104,7 +106,7 @@ test('a connection lost before its first message is dropped, and one after is lo
   after.socket.drops({ error: true });
   assert.deepEqual(await reading, { type: 'lost', loss: 'transport' });
   assert.deepEqual(await after.connection.next(), { type: 'lost', loss: 'transport' });
-  assert.deepEqual(after.reports, ['transport']);
+  assert.deepEqual([before.reports, after.reports], [[], []]);
 });
 
 test('the last message ends the connection: an unknown code and a defect are reported, a second started reaches the reader', async () => {
