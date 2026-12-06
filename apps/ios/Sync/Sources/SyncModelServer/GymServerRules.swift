@@ -9,6 +9,100 @@ public struct GymServerRules: ServerRules {
   static let writerTerminal: Set<JSON> = ["completed", "declined", "failed", "stopped"]
   static let coachRegisters: Set<String> = ["replica", "state", "truncated", "receipt", "calls"]
   static let finalRegisters: Set<String> = ["state", "text", "receipt", "calls"]
+  // The shapes a Coach message's calls and receipt take, as every client writes them:
+  // packages/api-contract/gym/domain/coach-message.schema.json, which GymServerRulesTests holds this copy to.
+  static let coachMessageShapes = ShapeSchema(try! JSON(parsing: Array(#"""
+    {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "title": "The calls and receipt of a gym Coach message",
+      "type": "object",
+      "properties": {
+        "calls": {
+          "type": "array",
+          "items": { "anyOf": [{ "$ref": "#/$defs/servedCall" }, { "$ref": "#/$defs/countedCall" }] }
+        },
+        "receipt": {
+          "type": "object",
+          "required": ["read", "results"],
+          "additionalProperties": false,
+          "properties": {
+            "read": { "$ref": "#/$defs/tally" },
+            "results": { "$ref": "#/$defs/records" },
+            "truncated": { "enum": [true] }
+          }
+        }
+      },
+      "$defs": {
+        "servedCall": {
+          "type": "object",
+          "required": ["callId", "name", "outcome", "created", "read"],
+          "additionalProperties": false,
+          "properties": {
+            "callId": { "type": "string" },
+            "name": { "type": "string" },
+            "input": {},
+            "outcome": { "$ref": "#/$defs/outcome" },
+            "created": { "$ref": "#/$defs/records" },
+            "read": { "$ref": "#/$defs/served" },
+            "round": { "$ref": "#/$defs/round" }
+          }
+        },
+        "countedCall": {
+          "type": "object",
+          "required": ["callId", "name", "outcome", "created", "read", "readTruncated"],
+          "additionalProperties": false,
+          "properties": {
+            "callId": { "type": "string" },
+            "name": { "type": "string" },
+            "input": {},
+            "outcome": { "$ref": "#/$defs/outcome" },
+            "created": { "$ref": "#/$defs/records" },
+            "read": { "$ref": "#/$defs/tally" },
+            "readTruncated": { "enum": [true] },
+            "round": { "$ref": "#/$defs/round" }
+          }
+        },
+        "outcome": {
+          "enum": ["ok", "not-offered", "seat-required", "invalid-input", "invalid-arguments", "refused", "load-floor", "result-too-large", "coach-turn-volume"]
+        },
+        "records": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["t", "id"],
+            "additionalProperties": false,
+            "properties": {
+              "t": { "enum": ["routine", "exercise", "note", "proposal", "workoutProposal"] },
+              "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" }
+            }
+          }
+        },
+        "served": {
+          "type": "object",
+          "required": ["sessions", "sets", "weeks"],
+          "additionalProperties": false,
+          "properties": {
+            "sessions": { "type": "array", "items": { "$ref": "#/$defs/logId" } },
+            "sets": { "type": "array", "items": { "$ref": "#/$defs/logId" } },
+            "weeks": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 } }
+          }
+        },
+        "tally": {
+          "type": "object",
+          "required": ["sets", "sessions", "weeks"],
+          "additionalProperties": false,
+          "properties": {
+            "sets": { "$ref": "#/$defs/count" },
+            "sessions": { "$ref": "#/$defs/count" },
+            "weeks": { "$ref": "#/$defs/count" }
+          }
+        },
+        "logId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$" },
+        "count": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+        "round": { "type": "string", "pattern": "^[A-Za-z0-9_-]{22}$" }
+      }
+    }
+    """#.utf8)))
 
   public init() {}
 
@@ -518,16 +612,20 @@ public struct GymServerRules: ServerRules {
         }
       case "message":
         guard row.isAlive else { continue }
-        let written = Set(context.deltas.filter { $0.key == row.key }.flatMap(\.fields.keys))
+        var written = JSON.Object()
+        for delta in context.deltas where delta.key == row.key {
+          for (field, register) in delta.fields { written[field] = register.value }
+        }
         if created, unset(row, "role") || unset(row, "at") { throw Refusal(.invalid) }
         if value(row, "role") == "lifter" {
-          if !written.isDisjoint(with: Self.coachRegisters) { throw Refusal(.invalid) }
+          if !Self.coachRegisters.isDisjoint(with: written.keys) { throw Refusal(.invalid) }
           if (value(row, "text")?.stringValue ?? "").utf8.count > Self.maxQuestionBytes { throw Refusal(.invalid) }
         } else if created, unset(row, "replica") {
           throw Refusal(.invalid)
         }
+        if !Self.coachMessageShapes.admits(.object(written)) { throw Refusal(.invalid) }
         let ended = change.before.isAlive && Self.writerTerminal.contains(value(before, "state") ?? .null)
-        if ended, !written.isDisjoint(with: Self.finalRegisters) { throw refuse("message-final") }
+        if ended, !Self.finalRegisters.isDisjoint(with: written.keys) { throw refuse("message-final") }
       case "proposal":
         guard created else { continue }
         if context.origin.isReplica {

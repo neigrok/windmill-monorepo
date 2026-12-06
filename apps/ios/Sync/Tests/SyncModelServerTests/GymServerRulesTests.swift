@@ -1,3 +1,4 @@
+import Foundation
 import SyncCore
 import SyncTesting
 import Testing
@@ -167,6 +168,13 @@ struct GymServerRulesTests {
   ])
   func utcDatesUseEpochMilliseconds(_ ms: Int64, _ day: String) {
     #expect(GymServerRules().utcDay(ms) == day)
+  }
+
+  // The model server's copy of a Coach message's shapes is the contract's file, which the backend embeds and the reference
+  // reads.
+  @Test func theCoachMessageShapesAreTheContractsFile() throws {
+    let file = try Corpus.root().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("gym/domain/coach-message.schema.json")
+    #expect(GymServerRules.coachMessageShapes.json == (try JSON(parsing: [UInt8](Data(contentsOf: file)))))
   }
 
   func vector(_ name: String) throws -> CorpusVector {
