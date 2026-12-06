@@ -90,6 +90,8 @@ struct CoachConversationTests {
       result = try corpus.decision(of: EndTurn(try f.ref("message", CoachMessage.self), state: try #require(MessageState(rawValue: try f.string("state"))),
                                                text: try f.optionalString("text"), truncated: try f.bool("truncated", default: false)), vector,
                                    result: { _ in .null }, refusal: \.form)
+    case "FailTurn":
+      result = try corpus.decision(of: FailTurn(try f.ref("message", CoachMessage.self)), vector, result: { _ in .null }, refusal: \.form)
     case "BeginRound":
       result = try corpus.decision(of: BeginRound(message: try f.ref("message", CoachMessage.self), callId: try f.string("callId"),
                                                   bytesBefore: try f.int("bytesBefore")), vector, result: { _ in .null }, refusal: \.form)
@@ -102,6 +104,15 @@ struct CoachConversationTests {
                                    input: try input.member("call").member("input"))
       result = try corpus.decision(of: RunAbility(request, on: try f.ref("message", CoachMessage.self), seat: try f.string("seat") == "anon" ? .anon : .bound,
                                                   appBaseUrl: "https://windmill.works"), vector, result: CoachAbilitiesTests.form, refusal: \.form)
+    case "RecordShareCall":
+      let call = try Fields(try input.member("call"))
+      let request = AbilityRequest(round: try call.optionalString("round"), callId: try call.string("callId"), name: try call.string("name"),
+                                   input: try input.member("call").member("input"))
+      let outcome = try input.member("outcome")
+      let answered = try outcome["result"].map { AbilityOutcome.result(jcs: $0.jcs, sha256: SHA256Hex.of($0.jcs)) }
+        ?? .refused(try #require(AbilityRefusal(rawValue: try outcome.member("refused").asString())))
+      result = try corpus.decision(of: RecordShareCall(request, on: try f.ref("message", CoachMessage.self), answered: answered), vector,
+                                   result: CoachAbilitiesTests.form, refusal: \.form)
     case "RecoverMark":
       result = try corpus.decision(of: RecoverMark(), vector, result: { mark in
         ["turnId": mark.turnId?.json ?? .null, "callId": .of(mark.callId), "textBytesBeforeRound": JSON(mark.textBytesBeforeRound)]
@@ -120,6 +131,9 @@ struct CoachConversationTests {
       let recorded = message.recorded(try AbilityCall(json: try input.member("call")))
       if let recorded { message.calls.append(recorded) }
       result = ["recorded": recorded?.json ?? .null, "callsBytes": JSON(message.callsBytes)]
+    case "CoachRules.held":
+      let held = CoachRules.held(try f.string("answer"))
+      result = ["held": .string(held.text), "truncated": .bool(held.truncated)]
     case "ReadServed.week":
       result = ["week": JSON(ReadServed.week(of: try f.instant("at")))]
     case let name:
@@ -244,22 +258,40 @@ struct CoachConversationTests {
     #expect(try a.stored(CoachMessage.self).first { $0.id == photo.lifter }?.pictures == [picture])
   }
 
-  // An answer past the text's bound is held cut at it, between two characters: as it streams, and at its end, which says
-  // `truncated` in the state the turn would have ended in. An answer at the bound is held whole.
+  // An answer past the text's bound is held cut at it, between two characters, and `truncated` in the write that first
+  // holds it cut; the turn ends `truncated` in the state it would have ended in.
   @Test func anAnswerPastItsBoundIsHeldCutBetweenTwoCharacters() throws {
     let a = Self.phone()
     let turn = try Self.open(a)
     let long = String(repeating: "a", count: CoachRules.text.max - 1) + "éb"
     #expect(committed(try a.runner.run(StreamTurnText(message: turn.coach, text: long))) != nil)
-    let streamed = try Self.coachMessage(a, turn).text
-    #expect(streamed.utf8.count == CoachRules.text.max - 1 && streamed.allSatisfy { $0 == "a" })
+    let streamed = try Self.coachMessage(a, turn)
+    #expect([streamed.text.utf8.count, streamed.text.count { $0 != "a" }] == [CoachRules.text.max - 1, 0] && streamed.truncated)
     #expect(unchanged(try a.runner.run(StreamTurnText(message: turn.coach, text: long + "c"))) != nil)
     #expect(committed(try a.runner.run(EndTurn(turn.coach, state: .declined, text: long + "c"))) != nil)
     let ended = try Self.coachMessage(a, turn)
-    #expect([ended.state.rawValue, String(ended.truncated), String(ended.text == streamed)] == ["declined", "true", "true"])
+    #expect([ended.state.rawValue, String(ended.truncated), String(ended.text == streamed.text)] == ["declined", "true", "true"])
     #expect(try a.runner.read(Gym.scope) { [try $0.device(Mark.turnKey), try $0.device(Mark.roundKey)] } == [nil, nil])
-    let exact = String(repeating: "a", count: CoachRules.text.max - 2) + "é"
-    #expect(CoachRules.held(exact).utf8.count == CoachRules.text.max)
+  }
+
+  // A text cut while it streamed stays `truncated` however its turn ends: from the text its record holds, as a recovery
+  // whose round cannot be read ends it, or by the next question while the mark still names it.
+  @Test(arguments: ["recovered", "asked again"])
+  func aTextCutWhileItStreamedEndsTruncated(_ ending: String) throws {
+    let a = Self.phone()
+    let turn = try Self.open(a)
+    #expect(committed(try a.runner.run(StreamTurnText(message: turn.coach, text: String(repeating: "a", count: CoachRules.text.max) + "b"))) != nil)
+    let streamed = try Self.coachMessage(a, turn)
+    if ending == "recovered" {
+      #expect(committed(try a.runner.run(BeginRound(message: turn.coach, callId: String(repeating: "A", count: 22),
+                                                    bytesBefore: streamed.text.utf8.count))) != nil)
+      #expect(committed(try a.runner.run(EndTurn(turn.coach, state: .interrupted, text: streamed.text))) != nil)
+    } else {
+      _ = try Self.open(a, "Again?")
+    }
+    let ended = try Self.coachMessage(a, turn)
+    #expect([ended.state.rawValue, String(ended.text.utf8.count), String(ended.truncated)] == ["interrupted", String(CoachRules.text.max), "true"],
+            "\(ending)")
   }
 
   // A turn whose own end its record refused ends `failed` all the same: its state alone, the text it holds kept, with the
@@ -275,6 +307,20 @@ struct CoachConversationTests {
     #expect(try a.runner.read(Gym.scope) { [try $0.device(Mark.turnKey), try $0.device(Mark.roundKey)] } == [nil, nil])
     #expect(unchanged(try a.runner.run(FailTurn(turn.coach))) != nil)
     #expect(try a.runner.run(FailTurn(turn.lifter)).refusal == .gone(turn.lifter.ref, .predicted))
+  }
+
+  // The next question fails a turn the mark names whose calls this build cannot read, as `FailTurn` fails it, its state
+  // alone: no receipt is derived from calls it cannot read.
+  @Test func theNextQuestionFailsAMarkedTurnWhoseCallsDoNotRead() throws {
+    let unreadable = try #require(try Contract.vectors("gym/domain/coach-conversation-actions.json")
+      .first { $0.name == "a turn whose calls this build cannot read fails, its state alone" })
+    var input = try unreadable.input.asObject()
+    input["ids"] = ["thread00000002", "lifter00000002", "coach000000002"]
+    let vector = Vector(file: unreadable.file, name: "the next question", input: .object(input), expect: .null)
+    let decision = try ProductCorpus(CoachRules.book).decision(of: OpenTurn(question: "Again?"), vector,
+                                                              result: { $0.coach.json }, refusal: \.form)
+    let changes = try decision.member("decision").member("write").member("gesture").member("changes").asArray()
+    #expect(changes.filter { $0["id"] == "coach000000001" } == [["op": "update", "t": "message", "id": "coach000000001", "f": ["state": "failed"]]])
   }
 
   // The write lands under the id its turn seeds, whatever the model named (G-7), in one gesture with its record.

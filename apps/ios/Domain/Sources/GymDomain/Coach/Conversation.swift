@@ -224,18 +224,18 @@ public enum CoachRules {
     .local(question, subject: CoachMessage.type),
   ])
 
-  // An answer as a Coach message's text holds it: whole within the text's bound, otherwise cut at the bound between two
-  // characters.
-  public static func held(_ answer: String) -> String {
-    guard answer.utf8.count > text.max else { return answer }
+  // The text a Coach message holds of an answer: every U+0000 removed, the one thing of an answer the text's rule refuses
+  // beside its length, then whole within the text's bound or cut at the last boundary between two Unicode scalars within
+  // it, and `truncated` when the bound cut it.
+  public static func held(_ answer: String) -> (text: String, truncated: Bool) {
     var kept = String.UnicodeScalarView()
     var bytes = 0
-    for scalar in answer.unicodeScalars {
+    for scalar in answer.unicodeScalars where scalar != "\u{0}" {
       bytes += UTF8.width(scalar)
-      guard bytes <= text.max else { break }
+      guard bytes <= text.max else { return (String(kept), true) }
       kept.append(scalar)
     }
-    return String(kept)
+    return (String(kept), false)
   }
 
   static func within(_ json: JSON, bytes: Int, rule: String, at path: Path) throws(Violation) {
@@ -471,12 +471,11 @@ public struct AbilityCall: Equatable, Sendable {
                                  "readTruncated": truncated])
   }
 
+  // A call as its record reads back; an outcome this build does not know is a refusal the gate admitted, `refused`.
   public init(json: JSON) throws(DecodeError) {
     let f = try Fields(json)
     let outcome = try f.string("outcome")
-    guard let ended = outcome == "ok" ? Outcome.ok : AbilityRefusal(rawValue: outcome).map(Outcome.refused) else {
-      throw DecodeError(type: CoachMessage.type, field: "calls.outcome", reason: "not an outcome")
-    }
+    let ended = outcome == "ok" ? Outcome.ok : .refused(AbilityRefusal(rawValue: outcome) ?? .refused)
     let round = try f.optionalString("round")
     if let round, !CallIdentity.names(round: round) { throw DecodeError(type: CoachMessage.type, field: "calls.round", reason: "not a round") }
     let refs = try RecordRef.list(f.json("created"), at: "calls.created")

@@ -98,7 +98,8 @@ extension CoachMessage {
 
 // Coach §4.1 step 2: in one transaction, the lifter's message and the running Coach message, a new conversation when
 // none is named, and the device's `runningTurn` row. A turn the mark still names, while its writer has not ended it, ends
-// `interrupted` in the same transaction: the mark lets go of a turn only by its end (Coach engine §5).
+// `interrupted` in the same transaction, or `failed` as `FailTurn` fails it when this build cannot read its calls or
+// receipt: the mark lets go of a turn only by its end (Coach engine §5).
 public struct OpenTurn: Action {
   public struct Turn: Sendable, Equatable {
     public let thread: ID<CoachThread>
@@ -150,7 +151,11 @@ public struct OpenTurn: Action {
     plan.create(try Valid(CoachMessage(id: turn.coach, threadId: threadId, role: .coach, replica: loaded.replica, at: loaded.moment.now),
                           at: loaded.moment))
     if let marked = loaded.marked, marked.writersOwn(replica: loaded.replica, mark: loaded.mark) {
-      try EndTurn.write(&plan, marked, state: .interrupted, text: nil, truncated: false, at: loaded.moment)
+      if marked.malformed {
+        try FailTurn.write(&plan, marked, at: loaded.moment)
+      } else {
+        try EndTurn.write(&plan, marked, state: .interrupted, text: nil, truncated: false, at: loaded.moment)
+      }
     }
     if loaded.mark.callId != nil || loaded.mark.roundIsStale { plan.device(Mark.roundKey, nil) }
     plan.device(Mark.turnKey, turn.coach.json)
@@ -158,8 +163,9 @@ public struct OpenTurn: Action {
   }
 }
 
-// The answer's text as it streams (Coach §4.3): the Coach message takes the text so far, cut at its bound, while it is this
-// replica's to write; a message its writer ended, or another replica's, takes nothing.
+// The answer's text as it streams (Coach §4.3): the Coach message takes the text so far as it holds an answer, and
+// `truncated` in the write that first holds it cut, never false, while it is this replica's to write; a message its writer
+// ended, or another replica's, takes nothing.
 public struct StreamTurnText: Action {
   public typealias Loaded = (message: CoachMessage?, replica: String, moment: Moment, mark: Mark)
 
@@ -178,12 +184,18 @@ public struct StreamTurnText: Action {
   }
 
   public func decide(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
-    guard var streaming = loaded.message, streaming.role == .coach else { return .refuse(.gone(message.ref, .predicted)) }
+    guard let stored = loaded.message, stored.role == .coach else { return .refuse(.gone(message.ref, .predicted)) }
+    guard stored.writersOwn(replica: loaded.replica, mark: loaded.mark) else { return .unchanged(()) }
     let held = CoachRules.held(text)
-    guard streaming.writersOwn(replica: loaded.replica, mark: loaded.mark), streaming.text != held else { return .unchanged(()) }
-    streaming.text = held
+    var streaming = stored
+    streaming.text = held.text
+    streaming.truncated = stored.truncated || held.truncated
+    var written: [String] = []
+    if streaming.text != stored.text { written.append("text") }
+    if streaming.truncated != stored.truncated { written.append("truncated") }
+    guard !written.isEmpty else { return .unchanged(()) }
     var plan = Plan()
-    plan.update(try Valid(streaming, fields: ["text"], at: loaded.moment), fields: ["text"])
+    plan.update(try Valid(streaming, fields: written, at: loaded.moment), fields: written)
     return .write(plan)
   }
 }
@@ -215,7 +227,7 @@ public struct BeginRound: Action {
   public func decide(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
     guard let running = loaded.message, running.role == .coach else { return .refuse(.gone(message.ref, .predicted)) }
     guard running.writersOwn(replica: loaded.replica, mark: loaded.mark), loaded.mark.names(message) else {
-      return .refuse(.other(Refused(Gym.Codes.messageFinal, subject: message.ref, path: .predicted)))
+      return .refuse(.messageFinal(message))
     }
     if loaded.mark.callId == callId && loaded.mark.textBytesBeforeRound == bytesBefore { return .unchanged(()) }
     var plan = Plan()
@@ -226,9 +238,11 @@ public struct BeginRound: Action {
 
 // MARK: - A turn's end
 
-// Coach §4.4 and §4.5: the Coach message's terminal state, its answer and the receipt its calls derive, in one
-// transaction, with the mark cleared unless it names another turn. A turn a writer already ended is final. An answer past
-// the text's bound ends cut at it and `truncated`, in the state it would have ended in.
+// Coach §4.4 and §4.5: the Coach message's terminal state, its answer as it holds one and the receipt its calls derive, in
+// one transaction, with the mark cleared unless it names another turn. A turn a writer already ended is final. An answer
+// past the text's bound ends cut at it and `truncated`, in the state it would have ended in, and a message that holds
+// `truncated` keeps it. A receipt derives from calls the message can read, so a message whose calls or receipt this build
+// cannot read takes no end but `FailTurn`'s.
 public struct EndTurn: Action {
   public typealias Loaded = (message: CoachMessage?, moment: Moment, mark: Mark)
 
@@ -254,6 +268,7 @@ public struct EndTurn: Action {
   public func decide(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
     guard let ended = loaded.message, ended.role == .coach else { return .refuse(.gone(message.ref, .predicted)) }
     if ended.state.isWritersTerminal { return .unchanged(()) }
+    if ended.malformed { return .refuse(.messageUnreadable(message)) }
     var plan = Plan()
     try Self.write(&plan, ended, state: state, text: text, truncated: truncated, at: loaded.moment)
     loaded.mark.release(&plan, of: message)
@@ -265,17 +280,17 @@ public struct EndTurn: Action {
     var ended = message
     ended.state = state
     let held = text.map(CoachRules.held)
-    if let held { ended.text = held }
-    ended.truncated = truncated || held != text
+    if let held { ended.text = held.text }
+    ended.truncated = message.truncated || truncated || held?.truncated == true
     ended.receipt = CoachMessage.Receipt(of: ended.calls)
     let written = ["state", "text", "receipt", "truncated"]
     plan.update(try Valid(ended, fields: written, at: moment), fields: written)
   }
 }
 
-// A turn whose own end its record refused ends `failed` all the same: its state alone, which no rule refuses, with the mark
-// cleared unless it names another turn, so no turn stays running because a write of its own was refused. A turn its writer
-// already ended is final.
+// A turn whose own end its record refused ends `failed` all the same: its state alone, which no rule refuses and which
+// reads none of its calls, with the mark cleared unless it names another turn, so no turn stays running because a write of
+// its own was refused. A turn its writer already ended is final.
 public struct FailTurn: Action {
   public typealias Loaded = (message: CoachMessage?, moment: Moment, mark: Mark)
 
@@ -292,13 +307,18 @@ public struct FailTurn: Action {
   }
 
   public func decide(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
-    guard var failed = loaded.message, failed.role == .coach else { return .refuse(.gone(message.ref, .predicted)) }
-    if failed.state.isWritersTerminal { return .unchanged(()) }
-    failed.state = .failed
+    guard let running = loaded.message, running.role == .coach else { return .refuse(.gone(message.ref, .predicted)) }
+    if running.state.isWritersTerminal { return .unchanged(()) }
     var plan = Plan()
-    plan.update(try Valid(failed, fields: ["state"], at: loaded.moment), fields: ["state"])
+    try Self.write(&plan, running, at: loaded.moment)
     loaded.mark.release(&plan, of: message)
     return .write(plan)
+  }
+
+  static func write(_ plan: inout Plan, _ message: CoachMessage, at moment: Moment) throws(Violation) {
+    var failed = message
+    failed.state = .failed
+    plan.update(try Valid(failed, fields: ["state"], at: moment), fields: ["state"])
   }
 }
 
@@ -420,5 +440,17 @@ extension Plan {
     let kept = messages.flatMap(\.pictures).filter(\.localOnly).map(\.id)
     for id in kept { device(Picture.rowKey(id), nil) }
     return kept
+  }
+}
+
+// What a Coach message refuses a write of its turn with, beside its record gone: the message its writer ended, or another
+// replica's, and the message whose calls or receipt this build cannot read, which no write may build on.
+extension GymRefusal {
+  static func messageFinal(_ message: ID<CoachMessage>) -> GymRefusal {
+    .other(Refused(Gym.Codes.messageFinal, subject: message.ref, path: .predicted))
+  }
+
+  static func messageUnreadable(_ message: ID<CoachMessage>) -> GymRefusal {
+    .other(Refused("coach-message-unreadable", subject: message.ref, path: .predicted))
   }
 }
