@@ -262,7 +262,7 @@ struct SeedConversation: Action {
     plan.create(try Valid(CoachThread(id: id, title: title), at: loaded.moment))
     plan.create(try Valid(CoachMessage(id: ids.mint(CoachMessage.self), threadId: id, role: .lifter, text: title, at: at), at: loaded.moment))
     plan.create(try Valid(CoachMessage(id: ids.mint(CoachMessage.self), threadId: id, role: .coach, replica: replica ?? loaded.replica, text: answer,
-                                       state: state, receipt: state.isTerminal ? Receipt(of: calls) : nil, calls: calls,
+                                       state: state, receipt: state.isTerminal ? CoachMessage.Receipt(of: calls) : nil, calls: calls,
                                        at: Instant(ms: at.ms + 60_000)), at: loaded.moment))
     return .write(plan)
   }

@@ -41,7 +41,7 @@ struct CoachConversationTests {
                            read: .ids(served))
     let counted = AbilityCall(callId: "call-2", name: "get_session", input: nil, outcome: .ok, read: .counts(ReadTally(sets: 600, sessions: 1, weeks: 1)))
     let sample = CoachMessage(id: ID("turnAAAAAAAAAAA1"), threadId: ID("thrdAAAAAAAAAAA1"), role: .coach, replica: "rp_00000000000000000000000000000001",
-                              text: "Add 5 kg.", state: .completed, truncated: true, receipt: Receipt(of: [call, counted]), calls: [call, counted],
+                              text: "Add 5 kg.", state: .completed, truncated: true, receipt: CoachMessage.Receipt(of: [call, counted]), calls: [call, counted],
                               pictures: [Picture(id: "picAAAAAAAAAAAA1", mediaType: "image/jpeg", localOnly: true)], at: Self.now)
     try RegistryCheck.entity(CoachMessage.self, sample: sample, book: CoachRules.book, registry: SyncSchema.registry)
     #expect(CoachMessage(id: sample.id, threadId: sample.threadId, role: .lifter, text: "How heavy today?", at: Self.now).fields.keys.sorted()
@@ -244,6 +244,39 @@ struct CoachConversationTests {
     #expect(try a.stored(CoachMessage.self).first { $0.id == photo.lifter }?.pictures == [picture])
   }
 
+  // An answer past the text's bound is held cut at it, between two characters: as it streams, and at its end, which says
+  // `truncated` in the state the turn would have ended in. An answer at the bound is held whole.
+  @Test func anAnswerPastItsBoundIsHeldCutBetweenTwoCharacters() throws {
+    let a = Self.phone()
+    let turn = try Self.open(a)
+    let long = String(repeating: "a", count: CoachRules.text.max - 1) + "éb"
+    #expect(committed(try a.runner.run(StreamTurnText(message: turn.coach, text: long))) != nil)
+    let streamed = try Self.coachMessage(a, turn).text
+    #expect(streamed.utf8.count == CoachRules.text.max - 1 && streamed.allSatisfy { $0 == "a" })
+    #expect(unchanged(try a.runner.run(StreamTurnText(message: turn.coach, text: long + "c"))) != nil)
+    #expect(committed(try a.runner.run(EndTurn(turn.coach, state: .declined, text: long + "c"))) != nil)
+    let ended = try Self.coachMessage(a, turn)
+    #expect([ended.state.rawValue, String(ended.truncated), String(ended.text == streamed)] == ["declined", "true", "true"])
+    #expect(try a.runner.read(Gym.scope) { [try $0.device(Mark.turnKey), try $0.device(Mark.roundKey)] } == [nil, nil])
+    let exact = String(repeating: "a", count: CoachRules.text.max - 2) + "é"
+    #expect(CoachRules.held(exact).utf8.count == CoachRules.text.max)
+  }
+
+  // A turn whose own end its record refused ends `failed` all the same: its state alone, the text it holds kept, with the
+  // mark cleared. A turn its writer ended is final, and a message no turn writes is refused gone.
+  @Test func aTurnFailedAloneKeepsItsTextAndLetsGoOfTheMark() throws {
+    let a = Self.phone()
+    let turn = try Self.open(a)
+    #expect(committed(try a.runner.run(StreamTurnText(message: turn.coach, text: "Half"))) != nil)
+    #expect(committed(try a.runner.run(BeginRound(message: turn.coach, callId: String(repeating: "A", count: 22), bytesBefore: 4))) != nil)
+    #expect(committed(try a.runner.run(FailTurn(turn.coach))) != nil)
+    let failed = try Self.coachMessage(a, turn)
+    #expect([failed.state.rawValue, failed.text, failed.receipt == nil ? "no receipt" : "receipt"] == ["failed", "Half", "no receipt"])
+    #expect(try a.runner.read(Gym.scope) { [try $0.device(Mark.turnKey), try $0.device(Mark.roundKey)] } == [nil, nil])
+    #expect(unchanged(try a.runner.run(FailTurn(turn.coach))) != nil)
+    #expect(try a.runner.run(FailTurn(turn.lifter)).refusal == .gone(turn.lifter.ref, .predicted))
+  }
+
   // The write lands under the id its turn seeds, whatever the model named (G-7), in one gesture with its record.
   @Test func aWriteAndItsRecordLandInOneGesture() throws {
     let a = Self.phone()
@@ -282,7 +315,7 @@ struct CoachConversationTests {
     let calls = try Self.coachMessage(a, turn).calls
     #expect(calls.map(\.outcome) == [.refused(.refused), .refused(.invalidInput), .refused(.notOffered), .refused(.notOffered), .refused(.seatRequired)])
     #expect(calls.map { $0.input == nil } == [false, true, true, true, true])
-    #expect(Receipt(of: calls).json == ["read": ["sets": 0, "sessions": 0, "weeks": 0], "results": []])
+    #expect(CoachMessage.Receipt(of: calls).json == ["read": ["sets": 0, "sessions": 0, "weeks": 0], "results": []])
   }
 
   // The receipt counts by identity, and a call's record holds only the identities no earlier call of the turn holds.
@@ -304,14 +337,14 @@ struct CoachConversationTests {
     var once = ReadServed()
     once.saw(session: session)
     #expect(calls.map(\.read) == [.ids(.none), .ids(.none), .ids(once), .ids(.none)])
-    #expect(Receipt(of: calls).json
+    #expect(CoachMessage.Receipt(of: calls).json
       == ["read": ["sets": 0, "sessions": 1, "weeks": 1], "results": [["t": "note", "id": id]]])
     var served = ReadServed()
     served.saw(week: 1_799_452_800_000)
     served.saw(week: 1_798_848_000_000)
     served.saw(week: 1_799_452_800_000)
     let twice = AbilityCall(callId: "x", name: "get_stats", input: nil, outcome: .ok, read: .ids(served))
-    #expect(Receipt(of: [twice, twice]).json == ["read": ["sets": 0, "sessions": 0, "weeks": 2], "results": []])
+    #expect(CoachMessage.Receipt(of: [twice, twice]).json == ["read": ["sets": 0, "sessions": 0, "weeks": 2], "results": []])
     #expect(ReadServed.week(of: Instant(ms: 1_789_740_800_000)) == 1_789_344_000_000)
   }
 
@@ -362,11 +395,11 @@ struct CoachConversationTests {
                                  on: turn.coach, seat: .bound)
     #expect(committed(three) == .refused(.resultTooLarge))
     #expect(try Self.coachMessage(a, turn).calls.last?.read == .ids(.none))
-    #expect(Receipt(of: try Self.coachMessage(a, turn).calls).json == ["read": ["sets": 0, "sessions": 0, "weeks": 0], "results": []])
+    #expect(CoachMessage.Receipt(of: try Self.coachMessage(a, turn).calls).json == ["read": ["sets": 0, "sessions": 0, "weeks": 0], "results": []])
     let one = try executor.run(Self.request("get_session", ["sessionId": sessions[0].id.json, "review": false], callId: "call-3"), on: turn.coach, seat: .bound)
     guard case .result(let jcs, _)? = committed(one) else { Issue.record("one workout of sixty sets is within the bound"); return }
     #expect(jcs.count <= CoachRules.maxResultBytes)
-    #expect(Receipt(of: try Self.coachMessage(a, turn).calls).json == ["read": ["sets": 60, "sessions": 1, "weeks": 1], "results": []])
+    #expect(CoachMessage.Receipt(of: try Self.coachMessage(a, turn).calls).json == ["read": ["sets": 60, "sessions": 1, "weeks": 1], "results": []])
   }
 
   // Coach §9.2 on the calls bound: a read the calls have no room for is recorded as counts alone, never refused, and the
@@ -394,7 +427,7 @@ struct CoachConversationTests {
     #expect(try AbilityCall(json: message.calls[2].json) == message.calls[2])
     let again = AbilityCall(callId: "call-3", name: "get_session", input: ["sessionId": "ses0000000000000"], outcome: .ok, read: .ids(served(0)))
     #expect(message.recorded(again) == again.read(.ids(.none)))
-    #expect(Receipt(of: message.calls).json == ["read": ["sets": 1800, "sessions": 3, "weeks": 3], "results": [], "truncated": true])
+    #expect(CoachMessage.Receipt(of: message.calls).json == ["read": ["sets": 1800, "sessions": 3, "weeks": 3], "results": [], "truncated": true])
   }
 
   static func digits(_ n: Int) -> String { String(repeating: "0", count: 13 - String(n).count) + String(n) }

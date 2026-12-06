@@ -137,10 +137,11 @@ extension JSON {
     hostCalls.append(["op": "beginRound", "text": .string(text), "mark": Self.json(mark)])
     marks.append(Self.json(mark))
   }
-  func end(_ end: TurnEnd, lease: HostLease) async throws {
+  func end(_ end: TurnEnd, lease: HostLease) async throws -> TurnEnd {
     try guardLease(lease)
     hostCalls.append(["op": "end", "end": Self.json(end)])
     marks.append(.null)
+    return end
   }
   func withdraw(lease: HostLease) async throws {
     try guardLease(lease)

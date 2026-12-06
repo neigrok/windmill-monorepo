@@ -745,12 +745,14 @@ forwarding or production Sentry receipt.
 
 The `Agent` and `WindmillPlatform` packages expose telemetry ports for their library integration. The App's gym Coach
 routes them through `GymCoachTelemetry` (`App/Sources/Gym/Coach/Turn/GymCoach.swift`): `hostFailure()` reports
-`agent-host` (kind host), `AiDiagnostics` reports `ai-call` and `ai-pass` with their kinds (transport, wire, code,
+`agent-host` (kind host), which the gym host also reports where a turn's record refuses its end and the turn ends
+`failed` in its place, `AiDiagnostics` reports `ai-call` and `ai-pass` with their kinds (transport, wire, code,
 refusal, credentials where the phone cannot read its own credentials, proxy-5xx where the pass door fails behind a
 proxy; a connection the phone knows is gone reports nothing), the ability and turn outcomes become `coach_ability` and
 `coach_turn` above, and its own wiring reports `gym_coach_turn`: storage where a turn's records cannot be written,
 ended or withdrawn, a mark cannot be read back, the picture row of the question being sent is missing or unreadable, or
-the sweep of turns nobody ends cannot run, decode where the Share door answers a body the phone cannot read, and
+the sweep of the messages cannot run, decode where the Share door answers a body the phone cannot read or the sweep
+finds a Coach message whose calls or receipt this build cannot read (once for each message while the app runs), and
 unexpected where its seat or profile cannot be built. The App's Roadmap Coach
 routes them (`App/Sources/Roadmap/Coach/RoadmapTurnHost.swift`, `CoachTelemetry`): `hostFailure()` reports `agent-host`
 (kind host), `AiDiagnostics` reports `ai-call` and `ai-pass` with their kinds, the ability and turn outcomes become

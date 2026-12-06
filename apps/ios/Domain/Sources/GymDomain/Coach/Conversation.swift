@@ -224,6 +224,20 @@ public enum CoachRules {
     .local(question, subject: CoachMessage.type),
   ])
 
+  // An answer as a Coach message's text holds it: whole within the text's bound, otherwise cut at the bound between two
+  // characters.
+  public static func held(_ answer: String) -> String {
+    guard answer.utf8.count > text.max else { return answer }
+    var kept = String.UnicodeScalarView()
+    var bytes = 0
+    for scalar in answer.unicodeScalars {
+      bytes += UTF8.width(scalar)
+      guard bytes <= text.max else { break }
+      kept.append(scalar)
+    }
+    return String(kept)
+  }
+
   static func within(_ json: JSON, bytes: Int, rule: String, at path: Path) throws(Violation) {
     let measured = json.jcs.count
     if measured > bytes { throw Violation(rule: rule, path: path, reason: .tooLong(max: bytes, unit: .bytes, measured: measured)) }
@@ -481,41 +495,43 @@ public struct AbilityCall: Equatable, Sendable {
 
 }
 
-// Coach §9.2, a turn's receipt: what it read, counted by identity across its calls, plus the counts of the calls recorded
-// as counts alone (`truncated` then), and the ids of what it created, each once in the order the calls made them; a
-// refused call counts nothing. Ids only: the room reads names and serials from the records when it draws.
-public struct Receipt: Equatable, Sendable {
-  public let read: ReadTally
-  public let results: [RecordRef]
-  public let truncated: Bool
+extension CoachMessage {
+  // Coach §9.2, a turn's receipt: what it read, counted by identity across its calls, plus the counts of the calls recorded
+  // as counts alone (`truncated` then), and the ids of what it created, each once in the order the calls made them; a
+  // refused call counts nothing. Ids only: the room reads names and serials from the records when it draws.
+  public struct Receipt: Equatable, Sendable {
+    public let read: ReadTally
+    public let results: [RecordRef]
+    public let truncated: Bool
 
-  public init(of calls: [AbilityCall]) {
-    var served = ReadServed()
-    var counted = ReadTally()
-    var truncated = false
-    var created: [RecordRef] = []
-    for call in calls where call.outcome == .ok {
-      switch call.read {
-      case .ids(let read): served.saw(read)
-      case .counts(let tally): counted = counted + tally; truncated = true
+    public init(of calls: [AbilityCall]) {
+      var served = ReadServed()
+      var counted = ReadTally()
+      var truncated = false
+      var created: [RecordRef] = []
+      for call in calls where call.outcome == .ok {
+        switch call.read {
+        case .ids(let read): served.saw(read)
+        case .counts(let tally): counted = counted + tally; truncated = true
+        }
+        created += call.created.filter { !created.contains($0) }
       }
-      created += call.created.filter { !created.contains($0) }
+      read = served.tally + counted
+      results = created
+      self.truncated = truncated
     }
-    read = served.tally + counted
-    results = created
-    self.truncated = truncated
-  }
 
-  init(json: JSON) throws(DecodeError) {
-    let f = try Fields(json)
-    guard let read = f.json("read") else { throw DecodeError(type: CoachMessage.type, field: "receipt.read", reason: "absent") }
-    self.read = try ReadTally(json: read)
-    results = try RecordRef.list(f.json("results"), at: "receipt.results")
-    truncated = try f.bool("truncated", default: false)
-  }
+    init(json: JSON) throws(DecodeError) {
+      let f = try Fields(json)
+      guard let read = f.json("read") else { throw DecodeError(type: CoachMessage.type, field: "receipt.read", reason: "absent") }
+      self.read = try ReadTally(json: read)
+      results = try RecordRef.list(f.json("results"), at: "receipt.results")
+      truncated = try f.bool("truncated", default: false)
+    }
 
-  public var json: JSON {
-    .object(omittingNil: ["read": read.json, "results": RecordRef.json(results), "truncated": truncated ? true : nil])
+    public var json: JSON {
+      .object(omittingNil: ["read": read.json, "results": RecordRef.json(results), "truncated": truncated ? true : nil])
+    }
   }
 }
 
