@@ -95,6 +95,6 @@ class ProbeHost(private val config: Json, private val path: Path?, private val m
         val outcome = config["executions"]?.get(call.name)
         if (outcome == null || outcome.member("ok").bool()) ToolOutcome.Ok(outcome?.get("content")?.str() ?: "saved") else ToolOutcome.Refused(outcome.member("code").str())
     }
-    override suspend fun end(lease: HostLease, end: TurnEnd) = mutex.withLock { guard(lease); save(replace("text" to Json.of(end.text), "state" to Json.of(end.state.name), "mark" to Json.Null)); marks += Json.Null }
+    override suspend fun end(lease: HostLease, end: TurnEnd): TurnEnd = mutex.withLock { guard(lease); save(replace("text" to Json.of(end.text), "state" to Json.of(end.state.name), "mark" to Json.Null)); marks += Json.Null; end }
     override suspend fun withdraw(lease: HostLease) = mutex.withLock { guard(lease); save(replace("text" to Json.of(""), "state" to Json.Null, "mark" to Json.Null)); marks += Json.Null }
 }

@@ -26,6 +26,9 @@ import works.windmill.gym.domain.sync.deleteNote
 import works.windmill.gym.domain.sync.lastTime
 import works.windmill.gym.domain.sync.reader
 import works.windmill.gym.domain.sync.row
+import works.windmill.sync.api.Change
+import works.windmill.sync.api.CommitOutcome
+import works.windmill.sync.api.Gesture
 import works.windmill.sync.api.RecordRef
 import works.windmill.sync.api.ViewMode
 import works.windmill.sync.core.Constants
@@ -205,6 +208,26 @@ class RunAbilityTests {
         assertEquals(listOf(seeded(turn, 1) to "Shoulder", seeded(turn, 2) to "Knee"), a.stored(Note).map { it.id.record.string!! to it.title }.sortedBy { it.first })
         assertEquals(listOf("call-2", "call-1"), a.calls(turn).map { it.key.callId })
         assertTrue(a.call(turn, "save_note", """{"id":"x"}""", "call-2") is Outcome.Unchanged)
+    }
+
+    // A turn's own message whose calls this build cannot read, as another surface or a later build writes them, names no ordinal: a call over it is refused, creating and recording nothing, and so is its end, which derives no receipt from them. FailTurn ends it all the same, its state alone, and lets go of the mark.
+    @Test fun aTurnWhoseOwnCallsCannotBeReadRunsNoCallAndFails() = phones { a, _ ->
+        val turn = a.open()
+        result(a.call(turn, "save_note", """{"id":"x","title":"Knee","body":""}""", "call-1"))
+        val unreadable = Json.array(a.calls(turn).single().json, Json.objectOf("callId" to Json.of(5)))
+        assertTrue(a.engine.replica.commit(CoachMessage.scope, Gesture(listOf(Change.update(Gym.Types.message, turn.coach.record, mapOf("calls" to unreadable))))) is CommitOutcome.Committed)
+        assertTrue(a.message(turn.coach).malformed)
+        val written = a.engine.engine.snapshot()
+        val theirs = GymRefusal.Other(Refused(RefusalCode("coach-message-unreadable"), turn.coach.ref, path = Refused.Path.predicted))
+        assertEquals(theirs, (a.call(turn, "save_note", """{"id":"x","title":"Shoulder","body":""}""", "call-2") as Outcome.Refused).refusal)
+        assertEquals(theirs, (a.runner.run(RecordShareCall(AbilityRequest(key("call-3"), "share_session", Json.parse("""{"sessionId":"sesAAAAAAAAAAAA1"}""")), turn.coach,
+            AbilityOutcome.Refused(AbilityRefusal.refused))) as Outcome.Refused).refusal)
+        assertEquals(theirs, (a.runner.run(EndTurn(turn.coach, MessageState.completed, "Done.")) as Outcome.Refused).refusal)
+        assertEquals(written, a.engine.engine.snapshot())
+        assertEquals(listOf(seeded(turn, 1) to "Knee"), a.stored(Note).map { it.id.record.string!! to it.title })
+        assertTrue(a.runner.run(FailTurn(turn.coach)) is Outcome.Committed)
+        assertEquals(MessageState.failed to "", a.message(turn.coach).let { it.state to it.text })
+        assertNull(a.runner.read(CoachMessage.scope) { it.device(EndTurn.runningTurnKey) })
     }
 
     // The writer's own interrupted end is its end: it lets go of the mark, so a late text commit and a late call land nowhere, and the whole answer stands (gym Coach on the AI service §4.2).
@@ -458,6 +481,12 @@ class RunAbilityTests {
         val counted = calls.count { it.read is RecordedRead.Counts }
         assertTrue("some reads hold counts, some identities: $counted", counted in 1 until calls.size)
         assertEquals(Json.parse("""{"read":{"sets":600,"sessions":10,"weeks":10},"results":[],"truncated":true}"""), AbilityCall.receipt(calls))
+    }
+
+    // A receipt's counts hold at the largest count a receipt states, however many counted reads another writer's calls add up to, rather than wrap below zero.
+    @Test fun aReceiptsCountsHoldAtTheirBound() {
+        val counted = (1..3).map { n -> AbilityCall(key("read-$n"), "get_session", null, AbilityCall.Outcome.Ok, read = RecordedRead.Counts(ReadTally(Int.MAX_VALUE, 1, Int.MAX_VALUE - 1))) }
+        assertEquals(Json.parse("""{"read":{"sets":2147483647,"sessions":3,"weeks":2147483647},"results":[],"truncated":true}"""), AbilityCall.receipt(counted))
     }
 
     @Test fun aReadOfRowsAnEarlierCallHoldsRecordsNothingNew() = phones { a, _ ->

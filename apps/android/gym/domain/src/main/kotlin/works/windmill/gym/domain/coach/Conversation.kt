@@ -60,7 +60,7 @@ data class Picture(val id: String, val mediaType: String, val localOnly: Boolean
     }
 }
 
-// `malformed` says the record's calls or its receipt did not decode: the message holds neither, and is drawn, asked in and read for history as one that holds no calls.
+// `malformed` says the record's calls or its receipt did not decode: the message holds neither, and is drawn, asked in and read for history as one that holds no calls; no call or end is written over it.
 data class CoachMessage(override val id: Id<CoachMessage>, val threadId: Id<CoachThread>, val role: Role, val replica: String? = null,
     val text: String = "", val state: MessageState = MessageState.running, val truncated: Boolean = false, val receipt: Json? = null,
     val calls: List<AbilityCall> = emptyList(), val pictures: List<Picture> = emptyList(), val at: Instant, val malformed: Boolean = false) : Writable<CoachMessage> {
@@ -116,6 +116,11 @@ data class CoachMessage(override val id: Id<CoachMessage>, val threadId: Id<Coac
         override val type = Gym.Types.message
         override val scope = ScopeRef(Gym.scope)
         override val heldRemoval = false
+        const val unreadableCode = "coach-message-unreadable"
+
+        // A turn's own message whose calls or receipt this build cannot read: no call runs over it, since its calls name no ordinal, and no end derives its receipt.
+        fun unreadable(message: Id<CoachMessage>): GymRefusal = GymRefusal.predicted(unreadableCode, message.ref)
+
         override fun decode(f: Fields): CoachMessage {
             val role = Role.entries.firstOrNull { it.name == f.string("role") } ?: throw DecodeError(type, "role", "not a role")
             val state = MessageState.entries.firstOrNull { it.name == f.string("state", MessageState.running.name) } ?: MessageState.running
@@ -166,18 +171,24 @@ object CoachRules {
         Rule.local("message.receipt", CoachMessage.type), Rule.local("message.calls", CoachMessage.type), Rule.local(question, CoachMessage.type),
     ))
 
-    // An answer as a Coach message's text holds it: whole within the bound, otherwise cut at the bound on a character boundary.
-    fun held(answer: String): String {
-        val bytes = answer.encodeToByteArray()
-        if (bytes.size <= text.max) return answer
-        var end = text.max
-        while ((bytes[end].toInt() and 0xC0) == 0x80) end--
-        return bytes.decodeToString(0, end)
-    }
-
     internal fun within(json: Json, bytes: Int, rule: String, at: Path) {
         val measured = json.jcs.encodeToByteArray().size
         if (measured > bytes) throw Violation(rule, at, Violation.Reason.TooLong(bytes, MeasureUnit.bytes, measured))
+    }
+
+    // The text a Coach message holds of an answer: every U+0000 removed, which the text rule refuses and nothing else a model writes meets, then whole within the text's bound or cut at it between two Unicode scalars; `truncated` when the bound cut it.
+    class Held(answer: String) {
+        val text: String
+        val truncated: Boolean
+
+        init {
+            val whole = answer.replace("\u0000", "")
+            val bytes = whole.encodeToByteArray()
+            truncated = bytes.size > CoachRules.text.max
+            var end = minOf(bytes.size, CoachRules.text.max)
+            while (truncated && (bytes[end].toInt() and 0xC0) == 0x80) end--
+            this.text = if (truncated) bytes.decodeToString(0, end) else whole
+        }
     }
 }
 
@@ -194,10 +205,14 @@ enum class AbilityRefusal(val code: String) {
     }
 }
 
-// How many log rows a read served, as a result states it and a receipt sums it.
+// How many log rows a read served, as a result states it and a receipt sums it: a sum holds at the bounds of a count, however many calls a writer recorded.
 data class ReadTally(val sets: Int = 0, val sessions: Int = 0, val weeks: Int = 0) {
     val json: Json get() = Json.objectOf("sets" to Json.of(sets), "sessions" to Json.of(sessions), "weeks" to Json.of(weeks))
-    operator fun plus(other: ReadTally) = ReadTally(sets + other.sets, sessions + other.sessions, weeks + other.weeks)
+
+    operator fun plus(other: ReadTally): ReadTally {
+        fun sum(one: Int, another: Int) = (one.toLong() + another).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+        return ReadTally(sum(sets, other.sets), sum(sessions, other.sessions), sum(weeks, other.weeks))
+    }
 
     companion object {
         fun decode(json: Json): ReadTally {
@@ -265,6 +280,11 @@ sealed interface RecordedRead {
 // What names a call on a Coach message: the round whose answer delivered it, by the AI service's `callId` of that round, and the model's tool-use id. The turn's own context reads have no round, and neither has a call recorded before calls named their round, so either is another call than any a round delivered.
 data class CallKey(val round: String?, val callId: String) {
     init { require(round == null || Mark.callIdPattern.matches(round)) { "a round is named by a call id of 22 characters" } }
+
+    companion object {
+        // The turn's own read of an ability as it opens (gym Coach on the AI service §4.1), which no round delivered.
+        fun context(ability: String) = CallKey(null, "context-$ability")
+    }
 }
 
 // One ability call as the Coach message records it (Coach §4.3 step 2).
@@ -408,6 +428,11 @@ data class Mark(val turnId: String?, val callId: String?, val textBytesBeforeRou
         plan.device(roundKey, null)
     }
 
+    // A turn's end clears the mark unless it names another turn, as a merge's row can.
+    fun release(plan: Plan, of: Id<CoachMessage>) {
+        if (turnId == null || names(of)) clear(plan)
+    }
+
     companion object {
         const val roundKey = "runningRound"
         const val maxBytesBefore = 131_072
@@ -467,8 +492,8 @@ class BeginRound(val message: Id<CoachMessage>, val callId: String, val bytesBef
     }
 }
 
-// Coach §4.4, §4.5: the terminal state, the answer and the receipt in one transaction, and the mark cleared unless it names another turn, as a merge's row can. A turn a writer already ended is final.
-class EndTurn(val message: Id<CoachMessage>, val state: MessageState, val text: String? = null, val truncated: Boolean = false) : Action<EndTurn.Loaded, Unit, GymRefusal> {
+// Coach §4.4, §4.5: the terminal state, the answer as the text holds it, `truncated` and the receipt in one transaction, and the mark released. An answer the text holds cut ends `truncated`, and so does a message whose record already says so. A turn a writer already ended is final, and a message whose calls this build cannot read derives no receipt: its end is refused. It answers the message as its record holds it.
+class EndTurn(val message: Id<CoachMessage>, val state: MessageState, val text: String? = null, val truncated: Boolean = false) : Action<EndTurn.Loaded, CoachMessage, GymRefusal> {
     data class Loaded(val message: CoachMessage?, val moment: Moment, val mark: Mark)
 
     init { require(state.isTerminal) { "a turn ends in a terminal state" } }
@@ -478,20 +503,43 @@ class EndTurn(val message: Id<CoachMessage>, val state: MessageState, val text: 
 
     override fun load(read: Reader) = Loaded(read.repository(CoachMessage).find(message, ViewMode.drawn), read.moment, Mark.read(read))
 
-    override fun decide(loaded: Loaded, ids: IDSource): Decision<Unit, GymRefusal> {
+    override fun decide(loaded: Loaded, ids: IDSource): Decision<CoachMessage, GymRefusal> {
         val running = loaded.message?.takeIf { it.role == CoachMessage.Role.coach }
             ?: return Decision.Refuse(GymRefusal.of(Refused(RefusalCode.unknownRecord, message.ref, path = Refused.Path.predicted)))
-        if (running.state.isWritersTerminal) return Decision.Unchanged(Unit)
-        val ended = running.copy(state = state, text = text ?: running.text, truncated = truncated, receipt = AbilityCall.receipt(running.calls))
+        if (running.state.isWritersTerminal) return Decision.Unchanged(running)
+        if (running.malformed) return Decision.Refuse(CoachMessage.unreadable(message))
+        val held = text?.let(CoachRules::Held)
+        val ended = running.copy(state = state, text = held?.text ?: running.text, truncated = truncated || held?.truncated == true || running.truncated,
+            receipt = AbilityCall.receipt(running.calls))
         val written = listOf("state", "text", "receipt", "truncated")
         val plan = Plan()
         plan.update(Valid(ended, CoachMessage, written, loaded.moment), written)
-        if (loaded.mark.turnId == null || loaded.mark.names(message)) loaded.mark.clear(plan)
-        return Decision.Write(plan, Unit)
+        loaded.mark.release(plan, message)
+        return Decision.Write(plan, ended)
     }
 
     companion object {
         const val runningTurnKey = "runningTurn"
+    }
+}
+
+// A turn whose own end its record refused ends `failed` all the same: its state alone, which no rule refuses, and the mark released, so no turn stays running because a write of its own was refused. A turn a writer already ended is final. It answers the message as its record holds it.
+class FailTurn(val message: Id<CoachMessage>) : Action<EndTurn.Loaded, CoachMessage, GymRefusal> {
+    override val scope = CoachMessage.scope
+    override val refusals = GymRefusal
+
+    override fun load(read: Reader) = EndTurn.Loaded(read.repository(CoachMessage).find(message, ViewMode.drawn), read.moment, Mark.read(read))
+
+    override fun decide(loaded: EndTurn.Loaded, ids: IDSource): Decision<CoachMessage, GymRefusal> {
+        val running = loaded.message?.takeIf { it.role == CoachMessage.Role.coach }
+            ?: return Decision.Refuse(GymRefusal.of(Refused(RefusalCode.unknownRecord, message.ref, path = Refused.Path.predicted)))
+        if (running.state.isWritersTerminal) return Decision.Unchanged(running)
+        val failed = running.copy(state = MessageState.failed)
+        val written = listOf("state")
+        val plan = Plan()
+        plan.update(Valid(failed, CoachMessage, written, loaded.moment), written)
+        loaded.mark.release(plan, message)
+        return Decision.Write(plan, failed)
     }
 }
 
@@ -600,14 +648,14 @@ class ForgetUnclaimedPictures : Action<ForgetUnclaimedPictures.Loaded, Unit, Gym
     }
 
     companion object {
-        val messageUnreadable: GymRefusal = GymRefusal.of(Refused(RefusalCode("coach-message-unreadable"), null, path = Refused.Path.predicted))
+        val messageUnreadable: GymRefusal = GymRefusal.of(Refused(RefusalCode(CoachMessage.unreadableCode), null, path = Refused.Path.predicted))
     }
 }
 
 // Whether a record this replica lacks is truly gone, rather than not yet arrived.
 val Reader.caughtUpWithItsLog: Boolean get() = isAnonymous || firstPullComplete() && checkpoint().cleanSeq != null
 
-// The answer as it streams: this replica's Coach message takes the text so far until its writer ends it, `interrupted` by another device included; a message its writer ended, or another replica's, takes nothing.
+// The answer as it streams: this replica's Coach message takes the text so far as the text holds it until its writer ends it, `interrupted` by another device included, and `truncated` in the write that first holds it cut; a message its writer ended, or another replica's, takes nothing.
 class StreamTurnText(val message: Id<CoachMessage>, val text: String) : Action<StreamTurnText.Loaded, Unit, GymRefusal> {
     data class Loaded(val message: CoachMessage?, val replica: String, val moment: Moment, val mark: Mark)
 
@@ -619,10 +667,12 @@ class StreamTurnText(val message: Id<CoachMessage>, val text: String) : Action<S
     override fun decide(loaded: Loaded, ids: IDSource): Decision<Unit, GymRefusal> {
         val streaming = loaded.message?.takeIf { it.role == CoachMessage.Role.coach }
             ?: return Decision.Refuse(GymRefusal.of(Refused(RefusalCode.unknownRecord, message.ref, path = Refused.Path.predicted)))
-        if (!streaming.writersOwn(loaded.replica, loaded.mark) || streaming.text == text) return Decision.Unchanged(Unit)
-        val written = listOf("text")
+        val held = CoachRules.Held(text)
+        val cut = held.truncated && !streaming.truncated
+        if (!streaming.writersOwn(loaded.replica, loaded.mark) || streaming.text == held.text && !cut) return Decision.Unchanged(Unit)
+        val written = if (cut) listOf("text", "truncated") else listOf("text")
         val plan = Plan()
-        plan.update(Valid(streaming.copy(text = text), CoachMessage, written, loaded.moment), written)
+        plan.update(Valid(streaming.copy(text = held.text, truncated = streaming.truncated || cut), CoachMessage, written, loaded.moment), written)
         return Decision.Write(plan, Unit)
     }
 }

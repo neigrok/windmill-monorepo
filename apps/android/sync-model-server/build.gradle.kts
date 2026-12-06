@@ -8,6 +8,11 @@ dependencies {
     testImplementation(libs.junit)
 }
 
+// A Coach message's shapes, read from the contract as the backend reads them.
+tasks.processResources {
+    from(rootProject.file("../../packages/api-contract/gym/domain/coach-message.schema.json")) { into("gym") }
+}
+
 tasks.test {
     inputs.dir(rootProject.file("../../packages/api-contract/sync"))
     systemProperty("windmill.contract", rootProject.file("../../packages/api-contract").absolutePath)

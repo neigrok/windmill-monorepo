@@ -155,3 +155,65 @@ object IntentShape {
         return PlannedDelta(key, op, life, born, mint, fields, texts)
     }
 }
+
+// Whether a value takes a schema's shape, under the JSON Schema subset the backend's JsonSchema.h reads, as the sync reference's `conforms` reads it: `$ref` into `$defs`, `anyOf`, `type`, `enum`, a string's length in UTF-8 bytes and its portable `pattern` over the whole value, a number's bounds and `multipleOf`, an array's size, `uniqueItems` and `items`, and an object's `required`, `properties` and `additionalProperties: false`. Any other keyword admits every value.
+class ShapeSchema(private val root: Json) {
+    fun admits(value: Json): Boolean = admits(root, value)
+
+    private fun admits(schema: Json, value: Json): Boolean {
+        val rules = (schema as? Json.Obj)?.members ?: return true
+        fun number(keyword: String) = (rules[keyword] as? Json.Num)?.value
+        fun typed(declared: Json) = when ((declared as? Json.Str)?.value) {
+            "null" -> value === Json.Null
+            "boolean" -> value is Json.Bool
+            "string" -> value is Json.Str
+            "array" -> value is Json.Arr
+            "object" -> value is Json.Obj
+            "number" -> value is Json.Num
+            "integer" -> value is Json.Num && value.value == kotlin.math.floor(value.value)
+            else -> false
+        }
+        val ref = (rules["\$ref"] as? Json.Str)?.value
+        if (ref != null) {
+            val target = ref.takeIf { it.startsWith(definitions) }?.let { root["\$defs"]?.get(it.removePrefix(definitions)) } ?: return false
+            if (!admits(target, value)) return false
+        }
+        val branches = (rules["anyOf"] as? Json.Arr)?.values
+        if (branches != null && branches.none { admits(it, value) }) return false
+        val declared = rules["type"]?.let { (it as? Json.Arr)?.values ?: listOf(it) }
+        if (declared != null && declared.none(::typed)) return false
+        val allowed = (rules["enum"] as? Json.Arr)?.values
+        if (allowed != null && value !in allowed) return false
+        return when (value) {
+            is Json.Str -> {
+                val length = MeasureUnit.bytes.length(value.value).toDouble()
+                val pattern = (rules["pattern"] as? Json.Str)?.value
+                length >= (number("minLength") ?: 0.0) && length <= (number("maxLength") ?: Double.MAX_VALUE) &&
+                    (pattern == null || Pattern(pattern).matches(value.value))
+            }
+            is Json.Num -> {
+                val step = number("multipleOf")?.takeIf { it > 0 }
+                value.value >= (number("minimum") ?: -Double.MAX_VALUE) && value.value <= (number("maximum") ?: Double.MAX_VALUE) &&
+                    (step == null || kotlin.math.abs(value.value / step - kotlin.math.round(value.value / step)) <= 1e-9)
+            }
+            is Json.Arr -> {
+                val items = rules["items"]
+                value.values.size >= (number("minItems") ?: 0.0) && value.values.size <= (number("maxItems") ?: Double.MAX_VALUE) &&
+                    (rules["uniqueItems"] != Json.Bool(true) || value.values.distinct().size == value.values.size) &&
+                    (items == null || value.values.all { admits(items, it) })
+            }
+            is Json.Obj -> {
+                val properties = (rules["properties"] as? Json.Obj)?.members.orEmpty()
+                val required = (rules["required"] as? Json.Arr)?.values.orEmpty().mapNotNull { (it as? Json.Str)?.value }
+                required.all { it in value.members } && value.members.all { (name, member) ->
+                    properties[name]?.let { admits(it, member) } ?: (rules["additionalProperties"] != Json.Bool(false))
+                }
+            }
+            else -> true
+        }
+    }
+
+    private companion object {
+        const val definitions = "#/\$defs/"
+    }
+}

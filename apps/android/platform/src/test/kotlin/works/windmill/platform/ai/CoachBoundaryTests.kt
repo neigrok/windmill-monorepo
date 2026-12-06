@@ -197,7 +197,7 @@ class CoachBoundaryTests {
             val ends = mutableListOf<TurnEnd>()
             val host = object : ToolHost by delegate {
                 override suspend fun beginRound(lease: HostLease, text: String, mark: Mark) { throw IllegalStateException("record-refused") }
-                override suspend fun end(lease: HostLease, end: TurnEnd) { ends += end; throw HostUnavailable() }
+                override suspend fun end(lease: HostLease, end: TurnEnd): TurnEnd { ends += end; throw HostUnavailable() }
             }
             val ai = object : AiClient {
                 override fun clearPass() {}
@@ -208,7 +208,7 @@ class CoachBoundaryTests {
             val reports = Reports()
             val runner = TurnRunner(host, ai, reports, CoachRuntime(CoachBackgroundLease { AutoCloseable {} }))
             assertNull(runner.run(TurnInput("turn", Seat(SeatKind.bound, "seat"), "", emptyList()), profile()))
-            assertEquals(listOf(TurnEnd(EndState.failed, "", code = "host")), ends)
+            assertEquals(listOf(TurnEnd(EndState.failed, "", code = "host-fault")), ends)
             assertEquals(listOf(EndState.interrupted), reports.turns.map { it.state })
             assertEquals(listOf(FailureOperation.host), reports.failures)
         }
@@ -256,7 +256,7 @@ class CoachBoundaryTests {
                     if (rule == "product") { entered.complete(Unit); release.await() }
                     return delegate.check(lease, rule, call)
                 }
-                override suspend fun end(lease: HostLease, end: TurnEnd) { delegate.end(lease, end); ends += end }
+                override suspend fun end(lease: HostLease, end: TurnEnd): TurnEnd = delegate.end(lease, end).also { ends += end }
             }
             val story = Json.parse(File(System.getProperty("windmill.contract"), "agent/turns/two-rounds.json").readText())
             val reports = Reports()

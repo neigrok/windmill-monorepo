@@ -80,7 +80,7 @@ class CoachStoryTests(private val file: File) {
                 return if (value == null) ToolOutcome.Ok(call.input.member("value").jcs)
                 else if (value.member("ok").bool()) ToolOutcome.Ok(value.member("content").str()) else ToolOutcome.Refused(value.member("code").str())
             }
-            override suspend fun end(lease: HostLease, end: TurnEnd) { guard(lease); recordState = end.state.name; hostCalls += Json.objectOf("op" to Json.of("end"), "end" to end.json); marks += Json.Null }
+            override suspend fun end(lease: HostLease, end: TurnEnd): TurnEnd { guard(lease); recordState = end.state.name; hostCalls += Json.objectOf("op" to Json.of("end"), "end" to end.json); marks += Json.Null; return end }
             override suspend fun withdraw(lease: HostLease) { guard(lease); exists = false; hostCalls += Json.objectOf("op" to Json.of("withdraw")); marks += Json.Null }
         }
         val telemetry = object : Telemetry {

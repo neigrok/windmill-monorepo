@@ -143,10 +143,10 @@ class TurnRunner(private val host: ToolHost, private val ai: AiClient, private v
         }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) {
-            observe { failure(FailureOperation.host, failure) }
+            if (failure !is HostRefused) observe { failure(FailureOperation.host, failure) }
             if (turn.lease == null || turn.done) throw failure
             // A host that cannot write even this end has let go of the turn, as a seat change or a record gone does.
-            return try { finish(turn, EndState.failed, code = "host") } catch (_: HostUnavailable) { if (!turn.seatChanged) abandon(turn); turn.end }
+            return try { finish(turn, EndState.failed, code = TurnEnd.hostFault) } catch (_: HostUnavailable) { if (!turn.seatChanged) abandon(turn); turn.end }
         } finally { synchronized(admission) { if (active === turn) active = null } }
     }
 
@@ -186,21 +186,22 @@ class TurnRunner(private val host: ToolHost, private val ai: AiClient, private v
         if (turn.done) return
         turn.done = true
         turn.end = null
-        report(turn, EndState.interrupted, null)
+        report(turn, EndState.interrupted, null, turn.text)
     }
-    private fun report(turn: Turn, state: EndState, code: String?) = observe {
-        turn(TurnReport(state, turn.input.seat.kind, code, turn.rounds, turn.abilities, turn.refusals, turn.text.encodeToByteArray().size, maxOf(0, runtime.now() - turn.start)))
+    private fun report(turn: Turn, state: EndState, code: String?, answer: String) = observe {
+        turn(TurnReport(state, turn.input.seat.kind, code, turn.rounds, turn.abilities, turn.refusals, answer.encodeToByteArray().size, maxOf(0, runtime.now() - turn.start)))
     }
     private fun observe(block: Telemetry.() -> Unit) { try { telemetry.block() } catch (_: Exception) { } }
     private suspend fun finish(turn: Turn, state: EndState, code: String? = null, truncated: Boolean = false, withdraw: Boolean = false): TurnEnd? =
         mutations.withLock { finishInside(turn, state, code, truncated, withdraw) }
+    // The turn reports and answers the end its host's record took.
     private suspend fun finishInside(turn: Turn, state: EndState, code: String? = null, truncated: Boolean = false, withdraw: Boolean = false): TurnEnd? {
         if (turn.done) return turn.end
-        val end = TurnEnd(state, turn.text, truncated, code)
-        if (withdraw) host.withdraw(turn.lease!!) else host.end(turn.lease!!, end)
+        val asked = TurnEnd(state, turn.text, truncated, code)
+        val end = if (withdraw) asked.also { host.withdraw(turn.lease!!) } else host.end(turn.lease!!, asked)
         turn.done = true
         turn.end = end
-        report(turn, state, code)
+        report(turn, end.state, end.code, end.text)
         return end
     }
 }

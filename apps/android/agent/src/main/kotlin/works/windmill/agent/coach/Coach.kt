@@ -80,6 +80,11 @@ data class Mark(val turnId: String, val callId: String?, val textBytesBeforeRoun
 enum class EndState { completed, declined, failed, stopped, interrupted }
 data class TurnEnd(val state: EndState, val text: String, val truncated: Boolean = false, val code: String? = null) {
     val json get() = Json.objectOf("state" to Json.of(state.name), "text" to Json.of(text), "truncated" to Json.of(truncated), "code" to (code?.let(Json::of) ?: Json.Null))
+
+    companion object {
+        // The code of a turn its host failed, never a code the AI service answers.
+        const val hostFault = "host-fault"
+    }
 }
 data class ToolCall(val id: String, val name: String, val input: Json) {
     constructor(json: Json) : this(json.member("id").str(), json.member("name").str(), json.member("input"))
@@ -94,6 +99,8 @@ sealed interface ToolOutcome {
 // Every host operation checks its opaque lease and record existence inside the commit boundary.
 interface HostLease
 class HostUnavailable : Exception()
+// The host's record refused a write of the turn's own, and the host has told of it: the turn ends `failed` with `hostFault`, and the engine reports nothing more.
+class HostRefused : Exception()
 data class Opened(val lease: HostLease, val history: String, val context: List<String>, val pictures: List<Picture>)
 data class Recovery(val lease: HostLease, val state: String, val text: String, val mark: Mark)
 interface ToolHost {
@@ -103,7 +110,8 @@ interface ToolHost {
     suspend fun text(lease: HostLease, text: String)
     suspend fun check(lease: HostLease, rule: String, call: ToolCall): String?
     suspend fun execute(lease: HostLease, identity: CallIdentity, call: ToolCall): ToolOutcome
-    suspend fun end(lease: HostLease, end: TurnEnd)
+    // The end the record took, which a record that refused the end asked answers in its own state.
+    suspend fun end(lease: HostLease, end: TurnEnd): TurnEnd
     suspend fun withdraw(lease: HostLease)
     fun refused(id: String, code: String) {}
 }

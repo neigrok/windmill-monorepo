@@ -219,7 +219,7 @@ class CoachTurnsLiveWireTests {
                 val asked = anon.settled(anon.send("wire question", anonymous = true))
                 assertEquals(MessageState.completed, asked.state)
                 assertEquals("Done, question.", asked.text)
-                assertEquals(CoachTurnBounds.contextReads.map { CallKey(null, contextCallPrefix + it) }, asked.calls.map { it.key })
+                assertEquals(CoachTurnBounds.contextReads.map { CallKey(null, "context-$it") }, asked.calls.map { it.key })
                 assertNull(anon.engine.read(gym) { it.device(EndTurn.runningTurnKey) })
                 assertNull(anon.engine.read(gym) { it.device(Mark.roundKey) })
 
