@@ -49,6 +49,7 @@ import works.windmill.gym.coach.turn.ScriptedTurns
 import works.windmill.gym.coach.turn.scriptedAllowance
 import works.windmill.gym.coach.turn.TellingRecorder
 import works.windmill.gym.domain.coach.AbilityCall
+import works.windmill.gym.domain.coach.CallKey
 import works.windmill.gym.domain.coach.CoachMessage
 import works.windmill.gym.domain.coach.CoachThread
 import works.windmill.gym.domain.coach.MessageState
@@ -121,7 +122,7 @@ class ThreadScreenTests {
         assertTrue(room.engine.commit(ScopeRef(Gym.scope), Gesture(written)) is CommitOutcome.Committed)
     }
 
-    private fun proposed(id: String) = AbilityCall("call-$id", "propose_routine_change", null, AbilityCall.Outcome.Ok, created = listOf(RecordRef(Gym.Types.proposal, RecordID(id))))
+    private fun proposed(id: String) = AbilityCall(CallKey("round00000000000000001", "call-$id"), "propose_routine_change", null, AbilityCall.Outcome.Ok, created = listOf(RecordRef(Gym.Types.proposal, RecordID(id))))
 
     private fun messages(room: EngineRoomFixture): List<CoachMessage> = room.engine.read(ScopeRef(Gym.scope)) { read ->
         Repository.decode(CoachMessage, read.drawn(CoachMessage.type))
@@ -462,7 +463,7 @@ class ThreadScreenTests {
         val routine = pushDay(room, server)
         propose(room, server, routine)
         said(room, "thread0001", "Is my week too light?" to "Keep the proposal review here.", calls = listOf(
-            AbilityCall("call-read", "list_sessions", null, AbilityCall.Outcome.Ok, read = RecordedRead.Counts(ReadTally(sessions = 1, weeks = 1))),
+            AbilityCall(CallKey("round00000000000000001", "call-read"), "list_sessions", null, AbilityCall.Outcome.Ok, read = RecordedRead.Counts(ReadTally(sessions = 1, weeks = 1))),
             proposed("proposal1")))
         room.store.observeEngine()
         val ask = AskBinding(room.store)

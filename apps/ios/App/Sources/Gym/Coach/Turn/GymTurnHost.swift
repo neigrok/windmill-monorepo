@@ -36,7 +36,6 @@ import SyncSchema
     ("list_sessions", ["before": .null, "beforeId": .null, "limit": JSON(LogRead.defaultPage)]),
     ("list_notes", [:]), ("list_exercises", [:]), ("list_routines", ["routineId": .null]),
   ]
-  static let contextCall = "context-"
 
   let runner: ActionRunner
   let profile: GymProfile
@@ -51,6 +50,8 @@ import SyncSchema
   var generation: UInt64 = 0
   var admitted: Admitted?
   var writing: Writing?
+  // The turn whose record's refusal was reported: one report a turn, however many of its writes the record refuses.
+  var refusalTold: String?
 
   init(runner: ActionRunner, profile: GymProfile, shares: GymRESTClient, appBaseUrl: String, telemetry: GymCoachTelemetry,
        seat: @escaping @MainActor () throws -> Agent.Seat, pictureId: @escaping @MainActor () throws -> String,
@@ -67,7 +68,7 @@ import SyncSchema
       self.admitted = nil
       do {
         try check(admitted.lease)
-        _ = try recorded(runner.run(EndTurn(admitted.turn.coach, state: .interrupted)), lease: admitted.lease)
+        _ = try settle(EndTurn(admitted.turn.coach, state: .interrupted), of: admitted.turn.coach, lease: admitted.lease)
       } catch {
         if !(error is HostFailure) { telemetry.failure("storage") }
       }
@@ -114,7 +115,7 @@ import SyncSchema
     var context: [String] = []
     var bytes = 0
     for (name, input) in reads {
-      let answered = try run(AbilityRequest(callId: Self.contextCall + name, name: name, input: input), on: opened.turn, lease: lease)
+      let answered = try run(AbilityRequest.context(name, input: input), on: opened.turn, lease: lease)
       switch answered {
       case .refused(let code):
         telemetry.ability(name: name, code: code.rawValue)
@@ -204,16 +205,19 @@ import SyncSchema
     writing.committedText = text
   }
 
-  // Coach engine D-6: the text so far, then `runningRound` names the round, its call and the bytes of text before it.
+  // Coach engine D-6: the text so far, then `runningRound` names the round, its call and the bytes of text before it, which
+  // an answer past the text's bound holds cut.
   func beginRound(_ mark: Agent.Mark, text: String, lease: HostLease) async throws {
     try check(lease)
     guard let writing, let callId = mark.callId else { return }
     writing.trailing?.cancel(); writing.trailing = nil
     try commit(text: text, of: writing, lease: lease)
-    try recorded(runner.run(BeginRound(message: writing.turn.coach, callId: callId, bytesBefore: mark.textBytesBeforeRound)), lease: lease)
+    try recorded(runner.run(BeginRound(message: writing.turn.coach, callId: callId, bytesBefore: CoachRules.held(text).text.utf8.count)), lease: lease)
   }
 
-  func end(_ end: TurnEnd, lease: HostLease) async throws {
+  // The turn ends as its record holds it: the end asked, or `failed` `host-fault` where the record refused it. It answers
+  // that end, with the text and `truncated` the record holds.
+  func end(_ end: TurnEnd, lease: HostLease) async throws -> TurnEnd {
     let ended = writing
     writing?.trailing?.cancel()
     writing = nil
@@ -226,7 +230,27 @@ import SyncSchema
     case .stopped: .stopped
     case .interrupted: .interrupted
     }
-    try recorded(runner.run(EndTurn(message, state: state, text: end.text, truncated: end.truncated)), lease: lease)
+    let took = try settle(EndTurn(message, state: state, text: end.text, truncated: end.truncated), of: message, lease: lease)
+    guard let held = try runner.read(Gym.scope, { try $0.repository(CoachMessage.self).find(message, in: .drawn) }),
+          let ended = TurnEnd.State(rawValue: held.state.rawValue) else { throw HostFailure.recordGone }
+    return TurnEnd(state: ended, text: held.text, truncated: held.truncated, code: took ? end.code : "host-fault")
+  }
+
+  // An end the record refused still ends the turn: `FailTurn`, its state alone, with the mark cleared, so no turn stays
+  // running because a write of its own was refused. Where the record refuses even that, the mark lets go of the turn, for
+  // the sweep to end, and the turn is the host's no more. It answers whether the record took the end asked.
+  func settle(_ end: EndTurn, of message: ID<CoachMessage>, lease: HostLease) throws -> Bool {
+    do {
+      try recorded(runner.run(end), lease: lease)
+      return true
+    } catch HostFailure.recordRefused {}
+    do {
+      try recorded(runner.run(FailTurn(message)), lease: lease)
+      return false
+    } catch HostFailure.recordRefused {
+      _ = try runner.run(ForgetRunningTurn(message: message))
+      throw HostFailure.recordGone
+    }
   }
 
   // A turn refused before its first round never happened: its records go, with the picture it kept on this phone.
@@ -241,7 +265,7 @@ import SyncSchema
 
   // A refusal of the turn's own record is no outcome of any call: it ends the turn. Gone, a conversation deleted on another
   // phone took it, which is nobody's fault, and the mark lets go of it; final, its writer ended it already; anything else is
-  // this phone's turn gone wrong, which the engine reports once as a host failure.
+  // this phone's turn gone wrong, reported here once a turn, which the engine ends `failed` `host-fault`.
   @discardableResult func recorded<Value>(_ outcome: Outcome<Value, GymRefusal>, lease: HostLease) throws -> Value {
     switch outcome {
     case .committed(let value, _), .unchanged(let value): return value
@@ -250,8 +274,10 @@ import SyncSchema
       throw HostFailure.recordGone
     case .refused(.other(let refused)) where refused.code == Gym.Codes.messageFinal:
       throw HostFailure.recordGone
-    case .refused(let refusal):
-      throw GymTurnRecordRefused(refusal: refusal)
+    case .refused:
+      if refusalTold != lease.turnId { telemetry.failure("refusal") }
+      refusalTold = lease.turnId
+      throw HostFailure.recordRefused
     }
   }
 
@@ -267,10 +293,11 @@ import SyncSchema
     }
   }
 
+  // A call is the round that delivered it, by the AI service's `callId` of that round, and the model's id for it.
   func execute(_ call: ToolCall, callId: String, lease: HostLease) async throws -> ToolOutcome {
     try check(lease)
     guard let turn = writing?.turn else { throw HostFailure.recordGone }
-    let request = AbilityRequest(callId: call.id, name: call.name, input: call.input)
+    let request = AbilityRequest(round: callId, callId: call.id, name: call.name, input: call.input)
     let answered = AbilityExecutor.serverRun.contains(call.name) ? try await share(request, on: turn, lease: lease) : try run(request, on: turn, lease: lease)
     switch answered {
     case .result(let jcs, _): return .success(String(decoding: jcs, as: UTF8.self))
@@ -287,7 +314,7 @@ import SyncSchema
   // §4.3: a share is the server's record, made through the door the Share sheet calls. The door answers one refusal for a
   // workout it does not know and one with no share, and the model reads that one code; an id not of a workout's form, which
   // would name another door, a door this phone could not reach, or one the account's change cancelled, is the same refusal.
-  // The door reports its own failures; an answer this phone cannot read is reported here.
+  // The door reports its own failures; an answer this phone cannot read is reported here, as the Share sheet reports it.
   func share(_ request: AbilityRequest, on turn: GymDomain.OpenTurn.Turn, lease: HostLease) async throws -> AbilityOutcome {
     let session = try request.input.member("sessionId").asString()
     var answered = AbilityOutcome.refused(.refused)
@@ -304,15 +331,10 @@ import SyncSchema
         }
         answered = .result(jcs: result.jcs, sha256: SHA256Hex.of(result.jcs))
       } catch is DecodingError {
-        telemetry.failure("decode")
+        telemetry.shareUnreadable()
       } catch {}
     }
     try check(lease)
     return try recorded(executor.record(share: request, answered: answered, on: turn.coach), lease: lease)
   }
-}
-
-// A refusal of a turn's own record that is neither its record gone nor its turn ended: a fault of this phone's turn.
-struct GymTurnRecordRefused: Error {
-  let refusal: GymRefusal
 }

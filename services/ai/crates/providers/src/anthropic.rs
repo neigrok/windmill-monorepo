@@ -12,14 +12,16 @@ use reqwest::{
     Client, Url,
     header::{HeaderMap, HeaderValue},
 };
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{sync::Semaphore, time::Instant};
 use zeroize::Zeroize;
 
 use crate::{
-    AnswerBound, AssistantMessage, Certainty, Effort, FailureCode, FailureKind, MAX_PROVIDER_FRAME,
-    MAX_REFUSAL_BODY, MAX_TEXT_BODY, Message, Part, ProviderFailure, Secret, Stop, TextEvent,
-    TextOutcome, TextRequest, ToolCall, Usage, ValidationError, request_id,
+    AnswerBound, AssistantMessage, Certainty, Effort, FailureCode, FailureKind, JsonShape,
+    MAX_PROVIDER_FRAME, MAX_REFUSAL_BODY, MAX_TEXT_BODY, Message, Part, ProviderFailure, Secret,
+    Stop, TextEvent, TextOutcome, TextRequest, ToolCall, ToolFault, Usage, ValidationError,
+    request_id,
 };
 
 pub struct CarryKey([u8; 32]);
@@ -676,15 +678,29 @@ impl Anthropic {
                 }
                 total = total.saturating_add(chunk.len());
                 if total > bound.stream {
-                    message.trip();
+                    message.refuse(ProviderFailure::limit());
                 }
                 match parser.push(&chunk) {
                     Ok(frames) => {
                         for frame in frames {
-                            match message.accept(frame, &mut emit) {
+                            let event = match frame {
+                                Frame::Event(event) => event,
+                                // The frame is skipped whole, so the stream after it still reads for its usage.
+                                Frame::TooDeep { tool_input } => {
+                                    message.refuse(if tool_input {
+                                        ProviderFailure::tool(ToolFault::Depth)
+                                    } else {
+                                        ProviderFailure::protocol()
+                                    });
+                                    continue;
+                                }
+                            };
+                            match message.accept(event, &mut emit) {
                                 Ok(true) => return message.finish(&self.carry_key),
                                 Ok(false) => {}
-                                Err(error) if error.kind == FailureKind::Limit => message.trip(),
+                                Err(error) if error.service_bound().is_some() => {
+                                    message.refuse(error)
+                                }
                                 Err(error) => {
                                     failure = Some(message.first_failure(error));
                                     break;
@@ -740,6 +756,25 @@ async fn refused(
     failure
 }
 
+#[derive(Clone, Debug, PartialEq)]
+enum Frame {
+    Event(Value),
+    // Not parsed; `tool_input` when it starts a `tool_use` block, the one frame a tool's input nests that deep in.
+    TooDeep { tool_input: bool },
+}
+
+// All that is read of a frame too deep to parse: the type of the block it starts. Serde skips the rest without recursing.
+#[derive(Deserialize)]
+struct BlockStart {
+    content_block: BlockType,
+}
+
+#[derive(Deserialize)]
+struct BlockType {
+    #[serde(rename = "type")]
+    kind: String,
+}
+
 #[derive(Default)]
 struct EventStream {
     bytes: Vec<u8>,
@@ -748,8 +783,10 @@ struct EventStream {
 
 impl EventStream {
     const SEPARATORS: [&[u8]; 2] = [b"\n\n", b"\r\n\r\n"];
+    // A tool's input is the deepest thing a frame carries, two levels in: inside the event and its `content_block`.
+    const MAX_DEPTH: usize = ToolCall::MAX_INPUT_DEPTH + 2;
 
-    fn push(&mut self, chunk: &[u8]) -> Result<Vec<Value>, ProviderFailure> {
+    fn push(&mut self, chunk: &[u8]) -> Result<Vec<Frame>, ProviderFailure> {
         self.bytes.extend_from_slice(chunk);
         let mut frames = Vec::new();
         let mut start = 0;
@@ -782,7 +819,12 @@ impl EventStream {
                     data.push_str(value.strip_prefix(' ').unwrap_or(value));
                 }
             }
-            if !data.is_empty() {
+            if JsonShape::of(data.as_bytes()).depth > Self::MAX_DEPTH {
+                let tool_input = name == Some("content_block_start")
+                    && serde_json::from_str::<BlockStart>(&data)
+                        .is_ok_and(|start| start.content_block.kind == "tool_use");
+                frames.push(Frame::TooDeep { tool_input });
+            } else if !data.is_empty() {
                 let value: Value =
                     serde_json::from_str(&data).map_err(|_| ProviderFailure::protocol())?;
                 if let Some(name) = name
@@ -790,7 +832,7 @@ impl EventStream {
                 {
                     return Err(ProviderFailure::protocol());
                 }
-                frames.push(value);
+                frames.push(Frame::Event(value));
             }
             start = end + separator_length;
             from = start;
@@ -819,36 +861,14 @@ struct Block {
     invalid_tool: bool,
 }
 
-impl Block {
-    fn parsed_bytes(&self) -> usize {
-        let (mut quoted, mut escaped, mut values) = (false, false, 0usize);
-        for byte in self.json.bytes() {
-            if quoted {
-                match (escaped, byte) {
-                    (true, _) => escaped = false,
-                    (false, b'\\') => escaped = true,
-                    (false, b'"') => quoted = false,
-                    _ => {}
-                }
-            } else {
-                match byte {
-                    b'"' => quoted = true,
-                    b'[' | b'{' | b',' | b':' => values += 1,
-                    _ => {}
-                }
-            }
-        }
-        values.saturating_mul(2 * std::mem::size_of::<Value>())
-    }
-}
-
 struct AnthropicMessage {
     started: bool,
     delta: bool,
     blocks: BTreeMap<u64, Block>,
     kept: usize,
     bound: usize,
-    tripped: bool,
+    // Once set, nothing more of the answer is kept or passed on, and the rest of its stream is read for its usage.
+    refused: Option<ProviderFailure>,
     usage: Option<Usage>,
     stop: Option<Stop>,
     unknown_stop: bool,
@@ -862,23 +882,20 @@ impl AnthropicMessage {
             blocks: BTreeMap::new(),
             kept: 0,
             bound,
-            tripped: false,
+            refused: None,
             usage: None,
             stop: None,
             unknown_stop: false,
         }
     }
 
-    fn trip(&mut self) {
-        self.tripped = true;
+    fn refuse(&mut self, failure: ProviderFailure) {
+        self.refused.get_or_insert(failure);
         self.blocks = BTreeMap::new();
     }
 
     fn first_failure(&self, failure: ProviderFailure) -> ProviderFailure {
-        if self.tripped {
-            return ProviderFailure::limit();
-        }
-        failure
+        self.refused.clone().unwrap_or(failure)
     }
 
     fn keep(&mut self, bytes: usize) -> Result<(), ProviderFailure> {
@@ -899,7 +916,7 @@ impl AnthropicMessage {
             .ok_or_else(ProviderFailure::protocol)?;
         match kind {
             "content_block_start" | "content_block_delta" | "content_block_stop"
-                if self.tripped => {}
+                if self.refused.is_some() => {}
             "ping" => {}
             "error" => {
                 return Err(ProviderFailure::new(
@@ -1014,19 +1031,41 @@ impl AnthropicMessage {
                 let index = value["index"]
                     .as_u64()
                     .ok_or_else(ProviderFailure::protocol)?;
-                let parsed = self
-                    .blocks
-                    .get(&index)
-                    .filter(|block| !block.complete)
-                    .ok_or_else(ProviderFailure::protocol)?
-                    .parsed_bytes();
-                self.keep(parsed)?;
+                let shape = JsonShape::of(
+                    self.blocks
+                        .get(&index)
+                        .filter(|block| !block.complete)
+                        .ok_or_else(ProviderFailure::protocol)?
+                        .json
+                        .as_bytes(),
+                );
+                // A tool's input is held as the bytes that arrived and again as the values each opening makes of them.
+                self.keep(
+                    shape
+                        .openings
+                        .saturating_mul(2 * std::mem::size_of::<Value>()),
+                )?;
                 let block = self
                     .blocks
                     .get_mut(&index)
                     .ok_or_else(ProviderFailure::protocol)?;
                 block.complete = true;
                 if block.value["type"] == "tool_use" {
+                    let fault = if shape.depth > ToolCall::MAX_INPUT_DEPTH {
+                        Some(ToolFault::Depth)
+                    } else {
+                        ToolCall::fault(
+                            block.value["id"]
+                                .as_str()
+                                .ok_or_else(ProviderFailure::protocol)?,
+                            block.value["name"]
+                                .as_str()
+                                .ok_or_else(ProviderFailure::protocol)?,
+                        )
+                    };
+                    if let Some(fault) = fault {
+                        return Err(ProviderFailure::tool(fault));
+                    }
                     let json = std::mem::take(&mut block.json);
                     if !json.is_empty() {
                         match serde_json::from_str::<Value>(&json) {
@@ -1086,12 +1125,12 @@ impl AnthropicMessage {
     }
 
     fn finish(self, key: &CarryKey) -> Result<TextOutcome, ProviderFailure> {
-        if self.tripped {
+        if let Some(failure) = self.refused {
             return Ok(TextOutcome {
                 usage: self.usage,
                 message: None,
                 stop: self.stop,
-                failure: Some(ProviderFailure::limit()),
+                failure: Some(failure),
                 request_id: None,
                 http_status: None,
             });

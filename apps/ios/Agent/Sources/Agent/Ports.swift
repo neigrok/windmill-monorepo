@@ -66,7 +66,9 @@ public struct OpenTurn: Sendable {
   }
 }
 
-public enum HostFailure: Error { case recordGone, staleSeat, refused(String) }
+// A host's expected ends of a turn, none an Issue of the engine's: its record gone, the seat changed, a refusal by code, or
+// its record refusing the turn's own write, which the host reports itself and which ends the turn `failed` `host-fault`.
+public enum HostFailure: Error { case recordGone, staleSeat, refused(String), recordRefused }
 public enum ToolOutcome: Sendable, Equatable { case success(String), refusal(String) }
 public enum GateCheck: String, Sendable { case seat, shape, product }
 
@@ -82,7 +84,8 @@ public struct ToolCall: Sendable, Equatable {
   func recover(_ input: TurnInput) async throws -> Recovery?
   func text(_ text: String, lease: HostLease) async throws
   func beginRound(_ mark: Mark, text: String, lease: HostLease) async throws
-  func end(_ end: TurnEnd, lease: HostLease) async throws
+  // The end the turn's record took: the one asked for, or another where the record refused it.
+  func end(_ end: TurnEnd, lease: HostLease) async throws -> TurnEnd
   func withdraw(lease: HostLease) async throws
   func check(_ check: GateCheck, call: ToolCall, lease: HostLease) async throws -> String?
   func execute(_ call: ToolCall, callId: String, lease: HostLease) async throws -> ToolOutcome
@@ -100,7 +103,7 @@ public struct AiFailure: Error, Sendable {
     "pass_expired", "pass_malformed", "pass_missing", "pass_signature", "paused", "picture_gone",
     "provider_rejected", "provider_unavailable", "provider_failed", "rate_limited", "result_gone",
     "subject_exhausted", "too_large", "unauthenticated", "unavailable", "invalid_installation", "client-update-required",
-    "anonymous_ai_unavailable", "not-found", "offline", "proxy-5xx", "invalid-answer", "answer-timeout", "model-call-limit", "stopped",
+    "anonymous_ai_unavailable", "not-found", "offline", "proxy-5xx", "invalid-answer", "answer-timeout", "model-call-limit", "stopped", "host-fault",
   ]
   public enum Source: String, Sendable { case pass, text, result, transport, wire }
   public let source: Source

@@ -190,6 +190,30 @@ class CoachBoundaryTests {
         }
     }
 
+    // A host fault ends the turn `failed`; a host that cannot write even that end has let go of the turn, which ends abandoned and reported, and nothing escapes the runner.
+    @Test fun aHostThatCannotWriteTheFailedEndLetsGoOfTheTurn() = runBlocking {
+        withTimeout(3000) {
+            val delegate = ProbeHost(Json.objectOf(), null, mutableListOf(), mutableListOf())
+            val ends = mutableListOf<TurnEnd>()
+            val host = object : ToolHost by delegate {
+                override suspend fun beginRound(lease: HostLease, text: String, mark: Mark) { throw IllegalStateException("record-refused") }
+                override suspend fun end(lease: HostLease, end: TurnEnd): TurnEnd { ends += end; throw HostUnavailable() }
+            }
+            val ai = object : AiClient {
+                override fun clearPass() {}
+                override fun connected() = true
+                override suspend fun result(callId: String, use: String, version: Long, stop: StopSignal, onText: suspend (String) -> Unit): AiAnswer = error("unexpected-result")
+                override suspend fun text(callId: String, request: Json, pictures: List<Picture>, label: String, use: String, version: Long, stop: StopSignal, onText: suspend (String) -> Unit): AiAnswer = error("unexpected-text")
+            }
+            val reports = Reports()
+            val runner = TurnRunner(host, ai, reports, CoachRuntime(CoachBackgroundLease { AutoCloseable {} }))
+            assertNull(runner.run(TurnInput("turn", Seat(SeatKind.bound, "seat"), "", emptyList()), profile()))
+            assertEquals(listOf(TurnEnd(EndState.failed, "", code = "host-fault")), ends)
+            assertEquals(listOf(EndState.interrupted), reports.turns.map { it.state })
+            assertEquals(listOf(FailureOperation.host), reports.failures)
+        }
+    }
+
     @Test fun seatBarrierWaitsForPendingOpen() = runBlocking {
         withTimeout(3000) {
             val delegate = ProbeHost(Json.objectOf(), null, mutableListOf(), mutableListOf())
@@ -232,7 +256,7 @@ class CoachBoundaryTests {
                     if (rule == "product") { entered.complete(Unit); release.await() }
                     return delegate.check(lease, rule, call)
                 }
-                override suspend fun end(lease: HostLease, end: TurnEnd) { delegate.end(lease, end); ends += end }
+                override suspend fun end(lease: HostLease, end: TurnEnd): TurnEnd = delegate.end(lease, end).also { ends += end }
             }
             val story = Json.parse(File(System.getProperty("windmill.contract"), "agent/turns/two-rounds.json").readText())
             val reports = Reports()

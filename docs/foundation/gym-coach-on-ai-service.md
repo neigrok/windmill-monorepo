@@ -79,8 +79,11 @@ What gym gives the engine, for each seat. Its name is `gym.coach` and its versio
     run time;
   - the words of the first content: the sentence that leads each context read, the line that marks
     the earlier conversation, and the question that stands for a picture sent with none;
-  - the sentence the model reads beside each refusal code of the gate, but `invalid-input`, whose
-    sentence is the violation the check found.
+  - the sentence the model reads beside each refusal code of the gate, but `invalid-input`.
+    `invalid-input` and the executor's own codes have no sentence in the words: in a turn a device
+    runs they carry an empty one, as
+    [`agent/turns/gate-shape.json`](../../packages/api-contract/agent/turns/gate-shape.json) says,
+    and the server's gate words `invalid-input` as the violation its check found.
 
   The backend embeds the same files, so the server's Coach reads them too; Android, the web and
   the iPhone carry them. The three sentences of the server's turn wire that name
@@ -177,6 +180,12 @@ words name no device.
   refusal returns as its code and sentence.
 - **Ids.** The host mints every new record id as a seeded id from the `turnId` and a turn-wide
   ordinal, as the server's gate does today (G-7), and replaces an id the model supplies.
+- **A call** is the pair of the round that delivered it, by that round's `callId`, and the model's
+  id for it; its record keeps both, as `round` and `callId`. The same model id in two rounds is two
+  calls, with two records and two ordinals, and a model id equal to a context read's
+  `context-<ability>` is a call of its own. The context reads belong to no round. A call run again
+  under the same pair keeps its place and its ordinal. A record written before calls named their
+  round has no `round`.
 - The executor runs a call only on this replica's own Coach message, and only while its writer has
   not ended it. A message another device marked `interrupted` is still the writer's to answer
   (Coach engine §5).
@@ -214,6 +223,20 @@ host gives the model the one code. An `anon` turn is offered neither.
   seat change writes.
 - The end is one local write: the state, the whole text, `truncated`, the receipt derived from the
   calls, and the mark cleared.
+- A turn never stays `running` because a write of its own records was refused. The text a message
+  holds is the answer with every U+0000 removed, cut at the message's bound of 131,072 UTF-8 bytes
+  between two characters, as it streams and at the end (`CoachRules.held`). The first write that
+  holds a cut text writes `truncated: true` with it, and no end writes `false` over it: the turn
+  ends `truncated` in the state it would have ended in. An end the record refuses for any other
+  reason ends the turn `failed` (`FailTurn`), its state alone, with the mark cleared; where the
+  record refuses that too, the host clears the mark and lets go of the turn, for another device's
+  sweep to end. `coach_turn` tells the end the record took, with the bytes of the text it holds.
+- A Coach message whose `calls` or `receipt` do not decode is drawn with its text and without its
+  calls and receipt. History, the conversation, a question asked in it and every later question
+  behave as if it held no calls. The surface reports it once a message in a process, as a decode
+  failure of Coach's storage, with nothing of the message. A running turn's own message that does
+  not decode takes no call, share or end over it: each is refused `coach-message-unreadable`, and
+  the turn ends `failed` as above.
 - No server ends a turn. The server-origin door `interrupt` and the sweep that calls it retire, and
   a turn its device never ends is ended by another of the person's devices (Coach engine §5).
 
@@ -230,7 +253,8 @@ under the answer whose call created it, from the call's record, as the phones do
   lifter's gestures and the server's commands.
 - **INV-3.** The server relies on nothing the device's gate checks. What it accepts of a device's
   writes it checks when it admits them: a proposal's diff, a note's bounds and count, a record's
-  shape.
+  shape, and a Coach message's calls and receipt against every shape a client writes
+  (`packages/api-contract/gym/domain/coach-message.schema.json`).
 
 ## §5 The web
 
@@ -396,8 +420,12 @@ on 2026-11-15 found these gaps. Each is work of this build.
 - A web bundle from before the cutover that a browser still holds does not read
   `client-update-required`, and nothing tells it to reload.
 
-Read in the code and not run: the server admits `interrupted` written on a `running` Coach message
-by any of the account's replicas, which a stale turn's end needs.
+The server admits `interrupted` written on a `running` Coach message by any of the account's
+replicas, which a stale turn's end needs. It admits a writer's end from any of them too: a sign-in
+that moves the signed-out replica's entries (engine §7.10), an epoch change and a re-identify
+(§7.11) push the writer's own end under an id the message does not name, so the push's replica
+cannot tell the writer, and another of the person's devices can end a running turn with its own
+text. Both run in the sync corpus (`gym/admit.json`).
 
 ## §13 Rulings
 

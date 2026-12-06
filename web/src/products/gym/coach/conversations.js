@@ -6,7 +6,6 @@ import { ProposalDiff } from '../domain/proposalDiff.js';
 import { Routine } from '../domain/routines.js';
 import { Session } from '../domain/training.js';
 import { WorkoutProposal, WorkoutProposalState } from '../domain/workoutProposals.js';
-import { CONTEXT_CALL_PREFIX } from './turnHost.js';
 
 // What a Coach message made, from the records its calls created: the routines, still standing, with their movements;
 // the routine proposals and the workout proposals, this browser's or a phone's, each for its card.
@@ -29,13 +28,13 @@ function readOf(message) {
   if (!read || typeof read !== 'object') return null;
   // A turn opened with a workout open reads it at its opening; when that workout is the one workout it read, the receipt
   // names it as this workout.
-  const thisWorkout = read.sessions === 1 && message.calls.some((call) => call.isOk && call.callId === `${CONTEXT_CALL_PREFIX}get_session`);
+  const thisWorkout = read.sessions === 1 && message.calls.some((call) => call.isOk && call.isContext && call.name === 'get_session');
   return { sets: read.sets, sessions: read.sessions, weeks: read.weeks, totalsOnly: receipt.truncated === true, thisWorkout };
 }
 
 // Each call the model asked for, in order, as What Coach read draws it: its ability, its outcome and what it served.
 function stepsOf(message) {
-  return message.calls.map((call) => ({ name: call.name, ok: call.isOk, context: call.callId.startsWith(CONTEXT_CALL_PREFIX),
+  return message.calls.map((call) => ({ name: call.name, ok: call.isOk, context: call.isContext,
     read: call.read instanceof ReadTally ? call.read : call.read.tally, weeks: call.read instanceof ReadTally ? [] : [...call.read.weeks] }));
 }
 

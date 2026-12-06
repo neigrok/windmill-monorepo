@@ -130,6 +130,9 @@ void settleCurrentWriteAs(const std::string& outcome) {
 void countCurrentWriteRefused(std::uint64_t count) {
   if (currentObservation) currentObservation->countRefused(count);
 }
+void labelCurrentWrite(const WriteMetadataField& field, const std::string& value) {
+  if (currentObservation) currentObservation->metadata({&field, 1}, {{std::string(field.key), value}});
+}
 void markCurrentWrite() {
   if (current) ++current->writes;
 }

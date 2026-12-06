@@ -7,7 +7,8 @@ import SyncSchema
 // phone's replica as one gesture that re-checks the call's shape and bounds, commits the ability's writes and records the
 // call on the Coach message, or, when the call is refused, records the refusal alone.
 
-// One call as the model made it: its id, the ability's name and the input, in the model's own words.
+// One call as the model made it: the round that delivered it, its id, the ability's name and the input, in the model's own
+// words; or one of the turn's context reads, which belongs to no round (`CallIdentity`).
 public struct AbilityRequest: Sendable, Equatable {
   // gym Coach G-7: the abilities that create a record, and the type each creates. The turn names the record, never the
   // model (`RunAbility.ordinal`).
@@ -16,15 +17,25 @@ public struct AbilityRequest: Sendable, Equatable {
     "propose_routine_change": Proposal.type, "propose_routine_removal": Proposal.type, "propose_workout_change": WorkoutProposal.type,
   ]
 
+  public let round: String?
   public let callId: String
   public let name: String
   public let input: JSON
 
-  public init(callId: String, name: String, input: JSON) {
+  public init(round: String? = nil, callId: String, name: String, input: JSON) {
+    precondition(round.map(CallIdentity.names(round:)) ?? true, "a call's round is named by the AI service's callId")
+    self.round = round
     self.callId = callId
     self.name = name
     self.input = input
   }
+
+  // A context read the turn makes of itself as it opens (gym Coach on the AI service §4.1), before any round.
+  public static func context(_ name: String, input: JSON) -> AbilityRequest { AbilityRequest(callId: "context-" + name, name: name, input: input) }
+
+  public var identity: CallIdentity { CallIdentity(round: round, callId: callId) }
+
+  public func input(_ input: JSON) -> AbilityRequest { AbilityRequest(round: round, callId: callId, name: name, input: input) }
 }
 
 // What the phone posts for a call (Coach §6.4): the result's canonical bytes with their digest, or the code it refused with.
@@ -46,7 +57,8 @@ public struct AbilityExecutor: Sendable {
   }
 
   // The call's outcome, committed with its record on the Coach message; a refusal here means the message is not this
-  // replica's Coach message while its writer answers it, so nothing was recorded and the turn is over.
+  // replica's Coach message while its writer answers it, or holds calls or a receipt this build cannot read, which no
+  // call's record may be written over: nothing was recorded and the turn is over.
   public func run(_ request: AbilityRequest, on message: ID<CoachMessage>, seat: Seat) throws -> Outcome<AbilityOutcome, GymRefusal> {
     try runner.run(RunAbility(request, on: message, seat: seat, appBaseUrl: appBaseUrl))
   }
@@ -107,6 +119,7 @@ public struct RunAbility: Action {
     guard let coach, try coach.writersOwn(replica: read.replica, mark: Mark(read)) else {
       return Loaded(message: coach, own: false, gate: nil, ability: nil, moment: read.moment)
     }
+    guard !coach.malformed else { return Loaded(message: coach, own: true, gate: nil, ability: nil, moment: read.moment) }
     let gate = try admission.map { Gate.refuse(request, $0, recorded: nil) } ?? gate(on: coach)
     guard case .run(_, let ability) = gate else { return Loaded(message: coach, own: true, gate: gate, ability: nil, moment: read.moment) }
     return Loaded(message: coach, own: true, gate: gate, ability: try ability.load(read), moment: read.moment)
@@ -114,7 +127,8 @@ public struct RunAbility: Action {
 
   public func decide(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<AbilityOutcome, GymRefusal> {
     guard let coach = loaded.message, coach.role == .coach else { return .refuse(.gone(message.ref, .predicted)) }
-    guard loaded.own, let gate = loaded.gate else { return .refuse(.other(Refused(Gym.Codes.messageFinal, subject: message.ref, path: .predicted))) }
+    guard loaded.own else { return .refuse(.messageFinal(message)) }
+    guard !coach.malformed, let gate = loaded.gate else { return .refuse(.messageUnreadable(message)) }
     switch gate {
     case .refuse(let request, let code, let recorded):
       return try Self.refusing(request, code, input: recorded, on: coach, at: loaded.moment)
@@ -139,11 +153,11 @@ public struct RunAbility: Action {
   }
 
   // gym Coach G-7, as the server's gate seeds: every admitted call that mints a record takes the next turn-wide ordinal,
-  // whatever its outcome, so a call refused by its rule still holds its number. A call run again under its `callId` keeps
+  // whatever its outcome, so a call refused by its rule still holds its number. A call run again under its identity keeps
   // the place an admitted first run holds, and with it its ordinal; one whose first run the gate refused takes the next.
-  static func ordinal(on turn: CoachMessage, callId: String) -> Int {
-    let slot = turn.calls.firstIndex { $0.callId == callId && $0.admitted }
-    let before = slot.map { Array(turn.calls[..<$0]) } ?? turn.calls.filter { $0.callId != callId }
+  static func ordinal(on turn: CoachMessage, of call: CallIdentity) -> Int {
+    let slot = turn.calls.firstIndex { $0.identity == call && $0.admitted }
+    let before = slot.map { Array(turn.calls[..<$0]) } ?? turn.calls.filter { $0.identity != call }
     return 1 + before.count { AbilityRequest.creates[$0.name] != nil && $0.admitted }
   }
 
@@ -154,8 +168,8 @@ public struct RunAbility: Action {
     var seeded = request
     if let type = AbilityRequest.creates[request.name], case .object(var input) = request.input,
        let registered = SyncSchema.registry.type(type), let seed = turn.id.record.string {
-      input["id"] = .string(try SeededID(seed: seed, ordinal: Self.ordinal(on: turn, callId: request.callId), for: registered).id)
-      seeded = AbilityRequest(callId: request.callId, name: request.name, input: .object(input))
+      input["id"] = .string(try SeededID(seed: seed, ordinal: Self.ordinal(on: turn, of: request.identity), for: registered).id)
+      seeded = request.input(.object(input))
     }
     guard seeded.input.depth <= CoachRules.maxInputDepth else { return .refuse(seeded, .invalidArguments, recorded: nil) }
     if let bounds = Self.argumentBounds[seeded.name], bounds.fault(in: seeded.input) != nil {
@@ -171,8 +185,8 @@ public struct RunAbility: Action {
   static func refusing(_ request: AbilityRequest, _ code: AbilityRefusal, input: JSON?, on coach: CoachMessage, at moment: Moment)
     throws(Violation) -> Decision<AbilityOutcome, GymRefusal>
   {
-    try recording(AbilityCall(callId: request.callId, name: request.name, input: input, outcome: .refused(code)), answering: .refused(code),
-                  plan: Plan(), on: coach, at: moment)
+    try recording(AbilityCall(round: request.round, callId: request.callId, name: request.name, input: input, outcome: .refused(code)),
+                  answering: .refused(code), plan: Plan(), on: coach, at: moment)
   }
 
   // gym Coach §4.2, §6.4: the result as the model reads it, with the tally of what the call served when it served
@@ -188,22 +202,22 @@ public struct RunAbility: Action {
     }
     let bytes = payload.jcs
     guard bytes.count <= CoachRules.maxResultBytes else { return try refusing(request, .resultTooLarge, input: request.input, on: coach, at: moment) }
-    let call = AbilityCall(callId: request.callId, name: request.name, input: request.input, outcome: .ok, created: answer.created,
-                           read: .ids(answer.served))
+    let call = AbilityCall(round: request.round, callId: request.callId, name: request.name, input: request.input, outcome: .ok,
+                           created: answer.created, read: .ids(answer.served))
     return try recording(call, answering: .result(jcs: bytes, sha256: SHA256Hex.of(bytes)), plan: plan, on: coach, at: moment)
   }
 
   // The call on the Coach message, in the same gesture as the ability's writes (kit §9.3), in the fullest form the
   // message's calls hold (`CoachMessage.recorded`): refused `coach-turn-volume`, writes dropped, when only a bare record
   // fits the bound; and refused unrecorded, as the message's own bound, when not even that fits. Calls hold no U+0000, so
-  // an input that does records without itself. A call run again under a `callId` the message already holds keeps one
+  // an input that does records without itself. A call run again under an identity the message already holds keeps one
   // record: this run's, holding every id either run created, in the first's place when the gate admitted the first, and
   // last otherwise, as its ordinal stands. A first record that answered stands when this run was refused, and one the
   // gate admitted stands when this run's was not, so no admitted call ever gives up its ordinal.
   static func recording(_ call: AbilityCall, answering outcome: AbilityOutcome, plan: Plan, on coach: CoachMessage, at moment: Moment)
     throws(Violation) -> Decision<AbilityOutcome, GymRefusal>
   {
-    let found = coach.calls.firstIndex { $0.callId == call.callId }
+    let found = coach.calls.firstIndex { $0.identity == call.identity }
     let prior = found.map { coach.calls[$0] }
     let answered = prior?.outcome == .ok
     if answered && call.outcome != .ok || prior?.admitted == true && !call.admitted { return .unchanged(outcome) }
@@ -211,7 +225,8 @@ public struct RunAbility: Action {
     others.calls = coach.calls.enumerated().filter { $0.offset != found }.map(\.element)
     var created: [RecordRef] = []
     for ref in (prior?.created ?? []) + call.created where !created.contains(ref) { created.append(ref) }
-    let whole = AbilityCall(callId: call.callId, name: call.name, input: call.input, outcome: call.outcome, created: created, read: call.read)
+    let whole = AbilityCall(round: call.round, callId: call.callId, name: call.name, input: call.input, outcome: call.outcome, created: created,
+                            read: call.read)
     let storable = whole.input?.firstNul(at: Path("input")) == nil ? whole : whole.input(nil)
     guard let recorded = others.recorded(storable) else { return .refuse(GymRefusal(Refused(.tooLarge, subject: coach.id.ref, path: .predicted))) }
     let fits = recorded.outcome == storable.outcome
@@ -338,12 +353,13 @@ public struct RecordShareCall: Action {
 
   public func decide(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<AbilityOutcome, GymRefusal> {
     guard let coach = loaded.message, coach.role == .coach else { return .refuse(.gone(message.ref, .predicted)) }
-    guard loaded.own else { return .refuse(.other(Refused(Gym.Codes.messageFinal, subject: message.ref, path: .predicted))) }
+    guard loaded.own else { return .refuse(.messageFinal(message)) }
+    guard !coach.malformed else { return .refuse(.messageUnreadable(message)) }
     let ended: AbilityCall.Outcome = switch outcome {
     case .result: .ok
     case .refused(let code): .refused(code)
     }
-    return try RunAbility.recording(AbilityCall(callId: request.callId, name: request.name, input: request.input, outcome: ended),
-                                    answering: outcome, plan: Plan(), on: coach, at: loaded.moment)
+    return try RunAbility.recording(AbilityCall(round: request.round, callId: request.callId, name: request.name, input: request.input,
+                                                outcome: ended), answering: outcome, plan: Plan(), on: coach, at: loaded.moment)
   }
 }

@@ -40,6 +40,7 @@ import works.windmill.domain.kit.Outcome
 import works.windmill.domain.kit.Repository
 import works.windmill.gym.coach.CoachAttachment
 import works.windmill.gym.domain.coach.AbilityCall
+import works.windmill.gym.domain.coach.CallKey
 import works.windmill.gym.domain.coach.CoachMessage
 import works.windmill.gym.domain.coach.CoachTurnBounds
 import works.windmill.gym.domain.coach.EndTurn
@@ -123,7 +124,7 @@ class CoachTurnsLiveWireTests {
         val shares = { token?.let { bearer -> GymHttp(WindmillApi(base, { bearer }, client)) } }
         turns = CoachTurns(EngineTraining(engine), transport, installation, { token }, PictureFiles { File(evidence, "$name-pictures") },
             lazy { Catalog(context.assets.open("gym-catalog.json").use { Json.parse(it.readBytes()) }) }, lazy { CoachWords.shipped(context.assets) },
-            telemetry, {}, base.toString().trimEnd('/'), shares, scope)
+            telemetry, {}, base.toString().trimEnd('/'), shares, { SyncFreshness(syncLive = false, serverNow = null) }, scope)
         return Phone(engine, turns, scope)
     }
 
@@ -218,7 +219,7 @@ class CoachTurnsLiveWireTests {
                 val asked = anon.settled(anon.send("wire question", anonymous = true))
                 assertEquals(MessageState.completed, asked.state)
                 assertEquals("Done, question.", asked.text)
-                assertEquals(CoachTurnBounds.contextReads.map { contextCallPrefix + it }, asked.calls.map { it.callId })
+                assertEquals(CoachTurnBounds.contextReads.map { CallKey(null, "context-$it") }, asked.calls.map { it.key })
                 assertNull(anon.engine.read(gym) { it.device(EndTurn.runningTurnKey) })
                 assertNull(anon.engine.read(gym) { it.device(Mark.roundKey) })
 

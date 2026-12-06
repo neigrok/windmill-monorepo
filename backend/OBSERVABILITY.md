@@ -81,7 +81,10 @@ emits only the roadmap operations listed below; an argument it withholds (`opens
 operation as `refused`. Sync admission instruments every intent and catalog command;
 it validates labels against its sealed registry, and a product refusal code (gym's `plan-logged` and `session-finished`
 on a workout plan write, `proposal-superseded` on a workout proposal out of date) completes at WARN under that
-code with no Issue; the movement and the reason stay in the result detail, off the log. `Heartbeat` and `MailSweep` cover scheduled work
+code with no Issue; the movement and the reason stay in the result detail, off the log. A product rule may name a
+refusal by a bounded `rule` from its own allowlist (`labelCurrentWrite`): gym's refusal of a Coach message whose `calls`
+or `receipt` break their shapes completes `invalid` with `rule` `coach-message-shape`, and no part of the message
+reaches the line. `Heartbeat` and `MailSweep` cover scheduled work
 and mail slots. A tool process writes its structured logs to stderr and keeps stdout for what it answers. Every composition root stops its heartbeat, worker and vendor producers before draining logs and
 envelopes. `ObservabilityLifetime` preserves producer dependencies, stops producers in reverse order,
 then closes and joins the writer, including stdio EOF and exception exits. Sentry shutdown cancels its
@@ -393,7 +396,7 @@ listed separately because their only server writes are authentication refresh or
 | `probe` registry command `probe.end` | `sync.command.probe.end` | completion; command result | unexpected |
 | `probe` registry command `probe.copy` | `sync.command.probe.copy` | completion; command result | unexpected |
 | `probe` registry command `probe.tick` | `sync.command.probe.tick` | completion; command result | unexpected |
-| `Admission::admit` / `admitBuilt` (replica and server-origin intents; gym 13 types, journal 2 types, roadmap 14 types, probe 10 types) | `sync.admit` | completion; bounded refusal or result | unexpected |
+| `Admission::admit` / `admitBuilt` (replica and server-origin intents; gym 13 types, journal 2 types, roadmap 14 types, probe 10 types) | `sync.admit` | completion; bounded refusal or result; `rule` `coach-message-shape` on gym's refusal of a Coach message's calls or receipt | unexpected |
 | Roadmap's binding recording a deed in `tree_ops` inside an admission (`products/roadmap/sync/PgRoadmap`, `PgDeeds`) | `roadmap.activity.record` | ERROR report `seq-taken` only, at the admission's door and request: a row already holds the roadmap's seq, so the deed is lost and the intent still lands. A deed that writes leaves no line of its own; its admission's `sync.admit` line is the write's. No report carries a tree id, a gesture id or a label | the `seq-taken` report |
 | `Admission::commitAndPublish` committed change publication | `sync.publish` | completion; bounded refusal or result | unexpected |
 | `GymDoor::execute` (engine writes from MCP, Coach, `POST /v1/gym/sessions/import`, Coach conversation deletion, a dropped Coach turn's message and the lazy close of a stale workout; `proposeWorkout`, which only the ability corpus calls, included) | `gym.server_call` | completion; actual call result, expected training refusal, and a door's refusal before admitting: `append` (`load-floor`, `clock-ahead`), `appendSets` and an entered `importSession` (`load-floor`), `finish` (`unknown-record`, `bad-instant`), `createRoutine` (`id-taken`, `unknown-exercise`, `load-floor`), `propose` and `proposeRemoval` (`unknown-record`, `no-change`, `id-taken`, `id-reused`, `unknown-exercise`, `load-floor`), `proposeWorkout` (`unknown-record`, `no-plan`, `id-reused`, `no-change`, `id-taken`, `load-floor`) | unexpected |

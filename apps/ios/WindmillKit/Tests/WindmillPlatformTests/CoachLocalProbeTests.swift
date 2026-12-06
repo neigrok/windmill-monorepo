@@ -102,9 +102,10 @@ import SyncCore
     try guardLease(lease)
     self.mark = mark; visibleText = text; marks.append(StoryHarness.json(mark)); try save()
   }
-  func end(_ end: TurnEnd, lease: HostLease) async throws {
+  func end(_ end: TurnEnd, lease: HostLease) async throws -> TurnEnd {
     try guardLease(lease)
     state = end.state.rawValue; visibleText = end.text; mark = nil; marks.append(.null); try save()
+    return end
   }
   func withdraw(lease: HostLease) async throws { try guardLease(lease); exists = false; mark = nil; marks.append(.null); try save() }
   func check(_ check: GateCheck, call: ToolCall, lease: HostLease) async throws -> String? { try guardLease(lease); return nil }

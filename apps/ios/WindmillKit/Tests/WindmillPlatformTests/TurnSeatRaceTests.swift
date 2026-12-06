@@ -90,7 +90,7 @@ import SyncCore
   func recover(_ input: TurnInput) async throws -> Recovery? { nil }
   func text(_ text: String, lease: HostLease) async throws { try checkLease(lease) }
   func beginRound(_ mark: Mark, text: String, lease: HostLease) async throws { try checkLease(lease) }
-  func end(_ end: TurnEnd, lease: HostLease) async throws { try checkLease(lease); ends[lease.turnId] = end }
+  func end(_ end: TurnEnd, lease: HostLease) async throws -> TurnEnd { try checkLease(lease); ends[lease.turnId] = end; return end }
   func withdraw(lease: HostLease) async throws { try checkLease(lease) }
   func check(_ check: GateCheck, call: ToolCall, lease: HostLease) async throws -> String? { try checkLease(lease); return nil }
   func execute(_ call: ToolCall, callId: String, lease: HostLease) async throws -> ToolOutcome { try checkLease(lease); return .success("") }

@@ -12,7 +12,7 @@ import { DecodeError, Fields, Id, sameJson } from '../../../../platform/domain-k
 import { Plan } from '../../../../platform/domain-kit/plans.js';
 import { Refused } from '../../../../platform/domain-kit/refusals.js';
 import { Valid } from '../../../../platform/domain-kit/validation.js';
-import { Path, Violation, firstNul } from '../../../../platform/domain-kit/values.js';
+import { Path, Violation, firstNul, precondition } from '../../../../platform/domain-kit/values.js';
 import { registry } from '../../../../platform/sync/schema.js';
 import { Exercise, ExerciseValue, defaultStepKg } from '../catalogue.js';
 import { GymRefusals, RoutineRules } from '../gymRules.js';
@@ -24,7 +24,7 @@ import { ProposeWorkout, WorkoutProposal } from '../workoutProposals.js';
 import { BodyweightRead, CatalogueRead, LogRead, NotesRead, ProgramRead } from './abilityReads.js';
 import { CreateExerciseCall, CreateRoutineCall, ProposeRoutineCall, ProposeWorkoutCall, SaveNoteAbility } from './abilityWrites.js';
 import { AbilityCall, AbilityRefusals, CoachMessage, CoachRules } from './conversation.js';
-import { Mark, writersOwn } from './turn.js';
+import { Mark, TurnRefusals, writersOwn } from './turn.js';
 
 /** @typedef {import('../../../../platform/domain-kit/values.js').Json} Json */
 /** @typedef {import('../../../../platform/domain-kit/reading.js').Reader} Reader */
@@ -37,15 +37,21 @@ import { Mark, writersOwn } from './turn.js';
 /** @typedef {import('../../../../platform/domain-kit/actions.js').Decider<any, AbilityAnswer, GymRefusal>} AbilityDecider */
 /** @typedef {{ kind: 'result', jcs: Uint8Array, sha256: string } | { kind: 'refused', code: string }} AbilityOutcome */
 
-// One call as the model made it: its id, the ability's name and the input, in the model's own words.
+// One call as the model made it: the round that delivered it, the model's id for it, the ability's name and the input, in
+// the model's own words; or one of the turn's opening context reads, which belongs to no round (`AbilityCall`).
 export class AbilityRequest {
-  /** @param {string} callId @param {string} name @param {Json} input */
-  constructor(callId, name, input) {
+  /** @param {{ round: string | null, callId: string, name: string, input: Json }} call */
+  constructor({ round, callId, name, input }) {
+    precondition(round === null || CoachRules.roundId.test(round), 'a call\'s round is named by the AI service\'s callId');
+    this.round = round;
     this.callId = callId;
     this.name = name;
     this.input = input;
     Object.freeze(this);
   }
+
+  /** @param {string} name @param {Json} input */
+  static context(name, input) { return new AbilityRequest({ round: null, callId: AbilityCall.contextId(name), name, input }); }
 
   // gym Coach G-7: the abilities that create a record, and the type each creates. The turn names the record, never the
   // model (`RunAbility.ordinal`).
@@ -53,7 +59,7 @@ export class AbilityRequest {
     save_note: Note.type, propose_routine_change: Proposal.type, propose_routine_removal: Proposal.type, propose_workout_change: WorkoutProposal.type }));
 
   /** @param {Json} input */
-  with(input) { return new AbilityRequest(this.callId, this.name, input); }
+  with(input) { return new AbilityRequest({ round: this.round, callId: this.callId, name: this.name, input }); }
 }
 
 // The bounds a provider's strict mode cannot state (gym Coach on the AI service §3, R-11), held by each ability's rule
@@ -146,7 +152,8 @@ function deciderOf(request, appBaseUrl) {
 }
 
 // The call's outcome, committed with its record on the Coach message. A refusal of the action itself means the message
-// is not this replica's Coach message while its writer answers it, so nothing was recorded and the turn is over.
+// is not this replica's Coach message while its writer answers it, or holds calls or a receipt this build cannot read,
+// which no call's record may be written over: nothing was recorded and the turn is over.
 export class RunAbility {
   scope = CoachMessage.scope;
   refusals = GymRefusals;
@@ -176,12 +183,13 @@ export class RunAbility {
   }
 
   // gym Coach G-7, as the server's gate seeds: every admitted call that mints a record takes the next turn-wide ordinal,
-  // whatever its outcome, so a call refused by its rule still holds its number. A call run again under its `callId` keeps
-  // the place an admitted first run holds, and with it its ordinal; one whose first run the gate refused takes the next.
-  /** @param {CoachMessageValue} turn @param {string} callId */
-  static ordinal(turn, callId) {
-    const slot = turn.calls.findIndex((call) => call.callId === callId && RunAbility.admitted(call));
-    const before = slot < 0 ? turn.calls.filter((call) => call.callId !== callId) : turn.calls.slice(0, slot);
+  // whatever its outcome, so a call refused by its rule still holds its number. A call run again under its round and id
+  // keeps the place an admitted first run holds, and with it its ordinal; one whose first run the gate refused takes the
+  // next.
+  /** @param {CoachMessageValue} turn @param {AbilityRequest} request */
+  static ordinal(turn, request) {
+    const slot = turn.calls.findIndex((call) => call.sameCall(request) && RunAbility.admitted(call));
+    const before = slot < 0 ? turn.calls.filter((call) => !call.sameCall(request)) : turn.calls.slice(0, slot);
     return 1 + before.filter((call) => AbilityRequest.creates[call.name] !== undefined && RunAbility.admitted(call)).length;
   }
 
@@ -192,7 +200,7 @@ export class RunAbility {
     const type = AbilityRequest.creates[request.name];
     const input = /** @type {Record<string, Json>} */ (request.input);
     const seeded = type === undefined ? request
-      : request.with({ ...input, id: seededId(registry.type(type), String(turn.id.record), RunAbility.ordinal(turn, request.callId)) });
+      : request.with({ ...input, id: seededId(registry.type(type), String(turn.id.record), RunAbility.ordinal(turn, request)) });
     if (ArgumentBounds[seeded.name]?.fault(seeded.input) || depth(seeded.input) > CoachRules.maxInputDepth) return { request: seeded, refuse: AbilityRefusals.invalidArguments };
     try { return { request: seeded, run: deciderOf(seeded, this.appBaseUrl) }; }
     catch (error) {
@@ -205,15 +213,16 @@ export class RunAbility {
   load(read) {
     const coach = read.repository(CoachMessage).find(this.message, 'drawn');
     const own = coach !== null && writersOwn(coach, read.replica, Mark.read(read));
-    const gate = own && this.admission === null ? this.gate(this.request, /** @type {CoachMessageValue} */ (coach)) : null;
+    const gate = own && !coach.callsUnreadable && this.admission === null ? this.gate(this.request, coach) : null;
     return { message: coach, own, gate, deciding: gate !== null && 'run' in gate ? gate.run.load(read) : null, moment: read.moment };
   }
 
   /** @param {ReturnType<RunAbility['load']>} loaded @param {IDSource} ids */
   decide(loaded, ids) {
     const coach = loaded.message?.isCoach ? loaded.message : null;
-    if (coach === null) return Decision.refuse(GymRefusals.ofRefused(new Refused('unknown-record', this.message.ref, null, 'predicted')));
-    if (!loaded.own) return Decision.refuse(GymRefusals.ofRefused(new Refused('message-final', this.message.ref, null, 'predicted')));
+    if (coach === null) return Decision.refuse(TurnRefusals.gone(this.message));
+    if (!loaded.own) return Decision.refuse(TurnRefusals.final(this.message));
+    if (coach.callsUnreadable) return Decision.refuse(TurnRefusals.unreadable(this.message));
     const gate = loaded.gate;
     if (gate === null) return this.refusing(this.request, /** @type {string} */ (this.admission), null, coach, loaded.moment);
     if ('refuse' in gate) return this.refusing(gate.request, gate.refuse, gate.request.input, coach, loaded.moment);
@@ -228,7 +237,8 @@ export class RunAbility {
 
   /** @param {AbilityRequest} request @param {string} code @param {Json | null} input @param {CoachMessageValue} coach @param {import('../../../../platform/domain-kit/time.js').Moment} moment */
   refusing(request, code, input, coach, moment) {
-    return RunAbility.recording(new AbilityCall({ callId: request.callId, name: request.name, input, outcome: code }), { kind: 'refused', code }, new Plan(), coach, moment);
+    return RunAbility.recording(new AbilityCall({ round: request.round, callId: request.callId, name: request.name, input, outcome: code }),
+      { kind: 'refused', code }, new Plan(), coach, moment);
   }
 
   // gym Coach §4.3 step 2, §6.4: the result as the server answers it, with the tally of what the call served when it
@@ -241,20 +251,21 @@ export class RunAbility {
       ? { ...payload, read: answer.served.tally.json } : payload;
     const bytes = jcsBytes(tallied);
     if (bytes.length > CoachRules.maxResultBytes) return this.refusing(request, AbilityRefusals.resultTooLarge, request.input, coach, moment);
-    const call = new AbilityCall({ callId: request.callId, name: request.name, input: request.input, outcome: 'ok', created: answer.created, read: answer.served });
+    const call = new AbilityCall({ round: request.round, callId: request.callId, name: request.name, input: request.input, outcome: 'ok',
+      created: answer.created, read: answer.served });
     return RunAbility.recording(call, { kind: 'result', jcs: bytes, sha256: sha256(bytes) }, plan, coach, moment);
   }
 
   // The call on the Coach message, in the same gesture as the ability's writes (kit §9.3), in the fullest form the
   // message's calls hold (`recorded`): refused `coach-turn-volume`, writes dropped, when only a bare record fits the
   // bound; and refused unrecorded, as the message's own bound, when not even that fits. Calls hold no U+0000, so an input
-  // that does records without itself. A call run again under a `callId` the message already holds keeps one record: this
-  // run's, holding every id either run created, in the first's place when the gate admitted the first, and last
+  // that does records without itself. A call run again under a round and id the message already holds keeps one record:
+  // this run's, holding every id either run created, in the first's place when the gate admitted the first, and last
   // otherwise, as its ordinal stands. A first record that answered stands when this run was refused, and one the gate
   // admitted stands when this run's was not, so no admitted call ever gives up its ordinal.
   /** @param {AbilityCall} call @param {AbilityOutcome} outcome @param {Plan} plan @param {CoachMessageValue} coach @param {import('../../../../platform/domain-kit/time.js').Moment} moment */
   static recording(call, outcome, plan, coach, moment) {
-    const found = coach.calls.findIndex((each) => each.callId === call.callId);
+    const found = coach.calls.findIndex((each) => each.sameCall(call));
     const prior = coach.calls[found] ?? null;
     const answered = prior?.isOk === true;
     if ((answered && !call.isOk) || (prior !== null && RunAbility.admitted(prior) && !RunAbility.admitted(call))) return Decision.unchanged(outcome);
@@ -279,7 +290,8 @@ export class RunAbility {
 }
 
 // A share the host made through the Share door (gym Coach on the AI service §4.3), recorded on the Coach message as any
-// call is: the door's result or its one refusal, in the same bound and order as a call the replica ran.
+// call is: the door's result or its one refusal, in the same bound and order as a call the replica ran, and refused as
+// `RunAbility` refuses.
 export class RecordShareCall {
   scope = CoachMessage.scope;
   refusals = GymRefusals;
@@ -300,10 +312,11 @@ export class RecordShareCall {
   /** @param {ReturnType<RecordShareCall['load']>} loaded @param {IDSource} ids */
   decide(loaded, ids) {
     const coach = loaded.message?.isCoach ? loaded.message : null;
-    if (coach === null) return Decision.refuse(GymRefusals.ofRefused(new Refused('unknown-record', this.message.ref, null, 'predicted')));
-    if (!writersOwn(coach, loaded.replica, loaded.mark)) return Decision.refuse(GymRefusals.ofRefused(new Refused('message-final', this.message.ref, null, 'predicted')));
+    if (coach === null) return Decision.refuse(TurnRefusals.gone(this.message));
+    if (!writersOwn(coach, loaded.replica, loaded.mark)) return Decision.refuse(TurnRefusals.final(this.message));
+    if (coach.callsUnreadable) return Decision.refuse(TurnRefusals.unreadable(this.message));
     const outcome = this.outcome.kind === 'result' ? 'ok' : this.outcome.code;
-    return RunAbility.recording(new AbilityCall({ callId: this.request.callId, name: this.request.name, input: this.request.input, outcome }),
-      this.outcome, new Plan(), coach, loaded.moment);
+    return RunAbility.recording(new AbilityCall({ round: this.request.round, callId: this.request.callId, name: this.request.name,
+      input: this.request.input, outcome }), this.outcome, new Plan(), coach, loaded.moment);
   }
 }

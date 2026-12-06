@@ -14,6 +14,7 @@ import { Session, TrainingSet } from '../training.js';
 
 /** @typedef {import('../../../../platform/domain-kit/values.js').Json} Json */
 /** @typedef {import('../../../../platform/domain-kit/entities.js').RecordRef} RecordRef */
+/** @typedef {import('../../../../platform/domain-kit/entities.js').Fields} Fields */
 /** @typedef {'running' | 'interrupted' | 'completed' | 'declined' | 'failed' | 'stopped'} MessageState */
 
 export const CoachRules = Object.freeze({
@@ -22,6 +23,8 @@ export const CoachRules = Object.freeze({
   maxCallsBytes: 32_768,
   maxResultBytes: 16_384,
   maxInputDepth: 32,
+  // The AI service's `callId` (Coach engine §4.2), which names a round in the mark and on each call the round delivered.
+  roundId: /^[A-Za-z0-9_-]{22}$/u,
   question: 'message.question',
   receipt: 'message.receipt',
   calls: 'message.calls',
@@ -38,6 +41,23 @@ export const CoachRules = Object.freeze({
   within(json, max, rule, at) {
     const measured = jcsBytes(json).length;
     if (measured > max) throw new Violation(rule, at, { kind: 'tooLong', max, unit: 'bytes', measured });
+  },
+  // The text a Coach message holds of an answer: every U+0000 removed, which the text rule refuses and nothing else of
+  // the answer meets, then whole within the text's bound or cut at it between two Unicode scalars; `truncated` when the
+  // bound cut it.
+  /** @param {string} answer @returns {{ text: string, truncated: boolean }} */
+  held(answer) {
+    const text = answer.replaceAll('\u0000', '');
+    const max = CoachRules.text.max;
+    if (lengthIn('bytes', text) <= max) return { text, truncated: false };
+    let bytes = 0;
+    let end = 0;
+    for (const scalar of text) {
+      bytes += lengthIn('bytes', scalar);
+      if (bytes > max) break;
+      end += scalar.length;
+    }
+    return { text: text.slice(0, end), truncated: true };
   },
 });
 
@@ -88,7 +108,7 @@ export class Picture {
     return new Picture(id, CoachRules.mediaType.apply(this.mediaType, at.plus('mediaType')), this.localOnly);
   }
 
-  /** @param {import('../../../../platform/domain-kit/entities.js').Fields} f */
+  /** @param {Fields} f */
   static decode(f) { return new Picture(f.string('id'), f.string('mediaType'), f.bool('localOnly', false)); }
 }
 
@@ -107,7 +127,7 @@ export class ReadTally {
   /** @param {ReadTally} other */
   plus(other) { return new ReadTally(this.sets + other.sets, this.sessions + other.sessions, this.weeks + other.weeks); }
 
-  /** @param {import('../../../../platform/domain-kit/entities.js').Fields} f */
+  /** @param {Fields} f */
   static decode(f) { return new ReadTally(f.int('sets'), f.int('sessions'), f.int('weeks')); }
 }
 
@@ -172,7 +192,7 @@ export class ReadServed {
     return Math.max(1, Math.floor((instant.ms + EPOCH_TO_MONDAY) / WEEK_MS) * WEEK_MS - EPOCH_TO_MONDAY);
   }
 
-  /** @param {import('../../../../platform/domain-kit/entities.js').Fields} f */
+  /** @param {Fields} f */
   static decode(f) {
     /** @param {string} field */
     const items = (field) => {
@@ -207,13 +227,17 @@ export const AbilityRefusals = Object.freeze({
 const ABILITY_CODES = /** @type {readonly string[]} */ (Object.freeze(Object.values(AbilityRefusals)));
 
 // One ability call as the Coach message records it (gym Coach §4.3 step 2): its outcome `ok` or a refusal code, the
-// records it created, and the log rows it read, by identity or, when the calls had no room, as counts alone.
+// records it created, and the log rows it read, by identity or, when the calls had no room, as counts alone. A call is the
+// pair of the round that delivered it, by that round's `callId`, and the model's own id for it (gym Coach on the AI service
+// §4.2): the same model id in two rounds is two calls. The turn's opening context reads belong to no round and go by
+// `context-<ability>`; a call recorded before calls named their round has none either.
 export class AbilityCall {
   /**
-   * @param {{ callId: string, name: string, input?: Json | null, outcome: string, created?: readonly RecordRef[],
+   * @param {{ round?: string | null, callId: string, name: string, input?: Json | null, outcome: string, created?: readonly RecordRef[],
    *   read?: ReadServed | ReadTally }} call
    */
-  constructor({ callId, name, input = null, outcome, created = [], read = ReadServed.none }) {
+  constructor({ round = null, callId, name, input = null, outcome, created = [], read = ReadServed.none }) {
+    this.round = round;
     this.callId = callId;
     this.name = name;
     this.input = input;
@@ -223,35 +247,41 @@ export class AbilityCall {
     Object.freeze(this);
   }
 
+  /** @param {string} ability */
+  static contextId(ability) { return `context-${ability}`; }
+
   get isOk() { return this.outcome === 'ok'; }
+
+  // One of the turn's opening context reads, which the turn ran of itself before the model asked for anything.
+  get isContext() { return this.round === null && this.callId === AbilityCall.contextId(this.name); }
+
+  /** @param {{ round: string | null, callId: string }} other */
+  sameCall(other) { return this.round === other.round && this.callId === other.callId; }
 
   /** @param {Partial<ConstructorParameters<typeof AbilityCall>[0]>} changes */
   with(changes) {
-    return new AbilityCall({ callId: this.callId, name: this.name, input: this.input, outcome: this.outcome, created: this.created, read: this.read, ...changes });
+    return new AbilityCall({ round: this.round, callId: this.callId, name: this.name, input: this.input, outcome: this.outcome, created: this.created,
+      read: this.read, ...changes });
   }
 
   /** @returns {Json} */
   get json() {
-    return { callId: this.callId, name: this.name, ...(this.input === null ? {} : { input: this.input }), outcome: this.outcome,
-      created: this.created.map((ref) => ({ t: ref.t, id: ref.id })), read: this.read.json,
+    return { ...(this.round === null ? {} : { round: this.round }), callId: this.callId, name: this.name,
+      ...(this.input === null ? {} : { input: this.input }), outcome: this.outcome, created: this.created.map((ref) => ({ t: ref.t, id: ref.id })), read: this.read.json,
       ...(this.read instanceof ReadTally ? { readTruncated: true } : {}) };
   }
 
-  /** @param {import('../../../../platform/domain-kit/entities.js').Fields} f */
+  /** @param {Fields} f */
   static decode(f) {
     const outcome = f.string('outcome');
-    const created = f.json('created');
-    if (!Array.isArray(created)) throw new DecodeError(CoachMessage.type, 'calls.created', 'absent');
-    const refs = created.map((item) => {
-      if (item === null || typeof item !== 'object' || Array.isArray(item) || typeof item.t !== 'string'
-        || (typeof item.id !== 'string' && !Array.isArray(item.id))) throw new DecodeError(CoachMessage.type, 'calls.created', 'not an id');
-      return { t: item.t, id: /** @type {import('../../../../platform/domain-kit/entities.js').RecordID} */ (item.id) };
-    });
+    const created = refsIn(f, 'created');
     if (f.json('read') === undefined) throw new DecodeError(CoachMessage.type, 'calls.read', 'absent');
     const read = f.bool('readTruncated', false) ? f.value('read', ReadTally.decode) : f.value('read', ReadServed.decode);
+    const round = f.optionalString('round');
+    if (round !== null && !CoachRules.roundId.test(round)) throw new DecodeError(CoachMessage.type, 'calls.round', 'not a round');
     const input = f.json('input');
-    return new AbilityCall({ callId: f.string('callId'), name: f.string('name'), input: input === undefined ? null : input,
-      outcome: outcome === 'ok' || ABILITY_CODES.includes(outcome) ? outcome : AbilityRefusals.refused, created: refs, read });
+    return new AbilityCall({ round, callId: f.string('callId'), name: f.string('name'), input: input === undefined ? null : input,
+      outcome: outcome === 'ok' || ABILITY_CODES.includes(outcome) ? outcome : AbilityRefusals.refused, created, read });
   }
 
   // gym Coach §9.2: reads by identity across the calls, plus the calls held as counts (`truncated` then), and the ids
@@ -270,16 +300,39 @@ export class AbilityCall {
     }
     return { read: served.tally.plus(counted).json, results: created.map((ref) => ({ t: ref.t, id: ref.id })), ...(truncated ? { truncated: true } : {}) };
   }
+
+  // A receipt as a message holds it, in the shape `receipt` writes: its read counts, the ids created, and whether some
+  // reads were counted alone.
+  /** @param {Fields} f @returns {Json} */
+  static decodeReceipt(f) {
+    f.value('read', ReadTally.decode);
+    refsIn(f, 'results');
+    f.bool('truncated', false);
+    return f.values;
+  }
+}
+
+// The records a call created, or a receipt's results: each `{t, id}`.
+/** @param {Fields} f @param {string} field @returns {RecordRef[]} */
+function refsIn(f, field) {
+  return f.list(field, (ref) => {
+    const id = ref.present('id');
+    if (typeof id !== 'string' && !Array.isArray(id)) throw ref.failure('id', 'not an id');
+    return { t: ref.string('t'), id: /** @type {import('../../../../platform/domain-kit/entities.js').RecordID} */ (id) };
+  });
 }
 
 /** @typedef {'lifter' | 'coach'} Role */
 
 export class CoachMessageValue {
+  // `callsUnreadable`: the record held calls or a receipt this build cannot read, so the message holds neither.
   /**
    * @param {{ id: Id<CoachMessageValue>, threadId: Id<CoachThreadValue>, role: Role, replica?: string | null, text?: string,
-   *   state?: MessageState, truncated?: boolean, receipt?: Json | null, calls?: readonly AbilityCall[], pictures?: readonly Picture[], at: Instant }} message
+   *   state?: MessageState, truncated?: boolean, receipt?: Json | null, calls?: readonly AbilityCall[], pictures?: readonly Picture[], at: Instant,
+   *   callsUnreadable?: boolean }} message
    */
-  constructor({ id, threadId, role, replica = null, text = '', state = 'running', truncated = false, receipt = null, calls = [], pictures = [], at }) {
+  constructor({ id, threadId, role, replica = null, text = '', state = 'running', truncated = false, receipt = null, calls = [], pictures = [], at,
+    callsUnreadable = false }) {
     this.id = id;
     this.threadId = threadId;
     this.role = role;
@@ -291,13 +344,15 @@ export class CoachMessageValue {
     this.calls = Object.freeze([...calls]);
     this.pictures = Object.freeze([...pictures]);
     this.at = at;
+    this.callsUnreadable = callsUnreadable;
     Object.freeze(this);
   }
 
   /** @param {Partial<ConstructorParameters<typeof CoachMessageValue>[0]>} changes */
   with(changes) {
     return new CoachMessageValue({ id: this.id, threadId: this.threadId, role: this.role, replica: this.replica, text: this.text, state: this.state,
-      truncated: this.truncated, receipt: this.receipt, calls: this.calls, pictures: this.pictures, at: this.at, ...changes });
+      truncated: this.truncated, receipt: this.receipt, calls: this.calls, pictures: this.pictures, at: this.at, callsUnreadable: this.callsUnreadable,
+      ...changes });
   }
 
   get isCoach() { return this.role === 'coach'; }
@@ -326,7 +381,7 @@ export class CoachMessageValue {
     const fresh = call.read instanceof ReadServed ? call.with({ read: call.read.without(this.heldReads) }) : call;
     const forms = [fresh, fresh.with({ input: null })];
     if (fresh.read instanceof ReadServed && !fresh.read.isEmpty) forms.push(fresh.with({ input: null, read: fresh.read.tally }));
-    forms.push(new AbilityCall({ callId: call.callId, name: call.name, outcome: AbilityRefusals.volume }));
+    forms.push(new AbilityCall({ round: call.round, callId: call.callId, name: call.name, outcome: AbilityRefusals.volume }));
     return forms.find((form) => this.with({ calls: [...this.calls, form] }).callsBytes <= CoachRules.maxCallsBytes) ?? null;
   }
 }
@@ -338,13 +393,17 @@ export const CoachMessage = new EntityType({
     const role = f.string('role');
     if (role !== 'lifter' && role !== 'coach') throw new DecodeError(CoachMessage.type, 'role', 'not a role');
     const state = f.string('state', 'running');
-    const calls = f.json('calls');
-    if (calls !== undefined && calls !== null && !Array.isArray(calls)) throw new DecodeError(CoachMessage.type, 'calls', 'not an array');
-    const receipt = f.json('receipt');
+    // A message whose calls or receipt this build cannot read holds neither: it is drawn with its text, as if it held no
+    // calls, and says so.
+    let held;
+    try { held = { calls: f.optionalList('calls', AbilityCall.decode) ?? [], receipt: f.optionalValue('receipt', AbilityCall.decodeReceipt) }; }
+    catch (error) {
+      if (!(error instanceof DecodeError)) throw error;
+      held = { calls: [], receipt: null, callsUnreadable: true };
+    }
     return new CoachMessageValue({ id: new Id(f.id, CoachMessage), threadId: f.ref('threadId', CoachThread), role, replica: f.optionalString('replica'),
       text: f.string('text', ''), state: MessageStates.all.find((known) => known === state) ?? 'running', truncated: f.bool('truncated', false),
-      receipt: receipt === undefined ? null : receipt, calls: Array.isArray(calls) ? f.list('calls', AbilityCall.decode) : [],
-      pictures: f.optionalList('pictures', Picture.decode) ?? [], at: f.instant('at') });
+      ...held, pictures: f.optionalList('pictures', Picture.decode) ?? [], at: f.instant('at') });
   },
   checks: [
     new Check('role', (message) => { CoachRules.role.apply(message.role, new Path('role')); return message; }),

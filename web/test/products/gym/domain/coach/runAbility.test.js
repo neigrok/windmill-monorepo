@@ -38,10 +38,13 @@ const coach = (phone, turn) => {
   return message;
 };
 
-// The call as the model made it; the executor names its record from the turn (G-7).
+// The call as the model made it in a round; the executor names its record from the turn (G-7).
+/** @param {string} callId @param {string} name @param {any} input */
+const asked = (callId, name, input, round = 'roundAAAAAAAAAAAAAAAAA') => new AbilityRequest({ round, callId, name, input });
+
 /** @param {Harness} phone @param {Turn} turn @param {string} callId @param {string} name @param {any} input */
-function call(phone, turn, callId, name, input) {
-  return phone.runner.run(new RunAbility(new AbilityRequest(callId, name, input), turn.coach, 'bound', catalog, 'https://windmill.works'));
+function call(phone, turn, callId, name, input, round = 'roundAAAAAAAAAAAAAAAAA') {
+  return phone.runner.run(new RunAbility(asked(callId, name, input, round), turn.coach, 'bound', catalog, 'https://windmill.works'));
 }
 
 /** @param {any} outcome */
@@ -77,11 +80,30 @@ test('a call run again under its id seeds the same record and keeps one record o
   assert.deepEqual(coach(a, turn).calls.map((each) => each.callId), ['call-1', 'call-2']);
 });
 
+test('the same model id in two rounds is two calls, each saving under its own ordinal, and both reach the other device', async (t) => {
+  const { a, b } = await phones(t);
+  const turn = await open(a);
+  answered(await call(a, turn, 'toolu_same', 'save_note', note('Knee'), 'roundAAAAAAAAAAAAAAAAA'));
+  answered(await call(a, turn, 'toolu_same', 'save_note', note('Shoulder'), 'roundBBBBBBBBBBBBBBBBB'));
+  const read = await a.runner.run(new RunAbility(AbilityRequest.context('list_notes', {}), turn.coach, 'bound', catalog, ''));
+  assert.equal(answered(read).kind, 'result');
+  answered(await call(a, turn, 'context-list_notes', 'save_note', note('Hip'), 'roundBBBBBBBBBBBBBBBBB'));
+  await a.sync();
+  assert.deepEqual(b.drawn(Note).map((value) => [value.id.record, value.title]),
+    [[`${turn.coach.record}-1`, 'Knee'], [`${turn.coach.record}-2`, 'Shoulder'], [`${turn.coach.record}-3`, 'Hip']]);
+  assert.deepEqual(coach(b, turn).calls.map((each) => [each.round, each.callId, each.name, each.outcome, each.created.map((ref) => ref.id)]), [
+    ['roundAAAAAAAAAAAAAAAAA', 'toolu_same', 'save_note', 'ok', [`${turn.coach.record}-1`]],
+    ['roundBBBBBBBBBBBBBBBBB', 'toolu_same', 'save_note', 'ok', [`${turn.coach.record}-2`]],
+    [null, 'context-list_notes', 'list_notes', 'ok', []],
+    ['roundBBBBBBBBBBBBBBBBB', 'context-list_notes', 'save_note', 'ok', [`${turn.coach.record}-3`]]]);
+  assert.deepEqual(coach(b, turn).calls.map((each) => each.isContext), [false, false, true, false]);
+});
+
 test('two calls of one round, made before either ran, take an ordinal each', async (t) => {
   const { a } = await phones(t);
   const turn = await open(a);
-  const both = [new RunAbility(new AbilityRequest('call-1', 'save_note', note('Knee')), turn.coach, 'bound', catalog, ''),
-    new RunAbility(new AbilityRequest('call-2', 'save_note', note('Shoulder')), turn.coach, 'bound', catalog, '')];
+  const both = [new RunAbility(asked('call-1', 'save_note', note('Knee')), turn.coach, 'bound', catalog, ''),
+    new RunAbility(asked('call-2', 'save_note', note('Shoulder')), turn.coach, 'bound', catalog, '')];
   for (const each of both) answered(await a.runner.run(each));
   assert.deepEqual(a.drawn(Note).map((value) => [value.id.record, value.title]), [[`${turn.coach.record}-1`, 'Knee'], [`${turn.coach.record}-2`, 'Shoulder']]);
 });
@@ -137,14 +159,14 @@ test('a call on a turn its own writer ended interrupted is refused as final', as
 test('a share the door made is recorded on the Coach message as any call, and the door\'s refusal as its code', async (t) => {
   const { a } = await phones(t);
   const turn = await open(a);
-  const made = new AbilityRequest('call-1', 'share_session', { sessionId: 'session-1' });
+  const made = asked('call-1', 'share_session', { sessionId: 'session-1' });
   const result = { kind: 'result', jcs: new TextEncoder().encode('{"url":"u"}'), sha256: '' };
   assert.equal(answered(await a.runner.run(new RecordShareCall(made, turn.coach, /** @type {any} */ (result)))), result);
   const refused = { kind: 'refused', code: 'refused' };
-  assert.deepEqual(answered(await a.runner.run(new RecordShareCall(new AbilityRequest('call-2', 'revoke_share', { sessionId: 'session-1' }), turn.coach, /** @type {any} */ (refused)))), refused);
+  assert.deepEqual(answered(await a.runner.run(new RecordShareCall(asked('call-2', 'revoke_share', { sessionId: 'session-1' }), turn.coach, /** @type {any} */ (refused)))), refused);
   assert.deepEqual(coach(a, turn).calls.map((each) => [each.callId, each.name, each.outcome, each.input]),
     [['call-1', 'share_session', 'ok', { sessionId: 'session-1' }], ['call-2', 'revoke_share', 'refused', { sessionId: 'session-1' }]]);
-  assert.throws(() => new RecordShareCall(new AbilityRequest('call-3', 'list_notes', {}), turn.coach, /** @type {any} */ (refused)), TypeError);
+  assert.throws(() => new RecordShareCall(asked('call-3', 'list_notes', {}), turn.coach, /** @type {any} */ (refused)), TypeError);
 });
 
 test('a refused call records its refusal alone and writes nothing of its ability', async (t) => {
@@ -156,7 +178,7 @@ test('a refused call records its refusal alone and writes nothing of its ability
   assert.deepEqual(withheld, { kind: 'refused', code: 'not-offered' });
   const share = answered(await call(a, turn, 'call-3', 'share_session', { sessionId: 'session0001' }));
   assert.deepEqual(share, { kind: 'refused', code: 'not-offered' });
-  const anon = await a.runner.run(new RunAbility(new AbilityRequest('call-4', 'save_note', note('Knee')), turn.coach, 'anon', catalog, 'https://windmill.works'));
+  const anon = await a.runner.run(new RunAbility(asked('call-4', 'save_note', note('Knee')), turn.coach, 'anon', catalog, 'https://windmill.works'));
   assert.deepEqual(answered(anon), { kind: 'refused', code: 'seat-required' });
   assert.deepEqual(a.drawn(Note), []);
   assert.deepEqual(coach(a, turn).calls.map((each) => [each.callId, each.outcome, each.created.length]),

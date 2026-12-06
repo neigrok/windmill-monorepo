@@ -7,9 +7,9 @@ import { Fields, Id } from '../../../../../src/platform/domain-kit/entities.js';
 import { Fault } from '../../../../../src/platform/domain-kit/values.js';
 import { Instant } from '../../../../../src/platform/domain-kit/time.js';
 import { registry } from '../../../../../src/platform/sync/schema.js';
-import { AbilityCall, CoachBook, CoachMessage, CoachMessageValue, CoachThread, CoachThreadValue, Conversation, Picture } from '../../../../../src/products/gym/domain/coach/conversation.js';
-import { BeginRound, CoachPictureRow, coachRowsAtSignOut, DeleteConversation, EndTurn, EndTurnAtSignOut, ForgetUnclaimedPictures, InterruptStaleTurn, KeepPicture, Mark, OpenTurn,
-  PictureCopy, RecoverMark, StreamTurnText, WithdrawTurn } from '../../../../../src/products/gym/domain/coach/turn.js';
+import { AbilityCall, CoachBook, CoachMessage, CoachMessageValue, CoachRules, CoachThread, CoachThreadValue, Conversation, Picture } from '../../../../../src/products/gym/domain/coach/conversation.js';
+import { BeginRound, CoachPictureRow, coachRowsAtSignOut, DeleteConversation, EndTurn, EndTurnAtSignOut, FailTurn, ForgetUnclaimedPictures, InterruptStaleTurn, KeepPicture,
+  Mark, OpenTurn, PictureCopy, RecoverMark, StreamTurnText, WithdrawTurn } from '../../../../../src/products/gym/domain/coach/turn.js';
 import { RegistryCheck } from '../../../../platform/domain-kit/checks.js';
 import { Harness } from '../../../../platform/domain-kit/harness.js';
 import { DEFAULT_NOW } from '../../../../platform/domain-kit/vectors.js';
@@ -50,6 +50,48 @@ test('the thread and the message agree with the registry, and an unknown state r
   const later = CoachMessage.decode(Fields.values('message', 'coach000000001', { threadId: 'thread00000001', role: 'coach', at: 1, state: 'thinking' }));
   assert.equal(later.state, 'running');
   assert.deepEqual(later.calls, []);
+});
+
+test('a message whose calls or receipt do not read is drawn with its text and pictures alone, as if it held no calls', () => {
+  const read = { sessions: [], sets: [], weeks: [] };
+  const receipt = { read: { sets: 0, sessions: 0, weeks: 0 }, results: [] };
+  const malformed = {
+    'calls an object': { calls: { evil: true }, receipt },
+    'calls of strings': { calls: ['x'], receipt },
+    'a call with no outcome': { calls: [{ callId: 5 }], receipt },
+    'a created id that is a number': { calls: [{ callId: 'a', name: 'nope', input: {}, outcome: 'weird', created: [{ t: 'zzz', id: 1 }], read }], receipt },
+    'a call with no read': { calls: [{ callId: 'a', name: 'list_notes', outcome: 'ok', created: [] }], receipt },
+    'a round of another shape': { calls: [{ round: 'short', callId: 'a', name: 'list_notes', outcome: 'ok', created: [], read }], receipt },
+    'a receipt string': { calls: [], receipt: 'x' },
+    'a receipt number': { calls: [], receipt: 7 },
+    'a receipt with no read': { calls: [], receipt: {} },
+    'a receipt whose results are no list': { calls: [], receipt: { read: receipt.read, results: 'x' } },
+  };
+  for (const [name, held] of Object.entries(malformed)) {
+    const message = CoachMessage.decode(Fields.values('message', 'coach000000001', { threadId: 'thread00000001', role: 'coach', at: 1, state: 'completed',
+      text: 'Add 5 kg.', pictures: [{ id: 'picture00000001', mediaType: 'image/png' }], ...held }));
+    assert.deepEqual([message.text, message.state, message.pictures.length, message.calls, message.receipt, message.callsUnreadable],
+      ['Add 5 kg.', 'completed', 1, [], null, true], name);
+  }
+  const call = { round: 'roundAAAAAAAAAAAAAAAAA', callId: 'toolu_1', name: 'list_notes', outcome: 'ok', created: [], read };
+  const readable = CoachMessage.decode(Fields.values('message', 'coach000000001', { threadId: 'thread00000001', role: 'coach', at: 1, state: 'completed',
+    text: 'Add 5 kg.', calls: [call], receipt: { ...receipt, truncated: true } }));
+  assert.deepEqual([readable.calls.map((each) => each.json), readable.receipt, readable.callsUnreadable],
+    [[{ ...call }], { ...receipt, truncated: true }, false]);
+});
+
+test('a conversation holding a message with calls this build cannot read still reads, whole', async (t) => {
+  const { a } = await phones(t);
+  const turn = await open(a);
+  await committed(a, new EndTurn(turn.coach, 'completed', 'Add 5 kg.'));
+  // A shape a later build writes, which a server that admits it hands this one: the reference server admits only the shapes
+  // of coach-message.schema.json, so the message is written on this replica.
+  await a.engine.commit(CoachMessage.scope, [{ op: 'create', t: 'message', id: 'coach000000002', f: { threadId: turn.thread.record, role: 'coach',
+    at: DEFAULT_NOW + 1, text: 'hi', replica: 'rp_99999999999999999999999999999999', state: 'completed', truncated: false, calls: [{ callId: 5 }],
+    receipt: 'x' } }]);
+  const conversation = new Conversation(a.runner.read(CoachMessage.scope, (read) => read.repository(CoachMessage).children(turn.thread, 'threadId', 'drawn')));
+  assert.deepEqual(conversation.messages.map((message) => [message.text, message.calls.length, message.receipt === null, message.callsUnreadable]),
+    [['How heavy today?', 0, true, false], ['Add 5 kg.', 0, false, false], ['hi', 0, true, true]]);
 });
 
 test('a conversation a phone wrote reads back in the browser, in the order it was said', async (t) => {
@@ -128,6 +170,45 @@ test('a writer goes on answering a turn another device marked interrupted, and i
     const message = phone.drawn(CoachMessage).find((each) => each.id.equals(turn.coach));
     assert.deepEqual([message?.state, message?.text], ['completed', 'Add 5 kg.']);
   }
+});
+
+test('an answer past its bound streams and ends cut at the bound between two characters, truncated from the first cut, in the state it would have ended in', async (t) => {
+  const { a, b } = await phones(t);
+  const turn = await open(a);
+  const bound = 'a'.repeat(131_070);
+  await committed(a, new StreamTurnText(turn.coach, `${bound}😀 and on`));
+  const streamed = a.drawn(CoachMessage).find((each) => each.id.equals(turn.coach));
+  assert.deepEqual([streamed?.text, streamed?.truncated], [bound, true], 'the emoji would end past the bound, so the cut falls before it, in the write that says so');
+  assert.equal((await a.runner.run(new StreamTurnText(turn.coach, `${bound}😀 and on and on`))).kind, 'unchanged');
+  await committed(a, new EndTurn(turn.coach, 'declined', `${bound}é and on`));
+  assert.deepEqual(rows(a, 'running'), {});
+  await a.sync();
+  for (const phone of [a, b]) {
+    const message = phone.drawn(CoachMessage).find((each) => each.id.equals(turn.coach));
+    assert.deepEqual([message?.state, message?.text, message?.truncated], ['declined', `${bound}é`, true]);
+  }
+  assert.deepEqual(CoachRules.held(bound), { text: bound, truncated: false });
+});
+
+test('a turn whose end the store refuses ends failed alone, with its mark cleared, and stays as its writer ended it', async (t) => {
+  const { a } = await phones(t);
+  const turn = await open(a);
+  await committed(a, new BeginRound(turn.coach, callId, 0));
+  await committed(a, new StreamTurnText(turn.coach, 'Half'));
+  // Calls within their bound whose created ids pass the receipt's.
+  const created = Array.from({ length: 600 }, (_, index) => ({ t: 'exercise', id: `exercise-${String(index).padStart(6, '0')}` }));
+  await a.engine.commit(CoachMessage.scope, [{ op: 'update', t: 'message', id: turn.coach.record,
+    f: { calls: [{ callId: 'stuffed', name: 'create_exercise', outcome: 'ok', created, read: { sessions: [], sets: [], weeks: [] } }] } }]);
+  const refused = await a.runner.run(new EndTurn(turn.coach, 'completed', 'Half and done.'));
+  assert.deepEqual(refused.kind === 'refused' && /** @type {any} */ (refused.refusal).violation?.rule, 'message.receipt');
+  await committed(a, new FailTurn(turn.coach));
+  const message = a.drawn(CoachMessage).find((each) => each.id.equals(turn.coach));
+  assert.deepEqual([message?.state, message?.text, message?.receipt], ['failed', 'Half', null]);
+  assert.deepEqual(rows(a, 'running'), {});
+  assert.equal((await a.runner.run(new FailTurn(turn.coach))).kind, 'unchanged');
+  assert.equal((await a.runner.run(new EndTurn(turn.coach, 'completed'))).kind, 'unchanged', 'a writer\'s failed is final');
+  const gone = await a.runner.run(new FailTurn(new Id('coach000000009', CoachMessage)));
+  assert.deepEqual(gone.kind === 'refused' && /** @type {any} */ (gone.refusal).kind, 'gone');
 });
 
 test('a writer that ended its own turn interrupted writes no more text, rounds or calls on it', async (t) => {

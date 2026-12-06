@@ -175,6 +175,11 @@ nonisolated extension AiAllowance {
   @ObservationIgnored var recovering = false
   @ObservationIgnored var seatChanges = 0
   @ObservationIgnored var played: (any AiTransport)?
+  // What the sweep reports once a process: each message whose calls or receipt this build could not read, each stale
+  // turn whose end its record refused, and a fault of the store.
+  @ObservationIgnored var unreadable: Set<ID<CoachMessage>> = []
+  @ObservationIgnored var unended: Set<ID<CoachMessage>> = []
+  @ObservationIgnored var sweepFailed = false
 
   init(runner: ActionRunner, engine: Engine, profile: GymProfile, telemetry: any EventTelemetry, seat: @escaping @MainActor () throws -> Agent.Seat,
        prepare: @escaping @MainActor (Agent.Seat) async throws -> Void, online: @escaping @MainActor () -> Bool,
@@ -337,31 +342,39 @@ nonisolated extension AiAllowance {
 
   // Coach engine §5, as the room starts: the turn this replica's mark names, while its writer has not ended it, is read back
   // from its last round's answer, or ended `interrupted` where that cannot be read; a mark naming a message that ended, or
-  // one gone from a replica that holds its whole log, lets go of it. Then, each minute, a turn nobody ends is ended.
+  // one gone from a replica that holds its whole log, lets go of it. Then, each minute, the messages are swept.
   func start() {
     guard sweep == nil else { return }
     sweep = Task { [weak self] in
       await self?.recover()
       while !Task.isCancelled, self != nil {
-        self?.endStale()
+        self?.sweepMessages()
         try? await Task.sleep(for: .seconds(60))
       }
     }
   }
 
-  // Coach engine §5, a turn nobody ends: a running Coach message no write has reached for thirty minutes by the server's
-  // clock, as the live sync connection measures it, ends `interrupted`. A phone whose sync is not live ends none, and the
-  // turn this phone runs is its own to end.
-  func endStale() {
-    let fresh = freshness()
-    guard fresh.live, let serverNow = fresh.serverNow else { return }
+  // The messages this phone holds. One whose calls or receipt this build cannot read, as another device's may land, is drawn
+  // with its text alone and reported once, with nothing of it. Coach engine §5, a turn nobody ends: a running Coach message
+  // no write has reached for thirty minutes by the server's clock, as the live sync connection measures it, ends
+  // `interrupted`, and one whose record refuses that end is reported once. A phone whose sync is not live ends none, and the
+  // turn this phone runs is its own to end. A fault of the store is reported once, however many minutes it lasts.
+  func sweepMessages() {
     do {
-      let ids = try runner.read(Gym.scope) { read in
-        try read.repository(CoachMessage.self).all(in: .drawn).filter { $0.role == .coach && $0.state == .running }.map(\.id)
+      let messages = try runner.read(Gym.scope) { try $0.repository(CoachMessage.self).all(in: .drawn) }
+      for message in messages where message.malformed && unreadable.insert(message.id).inserted {
+        telemetry.failure("gym_coach_turn", kind: "decode")
       }
-      for id in ids where id != running?.turn.coach { _ = try runner.run(InterruptStaleTurn(id, serverNow: serverNow)) }
+      let fresh = freshness()
+      guard fresh.live, let serverNow = fresh.serverNow else { return }
+      for message in messages where message.role == .coach && message.state == .running && message.id != running?.turn.coach {
+        if try runner.run(InterruptStaleTurn(message.id, serverNow: serverNow)).refusal != nil, unended.insert(message.id).inserted {
+          telemetry.failure("gym_coach_turn", kind: "refusal")
+        }
+      }
     } catch {
-      telemetry.failure("gym_coach_turn", kind: "storage")
+      if !sweepFailed { telemetry.failure("gym_coach_turn", kind: "storage") }
+      sweepFailed = true
     }
   }
 
@@ -414,6 +427,12 @@ nonisolated extension AiAllowance {
   func failure(_ kind: String) { telemetry.failure("gym_coach_turn", kind: kind) }
 
   func failure(operation: String, kind: String) { telemetry.failure(operation, kind: kind) }
+
+  // An answer of the Share door this phone cannot read, told as the Share sheet tells it.
+  func shareUnreadable() {
+    telemetry.event("api_request_failed", properties: ["method": "POST", "route": "/v1/gym", "operation": "gym_rest", "failure_kind": "decode"])
+    telemetry.failure("gym_rest", kind: "decode")
+  }
 
   func ability(name: String, code: String?) {
     telemetry.event("coach_ability", properties: ["name": name, "outcome": code ?? "ok"])

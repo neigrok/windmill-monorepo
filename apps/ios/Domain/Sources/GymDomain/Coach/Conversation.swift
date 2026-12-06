@@ -101,13 +101,16 @@ public struct CoachMessage: ProductEntity, Writable, Removable, Equatable {
   public var text: String
   public var state: MessageState
   public var truncated: Bool
-  public var receipt: JSON?
+  public var receipt: Receipt?
   public var calls: [AbilityCall]
   public let pictures: [Picture]
   public let at: Instant
+  // Its calls or its receipt did not decode, as another device's push can land them: it holds neither, and is drawn with
+  // its text alone.
+  public private(set) var malformed = false
 
   public init(id: ID<CoachMessage>, threadId: ID<CoachThread>, role: Role, replica: String? = nil, text: String = "",
-              state: MessageState = .running, truncated: Bool = false, receipt: JSON? = nil, calls: [AbilityCall] = [],
+              state: MessageState = .running, truncated: Bool = false, receipt: Receipt? = nil, calls: [AbilityCall] = [],
               pictures: [Picture] = [], at: Instant) {
     self.id = id
     self.threadId = threadId
@@ -125,12 +128,17 @@ public struct CoachMessage: ProductEntity, Writable, Removable, Equatable {
   public init(_ r: Fields) throws(DecodeError) {
     guard let role = Role(rawValue: try r.string("role")) else { throw DecodeError(type: Self.type, field: "role", reason: "not a role") }
     let state = MessageState(rawValue: try r.string("state", default: MessageState.running.rawValue)) ?? .running
-    var calls: [AbilityCall] = []
-    if let recorded = r.json("calls"), !recorded.isNull { calls = try AbilityCall.list(recorded) }
+    var calls: [AbilityCall] = [], receipt: Receipt?, malformed = false
+    do {
+      if let recorded = r.json("calls"), !recorded.isNull { calls = try AbilityCall.list(recorded) }
+      if let received = r.json("receipt"), !received.isNull { receipt = try Receipt(json: received) }
+    } catch {
+      calls = []; receipt = nil; malformed = true
+    }
     self.init(id: ID(r.id), threadId: try r.ref("threadId", CoachThread.self), role: role, replica: try r.optionalString("replica"),
-              text: try r.string("text", default: ""), state: state, truncated: try r.bool("truncated", default: false),
-              receipt: r.json("receipt").flatMap { $0.isNull ? nil : $0 }, calls: calls,
-              pictures: try r.optionalList("pictures", of: Picture.self) ?? [], at: try r.instant("at"))
+              text: try r.string("text", default: ""), state: state, truncated: try r.bool("truncated", default: false), receipt: receipt,
+              calls: calls, pictures: try r.optionalList("pictures", of: Picture.self) ?? [], at: try r.instant("at"))
+    self.malformed = malformed
   }
 
   // A lifter message carries its thread, role, text, pictures and moment only (Coach §9.1); the Coach message carries
@@ -142,7 +150,7 @@ public struct CoachMessage: ProductEntity, Writable, Removable, Equatable {
       fields["replica"] = replica.map { .string($0) }
       fields["state"] = .string(state.rawValue)
       fields["truncated"] = .bool(truncated)
-      fields["receipt"] = receipt
+      fields["receipt"] = receipt?.json
       fields["calls"] = .array(calls.map(\.json))
     }
     return fields.compactMapValues { $0 }
@@ -153,7 +161,9 @@ public struct CoachMessage: ProductEntity, Writable, Removable, Equatable {
     Check("replica") { m, _ in _ = try CoachRules.replica.apply(m.replica, at: "replica") },
     Check("text") { m, _ in m.text = try CoachRules.text.apply(m.text, at: "text") },
     Check("pictures") { m, _ in _ = try CoachRules.pictures.apply(m.pictures, at: "pictures") },
-    Check("receipt") { m, _ in try CoachRules.within(m.receipt ?? .null, bytes: CoachRules.maxReceiptBytes, rule: "message.receipt", at: "receipt") },
+    Check("receipt") { m, _ in
+      try CoachRules.within(m.receipt?.json ?? .null, bytes: CoachRules.maxReceiptBytes, rule: "message.receipt", at: "receipt")
+    },
     Check("calls") { m, _ in
       try CoachRules.within(.array(m.calls.map(\.json)), bytes: CoachRules.maxCallsBytes, rule: "message.calls", at: "calls")
     },
@@ -178,7 +188,7 @@ public struct CoachMessage: ProductEntity, Writable, Removable, Equatable {
     case .ids(let served): call.read(.ids(served.without(heldReads)))
     case .counts: call
     }
-    let bare = AbilityCall(callId: call.callId, name: call.name, input: nil, outcome: .refused(.volume))
+    let bare = AbilityCall(round: call.round, callId: call.callId, name: call.name, input: nil, outcome: .refused(.volume))
     var forms = [fresh, fresh.input(nil)]
     if case .ids(let served) = fresh.read, !served.isEmpty { forms.append(fresh.input(nil).read(.counts(served.tally))) }
     forms.append(bare)
@@ -213,6 +223,20 @@ public enum CoachRules {
     .local("message.receipt", subject: CoachMessage.type), .local("message.calls", subject: CoachMessage.type),
     .local(question, subject: CoachMessage.type),
   ])
+
+  // The text a Coach message holds of an answer: every U+0000 removed, the one thing of an answer the text's rule refuses
+  // beside its length, then whole within the text's bound or cut at the last boundary between two Unicode scalars within
+  // it, and `truncated` when the bound cut it.
+  public static func held(_ answer: String) -> (text: String, truncated: Bool) {
+    var kept = String.UnicodeScalarView()
+    var bytes = 0
+    for scalar in answer.unicodeScalars where scalar != "\u{0}" {
+      bytes += UTF8.width(scalar)
+      guard bytes <= text.max else { return (String(kept), true) }
+      kept.append(scalar)
+    }
+    return (String(kept), false)
+  }
 
   static func within(_ json: JSON, bytes: Int, rule: String, at path: Path) throws(Violation) {
     let measured = json.jcs.count
@@ -372,7 +396,25 @@ public enum RecordedRead: Equatable, Sendable {
   case counts(ReadTally)
 }
 
-// One ability call as the Coach message records it (Coach §4.3 step 2): the call's id and name, its input while the
+// What names one call on its Coach message: the round whose terminal message delivered it, by the AI service's `callId`
+// of that round, and the model's tool-use id, so the same model id in two rounds is two calls. The turn's context reads,
+// `context-<ability>`, belong to no round, as does a call whose record names none.
+public struct CallIdentity: Hashable, Sendable {
+  public let round: String?
+  public let callId: String
+
+  public init(round: String?, callId: String) {
+    self.round = round
+    self.callId = callId
+  }
+
+  // The AI service's `callId`, as a round's name.
+  public static func names(round: String) -> Bool {
+    round.utf8.count == 22 && round.utf8.allSatisfy(Picture.idCharacter)
+  }
+}
+
+// One ability call as the Coach message records it (Coach §4.3 step 2): the call's identity and name, its input while the
 // message's calls have room for it, what it created, what it served, and how it ended.
 public struct AbilityCall: Equatable, Sendable {
   public enum Outcome: Equatable, Sendable {
@@ -380,6 +422,7 @@ public struct AbilityCall: Equatable, Sendable {
     case refused(AbilityRefusal)
   }
 
+  public let round: String?
   public let callId: String
   public let name: String
   public let input: JSON?
@@ -387,7 +430,9 @@ public struct AbilityCall: Equatable, Sendable {
   public let created: [RecordRef]
   public let read: RecordedRead
 
-  public init(callId: String, name: String, input: JSON?, outcome: Outcome, created: [RecordRef] = [], read: RecordedRead = .ids(.none)) {
+  public init(round: String? = nil, callId: String, name: String, input: JSON?, outcome: Outcome, created: [RecordRef] = [],
+              read: RecordedRead = .ids(.none)) {
+    self.round = round
     self.callId = callId
     self.name = name
     self.input = input
@@ -396,6 +441,8 @@ public struct AbilityCall: Equatable, Sendable {
     self.read = read
   }
 
+  public var identity: CallIdentity { CallIdentity(round: round, callId: callId) }
+
   // Whether the gate admitted the call (G-1 to G-3).
   public var admitted: Bool {
     guard case .refused(let code) = outcome else { return true }
@@ -403,11 +450,11 @@ public struct AbilityCall: Equatable, Sendable {
   }
 
   public func input(_ input: JSON?) -> AbilityCall {
-    AbilityCall(callId: callId, name: name, input: input, outcome: outcome, created: created, read: read)
+    AbilityCall(round: round, callId: callId, name: name, input: input, outcome: outcome, created: created, read: read)
   }
 
   public func read(_ read: RecordedRead) -> AbilityCall {
-    AbilityCall(callId: callId, name: name, input: input, outcome: outcome, created: created, read: read)
+    AbilityCall(round: round, callId: callId, name: name, input: input, outcome: outcome, created: created, read: read)
   }
 
   public var json: JSON {
@@ -419,27 +466,23 @@ public struct AbilityCall: Equatable, Sendable {
     case .ids(let served): (served.json, nil)
     case .counts(let tally): (tally.json, true)
     }
-    return .object(omittingNil: ["callId": .string(callId), "name": .string(name), "input": input, "outcome": outcome,
-                                 "created": .array(created.map { ["t": .string($0.type), "id": $0.id.json] }), "read": read,
+    return .object(omittingNil: ["round": round.map(JSON.string), "callId": .string(callId), "name": .string(name), "input": input, "outcome": outcome,
+                                 "created": RecordRef.json(created), "read": read,
                                  "readTruncated": truncated])
   }
 
+  // A call as its record reads back; an outcome this build does not know is a refusal the gate admitted, `refused`.
   public init(json: JSON) throws(DecodeError) {
     let f = try Fields(json)
     let outcome = try f.string("outcome")
-    guard let ended = outcome == "ok" ? Outcome.ok : AbilityRefusal(rawValue: outcome).map(Outcome.refused) else {
-      throw DecodeError(type: CoachMessage.type, field: "calls.outcome", reason: "not an outcome")
-    }
-    guard case .array(let created)? = f.json("created") else { throw DecodeError(type: CoachMessage.type, field: "calls.created", reason: "absent") }
-    var refs: [RecordRef] = []
-    for item in created {
-      let ref = try Fields(item)
-      guard let id = try? RecordID(json: ref.json("id") ?? .null) else { throw DecodeError(type: CoachMessage.type, field: "calls.created", reason: "not an id") }
-      refs.append(RecordRef(type: try ref.string("t"), id: id))
-    }
+    let ended = outcome == "ok" ? Outcome.ok : .refused(AbilityRefusal(rawValue: outcome) ?? .refused)
+    let round = try f.optionalString("round")
+    if let round, !CallIdentity.names(round: round) { throw DecodeError(type: CoachMessage.type, field: "calls.round", reason: "not a round") }
+    let refs = try RecordRef.list(f.json("created"), at: "calls.created")
     guard let read = f.json("read") else { throw DecodeError(type: CoachMessage.type, field: "calls.read", reason: "absent") }
     let recorded: RecordedRead = try f.bool("readTruncated", default: false) ? .counts(try ReadTally(json: read)) : .ids(try ReadServed(json: read))
-    self.init(callId: try f.string("callId"), name: try f.string("name"), input: f.json("input"), outcome: ended, created: refs, read: recorded)
+    self.init(round: round, callId: try f.string("callId"), name: try f.string("name"), input: f.json("input"), outcome: ended, created: refs,
+              read: recorded)
   }
 
   static func list(_ json: JSON) throws(DecodeError) -> [AbilityCall] {
@@ -448,23 +491,60 @@ public struct AbilityCall: Equatable, Sendable {
     for item in items { calls.append(try AbilityCall(json: item)) }
     return calls
   }
+}
 
-  // Coach §9.2: what the turn read, counted by identity across its calls, plus the counts of the calls recorded as
-  // counts alone (`truncated: true` then), and the ids of what it created; a refused call counts nothing. Ids only: the
-  // room reads names and serials from the records when it draws.
-  public static func receipt(of calls: [AbilityCall]) -> JSON {
-    var served = ReadServed()
-    var counted = ReadTally()
-    var truncated = false
-    var created: [RecordRef] = []
-    for call in calls where call.outcome == .ok {
-      switch call.read {
-      case .ids(let read): served.saw(read)
-      case .counts(let tally): counted = counted + tally; truncated = true
+extension CoachMessage {
+  // Coach §9.2, a turn's receipt: what it read, counted by identity across its calls, plus the counts of the calls recorded
+  // as counts alone (`truncated` then), and the ids of what it created, each once in the order the calls made them; a
+  // refused call counts nothing. Ids only: the room reads names and serials from the records when it draws.
+  public struct Receipt: Equatable, Sendable {
+    public let read: ReadTally
+    public let results: [RecordRef]
+    public let truncated: Bool
+
+    public init(of calls: [AbilityCall]) {
+      var served = ReadServed()
+      var counted = ReadTally()
+      var truncated = false
+      var created: [RecordRef] = []
+      for call in calls where call.outcome == .ok {
+        switch call.read {
+        case .ids(let read): served.saw(read)
+        case .counts(let tally): counted = counted + tally; truncated = true
+        }
+        created += call.created.filter { !created.contains($0) }
       }
-      created += call.created.filter { !created.contains($0) }
+      read = served.tally + counted
+      results = created
+      self.truncated = truncated
     }
-    return .object(omittingNil: ["read": (served.tally + counted).json, "results": .array(created.map { ["t": .string($0.type), "id": $0.id.json] }),
-                                 "truncated": truncated ? true : nil])
+
+    init(json: JSON) throws(DecodeError) {
+      let f = try Fields(json)
+      guard let read = f.json("read") else { throw DecodeError(type: CoachMessage.type, field: "receipt.read", reason: "absent") }
+      self.read = try ReadTally(json: read)
+      results = try RecordRef.list(f.json("results"), at: "receipt.results")
+      truncated = try f.bool("truncated", default: false)
+    }
+
+    public var json: JSON {
+      .object(omittingNil: ["read": read.json, "results": RecordRef.json(results), "truncated": truncated ? true : nil])
+    }
   }
+}
+
+// The records a call created and a receipt names, as both hold them: `[{t, id}]`.
+extension RecordRef {
+  static func list(_ json: JSON?, at field: String) throws(DecodeError) -> [RecordRef] {
+    guard case .array(let items)? = json else { throw DecodeError(type: CoachMessage.type, field: field, reason: "absent") }
+    var refs: [RecordRef] = []
+    for item in items {
+      let ref = try Fields(item)
+      guard let id = try? RecordID(json: ref.json("id") ?? .null) else { throw DecodeError(type: CoachMessage.type, field: field, reason: "not an id") }
+      refs.append(RecordRef(type: try ref.string("t"), id: id))
+    }
+    return refs
+  }
+
+  static func json(_ refs: [RecordRef]) -> JSON { .array(refs.map { ["t": .string($0.type), "id": $0.id.json] }) }
 }

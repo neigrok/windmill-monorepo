@@ -16,6 +16,7 @@ use serde::Serialize;
 use zeroize::Zeroize;
 
 pub const MAX_TEXT_BODY: usize = 8 * 1024 * 1024;
+pub(crate) const MAX_JSON_DEPTH: usize = 64;
 pub const MAX_AUDIO_FRAME: usize = 64 * 1024;
 pub(crate) const MAX_PROVIDER_FRAME: usize = 1024 * 1024;
 pub(crate) const MAX_PROVIDER_RESPONSE: usize = 16 * 1024 * 1024;
@@ -150,6 +151,24 @@ impl RefusalReason {
     }
 }
 
+// Why the caller never sees a tool call the provider made: the next request, echoing it, would be refused.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ToolFault {
+    Depth,
+    IdLength,
+    Name,
+}
+
+impl ToolFault {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Depth => "tool_depth",
+            Self::IdLength => "tool_id_length",
+            Self::Name => "tool_name",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct ProviderFailure {
     pub code: FailureCode,
@@ -159,6 +178,7 @@ pub struct ProviderFailure {
     pub request_id: Option<String>,
     pub key_account_fault: bool,
     pub refusal: Option<RefusalReason>,
+    pub tool: Option<ToolFault>,
 }
 
 impl ProviderFailure {
@@ -171,6 +191,7 @@ impl ProviderFailure {
             request_id: None,
             key_account_fault: false,
             refusal: None,
+            tool: None,
         }
     }
 
@@ -180,6 +201,13 @@ impl ProviderFailure {
             Certainty::Assumed,
             FailureKind::Protocol,
         )
+    }
+
+    pub(crate) fn tool(fault: ToolFault) -> Self {
+        Self {
+            tool: Some(fault),
+            ..Self::protocol()
+        }
     }
 
     pub(crate) fn limit() -> Self {
@@ -196,6 +224,15 @@ impl ProviderFailure {
             Certainty::Unconsumed,
             FailureKind::Configuration,
         )
+    }
+
+    // The service's own bound the answer broke, as the label it is reported under; the provider did not fail.
+    pub fn service_bound(&self) -> Option<&'static str> {
+        match (self.tool, self.kind) {
+            (Some(fault), _) => Some(fault.as_str()),
+            (None, FailureKind::Limit) => Some("answer_bound"),
+            (None, _) => None,
+        }
     }
 
     pub(crate) fn status(status: u16, request_id: Option<String>, body: &[u8]) -> Self {
@@ -217,6 +254,7 @@ impl ProviderFailure {
             request_id,
             key_account_fault,
             refusal: rejected.then(|| RefusalReason::classify(status, body)),
+            tool: None,
         }
     }
 }
@@ -230,6 +268,7 @@ impl std::fmt::Debug for ProviderFailure {
             .field("http_status", &self.http_status)
             .field("key_account_fault", &self.key_account_fault)
             .field("refusal", &self.refusal.map(RefusalReason::as_str))
+            .field("tool", &self.tool.map(ToolFault::as_str))
             .finish()
     }
 }
@@ -306,6 +345,45 @@ impl TextOutcome {
             stop: None,
             failure: Some(failure),
         }
+    }
+}
+
+// What a JSON text's bytes say of its parsed form, read before parsing: how deep it nests and how many values it opens.
+pub(crate) struct JsonShape {
+    pub(crate) depth: usize,
+    pub(crate) openings: usize,
+}
+
+impl JsonShape {
+    pub(crate) fn of(json: &[u8]) -> Self {
+        let mut shape = Self {
+            depth: 0,
+            openings: 0,
+        };
+        let (mut open, mut quoted, mut escaped) = (0usize, false, false);
+        for byte in json {
+            if quoted {
+                match (escaped, byte) {
+                    (true, _) => escaped = false,
+                    (false, b'\\') => escaped = true,
+                    (false, b'"') => quoted = false,
+                    _ => {}
+                }
+                continue;
+            }
+            match byte {
+                b'"' => quoted = true,
+                b'[' | b'{' => {
+                    open += 1;
+                    shape.depth = shape.depth.max(open);
+                    shape.openings += 1;
+                }
+                b',' | b':' => shape.openings += 1,
+                b']' | b'}' => open = open.saturating_sub(1),
+                _ => {}
+            }
+        }
+        shape
     }
 }
 
