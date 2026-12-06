@@ -413,6 +413,9 @@ export class BrowserSyncEngine {
   async start() {
     if (this.started || this.closed) return;
     this.started = true;
+    // Every start, a restore's included, reaches each scope's head anew: what was pulled before it proves nothing now.
+    this.startedAt = this.now();
+    this.pulledWhole = { binding: null, scopes: new Set() };
     try { this.coordination = new TabLeadership({ locks: this.navigator?.locks, store: this.store.version,
       visible: this.visible, ...this.leadershipOptions,
       readReplica: () => this.refresh(), onLeader: (leader) => {
@@ -457,6 +460,11 @@ export class BrowserSyncEngine {
 
   peerMessage(message) {
     if (message.type === 'upgrade') { this.refresh().catch(() => {}); return; }
+    // The leader tells of a pull after the writes that stored it, so the store is read again before the scope counts as there.
+    if (message.type === 'pulled') {
+      this.refresh().then(() => this.reachedHead(message.binding, message.scopes, message.asked)).catch(() => {});
+      return;
+    }
     if (message.type === 'connection') { this.answered(!message.unreachable, { told: true }); return; }
     const previous = ['scopes', 'bye'].includes(message.type) ? this.scopes() : [];
     if (message.type === 'scopes') this.peerScopes.set(message.tab, new Set(message.scopes));
@@ -483,6 +491,21 @@ export class BrowserSyncEngine {
 
   announceScopes() {
     this.coordination?.post({ type: 'scopes', scopes: [...this.openScopes] });
+  }
+
+  // Scopes a pull asked for after this engine started has brought to their head, under the binding they were pulled for: by this
+  // tab's own pulls, and by the leader's as it tells them (engine.md §7.8, §7.9). Observers hear of a scope newly there.
+  reachedHead(binding, scopes, asked) {
+    if (!this.started || asked < this.startedAt) return;
+    if (this.pulledWhole.binding !== binding) this.pulledWhole = { binding, scopes: new Set() };
+    const reached = scopes.filter((scope) => !this.pulledWhole.scopes.has(scope));
+    for (const scope of reached) this.pulledWhole.scopes.add(scope);
+    if (reached.length) this.notify(this.listeners);
+  }
+
+  // Whether `scope` has been pulled whole, to its head, since this engine started, under the binding active now.
+  pulledSinceStart(scope) {
+    return this.started === true && this.pulledWhole.binding === this.activeBinding() && this.pulledWhole.scopes.has(scope);
   }
 
   // The trees products hold open with `subscribe`, in this tab and its peers.
@@ -1047,6 +1070,7 @@ export class BrowserSyncEngine {
       // A run with nothing to pull still keeps the socket in step with the set it reconciled, so a scope that left it is
       // no longer followed (engine.md §7.9 Following).
       if (!request) { this.follow(); return; }
+      const asked = this.now();
       const { response, timing } = await this.request('pull', request);
       if (response.status === 426) return;
       this.validateResponse('pull', response, request);
@@ -1083,13 +1107,19 @@ export class BrowserSyncEngine {
         if (cursor === undefined) throw new Error('unexpected pull scope');
         return { cursor, page };
       }), seat.binding);
+      const whole = [];
       for (const [index, page] of response.body.pages.entries()) {
         const outcome = outcomes[index];
         this.pullFaults.ended(page.scope);
         if (page.more || ['reset', 'stale'].includes(outcome)) this.pullDirty.add(page.scope);
         if (outcome === 'ignored') this.doubts.end(page.scope, this.monotonic(), this.draw);
         if (outcome === 'applied') this.doubts.rows(page.scope);
+        if (outcome === 'applied' && !page.more) whole.push(page.scope);
         this.doubts.repulled(page.scope, this.monotonic(), this.draw);
+      }
+      if (whole.length) {
+        this.reachedHead(seat.binding, whole, asked);
+        this.coordination?.post({ type: 'pulled', binding: seat.binding, scopes: whole, asked });
       }
       this.pullWait.results(['ok'], this.monotonic(), this.draw);
       this.follow();

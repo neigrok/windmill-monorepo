@@ -404,7 +404,7 @@ logout can still be ended. A browser without Web Locks verifies and clears witho
 a lapse keeps it.
 Product preparations run before networking; occupied rooms pin Add/Discard, and sign-out pins
 Keep/Discard after the bounded flush. A product's `signOutNotice()` adds a line to the sign-out question, with a download
-of what signing out discards from the tab (the journal's kept Talk take), and its `forgetDevice` drops it. A product's
+of what signing out discards from the tab, and its `forgetDevice` drops it; no product offers one. A product's
 `sync.signOutBegins(engine)` runs before the engine sends what the device holds, while the account's replica still takes
 a write: gym's Coach ends its running turn there, and roadmap's where it is on (`coach/coachSwitch.js`). Its `sync.signOutForgets(engine)` names, as the sign-out is decided, the
 device rows the finished sign-out takes from the account's replica (`finishSignOut`'s `forgetDeviceRows`), in the write
@@ -412,7 +412,8 @@ that finishes it, so a sign-out cancelled or failed keeps them: gym's Coach name
 `sync.seatWillChange(engine)` runs before the seat changes: before a sign-in binds the device to an account (one the
 engine resumes as it starts included) and before a sign-out finishes, in rail order, each awaited for at most five seconds
 (`DeviceSeat.willChange`); one that throws or outlasts that is reported and the seat changes without it. Gym saves each
-signed-out workout for adoption there, and roadmap's Coach ends the turn its page runs. A sign-in question is asked in its product's words (`sync.signInWords`, as
+signed-out workout for adoption there, roadmap's Coach ends the turn its page runs, and the journal ends a running Talk take,
+saving what it heard. A sign-in question is asked in its product's words (`sync.signInWords`, as
 roadmap's), or else in the shell's, consistency 7d's with *this browser*, around what the product counts: kind by kind,
 each with what names it (`sync.signInWork`, gym's workouts, routines, weigh-ins, movements and settings), or by its one noun
 (`sync.signedOutWork`, counted by `adoptionCount`, the journal's pages) beside its unsaved device work. It is a dialog from

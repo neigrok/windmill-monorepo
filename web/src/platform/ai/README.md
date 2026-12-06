@@ -1,6 +1,7 @@
 # AI client
 
-`AiClient` supplies `text`, GET-only `result`, `allowance`, and `clearPass`. It is independent of the
+`AiClient` supplies `text`, GET-only `result`, `allowance`, the live door (`openLive`, `liveResult`), `clearPass` and
+`forgetPass`. It is independent of the
 turn runner's records. A text request is serialized once and retried with the same call ID and
 identical body. Event IDs deduplicate replay; the first observed event changes later requests to
 result GET. Admission certainty only rises. Initial and resent PUTs retry transient refusals for
@@ -34,10 +35,30 @@ admission evidence. Recovery `call_unknown` interrupts quietly; the live equival
 
 Passes are in-memory and cached by use/version with a 60-second refresh margin. A generation fence
 discards late pass responses after a seat change, so a caller clears the pass (`clearPass`) whenever
-its seat changes. Service text, result, allowance and picture requests use only the Bearer pass, omit
+its seat changes; `clearPass` also closes every live connection. `forgetPass` drops the cached pass alone, for a caller
+whose next request must read the plan the account holds now. Service text, result, allowance and picture requests use only the Bearer pass, omit
 cookies, and refuse redirects without following them. Picture uploads carry raw PNG/JPEG bytes;
 requests reference their picture IDs. The SSE decoder validates complete event shapes and handles
 split UTF-8 and CRLF frames.
+
+## The live door
+
+`openLive({ callId, use, version, label, liveness, signal })` opens `GET /v1/calls/{callId}/transcription?label=` as a
+WebSocket on the API's origin, its pass carried as the second subprotocol beside `wm-live.v1`, since a browser sets no
+header on an upgrade (AI service §5.5). The browser adds the session cookie to the upgrade, as to every same-origin
+WebSocket, and the proxy removes it before the service (AI service §6.1). A socket that opens without `wm-live.v1` is
+closed and read as a defect. A browser cannot read an upgrade's refusal: one that closes before it opens is `offline`
+where the browser reports no connection, and otherwise is tried once more under a new pass; refused again, it answers
+`{ kind: 'lost', loss: 'refused' }`, which its caller reads as busy. The opening answers `started` with its
+`AiLiveConnection`, `failed` with the service's first `failed` (`LiveEnd`), `refused` with a pass refusal, or
+`lost`/`dropped` with what ended it; `cancelled` is the caller's own signal or a seat change.
+
+`AiLiveConnection` (`live.js`) sends binary audio frames, `commit` and `end`, and reads `started`, `text`, `turn` and the
+last message, `end` with its `LiveEnd`, or `lost` with `closed`, `offline`, `transport`, `wire`, `backlog` or `cancelled`.
+A browser cannot ping, so liveness is the audio still in the socket's buffer: a frame sent and not drained within
+`liveness` loses the connection as `backlog`. `LiveEnd` checks every field the contract names. `liveResult` reads
+`GET /v1/calls/{callId}/result` once: `answered` with its end, `open` while the session runs, `gone`, `unknown`, or
+`unread` for a read that found no answer; an expired pass is refreshed once.
 
 ## Who asks the pass door
 
@@ -112,10 +133,13 @@ browser that cannot keep a credential each under its own:
 
 ## Reporting
 
-The default failure reporter uses `telemetry/sentry.js` under static `ai-pass`, `ai-call` or
+The default failure reporter uses `telemetry/sentry.js` under static `ai-pass`, `ai-call`, `ai-live` or
 `ai-installation`. Injected telemetry receives that operation and, where one was caught, the error that
 raised it, for the reporter to scrub; for `ai-installation` it also receives what failed, `issue`, `bind`
-or `storage`, which the default reporter sends as the tag `failure_kind`. The page's installation
+or `storage`, and for `ai-live` `wire`, `code`, `refusal` or `upgrade` (a live door's upgrade refused twice), which
+the default reporter sends as the tag
+`failure_kind`. A live socket lost with no last message is never reported: a browser cannot tell a dropped network
+from another socket error, so it is a loss its caller counts. The page's installation
 reports through the default, once, whichever product asked. A bind refused `unauthenticated`, its
 session having ended meanwhile, or by a server that keeps no installations files no Issue. No reporter
 receives a credential, a header, request, call ID, content or service error text. Expected actionable

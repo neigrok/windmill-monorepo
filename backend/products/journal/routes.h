@@ -8,7 +8,6 @@
 #include "products/journal/ports/EchoRepository.h"
 #include "products/journal/ports/JournalRepository.h"
 #include "products/journal/ports/NudgeRepository.h"
-#include "products/journal/ports/Transcriber.h"
 
 #include <drogon/HttpAppFramework.h>
 
@@ -30,7 +29,6 @@ struct JournalDeps {
   std::shared_ptr<EchoSweep> echoSweep;
   std::shared_ptr<EchoExplainer> echoExplainer;
   std::string echoAdminToken;
-  std::shared_ptr<Transcriber> transcriber;
   std::shared_ptr<Entitlements> entitlements;
 };
 

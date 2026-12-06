@@ -96,7 +96,7 @@ async function run() {
       INSERT INTO users(id,email,name) VALUES ('${account}','web-gym-${process.pid}@example.com','Gym fixture');
       INSERT INTO sessions(token_hash,user_id,expires_ms) VALUES ('${hash}','${account}',${now + day});
     `);
-    const backend = start(join(binDir, 'windmill_server'), [], backendPort, { DATABASE_URL: databaseUrl, PORT: String(backendPort), WINDMILL_HOST: '127.0.0.1', WINDMILL_APP_URL: origin, WINDMILL_ALLOWED_ORIGINS: origin, SENTRY_DSN: '', AMPLITUDE_API_KEY: '', RESEND_API_KEY: '', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', JOURNAL_EMBEDDER_URL: '' });
+    const backend = start(join(binDir, 'windmill_server'), [], backendPort, { DATABASE_URL: databaseUrl, PORT: String(backendPort), WINDMILL_HOST: '127.0.0.1', WINDMILL_APP_URL: origin, WINDMILL_ALLOWED_ORIGINS: origin, SENTRY_DSN: '', AMPLITUDE_API_KEY: '', RESEND_API_KEY: '', ANTHROPIC_API_KEY: '', JOURNAL_EMBEDDER_URL: '' });
     await waitUntil(async () => { try { return Boolean(await request('/v1/sync/hello', { sync: true })); } catch { return false; } }, { processes: [backend], label: 'backend readiness' });
 
     // The phone is a second replica of the account and writes the way the native apps do: commands and

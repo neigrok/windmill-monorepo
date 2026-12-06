@@ -297,3 +297,8 @@ a completed pull, a clock sample from this boot without a later clock jump, and 
 transition. Disconnected or unsampled clocks return null time. The same value is available inside
 transaction `readMetadata`, whose confirmed records carry both `rc` and server update time `ru`.
 Consumers recheck freshness inside the commit that depends on server age.
+
+`pulledSinceStart(scope)` answers whether a pull asked after this engine started has brought the scope to its head under
+the binding now active: this tab's own pull, or one the leader tab posts as `pulled` once its writes are stored, counted
+after the store is read again. It starts empty at every start and restore, so unlike `firstPullComplete` it proves the
+copy current since the page loaded (engine.md §7.9).

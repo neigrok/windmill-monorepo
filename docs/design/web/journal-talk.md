@@ -1,8 +1,8 @@
 # Talk — Web Journal
 
 Status: ✅ Ready for dev, approved by the owner on 2026-12-05 with the Talk line as its icon alone and no
-sentence about the audio (Journal Talk R-18, R-19, R-20). Not built: the web journal's Talk is still the
-finished recording. Behaviour is [Journal Talk](../../foundation/journal-talk.md)'s; this
+sentence about the audio (Journal Talk R-18, R-19, R-20). Built in the web journal on 2026-12-06, in place of
+the finished recording. Behaviour is [Journal Talk](../../foundation/journal-talk.md)'s; this
 file holds what a person sees in the web journal and every word Talk says there. Where the web says
 what the iPhone says, the words are [the iPhone's](../ios/journal-talk.md).
 

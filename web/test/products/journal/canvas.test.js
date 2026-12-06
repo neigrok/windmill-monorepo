@@ -61,7 +61,7 @@ test('the opening latch is armed by a gesture listener and never by a scroll eve
 });
 
 test('the composer is re-measured on a change of WIDTH, not only of text', () => {
-  assert.match(CODE, /useLayoutEffect\(sizeToContent, \[body\]\);/);
+  assert.match(CODE, /useLayoutEffect\(sizeToContent, \[painted\]\);/);
   assert.match(CODE, /widthRef\.current = ta\.clientWidth;/);
   const observer = CODE.slice(CODE.indexOf('new ResizeObserver'), CODE.indexOf('const taken ='));
   assert.match(observer, /if \(ta && ta\.clientWidth !== widthRef\.current\) sizeToContent\(\);/);

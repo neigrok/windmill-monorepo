@@ -15,19 +15,15 @@ are not guaranteed to preserve identity. Customer USD screens remain work.
 | Gym Coach | `ask` / `claude-opus-5` | Individual and applicable free/funded budgets; technical question burst protection remains. |
 | Anonymous Gym onboarding | `coach.preview` / `claude-sonnet-5` | Lifetime installation and shared free budgets; one bounded call, public exercises only. |
 | Journal Echoes | `echo.segment`, `echo.curate` / the AI service's `medium` class | Never the person's allowance: the AI service's background budgets of Windmill's own ([Echoes on the AI service](foundation/echoes-on-ai-service.md)). |
-| Journal Talk | `transcribe` / `gpt-transcribe` | Windmill One grants only: holds the model's $0.1125 duration ceiling (1,500 s at $0.0045/min) before audio leaves and settles at the audio duration the vendor billed (rounded up to whole seconds), or at that ceiling when a transcript comes back without usage. |
+| Journal Talk | the AI service's live door, `journal.talk` / `gpt-live-transcribe` | Never the backend's ledger: the AI service meters the audio it forwards against the account's grants ([AI service](foundation/ai-service.md) §6.6). |
 
-Adapters record supported token counts and audio seconds, product, operation, run/iteration, model and outcome. Failed
+Adapters record supported token counts, product, operation, run/iteration, model and outcome. Failed
 calls can carry billed usage. Incomplete usage retains a durable hold. Ordinary MCP operations
 performed by an external assistant do not incur Windmill's hosted-model cost. Browser search and
 the self-hosted Echoes embedder do not incur hosted-model token charges.
 
-Talk also keeps an in-memory audio ration in both modes: a 30 MiB daily refill, at most two takes
-per account and eight per process with the vendor. A take the allowance refuses gives its bytes back.
-
 Each Claude round locally estimates tokens for the actual system prompt, messages/history, tools,
-results and images, then reserves estimated input cost plus the full output cap sent to the provider; a
-Talk take reserves its transcription model's duration ceiling instead. This does
+results and images, then reserves estimated input cost plus the full output cap sent to the provider. This does
 not guarantee a hard spending ceiling. Actual usage settles the call: unused reservation is
 released and underestimates are charged in full. A variance that fits every original funding
 budget, including other unresolved holds and bound-device attribution, with no existing debt,

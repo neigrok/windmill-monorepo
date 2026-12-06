@@ -2,92 +2,27 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DecodeError, Fields } from '../../../../src/platform/domain-kit/entities.js';
-import { Reader, Views } from '../../../../src/platform/domain-kit/reading.js';
-import { Plan } from '../../../../src/platform/domain-kit/plans.js';
-import { Fault, Violation } from '../../../../src/platform/domain-kit/values.js';
+import { Fields } from '../../../../src/platform/domain-kit/entities.js';
+import { LocalDay } from '../../../../src/platform/domain-kit/time.js';
 import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
-import { checkDomain } from '../../../../../packages/api-contract/sync/reference/core/values.js';
 import { JournalRefusals, JournalRules, refusalForm } from '../../../../src/products/journal/domain/journalRules.js';
-import { ClaimPage, ClaimPageCommand, ContentClock, EditorDraft, PendingClaim, ReconcileClaim, RetireJournalInvitation, SavePage, SavePageCommand, SaveWords } from '../../../../src/products/journal/domain/writing.js';
-import { ProductCorpus } from '../../../platform/domain-kit/productCorpus.js';
+import { ClaimPage, ReconcileClaim, RetireJournalInvitation, SavePage, SaveWords } from '../../../../src/products/journal/domain/writing.js';
+import { SaveSpoken, TalkMark } from '../../../../src/products/journal/domain/talkWriting.js';
 import { RegistryCheck, RuleBookCheck, RuleBookParity } from '../../../platform/domain-kit/checks.js';
-import { Contract, ContractError, momentOf, viewRecords, withRecordsReversed } from '../../../platform/domain-kit/vectors.js';
+import { Contract, ContractError, withRecordsReversed } from '../../../platform/domain-kit/vectors.js';
 import { locateEcho } from '../../../../src/products/journal/domain/echoes.js';
+import { corpus } from './journalCorpus.js';
 
 /** @typedef {import('../../../platform/domain-kit/vectors.js').Vector} Vector */
-/** @typedef {import('../../../../src/platform/domain-kit/values.js').Json} Json */
 
 const rulesFile = 'journal/domain/rules.json';
 const valuesFile = 'journal/domain/values.json';
 const actionsFile = 'journal/domain/page-actions.json';
 const echoesFile = 'journal/domain/echo-quotes.json';
+const spokenFile = 'journal/talk/saves.json';
+// talk.test.js runs Talk's pause rule and its stories.
+const talkRuns = ['journal/talk/pauses.json', 'journal/talk/takes/'];
 const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
-
-class JournalCorpus extends ProductCorpus {
-  /** @param {Vector} vector @param {string} scope */
-  reader(vector, scope) {
-    const input = vector.input;
-    const records = input.records;
-    const ids = [...(input.ids ?? [])];
-    const views = Views.ofRecords(this.book.registry, {
-      drawn: viewRecords(records.drawn), stored: viewRecords(records.stored ?? records.drawn),
-      confirmed: viewRecords(records.confirmed ?? records.stored ?? records.drawn),
-      devices: input.devices ?? {}, firstPullComplete: input.firstPullComplete ?? true,
-      actor: input.actor, isAnonymous: input.anonymous ?? false,
-      commands: input.commands ?? [], checkpoint: input.checkpoint ?? { epoch: null, cleanSeq: null },
-      opaqueID: () => {
-        const id = ids.shift();
-        if (typeof id !== 'string') throw new Fault('the journal vector has no opaque id left');
-        return id;
-      },
-    });
-    return new Reader(views, scope, momentOf(input));
-  }
-
-  /** @param {Vector} vector */
-  runValue(vector) {
-    const input = vector.input;
-    if (input.spec || input.entity) return super.value(vector);
-    try {
-      switch (input.op) {
-        case 'command': {
-          if (!['SavePage', 'ClaimPage'].includes(input.command)) throw new ContractError(`unclaimed command ${input.command}`);
-          const command = input.command === 'SavePage' ? new SavePageCommand(input.args) : new ClaimPageCommand(input.args);
-          return { args: Plan.running(command).command?.args ?? null };
-        }
-        case 'ContentClock.valid': return { valid: ContentClock.valid(input.stamp) };
-        case 'ContentClock.advance':
-          try { return { stamp: ContentClock.advance(input) }; }
-          catch { return { error: true }; }
-        case 'EditorDraft.adopt': {
-          const incoming = input.incoming === null ? null : EditorDraft.fromJSON(input.incoming);
-          const current = input.current === null ? null : EditorDraft.fromJSON(input.current);
-          const adopted = EditorDraft.adopt(incoming, current);
-          return { current: adopted.current?.json ?? null, recovered: adopted.recovered?.json ?? null };
-        }
-        case 'deviceRow': {
-          const row = this.book.registry.products.journal.device[input.row];
-          if (!row?.value) throw new ContractError(`the journal registry declares no value of a device row ${input.row}`);
-          return { admitted: checkDomain(row.value, input.value) === null };
-        }
-        case 'PendingClaim.reconcileBody': return { body: PendingClaim.reconcileBody(input.joined, input.base, input.latest) };
-        case 'PendingClaim.edit': {
-          const pending = PendingClaim.fromJSON(input.pending);
-          pending.edit(input.document, Object.fromEntries(input.retiring.map((/** @type {string} */ name) => [name, 'retired'])));
-          return { pending: pending.json };
-        }
-        default: throw new ContractError(`unclaimed journal value ${input.op}`);
-      }
-    } catch (error) {
-      if (error instanceof Violation) return { violation: error.json };
-      if (error instanceof DecodeError || error instanceof TypeError) return { error: true };
-      throw error;
-    }
-  }
-}
-
-const corpus = new JournalCorpus(JournalRules.book, JournalRules.spec);
 
 /** @type {Record<string, (vector: Vector) => unknown>} */
 const handlers = {
@@ -108,23 +43,26 @@ const handlers = {
     }
     return corpus.decision(action, vector, (result) => result, refusalForm);
   },
+  [spokenFile]: (vector) => {
+    const { action, input } = vector.input;
+    if (action !== 'SaveSpoken') throw new ContractError(`unclaimed Talk action ${action}`);
+    assert.deepEqual(Object.keys(input).sort(), ['body', 'day', 'mark', 'source', 'whilePage']);
+    const day = LocalDay.parse(input.day);
+    if (day === null) throw new ContractError(`${vector.name}: no day`);
+    const save = new SaveSpoken({ day, body: input.body, source: input.source, mark: input.mark === null ? null : TalkMark.fromJSON(input.mark), whilePage: input.whilePage });
+    return corpus.decision(save, vector, (result) => result, refusalForm);
+  },
 };
 
-test('the web claims every journal vector file', (t) => {
-  assert.deepEqual([rulesFile, ...Object.keys(handlers)].sort(), Contract.files('journal/domain'));
-  t.diagnostic(`journal corpus: ${Object.keys(handlers).length + 1}/${Contract.files('journal/domain').length} files, ${1 + Object.keys(handlers).reduce((sum, file) => sum + Contract.vectors(file).length, 0)} comparisons, none pending`);
-});
-
-// Talk's stories land before the rule they pin (journal-talk §9): each waits for the work named beside it to run it.
-const waiting = {
-  'journal/talk/pauses.json': "the web's Talk (journal-talk R-6)",
-  'journal/talk/saves.json': "the web's Talk (journal-talk R-6)",
-  'journal/talk/takes/': "the web's Talk (journal-talk R-6)",
-};
-test('every journal file outside the domain corpus waits by name', () => {
-  const others = Contract.files('journal').filter((file) => !file.startsWith('journal/domain/'));
-  assert.deepEqual(others.filter((file) => !Object.keys(waiting).some((entry) => file.startsWith(entry))), []);
-  assert.deepEqual(Object.keys(waiting).filter((entry) => !others.some((file) => file.startsWith(entry))), []);
+// One corpus, every runner: a file under packages/api-contract/journal/ that no runner here claims fails the suite.
+test('the web claims every journal file', (t) => {
+  const files = Contract.files('journal');
+  const claims = (/** @type {string} */ file) => file === rulesFile || Object.hasOwn(handlers, file)
+    || talkRuns.some((entry) => entry.endsWith('/') ? file.startsWith(entry) : file === entry);
+  assert.deepEqual(files.filter((file) => !claims(file)), []);
+  assert.deepEqual(talkRuns.filter((entry) => !files.some((file) => entry.endsWith('/') ? file.startsWith(entry) : file === entry)), []);
+  assert.deepEqual(Object.keys(handlers).filter((file) => !files.includes(file)), []);
+  t.diagnostic(`journal corpus: ${files.length} files claimed, ${1 + Object.keys(handlers).reduce((sum, file) => sum + Contract.vectors(file).length, 0)} comparisons here`);
 });
 
 test('the two-entity journal book equals the pinned bytes', () => RuleBookParity.check(JournalRules.book, rulesFile));

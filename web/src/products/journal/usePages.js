@@ -100,6 +100,15 @@ export function usePages() {
   }, [show, flush]);
   // The last writing the engine was given: a staged one was never sent, so the one it is staged behind.
   const sentBefore = useCallback((writing) => (writing && staged.current?.writing === writing ? staged.current.previous : writing), []);
+  // What was typed, handed over before Talk writes the page: the staged writing sent, and whether the last one sent was saved. A draft
+  // recovered from storage was never typed here and holds nothing back.
+  const settle = useCallback(async () => {
+    flush();
+    const writing = drafts.current.get(binding);
+    if (!writing || writing.recovered) return true;
+    if (writing.pending) await writing.saving;
+    return writing.saved === true;
+  }, [binding, flush]);
   const change = useCallback((field, value) => {
     if (!engine) return;
     const previous = drafts.current.get(binding);
@@ -153,8 +162,8 @@ export function usePages() {
     || Object.keys(engine?.readDeviceRows('journal') ?? {}).some((key) => key.startsWith('pendingClaim:'));
   const room = engine ? journalRoom(engine, records) : null;
   const retainedDraft = engine?.readDeviceRows('journal')[EditorDraft.key];
-  const retireScales = () => {
-    if (engine) retireInvitation(engine, 'scales', binding)
+  const retire = (field) => {
+    if (engine) retireInvitation(engine, field, binding)
       .catch((error) => { if (!(error instanceof ReplicaChanged)) captureError('journal', 'journal-invitation', error?.stack ?? '', '/journal'); });
   };
   const readState = !engine ? 'loading' : engine.device.activeReplica.meta.state === 'anon' ? 'device'
@@ -164,7 +173,7 @@ export function usePages() {
   return { today, history: pages.filter((page) => page.day < today && isWritten(page)), recoveries: recoveredDrafts(engine),
     loading: !engine, readState,
     firstRun: room?.firstRunKnown && !pages.some(isWritten) && room.state.placeholder !== 'retired',
-    scalesInvitation: room?.scaleInvitationDue ?? false, retireScales,
+    scalesInvitation: room?.scaleInvitationDue ?? false, retire, settle,
     body: shown.body, mood: shown.mood, energy: shown.energy, saveState, saveTick,
     setBody: (value) => change('body', value), setMood: (value) => change('mood', value), setEnergy: (value) => change('energy', value),
   };

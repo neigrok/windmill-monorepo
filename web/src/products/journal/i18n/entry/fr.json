@@ -28,8 +28,6 @@
   "journal.product.tagline": "Remarquer ce qui s’est passé",
   "journal.signedOutWork.counted": "{count, plural, one {# page} many {# de pages} other {# pages}}",
   "journal.signedOutWork.many": "des pages",
-  "journal.talk.act.download": "Télécharger l’enregistrement",
-  "journal.talk.signOutDiscards": "Un enregistrement en attente dans Talk sera supprimé.",
   "journal.landingHead.title": "Journal intime avec recherche par le sens | Windmill Journal",
   "journal.landingHead.description": "Une page continue, un soir après l’autre. La recherche retrouve ce que tu as écrit par le sens, sur ton appareil. Pas de séries de jours, pas de scores, pas de partage.",
   "journal.landingHead.operatingSystem": "Navigateur web"

@@ -28,8 +28,6 @@
   "journal.product.tagline": "যা ঘটেছে, তা খেয়াল করুন",
   "journal.signedOutWork.counted": "{count, plural, one {#টি পাতা} other {#টি পাতা}}",
   "journal.signedOutWork.many": "পাতা",
-  "journal.talk.act.download": "রেকর্ডিং ডাউনলোড করুন",
-  "journal.talk.signOutDiscards": "Talk-এ অপেক্ষায় থাকা রেকর্ডিংটি বাদ দেওয়া হবে।",
   "journal.landingHead.title": "অর্থ দিয়ে খোঁজার সুবিধাসহ জার্নাল অ্যাপ | Windmill জার্নাল",
   "journal.landingHead.description": "প্রতি রাতে একটানা একটি পাতা। আপনার লেখা খুঁজে পাওয়া যায় অর্থ দিয়ে, আপনার ডিভাইসেই। কোনো স্ট্রিক নেই, স্কোর নেই, শেয়ার নেই।",
   "journal.landingHead.operatingSystem": "ওয়েব ব্রাউজার"

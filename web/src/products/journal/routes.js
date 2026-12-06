@@ -6,12 +6,12 @@ import { BookOpen } from 'lucide-react';
 import { journalLandingHead } from './marketing/landingHead.js';
 import { CarryOver, forgetClosedAccount, forgetUnclaimedPages, settleSeat } from './carry.js';
 import { adoptDeviceRows, isWritten, onSyncResult, pagesOf, pendingClaimWork, recoveredDrafts, watchClaims } from './pages.js';
-import { talkStore } from './talk/talkStore.js';
-import { track } from '../../telemetry/beacon.js';
 import { frontPicture } from './marketing/frontPicture.js';
 import { t } from './i18n/entry/index.js';
 
-const importJournalApp = () => import('./JournalApp.jsx').then((m) => ({ default: m.JournalApp }));
+// The room, once a page asks for it. Talk comes with it, so a take runs only in a page that asked.
+let room = null;
+const importJournalApp = () => (room ??= import('./JournalApp.jsx')).then((m) => ({ default: m.JournalApp }));
 const JournalApp = lazy(importJournalApp);
 const HomeCard = lazy(() => import('./HomeCard.jsx').then((m) => ({ default: m.HomeCard })));
 // Lazy like everything on the registry: a top-level .jsx import would stop plain Node reading it. The
@@ -27,18 +27,6 @@ function home() {
 
 function landingAfterSignIn() {
   return home();
-}
-
-// What signing out takes from this tab: a recording Talk kept, which leaves with the account (forgetDevice below). The
-// sign-out question says so and offers it as a download first.
-function signOutNotice() {
-  const { take } = talkStore.snapshot();
-  if (!take) return null;
-  return {
-    line: t('journal.talk.signOutDiscards'),
-    download: { label: t('journal.talk.act.download'), href: take.url, filename: take.filename,
-      onDownload: () => track('journal_talk_take', { action: 'download' }) },
-  };
 }
 
 function render({ hash }) {
@@ -57,8 +45,14 @@ export const journalRoutes = {
   // How the journal rides the browser engine; the shell composes every product's hooks into it.
   sync: {
     prepare: async (engine) => { await new CarryOver(engine).start(); watchClaims(engine); },
-    // The old pages the replica's ledger records leave this browser's storage before the seat changes (carry.js).
-    seatWillChange: (engine) => settleSeat(engine),
+    // The old pages the replica's ledger records leave this browser's storage before the seat changes (carry.js), and a take Talk
+    // runs in this page ends under the seat it began under. A page that never asked for the room runs no take and loads no Talk.
+    seatWillChange: async (engine) => {
+      await settleSeat(engine);
+      if (room === null) return;
+      const { talkSeatWillChange } = await import('./talk/driver.js');
+      await talkSeatWillChange(engine);
+    },
     onPushResult: onSyncResult,
     pendingDeviceWork: pendingClaimWork,
     adoptDeviceRows,
@@ -74,12 +68,9 @@ export const journalRoutes = {
   // The journal's one section of Settings, its rail mark and its export, which reads the replica: the browser's own pages
   // signed out.
   settingsSections: { section: JournalSettingsSection, icon: BookOpen, exports: true, signedOut: true },
-  signOutNotice,
-  // An account change forgets what Talk held for the last account: a recording never crosses accounts. The old pages no
-  // account can be shown to own leave this browser at every sign-out, and a closed account's old pages leave with it
-  // (carry.js).
+  // The old pages no account can be shown to own leave this browser at every sign-out, and a closed account's old pages leave
+  // with it (carry.js).
   forgetDevice: ({ previous, closed = false }) => {
-    talkStore.forget();
     if (closed) forgetClosedAccount(previous);
     return forgetUnclaimedPages();
   },

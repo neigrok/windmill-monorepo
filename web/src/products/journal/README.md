@@ -7,9 +7,12 @@ comparisons. `pages.js` runs its actions and adapts `JournalRoom` to the web's f
 (`pagesOf`, `corpus`), with durable refusal notices and editor drafts overlaid. `journalApi.js`
 holds the server features over the session cookie: echoes and nudges, which are the account's, so a
 signed-out seat asks for neither (`useEchoes` and `useNudge` read and poll only with an account).
-`talk/` is Talk: the mic and its sheet, `talkStore.js`, which holds a refused take for the tab across the room being left
-and forgets it at an account change, and `talkApi.js`, the transcription and the two reads a press
-makes before the microphone opens.
+`talk/` is Talk (`docs/foundation/journal-talk.md`): words appear on today's page while the person speaks, streamed
+through the AI service's live door. `domain/talk.js`, `domain/take.js` and `domain/talkWriting.js` are its pure logic,
+which `test/products/journal/domain/talk.test.js` runs over the shared stories; `talk/access.js` the checks a press makes before the microphone opens; `talk/capture.js` and
+`pcmFrames.worklet.js` the microphone, framed in an audio worklet; `talk/driver.js` the take in one tab, which holds a
+Web Lock on the day's page, keeps the screen awake while it runs and saves through the engine; and `talk/Talk.jsx` the
+rail's Talk and Stop, the Talk line and the band.
 
 Only a body with non-whitespace text makes a journal day. Mood and energy alone never make a
 page. Blank drafts normalize before validation; a new blank draft queues no page command, and

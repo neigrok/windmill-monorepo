@@ -5,7 +5,9 @@
 
 #include <cmath>
 #include <memory>
+#include <set>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace {
@@ -75,59 +77,40 @@ TEST(amplitude_usage_sink_with_nothing_behind_it_is_a_no_op_rather_than_a_crash)
   CHECK(true);
 }
 
-TEST(amplitude_usage_sink_forwards_audio_seconds_and_duration_cost_for_transcription) {
+TEST(amplitude_usage_sink_forwards_the_tokens_and_the_cost_of_a_priced_and_an_unpriced_call) {
   using wm::test::StubAmplitude;
 
-  StubAmplitude server{{StubAmplitude::reply(200), StubAmplitude::reply(200), StubAmplitude::reply(200)}};
+  StubAmplitude server{{StubAmplitude::reply(200), StubAmplitude::reply(200)}};
   auto ledger = std::make_shared<RecordingLedger>();
   auto amplitude = std::make_shared<AmplitudeClient>("test-api-key", server.url(), nullptr,
                                                      AmplitudeTiming{1, 0.01, 2.0});
   AmplitudeUsageSink sink{ledger, amplitude};
 
-  AiSpend talk;
-  talk.product = "journal";
-  talk.operation = "transcribe";
-  talk.model = "gpt-transcribe";
-  talk.runId = "voice-1";
-  talk.outcome = AiOutcome::ok;
-  talk.audioSeconds = 13;
-  sink.record(talk);
+  sink.record(spendOf("roadmap", "claude-sonnet-5"));
   REQUIRE(server.waitForCount(1));
-
-  AiSpend failedTalk = talk;
-  failedTalk.runId = "voice-2";
-  failedTalk.outcome = AiOutcome::transport;
-  failedTalk.audioSeconds = 0;
-  sink.record(failedTalk);
+  sink.record(spendOf("roadmap", "claude-nothing-we-know"));
   REQUIRE(server.waitForCount(2));
-
-  AiSpend unknownDuration = talk;
-  unknownDuration.model = "unknown-asr";
-  unknownDuration.runId = "voice-3";
-  unknownDuration.audioSeconds = 10;
-  sink.record(unknownDuration);
-  REQUIRE(server.waitForCount(3));
   amplitude->stop();
 
   const std::vector<std::string> bodies = server.bodies();
-  REQUIRE_EQ(bodies.size(), 3u);
+  REQUIRE_EQ(bodies.size(), 2u);
 
-  const Json::Value first = StubAmplitude::parseJson(bodies[0])["events"][0]["event_properties"];
-  CHECK_EQ(first["model"].asString(), std::string{"gpt-transcribe"});
-  CHECK_EQ(first["audio_seconds"].asInt64(), 13);
-  CHECK(first["priced"].asBool());
-  CHECK(std::abs(first["cost_usd"].asDouble() - 0.000975) < 1e-12);
-  CHECK(std::abs(first["cost_floor_usd"].asDouble() - 0.000975) < 1e-12);
+  const Json::Value priced = StubAmplitude::parseJson(bodies[0])["events"][0]["event_properties"];
+  CHECK_EQ(priced["product"].asString(), std::string{"roadmap"});
+  CHECK_EQ(priced["model"].asString(), std::string{"claude-sonnet-5"});
+  CHECK_EQ(priced["input_tokens"].asInt64(), 1000);
+  CHECK_EQ(priced["output_tokens"].asInt64(), 100);
+  const Json::Value::Members names = priced.getMemberNames();
+  CHECK_EQ(std::set<std::string>(names.begin(), names.end()),
+           (std::set<std::string>{"product", "operation", "model", "outcome", "iteration", "input_tokens", "output_tokens",
+                                  "cache_read_tokens", "cache_write_tokens", "attributed", "priced", "cost_usd",
+                                  "cost_floor_usd"}));
+  CHECK(priced["priced"].asBool());
+  CHECK(std::abs(priced["cost_usd"].asDouble() - 0.003) < 1e-12);
+  CHECK(std::abs(priced["cost_floor_usd"].asDouble() - 0.003) < 1e-12);
 
-  const Json::Value second = StubAmplitude::parseJson(bodies[1])["events"][0]["event_properties"];
-  CHECK_EQ(second["audio_seconds"].asInt64(), 0);
-  CHECK(second["priced"].asBool());
-  CHECK(std::abs(second["cost_usd"].asDouble() - 0.0) < 1e-12);
-  CHECK(std::abs(second["cost_floor_usd"].asDouble() - 0.0) < 1e-12);
-
-  const Json::Value third = StubAmplitude::parseJson(bodies[2])["events"][0]["event_properties"];
-  CHECK_EQ(third["audio_seconds"].asInt64(), 10);
-  CHECK_FALSE(third["priced"].asBool());
-  CHECK(std::abs(third["cost_usd"].asDouble() - 0.0) < 1e-12);
-  CHECK(std::abs(third["cost_floor_usd"].asDouble() - 0.00075) < 1e-12);
+  const Json::Value unpriced = StubAmplitude::parseJson(bodies[1])["events"][0]["event_properties"];
+  CHECK_FALSE(unpriced["priced"].asBool());
+  CHECK(std::abs(unpriced["cost_usd"].asDouble() - 0.0) < 1e-12);
+  CHECK(std::abs(unpriced["cost_floor_usd"].asDouble() - 0.015) < 1e-12);
 }
