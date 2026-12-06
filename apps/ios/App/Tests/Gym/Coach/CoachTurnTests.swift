@@ -320,6 +320,23 @@ import WindmillPlatform
     #expect(answer.state == .completed && answer.calls.last?.name == "share_session" && answer.calls.last?.outcome == .ok)
   }
 
+  // A Share door answer this phone cannot read is the door's one refusal to the model, reported as the Share sheet reports
+  // it, under the door's operation.
+  @Test func aShareAnswerThePhoneCannotReadIsReportedAsTheShareSheetReportsIt() async throws {
+    let phone = try await phone(seat: "bound")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let session = phone.gym.runner.mint(Session.self)
+    _ = phone.gym.run(ImportSession(id: session, startedAt: Instant(ms: 1_790_420_000_000), finishedAt: Instant(ms: 1_790_423_000_000),
+      sets: [ImportedSet(id: ID("share-set"), exerciseId: ID("bench-press"), weightKg: 80, reps: 5, completedAt: Instant(ms: 1_790_421_000_000))]))
+    CoachTestProtocol.state.withLock { $0.replies["/v1/gym/sessions/\(session.description)/share"] = .http(200, #"{"token":5}"#) }
+    phone.service.rounds = [.events(try asks([("share_session", ["sessionId": .string(session.description)])])), .events(try said("No link this time."))]
+    try await send(phone, "Share my last workout")
+    let answer = try #require(try messages(phone).last)
+    #expect(answer.state == .completed && answer.calls.last?.name == "share_session" && answer.calls.last?.outcome == .refused(.refused))
+    #expect(events(phone, "client_error") == [["operation": "gym_rest", "failure_kind": "decode"]])
+    #expect(events(phone, "api_request_failed") == [["method": "POST", "route": "/v1/gym", "operation": "gym_rest", "failure_kind": "decode"]])
+  }
+
   // A refusal before the first round withdraws the turn: the question and its picture return to the field, no message or
   // picture row stays, and the notice says what holds the request; the capped outcome tells it, and nothing reports it.
   @Test func aRefusalBeforeTheFirstRoundWithdrawsTheTurn() async throws {
@@ -487,26 +504,48 @@ import WindmillPlatform
     #expect(events(phone, "client_error").isEmpty)
   }
 
-  // A turn whose record refuses its end, here a stop's for a receipt past its bound, ends `failed` all the same: its state
-  // alone, with the mark cleared, told as the record holds it and once as a host failure.
-  @Test func aTurnWhoseRecordRefusesItsEndEndsFailed() async throws {
+  // A turn whose record refuses its end, a stop's here, for a receipt past its bound or for calls this build cannot read,
+  // ends `failed` all the same: its state alone, with the mark cleared, told as the record holds it, `host-fault`, and the
+  // record's refusal reported once, by the host alone.
+  @Test(arguments: ["a receipt past its bound", "calls this build cannot read"])
+  func aTurnWhoseRecordRefusesItsEndEndsFailed(_ refused: String) async throws {
     let phone = try await phone(seat: "anon")
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
     phone.service.rounds = [.held([["event": "text", "data": ["delta": "On it."]]])]
     phone.conversation.edit("Add three new days."); phone.conversation.send()
     try await settle { (try? messages(phone).last?.text) == "On it." }
     let turn = try #require(phone.coach.running?.turn)
-    #expect(committed(try phone.gym.runner.run(OverfillCalls(message: turn.coach))) != nil)
+    if refused == "a receipt past its bound" {
+      #expect(committed(try phone.gym.runner.run(OverfillCalls(message: turn.coach))) != nil)
+    } else {
+      try phone.runtime.engine.commit(Gym.scope) { _ in (Gesture(changes: [Change.update(Gym.Types.message, turn.coach.record, ["calls": [["callId": 5]]])]), ()) }
+    }
     phone.conversation.stopResponse()
     phone.service.letGo()
     try await settle { phone.coach.running == nil }
     let answer = try #require(try messages(phone).first { $0.id == turn.coach })
     #expect([answer.state.rawValue, answer.text] == ["failed", "On it."])
     #expect(try mark(phone) == nil)
-    #expect(events(phone, "coach_turn").map { "\($0["state"] ?? "")/\($0["code"] ?? "-")" } == ["failed/invalid-answer"])
-    #expect(events(phone, "client_error").map { "\($0["operation"] ?? "")/\($0["failure_kind"] ?? "")" } == ["agent-host/host"])
+    #expect(events(phone, "coach_turn").map { "\($0["state"] ?? "")/\($0["code"] ?? "-")/\($0["answer_bytes"] ?? "")" } == ["failed/host-fault/6"])
+    #expect(events(phone, "client_error").map { "\($0["operation"] ?? "")/\($0["failure_kind"] ?? "")" } == ["gym_coach_turn/refusal"])
     #expect(events(phone, "gym_ask_outcome").map { $0["outcome"] ?? "" } == ["failed"])
   }
+
+  // An answer holding U+0000, which a record's text never holds, lands without it: no write of the turn is refused, nothing
+  // is reported, and the turn is told with the bytes its message holds.
+  @Test func anAnswerHoldingNulLandsWithoutIt() async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.service.rounds = [.events(try said("Lift \u{0}heavy\u{0} today."))]
+    try await send(phone, "How heavy?")
+    let answer = try #require(try messages(phone).last)
+    #expect([answer.state.rawValue, answer.text, String(answer.truncated)] == ["completed", "Lift heavy today.", "false"])
+    #expect(events(phone, "coach_turn").map { "\($0["state"] ?? "")/\($0["code"] ?? "-")/\($0["answer_bytes"] ?? "")" } == ["completed/-/17"])
+    #expect(events(phone, "client_error").isEmpty)
+  }
+
+  // A server's gym rules from before it checked a Coach message's shapes: it admits every change.
+  struct ServerBeforeShapes: ServerRules {}
 
   // Calls whose receipt outgrows its bound, as no turn's own calls can: one `create_routine` naming 480 routines.
   struct OverfillCalls: Action {
@@ -525,8 +564,9 @@ import WindmillPlatform
     }
   }
 
-  // A Coach message another device pushed whose calls and receipt this build cannot read is drawn with its text alone and
-  // reported once, with nothing of it; the conversation, History and the next question go on as if it held no calls.
+  // A Coach message another device pushed whose calls and receipt this build cannot read, as a server that admitted messages
+  // before it checked their shapes holds, is drawn with its text alone and reported once, with nothing of it; the
+  // conversation, History and the next question go on as if it held no calls.
   @Test func aMessageWhoseCallsDoNotReadIsDrawnWithItsTextAlone() async throws {
     let phone = try await phone(seat: "bound")
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
@@ -540,6 +580,11 @@ import WindmillPlatform
     try await settle { (try? other.runner.read(Gym.scope) { try $0.repository(CoachThread.self).find(thread, in: .drawn) != nil }) == true }
     let pushed = ID<CoachMessage>(RecordID("otherPhoneAnswer"))
     let replica = try other.runner.read(Gym.scope) { $0.replica }
+    phone.transport.state.withLock {
+      $0.server = ModelServer(registry: SyncSchema.registry, rules: ComposedServerRules(registry: SyncSchema.registry, products: [
+        "gym": ServerBeforeShapes(), "journal": JournalServerRules(), "roadmap": RoadmapServerRules(),
+      ]), state: $0.server.state)
+    }
     _ = try other.engine.commit(Gym.scope) { _ in
       (Gesture(changes: [Change.create(Gym.Types.message, id: .given(pushed.record), [
         "threadId": thread.json, "role": "coach", "replica": .string(replica), "text": "From the other phone.", "state": "completed",
@@ -550,6 +595,9 @@ import WindmillPlatform
     try await settle {
       phone.runtime.engine.foreground()
       return phone.conversation.messages.contains { $0.id == pushed }
+    }
+    phone.transport.state.withLock {
+      $0.server = ModelServer(registry: SyncSchema.registry, rules: ComposedServerRules.windmill(registry: SyncSchema.registry), state: $0.server.state)
     }
     #expect(phone.conversation.messages.map(\.text) == ["First question", "First answer.", "From the other phone."])
     let drawn = phone.conversation.messages.last.map { [$0.calls.count, $0.receipt == nil ? 0 : 1] }
@@ -711,7 +759,7 @@ import WindmillPlatform
     #expect(try messages(phone).isEmpty)
     #expect(marked == nil && withdrawn == [turn])
     #expect(try phone.gym.runner.read(Gym.scope) { try $0.device(GymDomain.Picture.rowKey(row.id)) } == nil)
-    #expect(refusal == .said("invalid-answer") && refusal?.sentence == "Coach didn’t answer. Try again in a moment." && error == nil)
+    #expect(refusal == .said("host-fault") && refusal?.sentence == "Coach didn’t answer. Try again in a moment." && error == nil)
     #expect(events(phone, "client_error") == [["operation": "agent-host", "failure_kind": "host"]])
     #expect(phone.service.asked.isEmpty)
   }
