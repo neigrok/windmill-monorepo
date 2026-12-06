@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.coroutineScope
 import works.windmill.domain.kit.AbilityClass
 import works.windmill.domain.kit.DecodeError
@@ -26,6 +27,7 @@ import works.windmill.gym.coach.turn.LiveAnswer
 import works.windmill.gym.coach.turn.contextCallPrefix
 import works.windmill.gym.domain.coach.AbilityCall
 import works.windmill.gym.domain.coach.AbilityRefusal
+import works.windmill.gym.domain.coach.CallKey
 import works.windmill.gym.domain.coach.CoachMessage
 import works.windmill.gym.domain.coach.CoachPictureRow
 import works.windmill.gym.domain.coach.CoachThread
@@ -64,10 +66,10 @@ data class SentPicture(val photo: CoachAttachment, val onThisPhone: Boolean)
 
 // One ability call as the room says it: `phrase` is the catalog's, absent for a name this build's catalog does not hold, and `reads` says the catalog holds it as a read. `detail` is what the call served or wrote: a transcript's calls hold none, and What Coach read's rows take theirs from `CoachConversations.withDetails`.
 data class CoachCall(val name: String, val phrase: String?, val outcome: AbilityCall.Outcome, val read: RecordedRead,
-    val reads: Boolean = false, val callId: String = name, val detail: Words? = null) {
+    val reads: Boolean = false, val key: CallKey = CallKey(null, name), val detail: Words? = null) {
     val ran: Boolean get() = outcome == AbilityCall.Outcome.Ok
-    // One of the reads the phone runs as a turn opens, which Coach did not choose.
-    val phoneRead: Boolean get() = callId.startsWith(contextCallPrefix)
+    // One of the reads the phone runs as a turn opens, which Coach did not choose: no round delivered it.
+    val phoneRead: Boolean get() = key.round == null && key.callId.startsWith(contextCallPrefix)
     val seatRefused: Boolean get() = (outcome as? AbilityCall.Outcome.Refused)?.code == AbilityRefusal.seatRequired
     // Its row in What Coach read: a read that served workouts says how many, every other call its phrase.
     val title: Words? get() {
@@ -181,6 +183,8 @@ class CoachConversations(
     private val watched = MutableStateFlow(Watched())
     private var open by mutableStateOf<Transcript?>(null)
     private var undecodedReported = false
+    // The messages whose calls or receipt did not decode, each reported once in the process.
+    private val malformedReported = ConcurrentHashMap.newKeySet<RecordID>()
     // The message this phone's turn is writing, ahead of what its record holds. It changes twice a turn, so a whole transcript may read it; its words change on every frame, so only the answer they belong to does.
     private var following by mutableStateOf<Id<CoachMessage>?>(null)
     private var words by mutableStateOf("")
@@ -265,7 +269,7 @@ class CoachConversations(
     // What Coach read's rows of one answer, each with what its call served or wrote, read from the records now and off the main thread. Only an opening sheet asks, so no revision pays for it; a read that fails, or an answer the records do not hold, leaves the rows as they came.
     suspend fun withDetails(answer: String, rows: List<CoachCall>): List<CoachCall> {
         val said = seat.tried("gym.readConversation") { seat.readTraining { training.reading { reader -> Named(reader).details(answer) } } } ?: return rows
-        return rows.map { row -> row.copy(detail = said[row.callId]) }
+        return rows.map { row -> row.copy(detail = said[row.key]) }
     }
 
     private fun reading(reader: Reader, wanted: Watched): Reading {
@@ -308,13 +312,15 @@ class CoachConversations(
         return exchanges
     }
 
+    // An answer whose calls or receipt this build cannot read is drawn with its words alone, and reported once.
     private fun reply(message: CoachMessage, id: String, replica: String, named: Named, born: Stamp?): CoachReply {
+        if (message.malformed && malformedReported.add(message.id.record)) telemetry.failure("gym.readConversation", CoachRecordUnreadable(), mapOf("failure_kind" to "decode"))
         val receipt = CoachReceipt(message.calls)
         val routines = receipt.created.mapNotNull { ref -> named.held(Routine, ref)?.let { CreatedRoutine(checkNotNull(ref.id.string), it.name, it.entries.size) } }
         val notes = receipt.created.mapNotNull { ref -> named.held(Note, ref)?.let { SavedNote(checkNotNull(ref.id.string), it.body.ifBlank { it.title }) } }
         val movements = receipt.created.mapNotNull { ref -> named.held(Exercise, ref)?.let { MadeMovement(checkNotNull(ref.id.string), it.name,
             Readout.equipment(it.equipment, if (it.loadCount == 1) R.string.gym_equipment_one_dumbbell else R.string.gym_equipment_dumbbells), it.stepKg) } }
-        val calls = message.calls.map { call -> CoachCall(call.name, phrase(call.name), call.outcome, call.read, reads(call.name), call.callId) }
+        val calls = message.calls.map { call -> CoachCall(call.name, phrase(call.name), call.outcome, call.read, reads(call.name), call.key) }
         return CoachReply(id, message.text, message.state, message.truncated, message.replica == replica, calls, receipt, routines, notes, movements,
             named.logStood(born, message.calls.flatMap { it.created }))
     }
@@ -336,12 +342,12 @@ class CoachConversations(
             return reader.source.drawn(type.type, ref.id)?.let { decoded(type, listOf(it)).singleOrNull() }
         }
 
-        // What each call of this answer says, by its id; absent when the records hold no such answer.
-        fun details(answer: String): Map<String, Words>? {
+        // What each call of this answer says, by its key; absent when the records hold no such answer.
+        fun details(answer: String): Map<CallKey, Words>? {
             val message = held(CoachMessage, RecordRef(CoachMessage.type, RecordID(answer))) ?: return null
             val born = reader.source.drawn(CoachMessage.type, message.id.record)?.born
             return message.calls.withIndex().mapNotNull { (at, call) ->
-                detail(call, born, message.calls.take(at).flatMap { it.created })?.let { call.callId to it }
+                detail(call, born, message.calls.take(at).flatMap { it.created })?.let { call.key to it }
             }.toMap()
         }
 

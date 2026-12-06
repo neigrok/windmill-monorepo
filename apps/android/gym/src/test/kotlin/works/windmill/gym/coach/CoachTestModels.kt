@@ -9,6 +9,7 @@ import works.windmill.domain.kit.Outcome
 import works.windmill.domain.kit.Repository
 import works.windmill.gym.coach.turn.TurnPhone
 import works.windmill.gym.domain.coach.AbilityCall
+import works.windmill.gym.domain.coach.CallKey
 import works.windmill.gym.domain.coach.CoachThread
 import works.windmill.gym.domain.coach.EndTurn
 import works.windmill.gym.domain.coach.MessageState
@@ -29,7 +30,7 @@ internal fun coachReply(text: String = "", state: MessageState = MessageState.co
 
 internal fun coachCall(name: String, phrase: String? = name, outcome: AbilityCall.Outcome = AbilityCall.Outcome.Ok,
     read: RecordedRead = RecordedRead.Ids(ReadServed.none), detail: String? = null) =
-    CoachCall(name, phrase, outcome, read, TurnPhone.catalog().ability(name)?.kind == AbilityClass.read, name, detail?.let(Words::Plain))
+    CoachCall(name, phrase, outcome, read, TurnPhone.catalog().ability(name)?.kind == AbilityClass.read, CallKey(null, name), detail?.let(Words::Plain))
 
 // A conversation the engine holds, as a turn that ended whole left it: its thread's id.
 internal fun EngineRoomFixture.heldConversation(question: String, answer: String = "An answer"): String {

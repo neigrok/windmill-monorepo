@@ -84,13 +84,13 @@ class CorpusTests {
         val stamp = "${case.now}:0:r_aaaaaaaaaaaa"
         fun row(type: String, id: String, seq: Int, vararg fields: Pair<String, Json>) = Json.objectOf("t" to Json.of(type), "id" to Json.of(id), "seq" to Json.of(seq),
             "life" to Json.array(Json.of("alive"), Json.of(stamp)), "f" to Json.Obj(fields.map { (name, value) -> name to Json.array(value, Json.of(stamp)) }))
-        val before = (1 until (seeded?.ordinal ?: 1L)).map { AbilityCall("prior-$it", case.call, null, AbilityCall.Outcome.Refused(AbilityRefusal.refused)).json }
+        val before = (1 until (seeded?.ordinal ?: 1L)).map { AbilityCall(CallKey(null, "prior-$it"), case.call, null, AbilityCall.Outcome.Refused(AbilityRefusal.refused)).json }
         val conversation = listOf(
             row(CoachThread.type, thread, 1_000_000, "title" to Json.of("How heavy today?")),
             row(CoachMessage.type, turn.record.string!!, 1_000_001, "threadId" to Json.of(thread), "role" to Json.of("coach"),
                 "replica" to Json.of("rp_00000000000000000000000000000001"), "state" to Json.of("running"), "at" to Json.of(case.now), "calls" to Json.Arr(before)),
         )
-        val action = RunAbility(AbilityRequest("call-1", case.call, case.input), turn, case.seat, catalog, case.appBaseUrl ?: "https://windmill.works")
+        val action = RunAbility(AbilityRequest(CallKey(null, "call-1"), case.call, case.input), turn, case.seat, catalog, case.appBaseUrl ?: "https://windmill.works")
         val decision = corpus.decision(action, case.vector(conversation), { outcome -> when (outcome) {
             is AbilityOutcome.Result -> Json.objectOf("result" to Json.parse(outcome.jcs), "sha256" to Json.of(outcome.sha256))
             is AbilityOutcome.Refused -> Json.objectOf("refused" to Json.of(outcome.code.code))
@@ -454,7 +454,7 @@ class CorpusTests {
             "StreamTurnText" -> corpus.decision(StreamTurnText(f.ref("message", CoachMessage), f.string("text")), vector, { Json.Null }, ::refusalForm)
             "RunAbility" -> {
                 val call = Fields(input.member("call"))
-                corpus.decision(RunAbility(AbilityRequest(call.string("callId"), call.string("name"), input.member("call").member("input")), f.ref("message", CoachMessage),
+                corpus.decision(RunAbility(AbilityRequest(CallKey(call.optionalString("round"), call.string("callId")), call.string("name"), input.member("call").member("input")), f.ref("message", CoachMessage),
                     Seat.valueOf(f.string("seat")), catalog, "https://windmill.works"), vector, { outcome -> when (outcome) {
                         is AbilityOutcome.Result -> Json.objectOf("result" to Json.parse(outcome.jcs), "sha256" to Json.of(outcome.sha256))
                         is AbilityOutcome.Refused -> Json.objectOf("refused" to Json.of(outcome.code.code))

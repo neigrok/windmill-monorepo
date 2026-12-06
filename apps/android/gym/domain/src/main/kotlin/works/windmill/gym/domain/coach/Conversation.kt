@@ -60,9 +60,10 @@ data class Picture(val id: String, val mediaType: String, val localOnly: Boolean
     }
 }
 
+// `malformed` says the record's calls or its receipt did not decode: the message holds neither, and is drawn, asked in and read for history as one that holds no calls.
 data class CoachMessage(override val id: Id<CoachMessage>, val threadId: Id<CoachThread>, val role: Role, val replica: String? = null,
     val text: String = "", val state: MessageState = MessageState.running, val truncated: Boolean = false, val receipt: Json? = null,
-    val calls: List<AbilityCall> = emptyList(), val pictures: List<Picture> = emptyList(), val at: Instant) : Writable<CoachMessage> {
+    val calls: List<AbilityCall> = emptyList(), val pictures: List<Picture> = emptyList(), val at: Instant, val malformed: Boolean = false) : Writable<CoachMessage> {
     enum class Role { lifter, coach }
 
     // A lifter message carries its thread, role, text, pictures and moment only (Coach §9.1).
@@ -106,7 +107,7 @@ data class CoachMessage(override val id: Id<CoachMessage>, val threadId: Id<Coac
             add(fresh.copy(input = null))
             val served = (fresh.read as? RecordedRead.Ids)?.served
             if (served != null && !served.isEmpty) add(fresh.copy(input = null, read = RecordedRead.Counts(served.tally)))
-            add(AbilityCall(call.callId, call.name, null, AbilityCall.Outcome.Refused(AbilityRefusal.volume)))
+            add(AbilityCall(call.key, call.name, null, AbilityCall.Outcome.Refused(AbilityRefusal.volume)))
         }
         return forms.firstOrNull { copy(calls = calls + it).callsBytes <= CoachRules.maxCallsBytes }
     }
@@ -118,11 +119,13 @@ data class CoachMessage(override val id: Id<CoachMessage>, val threadId: Id<Coac
         override fun decode(f: Fields): CoachMessage {
             val role = Role.entries.firstOrNull { it.name == f.string("role") } ?: throw DecodeError(type, "role", "not a role")
             val state = MessageState.entries.firstOrNull { it.name == f.string("state", MessageState.running.name) } ?: MessageState.running
-            val calls = f.json("calls")?.orNull()?.let { recorded ->
-                (recorded as? Json.Arr)?.values?.map(AbilityCall::decode) ?: throw DecodeError(type, "calls", "not an array")
-            }
+            val recorded = try {
+                val calls = f.json("calls")?.orNull()?.let { calls -> (calls as? Json.Arr)?.values?.map(AbilityCall::decode) ?: throw DecodeError(type, "calls", "not an array") }
+                calls.orEmpty() to f.json("receipt")?.orNull()?.also(AbilityCall::readReceipt)
+            } catch (_: DecodeError) { null } catch (_: JsonError) { null }
             return CoachMessage(Id(f.id, this), f.ref("threadId", CoachThread), role, f.optionalString("replica"), f.string("text", ""), state,
-                f.bool("truncated", false), f.json("receipt")?.orNull(), calls ?: emptyList(), f.optionalList("pictures", Picture) ?: emptyList(), f.instant("at"))
+                f.bool("truncated", false), recorded?.second, recorded?.first.orEmpty(), f.optionalList("pictures", Picture) ?: emptyList(), f.instant("at"),
+                malformed = recorded == null)
         }
         override val checks = listOf(
             Check<CoachMessage>("role") { message, _ -> CoachRules.role.apply(message.role.name, Path("role")); message },
@@ -162,6 +165,15 @@ object CoachRules {
         Rule.local(title), Rule.local(role), Rule.local(replica), Rule.local(text), Rule.local(pictures), Rule.local(pictureId), Rule.local(mediaType),
         Rule.local("message.receipt", CoachMessage.type), Rule.local("message.calls", CoachMessage.type), Rule.local(question, CoachMessage.type),
     ))
+
+    // An answer as a Coach message's text holds it: whole within the bound, otherwise cut at the bound on a character boundary.
+    fun held(answer: String): String {
+        val bytes = answer.encodeToByteArray()
+        if (bytes.size <= text.max) return answer
+        var end = text.max
+        while ((bytes[end].toInt() and 0xC0) == 0x80) end--
+        return bytes.decodeToString(0, end)
+    }
 
     internal fun within(json: Json, bytes: Int, rule: String, at: Path) {
         val measured = json.jcs.encodeToByteArray().size
@@ -250,8 +262,13 @@ sealed interface RecordedRead {
     data class Counts(val tally: ReadTally) : RecordedRead
 }
 
+// What names a call on a Coach message: the round whose answer delivered it, by the AI service's `callId` of that round, and the model's tool-use id. The turn's own context reads have no round, and neither has a call recorded before calls named their round, so either is another call than any a round delivered.
+data class CallKey(val round: String?, val callId: String) {
+    init { require(round == null || Mark.callIdPattern.matches(round)) { "a round is named by a call id of 22 characters" } }
+}
+
 // One ability call as the Coach message records it (Coach §4.3 step 2).
-data class AbilityCall(val callId: String, val name: String, val input: Json?, val outcome: Outcome, val created: List<RecordRef> = emptyList(),
+data class AbilityCall(val key: CallKey, val name: String, val input: Json?, val outcome: Outcome, val created: List<RecordRef> = emptyList(),
     val read: RecordedRead = RecordedRead.Ids(ReadServed.none)) {
     sealed interface Outcome {
         data object Ok : Outcome
@@ -262,7 +279,8 @@ data class AbilityCall(val callId: String, val name: String, val input: Json?, v
     val admitted: Boolean get() = (outcome as? Outcome.Refused)?.code !in AbilityRefusal.notAdmitted
 
     val json: Json get() = Json.Obj(buildList {
-        add("callId" to Json.of(callId))
+        key.round?.let { add("round" to Json.of(it)) }
+        add("callId" to Json.of(key.callId))
         add("name" to Json.of(name))
         input?.let { add("input" to it) }
         add("outcome" to Json.of(when (outcome) { Outcome.Ok -> "ok"; is Outcome.Refused -> outcome.code.code }))
@@ -276,19 +294,30 @@ data class AbilityCall(val callId: String, val name: String, val input: Json?, v
     companion object {
         private fun refs(created: List<RecordRef>) = Json.Arr(created.map { Json.objectOf("t" to Json.of(it.type), "id" to it.id.json) })
 
+        private fun refs(json: Json?, field: String): List<RecordRef> = ((json as? Json.Arr)?.values ?: throw DecodeError(CoachMessage.type, field, "absent")).map { item ->
+            val ref = Fields(item)
+            val id = try { RecordID(ref.json("id") ?: Json.Null) } catch (_: JsonError) { throw DecodeError(CoachMessage.type, field, "not an id") }
+            RecordRef(ref.string("t"), id)
+        }
+
         fun decode(json: Json): AbilityCall {
             val f = Fields(json)
             val outcome = f.string("outcome")
             val ended = if (outcome == "ok") Outcome.Ok else Outcome.Refused(AbilityRefusal.entries.firstOrNull { it.code == outcome } ?: AbilityRefusal.refused)
-            val created = (f.json("created") as? Json.Arr)?.values ?: throw DecodeError(CoachMessage.type, "calls.created", "absent")
-            val refs = created.map { item ->
-                val ref = Fields(item)
-                val id = try { RecordID(ref.json("id") ?: Json.Null) } catch (_: JsonError) { throw DecodeError(CoachMessage.type, "calls.created", "not an id") }
-                RecordRef(ref.string("t"), id)
-            }
+            val refs = refs(f.json("created"), "calls.created")
             val read = f.json("read") ?: throw DecodeError(CoachMessage.type, "calls.read", "absent")
             val recorded = if (f.bool("readTruncated", false)) RecordedRead.Counts(ReadTally.decode(read)) else RecordedRead.Ids(ReadServed.decode(read))
-            return AbilityCall(f.string("callId"), f.string("name"), f.json("input"), ended, refs, recorded)
+            val round = f.optionalString("round")
+            if (round != null && !Mark.callIdPattern.matches(round)) throw DecodeError(CoachMessage.type, "calls.round", "not a round")
+            return AbilityCall(CallKey(round, f.string("callId")), f.string("name"), f.json("input"), ended, refs, recorded)
+        }
+
+        // A receipt as `receipt` writes it, read through: its counts, the records it names and `truncated`; one that does not decode throws.
+        fun readReceipt(json: Json) {
+            val f = Fields(json)
+            ReadTally.decode(f.present("read"))
+            refs(f.json("results"), "receipt.results")
+            f.bool("truncated", false)
         }
 
         // Coach §9.2: reads by identity across the calls, plus the calls held as counts (`truncated` then), and the ids created; a refused call counts nothing.
@@ -463,6 +492,25 @@ class EndTurn(val message: Id<CoachMessage>, val state: MessageState, val text: 
 
     companion object {
         const val runningTurnKey = "runningTurn"
+    }
+}
+
+// A turn nobody ends (Coach engine §5, R-5): any of the person's devices ends a running Coach message `interrupted`, writing nothing else, once `isStale` says no write has reached it for long enough, from the server's time of its last change. A message this device's mark names is its own turn's to end. It answers whether it ended the message.
+class InterruptStaleTurn(val message: Id<CoachMessage>, private val isStale: (serverUpdatedAt: Long?) -> Boolean) : Action<InterruptStaleTurn.Loaded, Boolean, GymRefusal> {
+    data class Loaded(val message: CoachMessage?, val serverUpdatedAt: Long?, val mark: Mark, val moment: Moment)
+
+    override val scope = CoachMessage.scope
+    override val refusals = GymRefusal
+
+    override fun load(read: Reader) = Loaded(read.repository(CoachMessage).find(message, ViewMode.drawn), read.confirmed(CoachMessage, message)?.ru, Mark.read(read), read.moment)
+
+    override fun decide(loaded: Loaded, ids: IDSource): Decision<Boolean, GymRefusal> {
+        val stale = loaded.message?.takeIf { it.role == CoachMessage.Role.coach && it.state == MessageState.running && !loaded.mark.names(message) && isStale(loaded.serverUpdatedAt) }
+            ?: return Decision.Unchanged(false)
+        val written = listOf("state")
+        val plan = Plan()
+        plan.update(Valid(stale.copy(state = MessageState.interrupted), CoachMessage, written, loaded.moment), written)
+        return Decision.Write(plan, true)
     }
 }
 

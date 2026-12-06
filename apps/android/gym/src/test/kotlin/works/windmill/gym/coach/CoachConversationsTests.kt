@@ -45,6 +45,7 @@ import works.windmill.gym.coach.turn.TellingRecorder
 import works.windmill.gym.coach.turn.TurnPhone
 import works.windmill.gym.domain.coach.AbilityOutcome
 import works.windmill.gym.domain.coach.AbilityRequest
+import works.windmill.gym.domain.coach.CallKey
 import works.windmill.gym.domain.coach.RunAbility
 import works.windmill.gym.domain.coach.CoachMessage
 import works.windmill.gym.domain.coach.CoachThread
@@ -308,6 +309,42 @@ class CoachConversationsTests {
         }
     }
 
+    // Calls or a receipt this build cannot read cost the answer those alone: it draws its words with nothing read, each such answer is reported once in the process however often it is read, carrying nothing said, and the next question in the conversation runs with both answers in its history.
+    @Test fun anAnswerWhoseCallsOrReceiptCannotBeReadDrawsItsWordsAndIsReportedOnce() = runTest {
+        val telling = TellingRecorder()
+        val server = ScriptedTurns(Json.parse("""[{"event":"text","data":{"delta":"Hold the load."}},{"event":"done","data":{"state":"completed"}}]""").arr())
+        EngineRoomFixture(folder.newFolder(), work(), telemetry = telling, coachServer = server).use { room ->
+            room.store.connect(room.account(null))
+            fun message(id: String, role: String, at: Long, text: String, extra: Map<String, Json> = emptyMap()) = Change.create(Gym.Types.message, NewID.Given(RecordID(id)),
+                mapOf("threadId" to Json.of("thread-one"), "role" to Json.of(role), "at" to Json.of(at), "text" to Json.of(text)) + extra)
+            val ended = mapOf("state" to Json.of("completed"))
+            room.engine.commit(ScopeRef(Gym.scope), Gesture(listOf(
+                Change.create(Gym.Types.thread, NewID.Given(RecordID("thread-one")), mapOf("title" to Json.of("First question"))),
+                message("message-1", "lifter", 1_000, "First question"),
+                message("message-2", "coach", 2_000, "The first answer", ended + ("calls" to Json.objectOf("not" to Json.of("an array")))),
+                message("message-3", "lifter", 3_000, "Second question"),
+                message("message-4", "coach", 4_000, "The second answer", ended + ("calls" to Json.array()) + ("receipt" to Json.of("not a receipt"))),
+            )))
+            val conversations = room.store.conversations
+            conversations.watch("chat", "thread-one", emptyList())
+            conversations.read()
+            conversations.read()
+            assertEquals(listOf("The first answer" to emptyList<CoachCall>(), "The second answer" to emptyList()),
+                conversations.exchanges("chat").map { checkNotNull(it.answer).let { answer -> answer.text to answer.calls } })
+            assertEquals(List(2) { mapOf("failure_kind" to "decode", "operation" to "gym.readConversation") }, telling.failures)
+            assertEquals(List(2) { "coach-record-unreadable" }, telling.errors.map { it.message })
+
+            val turn = checkNotNull(checkNotNull(room.coachTurns).send("Third question", null, Id("thread-one", CoachThread), anonymous = true))
+            advanceUntilIdle()
+            val history = server.opened.single().texts.first()
+            assertTrue(history, listOf("First question", "The first answer", "Second question", "The second answer").all { it in history })
+            conversations.read()
+            assertEquals(MessageState.completed to "Hold the load.", checkNotNull(conversations.exchanges("chat").last().answer).let { it.state to it.text })
+            assertEquals(turn.coach.record.string, conversations.exchanges("chat").last().answer?.id)
+            assertEquals(2, telling.failures.size)
+        }
+    }
+
     @Test fun anAnswerAnotherDeviceWritesTakesNoWordsFromThisPhonesTurn() = runTest {
         val server = ScriptedTurns(Json.parse("""[{"event":"text","data":{"delta":"Reading"}},{"await":"stop"},{"event":"done","data":{"state":"stopped"}}]""").arr())
         EngineRoomFixture(folder.newFolder(), work(), coachServer = server, localCoach = LocalCoach(folder.newFile("coach.json").apply { delete() })).use { room ->
@@ -335,12 +372,12 @@ class CoachConversationsTests {
     private fun EngineRoomFixture.turn(thread: Id<CoachThread>?, vararg calls: Pair<String, String>, phoneReads: List<String> = emptyList()): OpenTurn.Turn {
         val runner = ActionRunner(engine, engine.registry, FixedZone(0), object : ActionContext { override var insideRun = false })
         val turn = (runner.run(OpenTurn(thread, "Question")) as Outcome.Committed).result
-        fun ran(id: String, name: String, input: String) {
-            val outcome = runner.run(RunAbility(AbilityRequest(id, name, asked(name, input)), turn.coach, Seat.bound, TurnPhone.catalog(), "https://windmill.works"))
+        fun ran(key: CallKey, name: String, input: String) {
+            val outcome = runner.run(RunAbility(AbilityRequest(key, name, asked(name, input)), turn.coach, Seat.bound, TurnPhone.catalog(), "https://windmill.works"))
             assertTrue("$name ran: $outcome", (outcome as Outcome.Committed).result is AbilityOutcome.Result)
         }
-        phoneReads.forEach { name -> ran(contextCallPrefix + name, name, "{}") }
-        calls.forEachIndexed { index, (name, input) -> ran("call-$index-$name", name, input) }
+        phoneReads.forEach { name -> ran(CallKey(null, contextCallPrefix + name), name, "{}") }
+        calls.forEachIndexed { index, (name, input) -> ran(CallKey("round00000000000000001", "call-$index-$name"), name, input) }
         check(runner.run(EndTurn(turn.coach, MessageState.completed, "An answer")) is Outcome.Committed)
         return turn
     }
@@ -489,7 +526,7 @@ class CoachConversationsTests {
             val runner = ActionRunner(room.engine, room.engine.registry, FixedZone(0), object : ActionContext { override var insideRun = false })
             val turn = (runner.run(OpenTurn(null, "Question")) as Outcome.Committed).result
                 fun ran(name: String, input: String) {
-                val outcome = runner.run(RunAbility(AbilityRequest("call-$name", name, asked(name, input)), turn.coach, Seat.bound, TurnPhone.catalog(), "https://windmill.works"))
+                val outcome = runner.run(RunAbility(AbilityRequest(CallKey("round00000000000000001", "call-$name"), name, asked(name, input)), turn.coach, Seat.bound, TurnPhone.catalog(), "https://windmill.works"))
                 val answered = (outcome as Outcome.Committed).result
                 assertTrue("$name ran: $answered", answered is AbilityOutcome.Result)
             }

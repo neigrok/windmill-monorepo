@@ -3,6 +3,8 @@ package works.windmill.gym.coach.turn
 import android.graphics.Bitmap
 import android.graphics.Color
 import java.io.File
+import kotlin.coroutines.ContinuationInterceptor
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -13,6 +15,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -23,23 +26,31 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import works.windmill.agent.coach.CallIdentity
+import works.windmill.agent.coach.ToolCall
+import works.windmill.agent.coach.ToolOutcome
 import works.windmill.domain.kit.Id
+import works.windmill.domain.kit.Outcome
 import works.windmill.domain.kit.Repository
 import works.windmill.domain.kit.Seat
 import works.windmill.gym.coach.CoachAttachment
 import works.windmill.gym.domain.coach.AbilityCall
+import works.windmill.gym.domain.coach.AbilityRefusal
+import works.windmill.gym.domain.coach.CallKey
 import works.windmill.gym.domain.coach.CoachMessage
 import works.windmill.gym.domain.coach.CoachThread
 import works.windmill.gym.domain.coach.CoachTurnBounds
 import works.windmill.gym.domain.coach.EndTurn
 import works.windmill.gym.domain.coach.Mark
 import works.windmill.gym.domain.coach.MessageState
+import works.windmill.gym.domain.coach.OpenTurn
 import works.windmill.gym.domain.sync.Proposal
 import works.windmill.gym.domain.sync.Routine
 import works.windmill.gym.net.GymRest
 import works.windmill.gym.presentation.McpKey
 import works.windmill.gym.presentation.OAuthGrant
 import works.windmill.gym.sharing.SessionShare
+import works.windmill.gym.store.EngineRoomFixture
 import works.windmill.gym.telemetry.GymEvents
 import works.windmill.platform.net.Refusal
 import works.windmill.platform.net.WindmillApiException
@@ -205,7 +216,7 @@ class CoachTurnsTests {
             val answered = checkNotNull(phone.message(turn.coach))
             assertEquals(MessageState.completed, answered.state)
             assertEquals("Add 5 kg.", answered.text)
-            assertEquals(CoachTurnBounds.contextReads.map { contextCallPrefix + it }, answered.calls.map { it.callId })
+            assertEquals(CoachTurnBounds.contextReads.map { CallKey(null, contextCallPrefix + it) }, answered.calls.map { it.key })
             assertNull(phone.device(EndTurn.runningTurnKey))
             assertNull(phone.device(Mark.roundKey))
             assertNull(phone.turns.turn.value)
@@ -268,7 +279,7 @@ class CoachTurnsTests {
             assertEquals(MessageState.completed, ended.state)
             assertEquals("On it. Done.", ended.text)
             val call = ended.calls.last()
-            assertEquals("toolu_1" to listOf(RecordRef(Gym.Types.routine, RecordID(seeded))), call.callId to call.created)
+            assertEquals("toolu_1" to listOf(RecordRef(Gym.Types.routine, RecordID(seeded))), call.key.callId to call.created)
             val result = server.results.single()
             assertEquals("toolu_1" to Json.of(false), result.member("id").str() to result.member("isError"))
             assertEquals(seeded, Json.parse(result.member("content").str()).member("id").str())
@@ -291,7 +302,7 @@ class CoachTurnsTests {
             advanceUntilIdle()
             val seeded = "${turn.coach.record.string}-1"
             assertEquals(listOf(seeded), phone.proposals().map { it.id.record.string })
-            val call = checkNotNull(phone.message(turn.coach)).calls.single { it.callId == "toolu_1" }
+            val call = checkNotNull(phone.message(turn.coach)).calls.single { it.key.callId == "toolu_1" }
             assertEquals(listOf(RecordRef(Gym.Types.proposal, RecordID(seeded))), call.created)
             val refused = server.results.single { it.member("id").str() == "toolu_2" }
             assertEquals(Json.of(true), refused.member("isError"))
@@ -326,6 +337,124 @@ class CoachTurnsTests {
             assertEquals("refused", Json.parse(revoked.member("content").str()).member("code").str())
             assertEquals(listOf(AbilityCall.Outcome.Ok, AbilityCall.Outcome.Refused(works.windmill.gym.domain.coach.AbilityRefusal.refused)),
                 checkNotNull(phone.message(turn.coach)).calls.filter { it.name in setOf("share_session", "revoke_share") }.map { it.outcome })
+            assertEquals(emptyList<Map<String, String>>(), phone.telling.failures)
+        }
+    }
+
+    // §4.3: this phone runs `share_session` and `revoke_share` through the Share door and none of the server's other abilities: a `share_log` reads `not-offered`, the door is never asked, and the call stands on the message refused.
+    @Test fun aServerAbilityThisPhoneHasNoDoorForIsNotOffered() = runTest {
+        val asked = mutableListOf<String>()
+        val door = object : GymRest {
+            override suspend fun share(sessionId: String): SessionShare { asked += "share $sessionId"; return SessionShare("tok", "https://windmill.works/s/tok", 1_900_000_000_000) }
+            override suspend fun revokeShare(sessionId: String) { asked += "revoke $sessionId" }
+            override suspend fun grants() = emptyList<OAuthGrant>()
+            override suspend fun mcpKeys() = emptyList<McpKey>()
+        }
+        TurnPhone(this, folder.newFolder()).use { phone ->
+            phone.signIn()
+            val catalog = lazy { TurnPhone.catalog() }
+            val host = GymTurnHost(phone.room.training, catalog, lazy { error("no turn opens here") }, phone.pictures, { door }, "https://windmill.works",
+                GymTurnTelemetry(phone.telling, catalog), phone.scope, phone.scope.coroutineContext[ContinuationInterceptor] as CoroutineDispatcher, { 0L })
+            val pin = phone.room.training.pin()
+            val turn = phone.room.training.pinnedOn(pin) { (it.run(OpenTurn(question = "Share my log")) as Outcome.Committed).result }
+            val input = Json.parse("""{"id":"lnk_00000001","mode":"live"}""")
+            val outcome = host.execute(GymTurn(turn, pin), CallIdentity(turn.coach.record.string!!, "round00000000000000001", "toolu_1"), ToolCall("toolu_1", "share_log", input))
+            assertEquals(ToolOutcome.Refused("not-offered"), outcome)
+            assertEquals(emptyList<String>(), asked)
+            assertEquals(listOf(AbilityCall(CallKey("round00000000000000001", "toolu_1"), "share_log", input, AbilityCall.Outcome.Refused(AbilityRefusal.notOffered))),
+                checkNotNull(phone.message(turn.coach)).calls)
+            assertEquals(emptyList<Map<String, String>>(), phone.telling.failures)
+        }
+    }
+
+    // An answer past what the message's text holds is kept cut at the bound on a character boundary, and the turn ends as it would have, truncated, its mark let go.
+    @Test fun anAnswerPastTheMessagesBoundEndsTruncatedWithItsTextCut() = runTest {
+        val words = "é".repeat(35_000)
+        val server = script("""[
+            {"event":"text","data":{"delta":"$words"}},
+            {"event":"calls","data":{"batch":1,"calls":[{"callId":"toolu_1","name":"list_notes","input":{}}]}},
+            {"await":"results","batch":1},
+            {"event":"text","data":{"delta":"$words"}},
+            {"event":"done","data":{"state":"completed"}}]""")
+        TurnPhone(this, folder.newFolder(), server).use { phone ->
+            val turn = checkNotNull(phone.turns.send("Say it all", null, null, anonymous = true))
+            advanceUntilIdle()
+            val ended = checkNotNull(phone.message(turn.coach))
+            assertEquals(Triple(MessageState.completed, true, "é".repeat(65_536)), Triple(ended.state, ended.truncated, ended.text))
+            assertNull(phone.device(EndTurn.runningTurnKey))
+            assertNull(phone.turns.turn.value)
+            assertEquals(listOf("completed"), phone.telling.named("coach_turn").map { it["state"] })
+            assertEquals(emptyList<Map<String, String>>(), phone.telling.failures)
+        }
+    }
+
+    // A call the message's calls cannot hold even bare, as a tool-use id past their bound makes it, is the turn's own record refusing it: the turn ends `failed`, its mark let go, reported once.
+    @Test fun aCallTheMessageCannotHoldEndsTheTurnFailed() = runTest {
+        val server = script("""[
+            {"event":"text","data":{"delta":"Looking"}},
+            {"event":"calls","data":{"batch":1,"calls":[{"callId":"${"L".repeat(40_000)}","name":"list_notes","input":{}}]}},
+            {"await":"results","batch":1},
+            {"event":"done","data":{"state":"completed"}}]""")
+        TurnPhone(this, folder.newFolder(), server).use { phone ->
+            val turn = checkNotNull(phone.turns.send("Long id", null, null, anonymous = true))
+            advanceUntilIdle()
+            val ended = checkNotNull(phone.message(turn.coach))
+            assertEquals(MessageState.failed to "Looking", ended.state to ended.text)
+            assertEquals(CoachTurnBounds.contextReads.map { CallKey(null, contextCallPrefix + it) }, ended.calls.map { it.key })
+            assertNull(phone.device(EndTurn.runningTurnKey))
+            assertNull(phone.turns.turn.value)
+            assertEquals(1, server.rounds.size)
+            assertEquals(listOf(mapOf("state" to "failed", "code" to "host")), phone.telling.named("coach_turn").map { it.filterKeys { key -> key in setOf("state", "code") } })
+            assertEquals(listOf("agent-host"), phone.telling.failures.map { it["operation"] })
+            assertEquals(listOf("coach-turn-record-refused"), phone.telling.errors.map { it.message })
+        }
+    }
+
+    // An end the record refuses, as words holding U+0000 make it, ends the message `failed` with the words it already holds; the turn ends `failed` as the record says, its mark let go, reported once.
+    @Test fun anEndTheRecordRefusesEndsTheTurnFailedAsTheRecordSays() = runTest {
+        val server = script("""[
+            {"event":"text","data":{"delta":"Add\u0000 5 kg"}},
+            {"event":"done","data":{"state":"completed"}}]""")
+        TurnPhone(this, folder.newFolder(), server).use { phone ->
+            val turn = checkNotNull(phone.turns.send("Unsayable", null, null, anonymous = true))
+            advanceUntilIdle()
+            val ended = checkNotNull(phone.message(turn.coach))
+            assertEquals(MessageState.failed to "", ended.state to ended.text)
+            assertNull(phone.device(EndTurn.runningTurnKey))
+            assertNull(phone.turns.turn.value)
+            assertEquals(listOf(mapOf("state" to "failed", "code" to "host")), phone.telling.named("coach_turn").map { it.filterKeys { key -> key in setOf("state", "code") } })
+            assertEquals(listOf("agent-host"), phone.telling.failures.map { it["operation"] })
+            assertEquals(listOf("coach-turn-record-refused"), phone.telling.errors.map { it.message })
+        }
+    }
+
+    // Coach engine §5, a turn nobody ends: a phone whose sync is live ends another phone's turn the server last heard of thirty minutes ago, as it starts and every minute after; one heard of sooner, or a phone whose sync is not live, leaves it running.
+    @Test fun aTurnAnotherPhoneLeftRunningEndsOnceTheServerLastHeardOfItThirtyMinutesAgo() = runTest {
+        val server = EngineRoomFixture.server()
+        lateinit var left: Id<CoachMessage>
+        TurnPhone(this, folder.newFolder(), script("""[{"event":"text","data":{"delta":"Hi"}},{"await":"stop"}]""")).use { other ->
+            other.room.select("account-1"); other.room.sync(server)
+            left = checkNotNull(other.turns.send("Left running", null, null, anonymous = false)).coach
+            advanceTimeBy(6_000)
+            other.room.sync(server)
+        }
+        var live = true
+        TurnPhone(this, folder.newFolder(), syncLive = { live }, staleEvery = 60.seconds).use { phone ->
+            phone.room.select("account-1"); phone.room.sync(server)
+            val running = checkNotNull(phone.message(left))
+            assertEquals(MessageState.running to "Hi", running.state to running.text)
+            phone.room.now += 29 * 60_000
+            phone.turns.start()
+            advanceTimeBy(1_000)
+            assertEquals(running, phone.message(left))
+            phone.room.now += 2 * 60_000
+            live = false
+            advanceTimeBy(60_000)
+            assertEquals(running, phone.message(left))
+            live = true
+            advanceTimeBy(60_000)
+            assertEquals(running.copy(state = MessageState.interrupted), phone.message(left))
+            phone.room.sync(server)
             assertEquals(emptyList<Map<String, String>>(), phone.telling.failures)
         }
     }
@@ -510,7 +639,7 @@ class CoachTurnsTests {
             assertFalse(phone.room.training.anonymous)
             val ended = checkNotNull(phone.message(turn.coach))
             assertEquals(MessageState.interrupted, ended.state)
-            assertEquals(CoachTurnBounds.contextReads.map { contextCallPrefix + it } + "toolu_1", ended.calls.map { it.callId })
+            assertEquals(CoachTurnBounds.contextReads.map { false to contextCallPrefix + it } + (true to "toolu_1"), ended.calls.map { (it.key.round != null) to it.key.callId })
             assertFalse(server.rounds.any { "Push A" in it.jcs })
             assertNull(phone.device(EndTurn.runningTurnKey))
             assertNull(phone.turns.turn.value)
