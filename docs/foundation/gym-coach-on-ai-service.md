@@ -248,7 +248,8 @@ under the answer whose call created it, from the call's record, as the phones do
   lifter's gestures and the server's commands.
 - **INV-3.** The server relies on nothing the device's gate checks. What it accepts of a device's
   writes it checks when it admits them: a proposal's diff, a note's bounds and count, a record's
-  shape.
+  shape, and a Coach message's calls and receipt against every shape a client writes
+  (`packages/api-contract/gym/domain/coach-message.schema.json`).
 
 ## §5 The web
 
@@ -414,8 +415,12 @@ on 2026-11-15 found these gaps. Each is work of this build.
 - A web bundle from before the cutover that a browser still holds does not read
   `client-update-required`, and nothing tells it to reload.
 
-Read in the code and not run: the server admits `interrupted` written on a `running` Coach message
-by any of the account's replicas, which a stale turn's end needs.
+The server admits `interrupted` written on a `running` Coach message by any of the account's
+replicas, which a stale turn's end needs. It admits a writer's end from any of them too: a sign-in
+that moves the signed-out replica's entries (engine §7.10), an epoch change and a re-identify
+(§7.11) push the writer's own end under an id the message does not name, so the push's replica
+cannot tell the writer, and another of the person's devices can end a running turn with its own
+text. Both run in the sync corpus (`gym/admit.json`).
 
 ## §13 Rulings
 

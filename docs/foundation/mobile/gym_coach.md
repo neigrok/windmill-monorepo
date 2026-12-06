@@ -713,7 +713,8 @@ the server Coach's legacy conversations stay in the gym backend's Coach tables a
 - Once `state` is a writer's terminal state, it and `text`, `receipt` and `calls` are final. A
   writer's terminal write, with its text, receipt and calls, is admitted over `interrupted`.
 - A lifter message carries `threadId`, `role`, `text`, `pictures` and `at` only.
-- `receipt` and `calls` are bounded in bytes of their JCS encoding.
+- `receipt` and `calls` are bounded in bytes of their JCS encoding, and take the shapes every client
+  writes (`packages/api-contract/gym/domain/coach-message.schema.json`); the server refuses another `invalid`.
 - On Android a call whose input holds U+0000, in a key or a value, records without its input.
 
 ### §9.2 Receipt

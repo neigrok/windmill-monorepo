@@ -1,5 +1,6 @@
 #include "products/gym/coach/TurnGate.h"
 
+#include "platform/adapters/json/JsonSchema.h"
 #include "platform/domain/sync/Identity.h"
 #include "products/gym/coach/CoachWords.h"
 

@@ -1,6 +1,6 @@
 #include "products/gym/adapters/mcp/GymToolCatalog.h"
-#include "products/gym/coach/AbilityCatalog.h"
 
+#include "platform/adapters/json/JsonSchema.h"
 #include "platform/domain/sync/Digest.h"
 #include "platform/domain/sync/Jcs.h"
 #include "test/products/gym/sync/GymDoorFixture.h"
@@ -208,7 +208,7 @@ void runCase(const Corpus& corpus, const fs::path& file, Json::ArrayIndex index)
   const Json::Value answered = answer(spec);
   // An answer is one its catalog says the ability returns, so a structured one stands inside MCP's outputSchema.
   if (answered.isMember("result"))
-    if (const auto broken = coach::schemaViolation(ability["result"], answered["result"]))
+    if (const auto broken = schemaViolation(ability["result"], answered["result"]))
       ::testing::fail(("the answer breaks its catalog: " + *broken).c_str(), __FILE__, __LINE__);
   if (generating() && corpus.golden) {
     auto [copy, fresh] = generated().try_emplace(file, readJson(file));

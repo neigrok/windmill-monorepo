@@ -5,7 +5,6 @@
 
 #include <json/json.h>
 
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -80,10 +79,5 @@ private:
 const ServedCatalogs& gymCatalogs();
 // catalog/3, the newest: what MCP declares and a catalog/3 turn is gated by.
 const AbilityCatalog& gymAbilityCatalog();
-
-// G-3: the first way `value` breaks `schema` — type, required, additionalProperties, enum, bounds,
-// lengths, pattern, item counts, uniqueItems and multipleOf, at every depth — named by its JSON
-// path; nullopt when it validates.
-std::optional<std::string> schemaViolation(const Json::Value& schema, const Json::Value& value);
 
 }
