@@ -73,10 +73,9 @@ test('a question is answered in the browser: the context reads and the answer la
   assert.deepEqual(request.tools.filter((tool) => tool.strict).map((tool) => tool.name).sort(),
     ['create_exercise', 'create_routine', 'propose_routine_change', 'propose_routine_removal', 'propose_workout_change']);
   assert.equal(request.messages[0].parts.at(-1).text, 'How heavy today?');
-  assert.equal(phone.runner.read(CoachMessage.scope, (read) => read.device(Mark.turnKey)), null);
+  assert.equal(markOf(phone), null);
   assert.deepEqual(told.events.map(([name]) => name).filter((name) => name !== 'coach_ability'), ['gym_ask_started', 'coach_turn', 'gym_ask_outcome']);
-  assert.deepEqual(told.events.find(([name]) => name === 'coach_turn')[1],
-    { state: 'completed', seat: 'bound', rounds: 1, ability_calls: 0, refusals: 0, answer_bytes: 9, duration_ms: 0 });
+  assert.deepEqual(turnTold(told), { state: 'completed', seat: 'bound', rounds: 1, ability_calls: 0, refusals: 0, answer_bytes: 9, duration_ms: 0 });
   assert.deepEqual(told.events.at(-1), ['gym_ask_outcome', { screen: 'coach', outcome: 'answered', duration_ms: 0 }]);
   assert.deepEqual(told.reports, []);
 });
@@ -171,11 +170,10 @@ test('an end its record refuses ends the turn failed, its mark cleared, told as 
   await settle(turns);
   const coach = coachOf(phone, turn);
   assert.deepEqual([coach.state, coach.text, coach.receipt], ['failed', 'Half', null]);
-  assert.equal(phone.runner.read(CoachMessage.scope, (read) => read.device(Mark.turnKey)), null);
-  assert.deepEqual(told.events.find(([name]) => name === 'coach_turn')[1],
-    { state: 'failed', seat: 'bound', code: 'host-fault', rounds: 1, ability_calls: 0, refusals: 0, answer_bytes: 4, duration_ms: 0 });
+  assert.equal(markOf(phone), null);
+  assert.deepEqual(turnTold(told), { state: 'failed', seat: 'bound', code: 'host-fault', rounds: 1, ability_calls: 0, refusals: 0, answer_bytes: 4, duration_ms: 0 });
   assert.deepEqual(told.events.find(([name]) => name === 'gym_ask_outcome')[1], { screen: 'coach', outcome: 'failed', duration_ms: 0 });
-  assert.deepEqual(told.reports.map(([kind, operation, , , tags]) => [kind, operation, tags]), [['TurnRecordRefused', 'gym-coach-turn', { failure_kind: 'refusal' }]]);
+  assert.deepEqual(reported(told), [['TurnRecordRefused', 'gym-coach-turn', { failure_kind: 'refusal' }]]);
   const next = await turns.send({ question: 'And tomorrow?', thread: turn.thread });
   assert.ok(next, 'the next question is not refused busy');
   await settle(turns);
@@ -320,7 +318,7 @@ test('a conversation holding a message whose calls or receipt do not read draws 
   await settle(turns);
   assert.deepEqual([second, third].map((turn) => [coachOf(phone, turn).state, coachOf(phone, turn).text]), [['completed', 'Second.'], ['completed', 'Third.']]);
   await turns.sweepMessages();
-  assert.deepEqual(told.reports.map(([kind, operation, , , tags]) => [kind, operation, tags]), [['Error', 'gym-coach-turn', { failure_kind: 'decode' }]]);
+  assert.deepEqual(reported(told), [['Error', 'gym-coach-turn', { failure_kind: 'decode' }]]);
   assert.ok(!JSON.stringify(told.reports).includes('First.'));
 });
 
@@ -519,7 +517,7 @@ test('a host failure before the engine holds the turn takes the turn back, says 
   assert.deepEqual(messages(phone), []);
   assert.equal(turns.getSnapshot().fault, 'no-answer');
   assert.equal(turns.getSnapshot().withdrawn.question, 'Hello?');
-  assert.deepEqual(told.reports.map(([kind, operation, , , tags]) => [kind, operation, tags]), [['Error', 'agent-host', { operation: 'agent-host' }]]);
+  assert.deepEqual(reported(told), [['Error', 'agent-host', { operation: 'agent-host' }]]);
   assert.ok(!told.reports[0][2].includes('context words unreadable'));
 });
 
@@ -532,7 +530,7 @@ test('a sign-out while the answer streams ends the turn interrupted with its wor
   await until(() => coachOf(phone, turn)?.text === 'Half an ans');
   await turns.seatWillChange();
   assert.deepEqual([coachOf(phone, turn).state, coachOf(phone, turn).text], ['interrupted', 'Half an ans']);
-  assert.equal(phone.runner.read(CoachMessage.scope, (read) => read.device(Mark.turnKey)), null);
+  assert.equal(markOf(phone), null);
   release();
   await settle(turns);
   assert.deepEqual([coachOf(phone, turn).state, coachOf(phone, turn).text], ['interrupted', 'Half an ans']);
