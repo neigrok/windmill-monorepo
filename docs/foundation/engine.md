@@ -2724,7 +2724,9 @@ before its own result is recorded; its resend then carries another digest, the s
   it is visible.
 - Tabs post `hello {visible}`, `visible`, `hidden`, `bye`, `changed(scope, ids)`, `upgrade` and
   `activeReplicaChanged(previous, replica)` on `BroadcastChannel('wm-sync@<store>:<replica>')`, and a tab
-  answers a peer's `hello` with its own. A tab that knows no other live tab is the last tab. A tab
+  answers a peer's `hello` with its own. A tab posts `scopes(open)`, the trees it holds open, none among them, on every
+  open and close of one and in answer to a peer's `hello` or `visible`; the leader reconciles its set and pulls every scope on each,
+  so a tab that starts beside an idle leader is answered with a pull asked after its start (§7.9). A tab that knows no other live tab is the last tab. A tab
   that receives a `426` posts `upgrade`, and every tab then stops sync until the app is upgraded
   (§7.5). A tab whose transaction changes `activeReplica()` posts `activeReplicaChanged` on the
   channel of the replica it replaced, and every tab delivers the event (§7.12). The leader posts

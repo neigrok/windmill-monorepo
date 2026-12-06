@@ -132,8 +132,8 @@ into its scratch folder: two seconds of silence and two and a half of loud noise
 provider hears a turn of speech between pauses.
 
 Build the app from `web/` with no `VITE_API_BASE_URL`, so every request is the page's own origin's, and with a Sentry DSN
-on any host whose key is hexadecimal, as the web reads one (`web/src/telemetry/sentry.js`); with any other the page sends
-no report, and the `take` case's fails the run. The suite takes each envelope the page sends there and posts it to the
+on any host whose key is hexadecimal, as the web reads one (`web/src/telemetry/sentry.js`); the stack refuses a bundle
+that holds no such DSN, which would send no report. The suite takes each envelope the page sends there and posts it to the
 origin, which reads it as it reads the phone's.
 
 ```sh
@@ -154,8 +154,8 @@ the case names, since a browser closed sooner drops the events it still holds:
 
 - `take`: words arrive while the microphone speaks, drawn apart from the field, and settle into it at the pauses; the
   field takes no typing and the screen is kept awake; a second tab shows the take running elsewhere; a cut connection is
-  bridged to a new session, the browser reporting the dropped socket as `ai-live` `transport`, and the field holds every
-  sentence settled in either, once, in order; Stop lets the wake lock and every microphone track go, the page is saved on the server, and Undo takes it back on both; Escape ends a second
+  bridged to a new session, the dropped socket counted as the take's `bridge_1` `transport` and reported nowhere, and
+  the field holds every sentence settled in either, once, in order; Stop lets the wake lock and every microphone track go, the page is saved on the server, and Undo takes it back on both; Escape ends a second
   take.
 - `blocked`: in a browser that blocks the microphone, the press is refused in the band and opens no session.
 - `allowance`: under an allowance of one `LIVE_SLICE`, the service ends the take once a minute of audio is heard; the
@@ -172,11 +172,15 @@ the case names, since a browser closed sooner drops the events it still holds:
 - `returning`: a browser that comes back after another browser wrote today's page presses while this load's pull is
   held: the press waits as Connecting and opens no session, and once the pull lands the take writes after the other
   browser's words.
+- `tabs`: a second tab presses beside a first that holds the journal open, leading and idle, followed live with no
+  pull due, and listens within seconds, the leader pulling the journal once the tab starts; then a third tab, left
+  leading when the first two close, presses and listens within seconds too.
 - `asking`: Stop while the browser asks for the microphone; the stream it hands over afterwards is stopped at once, and
   the press opens no session.
 
 The run checks what the phone's does but the unified log: each case's money, its events exactly as it names them, the
 Sentry reports, and the scan of the backend's, the AI service's, the origin's, the provider's, the stack's, the web
 server's (`web.log`) and the suite's (`suite.log`) logs, the bodies posted to `/v1/events` and to Sentry, the suite's
-`shots/report.json` and `evidence.json`. A case need not open a session. The suite never writes the page's words: an
+`shots/report.json` and `evidence.json`. A case need not open a session. A clean run sends no envelope: the page
+sends one only for a failure, so the cases show that no failure was reported, not that a report is delivered. The suite never writes the page's words: an
 assertion on them names what failed. Its screenshots are in `shots`.

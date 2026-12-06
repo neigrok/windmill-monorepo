@@ -154,7 +154,7 @@ async function kill(context, page) {
 async function takeCase(browser) {
   const token = await begin('take', [
     ...take({ cause: 'person', bridges: 1, bridge_1: 'transport' }), { name: 'journal_talk_undone', outcome: 'removed' },
-    ...take({ cause: 'person' })], { reports: [{ operation: 'ai-live', kind: 'transport' }] });
+    ...take({ cause: 'person' })]);
   const context = await contextFor(browser, token);
   const page = await room(context);
   const day = await today(page);
@@ -460,6 +460,41 @@ async function returningCase(browser) {
   await finish('returning', context);
 }
 
+// A second tab of a browser whose first holds the journal open, leading and idle, followed live with no pull due: its press
+// listens within seconds, the leader having pulled the journal for the tab once it started. Then a third tab is left leading
+// when the first two close, and its press listens too.
+async function tabsCase(browser) {
+  const token = await begin('tabs', [...take({ cause: 'person' }), ...take({ cause: 'person' })]);
+  const context = await contextFor(browser, token);
+  const first = await room(context);
+  await pause(3_000);
+
+  const second = await room(context, { leads: false });
+  const pressed = Date.now();
+  await talk(second).click();
+  await line(second, 'Listening').waitFor({ timeout: 5_000 });
+  report.timings.secondTabPressToListening = Date.now() - pressed;
+  await until('a turn settling in the second tab', async () => (await field(second).inputValue()).trim().length > 0);
+  await stop(second).click();
+  await second.getByRole('button', { name: 'Undo', exact: true }).waitFor({ timeout: 30_000 });
+  check('a second tab beside an idle leading tab listens within seconds of its press');
+
+  const third = await room(context, { leads: false });
+  await first.close();
+  await second.close();
+  await pause(1_000);
+  const again = Date.now();
+  await talk(third).click();
+  await line(third, 'Listening').waitFor({ timeout: 5_000 });
+  report.timings.leftLeaderPressToListening = Date.now() - again;
+  await until('a turn settling in the third tab', async () => (await field(third).inputValue()).split('\n\n').length > 1);
+  await stop(third).click();
+  await third.getByRole('button', { name: 'Undo', exact: true }).waitFor({ timeout: 30_000 });
+  assert.deepEqual(await control('/case/tabs/end'), { sessions: 2, settled: 2, open: 0, charges: 2, boundSeconds: 60 });
+  check('a tab left leading when the others close listens within seconds of its press');
+  await finish('tabs', context);
+}
+
 // Stop while the browser asks for the microphone: the stream it hands over afterwards is stopped at once, and the press
 // opens no session.
 async function askingCase(browser) {
@@ -482,7 +517,7 @@ async function askingCase(browser) {
 }
 
 const CASES = { take: takeCase, blocked: blockedCase, allowance: allowanceCase, recovered: recoveredCase, stale: staleCase,
-  early: earlyCase, returning: returningCase, asking: askingCase };
+  early: earlyCase, returning: returningCase, tabs: tabsCase, asking: askingCase };
 const browser = await chromium.launch({ channel: 'chromium', args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream',
   `--use-file-for-fake-audio-capture=${SPEECH}`, '--autoplay-policy=no-user-gesture-required'] });
 const failed = [];

@@ -10,12 +10,13 @@ import json
 import os
 from pathlib import Path
 import random
+import re
 import wave
 
 from talk_stack import ROOT, LocalStack, TalkStack, scan
 from local_stack import status
 
-CASES = ("take", "blocked", "allowance", "recovered", "stale", "early", "returning", "asking")
+CASES = ("take", "blocked", "allowance", "recovered", "stale", "early", "returning", "tabs", "asking")
 SPEECH_RATE = 48_000
 
 
@@ -68,6 +69,8 @@ def main():
     args = parser.parse_args()
     if args.scratch.exists() and any(args.scratch.iterdir()):
         raise SystemExit("the scratch folder must be empty")
+    if not any(re.search(rb"https://[0-9a-fA-F]+@[^/\"'`]+/[0-9]+", script.read_bytes()) for script in args.web_root.glob("assets/*.js")):
+        raise SystemExit("the web app was built with no Sentry DSN the web reads, so it would send no report; see the README")
     LocalStack.stop_on_signals()
     stack = WebTalkStack(args)
     code, secrets_by_kind, money = 1, {}, {}
