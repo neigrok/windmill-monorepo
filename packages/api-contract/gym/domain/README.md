@@ -35,7 +35,7 @@ or as counts with `readTruncated: true`; its outcome is `ok` or an ability refus
 movement, note or proposal of either kind. The server admits a write of either register only in its shape (`invalid`
 otherwise; `backend/products/gym/sync/GymRules.cpp`), and the sync reference reads the same file
 (`../../sync/reference/gym/product.js`). It uses only the JSON Schema keywords `backend/platform/adapters/json/JsonSchema.h`
-reads.
+reads, and no definition whose `$ref`s and `anyOf` branches come back to it: both readers refuse such a file as it loads.
 
 ## Files
 

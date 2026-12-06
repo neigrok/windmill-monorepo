@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform/adapters/json/JsonSchema.h"
 #include "platform/ports/ToolHost.h"
 #include "products/gym/coach/Turn.h"
 
@@ -28,6 +29,7 @@ std::string_view nameOf(AgentRule rule);
 
 struct Ability {
   ToolDeclaration declaration;
+  JsonSchema input;  // G-3: the declaration's inputSchema, read once
   AbilityClass cls = AbilityClass::read;
   AgentRule agent = AgentRule::withheld;
   AbilitySeats seats = AbilitySeats::any;

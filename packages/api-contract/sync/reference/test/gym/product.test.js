@@ -11,6 +11,7 @@ import { ZERO_DIGEST, replaceRow } from '../../core/digest.js';
 import { jcs } from '../../core/jcs.js';
 import { Registry } from '../../core/registry.js';
 import { compareRecords } from '../../core/rows.js';
+import { acyclic } from '../../gym/product.js';
 import { admit } from '../../server/admit.js';
 import { pull } from '../../server/pull.js';
 import { ServerState } from '../../server/state.js';
@@ -256,4 +257,16 @@ test('gym.registry.json lists each type after the types its references name', ()
     const named = [type.key?.ref, ...Object.values(type.fields).map((field) => field.ref)].filter((ref) => ref !== undefined && ref !== type.type);
     for (const ref of named) assert.ok(order.indexOf(ref) < order.indexOf(type.type), `${type.type} names ${ref}`);
   }
+});
+
+// A check follows `$ref` and `anyOf` on the same value, so a chain of them that comes back would never end; a definition
+// reached again through `items` or `properties` reads a smaller value each time and ends.
+test('a Coach message shapes file whose definitions refer back to themselves is refused as it loads', () => {
+  assert.throws(() => acyclic({ $ref: '#/$defs/a', $defs: { a: { $ref: '#/$defs/a' } } }), { message: '#/$defs/a refers back to itself' });
+  assert.throws(() => acyclic({ $defs: { a: { anyOf: [{ type: 'string' }, { $ref: '#/$defs/b' }] }, b: { $ref: '#/$defs/a' } } }),
+    { message: '#/$defs/a refers back to itself' });
+  const nested = { $defs: { node: { type: 'object', properties: { child: { $ref: '#/$defs/node' } } }, list: { items: { $ref: '#/$defs/list' } } } };
+  assert.equal(acyclic(nested), nested);
+  const missing = { $defs: { a: { $ref: '#/$defs/missing' } } };
+  assert.equal(acyclic(missing), missing);
 });

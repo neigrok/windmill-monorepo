@@ -3,6 +3,7 @@
 #include "products/gym/domain/Proposal.h"
 
 #include "platform/adapters/json/JsonSchema.h"
+#include "platform/application/WriteObservation.h"
 #include "platform/domain/sync/Digest.h"
 #include "platform/domain/sync/Jcs.h"
 #include "platform/domain/sync/TextMerge.h"
@@ -115,6 +116,8 @@ bool writerEnded(const Row& message) {
 }
 constexpr std::array<const char*, 5> kCoachRegisters{"replica", "state", "truncated", "receipt", "calls"};
 constexpr std::array<const char*, 4> kFinalRegisters{"state", "text", "receipt", "calls"};
+// What the admission's line names a refusal of a Coach message's calls or receipt by, so those refusals can be counted.
+const WriteMetadataField kShapeRule{"rule", {"coach-message-shape"}};
 
 std::vector<Delta> staleClose(const GymFacts& facts, Ms now) {
   for (const Row& row : facts.rows) {
@@ -680,8 +683,11 @@ std::vector<Delta> checkGym(const GymFacts& facts, const std::vector<Change>& ch
         for (const char* field : kCoachRegisters) if (written.isMember(field)) throw Refusal(code::invalid);
         if (value(&after, "text").asString().size() > kMaxQuestionBytes) throw Refusal(code::invalid);
       } else if (created(change) && value(&after, "replica").isNull()) throw Refusal(code::invalid);
-      static const Json::Value shapes = parseJson(coachMessageSchemaText());
-      if (schemaViolation(shapes, written)) throw Refusal(code::invalid);
+      static const JsonSchema shapes{parseJson(coachMessageSchemaText())};
+      if (shapes.violation(written)) {
+        labelCurrentWrite(kShapeRule, "coach-message-shape");
+        throw Refusal(code::invalid);
+      }
       if (!change.wasAlive() || !writerEnded(*change.stored)) continue;
       for (const char* field : kFinalRegisters) if (written.isMember(field)) throw Refusal("message-final");
       continue;

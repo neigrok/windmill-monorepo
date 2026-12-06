@@ -1,6 +1,7 @@
 #include "products/gym/sync/GymRules.h"
 
 #include "products/gym/sync/GymProduct.h"
+#include "platform/application/WriteObservation.h"
 #include "test/platform/application/sync/SyncWorld.h"
 #include "test/platform/application/sync/SyncCorpusRunners.h"
 #include "test/testing.h"
@@ -63,4 +64,28 @@ TEST(gym_additive_correction_keeps_more_than_two_hundred_standing_sets) {
   CHECK_EQ(actual.at("set00000009")["v"]["setNumber"].asInt(), 202);
   input["state"] = after["state"];
   CHECK_EQ(jcs(wm::sync::test::gymAdmitVector(world, input)["state"]), jcs(after["state"]));
+}
+
+// A refusal of a Coach message's calls or receipt names its rule on the admission's line, so those refusals can be
+// counted; another refusal of the same code names none, and no line carries any part of the message.
+TEST(gym_coach_message_shape_refusal_names_its_rule_on_the_admission_line) {
+  std::map<std::string, Json::Value> inputs;
+  for (const auto& vector : corpus::readCorpusFile(WM_SYNC_CONTRACT_DIR "/corpus/gym/admit.json")) inputs[vector["name"].asString()] = vector["input"];
+  wm::sync::test::FakeWorld world(sync::test::WorldProduct::gym);
+  std::vector<std::string> lines;
+  installWriteSink([&](const WriteCompletion& completion) {
+    if (completion.operation != "sync.admit") return;
+    Json::Value line = parseJson(writeCompletionJson(completion));
+    line.removeMember("duration_ms");
+    line.removeMember("request_id");
+    lines.push_back(jcs(line));
+  });
+  for (const char* name : {"a receipt result whose id ends in a line break is refused invalid", "a call whose round is of another form is refused invalid",
+                           "a lifter message beyond 8,000 bytes is refused invalid"})
+    CHECK_EQ(wm::sync::test::gymAdmitVector(world, inputs.at(name))["result"]["code"].asString(), std::string("invalid"));
+  installWriteSink({});
+  CHECK_EQ(lines, (std::vector<std::string>{
+                      R"({"door":"sync","operation":"sync.admit","outcome":"invalid","product":"gym","rule":"coach-message-shape"})",
+                      R"({"door":"sync","operation":"sync.admit","outcome":"invalid","product":"gym","rule":"coach-message-shape"})",
+                      R"({"door":"sync","operation":"sync.admit","outcome":"invalid","product":"gym"})"}));
 }

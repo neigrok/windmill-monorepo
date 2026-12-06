@@ -100,7 +100,7 @@ AbilityCatalog AbilityCatalog::of(const std::vector<ToolDeclaration>& declaratio
   AbilityCatalog catalog;
   catalog.version_ = version;
   for (const ToolDeclaration& declaration : declarations) {
-    Ability ability{declaration};
+    Ability ability{declaration, JsonSchema(declaration.descriptor["inputSchema"])};
     if (const AppendixRow* row = appendixRow(declaration.name())) {
       ability.cls = row->cls;
       ability.agent = row->agent;

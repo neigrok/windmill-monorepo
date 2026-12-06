@@ -1,6 +1,5 @@
 #include "products/gym/coach/TurnGate.h"
 
-#include "platform/adapters/json/JsonSchema.h"
 #include "platform/domain/sync/Identity.h"
 #include "products/gym/coach/CoachWords.h"
 
@@ -29,7 +28,7 @@ GateVerdict TurnGate::admit(const std::string& name, const Json::Value& input, b
   // The server sends no tool strict, so a model may echo what list_routines read; that is dropped, never refused.
   Json::Value stripped;
   const Json::Value& taken = withoutReadBack(ability->declaration, input, stripped);
-  if (const auto broken = schemaViolation(ability->declaration.descriptor["inputSchema"], taken))
+  if (const auto broken = ability->input.violation(taken))
     return refuse(gate::invalidInput, name, *broken + ".");
   if (ability->agent == AgentRule::proposes && proposalsHeld_.contains(ability->target))
     return refuse(gate::oneProposal, name,

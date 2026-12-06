@@ -2,9 +2,13 @@
 
 #include "platform/adapters/json/JsonText.h"
 
+#include <algorithm>
 #include <cmath>
-#include <regex>
+#include <functional>
+#include <iterator>
 #include <set>
+#include <stdexcept>
+#include <vector>
 
 namespace wm {
 
@@ -40,17 +44,71 @@ std::string at(const std::string& path) { return path.empty() ? "the input" : pa
 
 std::string join(const std::string& path, const std::string& key) { return path.empty() ? key : path + "." + key; }
 
-std::optional<std::string> violation(const Json::Value& root, const Json::Value& schema, const Json::Value& value, const std::string& path) {
+// `schema` and every schema a check of it reads beneath it, through anyOf, items and properties; never through `$ref`.
+void eachSchema(const Json::Value& schema, const std::function<void(const Json::Value&)>& visit) {
+  if (!schema.isObject()) return;
+  visit(schema);
+  if (schema["anyOf"].isArray())
+    for (const Json::Value& branch : schema["anyOf"]) eachSchema(branch, visit);
+  if (schema.isMember("items")) eachSchema(schema["items"], visit);
+  if (schema["properties"].isObject())
+    for (const Json::Value& property : schema["properties"]) eachSchema(property, visit);
+}
+
+// The definitions a check of `schema` reads the value itself through: its `$ref` and its anyOf branches'.
+std::vector<std::string> sameValueReferences(const Json::Value& schema) {
+  std::vector<std::string> names;
+  if (!schema.isObject()) return names;
+  if (schema["$ref"].isString() && schema["$ref"].asString().starts_with(kDefinitions))
+    names.push_back(schema["$ref"].asString().substr(kDefinitions.size()));
+  if (schema["anyOf"].isArray())
+    for (const Json::Value& branch : schema["anyOf"]) std::ranges::copy(sameValueReferences(branch), std::back_inserter(names));
+  return names;
+}
+
+// Throws once a chain of same-value references from `name` comes back to a definition on `path`.
+void refuseLoopsFrom(const Json::Value& definitions, const std::string& name, std::vector<std::string>& path,
+                     std::set<std::string>& settled) {
+  if (std::ranges::find(path, name) != path.end())
+    throw std::invalid_argument(std::string(kDefinitions) + name + " refers back to itself");
+  if (settled.contains(name) || !definitions.isMember(name)) return;
+  path.push_back(name);
+  for (const std::string& next : sameValueReferences(definitions[name])) refuseLoopsFrom(definitions, next, path, settled);
+  path.pop_back();
+  settled.insert(name);
+}
+
+}
+
+JsonSchema::JsonSchema(Json::Value schema) : root_(std::move(schema)) {
+  const Json::Value& root = root_;
+  const Json::Value& definitions = root["$defs"];
+  const auto compile = [this](const Json::Value& one) {
+    if (one["pattern"].isString()) patterns_.try_emplace(one["pattern"].asString(), one["pattern"].asString());
+  };
+  eachSchema(root, compile);
+  if (!definitions.isObject()) return;
+  std::set<std::string> settled;
+  for (const std::string& name : definitions.getMemberNames()) {
+    eachSchema(definitions[name], compile);
+    std::vector<std::string> path;
+    refuseLoopsFrom(definitions, name, path, settled);
+  }
+}
+
+std::optional<std::string> JsonSchema::violation(const Json::Value& value) const { return violation(root_, value, ""); }
+
+std::optional<std::string> JsonSchema::violation(const Json::Value& schema, const Json::Value& value, const std::string& path) const {
   if (!schema.isObject()) return std::nullopt;
   if (schema["$ref"].isString()) {
     const std::string ref = schema["$ref"].asString();
-    const Json::Value& target = ref.starts_with(kDefinitions) ? root["$defs"][ref.substr(kDefinitions.size())] : Json::Value::nullSingleton();
+    const Json::Value& target = ref.starts_with(kDefinitions) ? root_["$defs"][ref.substr(kDefinitions.size())] : Json::Value::nullSingleton();
     if (!target.isObject()) return at(path) + " names no definition " + ref;
-    if (const auto bad = violation(root, target, value, path)) return bad;
+    if (const auto bad = violation(target, value, path)) return bad;
   }
   if (schema["anyOf"].isArray()) {
     bool matched = false;
-    for (const Json::Value& branch : schema["anyOf"]) matched = matched || !violation(root, branch, value, path);
+    for (const Json::Value& branch : schema["anyOf"]) matched = matched || !violation(branch, value, path);
     if (!matched) return at(path) + " takes none of its " + std::to_string(schema["anyOf"].size()) + " shapes";
   }
   if (schema.isMember("type") && !typeAllowed(schema["type"], value))
@@ -66,7 +124,7 @@ std::optional<std::string> violation(const Json::Value& root, const Json::Value&
       return at(path) + " is shorter than " + dump(schema["minLength"]);
     if (schema["maxLength"].isNumeric() && length > schema["maxLength"].asUInt64())
       return at(path) + " is longer than " + dump(schema["maxLength"]);
-    if (schema["pattern"].isString() && !std::regex_search(value.asString(), std::regex(schema["pattern"].asString())))
+    if (schema["pattern"].isString() && !std::regex_search(value.asString(), patterns_.at(schema["pattern"].asString())))
       return at(path) + " does not match " + schema["pattern"].asString();
   }
   if (value.isNumeric()) {
@@ -92,7 +150,7 @@ std::optional<std::string> violation(const Json::Value& root, const Json::Value&
     }
     if (schema.isMember("items"))
       for (Json::ArrayIndex index = 0; index < value.size(); ++index)
-        if (const auto bad = violation(root, schema["items"], value[index], path + "[" + std::to_string(index) + "]")) return bad;
+        if (const auto bad = violation(schema["items"], value[index], path + "[" + std::to_string(index) + "]")) return bad;
   }
   if (value.isObject()) {
     const Json::Value& properties = schema["properties"];
@@ -105,16 +163,10 @@ std::optional<std::string> violation(const Json::Value& root, const Json::Value&
         if (closed) return at(path) + " does not take " + key;
         continue;
       }
-      if (const auto bad = violation(root, properties[key], value[key], join(path, key))) return bad;
+      if (const auto bad = violation(properties[key], value[key], join(path, key))) return bad;
     }
   }
   return std::nullopt;
-}
-
-}
-
-std::optional<std::string> schemaViolation(const Json::Value& schema, const Json::Value& value) {
-  return violation(schema, schema, value, "");
 }
 
 }
