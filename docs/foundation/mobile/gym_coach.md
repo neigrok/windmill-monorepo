@@ -6,8 +6,10 @@ code can cite them.
 
 ## §0 Status and scope
 
-**Status:** Implemented on the backend, iOS and Android. The backend serves the turn routes (§6.1), and
-iOS and Android run every Coach turn, signed out and signed in, as the tool host over their replica. The
+**Status:** Implemented on the backend, and in the iOS and Android builds released before their Coach
+moved onto the device ([gym Coach on the AI service](../gym-coach-on-ai-service.md)). The backend serves the
+turn routes (§6.1) to those builds, which run every Coach turn, signed out and signed in, as the tool host over
+their replica; the phones' source runs its turn on the Coach engine instead. The
 web keeps the server Coach of [gym-coach-contract.md](../../gym-coach-contract.md): the server
 reads and writes the log itself. Anonymous onboarding (`POST /v1/gym/coach/onboarding`) is a
 separate, narrower route: one installation-authenticated request produces a bounded routine
@@ -19,9 +21,9 @@ Catalog version 2 adds `propose_workout_change`, the Coach's door to the open wo
 declares it and its corpus holds the calls (§3.5), and engine A.2 binds its `workoutProposal`
 records. The server serves catalog/1 and catalog/2 side by side. The ability is the phone Coach's
 alone: no surface draws a card for a connected agent's workout proposal, so MCP does not offer it, and
-the server executor runs it only to write its corpus expectations. iOS and Android speak catalog/2:
-Coach answers during a workout, reads the open workout (§4.1), and the replica executor runs
-`propose_workout_change`. The lifter applies it to the running plan or rejects it, on its card on iOS and
+the server executor runs it only to write its corpus expectations. iOS and Android speak `catalog/3`
+([Gym Coach on the AI service](../gym-coach-on-ai-service.md) §3), which holds it: Coach answers during a workout,
+reads the open workout, and the replica executor runs `propose_workout_change`. The lifter applies it to the running plan or rejects it, on its card on iOS and
 from its card's review sheet on Android.
 
 **Adoption:**
@@ -66,7 +68,7 @@ schema are the file's, and its access level its class's. A `catalog/1` or `catal
 file's; MCP (every tool but the phone Coach's `propose_workout_change`) and a `catalog/3` turn are offered
 `catalog-3.json`'s ([Gym Coach on the AI service](../gym-coach-on-ai-service.md) §3), and
 `CatalogContractTest.cpp` pins what MCP lists to it. An ability the server declares no tool for is marked
-`"declared": false`. The Swift catalog, phrases included, is generated from it (`CatalogGen`)
+`"declared": false`. The Swift catalog, phrases included, is generated from `catalog-3.json` (`CatalogGen`)
 and pinned to the checked-in file by test (`CatalogGenTests`). Android holds no generated copy: a Gradle
 task copies the file into `:gym`'s assets, and the kit's `Catalog` parses it at the first send. Appendix C
 lists its abilities.
@@ -210,11 +212,12 @@ The corpora hold `abilities/` (18 files), `rules/bodyweight.json`, `rules/collat
 10,000-set history yet. The server executor writes the `abilities/` expectations, catalog/2's
 `propose_workout_change.json` included, and claims every case (`AbilitiesCorpusTest.cpp`); it also claims the `GymEstimate` and training-read cases of
 `domain/training-reads.json`, apart from the cases its test lists as other rules. The Swift and Kotlin replica
-executors claim every case of the `abilities/` files, catalog/2's `propose_workout_change.json` included; the share cases, which run on the server executor (§4.3),
-they check as refused on the phone. The Swift, Kotlin and web domain suites claim
+executors claim every case of the `abilities-3/` files, `propose_workout_change.json` included, but for the one
+`create_exercise` case whose id no turn seeds; a share, which a device turn makes through the Share door
+([Gym Coach on the AI service](../gym-coach-on-ai-service.md) §4.3), never reaches the executor, so its cases they check
+as refused `not-offered` on the phone. The Swift, Kotlin and web domain suites claim
 `rules/bodyweight.json`; the Swift and Kotlin suites claim `rules/collation.json`, the order `list_exercises` reads on a
-phone, and the Kotlin suite reads `catalog.json` through the kit's `Catalog`. The server loop, the iOS turn driver and the
-Android turn driver and gym host replay `turns/`.
+phone, and the Kotlin suite reads `catalog.json` through the kit's `Catalog`. The server loop replays `turns/`.
 
 ---
 
@@ -750,8 +753,6 @@ the server Coach's legacy conversations stay in the gym backend's Coach tables a
 
 - The server loop runs in tests against the fake model provider, with a fake tool host playing
   phone results.
-- Each phone's turn driver passes `turns/` against a fake server: text, batches, parallel calls,
-  resume from `snapshot`, Stop, `max_tokens`, `refusal`, `error`, a lost turn and a result timeout.
 - Each executor passes `abilities/` and `rules/` (§3.5).
 
 ### §10.2 Telemetry

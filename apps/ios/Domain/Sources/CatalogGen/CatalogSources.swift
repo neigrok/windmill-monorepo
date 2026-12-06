@@ -1,15 +1,18 @@
 import SyncCore
 
-// A product's Coach catalog source, from its packages/api-contract/<product>/catalog.json: the kit's `Catalog.<product>`,
-// every ability as Swift data, its input and result schemas as literals of SyncCore's JSON, generated into the product's
-// domain. Pure: main.swift reads each catalog and writes or checks what this answers.
+// A product's Coach catalog source, from the catalog file its contract holds under packages/api-contract/<product>/: the kit's
+// `Catalog.<product>`, every ability as Swift data with the description the model reads, its input and result schemas as
+// literals of SyncCore's JSON, generated into the product's domain. Pure: main.swift reads each catalog and writes or checks
+// what this answers.
 
 struct GenerationError: Error, CustomStringConvertible {
   let description: String
 }
 
 struct CatalogSource {
-  static let all = [CatalogSource(product: "gym", domain: "GymDomain"), CatalogSource(product: "roadmap", domain: "RoadmapDomain")]
+  // Gym's turns speak `catalog/3`, the catalog written to the provider's strict mode (gym Coach on the AI service §3).
+  static let all = [CatalogSource(product: "gym", domain: "GymDomain", file: "catalog-3.json"),
+                    CatalogSource(product: "roadmap", domain: "RoadmapDomain", file: "catalog.json")]
   static let fields = ["name", "description", "input", "result", "class", "agent", "seats", "phrase", "ui"]
   static let classes = ["read", "add", "change", "remove"]
   static let agents = ["runs", "proposes", "drafts", "withheld"]
@@ -17,8 +20,9 @@ struct CatalogSource {
 
   let product: String
   let domain: String
+  let file: String
 
-  var catalogFile: String { "packages/api-contract/\(product)/catalog.json" }
+  var catalogFile: String { "packages/api-contract/\(product)/\(file)" }
   var generatedFile: String { "apps/ios/Domain/Sources/\(domain)/Coach/Catalog.generated.swift" }
 
   func text(from catalog: JSON) throws -> String {
@@ -44,8 +48,9 @@ struct CatalogSource {
       guard !names.contains(ability.name) else { throw GenerationError(description: "two abilities are named \(ability.name)") }
       names.append(ability.name)
       text += "    Ability(\n"
-      text += "      name: \(SwiftLiteral.string(ability.name)), kind: .\(ability.kind), agent: .\(ability.agent), seats: .\(ability.seats), "
-      text += "declared: \(ability.declared), strict: \(ability.strict),\n"
+      text += "      name: \(SwiftLiteral.string(ability.name)),\n"
+      text += "      description: \(SwiftLiteral.string(ability.description)),\n"
+      text += "      kind: .\(ability.kind), agent: .\(ability.agent), seats: .\(ability.seats), declared: \(ability.declared), strict: \(ability.strict),\n"
       text += "      phrase: \(SwiftLiteral.string(ability.phrase)),\n"
       for (label, schema) in [("input", ability.input), ("result", ability.result)] {
         let lead = "      \(label): "
@@ -56,7 +61,7 @@ struct CatalogSource {
   }
 
   struct Entry {
-    let name: String, kind: String, agent: String, seats: String, phrase: String, declared: Bool, strict: Bool
+    let name: String, description: String, kind: String, agent: String, seats: String, phrase: String, declared: Bool, strict: Bool
     let input: JSON, result: JSON
   }
 
@@ -74,7 +79,8 @@ struct CatalogSource {
       guard allowed.contains(value) else { throw GenerationError(description: "\(name).\(field) is \(value), none of \(allowed)") }
       return value
     }
-    return Entry(name: name, kind: try word("class", of: classes), agent: try word("agent", of: agents), seats: try word("seats", of: seats),
+    return Entry(name: name, description: try unwrap(object.member("description").asString(), "\(name).description"),
+                 kind: try word("class", of: classes), agent: try word("agent", of: agents), seats: try word("seats", of: seats),
                  phrase: try unwrap(object.member("phrase").asString(), "\(name).phrase"),
                  declared: try unwrap(object["declared"]?.asBool() ?? true, "\(name).declared"),
                  strict: try unwrap(object["strict"]?.asBool() ?? true, "\(name).strict"),

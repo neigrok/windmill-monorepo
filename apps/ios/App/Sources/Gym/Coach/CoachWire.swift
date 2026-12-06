@@ -19,18 +19,8 @@ nonisolated enum CoachCopy {
   static let accountChanging = String(localized: "Your account is changing. Your question is kept here.")
   static let absent = String(localized: "This Windmill does not have Coach. You can still read your log.")
   static let unreadableDraft = String(localized: "Your draft couldn’t be read.")
-  // The day's cap, said of the wait to the server's moment: under a minute, then to the nearest minute below 9½, the nearest
-  // five below 52½, and the nearest hour beyond. A refusal that names no moment says only *later*.
-  static func daily(waitMs: Int64?) -> String {
-    guard let waitMs else { return String(localized: "You can ask again later.") }
-    let minutes = Double(waitMs) / 60_000
-    return switch minutes {
-    case ..<1: String(localized: "You can ask again in a minute.")
-    case ..<9.5: String(localized: "You can ask again in about \(Int(minutes.rounded())) minutes.", locale: .app)
-    case ..<52.5: String(localized: "You can ask again in about \(Int((minutes / 5).rounded()) * 5) minutes.", locale: .app)
-    default: String(localized: "You can ask again in about \(Int((minutes / 60).rounded())) hours.", locale: .app)
-    }
-  }
+  // The service's rate limit names no moment, so the cap says only *later*.
+  static let later = String(localized: "You can ask again later.")
   static let confirmRetry = String(localized: "Couldn’t save the routine. Try again.")
   static let draftGone = String(localized: "This draft is no longer available.")
   static let accountChanged = String(localized: "The account changed. Open this again.")
@@ -133,17 +123,18 @@ nonisolated extension AiAllowance {
     default: String(localized: "Coach’s AI allowance is unavailable right now.")
     }
   }
-  // When Coach answers again, in the zone `dates` reads days in, said only where a reset brings it back: a spent allowance
-  // at its period's end, a shared free pool when its day or month turns. Nothing else lifts at a reset — a request too
-  // large, what earlier requests hold, debt.
-  func detail(_ dates: GymDate) -> String? {
-    let reset: Int64?
+  // The moment a refusal by `code` lifts, as this allowance names it: a spent allowance at its period's end, a shared free
+  // pool when its day or month turns. Nothing else lifts at a reset — a request too large, what earlier requests hold, debt.
+  func liftsAtMs(refused code: String) -> Int64? {
     switch code {
-    case "subject_exhausted": reset = shortfall == .spent ? resetsAtMs : nil
-    case "free_day_exhausted", "free_month_exhausted": reset = budgetResetsAtMs
-    default: reset = nil
+    case "subject_exhausted": shortfall == .spent ? resetsAtMs : nil
+    case "free_day_exhausted", "free_month_exhausted": budgetResetsAtMs
+    default: nil
     }
-    guard let reset else { return nil }
+  }
+  // When Coach answers again, in the zone `dates` reads days in, said only where a reset brings it back.
+  func detail(_ dates: GymDate) -> String? {
+    guard let reset = liftsAtMs(refused: code) else { return nil }
     let instant = Instant(ms: reset)
     let day = dates.draw(LocalDay(instant, in: dates.moment.zone), .dateTime.month(.abbreviated).day())
     return String(localized: "You can use Coach again on \(day) at \(dates.time(instant)).")

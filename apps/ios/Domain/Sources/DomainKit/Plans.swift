@@ -36,6 +36,9 @@ public struct Plan: Sendable {
     undoEvidence = true
   }
 
+  // A plan that writes nothing: no operation, no command and no device row.
+  public var isEmpty: Bool { operations.isEmpty && command == nil && deviceWrites.isEmpty }
+
   // The plan's Undo recipes as engine §7.3's `{version: 1, recipes}`, with no recipe for evidence alone, or nil when it
   // does not opt in.
   public var undo: (version: Int, recipes: [UndoRecipe])? {

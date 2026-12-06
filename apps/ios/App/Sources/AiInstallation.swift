@@ -1,5 +1,4 @@
 import Foundation
-import SyncSchema
 import Observation
 import Security
 import SyncEngine
@@ -89,7 +88,10 @@ struct KeychainInstallationError: Error {}
     let task = Task { [self] in
       let data = try await request("/v1/ai/installations", method: "POST", body: Data("{}".utf8))
       let state = try decodeState(data)
-      guard let credential = state.credential, KeychainInstallationCredentialStore.valid(credential), !state.bound else { throw URLError(.badServerResponse) }
+      guard let credential = state.credential, KeychainInstallationCredentialStore.valid(credential), !state.bound else {
+        telemetry.failure("ai_installation", kind: "decode")
+        throw URLError(.badServerResponse)
+      }
       pendingCredential = credential
       try saveCredential(credential)
       return credential
@@ -110,7 +112,10 @@ struct KeychainInstallationError: Error {}
     do {
       let data = try await request("/v1/ai/installations/bind", method: "POST", body: Data("{}".utf8), credential: credential, token: token)
       let state = try decodeState(data)
-      guard state.bound else { throw URLError(.badServerResponse) }
+      guard state.bound else {
+        telemetry.failure("ai_installation", kind: "decode")
+        throw URLError(.badServerResponse)
+      }
       resolvedAccount = account
     } catch let failure as AiRequestFailure {
       let code = (try? JSONDecoder().decode(InstallationFailure.self, from: failure.body))?.code
@@ -135,12 +140,11 @@ struct KeychainInstallationError: Error {}
   }
 
   func request(_ path: String, method: String = "GET", body: Data? = nil, credential: String? = nil, token: SessionToken? = nil) async throws -> Data {
-    guard let baseURL, ["/v1/ai/installations", "/v1/ai/installations/bind", "/v1/ai/installations/current"].contains(path) || path == "/v1/gym/coach/onboarding" || path.hasPrefix("/v1/gym/coach/onboarding/"),
+    guard let baseURL, ["/v1/ai/installations", "/v1/ai/installations/bind", "/v1/ai/installations/current"].contains(path),
           !path.contains(".."), let url = URL(string: path, relativeTo: baseURL)?.absoluteURL,
           url.host == baseURL.host, url.scheme == baseURL.scheme, url.port == baseURL.port else { throw URLError(.badURL) }
     var request = URLRequest(url: url)
     request.httpMethod = method; request.httpBody = body
-    if path.hasPrefix("/v1/gym/") { request.setValue(String(SyncSchema.version), forHTTPHeaderField: "Sync-Schema") }
     if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
     if let credential { request.setValue(credential, forHTTPHeaderField: "X-Windmill-Installation") }
     if let token { request.setValue("Bearer \(token.value)", forHTTPHeaderField: "Authorization") }
@@ -155,13 +159,12 @@ struct KeychainInstallationError: Error {}
       if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
       let status = (error as? AiRequestFailure)?.status
       let kind = [.notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed].contains((error as? URLError)?.code) ? "offline" : status == nil ? "transport" : "http"
-      let operation = path.hasPrefix("/v1/ai/") ? "ai_installation" : "gym_rest"
-      var properties = ["operation": operation, "route": path.hasPrefix("/v1/ai/") ? "/v1/ai" : "/v1/gym", "method": method, "failure_kind": kind]
+      var properties = ["operation": "ai_installation", "route": "/v1/ai", "method": method, "failure_kind": kind]
       if let status { properties["status"] = String(status) }
       telemetry.event("api_request_failed", properties: properties)
       let failure = (error as? AiRequestFailure).flatMap { try? JSONDecoder().decode(InstallationFailure.self, from: $0.body) }
       let unavailable = status == 503 && (["anonymous_ai_unavailable", "unconfigured"].contains(failure?.code ?? "") || AiAllowance.refusalCodes.contains(failure?.code ?? ""))
-      if kind != "offline", !unavailable, status == nil || status! >= 500 { telemetry.failure(operation, kind: kind, properties: properties) }
+      if kind != "offline", !unavailable, status == nil || status! >= 500 { telemetry.failure("ai_installation", kind: kind, properties: properties) }
       throw error
     }
   }

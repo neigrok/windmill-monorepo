@@ -576,8 +576,11 @@ and Android disagree.
   - 08.31 (iOS `1217:8214`, Android `1254:38214`, both 🚀) draws *I need your account to change a routine. Sign in,
     then ask again.* over one Sign in. The catalog gives a signed-out turn `create_routine`, `create_exercise` and every
     `propose_*`; only `save_note`, `share_session`, `share_log` and `revoke_share` need an account. On a phone turn the
-    bubble is the model's words, and the product fixes only the Sign in under the answer, shown when a call is refused
-    `seat-required` (`coach/AskScreen.kt`, iOS `CoachMessages.swift`). The fixed sentence stands only over a retained
+    bubble is the model's words, and the product fixes only the Sign in under the answer, shown when a call recorded on
+    it was refused `seat-required` (`coach/CoachAnswer.kt`, iOS `CoachMessages.swift`). Both phones now run the turn on the
+    device, where a signed-out turn is not offered those four (gym Coach on the AI service §3) and the engine refuses a call
+    to one `not-offered` without recording it, so that Sign in shows only under an answer a server-run turn recorded, and
+    iOS's 08.31 capture (`CoachCaptures.testAccessStates`) no longer reaches it. The fixed sentence stands only over a retained
     onboarding answer. For the owner: whether the board is redrawn, with a caption such as *Signed out, Coach reads,
     creates routines and movements, and writes proposals on this phone. A saved note or a share needs an account: one
     Sign in under the answer.*
@@ -2480,21 +2483,20 @@ Android. It and the product differ in these places.
   stay unchanged.*, *Response stopped.*, *Stop didn’t reach Coach. Try again.*, *The next question frees up in a couple of
   hours.*, *Coach reads your log, so it needs you signed in.* and *Coach isn’t part of this Windmill…* (`web/src/products/gym/i18n/en.json`, `proposals.js` `receiptLine`), which
   08W retires.
-- **12v · iOS says a Stop reaches a server.** A Stop that fails for want of a connection says *Coach is stopped on this phone.
-  Stopping it on the server needs a connection.* (`Turn/CoachTurnDriver.swift`), true while the server runs the phone's loop
-  and holds a stop route. On the AI service the turn runs on the device and the stop route retires (gym Coach on the AI
-  service §4, §9), as 08W.11 retires the web's *Stop didn’t reach Coach. Try again.*, and no board draws a Stop that needs a
-  connection. The second sentence goes with the move; for the owner, whether iOS's band then says only *Coach is stopped on
-  this phone.*
 - **12w · 01.8 says *Check them, then apply.*** iOS 01.8 (`1173:4471`, 🚀) draws Coach's answer as *Your screenshot has 3
   full-body days. Here are 3 new routines. Check them, then apply.* over three *Routine created* rows. A routine Coach creates
   exists at once, with nothing to apply (gym Coach on the AI service R-7; 08W.13 ends the sentence at *routines.*). iOS's capture fixture says
   the same sentence (`Coach/CoachFixtures.swift`), and *Check it, then apply.* for one routine. The board's last sentence
   goes (designer), and the fixture with it.
-- **12x · *did not answer* has no full stop on the phones.** iOS (`CoachCopy.noAnswer`, `Coach/CoachWire.swift`) and Android
-  (`gym_coach_fault_no_answer`) say *Coach didn’t answer. Try again in a moment* with no full stop; iOS appends `. ` and a
-  detail to it when the server names one (`CoachTransport.swift`). The web's `gym.coach.noAnswer` and 08W.18 end it with a
-  full stop. For the phones' build: the full stop, with any detail joined after it.
+- **12x · iOS doubles the full stop before a server's detail.** Both phones end *Coach didn’t answer. Try again in a
+  moment.* with its full stop, as the web and 08W.18 do. iOS's Connected log joins a detail the server names after it
+  with `. ` (`CoachTransport.swift`), so a refusal with a detail and no error of its own reads *…in a moment.. <detail>*.
+  For the phones' build: the detail joined after the one full stop.
+- **12y · The iPhone's *Coach, no seat* has no iOS board.** When the pass door answers `unauthenticated`, or
+  `anonymous_ai_unavailable` to a phone signed out, the iPhone says 08.58's words, *Coach needs your workout log. Please
+  sign in.*, over **Sign in**, in the centred notice of Coach's other refusals (`CoachTurnRefusal`,
+  `Coach/Turn/GymCoach.swift`). 08.58 (`1253:28737`) is drawn on the Android page alone; the iPhone page has no board for
+  the state (designer).
 
 ### Native and web differences
 

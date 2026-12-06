@@ -3,8 +3,8 @@
 The words the model reads in a gym Coach turn ([gym Coach on the AI service](../../../../docs/foundation/gym-coach-on-ai-service.md)
 §3, R-8). They hold no secret, and nothing is filled into them at run time but the places named below.
 The apps ship this folder as it is. Android's `:gym` module carries it in its assets under
-`gym-coach/`, the web's `src/products/gym/coach/words.js` imports it; the iPhone does not
-carry it yet. The backend embeds the same files at build time, so the server's Coach speaks these words too.
+`gym-coach/`, the web's `src/products/gym/coach/words.js` imports it, and the iPhone's app bundle
+carries it under `gym/coach` (`apps/ios/App/project.yml`). The backend embeds the same files at build time, so the server's Coach speaks these words too.
 
 | File | What it holds |
 |---|---|

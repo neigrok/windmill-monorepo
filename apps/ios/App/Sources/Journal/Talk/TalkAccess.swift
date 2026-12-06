@@ -175,13 +175,14 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
 
     init(_ refusal: TalkRefusal, code: String? = nil) { self.refusal = refusal; self.code = code }
 
-    // An AI read that failed, as Busy, Talk is off and A defect read it: a door too busy, or one the client could not read
-    // while the backend answered, is busy; the pass door with no AI, off; anything else, a defect.
+    // An AI read that failed, as Busy, Talk is off and A defect read it: a door too busy, one the client could not read
+    // while the backend answered, or the pass door failing behind a proxy, which the client reported, is busy; the pass
+    // door with no AI, off; anything else, a defect.
     init(failed failure: AiFailure) {
       let route = failure.source == .pass ? "/v1/ai" : "/v1/allowance"
       switch failure.code {
       case "busy", "rate_limited", "accounting_unavailable": self.init(.busy, code: failure.code)
-      case "answer-timeout": self.init(.busy)
+      case "answer-timeout", "proxy-5xx": self.init(.busy)
       case nil:
         self.init(.busy)
         report = Report(kind: "transport", properties: ["route": "/v1/ai"], filedUnder: Self.ai)

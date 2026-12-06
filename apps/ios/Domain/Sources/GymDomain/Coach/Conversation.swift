@@ -70,9 +70,18 @@ public struct Picture: ValueObject, Equatable {
     .object(omittingNil: ["id": .string(id), "mediaType": .string(mediaType), "localOnly": localOnly ? true : nil])
   }
 
+  // The id is one the registry admits in the `picture:<id>` row key, `^[A-Za-z0-9_-]{8,64}$`.
   public func validated(at path: Path) throws(Violation) -> Picture {
-    Picture(id: try CoachRules.pictureId.apply(id, at: path + "id"), mediaType: try CoachRules.mediaType.apply(mediaType, at: path + "mediaType"),
-            localOnly: localOnly)
+    let id = try CoachRules.pictureId.apply(id, at: path + "id")
+    guard id.utf8.allSatisfy(Picture.idCharacter) else {
+      throw Violation(rule: CoachRules.pictureId.path, path: path + "id", reason: .custom("notAnId"))
+    }
+    return Picture(id: id, mediaType: try CoachRules.mediaType.apply(mediaType, at: path + "mediaType"), localOnly: localOnly)
+  }
+
+  static func idCharacter(_ byte: UInt8) -> Bool {
+    (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(byte) || (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(byte)
+      || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte) || byte == UInt8(ascii: "_") || byte == UInt8(ascii: "-")
   }
 }
 
@@ -186,6 +195,8 @@ public enum CoachRules {
   public static let maxReceiptBytes = 16_384
   public static let maxCallsBytes = 32_768
   public static let maxResultBytes = 16_384
+  // The deepest a call's input nests and still records on the Coach message.
+  public static let maxInputDepth = 32
   public static let title = TextSpec("thread.title", unit: .bytes, min: 1, max: 8_000, trim: false, nfc: false)
   public static let role = ChoiceSpec("message.role", values: ["lifter", "coach"])
   public static let replica = TextSpec("message.replica", unit: .chars, min: 35, max: 35, trim: false, nfc: false)
@@ -214,7 +225,7 @@ public enum CoachRules {
 // The codes a call the phone refused carries back (Coach §5, §6.4): the gate's for an ability not offered, not open to
 // the seat or out of its schema's shape, the executor's for an input past a bound beyond the schema, a rule's refusal
 // or a result past `TOOL_RESULT_BYTES`, and the turn's own volume bound.
-public enum AbilityRefusal: String, Sendable, Equatable {
+public enum AbilityRefusal: String, Sendable, Equatable, CaseIterable {
   case notOffered = "not-offered"
   case seatRequired = "seat-required"
   case invalidInput = "invalid-input"
@@ -223,6 +234,15 @@ public enum AbilityRefusal: String, Sendable, Equatable {
   case loadFloor = "load-floor"
   case resultTooLarge = "result-too-large"
   case volume = "coach-turn-volume"
+
+  // The gate's codes: a call refused before it was admitted mints no ordinal and holds no slot.
+  public static let notAdmitted: Set<AbilityRefusal> = [.notOffered, .seatRequired, .invalidInput]
+
+  // What a rule refused, in the server tool's word: `load-floor` for a target below its movement's floor, `refused` for any other.
+  public init(_ refusal: GymRefusal) {
+    guard case .invalid(let violation) = refusal, violation.rule == RoutineRules.loadFloor else { self = .refused; return }
+    self = .loadFloor
+  }
 }
 
 // `{sets, sessions, weeks}`: how many log rows a read served, as a result states it and a receipt sums it.
@@ -374,6 +394,12 @@ public struct AbilityCall: Equatable, Sendable {
     self.outcome = outcome
     self.created = created
     self.read = read
+  }
+
+  // Whether the gate admitted the call (G-1 to G-3).
+  public var admitted: Bool {
+    guard case .refused(let code) = outcome else { return true }
+    return !AbilityRefusal.notAdmitted.contains(code)
   }
 
   public func input(_ input: JSON?) -> AbilityCall {

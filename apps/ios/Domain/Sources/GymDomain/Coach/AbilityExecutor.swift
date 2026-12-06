@@ -3,11 +3,19 @@ import SyncAPI
 import SyncCore
 import SyncSchema
 
-// The replica executor (Coach D-6, §4.3 step 2): one ability call of a turn, run on this phone's replica as one gesture
-// that re-checks the call's shape, commits the ability's writes and records the call on the Coach message — or, when
-// the call is refused, records the refusal alone.
+// The replica executor (Coach engine D-6, gym Coach on the AI service §4.2): one ability call of a turn, run on this
+// phone's replica as one gesture that re-checks the call's shape and bounds, commits the ability's writes and records the
+// call on the Coach message, or, when the call is refused, records the refusal alone.
 
+// One call as the model made it: its id, the ability's name and the input, in the model's own words.
 public struct AbilityRequest: Sendable, Equatable {
+  // gym Coach G-7: the abilities that create a record, and the type each creates. The turn names the record, never the
+  // model (`RunAbility.ordinal`).
+  public static let creates: [String: String] = [
+    "create_routine": Routine.type, "create_exercise": Exercise.type, "save_note": Note.type,
+    "propose_routine_change": Proposal.type, "propose_routine_removal": Proposal.type, "propose_workout_change": WorkoutProposal.type,
+  ]
+
   public let callId: String
   public let name: String
   public let input: JSON
@@ -26,7 +34,7 @@ public enum AbilityOutcome: Sendable, Equatable {
 }
 
 public struct AbilityExecutor: Sendable {
-  // Shares are server records; a phone turn's gate runs them on the server executor and never sends them here.
+  // Shares are server records: the host calls the Share door for them, and never sends one here (§4.3).
   public static let serverRun: Set<String> = ["share_session", "share_log", "revoke_share"]
 
   let runner: ActionRunner
@@ -41,6 +49,13 @@ public struct AbilityExecutor: Sendable {
   // replica's Coach message while its writer answers it, so nothing was recorded and the turn is over.
   public func run(_ request: AbilityRequest, on message: ID<CoachMessage>, seat: Seat) throws -> Outcome<AbilityOutcome, GymRefusal> {
     try runner.run(RunAbility(request, on: message, seat: seat, appBaseUrl: appBaseUrl))
+  }
+
+  // A share the host ran through the Share door, recorded on the Coach message as a call the replica ran.
+  public func record(share request: AbilityRequest, answered outcome: AbilityOutcome, on message: ID<CoachMessage>) throws
+    -> Outcome<AbilityOutcome, GymRefusal>
+  {
+    try runner.run(RecordShareCall(request, on: message, answered: outcome))
   }
 }
 
@@ -60,111 +75,175 @@ struct AbilityRun: Sendable {
 public struct RunAbility: Action {
   public struct Loaded {
     let message: CoachMessage?
-    let writersOwn: Bool
+    let own: Bool
+    let gate: Gate?
     let ability: Any?
     let moment: Moment
   }
 
+  // The call as the ability reads it, its new record named from the turn: run, or refused before any rule reads the
+  // store, recording the input it holds unless it is nested past what a record can hold.
   enum Gate {
-    case run(AbilityRun)
-    case refuse(AbilityRefusal)
+    case run(AbilityRequest, AbilityRun)
+    case refuse(AbilityRequest, AbilityRefusal, recorded: JSON?)
   }
 
   let request: AbilityRequest
   let message: ID<CoachMessage>
-  let gate: Gate
+  let appBaseUrl: String
+  let admission: AbilityRefusal?
 
-  public init(_ request: AbilityRequest, on message: ID<CoachMessage>, seat: Seat, appBaseUrl: String) {
+  public init(_ request: AbilityRequest, on message: ID<CoachMessage>, seat: Seat, appBaseUrl: String, catalog: Catalog = .gym) {
     self.request = request
     self.message = message
-    gate = RunAbility.gate(request, seat: seat, appBaseUrl: appBaseUrl)
+    self.appBaseUrl = appBaseUrl
+    admission = RunAbility.admit(request, seat: seat, catalog: catalog)
   }
 
   public var scope: ScopeRef { Gym.scope }
 
   public func load(_ read: Reader) throws -> Loaded {
-    let message = try read.repository(CoachMessage.self).find(message, in: .drawn)
-    let writersOwn = try message?.writersOwn(replica: read.replica, mark: Mark(read)) == true
-    guard writersOwn, case .run(let ability) = gate else {
-      return Loaded(message: message, writersOwn: writersOwn, ability: nil, moment: read.moment)
+    let coach = try read.repository(CoachMessage.self).find(message, in: .drawn)
+    guard let coach, try coach.writersOwn(replica: read.replica, mark: Mark(read)) else {
+      return Loaded(message: coach, own: false, gate: nil, ability: nil, moment: read.moment)
     }
-    return Loaded(message: message, writersOwn: writersOwn, ability: try ability.load(read), moment: read.moment)
+    let gate = try admission.map { Gate.refuse(request, $0, recorded: nil) } ?? gate(on: coach)
+    guard case .run(_, let ability) = gate else { return Loaded(message: coach, own: true, gate: gate, ability: nil, moment: read.moment) }
+    return Loaded(message: coach, own: true, gate: gate, ability: try ability.load(read), moment: read.moment)
   }
 
   public func decide(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<AbilityOutcome, GymRefusal> {
-    guard let message = loaded.message, message.role == .coach else { return .refuse(.gone(self.message.ref, .predicted)) }
-    guard loaded.writersOwn else { return .refuse(.other(Refused(Gym.Codes.messageFinal, subject: self.message.ref, path: .predicted))) }
-    let refusing = { (code: AbilityRefusal, input: JSON?) throws(Violation) -> Decision<AbilityOutcome, GymRefusal> in
-      try recording(AbilityCall(callId: request.callId, name: request.name, input: input, outcome: .refused(code)), answering: .refused(code),
-                    plan: Plan(), on: message, at: loaded.moment)
-    }
-    switch (gate, loaded.ability) {
-    case (.refuse(let code), _):
-      return try refusing(code, nil)
-    case (.run(let ability), let value?):
+    guard let coach = loaded.message, coach.role == .coach else { return .refuse(.gone(message.ref, .predicted)) }
+    guard loaded.own, let gate = loaded.gate else { return .refuse(.other(Refused(Gym.Codes.messageFinal, subject: message.ref, path: .predicted))) }
+    switch gate {
+    case .refuse(let request, let code, let recorded):
+      return try Self.refusing(request, code, input: recorded, on: coach, at: loaded.moment)
+    case .run(let request, let ability):
+      guard let value = loaded.ability else { preconditionFailure("an admitted call loaded nothing") }
       switch ability.decide(value, ids) {
-      case .refuse(let refusal):
-        if case .invalid(let violation) = refusal, violation.rule == RoutineRules.loadFloor { return try refusing(.loadFloor, request.input) }
-        return try refusing(.refused, request.input)
-      case .unchanged(let answer):
-        return try answering(answer, plan: Plan(), on: message, at: loaded.moment)
-      case .write(let plan, let answer):
-        return try answering(answer, plan: plan, on: message, at: loaded.moment)
+      case .refuse(let refusal): return try Self.refusing(request, AbilityRefusal(refusal), input: request.input, on: coach, at: loaded.moment)
+      case .unchanged(let answer): return try Self.answering(request, answer, plan: Plan(), on: coach, at: loaded.moment)
+      case .write(let plan, let answer): return try Self.answering(request, answer, plan: plan, on: coach, at: loaded.moment)
       }
-    case (.run, nil):
-      preconditionFailure("an admitted call loaded nothing")
     }
   }
 
-  // Coach §4.3 step 2, §6.4: the result as the server answers it, with the tally of what the call served when it served
+  // gym Coach §5 on the device: G-1 offered, G-2 the seat, the server's own abilities, G-3 the shape at every depth. The
+  // code it refuses with, or nil for a call the gate admits.
+  static func admit(_ request: AbilityRequest, seat: Seat, catalog: Catalog) -> AbilityRefusal? {
+    guard let ability = catalog.ability(named: request.name), ability.agent != .withheld, ability.declared,
+          !AbilityExecutor.serverRun.contains(request.name) else { return .notOffered }
+    guard ability.admits(seat) else { return .seatRequired }
+    guard JSONSchema(ability.input).fault(in: request.input) == nil else { return .invalidInput }
+    return nil
+  }
+
+  // gym Coach G-7, as the server's gate seeds: every admitted call that mints a record takes the next turn-wide ordinal,
+  // whatever its outcome, so a call refused by its rule still holds its number. A call run again under its `callId` keeps
+  // the place an admitted first run holds, and with it its ordinal; one whose first run the gate refused takes the next.
+  static func ordinal(on turn: CoachMessage, callId: String) -> Int {
+    let slot = turn.calls.firstIndex { $0.callId == callId && $0.admitted }
+    let before = slot.map { Array(turn.calls[..<$0]) } ?? turn.calls.filter { $0.callId != callId }
+    return 1 + before.count { AbilityRequest.creates[$0.name] != nil && $0.admitted }
+  }
+
+  // The admitted call's input as the ability reads it: the record it mints named from the turn, then the bounds the
+  // schema cannot state, the depth a record can hold, and the ability's decider from that input. The server's own codes
+  // for an input past a bound beyond the schema, which its tool refuses as malformed: `invalid-arguments`.
+  func gate(on turn: CoachMessage) throws -> Gate {
+    var seeded = request
+    if let type = AbilityRequest.creates[request.name], case .object(var input) = request.input,
+       let registered = SyncSchema.registry.type(type), let seed = turn.id.record.string {
+      input["id"] = .string(try SeededID(seed: seed, ordinal: Self.ordinal(on: turn, callId: request.callId), for: registered).id)
+      seeded = AbilityRequest(callId: request.callId, name: request.name, input: .object(input))
+    }
+    guard seeded.input.depth <= CoachRules.maxInputDepth else { return .refuse(seeded, .invalidArguments, recorded: nil) }
+    if let bounds = Self.argumentBounds[seeded.name], bounds.fault(in: seeded.input) != nil {
+      return .refuse(seeded, .invalidArguments, recorded: seeded.input)
+    }
+    do {
+      return .run(seeded, try Self.decider(for: seeded, appBaseUrl: appBaseUrl))
+    } catch {
+      return .refuse(seeded, .invalidArguments, recorded: seeded.input)
+    }
+  }
+
+  static func refusing(_ request: AbilityRequest, _ code: AbilityRefusal, input: JSON?, on coach: CoachMessage, at moment: Moment)
+    throws(Violation) -> Decision<AbilityOutcome, GymRefusal>
+  {
+    try recording(AbilityCall(callId: request.callId, name: request.name, input: input, outcome: .refused(code)), answering: .refused(code),
+                  plan: Plan(), on: coach, at: moment)
+  }
+
+  // gym Coach §4.2, §6.4: the result as the model reads it, with the tally of what the call served when it served
   // anything, measured before anything commits; past `TOOL_RESULT_BYTES` the call is refused `result-too-large`, its
-  // writes dropped, so no result the phone cannot send is ever written.
-  func answering(_ answer: AbilityAnswer, plan: Plan, on message: CoachMessage, at moment: Moment) throws(Violation) -> Decision<AbilityOutcome, GymRefusal> {
+  // writes dropped, so no result the turn cannot send is ever written.
+  static func answering(_ request: AbilityRequest, _ answer: AbilityAnswer, plan: Plan, on coach: CoachMessage, at moment: Moment)
+    throws(Violation) -> Decision<AbilityOutcome, GymRefusal>
+  {
     var payload = answer.payload
     if !answer.served.isEmpty, case .object(var members) = payload {
       members["read"] = answer.served.tally.json
       payload = .object(members)
     }
     let bytes = payload.jcs
-    guard bytes.count <= CoachRules.maxResultBytes else {
-      return try recording(AbilityCall(callId: request.callId, name: request.name, input: request.input, outcome: .refused(.resultTooLarge)),
-                           answering: .refused(.resultTooLarge), plan: Plan(), on: message, at: moment)
-    }
+    guard bytes.count <= CoachRules.maxResultBytes else { return try refusing(request, .resultTooLarge, input: request.input, on: coach, at: moment) }
     let call = AbilityCall(callId: request.callId, name: request.name, input: request.input, outcome: .ok, created: answer.created,
                            read: .ids(answer.served))
-    return try recording(call, answering: .result(jcs: bytes, sha256: SHA256Hex.of(bytes)), plan: plan, on: message, at: moment)
+    return try recording(call, answering: .result(jcs: bytes, sha256: SHA256Hex.of(bytes)), plan: plan, on: coach, at: moment)
   }
 
   // The call on the Coach message, in the same gesture as the ability's writes (kit §9.3), in the fullest form the
   // message's calls hold (`CoachMessage.recorded`): refused `coach-turn-volume`, writes dropped, when only a bare record
-  // fits the bound; and refused unrecorded, as the message's own bound, when not even that fits.
-  func recording(_ call: AbilityCall, answering outcome: AbilityOutcome, plan: Plan, on message: CoachMessage, at moment: Moment)
+  // fits the bound; and refused unrecorded, as the message's own bound, when not even that fits. Calls hold no U+0000, so
+  // an input that does records without itself. A call run again under a `callId` the message already holds keeps one
+  // record: this run's, holding every id either run created, in the first's place when the gate admitted the first, and
+  // last otherwise, as its ordinal stands. A first record that answered stands when this run was refused, and one the
+  // gate admitted stands when this run's was not, so no admitted call ever gives up its ordinal.
+  static func recording(_ call: AbilityCall, answering outcome: AbilityOutcome, plan: Plan, on coach: CoachMessage, at moment: Moment)
     throws(Violation) -> Decision<AbilityOutcome, GymRefusal>
   {
-    guard let recorded = message.recorded(call) else { return .refuse(GymRefusal(Refused(.tooLarge, subject: message.id.ref, path: .predicted))) }
-    var next = message
-    next.calls.append(recorded)
-    var written = recorded.outcome == call.outcome ? plan : Plan()
+    let found = coach.calls.firstIndex { $0.callId == call.callId }
+    let prior = found.map { coach.calls[$0] }
+    let answered = prior?.outcome == .ok
+    if answered && call.outcome != .ok || prior?.admitted == true && !call.admitted { return .unchanged(outcome) }
+    var others = coach
+    others.calls = coach.calls.enumerated().filter { $0.offset != found }.map(\.element)
+    var created: [RecordRef] = []
+    for ref in (prior?.created ?? []) + call.created where !created.contains(ref) { created.append(ref) }
+    let whole = AbilityCall(callId: call.callId, name: call.name, input: call.input, outcome: call.outcome, created: created, read: call.read)
+    let storable = whole.input?.firstNul(at: Path("input")) == nil ? whole : whole.input(nil)
+    guard let recorded = others.recorded(storable) else { return .refuse(GymRefusal(Refused(.tooLarge, subject: coach.id.ref, path: .predicted))) }
+    let fits = recorded.outcome == storable.outcome
+    if answered && !fits { return .unchanged(.refused(.volume)) }
+    var next = others
+    next.calls.insert(recorded, at: prior?.admitted == true ? found! : others.calls.endIndex)
+    if next.calls == coach.calls && plan.isEmpty { return .unchanged(outcome) }
+    var written = fits ? plan : Plan()
     written.update(try Valid(next, fields: ["calls"], at: moment), fields: ["calls"])
-    return .write(written, recorded.outcome == call.outcome ? outcome : .refused(.volume))
+    return .write(written, fits ? outcome : .refused(.volume))
   }
 
-  // Coach §5 on the phone: G-1 offered, G-2 the seat, the server's own abilities, G-3 the shape at every depth, then the
-  // ability's decider from its input. The server's own codes for a call its input sinks: the gate's G-3 shape
-  // check refuses `invalid-input`; an input past a bound the schema does not state, which the server's tool refuses as
-  // malformed, is `invalid-arguments`; what a rule refuses in deciding is `refused`, or `load-floor` for a target below its
-  // movement's floor.
-  static func gate(_ request: AbilityRequest, seat: Seat, appBaseUrl: String) -> Gate {
-    guard let ability = Catalog.gym.ability(named: request.name), ability.agent != .withheld, ability.declared,
-          !AbilityExecutor.serverRun.contains(request.name) else { return .refuse(.notOffered) }
-    guard ability.admits(seat) else { return .refuse(.seatRequired) }
-    guard JSONSchema(ability.input).fault(in: request.input) == nil else { return .refuse(.invalidInput) }
-    do {
-      return .run(try decider(for: request, appBaseUrl: appBaseUrl))
-    } catch {
-      return .refuse(.invalidArguments)
-    }
-  }
+  // The bounds a provider's strict mode cannot state (gym Coach on the AI service §3, R-11), held by each ability's rule
+  // and refused `invalid-arguments` before any rule reads the store: the shapes `catalog/2` stated, in its own words.
+  static let argumentBounds: [String: JSONSchema] = {
+    let lines: JSON = ["maxItems": 50, "items": ["properties": ["restSeconds": ["minimum": 15, "maximum": 900],
+                                                                "sets": ["maxItems": 20, "items": ["properties": ["reps": ["minimum": 1, "maximum": 100]]]]]]]
+    let ids: JSON = ["maxItems": 50, "uniqueItems": true, "items": ["maxLength": 128]]
+    let position: JSON = ["minimum": .of(RoutineRules.position.min), "maximum": .of(RoutineRules.position.max)]
+    let bounds: [String: JSON] = [
+      "list_sessions": ["properties": ["before": ["minimum": 1, "maximum": JSON(SessionRules.maxInstantMs)],
+                                       "limit": ["minimum": 1, "maximum": JSON(LogRead.maxPage)]]],
+      "get_sessions": ["properties": ["sessionIds": ids]],
+      "get_last_times": ["properties": ["exerciseIds": ids]],
+      "create_exercise": ["properties": ["name": ["maxLength": 240]]],
+      "create_routine": ["properties": ["entries": lines, "name": ["maxLength": 240], "position": position]],
+      "propose_routine_change": ["properties": ["entries": lines, "name": ["maxLength": 240], "summary": ["maxLength": 400]]],
+      "propose_routine_removal": ["properties": ["summary": ["maxLength": 400]]],
+      "propose_workout_change": ["properties": ["entries": lines, "summary": ["maxLength": 400]]],
+    ]
+    return bounds.mapValues(JSONSchema.init)
+  }()
 
   static func decider(for request: AbilityRequest, appBaseUrl: String) throws -> AbilityRun {
     let f = try Fields(request.input)
@@ -173,7 +252,7 @@ public struct RunAbility: Action {
     case "list_exercises": return AbilityRun(CatalogueRead())
     case "list_sessions":
       let beforeId = try f.optionalString("beforeId")
-      guard beforeId == nil || f.json("before") != nil else { throw DecodeError(type: "list_sessions", field: "beforeId", reason: "without before") }
+      guard beforeId == nil || !f.isAbsent("before") else { throw DecodeError(type: "list_sessions", field: "beforeId", reason: "without before") }
       return AbilityRun(LogRead(.sessions(before: try f.optionalInstant("before") ?? Instant(ms: SessionRules.maxInstantMs), beforeId: beforeId ?? "",
                                        limit: min(LogRead.maxPage, try f.optionalInt("limit") ?? LogRead.defaultPage))))
     case "get_session": return AbilityRun(LogRead(.session(try f.ref("sessionId", Session.self), review: try f.bool("review", default: false))))
@@ -227,5 +306,44 @@ public struct RunAbility: Action {
       throw DecodeError(type: E.type, field: field, reason: "not an id the registry admits")
     }
     return ID(RecordID(id))
+  }
+}
+
+// A share the host ran through the Share door (gym Coach on the AI service §4.3), recorded on the Coach message as the
+// executor records a call: the door made the server's record, so the call creates none here.
+public struct RecordShareCall: Action {
+  public struct Loaded {
+    let message: CoachMessage?
+    let own: Bool
+    let moment: Moment
+  }
+
+  let request: AbilityRequest
+  let message: ID<CoachMessage>
+  let outcome: AbilityOutcome
+
+  public init(_ request: AbilityRequest, on message: ID<CoachMessage>, answered outcome: AbilityOutcome) {
+    precondition(AbilityExecutor.serverRun.contains(request.name), "only a share runs through the door")
+    self.request = request
+    self.message = message
+    self.outcome = outcome
+  }
+
+  public var scope: ScopeRef { Gym.scope }
+
+  public func load(_ read: Reader) throws -> Loaded {
+    let coach = try read.repository(CoachMessage.self).find(message, in: .drawn)
+    return Loaded(message: coach, own: try coach?.writersOwn(replica: read.replica, mark: Mark(read)) == true, moment: read.moment)
+  }
+
+  public func decide(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<AbilityOutcome, GymRefusal> {
+    guard let coach = loaded.message, coach.role == .coach else { return .refuse(.gone(message.ref, .predicted)) }
+    guard loaded.own else { return .refuse(.other(Refused(Gym.Codes.messageFinal, subject: message.ref, path: .predicted))) }
+    let ended: AbilityCall.Outcome = switch outcome {
+    case .result: .ok
+    case .refused(let code): .refused(code)
+    }
+    return try RunAbility.recording(AbilityCall(callId: request.callId, name: request.name, input: request.input, outcome: ended),
+                                    answering: outcome, plan: Plan(), on: coach, at: loaded.moment)
   }
 }

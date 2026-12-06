@@ -6,6 +6,13 @@ public struct Profile: Sendable {
     public let description: String
     public let input: JSON
     public let countsAsWrite: Bool
+    // Whether the provider holds the call to its schema; a tool that does not say leaves it to the AI service.
+    public let strict: Bool?
+
+    var wire: JSON {
+      let members: [(String, JSON)] = [("name", .string(name)), ("description", .string(description)), ("input", input)]
+      return .object(.init(uniqueKeysWithValues: members + (strict.map { [("strict", .bool($0))] } ?? [])))
+    }
   }
   public struct Group: Sendable {
     public let name: String
@@ -37,7 +44,7 @@ public struct Profile: Sendable {
     tools = try object.member("tools").asArray().map { value in
       let tool = try value.asObject()
       return Tool(name: try tool.member("name").asString(), description: try tool.member("description").asString(),
-                  input: try tool.member("input"), countsAsWrite: try tool.member("countsAsWrite").asBool())
+                  input: try tool.member("input"), countsAsWrite: try tool.member("countsAsWrite").asBool(), strict: try tool["strict"]?.asBool())
     }
     groups = try object.member("groups").asArray().map { value in
       let group = try value.asObject()
@@ -74,8 +81,7 @@ public struct Profile: Sendable {
     let output = try object.member("output").asObject()
     return .object(.init(uniqueKeysWithValues: [
       ("model", try object.member("model")), ("system", try object.member("system")),
-      ("tools", .array(tools.map { tool in .object(.init(uniqueKeysWithValues: [
-        ("name", .string(tool.name)), ("description", .string(tool.description)), ("input", tool.input)])) })),
+      ("tools", .array(tools.map(\.wire))),
       ("messages", .array(messages)), ("effort", try object.member("effort")), ("cache", .bool(true)),
       ("output", .object(.init(uniqueKeysWithValues: [("maxTokens", try output.member("maxTokens")),
         ("minTokens", try output.member("minTokens")), ("schema", .null)]))),

@@ -40,12 +40,21 @@ extension JSON {
 
   // The engine refuses U+0000 in every string it sends (engine §7.1 step 7): the path of the first such string, members
   // in key order, items in order.
-  func firstNul(at path: Path) -> Path? {
+  public func firstNul(at path: Path) -> Path? {
     switch self {
     case .string(let text): return text.unicodeScalars.contains("\u{0}") ? path : nil
     case .array(let items): return items.enumerated().lazy.compactMap { $0.element.firstNul(at: path + $0.offset) }.first
     case .object(let members): return members.members.lazy.compactMap { $0.value.firstNul(at: path + $0.key) }.first
     default: return nil
+    }
+  }
+
+  // How many containers nest here: what a parser counts against its depth bound.
+  public var depth: Int {
+    switch self {
+    case .array(let items): 1 + (items.map(\.depth).max() ?? 0)
+    case .object(let members): 1 + (members.members.map(\.value.depth).max() ?? 0)
+    default: 0
     }
   }
 }
@@ -164,7 +173,7 @@ public struct TextSpec: ValueSpec {
 
 public struct NumberSpec: ValueSpec {
   public let path: String
-  let min: Double?
+  public let min: Double?
   public let max: Double?
   let integer: Bool
   let quantum: Quantum?

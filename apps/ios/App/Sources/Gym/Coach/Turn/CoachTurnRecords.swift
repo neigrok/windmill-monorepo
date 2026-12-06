@@ -6,7 +6,7 @@ import SyncCore
 import SyncSchema
 
 // What a turn keeps and reads on this phone beside the domain's turn writes and the executor: the pictures a message keeps
-// on this phone (Coach §9.3, `CoachPictureRow` in Sources/Coach), and the pure reads the driver and the room take over a
+// on this phone (Coach §9.3, `CoachPictureRow` in Sources/Coach), and the pure reads the turn host and the room take over a
 // conversation's messages.
 
 struct KeepPicture: Action {
@@ -31,11 +31,11 @@ nonisolated extension Array where Element == CoachMessage {
     sorted { ($0.at, $0.role == .coach ? 1 : 0, $0.id) < ($1.at, $1.role == .coach ? 1 : 0, $1.id) }
   }
 
-  // Coach §4.1 step 4: the newest completed turns, each a lifter message and the Coach answer that completed it, within
-  // the turn and byte bounds, oldest first; the turn being opened is not among them.
-  func history(before turn: ID<CoachMessage>, turns: Int = CoachTurnBounds.contextTurns, bytes: Int = CoachTurnBounds.contextBytes) -> [TurnOpenRequest.Line] {
+  // gym Coach on the AI service §4.1: the newest completed turns, each a lifter message and the Coach answer that completed
+  // it, within the turn and byte bounds, oldest first; the turn being opened is not among them.
+  func history(before turn: ID<CoachMessage>, turns: Int = CoachTurnBounds.contextTurns, bytes: Int = CoachTurnBounds.contextBytes) -> [CoachMessage] {
     let ordered = inOrder
-    var lines: [TurnOpenRequest.Line] = []
+    var lines: [CoachMessage] = []
     var used = 0, taken = 0
     for (index, answer) in ordered.enumerated().reversed() {
       guard answer.role == .coach, answer.id != turn, answer.state == .completed, index > 0 else { continue }
@@ -43,7 +43,7 @@ nonisolated extension Array where Element == CoachMessage {
       guard question.role == .lifter else { continue }
       let cost = question.text.utf8.count + answer.text.utf8.count
       guard taken < turns, used + cost <= bytes else { break }
-      lines.insert(contentsOf: [TurnOpenRequest.Line(role: .lifter, text: question.text), TurnOpenRequest.Line(role: .coach, text: answer.text)], at: 0)
+      lines.insert(contentsOf: [question, answer], at: 0)
       used += cost; taken += 1
     }
     return lines
@@ -77,5 +77,4 @@ nonisolated enum CoachTurnBounds {
   static let modelPictureEdge = CoachPhotoPreparation.modelEdge
   static let modelPictureBytes = CoachPhotoPreparation.modelBytes
   static let textCoalescing = Duration.milliseconds(250)
-  static let contextReads = ["list_sessions", "list_notes", "list_exercises", "list_routines"]
 }

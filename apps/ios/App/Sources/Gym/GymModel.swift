@@ -9,13 +9,6 @@ import SyncEngine
 import SyncSchema
 import SyncStore
 
-// How long the room waits on Coach before it asks again.
-nonisolated struct GymWaits {
-  // The unit Coach paces itself in: a poll backs off from one beat to sixteen, a dropped stream reconnects after two,
-  // four, then eight, and a signed-out question is checked every beat.
-  var coachBeat = Duration.seconds(1)
-}
-
 // A message the room takes down once its cause clears. A slot's cause is read from its words, so no write can part them.
 enum MessageCause: CaseIterable {
   case unreadable, rackUnchanged, orderUnread, coachOffline
@@ -41,8 +34,9 @@ final class GymModel {
   let runtime: AppRuntime?
   let telemetry: any Telemetry
   let rest: GymRESTClient
-  // The phone's Coach turns (Coach §4), driven for the room over the engine runtime; none without one.
-  let coachTurns: CoachTurnDriver?
+  // The phone's Coach (gym Coach on the AI service §4), run for the room on the Coach engine over the engine runtime; none
+  // without one, or where the app carries no words for its model.
+  @ObservationIgnored var coach: GymCoach?
   // The locale its dates are drawn in: the app's, read anew each time, unless a test fixes one.
   var locale: Locale { fixedLocale ?? .app }
   let fixedLocale: Locale?
@@ -103,11 +97,13 @@ final class GymModel {
   @ObservationIgnored var awaitedRecoveries: [ID<Session>: RecoveryAction] = [:]
 
   init(runner: ActionRunner, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), locale: Locale? = nil, rest: GymRESTClient? = nil,
-       phone: UserDefaults? = nil, waits: GymWaits = GymWaits(), coachWire: CoachTurnWire? = nil) {
+       phone: UserDefaults? = nil, coach: ((GymModel, AppRuntime) throws -> GymCoach)? = nil) {
     self.runner = runner; self.runtime = runtime; self.telemetry = telemetry; self.fixedLocale = locale; self.phone = phone
     self.rest = rest ?? GymRESTClient(runtime: runtime, telemetry: telemetry)
-    coachTurns = runtime.map { CoachTurnDriver(runner: runner, runtime: $0, wire: coachWire ?? CoachFixture.turnWire($0), telemetry: telemetry, beat: waits.coachBeat) }
     runtime?.gymBinding.gym = self
+    if let runtime {
+      do { self.coach = try (coach ?? { try GymCoach.make(gym: $0, runtime: $1) })(self, runtime) } catch { telemetry.failure("gym_coach_turn", kind: "unexpected") }
+    }
     refresh()
   }
 
@@ -184,7 +180,7 @@ final class GymModel {
     } catch { failRead(error); return }
     observationGeneration += 1
     observeScopes(observationGeneration)
-    coachTurns?.start()
+    coach?.start()
     let events = runtime.engine.events()
     observationTask = Task { [weak self] in
       for await _ in events {
@@ -224,7 +220,7 @@ final class GymModel {
   }
 
   func stop() {
-    observationGeneration += 1; scopeViews = []; coachTurns?.stop()
+    observationGeneration += 1; scopeViews = []
     observationTask?.cancel(); observationTask = nil; clockTask?.cancel(); clockTask = nil; rest.cancel()
   }
 
@@ -460,7 +456,7 @@ final class GymModel {
       guard (200..<300).contains(response.statusCode) else {
         kind = "http"
         let refusal = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-        expectedRefusal = ExpectedStatuses.contains(response.statusCode) || refusal["code"] as? String == "ask-busy" ||
+        expectedRefusal = ExpectedStatuses.contains(response.statusCode) ||
           (response.statusCode == 503 && AiAllowance.refusalCodes.contains(refusal["code"] as? String ?? ""))
         let message = refusal["error"] as? String ?? String(localized: "Gym could not complete this request. Try again.")
         let detail = refusal["detail"] as? String ?? ""

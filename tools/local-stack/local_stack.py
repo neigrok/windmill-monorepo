@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-# The local stack a phone's or a browser's suite runs against (tools/coach-e2e/room_stack.py, tools/talk-e2e/talk_stack.py,
-# tools/talk-e2e/web_talk_stack.py): throwaway databases on the local Postgres socket in /tmp, on the port PGPORT names or
-# 5432, the C++ backend signing passes with the published development key, the Rust AI
-# service with its provider on loopback, and one origin in front of both through which every byte of the phone passes. A
-# stack starts only on ports no one holds, stops only the processes it started, drops and creates the databases of its
-# prefix, and removes them, its session file and its holds when it closes, on its own end or on TERM, INT or HUP; it
-# never reads a provider credential and never calls a provider.
+# The local stack a phone's or a browser's suite runs against (tools/coach-e2e/room_stack.py,
+# tools/coach-e2e/gym_stack.py, tools/talk-e2e/talk_stack.py, tools/talk-e2e/web_talk_stack.py): throwaway databases on
+# the local Postgres socket in /tmp, on the port PGPORT names or 5432, the C++ backend signing passes with the published
+# development key, the Rust AI service with its provider on loopback, and one origin in front of both through which
+# every byte of the phone passes. A stack starts only on ports no one holds, stops only the processes it started, drops
+# and creates the databases of its prefix, and removes them, its session file and its holds when it closes, on its own
+# end or on TERM, INT or HUP; it never reads a provider credential and never calls a provider.
 import base64
 import getpass
 import hashlib

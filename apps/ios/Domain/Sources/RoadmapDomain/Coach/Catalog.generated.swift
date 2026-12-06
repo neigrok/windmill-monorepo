@@ -8,7 +8,9 @@ extension Catalog {
 
   static let roadmapAbilities: [Ability] = [
     Ability(
-      name: "get_tree", kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
+      name: "get_tree",
+      description: "A page of one roadmap. The first page opens with `tree`: its title, its kinds, its guide and how many steps it has. Then come its steps, each after the steps it follows; a step on a loop, or after one, comes last. A step whose state is unknown waits on a roadmap this device has not finished bringing. An answer goes on at `nextCursor`, and a step too long for one page comes in parts, `part` of `parts`, whose texts and lists join in order.",
+      kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "read the roadmap",
       input: [
         "additionalProperties": false,
@@ -118,7 +120,9 @@ extension Catalog {
         "type": "object",
       ]),
     Ability(
-      name: "get_nodes", kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
+      name: "get_nodes",
+      description: "Steps of one roadmap by exact id, in the order asked. An id asked twice, or one the roadmap does not hold, refuses the call. A step deleted where it can still be brought back with Undo is not there. An answer goes on at `nextCursor`, and a step too long for one page comes in parts, `part` of `parts`.",
+      kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "read some steps",
       input: [
         "additionalProperties": false,
@@ -203,7 +207,9 @@ extension Catalog {
         "type": "object",
       ]),
     Ability(
-      name: "find_nodes", kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
+      name: "find_nodes",
+      description: "Steps of one roadmap that match every filter sent: a kind, a state, a text; with a text, the best match first. A kind the roadmap does not have matches nothing. `state: \"available\"` is the frontier, the steps that can be worked on now. A step whose state is unknown, because it waits on a roadmap this device has not finished bringing, matches no state. An answer goes on at `nextCursor`.",
+      kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "searched the roadmap",
       input: [
         "additionalProperties": false,
@@ -293,7 +299,9 @@ extension Catalog {
         "type": "object",
       ]),
     Ability(
-      name: "get_progress", kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
+      name: "get_progress",
+      description: "The steps of one roadmap marked complete, each `{id, at}`: `at` is the date this device holds of the completion, or null where it holds none, as for a step done before dates were kept. An answer goes on at `nextCursor`.",
+      kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "read the progress",
       input: [
         "additionalProperties": false,
@@ -327,7 +335,9 @@ extension Catalog {
         "type": "object",
       ]),
     Ability(
-      name: "get_diagnostics", kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
+      name: "get_diagnostics",
+      description: "What is wrong with one roadmap's graph: `cycles`, `dangling` links to steps that are missing, `selfEdges`, and `smells`; and, on a roadmap of the person's own, `treeLoops`, steps whose roadmaps lead back to this one, and `danglingPointers`, steps that open a roadmap that is gone. Each list holds its first 50, and `\u{2026}Omitted` counts the rest. Loops among the roadmaps steps open are found among the roadmaps this device holds. An answer goes on at `nextCursor`.",
+      kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "checked the roadmap for problems",
       input: [
         "additionalProperties": false,
@@ -431,7 +441,9 @@ extension Catalog {
         "type": "object",
       ]),
     Ability(
-      name: "list_trees", kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
+      name: "list_trees",
+      description: "One row for each roadmap the person owns, newest first: `{id, title, counts, frontier, lastCompletedAt}`, with `counts` its steps by state, `frontier` the titles of its available steps, and `lastCompletedAt` the date of its newest completion, or null. A roadmap this device has not finished bringing has its `counts` and `frontier` null. An answer goes on at `nextCursor`.",
+      kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "read your roadmaps",
       input: [
         "additionalProperties": false,
@@ -483,7 +495,9 @@ extension Catalog {
         "type": "object",
       ]),
     Ability(
-      name: "set_progress", kind: .change, agent: .runs, seats: .any, declared: true, strict: false,
+      name: "set_progress",
+      description: "Mark one step done (`complete`) or not done (`none`). A step that opens a roadmap is complete when that roadmap is, and takes no mark.",
+      kind: .change, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "marked a step",
       input: [
         "additionalProperties": false,
@@ -497,7 +511,9 @@ extension Catalog {
       ],
       result: ["additionalProperties": false, "properties": [:], "required": [], "type": "object"]),
     Ability(
-      name: "update_node", kind: .change, agent: .runs, seats: .any, declared: true, strict: false,
+      name: "update_node",
+      description: "Change one step: its title, its description, its web links, or its checklist, naming at least one. A description or web links sent replace the step's whole value, so to add one web link send every link the step is to carry; what is left out stays. `subtasks` are new items added to the end of the step's checklist, the person's own; an item there is never edited, checked or removed.",
+      kind: .change, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "changed a step",
       input: [
         "additionalProperties": false,
@@ -527,7 +543,9 @@ extension Catalog {
       ],
       result: ["additionalProperties": false, "properties": [:], "required": [], "type": "object"]),
     Ability(
-      name: "create_node", kind: .add, agent: .runs, seats: .any, declared: true, strict: false,
+      name: "create_node",
+      description: "Add one step to a roadmap, after the prerequisites named, and answer its new id.",
+      kind: .add, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "added a step",
       input: [
         "additionalProperties": false,
@@ -555,7 +573,9 @@ extension Catalog {
         "type": "object",
       ]),
     Ability(
-      name: "connect", kind: .add, agent: .runs, seats: .any, declared: true, strict: false,
+      name: "connect",
+      description: "Add one link between two steps of a roadmap: the step `nodeId` comes to wait on `prerequisiteId`. A link that would close a loop is refused.",
+      kind: .add, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "linked two steps",
       input: [
         "additionalProperties": false,
@@ -569,7 +589,9 @@ extension Catalog {
       ],
       result: ["additionalProperties": false, "properties": [:], "required": [], "type": "object"]),
     Ability(
-      name: "propose_roadmap_change", kind: .change, agent: .proposes, seats: .any, declared: true, strict: false,
+      name: "propose_roadmap_change",
+      description: "Propose one to 100 changes to one roadmap. Nothing is written until the person reviews the proposal and applies it, and a newer proposal replaces the one waiting on this roadmap. Changes apply in order. A field that names a step or a kind takes its id, or the `ref` an earlier change gave a new one. Each op takes exactly these fields:\u{A}add_step: required ref, label; optional description, kind, prerequisites, links. Without kind the step takes terracotta.\u{A}remove_step: required nodeId; optional none. The steps after it follow its own prerequisites.\u{A}rename: required nodeId, label; optional none.\u{A}describe: required nodeId; optional description, links. Send at least one; each replaces the step's whole value, so to add one web link send every link it is to carry.\u{A}set_kind: required nodeId, kind; optional none.\u{A}connect: required nodeId, prerequisiteId; optional none. The step nodeId comes to wait on prerequisiteId.\u{A}disconnect: required nodeId, prerequisiteId; optional none. The step nodeId stops waiting on prerequisiteId.\u{A}merge: required nodeId, removeId; optional label, description. removeId folds into nodeId, which keeps its mark and web links: the prerequisite links into and out of removeId move to nodeId, and removeId's web links go with it.\u{A}split: required nodeId, parts; optional none. Two or more parts, each with a ref and a label and, if wanted, a description, a kind and links. Each part follows the old step's prerequisites, precedes what it unlocked, and takes its mark and, unless it names one, its kind.\u{A}set_progress: required nodeId, status; optional none.\u{A}add_kind: required ref, label, hue; optional description. A hue another kind wears is refused.\u{A}rename_kind: required kind, label; optional none.\u{A}recolor_kind: required kind, hue; optional none. The steps that wear its hue take the new one. A hue another kind wears is refused, so two kinds cannot swap hues.\u{A}The answer names each step the proposal removes, with what it holds.",
+      kind: .change, agent: .proposes, seats: .any, declared: true, strict: false,
       phrase: "wrote a proposal for your roadmap",
       input: [
         "additionalProperties": false,
@@ -697,7 +719,9 @@ extension Catalog {
         "type": "object",
       ]),
     Ability(
-      name: "draft_step", kind: .add, agent: .drafts, seats: .any, declared: true, strict: false,
+      name: "draft_step",
+      description: "Fill the draft of the New step form the person is asking from, which the context gives: a step they are writing and have not created. Name only the fields to set: a field left out keeps what the draft holds, which the person may have typed, and a list sent replaces the draft's whole, empty to clear it. The call is taken whole or refused whole. Nothing is created: the person reviews the form and taps Create. Here `opens` are steps, each of which comes to follow this one. Answers the fields it changed.",
+      kind: .add, agent: .drafts, seats: .any, declared: true, strict: false,
       phrase: "filled the step's draft",
       input: [
         "additionalProperties": false,

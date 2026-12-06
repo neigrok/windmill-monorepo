@@ -6,10 +6,10 @@ them.
 
 ## §0 Status and scope
 
-**Status:** Specified, and approved by the owner on 2026-11-15. Of what it changes, the words of §3 and the `catalog/3` file are written, and the server is on `catalog/3`: MCP lists its schemas, a `catalog/3` turn opens beside `catalog/1` and `catalog/2`, and the server executor claims `abilities-3/`. The web's Coach records and replica executor (`web/src/products/gym/domain/coach/`) are written, and the web's room runs its turn in the browser on them (`web/src/products/gym/coach/`); the server's web Coach is no longer called from the web. Android's Coach runs on the device: its turn on the Kotlin engine with gym's host and profile (`apps/android/gym/.../coach/turn/`), its executor on `catalog/3` claiming `abilities-3/`. Elsewhere gym Coach runs on the server in two forms.
-[Phone-hosted Coach abilities](mobile/gym_coach.md) is what the iPhone, and Android builds released before its move, speak: the server
+**Status:** Specified, and approved by the owner on 2026-11-15. Of what it changes, the words of §3 and the `catalog/3` file are written, and the server is on `catalog/3`: MCP lists its schemas, a `catalog/3` turn opens beside `catalog/1` and `catalog/2`, and the server executor claims `abilities-3/`. The web's Coach records and replica executor (`web/src/products/gym/domain/coach/`) are written, and the web's room runs its turn in the browser on them (`web/src/products/gym/coach/`); the server's web Coach is no longer called from the web. Android's Coach runs on the device: its turn on the Kotlin engine with gym's host and profile (`apps/android/gym/.../coach/turn/`), its executor on `catalog/3` claiming `abilities-3/`. The iPhone's Coach runs on the device too: its turn on the Swift engine (`apps/ios/Agent`) with gym's host and profile (`apps/ios/App/Sources/Gym/Coach/Turn/`), its executor on `catalog/3` claiming `abilities-3/`. Gym Coach still runs on the server in two forms.
+[Phone-hosted Coach abilities](mobile/gym_coach.md) is what iPhone and Android builds released before their move speak: the server
 runs the loop and the phone runs the abilities. The [Coach conversation contract](../gym-coach-contract.md)
-is what the web speaks: the server runs everything. Both are metered by the backend's ledger
+is the server's web Coach, which no client calls any more: the server runs everything. Both are metered by the backend's ledger
 ([USD AI allowances](../../backend/AI_ALLOWANCES.md)). This document says how gym Coach's turn moves
 onto the device on all three surfaces, with each model round made by the
 [AI service](ai-service.md). The build order lives in the Gym Coach roadmap tree, which the dogfood
@@ -82,15 +82,15 @@ What gym gives the engine, for each seat. Its name is `gym.coach` and its versio
   - the sentence the model reads beside each refusal code of the gate, but `invalid-input`, whose
     sentence is the violation the check found.
 
-  The backend embeds the same files, so the server's Coach reads them too; Android and the web
-  carry them, and the iPhone does not yet. The three sentences of the server's turn wire that name
+  The backend embeds the same files, so the server's Coach reads them too; Android, the web and
+  the iPhone carry them. The three sentences of the server's turn wire that name
   the phone stay in the server (§9). A person can read the words in the app; they hold no secret.
   (R-8)
 - **The catalog** is `catalog/3`, `packages/api-contract/gym/catalog-3.json` (below), with its
   corpora in `abilities-3/`. It stands beside `catalog/2`'s `catalog.json` and `abilities/` until
   those are deleted (§9). The model
-  reads each ability's `description` from the copy the app ships, so the iPhone's generated catalog
-  carries it, which it does not today.
+  reads each ability's `description` from the copy the app ships, so each generated catalog carries
+  it.
 - **The limits** are those of [phone-hosted Coach abilities](mobile/gym_coach.md) Appendix A:
   `MAX_MODEL_CALLS` 8 and `MAX_ABILITY_CALLS` 12. The write cap is its `MAX_ADDS`, 6, and counts the
   abilities whose class is `add`.
@@ -393,19 +393,6 @@ Reading the backend, the two phone apps, the web and the AI service as built aga
 on 2026-11-15 found these gaps. Each is work of this build.
 
 - `catalog/2` breaks the provider's strict mode, which the AI service sends a tool in unless told otherwise (§3).
-- The AI service has no door that holds a picture between calls (R-12).
-- The iPhone's generated catalog drops each ability's `description`, and the iPhone does not carry
-  the words the model reads (§3).
-- The iPhone keeps its turn in the app target; it has no engine module that names no product.
-  Android's `:agent` is one, and gym's Coach runs its turn on it.
-- The registry declares `runningRound`: each surface's turn host writes it at every round and clears
-  it with `runningTurn` (m2–m4). Android's and the web's hosts do. The iPhone's domain holds the
-  writes (`GymDomain/Coach/Turn.swift`: `BeginRound`, `RecoverMark`, and every clear of the mark); no
-  iPhone host calls them yet.
-- The server's gate applies rules G-4 to G-7 that the iPhone does not; each moves into the device.
-  Android applies them: the engine's gate holds G-4 to G-6 and its executor seeds G-7's ids.
-- The iPhone does not handle a sign-in that rebinds the signed-out replica or one waiting on its
-  decision, which Android does; the engine's rule for a seat change must hold on both.
 - A web bundle from before the cutover that a browser still holds does not read
   `client-update-required`, and nothing tells it to reload.
 

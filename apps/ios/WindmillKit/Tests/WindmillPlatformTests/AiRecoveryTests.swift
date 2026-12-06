@@ -118,24 +118,28 @@ import SyncCore
     }
   }
 
-  @Test func aPassProxyFailureIsQuietAndRetriesOnlyAfterTextDispatch() async throws {
+  // A 5xx from the pass door that names no refusal, a proxy's page in front of it, is that door failing: it is reported and
+  // answered `proxy-5xx`, which gives the turn back before a round was sent and is asked again once one was.
+  @Test(arguments: [(503, "unavailable"), (502, "<html><body>Bad Gateway</body></html>")])
+  func aPassProxyFailureIsReportedAndRetriesOnlyAfterTextDispatch(status: Int, page: String) async throws {
     let profile = try AiPolicyTests.profile()
     for dispatched in [false, true] {
       let clock = PolicyClock()
       let diagnostics = PolicyDiagnostics()
-      let proxy = AiResponse(status: 503, contentType: "text/html", bytes: AsyncThrowingStream { $0.yield(Array("unavailable".utf8)); $0.finish() })
+      let proxy = AiResponse(status: status, contentType: "text/html", bytes: AsyncThrowingStream { $0.yield(Array(page.utf8)); $0.finish() })
       let prefix: [Result<AiResponse, AiTransportFailure>] = dispatched ? [.success(ValidationTransport.pass()), .failure(.offline)] : []
       let transport = RecoveryTransport(prefix + [.success(proxy), .success(ValidationTransport.pass()), .success(Self.completed())])
       if dispatched { transport.beforeResponse = { count in if count == 2 { clock.nowMs = 540_001 } } }
       let client = ServiceAiClient(transport: transport, clock: clock, diagnostics: diagnostics, credentials: { _ in AiCredentials() })
       var events: [String] = []
+      var failed: [String?] = []
       do {
         try await client.call(id: String(repeating: "A", count: 22), request: [:], profile: profile, seat: Seat(kind: .anon, key: "seat"), pictures: []) { events.append($0.name) }
-        #expect(dispatched)
-      } catch let failure as AiFailure { #expect(!dispatched); #expect(failure.code == nil); #expect(failure.admission == .none) }
+      } catch let failure as AiFailure { failed = [failure.source.rawValue, failure.code, "\(failure.admission)"] }
+      #expect(failed == (dispatched ? [] : ["pass", "proxy-5xx", "none"]))
       #expect(events == (dispatched ? ["ended"] : []))
       #expect(transport.requests.map(\.method) == (dispatched ? ["POST", "PUT", "POST", "POST", "PUT"] : ["POST"]))
-      #expect(diagnostics.failures == [])
+      #expect(diagnostics.reports == ["ai-pass/proxy-5xx"])
     }
   }
 

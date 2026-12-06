@@ -10,6 +10,7 @@ import Testing
 // and the executor recording every call on the Coach message in the one gesture that commits the call's writes (Coach §4.3 step 2).
 struct CoachConversationTests {
   static let now = Instant(ms: 1_800_000_000_000)
+  static let page: JSON = ["before": .null, "beforeId": .null, "limit": 20]
 
   static func phone() -> Harness {
     Harness(registry: SyncSchema.registry, start: now)
@@ -158,6 +159,54 @@ struct CoachConversationTests {
     #expect(ended.state == .completed && ended.text == "On it." && ended.calls.map(\.callId) == ["call-1"])
   }
 
+  // Coach engine §5: the mark lets go of a turn only by its end. A question asked while the mark still names a turn its
+  // writer has not ended ends that turn `interrupted`, keeping its text and its round's row gone, in the open's own
+  // transaction; a mark naming a turn that ended, or another replica's, is replaced and its turn left as it stands.
+  @Test func aQuestionWhileTheMarkNamesARunningTurnEndsThatTurnFirst() throws {
+    let a = Self.phone()
+    let left = try Self.open(a)
+    #expect(committed(try a.runner.run(StreamTurnText(message: left.coach, text: "Half"))) != nil)
+    #expect(committed(try a.runner.run(BeginRound(message: left.coach, callId: String(repeating: "A", count: 22), bytesBefore: 4))) != nil)
+    let next = try Self.open(a, "And now?")
+    let interrupted = try Self.coachMessage(a, left)
+    #expect(interrupted.state == .interrupted && interrupted.text == "Half" && interrupted.receipt == ["read": ["sets": 0, "sessions": 0, "weeks": 0], "results": []])
+    #expect(try a.runner.read(Gym.scope) { [try $0.device(Mark.turnKey), try $0.device(Mark.roundKey)] } == [next.coach.json, nil])
+    #expect(try Self.coachMessage(a, next).state == .running)
+
+    #expect(committed(try a.runner.run(EndTurn(next.coach, state: .completed, text: "Done."))) != nil)
+    let b = a.device()
+    a.sync()
+    let theirs = try #require(committed(try b.runner.run(OpenTurn(question: "From the other phone"))))
+    _ = try Self.open(a, "Once more")
+    #expect(try Self.coachMessage(a, next).state == .completed)
+    b.sync(); a.sync()
+    #expect(try b.runner.read(Gym.scope) { try $0.device(Mark.turnKey) } == theirs.coach.json)
+    #expect(try a.stored(CoachMessage.self).first { $0.id == theirs.coach }?.state == .running)
+    #expect(try a.notices(GymRefusal.self).isEmpty && b.notices(GymRefusal.self).isEmpty)
+  }
+
+  // Coach engine §5, a turn nobody ends: another device ends a running Coach message no write has reached for thirty
+  // minutes by the server's clock, writing `interrupted` and nothing else; a millisecond short changes nothing, and the
+  // writer's own mark keeps the message its own to end.
+  @Test func aTurnNoWriteHasReachedForThirtyMinutesIsEndedByAnotherDevice() throws {
+    let a = Self.phone()
+    let turn = try Self.open(a)
+    #expect(committed(try a.runner.run(StreamTurnText(message: turn.coach, text: "Half"))) != nil)
+    let b = a.device()
+    a.sync()
+    let changedAt = try #require(try b.runner.read(Gym.scope) { try $0.confirmed(CoachMessage.self, turn.coach)?.ru })
+    #expect(unchanged(try b.runner.run(InterruptStaleTurn(turn.coach, serverNow: changedAt + InterruptStaleTurn.turnStaleMs - 1))) == false)
+    #expect(unchanged(try a.runner.run(InterruptStaleTurn(turn.coach, serverNow: changedAt + InterruptStaleTurn.turnStaleMs))) == false)
+    #expect(committed(try b.runner.run(InterruptStaleTurn(turn.coach, serverNow: changedAt + InterruptStaleTurn.turnStaleMs))) == true)
+    b.sync()
+    for phone in [a, b] {
+      let ended = try Self.coachMessage(phone, turn)
+      #expect(ended.state == .interrupted && ended.text == "Half" && ended.receipt == nil)
+    }
+    #expect(unchanged(try b.runner.run(InterruptStaleTurn(turn.coach, serverNow: changedAt + 2 * InterruptStaleTurn.turnStaleMs))) == false)
+    #expect(try a.notices(GymRefusal.self).isEmpty && b.notices(GymRefusal.self).isEmpty)
+  }
+
   @Test func aQuestionPastTheBoundOrBlankIsRefused() throws {
     let a = Self.phone()
     let long = String(repeating: "x", count: CoachRules.maxQuestionBytes + 1)
@@ -170,25 +219,20 @@ struct CoachConversationTests {
     #expect(try a.stored(CoachMessage.self).first { $0.id == photo.lifter }?.pictures == [picture])
   }
 
+  // The write lands under the id its turn seeds, whatever the model named (G-7), in one gesture with its record.
   @Test func aWriteAndItsRecordLandInOneGesture() throws {
     let a = Self.phone()
     let turn = try Self.open(a)
-    let input: JSON = ["id": "tn7Qm2Kx9Lp4Wz8R-2", "name": "Cable fly", "pattern": "isolation", "equipment": "cable"]
+    let id = "\(turn.coach.record.string!)-1"
+    let input: JSON = ["id": "x", "name": "Cable fly", "pattern": "isolation", "equipment": "cable", "stepKg": .null]
     let outcome = try Self.executor(a).run(Self.request("create_exercise", input), on: turn.coach, seat: .bound)
-    let receipt = try #require(outcome.receipt)
-    #expect(receipt.ids.count == 2)
-    let expected: JSON = ["custom": true, "equipment": "cable", "id": "tn7Qm2Kx9Lp4Wz8R-2", "name": "Cable fly", "pattern": "isolation", "stepKg": 2.5]
+    #expect(try #require(outcome.receipt).ids == [RecordID(id), turn.coach.record])
+    let expected: JSON = ["custom": true, "equipment": "cable", "id": .string(id), "name": "Cable fly", "pattern": "isolation", "stepKg": 2.5]
     #expect(committed(outcome) == .result(jcs: expected.jcs, sha256: SHA256Hex.of(expected.jcs)))
-    #expect(try a.stored(Exercise.self).map(\.id) == [ID("tn7Qm2Kx9Lp4Wz8R-2")])
-    let calls = try Self.coachMessage(a, turn).calls
-    #expect(calls == [AbilityCall(callId: "call-1", name: "create_exercise", input: input, outcome: .ok,
-                                  created: [RecordRef(type: Exercise.type, id: "tn7Qm2Kx9Lp4Wz8R-2")])])
-
-    let replay = try Self.executor(a).run(Self.request("create_exercise", input, callId: "call-2"), on: turn.coach, seat: .bound)
-    #expect(committed(replay) == committed(outcome))
-    #expect(try #require(replay.receipt).ids.count == 1)
-    #expect(try a.stored(Exercise.self).count == 1)
-    #expect(try Self.coachMessage(a, turn).calls.map(\.callId) == ["call-1", "call-2"])
+    #expect(try a.stored(Exercise.self).map(\.id) == [ID(RecordID(id))])
+    let named: JSON = ["id": .string(id), "name": "Cable fly", "pattern": "isolation", "equipment": "cable", "stepKg": .null]
+    #expect(try Self.coachMessage(a, turn).calls == [AbilityCall(callId: "call-1", name: "create_exercise", input: named, outcome: .ok,
+                                                                 created: [RecordRef(type: Exercise.type, id: RecordID(id))])])
     a.sync()
     #expect(try a.notices(GymRefusal.self).isEmpty)
     #expect(a.server.rows(Gym.scope, of: "acct-1").contains { $0.key.type == Exercise.type })
@@ -201,14 +245,13 @@ struct CoachConversationTests {
     let gone = try executor.run(Self.request("last_time", ["exerciseId": "no-such-movement"]), on: turn.coach, seat: .bound)
     #expect(committed(gone) == .refused(.refused))
     #expect(try #require(gone.receipt).ids.count == 1)
-    let malformed = try executor.run(Self.request("get_sessions", ["sessionIds": ["a", "a"]], callId: "call-2"), on: turn.coach, seat: .bound)
+    let malformed = try executor.run(Self.request("get_sessions", ["sessionIds": ["a"]], callId: "call-2"), on: turn.coach, seat: .bound)
     #expect(committed(malformed) == .refused(.invalidInput))
     let withheld = try executor.run(Self.request("log_set", [:], callId: "call-3"), on: turn.coach, seat: .bound)
     #expect(committed(withheld) == .refused(.notOffered))
     let share = try executor.run(Self.request("share_session", ["sessionId": "sesAAAAAAAAAAAA1"], callId: "call-4"), on: turn.coach, seat: .bound)
     #expect(committed(share) == .refused(.notOffered))
-    let note = try executor.run(Self.request("save_note", ["id": "tn7Qm2Kx9Lp4Wz8R-4", "title": "Tone", "body": "Blunt."], callId: "call-5"),
-                                on: turn.coach, seat: .anon)
+    let note = try executor.run(Self.request("save_note", ["id": "x", "title": "Tone", "body": "Blunt."], callId: "call-5"), on: turn.coach, seat: .anon)
     #expect(committed(note) == .refused(.seatRequired))
     #expect(try a.stored(Note.self).isEmpty)
     let calls = try Self.coachMessage(a, turn).calls
@@ -225,19 +268,19 @@ struct CoachConversationTests {
     let turn = try Self.open(a)
     let executor = Self.executor(a)
     _ = try #require(committed(try executor.run(Self.request("list_exercises", [:]), on: turn.coach, seat: .bound)))
-    let note = try executor.run(Self.request("save_note", ["id": "tn7Qm2Kx9Lp4Wz8R-4", "title": "Tone", "body": "Blunt."], callId: "call-2"),
-                                on: turn.coach, seat: .bound)
-    let saved: JSON = ["saved": true, "note": ["id": "tn7Qm2Kx9Lp4Wz8R-4", "position": 0, "title": "Tone", "body": "Blunt."]]
+    let note = try executor.run(Self.request("save_note", ["id": "x", "title": "Tone", "body": "Blunt."], callId: "call-2"), on: turn.coach, seat: .bound)
+    let id = JSON.string("\(turn.coach.record.string!)-1")
+    let saved: JSON = ["saved": true, "note": ["id": id, "position": 0, "title": "Tone", "body": "Blunt."]]
     #expect(committed(note) == .result(jcs: saved.jcs, sha256: SHA256Hex.of(saved.jcs)))
-    _ = try #require(committed(try executor.run(Self.request("list_sessions", [:], callId: "call-3"), on: turn.coach, seat: .bound)))
-    _ = try #require(committed(try executor.run(Self.request("list_sessions", [:], callId: "call-4"), on: turn.coach, seat: .bound)))
+    _ = try #require(committed(try executor.run(Self.request("list_sessions", Self.page, callId: "call-3"), on: turn.coach, seat: .bound)))
+    _ = try #require(committed(try executor.run(Self.request("list_sessions", Self.page, callId: "call-4"), on: turn.coach, seat: .bound)))
     let calls = try Self.coachMessage(a, turn).calls
     #expect(calls.map(\.callId) == ["call-1", "call-2", "call-3", "call-4"])
     var once = ReadServed()
     once.saw(session: session)
     #expect(calls.map(\.read) == [.ids(.none), .ids(.none), .ids(once), .ids(.none)])
     #expect(AbilityCall.receipt(of: calls)
-      == ["read": ["sets": 0, "sessions": 1, "weeks": 1], "results": [["t": "note", "id": "tn7Qm2Kx9Lp4Wz8R-4"]]])
+      == ["read": ["sets": 0, "sessions": 1, "weeks": 1], "results": [["t": "note", "id": id]]])
     var served = ReadServed()
     served.saw(week: 1_799_452_800_000)
     served.saw(week: 1_798_848_000_000)
@@ -251,7 +294,7 @@ struct CoachConversationTests {
     let a = Self.phone()
     let turn = try Self.open(a)
     let executor = Self.executor(a)
-    let cursor: JSON = ["before": 1, "beforeId": .string(String(repeating: "x", count: 20_000))]
+    let cursor: JSON = ["before": 1, "beforeId": .string(String(repeating: "x", count: 20_000)), "limit": 20]
     let first = try executor.run(Self.request("list_sessions", cursor), on: turn.coach, seat: .bound)
     #expect(committed(first) != nil)
     let second = try executor.run(Self.request("list_sessions", cursor, callId: "call-2"), on: turn.coach, seat: .bound)
@@ -285,16 +328,17 @@ struct CoachConversationTests {
     let executor = Self.executor(a)
     let ramp: [JSON] = (0..<20).map { ["reps": JSON(1 + $0), "weightKg": .of(Double($0) * 2.5)] }
     let entries: [JSON] = (0..<50).map { ["exerciseId": "bench-press", "sets": .array(ramp), "restSeconds": JSON(15 + $0)] }
-    let input: JSON = ["id": "tn7Qm2Kx9Lp4Wz8R-1", "name": "Ramp", "position": 0, "entries": .array(entries)]
+    let input: JSON = ["id": .string("\(turn.coach.record.string!)-1"), "name": "Ramp", "position": 0, "entries": .array(entries)]
     let routine = try executor.run(Self.request("create_routine", input), on: turn.coach, seat: .bound)
     #expect(committed(routine) == .refused(.resultTooLarge))
     #expect(try a.stored(Routine.self).isEmpty)
     #expect(try Self.coachMessage(a, turn).calls == [AbilityCall(callId: "call-1", name: "create_routine", input: input, outcome: .refused(.resultTooLarge))])
-    let three = try executor.run(Self.request("get_sessions", ["sessionIds": .array(sessions.map(\.id.json))], callId: "call-2"), on: turn.coach, seat: .bound)
+    let three = try executor.run(Self.request("get_sessions", ["sessionIds": .array(sessions.map(\.id.json)), "review": false], callId: "call-2"),
+                                 on: turn.coach, seat: .bound)
     #expect(committed(three) == .refused(.resultTooLarge))
     #expect(try Self.coachMessage(a, turn).calls.last?.read == .ids(.none))
     #expect(AbilityCall.receipt(of: try Self.coachMessage(a, turn).calls) == ["read": ["sets": 0, "sessions": 0, "weeks": 0], "results": []])
-    let one = try executor.run(Self.request("get_session", ["sessionId": sessions[0].id.json], callId: "call-3"), on: turn.coach, seat: .bound)
+    let one = try executor.run(Self.request("get_session", ["sessionId": sessions[0].id.json, "review": false], callId: "call-3"), on: turn.coach, seat: .bound)
     guard case .result(let jcs, _)? = committed(one) else { Issue.record("one workout of sixty sets is within the bound"); return }
     #expect(jcs.count <= CoachRules.maxResultBytes)
     #expect(AbilityCall.receipt(of: try Self.coachMessage(a, turn).calls) == ["read": ["sets": 60, "sessions": 1, "weeks": 1], "results": []])
@@ -337,25 +381,25 @@ struct CoachConversationTests {
     let a = Self.phone()
     let turn = try Self.open(a)
     let executor = Self.executor(a)
-    _ = try #require(committed(try executor.run(Self.request("list_sessions", [:], callId: "fill-1"), on: turn.coach, seat: .bound)))
+    _ = try #require(committed(try executor.run(Self.request("list_sessions", Self.page, callId: "fill-1"), on: turn.coach, seat: .bound)))
     let current = try Self.coachMessage(a, turn).callsBytes
-    let created = RecordRef(type: Exercise.type, id: "tn7Qm2Kx9Lp4Wz8R-3")
+    let created = RecordRef(type: Exercise.type, id: RecordID("\(turn.coach.record.string!)-1"))
     let trimmed = AbilityCall(callId: "fill-3", name: "create_exercise", input: nil, outcome: .ok, created: [created]).json.jcs.count
     let bare = AbilityCall(callId: "fill-3", name: "create_exercise", input: nil, outcome: .refused(.volume)).json.jcs.count
     try #require(bare < trimmed)
     let target = CoachRules.maxCallsBytes - 1 - bare - (trimmed - bare) / 2
-    let steering = AbilityCall(callId: "fill-2", name: "list_sessions", input: ["before": 1, "beforeId": ""], outcome: .ok).json.jcs.count
-    let cursor: JSON = ["before": 1, "beforeId": .string(String(repeating: "x", count: target - current - 1 - steering))]
+    let steering = AbilityCall(callId: "fill-2", name: "list_sessions", input: ["before": 1, "beforeId": "", "limit": 20], outcome: .ok).json.jcs.count
+    let cursor: JSON = ["before": 1, "beforeId": .string(String(repeating: "x", count: target - current - 1 - steering)), "limit": 20]
     _ = try #require(committed(try executor.run(Self.request("list_sessions", cursor, callId: "fill-2"), on: turn.coach, seat: .bound)))
     #expect(try Self.coachMessage(a, turn).callsBytes == target)
 
-    let exercise: JSON = ["id": "tn7Qm2Kx9Lp4Wz8R-3", "name": "Cable fly", "pattern": "isolation", "equipment": "cable"]
+    let exercise: JSON = ["id": "x", "name": "Cable fly", "pattern": "isolation", "equipment": "cable", "stepKg": .null]
     let volume = try executor.run(Self.request("create_exercise", exercise, callId: "fill-3"), on: turn.coach, seat: .bound)
     #expect(committed(volume) == .refused(.volume))
     #expect(try a.stored(Exercise.self).isEmpty)
     #expect(try Self.coachMessage(a, turn).calls.last == AbilityCall(callId: "fill-3", name: "create_exercise", input: nil, outcome: .refused(.volume)))
     #expect(try Self.coachMessage(a, turn).callsBytes <= CoachRules.maxCallsBytes)
-    let unrecorded = try executor.run(Self.request("list_sessions", [:], callId: "fill-4"), on: turn.coach, seat: .bound)
+    let unrecorded = try executor.run(Self.request("list_sessions", Self.page, callId: "fill-4"), on: turn.coach, seat: .bound)
     #expect(unrecorded.refusal == .other(Refused(.tooLarge, subject: turn.coach.ref, path: .predicted)))
     #expect(try Self.coachMessage(a, turn).calls.map(\.callId) == ["fill-1", "fill-2", "fill-3"])
   }
