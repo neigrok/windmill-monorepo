@@ -123,7 +123,7 @@ class AuthDifferential(Differential):
                 "WINDMILL_COOKIE_RETIRED_DOMAINS": "old.auth.test,.older.auth.test" if secure else "",
                 "APPLE_NATIVE_ENABLED": "0", "APPLE_CLIENT_ID": "",
                 "JOURNAL_NUDGE_ENABLED": "0", "JOURNAL_ECHO_ADMIN_TOKEN": "", "REMINDERS_ENABLED": "0",
-                "RESEND_API_KEY": "", "ANTHROPIC_API_KEY": "", "OPENAI_API_KEY": "",
+                "RESEND_API_KEY": "", "ANTHROPIC_API_KEY": "",
                 "SENTRY_DSN": "", "AMPLITUDE_API_KEY": "", "WINDMILL_MCP_TOKEN": "",
                 "WM_TEST_CLOCK_FILE": str(self.clock_file)}
             binary = self.main_binary if side == 0 else self.args.bin_dir / "windmill_server_test_clock"

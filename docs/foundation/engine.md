@@ -2723,10 +2723,14 @@ before its own result is recorded; its resend then carries another digest, the s
   it is visible.
 - Tabs post `hello {visible}`, `visible`, `hidden`, `bye`, `changed(scope, ids)`, `upgrade` and
   `activeReplicaChanged(previous, replica)` on `BroadcastChannel('wm-sync@<store>:<replica>')`, and a tab
-  answers a peer's `hello` with its own. A tab that knows no other live tab is the last tab. A tab
+  answers a peer's `hello` with its own. A tab posts `scopes(open)`, the trees it holds open, none among them, on every
+  open and close of one and in answer to a peer's `hello` or `visible`; the leader reconciles its set and pulls every scope on each,
+  so a tab that starts beside an idle leader is answered with a pull asked after its start (§7.9). A tab that knows no other live tab is the last tab. A tab
   that receives a `426` posts `upgrade`, and every tab then stops sync until the app is upgraded
   (§7.5). A tab whose transaction changes `activeReplica()` posts `activeReplicaChanged` on the
-  channel of the replica it replaced, and every tab delivers the event (§7.12). A tab compares
+  channel of the replica it replaced, and every tab delivers the event (§7.12). The leader posts
+  `pulled(binding, scopes, asked)` once a pull asked at `asked` has brought `scopes` to their head, after the writes that
+  stored it; a tab reads the store again before it counts them (§7.9). A tab compares
   `activeReplica()` with its channel's id on every `hello`, `visible` and lock acquisition, and
   rekeys its channel and lock.
 - Every tab holds the lock `wm-tab@<store>` in shared mode while it lives. A tab that finds it unheld
@@ -2908,7 +2912,11 @@ Reconciling the subscription set unsubscribes each scope that left it, and resol
 entries of every scope outside it. It runs at the start of every puller run (§7.5); a push result
 resolves no entry of a scope outside the set. The engine exposes `firstPullComplete(scope)`:
 `CursorRec.booted` for a scope the replica pulls, and true for a scope it does not pull (an `anon`
-replica pulls no product scope).
+replica pulls no product scope). On the web it also exposes `pulledSinceStart(scope)`: true once a pull
+asked after this engine started, the tab's own or one its leader posted as `pulled`, has brought the
+scope to its head under the binding now active. It begins empty at every start, a restore's included,
+so it proves a copy current since the page loaded, which `firstPullComplete` and a clean checkpoint,
+both read from stored cursors, do not.
 
 ### §7.10 Replica lifecycle
 
@@ -4235,8 +4243,9 @@ signed-out written pages to an account that already holds pages; an empty accoun
 stay in today's tables and REST; no first-run iOS screen consumes them. Page admission still
 announces accepted page changes to their existing watcher. Nudge settings, delivery ledger and
 mail sweeps stay on REST; the adaptive rhythm is a device computation, and native first run has
-no nudge surface. Transcription stays REST and creates no page: later voice text saves with
-`source = spoken`, without audio in the engine. Search and threads are device computations;
+no nudge surface. Talk transcribes through the AI service's live door, not the backend, and its
+words save as page writes with `source = spoken`, without audio in the engine
+([Journal Talk](journal-talk.md)). Search and threads are device computations;
 week/year/zoom are read models over pages; export stays its current REST door. None needs an
 extra synced type for first run, and native exposes no placeholder control for a deferred feature.
 

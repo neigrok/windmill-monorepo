@@ -743,34 +743,32 @@ async fn refused(
 #[derive(Default)]
 struct EventStream {
     bytes: Vec<u8>,
+    scanned: usize,
 }
 
 impl EventStream {
+    const SEPARATORS: [&[u8]; 2] = [b"\n\n", b"\r\n\r\n"];
+
     fn push(&mut self, chunk: &[u8]) -> Result<Vec<Value>, ProviderFailure> {
         self.bytes.extend_from_slice(chunk);
         let mut frames = Vec::new();
+        let mut start = 0;
+        let mut from = self.scanned;
         loop {
-            let separator = self
-                .bytes
-                .windows(2)
-                .position(|bytes| bytes == b"\n\n")
-                .map(|index| (index, 2))
-                .into_iter()
-                .chain(
-                    self.bytes
-                        .windows(4)
-                        .position(|bytes| bytes == b"\r\n\r\n")
-                        .map(|index| (index, 4)),
-                )
-                .min_by_key(|(index, _)| *index);
+            let separator = (from..self.bytes.len()).find_map(|index| {
+                Self::SEPARATORS
+                    .into_iter()
+                    .find(|separator| self.bytes[index..].starts_with(separator))
+                    .map(|separator| (index, separator.len()))
+            });
             let Some((end, separator_length)) = separator else {
                 break;
             };
-            if end > MAX_PROVIDER_FRAME {
+            if end - start > MAX_PROVIDER_FRAME {
                 return Err(ProviderFailure::protocol());
             }
-            let frame =
-                std::str::from_utf8(&self.bytes[..end]).map_err(|_| ProviderFailure::protocol())?;
+            let frame = std::str::from_utf8(&self.bytes[start..end])
+                .map_err(|_| ProviderFailure::protocol())?;
             let mut data = String::new();
             let mut name = None;
             for line in frame.lines() {
@@ -794,9 +792,20 @@ impl EventStream {
                 }
                 frames.push(value);
             }
-            self.bytes.drain(..end + separator_length);
+            start = end + separator_length;
+            from = start;
         }
-        if self.bytes.len() > MAX_PROVIDER_FRAME {
+        self.bytes.drain(..start);
+        // A separator the next chunk completes can begin in the last three bytes, so they are scanned again.
+        self.scanned = self.bytes.len().saturating_sub(b"\r\n\r\n".len() - 1);
+        let begun_separator = Self::SEPARATORS
+            .into_iter()
+            .flat_map(|separator| (1..separator.len()).map(move |length| &separator[..length]))
+            .filter(|begun| self.bytes.ends_with(begun))
+            .map(<[u8]>::len)
+            .max()
+            .unwrap_or(0);
+        if self.bytes.len() - begun_separator > MAX_PROVIDER_FRAME {
             return Err(ProviderFailure::protocol());
         }
         Ok(frames)

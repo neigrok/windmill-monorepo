@@ -28,8 +28,6 @@
   "journal.product.tagline": "Sadari apa yang terjadi",
   "journal.signedOutWork.counted": "{count, plural, other {# halaman}}",
   "journal.signedOutWork.many": "halaman",
-  "journal.talk.act.download": "Unduh rekaman",
-  "journal.talk.signOutDiscards": "Rekaman yang menunggu di Talk akan dibuang.",
   "journal.landingHead.title": "Aplikasi Jurnal dengan Pencarian Berdasarkan Makna | Windmill Jurnal",
   "journal.landingHead.description": "Satu halaman bersambung setiap malam. Pencarian menemukan tulisanmu berdasarkan makna, di perangkatmu. Tanpa runtunan, tanpa skor, tanpa berbagi.",
   "journal.landingHead.operatingSystem": "Browser web"

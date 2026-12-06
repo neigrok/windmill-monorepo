@@ -124,7 +124,7 @@ async function prove(order, clocked = false) {
     server = spawn(resolve(values[clocked ? 'clock-server-bin' : 'server-bin']), [], { cwd: scratch, stdio: ['ignore', log, log], env: {
       ...process.env, DATABASE_URL: databaseUrl, PORT: String(port), WINDMILL_HOST: '127.0.0.1',
       WINDMILL_APP_URL: origin, WINDMILL_ALLOWED_ORIGINS: origin, WINDMILL_COOKIE_DOMAIN: '',
-      RESEND_API_KEY: '', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', JOURNAL_EMBEDDER_URL: '',
+      RESEND_API_KEY: '', ANTHROPIC_API_KEY: '', JOURNAL_EMBEDDER_URL: '',
       JOURNAL_NUDGE_ENABLED: '0', SENTRY_DSN: '', AMPLITUDE_API_KEY: '',
       ...(clocked ? { WM_TEST_CLOCK_FILE: clockPath } : {}),
     } });

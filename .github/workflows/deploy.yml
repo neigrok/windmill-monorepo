@@ -82,7 +82,7 @@ jobs:
           AI_FUNDING_SECRET: ${{ secrets.AI_FUNDING_SECRET }}
           AI_OPERATOR_SECRET: ${{ secrets.AI_OPERATOR_SECRET }}
           AI_ANTHROPIC_KEY: ${{ secrets.AI_ANTHROPIC_KEY }}
-          # One OpenAI key serves the AI service's live transcription and the backend's Talk.
+          # The repository's OpenAI key serves the AI service's live transcription, which Talk writes through.
           AI_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY }}
           DOMAIN_APP: ${{ vars.DOMAIN_APP }}
           DOMAIN_API: ${{ vars.DOMAIN_API }}
@@ -94,7 +94,6 @@ jobs:
           # Resend's Svix signing secret. Empty ⇒ the webhook endpoint refuses every delivery.
           RESEND_WEBHOOK_SECRET: ${{ secrets.RESEND_WEBHOOK_SECRET }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           AMPLITUDE_API_KEY: ${{ secrets.AMPLITUDE_API_KEY }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           SENTRY_ENVIRONMENT: ${{ vars.SENTRY_ENVIRONMENT || 'production' }}
@@ -272,7 +271,7 @@ jobs:
                        AI_PASS_PRIVATE_SEED AI_PASS_KID AI_PASS_MIN_VERSIONS AI_PASS_ENVIRONMENT \
                        AI_FUNDING_SECRET AI_OPERATOR_SECRET AI_ANTHROPIC_KEY AI_OPENAI_KEY \
                        DOMAIN_APP DOMAIN_API ACME_EMAIL CF_IPS \
-                       RESEND_API_KEY RESEND_FROM RESEND_WEBHOOK_SECRET ANTHROPIC_API_KEY OPENAI_API_KEY \
+                       RESEND_API_KEY RESEND_FROM RESEND_WEBHOOK_SECRET ANTHROPIC_API_KEY \
                        COACH_MAX_OUTPUT_TOKENS AI_ALLOWANCES_ENABLED AI_ANONYMOUS_LIFETIME_USD \
                        AI_LOGGED_IN_MONTHLY_USD AI_ONE_PERIOD_USD AI_FREE_MONTHLY_USD \
                        AI_FREE_DAILY_USD AI_ALLOWANCE_ALERT_EMAIL \

@@ -60,10 +60,11 @@ class SyncRuntimeTests {
     // Time the test moves: an engine sleep ends once the clock has passed its end. The clock moves only to the end of a sleep
     // the test names, once that sleep is pending, so each step lands exactly where the engine scheduled it.
     private class VirtualTime(private val clock: Clock) : EngineSleeper {
-        private class Sleep(val ms: Long, val until: Long) { val woken = CompletableDeferred<Unit>() }
+        // A sleep, by the worker that sleeps it: the runtime names each worker's coroutine for its operation.
+        private class Sleep(val worker: String?, val ms: Long, val until: Long) { val woken = CompletableDeferred<Unit>() }
         private val sleeping = CopyOnWriteArrayList<Sleep>()
         override suspend fun sleep(ms: Long) {
-            val sleep = Sleep(ms, clock.wall + ms)
+            val sleep = Sleep(currentCoroutineContext()[CoroutineName]?.name, ms, clock.wall + ms)
             sleeping.add(sleep)
             try { sleep.woken.await() } finally { sleeping.remove(sleep) }
         }
@@ -78,8 +79,19 @@ class SyncRuntimeTests {
             clock.wall = pending(ms)
             sleeping.filter { it.until <= clock.wall }.forEach { it.woken.complete(Unit) }
         }
-        // How many sleeps of exactly `ms` have begun since the clock last moved and are still pending.
-        fun asleep(ms: Long) = sleeping.count { it.ms == ms && it.until > clock.wall }
+        // `worker`'s wait between its turns, a second, begun since the clock last moved; a request's deadline it sleeps is not one.
+        private fun resting(worker: EngineOperation) = sleeping.firstOrNull { it.worker == worker.name && it.ms == 1_000L && it.until > clock.wall }
+        // Whether `worker` has ended its turn.
+        fun rests(worker: EngineOperation) = resting(worker) != null
+        // Moves the clock to the end of `worker`'s wait, once it rests, and wakes every sleep due by then.
+        suspend fun turn(worker: EngineOperation) {
+            clock.wall = withTimeout(2_000) {
+                var found = resting(worker)
+                while (found == null) { delay(2); found = resting(worker) }
+                found.until
+            }
+            sleeping.filter { it.until <= clock.wall }.forEach { it.woken.complete(Unit) }
+        }
     }
     private class Push(val request: Json, val token: String) {
         val answer = CompletableDeferred<Reply<SyncResponse>>()
@@ -195,19 +207,18 @@ class SyncRuntimeTests {
     private fun helloResponse(account: String = "A", schema: Long = 6) = Reply.Answer(SyncResponse(200, Json.objectOf(
         "serverTime" to Json.of(5_000), "epoch" to Json.of("ep-1"), "as" to Json.of(account), "schema" to Json.of(schema),
         "minSchema" to Json.of(2), "holdsRecords" to Json.objectOf("probe" to Json.of(false)))))
-    // The times, from its call, at which `attempts` grew while the clock moved a second at a time for 16 s. Each turn ends once the three
-    // workers that turn every second (the sweep, the sender and the puller) sleep again, `answer` answering what the turn sent meanwhile;
-    // the call's own turn waits for `first` attempts too.
-    private suspend fun cadence(time: VirtualTime, clock: Clock, attempts: () -> Int, first: Int = 1, answer: () -> Unit = {}): List<Long> {
+    // The time, from its call, of each attempt `worker` made while the clock moved from one of its turns to the next for 15 s. Each turn
+    // ends once the worker rests again, `answer` answering what the turn sent meanwhile; the call's own turn waits for `first` attempts too.
+    private suspend fun cadence(time: VirtualTime, clock: Clock, worker: EngineOperation, attempts: () -> Int, first: Int = 1,
+        answer: () -> Unit = {}): List<Long> {
         val start = clock.wall
         val times = mutableListOf<Long>()
-        var seen = 0
-        until { answer(); attempts() >= first && time.asleep(1_000) == 3 }
+        until { answer(); attempts() >= first && time.rests(worker) }
         while (true) {
-            if (attempts() > seen) { seen = attempts(); times.add(clock.wall - start) }
+            repeat(attempts() - times.size) { times.add(clock.wall - start) }
             if (clock.wall - start >= 15_000) return times
-            time.passSleep(1_000)
-            until { answer(); time.asleep(1_000) == 3 }
+            time.turn(worker)
+            until { answer(); time.rests(worker) }
         }
     }
     private suspend fun until(body: () -> Boolean) = withTimeout(2_000) { while (!body()) delay(5) }
@@ -932,20 +943,23 @@ class SyncRuntimeTests {
                 }
             }
         }
-        val engine = Engine(registry, store, clock, Identities(), "r_aaaaaaaaaaaa")
+        val engine = Engine(registry, store, clock, Identities { it - 1 }, "r_aaaaaaaaaaaa")
         val runtime = SyncRuntime(engine, transport, Tokens().also { it.save("A", "token:A") }, "1", sleeper, listOf("probe"))
         override fun close() { runtime.close(); engine.close() }
     }
 
-    @Test fun releaseTimerRetriesStorageFailuresAtOneSecondAndEventuallySendsTheHeldGesture() = runBlocking {
+    // A release the store fails goes again on the backoff ladder, never sooner than a second.
+    @Test fun releaseTimerRetriesStorageFailuresOnTheBackoffLadderAndEventuallySendsTheHeldGesture() = runBlocking {
         FailedReleaseFixture(failures = 3).use { fixture ->
+            val retries = mutableListOf<Long>()
             repeat(3) { index ->
                 until { fixture.attempts.get() == index + 1 }
                 val retry = withTimeout(2_000) { fixture.sleeper.retries.receive() }
-                assertEquals(Constants.BACKOFF_BASE_MS, retry.ms)
+                retries.add(retry.ms)
                 assertEquals("held", fixture.engine.snapshot().let { snapshot -> snapshot.member("replicas").arr().single { it.member("meta").member("replica") == snapshot.member("active") } }.member("outbox").arr().single().member("state").str())
                 retry.resume.complete(Unit)
             }
+            assertEquals(listOf(1_000L, 1_999, 3_999), retries)
             until { fixture.attempts.get() == 4 }
             fixture.runtime.enter()
             val push = withTimeout(2_000) { fixture.transport.pushes.receive() }
@@ -2041,11 +2055,12 @@ class SyncRuntimeTests {
         val time = VirtualTime(clock)
         Fixture(sleeper = time, draw = { it - 1 }, clock = clock,
             intentResultWrites = { _, _, _, _, _ -> listOf(DeviceWrite("undeclared", Json.of(1))) }).use { fixture ->
-            // The first pull's epoch kicks the sender, so it lands before there is anything to push.
+            // The first pull's epoch kicks the sender as it lands, so once that pull has ended the kick is behind it, before there is
+            // anything to push.
             fixture.runtime.enter()
-            until { fixture.engine.device.current().meta["serverEpoch"] == Json.of("ep-1") }
+            until { fixture.engine.device.current().meta["serverEpoch"] == Json.of("ep-1") && fixture.runtime.pulls.value.ended >= 1 }
             fixture.create()
-            val pushes = cadence(time, clock, fixture.transport.pushing::get) {
+            val pushes = cadence(time, clock, EngineOperation.push, fixture.transport.pushing::get) {
                 fixture.transport.pushes.tryReceive().getOrNull()?.let { it.answer.complete(ok(it.request)) }
             }
             assertEquals(listOf(0L, 1_000, 3_000, 7_000, 15_000), pushes)
@@ -2060,12 +2075,13 @@ class SyncRuntimeTests {
         val clock = Clock()
         val time = VirtualTime(clock)
         Fixture(sleeper = time, draw = { it - 1 }, clock = clock).use { fixture ->
-            // The first pull's epoch kicks the sender, so it lands before there is anything to push.
+            // The first pull's epoch kicks the sender as it lands, so once that pull has ended the kick is behind it, before there is
+            // anything to push.
             fixture.runtime.enter()
-            until { fixture.engine.device.current().meta["serverEpoch"] == Json.of("ep-1") }
+            until { fixture.engine.device.current().meta["serverEpoch"] == Json.of("ep-1") && fixture.runtime.pulls.value.ended >= 1 }
             fixture.transport.failPush = true
             fixture.create()
-            assertEquals(listOf(0L, 1_000, 3_000, 7_000, 15_000), cadence(time, clock, fixture.transport.pushing::get))
+            assertEquals(listOf(0L, 1_000, 3_000, 7_000, 15_000), cadence(time, clock, EngineOperation.push, fixture.transport.pushing::get))
             assertEquals(mapOf(fixture.engine.activeReplica() to mapOf(product to PushFailure.answered)), fixture.engine.pushFailures)
             settles(List(5) { EngineEvent(EngineOperation.push, EngineOutcome.failure) }) { fixture.events.filter { it.fault } }
         }
@@ -2081,9 +2097,9 @@ class SyncRuntimeTests {
             intentResultWrites = { _, _, _, _, _ -> engine.get().failNextCommit(); emptyList() }).use { fixture ->
             engine.set(fixture.engine)
             fixture.runtime.enter()
-            until { fixture.engine.device.current().meta["serverEpoch"] == Json.of("ep-1") }
+            until { fixture.engine.device.current().meta["serverEpoch"] == Json.of("ep-1") && fixture.runtime.pulls.value.ended >= 1 }
             fixture.create()
-            val pushes = cadence(time, clock, fixture.transport.pushing::get) {
+            val pushes = cadence(time, clock, EngineOperation.push, fixture.transport.pushing::get) {
                 fixture.transport.pushes.tryReceive().getOrNull()?.let { it.answer.complete(ok(it.request)) }
             }
             assertEquals(listOf(0L, 1_000, 3_000, 7_000, 15_000), pushes)
@@ -2101,7 +2117,7 @@ class SyncRuntimeTests {
         Fixture(sleeper = time, draw = { it - 1 }, clock = clock).use { fixture ->
             fixture.transport.failPull = true
             fixture.runtime.enter()
-            assertEquals(listOf(0L, 1_000, 3_000, 7_000, 15_000), cadence(time, clock, fixture.transport.pulling::get))
+            assertEquals(listOf(0L, 1_000, 3_000, 7_000, 15_000), cadence(time, clock, EngineOperation.pull, fixture.transport.pulling::get))
             settles(List(5) { EngineEvent(EngineOperation.pull, EngineOutcome.failure) }) { fixture.events.filter { it.fault } }
         }
     }
@@ -2114,7 +2130,7 @@ class SyncRuntimeTests {
         Fixture(sleeper = time, draw = { it - 1 }, clock = clock).use { fixture ->
             fixture.transport.controlPulls = true
             fixture.runtime.enter()
-            val pulls = cadence(time, clock, fixture.transport.pulling::get) {
+            val pulls = cadence(time, clock, EngineOperation.pull, fixture.transport.pulling::get) {
                 fixture.transport.pulls.tryReceive().getOrNull()?.let { fixture.engine.failNextCommit(); it.answer.complete(pages(it.request, more = false)) }
             }
             assertEquals(listOf(0L, 1_000, 3_000, 7_000, 15_000), pulls)
@@ -2131,7 +2147,9 @@ class SyncRuntimeTests {
             val store = fixture.engine.store as MemoryStore
             var armed = 0
             fun waiting() = fixture.engine.lock.withLock { store.failNextCommit }
-            val sweeps = cadence(time, clock, { armed - if (waiting()) 1 else 0 }, first = 0) { if (!waiting()) { fixture.engine.failNextCommit(); armed++ } }
+            // The sweep that runs as the runtime starts finds the store well.
+            until { time.rests(EngineOperation.storage) }
+            val sweeps = cadence(time, clock, EngineOperation.storage, { armed - if (waiting()) 1 else 0 }, first = 0) { if (!waiting()) { fixture.engine.failNextCommit(); armed++ } }
             assertEquals(listOf(1_000L, 2_000, 4_000, 8_000), sweeps)
             settles(List(4) { EngineEvent(EngineOperation.storage, EngineOutcome.failure, "store-failure") }) { fixture.events.filter { it.fault } }
         }
@@ -2142,7 +2160,7 @@ class SyncRuntimeTests {
     @Test fun aTokenStoreFailureInASenderStepFilesLifecycleNeverPush() = runBlocking {
         Fixture().use { fixture ->
             fixture.runtime.enter()
-            until { fixture.engine.device.current().meta["serverEpoch"] == Json.of("ep-1") }
+            until { fixture.engine.device.current().meta["serverEpoch"] == Json.of("ep-1") && fixture.runtime.pulls.value.ended >= 1 }
             val wait = SyncRuntime::class.java.getDeclaredField("wait").apply { isAccessible = true }.get(fixture.runtime) as SenderWait
             fixture.tokens.failToken = true
             fixture.create()
@@ -2159,11 +2177,14 @@ class SyncRuntimeTests {
         val clock = Clock()
         val time = VirtualTime(clock)
         Fixture(sleeper = time, draw = { it - 1 }, clock = clock).use { fixture ->
-            until { time.asleep(1_000) == 3 }
+            until { time.rests(EngineOperation.pull) }
             val before = fixture.tokens.reads.get()
             fixture.tokens.failToken = true
-            assertEquals(listOf(1_000L, 2_000, 4_000, 8_000), cadence(time, clock, { fixture.tokens.reads.get() - before }, first = 0))
-            settles(List(4) { EngineEvent(EngineOperation.lifecycle, EngineOutcome.failure) }) { fixture.events.filter { it.fault } }
+            // The fixture's sign-in wakes the puller, after starting its backoff over, and that wake may land after the store broke: the
+            // first read comes then or at the puller's next turn, and the ladder runs from it.
+            val reads = cadence(time, clock, EngineOperation.pull, { fixture.tokens.reads.get() - before }, first = 0)
+            assertEquals(listOf(0L, 1_000, 3_000, 7_000, 15_000).map { it + reads.first() }.filter { it <= 15_000 }, reads)
+            settles(List(reads.size) { EngineEvent(EngineOperation.lifecycle, EngineOutcome.failure) }) { fixture.events.filter { it.fault } }
         }
     }
 
@@ -2177,9 +2198,9 @@ class SyncRuntimeTests {
             fixture.transport.freshSockets = true
             fixture.transport.failPull = true
             fixture.runtime.enter()
-            until { fixture.transport.pulling.get() == 1 && time.asleep(1_000) == 3 }
-            time.passSleep(1_000)
-            until { fixture.transport.pulling.get() == 2 && time.asleep(1_000) == 3 }
+            until { fixture.transport.pulling.get() == 1 && time.rests(EngineOperation.pull) }
+            time.turn(EngineOperation.pull)
+            until { fixture.transport.pulling.get() == 2 && time.rests(EngineOperation.pull) }
             fixture.transport.failPull = false
             fixture.runtime.leave()
             fixture.runtime.enter()
@@ -2207,6 +2228,34 @@ class SyncRuntimeTests {
         assertEquals(1_099L, wait.until)
         wait.kick(600)
         assertEquals(1_099L, wait.until)
+    }
+
+    // §7.4: a return to the foreground while the leave push is in flight is a kick (wake now, k := 0): the leave push's end does not
+    // put back the backoff it found, and the sender pushes again at once.
+    @Test fun aReturnDuringTheLeavePushKeepsItsKick() = runBlocking {
+        Fixture(draw = { it - 1 }).use { fixture ->
+            fixture.runtime.enter()
+            until { fixture.engine.device.current().meta["serverEpoch"] == Json.of("ep-1") && fixture.runtime.pulls.value.ended >= 1 }
+            fixture.create()
+            fixture.push().answer.complete(Reply.Unreachable)
+            val wait = SyncRuntime::class.java.getDeclaredField("wait").apply { isAccessible = true }.get(fixture.runtime) as SenderWait
+            until { synchronized(wait) { wait.k == 1 } }
+            val leaving = async(Dispatchers.Default) { fixture.runtime.leave() }
+            val leavePush = fixture.push()
+            fixture.runtime.enter()
+            leavePush.answer.complete(Reply.Unreachable)
+            leaving.await()
+            assertNotNull(withTimeoutOrNull(1_500) { fixture.transport.pushes.receive() })
+        }
+    }
+
+    // A return to the foreground or a change of network on an engine already closed does nothing, and throws nothing at its caller.
+    @Test fun enterAndConnectivityOnAClosedEngineThrowNothing() = runBlocking {
+        Fixture().use { fixture ->
+            fixture.engine.close()
+            assertNull(runCatching { fixture.runtime.enter() }.exceptionOrNull())
+            assertNull(runCatching { fixture.runtime.connectivity(false) }.exceptionOrNull())
+        }
     }
 
     // §7.4: a product hook that throws as numbering refuses an entry that outgrew a request files `hook` for each attempt, never `push`, and

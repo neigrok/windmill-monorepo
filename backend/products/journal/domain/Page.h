@@ -50,7 +50,7 @@ private:
   int value_;
 };
 
-// How the words arrived; spoken pages carry no audio, it is discarded after transcription.
+// How the words arrived; a spoken page holds its words and nothing of the audio they came from.
 enum class Source { typed, spoken };
 
 inline std::string toString(Source source) { return source == Source::spoken ? "spoken" : "typed"; }

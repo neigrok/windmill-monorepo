@@ -1016,7 +1016,6 @@ model decides what it hears (R-6). Read on OpenAI's documentation on 2026-11-14:
 | Model | Door | Billed by | Shutdown |
 |---|---|---|---|
 | `gpt-live-transcribe` (this service) | a Realtime transcription session | audio duration: $0.017 a minute | none published |
-| `gpt-transcribe` (Journal Talk today) | `/v1/audio/transcriptions`, for a finished recording | audio duration: $0.0045 a minute | none published |
 
 The provider documents no idempotency key, no way to read one past request's cost, and nothing on
 what a request costs when its caller disconnects (INV-7, INV-8).
@@ -1328,5 +1327,4 @@ What this service does differently from the backend's ledger, beyond moving it:
   says and the backend's code does not yet do.
 - A call's row is deleted after `CALL_RETENTION` (R-9), and a withdrawn call's at once.
 - Transcription is a live session on `gpt-live-transcribe`, charged by the audio the service forwards
-  (R-6); the backend takes a finished recording, runs `gpt-transcribe` and reserves that model's
-  duration ceiling for every take.
+  (R-6); the backend transcribes nothing.

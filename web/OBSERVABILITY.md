@@ -219,24 +219,41 @@ model did not load in it). A model that came up and then could not index the pag
 would not keep the weights it served (`public/sw.js` posts `model-not-kept` to the pages it controls). No page body,
 scales, date, claim identifier, search text or account is reported.
 
-Journal Talk emits `journal_talk_refused` each time the sheet says why Talk refused, with `code`, `reason` and
-`moment`. `code` is the allowance or voice route's code (`subject_exhausted`, `free_month_exhausted`,
-`free_day_exhausted`, `concurrency_exhausted`, `funding_required`, `device_bound`, `debt_outstanding`, `unconfigured`,
-`ai_accounting_unavailable`, `voice_busy`, `voice_unavailable`, `voice_ration_spent`), `other` for a code outside
-that set, `status_<n>` where the answer carried none, or `unreachable` where nothing answered. `reason` is
-`allowance_exhausted`, `request_exceeds_remaining`, `held` (a spent allowance a request in progress still holds),
-`unavailable` or `none`. `moment` is `take` (a take's answer), `before_take` (the allowance read refused before the
-microphone opened) or `remembered` (a press reopened a refusal the tab holds until its date). The event is sent once,
-when a sheet first shows the face: an answer that lands while the journal room is away is told when the room shows it.
-`journal_talk_take` carries `action`: `written` (a take's words went into today), `download` (from the sheet or the
-sign-out question), `close` (the sheet closed on a kept take), `discard`, `undo`, `retry` or `sign_in`.
-`journal_talk_retry` carries `outcome`: `written`, `refused` or `unreachable`. Sentry hears, under static
-operations, a transcribe (`journal-talk-transcribe`), allowance read (`journal-talk-allowance`) or subscription read
-(`journal-talk-subscription`) that got no answer (`failure`: `unreachable` or `timeout`), a success whose body is not
-what it should carry (`failure: unreadable` and its `status`) or a 5xx the server did not explain (`failure: status` and
-its `status`), a take the browser cannot decode for its waveform (`journal-talk-levels`) and a playback it refuses
-(`journal-talk-playback`). A refusal the server explains is not an Issue. No audio, transcript, duration, date,
-filename or allowance amount is reported.
+Journal Talk tells each step of a take through the intake. `journal_talk_started` is sent once a take is listening, the AI
+service's live door having started. `journal_talk_ended` is sent once a take ends, with `cause` (`person`, `limit`,
+`dayEnd`, `background`, `microphone`, `capture`, `pageFull`, `refused`, `service`, `bridge`, `defect`, or `seat` for a
+take a change of seat ended), `seconds` (its length as a bucket: `0-10`, `11-30`, `31-60`, `61-120`, `121-300`,
+`301-600`), `turns`, `commits` and `bridges` as counts, `reads_failed` (reads of the page that failed during it),
+`bridge_<n>` (what dropped each connection Talk bridged: `offline`, `transport`, `closed`, `backlog` or
+`provider_failed`), `microphone` (`taken` or `gone`, for a microphone that ended it) and `code`, the AI service's code
+that ended it, bounded to the codes Talk knows and `other`; a live door whose upgrade was refused twice, whose status no
+browser can read, ends as `refused` with the code `upgrade_refused`. `journal_talk_refused` is sent each time the band
+says why Talk will not run, with `reason` (`signedOut`, `offline`, `updateRequired`, `noWindmillOne`, `notFunded`,
+`allowanceUsed`, `microphone`, `noMicrophone`, `microphoneInUse`, `needsPress`, `unsupported`, `anotherRequest`, `busy`,
+`off`, `defect`), `phase` (`before` the take or `during` it) and, where a code made it hold, that bounded `code`; a press
+that waited for the journal's copy past `OPEN_WAIT`, or without a connection, is `offline` before. A press the person
+lets go with Stop or Escape before a take opens sends `journal_talk_cancelled` with `step`: `waiting` (for the journal's
+copy), `checking` (the check of the account) or `asking` (the browser's question on the microphone); one the tab hidden,
+the room left or a change of seat lets go tells nothing, as on the iPhone. `journal_talk_undone` carries `outcome`:
+`removed` (Undo took the take's words off the page), `not_saved`, `page_changed`, or `busy` (another tab's take held
+today's page, so the Undo wrote nothing). The band's Reload and Start send `journal_talk_band` with `step` (`reload` or
+`start`) and `door: band`, as the iPhone tells its band's Update and Open Settings; a band dismissed tells nothing.
+`journal_talk_recovered` is sent when a page reopened after a take the tab lost (a reload, a closed tab) gets its last
+words from the result door, with `cause` (`recovered`, its sessions answered or given up; `dropped`, a mark cleared
+unread, its day gone, no session named or no take's; `press`, a take begun; `undo`, an Undo; `seat`, a change of seat forgot it) and counts
+`sessions`, `answered`, `gone` and `written`; `journal_talk_recovery_waiting` once per reason (`scope`, `session`) that
+recovery waits on. `journal_save_refused` with `reason: page_changed` is sent when a take's save found the page changed
+under it. Sentry hears, under static operations: `journal-talk-access` (the check before a take met an answer no row
+names, or failed unexpectedly, with `failure_kind`, `door` (`pass`, `allowance` or `subscription`) and a bounded
+`code`), `subscription_read` (the subscription read failed, with its `status`), `journal-talk-read`, `journal-talk-save`
+(with `reason` for a refusal), `journal-talk-step` (a step that threw, reported once) and `journal-talk-recover`
+(`call_unknown`, `result_gone`, or `unsaved`) for the take's own steps, `journal-talk-send` (`overflow` for frames the
+bridge could not hold, `malformed` for a send the connection threw on), `journal-talk-capture` (`getUserMedia` for an
+answer no row names, `worklet` for a worklet that would not load, `processor` for one that failed while a take
+listened) and the AI client's `ai-pass`, `ai-call` and `ai-live` (`wire`, `code`, `refusal`, or `upgrade` for a live
+door's upgrade refused twice). A live socket lost with no last message is no Issue: the take counts it as `bridge_<n>`
+`transport`, as the iPhone counts a dropped network. A refusal the AI service explains is not an Issue. No audio, level, words, page, date, call id, pass or
+allowance amount is reported.
 
 Gym engine writes emit `gym_action` through the first-party events intake with only `operation`
 and `outcome`, and for `refused` a `code`: `not-writable` or `domain`. Operations are routine create/save, exercise create/rename, preferences save,

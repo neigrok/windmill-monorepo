@@ -3,7 +3,7 @@
 `AI_ALLOWANCES_ENABLED=false` is the default. The enabled backend has durable USD admission,
 funding, installation binding and operational alerts. Anonymous Gym onboarding uses a separate
 server-issued installation credential, network limits and the shared free budgets. Journal Talk is
-priced by the audio duration its transcription model bills. Internal money is integer nano-USD; HTTP
+the AI service's, charged on its own grants (`docs/foundation/ai-service.md`). Internal money is integer nano-USD; HTTP
 amounts are exact decimal USD strings.
 
 ## Policy
@@ -102,8 +102,7 @@ capacity. In-flight reservations, dispatched calls and uncertain calls occupy th
 concurrency slots across tier changes and device binding until they settle or lapse.
 
 Every Claude round estimates input tokens from its actual request and reserves the estimated input
-cost plus the full output cap sent to the provider; a Talk take reserves its model's ceiling
-(below). Coach alone opts into an adaptive cap: its
+cost plus the full output cap sent to the provider. Coach alone opts into an adaptive cap: its
 provider-neutral input cost, output-token price, minimum and maximum travel into the same locked
 admission transaction. The domain selects capacity from all applicable balances after checking
 funding, debt, device binding and concurrency; no refusal/retry or balance preflight authorizes a
@@ -168,41 +167,14 @@ at least once; the provider receives a stable idempotency key.
 
 ## Provider coverage and rollout limits
 
-Enabled mode covers each Claude round in gym Coach and each Journal Talk transcription.
+Enabled mode covers each Claude round in gym Coach.
 
 Anonymous Gym Coach previews use the authenticated installation path described below, and so does
 a phone Coach turn opened under an installation credential: every round of a turn (operation
 `turn`) reserves against the installation's lifetime allowance, or against the account's when a
 session opened it.
 
-Journal Talk (`POST /v1/journal/transcribe`, operation `transcribe`) runs on OpenAI
-`gpt-transcribe`, which bills audio duration at $0.0045 per minute ($0.000075 per second, 75,000
-nano-USD per second in `AiUsage.cpp`). A take's byte size bounds no duration — a lower bitrate
-packs more seconds into the same bytes — so each take reserves the model's documented maximum audio
-duration: 1,500 seconds (25 minutes), $0.1125 (`OpenAiTranscriber.cpp`). That is the vendor's
-documented bound, not one this server measures: the reply's `usage` object (`type: "duration"`,
-`seconds`, rounded up to whole seconds) is what the vendor billed, and settles the take at that
-cost, with an unfunded excess kept as overrun debt as for any round. A transcript that comes back
-without usable duration usage was heard, and settles at the $0.1125 ceiling. An error status from
-the vendor, or a request that never reached a connection or
-TLS session, consumed nothing and settles at zero. A timeout (50 s, `kVendorReplyWait` in
-`platform/adapters/http/ReplyWait.h`), a connection dropped mid-exchange or an unreadable reply keeps
-the whole hold as uncertain until it lapses. Stopping the server lets takes still with the vendor
-answer and settle for up to 5 s, inside Docker's 10 s stop timeout; one still out after that keeps
-its dispatched hold until it lapses.
-
-Talk requires Windmill One, checked before any audio is read, and a take draws only on a funded
-grant, never on the free pools: an account whose allowance is not Windmill One's grant, as a
-subscription with no grant in force, is refused `funding_required` before any audio is read,
-whatever that allowance holds, with the allowance it does draw on, and the take's admission refuses
-any call without a grant in force the same way. The route answers the allowance's own codes: 429 `subject_exhausted` for
-a spent or too-small allowance, 503 for `funding_required`, `concurrency_exhausted`,
-`debt_outstanding` and the other ledger codes, each with the allowance object Coach's refusals
-carry, and 503 `ai_accounting_unavailable` when the ledger cannot be asked. A transcriber
-configured with a model that has no ceiling is not configured in this mode, and the route answers
-503 `voice_unavailable`.
-
-The supported Claude model allowlist matches the Claude rows of `AiUsage.cpp`. Unknown models, unsupported pricing
+The supported Claude model allowlist matches the rows of `AiUsage.cpp`. Unknown models, unsupported pricing
 options, server tools and one-hour cache writes refuse admission. Each Claude round locally
 estimates the tokens in its actual system prompt, messages, history, tools, results and images.
 The estimate is:
@@ -302,7 +274,7 @@ an individual monthly reset. It does not guarantee that unresolved holds will be
 Neither endpoint nor telemetry exposes aggregate budget amounts.
 
 `concurrency_exhausted` means the principal's earlier calls hold every slot it has, whether they
-are still running or their cost is not yet confirmed. Coach and Talk say so and that each slot frees
+are still running or their cost is not yet confirmed. Coach says so and that each slot frees
 when its cost is confirmed, at most 10 minutes after its call began.
 
 Coach JSON and SSE preserve expected allowance refusal codes and metadata. A request too large

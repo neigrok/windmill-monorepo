@@ -499,7 +499,7 @@ test('an event response can be disposed before reading or after its reader close
         cancel() { cancels++; },
       }), { headers: { 'Content-Type': 'text/event-stream' } });
     } });
-    const response = await transport.request({ method: 'GET', path: '/v1/calls/AAAAAAAAAAAAAAAAAAAAAA/result', pass: 'private' });
+    const response = await transport.request({ method: 'GET', path: '/v1/calls/AAAAAAAAAAAAAAAAAAAAAA/result', pass: 'private', events: true });
     assert.equal(timers.size, 1);
     if (read) for await (const event of response.events) { events.push(event); break; }
     await response.dispose();

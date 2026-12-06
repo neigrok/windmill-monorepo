@@ -555,8 +555,10 @@ step, never a story's text.
 
 Swift runs every file: `TalkTests` the pauses and the stories, over the journal domain's `Talk`, and
 `TalkWritingTests` the saves. Its claim test, `JournalRulesTests.everySharedFileHasARunner`, fails on a file under
-this folder that no runner claims. The web's journal corpus test names the files as waiting for the web's Talk
-(R-6), and fails on a file under this folder that it does not name.
+this folder that no runner claims. The web runs every file too: `web/test/products/journal/domain/talk.test.js` the
+pauses and the stories, over the journal domain's `Talk` (`web/src/products/journal/domain/talk.js`), and the journal
+corpus test the saves; that test's claim, `the web claims every journal file`, fails on a file under this folder that no
+runner claims.
 
 ## What `check.py` holds
 

@@ -28,8 +28,6 @@
   "journal.product.tagline": "Замечай, что произошло",
   "journal.signedOutWork.counted": "{count, plural, one {# страница} few {# страницы} many {# страниц} other {# страницы}}",
   "journal.signedOutWork.many": "страницы",
-  "journal.talk.act.download": "Скачать запись",
-  "journal.talk.signOutDiscards": "Запись, ожидающая в Talk, будет удалена.",
   "journal.landingHead.title": "Дневник с поиском по смыслу | Windmill",
   "journal.landingHead.description": "Одна непрерывная страница каждый вечер. Поиск находит написанное по смыслу — на твоём устройстве. Без серий, баллов и публикаций.",
   "journal.landingHead.operatingSystem": "Веб-браузер"

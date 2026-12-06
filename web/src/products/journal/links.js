@@ -25,32 +25,33 @@ export function findLinks(text) {
   return found;
 }
 
-// A run of the text with everything decided about it: whether it is inside a link, and whether the
-// search hit lights it. Cutting at every boundary is what lets the two overlap without special cases.
-export function proseRuns(text, { highlight = null, links = findLinks(text) } = {}) {
+// A run of the text with everything decided about it: whether it is inside a link, whether the search hit lights it, whether a
+// take's words in it are still arriving, and whether a take's passage Undo would remove holds it. Cutting at every boundary is what
+// lets them overlap without special cases.
+export function proseRuns(text, { highlight = null, unsettled = [], lit = null, links = findLinks(text) } = {}) {
+  const spans = [...links, ...(highlight ? [highlight] : []), ...unsettled.map(([lo, hi]) => ({ lo, hi })), ...(lit ? [lit] : [])];
   const cuts = new Set([0, text.length]);
-  for (const link of links) {
-    cuts.add(link.lo);
-    cuts.add(link.hi);
-  }
-  if (highlight) {
-    cuts.add(highlight.lo);
-    cuts.add(highlight.hi);
+  for (const span of spans) {
+    cuts.add(span.lo);
+    cuts.add(span.hi);
   }
   const points = [...cuts].filter((at) => at > 0 && at < text.length).sort((a, b) => a - b);
   const edges = [0, ...points, text.length];
+  const holds = (span, lo, hi) => span != null && span.lo <= lo && hi <= span.hi;
 
   const runs = [];
   for (let i = 0; i < edges.length - 1; i += 1) {
     const [lo, hi] = [edges[i], edges[i + 1]];
     if (hi <= lo) continue;
-    const link = links.find((span) => span.lo <= lo && hi <= span.hi) ?? null;
+    const link = links.find((span) => holds(span, lo, hi)) ?? null;
     runs.push({
       lo,
       hi,
       text: text.slice(lo, hi),
       href: link ? link.href : null,
-      marked: highlight != null && highlight.lo <= lo && hi <= highlight.hi,
+      marked: holds(highlight, lo, hi),
+      unsettled: unsettled.some(([from, to]) => from <= lo && hi <= to),
+      lit: holds(lit, lo, hi),
     });
   }
   return runs;

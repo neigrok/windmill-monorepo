@@ -28,8 +28,6 @@
   "journal.product.tagline": "Nimm wahr, was passiert ist",
   "journal.signedOutWork.counted": "{count, plural, one {# Seite} other {# Seiten}}",
   "journal.signedOutWork.many": "Seiten",
-  "journal.talk.act.download": "Aufnahme herunterladen",
-  "journal.talk.signOutDiscards": "Eine Aufnahme, die in Talk wartet, wird verworfen.",
   "journal.landingHead.title": "Tagebuch-App mit Suche nach Bedeutung | Windmill Tagebuch",
   "journal.landingHead.description": "Eine fortlaufende Seite pro Abend. Die Suche findet, was du geschrieben hast, nach Bedeutung, auf deinem Gerät. Keine Serien, keine Punkte, kein Teilen.",
   "journal.landingHead.operatingSystem": "Webbrowser"
