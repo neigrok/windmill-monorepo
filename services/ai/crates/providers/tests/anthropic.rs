@@ -1897,6 +1897,180 @@ async fn a_tool_call_the_next_request_would_refuse_never_reaches_the_caller_and_
 }
 
 #[tokio::test]
+async fn a_frame_too_deep_to_read_that_starts_no_tool_call_fails_its_answer_against_the_provider_from_its_usage()
+ {
+    let event = |data: Value| {
+        format!(
+            "event: {}\ndata: {data}\n\n",
+            data["type"].as_str().unwrap()
+        )
+    };
+    let nested = |levels: usize| (0..levels).fold(json!(0), |inner, _| json!([inner]));
+    let started = event(
+        json!({"type":"message_start","message":{"role":"assistant","content":[],"usage":{"input_tokens":101,"output_tokens":1}}}),
+    );
+    let answer = |inserted: Value| {
+        [
+            started.clone(),
+            event(inserted),
+            event(
+                json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}),
+            ),
+            event(
+                json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hello"}}),
+            ),
+            event(json!({"type":"content_block_stop","index":0})),
+            event(
+                json!({"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":44}}),
+            ),
+            event(json!({"type":"message_stop"})),
+        ]
+        .concat()
+    };
+    let usage = Some(Usage {
+        input_tokens: 101,
+        output_tokens: 44,
+        ..Usage::default()
+    });
+    let protocol = Some((
+        FailureCode::ProviderFailed,
+        Certainty::Assumed,
+        FailureKind::Protocol,
+        None,
+        None,
+    ));
+    let cases = [
+        (
+            "a ping at the bound",
+            answer(json!({"type":"ping","pad":nested(59)})),
+            vec![("text", json!("hello"))],
+            usage,
+            Some(Stop::Completed),
+            true,
+            None,
+        ),
+        (
+            "a ping a level past it",
+            answer(json!({"type":"ping","pad":nested(60)})),
+            vec![],
+            usage,
+            Some(Stop::Completed),
+            false,
+            protocol,
+        ),
+        (
+            "a ping past serde's recursion limit",
+            answer(json!({"type":"ping","pad":nested(200)})),
+            vec![],
+            usage,
+            Some(Stop::Completed),
+            false,
+            protocol,
+        ),
+        (
+            "an event the adapter does not know",
+            answer(json!({"type":"future_event","pad":nested(60)})),
+            vec![],
+            usage,
+            Some(Stop::Completed),
+            false,
+            protocol,
+        ),
+        (
+            "a text block's start",
+            answer(
+                json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":"","pad":nested(59)}}),
+            ),
+            vec![],
+            usage,
+            Some(Stop::Completed),
+            false,
+            protocol,
+        ),
+        (
+            "a tool's input delta",
+            answer(
+                json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{}","pad":nested(59)}}),
+            ),
+            vec![],
+            usage,
+            Some(Stop::Completed),
+            false,
+            protocol,
+        ),
+        (
+            "an error that ends the stream",
+            [
+                started.clone(),
+                event(
+                    json!({"type":"error","error":{"type":"overloaded_error","message":"Overloaded","details":nested(59)}}),
+                ),
+            ]
+            .concat(),
+            vec![],
+            None,
+            None,
+            false,
+            protocol,
+        ),
+    ];
+    let fixture = HttpFixture::new(
+        cases
+            .iter()
+            .map(|(_, answer, ..)| (200, answer.clone(), Duration::ZERO))
+            .collect(),
+    )
+    .await;
+    let client = Anthropic::new(
+        &fixture.url,
+        Secret::new("test".into()),
+        CarryKey::new([7; 32]),
+    )
+    .unwrap();
+    let mut ends = vec![];
+    for (case, ..) in &cases {
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let outcome = client
+            .run(
+                client.prepare(request(), &profile()).unwrap(),
+                1024,
+                move |event| {
+                    let _ = sender.send(owned(event));
+                },
+            )
+            .await;
+        let mut events = Vec::new();
+        while let Ok(event) = receiver.try_recv() {
+            events.push(event);
+        }
+        ends.push((
+            *case,
+            events,
+            outcome.usage,
+            outcome.stop,
+            outcome.message.is_some(),
+            outcome.failure.map(|failure| {
+                (
+                    failure.code,
+                    failure.certainty,
+                    failure.kind,
+                    failure.tool.map(ToolFault::as_str),
+                    failure.service_bound(),
+                )
+            }),
+        ));
+    }
+    assert_eq!(
+        ends,
+        cases
+            .map(|(case, _, events, usage, stop, message, failure)| (
+                case, events, usage, stop, message, failure
+            ))
+            .to_vec()
+    );
+}
+
+#[tokio::test]
 async fn a_tool_call_at_every_bound_reaches_the_caller_and_its_echo_is_a_request_the_service_takes()
 {
     let event = |data: Value| {
