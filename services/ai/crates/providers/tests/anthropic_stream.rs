@@ -149,29 +149,107 @@ fn a_chunk_of_ten_thousand_frames_parses_in_time_linear_in_its_frames() {
 }
 
 #[test]
-fn a_frame_nested_past_a_tool_inputs_depth_is_too_deep_to_read_and_the_frames_after_it_still_parse()
-{
-    let start = |levels: usize| {
-        let input = format!(
+fn a_frame_nested_past_a_tool_inputs_depth_is_not_parsed_and_holds_a_tool_input_only_when_it_starts_a_tool_use_block()
+ {
+    let input = |levels: usize| {
+        format!(
             "{}{{\"[[{{\\\"\":0}}{}",
             "{\"a\":".repeat(levels - 1),
             "}".repeat(levels - 1)
-        );
-        format!(
-            "event: content_block_start\ndata: {{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"lookup\",\"input\":{input}}}}}\n\n"
         )
     };
+    let tool_use = |input: String| {
+        format!(
+            "{{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"lookup\",\"input\":{input}}}}}"
+        )
+    };
+    let nested = |levels: usize| format!("{}0{}", "[".repeat(levels), "]".repeat(levels));
     let deepest = ToolCall::MAX_INPUT_DEPTH;
-    for (levels, read) in [(deepest, true), (deepest + 1, false), (200, false)] {
+    let cases = [
+        (
+            "a tool's input at its bound",
+            Some("content_block_start"),
+            tool_use(input(deepest)),
+            None,
+        ),
+        (
+            "a tool's input a level past it",
+            Some("content_block_start"),
+            tool_use(input(deepest + 1)),
+            Some(true),
+        ),
+        (
+            "a tool's input past serde's recursion limit",
+            Some("content_block_start"),
+            tool_use(input(200)),
+            Some(true),
+        ),
+        (
+            "a tool's start without its event name",
+            None,
+            tool_use(input(200)),
+            Some(false),
+        ),
+        (
+            "a text block's start",
+            Some("content_block_start"),
+            format!(
+                "{{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{{\"type\":\"text\",\"text\":\"\",\"pad\":{}}}}}",
+                nested(200)
+            ),
+            Some(false),
+        ),
+        (
+            "a tool's input delta",
+            Some("content_block_delta"),
+            format!(
+                "{{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{{\"type\":\"input_json_delta\",\"partial_json\":\"{{}}\",\"pad\":{}}}}}",
+                nested(deepest + 1)
+            ),
+            Some(false),
+        ),
+        (
+            "a ping at the bound",
+            Some("ping"),
+            format!("{{\"type\":\"ping\",\"pad\":{}}}", nested(deepest + 1)),
+            None,
+        ),
+        (
+            "a ping a level past it",
+            Some("ping"),
+            format!("{{\"type\":\"ping\",\"pad\":{}}}", nested(deepest + 2)),
+            Some(false),
+        ),
+        (
+            "an error",
+            Some("error"),
+            format!(
+                "{{\"type\":\"error\",\"error\":{{\"type\":\"overloaded_error\",\"message\":\"Overloaded\",\"details\":{}}}}}",
+                nested(deepest + 1)
+            ),
+            Some(false),
+        ),
+    ];
+    let read = cases.each_ref().map(|(case, name, data, _)| {
+        let named = name.map_or_else(String::new, |name| format!("event: {name}\n"));
         let frames = EventStream::default()
-            .push(format!("{}data: {{\"type\":\"ping\"}}\n\n", start(levels)).as_bytes())
+            .push(format!("{named}data: {data}\n\ndata: {{\"type\":\"ping\"}}\n\n").as_bytes())
             .unwrap();
-        assert_eq!(
-            (matches!(frames[0], Frame::Event(_)), &frames[1..]),
-            (read, &[Frame::Event(json!({"type":"ping"}))][..]),
-            "{levels} levels"
-        );
-    }
+        (*case, frames)
+    });
+    assert_eq!(
+        read,
+        cases.map(|(case, _, data, too_deep)| (
+            case,
+            vec![
+                too_deep.map_or_else(
+                    || Frame::Event(serde_json::from_str(&data).unwrap()),
+                    |tool_input| Frame::TooDeep { tool_input }
+                ),
+                Frame::Event(json!({"type":"ping"})),
+            ]
+        ))
+    );
 }
 
 #[test]

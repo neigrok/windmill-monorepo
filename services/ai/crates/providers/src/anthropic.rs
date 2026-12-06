@@ -12,6 +12,7 @@ use reqwest::{
     Client, Url,
     header::{HeaderMap, HeaderValue},
 };
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{sync::Semaphore, time::Instant};
 use zeroize::Zeroize;
@@ -682,11 +683,19 @@ impl Anthropic {
                 match parser.push(&chunk) {
                     Ok(frames) => {
                         for frame in frames {
-                            let accepted = match frame {
-                                Frame::Event(event) => message.accept(event, &mut emit),
-                                Frame::TooDeep => Err(ProviderFailure::tool(ToolFault::Depth)),
+                            let event = match frame {
+                                Frame::Event(event) => event,
+                                // The frame is skipped whole, so the stream after it still reads for its usage.
+                                Frame::TooDeep { tool_input } => {
+                                    message.refuse(if tool_input {
+                                        ProviderFailure::tool(ToolFault::Depth)
+                                    } else {
+                                        ProviderFailure::protocol()
+                                    });
+                                    continue;
+                                }
                             };
-                            match accepted {
+                            match message.accept(event, &mut emit) {
                                 Ok(true) => return message.finish(&self.carry_key),
                                 Ok(false) => {}
                                 Err(error) if error.service_bound().is_some() => {
@@ -750,7 +759,20 @@ async fn refused(
 #[derive(Clone, Debug, PartialEq)]
 enum Frame {
     Event(Value),
-    TooDeep,
+    // Not parsed; `tool_input` when it starts a `tool_use` block, the one frame a tool's input nests that deep in.
+    TooDeep { tool_input: bool },
+}
+
+// All that is read of a frame too deep to parse: the type of the block it starts. Serde skips the rest without recursing.
+#[derive(Deserialize)]
+struct BlockStart {
+    content_block: BlockType,
+}
+
+#[derive(Deserialize)]
+struct BlockType {
+    #[serde(rename = "type")]
+    kind: String,
 }
 
 #[derive(Default)]
@@ -798,7 +820,10 @@ impl EventStream {
                 }
             }
             if JsonShape::of(data.as_bytes()).depth > Self::MAX_DEPTH {
-                frames.push(Frame::TooDeep);
+                let tool_input = name == Some("content_block_start")
+                    && serde_json::from_str::<BlockStart>(&data)
+                        .is_ok_and(|start| start.content_block.kind == "tool_use");
+                frames.push(Frame::TooDeep { tool_input });
             } else if !data.is_empty() {
                 let value: Value =
                     serde_json::from_str(&data).map_err(|_| ProviderFailure::protocol())?;

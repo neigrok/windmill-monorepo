@@ -1001,9 +1001,13 @@ principal.
   token is four times that, and the 16 KiB base holds the blocks' starts beside a short answer.
 - A tool call is judged by §6.2's rule when its block stops, its input by its bytes before they are
   parsed. A frame nested deeper than a tool's input may be, plus the event and its `content_block`
-  around it, is not parsed: only a tool's input nests that deep, so the frame is read as one past
-  the bound. From a call the service does not deliver, the adapter keeps and passes on nothing more
-  of the answer and reads the rest of its stream for its usage and stop reason, as past a bound.
+  around it, is not parsed; the adapter reads only its event name and the type of the block it
+  starts. A `content_block_start` of a `tool_use` block, whose input is the one thing that nests
+  that deep, is read as a call past the bound. Any other such frame is one the provider broke: the
+  answer fails `provider_failed` as a protocol fault and counts toward `provider.failing` (§10).
+  From a call the service does not deliver, or past a frame it does not parse, the adapter keeps
+  and passes on nothing more of the answer and reads the rest of its stream for its usage and stop
+  reason, as past a bound.
 - With `cache` on, it places a five-minute cache breakpoint after the tools and system prompt and one
   at the end of the conversation so far, and no other kind.
 - Each model in the tier table has a profile saying how it takes reasoning and effort; the adapter

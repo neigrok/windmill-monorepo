@@ -111,7 +111,9 @@ the call settles from its usage. A tool call the next request would refuse ends 
 way before its `toolCall` event: an input nested past `ToolCall::MAX_INPUT_DEPTH`, read from its
 bytes before they are parsed, or an id or name `ToolCall::fault` refuses, the check
 `TextRequest::validate` makes of an echoed call. A frame nested deeper than a tool's input can sit
-is not parsed and counts as such an input. It seals the carry from the kept blocks and then moves their text
+is not parsed. When it starts a `tool_use` block, read from its event name and its block's type, it
+counts as such an input; any other ends the answer the same way as a protocol fault, which counts
+toward `provider.failing`. It seals the carry from the kept blocks and then moves their text
 into the finished message, and `Results::push` serialises an event once, only while its entry is
 kept and outside its lock, which it takes again to store the event if the entry is still kept. A
 repeated caller ID attaches to the existing call; it never dispatches another request within call
