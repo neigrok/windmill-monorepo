@@ -504,14 +504,12 @@ share of the body the layout gives a step, a crowned root 1.55 times wider; the 
 box the layout gave it, once it is past its wait. It draws only what the camera holds: a connector whose curve's box
 misses the canvas and a disc whose reach misses it are left out, connectors thinner than a fifth of a point are not
 drawn, and each form is one path a colour. `GraphSurface.swift` is the view that draws it: the picture on one `Canvas`
-under a camera, which draws again only when its drawing differs. It holds `GraphPinch`, the four ways the Graph can
-keep its frames while a pinch, a finger's or a glide's, moves a crowd of more than 500 steps in view: `live` draws the
-picture anew at every camera; `held` draws it only at the pinch's stops, the zooms half again apart counted from where
-the pinch began, and scales that drawing to the camera between them, with no caption; `coarse` draws each disc as one
-square of its colour; `layered` draws as `live` and composites the canvas through `drawingGroup` at every camera, so
-the canvas stays one view as a pinch begins. Each draws what `live` draws once the pinch rests and at any camera that
-holds no crowd. The room's own
-is `GraphPinch.room`, which is `live`: no phone has measured the other three. `RoadmapGraph.swift` is the Graph's state,
+under a camera, which draws again only when its drawing differs. While a pinch, a finger's or a glide's, moves a
+crowd of more than 500 steps in view (`GraphDrawing.crowd`), the surface holds its picture: the canvas draws only at
+the pinch's stops, the zooms half again apart counted from where the pinch began (`GraphDrawing.reach`), and that
+drawing is scaled to the camera between them, with no caption. Once the pinch rests, and at any camera that holds no
+crowd, the picture is drawn anew at every camera. The surface shows nothing past its own frame, so a drawing scaled up
+covers nothing beside it, as in Coach's review. `RoadmapGraph.swift` is the Graph's state,
 which the model owns: it lays the
 picture out off the main actor, one layout at a time and only the latest read next, keeps the camera where a person left
 it when the picture, the canvas or its bars change, asks the layout's `CaptionPlacer` for the captions at each camera and again when the next
@@ -762,9 +760,8 @@ brings it back (10.4); and `-board roadmap-sync-set-aside` holds *Winter refit* 
 writes the note of its *Plan the watch rota*, and gives the connection back, so neither lands (10.5a to 10.5c). A
 simulator launch with
 `-graph-measures <path>` appends what the Graph measures of itself to that file, and with `-board-measures <path>` what
-the Board measures, one JSON line a measure; with
-`-graph-pinch <way>` it keeps a pinch's frames that way, and with `-graph-crowd <count>` it does so from that many
-steps in view, so a way can act on a board of eight steps. With `-band-stands <seconds>` every band stands that long
+the Board measures, one JSON line a measure; and with
+`-graph-crowd <count>` a pinch holds its picture past that many steps in view, so it holds on a board of eight steps. With `-band-stands <seconds>` every band stands that long
 in place of its six seconds or the hold's nine (`RoadmapFixture.wait()`): the flows that take a band's Undo launch with
 it, so a slow runner cannot outlast the band, and the flows that watch a band leave launch without it. A flow holds
 that a control not built yet is absent with `for unbuilt in [...]`, so a change that builds one searches `UITests/` for
@@ -1492,63 +1489,30 @@ on the main actor sees and how long the main actor worked in each, its commit to
 and `RoadmapGraphCanvas`, with what they draw with, from here and shows the handbook on the room's own canvas, alone on
 the screen, the canvas standing in the bench where it stands in the room (`GraphRoom`) ([its
 README](../GraphBench/README.md)). One command builds it, runs it on a phone or on a simulator and removes it: a
-script's finger pans and pinches the Graph at five cameras, the Graph measuring its frames as it does in the room, at 5,000 steps and at the first 1,000, under each of the four
-ways the surface can keep a pinch's frames (`GraphPinch`). `SHORT=1` runs the 5,000 steps at the whole roadmap and at
-zoom 0.011 alone, every way three times. It judges a pan or a pinch over its budget when more than a tenth of its
-frames are later than a frame and a half, or when it is given fewer than nine tenths of the 180 frames its three
-seconds owe.
+script's finger pans and pinches the Graph at five cameras, the Graph measuring its frames as it does in the room, at
+5,000 steps and at the first 1,000, three runs of each. `SHORT=1` runs the 5,000 steps at the whole roadmap and at
+zoom 0.011 alone. It judges a pan or a pinch over its budget when more than a tenth of its frames are later than a
+frame and a half, or when it is given fewer than nine tenths of the 180 frames its three seconds owe.
 
-On an iPhone 13 mini (iOS 27.2, a 60 Hz screen, thermal state nominal, Low Power Mode off), drawn as the room draws
-now, `live`, three runs at each size:
+On an iPhone 13 mini (iOS 27.2.1, a 60 Hz screen, thermal state nominal, Low Power Mode off), the room's Graph, three
+runs at each size:
 
 | | 5,000 steps | 1,000 steps |
 |---|---|---|
-| The first frame, with the picture's making | 164 to 169 ms | 50 ms |
-| The whole roadmap, a pan: frames later than a frame and a half | 2 to 3 of 177 | none of 181 |
-| The whole roadmap, a pinch: the same | 21 to 23 of 150 | none of 181 |
-| The whole roadmap, a pinch: the main actor's work in a frame, median and nineteenth of twenty | 8 to 9 ms, 34 ms | 7.5 ms, 9 ms |
-| The four closer cameras: frames later than a frame and a half | one, in one pan of twenty-four | none |
-| The four closer cameras: the main actor's work in a frame, median | 5.6 to 8.4 ms | 5.2 to 7.5 ms |
+| The first frame, with the picture's making | 162 to 173 ms | 53 to 54 ms |
+| The whole roadmap, a pan: frames given of 180, and late | 174 or 175, 1 to 4 | 178, none |
+| The whole roadmap, a pinch: the same | 178, none | 178, none |
+| The whole roadmap, a pinch: the main actor's work in a frame, median and nineteenth of twenty | 3.4 to 6.0 ms, 8.3 to 11.1 ms | 2.6 ms, 4.9 to 5.2 ms |
+| The whole roadmap, a pinch: the finger's move, median | 2.8 to 5.0 ms | 1.5 ms |
+| Zoom 0.011, a pan and a pinch: frames given of 180, and late | 178, none | 178, none |
+| Zoom 0.011: the main actor's work in a frame, median | 6.3 to 7.8 ms | 5.3 to 6.3 ms |
+| The three closer cameras: frames given of 180, and late | 178, none | 177 to 179, one late frame in one gesture of eighteen |
+| The three closer cameras: the main actor's work in a frame, median | 5.6 to 8.8 ms | 5.1 to 7.9 ms |
 
-On that phone one `Canvas` drawn live holds the budget at 1,000 steps at every camera, and at 5,000 steps at every
-camera but one: a pinch with the whole roadmap in view, where about a seventh of the frames come late in every run,
-more than the tenth the budget allows, and the gesture is given 150 frames of its 180. The draw closure and the
-script's handler take about 2 ms each of those frames; the rest is the view's update and its commit. An iPhone 13
-mini is faster than the oldest phone the app supports, so a camera that misses here misses there. No phone has run
-`held`, `coarse` or `layered`.
-
-On an iPhone 17 simulator on an M3 Pro, the short form twice, six runs of each way at 5,000 steps, with `layered`
-composited at every camera, its pans and its pinch at zoom 0.011 among them, as `GraphSurface` composites it:
-
-| | `live` | `held` | `coarse` | `layered` |
-|---|---|---|---|---|
-| The whole roadmap, a pinch: frames given of 180, and late | 178 to 180, 2 at most | 175 to 180, 5 at most | 167 to 180, 1 at most | 178 to 180, 2 at most |
-| The same: the main actor's work in a frame, median and nineteenth of twenty | 7.2 to 9.5 ms, 9 to 12 ms | 3.0 to 3.5 ms, 7 to 11 ms | 7.3 to 8.7 ms, 10 to 11 ms | 6.1 to 8.9 ms, 8 to 12 ms |
-| The same: draws of the canvas | 179 to 180 | 9 | 168 to 181 | 178 to 180 |
-| The whole roadmap, a pan: frames given, and late | 178 to 180, 2 at most | 178 to 180, 2 at most | 179 to 180, 1 at most | 180, none |
-| The same: the main actor's work, median and nineteenth of twenty | 6.6 to 9.1 ms, 10 to 13 ms | 7.9 to 9.5 ms, 11 to 14 ms | 7.7 to 9.2 ms, 11 to 13 ms | 6.0 to 7.7 ms, 8 to 12 ms |
-| Zoom 0.011, a pinch: frames given, and late | 180, none | 180, none | 180, none | 180, none |
-| The same: the main actor's work, median and nineteenth of twenty | 5.1 to 6.8 ms, 7 to 10 ms | 4.7 to 6.9 ms, 7 to 10 ms | 5.4 to 6.8 ms, 7 to 9 ms | 2.2 to 4.2 ms, 6 to 10 ms |
-| Zoom 0.011, a pan: frames given, and late | 180, none | 180, none | 180, none | 180, none |
-| The same: the main actor's work, median and nineteenth of twenty | 3.3 to 5.7 ms, 6 to 11 ms | 3.5 to 5.7 ms, 6 to 10 ms | 3.3 to 5.2 ms, 6 to 9 ms | 2.3 to 4.2 ms, 6 to 10 ms |
-
-Every pan and pinch holds the budget there under every way, `live` included: the simulator does not show the late
-frames the phone gives a pinch of the whole roadmap, so it cannot choose among them. What it does show: under `held`
-the canvas draws 9 times in a pinch's 180 frames and the main actor's work in a frame falls by three fifths, and in
-one session of the two a redraw at a stop cost a late frame, three to five in a pinch; `coarse` and `layered` move
-the work by less than one run differs from the next; at zoom 0.011, where some 280 steps are in view, `held` and
-`coarse` draw every frame as `live` does; and one pinch under `coarse` lost 13 frames to a single stall of a quarter
-of a second, as a frame or two stall now and then under any way.
-
-Those runs drew the bare surface under a copy of the Graph's camera and frame counter. The bench now drives the room's
-own `RoadmapGraph` and `RoadmapGraphCanvas`, and on the same simulator, `live`, two runs at each size, it gives what the
-copy gave within one run's spread of the next: the first frame 127 to 133 ms at 5,000 steps (129 to 137 under the
-copy) and 37 to 44 ms at 1,000 (34 to 35); a pan or pinch of the whole 5,000 steps a median of 8.0 to 10.3 ms of the
-main actor's work in a frame (8.8 to 10.3), with one late frame at most; and the closer cameras 2.8 to 5.0 ms (2.9 to
-7.1), with one late frame in one pinch. The Graph counts a gesture's gaps from its own link's first frame to the last
-before the fingers leave, so a three-second gesture there is given 177 or 178 frames where the copy counted 178 to 180.
-The room's canvas, its body run again at every camera, costs the main actor nothing on the simulator that the copy
-missed; no phone has run it.
+While a pinch moves more than 500 steps in view, the surface holds its picture (`GraphSurface`): drawn anew, a pinch
+of all 5,000 steps on a 13 mini comes late about one frame in seven, against the tenth the budget allows. At zoom
+0.011 some 280 steps are in view, so the picture there is drawn anew at every camera. An iPhone 13 mini is faster than
+the oldest phone the app supports, so a camera that misses here misses there.
 
 In `graph_bench.sh` each measure prints one `bench` line beside its budget with the share of the budget it used, and a
 measure over its budget fails the run. The budgets are §5's own: a second for the first frame and for each part of it, a frame at 60 a

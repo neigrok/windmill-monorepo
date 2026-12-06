@@ -54,8 +54,7 @@ final class RoadmapGraph {
   let wait: Wait
   // Where a measure goes beside the budget's own report: the benchmark's file, on a simulator launch that names one.
   let measured: ((Measure) -> Void)?
-  // How the canvas keeps a pinch's frames, and the count of steps in view past which it does.
-  let pinch: GraphPinch
+  // The count of steps in view past which a pinch holds the canvas's picture.
   let crowd: Int
   // Whether the camera goes to a place at once, with no glide: the system's Reduce Motion.
   let reducesMotion: () -> Bool
@@ -101,10 +100,10 @@ final class RoadmapGraph {
 
   init(telemetry: any Telemetry = NoopTelemetry(), layout: any LayoutEngine = BubbleLayoutEngine(),
        now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-       wait: @escaping Wait = { try await Task.sleep(for: $0) }, measured: ((Measure) -> Void)? = nil, pinch: GraphPinch = .room,
-       crowd: Int = GraphPinch.crowd, reducesMotion: @escaping () -> Bool = { UIAccessibility.isReduceMotionEnabled }) {
+       wait: @escaping Wait = { try await Task.sleep(for: $0) }, measured: ((Measure) -> Void)? = nil,
+       crowd: Int = GraphDrawing.crowd, reducesMotion: @escaping () -> Bool = { UIAccessibility.isReduceMotionEnabled }) {
     self.telemetry = telemetry; self.layout = layout; self.now = now; self.wait = wait; self.measured = measured
-    self.pinch = pinch; self.crowd = crowd; self.reducesMotion = reducesMotion
+    self.crowd = crowd; self.reducesMotion = reducesMotion
     frames.each = { [weak self] in self?.glided() }
   }
 
