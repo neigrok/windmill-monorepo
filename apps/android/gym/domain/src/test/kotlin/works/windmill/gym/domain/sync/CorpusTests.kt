@@ -93,10 +93,7 @@ class CorpusTests {
                 "replica" to Json.of("rp_00000000000000000000000000000001"), "state" to Json.of("running"), "at" to Json.of(case.now), "calls" to Json.Arr(before)),
         )
         val action = RunAbility(AbilityRequest(CallKey(null, "call-1"), case.call, case.input), turn, case.seat, catalog, case.appBaseUrl ?: "https://windmill.works")
-        val decision = corpus.decision(action, case.vector(conversation), { outcome -> when (outcome) {
-            is AbilityOutcome.Result -> Json.objectOf("result" to Json.parse(outcome.jcs), "sha256" to Json.of(outcome.sha256))
-            is AbilityOutcome.Refused -> Json.objectOf("refused" to Json.of(outcome.code.code))
-        } }, ::refusalForm)
+        val decision = corpus.decision(action, case.vector(conversation), ::abilityForm, ::refusalForm)
         return case.answer(decision, CoachMessage.type)
     }
 
