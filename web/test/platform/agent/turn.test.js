@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { TurnRunner, HostUnavailable } from '../../../src/platform/agent/turn.js';
+import { TurnRunner, HostRefused, HostUnavailable } from '../../../src/platform/agent/turn.js';
 import { AiClient } from '../../../src/platform/ai/client.js';
 import { TransportFailure } from '../../../src/platform/ai/wire.js';
 
@@ -224,4 +224,38 @@ test('a host fault mid-turn ends it failed as host-fault and reports the error t
   assert.deepEqual(await runner.run(story.input, story.profile), { state: 'failed', text: 'Hi', truncated: false, code: 'host-fault' });
   assert.deepEqual(ends, [{ state: 'failed', text: 'Hi', truncated: false, code: 'host-fault' }]);
   assert.deepEqual(reports, [['agent-host', fault]]);
+});
+
+test('a host fault the host told of itself ends the turn failed as host-fault, and the engine reports nothing more of it', async () => {
+  const story = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/agent/turns/text.json', import.meta.url), 'utf8'));
+  const reports = [];
+  const runner = new TurnRunner({
+    ai: { clearPass() {}, connected: () => true, text: async ({ onText }) => { await onText('Hi'); return { failure: { code: null } }; } },
+    telemetry: { failure: (operation, error) => reports.push([operation, error]), turn() {} },
+    runtime: { now: () => 0, newId: () => story.runtime.callIds[0], withLock: (_, options, body) => body(true) },
+    host: { open: async () => ({ ...story.host.open, lease: 'lease' }), beginRound: async () => {}, text: async () => { throw new HostRefused('refused'); },
+      end: async () => {} },
+  });
+  assert.deepEqual(await runner.run(story.input, story.profile), { state: 'failed', text: 'Hi', truncated: false, code: 'host-fault' });
+  assert.deepEqual(reports, []);
+});
+
+test('the end a host answers is the turn\'s end only when it is an end: the turn returns it and tells its bytes, and anything else leaves the end asked', async () => {
+  const story = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/agent/turns/text.json', import.meta.url), 'utf8'));
+  const asked = { state: 'completed', text: 'Hi there', truncated: false, code: null };
+  const held = { state: 'failed', text: 'Hi', truncated: true, code: 'host-fault' };
+  for (const [answer, end] of [[undefined, asked], [true, asked], [{ state: 'failed' }, asked], [{ ...held, code: 5 }, asked], [held, held]]) {
+    const told = [];
+    const runner = new TurnRunner({
+      ai: { clearPass() {}, connected: () => true, text: async ({ onText }) => {
+        await onText('Hi there');
+        return { event: 'ended', data: { stop: 'completed', message: { role: 'assistant', parts: [{ text: 'Hi there' }], carry: 'c' } } };
+      } },
+      telemetry: { failure() {}, turn: (event) => told.push([event.state, event.code, event.answerBytes]), ability() {} },
+      runtime: { now: () => 0, newId: () => story.runtime.callIds[0], withLock: (_, options, body) => body(true) },
+      host: { open: async () => ({ ...story.host.open, lease: 'lease' }), beginRound: async () => {}, text: async () => {}, end: async () => answer },
+    });
+    assert.deepEqual(await runner.run(story.input, story.profile), end, JSON.stringify(answer));
+    assert.deepEqual(told, [[end.state, end.code, new TextEncoder().encode(end.text).length]], JSON.stringify(answer));
+  }
 });

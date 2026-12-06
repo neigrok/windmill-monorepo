@@ -80,15 +80,15 @@ test('a message whose calls or receipt do not read is drawn with its text and pi
     [[{ ...call }], { ...receipt, truncated: true }, false]);
 });
 
-test('a conversation holding a message another device wrote with calls this build cannot read still reads, whole', async (t) => {
-  const { a, b } = await phones(t);
+test('a conversation holding a message with calls this build cannot read still reads, whole', async (t) => {
+  const { a } = await phones(t);
   const turn = await open(a);
   await committed(a, new EndTurn(turn.coach, 'completed', 'Add 5 kg.'));
-  await a.sync();
-  await b.engine.commit(CoachMessage.scope, [{ op: 'create', t: 'message', id: 'coach000000002', f: { threadId: turn.thread.record, role: 'coach',
+  // A shape a later build writes, which a server that admits it hands this one: the reference server admits only the shapes
+  // of coach-message.schema.json, so the message is written on this replica.
+  await a.engine.commit(CoachMessage.scope, [{ op: 'create', t: 'message', id: 'coach000000002', f: { threadId: turn.thread.record, role: 'coach',
     at: DEFAULT_NOW + 1, text: 'hi', replica: 'rp_99999999999999999999999999999999', state: 'completed', truncated: false, calls: [{ callId: 5 }],
     receipt: 'x' } }]);
-  await b.sync();
   const conversation = new Conversation(a.runner.read(CoachMessage.scope, (read) => read.repository(CoachMessage).children(turn.thread, 'threadId', 'drawn')));
   assert.deepEqual(conversation.messages.map((message) => [message.text, message.calls.length, message.receipt === null, message.callsUnreadable]),
     [['How heavy today?', 0, true, false], ['Add 5 kg.', 0, false, false], ['hi', 0, true, true]]);
@@ -172,12 +172,13 @@ test('a writer goes on answering a turn another device marked interrupted, and i
   }
 });
 
-test('an answer past its bound streams and ends cut at the bound between two characters, truncated, in the state it would have ended in', async (t) => {
+test('an answer past its bound streams and ends cut at the bound between two characters, truncated from the first cut, in the state it would have ended in', async (t) => {
   const { a, b } = await phones(t);
   const turn = await open(a);
   const bound = 'a'.repeat(131_070);
   await committed(a, new StreamTurnText(turn.coach, `${bound}😀 and on`));
-  assert.equal(a.drawn(CoachMessage).find((each) => each.id.equals(turn.coach))?.text, bound, 'the emoji would end past the bound, so the cut falls before it');
+  const streamed = a.drawn(CoachMessage).find((each) => each.id.equals(turn.coach));
+  assert.deepEqual([streamed?.text, streamed?.truncated], [bound, true], 'the emoji would end past the bound, so the cut falls before it, in the write that says so');
   assert.equal((await a.runner.run(new StreamTurnText(turn.coach, `${bound}😀 and on and on`))).kind, 'unchanged');
   await committed(a, new EndTurn(turn.coach, 'declined', `${bound}é and on`));
   assert.deepEqual(rows(a, 'running'), {});
@@ -186,7 +187,7 @@ test('an answer past its bound streams and ends cut at the bound between two cha
     const message = phone.drawn(CoachMessage).find((each) => each.id.equals(turn.coach));
     assert.deepEqual([message?.state, message?.text, message?.truncated], ['declined', `${bound}é`, true]);
   }
-  assert.equal(CoachRules.answerWithin(bound), bound);
+  assert.deepEqual(CoachRules.held(bound), { text: bound, truncated: false });
 });
 
 test('a turn whose end the store refuses ends failed alone, with its mark cleared, and stays as its writer ended it', async (t) => {

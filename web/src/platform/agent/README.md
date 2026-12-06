@@ -26,7 +26,9 @@ waits for pending host mutations, writes interrupted, and drops the in-memory pa
 If the active record has disappeared, the barrier resolves without writing or reporting a failure.
 An unexpected barrier write failure reports `agent-host` before rejecting. The turn reports that
 failure once even if its provider finishes later and the original run encounters it again. A host
-fault inside a turn ends it `failed` with the code `host-fault`, never a code the AI service answers.
+fault inside a turn ends it `failed` with the code `host-fault`, never a code the AI service answers. A
+`HostRefused` is a fault the host has reported itself, a write of the turn's own records its record
+refused: it ends the turn the same way and the engine reports nothing more of it.
 
 The host implements `open(input)`, `recover(turnId,seat)`, `beginRound(lease,text,mark)`,
 `text(lease,text)`, `check(lease,rule,call)`, `execute(lease,identity,call)`, `end(lease,end)` and
@@ -34,8 +36,10 @@ The host implements `open(input)`, `recover(turnId,seat)`, `beginRound(lease,tex
 lease plus history, context and pictures. Every mutation must check that lease, seat generation and
 record existence inside its own commit. An absent record throws `HostUnavailable`; it must never be
 upserted. Begin writes visible text and mark atomically; end writes visible end and clears the mark
-atomically. A record that cannot take the end asked holds another, which `end` answers; the turn reports
-and returns the end the record holds. `execute` receives the complete `(turnId,callId,toolCallId)`
+atomically. `end` answers the end its record holds: a final `state`, the `text` and `truncated` it holds, and
+the `code`, which may be another end than the one asked where the record could not take it. The turn reports and
+returns that end, its answer bytes counted from the text it holds; an answer that is not such an end leaves the
+end asked. `execute` receives the complete `(turnId,callId,toolCallId)`
 identity. `check` returns a refusal code or null. Optional `refused({id,code})` is a local host observation for conformance traces,
 not telemetry. A host may throttle visible text but must keep writes frequent enough to avoid stale
 age. The engine retains the working conversation only in memory.

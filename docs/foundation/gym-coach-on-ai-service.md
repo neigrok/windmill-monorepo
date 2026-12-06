@@ -223,15 +223,20 @@ host gives the model the one code. An `anon` turn is offered neither.
   seat change writes.
 - The end is one local write: the state, the whole text, `truncated`, the receipt derived from the
   calls, and the mark cleared.
-- A turn never stays `running` because a write of its own records was refused. Text past the
-  message's bound of 131,072 UTF-8 bytes is cut at the bound between two characters, as it streams
-  and at the end, and the turn ends `truncated` in the state it would have ended in. An end the
-  record refuses for any other reason ends the turn `failed`, its state alone, with the mark
-  cleared, and `coach_turn` tells the state the record holds.
+- A turn never stays `running` because a write of its own records was refused. The text a message
+  holds is the answer with every U+0000 removed, cut at the message's bound of 131,072 UTF-8 bytes
+  between two characters, as it streams and at the end (`CoachRules.held`). The first write that
+  holds a cut text writes `truncated: true` with it, and no end writes `false` over it: the turn
+  ends `truncated` in the state it would have ended in. An end the record refuses for any other
+  reason ends the turn `failed` (`FailTurn`), its state alone, with the mark cleared; where the
+  record refuses that too, the host clears the mark and lets go of the turn, for another device's
+  sweep to end. `coach_turn` tells the end the record took, with the bytes of the text it holds.
 - A Coach message whose `calls` or `receipt` do not decode is drawn with its text and without its
   calls and receipt. History, the conversation, a question asked in it and every later question
   behave as if it held no calls. The surface reports it once a message in a process, as a decode
-  failure of Coach's storage, with nothing of the message.
+  failure of Coach's storage, with nothing of the message. A running turn's own message that does
+  not decode takes no call, share or end over it: each is refused `coach-message-unreadable`, and
+  the turn ends `failed` as above.
 - No server ends a turn. The server-origin door `interrupt` and the sweep that calls it retire, and
   a turn its device never ends is ended by another of the person's devices (Coach engine §5).
 

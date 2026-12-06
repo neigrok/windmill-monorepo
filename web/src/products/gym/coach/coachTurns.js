@@ -9,7 +9,7 @@ import { Id } from '../../../platform/domain-kit/entities.js';
 import { TextSpec } from '../../../platform/domain-kit/values.js';
 import { API_BASE } from '../../../shell/apiBase.js';
 import { CoachMessage, CoachRules } from '../domain/coach/conversation.js';
-import { CoachPictureRow, coachRowsAtSignOut, DeleteConversation, EndTurnAtSignOut, ForgetPicture, ForgetRunningTurn, ForgetUnclaimedPictures,
+import { CoachPictureRow, coachRowsAtSignOut, DeleteConversation, ForgetPicture, ForgetRunningTurn, ForgetUnclaimedPictures,
   InterruptStaleTurn, KeepPicture, Mark, OpenTurn, writersOwn } from '../domain/coach/turn.js';
 import { Picture } from '../domain/coach/conversation.js';
 import { deviceZone } from '../gymRuntime.js';
@@ -99,25 +99,30 @@ export class CoachTurns {
     this.started = true;
     this.settleLeft().catch((error) => this.storageFault(error));
     this.readAllowance();
-    const sweep = () => this.sweepMessages().catch((error) => this.storageFault(error));
-    sweep();
-    this.sweep = this.timers.setInterval(sweep, 60_000);
+    this.sweepMessages();
+    this.sweep = this.timers.setInterval(() => this.sweepMessages(), 60_000);
     this.sweep?.unref?.();
   }
 
   // The minute's sweep of the Coach messages. One whose calls or receipt this build cannot read is reported, once. A turn
   // nobody ends (Coach engine §5): a running Coach message no write has reached for thirty minutes, by the server's clock
-  // as the live sync connection measures it, ends `interrupted`. A device whose sync is not live ends none.
+  // as the live sync connection measures it, ends `interrupted`, and one whose end the store refuses is reported, once. A
+  // device whose sync is not live ends none. A store that fails the sweep is reported once a kind of failure.
   async sweepMessages() {
-    const runner = this.host.runnerOn(this.binding);
-    const messages = runner.read(CoachMessage.scope, (read) => read.repository(CoachMessage).all('drawn'));
-    for (const message of messages.filter((each) => each.callsUnreadable)) this.tells.unreadable(message.id);
-    const { syncLive, serverNow } = this.engine.freshness(CoachMessage.scope);
-    if (!syncLive || !Number.isFinite(serverNow)) return;
-    const running = messages.filter((message) => message.isCoach && message.state === 'running').map((message) => message.id);
-    for (const id of running) {
-      if (this.running?.lease.turn.coach.equals(id)) continue;
-      await runner.run(new InterruptStaleTurn(id, serverNow));
+    try {
+      const runner = this.host.runnerOn(this.binding);
+      const messages = runner.read(CoachMessage.scope, (read) => read.repository(CoachMessage).all('drawn'));
+      for (const message of messages.filter((each) => each.callsUnreadable)) this.tells.unreadable(message.id);
+      const { syncLive, serverNow } = this.engine.freshness(CoachMessage.scope);
+      if (!syncLive || !Number.isFinite(serverNow)) return;
+      const running = messages.filter((message) => message.isCoach && message.state === 'running').map((message) => message.id);
+      for (const id of running) {
+        if (this.running?.lease.turn.coach.equals(id)) continue;
+        const interrupted = await runner.run(new InterruptStaleTurn(id, serverNow));
+        if (interrupted.kind === 'refused') this.tells.interruptRefused(id);
+      }
+    } catch (error) {
+      if (!(error instanceof HostUnavailable)) this.tells.sweepFailed(error);
     }
   }
 
@@ -345,9 +350,6 @@ const OPENING = 'gym-opening';
 const SEAT_REFUSALS = new Set(['off', 'update', 'sign-in']);
 const EMPTY = Object.freeze({ draft: '', turn: null, stopping: false, refusal: null, fault: null, withdrawn: null, allowance: null, live: null });
 
-// The account's replica, read and written as Coach's turns are, with no page Coach to run them.
-function replicaRunner(engine) { return new GymTurnHost({ engine, zone: deviceZone }).runnerOn(engine.activeBinding()); }
-
 // The open, refused as busy while the browser's mark names a turn its writer has not ended: one gym turn at a time
 // across a browser's tabs (gym Coach on the AI service §5).
 function openAlone(open) {
@@ -396,14 +398,15 @@ export function coachTurnsOf(engine) {
 }
 
 // A sign-out begins: the page's Coach ends the turn it runs, or, with none running here, the turn the mark names ends as
-// its record holds it.
+// its record holds it, through the page's host or one of the sign-out's own.
 export async function coachSeatWillChange(engine) {
   const turns = pages.get(engine);
   if (turns?.running) return turns.seatWillChange();
-  await replicaRunner(engine).run(new EndTurnAtSignOut());
+  const host = turns?.host ?? new GymTurnHost({ engine, zone: deviceZone, telemetry: new GymTurnTelemetry({ catalog: new GymProfile().catalog }) });
+  await host.endAtSignOut();
 }
 
 // A sign-out is decided: the rows Coach keeps on the account's replica that the finished sign-out takes with it.
 export function coachRowsToForget(engine) {
-  return replicaRunner(engine).read(CoachMessage.scope, coachRowsAtSignOut);
+  return new GymTurnHost({ engine, zone: deviceZone }).runnerOn(engine.activeBinding()).read(CoachMessage.scope, coachRowsAtSignOut);
 }

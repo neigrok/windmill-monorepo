@@ -7,7 +7,7 @@ import { DecodeError, Fields, Id } from '../../../../src/platform/domain-kit/ent
 import { LocalDay } from '../../../../src/platform/domain-kit/time.js';
 import { Valid } from '../../../../src/platform/domain-kit/validation.js';
 import { Violation } from '../../../../src/platform/domain-kit/values.js';
-import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
+import { jcs, jcsBytes } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { Bodyweight, DeleteWeighIn, SaveWeighIn, WeighIn, WeighInValue } from '../../../../src/products/gym/domain/bodyweight.js';
 import { Catalogue, CreateExercise, EditExercise, Exercise, ExerciseValue, RenameExercise, defaultStepKg, loadingChoice, renamedAliases } from '../../../../src/products/gym/domain/catalogue.js';
 import { GymRefusals, GymRules, refusalForm } from '../../../../src/products/gym/domain/gymRules.js';
@@ -28,13 +28,14 @@ import { AdoptWorkout, SignedOutWorkout } from '../../../../src/products/gym/dom
 import { CoachRoutineImport, ImportCoachRoutineBatch } from '../../../../src/products/gym/domain/coachOnboarding.js';
 import { DiscardSignedOutWorkout, RecoverStrandedSets, SaveRefusedStart, SetFix, WorkoutFix, WorkoutRecovery } from '../../../../src/products/gym/domain/workoutRecovery.js';
 import { DomainNotice } from '../../../../src/platform/domain-kit/refusals.js';
-import { AbilityCall, CoachMessage, CoachThread, Picture, ReadServed } from '../../../../src/products/gym/domain/coach/conversation.js';
-import { BeginRound, DeleteConversation, EndTurn, ForgetRunningTurn, OpenTurn, RecoverMark, StreamTurnText, WithdrawTurn } from '../../../../src/products/gym/domain/coach/turn.js';
+import { AbilityCall, CoachMessage, CoachRules, CoachThread, Picture, ReadServed } from '../../../../src/products/gym/domain/coach/conversation.js';
+import { BeginRound, DeleteConversation, EndTurn, FailTurn, ForgetRunningTurn, OpenTurn, RecoverMark, StreamTurnText, WithdrawTurn } from '../../../../src/products/gym/domain/coach/turn.js';
 import { Instant } from '../../../../src/platform/domain-kit/time.js';
 import { Catalog } from '../../../../src/platform/domain-kit/abilities.js';
 import { Collation } from '../../../../src/platform/domain-kit/collation.js';
 import { AbilityRefusals } from '../../../../src/products/gym/domain/coach/conversation.js';
-import { AbilityRequest, RunAbility, SERVER_RUN } from '../../../../src/products/gym/domain/coach/runAbility.js';
+import { AbilityRequest, RecordShareCall, RunAbility, SERVER_RUN } from '../../../../src/products/gym/domain/coach/runAbility.js';
+import { sha256 } from '../../../../../packages/api-contract/sync/reference/core/sha256.js';
 import { between } from '../../../../../packages/api-contract/sync/reference/core/fracindex.js';
 import { parseSeeded } from '../../../../../packages/api-contract/sync/reference/core/derive.js';
 import { compareJcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
@@ -64,6 +65,7 @@ const notApplicable = {
   ...Object.fromEntries(Contract.files('gym').filter((path) => path.startsWith('gym/turns/')).map((path) => [path, 'the server turn wire, which the web never speaks'])),
   ...Object.fromEntries(Contract.files('gym').filter((path) => path.startsWith('gym/coach/'))
     .map((path) => [path, 'the words Coach\'s model reads are no vectors: coach/profile.test.js reads them'])),
+  'gym/domain/coach-message.schema.json': 'the shape the server and the sync reference admit a Coach message\'s calls and receipt in, which holds no vectors',
 };
 
 /**
@@ -102,8 +104,7 @@ function ability(each) {
   const vector = { file: each.file, name: each.case, input: { records: { drawn: [...each.given.records, ...conversation] }, now: each.now, offsetSeconds: 0, ids: [] }, expect: each.expect };
   const request = new AbilityRequest({ round: 'roundAAAAAAAAAAAAAAAAA', callId: 'call-1', name: each.call.name, input: each.call.input });
   const action = new RunAbility(request, turn, each.seat, catalog, each.given.appBaseUrl ?? 'https://windmill.works');
-  const decided = /** @type {any} */ (corpus.decision(action, vector, (outcome) => outcome.kind === 'result'
-    ? { result: JSON.parse(new TextDecoder().decode(outcome.jcs)), sha256: outcome.sha256 } : { refused: outcome.code }, refusalForm)).decision;
+  const decided = /** @type {any} */ (corpus.decision(action, vector, outcomeForm, refusalForm)).decision;
   assert.ok(decided.write, `${each.file} · ${each.case}: the call was not recorded: ${jcs(decided)}`);
   /** @param {any} anchor */
   const lastKey = (anchor) => {
@@ -122,6 +123,18 @@ function ability(each) {
 // What the corpus says of a case on the web. A withheld ability and a share never reach the executor: G-1 refuses the one
 // and the host calls the Share door for the other, so the executor refuses either that reaches it. Every other case is the
 // corpus's own, since no `abilities-3/` input breaks its schema, and a refusal writes nothing.
+// A call as a conversation case names it: its round, the model's id, the ability and its input.
+/** @param {Json} json */
+function requestIn(json) {
+  const call = Fields.object(json);
+  return new AbilityRequest({ round: call.optionalString('round'), callId: call.string('callId'), name: call.string('name'), input: call.json('input') ?? null });
+}
+
+/** @param {import('../../../../src/products/gym/domain/coach/runAbility.js').AbilityOutcome} outcome @returns {Json} */
+function outcomeForm(outcome) {
+  return outcome.kind === 'result' ? { result: JSON.parse(new TextDecoder().decode(outcome.jcs)), sha256: outcome.sha256 } : { refused: outcome.code };
+}
+
 /** @param {AbilityCase} each @returns {Json} */
 function abilityExpected(each) {
   const offered = catalog.ability(each.call.name);
@@ -643,12 +656,15 @@ const handlers = {
         vector, () => null, refusalForm);
       case 'BeginRound': return corpus.decision(new BeginRound(f.ref('message', CoachMessage), f.string('callId'), f.int('bytesBefore')), vector, () => null, refusalForm);
       case 'StreamTurnText': return corpus.decision(new StreamTurnText(f.ref('message', CoachMessage), f.string('text')), vector, () => null, refusalForm);
-      case 'RunAbility': {
-        const call = Fields.object(input.call);
-        const request = new AbilityRequest({ round: call.optionalString('round'), callId: call.string('callId'), name: call.string('name'), input: call.json('input') ?? null });
-        return corpus.decision(new RunAbility(request, f.ref('message', CoachMessage), input.seat, catalog, 'https://windmill.works'), vector, (outcome) => outcome.kind === 'result'
-        ? { result: JSON.parse(new TextDecoder().decode(outcome.jcs)), sha256: outcome.sha256 } : { refused: outcome.code }, refusalForm);
+      case 'RunAbility': return corpus.decision(new RunAbility(requestIn(input.call), f.ref('message', CoachMessage), input.seat, catalog, 'https://windmill.works'),
+        vector, outcomeForm, refusalForm);
+      case 'RecordShareCall': {
+        const answered = Fields.object(input.outcome);
+        const outcome = answered.isAbsent('result') ? { kind: /** @type {const} */ ('refused'), code: answered.string('refused') }
+          : { kind: /** @type {const} */ ('result'), jcs: jcsBytes(answered.json('result')), sha256: sha256(jcsBytes(answered.json('result'))) };
+        return corpus.decision(new RecordShareCall(requestIn(input.call), f.ref('message', CoachMessage), outcome), vector, outcomeForm, refusalForm);
       }
+      case 'FailTurn': return corpus.decision(new FailTurn(f.ref('message', CoachMessage)), vector, () => null, refusalForm);
       case 'RecoverMark': return corpus.decision(new RecoverMark(), vector,
         (mark) => ({ turnId: mark.turnId, callId: mark.callId, textBytesBeforeRound: mark.textBytesBeforeRound }), refusalForm);
       case 'ForgetRunningTurn': return corpus.decision(new ForgetRunningTurn(f.ref('message', CoachMessage)), vector, () => null, refusalForm);
@@ -661,6 +677,10 @@ const handlers = {
         return { recorded: recorded?.json ?? null, callsBytes: message.with({ calls: [...message.calls, ...(recorded ? [recorded] : [])] }).callsBytes };
       }
       case 'ReadServed.week': return { week: ReadServed.week(new Instant(f.int('at'))) };
+      case 'CoachRules.held': {
+        const held = CoachRules.held(f.string('answer'));
+        return { held: held.text, truncated: held.truncated };
+      }
       default: throw new Error(`unclaimed coach conversation action ${vector.input.action}`);
     }
   },
