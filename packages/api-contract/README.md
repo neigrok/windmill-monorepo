@@ -17,46 +17,55 @@ fixtures of the entitlement, the feed, both claim doors and `GET /v1/subscriptio
 [subscriptions/README.md](subscriptions/README.md) lists the files, who writes and reads each, their rules,
 and the generator and checker that keep them.
 
-## `gym/catalog.json`
+## `gym/catalog-3.json` and `gym/abilities-3/`
 
-The gym ability catalog ([gym_coach.md](../../docs/foundation/mobile/gym_coach.md) §3.1, Appendix C):
-`{"catalog": "catalog/2", "abilities": [...]}`, one entry per ability with `name`, `description`,
-`input`, `result`, `class`, `agent`, `seats`, `phrase` and `ui`. An ability a later version added
-carries `since` (`propose_workout_change`: `"catalog/2"`), so the file also declares every earlier
-version: catalog/1 is the abilities with no `since` (gym_coach.md D-3), which the server serves side
-by side with catalog/2.
+`catalog/3`, the gym ability catalog every door shares ([gym_coach.md](../../docs/foundation/mobile/gym_coach.md) §3.1,
+Appendix C; [Gym Coach on the AI service](../../docs/foundation/gym-coach-on-ai-service.md) §3), written to the
+provider's strict mode: `{"catalog": "catalog/3", "abilities": [...]}`, one entry per ability with `name`,
+`description`, `input`, `result`, `class`, `agent`, `seats`, `strict`, `phrase` and `ui`.
+`propose_workout_change` carries `since: "catalog/2"`, the version that added it.
 
-- The server reads this file's declarations for `catalog/1` and `catalog/2` turns, the turns released
-  builds open (`declarationsOf(catalog2Text())`); MCP lists `catalog-3.json`'s.
-  Appendix C's `rename_exercise` is the server's `update_exercise`.
 - An entry marked `"declared": false` names an ability the server declares no tool for (`get_record`,
   `get_preferences`, `share_log`, and the withheld log, note, bodyweight and settings edits). Its `input`
-  and `result` are drawn from the domain; the pin skips it.
+  and `result` are drawn from the domain; the pin skips it. Appendix C's `rename_exercise` is the server's
+  `update_exercise`.
+- In its inputs no keyword strict mode refuses, every object lists `required`, and a bound strict mode cannot
+  state is in the description of the parameter it bounds.
 - `result` is the JSON Schema of the payload the server tool answers on success, its `read` tally
-  included. Every object in every `result` and every `input` sets `additionalProperties: false` and
-  lists `required`, except three `input` objects the test pins as open: `create_routine`'s
-  `pendingProposal` and the set items of `create_routine` and `propose_routine_change`. Four tools
-  (`log_sets`, `import_session`, `get_sessions`, `get_last_times`) publish their `result` as an MCP
-  `outputSchema`.
+  included. Four tools (`log_sets`, `import_session`, `get_sessions`, `get_last_times`) publish their
+  `result` as an MCP `outputSchema`. `list_sessions`' row names the lift behind its numbers and holds no
+  frozen plan: `movements` is one line per movement, in `exerciseId` order, with that movement's heaviest set
+  and its own `topE1rm`; `topSet` names its `exerciseId`; and `routineName` is the name the workout went by,
+  the display override else the frozen plan's routine.
 - `class`, `agent` and `seats` follow Appendix C, with `save_note` at `seats: "bound"`. A `read` is a
   `read`-level tool, a `remove` a `delete`-level one, and only a `propose_*` tool `proposes`.
-  `propose_workout_change`'s set items list an empty `required`, so they are not among the open
-  `input` objects.
-- `phrase` is the step-line text a Coach client prints for a call. Both phones take it from this file, and the
-  web's `TOOL_PHRASE` holds the same words for the abilities it lists.
+- Each ability's `strict` says whether a device turn declares its tool strict to the provider:
+  `create_routine`, `create_exercise` and the three `propose_*` writes are, and the model's own
+  adherence holds the rest, so the grammar the provider compiles stays one it accepts. MCP never sends
+  `strict`.
+- `phrase` is the step-line text a Coach client prints for a call.
 
-`windmill_gym` embeds this file and `catalog-3.json` at configure time (`catalog2Text()`,
-`catalog3Text()`), and declares its tools from them: each tool's name, description and input schema
-are the file's, and its grant level is its `class`'s. `CatalogContractTest.cpp` holds both files to
-this shape, pins what MCP lists to `catalog-3.json` byte for byte, and checks that the two differ
-only in their inputs, in `strict` and in `list_sessions`' row (its plan, its movement lines and its top
-set's `exerciseId`); a change that breaks either fails `ctest -R mcp`.
+`windmill_gym` embeds the file at configure time (`catalog3Text()`) and declares its tools from it
+(`gymToolCatalog()`): each tool's name, description and input schema are the file's, and its grant level is its
+`class`'s, so MCP lists its schemas. `CatalogContractTest.cpp` holds the file to this shape and pins what MCP
+lists to it byte for byte; a change that breaks either fails `ctest -R mcp`. The web's, Android's and Swift's
+replica executors read it too (`web/src/products/gym/domain/coach/`, `apps/android/gym/domain/.../coach/`,
+`apps/ios/Domain/Sources/GymDomain/Coach/`), and so does each device's Coach turn.
 
-## `gym/abilities/`
+- `strict.py` checks it in the Coach contracts workflow: every ability says `strict` as a boolean,
+  every ability's input holds only keywords and shapes strict mode accepts, strict or not, each
+  seat's strict tools (`agent` `runs` or `proposes`, declared, admitting the seat, `strict`) stay
+  within 20 strict tools, 24 optional parameters and 16 union-typed parameters, counted at every
+  depth, and every `abilities-3/` input stands inside its schema.
+  These are the limits the provider publishes, and it checks those only: the provider can still
+  refuse a seat's tools together, which only a real round proves (the spec's §3 and §10).
+  `python3 packages/api-contract/gym/strict.py` runs both and prints the counts; given a catalog
+  path, it checks that catalog alone. `strict_test.py`, run in the same step, holds a schema for each
+  rule it refuses and each way it counts.
 
-The ability conformance corpus (gym_coach.md §3.5): one `<name>.json` for every declared ability
-Coach is offered (`agent` other than `withheld`), each an array of
-`{case, seat, now, zone, given, call: {name, input}, expect}`.
+`abilities-3/` is the ability conformance corpus (gym_coach.md §3.5): one `<name>.json` for every declared
+ability Coach is offered (`agent` other than `withheld`), and one for each withheld ability the server runs for
+MCP, each an array of `{case, seat, now, zone, given, call: {name, input}, expect}`.
 
 - `given.records` are engine records as a page carries them (`engine.md` §9.1): `{t, id, seq, rc, ru,
   born?, life?, f: {field: [value, stamp]}, v?}`, in the field names of `sync/gym.registry.json`.
@@ -65,8 +74,7 @@ Coach is offered (`agent` other than `withheld`), each an array of
   `propose_routine_change`, `propose_routine_removal` and `share_session` carries it, and an executor
   is handed it as an input: `reviewUrl` is `<appBaseUrl>/#/gym/proposals/<id>` and a share's `url`
   `<appBaseUrl>/#/gym/shared/<token>`. A case whose result links into the app without it fails.
-- `expect` is `{result, sha256, writes}` or `{refused: <code>}`, written by the server with
-  `WM_GENERATE_ABILITIES=1` (`AbilitiesCorpusTest.cpp`). `sha256` is the SHA-256 of the JCS
+- `expect` is `{result, sha256, writes}` or `{refused: <code>}`. `sha256` is the SHA-256 of the JCS
   bytes of `result`. A `result` carries only what every executor knows (INV-3): no `rc`, `ru` or
   server admission instant (a proposal's `createdAt`, a note's `updatedAt`), and a server-written
   register only where a replica computes it by rule, as a routine's `revision`.
@@ -81,78 +89,32 @@ Coach is offered (`agent` other than `withheld`), each an array of
   answered in NFC (gym_coach.md §3.3), and a replay or duplicate is matched on that composed form,
   as the decomposed cases in `create_routine` and `save_note` pin.
 - A refusal's code is the server tool's outcome code: `refused` for a rule's refusal, `load-floor`
-  for a target below its movement's load floor, `invalid-arguments` for a malformed input.
-- The server runs every case as Coach does, for the account, with proposals stamped `door: ask` and
-  no thread.
-
-Read as a test by `backend/test/products/gym/adapters/mcp/AbilitiesCorpusTest.cpp` under
-`WM_PG_TEST` (`backend/RUNNING.md` §7): each case seeds its records into the account's gym scope on
-`WM_SYNC_DATABASE_URL`, calls `GymTools`, compares the answer's JCS bytes and SHA-256, and holds a
-result to the ability's `result` in `catalog.json`. The server
-is the golden source: with `WM_GENERATE_ABILITIES=1` the same run writes each `expect` from the
-server's answer instead of comparing it. `list_sessions.json` is the exception: it holds `catalog/2`'s
-row, the contract of the phones' `catalog/2` executors, while the server answers `catalog/3`'s, so the
-test skips that file by name and generation leaves it as it stands.
-
-```sh
-WM_PG_TEST=1 WM_GENERATE_ABILITIES=1 DATABASE_URL="postgresql:///wm_rest_test?host=/tmp" \
-  WM_SYNC_DATABASE_URL="postgresql:///wm_sync_test?host=/tmp" ./backend/build/windmill_mcp_tests
-```
-
-## `gym/catalog-3.json` and `gym/abilities-3/`
-
-`catalog/3` ([Gym Coach on the AI service](../../docs/foundation/gym-coach-on-ai-service.md) §3), the
-catalog written to the provider's strict mode. It has `catalog.json`'s shape and abilities, and
-differs only in its inputs, in `strict` and in `list_sessions`' row. In its inputs no keyword strict
-mode refuses, every object lists `required`, and a bound strict mode cannot state is in the
-description of the parameter it bounds. `list_sessions`' row names the lift behind its numbers and
-holds no frozen plan: `movements` is one line per movement, in `exerciseId` order, with that
-movement's heaviest set and its own `topE1rm`; `topSet` names its `exerciseId`; and `routineName` is
-the name the workout went by, the display override else the frozen plan's routine.
-Each ability's `strict` says whether a device turn declares its tool strict to the provider:
-`create_routine`, `create_exercise` and the three `propose_*` writes are, and the model's own
-adherence holds the rest, so the grammar the provider compiles stays one it accepts. MCP never sends
-`strict`. The server reads it: `gymToolCatalog()` declares its tools, so MCP lists its schemas, and a
-`catalog/3` turn is offered and gated by them. The web's, Android's and Swift's replica executors read it too
-(`web/src/products/gym/domain/coach/`, `apps/android/gym/domain/.../coach/`, `apps/ios/Domain/Sources/GymDomain/Coach/`).
-`catalog.json` and `abilities/` are deleted when no released build opens a `catalog/2` turn.
-
-- `strict.py` checks it in the Coach contracts workflow: every ability says `strict` as a boolean,
-  every ability's input holds only keywords and shapes strict mode accepts, strict or not, each
-  seat's strict tools (`agent` `runs` or `proposes`, declared, admitting the seat, `strict`) stay
-  within 20 strict tools, 24 optional parameters and 16 union-typed parameters, counted at every
-  depth, and every `abilities-3/` input stands inside its schema.
-  These are the limits the provider publishes, and it checks those only: the provider can still
-  refuse a seat's tools together, which only a real round proves (the spec's §3 and §10).
-  `python3 packages/api-contract/gym/strict.py` runs both and prints the counts; given a catalog
-  path, it checks that catalog alone. `strict_test.py`, run in the same step, holds a schema for each
-  rule it refuses and each way it counts.
-- `abilities-3/` has `abilities/`'s case format. Its 18 files hold `abilities/`'s cases with the
-  inputs `catalog/3` asks for (a required `review` or `limit`, `null` where a parameter is left
-  empty) and the same `expect`, but for `list_sessions`, whose results are `catalog/3`'s row and which
-  adds a case for each part of it: the heaviest set and the best estimate on different movements, a
-  tie across movements, and each source of `routineName`. The files also hold a refusal for each
-  value just outside every bound that moved out of a schema. The fields `list_routines` answers with
-  that a write ignores are not in `catalog/3`'s write schemas, so no case sends them; that a day read
-  back over MCP is a day sent is the server doors' own tests (`GymToolsTest.cpp`, `TurnGateTest.cpp`).
+  for a target below its movement's load floor, `invalid-arguments` for a malformed input. The files hold a
+  refusal for each value just outside every bound that moved out of a schema into its description, and such a
+  value is refused `invalid-arguments` before any rule reads the store, so a refusal case's records need not make the rest of the
+  call succeed, though each case's do.
+- `list_sessions.json` adds a case for each part of its row: the heaviest set and the best estimate on different
+  movements, a tie across movements, and each source of `routineName`. The fields `list_routines` answers with
+  that a write ignores are not in the write schemas, so no case sends them; that a day read back over MCP is a day
+  sent is the server door's own test (`GymToolsTest.cpp`).
 - `start_session`, `log_set`, `log_sets`, `import_session`, `finish_session` and `update_exercise`
-  are withheld from Coach; their files hold the refusals of their moved bounds alone, for the server
+  are withheld from Coach; their files hold the refusals of their bounds alone, for the server
   executor, which runs them for MCP.
-- The server executor claims every case, by SHA-256 of canonical bytes, in
-  `backend/test/products/gym/adapters/mcp/AbilitiesCorpusTest.cpp`, and holds each answer to the
-  ability's `result`. The web's claims them in `web/test/products/gym/domain/corpus.test.js`,
-  Kotlin's in `apps/android/gym/domain/src/test/.../sync/CorpusTests.kt` and Swift's in
-  `apps/ios/Domain/Tests/GymDomainTests/CoachAbilitiesTests.swift`: a withheld ability's and a
-  share's as `not-offered`, which each answers, and every other case byte for byte, but for one
-  `create_exercise` case whose id no turn seeds. Its refusals are hand-written, not the server's golden, so
-  `WM_GENERATE_ABILITIES` never rewrites them.
-- A value outside a moved bound is refused `invalid-arguments` before any rule reads the store, so a
-  refusal case's records need not make the rest of the call succeed, though each case's do.
+
+Every executor claims the corpus. The server executor claims every case, by SHA-256 of canonical bytes, in
+`backend/test/products/gym/adapters/mcp/AbilitiesCorpusTest.cpp` under `WM_PG_TEST` (`backend/RUNNING.md` §7):
+each case seeds its records into the account's gym scope on `WM_SYNC_DATABASE_URL`, calls `GymTools` as Coach
+does, for the account, with proposals stamped `door: ask`, compares the answer's JCS bytes and SHA-256, and
+holds the answer to the ability's `result`. The web's claims them in `web/test/products/gym/domain/corpus.test.js`,
+Kotlin's in `apps/android/gym/domain/src/test/.../sync/CorpusTests.kt` and Swift's in
+`apps/ios/Domain/Tests/GymDomainTests/CoachAbilitiesTests.swift`: a withheld ability's and a share's as
+`not-offered`, which each answers, and every other case byte for byte, but for one `create_exercise` case whose
+id no turn seeds.
 
 ## `gym/coach/`
 
 The words the model reads in a gym Coach turn: the system prompt, the words of the first content and
-the sentence beside each refusal code. The backend embeds them and the apps ship them as they are.
+the sentence beside each refusal code. The apps ship them as they are.
 [gym/coach/README.md](gym/coach/README.md) has the files and how a turn puts them together.
 
 ## `genesis.js`
@@ -267,33 +229,6 @@ Read as a test — each from this file in the repo, never a bundled copy — by:
 
 - `web/test/products/gym/logger/ladder.test.js` → `web/src/products/gym/logger/ladder.js`
 - `apps/android/gym/src/test/kotlin/works/windmill/gym/presentation/LadderTests.kt` → `apps/android/gym/src/main/kotlin/works/windmill/gym/presentation/Ladder.kt`
-
-## `gym/turns/`
-
-Scripted exchanges over the Coach turn wire ([gym_coach.md](../../docs/foundation/mobile/gym_coach.md)
-§3.5, §6, §10.1), one JSON file per case. The backend replays each against its loop with a scripted
-model and the test as the phone (`backend/test/products/gym/coach/TurnServiceTest.cpp`). No app replays
-them: each runs its turn on the Coach engine, held to `agent/turns/`.
-
-| Field | Meaning |
-|---|---|
-| `case` | The file's name. |
-| `seat` | `anon` or `bound`: the seat the open runs under. |
-| `clockMs` | Server side only: the server's clock through the exchange, where a frame names a moment derived from it. |
-| `open` | The §6.2 body, verbatim. |
-| `model` | Server side only: the vendor's reply per model call — `{stop_reason, content}`, `null` for a transport failure, `{"refused": code}` for a round the allowance refused. |
-| `events` | The frames the server sends, in order, heartbeats aside. A `done` frame's `allowance` is omitted: it belongs to the environment, and the comparison drops it. An `error` frame's `allowance` is the script's: what the phone says depends on it, and the server's read of a seat with nothing spent is what the comparison expects. `{"await": …}` entries are not frames: they mark where the server waits for the phone — `results` of a `batch`, `stop`, `resume`, or the `timeout` of a silent phone. |
-| `results` | The bodies the phone posts, in order, each on the `calls` frame of its `batch` — or of `on`, when a probe answers another batch on purpose. `expect` is `accepted` (the default, 200), `replay` (204) or `coach-turn-order` (409). |
-| `stop` | `{"afterModelCall": n}`: Stop is requested as soon as the n-th model call returns, before its batch. |
-| `resume` | `{"onBatch": n}`: the phone reconnects on that `calls` frame, before answering, and reads a `snapshot`. |
-| `phone` | `silent`: the phone never answers, and the turn ends `interrupted` after `CALL_RESULT_TIMEOUT`. |
-| `after` | Steps once the turn ended: `{"open": true}` (the same body again) expects `resumed` and the `snapshot` given; `{"open": {field overrides}}` expects `coach-turn-conflict`; `{"resume": turnId}` expects `coach-turn-unknown`; `{"results": body}` expects `replay`. |
-| `modelRequests` | Server side only: per model call, the `toolResults` the request carried, in order — `callId`, `isError`, and the exact `content` or a `contains` fragment. A refusal's content starts with its code in brackets. |
-| `notOffered` | Server side only: names absent from the tool list the first model call sent. |
-| `serverCalls` | Server side only: the calls the server executor ran (ruling R2). |
-| `end` | The terminal `state`, `truncated` where set, and the `code` of a `failed` turn. |
-
-A `failed` turn ends with an `error {code, budgetResetsAtMs?, allowance?}` frame, every other terminal state with `done {state, truncated?, allowance}`.
 
 ## `gym-history.md`
 

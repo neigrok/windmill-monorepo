@@ -9,7 +9,7 @@ test('shared schema patterns match the whole value with backtracking', () => {
 });
 
 test('shared gym catalog is data consumed without any platform product import', () => {
-  const document = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/gym/catalog.json', import.meta.url)));
+  const document = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/gym/catalog-3.json', import.meta.url)));
   const catalog = new Catalog(document);
   assert.equal(catalog.version, document.catalog);
   assert.deepEqual(catalog.abilities.map((ability) => ability.name), document.abilities.map((ability) => ability.name));
@@ -32,8 +32,8 @@ test('each ability is strict as its catalog says, and strict where the catalog i
   const third = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/gym/catalog-3.json', import.meta.url)));
   assert.deepEqual(new Catalog(third).abilities.filter((ability) => ability.strict).map((ability) => ability.name),
     ['create_routine', 'create_exercise', 'propose_routine_change', 'propose_routine_removal', 'propose_workout_change']);
-  const second = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/gym/catalog.json', import.meta.url)));
-  assert.ok(new Catalog(second).abilities.every((ability) => ability.strict));
+  const silent = { ...third, abilities: third.abilities.map(({ strict, ...ability }) => ability) };
+  assert.ok(new Catalog(silent).abilities.every((ability) => ability.strict));
   assert.throws(() => new Catalog({ ...third, abilities: [{ ...third.abilities[0], strict: 'yes' }] }), /invalid ability/);
 });
 
