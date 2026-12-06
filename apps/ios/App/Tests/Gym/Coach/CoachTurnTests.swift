@@ -518,7 +518,7 @@ import WindmillPlatform
     if refused == "a receipt past its bound" {
       #expect(committed(try phone.gym.runner.run(OverfillCalls(message: turn.coach))) != nil)
     } else {
-      try phone.runtime.engine.commit(Gym.scope) { _ in (Gesture(changes: [Change.update(Gym.Types.message, turn.coach.record, ["calls": [["callId": 5]]])]), ()) }
+      _ = try phone.runtime.engine.commit(Gym.scope) { _ in (Gesture(changes: [Change.update(Gym.Types.message, turn.coach.record, ["calls": [["callId": 5]]])]), ()) }
     }
     phone.conversation.stopResponse()
     phone.service.letGo()
