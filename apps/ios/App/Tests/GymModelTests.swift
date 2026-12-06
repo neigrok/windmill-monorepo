@@ -209,7 +209,7 @@ import SyncTesting
 
   @Test func restRejectsAnonymousRequestsWithoutNetwork() async throws {
     let runtime = try runtime(), rest = GymRESTClient(runtime: runtime, telemetry: NoopTelemetry())
-    await #expect(throws: AppFailure.self) { try await rest.request("/v1/gym/coach/threads") }
+    await #expect(throws: AppFailure.self) { try await rest.request("/v1/gym/sessions/sesAAAAAAAAAAAA1/share", method: "POST") }
     #expect(rest.tasks.isEmpty)
   }
 
@@ -241,20 +241,20 @@ import SyncTesting
 
   @Test func restUsesCurrentBearerAndKeepsRefusalPayloadOutOfTelemetry() async throws {
     let telemetry = TelemetryRecorder()
-    let body = #"{"code":"ask-generation-active","error":"Private refusal detail","generation":{"status":"running"}}"#
-    let (rest, runtime) = try await rest(.http(409, body), telemetry: telemetry)
+    let body = #"{"code":"not-found","error":"Private refusal detail"}"#
+    let (rest, runtime) = try await rest(.http(404, body), telemetry: telemetry)
     do {
-      _ = try await rest.request("/v1/gym/ask", method: "POST", body: Data(#"{"question":"private question"}"#.utf8))
+      _ = try await rest.request("/v1/gym/sessions/sesAAAAAAAAAAAA1/share", method: "POST")
       Issue.record("Expected REST refusal")
     } catch let refusal as GymRESTFailure {
-      #expect(refusal.status == 409 && refusal.body == Data(body.utf8) && refusal.message == "Private refusal detail")
+      #expect(refusal.status == 404 && refusal.body == Data(body.utf8) && refusal.message == "Private refusal detail")
     }
     let token = try #require(try runtime.account().flatMap { runtime.tokens.token(for: $0) })
     #expect(GymWireProtocol.state.withLock { $0.requests.map(\.authorization) } == ["Bearer \(token.value)"])
     #expect(GymWireProtocol.state.withLock { $0.requests.map(\.schema) } == [String(SyncSchema.version)])
     let entries = telemetry.entries.withLock { $0.filter { $0.properties["operation"] == "gym_rest" } }
     #expect(entries.map(\.name) == ["api_request_failed"])
-    #expect(entries[0].properties == ["method": "POST", "route": "/v1/gym", "operation": "gym_rest", "failure_kind": "http", "status": "409"])
+    #expect(entries[0].properties == ["method": "POST", "route": "/v1/gym", "operation": "gym_rest", "failure_kind": "http", "status": "404"])
   }
 
   @Test(arguments: [URLError.Code.notConnectedToInternet, .timedOut])

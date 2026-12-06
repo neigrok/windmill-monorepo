@@ -66,7 +66,7 @@ import SyncTesting
 
   @Test func retiredServerConversationRequestsNeverReachTransport() async throws {
     let (_, rest, _) = try await authed(.stalled)
-    for path in ["/v1/gym/ask", "/v1/gym/threads/fixture/attachments/fixture"] {
+    for path in ["/v1/gym/ask", "/v1/gym/threads/fixture/attachments/fixture", "/v1/gym/coach/turns", "/v1/gym/coach/turns/fixture/results"] {
       await #expect(throws: AppFailure.self) { _ = try await rest.coachRequest(path, method: "POST") }
     }
     #expect(CoachTestProtocol.state.withLock { $0.requests.isEmpty } && rest.tasks.isEmpty)
@@ -150,37 +150,42 @@ import SyncTesting
       .init(path: "/v1/oauth/grants", method: "GET", authorization: bearer, mediaType: nil, body: nil)])
   }
 
-  // Each refusal offers the one door that exists (boards 08.38–08.45): sign-in where the phone's own AI access is spent or
-  // belongs to an account, the lifter's own agent where Coach's shared capacity is paused, and nothing where no door helps.
-  // The AI service's codes say the boards' words; no code is the connection gone before the turn began.
+  // Each refusal offers the one door that exists (boards 08.38–08.45, 08.58): sign-in where the phone's own AI access is
+  // spent or belongs to an account, or where the server asks for one; the lifter's own agent where Coach's shared capacity
+  // is paused; and nothing where no door helps. The AI service's codes say the boards' words; no code is the connection
+  // gone before the turn began.
   @Test func eachRefusalOffersTheOneDoorThatExists() {
     for code in ["device_bound", "invalid_installation"] {
-      #expect(CoachTurnRefusal(code: code, allowance: nil) == .installation(code))
-      #expect(CoachTurnRefusal(code: code, allowance: nil).recovery(anonymous: true) == .signIn && CoachTurnRefusal(code: code, allowance: nil).recovery(anonymous: false) == nil)
+      let refusal = CoachTurnRefusal(code: code, allowance: nil, anonymous: true)
+      #expect(refusal == .installation(code))
+      #expect([refusal.recovery(anonymous: true), refusal.recovery(anonymous: false)] == [.signIn, nil])
     }
     for shortfall in [AiAllowance.Shortfall.spent, .held, .tooLarge, nil] {
       #expect(CoachTurnRefusal.shortfall(shortfall).recovery(anonymous: true) == .signIn)
       #expect(CoachTurnRefusal.shortfall(shortfall).recovery(anonymous: false) == nil, "Signed in, an allowance that refused the send offers nothing while paid plans are closed")
     }
     for code in ["free_day_exhausted", "concurrency_exhausted"] {
-      #expect(CoachTurnRefusal(code: code, allowance: nil) == .allowance(code))
-      #expect(CoachTurnRefusal(code: code, allowance: nil).recovery(anonymous: true) == nil && CoachTurnRefusal(code: code, allowance: nil).recovery(anonymous: false) == nil)
+      let refusal = CoachTurnRefusal(code: code, allowance: nil, anonymous: true)
+      #expect(refusal == .allowance(code))
+      #expect([refusal.recovery(anonymous: true), refusal.recovery(anonymous: false)] == [nil, nil])
     }
+    #expect([CoachTurnRefusal(code: "unauthenticated", allowance: nil, anonymous: false), CoachTurnRefusal(code: "anonymous_ai_unavailable", allowance: nil, anonymous: true),
+             CoachTurnRefusal(code: "anonymous_ai_unavailable", allowance: nil, anonymous: false)] == [.sessionLapsed, .anonymousUnavailable, .absent],
+            "Signed in, Coach signed out switched off is no refusal of this seat's")
+    #expect([CoachTurnRefusal.sessionLapsed, .anonymousUnavailable].map { [$0.recovery(anonymous: false), $0.recovery(anonymous: true)] } == [[.signIn, .signIn], [.signIn, .signIn]])
+    #expect([CoachTurnRefusal.sessionLapsed, .anonymousUnavailable].map(\.sentence) == ["Coach needs your workout log. Please sign in.", "Coach needs your workout log. Please sign in."])
     let paused = AiAllowance(code: "free_month_exhausted", currency: "USD", period: "calendar_month_utc", tier: "free", configured: true, limit: "0.5",
                              used: "0", reserved: "0", remaining: "0.5", resetsAtMs: 1_801_440_000_000, budgetResetsAtMs: 1_793_491_200_000)
-    #expect(CoachTurnRefusal(code: "free_month_exhausted", allowance: paused) == .freeMonthExhausted(resetsAtMs: 1_793_491_200_000))
+    #expect(CoachTurnRefusal(code: "free_month_exhausted", allowance: paused, anonymous: false) == .freeMonthExhausted(resetsAtMs: 1_793_491_200_000))
+    #expect(CoachTurnRefusal(code: "free_day_exhausted", allowance: paused, anonymous: false) == .allowance("free_day_exhausted", endsAtMs: 1_793_491_200_000))
     #expect([CoachTurnRefusal.freeMonthExhausted(resetsAtMs: nil), .rateLimited].map { $0.recovery(anonymous: false) } == [.ownAgent, .ownAgent])
     #expect([CoachTurnRefusal.offline, .logArriving, .updateRequired].map { $0.recovery(anonymous: true) } == [.tryAgain, nil, .update])
     let codes: [String?] = [nil, "subject_exhausted", "rate_limited", "busy", "paused", "client-update-required", "not-found", "provider_failed",
                             "funding_required", "unauthenticated", "anonymous_ai_unavailable"]
-    #expect(codes.map { CoachTurnRefusal(code: $0, allowance: nil) } == [
+    #expect(codes.map { CoachTurnRefusal(code: $0, allowance: nil, anonymous: true) } == [
       .offline, .shortfall(nil), .rateLimited, .rateLimited, .rateLimited, .updateRequired, .absent, .said("provider_failed"),
-      .said("funding_required"), .said("unauthenticated"), .said("anonymous_ai_unavailable"),
+      .said("funding_required"), .sessionLapsed, .anonymousUnavailable,
     ], "funding_required is Talk's refusal, never Coach's")
-    #expect([CoachTurnRefusal.shortfall(.held), .allowance("concurrency_exhausted"), .freeMonthExhausted(resetsAtMs: nil), .rateLimited, .absent].map { $0.capped }
-      == [true, true, true, true, true])
-    #expect([CoachTurnRefusal.offline, .logArriving, .updateRequired, .installation("device_bound"), .said("provider_failed")].map { $0.capped }
-      == [false, false, false, false, false])
     #expect([CoachTurnRefusal.offline, .logArriving, .installation("invalid_installation"), .installation("device_bound"), .updateRequired,
              .allowance("concurrency_exhausted")].map(\.sentence) == [
       "No connection. Your question is kept here.",
@@ -188,6 +193,23 @@ import SyncTesting
       "This phone is linked to an account. Sign in to ask Coach.", "This version can’t ask Coach any more. Update Windmill to continue.",
       "Your earlier AI requests hold every slot you have. Each frees when its cost is confirmed, at most 10 minutes after it began.",
     ])
+  }
+
+  // The composer stays closed only on a cap whose allowance names the moment it lifts, until that moment, and on a
+  // deployment without Coach: a refusal that passes in moments — busy, paused, a rate or a slot — or one with no moment
+  // named is said once, and the next send asks again.
+  @Test func onlyALastingCapClosesTheComposerAndOnlyUntilItLifts() {
+    let now: Int64 = 1_800_000_000_000
+    let lasting: [CoachTurnRefusal] = [.shortfall(.spent, endsAtMs: now + 1), .allowance("free_day_exhausted", endsAtMs: now + 1),
+                                       .freeMonthExhausted(resetsAtMs: now + 1), .absent]
+    #expect(lasting.map { $0.closes(at: now) } == [true, true, true, true])
+    let lifted: [CoachTurnRefusal] = [.shortfall(.spent, endsAtMs: now), .allowance("free_day_exhausted", endsAtMs: now), .freeMonthExhausted(resetsAtMs: now)]
+    #expect(lifted.map { $0.closes(at: now) } == [false, false, false])
+    let passing: [CoachTurnRefusal] = [.shortfall(.spent), .allowance("free_day_exhausted"), .freeMonthExhausted(resetsAtMs: nil), .shortfall(.held),
+                                       .shortfall(.tooLarge), .shortfall(nil), .allowance("concurrency_exhausted"), .rateLimited, .offline,
+                                       .logArriving, .updateRequired, .installation("device_bound"), .sessionLapsed, .anonymousUnavailable,
+                                       .said("provider_failed")]
+    #expect(passing.filter { $0.closes(at: now) } == [])
   }
 
   // Each refusal says only what is true of it: a `subject_exhausted` request what its allowance shows holds it, whatever the
@@ -199,7 +221,7 @@ import SyncTesting
     }
     func refused(_ code: String, remaining: String, reserved: String) throws -> [String?] {
       let allowance = try allowance(code, remaining: remaining, reserved: reserved)
-      return [CoachTurnRefusal(code: "subject_exhausted", allowance: allowance).sentence, allowance.detail(dates)]
+      return [CoachTurnRefusal(code: "subject_exhausted", allowance: allowance, anonymous: false).sentence, allowance.detail(dates)]
     }
     func said(_ code: String, remaining: String, reserved: String) throws -> [String?] {
       let allowance = try allowance(code, remaining: remaining, reserved: reserved)
@@ -213,7 +235,7 @@ import SyncTesting
     #expect(try refused("subject_exhausted", remaining: "0.01", reserved: "0") == [tooLarge, nil])
     #expect(try refused("subject_exhausted", remaining: "0.01", reserved: "0.04") == [tooLarge, nil])
     #expect(try refused("ok", remaining: "0.05", reserved: "0") == [tooLarge, nil], "A round too large for a positive balance, as an error frame's allowance reads it")
-    #expect(CoachTurnRefusal(code: "subject_exhausted", allowance: nil).sentence == "Your AI allowance has no room for this request.")
+    #expect(CoachTurnRefusal(code: "subject_exhausted", allowance: nil, anonymous: false).sentence == "Your AI allowance has no room for this request.")
     #expect(try said("free_day_exhausted", remaining: "0.05", reserved: "0") == ["Coach’s shared free AI capacity is unavailable for today. Signing in does not bypass this limit.", pool])
     #expect(try said("free_month_exhausted", remaining: "0.05", reserved: "0") == ["Coach’s shared free AI capacity is unavailable for this month. Signing in does not bypass this limit.", pool])
     #expect(try said("concurrency_exhausted", remaining: "0.04", reserved: "0.01") == ["Your earlier AI requests hold every slot you have. Each frees when its cost is confirmed, at most 10 minutes after it began.", nil])

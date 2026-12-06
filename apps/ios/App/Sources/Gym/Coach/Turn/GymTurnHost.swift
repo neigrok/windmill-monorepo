@@ -6,15 +6,17 @@ import SyncAPI
 import SyncCore
 import SyncSchema
 
-// gym Coach on the AI service §4 on the phone: what gym gives the Coach engine's turn. It opens with the context reads, the
-// history and the pictures; runs every call through the replica executor, or a share through the Share door; writes the text
-// at its pace and the mark at each round; and ends, withdraws or recovers the turn. Each write is one act on the room's
-// runner, run in the same synchronous span as the check of the turn's lease, so a write that comes after the seat changed or
-// the record went lands nowhere (Coach engine §5, The seat changes).
+// gym Coach on the AI service §4 on the phone: what gym gives the Coach engine's turn. It admits a send's records under a
+// lease and hands them to the engine's open with the context reads, the history and the pictures; runs every call through
+// the replica executor, or a share through the Share door; writes the text at its pace and the mark at each round; and
+// ends, withdraws or recovers the turn. Each write is one act on the room's runner, run in the same synchronous span as the
+// check of the turn's lease, so a write that comes after the seat changed or the record went lands nowhere (Coach engine
+// §5, The seat changes). Records the engine never took are ended or withdrawn here, so none is left running.
 @MainActor final class GymTurnHost: Agent.ToolHost {
-  // What a send opened, which the engine's open takes: the turn's records.
-  struct Opened {
+  // A send's records, written under the lease the engine's open takes them with.
+  struct Admitted {
     let turn: GymDomain.OpenTurn.Turn
+    let lease: HostLease
   }
 
   // The turn being written: its records, and the text its message last took.
@@ -47,7 +49,7 @@ import SyncSchema
   let pictureId: @MainActor () throws -> String
   let textEvery: Duration
   var generation: UInt64 = 0
-  var next: Opened?
+  var admitted: Admitted?
   var writing: Writing?
 
   init(runner: ActionRunner, profile: GymProfile, shares: GymRESTClient, appBaseUrl: String, telemetry: GymCoachTelemetry,
@@ -58,19 +60,53 @@ import SyncSchema
     executor = AbilityExecutor(runner: runner, appBaseUrl: appBaseUrl)
   }
 
-  // The seat is changing: a write under a lease the host gave out before lands nowhere.
-  func seatDidChange() { generation &+= 1 }
+  // The seat is changing: records admitted and not yet opened end `interrupted` under the seat they were admitted under,
+  // and a write under a lease the host gave out before lands nowhere.
+  func seatDidChange() {
+    if let admitted {
+      self.admitted = nil
+      do {
+        try check(admitted.lease)
+        _ = try recorded(runner.run(EndTurn(admitted.turn.coach, state: .interrupted)), lease: admitted.lease)
+      } catch {
+        if !(error is HostFailure) { telemetry.failure("storage") }
+      }
+    }
+    generation &+= 1
+  }
 
-  // MARK: - Open and recover
+  // MARK: - Admit, open and recover
+
+  // §4.1 step 2: a send's records, written in the same synchronous span as the check of the seat they are written under,
+  // and held, with the lease that check gave, for the engine's open.
+  func admit(_ opening: GymDomain.OpenTurn, seat: Agent.Seat) throws -> Outcome<GymDomain.OpenTurn.Turn, GymRefusal> {
+    guard admitted == nil, (try? self.seat()) == seat else { throw HostFailure.staleSeat }
+    let replica = try runner.read(Gym.scope) { $0.replica }
+    let outcome = try runner.run(opening)
+    if let turn = outcome.value {
+      admitted = Admitted(turn: turn, lease: HostLease(turnId: turn.coach.description, seat: seat, generation: generation, replica: replica))
+    }
+    return outcome
+  }
+
+  // Records the engine returned without taking, since another turn held it or their open failed, go with the picture they
+  // kept, under the lease they were admitted with; answers whether this turn's were held.
+  func withdrawUntaken(_ turn: GymDomain.OpenTurn.Turn) throws -> Bool {
+    guard let admitted, admitted.turn == turn else { return false }
+    self.admitted = nil
+    try check(admitted.lease)
+    _ = try runner.run(WithdrawTurn(turn: turn))
+    return true
+  }
 
   // §4.1: the four list reads and, while a workout is open, `get_session` of it, each recorded on the Coach message and
   // within their byte bound together; the newest completed turns; the model copies of this question's picture and the
-  // previous one's, each under an id this turn mints, so each turn uploads its pictures once (R-12).
+  // previous one's, each under an id this turn mints, so each turn uploads its pictures once (R-12). The admitted records
+  // pass to the engine only once all of it is read; until then they are the host's to give back.
   func open(_ input: TurnInput) async throws -> Agent.OpenTurn {
-    guard let opened = next, opened.turn.coach.description == input.turnId else { throw HostFailure.recordGone }
-    next = nil
-    let lease = try leased(input)
-    writing = Writing(opened.turn)
+    guard let opened = admitted, opened.lease.turnId == input.turnId, opened.lease.seat == input.seat else { throw HostFailure.recordGone }
+    let lease = opened.lease
+    try check(lease)
     var reads = Self.contextReads
     if let workout = try runner.read(Gym.scope, { try TrainingLog($0).open?.id }) {
       reads.append(("get_session", ["sessionId": workout.json, "review": false]))
@@ -90,11 +126,21 @@ import SyncSchema
       }
     }
     let messages = try runner.read(Gym.scope) { try $0.repository(CoachMessage.self).children(of: opened.turn.thread, via: "threadId", in: .drawn) }
-    let rows = try runner.read(Gym.scope) { read in
-      try messages.contextPictures(sending: opened.turn.lifter).compactMap { CoachPictureRow(id: $0.id, json: try read.device(Picture.rowKey($0.id))) }
+    // A picture whose row this phone does not hold, or cannot read, goes unsent. This question's was kept with it, so its
+    // row missing is the store's fault and is reported; an earlier question's may have been asked on another device,
+    // whose rows never reach this phone.
+    let asked = messages.contextPictures(sending: opened.turn.lifter)
+    let rows = asked.map { picture in
+      CoachPictureRow(id: picture.id, json: try? runner.read(Gym.scope) { try $0.device(Picture.rowKey(picture.id)) })
     }
-    let pictures = try rows.map { Agent.Picture(pictureId: try pictureId(), mediaType: "image/jpeg", bytes: [UInt8]($0.model)) }
-    return Agent.OpenTurn(lease: lease, history: try profile.history(messages.history(before: opened.turn.coach)), context: context, pictures: pictures)
+    let kept = Set(messages.first { $0.id == opened.turn.lifter }?.pictures.map(\.id) ?? [])
+    if zip(asked, rows).contains(where: { kept.contains($0.id) && $1 == nil }) { telemetry.failure("storage") }
+    let pictures = try rows.compactMap { $0 }.map { Agent.Picture(pictureId: try pictureId(), mediaType: "image/jpeg", bytes: [UInt8]($0.model)) }
+    let history = try profile.history(messages.history(before: opened.turn.coach))
+    try check(lease)
+    admitted = nil
+    writing = Writing(opened.turn)
+    return Agent.OpenTurn(lease: lease, history: history, context: context, pictures: pictures)
   }
 
   // Coach engine §5, the process ends: the turn the mark names, while its writer has not ended it, with the round the mark

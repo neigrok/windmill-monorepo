@@ -90,7 +90,9 @@ The engine's telemetry port reports ability outcomes and turn state, seat kind, 
 round/execution/refusal counts, answer bytes and duration. `Telemetry.hostFailure()` reports unexpected
 host and runtime failures under static operation `agent-host`; expected record/seat refusals stay quiet. `AiDiagnostics` reports wire defects and
 unexpected transport errors under static `ai-pass` for the pass door, `ai-live` for the live door and
-`ai-call` for the others; expected refusals remain outcomes.
+`ai-call` for the others; expected refusals remain outcomes. The pass door also reports credentials the phone could
+not read (`credentials`, answered as `invalid-answer` with no pass asked) and a 5xx that names no refusal
+(`proxy-5xx`, answered as the door's `unavailable`).
 Product integration supplies the Sentry and first-party event sinks described in
 [iOS observability](../../../docs/IOS_OBSERVABILITY.md). No SDK key, request, pass, call ID, raw error
 or user content enters either port.

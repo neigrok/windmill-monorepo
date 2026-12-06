@@ -123,17 +123,18 @@ nonisolated extension AiAllowance {
     default: String(localized: "Coach’s AI allowance is unavailable right now.")
     }
   }
-  // When Coach answers again, in the zone `dates` reads days in, said only where a reset brings it back: a spent allowance
-  // at its period's end, a shared free pool when its day or month turns. Nothing else lifts at a reset — a request too
-  // large, what earlier requests hold, debt.
-  func detail(_ dates: GymDate) -> String? {
-    let reset: Int64?
+  // The moment a refusal by `code` lifts, as this allowance names it: a spent allowance at its period's end, a shared free
+  // pool when its day or month turns. Nothing else lifts at a reset — a request too large, what earlier requests hold, debt.
+  func liftsAtMs(refused code: String) -> Int64? {
     switch code {
-    case "subject_exhausted": reset = shortfall == .spent ? resetsAtMs : nil
-    case "free_day_exhausted", "free_month_exhausted": reset = budgetResetsAtMs
-    default: reset = nil
+    case "subject_exhausted": shortfall == .spent ? resetsAtMs : nil
+    case "free_day_exhausted", "free_month_exhausted": budgetResetsAtMs
+    default: nil
     }
-    guard let reset else { return nil }
+  }
+  // When Coach answers again, in the zone `dates` reads days in, said only where a reset brings it back.
+  func detail(_ dates: GymDate) -> String? {
+    guard let reset = liftsAtMs(refused: code) else { return nil }
     let instant = Instant(ms: reset)
     let day = dates.draw(LocalDay(instant, in: dates.moment.zone), .dateTime.month(.abbreviated).day())
     return String(localized: "You can use Coach again on \(day) at \(dates.time(instant)).")

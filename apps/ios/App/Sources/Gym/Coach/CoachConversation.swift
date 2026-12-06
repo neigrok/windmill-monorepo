@@ -39,7 +39,9 @@ import SyncSchema
   var replica: String? { try? gym.runner.read(Gym.scope) { $0.replica } }
   var thread: ID<CoachThread>? { saved.conversation.map { ID(RecordID($0)) } }
   var refusal: CoachTurnRefusal? { coach?.refusal }
-  var canCompose: Bool { allowed && draftReadable && !(refusal?.capped ?? false) }
+  // A refusal the composer stays closed on, at the log's moment.
+  var closed: Bool { refusal?.closes(at: gym.dates.moment.now.ms) ?? false }
+  var canCompose: Bool { allowed && draftReadable && !closed }
   // How far the draft runs past the question bound (Coach §4.1), in bytes; the composer refuses it as it is typed.
   var tooLongBy: Int { max(0, saved.text.utf8.count - textLimit) }
   // The turn in flight is this conversation's, or another's, which the band names.
@@ -75,7 +77,7 @@ import SyncSchema
   // Why Send stands dimmed: no connection, a cap the composer stays closed on, or a draft this phone cannot read.
   var sendHint: String? {
     if offline { return CoachCopy.offline }
-    if let refusal, refusal.capped { return refusal.sentence }
+    if let refusal, closed { return refusal.sentence }
     return draftReadable ? nil : CoachCopy.unreadableDraft
   }
 
@@ -152,7 +154,7 @@ import SyncSchema
   // is the thread the turn opened. A refused send keeps the draft, and Coach's refusal says why.
   func send() {
     guard allowed, draftReadable, !asking, !answeringElsewhere, let coach, tooLongBy == 0, CoachCopy.sendable(saved.text, photo: saved.photo != nil) else { return }
-    if let refusal, refusal.capped { return }
+    if closed { return }
     let question = saved.text.trimmingCharacters(in: .whitespacesAndNewlines)
     let photo = saved.photo.flatMap { attachment in saved.photoData.map { (attachment, $0) } }
     let picture: CoachPictureRow?
@@ -228,7 +230,7 @@ import SyncSchema
       return false
     }
     saved = next
-    if !(refusal?.capped ?? false) { error = nil }
+    if !closed { error = nil }
     observe()
     gym.telemetry.event("gym_action", properties: ["screen": "coach", "action": "new_chat", "door": door, "outcome": "ok"])
     return true

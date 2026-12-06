@@ -4,8 +4,9 @@ import SyncCore
 import SyncSchema
 
 // What a turn writes around a conversation's records (Coach §4, gym Coach on the AI service §4.4): the mark that names the
-// turn this phone is running, the open, the text as it streams, the round in flight, the end, the forget of a turn whose
-// message is gone, the withdraw of a turn that never happened, and the delete of a conversation.
+// turn this phone is running, the open, the text as it streams, the round in flight, the end, the end of a turn nobody
+// ends, the forget of a turn whose message is gone, the withdraw of a turn that never happened, and the delete of a
+// conversation.
 
 // MARK: - The mark
 
@@ -91,7 +92,8 @@ extension CoachMessage {
 }
 
 // Coach §4.1 step 2: in one transaction, the lifter's message and the running Coach message, a new conversation when
-// none is named, and the device's `runningTurn` row.
+// none is named, and the device's `runningTurn` row. A turn the mark still names, while its writer has not ended it, ends
+// `interrupted` in the same transaction: the mark lets go of a turn only by its end (Coach engine §5).
 public struct OpenTurn: Action {
   public struct Turn: Sendable, Equatable {
     public let thread: ID<CoachThread>
@@ -105,7 +107,7 @@ public struct OpenTurn: Action {
     }
   }
 
-  public typealias Loaded = (thread: CoachThread?, replica: String, moment: Moment)
+  public typealias Loaded = (thread: CoachThread?, replica: String, moment: Moment, mark: Mark, marked: CoachMessage?)
 
   public let thread: ID<CoachThread>?
   public let question: String
@@ -120,7 +122,9 @@ public struct OpenTurn: Action {
   public var scope: ScopeRef { Gym.scope }
 
   public func load(_ read: Reader) throws -> Loaded {
-    (try thread.flatMap { try read.repository(CoachThread.self).find($0, in: .drawn) }, read.replica, read.moment)
+    let mark = try Mark(read)
+    return (try thread.flatMap { try read.repository(CoachThread.self).find($0, in: .drawn) }, read.replica, read.moment, mark,
+            try mark.turnId.flatMap { try read.repository(CoachMessage.self).find($0, in: .drawn) })
   }
 
   public func decide(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<Turn, GymRefusal> {
@@ -140,6 +144,10 @@ public struct OpenTurn: Action {
                           at: loaded.moment))
     plan.create(try Valid(CoachMessage(id: turn.coach, threadId: threadId, role: .coach, replica: loaded.replica, at: loaded.moment.now),
                           at: loaded.moment))
+    if let marked = loaded.marked, marked.writersOwn(replica: loaded.replica, mark: loaded.mark) {
+      try EndTurn.write(&plan, marked, state: .interrupted, text: nil, truncated: false, at: loaded.moment)
+    }
+    if loaded.mark.callId != nil || loaded.mark.roundIsStale { plan.device(Mark.roundKey, nil) }
     plan.device(Mark.turnKey, turn.coach.json)
     return .write(plan, turn)
   }
@@ -237,17 +245,55 @@ public struct EndTurn: Action {
   }
 
   public func decide(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
-    guard var ended = loaded.message, ended.role == .coach else { return .refuse(.gone(message.ref, .predicted)) }
+    guard let ended = loaded.message, ended.role == .coach else { return .refuse(.gone(message.ref, .predicted)) }
     if ended.state.isWritersTerminal { return .unchanged(()) }
+    var plan = Plan()
+    try Self.write(&plan, ended, state: state, text: text, truncated: truncated, at: loaded.moment)
+    if loaded.mark.turnId == nil || loaded.mark.names(message) { Mark.clear(&plan) }
+    return .write(plan)
+  }
+
+  // A turn's end as its message takes it: the terminal state, the answer where one is given, and the receipt its calls derive.
+  static func write(_ plan: inout Plan, _ message: CoachMessage, state: MessageState, text: String?, truncated: Bool, at moment: Moment) throws(Violation) {
+    var ended = message
     ended.state = state
     if let text { ended.text = text }
     ended.truncated = truncated
     ended.receipt = AbilityCall.receipt(of: ended.calls)
     let written = ["state", "text", "receipt", "truncated"]
+    plan.update(try Valid(ended, fields: written, at: moment), fields: written)
+  }
+}
+
+// A turn nobody ends (Coach engine §5, R-5): any of the person's devices ends a running Coach message no write has reached
+// for `turnStaleMs` by the server's clock, writing `interrupted` and nothing else. `serverNow` is the server's time as this
+// device's live sync connection measures it; a message this phone's mark names is its own to end. It answers whether it
+// ended the message.
+public struct InterruptStaleTurn: Action {
+  public static let turnStaleMs: Int64 = 1_800_000
+  public typealias Loaded = (message: CoachMessage?, mark: Mark, changedAt: Int64?, moment: Moment)
+
+  public let message: ID<CoachMessage>
+  public let serverNow: Int64
+
+  public init(_ message: ID<CoachMessage>, serverNow: Int64) {
+    self.message = message
+    self.serverNow = serverNow
+  }
+
+  public var scope: ScopeRef { Gym.scope }
+
+  public func load(_ read: Reader) throws -> Loaded {
+    (try read.repository(CoachMessage.self).find(message, in: .drawn), try Mark(read), try read.confirmed(CoachMessage.self, message)?.ru, read.moment)
+  }
+
+  public func decide(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<Bool, GymRefusal> {
+    guard var running = loaded.message, running.role == .coach, running.state == .running, !loaded.mark.names(message),
+          let changedAt = loaded.changedAt, serverNow - changedAt >= Self.turnStaleMs else { return .unchanged(false) }
+    running.state = .interrupted
     var plan = Plan()
-    plan.update(try Valid(ended, fields: written, at: loaded.moment), fields: written)
-    if loaded.mark.turnId == nil || loaded.mark.names(message) { Mark.clear(&plan) }
-    return .write(plan)
+    plan.update(try Valid(running, fields: ["state"], at: loaded.moment), fields: ["state"])
+    return .write(plan, true)
   }
 }
 

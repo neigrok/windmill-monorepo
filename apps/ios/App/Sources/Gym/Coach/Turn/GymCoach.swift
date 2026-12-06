@@ -3,6 +3,7 @@ import Observation
 import Agent
 import DomainKit
 import GymDomain
+import SyncAPI
 import SyncCore
 import SyncEngine
 import SyncSchema
@@ -10,34 +11,43 @@ import WindmillPlatform
 
 // gym Coach on the phone (gym Coach on the AI service §4): it admits a question, records it, and runs the turn on the Coach
 // engine's `Turn` with gym's host and profile, each model round a call to the AI service. It recovers the turn a process
-// death left in its last round, ends the one a seat change cuts off, and says why a send could not go. The room reads it.
+// death left in its last round, ends the one a seat change cuts off and the one nobody ends, and says why a send could not
+// go. The room reads it.
 
 // Why a send could not go: the phone's own admission (§4.1), or the AI service's refusal by code (AI service §6.5). Each is
-// said once, as a notice at the conversation's end with the one door that exists (boards 08.38–08.45, 08.8, 01.10, 01.11,
-// 08.7).
+// said once, as a notice at the conversation's end with the one door that exists (boards 08.38–08.45, 08.8, 08.58, 01.10,
+// 01.11, 08.7).
 nonisolated enum CoachTurnRefusal: Equatable, Sendable {
   case offline
   case logArriving
-  // `subject_exhausted`, by what holds the request where the refusal carried the allowance.
-  case shortfall(AiAllowance.Shortfall?)
-  case allowance(String)
+  // `subject_exhausted`, by what holds the request where the refusal carried the allowance, and the moment a spent
+  // allowance comes back where the allowance named it.
+  case shortfall(AiAllowance.Shortfall?, endsAtMs: Int64? = nil)
+  // `free_day_exhausted`, with the moment the shared pool comes back where the allowance named it, or `concurrency_exhausted`.
+  case allowance(String, endsAtMs: Int64? = nil)
   case freeMonthExhausted(resetsAtMs: Int64?)
   case rateLimited
   case updateRequired
   case absent
   case installation(String)
+  // A session the server no longer takes, or Coach signed out switched off on this server: either asks for the account.
+  case sessionLapsed
+  case anonymousUnavailable
   case said(String)
 
-  // A turn's code as the boards say it, with the allowance the service answered beside it: no code is the connection lost
+  // A turn's code as the boards say it, with the allowance the refusal itself carried: no code is the connection lost
   // before the turn began.
-  init(code: String?, allowance: AiAllowance?) {
+  init(code: String?, allowance: AiAllowance?, anonymous: Bool) {
     switch code {
     case nil, "offline": self = .offline
-    case "subject_exhausted": self = .shortfall(allowance?.shortfall)
-    case "free_month_exhausted": self = .freeMonthExhausted(resetsAtMs: allowance?.budgetResetsAtMs)
-    case "free_day_exhausted", "concurrency_exhausted": self = .allowance(code!)
+    case "subject_exhausted": self = .shortfall(allowance?.shortfall, endsAtMs: allowance?.liftsAtMs(refused: "subject_exhausted"))
+    case "free_month_exhausted": self = .freeMonthExhausted(resetsAtMs: allowance?.liftsAtMs(refused: "free_month_exhausted"))
+    case "free_day_exhausted": self = .allowance("free_day_exhausted", endsAtMs: allowance?.liftsAtMs(refused: "free_day_exhausted"))
+    case "concurrency_exhausted": self = .allowance("concurrency_exhausted")
     case "rate_limited", "busy", "paused": self = .rateLimited
     case "invalid_installation", "device_bound": self = .installation(code!)
+    case "unauthenticated": self = .sessionLapsed
+    case "anonymous_ai_unavailable": self = anonymous ? .anonymousUnavailable : .absent
     case "client-update-required": self = .updateRequired
     case "not-found": self = .absent
     default: self = .said(code!)
@@ -48,14 +58,15 @@ nonisolated enum CoachTurnRefusal: Equatable, Sendable {
     switch self {
     case .offline: String(localized: "No connection. Your question is kept here.")
     case .logArriving: String(localized: "Your log is still arriving on this phone. Ask again in a moment.")
-    case .shortfall(let shortfall): AiAllowance.sentence(shortfall)
-    case .allowance(let code): AiAllowance.sentence(code)
+    case .shortfall(let shortfall, _): AiAllowance.sentence(shortfall)
+    case .allowance(let code, _): AiAllowance.sentence(code)
     case .freeMonthExhausted: String(localized: "Coach is paused for everyone this month.")
     case .rateLimited: CoachCopy.later
     case .updateRequired: String(localized: "This version can’t ask Coach any more. Update Windmill to continue.")
     case .absent: CoachCopy.absent
     case .installation("invalid_installation"): String(localized: "This phone can’t ask Coach signed out any more. Sign in to continue.")
     case .installation: String(localized: "This phone is linked to an account. Sign in to ask Coach.")
+    case .sessionLapsed, .anonymousUnavailable: String(localized: "Coach needs your workout log. Please sign in.")
     case .said: CoachCopy.noAnswer
     }
   }
@@ -71,15 +82,17 @@ nonisolated enum CoachTurnRefusal: Equatable, Sendable {
     case .freeMonthExhausted, .rateLimited: .ownAgent
     case .updateRequired: .update
     case .installation: anonymous ? .signIn : nil
+    case .sessionLapsed, .anonymousUnavailable: .signIn
     }
   }
 
-  // The composer stays closed on a cap and on a deployment without Coach, until the allowance reads open again;
-  // everything else asks again.
-  var capped: Bool {
+  // Whether the composer stays closed at `nowMs`: on a cap whose allowance names the moment it lifts, until that moment,
+  // and on a deployment without Coach. Every other refusal is said once, and the next send asks again.
+  func closes(at nowMs: Int64) -> Bool {
     switch self {
-    case .shortfall, .allowance, .freeMonthExhausted, .rateLimited, .absent: true
-    case .offline, .logArriving, .updateRequired, .installation, .said: false
+    case .absent: true
+    case .shortfall(.spent, let lifts?), .allowance("free_day_exhausted", let lifts?), .freeMonthExhausted(let lifts?): nowMs < lifts
+    default: false
     }
   }
 
@@ -90,7 +103,7 @@ nonisolated enum CoachTurnRefusal: Equatable, Sendable {
     case .shortfall, .allowance, .freeMonthExhausted: ("capped", "allowance")
     case .rateLimited: ("capped", "daily")
     case .absent: ("absent", nil)
-    case .logArriving, .updateRequired, .installation, .said: ("refused", nil)
+    case .logArriving, .updateRequired, .installation, .sessionLapsed, .anonymousUnavailable, .said: ("refused", nil)
     }
   }
 }
@@ -123,24 +136,34 @@ nonisolated extension AiAllowance {
 }
 
 @Observable @MainActor final class GymCoach {
-  // The turn this phone runs, while it runs: one it sent, or one it recovered after the process ended.
+  // The turn this phone runs, from its admission until it ends: one it sent, or one it recovered after the process ended,
+  // under a seat signed in or signed out.
   struct Running: Equatable {
     let turn: GymDomain.OpenTurn.Turn
+    let anonymous: Bool
   }
 
   struct Engine {
     let turn: Turn
-    let client: ServiceAiClient
+    let client: WitnessedAiClient
     let host: GymTurnHost
   }
+
+  static let busy = String(localized: "Coach is answering another message. Try again when it finishes.")
+  static let unsaved = String(localized: "Your message couldn’t be saved. Try again.")
 
   let runner: ActionRunner
   let engine: Engine
   let profile: GymProfile
   let telemetry: any EventTelemetry
   let seat: @MainActor () throws -> Agent.Seat
-  let installation: @MainActor () async throws -> Void
+  // What a seat needs before its pass is asked: a session held for an account, which a seat changing lacks
+  // (`HostFailure.staleSeat`), and this phone's installation credential (§8.2), minted on first use and never replaced
+  // once invalid.
+  let prepare: @MainActor (Agent.Seat) async throws -> Void
   let online: @MainActor () -> Bool
+  // The server's clock as the live sync connection measures it, which a turn nobody ends is judged by.
+  let freshness: @MainActor () -> SyncFreshness
   var running: Running?
   var stopping = false
   // A round whose stream broke before its end, until the service answers again (08.52).
@@ -148,15 +171,16 @@ nonisolated extension AiAllowance {
   // How the last send was refused, said once at the conversation's end; and a fault of this phone's own, said in the band.
   var refusal: CoachTurnRefusal?
   var error: String?
-  @ObservationIgnored var started = false
+  @ObservationIgnored var sweep: Task<Void, Never>?
   @ObservationIgnored var recovering = false
   @ObservationIgnored var seatChanges = 0
   @ObservationIgnored var played: (any AiTransport)?
 
   init(runner: ActionRunner, engine: Engine, profile: GymProfile, telemetry: any EventTelemetry, seat: @escaping @MainActor () throws -> Agent.Seat,
-       installation: @escaping @MainActor () async throws -> Void, online: @escaping @MainActor () -> Bool) {
+       prepare: @escaping @MainActor (Agent.Seat) async throws -> Void, online: @escaping @MainActor () -> Bool,
+       freshness: @escaping @MainActor () -> SyncFreshness) {
     self.runner = runner; self.engine = engine; self.profile = profile; self.telemetry = telemetry; self.seat = seat
-    self.installation = installation; self.online = online
+    self.prepare = prepare; self.online = online; self.freshness = freshness
   }
 
   var offline: Bool { CoachFixture.offline || !online() }
@@ -169,12 +193,13 @@ nonisolated extension AiAllowance {
   // MARK: - Asking
 
   // §4.1: admitted locally, recorded, and run; the turn it opened, or nil with the refusal said at the conversation's end,
-  // the draft kept. A question past the bound never reaches here: the composer refuses it as it is typed. A turn the engine
-  // withdraws gives its question back through `withdrawn`.
+  // the draft kept. A question past the bound never reaches here: the composer refuses it as it is typed. A send clears
+  // what the last one was refused, and a turn the engine withdraws gives its question back through `withdrawn`.
   func send(_ question: String, picture: CoachPictureRow?, thread: ID<CoachThread>?,
             withdrawn: @escaping @MainActor (GymDomain.OpenTurn.Turn) -> Void) async -> GymDomain.OpenTurn.Turn? {
-    guard running == nil, !holds else { error = String(localized: "Coach is answering another message. Try again when it finishes."); return nil }
+    guard running == nil, !holds else { error = Self.busy; return nil }
     guard question.utf8.count <= CoachRules.maxQuestionBytes else { return nil }
+    refusal = nil; error = nil
     if offline { refuse(.offline); return nil }
     let seat: Agent.Seat
     let profile: Profile
@@ -186,32 +211,34 @@ nonisolated extension AiAllowance {
       telemetry.failure("gym_coach_turn", kind: "unexpected")
       return nil
     }
-    // The installation credential (§8.2), minted on first use and never replaced once invalid, which the pass is asked with.
-    if seat.kind == .anon {
-      do { try await installation() } catch {
-        if let refused = Self.refusal(for: error) { refuse(refused) } else { self.error = (error as? AppFailure)?.message ?? CoachCopy.noAnswer; outcome("refused") }
-        return nil
-      }
+    do { try await prepare(seat) } catch {
+      if error is HostFailure { self.error = CoachCopy.accountChanging; outcome("refused") }
+      else if let refused = Self.refusal(for: error) { refuse(refused) }
+      else { self.error = (error as? AppFailure)?.message ?? CoachCopy.noAnswer; outcome("refused") }
+      return nil
     }
-    guard running == nil, !holds, (try? self.seat()) == seat else { error = String(localized: "Coach is answering another message. Try again when it finishes."); return nil }
+    guard running == nil, !holds, (try? self.seat()) == seat else { error = Self.busy; return nil }
     let turn: GymDomain.OpenTurn.Turn
     do {
       if try logArriving { refuse(.logArriving); return nil }
-      if let picture, try runner.run(KeepPicture(picture: picture)).refusal != nil { error = String(localized: "Your message couldn’t be saved. Try again."); return nil }
+      if let picture, try runner.run(KeepPicture(picture: picture)).refusal != nil { error = Self.unsaved; return nil }
       let pictures = picture.map { [GymDomain.Picture(id: $0.id, mediaType: "image/jpeg", localOnly: true)] } ?? []
-      guard let opened = try runner.run(OpenTurn(thread: thread, question: question, pictures: pictures)).value else {
-        error = String(localized: "Your message couldn’t be saved. Try again.")
+      guard let admitted = try engine.host.admit(OpenTurn(thread: thread, question: question, pictures: pictures), seat: seat).value else {
+        error = Self.unsaved
         return nil
       }
-      turn = opened
+      turn = admitted
+    } catch is HostFailure {
+      error = Self.busy
+      return nil
     } catch {
-      self.error = String(localized: "Your message couldn’t be saved. Try again.")
+      self.error = Self.unsaved
       telemetry.failure("gym_coach_turn", kind: "storage")
       return nil
     }
-    running = Running(turn: turn); refusal = nil; error = nil; stopping = false; reconnecting = false
+    running = Running(turn: turn, anonymous: seat.kind == .anon); stopping = false; reconnecting = false
+    engine.client.failure = nil
     telemetry.event("gym_ask_started", properties: ["screen": "coach"])
-    engine.host.next = GymTurnHost.Opened(turn: turn)
     let asked = ContinuousClock.now
     let input = TurnInput(turnId: turn.coach.description, seat: seat, question: TextSpec.isBlank(question) ? "" : question)
     Task {
@@ -221,28 +248,30 @@ nonisolated extension AiAllowance {
     return turn
   }
 
-  // A turn ended. One the engine withdrew never began: its records are gone, its question goes back to the field and its
-  // refusal is said. One that ended failed says its refusal where it names a cap or a door; how any other ended is the
-  // message's own line. A run that never took its records, since another held the engine, withdraws them itself; one that
-  // the seat's change ended, or whose conversation went on another device, says nothing.
+  // A turn ended. A run that never took its records, since another turn held the engine or their open failed, gives them
+  // back: they go, and the question returns to the field. One the engine withdrew never began: its records are gone, its
+  // question goes back and its refusal is said, with the allowance that refusal carried. One that ended failed says its
+  // refusal where it names a cap or a door; how any other ended is the message's own line. One the seat's change ended, or
+  // whose conversation went on another device, says nothing.
   func finished(_ turn: GymDomain.OpenTurn.Turn, end: TurnEnd?, asked: ContinuousClock.Instant, withdrawn: @MainActor (GymDomain.OpenTurn.Turn) -> Void) {
     let duration = Int64(asked.duration(to: .now).components.seconds * 1_000)
-    let untaken = end == nil && engine.host.next?.turn == turn
-    if untaken {
-      engine.host.next = nil
-      do { _ = try runner.run(WithdrawTurn(turn: turn)) } catch { telemetry.failure("gym_coach_turn", kind: "storage") }
+    let ran = running?.turn == turn ? running : nil
+    if ran != nil { running = nil; stopping = false; reconnecting = false }
+    let untaken: Bool
+    do { untaken = try engine.host.withdrawUntaken(turn) } catch {
+      untaken = false
+      if !(error is HostFailure) { telemetry.failure("gym_coach_turn", kind: "storage") }
     }
-    let current = running?.turn == turn
-    if current { running = nil; stopping = false; reconnecting = false }
-    guard let end, current else {
+    guard let end, let ran, !untaken else {
       telemetry.event("gym_ask_outcome", properties: ["screen": "coach", "outcome": "failed"], durationMs: duration)
-      if untaken, current {
-        error = String(localized: "Coach is answering another message. Try again when it finishes.")
+      if untaken, ran != nil {
+        if let end { refusal = .said(end.code ?? "invalid-answer") } else { error = Self.busy }
         withdrawn(turn)
       }
       return
     }
-    let refused = CoachTurnRefusal(code: end.code, allowance: AiAllowance(service: engine.client.lastAllowance))
+    let failure = engine.client.failure.flatMap { $0.code == end.code ? $0 : nil }
+    let refused = CoachTurnRefusal(code: end.code, allowance: AiAllowance(service: failure?.allowance), anonymous: ran.anonymous)
     let stands = (try? runner.read(Gym.scope) { try $0.repository(CoachMessage.self).find(turn.coach, in: .drawn) != nil }) ?? false
     error = nil
     var ended = ["screen": "coach", "outcome": Self.outcome(of: end.state)]
@@ -278,7 +307,8 @@ nonisolated extension AiAllowance {
     if GymRESTClient.needsConnection(error) { return .offline }
     guard let failure = error as? AiRequestFailure else { return nil }
     if failure.status == 404 { return .absent }
-    return CoachTurnRefusal(code: (try? JSONDecoder().decode(InstallationFailure.self, from: failure.body))?.code ?? "unavailable", allowance: nil)
+    return CoachTurnRefusal(code: (try? JSONDecoder().decode(InstallationFailure.self, from: failure.body))?.code ?? "unavailable", allowance: nil,
+                            anonymous: true)
   }
 
   // A send refused before any record: said once at the conversation's end, the draft kept.
@@ -307,11 +337,32 @@ nonisolated extension AiAllowance {
 
   // Coach engine §5, as the room starts: the turn this replica's mark names, while its writer has not ended it, is read back
   // from its last round's answer, or ended `interrupted` where that cannot be read; a mark naming a message that ended, or
-  // one gone from a replica that holds its whole log, lets go of it.
+  // one gone from a replica that holds its whole log, lets go of it. Then, each minute, a turn nobody ends is ended.
   func start() {
-    guard !started else { return }
-    started = true
-    Task { await recover() }
+    guard sweep == nil else { return }
+    sweep = Task { [weak self] in
+      await self?.recover()
+      while !Task.isCancelled, self != nil {
+        self?.endStale()
+        try? await Task.sleep(for: .seconds(60))
+      }
+    }
+  }
+
+  // Coach engine §5, a turn nobody ends: a running Coach message no write has reached for thirty minutes by the server's
+  // clock, as the live sync connection measures it, ends `interrupted`. A phone whose sync is not live ends none, and the
+  // turn this phone runs is its own to end.
+  func endStale() {
+    let fresh = freshness()
+    guard fresh.live, let serverNow = fresh.serverNow else { return }
+    do {
+      let ids = try runner.read(Gym.scope) { read in
+        try read.repository(CoachMessage.self).all(in: .drawn).filter { $0.role == .coach && $0.state == .running }.map(\.id)
+      }
+      for id in ids where id != running?.turn.coach { _ = try runner.run(InterruptStaleTurn(id, serverNow: serverNow)) }
+    } catch {
+      telemetry.failure("gym_coach_turn", kind: "storage")
+    }
   }
 
   func recover() async {
@@ -328,7 +379,7 @@ nonisolated extension AiAllowance {
         return
       }
       let turn = GymDomain.OpenTurn.Turn(thread: found.message.threadId, lifter: found.message.id, coach: found.message.id)
-      running = Running(turn: turn); stopping = false
+      running = Running(turn: turn, anonymous: seat.kind == .anon); stopping = false
       _ = await engine.turn.recover(input: TurnInput(turnId: turnId.description, seat: seat, question: ""), profile: profile)
       if running?.turn == turn { running = nil; stopping = false; reconnecting = false }
     } catch {
@@ -337,8 +388,8 @@ nonisolated extension AiAllowance {
   }
 
   // Coach engine §5, the seat changes: a sign-in that rebinds, one that waits on its decision, or a sign-out ends the running
-  // turn `interrupted` and drops its pass before the seat is replaced; Coach holds until the change has finished, and
-  // nothing of the seat that left stays said.
+  // turn `interrupted` and drops its pass before the seat is replaced, whether the engine had opened it or the host still
+  // held its records; Coach holds until the change has finished, and nothing of the seat that left stays said.
   func seatWillChange() async {
     seatChanges += 1
     await engine.turn.seatWillChange()
@@ -358,7 +409,7 @@ nonisolated extension AiAllowance {
 
   init(telemetry: any EventTelemetry) { self.telemetry = telemetry }
 
-  func hostFailure() { failure("host") }
+  func hostFailure() { telemetry.failure("agent-host", kind: "host") }
 
   func failure(_ kind: String) { telemetry.failure("gym_coach_turn", kind: kind) }
 
@@ -369,10 +420,49 @@ nonisolated extension AiAllowance {
   }
 
   func turn(state: TurnEnd.State, seat: Agent.Seat.Kind, code: String?, rounds: Int, abilityCalls: Int, refusals: Int, answerBytes: Int, durationMs: Int64) {
-    var properties = ["state": state.rawValue, "seat": seat.rawValue, "ability_calls": String(abilityCalls), "refusals": String(refusals),
-                      "answer_bytes": String(answerBytes)]
+    var properties = ["state": state.rawValue, "seat": seat.rawValue, "rounds": String(rounds), "ability_calls": String(abilityCalls),
+                      "refusals": String(refusals), "answer_bytes": String(answerBytes)]
     if let code { properties["code"] = code }
     telemetry.event("coach_turn", properties: properties, durationMs: durationMs)
+  }
+}
+
+// The AI client as the turn uses it, keeping the failure a request last ended in, with the allowance that came beside it,
+// so a refused turn is said with its own refusal's allowance and never one an earlier turn read.
+@MainActor final class WitnessedAiClient: Agent.AiClient {
+  let base: ServiceAiClient
+  var failure: AiFailure?
+
+  init(_ base: ServiceAiClient) { self.base = base }
+
+  var connected: Bool { base.connected }
+
+  func allowance(profile: Profile, seat: Agent.Seat) async throws -> JSON {
+    try await witnessed { try await base.allowance(profile: profile, seat: seat) }
+  }
+
+  func upload(_ pictures: [Agent.Picture], profile: Profile, seat: Agent.Seat) async throws {
+    try await witnessed { try await base.upload(pictures, profile: profile, seat: seat) }
+  }
+
+  func call(id: String, request: JSON, profile: Profile, seat: Agent.Seat, pictures: [Agent.Picture],
+            receive: @escaping @MainActor (AiEvent) async throws -> Void) async throws {
+    try await witnessed { try await base.call(id: id, request: request, profile: profile, seat: seat, pictures: pictures, receive: receive) }
+  }
+
+  func recover(id: String, profile: Profile, seat: Agent.Seat, receive: @escaping @MainActor (AiEvent) async throws -> Void) async throws {
+    try await witnessed { try await base.recover(id: id, profile: profile, seat: seat, receive: receive) }
+  }
+
+  func invalidAnswer() { base.invalidAnswer() }
+  func stopAskingAgain() { base.stopAskingAgain() }
+  func seatWillChange() { failure = nil; base.seatWillChange() }
+
+  func witnessed<Value>(_ request: () async throws -> Value) async throws -> Value {
+    do { return try await request() } catch let ended as AiFailure {
+      failure = ended
+      throw ended
+    }
   }
 }
 
@@ -454,16 +544,23 @@ extension GymCoach {
     let network = { try AiURLSessionTransport(origin: origin, allowLoopbackHTTP: ["127.0.0.1", "localhost"].contains(origin.host ?? "")) }
     let transport = WatchedAiTransport(try given ?? played ?? network()) { owner?.reconnecting = $0 && owner?.stopping != true }
     let engine = runtime.engine
-    let credentials = { @MainActor (seat: Agent.Seat) throws -> AiCredentials in
-      let installation = try runtime.installation.credentials.read()
-      guard seat.kind == .bound else { return AiCredentials(installation: installation) }
-      return AiCredentials(session: runtime.tokens.token(for: seat.key)?.value, installation: installation)
+    // Signed in, the session asks the pass, with the installation beside it where this phone can read one; a session gone
+    // is a seat changing. Signed out, the installation alone, which the played service never needs minted.
+    let credentials: @MainActor @Sendable (Agent.Seat) throws -> AiCredentials = { seat in
+      guard seat.kind == .bound else { return AiCredentials(installation: try runtime.installation.credentials.read()) }
+      guard let session = runtime.tokens.token(for: seat.key)?.value else { throw HostFailure.staleSeat }
+      return AiCredentials(session: session, installation: try? runtime.installation.credentials.read())
     }
+    let mints = played == nil
     let online = { @MainActor in engine.status.online && !CoachFixture.offline }
-    let client = ServiceAiClient(transport: transport, clock: AiSystemClock(), diagnostics: ports, credentials: credentials, connection: online)
+    let service = ServiceAiClient(transport: transport, clock: AiSystemClock(), diagnostics: ports, credentials: credentials, connection: online)
+    let client = WitnessedAiClient(service)
     let turn = Turn(host: host, client: client, telemetry: ports, runtime: callIDs)
     let coach = GymCoach(runner: gym.runner, engine: Engine(turn: turn, client: client, host: host), profile: profile, telemetry: gym.telemetry,
-                         seat: seat, installation: { _ = try await runtime.installation.credential() }, online: online)
+                         seat: seat, prepare: { seat in
+                           if seat.kind == .bound { _ = try credentials(seat) } else if mints { _ = try await runtime.installation.credential() }
+                         }, online: online,
+                         freshness: { (try? engine.read(Gym.scope) { try $0.freshness() }) ?? SyncFreshness() })
     coach.played = played
     owner = coach
     runtime.gymBinding.coach = coach

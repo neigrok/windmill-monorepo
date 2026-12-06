@@ -25,6 +25,16 @@ ROUTINE, PROPOSAL, SHARE = "Make me a push day", "Make Push day heavier", "Share
 STOP, LOST, SLOW, SPEND = "Take your time", "Lose the connection", "Answer slowly", "Use up my allowance"
 # The signed-out half of GymAnonymousCoachFlowTests asks for three days at once.
 SETUP = "Build a short full body routine for three days each week"
+# What the lifter and the provider write in the stories, by kind, which no log but the suite's may hold: the questions, the
+# answers, and the names of the routines and the proposal's summary.
+WRITTEN = {
+    "question": [ROUTINE, PROPOSAL, SHARE, STOP, LOST, SLOW, SPEND, SETUP],
+    "answer": ["Let me read your notes first.", "Start light, add five kilos a week, and rest two days.",
+               "Rest is where you grow, so sleep well tonight.", "I see your picture: three days of full-body work.",
+               "That was a long answer.", "Start with the empty bar and add five kilos a set.", "Push day is in your routines.",
+               "Apply it when you are ready.", "Your notes are empty.", "Three full-body days are in your routines.", "That did not work."],
+    "name": ["Push day", "Full body A", "Full body B", "Full body C", "Five kilos more."],
+}
 
 
 def first_content(body):
@@ -245,15 +255,21 @@ class GymStack(LocalStack):
         except SystemExit:
             pass
 
-    # What the run leaves to judge it by: every log the stack writes searched for the session, a pass and a credential, and
-    # the Coach events the phone sent.
+    # What the run leaves to judge it by: every log the stack writes searched for the session, a pass and a credential;
+    # every log but the suite's own, which quotes what the test typed and looked for, searched for what the lifter and the
+    # provider wrote and the account's email, a hit named by its kind alone; the Coach events and the Sentry reports the
+    # phone sent.
     def evidence(self):
-        logs = "".join(path.read_text(errors="replace") for path in sorted(self.scratch.glob("*.log")))
+        paths = sorted(self.scratch.glob("*.log"))
+        logs = "".join(path.read_text(errors="replace") for path in paths)
+        products = "".join(path.read_text(errors="replace") for path in paths if path.name != "suite.log")
         backend = (self.scratch / "backend.log").read_text(errors="replace")
         names = [event["name"] for event in self.events]
         coach = sorted(name for name in set(names) if name in ("coach_turn", "coach_ability", "gym_ask_started", "gym_ask_outcome", "gym_proposal_outcome"))
         return {"leaks": self.leaks, "sessionLogged": self.account.token in logs, "passLogged": any(value in logs for value in self.passes),
                 "credentialLogged": any(value in logs for value in self.credentials),
+                "writtenLogged": sorted(kind for kind, values in WRITTEN.items() if any(value in products for value in values)),
+                "emailLogged": self.account.email in products, "unreadableEnvelopes": self.unreadable,
                 "passesSigned": backend.count("ai.pass.sign"), "calls": sum(1 for request in self.requests if request.startswith("PUT /v1/calls/")),
                 "pictures": sum(1 for request in self.requests if request.startswith("PUT /v1/pictures/")),
                 "shares": sum(1 for request in self.requests if request.startswith("POST /v1/gym/sessions/")),
@@ -261,11 +277,15 @@ class GymStack(LocalStack):
                 "turnRoutes": sum(1 for request in self.requests if "/v1/gym/coach/" in request),
                 "reports": self.reports, "coachEvents": {name: names.count(name) for name in coach}}
 
+    # The run fails on anything exposed, on a story that did not run, and on any Sentry report: no case of the suite causes
+    # one, so each the phone sent, or one the stack could not read, is a failure the run found.
     @staticmethod
     def fails(evidence):
-        exposed = evidence["leaks"] or evidence["sessionLogged"] or evidence["passLogged"] or evidence["credentialLogged"]
+        exposed = (evidence["leaks"] or evidence["sessionLogged"] or evidence["passLogged"] or evidence["credentialLogged"]
+                   or evidence["writtenLogged"] or evidence["emailLogged"])
         ran = evidence["passesSigned"] and evidence["pictures"] and evidence["shares"] and evidence["resultReads"] and not evidence["turnRoutes"]
-        return bool(exposed or not ran or evidence["coachEvents"].get("coach_turn", 0) == 0)
+        reported = evidence["reports"] or evidence["unreadableEnvelopes"]
+        return bool(exposed or not ran or reported or evidence["coachEvents"].get("coach_turn", 0) == 0)
 
 
 def main():
@@ -287,9 +307,11 @@ def main():
     try:
         stack.start()
         if args.command_file:
+            sentry = "http://public@127.0.0.1:" + str(stack.origin_port) + "/1"
             code = stack.run_suite(args.command_file, args.client_cwd, {
                 "WM_COACH_E2E_SERVER": "http://127.0.0.1:" + str(stack.origin_port), "WM_COACH_E2E_SESSION": str(stack.session_file),
-                "WM_ANONYMOUS_COACH_SERVER": "http://127.0.0.1:" + str(stack.origin_port)},
+                "WM_COACH_E2E_SENTRY": sentry, "WM_ANONYMOUS_COACH_SERVER": "http://127.0.0.1:" + str(stack.origin_port),
+                "WM_GYM_E2E_SENTRY": sentry},
                 args.suite_seconds)
         else:
             stack.hold()

@@ -831,7 +831,11 @@ stay on the phone signed out. Each turn runs on this phone on the Coach engine (
 and profile (`Coach/Turn/`; gym Coach on the AI service §4): admitted locally (a connection, the replica's first
 pull, 8,000 bytes, one picture), recorded in one engine gesture as the lifter message and the running Coach
 message, and opened with the four context reads (and `get_session` of the open workout during one), the newest
-completed turns and the question, led by the words the bundle carries under `gym/coach`. A picture's model copy is
+completed turns and the question, led by the words the bundle carries under `gym/coach`. The records are admitted in
+the same span as the check of the seat they are written under, and pass to the engine only once its open has read
+everything: a seat change before then ends them interrupted, and records the engine never took (another turn held it,
+or its open failed) are withdrawn, the question going back to the field. A question asked while the mark still names a
+running turn of this replica's ends that turn interrupted first. A picture's model copy is
 uploaded to the AI service once and named in every round. Each round is one call to the service's text door under a
 pass the backend signs, asked with the session and the installation credential beside it signed in and the
 installation alone signed out. The model's calls run on the replica through `GymDomain.AbilityExecutor` under ids
@@ -841,7 +845,9 @@ its state and the receipt its calls derive. The mark (`runningTurn`, `runningRou
 dropped stream is read again from the round's result, showing *Reconnecting…* until the service answers; a turn
 the process died under is read back from its last round at start, or ends interrupted where the service no longer
 holds it; a sign-in, a sign-out or a rebind ends the running turn interrupted before the seat changes. Only the
-replica named on the message writes it, and another phone shows the turn as answering elsewhere.
+replica named on the message writes it, and another phone shows the turn as answering elsewhere; each minute while
+Coach runs, a running Coach message no write has reached for thirty minutes by the server's clock, as the live sync
+connection measures it, is ended interrupted (`InterruptStaleTurn`).
 Draft text and photos, the drafts a signed-out start left, the signed-out onboarding answers earlier
 versions kept and the acceptance marks live in an account- or replica-scoped Coach archive, out of
 backups. Deliberately entering the Coach tab opens a fresh canvas; History lists every conversation
@@ -878,8 +884,14 @@ mid-way ends failed with its partial text and the sentence its allowance gives. 
 zone and date order, where the service's allowance names the moment. The reset line of an
 archived signed-out answer stands where its allowance named a reset. Signed in there is no upgrade
 while paid plans are closed (01.12 is not built). The service's rate limit, and a service busy or paused, read
-*You can ask again later.*, since none names a moment, with *Use your own AI agent*. A capped or refused question is never
-sent again on its own: it stays in the field, and only Send asks again, with what the field then holds.
+*You can ask again later.*, since none names a moment, with *Use your own AI agent*. A session the pass door no longer
+takes, and Coach signed out switched off on the server, read *Coach needs your workout log. Please sign in.* over
+**Sign in** (board 08.58); a pass door that fails behind a proxy, a 5xx naming no refusal, is *Coach didn’t answer. Try
+again in a moment.* Each refusal is said with the allowance it carried, never one an earlier turn read. The composer
+stays closed only on a spent allowance or a paused shared pool whose allowance names the moment it lifts, until that
+moment, and on a deployment without Coach; every other refusal is said once, and the next Send clears it and asks again.
+A capped or refused question is never sent again on its own: it stays in the field, and only Send asks again, with what
+the field then holds.
 
 Signed out, Coach is the same turn against the `anon` replica (Coach §8): the server issues a separate
 installation credential in device-only Keychain storage, the pass names it, and the AI service applies the
@@ -970,10 +982,11 @@ leaves the shell's transient *Couldn't open the update. Try again.* The rooms ke
 the played AI service and the real local engine: signed out, one question creates three routines on the phone, Keep your routines
 signs in, and the same conversation goes on. Set `TEST_RUNNER_WM_ANONYMOUS_COACH_SERVER` for its signed-out half
 against an isolated backend and `TEST_RUNNER_WM_ANONYMOUS_COACH_SHOTS` for PNG captures. `CoachTurnTests` runs turns on
-the engine against an AI service the test scripts in the shapes of `packages/api-contract/ai/wire/fixtures.json`. Neither standard suite skips tests.
+the engine against an AI service the test scripts in the shapes of `packages/api-contract/ai/wire/fixtures.json`.
 `GymCoachIntegrationFlowTests` runs gym Coach against `tools/coach-e2e/gym_stack.py`, the AI service and a provider the
 stack plays: a question answered, calls that write on the phone, a proposal applied, a share, a picture, Stop, a cut
-round read again, an app ended in its last round and a month's allowance used up. Without the stack's variables it skips.
+round read again, an app ended in its last round and a month's allowance used up, its reports going to the stack's
+Sentry. Without the stack's variables it skips, as it does in CI's UI lanes (`check_ui_results.py`'s expected skips).
 
 Debug simulator Coach launches add `-coach-fixture`: a signed-in account with a routine, a workout and notes, and an AI
 service played inside the app (`Coach/PlayedCoachService.swift`) whose first round of a turn asks the calls the phone's
@@ -1017,7 +1030,10 @@ in and a resume during a stalled hello signed out through the native UI. No host
 credentials are used.
 
 Run the `WindmillTests` scheme tests for deterministic domain and lineage flows, and
-`WindmillUITests` for the native sheet/keyboard round trip. All product persistence is in the engine's
+`WindmillUITests` for the native sheet/keyboard round trip. An expectation compares small values — a code, a flag, a
+count, a string — never a model, conversation, engine or store: a failing `#expect` describes every value it captured
+in full, and one such failure grew `xcodebuild` past 45 GB. `Tests/TestMirrors.swift` reflects the app's models as their
+type's name, so a failure that does capture one stays small. All product persistence is in the engine's
 protected Application Support directory. `JournalDomain` owns writing and first-run state.
 The journal geometry and echo flows use `-journal-layout-test` on Debug simulators to read selection, focus and text,
 ink visibility, and UIKit's caret and last-line rectangles in window coordinates, through the editor's accessibility value.
@@ -1091,7 +1107,7 @@ Offline boundary observations:
 | Local journal, routines, sets, preferences and movement rename | Read and commit against the local replica. First-pull status describes incomplete history and backup confidence. Workout logging and restoration remain local during pending sign-in, including before Cancel sign-in. Adoption recounts any new work before completion. |
 | Auth and Gym REST | No wait for connectivity; 8-second idle and 15-second total deadlines. Back, Close and Done cancel active auth work. Late responses cannot navigate or change the active account after cancellation. |
 | Workout Finish | No wait, whatever the network: Finish saves the finish on the phone with its prediction, the receipt shows from it, and the engine sends `gym.finish` after every set logged before it. The receipt reads its review once the log has answered the finish. A finish the server refuses gives the workout back to logging and takes its receipt down. A finish queued without its prediction keeps Log set and Finish locked until the log answers it, and its receipt follows the confirmation. Unconfirmed sets on an already-synced workout remain editable. At accessibility text sizes a message above the rack wraps in a bounded band while Log set and Hide remain reachable. |
-| Coach turns | Stream parsing runs off the main actor. Server heartbeats count as transport activity; the request idle timeout is 60 seconds and the total stream limit is one hour. A dropped stream, or one closed with `coach-stream-replaced`, resumes after 1, 2, 4 and 8 beats, keeps the partial text and clears Reconnecting on the first frame; a fifth loss ends the turn interrupted. A batch the server timed out refuses its late results `coach-turn-order`, and the turn ends interrupted. A batch's results post again after a lost answer, since the same body answers 204. Stop asks the server and its stream ends the turn; with no connection the turn stops on this phone. A turn keeps running under a background task while the system lends time. |
+| Coach turns | Each model round is one call to the AI service under the round's own deadline. A stream that breaks is read again from the round's result, *Reconnecting…* showing until the service answers; a refusal the service lifts in moments is asked again within its window, and any other ends the turn with the boards' words. A pass door that fails behind a proxy is Coach not answering. Stop ends the turn stopped before its next round or call, with no connection needed; the round in flight finishes on the service. A turn keeps running under a background task while the system lends time. |
 | Revocation and telemetry | Run independently of launch, room refresh and local sign-out. Offline events stay queued; repeated connection failures coalesce into one content-free state. |
 
 The network-dependent native features are Coach, journal echoes, account authentication, sharing and

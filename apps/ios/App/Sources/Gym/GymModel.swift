@@ -456,7 +456,7 @@ final class GymModel {
       guard (200..<300).contains(response.statusCode) else {
         kind = "http"
         let refusal = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-        expectedRefusal = ExpectedStatuses.contains(response.statusCode) || refusal["code"] as? String == "ask-busy" ||
+        expectedRefusal = ExpectedStatuses.contains(response.statusCode) ||
           (response.statusCode == 503 && AiAllowance.refusalCodes.contains(refusal["code"] as? String ?? ""))
         let message = refusal["error"] as? String ?? String(localized: "Gym could not complete this request. Try again.")
         let detail = refusal["detail"] as? String ?? ""

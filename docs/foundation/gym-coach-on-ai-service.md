@@ -393,7 +393,6 @@ Reading the backend, the two phone apps, the web and the AI service as built aga
 on 2026-11-15 found these gaps. Each is work of this build.
 
 - `catalog/2` breaks the provider's strict mode, which the AI service sends a tool in unless told otherwise (§3).
-- The AI service has no door that holds a picture between calls (R-12).
 - A web bundle from before the cutover that a browser still holds does not read
   `client-update-required`, and nothing tells it to reload.
 

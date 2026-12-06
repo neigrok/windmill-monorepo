@@ -31,8 +31,13 @@ nonisolated final class TelemetryDelivery: Sendable {
 nonisolated final class TelemetryRecorder: Telemetry {
   struct Entry: Sendable { let name: String; let properties: [String: String] }
   let entries = Mutex<[Entry]>([])
+  // Each failure as it was reported: its operation, and its own properties beside its kind.
+  let failures = Mutex<[Entry]>([])
   func event(_ name: String, properties: [String: String], durationMs: Int64?) { entries.withLock { $0.append(Entry(name: name, properties: properties)) } }
-  func failure(_ operation: String, kind: String, properties: [String: String], durationMs: Int64?) { event("client_error", properties: ["operation": operation, "failure_kind": kind], durationMs: durationMs) }
+  func failure(_ operation: String, kind: String, properties: [String: String], durationMs: Int64?) {
+    failures.withLock { $0.append(Entry(name: operation, properties: properties.merging(["failure_kind": kind]) { $1 })) }
+    event("client_error", properties: ["operation": operation, "failure_kind": kind], durationMs: durationMs)
+  }
 }
 
 nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
@@ -100,8 +105,8 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
     #expect(TelemetryPrivacy.events.contains("gym_hidden_workout") && TelemetryPrivacy.properties(["action": "hide"]) == ["action": .label("hide")])
     #expect(TelemetryPrivacy.properties(["action": "open", "door": "accessory", "name": "private-marker"]) == ["action": .label("open"), "door": .label("accessory")])
     #expect(TelemetryPrivacy.events.contains("coach_turn") && TelemetryPrivacy.events.contains("coach_ability"))
-    #expect(TelemetryPrivacy.properties(["state": "completed", "seat": "anon", "ability_calls": "7", "answer_bytes": "120", "code": "subject_exhausted", "text": "private-marker"])
-            == ["state": .label("completed"), "seat": .label("anon"), "ability_calls": .number(7), "answer_bytes": .number(120), "code": .label("subject_exhausted")])
+    #expect(TelemetryPrivacy.properties(["state": "completed", "seat": "anon", "rounds": "3", "ability_calls": "7", "answer_bytes": "120", "code": "subject_exhausted", "text": "private-marker"])
+            == ["state": .label("completed"), "seat": .label("anon"), "rounds": .number(3), "ability_calls": .number(7), "answer_bytes": .number(120), "code": .label("subject_exhausted")])
     #expect(TelemetryPrivacy.properties(["name": "save_note", "outcome": "seat-required", "refusals": "not-a-count"]) == ["name": .label("save_note"), "outcome": .label("seat-required")])
     // Every ability the catalog offers Coach is a name its event carries; a proposal's outcome names what it changes.
     for ability in Catalog.gym.offered(seat: .bound) + Catalog.gym.offered(seat: .anon) {
@@ -789,7 +794,7 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
     defer { SentrySDK.close() }
     telemetry.event("journal_talk_ended", properties: ["cause": "person", "turns": "2", "commits": "3", "bridges": "1", "reads_failed": "0",
                                                        "words": "private-marker"])
-    telemetry.event("coach_turn", properties: ["state": "completed", "ability_calls": "4", "answer_bytes": "20000000", "mood": "7"])
+    telemetry.event("coach_turn", properties: ["state": "completed", "rounds": "2", "ability_calls": "4", "answer_bytes": "20000000", "mood": "7"])
     telemetry.event("sync_inverse", properties: ["outcome": "settled", "applied": "3", "skipped": "1"])
     let queue = try #require(telemetry.queue)
     for _ in 0..<500 { if await queue.state.events.count == 3 { break }; try await Task.sleep(for: .milliseconds(5)) }
@@ -806,7 +811,7 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
     #expect(delivered == [
       "journal_talk_ended": metadata.merging(["cause": .label("person"), "turns": .number(2), "commits": .number(3), "bridges": .number(1),
                                               "reads_failed": .number(0)]) { $1 },
-      "coach_turn": metadata.merging(["state": .label("completed"), "ability_calls": .number(4), "answer_bytes": .number(10_000_000)]) { $1 },
+      "coach_turn": metadata.merging(["state": .label("completed"), "rounds": .number(2), "ability_calls": .number(4), "answer_bytes": .number(10_000_000)]) { $1 },
       "sync_inverse": metadata.merging(["outcome": .label("settled"), "applied": .number(3), "skipped": .number(1)]) { $1 },
     ])
   }

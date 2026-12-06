@@ -142,10 +142,13 @@ refused `subject_exhausted`. The origin cuts the
 stream of the round asked to lose the connection after its third text event, once, so the phone reads the round's result
 from where it broke.
 
-The suite reads `WM_COACH_E2E_SERVER`, `WM_COACH_E2E_SESSION` and `WM_ANONYMOUS_COACH_SERVER`, and the `TEST_RUNNER_`
-copies Xcode forwards: the iPhone's are `GymCoachIntegrationFlowTests`, skipped without them, and the signed-out half of
-`GymAnonymousCoachFlowTests.testSignedOutCoachCreatesRoutinesKeepsAndContinuesSignedIn`. `evidence.json` counts the passes
-signed, the calls, the pictures put and the shares through the origin, any request to the server's retired turn routes, the
-results read again and the Coach events the phone sent, and fails the run where a backend credential reached the AI service,
-a log holds the session, a pass or a credential, no pass was signed, the phone put no picture, shared nothing, read no cut
-round's result or told no `coach_turn`, or it asked a turn route.
+The suite reads `WM_COACH_E2E_SERVER`, `WM_COACH_E2E_SESSION`, `WM_COACH_E2E_SENTRY`, `WM_ANONYMOUS_COACH_SERVER` and
+`WM_GYM_E2E_SENTRY`, and the `TEST_RUNNER_` copies Xcode forwards: the iPhone's are `GymCoachIntegrationFlowTests`, skipped
+without them, and the signed-out half of
+`GymAnonymousCoachFlowTests.testSignedOutCoachCreatesRoutinesKeepsAndContinuesSignedIn`. Both Sentry values name a DSN on the
+origin, so the phone's reports reach the stack. `evidence.json` counts the passes signed, the calls, the pictures put and
+the shares through the origin, any request to the server's retired turn routes, the results read again, the Coach events
+and the Sentry reports the phone sent, and fails the run where a backend credential reached the AI service, a log holds
+the session, a pass or a credential, a log other than the suite's holds a question, an answer or a name the stories wrote
+or the account's email, no pass was signed, the phone put no picture, shared nothing, read no cut round's result or told no
+`coach_turn`, it asked a turn route, or it sent any Sentry report or one the stack could not read: no story causes one.

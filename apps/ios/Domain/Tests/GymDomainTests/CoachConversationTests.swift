@@ -159,6 +159,54 @@ struct CoachConversationTests {
     #expect(ended.state == .completed && ended.text == "On it." && ended.calls.map(\.callId) == ["call-1"])
   }
 
+  // Coach engine §5: the mark lets go of a turn only by its end. A question asked while the mark still names a turn its
+  // writer has not ended ends that turn `interrupted`, keeping its text and its round's row gone, in the open's own
+  // transaction; a mark naming a turn that ended, or another replica's, is replaced and its turn left as it stands.
+  @Test func aQuestionWhileTheMarkNamesARunningTurnEndsThatTurnFirst() throws {
+    let a = Self.phone()
+    let left = try Self.open(a)
+    #expect(committed(try a.runner.run(StreamTurnText(message: left.coach, text: "Half"))) != nil)
+    #expect(committed(try a.runner.run(BeginRound(message: left.coach, callId: String(repeating: "A", count: 22), bytesBefore: 4))) != nil)
+    let next = try Self.open(a, "And now?")
+    let interrupted = try Self.coachMessage(a, left)
+    #expect(interrupted.state == .interrupted && interrupted.text == "Half" && interrupted.receipt == ["read": ["sets": 0, "sessions": 0, "weeks": 0], "results": []])
+    #expect(try a.runner.read(Gym.scope) { [try $0.device(Mark.turnKey), try $0.device(Mark.roundKey)] } == [next.coach.json, nil])
+    #expect(try Self.coachMessage(a, next).state == .running)
+
+    #expect(committed(try a.runner.run(EndTurn(next.coach, state: .completed, text: "Done."))) != nil)
+    let b = a.device()
+    a.sync()
+    let theirs = try #require(committed(try b.runner.run(OpenTurn(question: "From the other phone"))))
+    _ = try Self.open(a, "Once more")
+    #expect(try Self.coachMessage(a, next).state == .completed)
+    b.sync(); a.sync()
+    #expect(try b.runner.read(Gym.scope) { try $0.device(Mark.turnKey) } == theirs.coach.json)
+    #expect(try a.stored(CoachMessage.self).first { $0.id == theirs.coach }?.state == .running)
+    #expect(try a.notices(GymRefusal.self).isEmpty && b.notices(GymRefusal.self).isEmpty)
+  }
+
+  // Coach engine §5, a turn nobody ends: another device ends a running Coach message no write has reached for thirty
+  // minutes by the server's clock, writing `interrupted` and nothing else; a millisecond short changes nothing, and the
+  // writer's own mark keeps the message its own to end.
+  @Test func aTurnNoWriteHasReachedForThirtyMinutesIsEndedByAnotherDevice() throws {
+    let a = Self.phone()
+    let turn = try Self.open(a)
+    #expect(committed(try a.runner.run(StreamTurnText(message: turn.coach, text: "Half"))) != nil)
+    let b = a.device()
+    a.sync()
+    let changedAt = try #require(try b.runner.read(Gym.scope) { try $0.confirmed(CoachMessage.self, turn.coach)?.ru })
+    #expect(unchanged(try b.runner.run(InterruptStaleTurn(turn.coach, serverNow: changedAt + InterruptStaleTurn.turnStaleMs - 1))) == false)
+    #expect(unchanged(try a.runner.run(InterruptStaleTurn(turn.coach, serverNow: changedAt + InterruptStaleTurn.turnStaleMs))) == false)
+    #expect(committed(try b.runner.run(InterruptStaleTurn(turn.coach, serverNow: changedAt + InterruptStaleTurn.turnStaleMs))) == true)
+    b.sync()
+    for phone in [a, b] {
+      let ended = try Self.coachMessage(phone, turn)
+      #expect(ended.state == .interrupted && ended.text == "Half" && ended.receipt == nil)
+    }
+    #expect(unchanged(try b.runner.run(InterruptStaleTurn(turn.coach, serverNow: changedAt + 2 * InterruptStaleTurn.turnStaleMs))) == false)
+    #expect(try a.notices(GymRefusal.self).isEmpty && b.notices(GymRefusal.self).isEmpty)
+  }
+
   @Test func aQuestionPastTheBoundOrBlankIsRefused() throws {
     let a = Self.phone()
     let long = String(repeating: "x", count: CoachRules.maxQuestionBytes + 1)

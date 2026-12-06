@@ -25738,6 +25738,52 @@
         }
       }
     },
+    "Coach needs your workout log. Please sign in." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coach-এর আপনার ওয়ার্কআউট লগ দরকার। অনুগ্রহ করে সাইন ইন করুন।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coach braucht dein Trainingsprotokoll. Bitte melde dich an."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coach necesita tu registro de entrenamiento. Inicia sesión."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coach a besoin de ton carnet d’entraînement. Connecte-toi, s’il te plaît."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coach memerlukan log latihanmu. Silakan masuk."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Coach precisa do seu registro de treinos. Entre na sua conta."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coach нужен твой журнал тренировок. Войди, пожалуйста."
+          }
+        }
+      }
+    },
     "Coach setup is unavailable right now. Your draft is kept." : {
       "localizations" : {
         "bn" : {

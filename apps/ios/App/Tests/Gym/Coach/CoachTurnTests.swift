@@ -20,16 +20,18 @@ import WindmillPlatform
 // process ending and Stop end the turn as the engine says; a refusal before the first round gives the question back with
 // the boards' words.
 @Suite(.serialized) @MainActor struct CoachTurnTests {
-  // The AI service as a test plays it: the pass as the test sets it, each picture taken, each round's answer in the order
-  // the script gives — its events, held open until the turn lets go of it, or a refusal — the read of a round's result, and
-  // every request kept to read back.
-  @MainActor final class ScriptedService: AiTransport {
+  // The AI service as a test plays it: the pass as the test sets it, or a proxy's page in front of its door, each picture
+  // taken, each round's answer in the order the script gives — its events, held open until the turn lets go of it, or a
+  // refusal — the read of a round's result, and every request kept to read back. A failing expectation describes it by
+  // its name alone.
+  @MainActor final class ScriptedService: AiTransport, CustomTestReflectable {
     enum Round {
       case events([JSON])
       case held([JSON])
       case refused(Int, JSON)
     }
     var pass: (status: Int, body: JSON) = (200, ["pass": "scripted", "expiresIn": 600_000])
+    var passPage: String?
     var rounds: [Round] = []
     var result: Round = .refused(410, ["code": "result_gone", "allowance": .null])
     var requests: [AiRequest] = []
@@ -39,7 +41,9 @@ import WindmillPlatform
       requests.append(request)
       let call = String(request.path.dropFirst("/v1/calls/".count).prefix(22))
       switch (request.method, request.path) {
-      case ("POST", "/v1/ai/passes"): return Self.json(pass.status, pass.body)
+      case ("POST", "/v1/ai/passes"):
+        guard let passPage else { return Self.json(pass.status, pass.body) }
+        return AiResponse(status: pass.status, contentType: "text/html", bytes: AsyncThrowingStream { $0.yield(Array(passPage.utf8)); $0.finish() })
       case ("PUT", let path) where path.hasPrefix("/v1/pictures/"): return Self.json(204, .null)
       case ("PUT", let path) where path.hasPrefix("/v1/calls/") && !rounds.isEmpty: return try answer(rounds.removeFirst(), call: call)
       case ("GET", let path) where path.hasPrefix("/v1/calls/"): return try answer(result, call: call)
@@ -88,6 +92,8 @@ import WindmillPlatform
         continuation.finish()
       })
     }
+
+    nonisolated var customTestMirror: Mirror { Mirror(self, children: [:]) }
   }
 
   @MainActor struct Phone {
@@ -176,6 +182,55 @@ import WindmillPlatform
     return parts.map { ["event": "toolCall", "data": $0] } + [try ended("tool_calls", parts: parts.map { ["toolCall": $0] })]
   }
 
+  // The seat and the sync's freshness a Coach the test composes reads, which the test sets.
+  @MainActor final class Controls {
+    var seat = Agent.Seat(kind: .anon, key: "installation")
+    var freshness = SyncFreshness()
+  }
+
+  // A Coach on the phone's runner and scripted service, its installation already minted, steered by `controls`, with the
+  // picture ids `pictureId` mints: for the turns the room's own Coach cannot be led into.
+  func coach(on phone: Phone, controls: Controls, pictureId given: (@MainActor () throws -> String)? = nil) throws -> GymCoach {
+    let profile = try GymProfile()
+    let seat = { @MainActor () throws -> Agent.Seat in controls.seat }
+    let ports = GymCoachTelemetry(telemetry: phone.gym.telemetry)
+    let ids = CoachRuntime(clock: AiSystemClock(), lease: CoachBackgroundLease(), expired: {})
+    let host = GymTurnHost(runner: phone.gym.runner, profile: profile, shares: phone.gym.rest, appBaseUrl: "https://gym.invalid",
+                           telemetry: ports, seat: seat, pictureId: given ?? { try ids.callID() })
+    let client = WitnessedAiClient(ServiceAiClient(transport: phone.service, clock: AiSystemClock(), diagnostics: ports,
+                                                   credentials: { _ in AiCredentials(installation: String(repeating: "a", count: 43)) }))
+    let turn = Turn(host: host, client: client, telemetry: ports, runtime: ids)
+    return GymCoach(runner: phone.gym.runner, engine: GymCoach.Engine(turn: turn, client: client, host: host), profile: profile,
+                    telemetry: phone.gym.telemetry, seat: seat, prepare: { _ in }, online: { true }, freshness: { controls.freshness })
+  }
+
+  // A picture's model copy as the conversation keeps it, from a photo added to its draft.
+  func picture(on phone: Phone) throws -> CoachPictureRow {
+    let format = UIGraphicsImageRendererFormat(); format.scale = 1
+    let jpeg = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 30), format: format).image { context in
+      UIColor.red.setFill(); context.fill(CGRect(x: 0, y: 0, width: 40, height: 30))
+    }.jpegData(compressionQuality: 1)!
+    try phone.conversation.addPhoto(jpeg)
+    let attachment = try #require(phone.conversation.saved.photo)
+    return try CoachPhotoPreparation.modelCopy(of: try #require(phone.conversation.saved.photoData), attachment: attachment)
+  }
+
+  func mark(_ phone: Phone) throws -> JSON? {
+    try phone.gym.runner.read(Gym.scope) { try $0.device(GymDomain.Mark.turnKey) }
+  }
+
+  // A picture row this phone lost, as a store that dropped it would leave it.
+  struct DropPictureRow: Action {
+    let id: String
+    var scope: ScopeRef { Gym.scope }
+    func load(_ read: Reader) throws {}
+    func decide(_ loaded: Void, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
+      var plan = Plan()
+      plan.device(GymDomain.Picture.rowKey(id), nil)
+      return .write(plan)
+    }
+  }
+
   // Signed in: the turn opens with the four context reads, runs the model's calls on the replica under ids minted from the
   // turn, refuses a second proposal in one answer with the words' sentence, and lands the answer; the pass is asked with
   // the session and the installation beside it, and each call and the turn are told with no word of either side.
@@ -217,7 +272,7 @@ import WindmillPlatform
       ["list_sessions", "ok"], ["list_notes", "ok"], ["list_exercises", "ok"], ["list_routines", "ok"],
       ["propose_routine_change", "ok"], ["save_note", "ok"], ["propose_routine_change", "one-proposal"],
     ])
-    #expect(events(phone, "coach_turn") == [["state": "completed", "seat": "bound", "ability_calls": "2", "refusals": "1", "answer_bytes": "14"]])
+    #expect(events(phone, "coach_turn") == [["state": "completed", "seat": "bound", "rounds": "2", "ability_calls": "2", "refusals": "1", "answer_bytes": "14"]])
     #expect(events(phone, "gym_ask_outcome") == [["screen": "coach", "outcome": "answered"]])
     #expect(events(phone, "client_error").isEmpty)
   }
@@ -272,7 +327,10 @@ import WindmillPlatform
     #expect(try phone.gym.runner.read(Gym.scope) { try $0.device(GymDomain.Picture.rowKey(photo.id)) } == nil)
     try await settle { phone.conversation.saved.text == "Private question" }
     #expect(phone.conversation.thread == nil && phone.conversation.saved.conversation == nil && phone.conversation.saved.photo == photo)
-    #expect(phone.coach.refusal == .shortfall(.spent) && !phone.conversation.canCompose)
+    let lifts = try Contract.json("ai/wire/fixtures.json").member("allowances").member("subject_exhausted").member("resetsAt").asInteger()
+    let refusal = phone.coach.refusal, canCompose = phone.conversation.canCompose
+    #expect(refusal == .shortfall(.spent, endsAtMs: lifts))
+    #expect(canCompose == (Int64(Date.now.timeIntervalSince1970 * 1_000) >= lifts), "Closed until the allowance's period ends")
     #expect(events(phone, "gym_ask_outcome").last == ["screen": "coach", "outcome": "capped", "cap": "allowance"])
     #expect(events(phone, "coach_turn").map { $0["code"] } == ["subject_exhausted"])
     #expect(events(phone, "client_error").isEmpty)
@@ -292,11 +350,13 @@ import WindmillPlatform
   }
 
   // The pass door's refusals say the boards' words: a deployment without Coach, an installation the server will not take, a
-  // version it will not serve, and its rate limit; each gives the question back.
-  @Test(arguments: [(404, "not-found", CoachTurnRefusal.absent), (401, "invalid_installation", .installation("invalid_installation")),
-                    (426, "client-update-required", .updateRequired), (429, "rate_limited", .rateLimited)])
-  func aPassRefusedSaysTheBoardsWords(status: Int, code: String, refusal: CoachTurnRefusal) async throws {
-    let phone = try await phone(seat: "anon")
+  // version it will not serve, its rate limit, a session it no longer takes and Coach signed out switched off, the last two
+  // asking for the account (08.58); each gives the question back.
+  @Test(arguments: [("anon", 404, "not-found", CoachTurnRefusal.absent), ("anon", 401, "invalid_installation", .installation("invalid_installation")),
+                    ("anon", 426, "client-update-required", .updateRequired), ("anon", 429, "rate_limited", .rateLimited),
+                    ("bound", 401, "unauthenticated", .sessionLapsed), ("anon", 503, "anonymous_ai_unavailable", .anonymousUnavailable)])
+  func aPassRefusedSaysTheBoardsWords(seat: String, status: Int, code: String, refusal: CoachTurnRefusal) async throws {
+    let phone = try await phone(seat: seat)
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
     phone.service.pass = (status, ["error": "refused", "code": .string(code)])
     try await send(phone, "Private question")
@@ -473,5 +533,187 @@ import WindmillPlatform
     #expect(try messages(phone).isEmpty && phone.conversation.thread == nil)
     #expect(try phone.gym.runner.read(Gym.scope) { try $0.repository(CoachThread.self).all(in: .drawn) }.isEmpty)
     #expect(try phone.gym.runner.read(Gym.scope) { try $0.device(GymDomain.Picture.rowKey(photo.id)) } == nil)
+  }
+
+  // Coach engine §5: a seat change that begins after a send recorded its turn, before the engine opened it, ends those
+  // records interrupted under the lease they were admitted with, and the run that comes after the change asks nothing,
+  // whether the seat changed or stayed; the next turn runs, and nothing leaves the first one running.
+  @Test(arguments: [true, false]) func aSeatChangeBeforeTheEngineOpensEndsTheTurnItRecorded(changes: Bool) async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let controls = Controls()
+    let coach = try coach(on: phone, controls: controls)
+    phone.service.rounds = [.events(try said("Answer two."))]
+    let first = try #require(await coach.send("Question one", picture: nil, thread: nil) { _ in })
+    await coach.seatWillChange()
+    if changes { controls.seat = Agent.Seat(kind: .bound, key: "account-b") }
+    coach.seatChangeFinished()
+    try await settle { events(phone, "gym_ask_outcome").count == 1 }
+    let ended = try messages(phone).first { $0.id == first.coach }?.state, marked = try mark(phone), running = coach.running
+    #expect(ended == .interrupted)
+    #expect(marked == nil && running == nil)
+    #expect(phone.service.asked.isEmpty)
+    let second = try #require(await coach.send("Question two", picture: nil, thread: first.thread) { _ in })
+    try await settle { coach.running == nil }
+    await coach.recover()
+    let states = try messages(phone).filter { $0.role == .coach }.map { [$0.id == first.coach ? "first" : $0.id == second.coach ? "second" : "other", $0.state.rawValue] }
+    #expect(states == [["first", "interrupted"], ["second", "completed"]])
+  }
+
+  // A fault inside the engine's open — here minting the picture's id — leaves the turn unopened: the run gives its records
+  // and picture back, the question returns to the field, the refusal says Coach did not answer, and the fault is reported
+  // as the host's.
+  @Test func aFaultInTheEnginesOpenGivesTheTurnBack() async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    struct Fault: Error {}
+    let coach = try coach(on: phone, controls: Controls(), pictureId: { throw Fault() })
+    let row = try picture(on: phone)
+    phone.service.rounds = [.events(try said("Answer one."))]
+    var withdrawn: [GymDomain.OpenTurn.Turn] = []
+    let turn = try #require(await coach.send("Question one", picture: row, thread: nil) { withdrawn.append($0) })
+    try await settle { coach.running == nil && !withdrawn.isEmpty }
+    let refusal = coach.refusal, error = coach.error, marked = try mark(phone)
+    #expect(try messages(phone).isEmpty)
+    #expect(marked == nil && withdrawn == [turn])
+    #expect(try phone.gym.runner.read(Gym.scope) { try $0.device(GymDomain.Picture.rowKey(row.id)) } == nil)
+    #expect(refusal == .said("invalid-answer") && refusal?.sentence == "Coach didn’t answer. Try again in a moment." && error == nil)
+    #expect(events(phone, "client_error") == [["operation": "agent-host", "failure_kind": "host"]])
+    #expect(phone.service.asked.isEmpty)
+  }
+
+  // A question whose picture row this phone lost by the time the engine opens it goes without the picture, and the store's
+  // fault is reported; the turn is answered.
+  @Test func aQuestionWhosePictureRowIsLostGoesWithoutItAndReportsTheStore() async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let coach = try coach(on: phone, controls: Controls())
+    let row = try picture(on: phone)
+    phone.service.rounds = [.events(try said("No picture reached me."))]
+    let turn = try #require(await coach.send("What is this?", picture: row, thread: nil) { _ in })
+    _ = try phone.gym.runner.run(DropPictureRow(id: row.id))
+    try await settle { coach.running == nil }
+    let answer = try messages(phone).first { $0.id == turn.coach }.map { [$0.state.rawValue, $0.text] }
+    #expect(answer == ["completed", "No picture reached me."])
+    #expect(phone.service.requests.filter { $0.path.hasPrefix("/v1/pictures/") }.isEmpty)
+    #expect(events(phone, "client_error") == [["operation": "gym_coach_turn", "failure_kind": "storage"]])
+  }
+
+  // A refusal that passes in moments is said once: the composer stays open, and the next send clears it and asks again.
+  @Test func aRefusalThatPassesIsSaidOnceAndTheNextSendAsksAgain() async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.service.pass = (429, ["error": "slow down", "code": "rate_limited"])
+    try await send(phone, "First question")
+    let refused = phone.coach.refusal, open = phone.conversation.canCompose
+    #expect(refused == .rateLimited && open)
+    phone.service.pass = (200, ["pass": "scripted", "expiresIn": 600_000])
+    phone.service.rounds = [.events(try said("Answer."))]
+    try await send(phone, "Second question")
+    let after = phone.coach.refusal, answer = try messages(phone).last.map { [$0.state.rawValue, $0.text] }
+    #expect(after == nil && answer == ["completed", "Answer."])
+    #expect(phone.service.asked.count == 1)
+  }
+
+  // A refusal is said with the allowance it carried, and with none where it carried none — never with one an earlier turn
+  // read.
+  @Test func aRefusalIsSaidWithTheAllowanceItCarried() async throws {
+    let phone = try await phone(seat: "bound")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.service.rounds = [.events(try said("Fine.")), .refused(429, ["code": "subject_exhausted", "allowance": .null])]
+    try await send(phone, "First")
+    try await send(phone, "Second")
+    let refusal = phone.coach.refusal
+    #expect(refusal == .shortfall(nil) && refusal?.sentence == "Your AI allowance has no room for this request.")
+  }
+
+  // A pass door that fails behind a proxy, whose 5xx names no refusal, is Coach not answering: the question comes back, the
+  // band's words say to try again, and the door's failure is reported.
+  @Test func aPassDoorFailingBehindAProxyIsCoachNotAnswering() async throws {
+    let phone = try await phone(seat: "anon")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    phone.service.pass = (502, [:])
+    phone.service.passPage = "<html><body>Bad Gateway</body></html>"
+    try await send(phone, "Private question")
+    try await settle { phone.conversation.saved.text == "Private question" }
+    let refusal = phone.coach.refusal
+    #expect(refusal == .said("unavailable") && refusal?.sentence == "Coach didn’t answer. Try again in a moment.")
+    #expect(try messages(phone).isEmpty)
+    #expect(events(phone, "client_error") == [["operation": "ai-pass", "failure_kind": "proxy-5xx"]])
+  }
+
+  // Signed in, the session asks the pass, with the installation beside it only where this phone can read one.
+  @Test func aSignedInTurnAsksWithItsSessionAndNeedsNoInstallation() async throws {
+    let phone = try await phone(seat: "bound")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    (phone.runtime.installation.credentials as? InstallationMemoryStore)?.unreadable = true
+    phone.service.rounds = [.events(try said("Answer."))]
+    try await send(phone, "Question")
+    let answer = try messages(phone).last.map { [$0.state.rawValue, $0.text] }
+    #expect(answer == ["completed", "Answer."])
+    let pass = try #require(phone.service.requests.first { $0.path == "/v1/ai/passes" })
+    let token = try #require(try phone.runtime.account().flatMap { phone.runtime.tokens.token(for: $0) })
+    #expect(pass.headers["Authorization"] == "Bearer " + token.value && pass.headers["X-Windmill-Installation"] == nil)
+    #expect(events(phone, "client_error").isEmpty)
+  }
+
+  // A bound seat whose session this phone no longer holds is the account changing: the send asks nothing, records nothing
+  // and keeps the question.
+  @Test func aBoundSeatWithNoSessionAsksNothing() async throws {
+    let phone = try await phone(seat: "bound")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let account = try #require(try phone.runtime.account())
+    try phone.runtime.tokens.delete(for: account)
+    phone.service.rounds = [.events(try said("Answer."))]
+    let turn = await phone.coach.send("Question", picture: nil, thread: nil) { _ in }
+    let error = phone.coach.error
+    #expect(turn == nil && error == CoachCopy.accountChanging)
+    #expect(phone.service.requests.isEmpty)
+    #expect(try messages(phone).isEmpty)
+  }
+
+  // Coach engine §5, a turn nobody ends: a running Coach message no write has reached for thirty minutes by the server's
+  // clock, as the live connection measures it, ends interrupted; not a millisecond before, and not while sync is not live.
+  @Test func aTurnNobodyEndsIsEndedOnceItHasStoodThirtyMinutes() async throws {
+    let phone = try await phone(seat: "bound")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let controls = Controls()
+    controls.seat = Agent.Seat(kind: .bound, key: try #require(try phone.runtime.account()))
+    let coach = try coach(on: phone, controls: controls)
+    let turn = try #require(committed(try phone.gym.runner.run(GymDomain.OpenTurn(question: "Still here?"))))
+    #expect(committed(try phone.gym.runner.run(ForgetRunningTurn(message: turn.coach))) != nil)
+    let changed = { try phone.gym.runner.read(Gym.scope) { try $0.confirmed(CoachMessage.self, turn.coach)?.ru } }
+    try await settle { (try? changed()) != nil }
+    let changedAt = try #require(try changed())
+    var states: [String] = []
+    for (now, live) in [(changedAt + 1_800_000, false), (changedAt + 1_799_999, true), (changedAt + 1_800_000, true)] {
+      controls.freshness = SyncFreshness(serverNow: now, live: live)
+      coach.endStale()
+      states.append(try messages(phone).first { $0.id == turn.coach }?.state.rawValue ?? "gone")
+    }
+    #expect(states == ["running", "running", "interrupted"])
+    #expect(events(phone, "client_error").isEmpty)
+  }
+
+  // Nothing the lifter or the model wrote reaches telemetry: no event or failure property carries a question, an answer, a
+  // routine's or a note's words, the account's email, its session or this phone's installation credential.
+  @Test func nothingTheLifterOrTheModelWroteReachesTelemetry() async throws {
+    let phone = try await phone(seat: "bound")
+    defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
+    let proposal: JSON = ["id": "model-named", "routineId": "rt_00000001", "name": "Push A", "summary": "Heavier.",
+                          "entries": [["exerciseId": "bench-press", "sets": [["reps": 5, "weightKg": 80]]]]]
+    let note: JSON = ["id": "model-note", "title": "Shoulder", "body": "Close grip on bench."]
+    phone.service.rounds = [.events(try asks([("propose_routine_change", proposal), ("save_note", note)])), .events(try said("Bench goes up on Push A.")),
+                            try refused("invalid_request")]
+    try await send(phone, "Is Push A still doing anything?")
+    try await send(phone, "And Pull A?")
+    let account = try #require(try phone.runtime.account())
+    let token = try #require(phone.runtime.tokens.token(for: account))
+    let written = ["Is Push A still doing anything?", "And Pull A?", "Bench goes up", "Push A", "Pull A", "Shoulder", "Close grip",
+                   "Heavier.", "turns@example.com", token.value, String(repeating: "a", count: 43)]
+    let told = phone.telemetry.entries.withLock { $0 }.flatMap { [$0.name] + $0.properties.keys + $0.properties.values }
+      + phone.telemetry.failures.withLock { $0 }.flatMap { [$0.name] + $0.properties.keys + $0.properties.values }
+    #expect(phone.telemetry.failures.withLock { $0 }.map(\.name) == ["ai-call"], "The defect refusal is reported, so a failure's properties are read too")
+    #expect(written.filter { word in told.contains { $0.contains(word) } } == [])
   }
 }

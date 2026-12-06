@@ -203,9 +203,12 @@ the first account pass that names the installation
 - **What a refusal proves.** `busy` and `accounting_unavailable` can be answered for a call the
   service did admit. Every other refusal of a `PUT` whose earlier attempts all had an answer proves
   that nothing was admitted. Only a known code in a valid service refusal is such evidence. An
-  unreadable proxy response, including an HTML 502, proves nothing, is treated as connection loss
-  and files no Issue. A malformed successful event protocol remains a reported wire defect; its
-  turn retains possible admission and is never withdrawn.
+  unreadable answer to a `PUT` or a result read, a proxy's HTML 502 among them, proves nothing, is
+  treated as connection loss and files no Issue. A 5xx from the pass door that names no refusal is
+  that door failing: the client reports it under `ai-pass` (`proxy-5xx`) and reads it as the door's
+  `unavailable`, which each surface says as its own not-available sentence. A malformed successful
+  event protocol remains a reported wire defect; its turn retains possible admission and is never
+  withdrawn.
 - **A picture.** The client uploads a picture once, with `PUT /v1/pictures/{pictureId}`, and each
   round names it ([AI service §6.7](ai-service.md#67-pictures-a-caller-uploads)). A call refused
   `picture_gone` uploads the picture again and is sent once more under the same `callId`. A second
@@ -435,9 +438,10 @@ order, the mark at each step, and the end.
   call, with the ability's name and its outcome or refusal code.
 - The AI client reports to Sentry under the static name `ai-call`: a transport failure that is not
   a lost connection, an answer it cannot read, and every code §7 calls a defect. The pass door's
-  unexpected failures report under `ai-pass`; a recognized temporary pass refusal is quiet on the
-  client because the backend reports its originating failure. Proxy errors treated as loss and
-  recovery `call_unknown` file no Issue. A refusal a person can act on is an event and never an Issue.
+  unexpected failures report under `ai-pass`, a 5xx that names no refusal among them (`proxy-5xx`),
+  and so do credentials the client could not read (`credentials`); a recognized temporary pass
+  refusal is quiet on the client because the backend reports its originating failure. Proxy errors
+  on the call and result doors, treated as loss, and recovery `call_unknown` file no Issue. A refusal a person can act on is an event and never an Issue.
   Unexpected host or runtime failures report under `agent-host`; a removed record or stale seat is
   an expected interruption and files no Issue.
 - The backend logs one line for each pass it signs or refuses: operation `ai.pass.sign`, the kind
