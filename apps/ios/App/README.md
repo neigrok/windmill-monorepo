@@ -508,7 +508,8 @@ under a camera, which draws again only when its drawing differs. While a pinch, 
 crowd of more than 500 steps in view (`GraphDrawing.crowd`), the surface holds its picture: the canvas draws only at
 the pinch's stops, the zooms half again apart counted from where the pinch began (`GraphDrawing.reach`), and that
 drawing is scaled to the camera between them, with no caption. Once the pinch rests, and at any camera that holds no
-crowd, the picture is drawn anew at every camera. `RoadmapGraph.swift` is the Graph's state,
+crowd, the picture is drawn anew at every camera. The surface shows nothing past its own frame, so a drawing scaled up
+covers nothing beside it, as in Coach's review. `RoadmapGraph.swift` is the Graph's state,
 which the model owns: it lays the
 picture out off the main actor, one layout at a time and only the latest read next, keeps the camera where a person left
 it when the picture, the canvas or its bars change, asks the layout's `CaptionPlacer` for the captions at each camera and again when the next
