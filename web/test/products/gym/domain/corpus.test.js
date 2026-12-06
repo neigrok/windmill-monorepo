@@ -120,9 +120,6 @@ function ability(each) {
   return { ...decided.write.result, writes };
 }
 
-// What the corpus says of a case on the web. A withheld ability and a share never reach the executor: G-1 refuses the one
-// and the host calls the Share door for the other, so the executor refuses either that reaches it. Every other case is the
-// corpus's own, since no `abilities-3/` input breaks its schema, and a refusal writes nothing.
 // A call as a conversation case names it: its round, the model's id, the ability and its input.
 /** @param {Json} json */
 function requestIn(json) {
@@ -135,6 +132,9 @@ function outcomeForm(outcome) {
   return outcome.kind === 'result' ? { result: JSON.parse(new TextDecoder().decode(outcome.jcs)), sha256: outcome.sha256 } : { refused: outcome.code };
 }
 
+// What the corpus says of a case on the web. A withheld ability and a share never reach the executor: G-1 refuses the one
+// and the host calls the Share door for the other, so the executor refuses either that reaches it. Every other case is the
+// corpus's own, since no `abilities-3/` input breaks its schema, and a refusal writes nothing.
 /** @param {AbilityCase} each @returns {Json} */
 function abilityExpected(each) {
   const offered = catalog.ability(each.call.name);
