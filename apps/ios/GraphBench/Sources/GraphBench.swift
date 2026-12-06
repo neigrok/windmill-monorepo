@@ -26,17 +26,13 @@ final class GraphBench: GraphRoom {
 
   enum Stopped: Error {
     case noSteps
-    case noSuchPinch
     case theCanvasNeverDrew
     case theGraphMeasuredNoFrames
   }
 
   // What the launch asks for: `-steps <count>` takes the first steps of the handbook's order where the whole is 5,000,
-  // `-pinch <way>` names how the canvas keeps a pinch's frames where the room's own way is the default, `-short YES`
-  // runs the first two cameras alone, and `-quits YES` ends the process once the run has said it is done.
+  // `-short YES` runs the first two cameras alone, and `-quits YES` ends the process once the run has said it is done.
   let steps: Int?
-  // None where the launch names a way that is none of `GraphPinch`'s.
-  let pinch: GraphPinch?
   let short: Bool
   let quits: Bool
   let graph: RoadmapGraph
@@ -55,12 +51,11 @@ final class GraphBench: GraphRoom {
 
   init(asked: UserDefaults = .standard) {
     steps = asked.object(forKey: "steps").map { _ in asked.integer(forKey: "steps") }
-    pinch = asked.string(forKey: "pinch").map { GraphPinch(rawValue: $0) } ?? .room
     short = asked.bool(forKey: "short")
     quits = asked.bool(forKey: "quits")
     let (measures, measured) = AsyncStream.makeStream(of: RoadmapGraph.Measure.self)
     self.measures = measures
-    graph = RoadmapGraph(measured: { measured.yield($0) }, pinch: pinch ?? .room)
+    graph = RoadmapGraph(measured: { measured.yield($0) })
   }
 
   func say(_ line: String) {
@@ -80,12 +75,11 @@ final class GraphBench: GraphRoom {
       _ = await finger.drive { $0 < 1 }
       let handbook = try GraphPicture.Steps(handbook: Data(contentsOf: Bundle.main.bundleURL.appending(path: "handbook.json")), first: steps)
       guard !handbook.seated.isEmpty else { throw Stopped.noSteps }
-      guard let pinch else { throw Stopped.noSuchPinch }
       var system = utsname()
       uname(&system)
       let machine = withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
       let model = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"].map { "simulator \($0)" } ?? machine
-      tag = "bench [\(model)] graph · steps=\(handbook.seated.count) pinch=\(pinch.rawValue) · "
+      tag = "bench [\(model)] graph · steps=\(handbook.seated.count) · "
       let screen = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen }.first
       say(String(format: "the run: ios=%@ screen=%.0fx%.0f@%.0fx maximum=%dHz lowPower=%@ thermal=%@", UIDevice.current.systemVersion,
                  Double(screen?.bounds.width ?? 0), Double(screen?.bounds.height ?? 0), Double(screen?.scale ?? 0), screen?.maximumFramesPerSecond ?? 0,

@@ -28,7 +28,7 @@ struct RoadmapGraphCanvas: View {
       GeometryReader { space in
         let bars = space.safeAreaInsets
         GraphSurface(picture: picture, camera: camera, captions: captions, selected: selected, opened: graph.marks, pinched: graph.pinched,
-                     pinch: graph.pinch, crowd: graph.crowd) { _ in graph.drew() }
+                     crowd: graph.crowd) { _ in graph.drew() }
           .gesture(moves)
           .simultaneousGesture(SpatialTapGesture().onEnded { tap in
             if graph.fitted { roadmap.unfit() } else { roadmap.select(graph.step(at: tap.location)) }

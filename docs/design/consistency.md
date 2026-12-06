@@ -1154,18 +1154,15 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   much further than with the sheet down, which no board draws. The change lines no board draws, in
   `packages/api-contract/roadmap/coach/changes.json`, the photo's *This photo couldn’t be loaded. Try again.*, *Writing
   a proposal…* and *Attach* are the owner's words of 2026-11-28.
-- **Roadmap · iOS · what a pinch of a crowd shows while it moves.** On an iPhone 13 mini a pinch with the whole
-  5,000-step handbook in view is given five sixths of its frames
-  ([Roadmap on iOS](../foundation/roadmap-ios.md) §13). The room holds three ways to keep them (`GraphPinch`), each
-  changing the picture while a pinch, or the camera's glide to a step or to *Fit*, moves more than 500 steps in view,
-  and none once it rests; it uses none until a phone has measured them. To rule with the phone's numbers, since no
-  board draws a pinch in motion: *held* shows the picture as it was last drawn, scaled with the fingers between stops
-  half again apart in zoom, so discs, rings and the selection ring run between about four fifths and six fifths of
-  their size, soft when grown, and return to their size at each stop; it shows no caption until the pinch rests; and
-  a pinch out from a view that holds part of the roadmap leaves up to a fifth of the canvas empty at its edges until
-  the next stop. *coarse* keeps every step in its place, sharp and with the captions, as one square of its colour: a
-  Done step loses its dot, an Up next step its halo and dot, a Locked step its ring and dot. *layered* shows what the
-  room shows now.
+- **Roadmap · iOS · what a pinch of a crowd shows while it moves.** While a pinch, or the camera's glide to a step or
+  to *Fit*, moves more than 500 steps in view, the room's Graph holds its picture
+  ([Roadmap on iOS](../foundation/roadmap-ios.md) §13): drawn anew, a pinch with the whole 5,000-step handbook in view
+  on an iPhone 13 mini is given five sixths of its frames. No board draws a pinch in motion. While it moves, the
+  picture shows as it was last drawn, scaled with the fingers between stops half again apart in zoom, so discs, rings
+  and the selection ring run between about four fifths and six fifths of their size, soft when grown, and return to
+  their size at each stop; it shows no caption until the pinch rests; and a pinch out from a view that holds part of
+  the roadmap leaves up to a fifth of the canvas empty at its edges until the next stop. Once the pinch rests the
+  picture is drawn anew, as the boards draw it.
 - **Roadmap file · three locked roles a step off the web's.** In *iOS · Roadmap roles*, `roadmap/locked-brick-glyph`
   (Light `#CD9987`), `roadmap/locked-plum-fill` (Light `#E1D1D4`) and `roadmap/locked-plum-ring` (Dark `#4B2E42`) each
   differ by one step in one channel from the web's `locked/brick-glyph` (`#CC9987`), `locked/plum-fill` (`#E1D0D4`)

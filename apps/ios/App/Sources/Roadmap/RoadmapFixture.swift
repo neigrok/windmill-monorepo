@@ -72,8 +72,7 @@ enum RoadmapFixture {
   }
 
   // The Graph the room holds. A simulator launch has it append its measures to the file `-graph-measures` names, one
-  // JSON line each, keep a pinch's frames the way `-graph-pinch` names, and do so past the steps in view `-graph-crowd`
-  // counts.
+  // JSON line each, and hold a pinch's picture past the steps in view `-graph-crowd` counts.
   static func graph(telemetry: any Telemetry) -> RoadmapGraph {
     #if DEBUG && targetEnvironment(simulator)
     let arguments = ProcessInfo.processInfo.arguments
@@ -97,8 +96,7 @@ enum RoadmapFixture {
         try? handle.close()
       }
     }
-    return RoadmapGraph(telemetry: telemetry, measured: measured, pinch: asked("-graph-pinch").flatMap { GraphPinch(rawValue: $0) } ?? .room,
-                        crowd: asked("-graph-crowd").flatMap { Int($0) } ?? GraphPinch.crowd)
+    return RoadmapGraph(telemetry: telemetry, measured: measured, crowd: asked("-graph-crowd").flatMap { Int($0) } ?? GraphDrawing.crowd)
     #else
     return RoadmapGraph(telemetry: telemetry)
     #endif
