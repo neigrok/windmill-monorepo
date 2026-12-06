@@ -189,7 +189,7 @@ class CoachTurns(
         }
     }
 
-    // At engine start: every change of the seat from here on, a rebind under the same id among them, with the subscriptions in place when this returns, the sweep, and the sweep of turns nobody ends, now and every `staleEvery`.
+    // At engine start: every change of the seat from here on, a rebind under the same id among them, with the subscriptions in place when this returns, the sweep, and the sweep of the Coach messages, now and every `staleEvery`.
     fun start() {
         if (!started.compareAndSet(false, true)) return
         scope.launch(storage, start = CoroutineStart.UNDISPATCHED) {
@@ -202,7 +202,7 @@ class CoachTurns(
         sweep()
         scope.launch(storage) {
             while (true) {
-                admitting.withLock { endStale() }
+                admitting.withLock { sweepMessages() }
                 delay(staleEvery)
             }
         }
@@ -550,8 +550,8 @@ class CoachTurns(
         }
     }
 
-    // The Coach sweep, as Coach starts and every `staleEvery`: each Coach message whose calls or receipt this build cannot read is told, whether or not a transcript draws it. Then Coach engine §5, a turn nobody ends: a running Coach message no write has reached for thirty minutes by the server's clock ends `interrupted`, as the engine's rule measures it, while this phone's sync is live and knows the server's clock; the write reads the record and the clock again as it decides. The turn the mark names is this phone's own to end, and a record this build cannot read at all is left as it stands.
-    private suspend fun endStale() {
+    // The sweep of the Coach messages, as Coach starts and every `staleEvery`: each Coach message whose calls or receipt this build cannot read is told, whether or not a transcript draws it. Then Coach engine §5, a turn nobody ends: a running Coach message no write has reached for thirty minutes by the server's clock ends `interrupted`, as the engine's rule measures it, while this phone's sync is live and knows the server's clock; the write reads the record and the clock again as it decides. The turn the mark names is this phone's own to end, and a record this build cannot read at all is left as it stands.
+    private suspend fun sweepMessages() {
         onSeatInHand(Unit, ::sweepTells) { pin ->
             training.pinnedOn(pin) { runner ->
                 val messages = runner.read(CoachMessage.scope) { read ->
