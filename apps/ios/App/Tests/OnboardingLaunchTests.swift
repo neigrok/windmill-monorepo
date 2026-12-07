@@ -95,15 +95,18 @@ import SyncAPI
 
   // A centred paragraph takes the narrowest width that keeps its lines, so a stub joins them: in a 300 pt column ten 30 pt
   // words wrap 8 + 2 and come out 5 + 5 at 170 pt, seventeen wrap 8 + 8 + 1 and come out 6 + 6 + 5 at 205 pt, and three on
-  // one line keep it down to half the column.
-  @Test func balancedLinesTakeTheNarrowestWidthThatKeepsTheLineCount() {
+  // one line keep it down to half the column. A 240 pt word holds the ten at 240.5 pt, and one wider than the column
+  // leaves the column as it is.
+  @Test func balancedLinesTakeTheNarrowestWidthThatKeepsTheLineCountAndTheWidestWordWhole() {
     func height(_ words: Int) -> (CGFloat) -> CGFloat {
       { width in
         let perLine = max(1, Int((width + 5) / 35))
         return CGFloat((words + perLine - 1) / perLine) * 20
       }
     }
-    let widths = [10, 17, 3].map { words in BalancedLines.narrowest(column: 300, height: height(words)) }
-    #expect(widths.map { ($0 * 2).rounded(.down) / 2 } == [170, 205, 150])
+    let widths = [(10, 30), (17, 30), (3, 30), (10, 240), (10, 320)].map { words, widest in
+      BalancedLines.narrowest(column: 300, widestWord: CGFloat(widest), height: height(words))
+    }
+    #expect(widths.map { ($0 * 2).rounded(.down) / 2 } == [170, 205, 150, 240, 300])
   }
 }

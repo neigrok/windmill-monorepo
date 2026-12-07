@@ -113,21 +113,10 @@ struct OnboardingScreen: View {
   var body: some View {
     GeometryReader { geometry in
       VStack(spacing: 0) {
-        HStack {
-          if page == .windmill {
-            HStack(spacing: 10) {
-              Image("OnboardingBrandMark").resizable().frame(width: 42.45, height: 44).accessibilityHidden(true)
-              Text("Windmill").font(.system(size: 30, weight: .bold)).foregroundStyle(ShellPalette.brand).accessibilityHidden(true)
-            }.accessibilityElement(children: .ignore).accessibilityLabel("Windmill").accessibilityIdentifier("onboarding-identity").accessibilitySortPriority(90)
-          }
-          Spacer(minLength: 4)
-          if !replay && page != .gym {
-            Button("Skip") {
-              exit(skipped: true)
-            }.font(ShellType.action).foregroundStyle(ShellPalette.ink).buttonStyle(.plain)
-              .padding(.horizontal, 16).frame(minHeight: RoomSpace.controlHeight)
-              .accessibilityIdentifier("onboarding-exit").accessibilitySortPriority(80)
-          }
+        // Where Skip can't stand on one line beside the wordmark, in a long language or at large text, the mark stands alone.
+        ViewThatFits(in: .horizontal) {
+          topRow(wordmark: true)
+          topRow(wordmark: false)
         }.frame(minHeight: RoomSpace.controlHeight).padding(.horizontal, 24).padding(.top, 4)
         VStack(spacing: 0) {
           let layout = OnboardingPage.layout(width: pageSize.width, height: pageSize.height, textBlocks: textBlocks,
@@ -183,6 +172,26 @@ struct OnboardingScreen: View {
       .onDisappear { if replay && !exited { telemetry.event("onboarding_finished", properties: properties) } }
   }
 
+  // The first page's identity, and Skip on every page of a first run but the last.
+  func topRow(wordmark: Bool) -> some View {
+    HStack {
+      if page == .windmill {
+        HStack(spacing: 10) {
+          Image("OnboardingBrandMark").resizable().frame(width: 42.45, height: 44).accessibilityHidden(true)
+          if wordmark { Text("Windmill").font(.system(size: 30, weight: .bold)).foregroundStyle(ShellPalette.brand).accessibilityHidden(true) }
+        }.accessibilityElement(children: .ignore).accessibilityLabel("Windmill").accessibilityIdentifier("onboarding-identity").accessibilitySortPriority(90)
+      }
+      Spacer(minLength: 4)
+      if !replay && page != .gym {
+        Button("Skip") {
+          exit(skipped: true)
+        }.font(ShellType.action).foregroundStyle(ShellPalette.ink).buttonStyle(.plain)
+          .padding(.horizontal, 16).frame(minHeight: RoomSpace.controlHeight)
+          .accessibilityIdentifier("onboarding-exit").accessibilitySortPriority(80)
+      }
+    }
+  }
+
   // The picture clipped round under a 3 pt lead rim, which covers its outer edge so no canvas shows between them. At the
   // standard sizes it leads the page; at the accessibility sizes it follows the words, which open each page.
   func picture(_ item: OnboardingPage, size: CGFloat) -> some View {
@@ -204,13 +213,15 @@ struct OnboardingScreen: View {
         }
       }
       BalancedLines {
-        Text(item.title).font(ShellType.display).tracking(0.2).foregroundStyle(ShellPalette.ink).multilineTextAlignment(.center)
+        Text(item.title).foregroundStyle(ShellPalette.ink).multilineTextAlignment(.center)
           .accessibilityIdentifier("onboarding-title").accessibilityAddTraits(.isHeader).accessibilitySortPriority(60)
-      }
+        BalancedLines.widestWord(of: item.title)
+      }.font(ShellType.display).tracking(0.2)
       BalancedLines {
-        Text(item.message).font(ShellType.body).tracking(-0.3).foregroundStyle(ShellPalette.inkDim).multilineTextAlignment(.center)
+        Text(item.message).foregroundStyle(ShellPalette.inkDim).multilineTextAlignment(.center)
           .accessibilityIdentifier("onboarding-body").accessibilitySortPriority(50)
-      }
+        BalancedLines.widestWord(of: item.message)
+      }.font(ShellType.body).tracking(-0.3)
       if let location = item.location {
         Text(location.label).font(ShellType.caption).foregroundStyle(location.ink).multilineTextAlignment(.center)
           .padding(.horizontal, 10).padding(.vertical, 5)
@@ -235,7 +246,8 @@ struct OnboardingScreen: View {
 }
 
 // Centred text set at the narrowest width that keeps the lines the column gives it, so they come out near-equal rather
-// than ending on a stub; its height, and so every size the page takes from it, stays the column's.
+// than ending on a stub; its height, and so every size the page takes from it, stays the column's. The width never goes
+// below the text's widest word, which the second subview measures, so balancing splits no word the column leaves whole.
 struct BalancedLines: Layout {
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) ?? .zero
@@ -243,15 +255,21 @@ struct BalancedLines: Layout {
 
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
     guard let text = subviews.first else { return }
-    let width = Self.narrowest(column: bounds.width) { text.sizeThatFits(ProposedViewSize(width: $0, height: nil)).height }
+    let widestWord = subviews.dropFirst().first?.sizeThatFits(.unspecified).width ?? 0
+    let width = Self.narrowest(column: bounds.width, widestWord: widestWord) { text.sizeThatFits(ProposedViewSize(width: $0, height: nil)).height }
     text.place(at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top, proposal: ProposedViewSize(width: width, height: bounds.height))
   }
 
-  // A binary search between half the column and the column for the narrowest width at which the text stands as tall as
-  // at the column itself, to within half a point.
-  static func narrowest(column: CGFloat, height: (CGFloat) -> CGFloat) -> CGFloat {
+  // The text one word a line, unseen: as wide as its widest word. A no-break space or hyphen keeps its words one.
+  static func widestWord(of text: LocalizedStringResource) -> some View {
+    Text(String(localized: text).replacing(" ", with: "\n")).hidden().accessibilityHidden(true)
+  }
+
+  // A binary search, between the column and the wider of half the column and the widest word, for the narrowest width
+  // at which the text stands as tall as at the column itself, to within half a point.
+  static func narrowest(column: CGFloat, widestWord: CGFloat, height: (CGFloat) -> CGFloat) -> CGFloat {
     let lines = height(column)
-    var wide = column, narrow = column / 2
+    var wide = column, narrow = max(column / 2, widestWord)
     while wide - narrow > 0.5 {
       let middle = (wide + narrow) / 2
       if height(middle) > lines + 0.5 { narrow = middle } else { wide = middle }

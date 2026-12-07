@@ -473,4 +473,31 @@ import XCTest
     }
     pages.assertWhereToStart()
   }
+
+  // In German at AX3 Skip cannot stand on one line beside the wordmark, so the mark stands alone at its own height and
+  // Skip stays as tall as it is on the second page, where nothing stands beside it.
+  func testTheFirstPageKeepsSkipOnOneLineWhereTheWordmarkDoesNotFit() {
+    let app = OnboardingPages.launch(arguments: ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE",
+                                                 "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]).app
+    let identity = app.descendants(matching: .any)["onboarding-identity"], skip = app.buttons["onboarding-exit"]
+    XCTAssertTrue(identity.waitForExistence(timeout: 10))
+    let first = skip.frame.height
+    XCTAssertEqual(identity.label, "Windmill")
+    XCTAssertEqual(identity.frame.height, 44, accuracy: 1)
+    app.buttons["onboarding-next"].tap()
+    XCTAssertTrue(identity.waitForNonExistence(timeout: 10))
+    XCTAssertEqual(first, skip.frame.height, accuracy: 1)
+  }
+
+  // In French at AX3 every phone's column holds "Cartographie" whole, about 320 pt wide, so the balanced title stays at
+  // least that wide; set 277 pt wide it would keep its three lines and hyphenate the word.
+  func testBalancedLinesLeaveTheWidestWordWhole() {
+    let app = OnboardingPages.launch(arguments: ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR",
+                                                 "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]).app
+    app.buttons["onboarding-next"].tap()
+    let title = app.staticTexts.matching(identifier: "onboarding-title")
+      .matching(NSPredicate(format: "label == %@", "Cartographie ce que tu apprends.")).firstMatch
+    XCTAssertTrue(title.waitForExistence(timeout: 10))
+    XCTAssertGreaterThan(title.frame.width, 300)
+  }
 }
