@@ -1,0 +1,443 @@
+# Windmill analytics service
+
+The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. Sections, principles (`P-n`),
+definitions (`D-n`), invariants (`INV-n`) and rulings (`R-n`) are numbered so reviews, code and roadmap
+nodes can cite them.
+
+## §0 Status and scope
+
+**Status:** Designed, not built, and waiting for the owner's approval. The build order and its owner
+gates are the roadmap tree **Analytics service · business reports and alerts**
+(`t_2d20dd6eb45e8c76`). Until it is built, the services that hold business state report it
+themselves: the AI service sends its shared pools' threshold crossings to Sentry
+([AI service](ai-service.md) §5.7, R-2), and the backend's own AI ledger, while it has callers,
+emails its allowance alerts to the owner ([USD AI allowances](../../backend/AI_ALLOWANCES.md)).
+
+**Scope:** One service watches Windmill's business parameters. It reads the other services, keeps a
+history of what it read, raises an alert when a business rule says something needs the owner, and
+sends the owner a periodic report. Its first and only sink is a Telegram bot. Example: the free AI
+pools that every free person and anonymous phone shares are about to run out before they reset.
+
+**Out of scope (R-2):**
+
+- Infrastructure: whether a process, a database, a provider, a delivery pipeline or the server is up,
+  error rates, technical failures, logs and Sentry. Each service reports its own failures to Sentry
+  (AGENTS.md, Observability), this one included (§11). Alerts on them, and the outside watch over the
+  host, belong to infrastructure (the dogfood node `observability-noise-ai-unavailable-and-pull-503`).
+- Product analytics: what people did, explored by event and funnel, stays in Amplitude through
+  `POST /v1/events`.
+- Acting on what it sees. It changes no other service's state (P-4).
+- Anything about one person. An operator who needs one principal's ledger reads it through the AI
+  service's operator door (the `Ops · AI ledger read` workflow).
+
+## §1 Principles
+
+- **P-1 At the edge.** The service depends on every source it reads; nothing depends on it. No
+  product, service or client knows its address, holds a credential for it or calls it. Removing it
+  changes no other service's behaviour.
+- **P-2 The edge pays for the coupling.** A source owes it a read-only way in (§3) and nothing more:
+  a source never learns a rule, a threshold or a report. When a source changes what it publishes, the
+  analytics service's CI fails in the same pull request (§10.3), and that pull request changes the
+  reader too.
+- **P-3 Derived state from the deriving domain, stored facts from the database.** A value that a
+  service computes from its own rules, such as a pool's limit in force or a fuse, is read through that
+  service's door, so the alert and the enforcer never disagree. A fact that is only stored, such as
+  when an account was created, is read from the database.
+- **P-4 Read, never write.** The service holds no credential that can change another service's state.
+- **P-5 Numbers, not people.** What it reads, keeps, logs and sends is counts, amounts, times and
+  labels from closed sets. No credential it holds can read a Windmill person's identity or content.
+- **P-6 Business parameters only.** (R-2.)
+
+## §2 Vocabulary
+
+- **D-1 Source.** A system the service reads: `ai` (the AI service's budgets door) and `backend` (the
+  backend's database). §3 lists what each gives.
+- **D-2 Reading.** One read of one source at one instant: the samples it produced, or the cause it
+  failed.
+- **D-3 Metric.** A named quantity with a unit (`nano_usd`, `count`, `flag`, `ms`) and an optional
+  subject from a closed set, such as the pool `free_day` or the provider `anthropic`.
+- **D-4 Sample.** One value of one metric for one subject at one instant. Values are 64-bit integers.
+- **D-5 Rule.** A typed check over recent samples (§5), with its numbers taken from the rules file. It
+  answers `firing` with a severity and the facts behind it, `clear`, or `unknown` when it cannot tell.
+- **D-6 Alert.** One occurrence of one rule firing for one subject, from the moment it fires until it
+  resolves (§6).
+- **D-7 Severity.** `critical` or `warning` (§6.1). Anything less goes in the report, not an alert.
+- **D-8 Report.** A summary of one period, such as yesterday, built from samples and sent once (§7).
+- **D-9 Sink.** Where alerts and reports go. Telegram is the only one (R-1).
+- **D-10 Stale.** A source the service has not read successfully for longer than its bound,
+  `STALE_AFTER` (§5.2).
+
+## §3 Sources
+
+| Source | Read through | Credential | Read every |
+|---|---|---|---|
+| `ai` | `GET /internal/v1/budgets` on the AI service's internal listener (`ai:8085`) | a new bearer secret, `AI_READER_SECRET`, accepted on that route alone | `AI_READ_EVERY` |
+| `backend` | functions in the schema `analytics_reader` of the `windmill` database | a new role, `windmill_analytics_reader`, that may only call them | `BACKEND_READ_EVERY` |
+
+### §3.1 The AI service
+
+The budgets door lists the shared budgets (`free_day`, `free_month`, `background_day`,
+`background_month`) with each one's period, `limit`, `spent` and `held`; each provider's fuse with its
+`spent`, `limit` and `paused`; and the background hour. The shape is the `shared` example in
+`packages/api-contract/ai/wire/fixtures.json`, which the AI service checks itself against. Money is an
+exact decimal USD string with at most nine fractional digits; the adapter parses it into nano-USD with
+no floating point and refuses any other form.
+
+The door lists every period's rows that the ledger keeps, not only the current one's. For each kind,
+the adapter takes the one row whose period contains the instant of the read. Two such rows of one kind
+fail the reading with the cause `ambiguous_budget`, since the wire names no pool beyond its kind. A
+kind with no such row has not been drawn on in its current period: it reads as nothing spent and no
+limit known, and no rule fires on it.
+
+The `limit` is the limit in force (ai-service.md §5.1), and the period's `end` is when the pool resets.
+The analytics service computes neither (P-3).
+
+The door's only secret today, the operator secret, also opens a principal's ledger and corrects a
+call's charge. The AI service gains a third secret beside funding and operating: `AI_READER_SECRET`,
+accepted on `GET /internal/v1/budgets` and refused on every other route. A test MUST show it refused on
+each other route, so a route added later stays closed to it (INV-2, INV-3). The AI service's fixtures
+gain a budget row from a past period, so the adapter's choice of row is checked in CI.
+
+### §3.2 The backend's database
+
+The service reads the backend's database only by calling functions, so the credential it holds can
+never return a row of a table:
+
+- **`windmill_analytics_definer`**, a role that cannot log in, holds `SELECT` on a listed set of
+  columns and owns the functions.
+- **The functions** live in the schema `analytics_reader`. Each is written in PL/pgSQL, is
+  `SECURITY DEFINER` with a fixed `search_path`, takes only times and integers, and returns only
+  counts. `EXECUTE` is revoked from `PUBLIC`.
+- **`windmill_analytics_reader`**, the role the service logs in as, may connect to `windmill`, use the
+  schema and execute the functions, and nothing else. Its HBA block admits it to `windmill` alone.
+  `TEMPORARY` on `windmill` is revoked from `PUBLIC`, so it cannot create even a temporary table; the
+  backend's own role owns the database and keeps it. It runs with a `statement_timeout` of
+  `READER_STATEMENT_TIMEOUT` and a connection limit of 2. Its being read-only rests on these privileges,
+  not on `default_transaction_read_only`, which a session can turn off.
+
+The first columns the definer may read:
+
+| Table | Columns | For |
+|---|---|---|
+| `users` | `created_at` | accounts created |
+| `events` | `id`, `ts`, `name`, `user_id` | active accounts and counted steps |
+| `account_entitlements` | `production_access_until` | accounts paying in production |
+| `period_grants` | `period_start_ms`, `refunded_at_ms` | paid periods started and refunded |
+
+`events.user_id` is read only inside a function that counts distinct accounts, so no id ever leaves
+the database.
+
+The functions are the analytics service's, kept with its deployment, never in `backend/db/schema.sql`.
+PostgreSQL tracks no dependency from a PL/pgSQL body to a column, so no backend migration fails because
+of them; a view would make a migration that drops its column fail. A migration that drops or renames a
+column a function reads breaks that function: CI fails first (§10.3), and in production the source
+goes stale (§5.2) while the backend runs on. Dropping and re-adding a column also drops the definer's
+grant on it, which the provisioning step applies again on every deploy.
+
+Two reads come from `events`:
+
+- **Counted steps** (`events.counted`). The service counts events by `id` past its stored cursor, so a
+  count it has recorded never changes when the backend later deletes rows for retention
+  (`WINDMILL_EVENTS_RETENTION_DAYS`) or an account's erasure. `ts` is set when the inserting
+  transaction starts, so the cursor moves only past rows older than `CURSOR_LAG`, which assumes every
+  transaction that inserts events commits within it; the event intake's inserts are single short
+  statements.
+- **Active accounts** (`accounts.active`). Distinct accounts cannot be added up across cursor steps
+  without keeping ids, so each closed day is counted once, by one function, the morning after.
+
+Only event names on the service's allowlist are counted, each mapped there to its product; event names
+do not all name their product.
+
+### §3.3 Which source is the authority
+
+- **Who is paying** is read from the backend: its copy of the subscription feed. `one.paying` counts
+  accounts with production access; it is not `Entitlements::hasWindmillOne`, which also answers for
+  owners and allowlisted sandbox accounts.
+- **The AI money** is read from the AI service, never from the backend's own ledger.
+- **What people paid** (price and currency) is held only by the subscription service. No report shows
+  revenue until the paid line opens; then a reader of the subscription feed is added, with a token the
+  subscription service grants for `GET /internal/v1/feed` alone, on the `internal-doors` network.
+
+## §4 Samples
+
+Each reading writes its samples in one transaction, with the reading's time and outcome. Money is a
+nonnegative integer number of nano-USD, as in the AI service. A projection computes in 128-bit
+integers. Metric names and their subjects are enums in the domain, so a rule or a report cannot name
+one that does not exist.
+
+The first metrics:
+
+| Metric | Subject | Unit | Source |
+|---|---|---|---|
+| `ai.pool.spent`, `ai.pool.held`, `ai.pool.limit` | `free_day`, `free_month`, `background_day`, `background_month` | nano-USD | `ai` |
+| `ai.pool.resets_at` | the same | ms | `ai` |
+| `ai.fuse.paused` | `anthropic`, `openai` | flag | `ai` |
+| `ai.fuse.spent` | the same | nano-USD | `ai` |
+| `ai.background_hour.used` | none | nano-USD | `ai` |
+| `accounts.created` | none | count a day | `backend` |
+| `accounts.active` | product | count a day | `backend` |
+| `events.counted` | event name from the allowlist | count | `backend` |
+| `one.paying` | none | count | `backend` |
+| `one.periods_started`, `one.periods_refunded` | none | count a day | `backend` |
+
+Raw samples are kept for `SAMPLE_RETENTION`. Each day's last value of every metric is kept as a daily
+row for as long as the service runs, so a report can compare against last month.
+
+## §5 Rules
+
+### §5.1 Rule kinds
+
+A rule kind is code in the domain, a pure function of the samples it reads and `now`, tested by
+table-driven vectors. A rule is one kind with its subject, numbers and severities, from
+`config/rules.toml`. The file is parsed strictly at start: an unknown field, kind, metric or subject
+stops the service, reported to Sentry as `config.load` with the rule's position.
+
+| Kind | Fires when | Clears when |
+|---|---|---|
+| `level` | a pool's `spent + held` reaches a share of its limit, the share the AI service's own thresholds judge; one rule may hold a warning share and a critical share | it falls `LEVEL_MARGIN` below the lowest share for `CLEAR_AFTER` evaluations, or its period resets |
+| `runway` | at the rate `spent` grew over its window, the pool reaches its limit at least its lead before the period resets | the projection no longer holds for `CLEAR_AFTER` evaluations, or the period resets |
+| `flag` | a flag has held for at least its duration | the flag is down |
+| `count` | a counted metric over a window reaches a number | the window no longer holds it |
+
+`held` moves with every call in flight, so a `runway` projects from `spent` alone. It projects only
+from samples inside the current period that cover at least half its window, with no gap longer than
+a tenth of its window. Otherwise it answers `unknown`. A pool's reset is the period end its source
+gave, never a midnight the service computes.
+
+### §5.2 Stale sources
+
+A source is stale once no reading has succeeded for `STALE_AFTER`. Every rule that reads it answers
+`unknown`, which neither opens nor resolves an alert, and the failed readings are reported to Sentry
+as `source.read` with their cause (§11), where infrastructure hears them (R-2, R-8). The daily report
+names each source that was stale and for how long (INV-6). No Telegram alert is sent for it.
+
+### §5.3 The first catalog
+
+The owner chooses the catalog (R-4). The recommended first one, each an entry in `config/rules.toml`:
+
+| Id | Kind | Subject | Severity | Why the owner needs it |
+|---|---|---|---|---|
+| `ai.free_day.level` | `level` | `free_day` | warning 80%, critical 95% | when it runs out, every free person and anonymous phone is refused AI until 00:00 UTC |
+| `ai.free_day.runway` | `runway`, window 60 min, lead 60 min | `free_day` | warning | the same, seen hours earlier |
+| `ai.free_month.level` | `level` | `free_month` | warning 80%, critical 95% | the same until the month ends |
+| `ai.free_month.runway` | `runway`, window 24 h, lead 1 day | `free_month` | warning | the same, seen days earlier |
+| `ai.background_month.level` | `level` | `background_month` | warning 95% | Echoes stops deriving until the month ends; nobody waits on it |
+| `ai.fuse.open` | `flag`, 1 min | each provider | critical | the hourly spending cap is reached: every call to that provider is refused as paused |
+| `one.refund` | `count`, 1 a day | none | warning | money was taken back |
+
+The background day and the background hour refuse work by design and alert nothing; the report shows
+them. A paid period's grant waiting to reach the AI service is a delivery pipeline the backend already
+reports to Sentry (`subscription.grant.deliver`), so it is not in the catalog.
+
+## §6 Alerts
+
+### §6.1 Life of an alert
+
+- **INV-7.** At most one alert is open for a rule and a subject.
+- An alert opens when its rule fires, at the severity it fires with. It is `open`, then perhaps
+  `acknowledged`, then `resolved`. A resolved alert stays resolved; the rule firing again opens a new
+  one.
+- **Severity holds.** An alert's severity rises at once and falls only as a rule clears: after
+  `LEVEL_MARGIN` and `CLEAR_AFTER` below the higher share. A value hovering at a share's edge keeps the
+  higher severity.
+- **Escalation.** An alert records the highest severity it has sent. A rise above it is sent again as a
+  new message, even if the alert was acknowledged at the lower severity: an acknowledgement covers the
+  severity it was given at. A fall edits the message and sends nothing new.
+- **Repetition (R-5).** A `critical` alert that is not acknowledged is sent again every `REPEAT_EVERY`
+  with the latest reading, until it is acknowledged or resolves. A `warning` is sent once.
+- **Acknowledgement.** The Acknowledge button on an alert's message (§8) marks it acknowledged. It stops
+  repetition and changes nothing else; the alert still resolves on its own.
+- **Resolution.** When its rule clears (§5.1), the alert resolves: its message is edited to say so, and
+  one quiet message says it resolved.
+- `unknown` holds the alert as it is.
+
+### §6.2 Delivery
+
+The service does not queue messages. Each alert records the state and highest severity last sent to the
+sink and when it is next due to repeat. A sender compares what each alert is with what was last sent
+and sends one message for the difference. While Telegram cannot be reached, changes collapse: an alert
+that opened and resolved meanwhile is sent once, as resolved, saying the highest severity it reached.
+
+- **INV-5.** Every alert's latest state reaches the sink at least once. A change is committed before it
+  is sent, and the sender retries until the sink takes it. A crash between the sink taking a message
+  and the service recording it sends that message again: a message may arrive twice.
+- Retries back off from 5 s, doubling, to at most 5 min.
+- When the oldest change not yet sent is older than `UNSENT_AFTER`, whatever the cause, the service
+  reports `sink.unsent` to Sentry, at most once an hour while it lasts.
+- While the sink is not configured, alerts open and resolve and nothing is sent; once it is configured,
+  only what is open is sent.
+
+## §7 Reports
+
+A report is built once for its period, kept with the numbers it showed, and sent like an alert, once.
+The daily report is sent at `REPORT_AT` in the owner's time zone (`ANALYTICS_TIME_ZONE`, a deployment
+variable). Its contents are the owner's to choose (R-6); recommended:
+
+- **AI money**, by UTC day, the AI service's periods: for each shared pool, what the last complete day
+  used of its limit and how much of the month is spent; whether a fuse opened and for how long; the
+  background hour's peak.
+- **Accounts**, for yesterday in the owner's time zone: created yesterday and over seven days; active
+  yesterday, by product.
+- **Windmill One**: accounts paying in production now; periods started and refunded yesterday.
+- **Alerts**: opened and resolved yesterday, open now, and each source that was stale and for how long.
+
+- **INV-6.** A number from a source not read within its bound says when it was last read; a report
+  never shows a stale reading as current.
+- A report too long for one Telegram message is split between sections, never inside one.
+
+Later reports (a weekly one with the signup funnel, revenue once the paid line opens) are new kinds of
+report with their own rulings.
+
+## §8 Telegram
+
+The service is the only user of one bot, created by the owner (`ANALYTICS_TELEGRAM_TOKEN`), and writes
+to one chat (`ANALYTICS_TELEGRAM_CHAT_ID`). It accepts actions from one Telegram user
+(`ANALYTICS_TELEGRAM_OWNER_ID`). All three are deployment secrets. The token can post as the bot, so it
+is treated as a write credential to a third party.
+
+- **Sending.** `sendMessage` in HTML mode, every value escaped, at most one message a second to the
+  chat, and a `429`'s `retry_after` honoured. A `warning`, and a resolution, is sent without sound
+  (`disable_notification`); a `critical` with sound. An alert's message carries an Acknowledge button
+  whose callback data is the alert's numeric id in the service's own database.
+- **Receiving.** Long polling: `getUpdates` with a 50 s timeout and the offset stored in the service's
+  database. The service opens no port for Telegram, needs no webhook route and holds no webhook
+  secret. It calls `deleteWebhook` at start, since a webhook set on the bot stops polling.
+- **Acknowledging.** A callback from the owner in the owner's chat acknowledges the alert, answers the
+  callback and edits the message to say when it was acknowledged. A repeated callback changes nothing.
+  Any other update is ignored and counted; its sender, username, chat and text are never logged.
+- **The token.** The Bot API carries the token in the request's URL, so no URL of a Telegram request is
+  logged or reported: a failure maps to a cause from a closed set (`timeout`, `connect`, `status_<code>`,
+  `decode`), with the client's error stripped of its URL, and a test MUST show a failed send logs no
+  token.
+- Telegram keeps an update for 24 hours, so an Acknowledge pressed while the service is down longer than
+  that is lost, and the alert keeps repeating until it is pressed again.
+- **INV-3** holds for every message: a message is built from typed values and labels from closed sets.
+  No string read from a source reaches a message.
+- No test in CI calls Telegram. Tests play the Bot API with a fake server.
+
+## §9 Invariants
+
+- **INV-1.** The service listens on no address another container can reach. Its health check is served
+  on the container's loopback only.
+- **INV-2.** It holds no credential that can write to another service or database.
+- **INV-3.** No credential it holds can read a Windmill person's identity or content, and nothing it keeps,
+  logs, reports to Sentry or sends names a person: no account id, email, name, token, journal text,
+  mood, workout or note name, Coach text or principal id.
+- **INV-4.** Money is integer nano-USD from the source's decimal string to the message.
+- **INV-5.** Every alert's latest state reaches the sink at least once (§6.2).
+- **INV-6.** A report states how old a stale number is (§7).
+- **INV-7.** At most one alert is open for a rule and a subject (§6.1).
+- **INV-8.** One process acts at a time. It holds a PostgreSQL advisory lock on a dedicated session of
+  its own database; a second process waits for it. When that session is lost, the process stops reading,
+  evaluating and sending until it holds the lock again.
+
+## §10 Structure
+
+### §10.1 The workspace
+
+`services/analytics/` is a Rust workspace beside `services/ai/` and `services/subscriptions/`, with no
+crate shared between them.
+
+| Crate | Owns | Depends on |
+|---|---|---|
+| `domain` | metrics, units, rule kinds, the alert lifecycle, report assembly, the rules file's types; no I/O, no async, no serializer, no database | nothing |
+| `sources` | one module per source: the AI door's client and the backend's function calls, each turning what it reads into samples | `domain` |
+| `telegram` | the Bot API client, long polling and rendering an alert or a report as a message | `domain` |
+| `storage` | the service's database: samples, daily rows, readings, alerts, reports, the Telegram offset, migrations | `domain` |
+| `service` | the composition root, the binary `analytics`: configuration, the read, evaluate, send and poll loops, health and telemetry | all of the above |
+
+`check-dependencies.sh` fails the build on any other dependency between them. One loop per source
+reads it on its interval; after each reading the rules that read the source are evaluated and the alert
+changes committed; the sender, the report clock and the Telegram poller run on loops of their own.
+
+### §10.2 Deployment
+
+- **Its database.** `windmill_analytics`, owned by the role of the same name, on the existing
+  PostgreSQL cluster, provisioned like `windmill_ai` by the script the other ledgers use, from a
+  one-shot `analytics-db` that runs after `ai-db` and `migrate`. The service migrates its own database
+  at start.
+- **Its reader.** The same one-shot creates `windmill_analytics_definer`, `windmill_analytics_reader`,
+  the schema and its functions, applies the grants and revokes everything else, each time it runs
+  (§3.2). The ledger script makes one role for one database, so the reader's HBA block, admitting it to
+  `windmill` alone, is a step of its own.
+- **Its container.** `analytics`, on the image `analytics-<sha>` that Backend CI publishes, on the
+  compose network `default` (which reaches `db` and `ai:8085`), never on `internal-doors`. No host port,
+  read-only root, a small `/tmp`, no Linux capabilities, no privilege escalation, core dumps off, a
+  memory limit set from a measurement. A deploy treats it as a unit of its own, as it does the AI
+  service.
+- **Its secrets.** `ANALYTICS_DB_PASSWORD`, `ANALYTICS_READER_DB_PASSWORD`, `AI_READER_SECRET` (also
+  given to `ai`) and the three Telegram values. Empty Telegram values leave the service running with
+  nothing sent; an empty reader credential leaves that source stale.
+
+### §10.3 What keeps the coupling honest
+
+The analytics workflow runs on a change to the service and on a change to anything it reads:
+`packages/api-contract/ai/**` and `backend/db/schema.sql`. It:
+
+- parses the AI door's `shared` example, a past period's row among them, with the service's own adapter;
+- creates a database from `backend/db/schema.sql`, runs the reader's provisioning on it and calls every
+  function as `windmill_analytics_reader` on seeded rows, so a dropped or renamed column fails the pull
+  request that caused it; and checks the reader is refused a direct `SELECT` on each table;
+- runs the rule vectors and the Telegram suite against the fake Bot API.
+
+CI proves the shape of what is read, not its meaning: a source that changes what a value means without
+changing its column or field passes. Such a change names its readers in its own review.
+
+## §11 Observability
+
+The service follows AGENTS.md, Observability.
+
+- One structured line for each write: `source.read` (source, outcome or cause, samples, duration),
+  `alert.open`, `alert.escalate`, `alert.acknowledge`, `alert.resolve` (rule, subject, severity),
+  `sink.send` (what was sent, outcome or cause, duration), `report.make` and `telegram.update`
+  (accepted or ignored). Each carries `product: analytics` and its door: `poll`, `clock` or `telegram`.
+- Reported to Sentry under a static name, at most once a minute for each name, code and cause: a source
+  that cannot be read (`source.read`, with its cause, never the driver's message), its own database
+  (`store.*`), a sink refusing (`sink.telegram`), changes left unsent (`sink.unsent`, §6.2), a rules
+  file that does not load (`config.load`).
+- The service checks in to the Sentry Cron Monitor `analytics-cycle` once a minute, and only when every
+  loop has made progress within its own bound. A missed check-in is how a dead or stuck analytics
+  service is noticed; routing it to the owner is infrastructure's, and is a gate on the first alert the
+  service is trusted with (R-2).
+- It emits no product event.
+- Nothing it logs or reports carries what INV-3 forbids, a secret, a Telegram URL or a message's text.
+
+## §12 When something is down
+
+| Down | What happens |
+|---|---|
+| The AI service | `ai` goes stale after `STALE_AFTER`; its rules hold their alerts as they are; `source.read` reports to Sentry. |
+| The backend's database | `backend` goes stale the same way; the backend is never blocked by the service. |
+| Telegram | Alerts open and resolve; the sender retries, and sends each alert's latest state once Telegram answers (§6.2); `sink.unsent` past `UNSENT_AFTER`. |
+| The service's own database | Nothing is read or sent; `store.*` reports to Sentry; the Cron Monitor misses check-ins. |
+| This service | Nothing else changes (P-1). The Cron Monitor misses check-ins. A condition that came and went while it was down is not seen. |
+| The host | Nothing on it can say so. The outside watch is infrastructure's. |
+
+## §13 Values
+
+| Name | Value |
+|---|---|
+| `AI_READ_EVERY` | 60 s |
+| `BACKEND_READ_EVERY` | 15 min |
+| `STALE_AFTER` | `ai` 10 min, `backend` 60 min |
+| `READER_STATEMENT_TIMEOUT` | 5 s |
+| `CURSOR_LAG` | 1 min |
+| `CLEAR_AFTER` | 3 evaluations |
+| `LEVEL_MARGIN` | 5 percentage points |
+| `REPEAT_EVERY` | 30 min (R-5) |
+| `UNSENT_AFTER` | 15 min |
+| `SAMPLE_RETENTION` | 35 days |
+| `REPORT_AT` | 09:00 in `ANALYTICS_TIME_ZONE` (R-6) |
+
+## §14 Rulings
+
+| # | Question | Ruling |
+|---|---|---|
+| R-1 | Where an alert goes | A Telegram bot, to the owner alone. Other sinks are added as rulings of their own. (owner, 2026-12-07) |
+| R-2 | What the service watches | Business parameters only. Logging, error handling and alerts on health are infrastructure. (owner, 2026-12-07) |
+| R-3 | Which way the dependency points | The service depends on every source and nothing depends on it; it reads the other services rather than being told. (owner, 2026-12-07) |
+| R-4 | Which conditions alert | Proposed: §5.3. Open. |
+| R-5 | Whether an alert repeats | Proposed: a critical alert repeats every 30 min until acknowledged; a warning is sent once. Open. |
+| R-6 | What the daily report holds, and when | Proposed: §7, at 09:00 in the owner's time zone. Open. |
+| R-7 | The AI service's own threshold reports | Proposed: once the pool alerts are live in production, the AI service stops reporting threshold crossings to Sentry and drops its crossing tables and their outbox, and ai-service.md R-2 says the analytics service hears them. The fuse's Sentry warning stays, as the AI service's evidence of a spend spike. Open. |
+| R-8 | Whether a stale source alerts through Telegram | Proposed: no. A source that cannot be read is a technical failure: it reports to Sentry and infrastructure hears it; the report names it (§5.2). Open. |
