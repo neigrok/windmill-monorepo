@@ -735,7 +735,7 @@ and Android disagree.
 ## Onboarding
 
 Drawings: Shell iOS section
-[Shell · iOS onboarding](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-9719). The
+[Shell · iOS onboarding](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=586-9037). The
 four-screen introduction was decided on 2026-10-04 — direction A · Three rooms, iOS page 4 leads to
 Where to start?, About Windmill in You and the account sheet, and the four screens are the accepted
 exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `OnboardingPager.kt`).
@@ -744,21 +744,37 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   the right, like the landing boards; the product renders radially (0k). The glimpse is an
   illustration, not a layout specimen; if it is ever drawn from the product, draw it from a live
   screenshot.
-- **9f · iOS onboarding gym drawing follow-up.** Shell · Android A4 (`2:10131`,
+- **9f · Android onboarding gym drawing.** Shell · Android A4 (`2:10131`,
   Daylight `2:10203`) matches the approved current-rack substitution: three headerless rows,
   the checked current row, glyph clocks, *100 kg total*, *5 reps* and the full-width *Log set*.
   Its editable miniature preserves the Shell card, copy, pager, actions and surrounding geometry.
-  The iOS code already reuses `MovementLedger`, `WorkoutLedgerRow` and `GymNumeral`
-  (`OnboardingGlimpses.swift`); inspect the iOS A4 drawing and `_Glimpse / Gym` (`210:56`)
-  against that current rack before editing them.
-- **9g · Where each product lives.** The iOS app tags both rooms *In this app* (`Onboarding.swift`);
-  Android tags Journal *On the web* and Gym *In this app* (`gym/src/main/res/values/onboarding.xml`).
-  Decide whether Android's tags name the iPhone.
+- **9g · Where each product lives.** The iOS app tags Journal and Gym *In this app* and Roadmap
+  *On the web* (`Onboarding.swift`); Android tags Roadmap and Journal *On the web* and Gym
+  *In this app* (`gym/src/main/res/values/onboarding.xml`). Decide whether Android's tags name the
+  iPhone.
 - **9h · The text leads at accessibility sizes.** iOS puts the text block first at the
-  accessibility sizes, with the glimpse after it at 260 pt, so a page opens on its title and body;
-  at the standard sizes the glimpse keeps the lead and shrinks to a 220 pt floor before any page
-  scrolls; and a page that scrolls fades its bottom edge under the dots. Check Android at font scale
-  2.0 on a device for the same cut.
+  accessibility sizes, with the picture after it at 260 pt, so a page opens on its title and body.
+  At the standard sizes the picture keeps the lead at one size on all four pages, the size the
+  tallest page's words leave, from 346 pt down to a 150 pt floor before any page scrolls; a page
+  that scrolls fades its bottom edge under the dots. Check Android at font scale 2.0 on a device
+  for the same cut.
+- **9i · Pictures on the iPhone, glimpses on Android (owner, 2026-12-07).** Each iOS page draws one
+  round stained-glass picture in a 3 pt rim with its words centred beneath in balanced lines, and
+  the pictures are still (`Onboarding.swift`, `Assets.xcassets/onboarding`). Android draws a
+  product glimpse per page with its words leading from the left (`OnboardingGlimpses.kt`), and its
+  first three bodies read *One account keeps them together. You can start without one.*, *Your goal
+  as a skill tree. Each step opens the next, and you watch it grow.* and *Write a line or a page,
+  in your own words. Nothing is graded or shared.*; the iPhone's read *A skill tree, a journal and
+  a workout log under one roof. You can start without an account.*, *Plant a goal as a tree of
+  steps. Each one you finish opens the next, and you watch it grow.* and *End the day with a line
+  or a page, in your own words. Nothing is graded or shared.* The iPhone's Roadmap title takes the
+  typographic apostrophe, *Map what you’re learning.*; Android's is straight
+  (`gym/src/main/res/values/onboarding.xml`). In Indonesian the iPhone's title reads *Petakan apa
+  yang kamu pelajari.*, which holds two lines on the smallest iPhone; Android's title and the web's
+  Roadmap tagline read *Petakan apa yang sedang kamu pelajari*. For the owner: whether Android takes the pictures
+  and the iPhone's words; tracked on the dogfood node `android-onboarding-round-pictures`. For the
+  designer: the Design System library's iOS `Onboarding / Glimpse` components (`210:73`, `210:2`,
+  `210:28`, `210:56`) have no iPhone screen left to draw.
 
 ## Roadmap
 
@@ -1666,8 +1682,8 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 - **iOS band · the dismiss mark.** The band component draws the xmark 7 pt wide on a 1.8 pt stroke; `RoomTransient`
   draws the symbol at the band's type size in regular weight. Redraw from a capture, or set the symbol's size in the
   component.
-- **iOS · one apostrophe.** The boards set the typographic apostrophe; the string catalogue holds it in 94 strings and
-  the typewriter one in 29. Rule one form in the [communication guide](communication.md) and bring the catalogue to it.
+- **iOS · one apostrophe.** The boards set the typographic apostrophe; the string catalogue holds it in 98 strings and
+  the typewriter one in 26. Rule one form in the [communication guide](communication.md) and bring the catalogue to it.
 - **iOS band · past its cap at the largest text.** A three-line band over its control passes `BoundedBand`'s 180 pt at
   AX3 and stands 1 pt from the bar (03.30P); tracked on the dogfood node `ios-bounded-band-overflows-at-largest-text`
   with the owner's question.
@@ -1681,9 +1697,7 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 - **iOS journal first run · R117.** AX3 keeps the longer privacy fact in a scrollable page.
 - **iOS journal without mood and energy (owner, 2026-11-08).** The iOS room draws no scale rows, no
   invitation and no ratings on earlier pages; the stored values and sync keep them, and the web still draws
-  all three. The Shell file's onboarding Journal glimpse still pictures the page with its scales unasked
-  (`OnboardingGlimpses.swift`, `OnboardingSpecimen.unasked`); redraw it without them, or rule that the
-  glimpse shows the product across surfaces.
+  all three.
 - **iOS echo count while its sheet stands.** Journal · iOS 02.3P–02.6P draw the open count as
   `.borderedProminent`, a filled lamp capsule; the calm-and-private ruling admits no `.borderedProminent`
   and no filled accent button in the room, so the count is the same lamp-soft capsule in both states, in a
@@ -2149,8 +2163,7 @@ under `apps/android/gym/src/main/kotlin/works/windmill/gym/` unless they start w
     rows *Set N* (`Gym/Routines/RoutineMovementEditor.swift:184`). Spoken labels keep *Set N*. The
     onboarding glimpse's current row reads *3* too: Shell Android's glimpse frames (`66:5725`,
     `66:5754`) and the Design System library's iOS `Onboarding / Glimpse / Gym` (`210:56`, *3 · target
-    100 × 5*; it reaches Shell iOS once the Shell file accepts the library update). Its *set 3 of 5* and
-    its *Set 3 logged* confirmation keep the word. Android's glimpse still draws *Set 3*
+    100 × 5*). Its *set 3 of 5* and its *Set 3 logged* confirmation keep the word. Android's glimpse still draws *Set 3*
     (`ui/onboarding/OnboardingGlimpses.kt:349`).
   - *D1 · Delivery and connection problems (owner ruling).* A workout says nothing about sync: a
     set it saved is expected to sync. Sync state lives in one static place, reached from You:

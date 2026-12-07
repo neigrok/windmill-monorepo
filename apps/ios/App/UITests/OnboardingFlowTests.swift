@@ -9,7 +9,7 @@ import XCTest
     let pages = OnboardingPages.launch(), app = pages.app
     for page in 0..<4 {
       pages.assertPage(page)
-      // VoiceOver reads the page top to bottom, and its glimpse is one element with nothing inside it.
+      // VoiceOver reads the page top to bottom, and its picture is one image with nothing inside it.
       let snapshot = app.debugDescription
       let identifiers = snapshot.components(separatedBy: "Path to element:")[0].split(separator: "\n").compactMap { text -> String? in
         guard let start = text.range(of: "identifier: '")?.upperBound else { return nil }
@@ -18,11 +18,11 @@ import XCTest
         return String(value[..<end])
       }
       XCTAssertEqual(identifiers, page == 0
-        ? ["onboarding-identity", "onboarding-exit", "onboarding-title", "onboarding-body", "onboarding-glimpse", "onboarding-page-control", "onboarding-next"]
-        : (page < 3 ? ["onboarding-exit"] : []) + ["onboarding-eyebrow", "onboarding-title", "onboarding-body", "onboarding-tag", "onboarding-glimpse",
+        ? ["onboarding-identity", "onboarding-exit", "onboarding-title", "onboarding-body", "onboarding-picture", "onboarding-page-control", "onboarding-next"]
+        : (page < 3 ? ["onboarding-exit"] : []) + ["onboarding-eyebrow", "onboarding-title", "onboarding-body", "onboarding-tag", "onboarding-picture",
                                                   "onboarding-page-control", "onboarding-next"], snapshot)
-      let glimpse = pages.glimpse(page)
-      XCTAssertEqual([glimpse.staticTexts.count, glimpse.buttons.count, glimpse.images.count], [0, 0, 0])
+      let picture = pages.picture(page)
+      XCTAssertEqual([picture.staticTexts.count, picture.buttons.count, picture.images.count], [0, 0, 0])
       XCTAssertFalse(app.buttons["open-journal"].exists)
       app.buttons["onboarding-next"].tap()
     }

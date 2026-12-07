@@ -403,30 +403,31 @@ import XCTest
 
   // MARK: Onboarding at accessibility sizes
 
-  // The glimpse takes the height the whole text block leaves it, from full down to its 220 pt floor, scaled uniformly and
-  // centred: a page a few points too tall shrinks its picture, never its words.
-  func testTheGlimpseTakesTheHeightTheTextLeavesDownToItsFloor() {
+  // One picture, 9 pt under the top row, round and centred, the same on every page: the height the tallest page's words leave
+  // it, from full down to its 150 pt floor. A page a few points too tall shrinks the picture, never its words.
+  func testThePictureTakesTheHeightTheTextLeavesDownToItsFloor() {
     let pages = OnboardingPages.launch(), app = pages.app
+    var pictures: [CGRect] = [], rooms: [CGFloat] = [], column: CGFloat = 0, evidence = ""
     for page in 0..<4 {
       pages.assertPage(page)
-      let picture = pages.glimpse(page).frame
+      let picture = pages.picture(page).frame
       let scroll = app.scrollViews.containing(NSPredicate(format: "label == %@", OnboardingPages.titles[page])).firstMatch
       let top = scroll.staticTexts.matching(identifier: page == 0 ? "onboarding-title" : "onboarding-eyebrow").firstMatch.frame.minY
       let end = scroll.staticTexts[page == 0 ? OnboardingPages.bodies[0] : page == 1 ? "On the web" : "In this app"].frame.maxY
-      let full: CGFloat = page == 0 ? 320 : 340, slot = top - 26 - picture.minY, column = scroll.frame.width - 48
-      let room = slot + scroll.frame.maxY - (end + 16)
-      let scale = min(column / 354, slot / full), evidence = "Page \(page + 1): \(picture), text \(top)–\(end) in \(scroll.frame)"
+      evidence += "Page \(page + 1): \(picture), text \(top)–\(end) in \(scroll.frame). "
       // Accessibility frames round outward to whole points, so each is checked to within one.
-      XCTAssertEqual(slot, min(full, max(220, room)), accuracy: 1, evidence)
-      XCTAssertEqual(picture.width, 354 * scale, accuracy: 1, evidence)
-      XCTAssertEqual(picture.height, full * scale, accuracy: 1, evidence)
+      XCTAssertEqual(picture.minY, scroll.frame.minY + 9, accuracy: 1, evidence)
+      XCTAssertEqual(picture.maxY + 26, top, accuracy: 1, evidence)
+      XCTAssertEqual(picture.width, picture.height, accuracy: 1, evidence)
       XCTAssertEqual(picture.midX, scroll.frame.midX, accuracy: 1, evidence)
+      pictures.append(picture); rooms.append(picture.height + scroll.frame.maxY - (end + 16)); column = scroll.frame.width - 48
       app.buttons["onboarding-next"].tap()
     }
+    for picture in pictures { XCTAssertEqual(picture.height, min(346, column, max(150, rooms.min()!)), accuracy: 1, evidence) }
     pages.assertWhereToStart()
   }
 
-  // At the accessibility sizes the text leads: each page opens on its title and body with the glimpse after them, and at
+  // At the accessibility sizes the text leads: each page opens on its title and body with the picture after them, and at
   // AX3 page 1's honesty sentence stands whole in the first screen, above the fade a scrolling page draws at its foot.
   func testTheTextLeadsAtAccessibilitySizesAndPageOneSaysItWhole() {
     let pages = OnboardingPages.launch(arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
@@ -434,8 +435,8 @@ import XCTest
     for page in 0..<4 {
       pages.assertPage(page)
       let scroll = app.scrollViews.containing(NSPredicate(format: "label == %@", OnboardingPages.titles[page])).firstMatch
-      let title = pages.title(page), body = app.staticTexts[OnboardingPages.bodies[page]], picture = pages.glimpse(page)
-      let evidence = "Page \(page + 1): title \(title.frame), body \(body.frame), glimpse \(picture.frame) in \(scroll.frame)"
+      let title = pages.title(page), body = app.staticTexts[OnboardingPages.bodies[page]], picture = pages.picture(page)
+      let evidence = "Page \(page + 1): title \(title.frame), body \(body.frame), picture \(picture.frame) in \(scroll.frame)"
       XCTAssertTrue(title.frame.maxY <= body.frame.minY && body.frame.maxY < picture.frame.minY, evidence)
       XCTAssertGreaterThanOrEqual(title.frame.minY, scroll.frame.minY, evidence)
       XCTAssertEqual(picture.frame.height, 260, accuracy: 1, evidence)
@@ -460,7 +461,7 @@ import XCTest
       let scroll = app.scrollViews.firstMatch
       XCTAssertTrue(scroll.exists)
       XCTAssertLessThanOrEqual(scroll.frame.maxY, app.pageIndicators["onboarding-page-control"].frame.minY)
-      XCTAssertEqual(pages.glimpse(page).frame.height, 260, accuracy: 1, "The largest text leaves no room for the full-height glimpse")
+      XCTAssertEqual(pages.picture(page).frame.height, 260, accuracy: 1, "The largest text leaves no room for the full-size picture")
       let body = app.staticTexts[OnboardingPages.bodies[page]]
       let bodyTop = body.frame.minY
       scroll.swipeUp()
@@ -471,5 +472,42 @@ import XCTest
       primary.tap()
     }
     pages.assertWhereToStart()
+  }
+
+  // A first run swipes to its second page, and Skip leaves from there for Where to start?.
+  func testSkipLeavesAFirstRunFromThePageASwipeReached() {
+    let pages = OnboardingPages.launch(), app = pages.app
+    pages.assertPage(0)
+    app.swipeLeft()
+    pages.assertPage(1)
+    app.buttons["onboarding-exit"].tap()
+    pages.assertWhereToStart()
+  }
+
+  // In German at AX3 Skip cannot stand on one line beside the wordmark, so the mark stands alone at its own height and
+  // Skip stays as tall as it is on the second page, where nothing stands beside it.
+  func testTheFirstPageKeepsSkipOnOneLineWhereTheWordmarkDoesNotFit() {
+    let app = OnboardingPages.launch(arguments: ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE",
+                                                 "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]).app
+    let identity = app.descendants(matching: .any)["onboarding-identity"], skip = app.buttons["onboarding-exit"]
+    XCTAssertTrue(identity.waitForExistence(timeout: 10))
+    let first = skip.frame.height
+    XCTAssertEqual(identity.label, "Windmill")
+    XCTAssertEqual(identity.frame.height, 44, accuracy: 1)
+    app.buttons["onboarding-next"].tap()
+    XCTAssertTrue(identity.waitForNonExistence(timeout: 10))
+    XCTAssertEqual(first, skip.frame.height, accuracy: 1)
+  }
+
+  // In French at AX3 every phone's column holds "Cartographie" whole, about 320 pt wide, so the balanced title stays
+  // that wide; at the 302 pt that still keeps its three lines it would hyphenate the word.
+  func testBalancedLinesLeaveTheWidestWordWhole() {
+    let app = OnboardingPages.launch(arguments: ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR",
+                                                 "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]).app
+    app.buttons["onboarding-next"].tap()
+    let title = app.staticTexts.matching(identifier: "onboarding-title")
+      .matching(NSPredicate(format: "label == %@", "Cartographie ce que tu apprends.")).firstMatch
+    XCTAssertTrue(title.waitForExistence(timeout: 10))
+    XCTAssertGreaterThan(title.frame.width, 315)
   }
 }
