@@ -39,7 +39,7 @@ nonisolated enum OnboardingPage: Int, CaseIterable {
   static let topInset: CGFloat = 9
   static let gap: CGFloat = 26
   static let foot: CGFloat = 16
-  static let picture: CGFloat = 346
+  static let fullPicture: CGFloat = 346
   static let floor: CGFloat = 220
   static let accessiblePicture: CGFloat = 260
 
@@ -49,7 +49,7 @@ nonisolated enum OnboardingPage: Int, CaseIterable {
     let column = width - 2 * gutter
     let room = height - topInset - gap - textBlock - foot
     if accessible { return (min(column, accessiblePicture), room < accessiblePicture) }
-    return (min(picture, column, max(floor, room)), room < floor)
+    return (min(fullPicture, column, max(floor, room)), room < floor)
   }
 }
 

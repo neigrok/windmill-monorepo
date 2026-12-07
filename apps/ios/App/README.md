@@ -1298,8 +1298,8 @@ asset catalogue, one palette enum per room), the named type roles, the spacing s
 `Sources/Theme/`, which the Live Activity extension compiles too; the colour values follow
 [the iOS colour roles](../../../docs/design/ios/ios-redesign.md) and, for roadmap,
 [Roadmap · iOS](../../../docs/design/ios/roadmap.md), which `Tools/tests/test_theme_assets.py`
-checks against the asset catalogue. The onboarding glimpses keep
-their illustration colours under `onboarding/` in `Resources/Assets.xcassets`.
+checks against the asset catalogue. The introduction keeps
+its four pictures and their lead rim's colour under `onboarding/` in `Resources/Assets.xcassets`.
 The [six-flow Gym handoff](../../../docs/engineering/ios-gym-ui-flows.md) records approved designs,
 accepted runtime captures, scoped verification results and remaining performance/coverage limits.
 `python3 Tools/check_theme_literals.py` rejects, outside `Sources/Theme/` in the app, widget and
@@ -1307,7 +1307,7 @@ Activity shared sources, numeric and hex colour construction, system named colou
 colour, UIKit semantic and label colours, the system's label hierarchy (`.primary` to `.quinary`,
 `.placeholder`, `.separator`), asset colour lookups by string and appearance branches between colours.
 A fade is a role, so everywhere but `Sources/Theme/Palettes.swift`, `Sources/Theme/` included, it also
-rejects `opacity` or `withAlphaComponent` on a palette role, an `OnboardingSpecimen`, a `Color(…)` or a
+rejects `opacity` or `withAlphaComponent` on a palette role, a `Color(…)` or a
 local colour alias, `.mix(with:by:)`, a hierarchical level, bare or after `.tint`, `.foreground`, a role or
 an alias, and a view `opacity` with a constant other than 0 or 1. Its allowlist names each remaining exception
 and why, the check prints every allowed line with its reason, and an entry that no longer matches fails
