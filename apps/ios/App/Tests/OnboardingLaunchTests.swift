@@ -76,12 +76,12 @@ import SyncAPI
     ])
   }
 
-  // Nothing cuts a sentence: one picture size on every page gives up height to the tallest text block down to its 220 pt
+  // Nothing cuts a sentence: one picture size on every page gives up height to the tallest text block down to its 150 pt
   // floor and never outgrows the column; a page scrolls only when its own words still overflow under it.
   @Test func thePictureShrinksToItsFloorBeforeAnyTextIsCutAndOnlyAPageThatStillOverflowsScrolls() {
     let screens: [(CGFloat, CGFloat, [CGFloat], Bool)] = [
       (402, 618, [117, 221, 150, 160], false), (402, 618, [117, 221.5, 150, 160], false), (402, 618, [117, 260, 150, 160], false),
-      (402, 618, [117, 347, 150, 160], false), (402, 618, [117, 400, 150, 160], false), (402, 618, [117, 400, 350, 160], false),
+      (402, 618, [117, 417, 150, 160], false), (402, 618, [117, 470, 150, 160], false), (402, 618, [117, 470, 420, 160], false),
       (375, .infinity, [117, 221, 150, 160], false), (375, 560, [117, 221, 150, 160], false),
       (402, 618, [300, 307, 400, 250], true), (320, .infinity, [117, 221, 150, 160], true),
     ]
@@ -89,7 +89,21 @@ import SyncAPI
       let layout = OnboardingPage.layout(width: width, height: height, textBlocks: Dictionary(uniqueKeysWithValues: zip(OnboardingPage.allCases, blocks)),
                                          accessible: accessible)
       return "\(layout.picture) \(layout.scrolling.map(\.name).sorted())"
-    } == ["346.0 []", "345.5 []", "307.0 []", "220.0 []", "220.0 [\"roadmap\"]", "220.0 [\"journal\", \"roadmap\"]",
+    } == ["346.0 []", "345.5 []", "307.0 []", "150.0 []", "150.0 [\"roadmap\"]", "150.0 [\"journal\", \"roadmap\"]",
           "327.0 []", "288.0 []", "260.0 [\"journal\"]", "260.0 []"])
+  }
+
+  // A centred paragraph takes the narrowest width that keeps its lines, so a stub joins them: in a 300 pt column ten 30 pt
+  // words wrap 8 + 2 and come out 5 + 5 at 170 pt, seventeen wrap 8 + 8 + 1 and come out 6 + 6 + 5 at 205 pt, and three on
+  // one line keep it down to half the column.
+  @Test func balancedLinesTakeTheNarrowestWidthThatKeepsTheLineCount() {
+    func height(_ words: Int) -> (CGFloat) -> CGFloat {
+      { width in
+        let perLine = max(1, Int((width + 5) / 35))
+        return CGFloat((words + perLine - 1) / perLine) * 20
+      }
+    }
+    let widths = [10, 17, 3].map { words in BalancedLines.narrowest(column: 300, height: height(words)) }
+    #expect(widths.map { ($0 * 2).rounded(.down) / 2 } == [170, 205, 150])
   }
 }

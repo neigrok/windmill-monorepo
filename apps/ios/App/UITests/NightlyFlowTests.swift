@@ -404,7 +404,7 @@ import XCTest
   // MARK: Onboarding at accessibility sizes
 
   // One picture, 9 pt under the top row, round and centred, the same on every page: the height the tallest page's words leave
-  // it, from full down to its 220 pt floor. A page a few points too tall shrinks the picture, never its words.
+  // it, from full down to its 150 pt floor. A page a few points too tall shrinks the picture, never its words.
   func testThePictureTakesTheHeightTheTextLeavesDownToItsFloor() {
     let pages = OnboardingPages.launch(), app = pages.app
     var pictures: [CGRect] = [], rooms: [CGFloat] = [], column: CGFloat = 0, evidence = ""
@@ -423,7 +423,7 @@ import XCTest
       pictures.append(picture); rooms.append(picture.height + scroll.frame.maxY - (end + 16)); column = scroll.frame.width - 48
       app.buttons["onboarding-next"].tap()
     }
-    for picture in pictures { XCTAssertEqual(picture.height, min(346, column, max(220, rooms.min()!)), accuracy: 1, evidence) }
+    for picture in pictures { XCTAssertEqual(picture.height, min(346, column, max(150, rooms.min()!)), accuracy: 1, evidence) }
     pages.assertWhereToStart()
   }
 

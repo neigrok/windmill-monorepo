@@ -7,7 +7,7 @@ nonisolated enum OnboardingPage: Int, CaseIterable {
   case windmill, roadmap, journal, gym
   var name: String { ["windmill", "roadmap", "journal", "gym"][rawValue] }
   var eyebrow: LocalizedStringResource? { [nil, "Roadmap", "Journal", "Gym"][rawValue] }
-  var title: LocalizedStringResource { ["Three ways to grow.", "Map what you're learning.", "A page a night.", "Log the set."][rawValue] }
+  var title: LocalizedStringResource { ["Three ways to grow.", "Map what you’re learning.", "A page a night.", "Log the set."][rawValue] }
   var message: LocalizedStringResource {
     ["A skill tree, a journal and a workout log under one roof. You can start without an account.",
      "Plant a goal as a tree of steps. Each one you finish opens the next, and you watch it grow.",
@@ -40,10 +40,10 @@ nonisolated enum OnboardingPage: Int, CaseIterable {
   static let gap: CGFloat = 26
   static let foot: CGFloat = 16
   static let fullPicture: CGFloat = 346
-  static let floor: CGFloat = 220
+  static let floor: CGFloat = 150
   static let accessiblePicture: CGFloat = 260
 
-  // One picture size on every page, the height the tallest text block leaves: full down to a 220 pt floor, never wider than the
+  // One picture size on every page, the height the tallest text block leaves: full down to a 150 pt floor, never wider than the
   // column, or 260 pt after the text at the accessibility sizes. Nothing cuts a sentence: a page whose words don't fit scrolls.
   static func layout(width: CGFloat, height: CGFloat, textBlocks: [OnboardingPage: CGFloat], accessible: Bool)
     -> (picture: CGFloat, scrolling: Set<OnboardingPage>) {
@@ -203,10 +203,14 @@ struct OnboardingScreen: View {
             .accessibilityIdentifier("onboarding-eyebrow").accessibilitySortPriority(70)
         }
       }
-      Text(item.title).font(ShellType.display).tracking(0.2).foregroundStyle(ShellPalette.ink).multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("onboarding-title").accessibilityAddTraits(.isHeader).accessibilitySortPriority(60)
-      Text(item.message).font(ShellType.body).tracking(-0.3).foregroundStyle(ShellPalette.inkDim).multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("onboarding-body").accessibilitySortPriority(50)
+      BalancedLines {
+        Text(item.title).font(ShellType.display).tracking(0.2).foregroundStyle(ShellPalette.ink).multilineTextAlignment(.center)
+          .accessibilityIdentifier("onboarding-title").accessibilityAddTraits(.isHeader).accessibilitySortPriority(60)
+      }
+      BalancedLines {
+        Text(item.message).font(ShellType.body).tracking(-0.3).foregroundStyle(ShellPalette.inkDim).multilineTextAlignment(.center)
+          .accessibilityIdentifier("onboarding-body").accessibilitySortPriority(50)
+      }
       if let location = item.location {
         Text(location.label).font(ShellType.caption).foregroundStyle(location.ink).multilineTextAlignment(.center)
           .padding(.horizontal, 10).padding(.vertical, 5)
@@ -227,6 +231,32 @@ struct OnboardingScreen: View {
   func changePage(_ next: OnboardingPage) {
     if reduceMotion { page = next }
     else { withAnimation { page = next } }
+  }
+}
+
+// Centred text set at the narrowest width that keeps the lines the column gives it, so they come out near-equal rather
+// than ending on a stub; its height, and so every size the page takes from it, stays the column's.
+struct BalancedLines: Layout {
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) ?? .zero
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    guard let text = subviews.first else { return }
+    let width = Self.narrowest(column: bounds.width) { text.sizeThatFits(ProposedViewSize(width: $0, height: nil)).height }
+    text.place(at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top, proposal: ProposedViewSize(width: width, height: bounds.height))
+  }
+
+  // A binary search between half the column and the column for the narrowest width at which the text stands as tall as
+  // at the column itself, to within half a point.
+  static func narrowest(column: CGFloat, height: (CGFloat) -> CGFloat) -> CGFloat {
+    let lines = height(column)
+    var wide = column, narrow = column / 2
+    while wide - narrow > 0.5 {
+      let middle = (wide + narrow) / 2
+      if height(middle) > lines + 0.5 { narrow = middle } else { wide = middle }
+    }
+    return wide
   }
 }
 

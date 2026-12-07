@@ -3,7 +3,7 @@ import XCTest
 // The four introduction pages as the onboarding flows read them, and Where to start? after them.
 @MainActor struct OnboardingPages {
   let app: XCUIApplication
-  static let titles = ["Three ways to grow.", "Map what you're learning.", "A page a night.", "Log the set."]
+  static let titles = ["Three ways to grow.", "Map what you’re learning.", "A page a night.", "Log the set."]
   static let bodies = [
     "A skill tree, a journal and a workout log under one roof. You can start without an account.",
     "Plant a goal as a tree of steps. Each one you finish opens the next, and you watch it grow.",
