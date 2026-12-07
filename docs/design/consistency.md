@@ -19,9 +19,11 @@ matching the container does not establish that its inherited text is current.
   on iOS and Android, with tabular figures for gym's numerals; code and keys keep a system mono and the journal keeps
   Caveat (`brand-foundations.md`, Type). The six Figma files draw web and iOS boards in Inter (iOS's SF stand-in) and
   Android boards in Roboto; code specimens are Roboto Mono. Three gaps remain:
-  - *Library publish.* The Design System's styles and components are re-faced but unpublished, so text inside its
-    instances and bound to its styles in the five product files still draws Nunito, Baloo 2 and JetBrains Mono (the
-    Android rack's load among them) until the library is published and each file accepts the update.
+  - *Library update.* The Design System library is published re-faced (`Mono/sm` is `Figures/sm`, Inter with
+    tabular figures), but the Gym, Roadmap and Shell files hold the old versions of its styles, so text bound to them
+    there still draws Nunito, Baloo 2 and JetBrains Mono (the Android rack's load among them) until each file accepts
+    the update. Shell also binds `Gym/Web/*` styles in their old faces from the Windmill · Gym library, whose
+    publish lags its file (Figma reconciliation, below).
   - *Tabular figures.* The Plugin API cannot set OpenType features, so no board has `tnum` on. Switch on Tabular figures
     in the numeral styles — Design System `Figures/*`, Roadmap `Figures/*`, Journal `Tabular/*`, Gym's numeral `Gym/*`
     and `Gym/Web/*` styles and `iOS / numeral` (their descriptions say so) — and on the gym boards' raw numerals.
@@ -2147,7 +2149,7 @@ under `apps/android/gym/src/main/kotlin/works/windmill/gym/` unless they start w
     rows *Set N* (`Gym/Routines/RoutineMovementEditor.swift:184`). Spoken labels keep *Set N*. The
     onboarding glimpse's current row reads *3* too: Shell Android's glimpse frames (`66:5725`,
     `66:5754`) and the Design System library's iOS `Onboarding / Glimpse / Gym` (`210:56`, *3 · target
-    100 × 5*; it reaches Shell iOS once the library is published and accepted). Its *set 3 of 5* and
+    100 × 5*; it reaches Shell iOS once the Shell file accepts the library update). Its *set 3 of 5* and
     its *Set 3 logged* confirmation keep the word. Android's glimpse still draws *Set 3*
     (`ui/onboarding/OnboardingGlimpses.kt:349`).
   - *D1 · Delivery and connection problems (owner ruling).* A workout says nothing about sync: a
@@ -2171,10 +2173,10 @@ under `apps/android/gym/src/main/kotlin/works/windmill/gym/` unless they start w
     menu opens below the bubble over the composer, where 08.67 flips it above. iOS renders no link
     (`Gym/Coach/CoachMessages.swift`); 08.66–08.67 iOS are 🚧.
   - *D4 · Faint ink.* Web gym night's `--text-tertiary` is `#8A8F89`, as is the Design System library's
-    `dark/text/tertiary` Gym value, which waits for the owner's Publish; the Gym file's boards resolve
-    `text/tertiary` Dark to `#898E88`, the library's last published value. Android Dark `inkFaint` is
+    `dark/text/tertiary` Gym value; the Gym file's boards resolve `text/tertiary` Dark to `#898E88` until the file
+    accepts the library update. Android Dark `inkFaint` is
     `#898E88` (`ui/GymSkin.kt`, task 115), one step under. The library's `dark/ios/gym/ink-faint` is
-    `#898E88`, not yet published. iOS `gym/ink-faint` Dark is still `#727771`
+    `#898E88`. iOS `gym/ink-faint` Dark is still `#727771`
     (`Theme.xcassets/gym/ink-faint.colorset`, `ios/ios-redesign.md`) though iOS draws text in it (planned
     rows, Edit sets numbers).
   - *D5 · Window sizes (owner rulings).* Every screen no board draws uses the bounded column; the
@@ -2274,10 +2276,8 @@ question; the rest are below. iOS paths are under `apps/ios/App/Sources/Gym/`, A
   `DELETE /v1/me`, then discards its copy, as the web's closure does (`AuthProvider.jsx`
   `closeAccount`). iOS counts the engine's live unsent entries (ready and sent), which leaves out
   pending device work, as the engine's live status does not carry it; Android builds no Delete
-  account (48). The fact's symbols (`iOS / Symbol / icloud.slash`, `Android / Symbol` `cloud_off`)
-  are in the Design System but not published: until the owner publishes, those 8 boards draw local
-  stand-ins named `⟳ DS publish · …`, which
-  `.claude/scratch/android-gym-figma-verify/owner-answers-12/post-publish-swap.js` swaps.
+  account (48). The fact's symbols are the Design System's `iOS / Symbol / icloud.slash` and
+  `Android / Symbol` `cloud_off`.
 - **12n · The sign-in decision names what the phone holds (owner ruling, 2026-10-22).** The words are
   7d's; the nouns are only the kinds present, in this order: workouts, routines, weigh-ins,
   movements, notes, journal pages, and on iOS roadmaps and conversations (Roadmap · iOS 10.7). Sets go with their workout; settings,
@@ -2626,7 +2626,7 @@ Android. It and the product differ in these places.
   is a combobox with compact rows and a `compact` variant (a value in tabular figures, the listbox under the trigger's right edge) that
   WD3.2 and WD10 draw as a local part.
 - **The home door's gym accent.** The Design System's `Brand:light/shell/home/gym/accent` is `#137A6C` in the file, as gym's
-  day is verdigris (owner, 2026-11-26); its subscribers see iris until the owner publishes the library.
+  day is verdigris (owner, 2026-11-26); its subscribers see iris until each accepts the library update.
 - **The Shell file's Settings boards.** Board 21 (`2:203`) lags the code (no Back, another Profile section, no Notes
   door), and boards 21 and 30 (`2:464`) show a real account's name and email where boards use example data. The Gym
   file's signed-in WD frames draw the signed-out seat in the head.
@@ -2658,8 +2658,9 @@ Android. It and the product differ in these places.
   13/18 at 400. Each ground's `--text-tertiary` clears 4.5:1 on canvas, card and raised: family cream `#77684E`, family
   night `#8B8984`, journal night `#898A8C`, gym night `#8A8F89`; journal's and gym's days keep `#5E6979` and `#625C58`
   (`guidelines/system-architecture.md`). Where the drawings differ:
-  - The Design System library carries the parts, the `Gym/Web/*` styles and the gym night tertiary, and waits for the
-    owner's Publish. Until then the product files draw Buttons at 700 (the Gym file's Button `2307:21735` says *Weight is
+  - The Design System library carries the parts and the gym night tertiary, published; the `Gym/Web/*` styles are the
+    Windmill · Gym library's, whose publish lags its file. Until each product file accepts the updates, the files draw
+    Buttons at 700 (the Gym file's Button `2307:21735` says *Weight is
     always 700*), Tabs at 700, the gym night tertiary at `#898E88`, and no lifted tertiary for roadmap or journal.
   - Still bold in the library, outside the owner's approval, and left as they are in code: the Dialog title, the Tooltip
     and the `Display/*` styles. The Input's field label stays 700 too, and the gym's movement form label
