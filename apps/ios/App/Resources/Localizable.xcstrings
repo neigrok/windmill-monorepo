@@ -16102,7 +16102,7 @@
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "গোধূলিতে একজন ফল সংগ্রাহক গাছের পাকা ফলের দিকে হাত বাড়াচ্ছেন।"
+            "value" : "গোধূলিতে একজন নারী গাছের পাকা ফলের দিকে হাত বাড়াচ্ছেন।"
           }
         },
         "de" : {
@@ -16132,13 +16132,13 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uma colhedora alcança as frutas maduras de uma árvore ao anoitecer."
+            "value" : "Uma mulher alcança as frutas maduras de uma árvore ao anoitecer."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сборщица тянется к спелым плодам на дереве в сумерках."
+            "value" : "Женщина тянется к спелым плодам на дереве в сумерках."
           }
         }
       }
@@ -16688,7 +16688,7 @@
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "একটি স্কিল ট্রি, একটি জার্নাল আর একটি ওয়ার্কআউট লগ, এক ছাদের নিচে। অ্যাকাউন্ট ছাড়াও শুরু করতে পারেন।"
+            "value" : "স্কিল ট্রি, জার্নাল আর ওয়ার্কআউট লগ, এক ছাদের নিচে। অ্যাকাউন্ট ছাড়াও শুরু করতে পারেন।"
           }
         },
         "de" : {
@@ -16850,7 +16850,7 @@
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seorang pengembara berjalan di jalan setapak berkelok menuju kincir angin saat matahari terbenam."
+            "value" : "Seorang pengembara menyusuri jalan setapak berkelok menuju kincir angin saat matahari terbenam."
           }
         },
         "pt-BR" : {
@@ -16988,7 +16988,7 @@
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seseorang menulis di meja dengan cahaya lilin di bawah bulan."
+            "value" : "Seseorang menulis di meja, diterangi cahaya lilin, di bawah bulan."
           }
         },
         "pt-BR" : {
@@ -32924,7 +32924,7 @@
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "দিনটা শেষ করুন এক লাইন বা এক পাতা লিখে, নিজের ভাষায়। কিছুতেই নম্বর দেওয়া হয় না, কিছুই শেয়ার করা হয় না।"
+            "value" : "দিনটা শেষ করুন এক লাইন বা এক পাতা লিখে, নিজের ভাষায়। কোনো নম্বর দেওয়া হয় না, কিছুই শেয়ার করা হয় না।"
           }
         },
         "de" : {
@@ -32960,7 +32960,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Заверши день строчкой или страницей, своими словами. Ничего не оценивается и никому не показывается."
+            "value" : "Заверши день строчкой или страницей — своими словами. Ничего не оценивается и никому не показывается."
           }
         }
       }
@@ -50359,19 +50359,19 @@
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "একটি লক্ষ্যকে ধাপের গাছ হিসেবে রোপণ করুন। প্রতিটি ধাপ শেষ করলে পরেরটি খুলে যায়, আর আপনি দেখেন সেটি বেড়ে উঠছে।"
+            "value" : "একটি লক্ষ্যকে ধাপের গাছ হিসেবে রোপণ করুন। প্রতিটি ধাপ শেষ করলে পরেরটি খুলে যায়, আর আপনি দেখেন গাছটি বেড়ে উঠছে।"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pflanz ein Ziel als Baum aus Schritten. Jeder Schritt, den du abschließt, öffnet den nächsten, und du siehst deinen Baum wachsen."
+            "value" : "Pflanz ein Ziel als Baum aus Schritten. Jeder erledigte Schritt öffnet den nächsten, und du siehst deinen Baum wachsen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Planta un objetivo como un árbol de pasos. Cada paso que terminas abre el siguiente, y lo ves crecer."
+            "value" : "Planta un objetivo como un árbol de pasos. Cada paso que terminas abre el siguiente, y ves crecer tu árbol."
           }
         },
         "fr" : {
@@ -50383,7 +50383,7 @@
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tanam tujuanmu sebagai pohon langkah. Setiap langkah yang kamu selesaikan membuka langkah berikutnya, dan kamu melihatnya tumbuh."
+            "value" : "Tanam tujuanmu sebagai pohon langkah. Setiap langkah yang selesai membuka langkah berikutnya, dan kamu melihat pohonmu tumbuh."
           }
         },
         "pt-BR" : {
