@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 import DomainKit
 import DomainKitTesting
 import JournalDomain
@@ -76,21 +77,30 @@ import SyncAPI
     ])
   }
 
+  // A name without an imageset draws an empty roundel and reports nothing, so each page's picture and the rim are asked of
+  // the app's catalog.
+  @Test func theAppCarriesEveryPagesPictureAndTheRim() {
+    #expect(OnboardingPage.allCases.filter { UIImage(named: $0.picture) == nil }.map(\.picture) == [])
+    #expect(UIColor(named: "onboarding/rim") != nil)
+  }
+
   // Nothing cuts a sentence: one picture size on every page gives up height to the tallest text block down to its 150 pt
-  // floor and never outgrows the column; a page scrolls only when its own words still overflow under it.
+  // floor and never outgrows the column; a page scrolls only when its own words still overflow under it. A pager with no
+  // size yet gives its picture none.
   @Test func thePictureShrinksToItsFloorBeforeAnyTextIsCutAndOnlyAPageThatStillOverflowsScrolls() {
     let screens: [(CGFloat, CGFloat, [CGFloat], Bool)] = [
       (402, 618, [117, 221, 150, 160], false), (402, 618, [117, 221.5, 150, 160], false), (402, 618, [117, 260, 150, 160], false),
       (402, 618, [117, 417, 150, 160], false), (402, 618, [117, 470, 150, 160], false), (402, 618, [117, 470, 420, 160], false),
       (375, .infinity, [117, 221, 150, 160], false), (375, 560, [117, 221, 150, 160], false),
       (402, 618, [300, 307, 400, 250], true), (320, .infinity, [117, 221, 150, 160], true),
+      (0, 0, [], false), (0, 0, [], true),
     ]
     #expect(screens.map { width, height, blocks, accessible in
       let layout = OnboardingPage.layout(width: width, height: height, textBlocks: Dictionary(uniqueKeysWithValues: zip(OnboardingPage.allCases, blocks)),
                                          accessible: accessible)
       return "\(layout.picture) \(layout.scrolling.map(\.name).sorted())"
     } == ["346.0 []", "345.5 []", "307.0 []", "150.0 []", "150.0 [\"roadmap\"]", "150.0 [\"journal\", \"roadmap\"]",
-          "327.0 []", "288.0 []", "260.0 [\"journal\"]", "260.0 []"])
+          "327.0 []", "288.0 []", "260.0 [\"journal\"]", "260.0 []", "0.0 []", "0.0 []"])
   }
 
   // A centred paragraph takes the narrowest width that keeps its lines, so a stub joins them: in a 300 pt column ten 30 pt

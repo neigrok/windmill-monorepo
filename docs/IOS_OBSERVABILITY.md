@@ -572,6 +572,9 @@ HTTP 404 as already removed, alongside 204.
 
 The four-page introduction records each viewed page, Skip and completion; opening About Windmill
 records replay before the sheet's page views. Its labels contain no picture text or user content.
+It crosses no boundary and reports no failure. Its pictures and rim are bundled assets, which
+`OnboardingLaunchTests` asks of the app's catalog; a page draws nothing until every page's words
+are measured, and the onboarding UI tests wait on its title.
 Account recovery runs independently of introduction gating and scene changes. Interrupted recovery
 stays retryable and emits no outcome; a failed initial restore emits `auth_restore: failed`, and a later
 successful retry emits its restored outcome. Retries are single-flight with a jittered 1–30 second

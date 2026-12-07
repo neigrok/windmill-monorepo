@@ -1,10 +1,30 @@
 import Foundation
+import SwiftUI
 import Testing
+import UIKit
 @testable import Windmill
 
 @MainActor struct OnboardingTelemetryTests {
   let metadata = TelemetryMetadata(info: ["CFBundleShortVersionString": "0.2.0", "CFBundleVersion": "1",
                                           "WMSourceRevision": "local", "WMTelemetryEnvironment": "test"])
+
+  // The screen records the page it opens on as it appears, once; a replay taken off the screen any other way than its
+  // own Done records where it ended.
+  @Test func theIntroductionRecordsThePageItOpensOnAndAReplayLeftWhereItEnded() async throws {
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    for (replay, presentation) in [(false, "first_launch"), (true, "replay")] {
+      let recorder = TelemetryRecorder(), window = UIWindow(windowScene: scene)
+      window.frame = scene.screen.bounds
+      window.rootViewController = UIHostingController(rootView: OnboardingScreen(replay: replay, telemetry: recorder, finish: {}))
+      window.isHidden = false
+      #expect(await WorkoutStateTests.until { !recorder.entries.withLock { $0.isEmpty } })
+      window.isHidden = true; window.rootViewController = nil
+      let names = ["onboarding_screen_viewed"] + (replay ? ["onboarding_finished"] : [])
+      #expect(await WorkoutStateTests.until { recorder.entries.withLock { $0.count == names.count } })
+      #expect(recorder.entries.withLock { $0.map(\.name) } == names)
+      #expect(recorder.entries.withLock { $0.map(\.properties) } == names.map { _ in ["page": "windmill", "presentation": presentation] })
+    }
+  }
 
   @Test func onboardingNamesAreAllowlistedAndUnknownNamesAreRejected() async throws {
     let names: Set<String> = ["onboarding_screen_viewed", "onboarding_skipped", "onboarding_finished", "onboarding_replayed"]

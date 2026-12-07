@@ -45,9 +45,10 @@ nonisolated enum OnboardingPage: Int, CaseIterable {
 
   // One picture size on every page, the height the tallest text block leaves: full down to a 150 pt floor, never wider than the
   // column, or 260 pt after the text at the accessibility sizes. Nothing cuts a sentence: a page whose words don't fit scrolls.
+  // A pager not yet laid out has no column, and its picture no size.
   static func layout(width: CGFloat, height: CGFloat, textBlocks: [OnboardingPage: CGFloat], accessible: Bool)
     -> (picture: CGFloat, scrolling: Set<OnboardingPage>) {
-    let column = width - 2 * gutter
+    let column = max(0, width - 2 * gutter)
     let rooms = textBlocks.mapValues { height - topInset - gap - $0 - foot }
     let picture = accessible ? min(column, accessiblePicture) : min(fullPicture, column, max(floor, rooms.values.min() ?? .infinity))
     return (picture, Set(rooms.filter { $0.value < picture }.keys))
@@ -121,23 +122,25 @@ struct OnboardingScreen: View {
         VStack(spacing: 0) {
           let layout = OnboardingPage.layout(width: pageSize.width, height: pageSize.height, textBlocks: textBlocks,
                                              accessible: typeSize.isAccessibilitySize)
+          let measured = textBlocks.count == OnboardingPage.allCases.count && pageSize.height > 0
           TabView(selection: $page) {
             ForEach(OnboardingPage.allCases, id: \.self) { item in
               let scrolls = layout.scrolling.contains(item)
               ScrollView {
-                VStack(spacing: OnboardingPage.gap) {
-                  if !typeSize.isAccessibilitySize { picture(item, size: layout.picture) }
-                  words(item)
-                  if typeSize.isAccessibilitySize { picture(item, size: layout.picture) }
-                }.frame(maxWidth: .infinity)
-                  .padding(.horizontal, OnboardingPage.gutter).padding(.top, OnboardingPage.topInset).padding(.bottom, OnboardingPage.foot)
+                // A page draws once every page's words are measured, so its first frame already holds the shared picture size.
+                if measured {
+                  VStack(spacing: OnboardingPage.gap) {
+                    if !typeSize.isAccessibilitySize { picture(item, size: layout.picture) }
+                    words(item)
+                    if typeSize.isAccessibilitySize { picture(item, size: layout.picture) }
+                  }.frame(maxWidth: .infinity)
+                    .padding(.horizontal, OnboardingPage.gutter).padding(.top, OnboardingPage.topInset).padding(.bottom, OnboardingPage.foot)
+                }
               }.scrollDisabled(!scrolls).scrollBounceBehavior(.basedOnSize).modifier(SoftEdge(.bottom, active: scrolls))
                 .tag(item).accessibilityElement(children: .contain).accessibilitySortPriority(60)
             }
           }.tabViewStyle(.page(indexDisplayMode: .never))
             .indexViewStyle(.page(backgroundDisplayMode: .never))
-            // The pages show once every page's words are measured, so the first frame already holds the shared picture size.
-            .opacity(textBlocks.count == OnboardingPage.allCases.count && pageSize.height > 0 ? 1 : 0)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { pageSize = $0 }
             // Every page's words, laid out at the column width whether or not the pager has built their pages yet.
             .background {

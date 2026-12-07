@@ -474,6 +474,16 @@ import XCTest
     pages.assertWhereToStart()
   }
 
+  // A first run swipes to its second page, and Skip leaves from there for Where to start?.
+  func testSkipLeavesAFirstRunFromThePageASwipeReached() {
+    let pages = OnboardingPages.launch(), app = pages.app
+    pages.assertPage(0)
+    app.swipeLeft()
+    pages.assertPage(1)
+    app.buttons["onboarding-exit"].tap()
+    pages.assertWhereToStart()
+  }
+
   // In German at AX3 Skip cannot stand on one line beside the wordmark, so the mark stands alone at its own height and
   // Skip stays as tall as it is on the second page, where nothing stands beside it.
   func testTheFirstPageKeepsSkipOnOneLineWhereTheWordmarkDoesNotFit() {
@@ -489,8 +499,8 @@ import XCTest
     XCTAssertEqual(first, skip.frame.height, accuracy: 1)
   }
 
-  // In French at AX3 every phone's column holds "Cartographie" whole, about 320 pt wide, so the balanced title stays at
-  // least that wide; set 277 pt wide it would keep its three lines and hyphenate the word.
+  // In French at AX3 every phone's column holds "Cartographie" whole, about 320 pt wide, so the balanced title stays
+  // that wide; at the 302 pt that still keeps its three lines it would hyphenate the word.
   func testBalancedLinesLeaveTheWidestWordWhole() {
     let app = OnboardingPages.launch(arguments: ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR",
                                                  "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]).app
@@ -498,6 +508,6 @@ import XCTest
     let title = app.staticTexts.matching(identifier: "onboarding-title")
       .matching(NSPredicate(format: "label == %@", "Cartographie ce que tu apprends.")).firstMatch
     XCTAssertTrue(title.waitForExistence(timeout: 10))
-    XCTAssertGreaterThan(title.frame.width, 300)
+    XCTAssertGreaterThan(title.frame.width, 315)
   }
 }
