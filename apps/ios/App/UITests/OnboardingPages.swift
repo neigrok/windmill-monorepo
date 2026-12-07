@@ -5,16 +5,16 @@ import XCTest
   let app: XCUIApplication
   static let titles = ["Three ways to grow.", "Map what you're learning.", "A page a night.", "Log the set."]
   static let bodies = [
-    "One account keeps them together. You can start without one.",
-    "Your goal as a skill tree. Each step opens the next, and you watch it grow.",
-    "Write a line or a page, in your own words. Nothing is graded or shared.",
+    "A skill tree, a journal and a workout log under one roof. You can start without an account.",
+    "Plant a goal as a tree of steps. Each one you finish opens the next, and you watch it grow.",
+    "End the day with a line or a page, in your own words. Nothing is graded or shared.",
     "Two taps a set, and next time your numbers are already there."
   ]
-  static let glimpses = [
-    "Example of three rooms: Roadmap, Journal, Gym",
-    "Example of a skill tree: Learn to sail, three steps open, three locked",
-    "Example of a journal page: yesterday above, tonight below, mood and energy unasked",
-    "Example of a set being logged: squat, 100 kilograms for 5"
+  static let scenes = [
+    "A traveller walks a winding path toward a windmill at sunset.",
+    "A picker reaches for ripe fruit on a tree at dusk.",
+    "A writer at a table, writing by candlelight under the moon.",
+    "A lifter raises a barbell from the floor at dawn."
   ]
 
   static func launch(arguments: [String] = []) -> OnboardingPages {
@@ -28,15 +28,15 @@ import XCTest
     app.staticTexts.matching(identifier: "onboarding-title").matching(NSPredicate(format: "label == %@", Self.titles[page])).firstMatch
   }
 
-  func glimpse(_ page: Int) -> XCUIElement {
-    app.descendants(matching: .any).matching(identifier: "onboarding-glimpse").matching(NSPredicate(format: "label == %@", Self.glimpses[page])).firstMatch
+  func picture(_ page: Int) -> XCUIElement {
+    app.images.matching(identifier: "onboarding-picture").matching(NSPredicate(format: "label == %@", Self.scenes[page])).firstMatch
   }
 
   // The page names where it lives; Skip stands on the first three, Done on every page of a replay.
   func assertPage(_ page: Int, replay: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
     XCTAssertTrue(title(page).waitForExistence(timeout: 10), file: file, line: line)
     XCTAssertTrue(app.staticTexts[Self.bodies[page]].exists, file: file, line: line)
-    XCTAssertTrue(glimpse(page).exists, file: file, line: line)
+    XCTAssertTrue(picture(page).exists, file: file, line: line)
     let control = app.pageIndicators["onboarding-page-control"]
     XCTAssertTrue(control.exists, file: file, line: line)
     XCTAssertEqual(app.pageIndicators.count, 1, file: file, line: line)

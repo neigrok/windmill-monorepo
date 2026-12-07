@@ -65,21 +65,29 @@ import SyncAPI
     #expect(try !OnboardingLaunch.shouldPresent(model: first, deepLink: false))
   }
 
+  // A tag wears what it says, whichever page it stands on: In this app takes the brand, On the web the neutral capsule.
   @Test func locationsAreTheCurrentIPhoneTruthTable() {
-    #expect(OnboardingPage.allCases.map { $0.location.map { String(localized: $0) } } == [nil, "On the web", "In this app", "In this app"])
+    let locations = OnboardingPage.allCases.map(\.location)
+    #expect(locations.map { $0.map { String(localized: $0.label) } } == [nil, "On the web", "In this app", "In this app"])
+    #expect(locations.compactMap { $0.map { [$0.ink, $0.ground, $0.edge] } } == [
+      [ShellPalette.inkDim, ShellPalette.raised, ShellPalette.lineStrong],
+      [ShellPalette.brand, ShellPalette.brandWash, ShellPalette.brand],
+      [ShellPalette.brand, ShellPalette.brandWash, ShellPalette.brand],
+    ])
   }
 
-  // Nothing cuts a sentence: the glimpse gives up height to the text down to its 220 pt floor, and only a page that still
-  // overflows scrolls; at the accessibility sizes the glimpse stands at 260 pt after the text.
-  @Test func theGlimpseShrinksToItsFloorBeforeAnyTextIsCutAndOnlyAPageThatStillOverflowsScrolls() {
-    let pages: [(OnboardingPage, CGFloat, CGFloat, Bool)] = [
-      (.gym, 546, 158, false), (.gym, 545.5, 158, false), (.gym, 426, 158, false), (.gym, 425, 158, false),
-      (.windmill, 478, 100, false), (.windmill, 477, 100, false), (.windmill, .infinity, 0, false),
-      (.gym, 508, 200, true), (.gym, 507, 200, true),
+  // Nothing cuts a sentence: the picture gives up height to the text down to its 220 pt floor, never outgrows the column, and
+  // only a page that still overflows scrolls; at the accessibility sizes it stands at 260 pt after the text.
+  @Test func thePictureShrinksToItsFloorBeforeAnyTextIsCutAndOnlyAPageThatStillOverflowsScrolls() {
+    let pages: [(CGFloat, CGFloat, CGFloat, Bool)] = [
+      (402, 618, 221, false), (402, 617.5, 221, false), (402, 492, 221, false), (402, 491, 221, false),
+      (402, .infinity, 0, false), (375, .infinity, 0, false), (375, 560, 221, false),
+      (402, 532, 221, true), (402, 531, 221, true), (320, .infinity, 0, true),
     ]
-    #expect(pages.map { page, height, text, accessible in
-      let layout = page.layout(height: height, textBlock: text, accessible: accessible)
-      return "\(layout.glimpse) \(layout.scrolls ? "scrolls" : "holds")"
-    } == ["340.0 holds", "339.5 holds", "220.0 holds", "220.0 scrolls", "320.0 holds", "319.0 holds", "320.0 holds", "260.0 holds", "260.0 scrolls"])
+    #expect(pages.map { width, height, text, accessible in
+      let layout = OnboardingPage.layout(width: width, height: height, textBlock: text, accessible: accessible)
+      return "\(layout.picture) \(layout.scrolls ? "scrolls" : "holds")"
+    } == ["346.0 holds", "345.5 holds", "220.0 holds", "220.0 scrolls", "346.0 holds", "327.0 holds", "288.0 holds",
+          "260.0 holds", "260.0 scrolls", "260.0 holds"])
   }
 }

@@ -9,32 +9,47 @@ nonisolated enum OnboardingPage: Int, CaseIterable {
   var eyebrow: LocalizedStringResource? { [nil, "Roadmap", "Journal", "Gym"][rawValue] }
   var title: LocalizedStringResource { ["Three ways to grow.", "Map what you're learning.", "A page a night.", "Log the set."][rawValue] }
   var message: LocalizedStringResource {
-    ["One account keeps them together. You can start without one.",
-     "Your goal as a skill tree. Each step opens the next, and you watch it grow.",
-     "Write a line or a page, in your own words. Nothing is graded or shared.",
+    ["A skill tree, a journal and a workout log under one roof. You can start without an account.",
+     "Plant a goal as a tree of steps. Each one you finish opens the next, and you watch it grow.",
+     "End the day with a line or a page, in your own words. Nothing is graded or shared.",
      "Two taps a set, and next time your numbers are already there."][rawValue]
   }
-  var location: LocalizedStringResource? { [nil, "On the web", "In this app", "In this app"][rawValue] }
-  var example: LocalizedStringResource {
-    ["Example of three rooms: Roadmap, Journal, Gym",
-     "Example of a skill tree: Learn to sail, three steps open, three locked",
-     "Example of a journal page: yesterday above, tonight below, mood and energy unasked",
-     "Example of a set being logged: squat, 100 kilograms for 5"][rawValue]
+  var location: Location? { [nil, .web, .app, .app][rawValue] }
+  // A square stained-glass picture whose inscribed circle is the picture, and what it shows as VoiceOver reads it.
+  var picture: String { ["onboarding/golden-hour", "onboarding/dusk", "onboarding/deep-night", "onboarding/dawn"][rawValue] }
+  var scene: LocalizedStringResource {
+    ["A traveller walks a winding path toward a windmill at sunset.",
+     "A picker reaches for ripe fruit on a tree at dusk.",
+     "A writer at a table, writing by candlelight under the moon.",
+     "A lifter raises a barbell from the floor at dawn."][rawValue]
   }
 
-  // A page's column: its top inset, the glimpse, a 26 pt gap, the text block (eyebrow, title, body, tag) and a 16 pt foot.
-  var topInset: CGFloat { self == .windmill ? 16 : 6 }
+  // Where a page's room lives, as its tag says it: the app in hand wears the brand, the web the neutral capsule.
+  nonisolated enum Location {
+    case web, app
+    var label: LocalizedStringResource { self == .web ? "On the web" : "In this app" }
+    var ink: Color { self == .app ? ShellPalette.brand : ShellPalette.inkDim }
+    var ground: Color { self == .app ? ShellPalette.brandWash : ShellPalette.raised }
+    var edge: Color { self == .app ? ShellPalette.brand : ShellPalette.lineStrong }
+  }
+
+  // Every page's column, between 24 pt gutters: a 9 pt top inset, the picture, a 26 pt gap, the text block (eyebrow,
+  // title, body, tag) and a 16 pt foot.
+  static let gutter: CGFloat = 24
+  static let topInset: CGFloat = 9
   static let gap: CGFloat = 26
   static let foot: CGFloat = 16
+  static let picture: CGFloat = 346
   static let floor: CGFloat = 220
-  var glimpseHeight: CGFloat { self == .windmill ? 320 : 340 }
+  static let accessiblePicture: CGFloat = 260
 
-  // Nothing cuts a sentence: the glimpse takes the height the text block leaves it, from full down to a 220 pt floor, and
-  // at the accessibility sizes stands at 260 pt after the text; a page that still does not fit scrolls.
-  func layout(height: CGFloat, textBlock: CGFloat, accessible: Bool) -> (glimpse: CGFloat, scrolls: Bool) {
-    let room = height - topInset - Self.gap - textBlock - Self.foot
-    if accessible { return (260, room < 260) }
-    return (min(glimpseHeight, max(Self.floor, room)), room < Self.floor)
+  // Nothing cuts a sentence: the picture takes the height the text block leaves it, from full down to a 220 pt floor and never
+  // wider than the column, and at the accessibility sizes stands at 260 pt after the text; a page that still does not fit scrolls.
+  static func layout(width: CGFloat, height: CGFloat, textBlock: CGFloat, accessible: Bool) -> (picture: CGFloat, scrolls: Bool) {
+    let column = width - 2 * gutter
+    let room = height - topInset - gap - textBlock - foot
+    if accessible { return (min(column, accessiblePicture), room < accessiblePicture) }
+    return (min(picture, column, max(floor, room)), room < floor)
   }
 }
 
@@ -86,8 +101,7 @@ struct OnboardingScreen: View {
   let telemetry: any Telemetry
   let finish: () -> Void
   @State var page = OnboardingPage.windmill
-  @State var settled: OnboardingPage?
-  @State var visit = UUID()
+  @State var settles = 0
   @State var exited = false
   @State var pageHeight = CGFloat.infinity
   @State var textBlocks: [OnboardingPage: CGFloat] = [:]
@@ -102,7 +116,7 @@ struct OnboardingScreen: View {
           if page == .windmill {
             HStack(spacing: 10) {
               Image("OnboardingBrandMark").resizable().frame(width: 42.45, height: 44).accessibilityHidden(true)
-              Text("Windmill").font(OnboardingSpecimenType.wordmark).foregroundStyle(ShellPalette.brand).accessibilityHidden(true)
+              Text("Windmill").font(.system(size: 30, weight: .bold)).foregroundStyle(ShellPalette.brand).accessibilityHidden(true)
             }.accessibilityElement(children: .ignore).accessibilityLabel("Windmill").accessibilityIdentifier("onboarding-identity").accessibilitySortPriority(90)
           }
           Spacer(minLength: 4)
@@ -117,32 +131,34 @@ struct OnboardingScreen: View {
         VStack(spacing: 0) {
           TabView(selection: $page) {
             ForEach(OnboardingPage.allCases, id: \.self) { item in
-              let layout = item.layout(height: pageHeight, textBlock: textBlocks[item] ?? 0, accessible: typeSize.isAccessibilitySize)
+              let layout = OnboardingPage.layout(width: geometry.size.width, height: pageHeight, textBlock: textBlocks[item] ?? 0,
+                                                 accessible: typeSize.isAccessibilitySize)
               ScrollView {
-                VStack(alignment: .leading, spacing: OnboardingPage.gap) {
-                  if !typeSize.isAccessibilitySize { glimpse(item, height: layout.glimpse) }
-                  VStack(alignment: .leading, spacing: 10) {
+                VStack(spacing: OnboardingPage.gap) {
+                  if !typeSize.isAccessibilitySize { picture(item, size: layout.picture) }
+                  VStack(spacing: 10) {
                     if let eyebrow = item.eyebrow {
                       HStack(spacing: 8) {
-                        Circle().fill(item == .roadmap ? OnboardingSpecimen.clayKind : item == .journal ? JournalPalette.lamp : GymPalette.accent).frame(width: 7, height: 7).accessibilityHidden(true)
+                        Circle().fill(item == .roadmap ? RoadmapPalette.kind("terracotta") : item == .journal ? JournalPalette.lamp : GymPalette.accent).frame(width: 7, height: 7).accessibilityHidden(true)
                         Text(String(localized: eyebrow).uppercased(with: .app)).font(ShellType.caption).foregroundStyle(ShellPalette.inkDim)
                           .accessibilityIdentifier("onboarding-eyebrow").accessibilitySortPriority(70)
                       }
                     }
-                    Text(item.title).font(ShellType.display).tracking(0.2).foregroundStyle(ShellPalette.ink)
+                    Text(item.title).font(ShellType.display).tracking(0.2).foregroundStyle(ShellPalette.ink).multilineTextAlignment(.center)
                       .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("onboarding-title").accessibilityAddTraits(.isHeader).accessibilitySortPriority(60)
-                    Text(item.message).font(ShellType.body).tracking(-0.3).foregroundStyle(ShellPalette.inkDim)
+                    Text(item.message).font(ShellType.body).tracking(-0.3).foregroundStyle(ShellPalette.inkDim).multilineTextAlignment(.center)
                       .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("onboarding-body").accessibilitySortPriority(50)
                     if let location = item.location {
-                      Text(location).font(ShellType.caption).foregroundStyle(item == .journal ? ShellPalette.brand : ShellPalette.inkDim)
+                      Text(location.label).font(ShellType.caption).foregroundStyle(location.ink).multilineTextAlignment(.center)
                         .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(item == .journal ? ShellPalette.brandWash : ShellPalette.raised, in: Capsule())
-                        .overlay(Capsule().stroke(item == .journal ? ShellPalette.brand : ShellPalette.lineStrong, lineWidth: 1))
+                        .background(location.ground, in: Capsule())
+                        .overlay(Capsule().stroke(location.edge, lineWidth: 1))
                         .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("onboarding-tag").accessibilitySortPriority(40)
                     }
                   }.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textBlocks[item] = $0 }
-                  if typeSize.isAccessibilitySize { glimpse(item, height: layout.glimpse) }
-                }.padding(.horizontal, 24).padding(.top, item.topInset).padding(.bottom, OnboardingPage.foot)
+                  if typeSize.isAccessibilitySize { picture(item, size: layout.picture) }
+                }.frame(maxWidth: .infinity)
+                  .padding(.horizontal, OnboardingPage.gutter).padding(.top, OnboardingPage.topInset).padding(.bottom, OnboardingPage.foot)
               }.scrollDisabled(!layout.scrolls).scrollBounceBehavior(.basedOnSize).modifier(SoftEdge(.bottom, active: layout.scrolls))
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
                 .tag(item).accessibilityElement(children: .contain).accessibilitySortPriority(60)
@@ -163,25 +179,24 @@ struct OnboardingScreen: View {
           .accessibilityIdentifier("onboarding-next").accessibilitySortPriority(10)
       }.frame(width: geometry.size.width, height: geometry.size.height).accessibilityElement(children: .contain)
     }.background(ShellPalette.canvas.ignoresSafeArea())
-      .onChange(of: page, initial: true) { _, value in
-        settled = nil
-        telemetry.event("onboarding_screen_viewed", properties: properties)
-      }
+      .onChange(of: page, initial: true) { telemetry.event("onboarding_screen_viewed", properties: properties) }
+      // A page that stays put for 320 ms has settled, and the phone ticks once.
       .task(id: page) {
         do { try await Task.sleep(for: .milliseconds(320)) } catch { return }
-        settled = page; visit = UUID()
+        settles += 1
       }
-      .sensoryFeedback(.selection, trigger: visit)
+      .sensoryFeedback(.selection, trigger: settles)
       .onDisappear { if replay && !exited { telemetry.event("onboarding_finished", properties: properties) } }
   }
 
-  // At the standard sizes the glimpse leads the page; at the accessibility sizes it follows the text, which opens each page.
-  func glimpse(_ item: OnboardingPage, height: CGFloat) -> some View {
-    OnboardingGlimpse(page: item, active: settled == item, visit: visit)
-      .frame(height: height)
-      .accessibilityRepresentation {
-        Text(item.example).accessibilityIdentifier("onboarding-glimpse").accessibilitySortPriority(30)
-      }.accessibilitySortPriority(30)
+  // The picture clipped round under a 3 pt lead rim, which covers its outer edge so no canvas shows between them. At the
+  // standard sizes it leads the page; at the accessibility sizes it follows the words, which open each page.
+  func picture(_ item: OnboardingPage, size: CGFloat) -> some View {
+    Image(item.picture, label: Text(item.scene)).resizable()
+      .clipShape(Circle())
+      .overlay(Circle().strokeBorder(Color("onboarding/rim"), lineWidth: 3))
+      .frame(width: size, height: size)
+      .accessibilityIdentifier("onboarding-picture").accessibilitySortPriority(30)
   }
 
   func exit(skipped: Bool) {
@@ -197,7 +212,7 @@ struct OnboardingScreen: View {
   }
 }
 
-// The native control also supplies an adjustable VoiceOver element after the glimpse.
+// The native control also supplies an adjustable VoiceOver element after the picture.
 struct OnboardingPageControl: UIViewRepresentable {
   @Binding var page: OnboardingPage
   let change: (OnboardingPage) -> Void

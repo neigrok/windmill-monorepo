@@ -15727,6 +15727,52 @@
         }
       }
     },
+    "A lifter raises a barbell from the floor at dawn." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ভোরে একজন ভারোত্তোলক মেঝে থেকে বারবেল তুলছেন।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Athlet hebt im Morgengrauen eine Langhantel vom Boden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un atleta levanta una barra del suelo al amanecer."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un athlète soulève une barre du sol à l’aube."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seorang atlet mengangkat barbel dari lantai saat fajar."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um atleta levanta uma barra do chão ao amanhecer."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Атлет поднимает штангу с пола на рассвете."
+          }
+        }
+      }
+    },
     "A loop with %@: this never completes." : {
       "comment" : "The Roadmap section's footer: the roadmap the step stands in, which the roadmap it opens leads back to",
       "localizations" : {
@@ -16047,6 +16093,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "По странице каждый вечер."
+          }
+        }
+      }
+    },
+    "A picker reaches for ripe fruit on a tree at dusk." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "গোধূলিতে একজন ফল সংগ্রাহক গাছের পাকা ফলের দিকে হাত বাড়াচ্ছেন।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Pflückerin greift in der Abenddämmerung nach reifen Früchten an einem Baum."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una recolectora alcanza la fruta madura de un árbol al anochecer."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une cueilleuse tend la main vers les fruits mûrs d’un arbre au crépuscule."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seorang pemetik meraih buah matang di pohon saat senja."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uma colhedora alcança as frutas maduras de uma árvore ao anoitecer."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сборщица тянется к спелым плодам на дереве в сумерках."
           }
         }
       }
@@ -16591,6 +16683,52 @@
         }
       }
     },
+    "A skill tree, a journal and a workout log under one roof. You can start without an account." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "একটি স্কিল ট্রি, একটি জার্নাল আর একটি ওয়ার্কআউট লগ, এক ছাদের নিচে। অ্যাকাউন্ট ছাড়াও শুরু করতে পারেন।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Skilltree, ein Tagebuch und ein Trainingsprotokoll unter einem Dach. Du kannst auch ohne Konto starten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un árbol de habilidades, un diario y un registro de entrenamiento bajo un mismo techo. Puedes empezar sin cuenta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un arbre de compétences, un journal et un carnet d’entraînement sous un même toit. Tu peux commencer sans compte."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pohon keterampilan, jurnal, dan log latihan di bawah satu atap. Kamu bisa mulai tanpa akun."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uma árvore de habilidades, um diário e um registro de treinos sob o mesmo teto. Você pode começar sem conta."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дерево навыков, дневник и журнал тренировок под одной крышей. Начать можно и без аккаунта."
+          }
+        }
+      }
+    },
     "A static key" : {
       "localizations" : {
         "bn" : {
@@ -16683,6 +16821,52 @@
         }
       }
     },
+    "A traveller walks a winding path toward a windmill at sunset." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "সূর্যাস্তের সময় একজন পথিক আঁকাবাঁকা পথ ধরে একটি হাওয়াকলের দিকে হাঁটছেন।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Reisende geht bei Sonnenuntergang auf einem gewundenen Weg zu einer Windmühle."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una viajera camina por un sendero sinuoso hacia un molino de viento al atardecer."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une voyageuse suit un chemin sinueux vers un moulin à vent au coucher du soleil."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seorang pengembara berjalan di jalan setapak berkelok menuju kincir angin saat matahari terbenam."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uma viajante caminha por uma trilha sinuosa em direção a um moinho de vento ao pôr do sol."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Путница идёт по извилистой тропе к ветряной мельнице на закате."
+          }
+        }
+      }
+    },
     "A weigh-in is not a forecast — today or earlier." : {
       "localizations" : {
         "bn" : {
@@ -16771,6 +16955,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Тренировка, прочитанная дважды, считается один раз."
+          }
+        }
+      }
+    },
+    "A writer at a table, writing by candlelight under the moon." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "চাঁদের নিচে মোমবাতির আলোয় একজন টেবিলে বসে লিখছেন।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jemand sitzt am Tisch und schreibt bei Kerzenlicht unter dem Mond."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alguien escribe en una mesa a la luz de una vela, bajo la luna."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quelqu’un écrit à une table, à la lueur d’une bougie, sous la lune."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seseorang menulis di meja dengan cahaya lilin di bawah bulan."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alguém escreve à mesa, à luz de uma vela, sob a lua."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Человек пишет за столом при свече под луной."
           }
         }
       }
@@ -32689,6 +32919,52 @@
         }
       }
     },
+    "End the day with a line or a page, in your own words. Nothing is graded or shared." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "দিনটা শেষ করুন এক লাইন বা এক পাতা লিখে, নিজের ভাষায়। কিছুতেই নম্বর দেওয়া হয় না, কিছুই শেয়ার করা হয় না।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beende den Tag mit einer Zeile oder einer Seite, in deinen eigenen Worten. Nichts wird bewertet oder geteilt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Termina el día con una línea o una página, con tus propias palabras. Nada se califica ni se comparte."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Termine la journée par une ligne ou une page, avec tes propres mots. Rien n’est évalué ni partagé."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Akhiri hari dengan satu baris atau satu halaman, dengan kata-katamu sendiri. Tidak ada yang dinilai atau dibagikan."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Termine o dia com uma linha ou uma página, com suas palavras. Nada recebe nota nem é compartilhado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заверши день строчкой или страницей, своими словами. Ничего не оценивается и никому не показывается."
+          }
+        }
+      }
+    },
     "Ended" : {
       "localizations" : {
         "bn" : {
@@ -33559,190 +33835,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Всё, что записано по нему, осталось в журнале."
-          }
-        }
-      }
-    },
-    "Example of a journal page: yesterday above, tonight below, mood and energy unasked" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "জার্নালের একটি পাতার উদাহরণ: ওপরে গতকাল, নিচে আজ রাত, মুড আর এনার্জি জিজ্ঞেস করা হয়নি"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Beispiel einer Tagebuchseite: gestern oben, heute Abend unten, Stimmung und Energie ungefragt"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ejemplo de una página del diario: ayer arriba, esta noche abajo, ánimo y energía sin preguntar"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exemple de page de journal : hier au-dessus, ce soir en dessous, humeur et énergie non demandées"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Contoh halaman jurnal: kemarin di atas, malam ini di bawah, suasana hati dan energi tanpa ditanya"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exemplo de página do diário: ontem em cima, hoje à noite embaixo, humor e energia opcionais"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Пример страницы дневника: вчера сверху, сегодня снизу, настроение и энергия — по желанию"
-          }
-        }
-      }
-    },
-    "Example of a set being logged: squat, 100 kilograms for 5" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "একটি সেট লগ করার উদাহরণ: স্কোয়াট, 100 কিলোগ্রাম, 5 রেপ"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Beispiel für einen eingetragenen Satz: Kniebeuge, 100 Kilogramm, 5 Wiederholungen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ejemplo de registro de una serie: sentadilla, 100 kilogramos por 5"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exemple de série en train d’être notée : squat, 100 kilogrammes, 5 répétitions"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Contoh set yang sedang dicatat: squat, 100 kilogram untuk 5 rep"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exemplo de uma série sendo registrada: agachamento, 100 quilos por 5 repetições"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Пример записи подхода: приседания, 100 кг на 5 повторений"
-          }
-        }
-      }
-    },
-    "Example of a skill tree: Learn to sail, three steps open, three locked" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "একটি স্কিল ট্রির উদাহরণ: পাল তুলতে শেখা, তিনটি ধাপ খোলা, তিনটি লক করা"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Beispiel für einen Skilltree: Segeln lernen, drei Schritte offen, drei gesperrt"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ejemplo de un árbol de habilidades: Aprender a navegar, tres pasos disponibles, tres bloqueados"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exemple d’arbre de compétences : Apprendre la voile, trois étapes ouvertes, trois verrouillées"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Contoh pohon keterampilan: Belajar berlayar, tiga langkah terbuka, tiga terkunci"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exemplo de árvore de habilidades: Aprender a velejar, três etapas liberadas, três bloqueadas"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Пример дерева навыков: «Освоить парус», три шага открыты, три заблокированы"
-          }
-        }
-      }
-    },
-    "Example of three rooms: Roadmap, Journal, Gym" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "তিনটি রুমের উদাহরণ: রোডম্যাপ, জার্নাল, জিম"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Beispiel für drei Bereiche: Roadmap, Tagebuch, Training"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ejemplo de tres espacios: Hoja de ruta, Diario, Gimnasio"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exemple des trois espaces : Parcours, Journal, Entraînement"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Contoh tiga ruang: Roadmap, Jurnal, Gym"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exemplo das três áreas: Roteiro, Diário, Treino"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Пример трёх разделов: Карта, Дневник, Тренировки"
           }
         }
       }
@@ -47678,52 +47770,6 @@
         }
       }
     },
-    "One account keeps them together. You can start without one." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "একটি অ্যাকাউন্টে সবগুলো একসঙ্গে থাকে। অ্যাকাউন্ট ছাড়াও শুরু করতে পারেন।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ein Konto hält sie zusammen. Du kannst auch ohne Konto starten."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Una cuenta las mantiene juntas. Puedes empezar sin cuenta."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un seul compte les réunit. Tu peux commencer sans compte."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Satu akun menyatukan semuanya. Kamu bisa mulai tanpa akun."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Uma conta mantém tudo junto. Você pode começar sem uma."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Один аккаунт хранит всё вместе. Начать можно и без него."
-          }
-        }
-      }
-    },
     "One decimal point only." : {
       "localizations" : {
         "bn" : {
@@ -50304,6 +50350,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Изменения плана"
+          }
+        }
+      }
+    },
+    "Plant a goal as a tree of steps. Each one you finish opens the next, and you watch it grow." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "একটি লক্ষ্যকে ধাপের গাছ হিসেবে রোপণ করুন। প্রতিটি ধাপ শেষ করলে পরেরটি খুলে যায়, আর আপনি দেখেন সেটি বেড়ে উঠছে।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pflanz ein Ziel als Baum aus Schritten. Jeder Schritt, den du abschließt, öffnet den nächsten, und du siehst deinen Baum wachsen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Planta un objetivo como un árbol de pasos. Cada paso que terminas abre el siguiente, y lo ves crecer."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plante un objectif sous forme d’arbre d’étapes. Chaque étape terminée ouvre la suivante, et tu le vois grandir."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tanam tujuanmu sebagai pohon langkah. Setiap langkah yang kamu selesaikan membuka langkah berikutnya, dan kamu melihatnya tumbuh."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plante um objetivo como uma árvore de etapas. Cada etapa concluída libera a próxima, e você vê a árvore crescer."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Посади цель как дерево шагов. Каждый завершённый шаг открывает следующий, и ты видишь, как оно растёт."
           }
         }
       }
@@ -73048,52 +73140,6 @@
         }
       }
     },
-    "Write a line or a page, in your own words. Nothing is graded or shared." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "এক লাইন বা এক পাতা লিখুন, নিজের ভাষায়। কিছুতেই নম্বর দেওয়া হয় না, কিছুই শেয়ার করা হয় না।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Schreib eine Zeile oder eine Seite, in deinen eigenen Worten. Nichts wird bewertet oder geteilt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Escribe una línea o una página, con tus propias palabras. Nada se califica ni se comparte."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Écris une ligne ou une page, avec tes propres mots. Rien n’est évalué ni partagé."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tulis satu baris atau satu halaman, dengan kata-katamu sendiri. Tidak ada yang dinilai atau dibagikan."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Escreva uma linha ou uma página, com suas palavras. Nada recebe nota nem é compartilhado."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Напиши строчку или страницу своими словами. Ничего не оценивается и никому не показывается."
-          }
-        }
-      }
-    },
     "Write tonight" : {
       "localizations" : {
         "bn" : {
@@ -75295,52 +75341,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Чтобы все данные о тренировках синхронизировались до конца, нужна связь."
-          }
-        }
-      }
-    },
-    "Your goal as a skill tree. Each step opens the next, and you watch it grow." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "আপনার লক্ষ্য, একটি স্কিল ট্রি হিসেবে। প্রতিটি ধাপ পরেরটি খুলে দেয়, আর আপনি দেখেন সেটি বেড়ে উঠছে।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dein Ziel als Skilltree. Jeder Schritt öffnet den nächsten, und du siehst deinen Baum wachsen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu objetivo como un árbol de habilidades. Cada paso abre el siguiente, y lo ves crecer."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ton objectif en arbre de compétences. Chaque étape ouvre la suivante, et tu le vois grandir."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tujuanmu sebagai pohon keterampilan. Setiap langkah membuka langkah berikutnya, dan kamu melihatnya tumbuh."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seu objetivo como uma árvore de habilidades. Cada etapa libera a próxima, e você vê a árvore crescer."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Твоя цель в виде дерева навыков. Каждый шаг открывает следующий, и ты видишь, как оно растёт."
           }
         }
       }

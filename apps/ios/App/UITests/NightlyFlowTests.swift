@@ -403,30 +403,30 @@ import XCTest
 
   // MARK: Onboarding at accessibility sizes
 
-  // The glimpse takes the height the whole text block leaves it, from full down to its 220 pt floor, scaled uniformly and
-  // centred: a page a few points too tall shrinks its picture, never its words.
-  func testTheGlimpseTakesTheHeightTheTextLeavesDownToItsFloor() {
+  // The picture stands 9 pt under the top row on every page and takes the height the whole text block leaves it, from full
+  // down to its 220 pt floor, round and centred: a page a few points too tall shrinks its picture, never its words.
+  func testThePictureTakesTheHeightTheTextLeavesDownToItsFloor() {
     let pages = OnboardingPages.launch(), app = pages.app
     for page in 0..<4 {
       pages.assertPage(page)
-      let picture = pages.glimpse(page).frame
+      let picture = pages.picture(page).frame
       let scroll = app.scrollViews.containing(NSPredicate(format: "label == %@", OnboardingPages.titles[page])).firstMatch
       let top = scroll.staticTexts.matching(identifier: page == 0 ? "onboarding-title" : "onboarding-eyebrow").firstMatch.frame.minY
       let end = scroll.staticTexts[page == 0 ? OnboardingPages.bodies[0] : page == 1 ? "On the web" : "In this app"].frame.maxY
-      let full: CGFloat = page == 0 ? 320 : 340, slot = top - 26 - picture.minY, column = scroll.frame.width - 48
-      let room = slot + scroll.frame.maxY - (end + 16)
-      let scale = min(column / 354, slot / full), evidence = "Page \(page + 1): \(picture), text \(top)–\(end) in \(scroll.frame)"
+      let column = scroll.frame.width - 48, room = picture.height + scroll.frame.maxY - (end + 16)
+      let evidence = "Page \(page + 1): \(picture), text \(top)–\(end) in \(scroll.frame)"
       // Accessibility frames round outward to whole points, so each is checked to within one.
-      XCTAssertEqual(slot, min(full, max(220, room)), accuracy: 1, evidence)
-      XCTAssertEqual(picture.width, 354 * scale, accuracy: 1, evidence)
-      XCTAssertEqual(picture.height, full * scale, accuracy: 1, evidence)
+      XCTAssertEqual(picture.minY, scroll.frame.minY + 9, accuracy: 1, evidence)
+      XCTAssertEqual(picture.maxY + 26, top, accuracy: 1, evidence)
+      XCTAssertEqual(picture.height, min(346, column, max(220, room)), accuracy: 1, evidence)
+      XCTAssertEqual(picture.width, picture.height, accuracy: 1, evidence)
       XCTAssertEqual(picture.midX, scroll.frame.midX, accuracy: 1, evidence)
       app.buttons["onboarding-next"].tap()
     }
     pages.assertWhereToStart()
   }
 
-  // At the accessibility sizes the text leads: each page opens on its title and body with the glimpse after them, and at
+  // At the accessibility sizes the text leads: each page opens on its title and body with the picture after them, and at
   // AX3 page 1's honesty sentence stands whole in the first screen, above the fade a scrolling page draws at its foot.
   func testTheTextLeadsAtAccessibilitySizesAndPageOneSaysItWhole() {
     let pages = OnboardingPages.launch(arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
@@ -434,8 +434,8 @@ import XCTest
     for page in 0..<4 {
       pages.assertPage(page)
       let scroll = app.scrollViews.containing(NSPredicate(format: "label == %@", OnboardingPages.titles[page])).firstMatch
-      let title = pages.title(page), body = app.staticTexts[OnboardingPages.bodies[page]], picture = pages.glimpse(page)
-      let evidence = "Page \(page + 1): title \(title.frame), body \(body.frame), glimpse \(picture.frame) in \(scroll.frame)"
+      let title = pages.title(page), body = app.staticTexts[OnboardingPages.bodies[page]], picture = pages.picture(page)
+      let evidence = "Page \(page + 1): title \(title.frame), body \(body.frame), picture \(picture.frame) in \(scroll.frame)"
       XCTAssertTrue(title.frame.maxY <= body.frame.minY && body.frame.maxY < picture.frame.minY, evidence)
       XCTAssertGreaterThanOrEqual(title.frame.minY, scroll.frame.minY, evidence)
       XCTAssertEqual(picture.frame.height, 260, accuracy: 1, evidence)
@@ -460,7 +460,7 @@ import XCTest
       let scroll = app.scrollViews.firstMatch
       XCTAssertTrue(scroll.exists)
       XCTAssertLessThanOrEqual(scroll.frame.maxY, app.pageIndicators["onboarding-page-control"].frame.minY)
-      XCTAssertEqual(pages.glimpse(page).frame.height, 260, accuracy: 1, "The largest text leaves no room for the full-height glimpse")
+      XCTAssertEqual(pages.picture(page).frame.height, 260, accuracy: 1, "The largest text leaves no room for the full-size picture")
       let body = app.staticTexts[OnboardingPages.bodies[page]]
       let bodyTop = body.frame.minY
       scroll.swipeUp()

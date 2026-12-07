@@ -22,9 +22,8 @@ SHAPE_STYLE_ROLES = {"placeholder", "separator"}
 FADES = {"opacity", "withAlphaComponent"}
 NUMBER = re.compile(r"(0[xX][0-9a-fA-F_]+|[0-9][0-9_]*(\.[0-9_]+)?|\.[0-9]+)$")
 FRACTION = re.compile(r"([0-9][0-9_]*)?\.[0-9_]+$")
-SPECIMENS = "OnboardingSpecimen"
 # A fade is a role (ios-redesign §2): these rules hold in Sources/Theme too, where only Palettes.swift makes fades.
-FADE = "a faded colour belongs in Palettes.swift or OnboardingSpecimen as a named role"
+FADE = "a faded colour belongs in Palettes.swift as a named role"
 MIX = "a mixed colour belongs in Palettes.swift as a named role"
 LEVEL = "a hierarchical level of a role or the tint is a fade; name it in Palettes.swift"
 FADE_RULES = {FADE, MIX, LEVEL}
@@ -35,8 +34,8 @@ ALLOWED = [
      "Apple's own Continue with Apple control keeps its black and white"),
     ("Sources/AccountSheet.swift", "signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)",
      "Apple's own Continue with Apple control keeps its black and white"),
-    ("Sources/OnboardingGlimpses.swift", 'Color("onboarding/',
-     "the glimpse's specimen roles stay private to it, as asset colours"),
+    ("Sources/Onboarding.swift", 'Color("onboarding/rim")',
+     "the introduction's lead rim stays private to the pictures it frames, an asset colour beside them"),
     ("Sources/Coach/CoachPhoto.swift", "if !png { UIColor.white.setFill()",
      "a JPEG has no alpha, so a photo is flattened onto white before encoding"),
     ("Sources/Gym/Coach/CoachFixtures.swift", "UIColor.white.setFill(); UIRectFill(",
@@ -55,18 +54,6 @@ ALLOWED = [
      "the composer's send circle at 40 % is the one control the room dims while it cannot send; WCAG 1.4.3 exempts an inactive control"),
     ("Sources/AccountSheet.swift", ".disabled(offline).opacity(offline ? 0.4 : 1)",
      "Apple's own Continue with Apple control draws no disabled state, so it dims while offline disables it; WCAG 1.4.3 exempts an inactive control"),
-    ("Sources/OnboardingGlimpses.swift", ".stroke(OnboardingSpecimen.openEdge, lineWidth: 2).opacity(reduceMotion ? 0.5 + travel * 0.5 : 1)",
-     "the glimpse's one beat: the open edges light as the dot travels, and stand at 1 at rest"),
-    ("Sources/OnboardingGlimpses.swift", ".opacity(reduceMotion ? 0.28 : breathing ? 0.18 : 0.28)",
-     "the glimpse's one loop: the completed step's halo breathes between 18 % and 28 %"),
-    ("Sources/OnboardingGlimpses.swift", ".opacity(index == 1 ? 0.5 + ignition * 0.5 : 1)",
-     "the glimpse's one beat: the next step ignites as the dot arrives, and stands at 1 at rest"),
-    ("Sources/OnboardingGlimpses.swift", "static let journalPastLine = JournalPalette.inkDim.opacity(0.45)",
-     "a specimen role, private to the glimpse: the journal card's written lines in the rooms miniature"),
-    ("Sources/OnboardingGlimpses.swift", "static let halo = completed.opacity(0.28)",
-     "a specimen role, private to the glimpse: the completed step's halo"),
-    ("Sources/OnboardingGlimpses.swift", "static let unasked = JournalPalette.inkFaint.opacity(0.55)",
-     "a specimen role, private to the glimpse: the mood and energy scales nobody has answered"),
 ]
 
 
@@ -111,7 +98,7 @@ def violations(source):
         end = index + 2
         while end < len(items) and items[end].line == item.line and items[end].value not in ("=", "{", ";"):
             end += 1
-        # A colour alias: a let or var typed as a colour, or set from a role, a specimen, another alias or a colour's construction.
+        # A colour alias: a let or var typed as a colour, or set from a role, another alias or a colour's construction.
         if any(token.value in colour_types for token in items[index + 2:end]):
             aliases.add(name)
         if end == len(items) or items[end].value != "=":
@@ -130,7 +117,7 @@ def violations(source):
             end += 1
         value = items[start:end]
         calls = {token.value for token, following in zip(value, value[1:]) if following.value == "("}
-        if calls & colour_types or any(token.value.endswith("Palette") or token.value in aliases or token.value == SPECIMENS for token in value):
+        if calls & colour_types or any(token.value.endswith("Palette") or token.value in aliases for token in value):
             aliases.add(name)
         if COLOUR_NAME.search(name):
             for token in value:
@@ -150,8 +137,7 @@ def violations(source):
         if SEMANTIC_COLOUR.match(item.value) and (implicit or explicit) and after != "(":
             issues.add((item.line, "UIKit semantic colours belong in Sources/Theme"))
         palette_member = before == "." and index > 3 and items[index - 3].value == "." and items[index - 4].value.endswith("Palette")
-        specimen = before == "." and index > 3 and items[index - 3].value == "." and items[index - 4].value == SPECIMENS
-        colour_value = palette_member or specimen or (before == "." and (owner in aliases or owner in ("tint", "foreground") or bool(COLOUR_NAME.search(owner))))
+        colour_value = palette_member or (before == "." and (owner in aliases or owner in ("tint", "foreground") or bool(COLOUR_NAME.search(owner))))
         if item.value in LABEL_STYLES and after != "(" and before == "." and owner in STYLE_TYPES:
             issues.add((item.line, "the system's label hierarchy belongs in Sources/Theme"))
         elif item.value in LABEL_STYLES and after != "(" and (implicit or colour_value):
