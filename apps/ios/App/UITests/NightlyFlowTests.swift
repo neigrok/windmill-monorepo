@@ -403,26 +403,27 @@ import XCTest
 
   // MARK: Onboarding at accessibility sizes
 
-  // The picture stands 9 pt under the top row on every page and takes the height the whole text block leaves it, from full
-  // down to its 220 pt floor, round and centred: a page a few points too tall shrinks its picture, never its words.
+  // One picture, 9 pt under the top row, round and centred, the same on every page: the height the tallest page's words leave
+  // it, from full down to its 220 pt floor. A page a few points too tall shrinks the picture, never its words.
   func testThePictureTakesTheHeightTheTextLeavesDownToItsFloor() {
     let pages = OnboardingPages.launch(), app = pages.app
+    var pictures: [CGRect] = [], rooms: [CGFloat] = [], column: CGFloat = 0, evidence = ""
     for page in 0..<4 {
       pages.assertPage(page)
       let picture = pages.picture(page).frame
       let scroll = app.scrollViews.containing(NSPredicate(format: "label == %@", OnboardingPages.titles[page])).firstMatch
       let top = scroll.staticTexts.matching(identifier: page == 0 ? "onboarding-title" : "onboarding-eyebrow").firstMatch.frame.minY
       let end = scroll.staticTexts[page == 0 ? OnboardingPages.bodies[0] : page == 1 ? "On the web" : "In this app"].frame.maxY
-      let column = scroll.frame.width - 48, room = picture.height + scroll.frame.maxY - (end + 16)
-      let evidence = "Page \(page + 1): \(picture), text \(top)–\(end) in \(scroll.frame)"
+      evidence += "Page \(page + 1): \(picture), text \(top)–\(end) in \(scroll.frame). "
       // Accessibility frames round outward to whole points, so each is checked to within one.
       XCTAssertEqual(picture.minY, scroll.frame.minY + 9, accuracy: 1, evidence)
       XCTAssertEqual(picture.maxY + 26, top, accuracy: 1, evidence)
-      XCTAssertEqual(picture.height, min(346, column, max(220, room)), accuracy: 1, evidence)
       XCTAssertEqual(picture.width, picture.height, accuracy: 1, evidence)
       XCTAssertEqual(picture.midX, scroll.frame.midX, accuracy: 1, evidence)
+      pictures.append(picture); rooms.append(picture.height + scroll.frame.maxY - (end + 16)); column = scroll.frame.width - 48
       app.buttons["onboarding-next"].tap()
     }
+    for picture in pictures { XCTAssertEqual(picture.height, min(346, column, max(220, rooms.min()!)), accuracy: 1, evidence) }
     pages.assertWhereToStart()
   }
 

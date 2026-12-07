@@ -43,13 +43,14 @@ nonisolated enum OnboardingPage: Int, CaseIterable {
   static let floor: CGFloat = 220
   static let accessiblePicture: CGFloat = 260
 
-  // Nothing cuts a sentence: the picture takes the height the text block leaves it, from full down to a 220 pt floor and never
-  // wider than the column, and at the accessibility sizes stands at 260 pt after the text; a page that still does not fit scrolls.
-  static func layout(width: CGFloat, height: CGFloat, textBlock: CGFloat, accessible: Bool) -> (picture: CGFloat, scrolls: Bool) {
+  // One picture size on every page, the height the tallest text block leaves: full down to a 220 pt floor, never wider than the
+  // column, or 260 pt after the text at the accessibility sizes. Nothing cuts a sentence: a page whose words don't fit scrolls.
+  static func layout(width: CGFloat, height: CGFloat, textBlocks: [OnboardingPage: CGFloat], accessible: Bool)
+    -> (picture: CGFloat, scrolling: Set<OnboardingPage>) {
     let column = width - 2 * gutter
-    let room = height - topInset - gap - textBlock - foot
-    if accessible { return (min(column, accessiblePicture), room < accessiblePicture) }
-    return (min(fullPicture, column, max(floor, room)), room < floor)
+    let rooms = textBlocks.mapValues { height - topInset - gap - $0 - foot }
+    let picture = accessible ? min(column, accessiblePicture) : min(fullPicture, column, max(floor, rooms.values.min() ?? .infinity))
+    return (picture, Set(rooms.filter { $0.value < picture }.keys))
   }
 }
 
@@ -103,7 +104,7 @@ struct OnboardingScreen: View {
   @State var page = OnboardingPage.windmill
   @State var settles = 0
   @State var exited = false
-  @State var pageHeight = CGFloat.infinity
+  @State var pageSize = CGSize.zero
   @State var textBlocks: [OnboardingPage: CGFloat] = [:]
   @Environment(\.accessibilityReduceMotion) var reduceMotion
   @Environment(\.dynamicTypeSize) var typeSize
@@ -129,42 +130,35 @@ struct OnboardingScreen: View {
           }
         }.frame(minHeight: RoomSpace.controlHeight).padding(.horizontal, 24).padding(.top, 4)
         VStack(spacing: 0) {
+          let layout = OnboardingPage.layout(width: pageSize.width, height: pageSize.height, textBlocks: textBlocks,
+                                             accessible: typeSize.isAccessibilitySize)
           TabView(selection: $page) {
             ForEach(OnboardingPage.allCases, id: \.self) { item in
-              let layout = OnboardingPage.layout(width: geometry.size.width, height: pageHeight, textBlock: textBlocks[item] ?? 0,
-                                                 accessible: typeSize.isAccessibilitySize)
+              let scrolls = layout.scrolling.contains(item)
               ScrollView {
                 VStack(spacing: OnboardingPage.gap) {
                   if !typeSize.isAccessibilitySize { picture(item, size: layout.picture) }
-                  VStack(spacing: 10) {
-                    if let eyebrow = item.eyebrow {
-                      HStack(spacing: 8) {
-                        Circle().fill(item == .roadmap ? RoadmapPalette.kind("terracotta") : item == .journal ? JournalPalette.lamp : GymPalette.accent).frame(width: 7, height: 7).accessibilityHidden(true)
-                        Text(String(localized: eyebrow).uppercased(with: .app)).font(ShellType.caption).foregroundStyle(ShellPalette.inkDim)
-                          .accessibilityIdentifier("onboarding-eyebrow").accessibilitySortPriority(70)
-                      }
-                    }
-                    Text(item.title).font(ShellType.display).tracking(0.2).foregroundStyle(ShellPalette.ink).multilineTextAlignment(.center)
-                      .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("onboarding-title").accessibilityAddTraits(.isHeader).accessibilitySortPriority(60)
-                    Text(item.message).font(ShellType.body).tracking(-0.3).foregroundStyle(ShellPalette.inkDim).multilineTextAlignment(.center)
-                      .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("onboarding-body").accessibilitySortPriority(50)
-                    if let location = item.location {
-                      Text(location.label).font(ShellType.caption).foregroundStyle(location.ink).multilineTextAlignment(.center)
-                        .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(location.ground, in: Capsule())
-                        .overlay(Capsule().stroke(location.edge, lineWidth: 1))
-                        .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("onboarding-tag").accessibilitySortPriority(40)
-                    }
-                  }.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textBlocks[item] = $0 }
+                  words(item)
                   if typeSize.isAccessibilitySize { picture(item, size: layout.picture) }
                 }.frame(maxWidth: .infinity)
                   .padding(.horizontal, OnboardingPage.gutter).padding(.top, OnboardingPage.topInset).padding(.bottom, OnboardingPage.foot)
-              }.scrollDisabled(!layout.scrolls).scrollBounceBehavior(.basedOnSize).modifier(SoftEdge(.bottom, active: layout.scrolls))
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
+              }.scrollDisabled(!scrolls).scrollBounceBehavior(.basedOnSize).modifier(SoftEdge(.bottom, active: scrolls))
                 .tag(item).accessibilityElement(children: .contain).accessibilitySortPriority(60)
             }
           }.tabViewStyle(.page(indexDisplayMode: .never))
             .indexViewStyle(.page(backgroundDisplayMode: .never))
+            // The pages show once every page's words are measured, so the first frame already holds the shared picture size.
+            .opacity(textBlocks.count == OnboardingPage.allCases.count && pageSize.height > 0 ? 1 : 0)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { pageSize = $0 }
+            // Every page's words, laid out at the column width whether or not the pager has built their pages yet.
+            .background {
+              ZStack {
+                ForEach(OnboardingPage.allCases, id: \.self) { item in
+                  words(item).fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textBlocks[item] = $0 }
+                }
+              }.padding(.horizontal, OnboardingPage.gutter).hidden().accessibilityHidden(true).allowsHitTesting(false)
+            }
             .accessibilityElement(children: .contain).accessibilitySortPriority(70)
           OnboardingPageControl(page: $page, change: changePage)
             .frame(width: 100, height: 36).accessibilitySortPriority(20)
@@ -192,11 +186,35 @@ struct OnboardingScreen: View {
   // The picture clipped round under a 3 pt lead rim, which covers its outer edge so no canvas shows between them. At the
   // standard sizes it leads the page; at the accessibility sizes it follows the words, which open each page.
   func picture(_ item: OnboardingPage, size: CGFloat) -> some View {
-    Image(item.picture, label: Text(item.scene)).resizable()
+    Image(item.picture, label: Text(item.scene)).resizable().interpolation(.high)
       .clipShape(Circle())
       .overlay(Circle().strokeBorder(Color("onboarding/rim"), lineWidth: 3))
       .frame(width: size, height: size)
       .accessibilityIdentifier("onboarding-picture").accessibilitySortPriority(30)
+  }
+
+  // A page's words, centred under its picture: the room's eyebrow, the title, the body and where the room lives.
+  func words(_ item: OnboardingPage) -> some View {
+    VStack(spacing: 10) {
+      if let eyebrow = item.eyebrow {
+        HStack(spacing: 8) {
+          Circle().fill(item == .roadmap ? RoadmapPalette.kind("terracotta") : item == .journal ? JournalPalette.lamp : GymPalette.accent).frame(width: 7, height: 7).accessibilityHidden(true)
+          Text(String(localized: eyebrow).uppercased(with: .app)).font(ShellType.caption).foregroundStyle(ShellPalette.inkDim)
+            .accessibilityIdentifier("onboarding-eyebrow").accessibilitySortPriority(70)
+        }
+      }
+      Text(item.title).font(ShellType.display).tracking(0.2).foregroundStyle(ShellPalette.ink).multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("onboarding-title").accessibilityAddTraits(.isHeader).accessibilitySortPriority(60)
+      Text(item.message).font(ShellType.body).tracking(-0.3).foregroundStyle(ShellPalette.inkDim).multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("onboarding-body").accessibilitySortPriority(50)
+      if let location = item.location {
+        Text(location.label).font(ShellType.caption).foregroundStyle(location.ink).multilineTextAlignment(.center)
+          .padding(.horizontal, 10).padding(.vertical, 5)
+          .background(location.ground, in: Capsule())
+          .overlay(Capsule().stroke(location.edge, lineWidth: 1))
+          .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("onboarding-tag").accessibilitySortPriority(40)
+      }
+    }
   }
 
   func exit(skipped: Bool) {

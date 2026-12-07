@@ -76,18 +76,20 @@ import SyncAPI
     ])
   }
 
-  // Nothing cuts a sentence: the picture gives up height to the text down to its 220 pt floor, never outgrows the column, and
-  // only a page that still overflows scrolls; at the accessibility sizes it stands at 260 pt after the text.
+  // Nothing cuts a sentence: one picture size on every page gives up height to the tallest text block down to its 220 pt
+  // floor and never outgrows the column; a page scrolls only when its own words still overflow under it.
   @Test func thePictureShrinksToItsFloorBeforeAnyTextIsCutAndOnlyAPageThatStillOverflowsScrolls() {
-    let pages: [(CGFloat, CGFloat, CGFloat, Bool)] = [
-      (402, 618, 221, false), (402, 617.5, 221, false), (402, 492, 221, false), (402, 491, 221, false),
-      (402, .infinity, 0, false), (375, .infinity, 0, false), (375, 560, 221, false),
-      (402, 532, 221, true), (402, 531, 221, true), (320, .infinity, 0, true),
+    let screens: [(CGFloat, CGFloat, [CGFloat], Bool)] = [
+      (402, 618, [117, 221, 150, 160], false), (402, 618, [117, 221.5, 150, 160], false), (402, 618, [117, 260, 150, 160], false),
+      (402, 618, [117, 347, 150, 160], false), (402, 618, [117, 400, 150, 160], false), (402, 618, [117, 400, 350, 160], false),
+      (375, .infinity, [117, 221, 150, 160], false), (375, 560, [117, 221, 150, 160], false),
+      (402, 618, [300, 307, 400, 250], true), (320, .infinity, [117, 221, 150, 160], true),
     ]
-    #expect(pages.map { width, height, text, accessible in
-      let layout = OnboardingPage.layout(width: width, height: height, textBlock: text, accessible: accessible)
-      return "\(layout.picture) \(layout.scrolls ? "scrolls" : "holds")"
-    } == ["346.0 holds", "345.5 holds", "220.0 holds", "220.0 scrolls", "346.0 holds", "327.0 holds", "288.0 holds",
-          "260.0 holds", "260.0 scrolls", "260.0 holds"])
+    #expect(screens.map { width, height, blocks, accessible in
+      let layout = OnboardingPage.layout(width: width, height: height, textBlocks: Dictionary(uniqueKeysWithValues: zip(OnboardingPage.allCases, blocks)),
+                                         accessible: accessible)
+      return "\(layout.picture) \(layout.scrolling.map(\.name).sorted())"
+    } == ["346.0 []", "345.5 []", "307.0 []", "220.0 []", "220.0 [\"roadmap\"]", "220.0 [\"journal\", \"roadmap\"]",
+          "327.0 []", "288.0 []", "260.0 [\"journal\"]", "260.0 []"])
   }
 }
