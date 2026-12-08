@@ -11,7 +11,7 @@
 **Implementation status**
 - `ui/GymSkin.kt` owns both palettes, including dedicated `error` / `onError` roles. `ui/GymMaterial.kt` maps native error slots to them; brick `alarmInk` remains a separate refusal-text role.
 - Daylight uses verdigris `accent`, its bound translucent `accentSoft`, and gold-700 record text. The record wash follows the existing Figma `state/pr-soft` binding.
-- The onboarding pager and gym glimpse read their accent and contrast color from the gym palette. No unused hover, pressed, warmup or on-alarm role remains.
+- The onboarding pager reads its accent and contrast color from the gym palette. No unused hover, pressed, warmup or on-alarm role remains.
 - The routine movement picker uses the approved `surface` role in both modes; the live share sheet’s Revoke action uses `accent`.
 - The approved 00.2 role board supplies the palette. All 35 focused palette, account-theme, onboarding, planning-restoration and sharing tests pass with zero skips; four capture-tool tests pass. The four native recipes pass colour acceptance in both modes; the final picker pair is captured from the final APK, with unchanged-screen provenance recorded alongside it.
 
