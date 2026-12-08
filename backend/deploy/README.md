@@ -1,7 +1,7 @@
 # Deploying windmill-backend
 
-Backend CI publishes the server, embedder, subscription and AI service images. The deploy workflow runs
-the stack on one VPS under `docker compose`. That second workflow runs itself, and refuses to run on
+Backend CI publishes the server, embedder, subscription, AI and analytics service images. The deploy
+workflow runs the stack on one VPS under `docker compose`. That second workflow runs itself, and refuses to run on
 anything but a SUCCESSFUL `push`-triggered Backend CI/CD on `main` — a red `ctest`, a branch, or a
 pull request all stop at the image. It deploys the sha that passed, never `:latest`, so two pushes in
 a row cannot ship each other's binary. A manual dispatch runs from `main` and requires a full image
@@ -36,7 +36,7 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 ```
  push to main ─▶ build (the builder image, compiled once)
                    └▶ test (ctest in that image), postgres and e2e (against it)
-                        └▶ build-and-push (server, embedder, subscriptions and AI images ─▶ ghcr.io)
+                        └▶ build-and-push (server, embedder, subscriptions, AI and analytics images ─▶ ghcr.io)
                              └▶ deploy.yml, automatically, on that run's success
 
  (or by hand) run deploy.yml ─▶ render ~/windmill/.env ─▶ ship compose + Caddyfile ─▶ prune + pull + up + migrate
@@ -65,6 +65,7 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 | Build + test + publish the images (on push to `main`) | `/.github/workflows/backend.yml` |
 | The AI service image and its own checks | `/services/ai/Dockerfile`, `/.github/workflows/ai.yml` |
 | The subscription service's image and its own checks | `/services/subscriptions/Dockerfile`, `/.github/workflows/subscriptions.yml` |
+| The analytics service's image and its own checks; no deploy runs it yet | `/services/analytics/Dockerfile`, `/.github/workflows/analytics.yml` |
 | Deploy to the VPS (automatic on a green Backend CI/CD; renders `~/windmill/.env`) | `/.github/workflows/deploy.yml` |
 | VPS runtime topology | `deploy/docker-compose.yml` |
 | Promote the candidate files, prove Caddy loaded them, verify both ledger databases and start their services (runs on the VPS) | `deploy/deploy-production.sh` |
@@ -336,11 +337,12 @@ so the deploy decides what to replace from what each image is built from. Three 
 | backend | the server's, which `migrate` runs too, and `embedder-<sha>`; every other image its services run, `postgres:16` and `caddy:2` among them, is pulled on every deploy | `backend/` but `deploy/` and `test/deploy/`, though `deploy/sync_compatibility.py` counts; `services/embedder/`; `packages/api-contract/`, which `backend/Dockerfile` copies whole |
 | subscription service | `subscriptions-<sha>` | `services/subscriptions/` |
 | AI service | `ai-<sha>` | `services/ai/` |
+| analytics service, published and not yet deployed | `analytics-<sha>` | `services/analytics/` |
 
 `.github/workflows/backend.yml`, which builds them all, counts for every unit, and Markdown for none;
 `deploy/image_inputs.py` holds the rules. The deploy workflow renders each unit's fingerprint at the
-commit it deploys, `BACKEND_INPUTS`, `SUBSCRIPTIONS_INPUTS` and `AI_INPUTS`: the sha256 of the git
-tree entries the unit counts there. A unit is unchanged when its fingerprint is the live `.env`'s and
+commit it deploys, `BACKEND_INPUTS`, `SUBSCRIPTIONS_INPUTS`, `AI_INPUTS` and `ANALYTICS_INPUTS`: the
+sha256 of the git tree entries the unit counts there. A unit is unchanged when its fingerprint is the live `.env`'s and
 the image it is pinned to (`SERVER_IMAGE`, `SUBSCRIPTIONS_IMAGE`, `AI_IMAGE`) is still on the host,
 which the prune leaves any image a container uses; the backend also needs the live `.env` to name its
 commit, `BACKEND_TAG`. An unchanged unit keeps its pin, and the backend its `BACKEND_TAG`; nothing

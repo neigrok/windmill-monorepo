@@ -10,7 +10,7 @@
     <string name="onboarding_title_roadmap">Petakan apa yang sedang kamu pelajari.</string>
     <string name="onboarding_body_roadmap">Tujuanmu sebagai pohon keterampilan. Setiap langkah membuka langkah berikutnya, dan kamu melihatnya tumbuh.</string>
     <string name="onboarding_title_journal">Satu halaman setiap malam.</string>
-    <string name="onboarding_body_journal">Tulis satu baris atau satu halaman, dengan kata-katamu sendiri. Tidak ada yang dinilai atau dibagikan.</string>
+    <string name="onboarding_body_journal">Tulis satu baris atau satu halaman, dengan kata-katamu sendiri.</string>
     <string name="onboarding_title_gym">Catat set-nya.</string>
     <string name="onboarding_body_gym">Dua ketukan per set, dan di latihan berikutnya angkamu sudah terisi.</string>
     <string name="onboarding_kicker_roadmap">ROADMAP</string>
