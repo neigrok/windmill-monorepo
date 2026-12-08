@@ -1,0 +1,11 @@
+[package]
+name = "analytics-storage"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+analytics-domain = { path = "../domain" }
+
+[lints]
+workspace = true
